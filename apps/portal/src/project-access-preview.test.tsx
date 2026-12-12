@@ -110,10 +110,18 @@ it("does not show a late access preview after the operator changes the selected 
     expect(button("Apply change…")?.disabled).toBe(true);
     await vi.waitFor(() => expect(button("Preview change")?.disabled).toBe(false));
 
-    await act(() => (button("Preview change") as HTMLButtonElement).click());
+    const role = document.querySelectorAll<HTMLSelectElement>('[role="dialog"] select')[1];
+    if (!role) throw new Error("Missing role choice");
+    const next = [...role.options].find(option => option.value !== role.value)?.value;
+    if (!next) throw new Error("Missing alternate role");
+    await act(() => {
+      role.value = next;
+      role.dispatchEvent(new Event("change", { bubbles: true }));
+      (button("Preview change") as HTMLButtonElement).click();
+    });
     await vi.waitFor(() => expect(document.body.textContent).toContain("Fresh role preview"));
     expect(button("Apply change…")?.disabled).toBe(false);
-    expect(fx.preview.mock.calls[1]?.[1]).toMatchObject({ kind: "setProjectRole", userId: person.id });
+    expect(fx.preview.mock.calls[1]?.[1]).toMatchObject({ kind: "setProjectRole", userId: person.id, role: next });
     expect(fx.apply).not.toHaveBeenCalled();
   } finally {
     resolve(response({ kind: "removeProjectMember", userId: person.id }, "Unused cleanup"));
