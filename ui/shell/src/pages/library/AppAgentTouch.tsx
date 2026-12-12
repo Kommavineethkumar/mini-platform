@@ -6,12 +6,14 @@
 // Round fifty-one: "Ask me first in <app>" strikes every agent yes that reaches only this app, one line at a time, and a
 // narrower press strikes only those no agent used in 30 days (appAskFirst.ts). One Undo for 10 minutes puts back exactly
 // those lines, once. A yes for every app's actions, a harness's and an organisation's stay, and are named.
+// Round sixty-five: that Undo is kept in this window's memory (askFirstPutBack.ts), shared with the same press on the app's
+// pane (frame/PaneTouchSheet.tsx), so it outlasts leaving the page.
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { TrustLine as HostTrustLine } from "@mini/types";
 import { Button, ErrorNote, Section } from "@mini/kit";
 import { api } from "../../api/client";
 import { useAction, useLoad } from "../common/hooks";
-import { ASK_FIRST_UNDO_MS, holdNotes, holdWhat, unusedNote } from "../common/touchAgents";
+import { holdNotes, holdWhat, unusedNote } from "../common/touchAgents";
 import { TOUCH_UNDO_MS, undoRefusal } from "../common/touchMap";
 import { hostLedgerLines, restoreRefusal } from "../settings/trustLogic";
 import { toast } from "../../state";
@@ -23,6 +25,7 @@ import {
   appAskFirstLabel, appAskFirstPlan, appAskFirstRestoredText, appAskFirstStayText, appAskFirstStruckText, appAskFirstText,
   appUnusedLabel, appUnusedPlan, appUnusedText,
 } from "./appAskFirst";
+import { askedFor, keepAsked, undoAsked, type AskedPress } from "./askFirstPutBack";
 import "../common/touchMap.css";
 
 type Notify = (text: string, o?: { action?: string; onAction?: () => void; ttl?: number }) => void;
@@ -30,11 +33,6 @@ type AgentApi = { trust: () => Promise<{ lines: HostTrustLine[] } | null>; revok
 
 /** A yes revoked a moment ago, shown with its Undo while the window lasts. */
 interface Recent { yes: AppAgentYes; undoing?: boolean }
-
-/** What the last "Ask me first" press struck and its Undo has not put back yet. */
-interface Asked { struck: AppAgentYes[]; undoing?: boolean }
-
-const askRefusal = (e: unknown): string => restoreRefusal(e) ?? "Some of them can no longer be put back. The agent will ask next time, and you can allow it again then.";
 
 export function AppAgentTouch(props: {
   appId: string; appName: string; actions: readonly AppActionLike[];
@@ -53,9 +51,8 @@ export function AppAgentTouch(props: {
   const act = useAction();
   const [recent, setRecent] = useState<Recent[]>([]);
   const spent = useRef(new Set<string>());
-  const [asked, setAsked] = useState<Asked>();
-  // The lines struck by an "Ask me first" press whose Undo has not run yet: an Undo restores only these, and each once.
-  const askStruck = useRef(new Set<string>());
+  // The last "Ask me first" press for this app whose Undo still stands, made here or on the app's pane.
+  const asked = askedFor(props.appId);
   const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
   useEffect(() => () => { for (const t of timers.current) clearTimeout(t); }, []);
 
@@ -117,41 +114,19 @@ export function AppAgentTouch(props: {
       for (const y of strike) {
         await client.revokeTrust(y.hold.line.id);
         struck.push(y);
-        askStruck.current.add(y.hold.line.id);
       }
     });
-    if (struck.length) {
-      // A second press within the window joins the first, so one Undo still puts back everything not yet back.
-      const x: Asked = { struck: [...(asked?.struck ?? []).filter((y) => askStruck.current.has(y.hold.line.id)), ...struck] };
-      setAsked(x);
-      const t = setTimeout(() => {
-        timers.current.delete(t);
-        setAsked((cur) => {
-          if (cur !== x) return cur;
-          for (const y of x.struck) askStruck.current.delete(y.hold.line.id);
-          return undefined;
-        });
-      }, ASK_FIRST_UNDO_MS);
-      timers.current.add(t);
-      notify(appAskFirstStruckText(props.appName, struck), { action: "Undo", onAction: () => { void undoAsk(x); }, ttl: TOUCH_UNDO_MS });
-    }
+    // A second press within the window joins the first, so one Undo still puts back everything not yet back.
+    const x = keepAsked({ appId: props.appId, appName: props.appName, struck });
+    if (x) notify(appAskFirstStruckText(props.appName, struck), { action: "Undo", onAction: () => { void undoAsk(x); }, ttl: TOUCH_UNDO_MS });
     void data.reload();
   };
-  const undoAsk = async (x: Asked) => {
-    const todo = x.struck.filter((y) => askStruck.current.has(y.hold.line.id));
-    if (!todo.length) return;
-    for (const y of todo) askStruck.current.delete(y.hold.line.id);
-    setAsked((cur) => (cur === x ? { ...x, undoing: true } : cur));
+  const undoAsk = async (x: AskedPress) => {
     act.setError(undefined);
-    const back: AppAgentYes[] = [];
-    let refusal: string | undefined;
-    for (const y of todo) {
-      // Restore puts back the very line the press struck (same limits and end); it never makes a new one.
-      try { await client.restoreTrust(y.hold.line.id); back.push(y); } catch (e) { refusal ??= askRefusal(e); }
-    }
-    notify(appAskFirstRestoredText(props.appName, back, todo.length, refusal));
-    if (refusal) act.setError(refusal);
-    setAsked((cur) => (cur && cur.struck === x.struck ? undefined : cur));
+    const r = await undoAsked(client, x);
+    if (!r) return;
+    notify(appAskFirstRestoredText(props.appName, r.back, r.of, r.refusal));
+    if (r.refusal) act.setError(r.refusal);
     void data.reload();
   };
 
@@ -206,8 +181,8 @@ export function AppAgentTouch(props: {
  * in its Undo window.
  */
 function AskFirst(props: {
-  appName: string; yeses: readonly AppAgentYes[]; asked?: Asked; busy: boolean;
-  onAsk: (strike: readonly AppAgentYes[]) => void; onUndo: (x: Asked) => void;
+  appName: string; yeses: readonly AppAgentYes[]; asked?: AskedPress; busy: boolean;
+  onAsk: (strike: readonly AppAgentYes[]) => void; onUndo: (x: AskedPress) => void;
 }) {
   const { appName, asked } = props;
   const plan = appAskFirstPlan(props.yeses);
