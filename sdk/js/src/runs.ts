@@ -201,7 +201,7 @@ export function parseRecipeNote(text: unknown): RecipeNoteParse {
   let section: Section = "prose";
   let sawSection = false;
   let titleAt = -1;
-  let description: string[] = [];
+  const description: string[] = [];
   let descriptionDone = false;
   let fence = false;
   let i = 0;

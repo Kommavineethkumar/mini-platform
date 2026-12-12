@@ -107,7 +107,7 @@ export function RunBlock({ kind, noteId, text, shared, client: given }: RunBlock
   }, [client, kind, noteId]);
 
   const inputs = recipe?.recipe.inputs ?? [];
-  const valueOf = (name: string) => values[name] ?? inputs.find((i) => i.name === name)?.default ?? "";
+  const inputValue = (name: string) => values[name] ?? inputs.find((i) => i.name === name)?.default ?? "";
   const asking = recipe ? recipe.recipe.steps.flatMap((s, i) => (s.ask ? [i] : [])) : [];
   const busy = phase === "running" || phase === "stopping";
   const canRun = avail !== "absent" && avail !== "checking" && !problems.length && !busy;
@@ -122,7 +122,7 @@ export function RunBlock({ kind, noteId, text, shared, client: given }: RunBlock
     setPhase("running");
     const ranText = text;
     const input: Record<string, unknown> = kind === "recipe"
-      ? { text, noteId, runKey: key, inputs: Object.fromEntries(inputs.map((i) => [i.name, valueOf(i.name)])), headless: background && !!recipe?.recipe.prompt, tzOffsetMinutes: -new Date().getTimezoneOffset(), ...(confirmed?.length ? { confirmed } : {}) }
+      ? { text, noteId, runKey: key, inputs: Object.fromEntries(inputs.map((i) => [i.name, inputValue(i.name)])), headless: background && !!recipe?.recipe.prompt, tzOffsetMinutes: -new Date().getTimezoneOffset(), ...(confirmed?.length ? { confirmed } : {}) }
       : { text, noteId, runKey: key };
     const out = await client.run(kind, input, abort.signal);
     if (!live.current || current.current?.key !== key) return;
@@ -202,11 +202,11 @@ export function RunBlock({ kind, noteId, text, shared, client: given }: RunBlock
         )}
         {changed && !busy && <div class="run-note"><Icon name="edit" size={12} /><span>The note changed since this run. Run again to see the new {words.unit}s run.</span></div>}
 
-        {recipe && <RecipeParts recipe={recipe.recipe} valueOf={valueOf} setValue={(n, v) => setValues((x) => ({ ...x, [n]: v }))} stepOf={stepOf} busy={busy} />}
+        {recipe && <RecipeParts recipe={recipe.recipe} inputValue={inputValue} setValue={(n, v) => setValues((x) => ({ ...x, [n]: v }))} stepOf={stepOf} busy={busy} />}
         {recipe?.recipe.prompt && (
           <Checkbox checked={background} onChange={setBackground} disabled={busy} label="Run the Agent part in the background" sub="Without opening the Agent; its answer shows here when it is done." />
         )}
-        {recipeRun?.text && <div class="run-answer" aria-label="The Agent's answer">{recipeRun.text}</div>}
+        {recipeRun?.text && <section class="run-answer" aria-label="The Agent's answer">{recipeRun.text}</section>}
         {notebook && <NotebookParts cells={notebook.cells} cellOf={cellOf} busy={busy} />}
 
         {phase === "review" && (
@@ -248,21 +248,21 @@ function notebookSummary(r: NotebookRunView): string {
   return parts.join(" · ");
 }
 
-function RecipeParts({ recipe, valueOf, setValue, stepOf, busy }: {
-  recipe: RecipeNoteDraft; valueOf: (n: string) => string; setValue: (n: string, v: string) => void;
+function RecipeParts({ recipe, inputValue, setValue, stepOf, busy }: {
+  recipe: RecipeNoteDraft; inputValue: (n: string) => string; setValue: (n: string, v: string) => void;
   stepOf: (i: number, action: string) => RecipeRunStep | undefined; busy: boolean;
 }) {
   return (
     <>
       {recipe.inputs.length > 0 && (
-        <div class="run-inputs" role="group" aria-label="Inputs">
+        <fieldset class="run-inputs" aria-label="Inputs">
           {recipe.inputs.map((i) => {
             const label = `${i.label}${i.required ? "" : " (optional)"}`;
             return i.type === "choice"
-              ? <Select key={i.name} label={label} value={valueOf(i.name)} disabled={busy} options={[...(i.required ? [] : [{ value: "", label: "—" }]), ...(i.options ?? []).map((o) => ({ value: o, label: o }))]} onChange={(v) => setValue(i.name, v)} />
-              : <Field key={i.name} label={label} value={valueOf(i.name)} disabled={busy} type={i.type === "url" ? "url" : "text"} mono={i.type === "path"} placeholder={i.type === "url" ? "https://…" : ""} onInput={(v) => setValue(i.name, v)} />;
+              ? <Select key={i.name} label={label} value={inputValue(i.name)} disabled={busy} options={[...(i.required ? [] : [{ value: "", label: "—" }]), ...(i.options ?? []).map((o) => ({ value: o, label: o }))]} onChange={(v) => setValue(i.name, v)} />
+              : <Field key={i.name} label={label} value={inputValue(i.name)} disabled={busy} type={i.type === "url" ? "url" : "text"} mono={i.type === "path"} placeholder={i.type === "url" ? "https://…" : ""} onInput={(v) => setValue(i.name, v)} />;
           })}
-        </div>
+        </fieldset>
       )}
       {recipe.steps.length > 0 && (
         <ol class="run-steps" aria-label="Steps">
@@ -275,7 +275,7 @@ function RecipeParts({ recipe, valueOf, setValue, stepOf, busy }: {
                 <div class="run-step-body">
                   <div class="run-step-top"><strong>{s.label ?? s.action}</strong><span class="run-kind">{actionWords(s.action)}{s.ask ? " · asks first" : ""}</span></div>
                   <span class={`run-state tone-${st.tone}`}>{st.text}</span>
-                  {out && <pre class="run-out" tabIndex={0} aria-label={`What step ${i + 1} gave`}>{out}</pre>}
+                  {out && <pre class="run-out" tabIndex={0}>{out}</pre>}
                 </div>
               </li>
             );
@@ -313,10 +313,10 @@ function NotebookParts({ cells, cellOf, busy }: { cells: { kind: "script" | "exa
             <span class="run-num" aria-hidden="true">{i + 1}</span>
             <div class="run-step-body">
               <div class="run-step-top"><strong>{c.kind === "example" ? "Example" : "Script"}</strong><span class="run-kind">{lines.length} {lines.length === 1 ? "line" : "lines"}</span></div>
-              <pre class="run-code" tabIndex={0} aria-label={`${c.kind === "example" ? "Example" : "Script"} ${i + 1}`}>{lines.slice(0, 6).join("\n")}{lines.length > 6 ? "\n…" : ""}</pre>
+              <pre class="run-code" tabIndex={0}>{lines.slice(0, 6).join("\n")}{lines.length > 6 ? "\n…" : ""}</pre>
               <span class={`run-state tone-${st.tone}`}>{st.text}</span>
-              {got?.status === "ok" && c.kind === "script" && got.value !== undefined && got.type !== "undefined" && <pre class="run-out" tabIndex={0} aria-label={`Result of ${i + 1}`}>{got.type ? `${got.type}: ` : ""}{got.value}</pre>}
-              {got?.printed && <pre class="run-out" tabIndex={0} aria-label={`Printed by ${i + 1}`}>{got.printed.join("\n")}</pre>}
+              {got?.status === "ok" && c.kind === "script" && got.value !== undefined && got.type !== "undefined" && <pre class="run-out run-value" tabIndex={0}>{got.type ? `${got.type}: ` : ""}{got.value}</pre>}
+              {got?.printed && <pre class="run-out" tabIndex={0}>{got.printed.join("\n")}</pre>}
               {got?.examples && (
                 <ul class="run-examples">
                   {got.examples.map((e) => <li key={e.name} class={e.status === "pass" ? "tone-ok" : "tone-danger"}><Icon name={e.status === "pass" ? "check" : "x"} size={11} /> {e.name}{e.error ? `: ${e.error}` : ""}</li>)}

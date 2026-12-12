@@ -62,7 +62,7 @@ describe("the run block", () => {
     expect(host.querySelector("section[aria-label='Recipe: run']")).toBeTruthy();
     expect(status()).toBe("Not run yet");
     expect(states()).toEqual(["Not run yet"]);
-    expect(host.querySelector('[role="group"][aria-label="Inputs"]')?.textContent).toContain("Activity from");
+    expect(host.querySelector('fieldset[aria-label="Inputs"]')?.textContent).toContain("Activity from");
     expect(button("Run")?.disabled).toBe(false);
     // nothing ran by itself
     expect(client.run).not.toHaveBeenCalled();
@@ -217,10 +217,10 @@ describe("the run block", () => {
     await click(button("Run"));
     expect(client.run.mock.calls[0]![1]).toEqual({ text: NOTEBOOK_STARTER, noteId: "n_1", runKey: expect.any(String) });
     expect(status()).toContain("Failed");
-    expect(host.querySelector('[aria-label="Result of 1"]')?.textContent).toBe("number: 16");
+    expect(host.querySelectorAll(".run-step")[0]?.querySelector(".run-value")?.textContent).toBe("number: 16");
     expect(host.querySelector(".run-examples")?.textContent).toContain("the sizes add up: 16 is not 15");
     // an example's own value (it defines checks, it gives nothing) is not shown as a result
-    expect(host.querySelector('[aria-label="Result of 2"]')).toBeNull();
+    expect(host.querySelectorAll(".run-step")[1]?.querySelector(".run-value")).toBeNull();
   });
 
   it("provider text is drawn as text, never as markup", async () => {
