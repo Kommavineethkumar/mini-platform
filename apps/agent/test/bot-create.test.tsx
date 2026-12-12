@@ -12,7 +12,7 @@ import type { CompleteRequest, ModelChunk } from "../src/core/types";
 import { ALL_BLUEPRINTS } from "../src/ui/bot";
 import { BotStudioModal } from "../src/ui/BotStudio";
 import { BotCreate, BotCreateSheet } from "../src/ui/bots/Create";
-import { BOT_TEMPLATES } from "../src/ui/bots/draft";
+import { BOT_TEMPLATES, templateSeed } from "../src/ui/bots/draft";
 import { BotWelcome } from "../src/ui/bots/Thread";
 import { Chat } from "../src/ui/Chat";
 import { useCtl } from "../src/ui/common";
@@ -244,6 +244,67 @@ describe("the create flow", () => {
     await click(button("Create bot"));
     await settle(60);
     expect(await c.store.getConversation(made[0])).toMatchObject({ title: "Hawk", botRole: reviewer.role, botMode: reviewer.mode, botPersona: reviewer.persona, botAllowedActions: reviewer.scopes });
+  });
+
+  it("gives the bot the face its template's row showed, and two bots from it stay two bots", async () => {
+    const { c, made } = await flow();
+    const hueOf = (el: Element | null | undefined) => (el as HTMLElement | null | undefined)?.style.getPropertyValue("--bot-h");
+    await click(one('[role="radio"][data-template="reviewer"]'));
+    const row = hueOf(one('[role="radio"][data-template="reviewer"] .mini-bot'));
+    expect(row).toBeTruthy();
+    expect(hueOf(preview()?.querySelector(".bot-welcome .mini-bot"))).toBe(row);
+    await step("Identity");
+    await click(button("Create bot"));
+    await settle(60);
+    const first = await c.store.getConversation(made[0] ?? "");
+    expect(first?.botIdentity?.look).toEqual({ seed: templateSeed("reviewer") });
+    if (!first) throw new Error("no bot");
+    await act(() => render(<BotWelcome s={c.state} conv={first} onSend={() => undefined} />, root));
+    expect(hueOf(one(".bot-welcome .mini-bot"))).toBe(row);
+    await act(() => render(null, root));
+    await flow(stub(), "reviewer").then(async (second) => {
+      await step("Identity");
+      await type("Bot name", "Second reviewer");
+      await click(button("Create bot"));
+      await settle(60);
+      const other = await second.c.store.getConversation(second.made[0] ?? "");
+      expect(other?.botIdentity?.look).toEqual({ seed: templateSeed("reviewer") });
+      expect(other?.id).toBeTruthy();
+      expect(other?.id).not.toBe(first.id);
+    });
+  });
+
+  it("keeps a face the person chose when the template changes, and blank keeps a random one", async () => {
+    const { c, made } = await flow();
+    const blank = preview()?.querySelector<HTMLElement>(".bot-welcome .mini-bot")?.style.getPropertyValue("--bot-h");
+    expect(blank).toBeTruthy();
+    await click(one('[role="radio"][data-template="reviewer"]'));
+    await step("Identity");
+    await type("Bot name", "Hawk");
+    await type("Avatar mark", "H");
+    await click(button("Shuffle"));
+    const chosen = preview()?.querySelector<HTMLElement>(".bot-welcome .mini-bot")?.getAttribute("style");
+    await step("Start");
+    await click(one('[role="radio"][data-template="morning"]'));
+    expect(preview()?.querySelector<HTMLElement>(".bot-welcome .mini-bot")?.getAttribute("style")).toBe(chosen);
+    await step("Identity");
+    await click(button("Create bot"));
+    await settle(60);
+    const look = (await c.store.getConversation(made[0] ?? ""))?.botIdentity?.look;
+    expect(look?.glyph).toBe("H");
+    expect(look?.seed).toBeTruthy();
+    expect(look?.seed?.startsWith("tpl:")).toBe(false);
+  });
+
+  it("draws a blank bot from a seed of its own, not the Blank row's", async () => {
+    const { c, made } = await flow();
+    await step("Identity");
+    await type("Bot name", "Scout");
+    await click(button("Create bot"));
+    await settle(60);
+    const seed = (await c.store.getConversation(made[0] ?? ""))?.botIdentity?.look?.seed;
+    expect(seed).toBeTruthy();
+    expect(seed).not.toBe(templateSeed(BOT_TEMPLATES[0]?.id ?? ""));
   });
 
   it("opens on the template it was asked for", async () => {

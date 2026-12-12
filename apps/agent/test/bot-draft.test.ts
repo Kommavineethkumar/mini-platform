@@ -5,7 +5,7 @@ import { BOT_ARCHETYPES } from "../src/core/bot-pack";
 import { BOT_LIMITS } from "../src/core/bot-limits";
 import { ALL_BLUEPRINTS } from "../src/ui/bot";
 import type { Conversation } from "../src/core/types";
-import { BLANK_TEMPLATE, BOT_TEMPLATES, DRAFT_BOT_ID, archetypeSpec, draftBot, draftCreate, draftProblem, editDraft, editIdentity, fillDraft, freeTitle, identityProblem, newDraft, pickTemplate, profileBot, profileDraft, profileSave, sameIdentity, templateById } from "../src/ui/bots/draft";
+import { BLANK_TEMPLATE, BOT_TEMPLATES, DRAFT_BOT_ID, archetypeSpec, draftBot, draftCreate, draftProblem, editDraft, editIdentity, fillDraft, freeTitle, identityProblem, newDraft, pickTemplate, profileBot, profileDraft, profileSave, sameIdentity, templateById, templateSeed } from "../src/ui/bots/draft";
 
 const fresh = () => newDraft("seed1");
 
@@ -52,7 +52,7 @@ describe("a draft", () => {
     expect(d).toMatchObject({ template: "reviewer", name: b?.name, role: b?.role, instructions: b?.instructions, mode: b?.mode, scopes: b?.scopes, persona: "skeptical" });
     expect(d.tagline).toBe(b?.identity?.tagline ?? "");
     expect(d.starters).toEqual(b?.identity?.starters ?? []);
-    expect(d.seed).toBe("seed1");
+    expect(d.seed).toBe(templateSeed("reviewer"));
   });
 
   it("keeps what the person typed when the template changes, and lets the rest follow", () => {
@@ -89,6 +89,49 @@ describe("a draft", () => {
     expect(out.draft.name).toBe("Scout");
     expect(out.kept).toEqual([]);
     expect(out.draft.edited).toEqual([]);
+  });
+});
+
+describe("a draft's face", () => {
+  it("is the template's own face, the one its row showed, until the person chooses one", () => {
+    const d = pickTemplate(fresh(), "reviewer");
+    expect(d.seed).toBe(templateSeed("reviewer"));
+    expect(d.hue).toBeUndefined();
+    expect(draftCreate(d).extras.identity?.look).toEqual({ seed: templateSeed("reviewer") });
+    expect(draftBot(d).botIdentity?.look).toEqual({ seed: templateSeed("reviewer") });
+    // another template follows; blank goes back to the draft's own random face
+    expect(pickTemplate(d, "morning").seed).toBe(templateSeed("morning"));
+    expect(pickTemplate(d, BLANK_TEMPLATE).seed).toBe("seed1");
+    expect(fresh().seed).toBe("seed1");
+  });
+
+  it("follows an archetype template too", () => {
+    const id = BOT_TEMPLATES.find((t) => t.kind === "archetype")?.id ?? "";
+    const d = editDraft(pickTemplate(fresh(), id), { name: "Morning" });
+    expect(archetypeSpec(d)?.identity?.look).toEqual({ seed: templateSeed(id) });
+  });
+
+  it("is the person's once they shuffle it, colour it, mark it or give it a picture, whatever template comes next", () => {
+    const base = pickTemplate(fresh(), "reviewer");
+    const shuffled = pickTemplate(editDraft(base, { seed: "mine", hue: undefined }), "morning");
+    expect(shuffled.seed).toBe("mine");
+    const hued = pickTemplate(editDraft(base, { hue: 12 }), "morning");
+    expect(hued).toMatchObject({ seed: templateSeed("reviewer"), hue: 12 });
+    expect(draftCreate(hued).extras.identity?.look).toEqual({ seed: templateSeed("reviewer"), hue: 12 });
+    const marked = pickTemplate(pickTemplate(editDraft(base, { glyph: "H" }), "morning"), BLANK_TEMPLATE);
+    expect(marked).toMatchObject({ seed: templateSeed("reviewer"), glyph: "H" });
+    const pictured = pickTemplate(editDraft(base, { picture: true }), "morning");
+    expect(pictured.seed).toBe(templateSeed("reviewer"));
+    // setting the face to what it already is chooses nothing
+    expect(pickTemplate(editDraft(base, { glyph: "" }), "morning").seed).toBe(templateSeed("morning"));
+    // a blank draft the person shuffled keeps its face on a template too
+    expect(pickTemplate(editDraft(fresh(), { seed: "mine" }), "reviewer").seed).toBe("mine");
+  });
+
+  it("keeps nothing but the look itself on the bot", () => {
+    const x = draftCreate(editDraft(pickTemplate(fresh(), "reviewer"), { hue: 3 }));
+    expect(Object.keys(x.extras.identity?.look ?? {}).sort()).toEqual(["hue", "seed"]);
+    expect(JSON.stringify(x)).not.toMatch(/ownSeed|lookSet/);
   });
 });
 
@@ -137,7 +180,7 @@ describe("draftCreate", () => {
     expect(out.name).toBe("Hawk");
     expect(out.role).toBe("Code reviewer");
     expect(out.extras).toMatchObject({ mode: "read", model: "m1", fallbackModel: "m2", scopes: ["files.*", "editor.*"], persona: "skeptical" });
-    expect(out.extras.identity).toMatchObject({ greeting: "Hi.", look: { seed: "seed1" } });
+    expect(out.extras.identity).toMatchObject({ greeting: "Hi.", look: { seed: templateSeed("reviewer") } });
     // the picture is written after the bot exists, never claimed before
     expect(out.extras.identity?.look?.picture).toBeUndefined();
   });
@@ -159,7 +202,7 @@ describe("archetypeSpec", () => {
     const base = BOT_ARCHETYPES.find((a) => a.slug === "morning-briefing");
     expect(spec?.title).toBe("Dawn");
     expect(spec?.identity?.tagline).toBe("Up early");
-    expect(spec?.identity?.look).toEqual({ seed: "seed1" });
+    expect(spec?.identity?.look).toEqual({ seed: templateSeed("archetype:morning-briefing") });
     expect(spec?.triggers).toEqual(base?.triggers);
     expect(spec?.testCases).toEqual(base?.testCases);
     expect(spec?.instructions).toBe(base?.instructions);

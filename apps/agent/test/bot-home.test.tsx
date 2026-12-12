@@ -133,8 +133,12 @@ describe("the Bots page with no bot yet", () => {
     await click(bots());
     const pick = TEMPLATES[1];
     if (!pick) throw new Error("no template");
+    const row = one(`.bots-template[data-template="${pick.id}"] .mini-bot`)?.style.getPropertyValue("--bot-h");
     await click(one(`.bots-template[data-template="${pick.id}"]`));
     expect(sheet("New bot")?.querySelector('[role="radio"][aria-checked="true"]')?.getAttribute("data-template")).toBe(pick.id);
+    // the bot it makes wears the face its row showed
+    expect(row).toBeTruthy();
+    expect(sheet("New bot")?.querySelector<HTMLElement>('[aria-label="Preview"] .bot-welcome .mini-bot')?.style.getPropertyValue("--bot-h")).toBe(row);
   });
 
   it("shows the bot that was just made in its own chat, and lists it on the page afterwards", async () => {
