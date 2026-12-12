@@ -45,6 +45,18 @@ describe("validNote", () => {
 describe("threads", () => {
   const entries = (list: [string, Note][]) => list.map(([id, value]) => ({ id, value }));
 
+  it("keeps synced replies in confirmed order even when teammates' clocks disagree", () => {
+    const rows = [
+      { id: T1, value: newThread(X, ann, "Review", 1), seq: 1 },
+      { id: "r:firstreply", value: newReply(T1, bo, "First reply", 500), seq: 2 },
+      { id: "r:secondreply", value: newReply(T1, ann, "Reply to the first", 100), seq: 3 },
+      { id: "r:localreply", value: newReply(T1, bo, "Still sending", 10), seq: 3.5, pending: true },
+    ];
+    const read = (entries: typeof rows) => threads(entries, () => true)[0]?.replies.map(r => r.value.text);
+    expect(read(rows)).toEqual(["First reply", "Reply to the first", "Still sending"]);
+    expect(read([...rows].reverse())).toEqual(read(rows));
+  });
+
   it("groups replies under their thread, oldest first, and drops a reply with no thread", () => {
     const views = threads(entries([
       ["r:r2r2r2r2r2r2", newReply(T1, ann, "second", 30)],
