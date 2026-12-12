@@ -356,13 +356,13 @@ export function virtualSpecs(o: VirtualSpecOptions): ToolSpec[] {
   if (o.handoff) {
     specs.push({
       name: HANDOFF_TOOL,
-      description: "Hand a task to one of the person's bots and get its answer. The bot works with its own instructions and never with more permission than you have. Give it the context it needs: it does not see this conversation.",
+      description: "Hand a task to one of the person's bots and get its answer. The bot works with its own instructions and never with more permission than you have. It cannot see this chat. Share only the details needed for the task and respect the person's sharing limits in both fields.",
       inputSchema: {
         type: "object",
         properties: {
           botId: { type: "string", minLength: 1 },
           task: { type: "string", minLength: 1, maxLength: 8000 },
-          contextSummary: { type: "string", maxLength: 4000, description: "What the bot needs to know from this conversation." },
+          contextSummary: { type: "string", maxLength: 4000, description: "Optional background required to complete the task. Omit if the task is self-contained or the person limited what to share." },
         },
         required: ["botId", "task"],
       },
