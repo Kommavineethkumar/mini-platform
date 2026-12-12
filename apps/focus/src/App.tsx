@@ -99,6 +99,7 @@ export function App() {
   const refreshPresets = useRef<() => void>(() => {});
   const savePresetFlight = useRef<number>();
   const presetNameInput = useRef<HTMLInputElement>(null);
+  const composingPresetAt = useRef<number>();
   const presetMinutesInput = useRef<HTMLInputElement>(null);
   const presetChoiceRevision = useRef(0);
   const [savingPresetAt, setSavingPresetAt] = useState<number>();
@@ -177,7 +178,7 @@ export function App() {
   }
   async function savePreset() {
     const version = generation.current;
-    if (presetStatus !== "loaded" || savePresetFlight.current === version ||
+    if (presetStatus !== "loaded" || savePresetFlight.current === version || composingPresetAt.current === version ||
         draftWorkspace !== workspace.current || draftWorkspace !== mini.context?.workspace) return;
     const submittedName = presetNameInput.current?.value ?? presetTitle;
     const submittedMinutes = presetMinutesInput.current?.value ?? presetMinutes;
@@ -423,7 +424,17 @@ export function App() {
       <details class="custom">
         <summary><Icon name="plus" size={12} />Custom preset</summary>
         <div class="custom-row">
-          <label>Name<input ref={presetNameInput} value={presetTitle} readOnly={savingPreset} onInput={e => updateDraft({ presetTitle: e.currentTarget.value })} placeholder="e.g. Writing" /></label>
+          <label>Name<input ref={presetNameInput} value={presetTitle} readOnly={savingPreset}
+            onInput={e => updateDraft({ presetTitle: e.currentTarget.value })}
+            onCompositionStart={() => {
+              if (draftWorkspace === workspace.current && draftWorkspace === mini.context?.workspace) composingPresetAt.current = generation.current;
+            }}
+            onCompositionEnd={e => {
+              if (draftWorkspace !== workspace.current || draftWorkspace !== mini.context?.workspace) return;
+              composingPresetAt.current = undefined;
+              updateDraft({ presetTitle: e.currentTarget.value });
+            }}
+            placeholder="e.g. Writing" /></label>
           <label class="mins">Minutes<input ref={presetMinutesInput} type="number" min="15" max="180" value={presetMinutes} readOnly={savingPreset} onInput={e => updateDraft({ presetMinutes: e.currentTarget.value })} /></label>
           <button type="button" class="sec-btn" disabled={savingPreset || presetStatus !== "loaded"} onClick={() => void savePreset()}>{savingPreset ? "Saving preset…" : "Save"}</button>
         </div>
