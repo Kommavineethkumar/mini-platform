@@ -676,10 +676,54 @@ export function BackgroundTasks({ c, run }: { c: Pick<Controller, "refreshBackgr
   </div>)}</section>;
 }
 
-/** The section tabs. A row that is wider than the panel scrolls; the open tab is kept in view so it never sits cut off at the edge. */
+/** Where a scrolled tab row is cut, in px in from each edge of its box: `*Cut` is where the first tab cut by that edge
+ *  begins (0 when no tab crosses it), `*Full` where the last whole tab before it ends. The row is drawn up to `*Full`
+ *  and not at all past `*Cut` (agent.css, .ag-insp-tabs), so every tab it shows is whole: no stub of a cut label. */
+export function tabRowCuts(scrollLeft: number, width: number, tabs: readonly { left: number; width: number }[]): { startCut: number; startFull: number; endCut: number; endFull: number } {
+  const start = scrollLeft, end = scrollLeft + width;
+  let endCut = 0, endFull = 0, startCut = 0, startFull = 0;
+  const after = tabs.findIndex((t) => t.left + t.width > end + 0.5);
+  if (after >= 0) {
+    const t = tabs[after]!, prev = tabs[after - 1];
+    endCut = Math.max(0, end - t.left);
+    endFull = Math.max(endCut, end - (prev ? prev.left + prev.width : start));
+  }
+  let before = -1;
+  tabs.forEach((t, i) => { if (t.left < start - 0.5) before = i; });
+  if (before >= 0) {
+    const t = tabs[before]!, next = tabs[before + 1];
+    startCut = Math.max(0, t.left + t.width - start);
+    startFull = Math.max(startCut, (next ? next.left : end) - start);
+  }
+  return { startCut, startFull, endCut, endFull };
+}
+
+/** The section tabs. A row that is wider than the panel scrolls; the open tab is kept in view so it never sits cut off
+ *  at the edge, and a tab the edge cuts is not drawn (its stub read as a cut word: "File", "F"). */
 function InspectorTabs({ tabs, tab, onChange }: { tabs: { value: InspectorTab; label: ComponentChildren }[]; tab: InspectorTab; onChange: (t: InspectorTab) => void }) {
   const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => { ref.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView?.({ inline: "nearest", block: "nearest" }); }, [tab]);
+  const measure = () => {
+    const list = ref.current?.querySelector<HTMLElement>(".mini-tabs");
+    if (!list) return;
+    const boxes = Array.from(list.querySelectorAll<HTMLElement>(':scope > [role="tab"]'), (b) => ({ left: b.offsetLeft, width: b.offsetWidth }));
+    const cuts = tabRowCuts(list.scrollLeft, list.clientWidth, boxes);
+    list.style.setProperty("--ag-tabs-start-cut", `${cuts.startCut}px`);
+    list.style.setProperty("--ag-tabs-start-full", `${cuts.startFull}px`);
+    list.style.setProperty("--ag-tabs-end-cut", `${cuts.endCut}px`);
+    list.style.setProperty("--ag-tabs-end-full", `${cuts.endFull}px`);
+  };
+  useEffect(() => { ref.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView?.({ inline: "nearest", block: "nearest" }); measure(); }, [tab]);
+  // Labels change (the Agents count, its dot), so the cut is measured again on every render, on scroll and on resize.
+  useLayoutEffect(measure);
+  useEffect(() => {
+    const list = ref.current?.querySelector<HTMLElement>(".mini-tabs");
+    if (!list) return;
+    list.addEventListener("scroll", measure, { passive: true });
+    const ro = typeof ResizeObserver === "function" ? new ResizeObserver(measure) : undefined;
+    ro?.observe(list);
+    for (const b of list.querySelectorAll<HTMLElement>(':scope > [role="tab"]')) ro?.observe(b);
+    return () => { list.removeEventListener("scroll", measure); ro?.disconnect(); };
+  }, [tabs.length]);
   return (
     <div ref={ref} class="ag-insp-tabs" style={{ flex: 1, minWidth: 0, overflowX: "auto" }}>
       <Tabs label="Inspector sections" items={tabs} value={tab} onChange={onChange} />

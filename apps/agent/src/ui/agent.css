@@ -668,15 +668,17 @@ button.bot-working-open:hover { background: var(--wash); }
 .ag-status-dot.unread { background: var(--agent); }
 .ag-insp-tabs { scrollbar-width: none; }
 .ag-insp-tabs::-webkit-scrollbar { display: none; }
-.ag-insp-tabs .mini-tabs { gap: var(--sp-3); --ag-tabs-fade: var(--sp-12); --ag-tabs-gone: var(--sp-6); scroll-padding-inline: var(--ag-tabs-fade); }
-/* More tabs than the column holds: the row scrolls (the open tab is kept in view, clear of the fade), and the cut edge
-   fades over a tab's width, so a label at the edge reads as "more this way", not as a word cut short. The fade is
-   clear in its outer half (--ag-tabs-gone): the stub of a tab cut a few letters in ("Tim") sits there and is not
-   drawn at all, while the tab before it fades out across the inner half. (These rules do reach the kit's strip: the
-   tablist is .mini-tabs inside .ag-insp-tabs, Inspector.tsx; the stub showed through the old ramp's faint tail.) */
-.ag-insp-tabs .mini-tabs[data-more-x="end"] { -webkit-mask-image: linear-gradient(to right, black calc(100% - var(--ag-tabs-fade)), transparent calc(100% - var(--ag-tabs-gone))); mask-image: linear-gradient(to right, black calc(100% - var(--ag-tabs-fade)), transparent calc(100% - var(--ag-tabs-gone))); }
-.ag-insp-tabs .mini-tabs[data-more-x="start"] { -webkit-mask-image: linear-gradient(to left, black calc(100% - var(--ag-tabs-fade)), transparent calc(100% - var(--ag-tabs-gone))); mask-image: linear-gradient(to left, black calc(100% - var(--ag-tabs-fade)), transparent calc(100% - var(--ag-tabs-gone))); }
-.ag-insp-tabs .mini-tabs[data-more-x="both"] { -webkit-mask-image: linear-gradient(to right, transparent var(--ag-tabs-gone), black var(--ag-tabs-fade), black calc(100% - var(--ag-tabs-fade)), transparent calc(100% - var(--ag-tabs-gone))); mask-image: linear-gradient(to right, transparent var(--ag-tabs-gone), black var(--ag-tabs-fade), black calc(100% - var(--ag-tabs-fade)), transparent calc(100% - var(--ag-tabs-gone))); }
+.ag-insp-tabs .mini-tabs { gap: var(--sp-25); scroll-padding-inline: var(--sp-8); }
+/* More tabs than the column holds: the row scrolls (the open tab is kept in view) and a tab the edge cuts is not drawn,
+   so every label shown is whole. InspectorTabs (Inspector.tsx) measures, in from each edge, where the last whole tab
+   ends (--ag-tabs-*-full) and where the cut one begins (--ag-tabs-*-cut); the mask is opaque up to the first and clear
+   from the second, a short ramp over the gap between them. The old ramp over a tab's width left "Files" a faded stub
+   ("File", or "F" beside the Agents tab's dot). Only an edge with something past it is masked (the kit's data-more-x);
+   before the first measure the ramp is the old fixed one. At the 320px column (Run through Files with "Agents · 1"
+   and its dot, about 260px of the 269px row at this gap) the five tabs show whole. */
+.ag-insp-tabs .mini-tabs[data-more-x="end"] { -webkit-mask-image: linear-gradient(to right, black calc(100% - var(--ag-tabs-end-full, var(--sp-12))), transparent calc(100% - var(--ag-tabs-end-cut, var(--sp-6)))); mask-image: linear-gradient(to right, black calc(100% - var(--ag-tabs-end-full, var(--sp-12))), transparent calc(100% - var(--ag-tabs-end-cut, var(--sp-6)))); }
+.ag-insp-tabs .mini-tabs[data-more-x="start"] { -webkit-mask-image: linear-gradient(to left, black calc(100% - var(--ag-tabs-start-full, var(--sp-12))), transparent calc(100% - var(--ag-tabs-start-cut, var(--sp-6)))); mask-image: linear-gradient(to left, black calc(100% - var(--ag-tabs-start-full, var(--sp-12))), transparent calc(100% - var(--ag-tabs-start-cut, var(--sp-6)))); }
+.ag-insp-tabs .mini-tabs[data-more-x="both"] { -webkit-mask-image: linear-gradient(to right, transparent var(--ag-tabs-start-cut, var(--sp-6)), black var(--ag-tabs-start-full, var(--sp-12)), black calc(100% - var(--ag-tabs-end-full, var(--sp-12))), transparent calc(100% - var(--ag-tabs-end-cut, var(--sp-6)))); mask-image: linear-gradient(to right, transparent var(--ag-tabs-start-cut, var(--sp-6)), black var(--ag-tabs-start-full, var(--sp-12)), black calc(100% - var(--ag-tabs-end-full, var(--sp-12))), transparent calc(100% - var(--ag-tabs-end-cut, var(--sp-6)))); }
 :root[data-contrast="more"] .ag-insp-tabs .mini-tabs[data-more-x] { -webkit-mask-image: none; mask-image: none; }
 @media (forced-colors: active) { .ag-insp-tabs .mini-tabs[data-more-x] { -webkit-mask-image: none; mask-image: none; } }
 .ag-fork-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -108,10 +108,28 @@ describe("create flow styling", () => {
 
 describe("inspector", () => {
   it("fits the five section tabs in the 320px panel and keeps the open tab in view when the row scrolls (Context was cut to 'Conte')", () => {
-    expect(rule(".ag-insp-tabs .mini-tabs")).toContain("gap: var(--sp-3)");
+    // Run, "Agents · 1" with its dot, Plan, Changes and Files come to about 258px at this gap; the row is 269px.
+    expect(rule(".ag-insp-tabs .mini-tabs")).toContain("gap: var(--sp-25)");
     const src = readFileSync("src/ui/Inspector.tsx", "utf8");
     expect(src).toContain("function InspectorTabs");
     expect(src).toContain("scrollIntoView");
+  });
+
+  it("draws no stub of a tab the row's edge cuts (Files read as a faded 'File', or 'F' beside the Agents dot)", async () => {
+    // The mask is opaque to the last whole tab and clear from where the cut one begins, measured per edge.
+    expect(rule('.ag-insp-tabs .mini-tabs[data-more-x="end"]')).toContain("linear-gradient(to right, black calc(100% - var(--ag-tabs-end-full, var(--sp-12))), transparent calc(100% - var(--ag-tabs-end-cut, var(--sp-6))))");
+    expect(rule('.ag-insp-tabs .mini-tabs[data-more-x="start"]')).toContain("var(--ag-tabs-start-full, var(--sp-12))");
+    expect(rule('.ag-insp-tabs .mini-tabs[data-more-x="both"]')).toContain("transparent calc(100% - var(--ag-tabs-end-cut, var(--sp-6)))");
+    const { tabRowCuts } = await import("../src/ui/Inspector");
+    // Five tabs, gap 10: the 269px row shows them all whole; the sixth starts past the edge, so nothing is cut.
+    const row = [[0, 25], [35, 77], [122, 28], [160, 56], [226, 32], [268, 60], [338, 54]].map(([left, width]) => ({ left: left!, width: width! }));
+    expect(tabRowCuts(0, 269, row)).toEqual({ startCut: 0, startFull: 0, endCut: 1, endFull: 11 });
+    // Narrower: the edge cuts Files 20px in, so it is not drawn at all (clear from its start); Changes ends whole.
+    expect(tabRowCuts(0, 246, row)).toEqual({ startCut: 0, startFull: 0, endCut: 20, endFull: 30 });
+    // Scrolled to the end: Changes is cut by the start edge and hidden; Files is the first one drawn.
+    expect(tabRowCuts(200, 192, row)).toEqual({ startCut: 16, startFull: 26, endCut: 0, endFull: 0 });
+    // Everything fits: no cut at either edge.
+    expect(tabRowCuts(0, 400, row)).toEqual({ startCut: 0, startFull: 0, endCut: 0, endFull: 0 });
   });
 });
 describe("step rows", () => {
