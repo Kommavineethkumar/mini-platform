@@ -67,3 +67,17 @@ it.skipIf(!process.env.MINI_P196_URL)("creates one workspace on the disposable P
   await vi.waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
   expect(submit).toHaveBeenCalledExactlyOnceWith({ name:"Design team", slug:"design-team" });
 });
+
+it("uses the latest workspace name and short name before repaint", async () => {
+  const submit = vi.fn(async () => false);
+  const { name } = await mount(submit);
+  const slug = root.querySelectorAll<HTMLInputElement>("input")[1]!;
+  await act(() => {
+    slug.value = "MY-LINK";
+    slug.dispatchEvent(new Event("input", { bubbles: true }));
+    name.value = "Research team";
+    name.dispatchEvent(new Event("input", { bubbles: true }));
+    name.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  });
+  expect(submit).toHaveBeenCalledExactlyOnceWith({ name: "Research team", slug: "my-link" });
+});
