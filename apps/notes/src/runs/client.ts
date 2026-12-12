@@ -72,7 +72,8 @@ export function failureOf(kind: RunKind, e: unknown): { reason: RunFailure; mess
       return { reason: "refused", message: strip(message) || `${engine} said no.` };
     case "capability_not_granted":
     case "capability_not_declared": return { reason: "not_allowed", message: `Notes may not run ${engine} yet. Update Notes and allow what it asks for.` };
-    case "denied_by_rule": return { reason: "refused", message: strip(message) || "A rule blocks running this." };
+    // The host names the action id ("A rule blocks recipes.note.run.v1."): say it in the person's words instead
+    case "denied_by_rule": return { reason: "refused", message: "One of your rules blocks this, so nothing ran. You can change it in Settings, under Trust." };
     case "request_denied": return { reason: "denied", message: "You said no, so nothing ran." };
     case "request_expired": return { reason: "denied", message: "Nobody answered the request in time, so nothing ran." };
     case "timeout": return { reason: "timeout", message: "That took too long. It may still be running; its result shows under Recent runs when it ends." };
@@ -89,7 +90,7 @@ export function scheduleFailureOf(e: unknown): { reason: RunFailure; message: st
   const message = isObj(e) && typeof e.message === "string" ? e.message : "";
   // Recipes is here, but this Mini cannot run routines
   if (f.reason === "absent" && /routines/i.test(message)) return { reason: "error", message: strip(message) };
-  if (f.reason === "denied") return { ...f, message: f.message.replace("nothing ran", "nothing was scheduled") };
+  if (f.reason === "denied" || f.reason === "refused") return { ...f, message: f.message.replace("nothing ran", "nothing was scheduled") };
   return f;
 }
 

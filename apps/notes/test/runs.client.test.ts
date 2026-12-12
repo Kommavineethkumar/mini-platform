@@ -35,6 +35,8 @@ describe("failureOf", () => {
     expect(failureOf("notebook", { code: "forbidden", message: "no", detail: { reason: "action_not_declared" } }).reason).toBe("not_allowed");
     expect(failureOf("recipe", { code: "forbidden", message: "Error: Only you can run a recipe note, from Notes." })).toEqual({ reason: "refused", message: "Only you can run a recipe note, from Notes." });
     expect(failureOf("recipe", { code: "denied_by_rule", message: "" }).reason).toBe("refused");
+    expect(failureOf("recipe", { code: "denied_by_rule", message: "A rule blocks recipes.note.run.v1." }).message).toBe("One of your rules blocks this, so nothing ran. You can change it in Settings, under Trust.");
+    expect(scheduleFailureOf({ code: "denied_by_rule", message: "A rule blocks recipes.note.schedule.v1." }).message).toBe("One of your rules blocks this, so nothing was scheduled. You can change it in Settings, under Trust.");
     expect(failureOf("recipe", { code: "request_denied" })).toEqual({ reason: "denied", message: "You said no, so nothing ran." });
     expect(failureOf("recipe", { code: "request_expired" }).reason).toBe("denied");
     expect(failureOf("recipe", { code: "timeout" }).reason).toBe("timeout");

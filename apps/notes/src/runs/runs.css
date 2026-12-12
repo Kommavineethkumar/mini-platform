@@ -1,6 +1,8 @@
 /* The run block of a note that runs (RunBlock.tsx): above the note's text, scrolling on its own so the text keeps room. */
 .notes .run-block { flex: none; max-height: 52%; overflow: auto; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-25, 10px) var(--sp-35, 14px); border-bottom: 1px solid var(--hair); background: var(--ground); font-size: var(--fs-body); }
 .notes .run-block.closed { gap: var(--sp-1); }
+/* The block scrolls as one: its parts keep their height, or a long status line or the steps would be squeezed under the next part. */
+.notes .run-block > *, .notes .run-body > * { flex-shrink: 0; }
 .notes .run-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 .notes .run-sub { flex: 1 1 180px; min-width: 0; color: var(--muted); font-size: var(--fs-sm); }
 .notes .run-actions { display: flex; align-items: center; gap: var(--sp-1); margin-left: auto; }

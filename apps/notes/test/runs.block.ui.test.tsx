@@ -101,7 +101,7 @@ describe("the run block", () => {
     expect(input.runKey).toMatch(/^[a-z0-9]{16}$/);
     expect(status()).toContain("Running in Recipes");
     expect(button("Stop")).toBeTruthy();
-    expect(states()).toEqual(["Running…"]);
+    expect(states()).toEqual(["In this run"]);
     await act(async () => { h.finish({ ok: true, run: done({ steps: [{ action: "recipes.activity.v1", status: "ok", output: "3 notes changed" }] }) }); });
     await tick();
     expect(status()).toContain("Finished");
@@ -173,7 +173,7 @@ describe("the run block", () => {
   });
 
   it("Notes not allowed, or a rule refusing: the words say which", async () => {
-    for (const [reason, message] of [["not_allowed", "Notes may not run Recipes yet. Update Notes and allow what it asks for."], ["refused", "A rule blocks running this."]] as const) {
+    for (const [reason, message] of [["not_allowed", "Notes may not run Recipes yet. Update Notes and allow what it asks for."], ["refused", "One of your rules blocks this, so nothing ran. You can change it in Settings, under Trust."]] as const) {
       const client = fake({ run: async () => ({ ok: false, reason, message }) });
       await mount({ client });
       await click(button("Run"));

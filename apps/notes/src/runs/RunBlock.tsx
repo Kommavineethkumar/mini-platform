@@ -338,7 +338,8 @@ function RecipeParts({ recipe, inputValue, setValue, stepOf, busy }: {
       {recipe.steps.length > 0 && (
         <ol class="run-steps" aria-label="Steps">
           {recipe.steps.map((s, i) => {
-            const st = busy ? { text: "Running…", tone: "muted" as const } : stepState(stepOf(i, s.action));
+            // The engine answers once, at the end: which step is going is not known here, so no step claims to be running
+            const st = busy ? { text: "In this run", tone: "muted" as const } : stepState(stepOf(i, s.action));
             const got = busy ? undefined : stepOf(i, s.action);
             return (
               <li key={`${i}-${s.action}`} class={`run-step tone-${st.tone}`}>
@@ -377,7 +378,7 @@ function NotebookParts({ cells, cellOf, busy }: { cells: { kind: "script" | "exa
     <ol class="run-steps" aria-label="Scripts">
       {cells.map((c, i) => {
         const got = busy ? undefined : cellOf(i, c.kind);
-        const st = busy ? { text: "Running…", tone: "muted" as const } : cellState(got);
+        const st = busy ? { text: "In this run", tone: "muted" as const } : cellState(got);
         const lines = c.source.split("\n");
         return (
           <li key={`${i}-${c.kind}`} class={`run-step tone-${st.tone}`}>

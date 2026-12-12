@@ -46,7 +46,7 @@ export function StepOutput({ view, label }: { view: StepOutputView; label: strin
       {view.kind === "raw" && <Clip text={view.raw} mono label={label} />}
       {view.kind === "fields" && (
         <dl class="run-fields">
-          {view.fields.map((f, i) => <div key={i} class="run-field"><dt>{f.name}</dt><dd>{f.value}</dd></div>)}
+          {view.fields.map((f, i) => <div key={i} class="run-field"><dt>{f.name}</dt><dd>{fieldValue(f.name, f.value)}</dd></div>)}
         </dl>
       )}
       {view.kind === "records" && (
@@ -55,7 +55,7 @@ export function StepOutput({ view, label }: { view: StepOutputView; label: strin
             {(more ? view.items : view.items.slice(0, SHOW_RECORDS)).map((r, i) => (
               <li key={i}>
                 <span class="run-rec-title">{r.title}</span>
-                {r.fields.length > 0 && <span class="run-rec-fields">{r.fields.map((f) => `${f.name}: ${f.value}`).join(" · ")}</span>}
+                {r.fields.length > 0 && <span class="run-rec-fields">{r.fields.map((f) => `${f.name}: ${fieldValue(f.name, f.value)}`).join(" · ")}</span>}
               </li>
             ))}
           </ul>
@@ -75,6 +75,13 @@ export function StepOutput({ view, label }: { view: StepOutputView; label: strin
       )}
     </div>
   );
+}
+
+/** A time field ("created at", "updatedAt") holding epoch milliseconds, as a date and time; any other value as it is. */
+export function fieldValue(name: string, value: string): string {
+  if (!/(^|\s|_)at$|[a-z]At$/.test(name) || !/^\d{12,13}$/.test(value)) return value;
+  const at = new Date(Number(value));
+  return Number.isNaN(at.getTime()) ? value : at.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 }
 
 /** "3 notes", "1 item", "60 results". */
