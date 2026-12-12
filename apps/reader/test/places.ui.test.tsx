@@ -434,3 +434,28 @@ it("lights the words selected as the spot was kept on going back, only with Grav
   await command("action", { id: "papers/paper.pdf", action: "place" });
   expect(stub.light).not.toHaveBeenCalled();
 }, 30_000);
+
+it("tells the shell how far through a pinned PDF its spot is, only with Gravity on, and never the page or the words", async () => {
+  type Spots = { type?: string; marks?: { row: string; place: string | null; at: number }[] };
+  const posted = vi.spyOn(window, "postMessage");
+  const spots = () => posted.mock.calls.map((c) => c[0] as Spots).filter((m) => m?.type === "gravity.spots").map((m) => m.marks);
+  try {
+    await open("papers/paper.pdf");
+    stub.at = { page: 3, y: 0.5 };
+    await press("Pin to the sidebar");
+    expect(spots()).toEqual([]); // the lab is off: nothing is said
+
+    // On (the shell's word): page 3 of 5, halfway down it, is halfway through the PDF.
+    await act(async () => { gravityLab.set(true); });
+    expect(spots()).toEqual([[{ row: "papers/paper.pdf", place: null, at: 0.5 }]]);
+    stub.at = { page: 5, y: 0 };
+    await press("Remember this spot");
+    expect(spots().at(-1)).toEqual([{ row: "papers/paper.pdf", place: null, at: 0.8 }]);
+    expect(JSON.stringify(spots())).not.toMatch(/Durable|"page"|zoom/);
+
+    // Off again: the shell is told once that there is nothing.
+    await act(async () => { gravityLab.set(false); });
+    expect(spots().at(-1)).toEqual([]);
+    expect(spots()).toHaveLength(3);
+  } finally { posted.mockRestore(); }
+}, 30_000);

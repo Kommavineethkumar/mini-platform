@@ -28,8 +28,9 @@
 //
 // The Browser posts `gravity.spots`: for each place it keeps on a pinned tab, roughly how far down its page the spot is (a
 // share in twentieths, never the page's words or offsets; state/gravitySpotsMsg.ts), so the Places section can draw a small page
-// with the spot marked (state/gravitySpots.ts). Read only from the Browser while the lab is on; its newest word replaces the
-// last, and turning the lab off forgets it.
+// with the spot marked (state/gravitySpots.ts). The Editor and the Reader post the same for their pinned files and PDFs
+// (apps/editor/src/placeMarks.ts, apps/reader/src/placeMarks.ts). Read only from those three apps while the lab is on; each
+// app's newest word replaces its own last, and turning the lab off forgets it all.
 import { effect } from "@preact/signals";
 import { labGravity } from "../state/labSignals";
 import { clearFrontNotes, noteFront } from "../state/gravityFront";
@@ -38,7 +39,7 @@ import { clearSoonEvents, scheduleSoon } from "../state/gravitySoon";
 import { SOON_SCHEDULE_APP } from "../state/gravitySoonMsg";
 import { clearPlacePanes, placeShown } from "../state/gravityPlacePane";
 import { PLACE_PANE_APPS } from "../state/gravityPlacePaneMsg";
-import { clearPlaceMarks, setPlaceMarks } from "../state/gravitySpots";
+import { clearPlaceMarks, setPlaceMarks, SPOTS_APPS } from "../state/gravitySpots";
 import { broadcast, onFrameReady, post, tapFrameMessages } from "./bridge";
 
 /** The Browser app (its manifest id). */
@@ -92,6 +93,6 @@ export function wireGravityBrowser(): void {
     }
     else if (msg.type === "gravity.soon" && ctx.appId === SOON_SCHEDULE_APP) scheduleSoon(ctx.itemId, msg.events);
     else if (msg.type === "gravity.place" && PLACE_PANE_APPS.includes(ctx.appId)) placeShown(ctx.itemId, ctx.appId, msg.row);
-    else if (msg.type === "gravity.spots" && ctx.appId === BROWSER_APP) setPlaceMarks(msg.marks);
+    else if (msg.type === "gravity.spots" && SPOTS_APPS.includes(ctx.appId)) setPlaceMarks(msg.marks, ctx.appId);
   });
 }

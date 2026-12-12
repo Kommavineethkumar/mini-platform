@@ -113,7 +113,7 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked }: MessageMenuP
     <>
       <IconButton icon="more" size={13} label={label} haspopup="menu" expanded={!!open} onClick={(e) => { const a = e.currentTarget as HTMLElement; setOpen(open ? null : { anchor: a, kind: "menu" }); }} />
       {open && createPortal(
-        <div ref={ref} class={`rowmenu ag-msg-menu${open.kind === "fork" ? " wide" : ""}`} {...(open.kind === "menu" ? { role: "menu", "aria-label": label } : { role: "dialog", "aria-label": "Fork from here" })}>
+        <div ref={ref} class={`rowmenu ag-msg-menu${open.kind === "fork" ? " wide" : ""}`} data-seam-item={open.kind === "menu" ? itemId : undefined} {...(open.kind === "menu" ? { role: "menu", "aria-label": label } : { role: "dialog", "aria-label": "Fork from here" })}>
           {open.kind === "menu" ? (
             <>
               {text && <button type="button" role="menuitem" class="mrow" onClick={() => void copy()}><span class="l"><Icon name="copy" size={13} />Copy</span></button>}

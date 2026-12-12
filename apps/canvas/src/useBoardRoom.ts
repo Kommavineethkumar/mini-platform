@@ -101,6 +101,9 @@ export function useBoardRoom(host: BoardRoomHost): BoardRoomApi {
     let opened: { key: string; person?: string; role: string } | undefined;
     let failedOpen = false;
     const open = async () => {
+      // Nothing is open while this runs (the old room is retired at once below), so a scope change heard
+      // before it finishes must open again: it may name the scope the old room had, which no longer says anything.
+      opened = undefined;
       failedOpen = false;
       setCanRetry(false);
       const gen = ++openGen.current;

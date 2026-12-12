@@ -203,6 +203,9 @@ button.omni-ind:hover { color: var(--ink); background: var(--hover); }
 .ask-cell .ask-frame, .ask-cell .ask-from { margin-top: 0; }
 /* Round twenty-nine: the page is held while the request waits; one quiet line under where it asked from says so. */
 .ask-held { margin-top: var(--sp-1); font-size: var(--fs-sm); }
+/* Round seventy: on a Mac, a quiet line under the cells says macOS may ask once more after a yes. */
+.ask-os { position: relative; display: flex; align-items: flex-start; gap: var(--sp-15); margin: 0 0 var(--sp-2); font-size: var(--fs-sm); }
+.ask-os-ic { flex: none; display: inline-flex; margin-top: var(--sp-05); }
 /* The mark a task's yes leaves in the address: one small icon per permission, opening site information. */
 .ask-mark { flex: none; display: inline-flex; align-items: center; gap: var(--sp-05); padding: var(--sp-05) var(--sp-15); border: 0; border-radius: var(--c-btn-r, var(--r-sm)); background: var(--fill2); color: var(--muted); cursor: pointer; }
 .ask-mark:hover { color: var(--ink); background: var(--hover); }

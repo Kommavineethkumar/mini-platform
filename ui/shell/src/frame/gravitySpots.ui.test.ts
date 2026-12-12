@@ -67,3 +67,30 @@ describe("checking the message", () => {
     expect(parseGravitySpots({ marks: many })?.marks).toHaveLength(MAX_PLACE_MARKS);
   });
 });
+
+describe("reading where the Editor's and the Reader's kept spots are", () => {
+  it("keeps each app's word apart, so one app's newest word never replaces another's", () => {
+    frame("dev.mini.browser", "br").say(said);
+    const ed = frame("dev.mini.editor", "ed");
+    ed.say({ type: "gravity.spots", marks: [{ row: "src/util.ts", place: null, at: 0.75 }] });
+    frame("dev.mini.reader", "rd").say({ type: "gravity.spots", marks: [{ row: "papers/spec.pdf", place: "p1", at: 0.2 }] });
+    expect([...placeMarks.value]).toEqual([
+      ["a\u001f", 0.5], ["a\u001fp1", 0.9],
+      ["dev.mini.editor\u001esrc/util.ts\u001f", 0.75],
+      ["dev.mini.reader\u001epapers/spec.pdf\u001fp1", 0.2],
+    ]);
+    ed.say({ type: "gravity.spots", marks: [] });
+    expect([...placeMarks.value].map(([k]) => k)).toEqual(["a\u001f", "a\u001fp1", "dev.mini.reader\u001epapers/spec.pdf\u001fp1"]);
+    frame("dev.mini.browser", "br2").say({ type: "gravity.spots", marks: [] });
+    expect([...placeMarks.value].map(([k]) => k)).toEqual(["dev.mini.reader\u001epapers/spec.pdf\u001fp1"]);
+  });
+
+  it("reads nothing while the lab is off, and forgets every app's word when it goes off", () => {
+    frame("dev.mini.editor", "ed").say({ type: "gravity.spots", marks: [{ row: "a.ts", place: null, at: 0 }] });
+    expect(placeMarks.value.size).toBe(1);
+    labGravity.value = false;
+    expect(placeMarks.value.size).toBe(0);
+    frame("dev.mini.reader", "rd").say({ type: "gravity.spots", marks: [{ row: "a.pdf", place: null, at: 0 }] });
+    expect(placeMarks.value.size).toBe(0);
+  });
+});
