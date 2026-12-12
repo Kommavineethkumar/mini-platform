@@ -68,7 +68,7 @@ import { setHintState, toolActions, type HintState, type HintStore, type SkillOf
 import { AgentStore, K, QUEUED_FRESH_MS, convSummary, runSummary, sha256Hex, titleFrom, updateKv } from "../core/store";
 import { editTranscript } from "../core/reviewed-edit";
 import { parseGoalCommand } from "../core/templates";
-import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ChatMark, type ChatSchedule, type ContextAttachment, type Conversation, type ConversationSummary, type InteractionMode, type Mode, type ModelInfo, type ModelMessage, type PermissionRule, type PinnedContextItem, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type CompleteRequest, type Run, type RunStatus, type RunSummary, type Thinking, type TodoItem, type RunContext, type SkillInfo, type WorktreeInfo } from "../core/types";
+import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ChatMark, type ChatSchedule, type ContextAttachment, type Conversation, type ConversationSummary, type InteractionMode, type Mode, type ModelInfo, type ModelMessage, type PermissionRule, type PinnedContextItem, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type CompleteRequest, type Run, type RunOwnerView, type RunStatus, type RunSummary, type Thinking, type TodoItem, type RunContext, type SkillInfo, type WorktreeInfo } from "../core/types";
 import { SIDE_CONTEXT_MAX, type SideAnswer, askAside, sideTranscript } from "../core/side-chat";
 import { type AsideWall, asideHeldLine, asideWall } from "../core/customs-aside";
 import { asActions, asModels, asProviderGroups, modelKey, parseModelKey, windowFor } from "../platform/common";
@@ -124,7 +124,7 @@ import { STAIN_SENT_KEY, cleanStainSent, forgetStainSent, loadStainPeople, remem
 import { STAIN_KEPT_KEY, cleanStainKept, forgetStainKeptChat, keepRunStain, keptRecords, type StainKeptEntry } from "./stainKept";
 import { KeptStainList, pageStorage } from "./stainStorage";
 import { UNSENT_EVENT, UnsentStore, bothSignals, broadcastSignal, hostSignal, isEmpty, usable, type Fence, type LostRecord, type Resolve, type UnsentContent } from "./unsent";
-import { foreignLiveRun, usageLast7Days, type ForeignRun, type AgentFocus, type AttachSource, type ContextMeter, type DeleteChoices, type DeleteOutcome, type DeletePreview, type MemorySheetState, type ProjectChoice, type QueuedTask, type RecoveredDraft, type UiState, type SkillOfferUi, type BotCancelState, type BotStudioTab, type ChatFilter, type InspectorTab, type StainFileSwap } from "./uiState";
+import { foreignLiveRun, foreignRunWords, usageLast7Days, type ForeignRun, type AgentFocus, type AttachSource, type ContextMeter, type DeleteChoices, type DeleteOutcome, type DeletePreview, type MemorySheetState, type ProjectChoice, type QueuedTask, type RecoveredDraft, type UiState, type SkillOfferUi, type BotCancelState, type BotStudioTab, type ChatFilter, type InspectorTab, type StainFileSwap } from "./uiState";
 
 export * from "./uiState";
 
@@ -575,6 +575,15 @@ export class Controller {
     });
   }
 
+  /**
+   * The kind of view this controller runs in, as runs record it (`RunOwnerView`): the side panel, or the full view (the
+   * default view, as main.tsx reads it). Other views (Tasks, Run, Night crew…) are not named: another view says "another view".
+   */
+  private get ownerView(): RunOwnerView | undefined {
+    const id = this.init.view?.id;
+    return id === "panel" ? "panel" : id === undefined || id === "main" ? "main" : undefined;
+  }
+
   /** What each new run starts with: the composer's choices (clamped/pinned by Bot Studio settings on a bot chat) and the app's settings. */
   private runOptions(conversationId?: string, reviewedModelRoute?: string) {
     const conv = conversationId
@@ -618,6 +627,8 @@ export class Controller {
       // Customs (labs): the shell names the window's Room only while the lab is on; with it off this adds nothing.
       context: { workspace: this.mini.context?.workspace, project: this.mini.context?.project, workspaceName: this.state.workspaceName, org: this.mini.context?.org, ...this.customsRoom(), ...this.customsCrossed(conversationId) },
       origin: "ui" as const,
+      // Which view runs it, kept on the run's checkpoint: another view showing the chat names it ("in the side panel").
+      ...(this.ownerView ? { ownerView: this.ownerView } : {}),
       // Always sent, "act" included: an explicit mode overrides a stored `conv.interactionMode` (e.g. "plan" after approving a plan).
       interactionMode: this.state.interactionMode,
       ...(fallback ? { fallbackModel: fallback } : {}),
@@ -2883,8 +2894,9 @@ export class Controller {
     // The open chat's run belongs to another view (the side panel, another window, Remote): this view has no session to
     // steer or queue behind it, and the store refuses a second run while it goes ("This chat already has a running
     // task."). The message is not sent and stays in the composer; a bot's chat keeps its journal's own path.
-    if (this.foreignRun()) {
-      this.set({ error: "This task is running in another view. Wait for it to finish, or stop it, then send." });
+    const foreign = this.foreignRun();
+    if (foreign) {
+      this.set({ error: foreignRunWords(foreign.ownerView).refused });
       return false;
     }
     if (!this.state.modelsLoaded) {

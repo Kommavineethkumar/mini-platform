@@ -1318,6 +1318,11 @@ export interface RunOptions {
   /** Minutes east of UTC on the person's device, for actions that take a time zone (routines). */
   tzOffsetMinutes?: number;
   origin?: "ui" | "worker";
+  /**
+   * Which view of the app runs this (`RunOwnerView`): kept on the run's checkpoint (`ResumePoint.options`), so another
+   * view showing the chat can say where the task runs. Absent: not known (older records, other writers).
+   */
+  ownerView?: RunOwnerView;
   /** Pause, resume and steer from outside the loop (the Tasks view, the composer). */
   control?: RunControl;
   /** This run is a sub-agent of another (H19): it shares the parent's guard, signal and control. */
@@ -1812,12 +1817,24 @@ export interface ResumeTool {
   result?: Extract<ContentBlock, { type: "tool_result" }>;
 }
 
+/**
+ * The kind of view that owns a run: the side panel (`panel`), the full view (`main`), or Remote's headless worker
+ * (`worker`, no view at all). Named as the app names its views (`init.view.id`) and the worker its runs (`origin`).
+ */
+export type RunOwnerView = "panel" | "main" | "worker";
+
 export interface ResumePoint {
   runId: string;
   conversationId: string;
   ownerId: string;
   generation: number;
   heartbeatAt: number;
+  /**
+   * The kind of view of the owner that writes `heartbeatAt` now (`RunOwnerView`). Optional: older records and owners
+   * that do not say leave it out. A first owner says it through `options.ownerView` (generation 0); this field is for an
+   * owner that takes the run over later (`resumeRun`), whose generation is higher.
+   */
+  ownerView?: RunOwnerView;
   historyLength: number;
   stepIndex: number;
   segmentIndex: number;

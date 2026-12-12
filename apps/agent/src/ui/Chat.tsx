@@ -8,6 +8,7 @@ import { MAIN_BRANCH_ID } from "../core/branch";
 import { folderRivals } from "../core/folder-collision";
 import { UNSAVED_MOVE_NOTE } from "../core/worktree";
 import type { ChatFilter, Controller, UiState } from "./controller";
+import { foreignRunWords } from "./uiState";
 import { useChatZoom } from "./Zoom";
 import { botActivity } from "./bot";
 import { BotFace } from "./BotFace";
@@ -782,7 +783,7 @@ export function Chat({ c }: { c: Controller }) {
           {page === "chat" && s.session.running && <Button size="sm" icon="stop" onClick={() => c.stop()}>Stop</Button>}
           {/* The open chat's run is another view's (started in the side panel): Stop reaches it through that view. */}
           {page === "chat" && foreign && !foreign.stale && (
-            <Button size="sm" icon="stop" title="Stop the task running in another view" disabled={s.foreignStop === foreign.runId} onClick={() => void c.stopOpenRun()}>
+            <Button size="sm" icon="stop" title={foreignRunWords(foreign.ownerView).stopTitle} disabled={s.foreignStop === foreign.runId} onClick={() => void c.stopOpenRun()}>
               {s.foreignStop === foreign.runId ? "Stopping…" : "Stop"}
             </Button>
           )}

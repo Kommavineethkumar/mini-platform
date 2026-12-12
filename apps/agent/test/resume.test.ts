@@ -921,6 +921,7 @@ describe("the end an interrupted run records", () => {
     const store = new AgentStore(p.store);
     const heartbeatAt = before.startedAt + 12_000;
     const quiet: Run = { ...before, status: "running", endedAt: undefined, steps: before.steps.map((step) => ({ ...step, startedAt: before.startedAt + 1000, endedAt: before.startedAt + 2000 })), resume: { ...before.resume!, heartbeatAt } };
+    await p.store.set(K.run(runId), quiet);
     await store.saveRun(quiet);
     const sweep = heartbeatAt + 3_600_000;
     const found = await findInterruptedRuns(store, sweep);

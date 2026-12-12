@@ -5,7 +5,7 @@ import type { BotVersion } from "../core/bot-history";
 import type { BotMailRecord, MailOffReason } from "../core/mail";
 import type { AcceptsFrom, WorkTask } from "../core/work";
 import type { Commit, MemoryContext, MemoryFile, MemoryItem } from "../core/memory";
-import type { ActionInfo, BotPastChatSummary, BudgetQuestion, ContextAttachment, ContextBreakdown, Conversation, ConversationSummary, DeadLetterEntry, InteractionMode, Mode, ModelInfo, PromptTemplate, ProviderGroup, QueuedMessage, Run, RunSummary, SkillInfo, Thinking } from "../core/types";
+import type { ActionInfo, BotPastChatSummary, BudgetQuestion, ContextAttachment, ContextBreakdown, Conversation, ConversationSummary, DeadLetterEntry, InteractionMode, Mode, ModelInfo, PromptTemplate, ProviderGroup, QueuedMessage, Run, RunOwnerView, RunSummary, SkillInfo, Thinking } from "../core/types";
 import type { EffortLevel } from "@mini/kit";
 import type { TaskGraph } from "../core/task-graph";
 import type { IssueView } from "../core/run-health-view";
@@ -561,7 +561,52 @@ export interface ContextMeter {
  * `stale`: its owner has not reported for longer than an owner is given (`OWNER_TIMEOUT_MS`): the view that ran it is
  * gone, nobody would act on a stop, and Mini marks it interrupted at its next look.
  */
-export interface ForeignRun { runId: string; status: "running" | "waiting"; stale: boolean }
+export interface ForeignRun {
+  runId: string; status: "running" | "waiting"; stale: boolean;
+  /** The kind of view that runs it (`runOwnerView`), so the composer can name it. Absent: not known ("another view"). */
+  ownerView?: RunOwnerView;
+}
+
+/**
+ * Which kind of view owns `run` now, as far as its record says. The owner that wrote the current generation names its
+ * view on the checkpoint (`resume.ownerView`); a first owner (generation 0) said it in the options it saved there
+ * (`resume.options.ownerView`), and Remote's headless worker by its origin. A later generation that did not say is not
+ * known: the first owner's word is not taken for a view that took the run over since.
+ */
+export function runOwnerView(run: Run | undefined): RunOwnerView | undefined {
+  if (!run) return undefined;
+  const point = run.resume;
+  if (!point) return run.origin === "worker" ? "worker" : undefined;
+  if (point.ownerView) return point.ownerView;
+  if (point.generation !== 0) return undefined;
+  return point.options?.ownerView ?? (point.options?.origin === "worker" || run.origin === "worker" ? "worker" : undefined);
+}
+
+/**
+ * What the composer, the toolbar and a refused send say about a run another view owns, naming that view when its record
+ * says which (`ForeignRun.ownerView`): the side panel, the full view, or the background (Remote's worker, no view), else
+ * "another view". Sentence case; the four states keep their meaning whatever the place.
+ */
+export function foreignRunWords(view: RunOwnerView | undefined) {
+  const where = view === "panel" ? "in the side panel" : view === "main" ? "in the full view" : view === "worker" ? "in the background" : "in another view";
+  const owner = view === "panel" ? "the side panel" : view === "main" ? "the full view" : view === "worker" ? "the background run" : "the other view";
+  return {
+    running: `This task is running ${where}. Send once it ends, or stop it.`,
+    waiting: view === "worker"
+      ? "This task is running in the background and is waiting for you. Send once it ends, or stop it."
+      : `This task is waiting for you ${where}. Send once it ends, or stop it.`,
+    stopping: view === "worker"
+      ? "Asked the background run to stop this task. It ends at its next step."
+      : `Asked ${owner} to stop this task. It ends at that view’s next look.`,
+    stale: view === "worker"
+      ? "The background run of this task stopped responding. Mini marks it interrupted shortly; then you can resume it or send again."
+      : `${view ? `${owner.charAt(0).toUpperCase()}${owner.slice(1)}` : "The view"} that ran this task stopped responding. Mini marks it interrupted shortly; then you can resume it or send again.`,
+    sendTitle: `This task is running ${where}. Send once it ends, or stop it first`,
+    stopTitle: `Stop the task running ${where}`,
+    stoppingTitle: view === "worker" ? "Stopping… the background run ends the task at its next step" : `Stopping… ${owner} ends the task at its next look`,
+    refused: `This task is running ${where}. Wait for it to finish, or stop it, then send.`,
+  };
+}
 
 export function foreignLiveRun(s: Pick<UiState, "conv" | "runs" | "session"> & { sessions?: UiState["sessions"] }, now = Date.now()): ForeignRun | undefined {
   const conv = s.conv;
@@ -572,7 +617,8 @@ export function foreignLiveRun(s: Pick<UiState, "conv" | "runs" | "session"> & {
   const status = run ? run.status : conv.lastStatus;
   if (status !== "running" && status !== "waiting") return undefined;
   const beat = run?.resume?.heartbeatAt;
-  return { runId, status, stale: beat !== undefined && now - beat > OWNER_TIMEOUT_MS };
+  const ownerView = runOwnerView(run);
+  return { runId, status, stale: beat !== undefined && now - beat > OWNER_TIMEOUT_MS, ...(ownerView ? { ownerView } : {}) };
 }
 
 const dayKey = (ms: number) => {

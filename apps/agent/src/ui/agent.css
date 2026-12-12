@@ -126,8 +126,14 @@ a.chip:hover { background: var(--sel); color: var(--ink); }
    its own; Review context sits beside the agent's line above, so typing changes no row. */
 .composer.hero { --ag-hero-send: var(--sp-8); }
 .composer-id > .composer-review { margin-inline-start: auto; flex: none; }
-.composer.hero .bar { position: relative; padding-inline-end: calc(var(--ag-hero-send) + var(--sp-2)); }
+/* Its reserve is exactly Send and the bar's gap (`--ag-hero-gap`), so at a wide card the modes, Mode and the model share
+   one row. The model gives way first: it joins a row at its least width (its name ellipsized) and grows back to its whole
+   name from the room left, before the row wraps (the same rule a narrow chat composer uses). Narrow, it keeps its name
+   and wraps whole, to the last row with Send at its end (below, max-width 719px). */
+.composer.hero { --ag-hero-gap: var(--sp-1); }
+.composer.hero .bar { position: relative; padding-inline-end: calc(var(--ag-hero-send) + var(--ag-hero-gap)); }
 .composer.hero .bar .send { position: absolute; inset-inline-end: 0; bottom: 0; }
+.composer.hero .bar > .pick-model { display: inline-flex; flex: 999 1 0%; min-width: calc(var(--sp-12) * 2); max-width: max-content; }
 
 .composer-wrap { flex: none; padding: 0 var(--sp-6) var(--sp-4); }
 .ag-panel .composer-wrap { padding: 0 var(--sp-25) var(--sp-25); }
@@ -1243,10 +1249,10 @@ button.todo-strip:hover { background: var(--hover); }
 .hero-orb canvas { display: block; width: 100%; height: 100%; border-radius: var(--r-round); image-rendering: pixelated; }
 .composer.hero textarea { font-size: 24px; line-height: 1.25; letter-spacing: -.012em; padding: var(--sp-2) 0 var(--sp-3); min-height: 30px; }
 .composer.hero textarea::placeholder { color: var(--ink2); opacity: .92; }
-.composer.hero .bar { gap: var(--sp-1); padding-top: var(--sp-25); border-top: 1px solid var(--hero-rim); }
-.composer.hero .bar .pick { height: 32px; padding: 0 9px; gap: 7px; border-radius: 9px; background: transparent; font-size: 14.5px; }
+.composer.hero .bar { gap: var(--ag-hero-gap); padding-top: var(--sp-25); border-top: 1px solid var(--hero-rim); }
+.composer.hero .bar .pick { height: 32px; padding: 0 var(--sp-2); gap: var(--sp-15); border-radius: 9px; background: transparent; font-size: 14.5px; }
 .composer.hero .bar .pick:hover, .composer.hero .bar .pick[aria-expanded="true"] { background: var(--sel); }
-.composer.hero .bar > span:first-child .pick { margin-left: -9px; }
+.composer.hero .bar > span:first-child .pick { margin-left: calc(-1 * var(--sp-2)); }
 .pick-k { color: var(--muted); }
 .pick-spark { color: var(--ns-coral); flex: none; }
 .mini .composer.hero .send { width: 32px; height: 32px; border-radius: var(--r-round); background: var(--ink-fill); color: var(--on-ink); transition: opacity var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
@@ -1278,6 +1284,7 @@ button.todo-strip:hover { background: var(--hover); }
   .composer.hero textarea { font-size: var(--fs-head); }
   .hero-tools { padding: 0 var(--sp-15) var(--sp-2); }
   .hero-skills { padding: var(--sp-5) var(--sp-4) 0; }
+  .composer.hero .bar > .pick-model { flex: 0 1 auto; min-width: 0; }
 }
 @media (pointer: coarse) {
   .pick.hero-ib { width: 40px; height: 40px; }

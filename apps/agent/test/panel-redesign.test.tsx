@@ -277,11 +277,11 @@ describe("the panel's transcript, drawn", () => {
   it("a run that ended with a step still marked waiting shows no handoff card, only how it ended and where the request is", async () => {
     const { c } = await setup();
     const req = step("w", "Create a note", { status: "waiting", endedAt: undefined, request: "req_9", requestExpiresAt: Date.now() + 9 * 60_000 });
-    const ended = (status: Run["status"], o: Partial<Run> = {}) => run("r1", { status, endedAt: T0 + 400, steps: [step("a", "Read the notes"), req], ...o });
+    const ended = (status: Run["status"], o: Partial<Run> = {}) => run("r1", { status, endedAt: T0 + 48_000, steps: [step("a", "Read the notes"), req], ...o });
     await seed(c, chat({ lastStatus: "interrupted" }), [ended("interrupted")]);
     await show(c);
     // The activity line says how it ended; nothing claims the task is paused on an answer.
-    expect(one(".pn-act-t").textContent).toBe("Interrupted after 0s · 2 steps");
+    expect(one(".pn-act-t").textContent).toBe("Interrupted after 48s · 2 steps");
     expect(maybe(".pn-handoff")).toBeNull();
     expect(root.textContent).not.toContain("needs you");
     expect(root.textContent).not.toContain("paused until you answer");

@@ -18,6 +18,7 @@ import { TodoList, attIcon, kTokens, openModelSettings, openView, toast } from "
 import { SLASH_FILTERS, attachedLine, hasTeamSkills, lastRunTitle, savableLastRun, saveRunMessage, skillSource, slashSkillFilter, type SlashFilter } from "./composerAdd";
 import { TOKEN_NOTE } from "./contextSummary";
 import type { AttachSource, BotCancelState, Controller, ForeignRun, SkillOfferUi, UiState } from "./controller";
+import { foreignRunWords } from "./uiState";
 import { ProjectDraftChoice } from "./ProjectDraftChoice";
 import { HeroOrb } from "./DitherBackdrop";
 import { chatMarkdown, copyMarkdown, downloadMarkdown, exportFileName } from "./export";
@@ -698,21 +699,15 @@ export function Queue({ c, s }: { c: Controller; s: UiState }) {
 }
 
 const FOREIGN_PLACEHOLDER = "Write your next message; it can go once this task ends";
-const FOREIGN_SEND_TITLE = "This task is running in another view. Send once it ends, or stop it first";
-
 /**
- * The open chat's run is another view's (the side panel, another window, Remote): what this composer can do about it. Stop
- * sits in the tool row beside Send; this line says where the task runs and why Send waits. An owner that stopped
- * reporting cannot be asked to stop: Mini marks the run interrupted at its next look.
+ * The open chat's run is another view's (the side panel, the full view, another window, Remote's background worker): what
+ * this composer can do about it. Stop sits in the tool row beside Send; this line says where the task runs (named when
+ * its record says, `foreignRunWords`) and why Send waits. An owner that stopped reporting cannot be asked to stop: Mini
+ * marks the run interrupted at its next look.
  */
 export function ForeignRunNote({ foreign, stopping }: { foreign: ForeignRun; stopping: boolean }) {
-  const words = foreign.stale
-    ? "The view that ran this task stopped responding. Mini marks it interrupted shortly; then you can resume it or send again."
-    : stopping
-      ? "Asked the other view to stop this task. It ends at that view’s next look."
-      : foreign.status === "waiting"
-        ? "This task is running in another view and is waiting for you. Send once it ends, or stop it."
-        : "This task is running in another view. Send once it ends, or stop it.";
+  const say = foreignRunWords(foreign.ownerView);
+  const words = foreign.stale ? say.stale : stopping ? say.stopping : foreign.status === "waiting" ? say.waiting : say.running;
   return (
     <div class="queue ag-foreign-run" role="status" data-foreign-run={foreign.stale ? "stale" : stopping ? "stopping" : foreign.status}>
       {foreign.stale ? <Icon name="warn" size={13} color="var(--warn-ink)" /> : foreign.status === "waiting" || stopping ? null : <Spinner size={11} />}
@@ -1367,12 +1362,12 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
               </button>
             )}
             {foreign && !foreign.stale && (
-              <button type="button" class="send stop" aria-label={foreignStopping ? "Stopping" : "Stop"} title={foreignStopping ? "Stopping… the other view ends the task at its next look" : "Stop the task running in another view"}
+              <button type="button" class="send stop" aria-label={foreignStopping ? "Stopping" : "Stop"} title={foreignStopping ? foreignRunWords(foreign.ownerView).stoppingTitle : foreignRunWords(foreign.ownerView).stopTitle}
                 disabled={foreignStopping} onClick={() => void c.stopOpenRun()}>
                 <Icon name="stop" size={13} />
               </button>
             )}
-            <button type="button" class={`send${text.trim() && !foreign ? "" : " empty"}`} aria-label={running ? words.sendLabel : "Send"} title={running ? words.sendTitle : foreign ? FOREIGN_SEND_TITLE : "Send"} aria-expanded={running && followUp === "ask" ? askOpen : undefined} disabled={!text.trim() || noModels || !!s.failedSend || !!foreign} onClick={() => submit()}>
+            <button type="button" class={`send${text.trim() && !foreign ? "" : " empty"}`} aria-label={running ? words.sendLabel : "Send"} title={running ? words.sendTitle : foreign ? foreignRunWords(foreign.ownerView).sendTitle : "Send"} aria-expanded={running && followUp === "ask" ? askOpen : undefined} disabled={!text.trim() || noModels || !!s.failedSend || !!foreign} onClick={() => submit()}>
               <Icon name="send" size={14} />
             </button>
           </div>

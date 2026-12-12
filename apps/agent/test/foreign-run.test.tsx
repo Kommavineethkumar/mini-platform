@@ -8,7 +8,7 @@ import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { K } from "../src/core/store";
 import type { Conversation, Run } from "../src/core/types";
-import { Controller, foreignLiveRun, type ForeignRun } from "../src/ui/controller";
+import { Controller, foreignLiveRun, foreignRunWords, runOwnerView, type ForeignRun } from "../src/ui/controller";
 import { Composer } from "../src/ui/parts";
 
 // ---- the pure rule
@@ -37,6 +37,69 @@ describe("foreignLiveRun", () => {
     const beat = (heartbeatAt: number) => run({ resume: { heartbeatAt } as Run["resume"] });
     expect(foreignLiveRun({ conv: conv(), runs: { r1: beat(1_000) }, session: idle }, 20_000)?.stale).toBe(false);
     expect(foreignLiveRun({ conv: conv(), runs: { r1: beat(1_000) }, session: idle }, 40_000)?.stale).toBe(true);
+  });
+});
+
+// ---- which view owns it, and how that is said
+
+describe("runOwnerView", () => {
+  const point = (patch: Partial<NonNullable<Run["resume"]>>) => ({ heartbeatAt: 1, generation: 0, ...patch }) as Run["resume"];
+  it("reads the first owner's view from the options it saved on the checkpoint", () => {
+    expect(runOwnerView(run({ origin: "ui", resume: point({ options: { ownerView: "panel" } }) }))).toBe("panel");
+    expect(runOwnerView(run({ origin: "ui", resume: point({ options: { ownerView: "main" } }) }))).toBe("main");
+  });
+
+  it("is the background for Remote's headless worker, with or without a checkpoint", () => {
+    expect(runOwnerView(run({ origin: "worker", resume: point({ options: { origin: "worker" } }) }))).toBe("worker");
+    expect(runOwnerView(run({ origin: "worker" }))).toBe("worker");
+  });
+
+  it("prefers what the current owner wrote beside its heartbeat", () => {
+    expect(runOwnerView(run({ origin: "ui", resume: point({ generation: 2, ownerView: "main", options: { ownerView: "panel" } }) }))).toBe("main");
+  });
+
+  it("is not known for older records, other writers, or a later owner that did not say", () => {
+    expect(runOwnerView(undefined)).toBeUndefined();
+    expect(runOwnerView(run({ origin: "ui" }))).toBeUndefined();
+    expect(runOwnerView(run({ origin: "ui", resume: point({ options: {} }) }))).toBeUndefined();
+    // Taken over since (a higher generation): the first owner's word is not taken for the view that runs it now.
+    expect(runOwnerView(run({ origin: "ui", resume: point({ generation: 1, options: { ownerView: "panel" } }) }))).toBeUndefined();
+  });
+
+  it("goes on the foreign run, only when known", () => {
+    const r = run({ origin: "ui", resume: point({ heartbeatAt: 5, options: { ownerView: "panel" } }) });
+    expect(foreignLiveRun({ conv: conv(), runs: { r1: r }, session: idle }, 10)).toEqual({ runId: "r1", status: "running", stale: false, ownerView: "panel" });
+    expect(foreignLiveRun({ conv: conv(), runs: { r1: run() }, session: idle }, 10)).not.toHaveProperty("ownerView");
+  });
+});
+
+describe("foreignRunWords", () => {
+  it("names the side panel, the full view, the background, or another view", () => {
+    expect(foreignRunWords("panel").running).toBe("This task is running in the side panel. Send once it ends, or stop it.");
+    expect(foreignRunWords("main").running).toBe("This task is running in the full view. Send once it ends, or stop it.");
+    expect(foreignRunWords("worker").running).toBe("This task is running in the background. Send once it ends, or stop it.");
+    expect(foreignRunWords(undefined).running).toBe("This task is running in another view. Send once it ends, or stop it.");
+  });
+
+  it("keeps each state's meaning, with only the place changed", () => {
+    expect(foreignRunWords("panel").waiting).toBe("This task is waiting for you in the side panel. Send once it ends, or stop it.");
+    expect(foreignRunWords("worker").waiting).toBe("This task is running in the background and is waiting for you. Send once it ends, or stop it.");
+    expect(foreignRunWords(undefined).waiting).toBe("This task is waiting for you in another view. Send once it ends, or stop it.");
+    expect(foreignRunWords("main").stopping).toBe("Asked the full view to stop this task. It ends at that view’s next look.");
+    expect(foreignRunWords(undefined).stopping).toBe("Asked the other view to stop this task. It ends at that view’s next look.");
+    expect(foreignRunWords("panel").stale).toMatch(/^The side panel that ran this task stopped responding\. Mini marks it interrupted shortly/);
+    expect(foreignRunWords(undefined).stale).toMatch(/^The view that ran this task stopped responding\./);
+    expect(foreignRunWords("main").sendTitle).toBe("This task is running in the full view. Send once it ends, or stop it first");
+    expect(foreignRunWords(undefined).sendTitle).toBe("This task is running in another view. Send once it ends, or stop it first");
+  });
+
+  it("is plain sentence case: no exclamation marks", () => {
+    for (const v of ["panel", "main", "worker", undefined] as const) {
+      for (const w of Object.values(foreignRunWords(v))) {
+        expect(w).not.toMatch(/!/);
+        expect(w.charAt(0)).toBe(w.charAt(0).toUpperCase());
+      }
+    }
   });
 });
 
@@ -98,6 +161,20 @@ describe("the composer on a run another view owns", () => {
     const stopping = button("Stopping");
     expect(stopping?.disabled).toBe(true);
     expect(root.querySelector("[data-foreign-run]")?.getAttribute("data-foreign-run")).toBe("stopping");
+  });
+
+  it("names the view that runs it in the note, Send's title and Stop's title", async () => {
+    await show({ runId: "r1", status: "running", stale: false, ownerView: "panel" });
+    expect(root.querySelector("[data-foreign-run]")?.textContent).toBe("This task is running in the side panel. Send once it ends, or stop it.");
+    expect(button("Stop")?.title).toBe("Stop the task running in the side panel");
+    await type("And the recipes?");
+    expect(button("Send")?.title).toBe("This task is running in the side panel. Send once it ends, or stop it first");
+    await show({ runId: "r1", status: "waiting", stale: false, ownerView: "main" });
+    expect(root.querySelector("[data-foreign-run]")?.textContent).toBe("This task is waiting for you in the full view. Send once it ends, or stop it.");
+    await show({ runId: "r1", status: "running", stale: false, ownerView: "worker" });
+    expect(root.querySelector("[data-foreign-run]")?.textContent).toBe("This task is running in the background. Send once it ends, or stop it.");
+    await show({ runId: "r1", status: "running", stale: true, ownerView: "panel" });
+    expect(root.querySelector("[data-foreign-run]")?.textContent).toMatch(/^The side panel that ran this task stopped responding/);
   });
 
   it("offers no Stop when the owning view is gone (nobody would act on it), and says so", async () => {
@@ -177,12 +254,15 @@ describe("Controller: a run owned by another view", () => {
     await full.load({ openLast: false });
     expect(await full.open(id)).toBe(true);
     expect(full.state.session.running).toBe(false);
-    expect(full.foreignRun()).toMatchObject({ runId, stale: false });
+    // The panel said on its run's checkpoint which view runs it, so the full view can name it.
+    const stored = kv.get(K.run(runId)) as Run | undefined;
+    expect(stored?.resume?.options?.ownerView).toBe("panel");
+    expect(full.foreignRun()).toMatchObject({ runId, stale: false, ownerView: "panel" });
 
     // A new message is not sent into the running chat; nothing new is started there.
     const runsBefore = Object.keys(full.state.runs).length;
     expect(await full.send("And the notes?")).toBe(false);
-    expect(full.state.error).toBe("This task is running in another view. Wait for it to finish, or stop it, then send.");
+    expect(full.state.error).toBe("This task is running in the side panel. Wait for it to finish, or stop it, then send.");
     expect(full.state.session.running).toBe(false);
     expect(Object.keys(full.state.runs).length).toBe(runsBefore);
 
@@ -209,6 +289,7 @@ describe("Controller: a run owned by another view", () => {
     await until(() => c.state.session.running && !!c.state.session.runId, "the run");
     const runId = c.state.session.runId;
     if (!runId) throw new Error("no run id");
+    expect((kv.get(K.run(runId)) as Run | undefined)?.resume?.options?.ownerView).toBe("main");
     const req = vi.spyOn(c, "requestStop");
     await c.stopOpenRun();
     expect(req).not.toHaveBeenCalled();

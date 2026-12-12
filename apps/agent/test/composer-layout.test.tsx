@@ -102,6 +102,42 @@ describe("the composer's tool row (agent.css, shared by the chat and the panel)"
   });
 });
 
+describe("the new-chat (hero) composer's tool row", () => {
+  it("reserves exactly Send and the bar's gap at the row's end, so the modes, Mode and the model share one row at a wide card", () => {
+    expect(rule(agentCss, ".composer.hero .bar")).toContain("padding-inline-end: calc(var(--ag-hero-send) + var(--ag-hero-gap))");
+    expect(agentCss).toMatch(/\.composer\.hero \.bar \{ gap: var\(--ag-hero-gap\);/);
+    expect(rule(agentCss, ".composer.hero")).toContain("--ag-hero-send: var(--sp-8)");
+    expect(agentCss).toMatch(/\.composer\.hero \{ --ag-hero-gap: var\(--sp-1\); \}/);
+    const send = rule(agentCss, ".composer.hero .bar .send");
+    expect(send).toContain("position: absolute");
+    expect(send).toContain("bottom: 0");
+  });
+
+  it("has its pickers on tokens, and lets the model shrink (its name ellipsized) before the row wraps", () => {
+    expect(agentCss).toMatch(/\.composer\.hero \.bar \.pick \{[^}]*padding: 0 var\(--sp-2\); gap: var\(--sp-15\);/);
+    expect(rule(agentCss, ".composer.hero .bar > span:first-child .pick")).toContain("margin-left: calc(-1 * var(--sp-2))");
+    expect(rule(agentCss, ".composer.hero .bar > .pick-model")).toContain("flex: 999 1 0%; min-width: calc(var(--sp-12) * 2); max-width: max-content;");
+    expect(rule(agentCss, ".pick-label")).toContain("text-overflow: ellipsis");
+  });
+
+  it("keeps the model whole on the last row with Send when narrow", () => {
+    const narrow = agentCss.slice(agentCss.indexOf("@media (max-width: 719px) {\n  .composer-wrap.hero"));
+    expect(narrow.slice(0, narrow.indexOf("\n}"))).toContain(".composer.hero .bar > .pick-model { flex: 0 1 auto; min-width: 0; }");
+  });
+
+  it("keeps Review context on the agent's line, not in the tool row, so typing adds no row", async () => {
+    const c = stub();
+    const hero = { tagline: "works through 2 apps", starters: [] };
+    await act(async () => { render(<Composer c={c as never} s={state({ conv: undefined, models: [{ id: "m" }], modelsLoaded: true }) as never} compact={false} hero={hero} />, root); });
+    const bar = root.querySelector(".composer.hero .bar");
+    const before = bar?.children.length;
+    await type("Sum up my notes");
+    expect(root.querySelector(".composer.hero .bar .composer-review")).toBeNull();
+    expect(root.querySelector(".composer.hero .bar")?.children.length).toBe(before);
+    expect(root.querySelector(".composer.hero .bar")?.lastElementChild?.getAttribute("aria-label")).toBe("Send");
+  });
+});
+
 describe("the panel's live line and Jump to latest", () => {
   it("has no band sweeping across the live activity line: its spinner and its words' breathing stay", () => {
     expect(panelCss).not.toMatch(/pn-sweep/);
