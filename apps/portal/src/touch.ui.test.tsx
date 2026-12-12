@@ -179,3 +179,23 @@ describe("the permissions card", () => {
     expect(text()).not.toContain("Compared with");
   });
 });
+
+it("gives every area its own label when two permission maps are shown", async () => {
+  await show(h("div", null,
+    h(ListingTouch, { listing: listing(), previous: null }),
+    h(ListingTouch, { listing: listing({ id: "l3", name: "Another app" }), previous: null }),
+  ));
+  const maps = root.querySelectorAll(".pt-touch");
+  expect(maps).toHaveLength(2);
+  const ids = new Set<string>();
+  for (const map of maps) {
+    for (const area of map.querySelectorAll(".pt-touch-areas section")) {
+      const id = area.getAttribute("aria-labelledby")!;
+      expect(id).toBeTruthy();
+      expect(document.getElementById(id)).toBe(area.querySelector(".pt-touch-area-h"));
+      expect(ids.has(id)).toBe(false);
+      ids.add(id);
+    }
+  }
+  expect(ids.size).toBeGreaterThan(2);
+});
