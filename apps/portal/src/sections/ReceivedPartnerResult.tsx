@@ -416,12 +416,12 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
     return d;
   }
   async function readOriginalFeedback(expected: api.PartnerResultVersion, reviewed: number) {
-    if (reviewed !== version.current || busy || opening || deciding || actionLock.current || seenRevision.current !== expected.resultDigest) return;
+    if (reviewed !== version.current || !inOpeningWorkspace() || busy || opening || deciding || actionLock.current || seenRevision.current !== expected.resultDigest) return;
     const current = ++version.current;
     setBusy(true); setProblem("");
     try {
       const reply = await api.readOriginalPartnerResultFeedback(account, org, conversationId, messageId, expected.resultDigest);
-      if (current !== version.current) return;
+      if (current !== version.current || !inOpeningWorkspace()) return;
       const original = reply?.original;
       if (reply?.version !== 2 || reply.resultDigest !== expected.resultDigest ||
           typeof original?.resultDigest !== "string" || !/^[a-f0-9]{64}$/.test(original.resultDigest) ||
@@ -432,7 +432,7 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
       if (!verified) throw new Error("No original feedback");
       setOriginalFeedback(verified);
     } catch {
-      if (current === version.current) setProblem("Portal could not verify the original result feedback.");
+      if (current === version.current && inOpeningWorkspace()) setProblem("Portal could not verify the original result feedback.");
     } finally {
       if (current === version.current) setBusy(false);
     }

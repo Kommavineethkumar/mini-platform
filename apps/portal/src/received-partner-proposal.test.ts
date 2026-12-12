@@ -1270,9 +1270,9 @@ it("P126 keeps original feedback readable after revocation without reopening the
     } };
     if (p.endsWith("/result-original-feedback")) {
       count++;
-      if (count === 1) return new Promise(resolve => { release = resolve; });
-      if (count === 2) return feedback("c".repeat(64), "e".repeat(64));
-      if (count === 3) return feedback(resultDigest);
+      if (count <= 2) return new Promise(resolve => { release = resolve; });
+      if (count === 3) return feedback("c".repeat(64), "e".repeat(64));
+      if (count === 4) return feedback(resultDigest);
       return feedback();
     }
     throw new Error("Unexpected request while reading original feedback");
@@ -1287,6 +1287,14 @@ it("P126 keeps original feedback readable after revocation without reopening the
   expect(reports()).toHaveLength(0);
   if (!base) {
     const stale = mustButton("Read original feedback");
+    const workspace = context.workspace;
+    try {
+      await act(() => { context.workspace = "different-workspace"; stale.click(); });
+      expect(reports()).toHaveLength(0);
+      expect(topic()).not.toContain(note);
+    } finally {
+      context.workspace = workspace;
+    }
     await act(() => { mustButton("Close result details").click(); stale.click(); });
     expect(reports()).toHaveLength(0);
     expect(topic()).not.toContain(note);
@@ -1296,6 +1304,14 @@ it("P126 keeps original feedback readable after revocation without reopening the
     await click("Check attached result");
     await act(async () => release(feedback()));
     expect(topic()).not.toContain(note);
+    await click("Read original feedback");
+    try {
+      await act(async () => { context.workspace = "different-workspace"; release(feedback()); });
+      await vi.waitFor(() => expect(button("Read original feedback")?.disabled).toBe(false));
+      expect(topic()).not.toContain(note);
+    } finally {
+      context.workspace = workspace;
+    }
     for (let i = 0; i < 2; i++) {
       await click("Read original feedback");
       await vi.waitFor(() => expect(topic()).toContain("Portal could not verify the original result feedback."));
@@ -1307,7 +1323,7 @@ it("P126 keeps original feedback readable after revocation without reopening the
   expect(topic()).toContain(note);
   expect(topic()).toContain("Approval recorded for this revision.");
   expect(topic()).not.toContain("Launch packet");
-  expect(reports().map(c => c[3])).toEqual(Array.from({ length: base ? 1 : 4 }, () => ({
+  expect(reports().map(c => c[3])).toEqual(Array.from({ length: base ? 1 : 5 }, () => ({
     conversationId, messageId, version: 2, resultDigest,
   })));
   expect(request.mock.calls.filter(([, , p]) => /open$|accept$|approve$|request-changes$/.test(p))).toHaveLength(0);
