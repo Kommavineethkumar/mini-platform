@@ -69,6 +69,20 @@ it("opens a document review once and does not fetch text while Reader is waiting
   } finally { finish({ ok: false, status: "cancelled" }); }
 });
 
+it("blocks an old Reader click when a review is closed and reopened before repaint", async () => {
+  const oldOpen = await open();
+  const row = root.querySelector<HTMLButtonElement>("button.portal-rowbtn");
+  if (!row) throw new Error("Missing review row");
+  await act(async () => { row.click(); row.click(); oldOpen.click(); });
+  expect(world.sent).toEqual([]);
+  expect(world.fallbackReads).toBe(0);
+  await vi.waitFor(() => expect(root.textContent).toContain("Open in Reader"));
+  const current = [...root.querySelectorAll("button")].find((b) => b.textContent === "Open in Reader");
+  expect(current).toBeTruthy();
+  await act(async () => { current?.click(); });
+  expect(world.sent).toEqual([{ intent: "open.review", data: { review: { reviewId: "drv_1", revision: 2, page: 1 } } }]);
+});
+
 it("does not read fallback text after the document review is closed", async () => {
   let finish!: (reply: { ok: boolean; status: string }) => void;
   world.reply = new Promise(resolve => { finish = resolve; });
