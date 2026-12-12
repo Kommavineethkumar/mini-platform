@@ -205,10 +205,10 @@ describe("the list", () => {
     await mount();
     const m = stored("c3", 3, { from: "user:zed@other.example" as Address, body: "Looks good", subject: "Launch notes", at: 9000 });
     await act(async () => world.listeners.get("portal.message.created")!.forEach((cb) => cb({ account: "acct", orgId: "org1", data: { conversation: "c3", seq: 3, kind: "mail", message: m } })));
-    expect(rows()[0]!.querySelector(".msg-row-line")?.textContent).toBe("zed@other.example: Looks good");
+    expect((rows()[0] as HTMLButtonElement).querySelector(".msg-row-line")?.textContent).toBe("zed@other.example: Looks good");
     // another org's event changes nothing
     await act(async () => world.listeners.get("portal.message.created")!.forEach((cb) => cb({ account: "acct", orgId: "org2", data: { conversation: "c2", seq: 2, kind: "dm", message: stored("c2", 2, { at: 99999 }) } })));
-    expect(rows()[0]!.querySelector(".msg-row-title")?.textContent).toBe("Launch notes");
+    expect((rows()[0] as HTMLButtonElement).querySelector(".msg-row-title")?.textContent).toBe("Launch notes");
   });
 
   it.each(["stale list","stale error"])("keeps the current message list when a superseded refresh returns (%s)", async (outcome) => {
@@ -260,16 +260,16 @@ describe("the list", () => {
     const title = kind==="channel" ? "# design" : "Launch notes";
     const created = (seq: number,body: string,at: number) => {
       const message = stored(id,seq,{ body,at });
-      world.listeners.get("portal.message.created")!.forEach(cb => cb({
+      for (const cb of world.listeners.get("portal.message.created") ?? []) cb({
         account:"acct",orgId:"org1",data:{ conversation:id,seq,kind,message },
-      }));
+      });
     };
     await act(() => {
       created(64,"Newest collaboration update",9000);
       created(63,"Older delayed preview",100);
     });
-    expect(rows()[0]!.querySelector(".msg-row-title")?.textContent).toBe(title);
-    expect(rows()[0]!.querySelector(".msg-row-line")?.textContent).toContain("Newest collaboration update");
+    expect((rows()[0] as HTMLButtonElement).querySelector(".msg-row-title")?.textContent).toBe(title);
+    expect((rows()[0] as HTMLButtonElement).querySelector(".msg-row-line")?.textContent).toContain("Newest collaboration update");
     expect(root.textContent).not.toContain("Older delayed preview");
   });
 
