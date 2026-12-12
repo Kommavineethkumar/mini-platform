@@ -111,7 +111,7 @@ describe("the block's head line", () => {
     toggle = await show([step({ id: "r1", action: "notes.read.v1", title: "Read a note" }), { ...sub, id: "d2", status: "error", error: "No." }], "done");
     expect(toggle.querySelector(".steps-sum")?.textContent).toBe("1 read · 1 sub-task · 1 failed");
     // The pieces sit in one line of text: no flex gap adds to the space before a separator.
-    expect([...toggle.querySelector(".steps-sum")!.children].map((el) => el.className)).toEqual(["steps-label", "steps-failed"]);
+    expect([...(toggle.querySelector(".steps-sum")?.children ?? [])].map((el) => el.className)).toEqual(["steps-label", "steps-failed"]);
   });
 
   it("calls steps of no named kind steps, and others beside named ones other steps", async () => {

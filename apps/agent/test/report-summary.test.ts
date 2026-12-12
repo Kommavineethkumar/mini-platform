@@ -7,7 +7,7 @@ import { childLine, markCut } from "../src/ui/parts";
 describe("reportSummary", () => {
   it("keeps a line that fits as it is, with the plain finished lead and extra spaces left out", () => {
     expect(reportSummary("Status: finished.\nFound   three\nnotes.", 80)).toBe("Found three notes.");
-    const exact = "x".repeat(79) + ".";
+    const exact = `${"x".repeat(79)}.`;
     expect(reportSummary(exact, 80)).toBe(exact);
   });
 

@@ -208,7 +208,7 @@ describe("draftCreate", () => {
   });
 });
 
-describe("a draft's face", () => {
+describe("a draft's initial", () => {
   it("takes its initial from the name as typed, and from the template's name while there is none", () => {
     const d = pickTemplate(fresh(), "reviewer");
     expect(draftFaceTitle(editDraft(d, { name: "  " }))).toBe(templateById("reviewer").title);

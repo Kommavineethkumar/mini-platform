@@ -470,7 +470,9 @@ describe("write the instructions for me", () => {
 
 describe("a ready-made bot", () => {
   // The first archetype the template list offers under its own name (Morning Briefing's name is the blueprint's there).
-  const first = BOT_ARCHETYPES.find((a) => templateChoices().some((t) => t.id === `archetype:${a.slug}`))!;
+  const listed = BOT_ARCHETYPES.find((a) => templateChoices().some((t) => t.id === `archetype:${a.slug}`));
+  if (!listed) throw new Error("no archetype listed under its own name");
+  const first = listed;
   const pick = () => click(one(`[role="radio"][data-template="archetype:${first.slug}"]`));
 
   it("comes with its triggers and test cases", async () => {

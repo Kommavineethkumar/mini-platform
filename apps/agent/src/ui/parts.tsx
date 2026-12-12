@@ -746,7 +746,7 @@ export function StepList({ steps, groups, c, compact, trace, marks }: { steps: S
  */
 export function headFamilies(steps: readonly Step[]): string {
   const parts = familySummary(steps).split(", ").filter(Boolean);
-  if (parts.length === 1 && /^\d+ other$/.test(parts[0]!)) return `${steps.length} step${steps.length === 1 ? "" : "s"}`;
+  if (parts.length === 1 && /^\d+ other$/.test(parts[0] ?? "")) return `${steps.length} step${steps.length === 1 ? "" : "s"}`;
   return parts.map((p) => p.replace(/^(\d+) other$/, (_, n: string) => `${n} other step${n === "1" ? "" : "s"}`)).join(" · ");
 }
 
