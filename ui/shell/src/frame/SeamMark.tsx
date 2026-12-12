@@ -64,6 +64,9 @@
 // lists every crossing of that seam the session log still holds, each with Go to where it came from, Undo and Take the
 // change as on any row, in a list that scrolls inside the ledger; "Show only the latest" folds it again, and so does
 // closing the ledger. Rows only: nothing new is kept and nothing acts without its own press.
+//
+// Across an empty slot (round sixty-eight): a crossing between two panes with an empty slot between them is drawn on each
+// divider between them, each naming the nearest pane on its sides, its rows naming both ends as for panes further apart.
 import type { RefObject } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Icon } from "@mini/kit";
@@ -132,6 +135,11 @@ function useSeamHold(open: boolean, overPage: boolean): boolean {
   return wanted;
 }
 
+/** What tells one divider's mark from another's: its two panes, and its place when it sits beside an empty slot. */
+export function seamKey(d: Pick<DividerSeam, "left" | "right" | "gap" | "index">): string {
+  return d.gap ? `${d.left}|${d.right}@${d.index}` : `${d.left}|${d.right}`;
+}
+
 /** Go to the pane a crossing came from; with a place its app gave, ask that app to show it (`view.params`). */
 export function goToSource(row: Pick<LedgerRow, "source" | "place">): void {
   focusView(row.source);
@@ -183,8 +191,8 @@ function wordsOf(seam: DividerSeam | DockSeam, leftName: string, rightName: stri
   // A divider names its two neighbours as given; a pane further off (a crossing that went over it) by `names`.
   const nameOf = dock ? (pane: string) => names[pane] ?? "a pane"
     : (pane: string) => (pane === div.left ? leftName : pane === div.right ? rightName : names[pane] ?? "a pane");
-  // Between the two neighbours a row names the side it came from; between panes further apart, both ends.
-  const near = (r: LedgerRow) => (r.source === div.left && r.target === div.right) || (r.source === div.right && r.target === div.left);
+  // Between the two neighbours a row names the side it came from; between panes further apart, or over an empty slot, both ends.
+  const near = (r: LedgerRow) => !div.gap && ((r.source === div.left && r.target === div.right) || (r.source === div.right && r.target === div.left));
   const plainRow = dock ? (r: LedgerRow) => rowLineFrom(r, nameOf(r.source))
     : (r: LedgerRow) => (near(r) ? rowLine(r, leftName, rightName) : rowLineBoth(r, nameOf(r.source), nameOf(r.target)));
   // The Agent's own crossings say what it did in the other pane's app, by that app's title for the action.
@@ -220,7 +228,8 @@ export function SeamMark({ seam, leftName = "", rightName = "", names = {}, styl
   const dock = "edge" in seam ? seam : null;
   const id = dock ? "seam-ledger-dock" : `seam-ledger-${(seam as DividerSeam).index}`;
   const kinds = kindsLine(seam);
-  const pair = dock ? `dock|${dock.dock}` : `${(seam as DividerSeam).left}|${(seam as DividerSeam).right}`;
+  // Two dividers beside one empty slot name the same two panes, so each keeps its own count by its place.
+  const pair = dock ? `dock|${dock.dock}` : seamKey(seam as DividerSeam);
   const was = useMemo(() => { const w = shownCount.get(pair); shownCount.set(pair, seam.count); return w; }, [pair, seam.count]);
   const fresh = was !== seam.count;
   const ref = useRef<HTMLDivElement>(null);

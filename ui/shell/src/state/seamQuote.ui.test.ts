@@ -58,6 +58,14 @@ describe("which panes are across a seam", () => {
     expect(seamNeighbours("zz", l)).toEqual([]);
     expect(seamNeighbours("b", null)).toEqual([]);
   });
+  it("reaches the nearest pane past an empty slot, as the drawn seam does (round sixty-eight)", () => {
+    const l: SeamLayout = { slots: [p("a", B), null, p("c", N)], dock: null, above: [] };
+    expect(seamNeighbours("a", l)).toEqual([{ item: "c", app: N, side: "right" }]);
+    expect(seamNeighbours("c", l)).toEqual([{ item: "a", app: B, side: "left" }]);
+    expect(quoteTargets("a", l)).toEqual([{ item: "c", app: N, side: "right" }]);
+    // Never further than the nearest pane.
+    expect(seamNeighbours("a", { slots: [p("a", B), p("b", B), p("c", N)], dock: null, above: [] })).toEqual([{ item: "b", app: B, side: "right" }]);
+  });
   it("crosses the dock's top edge both ways", () => {
     const l: SeamLayout = { slots: [p("a", B), p("c", N)], dock: p("d", N), above: [p("a", B), p("c", N)] };
     expect(seamNeighbours("a", l)).toEqual([{ item: "c", app: N, side: "right" }, { item: "d", app: N, side: "dock" }]);
