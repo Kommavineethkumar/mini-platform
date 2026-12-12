@@ -173,3 +173,49 @@ it("keeps the exact rehearsal check when Keep comes before a stale confirmation"
     root.remove();
   }
 });
+
+it("requires a read-only status retry when both the rehearsal reply and saved check are unavailable", async () => {
+  const preview = vi.fn<FixtureRehearsal["preview"]>().mockImplementation(async input => ({
+    binding: input, plan: { methodHash: "hash", input: { [policy.contract.input]: input } },
+  }));
+  const run = vi.fn<FixtureRehearsal["run"]>().mockRejectedValue(new Error("Result reply lost"));
+  const pending = vi.fn<FixtureRehearsal["pending"]>()
+    .mockResolvedValueOnce(undefined)
+    .mockRejectedValueOnce(new Error("Saved check unreadable"))
+    .mockResolvedValueOnce({ v: 1, requestId: "fixture-request", binding: "a".repeat(64) });
+  const check = vi.fn<FixtureRehearsal["check"]>().mockResolvedValue({ runId: "fixture-run", value: "checked", revision: 1 });
+  const api: FixtureRehearsal = { preview, run, pending, check, contract: policy.contract, dismiss: async () => undefined };
+  const actions = { fixtureRehearsal: () => api };
+  const root = document.body.appendChild(document.createElement("div"));
+  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+  try {
+    await act(() => render(<SharedActionRehearsal actions={actions} shared={shared} revision={revision} />, root));
+    await vi.waitFor(() => expect(button("Review fixture read")).toBeDefined());
+    const field = root.querySelector<HTMLInputElement>('input[placeholder="example-service"]');
+    if (!field) throw new Error("Missing synthetic record input");
+    await act(() => {
+      field.value = "fixture-record";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => button("Review fixture read")?.click());
+    await vi.waitFor(() => expect(button("Approve and rehearse")?.disabled).toBe(false));
+    await act(async () => button("Approve and rehearse")?.click());
+    expect(run).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(root.textContent).toMatch(/saved check|Saved check/));
+    expect(pending).toHaveBeenCalledTimes(2);
+    expect(button("Review fixture read")).toBeUndefined();
+    const retry = button("Retry rehearsal status");
+    expect(retry).toBeDefined();
+    await act(async () => retry?.click());
+    expect(pending).toHaveBeenCalledTimes(3);
+    expect(button("Review fixture read")).toBeUndefined();
+    await vi.waitFor(() => expect(button("Check rehearsal result")?.disabled).toBe(false));
+    await act(async () => button("Check rehearsal result")?.click());
+    expect(check).toHaveBeenCalledTimes(1);
+    expect(run).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(root.textContent).toContain("rehearsal fixture-run"));
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});

@@ -46,3 +46,35 @@ it.each(["pointerup", "pointercancel"] as const)("ignores a second pointer's %s 
     root.remove();
   }
 });
+
+it.each(["moved remotely", "made read-only"] as const)("does not commit a drag after the event was %s", async change => {
+  const day = +new Date(2026, 11, 9);
+  const original = { id: "fixture", eventId: "fixture", day: dayKey(day), readOnly: false, private: false, repeating: false,
+    value: { title: "Design review", kind: "meeting", start: atMinute(day, 9 * 60), end: atMinute(day, 10 * 60), host: { id: "me", name: "Me" }, attendees: [] },
+  } satisfies Occurrence;
+  const onChange = vi.fn();
+  const root = document.body.appendChild(document.createElement("div"));
+  const show = (entry: Occurrence) => act(() => render(<WeekGrid days={[day]} entries={[entry]} overlays={[]} now={day}
+    hour12={false} readOnly={false} onOpen={() => {}} onOpenItem={() => {}} onCreate={() => {}} onChange={onChange} />, root));
+  const fire = (target: EventTarget, name: string, clientY: number) => {
+    target.dispatchEvent(new PointerEvent(name, { pointerId: 11, button: 0, clientX: 20, clientY, bubbles: true }));
+  };
+  try {
+    await show(original);
+    root.querySelector(".cols")!.getBoundingClientRect = () => new DOMRect(0, 0, 400, 24 * HOUR_PX);
+    const grab = 9 * HOUR_PX;
+    await act(() => fire(root.querySelector(".ev-body")!, "pointerdown", grab));
+    await act(() => fire(window, "pointermove", grab + HOUR_PX / 2));
+    expect(root.querySelector(".dragging")).not.toBeNull();
+
+    await show(change === "made read-only" ? { ...original, readOnly: true } : {
+      ...original, value: { ...original.value, start: atMinute(day, 11 * 60), end: atMinute(day, 12 * 60) },
+    });
+    await act(() => fire(window, "pointerup", grab + HOUR_PX / 2));
+    expect(onChange).not.toHaveBeenCalled();
+    expect(root.querySelector(".dragging")).toBeNull();
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});

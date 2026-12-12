@@ -83,8 +83,9 @@ export interface Navigation {
   overlay: ComponentChildren;
 }
 
-export async function copyText(text: string): Promise<boolean> {
+export async function copyText(text: string, current = () => true): Promise<boolean> {
   try { await navigator.clipboard.writeText(text); return true; } catch { /* no clipboard grant here: the older way */ }
+  if (!current()) return false;
   try {
     const ta = document.createElement("textarea");
     ta.value = text; ta.setAttribute("readonly", ""); ta.style.position = "fixed"; ta.style.opacity = "0";
@@ -114,6 +115,7 @@ export function useNavigation(host: NavigationHost): Navigation {
   const [pending, setPending] = useState<LinkTarget | null>(null);
   /** Counts links followed: a board that opens late for an earlier link does not take over a later one. */
   const linkSeq = useRef(0);
+  const copySeq = useRef(0);
   const [dialogs, setDialogs] = useState(0);
   const live = useRef(host);
   live.current = host;
@@ -156,7 +158,10 @@ export function useNavigation(host: NavigationHost): Navigation {
     const copied = plan.kind === "frame"
       ? `Link to the frame "${name(plan.frame)}" copied. It holds all ${plan.count} selected shapes, more than a link can name.`
       : what === "frame" ? "Link to this frame copied." : "Link to the selection copied.";
-    void copyText(link).then((ok) => {
+    const request = ++copySeq.current;
+    const current = () => request === copySeq.current;
+    void copyText(link, current).then((ok) => {
+      if (!current()) return;
       // The frame in place of the selection is news the person must see before they send the link, so it is shown, not only announced.
       if (ok && plan.kind !== "frame") live.current.say(copied); else live.current.toast(ok ? copied : "Couldn't copy the link.");
     });

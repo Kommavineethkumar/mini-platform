@@ -101,8 +101,9 @@ it("does not open a late recipe handoff in the newly selected workspace", async 
   const out: Awaited<ReturnType<typeof api.run>> = { id: "fixture", recipeId: "team-board-standup", at: NOW, durationMs: 1, via: "manual", status: "handoff", steps: [], summary: "Prepared", handoff: { app: "dev.mini.agent", view: "main", params: { prompt: "fixture" } } };
   const run = vi.spyOn(api, "run").mockReturnValueOnce(new Promise(resolve => { finish = () => resolve(out); })).mockResolvedValue(out);
   const v = await mount("sidebar");
-  const control = v.root.querySelector('[aria-label="Run Board standup"]') as HTMLButtonElement;
   try {
+    const control = v.root.querySelector<HTMLButtonElement>('[aria-label="Run Board standup"]');
+    if (!control) throw new Error("Run Board standup button missing");
     await act(() => control.click());
     expect(run).toHaveBeenCalledTimes(1);
     ctx.workspace = "local:new";

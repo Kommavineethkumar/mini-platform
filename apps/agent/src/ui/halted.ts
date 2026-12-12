@@ -94,7 +94,8 @@ export function haltedSummary(run: Run, shown = 3): HaltedSummary | undefined {
   const paused = (run.status === "running" || run.status === "waiting") && !!run.paused;
   if (run.status !== "stopped" && !paused) return undefined;
   const steps = workSteps(run);
-  const finished = steps.filter((s) => s.status === "ok");
+  const finished = steps.filter((s) => s.status === "ok" && !s.unsettled);
+  const unsettled = steps.some((s) => s.status === "ok" && s.unsettled);
   const last = finished[finished.length - 1];
   const cut = steps.filter((s) => s.status === "stopped");
   const batch = haltedBatch(run);
@@ -104,6 +105,9 @@ export function haltedSummary(run: Run, shown = 3): HaltedSummary | undefined {
   const before = paused ? "is holding before the next step" : "stopped before the next step";
   let where: string;
   if (!steps.length) where = paused ? "It is holding before its first step." : "It stopped before it took any step.";
+  else if (unsettled) {
+    where = last ? `The last confirmed step was step ${at} of ${steps.length}, ${quote(last.title)}.` : "No step was confirmed complete.";
+  }
   else if (!last) {
     const stop = cut[0] ?? steps[steps.length - 1];
     where = paused ? "No step has finished yet; it is holding before its next step." : `No step finished. It stopped at step ${steps.indexOf(stop) + 1}, ${quote(stop.title)}.`;

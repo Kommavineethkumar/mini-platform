@@ -173,7 +173,7 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside, on
     if (composing.current || e.isComposing || e.keyCode === 229) return;
     if (e.key === "ArrowDown") { e.preventDefault(); moved.current = true; setSel(rows.length ? (selection.current + 1) % rows.length : 0); }
     else if (e.key === "ArrowUp") { e.preventDefault(); moved.current = true; setSel(rows.length ? (Math.max(0, selection.current) - 1 + rows.length) % rows.length : 0); }
-    else if (e.key === "Tab" && open && draft === "edited" && !suggestionsDismissed.current && !e.shiftKey) {
+    else if (e.key === "Tab" && open && draft === "edited" && !suggestionsDismissed.current && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
       const el = input.current;
       const value = el?.value ?? text;
       const now = rowsNow(value);

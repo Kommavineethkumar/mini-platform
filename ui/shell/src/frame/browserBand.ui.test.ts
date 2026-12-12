@@ -335,6 +335,25 @@ it("commits the latest top-band address once instead of opening a stale suggesti
   expect(q('[data-testid="band-address"]')).toBeNull();
 });
 
+it("completes a suggestion only with plain Tab and leaves tab switching to the shell", async () => {
+  show({ mode: 1, items: [web] });
+  publish("b1");
+  act(() => must(q<HTMLButtonElement>(".bb-text")).click());
+  const input = must(q<HTMLInputElement>('[data-testid="band-address"] input'));
+  suggestRows = [{ kind: "history", title: "A", url: "https://a.test/", label: "History", complete: "a.test" }];
+  act(() => { input.value = "a"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  await tick();
+  const tab = (mods: KeyboardEventInit) => act(() => {
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true, ...mods }));
+  });
+  for (const mods of [{ ctrlKey: true }, { metaKey: true }, { altKey: true }, { shiftKey: true }]) {
+    tab(mods);
+    expect(input.value).toBe("a");
+  }
+  tab({});
+  expect(input.value).toBe("a.test");
+});
+
 it("moving the highlight commits that row; Escape closes, and gives the page the keyboard back", async () => {
   show({ mode: 1, items: [web] });
   publish("b1");

@@ -79,6 +79,24 @@ it("does not accept a work-order handoff after cancelling its review", async () 
   await vi.waitFor(() => expect(onSettled).toHaveBeenCalledTimes(1));
 });
 
+it("does not send a work-order handoff acceptance after the reviewed offer deadline", async () => {
+  const { AssignmentIncoming } = await import("./sections/AssignmentIncoming");
+  setAccount("fixture");
+  const expiresAt = Date.now() + 60_000;
+  const offer = { id: "fixture-offer", workOrderId: "fixture-order", nomineeId: "fixture-nominee",
+    proposedBy: "fixture-lead", state: "offered" as const, expiresAt };
+  fx.request.mockResolvedValue({ offer: { ...offer, state: "accepted" } });
+  await act(async () => render(h(AssignmentIncoming, { account: "fixture", offer }), root));
+  await click("Review incoming handoff");
+  const now = vi.spyOn(Date, "now").mockReturnValue(expiresAt);
+  try {
+    await click("Confirm handoff acceptance");
+    expect(fx.request).not.toHaveBeenCalled();
+    expect(root.textContent).toContain("The response window ended.");
+    expect(root.textContent).not.toContain("Your handoff acceptance was recorded.");
+  } finally { now.mockRestore(); }
+});
+
 it("discards the earlier selected order’s response after opening another timeline", async () => {
   let finish!: (data: unknown) => void;
   const delayed = new Promise(resolve => { finish = resolve; });

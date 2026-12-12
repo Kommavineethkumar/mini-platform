@@ -146,6 +146,20 @@ describe("Omnibox typing", () => {
     }
   });
 
+  it("keeps the typed address for modified Tab shortcuts", async () => {
+    await show("https://example.com/path", vi.fn());
+    await act(() => input().focus());
+    await type("github.com/org/repo");
+    await act(() => { vi.advanceTimersByTime(100); });
+    expect(shownRows().length).toBeGreaterThan(0);
+    for (const mods of [{ ctrlKey: true }, { ctrlKey: true, shiftKey: true }, { metaKey: true }, { altKey: true }]) {
+      const e = new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true, ...mods });
+      await act(() => { input().dispatchEvent(e); });
+      expect(e.defaultPrevented).toBe(false);
+      expect(input().value).toBe("github.com/org/repo");
+    }
+  });
+
   it("completes the current query when Tab and Enter arrive before repaint", async () => {
     const onGo = vi.fn();
     const target = "https://example.org/docs/getting-started";

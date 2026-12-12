@@ -74,13 +74,20 @@ const BARE_LINK = /https?:\/\/[^\s<>]+/gi;
 const TAIL = /[.,;:!?'"]$/;
 
 /** A bare address without the punctuation that ends its sentence, and without a closing `)` it never opened. */
-function trimTail(url: string): string {
-  let u = url;
-  for (;;) {
-    if (TAIL.test(u)) { u = u.slice(0, -1); continue; }
-    if (u.endsWith(")") && (u.match(/\)/g)?.length ?? 0) > (u.match(/\(/g)?.length ?? 0)) { u = u.slice(0, -1); continue; }
-    return u;
+export function trimBareLinkTail(url: string): string {
+  let unpaired = 0;
+  for (const c of url) {
+    if (c === ")") unpaired++;
+    if (c === "(") unpaired--;
   }
+  let end = url.length;
+  while (end > 0) {
+    const c = url[end - 1]!;
+    if (TAIL.test(c)) end--;
+    else if (c === ")" && unpaired > 0) { end--; unpaired--; }
+    else break;
+  }
+  return url.slice(0, end);
 }
 
 /**
@@ -105,7 +112,7 @@ export function webLinkAt(text: string, offset: number): string | undefined {
   for (const m of line.matchAll(BARE_LINK)) {
     const from = m.index ?? 0;
     if (spans.some(([a, b]) => from >= a && from < b)) continue; // the address inside a [label](url) already answered
-    const url = trimTail(m[0]);
+    const url = trimBareLinkTail(m[0]);
     if (at >= from && at <= from + url.length) return url;
   }
   return undefined;

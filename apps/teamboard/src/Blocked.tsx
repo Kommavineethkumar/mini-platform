@@ -49,6 +49,7 @@ export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenT
 }) {
   const onBoard = useMemo(() => new Set(tasks.map((t) => t.id)), [tasks]);
   const [query, setQuery] = useState("");
+  const queryRevision = useRef(0);
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
   const [error, setError] = useState<string | null>(null);
@@ -61,7 +62,12 @@ export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenT
     if (pending.current) return;
     pending.current = true;
     setBusy(true); setError(null);
-    try { const t = await api.addDependency(task.id, other.id); if (t) onChanged(t); setQuery(""); }
+    const reviewedSearch = queryRevision.current;
+    try {
+      const t = await api.addDependency(task.id, other.id);
+      if (t) onChanged(t);
+      if (queryRevision.current === reviewedSearch) setQuery("");
+    }
     catch (e) { setError(explain(e)); }
     finally { pending.current = false; setBusy(false); }
   };
@@ -96,7 +102,7 @@ export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenT
           <span class="tb-ctl dep-find">
             <Icon name="search" size={13} />
             <input class="inp sm" type="search" aria-label="Find a task that blocks this one" placeholder="Add a blocker: search tasks" value={query} maxLength={80}
-              onInput={(e) => setQuery((e.target as HTMLInputElement).value)} />
+              onInput={(e) => { queryRevision.current++; setQuery(e.currentTarget.value); }} />
           </span>
           {query.trim() && (
             matches.length > 0
