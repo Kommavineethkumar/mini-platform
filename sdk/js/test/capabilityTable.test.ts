@@ -40,6 +40,10 @@ describe("capabilityInfo", () => {
     expect(capabilityInfo("host.service")).toMatchObject({ title: "Helper program", sensitive: true });
     expect(capabilityInfo("host.service", { commands: ["a", "b"] }).sentence).toBe("Keep a helper program running on this Mac while you use it: a, b");
   });
+  it("names the only actions of other apps a narrowed actions.invoke may call, as the host's review does", () => {
+    expect(capabilityInfo("actions.invoke").sentence).toBe("Use actions that other apps offer");
+    expect(capabilityInfo("actions.invoke", { actions: ["*.kept.list.v1", "*.kept.about.v1"] } as never).sentence).toBe("Use only these actions of other apps: *.kept.list.v1, *.kept.about.v1");
+  });
   it("shows an id it does not recognise as sensitive, with the reason when there is one", () => {
     expect(capabilityInfo("future.thing")).toEqual({ id: "future.thing", title: "future.thing", sentence: NOT_RECOGNISED, sensitive: true });
     expect(capabilityInfo("future.thing", { reason: "to sync" }).sentence).toBe(`${NOT_RECOGNISED}. The app says: to sync`);

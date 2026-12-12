@@ -697,6 +697,9 @@ pub(crate) fn capability_label(c: &mini_contract::CapabilityRequest) -> String {
     let as_agent = c.constraints.get("as").and_then(|v| v.as_str()) == Some("agent");
     match c.id.as_str() {
         "actions.invoke" if as_agent => "Can act as your agent".into(),
+        "actions.invoke" if c.constraints.contains_key(mini_contract::invoke_scope::KEY) => {
+            mini_contract::invoke_scope::review_label(&c.constraints).unwrap_or_else(|| "Can use actions of other apps".into())
+        }
         "actions.invoke" => "Can use actions of other apps".into(),
         id if id == mini_contract::topbar_activities::CONSENT_ID => mini_contract::topbar_activities::CONSENT_LABEL.into(),
         "storage.kv" => "Keep its own data".into(),

@@ -1,0 +1,189 @@
+//! `actions.invoke` narrowed to named actions of other apps (CHANGE_REQUESTS KI1):
+//!
+//! ```json
+//! { "id": "actions.invoke", "reason": "…", "actions": ["*.kept.list.v1", "*.kept.about.v1", "board.task.create.v1"] }
+//! ```
+//!
+//! Without `actions` the capability reaches every action of every app, as before. With it, the app may call another
+//! app's action only when one of the patterns matches its id: an exact action id, or `*.` and an id's tail that every
+//! app's version of one interface shares (`*.kept.list.v1` matches `agent.kept.list.v1`). An interface consumed by
+//! action (`kept.items`, docs/INTEGRATION.md) is named this way without naming the apps that provide it. The app's own
+//! actions and intents it sends are not affected. The dispatcher checks both what the manifest declares and what the
+//! person granted, so a grant made before the list was declared is narrowed too.
+
+use crate::{MiniError, MiniResult};
+use serde_json::{Map, Value};
+
+/// The constraint key.
+pub const KEY: &str = "actions";
+/// Most patterns one declaration may list.
+pub const MAX: usize = 16;
+const PATTERN_MAX: usize = 120;
+
+fn segment_ok(s: &str) -> bool {
+    !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+}
+
+/// An action id's shape as patterns use it: dotted segments of `[A-Za-z0-9_-]`, at least three, the last a version (`v1`).
+fn id_ok(s: &str, min_segments: usize) -> bool {
+    let parts: Vec<&str> = s.split('.').collect();
+    parts.len() >= min_segments
+        && parts.iter().all(|p| segment_ok(p))
+        && parts.last().is_some_and(|v| v.len() >= 2 && v.starts_with('v') && v[1..].chars().all(|c| c.is_ascii_digit()))
+}
+
+/// An exact action id (`board.task.create.v1`) or `*.` and a tail of at least two segments ending in a version
+/// (`*.kept.list.v1`). A `*` anywhere else, or a tail that would match every app's every `v1` action, is refused.
+pub fn pattern_ok(p: &str) -> bool {
+    if p.len() > PATTERN_MAX {
+        return false;
+    }
+    match p.strip_prefix("*.") {
+        Some(tail) => id_ok(tail, 2),
+        None => id_ok(p, 3),
+    }
+}
+
+/// Whether `pattern` (already checked) matches the action id `action`.
+pub fn matches(pattern: &str, action: &str) -> bool {
+    match pattern.strip_prefix('*') {
+        // `*.kept.list.v1` matches `x.kept.list.v1`, never `.kept.list.v1` or `kept.list.v1` alone.
+        Some(tail) => action.len() > tail.len() && action.ends_with(tail),
+        None => pattern == action,
+    }
+}
+
+/// The declared list, checked: `None` when the key is absent; an error for anything but 1 to 16 valid, distinct patterns.
+pub fn parse(constraints: &Map<String, Value>) -> MiniResult<Option<Vec<String>>> {
+    let Some(v) = constraints.get(KEY) else { return Ok(None) };
+    let bad = || MiniError::invalid(format!(
+        "actions.invoke `actions` must list 1 to {MAX} action ids or `*.` patterns like *.kept.list.v1"
+    ));
+    let list = v.as_array().filter(|a| !a.is_empty() && a.len() <= MAX).ok_or_else(bad)?;
+    let mut out: Vec<String> = Vec::with_capacity(list.len());
+    for p in list {
+        let p = p.as_str().filter(|p| pattern_ok(p)).ok_or_else(bad)?;
+        if out.iter().any(|q| q == p) {
+            return Err(bad());
+        }
+        out.push(p.to_string());
+    }
+    Ok(Some(out))
+}
+
+/// Whether constraints allow calling another app's action `action`. Absent: yes (the capability is not narrowed). A
+/// value that is not a list of valid patterns allows nothing: a grant that cannot be read is no wider than none.
+pub fn allows(constraints: &Map<String, Value>, action: &str) -> bool {
+    match constraints.get(KEY) {
+        None => true,
+        Some(Value::Array(list)) => list.iter().filter_map(Value::as_str).any(|p| pattern_ok(p) && matches(p, action)),
+        Some(_) => false,
+    }
+}
+
+/// Whether pattern `wide` covers everything pattern `narrow` matches.
+fn covers(wide: &str, narrow: &str) -> bool {
+    match (wide.strip_prefix('*'), narrow.strip_prefix('*')) {
+        (Some(w), Some(n)) => n.ends_with(w),
+        (Some(_), None) => matches(wide, narrow),
+        (None, Some(_)) => false,
+        (None, None) => wide == narrow,
+    }
+}
+
+/// Whether the `next` declaration reaches no further than `prev` (an update that needs no new review): an absent
+/// `prev` reaches everything; an absent `next` is within only an absent `prev`; else every pattern of `next` must be
+/// covered by one of `prev`'s.
+pub fn within(prev: Option<&Value>, next: Option<&Value>) -> bool {
+    let list = |v: &Value| v.as_array().map(|a| a.iter().filter_map(Value::as_str).map(String::from).collect::<Vec<_>>());
+    match (prev, next) {
+        (None, _) => true,
+        (Some(_), None) => false,
+        (Some(p), Some(n)) => match (list(p), list(n)) {
+            (Some(p), Some(n)) => n.iter().all(|x| p.iter().any(|w| covers(w, x))),
+            _ => false,
+        },
+    }
+}
+
+/// The install review's line for a narrowed declaration: "Can use only these actions of other apps: …".
+pub fn review_label(constraints: &Map<String, Value>) -> Option<String> {
+    let list: Vec<&str> = constraints.get(KEY)?.as_array()?.iter().filter_map(Value::as_str).collect();
+    Some(format!("Can use only these actions of other apps: {}", list.join(", ")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn map(v: Value) -> Map<String, Value> {
+        v.as_object().cloned().unwrap_or_default()
+    }
+
+    #[test]
+    fn patterns_are_exact_ids_or_a_tail_after_star_dot() {
+        for ok in ["*.kept.list.v1", "*.kept.about.v1", "board.task.create.v1", "*.a_b.v12", "x-y.z.v1"] {
+            assert!(pattern_ok(ok), "{ok}");
+        }
+        for bad in ["*", "*.v1", "*.kept", "kept.list.v1.*", "*kept.list.v1", "a.*.v1", "a.b", "a.b.c", "a..b.v1", "*.kept.list.v", "*.kept.list.vx", "a b.c.v1", "", &"a".repeat(200)] {
+            assert!(!pattern_ok(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_pattern_matches_any_namespace_but_nothing_shorter() {
+        assert!(matches("*.kept.list.v1", "agent.kept.list.v1"));
+        assert!(matches("*.kept.list.v1", "a.b.kept.list.v1"));
+        assert!(!matches("*.kept.list.v1", ".kept.list.v1"));
+        assert!(!matches("*.kept.list.v1", "agent.kept.list.v12"));
+        assert!(!matches("*.kept.list.v1", "agent.unkept.list.v1"));
+        assert!(!matches("*.kept.list.v1", "agent.kept.list.v1.x"));
+        assert!(matches("board.task.create.v1", "board.task.create.v1"));
+        assert!(!matches("board.task.create.v1", "xboard.task.create.v1"));
+    }
+
+    #[test]
+    fn allows_checks_the_list_and_refuses_what_it_cannot_read() {
+        let narrowed = map(json!({ "actions": ["*.kept.list.v1", "*.kept.about.v1"] }));
+        assert!(allows(&narrowed, "agent.kept.list.v1"));
+        assert!(allows(&narrowed, "browser.kept.about.v1"));
+        assert!(!allows(&narrowed, "vault.items.list.v1"));
+        assert!(!allows(&narrowed, "files.delete.v1"));
+        assert!(allows(&map(json!({})), "files.delete.v1"), "absent: not narrowed");
+        assert!(!allows(&map(json!({ "actions": "*.kept.list.v1" })), "agent.kept.list.v1"));
+        assert!(!allows(&map(json!({ "actions": ["*"] })), "agent.kept.list.v1"), "an invalid pattern matches nothing");
+        assert!(!allows(&map(json!({ "actions": [] })), "agent.kept.list.v1"));
+    }
+
+    #[test]
+    fn parse_takes_one_to_sixteen_distinct_patterns() {
+        assert_eq!(parse(&map(json!({}))).unwrap(), None);
+        assert_eq!(parse(&map(json!({ "actions": ["*.kept.list.v1"] }))).unwrap(), Some(vec!["*.kept.list.v1".to_string()]));
+        for bad in [json!([]), json!("*.kept.list.v1"), json!([1]), json!(["*"]), json!(["a.b.v1", "a.b.v1"]), json!((0..17).map(|i| format!("a.b{i}.v1")).collect::<Vec<_>>())] {
+            assert!(parse(&map(json!({ "actions": bad }))).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn within_reads_absent_as_everything() {
+        let l = |v: Value| Some(v);
+        assert!(within(None, None));
+        assert!(within(None, l(json!(["*.kept.list.v1"])).as_ref()), "narrowing needs no review");
+        assert!(!within(l(json!(["*.kept.list.v1"])).as_ref(), None), "dropping the list widens");
+        assert!(within(l(json!(["*.kept.list.v1", "*.kept.about.v1"])).as_ref(), l(json!(["*.kept.list.v1"])).as_ref()));
+        assert!(within(l(json!(["*.kept.list.v1"])).as_ref(), l(json!(["agent.kept.list.v1"])).as_ref()));
+        assert!(within(l(json!(["*.list.v1"])).as_ref(), l(json!(["*.kept.list.v1"])).as_ref()));
+        assert!(!within(l(json!(["*.kept.list.v1"])).as_ref(), l(json!(["*.kept.about.v1"])).as_ref()));
+        assert!(!within(l(json!(["agent.kept.list.v1"])).as_ref(), l(json!(["*.kept.list.v1"])).as_ref()));
+    }
+
+    #[test]
+    fn the_review_names_the_actions() {
+        assert_eq!(
+            review_label(&map(json!({ "actions": ["*.kept.list.v1", "*.kept.about.v1"] }))).as_deref(),
+            Some("Can use only these actions of other apps: *.kept.list.v1, *.kept.about.v1")
+        );
+        assert_eq!(review_label(&map(json!({}))), None);
+    }
+}

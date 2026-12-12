@@ -36,6 +36,7 @@ pub mod namespace; // the reserved first-party namespace `dev.mini.*` (ids and p
 pub mod desktop; // `host.desktop`: the programs a grant may name, and the ones no grant reaches
 pub mod card; // Trust: the approval card, the manifest hint `ActionDef.card`, stain, ledger-made line constraints
 pub mod action_preview; // CONTRACT § 3 "Action previews": the optional `ActionDef.preview` hint, kept only when valid
+pub mod invoke_scope; // `actions.invoke` narrowed to named actions of other apps (`actions: ["*.kept.list.v1"]`)
 pub use action_preview::ActionPreview;
 pub use card::{ActionCardHint, AmountMax, ApprovalCard, CardCell, CardFlag, Offer, OfferId, RuleConstraints, Stain, StainValue, StainValueKind, StainWashed, STAIN_FOUND_BY_HOST, UndoCell, UndoState};
 
@@ -728,6 +729,9 @@ impl Manifest {
         for c in &self.capabilities {
             if !CAPABILITIES.contains(&c.id.as_str()) {
                 return Err(MiniError::invalid(format!("unknown capability {}", c.id)));
+            }
+            if c.id == "actions.invoke" {
+                invoke_scope::parse(&c.constraints)?;
             }
         }
         // Every declaration is checked, and there may be only one: a second entry would otherwise skip the check and
