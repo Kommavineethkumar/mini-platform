@@ -214,6 +214,28 @@ it("clears Portal handoff content when the same account points to a new person",
   expect(root.textContent).not.toContain("Release notes");
 });
 
+it("keeps refused Portal handoffs hidden until Retry has a fresh list", async () => {
+  await open(); await choose("Release notes");
+  fx.request.mockRejectedValueOnce(Object.assign(new Error("Handoff read refused"), { code: "forbidden" }));
+  await click("Refresh handoffs");
+  await vi.waitFor(() => expect(button("Try again")).toBeDefined());
+  expect(root.textContent).not.toContain("Release notes");
+  let finish!: (r: { received: RunHandoff[]; sent: RunHandoff[] }) => void;
+  const held = new Promise<{ received: RunHandoff[]; sent: RunHandoff[] }>(resolve => { finish = resolve; });
+  fx.request.mockImplementationOnce(() => held);
+  try {
+    await click("Try again");
+    expect(root.textContent).not.toContain("Release notes");
+    expect(root.textContent).not.toContain("Shared test log");
+    expect(button("Accept handoff")).toBeUndefined();
+    expect(root.textContent).not.toContain("No run handoffs");
+  } finally {
+    await act(async () => { finish({ received: [{ ...offer, id: "new-handoff", task: "Current handoff" }], sent: [] }); await held; });
+  }
+  await waitText("Current handoff");
+  expect(posts()).toEqual([]);
+});
+
 // Opt-in: render the actual review UI against a disposable Portal binary and two independently signed-in people.
 // MINI_P43_FIXTURE_BINARY=/absolute/path/to/mini pnpm --filter @mini-app/portal exec vitest run src/handoff-review-ui.test.ts
 const binary = process.env.MINI_P43_FIXTURE_BINARY;

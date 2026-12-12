@@ -38,8 +38,12 @@ function ScopedRunHandoffs({ account, org }: { account: string; org: string }) {
     refreshPending.current = true;
     try { await res.reload(); } finally { refreshPending.current = false; }
   };
-  const rows = res.data?.[direction] ?? [];
-  const current = res.error ? undefined : rows.find((row) => row.id === open?.id);
+  const hidingAfterFailure = useRef(false);
+  if (res.error) hidingAfterFailure.current = true;
+  else if (!res.loading) hidingAfterFailure.current = false;
+  const view = hidingAfterFailure.current ? { ...res, data: undefined, loadedAt: undefined } : res;
+  const rows = view.data?.[direction] ?? [];
+  const current = rows.find((row) => row.id === open?.id);
   const [lastChecked, setLastChecked] = useState(0);
   const now = Math.max(useNow(15_000), lastChecked);
 
@@ -50,7 +54,7 @@ function ScopedRunHandoffs({ account, org }: { account: string; org: string }) {
           items={[{ value: "received", label: "Received" }, { value: "sent", label: "Sent" }]} />
         <Button kind="ghost" disabled={res.loading} onClick={() => void refresh()}>Refresh handoffs</Button>
       </div>
-      <Async res={res} isEmpty={() => !rows.length} empty={<EmptyState icon="agent" title="No run handoffs" sub={direction === "received" ? "Offers sent to you appear here." : "Offers you send to a teammate appear here."} />}>
+      <Async res={view} isEmpty={() => !rows.length} empty={<EmptyState icon="agent" title="No run handoffs" sub={direction === "received" ? "Offers sent to you appear here." : "Offers you send to a teammate appear here."} />}>
         {() => !res.error && rows.length ? (
           <ul class="portal-list" aria-label={direction === "received" ? "Received handoffs" : "Sent handoffs"}>
             {rows.map((offer) => {
