@@ -75,6 +75,17 @@ it("BRW-23: Page actions always offers Change This Site's Layout, which starts t
   expect(editSite).toHaveBeenCalledOnce();
 });
 
+it("BRW-23: a context menu cannot start layout editing on a replacement active tab", () => {
+  const b = tab({ id: "b", url: "https://another.example/" });
+  tabs.value = { activeId: "a", tabs: [tab(), b] };
+  const close = contextMenu();
+  const edit = item("Change This Site's Layout…");
+  act(() => { tabs.value = { activeId: "b", tabs: [tab(), b] }; edit.click(); });
+  expect(close).toHaveBeenCalledOnce();
+  expect(editSite).not.toHaveBeenCalled();
+  expect(quietToast).toHaveBeenCalledOnce();
+});
+
 it("BRW-23: with saved edits it shows their count, and the way back to the site's own", () => {
   edits.n = 2;
   act(() => render(h(PageActions, { tabId: "a", onDone: () => true }), root));
