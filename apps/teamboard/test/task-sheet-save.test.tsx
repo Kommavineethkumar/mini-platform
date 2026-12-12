@@ -312,3 +312,35 @@ it("does not toggle the same Team Board reaction twice before its first reply", 
       Array.from({ length: 2 }, () => ["POST", `tasks/${task.id}/comments/fixture-comment/reactions`, { emoji: "👍" }]));
   } finally { settle(); portal.request.mockReset(); }
 });
+
+it("does not save an earlier assignee when a teammate is selected immediately before Save", async () => {
+  const store = new Map<string, unknown>();
+  const baseApi = personalApi({
+    get: async <T,>(key: string) => structuredClone(store.get(key)) as T | undefined,
+    set: async (key, value) => { store.set(key, structuredClone(value)); },
+  }, { workspace: "local:fixture" });
+  const base = await baseApi.board();
+  const task = { ...must(base.tasks[0]), assignee: null, assigneeLabel: null };
+  const teammate = { id: "fixture-member", name: "Fixture teammate", email: "teammate@fixture.test", role: "member" };
+  const data = { ...base, board: { ...base.board, personal: false }, tasks: [task], people: [teammate] };
+  const updateTask = vi.fn(async () => ({ ...task, assignee: "user:fixture-member" as const }));
+  const onClose = vi.fn();
+  document.body.append(root);
+  await act(() => render(<TaskSheet task={task} data={data} api={{ ...baseApi, updateTask }} today="2026-12-12" meId="me" agents={[]}
+    onClose={onClose} onSaved={() => {}} onCommented={() => {}} onDeleted={() => {}} />, root));
+  const title = must(root.querySelector<HTMLInputElement>('[aria-label="Task title"]'));
+  await act(() => { title.value = "New title and teammate"; title.dispatchEvent(new Event("input", { bubbles: true })); });
+  const save = must(button("Save"));
+  expect(save.disabled).toBe(false);
+  await act(() => must(root.querySelector<HTMLButtonElement>('button[aria-label="Assignee: Unassigned"]')).click());
+  const option = must([...document.querySelectorAll<HTMLButtonElement>('[role="option"]')].find(el => el.textContent?.trim() === teammate.name));
+  await act(async () => { option.click(); save.click(); });
+  expect(updateTask).not.toHaveBeenCalled();
+  expect(onClose).not.toHaveBeenCalled();
+  expect(root.querySelector('button[aria-label="Assignee: Fixture teammate"]')).not.toBeNull();
+  await act(async () => { must(button("Save")).click(); });
+  expect(updateTask).toHaveBeenCalledExactlyOnceWith(task.id, expect.objectContaining({
+    title: "New title and teammate", assignee: "user:fixture-member", base: expect.objectContaining({ id: task.id }),
+  }));
+  expect(onClose).toHaveBeenCalledTimes(1);
+});
