@@ -172,7 +172,7 @@ export function Activity({ c, s, run }: { c: Controller; s: UiState; run: Run })
       {tools.length ? (
         <button type="button" class="pn-act-line" aria-expanded={open} aria-controls={open ? id : undefined} title={going ? `${text} · ${steps(tools.length)} so far` : undefined} onClick={() => setOpen(!open)}>
           {inner}
-          <Icon name={open ? "down" : "right"} size={9} />
+          <Icon name={open ? "down" : "right"} size={9} color="var(--faint)" />
         </button>
       ) : (
         <div class="pn-act-line">{inner}</div>
@@ -269,7 +269,7 @@ export function PastTurn({ c, s, turn, conv, loaded = 0 }: { c: Controller; s: U
         {agents.length > 0 && <span class="visually-hidden">{agents.length === 1 ? "Used 1 sub-agent" : `Used ${agents.length} sub-agents`}</span>}
         {took && <span class="pn-past-dur num"><span class="visually-hidden">Took </span>{took}</span>}
         <time class="pn-past-at num" dateTime={new Date(turn.at).toISOString()}>{ago(turn.at)}</time>
-        <Icon name={open ? "down" : "right"} size={9} />
+        <Icon name={open ? "down" : "right"} size={9} color="var(--faint)" />
       </button>
       {open && (
         <div id={id} class="pn-past-body">
@@ -324,7 +324,7 @@ export function AllowedLine({ c, run, waiting }: { c: Controller; run: Run; wait
         <Icon name="shield" size={12} />
         <span class="pn-allowed-t">Allowed for this task</span>
         <span class="pn-allowed-n num">{n ? n : "Nothing extra"}</span>
-        <Icon name={open ? "down" : "right"} size={9} />
+        <Icon name={open ? "down" : "right"} size={9} color="var(--faint)" />
       </button>
       {open && (
         <div id={id} class="pn-allowed-body">

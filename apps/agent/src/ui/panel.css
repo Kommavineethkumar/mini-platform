@@ -18,8 +18,6 @@
 .ag-panel button:is(.pn-past-row, .pn-act-line, .pn-allowed-line):hover { background: var(--c-row-hov-c, var(--hover)); color: var(--ink); }
 .ag-panel :is(.pn-past-row, .pn-act-line, .pn-allowed-line)[aria-expanded="true"] { color: var(--ink); }
 .ag-panel :is(.pn-past-t, .pn-act-t, .pn-allowed-t) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* The fold chevron: small and quiet. */
-.ag-panel :is(.pn-past-row, .pn-act-line, .pn-allowed-line) > svg:last-child { flex: none; color: var(--faint); }
 
 /* How something ended, or that it is going. */
 .ag-panel .pn-mark { width: var(--sp-4); height: var(--sp-4); flex: none; display: inline-flex; align-items: center; justify-content: center; color: var(--faint); }

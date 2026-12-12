@@ -1,0 +1,18 @@
+{
+  "consoleErrors": {
+    "chat-wide": [
+      "Failed to load resource: the server responded with a status of 502 (Bad Gateway)",
+      "Failed to load resource: the server responded with a status of 502 (Bad Gateway)",
+      "Failed to load resource: the server responded with a status of 502 (Bad Gateway)"
+    ],
+    "chat-narrow": []
+  },
+  "problems": [
+    "chat: the Agents tab while they work: TimeoutError: locator.click: Timeout 8000ms exceeded.",
+    "chat: one going sub-agent opened: TimeoutError: locator.click: Timeout 8000ms exceeded.",
+    "chat: back to the list: TimeoutError: locator.click: Timeout 5000ms exceeded.",
+    "chat: a finished sub-agent opened: TimeoutError: locator.click: Timeout 8000ms exceeded.",
+    "chat: the failed sub-agent opened: TimeoutError: locator.click: Timeout 5000ms exceeded."
+  ],
+  "modelCalls": 17
+}
