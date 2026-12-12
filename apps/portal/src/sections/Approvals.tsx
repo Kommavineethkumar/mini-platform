@@ -120,7 +120,7 @@ function Detail({ r, now, onDecided }: { r: AgentRequest; now: number; onDecided
     const done = offer === "deny" ? `Not allowed for ${who}` : offer === "task" ? `Allowed for this task for ${who}` : `Allowed once for ${who}`;
     // `allow_task` is refused by the Portal unless the Mac's card offered it, and the Mac checks again against its own card.
     const decision = PORTAL_DECISION[offer];
-    await run({ done }, () => api.decideAgentRequest(r.id, { decision, note: note.trim() || undefined }), onDecided);
+    await run({ done, signal: review.signal }, () => api.decideAgentRequest(r.id, { decision, note: note.trim() || undefined }), onDecided);
   });
 
   return (

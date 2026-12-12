@@ -13,6 +13,7 @@ import type { JointRun } from "./jointRun";
 const state = vi.hoisted(() => ({
   listings: [] as unknown[], devices: [] as unknown[], agent: [] as unknown[], project: [] as unknown[],
   posts: [] as { path: string; body: unknown }[], failListings: false, versions: [] as unknown[],
+  heldAgentDecision: undefined as Promise<object> | undefined,
 }));
 
 vi.mock("./host", async (orig) => {
@@ -31,6 +32,7 @@ vi.mock("./host", async (orig) => {
           if (path === "/me") return { user: { id: "me", name: "Me" }, orgs: [{ id: "acme", name: "Acme", role: "admin", workspaces: [] }] };
           if (method === "POST") {
             state.posts.push({ path, body });
+            if (path.startsWith("/agent-requests/") && state.heldAgentDecision) return state.heldAgentDecision;
             if (path.startsWith("/listings/")) state.listings = state.listings.filter((l: any) => !path.includes(`/${l.id}/`));
             return {};
           }
@@ -67,7 +69,7 @@ beforeEach(() => {
   state.devices = [{ id: "d1", name: "Linux box", userId: "u_k", ownerName: "Kofi", os: "Linux", status: "pending", createdAt: 1 }, { id: "d2", name: "Old mac", userId: "u_k", status: "approved", createdAt: 1 }];
   state.agent = [{ id: "ar1", userId: "u_p", summary: "Send email", risk: "low", status: "pending", createdAt: Date.now(), expiresAt: Date.now() + 3_600_000 }];
   state.project = [];
-  state.posts.length = 0; state.failListings = false; state.versions = [];
+  state.posts.length = 0; state.failListings = false; state.versions = []; state.heldAgentDecision = undefined;
   document.body.append(root);
 });
 afterEach(() => { act(() => render(null, root)); root.remove(); });
@@ -225,6 +227,26 @@ describe("Approvals queue", () => {
     } finally {
       await press("Cancel");
     }
+  });
+
+  it("does not surface a late Agent decision after leaving Approvals", async () => {
+    state.listings = []; state.devices = [];
+    state.agent = [{ id: "late", userId: "u_p", user: { id: "u_p", name: "Aster Receipt" }, summary: "Apply approved fixture edit",
+      risk: "low", status: "pending", createdAt: Date.now(), expiresAt: Date.now() + 3_600_000 }];
+    let finish!: (value: object) => void;
+    const held = new Promise<object>(resolve => { finish = resolve; });
+    state.heldAgentDecision = held;
+    const show = (active: boolean) => act(() => render(h(Harness, { active }), root));
+    try {
+      await show(true);
+      await findText("Apply approved fixture edit");
+      await press("Allow once");
+      expect(state.posts).toEqual([{ path: "/agent-requests/late/decide", body: { decision: "allow" } }]);
+      await show(false);
+      await act(async () => { finish({}); await held; await new Promise(resolve => setTimeout(resolve, 0)); });
+      expect(root.textContent).not.toContain("Allowed once for Aster Receipt");
+      expect(state.posts).toHaveLength(1);
+    } finally { finish({}); }
   });
 
   it("says a decided request was allowed for the task", async () => {
