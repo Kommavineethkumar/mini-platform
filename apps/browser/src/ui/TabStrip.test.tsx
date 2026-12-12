@@ -229,3 +229,22 @@ it("keeps private page names and hosts out of the tab strip's close controls", a
   await act(() => { privateClose.click(); });
   expect(closeTabWithUndo).toHaveBeenCalledExactlyOnceWith("secret");
 });
+
+it.each(["click", "Enter"] as const)("does not activate a background tab via %s after another pane takes it", async how => {
+  tabs.value = { tabs: [tab("a"), tab("b")], groups: [] };
+  activeTab.value = tabs.value.tabs[0];
+  await show();
+  const old = chip("b");
+  const activateChip = (el: HTMLElement) => {
+    if (how === "click") el.click();
+    else el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  };
+  await act(() => {
+    owners.value = { b: { instance: "other-pane", at: Date.now() } };
+    activateChip(old);
+  });
+  expect(activate).not.toHaveBeenCalled();
+  await act(() => { owners.value = {}; });
+  await act(() => activateChip(chip("b")));
+  expect(activate).toHaveBeenCalledExactlyOnceWith("b");
+});
