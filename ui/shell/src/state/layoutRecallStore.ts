@@ -17,6 +17,7 @@ import { blocks, leftOutPhrase, listed, mayNeedCheck, presenceMessage, recallPre
 import { recallSubset, viewsOf } from "./recallMatch";
 import { forgetThing, keepsThing, sameThing, unforgetThing } from "./recallForgetThing";
 import { THING_NOT_IT_KEY, keepThingMarksIn, parseThingNotIt, thingPrintOfKey } from "./recallThingNotIt";
+import { withNotItMark } from "./recallTakeBack";
 import { currentRoom } from "./roomsStore";
 import { bundleEnv, savedLayoutFor } from "./savedLayouts";
 import { activeWorkspaceId, appById, contexts, focusView, focusedId, isRuntimeWindow, itemTitle, layout, maxPanes, newItemId, openView, recordLayout, replaceLayout, titles, toast, undoLayout } from "./store";
@@ -209,6 +210,31 @@ function restoreThingMarks(gone: NotItMarks | undefined, now: number): void {
   if (!gone) return;
   const next = keepThingMarksIn({ ...thingNotItMarks(now), ...gone }, layoutRecall.peek());
   if (next !== recallThingNotIt.peek()) writeThingNotIt(next);
+}
+
+// ------------------------------------------------------------------ take back a "Not it" (state/recallTakeBack.ts)
+
+/** The "Not it" mark on the layout with signature `sig`, if any (none with the lab off). */
+export const layoutNotItMark = (sig: string, now = Date.now()): NotItMark | undefined => notItMarks(now)[sig];
+/**
+ * Set the layout's "Not it" mark to `mark`, or take it off with undefined: the person's Take back, or Undo on a Not it or a
+ * Take back. Only for a layout the record still holds; nothing with the lab off. Only this device's mark changes.
+ */
+export function setLayoutNotItMark(sig: string, mark: NotItMark | undefined, now = Date.now()): void {
+  if (!labRecall.peek()) return;
+  const marks = notItMarks(now);
+  if (mark && !layoutRecall.peek().entries.some((e) => e.sig === sig)) return;
+  const next = withNotItMark(marks, sig, mark);
+  if (next !== marks) writeNotIt(next);
+}
+/** The "Not it" mark on the thing with sketch key `key`, if any (none with the lab off). */
+export const thingNotItMark = (key: string, now = Date.now()): NotItMark | undefined => thingNotItMarks(now)[thingPrintOfKey(key)];
+/** The same for a thing (`SketchHit.key`), kept by its fingerprint, only while the record holds it. */
+export function setThingNotItMark(key: string, mark: NotItMark | undefined, now = Date.now()): void {
+  if (!labRecall.peek()) return;
+  const marks = thingNotItMarks(now);
+  const next = keepThingMarksIn(withNotItMark(marks, thingPrintOfKey(key), mark), layoutRecall.peek());
+  if (next !== marks) writeThingNotIt(next);
 }
 
 /** Forget every recorded layout on this device (and every "Not it" mark, on layouts and on things). Cannot be undone. */
