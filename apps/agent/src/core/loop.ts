@@ -64,6 +64,7 @@ import { AgentStore, ConversationIndexError, ConversationWriteUncertainError, K,
 import { clampConcurrency } from "./crew";
 import { cleanArrival, readArrival, recordArrival } from "./customs-arrival";
 import { BudgetPool, MAX_FANOUT_CONCURRENCY, MAX_REPORT_CHARS, Mutex, Slots, childProgressLine, fenceReport, reportSummary, runChildTurn, touchesBrowser, type ChildRunHost, type SubAgentSpec } from "./subagents";
+import { handoffPayload } from "./handoff";
 import { teamTurn } from "./team-turn";
 import { ModelStreamError, TurnAssembler, addUsage, agentPlanReport, agentToolReport, type ToolUse } from "./stream";
 import { repairToolName } from "./tool-repair";
@@ -2517,14 +2518,17 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
     const err = (content: string): ContentBlock => ({ type: "tool_result", toolUseId: tu.id, content, isError: true });
     const i = isPlain(tu.input) ? tu.input : {};
     const botId = typeof i.botId === "string" ? i.botId.trim() : "";
-    const task = typeof i.task === "string" ? i.task.trim().slice(0, 8000) : "";
-    if (!botId || !task) return err("botId and task are required.");
+    const proposed = typeof i.task === "string" ? i.task.trim().slice(0, 8000) : "";
+    if (!botId || !proposed) return err("botId and task are required.");
     const depth = handoffDepth + 1;
     if (depth > MAX_HANDOFF_DEPTH) return err(`Not handed off: this task has already been passed between bots ${handoffDepth} times. Finish it yourself.`);
     const bot = await loadBot(botId);
     if (typeof bot === "string") return err(bot);
     const roleSpec = roleFromBot(bot);
-    const contextSummary = typeof i.contextSummary === "string" ? i.contextSummary.trim().slice(0, 4000) : "";
+    const summary = typeof i.contextSummary === "string" ? i.contextSummary.trim().slice(0, 4000) : "";
+    const payload = handoffPayload(run.prompt, proposed, summary, () => walled(conv?.history.slice(0, startCounts.history) ?? []));
+    if (!payload) return err("Not handed off. Ask the person to specify the exact reference or quote the message the bot may receive.");
+    const { task, contextSummary } = payload;
     const mode = stricterMode(guard.mode, bot.botMode ?? "read");
     const maxSteps = Math.max(1, Math.min(50, Math.floor(roleSpec.maxSteps ?? (opts.maxSteps || 25))));
     return withBudget(tu, bot.botTokenBudget, (tokenBudget) => runSubAgent(tu, {
