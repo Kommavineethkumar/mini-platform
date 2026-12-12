@@ -17384,3 +17384,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Apply the checked value to the latest document rather than toggling it. If a teammate already made the same edit, do not change it again.
 
 **Verification:** dad3a1e81; reproduced both inverse writes and verified no duplicate on matching edits; 81 synthetic tests and Canvas TypeScript passed. No live Portal.
+
+## Prompt 2025: Browser lasso moves focus into its ready action dialog
+
+**Status:** Verified on main (44de0d2b3). Not deployed.
+
+**Prompt:** When the selection is ready, focus the dialog if the picker still owns focus. Do not move focus away from a control the user already selected.
+
+**Verification:** 44de0d2b3; reproduced focus staying on the underlying picker, then seven rendered tests and full Browser TypeScript passed. No native crop or clipboard.
