@@ -17,8 +17,8 @@ export function PaneCountButton({ m, on, inMenu = false }: { m: 1 | 2 | 3; on: b
     <>
       <button type="button" class="ib" aria-label={label} {...state} {...anchor}
         disabled={disabled} onClick={(e) => { const was = layout.value.mode; setMode(m); if (m > 1 && m !== was) slowUse("split", anchorOf(e.currentTarget)); }} data-on={on ? "1" : undefined}>
-        <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <rect x="2" y="3" width="12" height="10" rx="1.6" />{m >= 2 && <path d="M8 3v10" />}{m === 3 && <path d="M5 3v10M11 3v10" />}
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="4" width="18" height="16" rx="2" />{m === 2 && <path d="M12 4v16" />}{m === 3 && <path d="M9 4v16M15 4v16" />}
         </svg>
       </button>
       {tip}
