@@ -5,7 +5,8 @@
 //
 // Without engine work, Mini can still see the sign-in as it happens. While the page in front is looked at, the Browser asks it one
 // thing about its password boxes: none, there but empty, or holding text (PASSWORD_STATE_SCRIPT). Never what is typed, only whether
-// a box is empty. A sign-in is the page moving on while a password box held text: the page itself starts a load (a form sent, a
+// a box is empty. Round sixty-four: the boxes are looked for inside open shadow roots and nested same-origin frames too, since many
+// sign-in forms are drawn by web components and a box there was never seen. A sign-in is the page moving on while a password box held text: the page itself starts a load (a form sent, a
 // script that goes on after sign-in), or a box that held text is gone from the page without a load (a page that signs in with a
 // script and redraws itself). The person's own Back, Forward, Reload, address bar or closing the tab is never a sign-in, and a box
 // emptied again starts over. Pure: the live half is src/lookAgainPageSignIn.ts.
@@ -15,31 +16,47 @@
 /** What a page's password boxes hold: 0 none on the page, 1 at least one and all empty, 2 at least one holds text. */
 export type PasswordState = 0 | 1 | 2;
 
+/** Most elements looked over for shadow roots and frames in one ask; past it the boxes found so far answer. */
+export const PASSWORD_WALK_BUDGET = 60_000;
+/** Deepest nesting of shadow roots and frames looked into. */
+export const PASSWORD_WALK_DEPTH = 24;
+
 /**
- * Asked of the page: the state of its password boxes, in the top document and same-origin frames. Only a number comes back; what
- * is typed is never read out, only whether a box is empty. Disabled boxes do not count.
+ * The script for `budget` elements: the state of the page's password boxes in the top document, inside open shadow roots (a sign-in
+ * form drawn by a web component), in same-origin frames, and in any of these nested in the others. Only a number comes back; what is
+ * typed is never read out, only whether a box is empty. Disabled boxes do not count. A closed shadow root or another site's frame
+ * cannot be reached from the page and is left out. Nothing is written to the page. Exported for tests.
  */
-export const PASSWORD_STATE_SCRIPT = `(() => {
+export function passwordStateScript(budget: number = PASSWORD_WALK_BUDGET): string {
+  return `(() => {
   let s = 0;
-  const look = (d) => {
-    const list = d.querySelectorAll('input[type="password"]');
+  let budget = ${Math.max(0, Math.floor(budget))};
+  const look = (root, depth) => {
+    const list = root.querySelectorAll('input[type="password"]');
     for (let i = 0; i < list.length; i++) {
       const b = list[i];
       if (b.disabled) continue;
       if (b.value) return 2;
       s = 1;
     }
+    if (depth >= ${PASSWORD_WALK_DEPTH}) return s;
+    const all = root.querySelectorAll("*");
+    for (let i = 0; i < all.length; i++) {
+      if (--budget < 0) return s;
+      const el = all[i];
+      let inner = null;
+      if (el.tagName === "IFRAME" || el.tagName === "FRAME") { try { inner = el.contentDocument; } catch (e) { inner = null; } }
+      else { try { inner = el.shadowRoot; } catch (e) { inner = null; } }
+      if (inner && look(inner, depth + 1) === 2) return 2;
+    }
     return s;
   };
-  if (look(document) === 2) return 2;
-  const frames = document.querySelectorAll("iframe, frame");
-  for (let i = 0; i < frames.length; i++) {
-    let d = null;
-    try { d = frames[i].contentDocument; } catch (e) { d = null; }
-    if (d && look(d) === 2) return 2;
-  }
-  return s;
+  try { return look(document, 0); } catch (e) { return s; }
 })()`;
+}
+
+/** Asked of the page: the state of its password boxes (passwordStateScript). */
+export const PASSWORD_STATE_SCRIPT = passwordStateScript();
 
 /** What the page answered, as untrusted input: a state, or null for anything else. */
 export const readPasswordState = (raw: unknown): PasswordState | null => (raw === 0 || raw === 1 || raw === 2 ? raw : null);
