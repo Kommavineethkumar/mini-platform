@@ -27,6 +27,7 @@ import { VOUCH_ARM_MS, WASH_UNDO_MS, sourceWords, stainOn, tickedText, viewStain
 import type { Step } from "../core/types";
 import type { Controller } from "./controller";
 import { keptKind } from "./StainKeptList";
+import { showStep, stepDrawn } from "./stepJump";
 
 type StainCtl = Pick<Controller, "stainKnown" | "stainRecord" | "washStain" | "vouchStain" | "unwashStain" | "stainSwapChoices" | "stainSwapsOf" | "swapStain">;
 type DropCtl = Pick<Controller, "stainShelf" | "stainCanDrop" | "dropStain">;
@@ -259,6 +260,10 @@ function Shelf({ shelf, held, said, onHold }: { shelf: ShelfAddress[]; held?: st
  * The row lists three places and counts the rest; "Show them" lists up to twelve, "Show fewer" three again, on the same
  * button so the keyboard keeps its place. A press reaches only the places listed, so "Swap in every place" says so only
  * when every place is listed; otherwise it is "Swap in the places listed", and its line counts the places left out.
+ *
+ * A copy whose step the open chat draws (`stepDrawn`) has "Show step" ("Show send" for a send that waits): a press scrolls
+ * to that step's row, moves the keyboard there and lights it briefly (`showStep`), opening its folded steps block first.
+ * The card stays where it is; nothing is asked, changed or stored. A copy the chat does not draw has no such button.
  */
 function Copies({ c, item, runId, stepId, request, swappedHere, canSwapHere }: { c: CopiesCtl; item: StainItemView; runId: string; stepId: string; request?: string; swappedHere: boolean; canSwapHere: boolean }) {
   const [said, setSaid] = useState("");
@@ -296,6 +301,9 @@ function Copies({ c, item, runId, stepId, request, swappedHere, canSwapHere }: {
   const noteFor = (cp: { runId: string; stepId: string }) => notes.find((n) => n.cp.runId === cp.runId && n.cp.stepId === cp.stepId);
   const fileFor = (cp: { runId: string; stepId: string }) => files.find((f) => f.cp.runId === cp.runId && f.cp.stepId === cp.stepId);
   const reach = [...notes, ...files];
+  // Round seventy-two: a copy whose step the open chat draws offers a jump to it; the card stays where it is.
+  const state = (c as Partial<Controller>).state;
+  const drawn = (cp: { runId: string; stepId: string }) => !!state && stepDrawn(state.conv, state.runs, cp);
   const note = hasNoteCtl(c) || hasFileCtl(c)
     ? copiesNote(copies, swappedHere, {
         swappable: new Set(swappedHere || canSwapHere ? reach.map((n) => n.cp.stepId) : []),
@@ -318,6 +326,16 @@ function Copies({ c, item, runId, stepId, request, swappedHere, canSwapHere }: {
             <li key={`${cp.runId}\n${cp.stepId}`} class={`stain-copy ${cp.how}${clean ? " clean" : ""}`}>
               <span class={`stain-mark${clean ? " clean" : ""}`} aria-hidden="true" />
               <span class="stain-copy-line">{copyLine(cp, n?.rec?.to ?? f?.rec?.to)}</span>
+              {drawn(cp) && (
+                <Button size="sm" kind="ghost" class="stain-copy-show"
+                  label={cp.how === "waiting" ? `Show that send: ${cp.title}` : `Show the step that wrote it: ${cp.title}, in ${cp.app}`}
+                  onClick={() => {
+                    setSaid("");
+                    if (!showStep(cp)) setSaid("That step is not shown in this chat now.");
+                  }}>
+                  {cp.how === "waiting" ? "Show send" : "Show step"}
+                </Button>
+              )}
               {to && (
                 <Button size="sm" kind="ghost" label={`Swap ${item.value} for ${to} in ${cp.title} too`}
                   onClick={() => {
