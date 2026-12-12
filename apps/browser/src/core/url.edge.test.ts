@@ -37,6 +37,7 @@ describe("securityOf edge cases", () => {
 it.each([
   ["https://docs.example/Quarterly plan", "https://docs.example/Quarterly%20plan"],
   ["http://localhost:3000/view?filter=Open items", "http://localhost:3000/view?filter=Open%20items"],
+  ["https://example.test/handbook#Quick start", "https://example.test/handbook#Quick%20start"],
 ])("opens a pasted HTTP address containing spaces directly instead of searching: %s", (input, expected) => {
   expect(parseInput(input)).toEqual({ kind: "url", url: expected });
 });

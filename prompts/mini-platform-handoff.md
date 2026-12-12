@@ -14890,3 +14890,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If an exact recovery GET still shows the offer open, leave the decision pending because the original may arrive. Allow another exact read, not a resend or conflicting decision.
 
 **Verification:** 1 focused synthetic regression and exact focused Portal TypeScript; one simulated POST and two read-only GETs.
+
+## Prompt 1715: Agent sidebar displays loaded paused runs without a working spinner
+
+**Status:** Verified on main (ffcc90e96). Not deployed.
+
+**Prompt:** Use the exact matching run’s persisted pause status to show Paused or Taken over. Preserve approval and interrupted row priority.
+
+**Verification:** 24 focused tests and Agent TypeScript with no new lint diagnostics. No native reconnect or provider run.
