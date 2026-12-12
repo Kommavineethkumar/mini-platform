@@ -16942,3 +16942,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Capture the latest visible nominee when Check is clicked. Show the answer only for that person, even if the selection changed immediately before the click.
 
 **Verification:** The old synthetic check sent the previous person’s ID. Both focused rendered checks and Portal TypeScript passed; no offer or access change was made.
+
+## Prompt 1970: Name the actual outcome of an Agent project-hooks approval
+
+**Status:** Verified on main (4c0d6fdc9). Not deployed.
+
+**Prompt:** Distinguish denied, expired and unconfirmed. For an unconfirmed response direct the user to Requests, with read-only protection unchanged and no automatic re-request or read.
+
+**Verification:** Five synthetic diagnostic cases reproduced the earlier messaging. Sixty-two hooks checks and full Agent TypeScript passed again on the updated dependencies; two opt-in installed Host cases were not run.
