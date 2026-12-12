@@ -66,10 +66,14 @@ const count = (n: number): string => `${n} ${n === 1 ? "shape" : "shapes"}`;
 const quoted = (text: string): string => { const t = text.trim(); return t ? `“${t.length > 40 ? `${t.slice(0, 40)}…` : t}”` : "(no text)"; };
 
 export function useDiagram(host: DiagramHost): DiagramFeature {
-  const [open, setOpen] = useState<Open | null>(null);
+  const [open, paintOpen] = useState<Open | null>(null);
+  const liveOpen = useRef<Open | null>(null);
+  const setOpen = useCallback((next: Open | null) => { liveOpen.current = next; paintOpen(next); }, []);
   const [ask, setAsk] = useState("");
   const [want, setWant] = useState<Want>("auto");
-  const [state, setState] = useState<Ask | null>(null);
+  const [state, paintState] = useState<Ask | null>(null);
+  const liveState = useRef<Ask | null>(null);
+  const setState = useCallback((next: Ask | null) => { liveState.current = next; paintState(next); }, []);
   const live = useRef(host);
   live.current = host;
   /** Lines of the answer that have streamed in so far, for the wait. */
@@ -95,7 +99,7 @@ export function useDiagram(host: DiagramHost): DiagramFeature {
       const h = live.current;
       return h.on && h.ready && !h.readOnly && h.boardIdentity() === at.board;
     };
-    if (!allowed()) return;
+    if (!allowed() || liveOpen.current !== at || liveState.current?.step === "asking" || liveState.current?.step === "ready") return;
     drop();
     const mine = run.current, abort = new AbortController();
     request.current = abort;
@@ -115,12 +119,12 @@ export function useDiagram(host: DiagramHost): DiagramFeature {
     const accept = acceptDiagram(at.mode === "new" ? kind : at.mode === "refine" && !at.mind ? "flowchart" : "mindmap");
     const stillOnBoard = () => {
       const activeBoard = live.current.boardIdentity();
-      return run.current === mine && (activeBoard === null || activeBoard === at.board);
+      return run.current === mine && liveOpen.current === at && (activeBoard === null || activeBoard === at.board);
     };
     void runAsk(send, prompt, { accept, live: stillOnBoard, watch: setState });
-  }, [drop]);
+  }, [drop, setState]);
 
-  const close = useCallback(() => { drop(); setOpen(null); setState(null); }, [drop]);
+  const close = useCallback(() => { drop(); setOpen(null); setState(null); }, [drop, setOpen, setState]);
   const begin = useCallback((mode: DiagramMode) => {
     const h = live.current;
     const board = h.boardIdentity();
@@ -139,7 +143,7 @@ export function useDiagram(host: DiagramHost): DiagramFeature {
     const at: Open = { board, mode, base, mind: null, node: mode === "children" ? mindNodeOf(world.doc, h.selection) : null, subject: mode === "children" ? (label ? `“${label}”` : "this shape") : count(base.graph.nodes.length), path: mode === "refine" ? "flowchart" : null, under: null };
     setOpen(at);
     if (mode === "children") start(at, "", "mindmap");
-  }, [start, drop]);
+  }, [start, drop, setOpen, setState]);
 
   /** The graph a refine's answer asks for, or null when the answer is not one. */
   const wanted = (at: Open, read: Diagram): Graph | null =>
@@ -162,7 +166,7 @@ export function useDiagram(host: DiagramHost): DiagramFeature {
 
   const done = () => {
     const h = live.current;
-    if (!open || state?.step !== "ready" || !h.on || !h.ready || h.readOnly || h.boardIdentity() !== open.board) return;
+    if (!open || liveOpen.current !== open || state?.step !== "ready" || liveState.current !== state || !h.on || !h.ready || h.readOnly || h.boardIdentity() !== open.board) return;
     if (open.mode === "new") { if (h.place(state.read, " from your description")) close(); return; }
     const out = refine(open, state.read, h.nextId);
     if (!out.ok) { h.say(out.message, false); if (out.reason === "changed") close(); return; }
@@ -191,8 +195,8 @@ export function useDiagram(host: DiagramHost): DiagramFeature {
   useEffect(() => {
     if (!changed) return;
     drop();
-    setState(current => current?.step === "asking" ? null : current);
-  }, [changed, drop]);
+    if (liveState.current?.step === "asking") setState(null);
+  }, [changed, drop, setState]);
 
   // What applying would do, worked out against the board as it is now with ids that are never written.
   const ready = state?.step === "ready" ? state : null;
@@ -207,10 +211,17 @@ export function useDiagram(host: DiagramHost): DiagramFeature {
   }, [open, ready, doc]);
   const full = ready && open?.mode === "new" ? (refusalFor(size, ready.read.cost.total)?.message ?? null) : null;
 
+  const currentPanel = () => liveOpen.current === open && liveState.current === state;
+  const clearPreview = () => {
+    if (!currentPanel()) return;
+    drop();
+    setState(null);
+  };
   const overlay = open && !gone
     ? <DiagramPanel paused={reopening || changed} pausedReason={changed ? "This diagram belongs to another board. Return to it to continue." : undefined} mode={open.mode} subject={open.subject} path={open.path} under={open.under} ask={ask} want={want} state={state} written={written} change={change} full={full}
-        onAsk={setAsk} onWant={setWant} onSend={() => start(open, ask, want)} onCancel={() => { drop(); if (open.mode === "children") close(); else setState(null); }}
-        onDone={done} onBack={() => { drop(); setState(null); }} onClose={close} />
+        onAsk={setAsk} onWant={setWant} onSend={() => { if (currentPanel()) start(open, ask, want); }}
+        onCancel={() => { if (open.mode === "children") { if (currentPanel()) close(); } else clearPreview(); }}
+        onDone={done} onBack={clearPreview} onClose={() => { if (liveOpen.current === open) close(); }} />
     : null;
   return { overlay, open: () => begin("new"), shown: usable };
 }
