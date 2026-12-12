@@ -29,7 +29,7 @@ import { sidebarCommand } from "./commands";
 import { endDrag, sbDrag } from "./dnd";
 import { Miniature, roomColor } from "./Miniature";
 import { canOpenBeside, openKinBeside } from "./kinBeside";
-import { makeKinStack, stackLabel, stackPlanFor } from "./kinStack";
+import { besideWords, makeKinStack, stackLabel, stackPlanFor } from "./kinStack";
 import { KinLooseOffers } from "./kinLoose";
 import { kinLooseTargets } from "../roomsCommands";
 import { EntryIcon, EntryRow, type MenuAt } from "./rows";
@@ -582,8 +582,8 @@ export function KinThread({ entry, list, more, all = false, here }: { entry: SbE
         <Icon name="branch" size={12} />
         <span class="t">{opener ? `Opened from ${kinName(opener)}` : related}</span>
         {stack && (
-          <button type="button" class="rm-ghost rm-kin-stack" title={`Put ${stack.tabs.length} Browser tabs from this thread in one stack`}
-            aria-label={`Make a stack of ${stack.tabs.length} tabs from this thread`} onClick={(ev) => { void stackNow(ev.currentTarget); }}>
+          <button type="button" class="rm-ghost rm-kin-stack" title={`Put ${stack.tabs.length} Browser tabs from this thread in one stack${stack.beside?.length ? `, with ${besideWords(stack.beside)} beside them` : ""}`}
+            aria-label={`Make a stack of ${stack.tabs.length} tabs from this thread${stack.beside?.length ? ` and open ${besideWords(stack.beside)} beside them` : ""}`} onClick={(ev) => { void stackNow(ev.currentTarget); }}>
             <Icon name="layers" size={12} />{stackLabel(stack)}
           </button>
         )}

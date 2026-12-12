@@ -3,14 +3,22 @@
 // names it after the tab the thread starts from. Only tab ids cross to the Browser, never a title or an address. No room is
 // made and no tab leaves its room. A toast offers Undo for ten seconds, which takes the group away only while it still holds
 // exactly the tabs this press put in it (the Browser checks), so it never steps back a later change.
+//
+// Kin round eighty-seven: a group holds only tabs, so the thread's notes and Agent chats (at most two, never private, never
+// walled in another Room by Customs) open beside the stack as panes once the Browser has made it (kinBeside.ts
+// `openBesideStack`). The same toast's Undo takes the stack apart and, while the columns are still the ones it made, puts
+// the layout back as it was, which closes only the panes it opened.
 import { announce } from "../../state/announce";
-import { kinStackPlan, type KinStackPlan } from "../../state/kinStack";
-import { labKin } from "../../state/labs";
+import { KIN_STACK_BESIDE, kinStackPlan, type KinStackPlan } from "../../state/kinStack";
+import { labCustoms, labKin } from "../../state/labs";
 import type { KinRelative } from "../../state/rooms";
+import { currentRoom } from "../../state/roomsStore";
+import { canPair } from "../../state/pair";
 import { entries } from "../../state/sidebar";
 import type { SbEntry } from "../../state/sidebarModel";
-import { toast } from "../../state/store";
+import { maxPanes, toast } from "../../state/store";
 import { sidebarCommand } from "./commands";
+import { openBesideStack, stackPaneOf, undoBesideStack } from "./kinBeside";
 
 /** The Browser's sidebar actions (apps/browser/src/core/sidebar.ts `KIN_STACK_ACTION`, `KIN_UNSTACK_ACTION`). */
 export const KIN_STACK_ACTION = "kin:stack";
@@ -18,13 +26,34 @@ export const KIN_UNSTACK_ACTION = "kin:unstack:";
 /** How long the toast's Undo stays up. */
 export const STACK_UNDO_MS = 10_000;
 
-/** What "Make a stack" would gather now, or null when it is not offered (the lab is off, or fewer than two tabs). */
+/** With Customs on, a relative in another Room than this window's (or in any Room from the hallway) is walled off. */
+const walledHere = (r: KinRelative): boolean => labCustoms.peek() && !!r.room && r.room.id !== currentRoom.peek()?.id;
+
+/**
+ * What "Make a stack" would gather now, or null when it is not offered (the lab is off, or fewer than two tabs). Its notes and
+ * chats come along only while one of its tabs is in a Browser pane here and the window has room for a column beside it.
+ */
 export function stackPlanFor(entry: SbEntry, list: readonly KinRelative[]): KinStackPlan | null {
-  return labKin.peek() ? kinStackPlan(entry, list) : null;
+  if (!labKin.peek()) return null;
+  const plan = kinStackPlan(entry, list);
+  if (!plan || !stackPaneOf(plan.tabs)) return plan;
+  return kinStackPlan(entry, list, { max: Math.min(KIN_STACK_BESIDE, maxPanes.peek() - 1), walled: walledHere, canPane: canPair });
 }
 
-/** The button's words: "Stack 4 tabs". */
-export const stackLabel = (p: KinStackPlan) => `Stack ${p.tabs.length} tabs`;
+/** ["a note", "2 chats"]: what comes along beside a stack, notes first. */
+function besideParts(rows: readonly SbEntry[]): string[] {
+  const notes = rows.filter((e) => e.kind === "item").length;
+  const chats = rows.length - notes;
+  const one = (n: number, what: string) => (n === 1 ? `a ${what}` : `${n} ${what}s`);
+  return [notes ? one(notes, "note") : "", chats ? one(chats, "chat") : ""].filter(Boolean);
+}
+/** "a, b and c". */
+const listed = (parts: readonly string[]) => (parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : (parts[0] ?? ""));
+/** "a note", "2 chats", "a note and a chat". */
+export const besideWords = (rows: readonly SbEntry[]): string => listed(besideParts(rows));
+
+/** The button's words: "Stack 4 tabs", or "Stack 3 tabs and a note" ("Stack 3 tabs, a note and a chat") when notes or chats come along. */
+export const stackLabel = (p: KinStackPlan) => `Stack ${listed([`${p.tabs.length} tabs`, ...besideParts(p.beside ?? [])])}`;
 
 /** The Browser's answer, read strictly: the new group's id and the tab ids it holds. */
 function answer(v: unknown): { groupId: string; ids: string[] } | null {
@@ -57,17 +86,27 @@ export async function stackTabs(plan: KinStackPlan): Promise<boolean> {
     made = answer(await sidebarCommand(plan.anchor, "action", { action: KIN_STACK_ACTION, with: plan.tabs.slice(1).map((t) => t.id) }));
   } finally { busy = false; }
   if (!made) { announce("No stack was made."); return false; }
-  const stay = plan.left ? ` ${plan.left} related ${plan.left === 1 ? "stays" : "stay"} where ${plan.left === 1 ? "it is" : "they are"}.` : "";
-  const words = `Stacked ${made.ids.length} tabs from this thread.${stay}`;
+  // Only once the Browser made the stack: its notes and chats beside it, in the stack's pane layout.
+  const wanted = plan.beside ?? [];
+  const beside = wanted.length ? openBesideStack(plan.tabs, wanted) : null;
+  const shown = beside?.rows ?? [];
+  const left = plan.left + wanted.length - shown.length;
+  const stay = left ? ` ${left} related ${left === 1 ? "stays" : "stay"} where ${left === 1 ? "it is" : "they are"}.` : "";
+  const along = shown.length ? `, with ${besideWords(shown)} beside them` : "";
+  const words = `Stacked ${made.ids.length} tabs from this thread${along}.${stay}`;
   announce(words);
   const { groupId, ids } = made;
+  const after = beside?.after ?? null;
   toast(words, {
     action: "Undo", ttl: STACK_UNDO_MS, icon: "layers", undo: true,
     onAction: () => {
+      // The panes first, and only while the columns are still the ones this press made: an Undo never steps back a later change.
+      const panes = after !== null && undoBesideStack(after);
       // Asked through a tab of the stack that is still open (the Browser checks the group itself).
       const via = entries.peek().find((e) => e.appId === plan.anchor.appId && ids.includes(e.id)) ?? plan.anchor;
       void sidebarCommand(via, "action", { action: `${KIN_UNSTACK_ACTION}${groupId}`, expect: ids }).then((res) => {
-        if (res) announce("The stack was taken apart. Its tabs are loose again.");
+        if (res) announce(panes ? "The stack was taken apart and the panes put back as they were. Its tabs are loose again." : "The stack was taken apart. Its tabs are loose again.");
+        else if (panes) announce("Panes put back as they were.");
       });
     },
   });

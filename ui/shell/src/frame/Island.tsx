@@ -1,7 +1,7 @@
 // The shell's built-in island (S5, CONTRACT § 5 and § 3.11): the presenter of last resort. It shows the same ordered activities the
 // Island app would (state/islandActivities.ts), and is what the person sees when that app is not installed, is turned off or has stopped
 // answering. When the Island app is live this renders only an empty slot (the app's box sits over it) and the shell's own "Mic in use" chip.
-import { useRef } from "preact/hooks";
+import { useMemo, useRef } from "preact/hooks";
 import type { JSX } from "preact";
 import { AppIcon, Breath, Button, Icon, IconButton, NeedsRing, ProgressLine, Shimmer, useExit, useFocusScope, textPx } from "@mini/kit";
 import { KIND_ICON, compactText, DEFAULT_VISIBLE } from "@mini/sdk/activities";
@@ -14,8 +14,9 @@ import { nameOf, presented } from "../state/islandPresented";
 import { audienceContext } from "../state/audience";
 import { glanceRequest, shields } from "../state/glanceSafe";
 import { stainLabOn } from "../state/stainLab";
-import { requestStainHint } from "../state/trustModel";
+import { requestStainHint, stainOf } from "../state/trustModel";
 import { StainHint } from "../pages/common/StainHint";
+import { useStainCopies } from "./useStainCopies";
 import { glanceAudience } from "../state/glanceSafeStore";
 import { presenter } from "../state/islandWire";
 import { appById, dismissedRequests, islandEntries, islandOpen, launchable, livePending, reviewRequestId, navigate, topbarVoiceButton } from "../state/store";
@@ -76,6 +77,22 @@ function Face({ a, now }: { a: PresentedActivity | null; now: number }) {
       {a.progress !== undefined && live(a) && <span class="isl-line"><ProgressLine value={a.progress} label="Progress" /></span>}
     </>
   );
+}
+
+/** The most copies lines one island row shows (Labs Stain, round eighty-six). */
+export const ISLAND_COPIES_MAX = 2;
+
+/**
+ * Stain (Labs, round eighty-six): under a stained request's hint, the Agent's line of where else the run put the values the
+ * request marks (frame/useStainCopies.ts, the same read-only ask as Mini's own card), asked again while the island's card
+ * stays open. The hint names no value, so neither does this: each distinct line once, at most two. Words only, never a
+ * control; nothing for another app's or a guest's request, or while the Agent gives no line.
+ */
+function IslandStainCopies({ r }: { r: ApprovalRequest }) {
+  const values = useMemo(() => (stainOf(r)?.values ?? []).map((v) => v.value), [r]);
+  const lines = useStainCopies(r, values, values.length > 0);
+  const shown = lines ? [...new Set(lines.values())].slice(0, ISLAND_COPIES_MAX) : [];
+  return <>{shown.map((line) => <span key={line} class="isl-need-copies" data-stain-copies="">{line}</span>)}</>;
 }
 
 function openRequests() {
@@ -176,6 +193,7 @@ function Card() {
               <span class="s"><b>Needs you:</b> {seen.text}{!seen.reduced && soonText(r)}</span>
               {quick && <TideCells line={quick.line} />}
               {hint && <StainHint text={hint} class="isl-need-stain" />}
+              {hint && <IslandStainCopies r={r} />}
             </span>
             {go && <Button size="sm" kind="ghost" class="isl-need-goto" onClick={() => { if (askGoToPress(r.id)) islandOpen.value = false; }}>{go.label}</Button>}
             {asks

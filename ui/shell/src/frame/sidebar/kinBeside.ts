@@ -11,7 +11,7 @@ import { announce } from "../../state/announce";
 import { recordLabUse } from "../../state/labUse";
 import { columnSlots, type ViewItem } from "../../state/layout";
 import { BROWSER_APP, labKin } from "../../state/labs";
-import { canPair, pairLayout, paneItemFor } from "../../state/pair";
+import { besideLayout, canPair, pairLayout, paneItemFor } from "../../state/pair";
 import { besideOrder, frontEntryOf, type KinRelative } from "../../state/rooms";
 import { entries, isSynthetic } from "../../state/sidebar";
 import { keyOf, type SbEntry } from "../../state/sidebarModel";
@@ -41,8 +41,8 @@ export function canOpenBeside(row: SbEntry, rel: Pick<KinRelative, "entry" | "pr
   return (isOpenTab(row) && isOpenTab(rel.entry)) || (isOpenTab(row) && isOpenAppRow(rel.entry)) || (isOpenAppRow(row) && isOpenTab(rel.entry));
 }
 
-/** The two views shown side by side now, as their ids, left first. */
-const shownPair = () => { const l = layout.peek(); return l.mode === 2 ? columnSlots(l, 2).map((c) => c?.id ?? "").join("|") : ""; };
+/** The views shown side by side now (two, or three beside a stack), as their ids, left first. */
+const shownPair = () => { const l = layout.peek(); return l.mode >= 2 ? columnSlots(l, l.mode).map((c) => c?.id ?? "").join("|") : ""; };
 
 /** Are `a` and `b` already the front tabs of the two panes on screen, `a` on the left. */
 function alreadyBeside(a: SbEntry, b: SbEntry): boolean {
@@ -189,6 +189,55 @@ function oneAppBeside(row: SbEntry, a: SbEntry, b: SbEntry): boolean {
   void show(after);
   undoToast(words, after);
   return true;
+}
+
+/** The Browser pane that holds one of these tabs (the first that has one), or undefined when none is in this window. */
+export function stackPaneOf(tabs: readonly SbEntry[]): ViewItem | undefined {
+  for (const t of tabs) { const p = browserPane(t.ownerInstance); if (p) return p; }
+  return undefined;
+}
+
+/**
+ * Kin round eighty-seven: a stack's notes and chats beside it. A Browser group holds only tabs, so once the Browser has made
+ * the stack, the thread's notes and Agent chats (`kinStackBeside`, at most two, never private or walled) go in panes of their
+ * apps to the right of the stack's Browser pane, as Open beside puts rows (a row keeps the pane that holds it, else an open
+ * pane of its app, else a new one), and each pane is asked to show its own row. Focus stays on the stack's pane. One layout
+ * change, so Undo layout change steps it back. Returns the rows it put beside the stack and the columns it made (ids, left
+ * first) for the stack's Undo (null when those columns were already on screen, so there is nothing to undo), or null when it
+ * put nothing beside the stack.
+ */
+export function openBesideStack(tabs: readonly SbEntry[], rows: readonly SbEntry[]): { rows: SbEntry[]; after: string | null } | null {
+  if (!labKin.peek() || !rows.length) return null;
+  const tabPane = stackPaneOf(tabs);
+  const n = Math.min(rows.length, maxPanes.peek() - 1);
+  if (!tabPane || n < 1) return null;
+  const taken = new Set<string>([tabPane.id]);
+  const cols: { row: SbEntry; pane: ViewItem }[] = [];
+  for (const row of rows.slice(0, n)) {
+    if (!isOpenAppRow(row)) continue;
+    const own = ownPane(row);
+    const pane = own && !taken.has(own.id) ? own : appPanes(row.appId).find((i) => !taken.has(i.id)) ?? newPane(row.appId);
+    if (!pane || taken.has(pane.id)) continue;
+    taken.add(pane.id);
+    cols.push({ row, pane });
+  }
+  if (!cols.length) return null;
+  const want = [tabPane.id, ...cols.map((c) => c.pane.id)].join("|");
+  // Already the columns on screen: only the rows are brought forward, and there is no layout change to undo.
+  const already = shownPair() === want;
+  if (!already) replaceLayout(besideLayout(layout.peek(), [tabPane, ...cols.map((c) => c.pane)]), [], tabPane.id);
+  const after = shownPair();
+  if (after !== want) return null;
+  void (async () => {
+    // One pane at a time, each asked for its own row only; focus goes back to the stack's pane.
+    for (const c of cols) await showRow(c.row, c.pane.id, tabPane.id, after, true);
+  })();
+  return { rows: cols.map((c) => c.row), after: already ? null : after };
+}
+
+/** Undo for `openBesideStack`: the layout as it was, only while the columns are still the ones it made. */
+export function undoBesideStack(after: string): boolean {
+  return shownPair() === after && undoLayout();
 }
 
 function undoToast(words: string, after: string): void {
