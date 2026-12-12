@@ -13,7 +13,11 @@ const project = `prj_${"c".repeat(32)}`, decoy = `prj_${"d".repeat(32)}`;
 const frame = "author:1", otherFrame = "author:2";
 const context = { account, org, workspace: `${account}/${workspace}`, project };
 const fingerprint = createHash("sha256").update(`mini.team-frame.portal-base.v1\0${PORTAL}`).digest("hex");
-const target = (frameId = frame) => encodeTeamFrameLink({ portalFingerprint: fingerprint, orgId: org, workspaceId: workspace, projectId: project, frameId })!;
+function target(frameId = frame) {
+  const link = encodeTeamFrameLink({ portalFingerprint: fingerprint, orgId: org, workspaceId: workspace, projectId: project, frameId });
+  if (!link) throw new Error("Invalid fixture frame link");
+  return link;
+}
 const receipt = { project: { id: project, orgId: org, workspaceId: workspace } };
 const actor: AccountNode = { id: account, status: "online", portalUrl: PORTAL, user: { id: "reviewer", name: "Reviewer", email: "reviewer@example.invalid" },
   orgs: [{ id: org, name: "Team", role: "member", workspaces: [{ id: context.workspace, portalId: workspace, name: "Workspace", role: "member",
@@ -141,6 +145,15 @@ describe("staged, read-only shared Canvas frame presentation", () => {
     expect(root.textContent).not.toContain(details.text);
   });
 
+  it("keeps line breaks and stops before a split emoji at the input limit", async () => {
+    const reader = fixtureReader();
+    const visible = "A\tB\nC";
+    reader.readFrame.mockResolvedValueOnce(result(`${visible}${"\u0001".repeat(1001 - visible.length)}😀`));
+    view(reader);
+    press("Preview shared frame");
+    await vi.waitFor(() => expect(root.querySelector('[dir="auto"]')?.textContent).toBe(visible));
+  });
+
   it("renders bounded plain text, not markup or links", async () => {
     const reader = fixtureReader();
     const plain = "<img src='https://external.example.invalid/pixel'>\u202e";
@@ -148,7 +161,7 @@ describe("staged, read-only shared Canvas frame presentation", () => {
     view(reader);
     press("Preview shared frame");
     await vi.waitFor(() => expect(root.querySelector('[dir="auto"]')).not.toBeNull());
-    const text = root.querySelector('[dir="auto"]')!.textContent!;
+    const text = root.querySelector('[dir="auto"]')?.textContent ?? "";
     expect(root.querySelector("img, a")).toBeNull();
     expect(text.startsWith(plain.slice(0, -1))).toBe(true);
     expect(text.includes("\u202e")).toBe(false);

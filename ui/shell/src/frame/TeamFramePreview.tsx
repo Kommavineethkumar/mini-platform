@@ -30,8 +30,17 @@ type Phase = { kind: "ready" | "reading" | "unavailable" | "closed" } | { kind: 
 
 function excerpt(text: string): string {
   // Bound the work and the rendered text, while keeping whole Unicode characters.
-  return Array.from(text.slice(0, 1002).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u202a-\u202e\u2066-\u2069]/gu, ""))
-    .slice(0, 500).join("").trim();
+  let result = "", count = 0, scanned = 0;
+  for (const char of text) {
+    scanned += char.length;
+    if (scanned > 1002) break;
+    const code = char.charCodeAt(0);
+    if (code < 32 && code !== 9 && code !== 10 && code !== 13) continue;
+    if (code === 127 || (code >= 0x202a && code <= 0x202e) || (code >= 0x2066 && code <= 0x2069)) continue;
+    result += char;
+    if (++count === 500) break;
+  }
+  return result.trim();
 }
 
 /** Inline child of the in-window Search overlay. The parent owns focus, selection and opt-in.
