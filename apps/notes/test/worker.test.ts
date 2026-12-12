@@ -10,8 +10,10 @@ describe("manifest and worker agree", () => {
   });
   it("declares its capabilities and the right side effects", () => {
     expect(manifest.capabilities.map((c) => c.id)).toEqual(["shell.views", "storage.kv", "storage.docs", "shell.sidebar", "actions.invoke"]);
-    // Other apps' actions: only the two `kept.items` reads, never anything that writes (developer/kept-items.md).
-    expect(manifest.capabilities.find((c) => c.id === "actions.invoke")).toMatchObject({ actions: ["*.kept.list.v1", "*.kept.about.v1"] });
+    // Other apps' actions: the two `kept.items` reads (developer/kept-items.md), and, by exact id, running a recipe or
+    // notebook note in its engine app, which only the view's Run and Stop buttons call (runs.worker.test.ts).
+    expect(manifest.capabilities.find((c) => c.id === "actions.invoke")).toMatchObject({ actions: ["*.kept.list.v1", "*.kept.about.v1",
+      "recipes.note.run.v1", "recipes.note.stop.v1", "recipes.note.runs.v1", "moldable.notebook.run.v1", "moldable.notebook.stop.v1", "moldable.notebook.runs.v1"] });
     expect((manifest as { consumes?: unknown }).consumes).toEqual([{ id: "kept.items", range: "^1.0.0", optional: true }]);
     const se = Object.fromEntries(manifest.actions.map((a) => [a.id, a.sideEffect]));
     expect(se).toEqual({ "notes.create.v1": "local", "notes.list.v1": "none", "notes.search.v1": "none", "notes.update.v1": "local", "notes.delete.v1": "destructive", "notes.restore.v1": "local", "notes.trash.list.v1": "none", "notes.widget.pinned.v1": "none", "notes.widget.recent.v1": "none", "notes.revisions.list.v1": "none", "notes.revisions.restore.v1": "local", "notes.new.v1": "local", "notes.search.open.v1": "none", "notes.about.v1": "none" });
