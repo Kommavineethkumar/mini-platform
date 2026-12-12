@@ -15,9 +15,14 @@ const api = vi.hoisted(() => ({
   createCheckpoint: vi.fn(),
 }));
 vi.mock("../src/api", () => ({ api, explain: String }));
+const lifecycle = vi.hoisted(() => ({ context: { workspace: "fixture" }, listeners: new Set<() => void>() }));
 vi.mock("@mini/sdk", () => ({ mini: {
-  context: { workspace: "fixture" }, view: { params: {}, slot: "full-page" },
-  on: () => () => {}, handle: () => () => {}, ui: { setTitle: () => {}, toast: () => {} },
+  context: lifecycle.context, view: { params: {}, slot: "full-page" },
+  on: (name: string, cb: () => void) => {
+    if (name === "context") lifecycle.listeners.add(cb);
+    return () => { lifecycle.listeners.delete(cb); };
+  },
+  handle: () => () => {}, ui: { setTitle: () => {}, toast: () => {} },
 } }));
 
 it("stores one exact worker checkpoint and does not reopen Rewind over a different file", async () => {
@@ -62,6 +67,39 @@ it("stores one exact worker checkpoint and does not reopen Rewind over a differe
   } finally {
     finish();
     await act(() => render(null, root));
+    root.remove();
+  }
+});
+
+
+it("cannot checkpoint a previous workspace's preview after switching workspaces", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const create = () => root.querySelector<HTMLButtonElement>('[aria-label="Create checkpoint"]');
+  api.createCheckpoint.mockReset().mockResolvedValue({});
+  api.checkpoints.mockReset().mockResolvedValue({ checkpoints: [] });
+  try {
+    await act(async () => render(<App />, root));
+    await vi.waitFor(() => expect(root.textContent).toContain("Fixture"));
+    await act(() => {
+      lifecycle.context.workspace = "second-fixture";
+      for (const callback of lifecycle.listeners) callback();
+      create()?.click();
+    });
+    expect(api.createCheckpoint).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(root.textContent).toContain("Open the file in this workspace before creating a checkpoint."));
+
+    const next = await vi.waitFor(() => {
+      const row = [...root.querySelectorAll<HTMLButtonElement>(".file-row")].find(el => el.textContent?.includes("second.txt"));
+      if (!row) throw new Error("missing current workspace row");
+      return row;
+    });
+    await act(async () => next.click());
+    await vi.waitFor(() => expect(root.querySelector(".preview-path")?.textContent).toBe("second.txt"));
+    await act(() => create()?.click());
+    expect(api.createCheckpoint).toHaveBeenCalledExactlyOnceWith("second.txt", "Manual checkpoint");
+  } finally {
+    await act(() => render(null, root));
+    lifecycle.context.workspace = "fixture";
     root.remove();
   }
 });

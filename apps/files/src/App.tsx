@@ -555,10 +555,15 @@ export function App() {
     void openFile(entry.path);
   };
   const goBack = () => { const next = parent(path); setQuery(""); setSearchResult(undefined); void loadFolder(next); };
+  const checkpointView = previewRequest.current;
   const createCheckpoint = async () => {
-    if (creatingCheckpoint.current) return;
+    if (creatingCheckpoint.current || checkpointView !== previewRequest.current) return;
     if (!selection) { setError("Select a file before creating a checkpoint."); return; }
-    const file = selection, workspace = mini.context?.workspace, view = previewRequest.current;
+    const file = selection, workspace = mini.context?.workspace, view = checkpointView;
+    if (!preview || openedWorkspace.current !== workspace) {
+      setError("Open the file in this workspace before creating a checkpoint.");
+      return;
+    }
     const current = () => view === previewRequest.current && workspace === mini.context?.workspace;
     const beforeList = checkpointListRequest.current;
     creatingCheckpoint.current = true;
