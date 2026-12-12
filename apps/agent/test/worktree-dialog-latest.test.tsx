@@ -61,8 +61,9 @@ it("waits for composed title text before creating a worktree thread", async () =
   };
   try {
     await act(() => render(<WorktreeDialog c={c} onClose={vi.fn()} />, root));
-    const form = root.querySelector("form")!;
-    const title = form.querySelector("input")!;
+    const form = root.querySelector("form");
+    const title = form?.querySelector("input");
+    if (!form || !title) throw new Error("Missing worktree thread form or title");
     const submit = () => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
     const type = (value: string) => {
       title.value = value;
