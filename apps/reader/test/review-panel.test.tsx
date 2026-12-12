@@ -1209,6 +1209,33 @@ it.skipIf(!pinnedFixture)("P105 real Portal keeps a draft on the reviewed passag
     expect(notes).toHaveLength(2);
     expect(notes.map(n => n.id).sort()).toEqual([...posted].sort());
     expect(notes.every(n => n.body === second && n.revision === 1 && n.anchor.page === 2 && n.anchor.quote === "two percent")).toBe(true);
+
+    // The normal path, without Keep or Restore, now uses the same exact read-only recovery.
+    dropSend = false;
+    const ordinary = "Ordinary comment with an uncertain reply";
+    await display(next, 1, "two percent");
+    await type(must(host.querySelector("textarea")), ordinary);
+    await submit(must(host.querySelector<HTMLFormElement>(".note-form")));
+    await vi.waitFor(() => expect(host.textContent).toContain("A send was not confirmed"));
+    expect(attempts).toHaveLength(4);
+    expect(posted).toHaveLength(3);
+    const normalRequest = must(attempts[3], "ordinary comment request ID");
+    const normalNote = must(posted[2], "ordinary comment Portal ID");
+    await act(async () => render(null, host));
+    await restartAuthor();
+    await display(next, 1, "two percent");
+    await vi.waitFor(() => expect(host.textContent).toContain("A send was not confirmed"));
+    await press("Check Portal");
+    await vi.waitFor(() => expect(host.textContent).toContain("Portal confirmed this comment"));
+    expect((await author.checkComment(f.reviewId, normalRequest)).commentId).toBe(normalNote);
+    expect(attempts).toHaveLength(4);
+    const remaining = await reviewDraftStore(device, author.account, workspace).list();
+    expect(remaining).toMatchObject([{ requestId:attempts[2], state:"pending" }]);
+    const teammateNotes = (await reader.view(f.reviewId)).comments;
+    expect(teammateNotes).toHaveLength(3);
+    expect(teammateNotes.find(n => n.id === normalNote)).toMatchObject({
+      body:ordinary, revision:2, contentHash:next.revision.sha256, anchor:{ page:1, quote:"two percent" },
+    });
   } finally {
     await Promise.all([authorHost?.close(), teammateHost?.close()]);
   }
