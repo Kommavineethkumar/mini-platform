@@ -81,8 +81,19 @@ export function TaskProposalDraft({ mini, params }: { mini: Services; params: un
   const [review, setReview] = useState<Review>();
   const [draft, paintDraft] = useState<Draft>();
   const currentDraft = useRef<Draft>();
+  const composing = useRef<Partial<Record<keyof Draft, HTMLInputElement | HTMLTextAreaElement>>>({});
+  const beginComposition = (field: keyof Draft, e: Event) => {
+    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) composing.current[field] = e.target;
+  };
+  const finishComposition = (field: keyof Draft, e: Event) => {
+    const input = composing.current[field];
+    if (!input || e.target !== input) return;
+    delete composing.current[field];
+    if (currentDraft.current?.[field] !== undefined) setDraft(d => ({ ...d, [field]: input.value }));
+  };
   const setDraft = (next?: Draft | ((current?: Draft) => Draft)) => {
     currentDraft.current = typeof next === "function" ? next(currentDraft.current) : next;
+    if (!currentDraft.current) composing.current = {};
     paintDraft(currentDraft.current);
   };
   const [models, setModels] = useState<Model[]>([]);
@@ -144,7 +155,7 @@ export function TaskProposalDraft({ mini, params }: { mini: Services; params: un
     setDraft(undefined); setStatus("");
     setDraft(await draftWithModel(mini, params, review, selected, current));
   });
-  const publish = () => !attempted.current && run(async current => {
+  const publish = () => !attempted.current && !composing.current.title && !composing.current.notes && run(async current => {
     const draft = currentDraft.current;
     if (!review || !draft || !validDraft(draft, review.task)) return;
     const r = scope(mini, params);
@@ -172,12 +183,16 @@ export function TaskProposalDraft({ mini, params }: { mini: Services; params: un
           {draft && <div>
             <h3>Review before sharing</h3>
             {draft.title !== undefined && <>
-              <Field label="Proposed title" value={draft.title} disabled={busy} onInput={title => setDraft(d => ({ ...d, title }))} />
-              <Button size="sm" disabled={busy} onClick={() => setDraft(d => ({ notes: d?.notes }))}>Omit title</Button>
+              <div onCompositionStart={e => beginComposition("title", e)} onCompositionEnd={e => finishComposition("title", e)}>
+                <Field label="Proposed title" value={draft.title} disabled={busy} onInput={title => setDraft(d => ({ ...d, title }))} />
+              </div>
+              <Button size="sm" disabled={busy} onClick={() => { if (!composing.current.title) setDraft(d => ({ notes: d?.notes })); }}>Omit title</Button>
             </>}
             {draft.notes !== undefined && <>
-              <TextArea label="Proposed notes" value={draft.notes} disabled={busy} onInput={notes => setDraft(d => ({ ...d, notes }))} />
-              <Button size="sm" disabled={busy} onClick={() => setDraft(d => ({ title: d?.title }))}>Omit notes</Button>
+              <div onCompositionStart={e => beginComposition("notes", e)} onCompositionEnd={e => finishComposition("notes", e)}>
+                <TextArea label="Proposed notes" value={draft.notes} disabled={busy} onInput={notes => setDraft(d => ({ ...d, notes }))} />
+              </div>
+              <Button size="sm" disabled={busy} onClick={() => { if (!composing.current.notes) setDraft(d => ({ title: d?.title })); }}>Omit notes</Button>
             </>}
             <p>Sharing creates a proposal for this project’s teammates to review. It does not edit the task.</p>
             <Button kind="primary" disabled={busy || !validDraft(draft, review.task)} onClick={() => void publish()}>Share reviewed proposal</Button>
