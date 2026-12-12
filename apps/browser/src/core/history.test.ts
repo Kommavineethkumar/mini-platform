@@ -34,6 +34,20 @@ describe("recordVisit", () => {
     expect(l).toHaveLength(2);
   });
 
+  it("does not overwrite a newer visit when a delayed visit of the same page is saved", () => {
+    const url = "https://example.com/report";
+    const newer = recordVisit([], { url, title: "Current report", at: T0 + 5000 });
+    const recovered = recordVisit(newer, { url, title: "Earlier report", at: T0 });
+    expect(searchHistory(recovered, "").map(row => row.title)).toEqual(["Current report", "Earlier report"]);
+    expect(recovered.at(-1)?.visitedAt).toBe(T0 + 5000);
+  });
+
+  it("drops a late visit older than the entire retained range instead of evicting a recent page", () => {
+    const current = recordVisit([], { url: "https://recent.example/", at: T0 });
+    const recovered = recordVisit(current, { url: "https://earlier.example/", at: T0 - 1000 }, { cap: 1 });
+    expect(recovered).toEqual(current);
+  });
+
   it("caps at 5,000 entries and drops the oldest", () => {
     let l: HistoryEntry[] = [];
     for (let i = 0; i < HISTORY_CAP + 25; i++) l = recordVisit(l, { url: `https://example.com/p${i}`, title: `P${i}`, at: T0 + i * 1000 });

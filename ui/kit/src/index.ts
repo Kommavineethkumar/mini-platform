@@ -43,6 +43,7 @@ export * from "./parts/approvalCard";
 export * from "./parts/banner";
 export * from "./parts/becauseLine";
 export * from "./parts/chip";
+export * from "./parts/disclosure";
 export * from "./parts/emptyState";
 export * from "./parts/errorCard";
 export * from "./parts/failureCard";

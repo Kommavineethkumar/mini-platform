@@ -15,6 +15,17 @@ it("keeps intentional summaries and passes on only a directly quoted message whe
     .toEqual({ task: "Please confirm pickup.", contextSummary: "" });
 });
 
+it.each([
+  "Pass along just the order ID and a request for its status.",
+  "Only pass along the order ID and the request for its status.",
+  "Send the bot only the order ID and a request for its status.",
+])("does not forward extra context with %s", prompt => {
+  const payload = handoffPayload(prompt, "Get status for SHIP-22, customer Nora", "Review pending", () => [
+    { role: "user", content: "Check SHIP-22." },
+  ]);
+  expect(payload).toEqual({ task: "Provide its status for SHIP-22.", contextSummary: "" });
+});
+
 it("limits sharing to one verified reference, including when only the summary mentions it", () => {
   const history = () => [{ role: "assistant" as const, content: "Dispatch reference SHIP-22" }];
   expect(handoffPayload("Only share the order ID.", "Look this up", "SHIP-22, customer Nora", history))

@@ -94,6 +94,32 @@ it("with a chosen model asks first, with its provider, price and limit; Cancel c
   expect(named("Turn on")).toBeUndefined();
 });
 
+it("does not turn on Background AI from a canceled consent review", async () => {
+  const c = fake();
+  await draw(c, state(bg({ chosen: HAIKU })));
+  await act(async () => { sw()?.click(); await tick(); });
+  const confirm = named("Turn on"), cancel = named("Cancel");
+  if (!confirm || !cancel) throw new Error("Missing consent review");
+  await act(async () => { cancel.click(); confirm.click(); await tick(); });
+  expect(c.setBackgroundAi).not.toHaveBeenCalled();
+});
+
+it("requires a new review when the Background AI model or daily limit changes", async () => {
+  const c = fake();
+  await draw(c, state(bg({ chosen: HAIKU })));
+  await act(async () => { sw()?.click(); await tick(); });
+  const stale = named("Turn on");
+  if (!stale) throw new Error("Missing consent review");
+  await draw(c, state(bg({ chosen: OTHER, capUsd: 0.5 })));
+  await act(async () => { named("Turn on")?.click(); stale.click(); await tick(); });
+  expect(c.setBackgroundAi).not.toHaveBeenCalled();
+  expect(named("Turn on")).toBeUndefined();
+  await act(async () => { sw()?.click(); await tick(); });
+  expect(root.textContent).toContain("$0.50 a day");
+  await press("Turn on");
+  expect(c.setBackgroundAi).toHaveBeenCalledExactlyOnceWith(true);
+});
+
 it("turns off at once, without a question", async () => {
   const c = fake();
   await draw(c, state(bg({ on: true, chosen: HAIKU })));

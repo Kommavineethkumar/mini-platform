@@ -6,7 +6,7 @@
 // worktree with its branch discards it.
 import { Button, Checkbox, Icon } from "@mini/kit";
 import type { GitDiff, GitStatus } from "@mini/types";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Conversation, Run, WorktreeInfo } from "../core/types";
 import { shortPath } from "../core/worktree";
 import { gitError, prPrefill } from "./changes";
@@ -48,17 +48,29 @@ export interface WorktreeDoneCardProps {
   running: boolean;
 }
 
-export function WorktreeDoneCard({ c, conv, run, running }: WorktreeDoneCardProps) {
-  const wt = conv.worktree as WorktreeInfo;
+export function WorktreeDoneCard(props: WorktreeDoneCardProps) {
+  const wt = props.conv.worktree;
+  if (!wt) return null;
+  const identity = JSON.stringify([props.conv.id, props.run.id, wt.repo, wt.path, wt.branch, wt.base, wt.baseCommit, wt.createdAt]);
+  return <WorktreeDoneReview key={identity} {...props} wt={wt} />;
+}
+
+function WorktreeDoneReview({ c, conv, run, running, wt }: WorktreeDoneCardProps & { wt: WorktreeInfo }) {
   const base = wt.baseCommit ?? wt.base;
   const [done, setDone] = useState<WorktreeDone | null>(null);
   const [note, setNote] = useState("");
   const [prUrl, setPrUrl] = useState("");
   const [busy, setBusy] = useState(false);
-  const [removing, setRemoving] = useState<{ deleteBranch: boolean } | null>(null);
+  type Removal = { token: symbol; deleteBranch: boolean };
+  const [removing, showRemoving] = useState<Removal | null>(null);
+  const activeRemoval = useRef<Removal | null>(null);
+  const setRemoving = (review: Removal | null) => {
+    activeRemoval.current = review;
+    showRemoving(review);
+  };
   const acting = useRef(false);
   const mounted = useRef(true);
-  useEffect(() => () => { mounted.current = false; }, []);
+  useLayoutEffect(() => () => { mounted.current = false; activeRemoval.current = null; }, []);
 
   // Commits since the base and edits not committed: a diff against the base (when there is one) and the status.
   const read = async () => {
@@ -79,7 +91,7 @@ export function WorktreeDoneCard({ c, conv, run, running }: WorktreeDoneCardProp
   if (!done?.files.length) return null;
 
   const act = async (fn: () => Promise<unknown>) => {
-    if (acting.current || running) return;
+    if (!mounted.current || acting.current || running) return;
     acting.current = true;
     setBusy(true);
     try {
@@ -99,11 +111,15 @@ export function WorktreeDoneCard({ c, conv, run, running }: WorktreeDoneCardProp
     setPrUrl(url);
     window.open(url, "_blank", "noopener,noreferrer");
   });
-  const remove = (deleteBranch: boolean) => void act(async () => {
-    setRemoving(null);
-    const ok = await c.removeWorktree(conv.id, { deleteBranch, force: true });
-    if (!ok && mounted.current) await load();
-  });
+  const remove = (review: Removal) => {
+    const current = activeRemoval.current;
+    if (!current || review.token !== current.token) return;
+    void act(async () => {
+      setRemoving(null);
+      const ok = await c.removeWorktree(conv.id, { deleteBranch: current.deleteBranch, force: true });
+      if (!ok && mounted.current) await load();
+    });
+  };
 
   const n = done.files.length;
   const label = `Done in the worktree · ${n} file${n === 1 ? "" : "s"} changed`;
@@ -133,14 +149,14 @@ export function WorktreeDoneCard({ c, conv, run, running }: WorktreeDoneCardProp
           {c.toggleInspector && <Button size="sm" kind={committed ? undefined : "primary"} onClick={() => c.toggleInspector?.(true, "files")}>Review changes</Button>}
           <Button size="sm" kind={committed ? "primary" : undefined} disabled={busy || running || !committed}
             title={committed ? `Push ${wt.branch} and open the pull request form` : "Commit the changes first"} onClick={createPr}>Create PR</Button>
-          <Button size="sm" kind="ghost" disabled={busy || running} onClick={() => setRemoving({ deleteBranch: false })}>Remove worktree…</Button>
+          <Button size="sm" kind="ghost" disabled={busy || running} onClick={() => setRemoving({ token: Symbol(), deleteBranch: false })}>Remove worktree…</Button>
         </div>
       ) : (
         <div class="ag-changes-confirm" role="alertdialog" aria-label="Remove the worktree">
           <span>Remove the folder {shortPath(wt.path)}? The chat stays. Uncommitted changes there are lost.</span>
-          <Checkbox checked={removing.deleteBranch} onChange={(on) => setRemoving({ deleteBranch: on })} label={`Also delete the branch ${wt.branch}`} />
-          <Button size="sm" onClick={() => setRemoving(null)}>Cancel</Button>
-          <Button size="sm" kind="danger" disabled={busy || running} onClick={() => remove(removing.deleteBranch)}>Remove</Button>
+          <Checkbox checked={removing.deleteBranch} onChange={(on) => { if (activeRemoval.current?.token === removing.token) setRemoving({ ...removing, deleteBranch: on }); }} label={`Also delete the branch ${wt.branch}`} />
+          <Button size="sm" onClick={() => { if (activeRemoval.current?.token === removing.token) setRemoving(null); }}>Cancel</Button>
+          <Button size="sm" kind="danger" disabled={busy || running} onClick={() => remove(removing)}>Remove</Button>
         </div>
       )}
       {prUrl && <a href={prUrl} target="_blank" rel="noopener noreferrer">Open pull request form</a>}

@@ -33,6 +33,7 @@ export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDel
   const [icon, setIcon] = useState(base.icon);
   const [category, setCategory] = useState<Category>(base.category);
   const [mode, setMode] = useState<Mode>(base.mode);
+  const currentMode = useRef(mode);
   const [inputs, setInputs] = useState<(RecipeInput & { optionsText?: string })[]>(base.inputs.map((i) => ({ ...i, optionsText: (i.options ?? []).join(", ") })));
   const [steps, setSteps] = useState<StepDraft[]>(base.steps.map((s) => ({ action: s.action, label: s.label ?? "", input: JSON.stringify(s.input ?? {}, null, 2), ...(s.ask ? { ask: true } : {}), ...(s.action === BOT_TRIGGER ? { bot: botDraft(s.input) } : {}) })));
   const [prompt, setPrompt] = useState(base.prompt);
@@ -48,6 +49,11 @@ export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDel
     if (pending.current || retired.current) return;
     currentText.current[key] = value;
     ({ title: setTitle, description: setDescription, prompt: setPrompt })[key](value);
+  };
+  const changeMode = (next: Mode) => {
+    if (pending.current || retired.current) return;
+    currentMode.current = next;
+    setMode(next);
   };
   const begin = () => { pending.current = true; setBusy(true); };
   const end = () => { pending.current = false; setBusy(false); };
@@ -84,7 +90,7 @@ export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDel
     });
     return validateRecipe({
       ...base,
-      ...currentText.current, icon, category, mode,
+      ...currentText.current, icon, category, mode: currentMode.current,
       inputs: inputs.map(({ optionsText, ...i }) => ({ ...i, ...(i.type === "choice" ? { options: (optionsText ?? "").split(",").map((o) => o.trim()).filter(Boolean) } : { options: undefined }) })),
       steps: parsedSteps,
       // The Bot trigger is allowed because a step uses it (the person does not pick it as an action).
@@ -139,7 +145,7 @@ export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDel
       </div>
       <div>
         <div class="lbl">Mode</div>
-        <Segmented<Mode> label="Mode" value={mode} onChange={setMode} items={(["read", "ask", "full"] as Mode[]).map((m) => ({ value: m, label: MODE_INFO[m].label }))} />
+        <Segmented<Mode> label="Mode" value={mode} onChange={changeMode} items={(["read", "ask", "full"] as Mode[]).map((m) => ({ value: m, label: MODE_INFO[m].label }))} />
         <div class="hint">{MODE_INFO[mode].sub}</div>
       </div>
 

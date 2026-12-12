@@ -365,15 +365,15 @@ export function TypesetView({ article, prefs, page, gathered, onOpenPage, pageZo
   };
 
   // ---- Find in page (typesetFind.ts): the find bar searches this article while it is shown, and a match lands on its page.
-  const found = useRef<{ q: string; i: number; matches: Match[] }>({ q: "", i: -1, matches: [] });
+  const found = useRef<{ q: string; i: number; matches: Match[]; blocks?: typeof article.blocks }>({ q: "", i: -1, matches: [] });
   const finder = useRef<(text: string, backwards: boolean) => FindResult>(() => ({ found: false, count: 0 }));
   finder.current = (text, backwards) => {
     if (!text) { found.current = { q: "", i: -1, matches: [] }; markFound(null); return { found: false, count: 0 }; }
-    const fresh = text !== found.current.q;
+    const fresh = text !== found.current.q || found.current.blocks !== article.blocks;
     const matches = fresh ? findMatches(article.blocks, text) : found.current.matches;
     const from = geomRef.current ? anchor.current?.block ?? 0 : scrollAnchor.current;
     const i = nextMatch(matches.length, fresh ? -1 : found.current.i, backwards, fresh, matches, from);
-    found.current = { q: text, i, matches };
+    found.current = { q: text, i, matches, blocks: article.blocks };
     const m = matches[i];
     if (!m) { markFound(null); return { found: false, count: 0 }; }
     const el = inEl.current?.querySelector<HTMLElement>(`[data-b="${m.block}"]`);
@@ -394,7 +394,7 @@ export function TypesetView({ article, prefs, page, gathered, onOpenPage, pageZo
     return () => { if (readerFinder.peek() === f) readerFinder.value = null; markFound(null); };
   }, []);
   // A new article, or another length, starts a new search.
-  useEffect(() => { found.current = { q: "", i: -1, matches: [] }; markFound(null); }, [article.url, level]);
+  useEffect(() => { found.current = { q: "", i: -1, matches: [] }; markFound(null); }, [article.url, article.blocks, level]);
 
   const content = (b: Block, i: number) => <Content b={b} i={i} marks={marks} notes={noteMap} lit={lit} onRef={showNote} />;
   const one = (b: Block, i: number, indent: boolean): JSX.Element => {

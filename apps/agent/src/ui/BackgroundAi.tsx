@@ -2,7 +2,7 @@
 // Mini suggests (applied only when the person presses Use), and a preview of the digest a background read would send.
 // Nothing here calls a model: the words say so.
 import { Button, Select, Toggle } from "@mini/kit";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Controller, UiState } from "./controller";
 import { useCtl } from "./parts";
 import {
@@ -38,7 +38,13 @@ function Preview({ p }: { p: BackgroundPreview }) {
 }
 
 export function BackgroundAi({ c, s }: { c: Controller; s: UiState }) {
-  const [confirming, setConfirming] = useState(false);
+  type Consent = { terms: string };
+  const [confirming, paintConsent] = useState<Consent>();
+  const consent = useRef<Consent>();
+  const setConsent = (review?: Consent) => {
+    consent.current = review;
+    paintConsent(review);
+  };
   const [note, setNote] = useState<string | undefined>(undefined);
   const [pick, setPick] = useState<string | undefined>(undefined);
   const modelArea = useRef<HTMLDivElement>(null);
@@ -47,16 +53,19 @@ export function BackgroundAi({ c, s }: { c: Controller; s: UiState }) {
     if (ready) void c.loadBackgroundAi().catch(() => undefined);
   }, [c, ready]);
   const b = s.background;
+  const terms = ready && b?.chosen && !b.on && !b.loading
+    ? JSON.stringify([b.chosen.key, b.chosen.label, b.chosen.rates, b.chosen.judge, b.capUsd]) : undefined;
+  useLayoutEffect(() => () => { consent.current = undefined; }, [c, terms]);
   if (!ready || !b) return null;
+  const reviewed = confirming && confirming === consent.current && confirming.terms === terms;
 
   const save = async (on: boolean) => {
     const r = await c.setBackgroundAi(on).catch(() => "failed" as const);
-    setConfirming(false);
     setNote(r === "needs_model" ? CHOOSE_FIRST : r === "failed" ? NOT_SAVED : undefined);
   };
   const flip = () => {
     if (b.on) return void save(false);
-    if (b.chosen) return setConfirming(true);
+    if (terms) { setNote(undefined); setConsent({ terms }); return; }
     setNote(CHOOSE_FIRST);
     // With nothing to pick from there is no control to land on: the area itself takes focus, so its words are read out.
     const area = modelArea.current;
@@ -91,12 +100,17 @@ export function BackgroundAi({ c, s }: { c: Controller; s: UiState }) {
         ) : null}
         {!b.loading && !b.chosen && !b.chosenProblem && !suggestion ? <div class="muted">{noModelWords.none_known}</div> : null}
       </div>
-      {confirming && b.chosen ? (
+      {confirming && !reviewed && <p role="status">The Background AI settings changed. Open the switch again to review them.</p>}
+      {reviewed && b.chosen ? (
         <div style={{ display: "grid", gap: "var(--sp-2)" }}>
           <div>{consentText(b.chosen, b.capUsd)}</div>
           <div style={{ display: "flex", gap: "var(--sp-2)" }}>
-            <Button size="sm" kind="primary" onClick={() => void save(true)}>Turn on</Button>
-            <Button size="sm" kind="ghost" onClick={() => setConfirming(false)}>Cancel</Button>
+            <Button size="sm" kind="primary" onClick={() => {
+              if (consent.current !== confirming) return;
+              setConsent();
+              void save(true);
+            }}>Turn on</Button>
+            <Button size="sm" kind="ghost" onClick={() => setConsent()}>Cancel</Button>
           </div>
         </div>
       ) : null}

@@ -5,14 +5,18 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { deliveryEvent, deliveryResult, normDelivery, testWebhookWords } from "./governance";
-import { DeliveryLog } from "./sections/Governance";
+import { DeliveryLog, WebhooksSection } from "./sections/Governance";
 import type { Webhook } from "./types";
 
 const state = vi.hoisted(() => ({ rows: [] as unknown[] | null, calls: [] as string[], req: [] as string[] }));
 const request = vi.hoisted(() => vi.fn());
+const testEvent = vi.hoisted(() => vi.fn());
+vi.mock("./session", () => ({ useSession: () => ({ org: { id: "acme" } }) }));
 vi.mock("./host", async (orig) => ({ ...(await orig<typeof import("./host")>()), mini: { portal: { request } } }));
 vi.mock("./portal", async (orig) => ({
   ...(await orig<typeof import("./portal")>()),
+  webhooks: async () => [hook, secondHook],
+  testWebhook: testEvent,
   webhookDeliveries: async (o: string, id: string) => {
     state.calls.push(`${o} ${id}`);
     const { normDelivery: norm } = await import("./governance");
@@ -68,6 +72,7 @@ describe("the client call", () => {
 const root = document.createElement("div");
 const flush = async () => { for (let i = 0; i < 5; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
 const hook: Webhook = { id: "wh1", url: "https://siem.example.test/ingest" };
+const secondHook: Webhook = { id: "wh2", url: "https://second.example.test/ingest" };
 beforeEach(() => { state.rows = []; state.calls = []; document.body.append(root); });
 afterEach(() => { render(null, root); root.remove(); });
 
@@ -104,4 +109,28 @@ describe("the delivery log", () => {
     await flush();
     expect(root.textContent).toContain("keeps no delivery log");
   });
+});
+
+
+it("queues a test event once per webhook while other destinations remain independent", async () => {
+  const finish = new Map<string, () => void>();
+  testEvent.mockReset().mockImplementation((_org: string, id: string) =>
+    new Promise(resolve => { finish.set(id, () => resolve({ queued: true })); }));
+  try {
+    await act(() => render(h(WebhooksSection, { editable: true }), root));
+    await flush();
+    const actions = () => [...root.querySelectorAll("button")].filter(b => b.textContent === "Send test event" || b.textContent === "Sending…");
+    const [first, second] = actions();
+    if (!first || !second) throw new Error("Missing test-event buttons");
+    await act(() => { first.click(); first.click(); second.click(); });
+    expect(testEvent.mock.calls).toEqual([["acme", "wh1"], ["acme", "wh2"]]);
+    expect(actions().map(b => b.disabled)).toEqual([true, true]);
+    await act(async () => finish.get("wh2")?.());
+    await flush();
+    expect(actions().map(b => b.disabled)).toEqual([true, false]);
+  } finally {
+    for (const resolve of finish.values()) resolve();
+    await flush();
+    testEvent.mockReset();
+  }
 });

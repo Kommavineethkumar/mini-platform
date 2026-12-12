@@ -365,6 +365,25 @@ describe("Thumbnails", () => {
     expect(stops()).toEqual(["4"]);
   });
 
+  it("returns the tab stop to the selected page when focus leaves without choosing another page", async () => {
+    const { doc } = fakeDoc(Array(6).fill(LETTER));
+    await show({ doc, current: 2 });
+    const focusedStop = () => host.querySelector<HTMLElement>("[role=option][tabindex='0']")?.dataset.page;
+    const elsewhere = document.createElement("button");
+    document.body.append(elsewhere);
+    try {
+      await act(() => item(2).focus());
+      await act(() => { item(2).dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true })); });
+      expect(document.activeElement).toBe(item(3));
+      expect(focusedStop()).toBe("3");
+      await act(() => elsewhere.focus());
+      expect(document.activeElement).toBe(elsewhere);
+      expect(focusedStop()).toBe("2");
+    } finally {
+      elsewhere.remove();
+    }
+  });
+
   it("handles its keys itself, so the page shortcuts on window never see them, but lets Escape through", async () => {
     const { doc } = fakeDoc(Array(5).fill(LETTER));
     await show({ doc, current: 3 });

@@ -5,7 +5,7 @@
 // it: in Preview the block itself (by its `data-block-line`, markdown.tsx), in the text box a box drawn over the paragraph's
 // lines that the pointer passes through. Never when the spot moved or fell back to its heading, never for a spot that was
 // only the top of the view (nothing was pointed at), and gone at once under reduced motion. It only shows: it changes no
-// text, no selection and nothing stored, and it ends early as soon as the person types, scrolls the text box or clicks.
+// text, no selection and nothing stored, and it ends early when the person types, scrolls either view or clicks.
 import { gravityLab } from "./gravityFront";
 import { lineOf } from "./placeView";
 import type { NoteSpot, Resolved } from "./place";
@@ -120,7 +120,10 @@ export function lightPlace(text: string, pos: number, end: number, ta: HTMLTextA
   const timers: ReturnType<typeof setTimeout>[] = [];
   const quit = () => endPlaceLight(false);
   // The person's own moves end it: typing, a key, the wheel, a touch or a click. Not `scroll`, which going back itself fires.
-  const watched: [EventTarget, string][] = ta ? [[ta, "input"], [ta, "keydown"], [ta, "wheel"], [ta, "touchmove"], [ta, "pointerdown"]] : [];
+  const watched: [EventTarget, string][] = ta ? [[ta, "input"]] : [];
+  for (const pane of [ta, preview]) {
+    if (pane?.isConnected) for (const ev of ["keydown", "wheel", "touchmove", "pointerdown"]) watched.push([pane, ev]);
+  }
   for (const [t, ev] of watched) t.addEventListener(ev, quit);
   let unsub = () => {};
   const clear = () => {

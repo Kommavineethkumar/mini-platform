@@ -268,6 +268,28 @@ describe("Comments to the Agent, switched on", () => {
     expect(pill()).toBeNull();
   });
 
+  it("hands one Canvas annotation to the Agent when Enter and Send arrive before the composer closes", async () => {
+    await mount(true);
+    await enterComments();
+    await clickAt(150, 120);
+    await type("Keep this heading");
+    const input = must(composer(), "composer");
+    const send = must(button("Send to the Agent now"), "send");
+    await act(() => {
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+      send.click();
+    });
+    expect(mocks.openView).toHaveBeenCalledTimes(1);
+    expect(launched().params.prompt).toContain("Keep this heading");
+    expect(composer()).toBeNull();
+
+    await clickAt(450, 150);
+    await type("Move the card");
+    await click(button("Send to the Agent now"));
+    expect(mocks.openView).toHaveBeenCalledTimes(2);
+    expect(launched(1).params.prompt).toContain("Move the card");
+  });
+
   it("the buttons do the same without the keyboard, and a refused hand-off keeps the comment", async () => {
     await mount(true);
     await enterComments();

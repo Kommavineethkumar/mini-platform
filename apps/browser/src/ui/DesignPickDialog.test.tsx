@@ -186,6 +186,22 @@ it("Cancel discards a draft with no notes at once", async () => {
   expect(body().textContent).not.toContain("Tell the Agent about this page");
 });
 
+it("asks again before discarding a replacement draft", async () => {
+  await show(draftOf(part(1, "First notes")));
+  await click("Cancel");
+  expect(button("Discard notes")).toBeDefined();
+  const replacement = { ...draftOf(part(1, "Keep these notes")), tabId: "t2" };
+  await show(replacement);
+  // The old confirmation must not be usable on another set of notes.
+  const visibleChoice = button("Cancel") ?? button("Discard notes");
+  if (!visibleChoice) throw new Error("Expected a choice for the replacement draft");
+  await act(() => { visibleChoice.click(); });
+  expect(designDraft.value).toBe(replacement);
+  expect(button("Discard notes")).toBeDefined();
+  await click("Discard notes");
+  expect(designDraft.value).toBeNull();
+});
+
 it("asks once before throwing written notes away, and typing again withdraws the question", async () => {
   await show(draftOf(part(1, "Keep me")));
   await click("Cancel");

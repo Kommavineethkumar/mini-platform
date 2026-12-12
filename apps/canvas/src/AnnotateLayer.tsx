@@ -76,6 +76,7 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, p
     return () => { live = false; off(); replies.close(); };
   }, []);
   const [draft, setDraft] = useState("");
+  const consumed = useRef(false);
   const queueRef = useRef<Annotation[]>([]);
   const loaded = useRef(!storage);
   /** Writes go one after another, so the last one written is the last change made. */
@@ -108,7 +109,7 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, p
   useLayoutEffect(() => placePins(), [queue, replies.list]);
 
   // The composer opens empty for each shape, and an answer card gives way to it.
-  useEffect(() => { setDraft(""); if (composeFor !== null) setAnswerFor(null); }, [composeFor]);
+  useLayoutEffect(() => { consumed.current = false; setDraft(""); if (composeFor !== null) setAnswerFor(null); }, [composeFor]);
   useEffect(() => {
     if (composeFor === null && !trayOpen && answerFor === null) return;
     const onKey = (e: KeyboardEvent) => {
@@ -126,16 +127,21 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, p
 
   const run = (action: Action) => {
     const text = draft.trim();
-    if (!text || composeFor === null) return;
+    if (!text || composeFor === null || consumed.current) return;
     const t = describe(composeFor);
     if (!t) { onError("That shape is no longer on the canvas."); onComposeClose(); return; }
     if (action === "queue") {
       const next = enqueue(queueRef.current, t, text, newId(), Date.now());
       if (!next) { onError(`You can queue up to ${MAX_QUEUE} comments. Send or remove some first.`); return; }
+      consumed.current = true;
       setQueue(next);
     } else {
       const launch = (action === "now" ? launchNow : launchChat)(t, text, picture?.([{ n: 1, shape: t.shape }]));
-      if (!handOff(launch, action === "now" ? "Sent to the Agent" : "Added to the Agent chat", onError)) return; // the comment stays in the composer
+      consumed.current = true;
+      if (!handOff(launch, action === "now" ? "Sent to the Agent" : "Added to the Agent chat", onError)) {
+        consumed.current = false; // The comment stays in the composer and can be retried.
+        return;
+      }
       // Sent now: its pin stays and brings the Agent's answer back. Added to the chat, nothing was sent yet.
       if (launch.params.prompt) replies.add({ id: newId(), items: [{ shape: t.shape, label: t.label, text }], prompt: launch.params.prompt, sentAt: Date.now() });
     }

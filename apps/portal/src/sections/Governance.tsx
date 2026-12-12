@@ -1,6 +1,6 @@
 // Enterprise governance on the Organisation page: single sign-on (OIDC) and signed SIEM audit webhooks. Both are newer
 // portal routes; an older portal answers 404 and the section says so instead of offering controls that cannot work.
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Field, IconButton, KV, Pill, Section, Select, SettingRow, Table, Toggle, ago } from "@mini/kit";
 import * as api from "../portal";
 import { Async, CopyButton, EmptyState, LoadingRows, Note, confirmDialog, run, toast, useBusy, useResource, ErrorState } from "../kitx";
@@ -82,20 +82,26 @@ export function WebhooksSection({ editable }: { editable: boolean }) {
   const res = useResource(() => api.webhooks(org), [org]);
   const [adding, setAdding] = useState(false);
   const [secret, setSecret] = useState<{ url: string; secret: string } | null>(null);
-  const [testing, setTesting] = useState<string | null>(null);
+  const testInFlight = useRef(new Set<string>());
+  const [testing, setTesting] = useState<ReadonlySet<string>>(new Set());
   // The webhook whose delivery log is open, and a counter that makes it read again after a test event.
   const [log, setLog] = useState<string | null>(null);
   const [logGen, setLogGen] = useState(0);
 
   const test = async (w: Webhook) => {
-    setTesting(w.id);
+    if (testInFlight.current.has(w.id)) return;
+    testInFlight.current.add(w.id);
+    setTesting(new Set(testInFlight.current));
     try {
       const words = testWebhookWords(await api.testWebhook(org, w.id));
       toast(words.text, words.tone);
       setLog(w.id);
       setLogGen((n) => n + 1);
       await res.reload();
-    } catch (e) { toast((e as Error).message, "error"); } finally { setTesting(null); }
+    } catch (e) { toast((e as Error).message, "error"); } finally {
+      testInFlight.current.delete(w.id);
+      setTesting(new Set(testInFlight.current));
+    }
   };
   const remove = async (w: Webhook) => {
     if (!(await confirmDialog({ title: "Stop sending audit events here?", body: `${w.url} stops receiving events straight away. Events already sent are not affected.`, confirmLabel: "Remove webhook" }))) return;
@@ -128,7 +134,7 @@ export function WebhooksSection({ editable }: { editable: boolean }) {
                 {editable && (
                   <span style={{ display: "inline-flex", gap: "var(--sp-1)" }}>
                     <Button size="sm" kind="ghost" expanded={log === w.id} onClick={() => setLog(log === w.id ? null : w.id)}>{log === w.id ? "Hide delivery log" : "Delivery log"}</Button>
-                    <Button size="sm" disabled={testing === w.id} onClick={() => void test(w)}>{testing === w.id ? "Sending…" : "Send test event"}</Button>
+                    <Button size="sm" disabled={testing.has(w.id)} onClick={() => void test(w)}>{testing.has(w.id) ? "Sending…" : "Send test event"}</Button>
                     <IconButton icon="trash" label={`Remove webhook ${w.url}`} onClick={() => void remove(w)} />
                   </span>
                 )}

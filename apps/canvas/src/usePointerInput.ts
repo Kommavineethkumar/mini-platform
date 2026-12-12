@@ -69,8 +69,8 @@ export function usePointerInput(host: PointerHost): PointerApi {
   // The latest host: a handler kept from an earlier render still acts on today's board.
   const hostRef = useRef(host);
   hostRef.current = host;
-  const cursorThrottle = useRef<{ last: number; timer: ReturnType<typeof setTimeout> | null; pending: { x: number; y: number } | null }>({
-    last: 0, timer: null, pending: null,
+  const cursorThrottle = useRef<{ room: CanvasRoom | null; last: number; timer: ReturnType<typeof setTimeout> | null; pending: { x: number; y: number } | null }>({
+    room: null, last: 0, timer: null, pending: null,
   });
   // Presence replaces `live` whole, so a drag in flight and a running presentation are always sent together.
   const liveParts = useRef<{ drag: LiveDrag | null; present: PresentState | null }>({ drag: null, present: null });
@@ -139,33 +139,31 @@ export function usePointerInput(host: PointerHost): PointerApi {
   const local = (e: MouseEvent): Pt => { const b = readCanvasRect(); return { x: e.clientX - b.left, y: e.clientY - b.top }; };
   const toWorld = (p: Pt): Pt => { const v = hostRef.current.vpRef.current; return { x: v.x + p.x / v.zoom, y: v.y + p.y / v.zoom }; };
   const sendCursor = (cursor: { x: number; y: number } | null) => {
-    const { roomRef } = hostRef.current;
-    const ct = cursorThrottle.current;
-    if (cursor === null) {
+    const room = hostRef.current.roomRef.current, ct = cursorThrottle.current;
+    if (cursor === null || ct.room !== room) {
       if (ct.timer !== null) { clearTimeout(ct.timer); ct.timer = null; }
       ct.pending = null;
       ct.last = 0;
-      roomRef.current?.setPresence({ cursor: null });
-      return;
+      ct.room = room;
     }
+    if (cursor === null || !room) { room?.setPresence({ cursor: null }); return; }
     const now = performance.now();
     const wait = CURSOR_THROTTLE_MS - (now - ct.last);
     if (ct.last === 0 || wait <= 0) {
       if (ct.timer !== null) { clearTimeout(ct.timer); ct.timer = null; }
       ct.pending = null;
       ct.last = now;
-      roomRef.current?.setPresence({ cursor });
+      room.setPresence({ cursor });
     } else {
       ct.pending = cursor;
       if (ct.timer === null) {
         ct.timer = setTimeout(() => {
           ct.timer = null;
-          if (ct.pending) {
-            ct.last = performance.now();
-            const next = ct.pending;
-            ct.pending = null;
-            hostRef.current.roomRef.current?.setPresence({ cursor: next });
-          }
+          const next = ct.pending;
+          ct.pending = null;
+          if (!next || hostRef.current.roomRef.current !== room) return;
+          ct.last = performance.now();
+          room.setPresence({ cursor: next });
         }, wait);
       }
     }

@@ -163,7 +163,7 @@ export function BoardMentions({
   const [items, setItems] = useState<OrgNotification[]>([]);
   const [error, setError] = useState("");
   const [open, setOpen] = useState(false);
-  const scope = useMemo(() => ({ live: false, read: 0 }), [account, org, open]);
+  const scope = useMemo(() => ({ live: false, read: 0, marking: new Set<string>() }), [account, org, open]);
   const refresh = async () => {
     if (!scope.live) return;
     const read = ++scope.read;
@@ -182,6 +182,19 @@ export function BoardMentions({
     const off = onTaskChanges(() => void refresh(), { account, org });
     return () => { scope.live = false; off(); };
   }, [scope]);
+  const openTask = async (item: OrgNotification) => {
+    if (!scope.live || item.kind === "message") return;
+    onOpen(item.taskId);
+    if (item.readAt || scope.marking.has(item.id)) return;
+    scope.marking.add(item.id);
+    try {
+      await mini.portal.request(account, "POST",
+        `orgs/${encodeURIComponent(org)}/notifications/${encodeURIComponent(item.id)}/read`, {});
+      await refresh();
+    } catch (e) {
+      if (scope.live) setError(String(e));
+    } finally { scope.marking.delete(item.id); }
+  };
   return (
     <details class="collab-disclosure" onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary>Mentions inbox</summary>
@@ -195,17 +208,7 @@ export function BoardMentions({
           <button
             class="btn sm"
             disabled={item.kind === "message"}
-            onClick={() => {
-              if (item.kind !== "message") onOpen(item.taskId);
-              void mini.portal
-                .request(
-                  account,
-                  "POST",
-                  `orgs/${encodeURIComponent(org)}/notifications/${encodeURIComponent(item.id)}/read`,
-                  {},
-                )
-                .then(refresh);
-            }}
+            onClick={() => void openTask(item)}
           >
             Open task
           </button>

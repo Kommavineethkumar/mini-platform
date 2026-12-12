@@ -229,3 +229,51 @@ describe("AGT-67: the event trigger picker", () => {
     await p.close();
   });
 });
+
+it("does not delete or save a routine twice while a pause write is in flight", async () => {
+  let finish!: () => void;
+  const pending = new Promise<void>(resolve => { finish = resolve; });
+  const save = vi.spyOn(api, "saveRoutine").mockImplementation(async (draft) => {
+    await pending;
+    return { id: draft.id, nextAt: null, runs: 0, describe: "Daily", enabled: false };
+  });
+  const routine = row("rt_a", "Weekly vendor check");
+  const del = vi.spyOn(api, "deleteRoutine").mockResolvedValue({ routine, history: [] });
+  const v = await open([routine]);
+  try {
+    await click(byLabel("More for Weekly vendor check", v.root));
+    const chooseDelete = must(menuItem("Weekly vendor check", "Delete…"));
+    const pause = must(byLabel("Pause Weekly vendor check", v.root));
+    await act(() => { pause.click(); pause.click(); chooseDelete.click(); });
+    expect({ writes: save.mock.calls.length, deleteReview: !!document.querySelector('[role="dialog"]') }).toEqual({ writes: 1, deleteReview: false });
+    expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "rt_a", enabled: false }));
+    expect(pause.disabled).toBe(true);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(del).not.toHaveBeenCalled();
+
+    await act(async () => { finish(); await pending; });
+    await vi.waitFor(() => expect(pause.disabled).toBe(false));
+    const more = byLabel("More for Weekly vendor check", v.root);
+    if (more?.getAttribute("aria-expanded") !== "true") await click(more);
+    await click(menuItem("Weekly vendor check", "Delete…"));
+    await click(byText("Delete routine", must(document.querySelector('[role="dialog"]'))));
+    expect(del).toHaveBeenCalledTimes(1);
+  } finally { finish(); await v.close(); }
+});
+
+it("does not switch away from the routine history picked during another run", async () => {
+  let finish!: (out: Awaited<ReturnType<typeof api.runNow>>) => void;
+  const pending = new Promise<Awaited<ReturnType<typeof api.runNow>>>(resolve => { finish = resolve; });
+  vi.spyOn(api, "runNow").mockReturnValue(pending);
+  const v = await open([row("rt_a", "Daily build"), row("rt_b", "Weekly notes")]);
+  try {
+    await click(byLabel("Run now: Daily build", v.root));
+    await click(byLabel("Show history of Weekly notes", v.root));
+    expect(v.root.querySelector('[aria-label="History of Weekly notes"]')).not.toBeNull();
+    await act(async () => { finish({ started: true, record: rec({ summary: "Fixture complete" }) }); await pending; });
+    expect(v.toast).toHaveBeenCalledWith("Daily build: Fixture complete");
+    expect(data.refresh).toHaveBeenCalled();
+    expect(v.root.querySelector('[aria-label="History of Weekly notes"]')).not.toBeNull();
+    expect(v.root.querySelector('[aria-label="History of Daily build"]')).toBeNull();
+  } finally { finish({ started: true, record: rec() }); await v.close(); }
+});

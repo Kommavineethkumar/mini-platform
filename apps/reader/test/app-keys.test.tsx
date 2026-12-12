@@ -523,6 +523,31 @@ it("keeps Reader Find open and on the same match for composition or held Enter",
   } finally { search.mockRestore(); }
 });
 
+it("does not search or jump to interim IME candidates while the person is composing in Find", async () => {
+  const search = vi.spyOn(session(), "findInPages").mockImplementation((q) => ({
+    hits: [{ page: q === "candidate" ? 3 : 5, ordinal: 0, snippet: q }],
+    searched: 300, total: 300, truncated: false,
+  }));
+  try {
+    await act(() => { key("f", { ctrlKey: true }); });
+    const input = host.querySelector<HTMLInputElement>('input[aria-label="Find in PDF"]')!;
+    await act(() => {
+      input.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+      input.value = "candidate";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await settle(250);
+    expect(input.value).toBe("candidate");
+    expect(search).not.toHaveBeenCalled();
+    await act(() => {
+      input.value = "committed";
+      input.dispatchEvent(new Event("compositionend", { bubbles: true }));
+    });
+    await vi.waitFor(() => expect(search.mock.calls.map(([q]) => q)).toEqual(["committed"]));
+    await vi.waitFor(() => expect(session().state.page).toBe(5));
+  } finally { search.mockRestore(); }
+});
+
 it("does not show or step through the previous Find results while newer text debounces", async () => {
   const search = vi.spyOn(h.sessions.at(-1)!, "findInPages").mockImplementation((q) => ({
     hits: [{ page: 1, ordinal: 0, snippet: q }, ...(q === "first" ? [{ page: 2, ordinal: 0, snippet: q }] : [])],

@@ -366,12 +366,14 @@ describe("PageView", () => {
 
   it("shows the error, not the old picture, when a redraw fails, and gives the canvas up", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
-    const { at, el, canvas, drawn, draws } = setup();
+    const { at, el, canvas, drawn, draws, text } = setup();
+    text.content.items.push({ str: "Previously selectable text" });
     at(1);
     await flush();
     draws[0]!.finish();
     await flush();
     expect(drawn()).toBe(true);
+    expect(el().querySelector(".textLayer")?.textContent).toBe("Previously selectable text");
 
     await act(async () => { at(2); });
     await flush();
@@ -380,6 +382,7 @@ describe("PageView", () => {
     await flush();
     expect(el().querySelector(".page-error")).not.toBeNull();
     expect(drawn()).toBe(false);
+    expect(el().querySelector(".textLayer")?.textContent).toBe("");
     expect([canvas().width, canvas().height]).toEqual([0, 0]);
     expect([detached.width, detached.height]).toEqual([0, 0]);
   });

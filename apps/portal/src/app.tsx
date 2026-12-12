@@ -1,6 +1,6 @@
 import type { ComponentType } from "preact";
 import { useEffect, useMemo, useState } from "preact/hooks";
-import { Button, Empty, Icon, MenuItem, Popover, SubNav, Tile } from "@mini/kit";
+import { Button, Empty, Icon, MenuItem, Popover, SubNav, Tabs, Tile } from "@mini/kit";
 import type { Context } from "@mini/sdk";
 import "./portal.css";
 import "./stage.css";
@@ -14,6 +14,7 @@ import { PremendedSectionFailed } from "./premendedCard";
 import { NarrowSectionBar, NarrowSectionList } from "./NarrowNav";
 import { SessionProvider, useBoot, type Nav, type Session } from "./session";
 import { ROLE_LABEL, canOpenSection, isSectionId, sectionsFor, type SectionId } from "./perms";
+import { hasTabs, navFrom, type NavId, type NavItem } from "./nav";
 import { bare, isLocalContext } from "./util";
 
 /** The `main` view. The topbar island is its own entry (`Island.tsx`), loaded by `main.tsx` instead of this module. */
@@ -116,16 +117,22 @@ export function Shell({ session: s, pendingSection, clearPending, answer }: { se
   const sectionLabel = def?.label ?? "Home";
   useEffect(() => { try { mini.ui?.setTitle?.(sectionLabel, "Portal"); } catch { /* not ready */ } }, [sectionLabel]);
 
-  const badge = (id: SectionId): string | number | undefined => {
-    const n = id === "members" ? s.badges.members : id === "catalog" ? s.badges.catalog : id === "approvals" ? s.badges.approvals : id === "devices" ? s.badges.devices : 0;
-    return n > 0 ? n : undefined;
-  };
+  const badge = (id: SectionId): number => (id === "members" ? s.badges.members : id === "catalog" ? s.badges.catalog : id === "approvals" ? s.badges.approvals : id === "devices" ? s.badges.devices : 0) || 0;
+  // The side nav lists nav items; each owns one or more of the allowed sections (`nav.ts`). The open section picks its item.
+  const nav = useMemo(() => navFrom(allowed), [allowed]);
+  const item = nav.find((n) => n.sections.some((x) => x.id === section)) ?? nav[0];
+  /** What waits under a nav item: the counts of its sections, added up. */
+  const itemBadge = (n: NavItem): number | undefined => n.sections.reduce((sum, x) => sum + badge(x.id), 0) || undefined;
+  const row = (n: NavItem) => ({ value: n.id, label: n.label, icon: n.icon, right: itemBadge(n) });
+  const inGroup = (g: NavItem["group"]) => nav.filter((n) => n.group === g);
   const items = [
     { group: s.org.name },
-    ...allowed.filter((x) => x.group === "org").map((x) => ({ value: x.id, label: x.label, icon: x.icon })),
-    ...(allowed.some((x) => x.group === "admin") ? [{ group: "Admin" }, ...allowed.filter((x) => x.group === "admin").map((x) => ({ value: x.id, label: x.label, icon: x.icon, right: badge(x.id) }))] : []),
-    ...(allowed.some((x) => x.group === "operator") ? [{ group: "Operator" }, ...allowed.filter((x) => x.group === "operator").map((x) => ({ value: x.id, label: x.label, icon: x.icon }))] : []),
+    ...inGroup("org").map(row),
+    ...(inGroup("admin").length ? [{ group: "Admin" }, ...inGroup("admin").map(row)] : []),
+    ...(inGroup("operator").length ? [{ group: "Operator" }, ...inGroup("operator").map(row)] : []),
   ];
+  /** Opening a nav item shows its first section; choosing the open item again leaves the open tab as it is. */
+  const openItem = (id: NavId) => { const n = nav.find((x) => x.id === id); if (n && n.id !== item?.id) s.go(n.sections[0].id); };
 
   // Under 640 px (a narrow pane, a phone, iPad split view) the side nav would take most of the width. It becomes a
   // drill-down instead (PTL-46): the open section fills the pane under a bar whose Back button shows the section list.
@@ -135,11 +142,12 @@ export function Shell({ session: s, pendingSection, clearPending, answer }: { se
   // Opening a section by any route (the list, a link inside a section, `portal.open.v1`) leaves the list.
   useEffect(() => setPicking(false), [s.nav.section, JSON.stringify(s.nav.params)]);
   const groups = [
-    { label: s.org.name, items: allowed.filter((x) => x.group === "org") },
-    { label: "Admin", items: allowed.filter((x) => x.group === "admin") },
-    { label: "Operator", items: allowed.filter((x) => x.group === "operator") },
+    { label: s.org.name, items: inGroup("org") },
+    { label: "Admin", items: inGroup("admin") },
+    { label: "Operator", items: inGroup("operator") },
   ].filter((g) => g.items.length);
-  const openFromList = (id: SectionId) => { setPicking(false); if (id !== section) s.go(id); };
+  const openFromList = (id: NavId) => { setPicking(false); openItem(id); };
+  const tabs = item && hasTabs(item) ? item.sections.map((x) => ({ value: x.id, label: badge(x.id) > 0 ? <>{x.label}<span class="num portal-navtabs-count" aria-label={`${badge(x.id)} waiting`}>{badge(x.id)}</span></> : x.label })) : undefined;
 
   return (
     <div ref={rootRef} class="portal-shell" style={{ height: "100%", display: "flex", flexDirection: narrow ? "column" : "row", minWidth: 0 }}>
@@ -150,22 +158,35 @@ export function Shell({ session: s, pendingSection, clearPending, answer }: { se
           {s.me.orgs.length > 1 && <OrgHeader s={s} compact />}
         </header>
       ) : narrow ? (
-        <NarrowSectionBar title={sectionLabel} onBack={() => setPicking(true)}>
+        <NarrowSectionBar title={item?.label ?? sectionLabel} onBack={() => setPicking(true)}>
           {s.me.orgs.length > 1 && <OrgHeader s={s} compact />}
         </NarrowSectionBar>
       ) : (
-        <SubNav<SectionId> items={items as any} value={section} onChange={(v) => s.go(v)} header={<OrgHeader s={s} />}
-          footer={<div class="muted" style={{ padding: "var(--sp-2) var(--sp-35) var(--sp-1)", fontSize: 11.5, display: "flex", alignItems: "center", gap: "var(--sp-15)" }}><Icon name="server" size={12} /><span class="ell" style={{ flex: 1, minWidth: 0 }}>{s.portalHost || "Portal"}</span>{s.liveOn && <span title="Changes from your team appear as they happen" style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-1)" }}><span key={s.liveAt} class="portal-live-dot" aria-hidden="true" style={{ width: 6, height: 6, borderRadius: 3, background: "var(--ok)" }} />Live</span>}{s.liveOn && <LiveUpdated at={s.liveAt} />}</div>} />
+        <SubNav<NavId> items={items} value={item?.id ?? "home"} onChange={openItem} header={<OrgHeader s={s} />}
+          footer={s.liveOn ? (
+            <div class="muted portal-navfoot" title={s.portalHost ? `Connected to ${s.portalHost}` : undefined}>
+              <span title="Changes from your team appear as they happen" class="portal-navfoot-live"><span key={s.liveAt} class="portal-live-dot" aria-hidden="true" />Up to date</span>
+              <LiveUpdated at={s.liveAt} />
+            </div>
+          ) : undefined} />
       )}
       {narrow && picking && (
         <div style={{ flex: 1, minWidth: 0, minHeight: 0, overflow: "auto" }}>
-          <NarrowSectionList groups={groups} current={section} badge={badge} onOpen={openFromList} />
+          <NarrowSectionList groups={groups} current={item?.id ?? "home"} badge={(id) => { const n = nav.find((x) => x.id === id); return n && itemBadge(n); }} onOpen={openFromList} />
         </div>
       )}
-      {/* The open section stays mounted behind the list, so Back and reopening it keeps its place. */}
-      <main hidden={narrow && picking} style={{ flex: 1, minWidth: 0, minHeight: 0, position: "relative", overflow: "auto", containerType: "inline-size" }} aria-label={def?.label}>
-        <SectionView key={section} id={section} />
-      </main>
+      <div class="portal-pane" hidden={narrow && picking}>
+        {/* A nav item with more than one section: its sections are the page's tabs. */}
+        {tabs && item && (
+          <div class="portal-navtabs">
+            <Tabs<SectionId> label={item.label} value={section} onChange={(v) => s.go(v)} items={tabs} />
+          </div>
+        )}
+        {/* The open section stays mounted behind the list, so Back and reopening it keeps its place. */}
+        <main hidden={narrow && picking} style={{ flex: 1, minWidth: 0, minHeight: 0, position: "relative", overflow: "auto", containerType: "inline-size" }} aria-label={sectionLabel}>
+          <SectionView key={section} id={section} />
+        </main>
+      </div>
     </div>
   );
 }

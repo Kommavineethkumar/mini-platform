@@ -32,7 +32,8 @@ export async function dropTab(event: DragEvent, before?: string) {
   if (!tab) return;
   if (before && before !== tab.id) {
     const target = tabs.value.tabs.find((t) => t.id === before);
-    if (target) await dispatch({ type: "moveTo", id: tab.id, order: tabs.value.tabs.filter((t) => t.id !== tab.id).findIndex((t) => t.id === before), groupId: target.group });
+    if (!target) return; // The specific row the person dropped on is gone.
+    await dispatch({ type: "moveTo", id: tab.id, order: tabs.value.tabs.filter((t) => t.id !== tab.id).findIndex((t) => t.id === before), groupId: target.group });
   }
   await activate(tab.id);
   await takePage(tab.id);

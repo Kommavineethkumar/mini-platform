@@ -1,5 +1,5 @@
 // TAB-14: the Tabs lens filter. Typing in the small field at the top of the Tabs lens hides the rows that do not match and
-// keeps the rest exactly where they were (recency, or weight with Gravity on). A row matches when every word typed is found in
+// keeps ties in the existing order (recency, or weight with Gravity on). A row matches when every word typed is found in
 // its title or its site, ignoring case and accents ("cafe" finds "Café", "GIT" finds github.com). Pure functions over rows:
 // the view (frame/sidebar/Thread.tsx `tabsView`) passes the lens model in. Nothing here leaves the device.
 import { domainOf, type SbEntry } from "./sidebarModel";
@@ -48,15 +48,26 @@ export interface FilterResult<R> {
   line: string;
 }
 
-/** Filters the three groups of the lens by `q`, keeping each group's own order (the sort stays stable). */
-export function filterLens<R>(g: FilterGroups<R>, q: string, entryOf: (r: R) => Pick<SbEntry, "title" | "kind" | "url" | "redacted">): FilterResult<R> {
+/** Browser search puts exact titles first within each group. Other lenses keep display order. */
+export function filterLens<R>(g: FilterGroups<R>, q: string, entryOf: (r: R) => Pick<SbEntry, "title" | "kind" | "url" | "redacted">, preferExactTitle = false): FilterResult<R> {
   const words = queryWords(q);
   const total = g.rows.length + g.earlier.length + g.sunk.length;
   if (!words.length) return { active: false, hits: [...g.rows], earlierHits: [], sunkHits: [], shown: total, total, line: "" };
-  const keep = (r: R) => tabMatches(entryOf(r), words);
-  const hits = g.rows.filter(keep);
-  const earlierHits = g.earlier.filter(keep);
-  const sunkHits = g.sunk.filter(keep);
+  const query = words.join(" ");
+  const matches = (rows: readonly R[]) => {
+    const exact: R[] = [];
+    const rest: R[] = [];
+    for (const row of rows) {
+      const entry = entryOf(row);
+      if (!tabMatches(entry, words)) continue;
+      if (preferExactTitle && foldText(entry.title).trim().replace(/\s+/g, " ") === query) exact.push(row);
+      else rest.push(row);
+    }
+    return exact.length ? exact.concat(rest) : rest;
+  };
+  const hits = matches(g.rows);
+  const earlierHits = matches(g.earlier);
+  const sunkHits = matches(g.sunk);
   const shown = hits.length + earlierHits.length + sunkHits.length;
   return { active: true, hits, earlierHits, sunkHits, shown, total, line: filterLine(shown, total) };
 }

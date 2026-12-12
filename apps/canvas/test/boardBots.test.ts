@@ -264,6 +264,22 @@ describe("the engine", () => {
     expect(again.engine.due(first.entries())).toEqual([]);
   });
 
+  it("does not post a late bot answer after the Canvas board's bot engine closes", async () => {
+    let release!: (v: unknown) => void;
+    const answer = new Promise(resolve => { release = resolve; });
+    const h = harness(() => answer);
+    await h.engine.load();
+    await h.engine.setBots([reviewer]);
+    h.notes.set(T, newThread(F, ME, "@Reviewer check the heading", 200));
+    h.engine.observe(h.entries(), () => "Frame 1");
+    expect(h.calls.map(call => call.action)).toEqual([BOT_TRIGGER]);
+    h.engine.close();
+
+    release({ fired: true, status: "done", text: "Use a shorter heading." });
+    await h.flush();
+    expect([...h.notes.values()].map(note => note.kind)).toEqual(["thread"]);
+  });
+
   it("follows a run that waits for my OK, then posts; says why when a bot cannot answer", async () => {
     let polls = 0;
     const h = harness((action) => {

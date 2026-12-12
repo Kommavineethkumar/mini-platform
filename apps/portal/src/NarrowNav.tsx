@@ -1,16 +1,17 @@
-// PTL-46: the Portal on a narrow pane (under 640 px). The side nav becomes a drill-down: a list of sections with a ›
-// on each row; opening one shows it full width under a bar with a Back button that returns to the list. This replaces
-// the native <select> picker the narrow shell used before.
+// PTL-46: the Portal on a narrow pane (under 640 px). The side nav becomes a drill-down: the list of nav items with a ›
+// on each row; opening one shows it full width under a bar with a Back button that returns to the list. An item with
+// more than one section shows them as tabs under the bar (app.tsx). This replaces the native <select> picker the
+// narrow shell used before.
 import { Icon, ListRow } from "@mini/kit";
 import type { ComponentChildren } from "preact";
-import type { SectionId } from "./perms";
+import type { NavId } from "./nav";
 
-export interface NarrowItem { id: SectionId; label: string; icon: string }
+export interface NarrowItem { id: NavId; label: string; icon: string }
 export interface NarrowGroup { label: string; items: NarrowItem[] }
 
-/** The section list, grouped as the side nav is (organisation, Admin, Operator). The open section is marked current. */
+/** The nav items, grouped as the side nav is (organisation, Admin, Operator). The open one is marked current. */
 export function NarrowSectionList({ groups, current, badge, onOpen }: {
-  groups: NarrowGroup[]; current: SectionId; badge: (id: SectionId) => string | number | undefined; onOpen: (id: SectionId) => void;
+  groups: NarrowGroup[]; current: NavId; badge: (id: NavId) => string | number | undefined; onOpen: (id: NavId) => void;
 }) {
   return (
     <nav class="portal-drill" aria-label="Portal sections">
@@ -35,7 +36,7 @@ export function NarrowSectionList({ groups, current, badge, onOpen }: {
   );
 }
 
-/** The bar over an open section: Back to the section list, then the section's name. */
+/** The bar over an open page: Back to the list, then the nav item's name. */
 export function NarrowSectionBar({ title, onBack, children }: { title: string; onBack: () => void; children?: ComponentChildren }) {
   return (
     <header class="portal-topbar">
