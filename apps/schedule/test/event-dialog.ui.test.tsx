@@ -221,6 +221,31 @@ it("creates a Schedule event with finished Notes before the final input event", 
   expect(onSave).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ notes: "確認しました。" }), "everyone");
 });
 
+it("keeps a Schedule event editor open during text composition", async () => {
+  const onClose = vi.fn(), onDelete = vi.fn(async () => {});
+  await show({ mode: "edit", onClose, onDelete });
+  const input = title();
+  await act(() => {
+    input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    input.value = "確";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, isComposing: true }));
+    button("Cancel").click();
+    button("Delete").click();
+  });
+  expect(onClose).not.toHaveBeenCalled();
+  expect(onDelete).not.toHaveBeenCalled();
+  expect(button("Save")).toBeTruthy();
+  expect(root.textContent).not.toContain("Delete this event for everyone");
+  await act(() => {
+    input.value = "確認しました。";
+    input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+  });
+  expect(input.value).toBe("確認しました。");
+  await act(() => { button("Cancel").click(); });
+  expect(onClose).toHaveBeenCalledTimes(1);
+});
+
 it("creates only a private event when Only me and Create are clicked before repaint", async () => {
   const onSave = vi.fn<EventDialogProps["onSave"]>(async () => {});
   await show({ onSave, initial: { ...newDraft(new Date(2026, 11, 8, 10).getTime()), title: "Public draft text", live: true } });

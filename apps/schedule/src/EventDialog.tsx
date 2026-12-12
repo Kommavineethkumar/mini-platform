@@ -77,7 +77,7 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
     onClose();
   };
   const dismiss = () => {
-    if (!active.current || writing.current) return;
+    if (!active.current || writing.current || composing.current) return;
     if (reviewingDeletion.current) setDeleteReview(false);
     else closeEditor();
   };
@@ -123,7 +123,7 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
     if (event && !eventProblem(event)) void submit("save", () => onSave(event, exact.visibility));
   };
   const remove = (which: "one" | "all") => {
-    if (reviewingDeletion.current && onDelete) void submit("delete", () => onDelete(which));
+    if (!composing.current && reviewingDeletion.current && onDelete) void submit("delete", () => onDelete(which));
   };
 
   const title = readOnly ? draft.title || "Event" : mode === "new" ? "New event" : series ? "Edit repeating event" : "Edit event";
@@ -148,7 +148,7 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
           </>
         ) : (
           <>
-            {onDelete && <Button kind="ghost" icon="trash" onClick={() => { if (!writing.current) setDeleteReview(true); }} disabled={busy !== null}>Delete</Button>}
+            {onDelete && <Button kind="ghost" icon="trash" onClick={() => { if (active.current && !writing.current && !composing.current) setDeleteReview(true); }} disabled={busy !== null}>Delete</Button>}
             <span class="grow" />
             <Button onClick={dismiss} disabled={busy !== null}>Cancel</Button>
             <Button kind="primary" onClick={() => void save()} disabled={busy !== null}>{busy === "save" ? "Saving…" : mode === "new" ? "Create event" : "Save"}</Button>
