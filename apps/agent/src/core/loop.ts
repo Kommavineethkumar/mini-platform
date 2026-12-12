@@ -3984,17 +3984,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
           continue;
         }
         if (wave.parallel) {
-          const runnable: { use: ToolUse; index: number }[] = [];
-          let reservedSteps = 0;
-          for (const entry of wave.entries) {
-            if (toolSteps() + reservedSteps >= maxSteps) {
-              limitHit = true;
-              results[entry.index] = notRun(entry.use, `Not run: the step limit (${maxSteps}) was reached.`);
-            } else {
-              runnable.push(entry);
-              reservedSteps++;
-            }
-          }
+          const runnable = wave.entries.slice(0, Math.max(0, maxSteps - toolSteps()));
           // Sub-agents that start together share what is left of the budget instead of each being promised all of it.
           const delegates = runnable.filter((e) => e.use.name === DELEGATE_TOOL).length;
           if (delegates > 1) budgetPool.expect(delegates);
@@ -4004,6 +3994,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
           // its calls wait for the model to read those errors instead of spending steps on more of the same.
           const batchFailures = new Map<string, number>();
           const batchSucceeded = new Set<string>();
+          const held = new Map<string, string>();
           // The first calls to each tool go out together; later ones to the same tool wait for those to come back, so
           // calls started side by side cannot all slip past the count before any of them has failed.
           const batchProbes = new Map<string, Promise<unknown>[]>();
@@ -4021,7 +4012,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
                 if (signal?.aborted) {
                   results[current.index] = notRun(current.use, "Not run: the task was stopped.");
                 } else if (failed >= MAX_BATCH_FAILURES && !batchSucceeded.has(name)) {
-                  results[current.index] = notRun(current.use, `Not run: ${failed} calls to this tool in the same batch had already failed. Read their errors, then decide what to call.`);
+                  const reason = `Not run: ${failed} calls to this tool in the same batch had already failed. Read their errors, then decide what to call.`;
+                  held.set(name, reason);
+                  results[current.index] = notRun(current.use, reason);
                 } else {
                   const result = await execute(current.use);
                   results[current.index] = result;
@@ -4038,6 +4031,14 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
           await Promise.all(workers);
           budgetPool.settle();
           if (failure) throw failure;
+          // Held calls never spent their reservations. Return the failures before retrying any overflow.
+          if (runnable.length < wave.entries.length) {
+            if (!held.size) limitHit = true;
+            const reason = held.size ? "Not run: too many calls in one batch. Review the results before retrying." : `Not run: the step limit (${maxSteps}) was reached.`;
+            for (const { use, index } of wave.entries.slice(runnable.length)) {
+              results[index] = notRun(use, held.get(use.name) ?? reason);
+            }
+          }
           continue;
         }
         for (const { use, index } of wave.entries) {
