@@ -122,7 +122,7 @@ it("does not publish an organization skill from its canceled editor", async () =
   expect(posts()[0]?.[3]).toMatchObject({ name: "fixture-skill", body: "Use only the approved changelog." });
 });
 
-it("does not record an access removal after canceling the member decision", async () => {
+it("records an access removal only with the finished reason and never after Cancel", async () => {
   const member = { userId: "member-a", name: "Fixture member", email: "member@example.test", role: "member" };
   const review = { id: "review-a", title: "Fixture access review", status: "open", scopeKind: "org", createdAt: 1, items: [member] };
   fx.request.mockImplementation(async (_account, method, path) => {
@@ -144,9 +144,23 @@ it("does not record an access removal after canceling the member decision", asyn
   await act(async () => { const old = need(button("Record removal"), "record"); need(button("Cancel"), "cancel").click(); old.click(); });
   expect(posts()).toEqual([]);
   await openDecision();
-  await act(async () => { const record = need(button("Record removal"), "record"); record.click(); record.click(); });
+  const record = need(button("Record removal"), "record");
+  const reason = need(root.querySelector("textarea"), "reason");
+  await act(async () => {
+    reason.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    reason.value = "Partial reason";
+    reason.dispatchEvent(new Event("input", { bubbles: true }));
+    record.click();
+  });
+  expect(posts()).toEqual([]);
+  await act(async () => {
+    reason.value = "Final reviewed reason";
+    reason.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+    record.click();
+    record.click();
+  });
   expect(posts()).toEqual([["reader-account", "POST", "/access-reviews/review-a/items/member-a/decide",
-    { decision: "remove", note: "Fixture moved to another team" }]]);
+    { decision: "remove", note: "Final reviewed reason" }]]);
 });
 
 it.each(["review", "organisation"] as const)("does not open an access review for a different %s", async mismatch => {
