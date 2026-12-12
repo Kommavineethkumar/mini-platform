@@ -573,3 +573,84 @@ describe("X-ray in site information", () => {
     expect([...root.querySelectorAll("button")].some((b) => b.textContent === "Copy report")).toBe(false);
   });
 });
+
+describe("X-ray Watch in site information", () => {
+  const watchBtn = () => [...root.querySelectorAll("button")].find((b) => b.textContent === "Watch");
+  const tick = async (ms = 2000) => { await act(async () => { vi.advanceTimersByTime(ms); }); await settle(); };
+  const read = (since: number, list: ReturnType<typeof o>[]) => ({ top: "https://news.test", other: 0, since, complete: true, origins: list });
+  beforeEach(() => { vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] }); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("reads nothing more until pressed, then marks new sites and busier ones, and stops on a second press", async () => {
+    origins.mockResolvedValue(read(5, [o("https://ads.test", 3), o("https://cdn.test", 2)]));
+    await show();
+    await tick(10_000);
+    expect(origins).toHaveBeenCalledTimes(1);
+    expect(found(watchBtn()).getAttribute("aria-pressed")).toBe("false");
+    await act(async () => { found(watchBtn()).click(); });
+    expect(found(watchBtn()).getAttribute("aria-pressed")).toBe("true");
+    expect(found(root.querySelector(".xray")).getAttribute("aria-live")).toBe("off");
+    expect(root.textContent).toContain("Watching: nothing new since you started.");
+    origins.mockResolvedValue(read(5, [o("https://ads.test", 9), o("https://chat.test", 2), o("https://cdn.test", 2)]));
+    await tick();
+    expect(origins).toHaveBeenCalledTimes(2);
+    expect(root.textContent).toContain("Watching: 1 new site and 8 more requests since you started.");
+    expect(rows()).toEqual(["ads.test · scripts+69", "cdn.test · scripts2", "chat.test · scriptsnew2"]);
+    expect(found(root.querySelector("[role=status]")).textContent).toBe("New since you started watching: chat.test.");
+    expect(cutState.noted.at(-1)?.[0]).toBe("wv_1");
+    await act(async () => { found(watchBtn()).click(); });
+    expect(root.textContent).not.toContain("Watching:");
+    expect(root.querySelector(".xray-grew")).toBeNull();
+    expect(found(root.querySelector(".xray")).getAttribute("aria-live")).toBe("polite");
+    await tick(10_000);
+    expect(origins).toHaveBeenCalledTimes(2);
+  });
+
+  it("stops reading when site information closes", async () => {
+    origins.mockResolvedValue(read(5, [o("https://ads.test", 3)]));
+    await show();
+    await act(async () => { found(watchBtn()).click(); });
+    await tick();
+    expect(origins).toHaveBeenCalledTimes(2);
+    await act(async () => { render(null, root); });
+    await tick(10_000);
+    expect(origins).toHaveBeenCalledTimes(2);
+  });
+
+  it("starts the comparison over when the page loads again", async () => {
+    origins.mockResolvedValue(read(5, [o("https://ads.test", 3)]));
+    await show();
+    await act(async () => { found(watchBtn()).click(); });
+    origins.mockResolvedValue(read(9, [o("https://other.test", 1)]));
+    await tick();
+    expect(root.textContent).toContain("This page loaded again, so the counts started over from here.");
+    expect(root.textContent).toContain("Watching: nothing new since you started.");
+    origins.mockResolvedValue(read(9, [o("https://other.test", 4)]));
+    await tick();
+    expect(root.textContent).toContain("Watching: 3 more requests since you started.");
+  });
+
+  it("stops and says so when a read fails or after ten minutes", async () => {
+    origins.mockResolvedValue(read(5, [o("https://ads.test", 3)]));
+    await show();
+    await act(async () => { found(watchBtn()).click(); });
+    origins.mockRejectedValue(new Error("gone"));
+    await tick();
+    expect(root.textContent).toContain("Couldn't keep counting just now, so watching stopped.");
+    expect(found(watchBtn()).getAttribute("aria-pressed")).toBe("false");
+    origins.mockResolvedValue(read(5, [o("https://ads.test", 3)]));
+    await act(async () => { found(watchBtn()).click(); });
+    expect(root.textContent).not.toContain("Couldn't keep counting");
+    await tick(10 * 60_000);
+    expect(root.textContent).toContain("Stopped watching after 10 minutes.");
+    const calls = origins.mock.calls.length;
+    await tick(10_000);
+    expect(origins.mock.calls.length).toBe(calls);
+  });
+
+  it("isn't offered when the engine can't count", async () => {
+    origins.mockRejectedValue({ code: "unsupported" });
+    await show();
+    expect(watchBtn()).toBeUndefined();
+  });
+});
