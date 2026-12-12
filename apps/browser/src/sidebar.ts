@@ -223,10 +223,11 @@ async function perform(e: Effect): Promise<{ undo?: string } | undefined> {
     case "inspect": await inspectTab(e.id).catch((err) => mini.ui.toastError((err as Error).message)); break;
     case "resume": await resume(e.id); break;
     case "home": {
-      // Pins as places: once the place's page has loaded, bring it back to where the person was (placeSpot.ts).
-      if (e.spot) placeSpots().restoreOnLoad(e.id, e.url, e.spot, e.placeId);
-      // Look again (Labs, off): with an earlier reading of the place, the return says whether it changed since you were here.
-      await returnToPlace(e.id, e.url, () => reopenOrNavigate(e.id, e.url)).went;
+      // Look again may wait for an earlier reading before returning. Only arm the scroll restore if navigation starts.
+      await returnToPlace(e.id, e.url, () => {
+        if (e.spot) placeSpots().restoreOnLoad(e.id, e.url, e.spot, e.placeId);
+        return reopenOrNavigate(e.id, e.url);
+      }).went;
       break;
     }
     case "place": noteAtPlace(e.id); void placeSpots().restore(e.id, e.spot, (s) => evalIn(e.id, s), [0, 700], e.placeId); break;
