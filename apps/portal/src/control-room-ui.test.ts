@@ -3,7 +3,7 @@ import { request as httpRequest } from "node:http";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { ToastHost } from "./kitx";
+import { ConfirmHost, ToastHost } from "./kitx";
 import { setAccount, type ControlOrder } from "./portal";
 import { ControlRoom } from "./sections/ControlRoom";
 
@@ -101,6 +101,31 @@ it("refreshes a refused stale resume and never retries it on the newer revision"
   await vi.waitFor(() => expect(root.textContent).toContain("New pause before this browser saw the update"), { timeout: 500 });
   expect(button("Resume dispatch").disabled).toBe(true);
   expect(posts()).toEqual([["fixture", "POST", "/tasks/order-a/control/resume", { revision: 1, reviewed: true }]]);
+});
+
+it("does not pause the previous order from a confirmation after selecting another order", async () => {
+  order = { ...control, paused: false, revision: 1, control: { paused: false, revision: 1 } };
+  const second = { ...order, id: "order-b", title: "Other release" };
+  fx.request.mockImplementation(async (_account, method, path) => {
+    if (method === "GET" && path === "/orgs/org-1/control-room") return { orders: [order, second] };
+    if (method === "POST") return {};
+    throw new Error("Unexpected fixture call");
+  });
+  await act(() => render(h("div", null, h(ControlRoom, null), h(ToastHost, null), h(ConfirmHost, null)), root));
+  await vi.waitFor(() => expect(root.textContent).toContain("Other release"));
+  await act(() => button("Release notes").click());
+  await act(() => button("Pause new dispatch").click());
+  const confirm = (label: string) => [...root.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')]
+    .find(control => control.textContent?.trim() === label);
+  await vi.waitFor(() => expect(confirm("Pause dispatch")).toBeTruthy());
+  const previous = need(confirm("Pause dispatch"), "previous pause confirmation");
+  await act(async () => { button("Other release").click(); previous.click(); });
+  expect(posts()).toHaveLength(0);
+
+  await act(() => button("Pause new dispatch").click());
+  await vi.waitFor(() => expect(confirm("Pause dispatch")).toBeTruthy());
+  await act(async () => need(confirm("Pause dispatch"), "new pause confirmation").click());
+  expect(posts().map(([, , path]) => path)).toEqual(["/tasks/order-b/control/pause"]);
 });
 
 const realPortal = process.env.MINI_P56_PORTAL;
