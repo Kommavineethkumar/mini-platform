@@ -92,6 +92,27 @@ describe("context review panel (Prompt 35)", () => {
     expect(button("Remove").disabled).toBe(false);
   });
 
+  it("shows an unconfirmed launch and does not allow the same review to launch again", async () => {
+    const c = controller();
+    const first = review();
+    const launched = vi.fn();
+    c.launchReview.mockRejectedValueOnce(new Error("Fixture launch reply was interrupted"));
+    const draw = (contextReview: ContextReviewState) => render(
+      <ContextReviewPanel c={c as never} s={{ contextReview } as never} onLaunched={launched} />, root);
+    const launch = () => need([...root.querySelectorAll("button")].find(b => b.textContent === "Launch"), "Launch");
+    await act(() => draw(first));
+    await act(async () => launch().click());
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain("check the chat before trying again");
+    expect(launch().disabled).toBe(true);
+    await act(async () => launch().click());
+    expect(c.launchReview).toHaveBeenCalledTimes(1);
+    expect(launched).not.toHaveBeenCalled();
+
+    await act(() => draw(review({ text: "Fresh review" })));
+    await act(async () => launch().click());
+    expect(launched).toHaveBeenCalledExactlyOnceWith("Fresh review");
+  });
+
   it("lets a reviewer identify captures with the same title and URL without leaking them to consumption history", async () => {
     const c = controller();
     const prefix = "A shared introductory paragraph that is longer than the attachment chip preview. ";
