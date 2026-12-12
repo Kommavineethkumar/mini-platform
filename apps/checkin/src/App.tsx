@@ -43,7 +43,12 @@ export function App() {
   const loadedSigns = useRef<{ key: string; snapshot: Signoff[] | null; entries: Signoff[] } | null>(null);
   const writingSigns = useRef(false);
   const [gatesLoaded, setGatesLoaded] = useState(false), [signsLoaded, setSignsLoaded] = useState(false);
-  const [gathered, setGathered] = useState<Gathered | null>(null), [picked, setPicked] = useState<Set<string>>(new Set()), [moved, setMoved] = useState<Record<string, Bucket>>({}), [healthTouched, setHealthTouched] = useState(false);
+  const [gathered, setGathered] = useState<Gathered | null>(null), [picked, paintPicked] = useState<Set<string>>(new Set()), [moved, setMoved] = useState<Record<string, Bucket>>({}), [healthTouched, setHealthTouched] = useState(false);
+  const currentPicked = useRef(picked);
+  const setPicked = (next: Set<string> | ((current: Set<string>) => Set<string>)) => {
+    currentPicked.current = typeof next === "function" ? next(currentPicked.current) : next;
+    paintPicked(currentPicked.current);
+  };
   const [newItem, paintNewItem] = useState(""), [newMilestone, setNewMilestone] = useState("");
   const currentNewItem = useRef("");
   const composingSignoff = useRef(false);
@@ -310,7 +315,7 @@ export function App() {
             {picked.has(i.key) ? <Select<Bucket> ariaLabel={`Move ${i.title} to`} value={moved[i.key] ?? i.bucket} onChange={v => setMoved(m => ({ ...m, [i.key]: v }))} options={[{ value: "done", label: "Done" }, { value: "today", label: "Today" }, { value: "blockers", label: "Blockers" }]} /> : null}
           </div>) : <p class="muted">Nothing to include.</p>}
         </div>; })}
-        <div class="actions"><Button disabled={picked.size === 0} onClick={() => { draftRevision.current++; const chosen = gathered.items.filter((i: Candidate) => picked.has(i.key)).map((i: Candidate) => ({ ...i, bucket: moved[i.key] ?? i.bucket })); const d = composeDraft(chosen); setForm(f => ({ ...f, ...mergeDraft(f, d) })); if (!healthTouched) setHealth(d.suggestedHealth); setNotice("Selected items added to your draft."); }}>Build draft from selection</Button></div>
+        <div class="actions"><Button disabled={picked.size === 0} onClick={() => { const chosen = gathered.items.filter((i: Candidate) => currentPicked.current.has(i.key)).map((i: Candidate) => ({ ...i, bucket: moved[i.key] ?? i.bucket })); if (!chosen.length) return; draftRevision.current++; const d = composeDraft(chosen); setForm(f => ({ ...f, ...mergeDraft(f, d) })); if (!healthTouched) setHealth(d.suggestedHealth); setNotice("Selected items added to your draft."); }}>Build draft from selection</Button></div>
       </section> : null}
       {([["done", "Completed"], ["next", "Up next"], ["blockers", "Blockers"]] as const).map(([field, label]) => (
         <div key={field} onCompositionStart={() => { if (activeContext.current === ctx) composingDraft.current.add(field); }}

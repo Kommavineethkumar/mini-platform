@@ -54,3 +54,15 @@ it("marks a failing source unavailable politely while others still work", async 
   expect(host.querySelector('[role="status"]')?.textContent).toContain("Agent runs is unavailable");
   expect(box("Focus deep work")).toBeTruthy();
 });
+
+it("does not add a just-excluded source to the check-in draft", async () => {
+  await open();
+  await act(() => box("Note plan").click());
+  expect(box("Note plan").checked).toBe(true);
+  const build = button("Build draft from selection");
+  await act(() => { box("Note plan").click(); build.click(); });
+  expect(area("Up next").value).not.toContain("Note plan");
+  expect(area("Completed").value).toContain("Board shipped");
+  await act(() => { box("Note plan").click(); build.click(); });
+  expect(area("Up next").value).toContain("Note plan");
+});
