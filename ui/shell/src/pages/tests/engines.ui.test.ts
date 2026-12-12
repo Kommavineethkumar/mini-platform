@@ -344,7 +344,8 @@ describe("first-run step: How should Mini browse?", () => {
     const download = vi.spyOn(api,"downloadEngine").mockResolvedValue({});
     await act(() => render(h(BrowserEngine,c),root));
     await settle();
-    const choice = root.querySelector('[data-engine="dev.mini.engine.chromium"]') as HTMLButtonElement;
+    const choice = root.querySelector<HTMLButtonElement>('[data-engine="dev.mini.engine.chromium"]');
+    if (!choice) throw new Error("Missing Chromium engine choice");
     const go = button("Continue");
     await act(() => { choice.click(); go.click(); go.click(); });
     await settle();

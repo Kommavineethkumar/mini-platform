@@ -151,7 +151,7 @@ it("does not publish a saved pin or say it pinned after the workspace changes", 
   };
   const before = roomState();
   try {
-    await act(() => (button("Pin this board") as HTMLButtonElement).click());
+    await act(() => must(button("Pin this board"), "pin button").click());
     await saving;
     mocks.workspace = "local:ws_2";
     await act(async () => finish());

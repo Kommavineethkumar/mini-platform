@@ -113,7 +113,7 @@ export const sidebarLoaded = signal(false);
 /** Optimistic changes until the app republishes: hidden (closed) entries and snooze times. */
 const hidden = signal<ReadonlySet<string>>(new Set());
 // An unrelated app can publish while the Browser is still processing a close.
-const closing = new Map<string, ReturnType<typeof setTimeout>>();
+const closing = new Map<string, { timeout: ReturnType<typeof setTimeout>; openedAt?: number }>();
 const snoozed = signal<Record<string, number>>({});
 
 let seq = 0;
@@ -127,8 +127,12 @@ export async function refreshSidebar() {
     if (my !== seq || workspace !== activeWorkspaceId.peek()) return;
     const next = Array.isArray(body.entries) ? body.entries : [];
     if (closing.size) {
-      const present = new Set(next.map(keyOf));
-      for (const [key, timeout] of closing) if (!present.has(key)) {
+      // Close and reopen can share one publication. The restored tab reuses its ID.
+      const present = new Map<string, SbEntry>();
+      for (const entry of next) present.set(keyOf(entry), entry);
+      for (const [key, { timeout, openedAt }] of closing) {
+        const current = present.get(key);
+        if (current && (openedAt == null || current.openedAt == null || current.openedAt <= openedAt)) continue;
         clearTimeout(timeout);
         closing.delete(key);
       }
@@ -154,7 +158,7 @@ let seeded: { workspace: string; at: number } | null = null;
  */
 export function seedSidebar(body: { entries?: unknown }, workspace: string) {
   ++seq; // a read already in flight is older than this
-  for (const timeout of closing.values()) clearTimeout(timeout);
+  for (const { timeout } of closing.values()) clearTimeout(timeout);
   closing.clear();
   sidebarEntries.value = Array.isArray(body.entries) ? (body.entries as SbEntry[]) : [];
   hidden.value = new Set();
@@ -236,14 +240,15 @@ export function hideOptimistically(e: SbEntry) {
   const key = keyOf(e);
   hidden.value = new Set([...hidden.value, key]);
   if (e.kind !== "tab") return;
-  clearTimeout(closing.get(key));
+  clearTimeout(closing.get(key)?.timeout);
   // Let a rejected or lost close become visible again even without a host event.
-  closing.set(key, setTimeout(() => {
+  const timeout = setTimeout(() => {
     closing.delete(key);
     const next = new Set(hidden.peek());
     next.delete(key);
     hidden.value = next;
-  }, 1500));
+  }, 1500);
+  closing.set(key, { timeout, openedAt: e.openedAt });
 }
 export function snoozeOptimistically(e: SbEntry, until: number) { snoozed.value = { ...snoozed.value, [keyOf(e)]: until }; }
 export const isSynthetic = (e: SbEntry) => e.id.startsWith("pty:") && !sidebarEntries.value.some((x) => x.appId === e.appId && x.id === e.id);

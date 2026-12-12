@@ -20,7 +20,7 @@ import { siteIcons } from "./icons";
 import { mini, standalone, viewInstance } from "./mini";
 import { sidebarCap } from "./shell";
 import { activeTab, dispatch, noteSnoozed, refreshTabs, tabs, uid } from "./state";
-import { closedList, closeTab, copyAndToast, duplicateTab, keptKinTabs, loadClosed, reopenClosed, reopenKinTab, reopenOrNavigate, sleepNow, splitTab, UNDO_CLOSE_ACTION, undoCloseTab, windowTab } from "./tabActions";
+import { closedList, closeTab, copyAndToast, duplicateTab, keptKinTabs, loadClosed, reopenClosed, reopenKinTab, reopenOrNavigate, sleepNow, splitTab, trackSidebarClose, UNDO_CLOSE_ACTION, undoCloseTab, windowTab } from "./tabActions";
 import { CLOSED_CAP, isClosedId } from "./core/closed";
 import { closedTabsOn } from "./closedTabsLab";
 import { thumbs } from "./thumbs";
@@ -223,10 +223,11 @@ async function perform(e: Effect): Promise<{ undo?: string } | undefined> {
     case "inspect": await inspectTab(e.id).catch((err) => mini.ui.toastError((err as Error).message)); break;
     case "resume": await resume(e.id); break;
     case "home": {
-      // Pins as places: once the place's page has loaded, bring it back to where the person was (placeSpot.ts).
-      if (e.spot) placeSpots().restoreOnLoad(e.id, e.url, e.spot, e.placeId);
-      // Look again (Labs, off): with an earlier reading of the place, the return says whether it changed since you were here.
-      await returnToPlace(e.id, e.url, () => reopenOrNavigate(e.id, e.url)).went;
+      // Look again may wait for an earlier reading before returning. Only arm the scroll restore if navigation starts.
+      await returnToPlace(e.id, e.url, () => {
+        if (e.spot) placeSpots().restoreOnLoad(e.id, e.url, e.spot, e.placeId);
+        return reopenOrNavigate(e.id, e.url);
+      }).went;
       break;
     }
     case "place": noteAtPlace(e.id); void placeSpots().restore(e.id, e.spot, (s) => evalIn(e.id, s), [0, 700], e.placeId); break;
@@ -260,7 +261,12 @@ async function perform(e: Effect): Promise<{ undo?: string } | undefined> {
 }
 
 /** One sidebar command from the shell. Returns what the shell gets back in `commandResult`. */
-export async function handleSidebarCommand(name: string, args: unknown): Promise<{ ok: true; groupId?: string; ids?: string[]; undo?: string; kept?: string[] }> {
+export function handleSidebarCommand(name: string, args: unknown) {
+  const command = runSidebarCommand(name, args);
+  return name === "sidebar.close" ? trackSidebarClose(command) : command;
+}
+
+async function runSidebarCommand(name: string, args: unknown): Promise<{ ok: true; groupId?: string; ids?: string[]; undo?: string; kept?: string[] }> {
   // Another Browser view may have changed the tab list since this one looked.
   await refreshTabs().catch(() => {});
   const a = args && typeof args === "object" ? (args as Record<string, unknown>) : {};

@@ -432,10 +432,14 @@ describe("5 · Versions of a turn, rewind, per-file revert, project instructions
     expect(restore).toHaveBeenCalledTimes(1);
     expect(restore).toHaveBeenLastCalledWith("cp_1", { dryRun: true });
     expect(row.textContent).toContain("Put back 1 of 1 file? 1 edited since is left alone.");
-    expect(document.activeElement?.textContent).toBe("Yes, undo");
-    await click(btn("Keep changes", row));
+    expect(document.activeElement).toBe(need(btn("Yes, undo", row), "Undo confirmation"));
+    const keep = need(btn("Keep changes", row), "Keep changes");
+    // Commit the button swap before the queued focus return runs.
+    await act(() => keep.click());
     expect(restore).toHaveBeenCalledTimes(1);
-    await click(byLabel("Undo this turn's changes to 1 file: Before the edit", row));
+    const undo = need(byLabel("Undo this turn's changes to 1 file: Before the edit", row), "Undo");
+    expect(document.activeElement).toBe(undo);
+    await click(undo);
     await settle();
     await click(btn("Yes, undo", row));
     await settle();
@@ -549,7 +553,7 @@ describe("5 · Versions of a turn, rewind, per-file revert, project instructions
       ? { restored:1, errors:[] }
       : { checkpointId:id, plan:[], restored:0, deleted:0, skipped:1, errors:[], conflicts:[], reviewedFiles:[seen], steps:[] });
     await show(c);
-    await click(byLabel("Inspector", root.querySelector(".ag-head") as HTMLElement));
+    await click(byLabel("Inspector", need(root.querySelector(".ag-head"), "header")));
     const pane = () => need(root.querySelector<HTMLElement>("aside.ag-inspector"), "Inspector");
     const tab = (name: string) => need([...pane().querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(t => t.textContent === name), name);
     await click(tab("Changes"));
@@ -579,7 +583,7 @@ describe("5 · Versions of a turn, rewind, per-file revert, project instructions
     const restore = vi.spyOn(c, "restoreCheckpointFiles").mockImplementationOnce(() => pending)
       .mockResolvedValue({ restored:1, errors:[] });
     await show(c);
-    await click(byLabel("Inspector", root.querySelector(".ag-head") as HTMLElement));
+    await click(byLabel("Inspector", need(root.querySelector(".ag-head"), "header")));
     const pane = () => need(root.querySelector<HTMLElement>("aside.ag-inspector"), "Inspector");
     const tab = (name: string) => need([...pane().querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(t => t.textContent === name), name);
     try {

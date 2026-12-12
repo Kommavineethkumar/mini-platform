@@ -98,6 +98,18 @@ try {
   await waitForRows(remaining);
   await search.waitFor({ state: "hidden" });
 
+  // Reopen while the sidebar close may still be refreshing shared tabs. Older history must stay closed.
+  const tabIds = () => page.locator(selector).evaluateAll(rows => rows.map(row => row.dataset.entry));
+  const reference = await active.getAttribute("data-entry");
+  const others = (await tabIds()).filter(id => id !== reference);
+  await active.locator('button[aria-label^="Close "]').evaluate(button => button.click());
+  await waitForRows(remaining - 1);
+  await page.keyboard.press("Meta+Shift+t");
+  await active.filter({ hasText: "Reference" }).waitFor();
+  await waitForRows(remaining);
+  assert.equal(await active.getAttribute("data-entry"), reference);
+  assert.deepEqual((await tabIds()).filter(id => id !== reference), others);
+
   const address = page.locator(".bb-field input");
   await page.keyboard.press("Meta+t");
   await address.waitFor();

@@ -14890,3 +14890,51 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If an exact recovery GET still shows the offer open, leave the decision pending because the original may arrive. Allow another exact read, not a resend or conflicting decision.
 
 **Verification:** 1 focused synthetic regression and exact focused Portal TypeScript; one simulated POST and two read-only GETs.
+
+## Prompt 1715: Agent sidebar displays loaded paused runs without a working spinner
+
+**Status:** Verified on main (ffcc90e96). Not deployed.
+
+**Prompt:** Use the exact matching run’s persisted pause status to show Paused or Taken over. Preserve approval and interrupted row priority.
+
+**Verification:** 24 focused tests and Agent TypeScript with no new lint diagnostics. No native reconnect or provider run.
+
+## Prompt 1716: Keep active build caches safe during explicit cleanup
+
+**Status:** Proposed, not implemented. PR #298 added an incremental build path. No Mac speed or disk improvement has been measured.
+
+**Why:** Explicit `build:prune` enables cleanup of working incremental directories and removes seed lock/temp paths without establishing that their owner has finished. Normal post-build cleanup is less aggressive. Build-tool files have other work in the active checkout; do not overwrite them.
+
+**Prompt:** Add a default dry-run or conservative cleanup policy that preserves every live Cargo working directory and in-use seed lock or temporary directory. Reuse existing build-tool tests and create the fitted cache and an active lock only inside a disposable fixture directory. Confirm live items stay, a proven abandoned item can be reclaimed, and the reporter distinguishes skipped from removed bytes. Do not execute cleanup on a shared target, alter the release path or restart production Mini. After the next authorized normal Mac build, compare the second warm run of the exact same revision, profile and target volume without cleaning. Record wall time, actual volume free-space delta and important cache inputs. A mocked cleanup case is not a Mac performance measurement.
+
+## Prompt 1717: Preserve concurrent local Check-ins posts
+
+**Status:** Confirmed loss with a synthetic same-snapshot barrier on `ec82ba94d`: two local Post operations reported success but only one entry remained. Not fixed. App and UI fixture files already have other edits.
+
+**Prompt:** Make personal Check-ins posting atomic across host clients, including the UI and worker adapters. Preserve the existing storage key and 200-entry history limit. Use the workspace-guarded `getMany` path to distinguish a missing key from a present value, and retry a compare-exchange with a fresh read only on explicit conflict. Keep the same update ID across attempts. Do not use an unguarded read–write fallback on older hosts, retry uncertain writes blindly, or report success without confirmation. Retain the draft if the operation is unsupported, malformed or unconfirmed. Leave the distinct Portal receipt flow unchanged.
+
+**Acceptance:** Two independent synthetic clients begin from the same history snapshot, both confirm, and both exact IDs remain once. Cover empty/missing state, a present malformed value, old-host capability refusal, context switch, conflict exhaustion and a lost confirmation without a duplicate. Run both adapter paths without live Portal or user data.
+
+## Prompt 1718: Recipes runs with the latest allowed actions
+
+**Status:** Verified on main (b38eac90f). Not deployed.
+
+**Prompt:** Persist the exact current permission selection even when the last action is unchecked immediately before Save or Run now. Distinguish no allowed actions from all defaults.
+
+**Verification:** 104 focused synthetic tests and full Recipes TypeScript; no real action or provider.
+
+## Prompt 1719: Browser preserves newer navigation over a delayed return to a pin
+
+**Status:** Verified on main (7cc4ad1d0). Not deployed.
+
+**Prompt:** Check that the original tab and context are still current after reading the pin baseline. Arm scroll restore only if its navigation actually starts.
+
+**Verification:** 136 focused synthetic tests and full Browser TypeScript; no live page or native test.
+
+## Prompt 1720: Browser Open at the change keeps newer navigation
+
+**Status:** Verified on main (1fcf220f5). Not deployed.
+
+**Prompt:** Verify the source tab and account/workspace/project are unchanged after reading the comparison baseline, whether the old baseline exists or not. Do not override a newer URL or changed privacy role.
+
+**Verification:** 85 focused mock tests, Browser TypeScript and no new scoped lint diagnostics. No live navigation.

@@ -4,12 +4,18 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 const listeners = vi.hoisted(() => new Map<string, (event: unknown) => void>());
 const mocks = vi.hoisted(() => ({ openView: vi.fn(), setTitle: vi.fn(), store: new Map<string, unknown>(), beforeSet: vi.fn<() => Promise<void>>(), beforeGet: vi.fn<(key: string) => Promise<void>>(), portalRequest: vi.fn<(account: string, method: string, path: string, body?: unknown) => Promise<unknown>>(), call: vi.fn(async () => ({ board: { columns: [{ id: "todo" }, { id: "done" }] }, tasks: [{ id: "1", title: "Done work", columnId: "done", column: "Done" }] })) }));
-vi.mock("@mini/sdk", () => ({ mini: { context: { workspace: "local:one" }, on: (name: string, listener: (event: unknown) => void) => { listeners.set(name, listener); return () => { listeners.delete(name); }; }, ui: { setTitle: mocks.setTitle, openView: mocks.openView }, cap: async (capability: string, op: string, a: { key: string; value?: unknown; expected?: { present: boolean; value?: unknown }; replacement?: { value?: unknown } }) => {
+vi.mock("@mini/sdk", () => ({ mini: { context: { workspace: "local:one" }, on: (name: string, listener: (event: unknown) => void) => { listeners.set(name, listener); return () => { listeners.delete(name); }; }, ui: { setTitle: mocks.setTitle, openView: mocks.openView }, cap: async (capability: string, op: string, a: { key: string; keys: string[]; expectedWorkspace?: string; value?: unknown; expected?: { present: boolean; value?: unknown }; replacement?: { value?: unknown } }) => {
   if (capability === "actions.invoke" && op === "list") return { actions: [{ id: "teamboard.tasks.list.v1" }] };
   if (capability !== "storage.kv") throw new Error("Unexpected capability: " + capability);
+  if (op === "getMany") {
+    expect(a.expectedWorkspace).toBe("local:one");
+    await mocks.beforeGet(a.keys[0]);
+    return { values: Object.fromEntries(a.keys.filter(k => mocks.store.has(k)).map(k => [k, mocks.store.get(k)])) };
+  }
   if (op === "get") { await mocks.beforeGet(a.key); return { value: mocks.store.get(a.key) }; }
   if (op === "set") { await mocks.beforeSet(); mocks.store.set(a.key, a.value); return {}; }
   if (op === "compareExchange") {
+    if (a.key.endsWith(":updates")) expect(a.expectedWorkspace).toBe("local:one");
     await mocks.beforeSet();
     const had = mocks.store.has(a.key);
     const swapped = had === a.expected?.present && (!had || JSON.stringify(mocks.store.get(a.key)) === JSON.stringify(a.expected?.value));
@@ -309,6 +315,26 @@ it("keeps an explicitly chosen health when a task draft arrives late", async () 
   expect(mocks.store.size).toBe(0);
 });
 
+it.each(["unsupported", "invalid", "unconfirmed"])("keeps the draft when a local post is %s", async failure => {
+  await act(async () => { render(<App />, host); });
+  const field = host.querySelector("textarea");
+  const submit = [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Post check-in");
+  if (!field || !submit) throw Error("Missing check-in controls");
+  await act(() => {
+    field.value = "Keep my draft";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  if (failure === "unsupported") mocks.beforeGet.mockRejectedValueOnce(new Error("Unsupported storage operation"));
+  if (failure === "invalid") mocks.store.set(key({ workspace: "local:one" }, "updates"), null);
+  if (failure === "unconfirmed") mocks.beforeSet.mockRejectedValueOnce(new Error("Connection lost"));
+  await act(async () => { submit.click(); });
+  await vi.waitFor(() => expect(submit.disabled).toBe(false));
+  expect(field.value).toBe("Keep my draft");
+  expect(host.textContent).not.toContain("Check-in posted.");
+  expect(host.textContent).toContain({ unsupported: "Could not read check-in history", invalid: "history is invalid", unconfirmed: "Could not confirm" }[failure]);
+  expect(mocks.beforeSet).toHaveBeenCalledTimes(failure === "unconfirmed" ? 1 : 0);
+});
+
 it("keeps a newer draft after the previous check-in is posted", async () => {
   await act(async () => { render(<App />, host); });
   const write = (text: string) => act(async () => {
@@ -577,7 +603,11 @@ it("hands off the latest check-in draft and ignores the old button on workspace 
 it("does not post or hand unfinished Check-in text to Agent", async () => {
   await act(() => render(<App />, host));
   const draft = host.querySelector<HTMLTextAreaElement>("textarea");
-  const button = (label: string) => [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === label) as HTMLButtonElement;
+  const button = (label: string) => {
+    const found = [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+    if (!found) throw new Error(`Missing button: ${label}`);
+    return found;
+  };
   if (!draft) throw new Error("Missing Check-in draft");
   await act(() => {
     draft.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
@@ -611,7 +641,8 @@ it("adds a release sign-off only after its name is finished", async () => {
   const find = (name: string) => [...host.querySelectorAll<HTMLElement>("button, [role=radio]")].find(b => b.textContent?.trim() === name) as HTMLElement;
   await act(() => find("Release gates").click());
   await vi.waitFor(() => expect(find("Add sign-off")).toBeDefined());
-  const field = host.querySelector('input[placeholder="QA smoke pass"]') as HTMLInputElement;
+  const field = host.querySelector<HTMLInputElement>('input[placeholder="QA smoke pass"]');
+  if (!field) throw new Error("Missing sign-off name field");
   const type = (value: string) => { field.value = value; field.dispatchEvent(new Event("input", { bubbles: true })); };
   await act(() => type("Earlier title"));
   await vi.waitFor(() => expect((find("Add sign-off") as HTMLButtonElement).disabled).toBe(false));

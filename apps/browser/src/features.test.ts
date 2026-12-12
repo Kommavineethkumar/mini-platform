@@ -371,6 +371,18 @@ describe("Reopen closed tab keeps the tab's id (Kin)", () => {
     expect(T.closedCount.value).toBe(0);
   });
 
+  it("reopens the sidebar tab even when the shortcut arrives during the tab refresh", async () => {
+    const { handleSidebarCommand } = await import("./sidebar");
+    await open("t_fast", "https://fast.example/");
+    store.set(KV.closed, [{ url: "https://older.example/", closedAt: 1, tabId: "t_older" }]);
+    const closing = handleSidebarCommand("sidebar.close", { id: "t_fast" });
+    const back = T.reopenClosedTab();
+    await closing;
+    expect((await back)?.tabId).toBe("t_fast");
+    expect(ids()).toEqual(["t_fast"]);
+    expect(T.closedList.value.map(t => t.tabId)).toEqual(["t_older"]);
+  });
+
   it("waits for the old page to finish closing, so Cmd+W then Shift+Cmd+T at once keeps the new page", async () => {
     stop = P.startPageEffects();
     await open("t_fast", "https://fast.example/");
