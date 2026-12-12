@@ -58,6 +58,27 @@ const timeline = (id: string, record: string): WorkOrderTimeline => ({
     step: "run_outcome", revision: 1, certainty: "unknown", state: null }],
 });
 
+it("does not accept a work-order handoff after cancelling its review", async () => {
+  const { AssignmentIncoming } = await import("./sections/AssignmentIncoming");
+  setAccount("fixture");
+  const offer = { id:"fixture-offer", workOrderId:"fixture-order", nomineeId:"fixture-nominee",
+    proposedBy:"fixture-lead", state:"offered" as const, expiresAt:Date.now()+60_000 };
+  const onSettled = vi.fn();
+  fx.request.mockResolvedValue({ offer:{ ...offer, state:"accepted" } });
+  await act(async () => render(h(AssignmentIncoming, { account:"fixture", offer, onSettled }), root));
+  await click("Review incoming handoff");
+  const control = (label: string) => need([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label), label);
+  const oldConfirm = control("Confirm handoff acceptance");
+  await act(async () => { control("Cancel review").click(); oldConfirm.click(); });
+  expect(fx.request).not.toHaveBeenCalled();
+  expect(onSettled).not.toHaveBeenCalled();
+  await click("Review incoming handoff");
+  const fresh = control("Confirm handoff acceptance");
+  await act(async () => { fresh.click(); fresh.click(); });
+  expect(fx.request).toHaveBeenCalledExactlyOnceWith("fixture", "POST", "/work-orders/fixture-order/assignment-offers/fixture-offer/accept", { confirmed:true });
+  await vi.waitFor(() => expect(onSettled).toHaveBeenCalledTimes(1));
+});
+
 it("discards the earlier selected order’s response after opening another timeline", async () => {
   let finish!: (data: unknown) => void;
   const delayed = new Promise(resolve => { finish = resolve; });
