@@ -16900,3 +16900,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Include unsent decision outcome and rationale in the existing task Close warning, including active composition. Keep editing retains the draft, and do not submit while the warning is open.
 
 **Verification:** Two mounted cases reproduced draft loss before the change. Four focused tests and strict Team Board TypeScript passed afterward; no live decision was sent.
+
+## Prompt 1965: Keep an Agent steering draft when a new run takes over
+
+**Status:** Verified on main (001cbfa46). Not deployed.
+
+**Prompt:** Bind Steer now or Queue for next to the run and draft actually reviewed. If the run is replaced, retain the visible and saved draft and require a fresh explicit choice.
+
+**Verification:** The old handler sent in two replacement-run timings. All 218 focused synthetic tests and full Agent TypeScript passed after the fix; no real model was called.
