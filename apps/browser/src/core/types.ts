@@ -195,6 +195,8 @@ export const KV = {
   sitePerms: "browser.sitePerms.v2",
   /** Labs, Ask from where it asked: where on the page each remembered answer asked from (a control's name or a frame's site), by the same keys. */
   askFrom: "browser.askFrom",
+  /** Labs, Ask from where it asked: the kinds (camera, microphone, location, screen) macOS has already asked Mini about. Kinds only. */
+  askSystem: "browser.askSystem",
   /** Recently closed tabs, newest first (B1b), for Shift+Cmd+T. Never from private or agent tabs. */
   closed: "browser.closed",
   /** The engine Mini browsed with when this view last looked (the host's core setting `browser.engine` is not readable by apps). */
