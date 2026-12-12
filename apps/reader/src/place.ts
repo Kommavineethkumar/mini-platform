@@ -450,6 +450,7 @@ export function sidebarEntries(
 export interface PlacesKv {
   get(key: string, expectedWorkspace?: string): Promise<unknown>;
   set(key: string, value: unknown, expectedWorkspace?: string): Promise<void>;
+  compareExchange?(key: string, expected: unknown, replacement: unknown, expectedWorkspace?: string): Promise<boolean | undefined>;
 }
 
 /** What is kept for `workspace`; nothing (an empty list) when nothing was ever pinned there. `stored` says whether a value exists. */
@@ -459,6 +460,25 @@ export async function loadPlaces(kv: PlacesKv, workspace: string): Promise<{ pla
 }
 
 export const savePlaces = (kv: PlacesKv, workspace: string, places: Places): Promise<void> => kv.set(placesKey(workspace), places, workspace);
+
+/** Merge the person's operation into the last saved list, including writes from another open Reader pane. */
+export async function updatePlaces(kv: PlacesKv, workspace: string, current: () => boolean, change: (p: Places) => Places): Promise<Places> {
+  const key = placesKey(workspace);
+  for (let attempt = 0; attempt < 4; attempt++) {
+    if (!current()) throw new Error("The workspace changed. Try again.");
+    const raw = await kv.get(key, workspace);
+    if (!current()) throw new Error("The workspace changed. Try again.");
+    const next = change(readPlaces(raw));
+    if (!kv.compareExchange) {
+      await savePlaces(kv, workspace, next);
+      return next;
+    }
+    const saved = await kv.compareExchange(key, raw, next, workspace);
+    if (saved === true) return next;
+    if (saved !== false) throw new Error("Mini could not confirm the change. Check the saved places before trying again.");
+  }
+  throw new Error("Another Reader pane kept changing the saved places. Try again.");
+}
 
 /** Most PDFs whose source is remembered this session (the oldest goes first). */
 const MAX_OPENED_FROM = 200;

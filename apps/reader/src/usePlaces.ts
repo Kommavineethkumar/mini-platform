@@ -15,7 +15,7 @@ import type { ReaderSession } from "./session";
 import type { PageScrollerHandle } from "./view/PageScroller";
 import {
   MAX_MORE_PLACES, OpenedFrom, UNDO_PLACE, addMorePlace, forgetMorePlace, loadPlaces, morePlaceStates, pinnable, placeIdOk, placeStateOf,
-  resolveSpot, restoreMorePlace, sameSpot, savePlaces, sidebarEntries, spotAt, spotNote, undoPin, withoutPin, withoutSpot, withPin,
+  resolveSpot, restoreMorePlace, sameSpot, sidebarEntries, spotAt, spotNote, undoPin, updatePlaces, withoutPin, withoutSpot, withPin,
   type MorePlaceState, type PinStatus, type Places, type PdfSpot,
 } from "./place";
 import { gravityLab, lightPlace, placeLights } from "./placeLight";
@@ -116,10 +116,7 @@ export function usePlaces(d: PlacesDeps) {
     const ws = workspaceNow(), kv = kvApi();
     return inTurn(async () => {
       if (!kv || !ws) throw new Error("The Reader can't keep places here.");
-      const { places } = await loadPlaces(kv, ws);
-      if (workspaceNow() !== ws) throw new Error("The workspace changed. Try again.");
-      const next = change(places);
-      await savePlaces(kv, ws, next);
+      const next = await updatePlaces(kv, ws, () => workspaceNow() === ws, change);
       if (workspaceNow() !== ws) return next;
       setPins(infoOf(next));
       await publish(next, ws);

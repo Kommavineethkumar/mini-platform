@@ -177,6 +177,34 @@ it("pins the open PDF with its spot, and goes back to the page, the point and th
   expect(lastRows()).toEqual([]);
 }, 30_000);
 
+it("does not replace a different PDF pin saved by another Reader pane", async () => {
+  await open("papers/paper.pdf");
+  const key = placesKey("ws-a");
+  const shared = kvHost as typeof kvHost & { compareExchange?: (k:string,expected:unknown,next:unknown,ws?:string) => Promise<boolean> };
+  const initial = must(kvHost.set.getMockImplementation());
+  const other = { path:"other.pdf", title:"Other", at:1 };
+  let raced = false;
+  const race = (k: string) => {
+    if (!raced && k===key) { raced=true; shared.data.set("ws-a|"+key,{ v:1,pins:[other] }); }
+  };
+  shared.set.mockClear().mockImplementation(async (k,v,ws) => { race(k); await initial(k,v,ws); });
+  const swap = vi.fn(async (k,expected,value,ws) => {
+    expect(ws).toBe("ws-a");
+    race(k);
+    if (JSON.stringify(shared.data.get(ws+"|"+k)) !== JSON.stringify(expected)) return false;
+    await initial(k,value,ws);
+    return true;
+  });
+  shared.compareExchange = swap;
+  try {
+    await press("Pin to the sidebar");
+    expect(kept()?.pins.map(p => p.path).sort()).toEqual(["other.pdf","papers/paper.pdf"]);
+    expect(swap).toHaveBeenCalledTimes(2);
+    expect(shared.set.mock.calls.filter(([k]) => k===key)).toEqual([]);
+    expect(lastRows().map(r => r.id).sort()).toEqual(["other.pdf","papers/paper.pdf"]);
+  } finally { delete shared.compareExchange; shared.set.mockImplementation(initial); }
+});
+
 it("goes back to the exact point in a pinned PDF that was not open, after it opens at its remembered page", async () => {
   await open("papers/paper.pdf");
   stub.at = { page: 2, y: 0.75 };
