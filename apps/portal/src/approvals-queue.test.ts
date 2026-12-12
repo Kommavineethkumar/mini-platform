@@ -229,6 +229,30 @@ describe("Approvals queue", () => {
     }
   });
 
+  it("posts only the first Agent decision when both buttons are pressed before repaint", async () => {
+    state.listings = []; state.devices = [];
+    state.agent = [{ id: "single", userId: "u_p", summary: "Review one fixture change", risk: "low", status: "pending",
+      createdAt: Date.now(), expiresAt: Date.now() + 3_600_000 }];
+    let finish!: (value: object) => void;
+    const held = new Promise<object>(resolve => { finish = resolve; });
+    state.heldAgentDecision = held;
+    await mount();
+    await findText("Review one fixture change");
+    try {
+      const input = root.querySelector<HTMLInputElement>('input[placeholder="Required when denying"]');
+      if (!input) throw new Error("Missing Agent decision reason");
+      await act(() => { input.value = "Not approved for this test"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+      const allow = buttons("Allow once").at(-1);
+      const deny = buttons("Don't allow").at(-1);
+      expect(allow).toBeDefined();
+      expect(deny).toBeDefined();
+      await act(() => { allow?.click(); deny?.click(); allow?.click(); });
+      expect(state.posts).toEqual([{ path: "/agent-requests/single/decide", body: { decision: "allow", note: "Not approved for this test" } }]);
+    } finally {
+      await act(async () => { finish({}); await held; await new Promise(resolve => setTimeout(resolve, 0)); });
+    }
+  });
+
   it("does not surface a late Agent decision after leaving Approvals", async () => {
     state.listings = []; state.devices = [];
     state.agent = [{ id: "late", userId: "u_p", user: { id: "u_p", name: "Aster Receipt" }, summary: "Apply approved fixture edit",

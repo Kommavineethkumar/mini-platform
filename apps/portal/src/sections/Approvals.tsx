@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Field, Icon, Pill, Segmented, Tile, ago } from "@mini/kit";
 import * as api from "../portal";
 import { Async, EmptyState, Note, RiskPill, StatusPill, Who, confirmDialog, run, useBusy, useNow, useResource, PageHead } from "../kitx";
@@ -108,20 +108,28 @@ function Detail({ r, now, onDecided }: { r: AgentRequest; now: number; onDecided
   const [err, setErr] = useState<string | null>(null);
   const review = useMemo(() => new AbortController(), [s.account, s.org.id, s.me?.user.id, r.id, pending, needsAdmin]);
   useLayoutEffect(() => () => review.abort(), [review]);
-  const decide = (offer: PortalOffer) => wrap(async () => {
-    if (review.signal.aborted || !pending || needsAdmin) return;
+  const inFlight = useRef(false);
+  const decide = async (offer: PortalOffer) => {
+    if (review.signal.aborted || !pending || needsAdmin || inFlight.current) return;
     const account = api.getAccount();
     // Denying needs a reason the requester will read (the portal stores it as the decision's note); approving does not.
     const e = reasonError(offer === "deny" ? "sendBack" : "approve", note);
     setErr(e);
     if (e) return;
-    if (offer === "once" && r.risk === "high" && !(await confirmDialog({ title: "Allow a high-risk action once?", body: `${who}'s agent will be allowed to do this one time: ${card.title}`, confirmLabel: "Allow once", danger: false, signal: review.signal }))) return;
-    if (review.signal.aborted || account !== api.getAccount()) return;
-    const done = offer === "deny" ? `Not allowed for ${who}` : offer === "task" ? `Allowed for this task for ${who}` : `Allowed once for ${who}`;
-    // `allow_task` is refused by the Portal unless the Mac's card offered it, and the Mac checks again against its own card.
-    const decision = PORTAL_DECISION[offer];
-    await run({ done, signal: review.signal }, () => api.decideAgentRequest(r.id, { decision, note: note.trim() || undefined }), onDecided);
-  });
+    inFlight.current = true;
+    try {
+      await wrap(async () => {
+        if (offer === "once" && r.risk === "high" && !(await confirmDialog({ title: "Allow a high-risk action once?", body: `${who}'s agent will be allowed to do this one time: ${card.title}`, confirmLabel: "Allow once", danger: false, signal: review.signal }))) return;
+        if (review.signal.aborted || account !== api.getAccount()) return;
+        const done = offer === "deny" ? `Not allowed for ${who}` : offer === "task" ? `Allowed for this task for ${who}` : `Allowed once for ${who}`;
+        // `allow_task` is refused by the Portal unless the Mac's card offered it, and the Mac checks again against its own card.
+        const decision = PORTAL_DECISION[offer];
+        await run({ done, signal: review.signal }, () => api.decideAgentRequest(r.id, { decision, note: note.trim() || undefined }), onDecided);
+      });
+    } finally {
+      inFlight.current = false;
+    }
+  };
 
   return (
     <div style={{ padding: "22px 26px", display: "flex", flexDirection: "column", gap: "var(--sp-4)", minHeight: "100%", boxSizing: "border-box" }}>
@@ -177,7 +185,7 @@ function Detail({ r, now, onDecided }: { r: AgentRequest; now: number; onDecided
           <div style={{ display: "flex", gap: "var(--sp-2)", justifyContent: "flex-end", alignItems: "center", marginTop: "auto" }}>
             <span class="muted" style={{ fontSize: "var(--fs-sm)", marginRight: "auto" }}>Decided by you · written to the audit log</span>
             {card.offers.map((o) => (
-              <Button key={o} kind={o === "once" ? "primary" : undefined} disabled={busy || needsAdmin} onClick={() => decide(o)}>
+              <Button key={o} kind={o === "once" ? "primary" : undefined} disabled={busy || needsAdmin} onClick={() => void decide(o)}>
                 {o === "task" ? card.taskLabel ?? PORTAL_OFFER_LABEL.task : PORTAL_OFFER_LABEL[o]}
               </Button>
             ))}
