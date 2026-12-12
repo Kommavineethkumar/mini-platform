@@ -231,7 +231,7 @@ describe("what the panel is about", () => {
     const put = async (v: string) => { await act(async () => { input.value = v; input.dispatchEvent(new Event("input", { bubbles: true })); }); await tick(); };
     await put("file:///etc/passwd");
     await click(submit);
-    expect(host.textContent).toContain("That is not a web address. Paste one that starts with https://.");
+    expect(host.textContent).toContain("That is not a web address. Paste a link that starts with https or http.");
     expect(sources.lookupAbout).not.toHaveBeenCalled();
     await put(`  ${README}  `);
     await click(must(host.querySelector<HTMLButtonElement>('.about-paste button[type="submit"]')));

@@ -198,7 +198,7 @@ export function AboutPanel() {
   );
 }
 
-export const NOT_A_LINK = "That is not a web address. Paste one that starts with https://.";
+export const NOT_A_LINK = "That is not a web address. Paste a link that starts with https or http.";
 
 /**
  * The panel opened with nothing in front of it (from the command palette, or after a restart): say where it is opened from,
