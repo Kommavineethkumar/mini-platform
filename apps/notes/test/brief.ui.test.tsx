@@ -1100,3 +1100,19 @@ it("retries opening a Notes project brief without changing its shared sections",
   expect(portal.log).toHaveLength(before);
   expect(orderedSections(watcher.room()).map(section => section.heading)).toEqual(["Goal", "Risks"]);
 });
+
+it("hides shared Notes brief content when its room closes", async () => {
+  const { ada, ben, portal } = await team();
+  const a = await mount(ada), b = await mount(ben);
+  const before = portal.log.length;
+  await act(() => button(a.host, "Edit Goal").click());
+  const stale = button(a.host, "Save");
+  await type(must(a.host.querySelector("textarea")), "Private fixture edit");
+  await act(() => { a.room().close(); stale.click(); });
+  await vi.waitFor(() => expect(a.host.textContent).toContain("This brief is no longer available here."));
+  expect(a.host.textContent).not.toContain("None yet.");
+  expect(a.host.textContent).not.toContain("No brief yet");
+  expect(a.host.querySelector(".brief-editor")).toBeNull();
+  expect(portal.log).toHaveLength(before);
+  expect(orderedSections(b.room())[0]?.body).toContain("Ship the beta.");
+});

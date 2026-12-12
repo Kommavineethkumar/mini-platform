@@ -117,7 +117,10 @@ export function BriefPanel({ open, kv, share, publishShare, onShareDone, onClose
   const displayedSections = deletedEdit
     ? [...sections.slice(0, lastEditIndex.current), deletedEdit, ...sections.slice(lastEditIndex.current)]
     : sections;
-  const readOnly = !room || !room.capabilities.canWrite;
+  const readable = () => !!room?.capabilities.canRead && (room.status === "live" || room.status === "offline");
+  const roomReadable = readable();
+  const accessEnded = state.status === "closed" || state.status === "access-removed";
+  const readOnly = !roomReadable || !room?.capabilities.canWrite;
   const others = room ? room.presence().filter((p) => p.id !== room.scope.self?.id) : [];
   void state.peers; // re-rendered by the hook when presence changes
   const announce = (text: string) => setSaid(text);
@@ -163,7 +166,7 @@ export function BriefPanel({ open, kv, share, publishShare, onShareDone, onClose
 
   async function save() {
     const edit = currentEdit.current;
-    if (closed.current || !session || !edit || busy || savingEdit.current || composition.current) return;
+    if (closed.current || !session || !edit || !readable() || busy || savingEdit.current || composition.current) return;
     savingEdit.current = true;
     setBusy(true);
     try {
@@ -196,7 +199,7 @@ export function BriefPanel({ open, kv, share, publishShare, onShareDone, onClose
     catch (e) { setError(msg(e)); } finally { adding.current = false; setBusy(false); }
   }
 
-  const review = deletion?.open === open && deletion.scopeKey === room?.scope.key ? deletion : null;
+  const review = roomReadable && deletion?.open === open && deletion.scopeKey === room?.scope.key ? deletion : null;
   const canDelete = !readOnly && room?.status === "live";
 
   function reviewDelete(s: Section) {
@@ -316,7 +319,7 @@ export function BriefPanel({ open, kv, share, publishShare, onShareDone, onClose
     else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); if (!e.repeat) void save(); }
   }
 
-  const draft = comparing ? drafts.find((d) => d.sectionId === comparing.sectionId) : undefined;
+  const draft = roomReadable && comparing ? drafts.find((d) => d.sectionId === comparing.sectionId) : undefined;
   const scopeLabel = room ? (room.scope.label?.project ?? room.scope.label?.workspace ?? "this project") : "";
 
   return (
@@ -331,9 +334,9 @@ export function BriefPanel({ open, kv, share, publishShare, onShareDone, onClose
       <ErrorNote error={error} />
       {openFailed && <Button size="sm" onClick={() => retryOpen.current()}>Retry opening brief</Button>}
       {sharePending && <p class="brief-note" role="status">Sharing is not confirmed yet. Check the project brief before trying again.</p>}
-      {room && readOnly ? <p class="brief-note" role="note">You can read this brief but not edit it ({room.scope.role}).</p> : null}
+      {roomReadable && room && readOnly ? <p class="brief-note" role="note">You can read this brief but not edit it ({room.scope.role}).</p> : null}
 
-      {drafts.length ? (
+      {roomReadable && drafts.length ? (
         <section class="brief-drafts" aria-label="Kept drafts">
           <h3>Kept drafts <span class="muted">(only on this device)</span></h3>
           <ul>
@@ -348,10 +351,12 @@ export function BriefPanel({ open, kv, share, publishShare, onShareDone, onClose
       ) : null}
 
       {!room && !error ? <p class="muted" role="status"><Spinner /> Opening the brief…</p> : null}
-      {room && !displayedSections.length ? <Empty icon="note" title="No brief yet" sub={readOnly ? "Nobody has written one yet." : "Share a personal note as the brief, or add the first section."} /> : null}
+      {accessEnded && <p class="brief-note" role="status">This brief is no longer available here.</p>}
+      {room && state.status === "loading" && <p class="muted" role="status"><Spinner /> Opening the brief…</p>}
+      {roomReadable && !displayedSections.length ? <Empty icon="note" title="No brief yet" sub={readOnly ? "Nobody has written one yet." : "Share a personal note as the brief, or add the first section."} /> : null}
 
       <ul class="brief-sections" ref={listRef} aria-label="Sections" onKeyDown={onListKey}>
-        {displayedSections.map((s) => {
+        {(roomReadable ? displayedSections : []).map((s) => {
           const editing = editorsOf(others, s.id);
           const mine = edit?.id === s.id;
           return (
@@ -424,7 +429,7 @@ export function BriefPanel({ open, kv, share, publishShare, onShareDone, onClose
         </Dialog>
       ) : null}
 
-      {share && room ? (
+      {share && room && roomReadable ? (
         <Dialog title="Share this note as the project brief?" label="Share as brief" onClose={keepPersonal} width={480}
           footer={<>
             <Button disabled={sharing.current} onClick={keepPersonal}>Keep it personal</Button>
