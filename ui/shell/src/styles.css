@@ -3,7 +3,7 @@ html, body, #root { height: 100%; }
 body { overflow: hidden; background: var(--side); }
 button { -webkit-tap-highlight-color: transparent; }
 /* The room macOS's window buttons need at the window's top-left (.shell.traffic): crates/mini-desktop/src/macos.rs places
-   three 14px buttons from LIGHTS_X (16) 20px apart, centred LIGHTS_CENTRE_Y (25) down, so they cover x 16–70, y 18–32.
+   three 14px buttons from LIGHTS_X (20) 20px apart, centred LIGHTS_CENTRE_Y (25) down, so they cover x 20–74, y 18–32.
    Every frame reads these (frames/frames.css). Classic's band and sidebar header (sidebar.css) keep their own 80px, which
    continuity/titlebar/shellLive tests pin as text; they equal --traffic-w. */
 :root { --traffic-w: 80px; --traffic-h: 40px; }

@@ -175,9 +175,9 @@ mod tests {
 
     #[test]
     fn traffic_lights_sit_on_the_first_row() {
-        // container grown to 50 pt, 14 pt buttons centred 25 pt below the top, 20 pt apart from x = 16
-        let o = traffic_light_origins(50.0, 14.0, 25.0, 16.0, 20.0);
-        assert_eq!(o, [(16.0, 18.0), (36.0, 18.0), (56.0, 18.0)]);
+        // container grown to 50 pt, 14 pt buttons centred 25 pt below the top, 20 pt apart from x = 20
+        let o = traffic_light_origins(50.0, 14.0, 25.0, 20.0, 20.0);
+        assert_eq!(o, [(20.0, 18.0), (40.0, 18.0), (60.0, 18.0)]);
         // centre line from the top = container_h - (y + h/2)
         assert_eq!(50.0 - (o[0].1 + 7.0), 25.0);
     }
