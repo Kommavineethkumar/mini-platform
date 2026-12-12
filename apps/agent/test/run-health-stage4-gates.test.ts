@@ -229,6 +229,8 @@ describe("run health stage 4 gates", () => {
       "agent.health.printout.v1", "agent.conversations.list.v1", "agent.conversations.search.v1", "agent.bots.list.v1", "agent.bot.picture.v1",
       "agent.memory.remember.v1", "agent.memory.forget.v1", "agent.memory.recall.v1", "agent.memory.files.v1", "agent.skill.read.v1",
       "agent.widget.runs.v1", "agent.widget.needs.v1", "agent.widget.bots.v1", "agent.chat.new.v1",
+      // kept.items for Notes: read-only, and never offered to Mini's own model (not an own tool)
+      "agent.kept.list.v1", "agent.kept.about.v1",
     ]);
   });
 

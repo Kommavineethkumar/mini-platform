@@ -88,7 +88,8 @@ import {
   type RunStatus,
   type Thinking,
 } from "./core/types";
-import { SKILL_NAME, asSkillBody, sourceLabel } from "./core/skills";
+import { SKILL_NAME, asSkillBody, asSkills, skillContext, sourceLabel } from "./core/skills";
+import { keptAbout, keptList, readsMemory, type KeptAboutInput, type KeptDeps, type KeptListInput } from "./core/kept";
 import { AgentStore, DEFAULT_SEARCH_LIMIT, K, MAX_SEARCH_LIMIT, searchWords, swapOrSet, updateKv, type BotClaim, type ClaimReconcile, type ClaimSealReason, type ClaimTriggerAccount, type FollowUpRepair } from "./core/store";
 import { asModels, parseModelKey, windowFor } from "./platform/common";
 import { isolatedChildPlatform } from "./core/child-worktree";
@@ -509,6 +510,20 @@ async function caller(ctx: WorkerCtx): Promise<{ engine: MemoryEngine; c: Caller
   const deviceTz = await store.kv.get<number>(DEVICE_TZ_KEY).catch(() => undefined);
   const tz = typeof deviceTz === "number" ? deviceTz : -new Date().getTimezoneOffset();
   return { engine: new MemoryEngine({ kv: platform.store, person: platform.personStore, config: cfg.memoryConfig, tz }), c: { who, ctx: mctx } };
+}
+
+/** What `agent.kept.*` reads, and nothing that writes: storage gets, the memory settings, the call's context, the host's skill list. */
+function keptDeps(ctx: WorkerCtx): KeptDeps {
+  const platform = createWorkerPlatform(ctx);
+  const cfg = readSettings(ctx.settings).memoryConfig;
+  const cx = ctx.context as { workspace?: string; org?: string; project?: string } | undefined;
+  return {
+    kv: { get: (key) => platform.store.get(key) },
+    person: platform.personStore ? { get: (key) => platform.personStore!.get(key) } : undefined,
+    memory: { personWide: cfg.personWide, ...(cfg.hold ? { hold: true } : {}) },
+    context: { workspace: cx?.workspace, org: cx?.org, project: cx?.project },
+    skills: async () => asSkills(await ctx.cap("actions.invoke", "skills", skillContext({ workspace: cx?.workspace, project: cx?.project }))),
+  };
 }
 
 function hostOf(url: string): string {
@@ -1979,6 +1994,16 @@ export default {
   async "agent.memory.files.v1"(input: FilesInput, ctx: WorkerCtx) {
     const { engine, c } = await caller(ctx);
     return memoryFiles(engine, input, c);
+  },
+
+  // ---- kept in Notes (`kept.items` v1): Memory and Skills as rows for Notes' shelf. Read-only; memory only for Notes' own
+  // call with no run behind it (core/kept.ts says who and why); everyone else gets Skills alone.
+  async "agent.kept.list.v1"(input: KeptListInput, ctx: WorkerCtx) {
+    return keptList(input, keptDeps(ctx), readsMemory(ctx.actor, ctx.task));
+  },
+
+  async "agent.kept.about.v1"(input: KeptAboutInput, ctx: WorkerCtx) {
+    return keptAbout(input, keptDeps(ctx), readsMemory(ctx.actor, ctx.task));
   },
 
   // ---- skills (PAR6)
