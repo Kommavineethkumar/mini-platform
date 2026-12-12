@@ -113,9 +113,14 @@ function ScopedCheckPanel({ project }: { project: string }) {
       <div class="actions">
         <Button disabled={busy} onClick={() => void run(async () => {
           const paused = c.status === "active";
-          const result = await call<{ note?: string }>("checkin.check.pause.v1", { checkId: c.id, paused });
-          if (result?.note) return (paused ? "Pause saved. " : "Resume saved. ") + result.note;
-          return paused ? "Check paused." : "Check resumed.";
+          try {
+            const result = await call<{ note?: string }>("checkin.check.pause.v1", { checkId: c.id, paused });
+            if (result?.note) return (paused ? "Pause saved. " : "Resume saved. ") + result.note;
+            return paused ? "Check paused." : "Check resumed.";
+          } catch (e) {
+            await reload();
+            throw new Error(`Could not confirm ${paused ? "pausing" : "resuming"} the check. ${explain(e)}`);
+          }
         })}>{c.status === "active" ? "Pause" : "Resume"}</Button>
         <Button disabled={busy} onClick={() => void run(async () => runMessage(await call<RunResult>("checkin.check.run.v1", { checkId: c.id, trigger: "manual" })))}>Run this week now</Button>
         <Button disabled={busy} onClick={() => {

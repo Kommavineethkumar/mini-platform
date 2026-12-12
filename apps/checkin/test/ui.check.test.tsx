@@ -352,3 +352,29 @@ it("retires the Weekly Check preview when scheduling saves but its reply is lost
     ["checkin.check.save.v1", { weekday: 1, time: "09:00", timeZone: expect.any(String), previewHash: "reviewed" }],
   ]);
 });
+
+it.each(["Pause", "Resume"] as const)("reloads the saved Weekly Check status when %s loses its reply", async (action) => {
+  const pausing = action === "Pause";
+  let status = pausing ? "active" : "paused";
+  let reads = 0;
+  mocks.call.mockImplementation(async (op: string) => {
+    if (op === "checkin.check.list.v1") {
+      reads++;
+      return { checks: [{ ...listed.checks[0], check: { ...check, status } }] };
+    }
+    if (op === "checkin.check.pause.v1") { status = pausing ? "paused" : "active"; throw new Error("The status reply was lost"); }
+    throw new Error(`Unexpected call: ${op}`);
+  });
+  await act(() => render(<CheckPanel ctx={ctx} />, host));
+  await flush();
+  await act(() => { const control = button(action); control.click(); control.click(); });
+  await flush();
+  expect(reads).toBe(2);
+  expect(button(pausing ? "Resume" : "Pause")).toBeDefined();
+  expect(button(action)).toBeUndefined();
+  expect(host.textContent).toContain(pausing ? "Could not confirm pausing the check" : "Could not confirm resuming the check");
+  expect(host.textContent).not.toContain(pausing ? "Check paused." : "Check resumed.");
+  expect(mocks.call.mock.calls.filter(([op]) => op === "checkin.check.pause.v1")).toEqual([
+    ["checkin.check.pause.v1", { checkId: "chk1", paused: pausing }],
+  ]);
+});
