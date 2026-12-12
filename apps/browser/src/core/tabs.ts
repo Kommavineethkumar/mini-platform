@@ -1,6 +1,7 @@
 // Tab state reducer. Pure; the UI persists the result to storage.kv (state.ts pushTabs) and reads it back through restoreTabs.
 import { addPlace, dropStaleGiven, forgetPlace, forgetSpot, givePlace, isGivenPlace, isGonePlace, isMorePlaces, isSpot, keepSpot, markMoved, markPlaceMoved, rehome, restorePlace, settleHomes, takeBackPlace, type Spot } from "./place";
 import { GROUP_COLORS, type Group, type Tab, type TabsState } from "./types";
+import { historyTitle } from "./history";
 import { isFoundBy } from "./kinFound";
 import { isOpenedBy } from "./kinOpened";
 
@@ -148,7 +149,7 @@ function reduce(s: TabsState, a: TabAction): TabsState {
     case "open": {
       if (s.tabs.some((t) => t.id === a.id)) return s;
       const tab: Tab = {
-        id: a.id, url: a.url, title: a.title ?? "", group: a.group ?? null, pinned: !!a.pinned,
+        id: a.id, url: a.url, title: historyTitle(a.title ?? ""), group: a.group ?? null, pinned: !!a.pinned,
         private: !!a.private, agent: !!a.agent, control: a.agent ? "agent" : undefined, lastActive: a.now,
         ...(a.peek ? { peek: true } : {}), openedAt: a.now, ...(a.parentId ? { parentId: a.parentId } : {}), ...(a.agent && a.run ? { run: a.run } : {}),
         ...(a.profile && !a.private && !a.agent ? { profile: a.profile } : {}),
@@ -177,8 +178,11 @@ function reduce(s: TabsState, a: TabAction): TabsState {
     }
     case "touch":
       return bump(s, { tabs: s.tabs.map((t) => (t.id === a.id ? { ...t, lastActive: a.now } : t)) });
-    case "update":
-      return bump(s, { tabs: s.tabs.map((t) => (t.id === a.id ? { ...t, ...a.patch } : t)) });
+    case "update": {
+      // A late page title shares the same one-MiB storage value as every other tab.
+      const patch = a.patch.title === undefined ? a.patch : { ...a.patch, title: historyTitle(a.patch.title) };
+      return bump(s, { tabs: s.tabs.map((t) => (t.id === a.id ? { ...t, ...patch } : t)) });
+    }
     case "pin": {
       // Unpinning from Mini (with the time) keeps the place a minute for Undo; pinning again starts a new place.
       const give = (t: Tab): Tab => {

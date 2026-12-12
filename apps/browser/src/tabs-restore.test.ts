@@ -25,6 +25,20 @@ const shown = (S: State) => S.tabs.value.tabs.map((t) => ({ url: t.url, title: t
 beforeEach(() => { localStorage.clear(); });
 
 describe("tabs come back after a restart", () => {
+  it.each(["open", "update"])("keeps the session restorable when a page supplies an oversized title on %s", async source => {
+    const { S, mini } = await start();
+    const prefix = `${"界".repeat(299)}🌏`;
+    const title = prefix + "界".repeat(400_000);
+    await S.dispatch({ type: "open", id: "a", url: "https://alpha.example/", title: "Alpha", now: 1 });
+    await S.dispatch({ type: "open", id: "b", url: "https://beta.example/", title: source === "open" ? title : "", now: 2 });
+    if (source === "update") await S.dispatch({ type: "update", id: "b", patch: { title } });
+    const saved = await mini.kv.get(KV.tabs);
+    expect(new TextEncoder().encode(JSON.stringify(saved)).length).toBeLessThan(MAX_SAVED_TABS_BYTES);
+    const after = await start();
+    expect(shown(after.S)).toEqual([{ url: "https://alpha.example/", title: "Alpha" }, { url: "https://beta.example/", title: prefix }]);
+    expect(after.S.tabs.value.activeId).toBe("b");
+  });
+
   it("restores the tab list in order, each tab's URL and title, and the active tab", async () => {
     const before = await start();
     await before.S.dispatch({ type: "open", id: "a", url: "https://alpha.example/", now: 1 });
