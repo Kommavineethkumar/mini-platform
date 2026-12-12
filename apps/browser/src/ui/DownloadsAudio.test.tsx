@@ -40,6 +40,19 @@ beforeEach(() => {
 });
 afterEach(() => { render(null, root); root.remove(); vi.restoreAllMocks(); });
 
+it("retries unreadable saved downloads without calling the list empty", async () => {
+  const saved = { id: "saved-file", name: "Previously downloaded.pdf", state: "completed", path: "/fixture/saved.pdf", startedAt: 1 };
+  const read = vi.spyOn(mini.kv, "get").mockRejectedValueOnce(new Error("Fixture history unavailable")).mockResolvedValueOnce([saved]);
+  await act(() => render(<DownloadsPopover x={0} y={0} onClose={() => {}} />, root));
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Saved downloads couldn’t be loaded"));
+  expect(document.body.textContent).not.toContain("No downloads yet");
+  const retry = buttonWithText("Retry downloads");
+  await act(() => { retry.click(); retry.click(); });
+  await vi.waitFor(() => expect(document.body.textContent).toContain(saved.name));
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(live.downloads.value).toMatchObject([{ id: saved.id }]);
+});
+
 it("does not clear the download list from a dismissed popover", async () => {
   live.noteDownload({ downloadId: "old", state: "completed", path: "/fixture/old.pdf" }, { private: true });
   const onClose = vi.fn();

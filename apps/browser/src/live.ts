@@ -114,18 +114,21 @@ export async function openDownloadInReader(d: Download): Promise<void> {
   finally { openingDownloads.value = openingDownloads.value.filter(id => id !== d.id); }
 }
 
-export async function loadDownloads() {
+export async function loadDownloads(): Promise<boolean> {
   const revision = historyRevision;
   try {
     // Reopening while a dismissal is saving must not read the old on-disk list.
     if (dismissalWrite) await dismissalWrite;
-    if (revision !== historyRevision) return;
+    if (revision !== historyRevision) return false;
     const saved = await mini.kv.get<Download[]>(KV.downloads);
-    if (revision !== historyRevision || !Array.isArray(saved)) return;
+    if (revision !== historyRevision) return false;
+    if (saved == null) return true;
+    if (!Array.isArray(saved)) return false;
     const live = downloads.value;
     const older = saved.filter((d) => d && typeof d.name === "string" && !live.some((row) => row.id === d.id || !!d.downloadId && row.downloadId === d.downloadId));
     downloads.value = [...live, ...older].slice(0, 30);
-  } catch { /* none */ }
+    return true;
+  } catch { return false; }
 }
 
 // ---------------------------------------------------------------- prompts
