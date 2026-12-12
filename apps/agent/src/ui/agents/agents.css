@@ -194,3 +194,6 @@
   .ag-face-state[data-state="thinking"] { border-color: CanvasText; }
   .ag-face-state[data-state="needs-you"], .ag-attn-dot { forced-color-adjust: none; background: CanvasText; outline: 1px solid CanvasText; outline-offset: 1px; box-shadow: none; }
 }
+
+/* A sub-agent's request shown in the parent thread: who asks, then the card. */
+.child-ask { display: flex; flex-direction: column; gap: var(--sp-15); margin: var(--sp-1) 0; }
