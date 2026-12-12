@@ -32,6 +32,19 @@ describe("selection record", () => {
     await writeSelection(kv, "a", "conv_1");
     expect(kv.calls[0]).toEqual(["set", "ui:lastConversation:a", "a"]);
   });
+  it("cannot read another workspace's legacy selection if the workspace changes between reads", async () => {
+    let current = "a";
+    const kv = {
+      ...kvStub(),
+      get: async <T,>(key: string, expectedWorkspace?: string): Promise<T | undefined> => {
+        if (expectedWorkspace && expectedWorkspace !== current) throw new Error("Workspace changed");
+        if (key === selectionKey("a")) { current = "b"; return undefined; }
+        return key === LEGACY_LAST_CONV && current === "b" ? "other-workspace-chat" as T : undefined;
+      },
+    };
+    expect(await readSelection(kv, "a")).toBeUndefined();
+  });
+
   it("reads the older global key when the workspace has no record yet", async () => {
     const kv = kvStub();
     kv.m.set(LEGACY_LAST_CONV, "old");
