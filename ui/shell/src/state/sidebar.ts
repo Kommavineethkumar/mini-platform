@@ -117,14 +117,19 @@ const closing = new Map<string, { timeout: ReturnType<typeof setTimeout>; opened
 const snoozed = signal<Record<string, number>>({});
 
 let seq = 0;
+let rowsWorkspace: string | undefined;
+let hasSnapshot = false;
 export async function refreshSidebar() {
   const my = ++seq;
+  hasSnapshot = false;
   const workspace = activeWorkspaceId.peek();
   // A pack preview draws fixtures and asks the host for nothing (api/client.ts): there is nothing to load, and nothing to warn about.
   if (PREVIEW) { sidebarLoaded.value = true; return; }
   try {
     const body = await req<{ entries?: SbEntry[] }>("GET", "/api/v1/sidebar?context=current");
     if (my !== seq || workspace !== activeWorkspaceId.peek()) return;
+    rowsWorkspace = workspace;
+    hasSnapshot = Array.isArray(body.entries);
     const next = Array.isArray(body.entries) ? body.entries : [];
     if (closing.size) {
       // Close and reopen can share one publication. The restored tab reuses its ID.
@@ -157,14 +162,22 @@ let seeded: { workspace: string; at: number } | null = null;
  * The read that follows the shell becoming ready is skipped while they are fresh and that workspace is still the active one.
  */
 export function seedSidebar(body: { entries?: unknown }, workspace: string) {
-  ++seq; // a read already in flight is older than this
+  seeded = { workspace, at: Date.now() };
+  resetRows(workspace, Array.isArray(body.entries) ? body.entries as SbEntry[] : []);
+}
+
+function resetRows(workspace: string | undefined, rows?: SbEntry[]) {
+  ++seq; // Invalidate older requests, even when switching away and back.
+  rowsWorkspace = workspace;
+  hasSnapshot = rows !== undefined;
   for (const { timeout } of closing.values()) clearTimeout(timeout);
   closing.clear();
-  sidebarEntries.value = Array.isArray(body.entries) ? (body.entries as SbEntry[]) : [];
-  hidden.value = new Set();
-  snoozed.value = {};
-  sidebarLoaded.value = true;
-  seeded = { workspace, at: Date.now() };
+  batch(() => {
+    sidebarEntries.value = rows ?? [];
+    hidden.value = new Set();
+    snoozed.value = {};
+    sidebarLoaded.value = hasSnapshot;
+  });
 }
 /** True once, for the first read after a seed that still describes `workspace`. */
 function takeSeed(workspace: string | undefined): boolean {
@@ -213,8 +226,7 @@ const published = computed<SbEntry[]>(() => {
   const focusedId = f?.id;
   const out: SbEntry[] = [];
   const process = (list: readonly SbEntry[]) => {
-    for (let i = 0; i < list.length; i++) {
-      const e0 = list[i]!;
+    for (const e0 of list) {
       const app = on.get(e0.appId);
       if (!app?.enabled || (only && !only.includes(e0.appId))) continue;
       const k = (hasH || hasZ) ? keyOf(e0) : "";
@@ -362,7 +374,7 @@ function soon() {
 
 /** Apply an inline `sidebar.changed` delta (`op: "upsert" | "remove" | "set"`) directly in O(delta) without an HTTP refetch. */
 function applySidebarDelta(ev: MiniEvent): boolean {
-  if (!sidebarLoaded.peek() || reading || pending) return false;
+  if (!hasSnapshot || rowsWorkspace !== activeWorkspaceId.peek() || reading || pending) return false;
   const appId = typeof ev.appId === "string" ? ev.appId : "";
   const op = typeof ev.op === "string" ? ev.op : "";
   if (!appId || (op !== "upsert" && op !== "remove" && op !== "set")) return false;
@@ -377,15 +389,14 @@ function applySidebarDelta(ev: MiniEvent): boolean {
     const index = new Map<string, number>();
     let lastAppIdx = -1;
     for (let i = 0; i < next.length; i++) {
-      const e = next[i]!;
-      if (e.appId === appId) {
+      const e = next[i];
+      if (e?.appId === appId) {
         index.set(e.id, i);
         lastAppIdx = i;
       }
     }
     const appended: SbEntry[] = [];
-    for (let i = 0; i < incoming.length; i++) {
-      const entry = incoming[i]!;
+    for (const entry of incoming) {
       const existing = index.get(entry.id);
       if (existing !== undefined) {
         next[existing] = entry;
@@ -411,8 +422,7 @@ function applySidebarDelta(ev: MiniEvent): boolean {
     if (!ids) return false;
     const drop = new Set(ids);
     next = [];
-    for (let i = 0; i < cur.length; i++) {
-      const e = cur[i]!;
+    for (const e of cur) {
       if (e.appId === appId && drop.has(e.id)) {
         const k = keyOf(e);
         const c = closing.get(k);
@@ -426,11 +436,10 @@ function applySidebarDelta(ev: MiniEvent): boolean {
     if (!incoming) return false;
     next = [];
     let inserted = false;
-    for (let i = 0; i < cur.length; i++) {
-      const e = cur[i]!;
+    for (const e of cur) {
       if (e.appId === appId) {
         if (!inserted) {
-          for (let j = 0; j < incoming.length; j++) next.push(incoming[j]!);
+          for (const entry of incoming) next.push(entry);
           inserted = true;
         }
         continue;
@@ -438,13 +447,14 @@ function applySidebarDelta(ev: MiniEvent): boolean {
       next.push(e);
     }
     if (!inserted) {
-      for (let j = 0; j < incoming.length; j++) next.push(incoming[j]!);
+      for (const entry of incoming) next.push(entry);
     }
     if (closing.size) {
       const present = new Map<string, SbEntry>();
-      for (let i = 0; i < incoming.length; i++) present.set(keyOf(incoming[i]!), incoming[i]!);
+      for (const entry of incoming) present.set(keyOf(entry), entry);
+      const prefix = keyOf({ appId, id: "" });
       for (const [k, { timeout, openedAt }] of closing) {
-        if (!k.startsWith(`${appId}\u0000`)) continue;
+        if (!k.startsWith(prefix)) continue;
         const current = present.get(k);
         if (current && (openedAt == null || current.openedAt == null || current.openedAt <= openedAt)) continue;
         clearTimeout(timeout);
@@ -487,6 +497,7 @@ export function wireSidebar() {
     if (boot.value.state !== "ready") return;
     const workspace = activeWorkspaceId.value;
     void apps.value;
+    if (rowsWorkspace !== workspace) resetRows(workspace);
     chosenPile.value = store.get<string | null>(local, pileKey(), null);
     chosenSite.value = store.get<string | null>(session, siteKey(), null);
     // The first load may have brought this workspace's entries with it (`seedSidebar`); every later run reads them.

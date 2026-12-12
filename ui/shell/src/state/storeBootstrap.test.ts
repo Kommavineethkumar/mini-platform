@@ -106,6 +106,38 @@ describe("first load", () => {
     for (const part of PARTS) expect(`${part}: ${reads(part)}`).toBe(`${part}: 0`);
   });
 
+  const tab = { appId: "dev.mini.browser", kind: "tab" as const, id: "t1", title: "Docs", openedAt: 10 };
+
+  it("keeps a closing tab hidden until a newer opening arrives in a replacement", async () => {
+    responses["/api/v1/bootstrap"] = { ...BOOTSTRAP, apps: [appEntry(tab.appId)], sessions: [], sidebar: { entries: [tab] } };
+    const { s, sidebar } = await boot();
+    sidebar.hideOptimistically(tab);
+    const publish = (openedAt: number) => s.handleEvent({
+      type: "sidebar.changed", workspace: "ws_1", appId: tab.appId, op: "set", entries: [{ ...tab, openedAt }], at: Date.now(),
+    });
+    publish(10);
+    expect(sidebar.entries.value.some(e => e.id === tab.id)).toBe(false);
+    publish(20);
+    expect(sidebar.entries.value.some(e => e.id === tab.id)).toBe(true);
+    expect(reads("sidebar")).toBe(0);
+  });
+
+  it("clears the previous workspace and retries a failed snapshot before accepting deltas", async () => {
+    responses["/api/v1/bootstrap"] = BOOTSTRAP;
+    const { s, sidebar } = await boot();
+    answers["/api/v1/sidebar"] = { status: 503, body: {} };
+    s.contexts.value = { ...TREE, active: { workspace: "ws_2" } } as never;
+    expect(sidebar.sidebarEntries.value).toEqual([]);
+    await vi.advanceTimersByTimeAsync(10);
+    delete answers["/api/v1/sidebar"];
+    const note = { ...ENTRY, title: "New workspace" };
+    responses["/api/v1/sidebar"] = { entries: [note, tab] };
+    s.handleEvent({ type: "sidebar.changed", workspace: "ws_2", appId: tab.appId, op: "upsert", entries: [tab], at: Date.now() });
+    await vi.advanceTimersByTimeAsync(10);
+    expect(reads("sidebar")).toBe(2);
+    expect(sidebar.sidebarEntries.value).toEqual([note, tab]);
+  });
+
   it("refreshes a burst of sidebar changes on the next turn with one read", async () => {
     responses["/api/v1/bootstrap"] = BOOTSTRAP;
     const { s, sidebar } = await boot();

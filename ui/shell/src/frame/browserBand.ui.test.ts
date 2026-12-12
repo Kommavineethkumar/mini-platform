@@ -793,6 +793,9 @@ it("discards a hosted address draft when another tab with the same URL becomes a
   await tick();
   publish("b1", state({ tabId: "tab-two" }));
   expect(q('[data-testid="band-address"]')).toBeNull();
+  publish("b1", state({ tabId: "tab-one" }));
+  expect(q('[data-testid="band-address"]')).toBeNull();
+  publish("b1", state({ tabId: "tab-two" }));
   act(() => { oldField.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
   expect(calls("toolbar.commit")).toHaveLength(0);
   act(() => must(q<HTMLButtonElement>(".bb-text")).click());
