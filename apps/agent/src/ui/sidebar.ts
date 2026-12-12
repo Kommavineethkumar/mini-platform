@@ -45,8 +45,9 @@ export function chatEntries(convs: readonly ConversationSummary[], openId?: stri
       ...(original && original !== c.id && rows.has(original) ? { from: [{ rel: "forked" as const, id: original }] } : {}),
     });
     if ((going || interrupted) && c.lastRunId) {
-      const run = runs?.[c.lastRunId];
-      const paused = run?.conversationId === c.id && live(run.status) && run.paused;
+      const candidate = runs?.[c.lastRunId];
+      const run = candidate?.conversationId === c.id ? candidate : undefined;
+      const paused = run && live(run.status) && run.paused;
       const liveTitle = paused ? (run.takenOver ? "Taken over" : "Paused") : liveRowTitle(run);
       out.push({
         id: `run:${c.lastRunId}`,

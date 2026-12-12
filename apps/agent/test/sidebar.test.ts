@@ -64,7 +64,7 @@ describe("sidebar entries", () => {
   });
   it("shows a persisted pause without a spinner after reconnect, without replacing approval or interrupted status", () => {
     const chat = { id: "c", title: "Chat", updatedAt: 1, lastRunId: "r" };
-    const disk = { id: "r", conversationId: "c", status: "running", paused: true, steps: [] };
+    const disk = { id: "r", conversationId: "c", status: "running", paused: true, origin: "ui", context: {}, steps: [{ kind: "tool", status: "running", title: "Reading the plan" }] };
     const row = (status: string, record = disk) => must(chatEntries(
       [{ ...chat, lastStatus: status }] as never,
       undefined, undefined, undefined, { r: record } as never,
