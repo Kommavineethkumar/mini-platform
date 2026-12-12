@@ -77,4 +77,14 @@ describe("parseUnified", () => {
     const { rows } = parseUnified("--- a\n+++ b\n--- not a header\n+++ nor this");
     expect(rows).toEqual([{ kind: "del", a: 1, text: "-- not a header" }, { kind: "add", b: 1, text: "++ nor this" }]);
   });
+
+  it("keeps the first changed line of a hunk-only comparison even when it looks like a file header", () => {
+    expect(parseUnified("@@ -10,0 +11,2 @@\n+++ Review path\n+Next line").rows).toEqual([
+      { kind: "add", b: 11, text: "++ Review path" },
+      { kind: "add", b: 12, text: "Next line" },
+    ]);
+    expect(parseUnified("@@ -9,1 +9,0 @@\n--- Previous title").rows).toEqual([
+      { kind: "del", a: 9, text: "-- Previous title" },
+    ]);
+  });
 });
