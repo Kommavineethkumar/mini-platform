@@ -300,7 +300,8 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
     const color = pal.peers[p.hue % 8]!;
     let first = true;
     for (const id of p.selection) {
-      const b = boundsOf(id);
+      // A teammate's stale selection must not outline the parts a frame hides from this view.
+      const b = moved.has(id) ? boundsOf(id) : layout.visible(id);
       if (!b || layout.hidden.has(id)) continue;
       outline(g, b, color, zoom, true);
       if (first) { tag(g, b.x - 4 / zoom, b.y - 4 / zoom, p.name, color, pal, zoom); first = false; }
