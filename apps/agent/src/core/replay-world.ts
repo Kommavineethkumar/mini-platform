@@ -177,12 +177,12 @@ function read(store: ReadOnlyStore, ref: string | undefined, cache?: WorldCache)
 }
 
 /** What a snapshot's write left behind: the full copy, else the inline one (kept only when it is whole). */
-async function afterText(store: ReadOnlyStore, f: FileSnapshot, cache?: WorldCache): Promise<string | undefined> {
+export async function afterText(store: ReadOnlyStore, f: FileSnapshot, cache?: WorldCache): Promise<string | undefined> {
   return (await read(store, f.afterRef, cache)) ?? f.afterContent;
 }
 
 /** What was there before a snapshot's write: the full copy, else a safe inline one. */
-async function beforeText(store: ReadOnlyStore, f: FileSnapshot, cache?: WorldCache): Promise<string | undefined> {
+export async function beforeText(store: ReadOnlyStore, f: FileSnapshot, cache?: WorldCache): Promise<string | undefined> {
   const full = await read(store, f.contentRef, cache);
   if (full !== undefined) return full;
   return isUnsafeSnapshot(f) ? undefined : f.beforeContent;
