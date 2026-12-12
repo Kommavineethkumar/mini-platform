@@ -332,7 +332,7 @@ export function TypesetView({ article, prefs, page, gathered, onOpenPage, pageZo
   // A wheel or a trackpad swipe turns one view at a time (a pinch, with Ctrl, is the length switch's).
   const wheel = useRef({ sum: 0, until: 0 });
   const onWheel = (e: WheelEvent) => {
-    if (!geomRef.current || e.ctrlKey) return;
+    if (!geomRef.current || e.ctrlKey || (e.target as Element | null)?.closest?.(".hl-rail")) return;
     const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
     const w = wheel.current;
     const now = Date.now();

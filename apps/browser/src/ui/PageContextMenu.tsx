@@ -28,13 +28,17 @@ export function PageContextMenu({ menu, onClose }: { menu: PageMenu; onClose(): 
     onClose();
     return true;
   };
+  const current = () => isCurrentPageActionSource(menu.source);
   const run = (fn: () => unknown) => {
     if (!claim()) return;
     void Promise.resolve().then(() => {
-      if (!isCurrentPageActionSource(menu.source)) { quietToast(pageActionChanged); return; }
+      if (!current()) { quietToast(pageActionChanged); return; }
       return fn();
     }).catch(e => quietToast((e as Error).message));
   };
+  const copy = (text: string) => run(async () => {
+    if (!await copyText(text, current) && current()) quietToast("Browser couldn’t copy to the clipboard.");
+  });
   return <Popup label="Page actions" x={menu.x} y={menu.y} width={280} onClose={claim}>
     <MenuItem disabled={info?.canBack === false} onClick={() => run(() => control(tabId, "back"))}>Back</MenuItem>
     <MenuItem disabled={info?.canForward === false} onClick={() => run(() => control(tabId, "forward"))}>Forward</MenuItem>
@@ -45,19 +49,19 @@ export function PageContextMenu({ menu, onClose }: { menu: PageMenu; onClose(): 
       {/* parentId: the new tab remembers the page it was opened from (Kin), like a link that opens a new tab. */}
       <MenuItem onClick={() => run(() => openTab(hit.linkUrl!, { after: tabId, parentId: tabId, private: privateTab }))}>Open Link in New Tab</MenuItem>
       <MenuItem onClick={() => run(async () => { const id = await openTab(hit.linkUrl!, { after: tabId, parentId: tabId, activate: false, private: privateTab });
-        if (!isCurrentPageActionSource(menu.source)) {
+        if (!current()) {
           quietToast("The page or workspace changed. The link was not moved into a split pane.");
           return;
         }
         await splitTab(id);
       })}>Open Link in Split Pane</MenuItem>
-      <MenuItem onClick={() => run(() => copyText(hit.linkUrl!))}>Copy Link Address</MenuItem>
+      <MenuItem onClick={() => copy(hit.linkUrl!)}>Copy Link Address</MenuItem>
     </>}
     {hit.srcUrl && hit.mediaType === "image" && isWebUrl(hit.srcUrl) && <>
       <MenuItem onClick={() => run(() => openTab(hit.srcUrl!, { after: tabId, parentId: tabId, private: privateTab }))}>Open Image in New Tab</MenuItem>
-      <MenuItem onClick={() => run(() => copyText(hit.srcUrl!))}>Copy Image Address</MenuItem>
+      <MenuItem onClick={() => copy(hit.srcUrl!)}>Copy Image Address</MenuItem>
     </>}
-    {!!hit.selectionText && <MenuItem onClick={() => run(() => copyText(hit.selectionText!))}>Copy</MenuItem>}
+    {!!hit.selectionText && <MenuItem onClick={() => copy(hit.selectionText!)}>Copy</MenuItem>}
     {placeItems.length > 0 && <>
       <MenuSep />
       {placeItems.map((p) => <MenuItem key={p.action} onClick={() => run(async () => (await pagePlace()).press(tabId, p.action, { x: menu.pageX, y: menu.pageY }))}>{p.label}</MenuItem>)}

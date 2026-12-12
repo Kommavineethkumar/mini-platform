@@ -312,3 +312,27 @@ it("sends one channel create for rapid submit clicks and lets a refused create b
     expect(fake.created).toEqual([{ kind: "channel", title: "planning", scope: { kind: "workspace", id: "ws1" }, members: [] }]);
   } finally { createSpy.mockRestore(); }
 });
+
+it("does not leave a channel from a cancelled confirmation or submit leave twice", async () => {
+  seedTeam();
+  const members = vi.fn(async (_change?: { remove?: string[] }) => fake.convs[0]);
+  const open = sdk.mini.messages.open;
+  const spy = vi.spyOn(sdk.mini.messages, "open").mockImplementation(id => ({ ...open(id), members }));
+  const find = (scope: ParentNode, label: string) => need([...scope.querySelectorAll("button")].find(b => b.textContent?.trim() === label));
+  try {
+    await mount(TEAM);
+    await click(rows()[0]);
+    await click(btn("Members"));
+    const sheet = need(host.querySelector('[role="dialog"][aria-label="Members"]'));
+    const confirm = async () => {
+      await click(find(sheet, "Leave"));
+      return need(host.querySelector('[role="dialog"][aria-label="Leave this channel?"]'));
+    };
+    let dialog = await confirm();
+    await act(async () => { find(dialog, "Cancel").click(); find(dialog, "Leave").click(); });
+    expect(members).not.toHaveBeenCalled();
+    dialog = await confirm();
+    await act(async () => { find(dialog, "Leave").click(); find(dialog, "Leave").click(); });
+    expect(members).toHaveBeenCalledExactlyOnceWith({ remove: [ME] });
+  } finally { spy.mockRestore(); }
+});

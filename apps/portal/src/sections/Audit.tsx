@@ -17,18 +17,18 @@ function targetText(r: AuditRow): string {
 
 export function Audit() {
   const s = useSession();
-  return <ScopedAudit key={JSON.stringify([s.account, s.org.id])} session={s} />;
+  // Device and other detail links can change the filters while the log is already open.
+  const linked = s.nav?.section === "audit" ? s.nav.params : {};
+  return <ScopedAudit key={JSON.stringify([s.account, s.org.id, linked.action, linked.target, linked.range])} session={s} linked={linked} />;
 }
 
-function ScopedAudit({ session: s }: { session: ReturnType<typeof useSession> }) {
+function ScopedAudit({ session: s, linked }: { session: ReturnType<typeof useSession>; linked: Record<string, string> }) {
   const org = bare(s.org.id);
   const active = useRef(false);
   useLayoutEffect(() => {
     active.current = true;
     return () => { active.current = false; };
   }, []);
-  // Another page can open the log on one thing (PTL-38: a device's decision): action, target and range come from the location.
-  const linked: Record<string, string> = s.nav?.section === "audit" ? s.nav.params : {};
   const [actor, setActor] = useState("");
   const [action, setAction] = useState(() => linked.action ?? "");
   const [range, setRange] = useState(() => RANGES.find((r) => r.value === linked.range)?.value ?? "24h");

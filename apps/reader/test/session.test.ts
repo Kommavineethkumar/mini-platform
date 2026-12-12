@@ -507,7 +507,7 @@ describe("ReaderSession: what the Properties sheet reads", () => {
 
   it("properties() reads the info dictionary", async () => {
     const s = await openDoc(propsDoc({ getMetadata: async () => ({ info: { Title: "  On\u0000Reading ", Author: "Ann", PDFFormatVersion: "1.7", CreationDate: "D:2024" } }) }));
-    expect(await s.properties()).toEqual({ title: "On Reading", author: "Ann", subject: "", keywords: "", creator: "", producer: "", created: new Date(Date.UTC(2024, 0, 1)), modified: null, pdfVersion: "1.7" });
+    expect(await s.properties()).toEqual({ title: "On Reading", author: "Ann", subject: "", keywords: "", creator: "", producer: "", created: new Date(Date.UTC(2024, 0, 1)), modified: null, pdfVersion: "1.7", createdCalendar: "2024" });
   });
 
   it("properties() is all-empty when the metadata cannot be read", async () => {

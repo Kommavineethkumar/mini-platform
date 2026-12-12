@@ -127,6 +127,12 @@ export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDel
     try { const saved = await api.save(r); mini.ui.toast(recipe ? "Recipe saved" : "Recipe created"); onSaved(saved); } catch (e) { setError(explain(e)); } finally { end(); }
   };
 
+  const addInput = () => setInputs(current => {
+    if (current.length >= 8) return current;
+    let next = current.length + 1;
+    while (current.some(input => input.name === `input${next}`)) next++;
+    return [...current, { name: `input${next}`, label: "", type: "text" }];
+  });
   const setInput = (i: number, patch: Partial<RecipeInput & { optionsText?: string }>) => setInputs((c) => c.map((x, j) => (j === i ? { ...x, ...patch } : x)));
   const setStep = (i: number, patch: Partial<StepDraft>) => setSteps((c) => c.map((x, j) => (j === i ? { ...x, ...patch } : x)));
   const stepActions = picked.filter((p) => !p.endsWith(".*") && p !== BOT_TRIGGER);
@@ -157,7 +163,7 @@ export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDel
           </div>
         </div>
         <div class="rc-group">
-          <div style={{ display: "flex", alignItems: "center" }}><span class="cap" style={{ flex: 1 }}>Inputs</span><Button size="sm" icon="plus" onClick={() => setInputs((c) => [...c, { name: `input${c.length + 1}`, label: "", type: "text" }])} disabled={inputs.length >= 8}>Add input</Button></div>
+          <div style={{ display: "flex", alignItems: "center" }}><span class="cap" style={{ flex: 1 }}>Inputs</span><Button size="sm" icon="plus" onClick={addInput} disabled={inputs.length >= 8}>Add input</Button></div>
           {inputs.length === 0 && <div class="rc-sub">No inputs: it runs as is.</div>}
           {inputs.map((i, n) => (
             <div key={n} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>

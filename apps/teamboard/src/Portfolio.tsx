@@ -26,11 +26,16 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
   const readGeneration = useRef(0);
   const current = useRef({ api, id });
   current.current = { api, id };
+  const [goalFor, setGoalFor] = useState<string>();
   const selectPortfolio = (next: string) => {
+    if (current.current.id === next) return;
     current.current = { api, id: next };
+    setGoalFor(undefined);
     setId(next);
   };
-  const [goalFor, setGoalFor] = useState<string>();
+  const openGoal = () => {
+    if (current.current.api === api && current.current.id === id) setGoalFor(id);
+  };
   const [selected, setSelected] = useState<string | null>(null);
 
   const load = useCallback(async (portfolio: string) => {
@@ -91,7 +96,7 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
             </select>
           ) : <h1 class="pf-title">{data?.portfolio.name ?? <Skeleton width={160} height={16} />}</h1>}
           <span class="tb-head-sub muted">{data ? (lead ? reviewLine(data) : "Shared commitments only") : ""}</span>
-          {lead && data?.portfolio.id === id && <Button onClick={() => setGoalFor(id)}>Propose goal change</Button>}
+          {lead && data?.portfolio.id === id && <Button onClick={openGoal}>Propose goal change</Button>}
           {lead && data?.portfolio.id === id && <>
             {needsRefresh && <Button disabled={busy} onClick={() => void load(id)}>Refresh portfolio</Button>}
             <Button kind="primary" icon="check" disabled={busy || needsRefresh || !data.reviewVersion} onClick={markReviewed}>Mark reviewed</Button>

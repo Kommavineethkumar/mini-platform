@@ -211,6 +211,16 @@ export function SaveTemplateDialog({ api, board, onClose }: { api: BoardApi; boa
   const [saving, setSaving] = useState(false);
   const changeName = (name: string) => { if (!writing.current) { latest.current.name = name; setName(name); } };
   const changeDescription = (description: string) => { if (!writing.current) { latest.current.description = description; setDescription(description); } };
+  const composing = useRef(new Set<"name" | "description">());
+  const [isComposing, setComposing] = useState(false);
+  const beginComposition = (field: "name" | "description") => {
+    composing.current.add(field); setComposing(true);
+  };
+  const finishComposition = (field: "name" | "description", value: string) => {
+    if (field === "name") changeName(value);
+    else changeDescription(value);
+    composing.current.delete(field); setComposing(composing.current.size > 0);
+  };
   const retired = useRef(false);
   useLayoutEffect(() => () => { retired.current = true; }, []);
   const leave = () => {
@@ -223,7 +233,7 @@ export function SaveTemplateDialog({ api, board, onClose }: { api: BoardApi; boa
   const save = async () => {
     const name = latest.current.name.trim();
     const description = latest.current.description.trim();
-    if (!name || writing.current || retired.current) return;
+    if (!name || writing.current || retired.current || composing.current.size > 0) return;
     writing.current = true;
     setSaving(true); setError(null);
     try {
@@ -238,10 +248,11 @@ export function SaveTemplateDialog({ api, board, onClose }: { api: BoardApi; boa
   };
   return (
     <Dialog title="Save as an organisation template" sub="Everyone who sets up a board can start from it. It copies this board's columns, fields and card fields as they are saved now." width={440} onClose={close}
-      footer={<><Button onClick={close} disabled={saving}>Cancel</Button><Button kind="primary" onClick={() => void save()} disabled={!name.trim() || saving}>{saving ? "Saving…" : "Save template"}</Button></>}>
+      footer={<><Button onClick={close} disabled={saving}>Cancel</Button><Button kind="primary" onClick={() => void save()} disabled={!name.trim() || saving || isComposing}>{saving ? "Saving…" : "Save template"}</Button></>}>
       <div>
         <label class="lbl" for="tpl-name">Name</label>
-        <input id="tpl-name" class="inp" value={name} maxLength={60} ref={focusOnMount} placeholder="e.g. Design requests" readOnly={saving} onInput={(e) => changeName(e.currentTarget.value)} onKeyDown={(e) => {
+        <input id="tpl-name" class="inp" value={name} maxLength={60} ref={focusOnMount} placeholder="e.g. Design requests" readOnly={saving} onInput={(e) => changeName(e.currentTarget.value)}
+          onCompositionStart={() => beginComposition("name")} onCompositionEnd={(e) => finishComposition("name", e.currentTarget.value)} onKeyDown={(e) => {
           if (e.defaultPrevented || e.key !== "Enter" || e.isComposing || e.keyCode === 229) return;
           e.preventDefault();
           if (!e.repeat) void save();
@@ -249,7 +260,8 @@ export function SaveTemplateDialog({ api, board, onClose }: { api: BoardApi; boa
       </div>
       <div>
         <label class="lbl" for="tpl-desc">Description (optional)</label>
-        <input id="tpl-desc" class="inp" value={description} maxLength={200} placeholder="What it is for" readOnly={saving} onInput={(e) => changeDescription(e.currentTarget.value)} />
+        <input id="tpl-desc" class="inp" value={description} maxLength={200} placeholder="What it is for" readOnly={saving} onInput={(e) => changeDescription(e.currentTarget.value)}
+          onCompositionStart={() => beginComposition("description")} onCompositionEnd={(e) => finishComposition("description", e.currentTarget.value)} />
       </div>
       <ErrorNote error={error} />
     </Dialog>
