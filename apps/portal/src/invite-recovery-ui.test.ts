@@ -699,3 +699,29 @@ if (process.env.MINI_P113_PORTAL) it("resumes an interrupted invitation batch af
     await Promise.all([issuerFixture.close(), otherFixture.close()]);
   }
 }, 25000);
+
+it("creates an invitation only with the finished welcome message", async () => {
+  fx.request.mockImplementation(async (_account: string, method: string, route: string) =>
+    method === "POST" ? { invite: invite("first", "one@acme.test"), token: "fixture-only" } : fallback(route));
+  await act(() => render(el(), root));
+  await fill("one@acme.test");
+  const message = need(root.querySelector<HTMLTextAreaElement>("textarea"), "welcome message");
+  const create = need(button("Create invite"), "Create invite");
+  const before = fx.request.mock.calls.length;
+  await act(() => {
+    message.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    message.value = "youk";
+    message.dispatchEvent(new Event("input", { bubbles: true }));
+    create.click();
+  });
+  expect(fx.request.mock.calls).toHaveLength(before);
+  expect(fx.saved.size).toBe(0);
+  await act(() => {
+    message.value = "ようこそ";
+    message.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+    expect(posts()).toHaveLength(0);
+    create.click(); create.click();
+  });
+  await vi.waitFor(() => expect(posts()).toHaveLength(1));
+  expect(posts()[0]).toEqual([fx.account, "POST", path(), expect.objectContaining({ email: "one@acme.test", message: "ようこそ" })]);
+});
