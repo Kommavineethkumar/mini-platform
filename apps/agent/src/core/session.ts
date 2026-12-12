@@ -380,7 +380,15 @@ export class AgentSession {
     this.set({ running: true, waiting: !!this.slots, runId, error: undefined, uncertain: undefined, pauseRequested: false });
     const work = async () => {
       const release = this.slots ? await this.slots.acquire(runId, signal) : () => {};
-      if (!release) { this.controller = undefined; this.ctl = undefined; this.halt = false; this.set({ running: false, waiting: false }); return; }
+      // Stop may arrive after slot grant but before this continuation can claim the interrupted run.
+      if (!release || signal.aborted) {
+        release?.();
+        this.controller = undefined;
+        this.ctl = undefined;
+        this.halt = false;
+        this.set({ running: false, waiting: false, pauseRequested: false });
+        return;
+      }
       this.set({ waiting: false });
       let saved = false;
       try {

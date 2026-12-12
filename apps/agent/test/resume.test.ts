@@ -5,6 +5,7 @@ import { guardedHostFixture } from "../../../tools/e2e/guarded-host-fixture";
 import { readStepOutput } from "../src/core/output-spill";
 import { createGoal } from "../src/core/goal";
 import { admitTriggerIdempotency, checkTriggerIdempotency, claimTriggerIdempotency } from "../src/core/bot-engine";
+import { RunSlots } from "../src/core/control";
 import { AgentSession, runTurn } from "../src/core/loop";
 import { discardInterruptedRun, findInterruptedRuns, resumeRun } from "../src/core/resume";
 import { AgentStore, K, MemoryKv, runSummary } from "../src/core/store";
@@ -95,6 +96,23 @@ describe("resuming interrupted runs", () => {
     expect(p.requests).toHaveLength(2);
     expect(JSON.stringify(p.requests[1].messages)).toContain("Next question");
     expect(session.snapshot.running).toBe(false);
+  });
+
+  it("leaves the interrupted run untouched when Stop wins before its granted slot is used", async () => {
+    const { p, runId, before, store } = await interrupted("intent");
+    const saved = await store.getRun(runId);
+    const tools = vi.spyOn(p, "listTools");
+    const slots = new RunSlots(() => 1);
+    const session = new AgentSession(p, () => opts(), before.conversationId, undefined, slots);
+
+    const resuming = session.resumeInterrupted(runId);
+    session.stop();
+    await resuming;
+    expect(tools).not.toHaveBeenCalled();
+    expect(p.invocations).toEqual([]);
+    expect(await store.getRun(runId)).toEqual(saved);
+    expect(session.snapshot.running).toBe(false);
+    expect(slots.running).toBe(0);
   });
 
   it("runs an undispatched intent through the permission gate", async () => {
