@@ -21,12 +21,12 @@ async function wakeDuring(phase: "provider" | "marker" | "approval") {
     if (phase === "approval") sleep();
     return { status: "allowed", execution: "not_run" };
   };
-  const task: WorkTask = {
+  const task = {
     id: "task", title: "Update", notes: "", assignee: "bot:me/lead", assignedBy: "user:me", trust: "owner",
     workspaceId: "ws", projectId: null, column: "doing", depth: 0,
     work: { state: "claimed", host: "one", claimedAt: 1, wait: null, error: null },
     bot: { address: "bot:me/lead", name: "Lead", acceptsFrom: "owner", workspaceId: "ws" },
-  };
+  } satisfies WorkTask;
   const bot: Conversation = { id: "lead", bot: true, title: "Lead", createdAt: 1, updatedAt: 1, items: [], history: [] };
   const chat = workChat(bot, task.id, clock);
   await new AgentStore(p.store).saveConversation(chat);
@@ -44,7 +44,7 @@ async function wakeDuring(phase: "provider" | "marker" | "approval") {
     owner: "me", kv: p.store, bot: async () => bot, now: () => clock,
     portal: {
       task: async () => task, queue: async () => [task], column: async () => {}, renew: async () => {},
-      move: async (_, m) => { moves.push(m.to); return { ...task, work: { ...task.work!, state: m.to } }; },
+      move: async (_, m) => { moves.push(m.to); return { ...task, work: { ...task.work, state: m.to } }; },
     },
     run: async (_, prompt, trigger, signal) => {
       const { run, text } = await runTurn(p, {
@@ -87,7 +87,9 @@ it("cannot reuse an old trigger or resume a task checkpoint under a new claim fo
     const { run } = await runTurn(p, { text: "Current", options: opts({ work: task }) });
     expect(run.status).toBe("done");
     // A pre-upgrade checkpoint lacks a lease ID and cannot rejoin the task's renewal loop.
-    delete run.resume!.options!.work!.leaseId;
+    const work = run.resume?.options?.work;
+    if (!work) throw new Error("Expected a work checkpoint before removing its lease ID");
+    delete work.leaseId;
     await p.store.set(K.run(run.id), { ...run, status: "interrupted" });
     await expect(resumeRun(p, run.id)).rejects.toThrow("Return to the task");
     expect(p.requests).toHaveLength(1);

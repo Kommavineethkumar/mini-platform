@@ -4,13 +4,13 @@ import { AgentStore, K, MemoryKv, runSummary } from "../src/core/store";
 import type { Conversation, ConversationSummary, Run } from "../src/core/types";
 
 const tokens = { inputTokens: 1, outputTokens: 1 };
-const waiting: Run = {
+const waiting = {
   id: "approval", conversationId: "old", title: "Old chat", prompt: "Work", status: "waiting",
   startedAt: 1, mode: "ask", research: false, maxSteps: 10, origin: "ui",
   steps: [], grantsUsed: [], sources: [], tokens, segments: [],
   resume: { runId: "approval", conversationId: "old", ownerId: "original", generation: 1,
     heartbeatAt: 1000, historyLength: 0, stepIndex: 0, segmentIndex: 0, tokens },
-};
+} satisfies Run;
 const old: Conversation = {
   id: waiting.conversationId, title: waiting.title, createdAt: 1, updatedAt: 2,
   items: [{ kind: "run", id: "answer", runId: waiting.id, at: 2 }], history: [],
@@ -18,7 +18,7 @@ const old: Conversation = {
   executionOwner: { runId: waiting.id, ownerId: "original", generation: 1 },
 };
 const fresh: Conversation = { id: "latest", title: "Latest", createdAt: 502, updatedAt: 502, items: [], history: [] };
-const timeout = waiting.resume!.heartbeatAt + OWNER_TIMEOUT_MS;
+const timeout = waiting.resume.heartbeatAt + OWNER_TIMEOUT_MS;
 
 // Seed both recent lists just before rollover, as an older installation would have stored them.
 async function atCapacity(legacyDroppedChat = false) {

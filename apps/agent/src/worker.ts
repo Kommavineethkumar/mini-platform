@@ -1810,11 +1810,14 @@ async function botWork(input: BotWorkInput, ctx: WorkerCtx): Promise<Record<stri
   const reviewed = input?.reviewed;
   const hasReview = typeof reviewed?.run === "string" && !!reviewed.run.trim()
     && typeof reviewed.hash === "string" && /^[a-f0-9]{64}$/.test(reviewed.hash);
-  if ((op === "post" && (typeof input?.text !== "string" || !hasReview))
-    || (op === "decline" && reviewed !== undefined && !hasReview)) {
+  if (op === "post") {
+    if (typeof input?.text !== "string" || !hasReview) throw invalid("Read the current held report and provide its reviewed identity.");
+    return { taskId, ...await postHeld(h, taskId, host, input.text, reviewed) };
+  }
+  if (op === "decline" && reviewed !== undefined && !hasReview) {
     throw invalid("Read the current held report and provide its reviewed identity.");
   }
-  const out = op === "run" ? await runTask(h, taskId, host) : op === "start" ? await startWaiting(h, taskId, `v2:worker:${globalThis.crypto.randomUUID()}`) : op === "post" ? await postHeld(h, taskId, host, input.text!, reviewed) : await declineWaiting(h, taskId, host, reviewed);
+  const out = op === "run" ? await runTask(h, taskId, host) : op === "start" ? await startWaiting(h, taskId, `v2:worker:${globalThis.crypto.randomUUID()}`) : await declineWaiting(h, taskId, host, reviewed);
   return { taskId, ...out };
 }
 
