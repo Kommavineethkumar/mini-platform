@@ -64,6 +64,28 @@ describe("Omnibox typing", () => {
     expect(input().value).toBe("@tabs missing");
   });
 
+  it("dismisses a no-matches status before Escape leaves the editable tab search", async () => {
+    const go = vi.fn();
+    await show("https://example.com", go);
+    await act(() => input().focus());
+    await type("@tabs missing");
+    await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+    const status = () => root.querySelector('[role="status"]')?.textContent;
+    expect(status()).toBe("No matching tabs");
+
+    const escape = (repeat = false) => input().dispatchEvent(new KeyboardEvent("keydown", {
+      key: "Escape", bubbles: true, cancelable: true, repeat,
+    }));
+    await act(() => { escape(); escape(true); });
+    expect(status()).toBeUndefined();
+    expect(document.activeElement).toBe(input());
+    expect(input().value).toBe("@tabs missing");
+    expect(go).not.toHaveBeenCalled();
+
+    await act(() => { escape(); });
+    expect(document.activeElement).not.toBe(input());
+  });
+
   it.each(["Enter", "ArrowDown", "ArrowUp", "click"])("offers recent visits on focus while preserving the URL for %s", async action => {
     const onGo = vi.fn();
     const current = "https://github.com/org/repo49";
