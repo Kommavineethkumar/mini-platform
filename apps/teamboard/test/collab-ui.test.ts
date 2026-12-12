@@ -1426,7 +1426,7 @@ it.skipIf(!assignedPlanFixture)("reviews an Agent plan on a real Portal only in 
 }, 25000);
 
 it("opens only the newest chosen task while an older Agent assignment check is pending", async () => {
-  tasks[1] = { ...tasks[1]!, assignee: "user:u1", assigneeLabel: "Priya Raman" };
+  tasks[1] = { ...must(tasks[1]), assignee: "user:u1", assigneeLabel: "Priya Raman" };
   const request = must(sdk.mini.portal.request.getMockImplementation());
   let finish!: () => void;
   const gate = new Promise<void>(resolve => { finish = resolve; });
