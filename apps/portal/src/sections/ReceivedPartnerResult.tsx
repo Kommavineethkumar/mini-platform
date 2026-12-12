@@ -45,7 +45,8 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
   const [dismissibleChange, setDismissibleChange] = useState<string>();
   const retryOriginal = useRef<() => void>();
   const retryRevision = useRef<() => void>();
-  const sameWorkspace = () => !!workspace && mini.context?.workspace === workspace;
+  const inOpeningWorkspace = () => mini.context?.workspace === workspace;
+  const sameWorkspace = () => !!workspace && inOpeningWorkspace();
   useLayoutEffect(() => {
     let active = true;
     const reader = <T,>(read: () => Promise<T>, show: (state: T | "loading" | "unavailable") => void) => {
@@ -92,11 +93,19 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
     return a?.revision === agreement.revision && a.digest === agreement.digest;
   }
   async function checkRevision(epoch: number, mayBeLegacy: boolean) {
-    const reply = await api.receivedPartnerResultVersions(account, org, conversationId, messageId).catch(() => null);
-    if (epoch !== version.current) return;
+    let reply: Awaited<ReturnType<typeof api.receivedPartnerResultVersions>>;
+    try {
+      reply = await api.receivedPartnerResultVersions(account, org, conversationId, messageId);
+    } catch (error) {
+      if (epoch !== version.current || !inOpeningWorkspace()) return;
+      const failure = toPortalError(error);
+      if (mayBeLegacy && failure.status === 404 && failure.message === "No such endpoint.") setResult({ state: "unavailable" });
+      else setProblem("Portal could not verify the current revised result. Check the attached result again.");
+      return;
+    }
+    if (epoch !== version.current || !inOpeningWorkspace()) return;
     if (!reply) {
-      if (mayBeLegacy) setResult({ state: "unavailable" });
-      else setProblem("Portal could not verify the current revised result.");
+      setProblem("Portal could not verify the current revised result. Check the attached result again.");
       return;
     }
     if (reply.messageId !== messageId || ![1, 2].includes(reply.protocolVersion)) {
@@ -125,7 +134,7 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
     setRevised(r);
   }
   async function check(reviewed: number) {
-    if (reviewed !== version.current) return;
+    if (reviewed !== version.current || !inOpeningWorkspace()) return;
     const current = ++version.current;
     setBusy(true); setResult(undefined); setOpened(undefined); setProblem(""); setChangeNote(undefined);
     setRevised(undefined); setRevisedOpen(undefined); setOriginalFeedback(undefined);
@@ -135,7 +144,7 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
         return;
       }
       const reply = await api.receivedPartnerResult(account, org, conversationId, messageId);
-      if (current !== version.current) return;
+      if (current !== version.current || !inOpeningWorkspace()) return;
       const r = reply?.result;
       if (reply?.messageId !== messageId || !r || !["notAttached", "unavailable", "available"].includes(r.state) ||
           (r.state === "available" && (r.agreement?.revision !== agreement.revision || r.agreement.digest !== agreement.digest ||
@@ -154,7 +163,7 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
       }
       setResult(r);
     } catch (error) {
-      if (current !== version.current) return;
+      if (current !== version.current || !inOpeningWorkspace()) return;
       const e = toPortalError(error);
       setProblem(e.status === 403 || e.status === 404 || e.status === 405
         ? "Attached result details could not be shown." : "Portal could not check the attached result right now.");
@@ -163,12 +172,12 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
     }
   }
   async function open(expected: Extract<api.ReceivedPartnerResult, { state: "available" }>, reviewed: number) {
-    if (reviewed !== version.current) return;
+    if (reviewed !== version.current || !inOpeningWorkspace()) return;
     const current = ++version.current;
     setOpening(true); setOpened(undefined); setProblem(""); setChangeNote(undefined);
     try {
       const r = await api.openReceivedPartnerResult(account, org, conversationId, messageId, expected.resultDigest);
-      if (current !== version.current) return;
+      if (current !== version.current || !inOpeningWorkspace()) return;
       const a = r?.artifact;
       if (r?.messageId !== messageId || r.resultDigest !== expected.resultDigest ||
           r.agreement?.revision !== agreement.revision || r.agreement.digest !== agreement.digest ||
@@ -181,7 +190,7 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
       }
       setOpened(r);
     } catch (error) {
-      if (current !== version.current) return;
+      if (current !== version.current || !inOpeningWorkspace()) return;
       const e = toPortalError(error);
       if (e.status === 403 || e.status === 404 || e.status === 409) {
         setResult(undefined);
@@ -193,12 +202,12 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
   }
   async function openRevision(expected: api.PartnerResultVersion, reviewed: number) {
     const summary = expected.artifact;
-    if (reviewed !== version.current || opening || !summary || !expected.available || seenRevision.current !== expected.resultDigest) return;
+    if (reviewed !== version.current || !inOpeningWorkspace() || opening || !summary || !expected.available || seenRevision.current !== expected.resultDigest) return;
     const current = ++version.current;
     setOpening(true); setRevisedOpen(undefined); setProblem("");
     try {
       const r = await api.openReceivedPartnerResultRevision(account, org, conversationId, messageId, expected.resultDigest);
-      if (current !== version.current) return;
+      if (current !== version.current || !inOpeningWorkspace()) return;
       const a = r?.artifact;
       if (r?.messageId !== messageId || r.version !== 2 || r.resultDigest !== expected.resultDigest ||
           !matchesAgreement(r.agreement) || r.readOnly !== true || r.workStarted !== false ||
@@ -210,7 +219,7 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
       }
       setRevisedOpen(r);
     } catch (e) {
-      if (current !== version.current) return;
+      if (current !== version.current || !inOpeningWorkspace()) return;
       const failure = toPortalError(e);
       if ([403, 404, 409].includes(failure.status)) setRevised(undefined);
       setProblem("This revised artifact could not be opened. Check the attached result again.");
