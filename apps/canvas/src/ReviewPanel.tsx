@@ -32,7 +32,7 @@ export interface ReviewPanelProps {
   frameName(id: ShapeId): string;
   /** The threads whose marker is on the one selected shape. */
   threads: readonly ThreadView[];
-  comments: { room: FeedbackRoom | null; readOnly: boolean; full: boolean; status?: FeedbackRoom["status"] };
+  comments: { room: FeedbackRoom | null; readOnly: boolean; full: boolean; status?: FeedbackRoom["status"]; error?: string | null };
   me: Author;
   onOpenComments(frame: ShapeId): void;
   onClose(): void;
@@ -233,7 +233,13 @@ function PinnedComments(p: ReviewPanelProps & {
   const box = useRef<HTMLTextAreaElement>(null);
   const composing = useRef(false);
   useLayoutEffect(() => { composing.current = false; }, [p.drafts]);
-  const { room, status } = p.comments;
+  const { room, status, error } = p.comments;
+  if (error || status === "access-removed" || status === "closed") {
+    return <Section title="Comments here"><ErrorNote error={error ?? "Comments are no longer available here."} /></Section>;
+  }
+  if (status === "loading") {
+    return <Section title="Comments here"><p class="chat-note" role="status"><Spinner /> Loading comments…</p></Section>;
+  }
   const { frame } = p;
   const canWrite = !!room && !p.comments.readOnly && !p.comments.full && !!frame;
   const read = () => p.drafts.get(p.draftKey) ?? emptyComment;

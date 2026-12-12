@@ -71,6 +71,23 @@ it("does not call the inspected shape comment list empty while offline", async (
   expect(room.update).not.toHaveBeenCalled();
 });
 
+it("does not expose an old Inspect thread or composer while opening comments or after access is removed", async () => {
+  const thread: ThreadView = { id: "t:aaaaaaaaaaaa" as ThreadId,
+    value: newThread(F, ME, "Cached fixture comment", 1, R), replies: [], orphan: false };
+  const { el, room, props } = mount({ threads: [thread] });
+  for (const status of ["loading", "access-removed"] as const) {
+    await act(() => render(<ReviewPanel {...props} comments={{ ...props.comments, status }} />, el));
+    expect(el.textContent).toContain(status === "loading" ? "Loading comments" : "Comments are no longer available");
+    expect(el.textContent).not.toContain("Cached fixture comment");
+    expect(el.textContent).not.toContain("No comments pinned");
+    expect(el.querySelector('[aria-label="Comment on this rectangle"]')).toBeNull();
+  }
+  await act(() => render(<ReviewPanel {...props} comments={{ ...props.comments, status: "live" }} />, el));
+  expect(el.textContent).toContain("Cached fixture comment");
+  expect(el.querySelector('[aria-label="Comment on this rectangle"]')).not.toBeNull();
+  expect(room.update).not.toHaveBeenCalled();
+});
+
 const input = (el: HTMLElement, label: string) => {
   const found = el.querySelector<HTMLInputElement | HTMLTextAreaElement>(`input[aria-label="${label}"], textarea[aria-label="${label}"]`);
   if (!found) throw new Error(`no field ${label}`);
