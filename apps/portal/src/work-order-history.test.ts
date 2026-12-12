@@ -855,7 +855,11 @@ it("previews only the selected provider and drops an older preview response", as
   expect(preview()).toContain("Other report: No scoped evidence grants were cited.");
   expect(evidenceReads).toBe(1);
   expect(published).toBe(false);
-  await click("Cancel publication");
+  const control = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+  const cancel = control("Cancel publication"), oldPublish = control("Publish summary");
+  if (!cancel || !oldPublish) throw new Error("Missing publication review controls");
+  await act(async () => { cancel.click(); oldPublish.click(); });
+  expect(fx.request.mock.calls.every(([, method]) => method === "GET")).toBe(true);
   expect(preview()).not.toContain("At least one cited grant is unavailable.");
   expect(published).toBe(false);
   await click("Review publication");
