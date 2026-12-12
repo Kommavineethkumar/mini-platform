@@ -118,6 +118,38 @@ it("issues one ledger replay when actions are pressed before repaint", async () 
   expect(invoke).toHaveBeenLastCalledWith("agent.bot.replay.v1", { botId: bot.id, runId: "fixture-run", dryRun: true });
 });
 
+it("retires the old replay button during an explicit ledger refresh", async () => {
+  const fixture = (runId: string): actions.BotLedger => ({
+    entries: [{ runId, conversationId: bot.id, at: 1, source: "Fixture", status: "done", steps: 1,
+      tokens: { inputTokens: 2, outputTokens: 3 } }],
+    health: { consecutiveFailures: 0, totalRuns: 1, successRuns: 1, failedRuns: 0 },
+  });
+  let finish = (_ledger: actions.BotLedger) => {};
+  const held = new Promise<actions.BotLedger>((resolve) => { finish = resolve; });
+  const invoke = vi.fn().mockResolvedValue({ status: "ok", output: { status: "done" } });
+  const c = { mini: { invoke } } as unknown as Controller;
+  let reads = 0;
+  mocked.loadBotLedger.mockImplementation(async (controller) => {
+    if (controller !== c) return fixture("other");
+    switch (++reads) {
+      case 1: return fixture("old");
+      case 2: return held;
+      default: return fixture("current");
+    }
+  });
+  const root = mount(<RunLedger c={c} s={S} conv={bot} onLoad={() => {}} />);
+  await vi.waitFor(() => expect(root.querySelector('[data-run="old"]')).not.toBeNull());
+  const oldReplay = byText("Replay live");
+  if (!oldReplay) throw new Error("Missing old replay control");
+  await act(async () => { byText("Refresh")?.click(); oldReplay.click(); });
+  expect(invoke).not.toHaveBeenCalled();
+  expect(root.textContent).toContain("Loading the ledger");
+  await act(async () => { finish(fixture("current")); });
+  await vi.waitFor(() => expect(root.querySelector('[data-run="current"]')).not.toBeNull());
+  await click(byText("Replay live"));
+  expect(invoke).toHaveBeenCalledExactlyOnceWith("agent.bot.replay.v1", { botId: bot.id, runId: "current", dryRun: false });
+});
+
 it("does not load a replay payload after the original bot ledger closes", async () => {
   const makeLedger = (id: string): actions.BotLedger => ({
     entries: [{ runId: `run-${id}`, conversationId: id, at: Date.now(), source: "Fixture", status: "done", steps: 1,
