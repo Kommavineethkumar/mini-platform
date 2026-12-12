@@ -132,6 +132,7 @@ export function App() {
   };
   const historyRequest = useRef(0);
   const [revisions, setRevisions] = useState<RevisionView[] | null>(null);
+  const [historyError, setHistoryError] = useState<{ message: string; request: number; id: string; workspace?: string }>();
   const [revSel, paintRevSel] = useState(CURRENT_REVISION);
   const currentRevision = useRef(revSel);
   const setRevSel = (id: string) => { currentRevision.current = id; paintRevSel(id); };
@@ -1692,15 +1693,16 @@ export function App() {
     const ws = workspace.current;
     if (ws !== mini.context?.workspace || selRef.current.kind !== "note" || selRef.current.id !== id) return;
     const request = ++historyRequest.current;
+    setHistoryError(undefined);
     const currentRequest = () => request === historyRequest.current && ws === workspace.current &&
       ws === mini.context?.workspace && selRef.current.kind === "note" && selRef.current.id === id;
     try {
       const list = await api.revisions(id);
       if (currentRequest()) setRevisions(list);
-    } catch (e) { if (currentRequest()) { setRevisions((c) => c ?? []); setError(explain(e)); } }
+    } catch (e) { if (currentRequest()) setHistoryError({ message: explain(e), request, id, workspace: ws }); }
   }, []);
   useEffect(() => {
-    setHistoryOpen(false); setRevisions(null); setRevSel(CURRENT_REVISION);
+    setHistoryOpen(false); setRevisions(null); setHistoryError(undefined); setRevSel(CURRENT_REVISION);
     return () => { historyRequest.current++; };
   }, [selId, sel.kind]);
   // a save while the panel is open may have set a version aside: show it
@@ -2035,7 +2037,13 @@ export function App() {
               )}
               {historyOpen && (
                 <div class="history" id="note-history" aria-label="Note history" data-mini-region="editor/history" data-mini-region-label="Note history">
-                  {revisions === null ? <div class="history-load"><Spinner /> Loading earlier versions…</div>
+                  {historyError ? <EmptyPanel size="compact" kind="error" title="Could not read earlier versions" body={historyError.message}
+                    action={{ label: "Retry history", icon: "refresh", onClick: () => {
+                      const { request, id, workspace: ws } = historyError;
+                      if (historyView.current.open && request === historyRequest.current && ws === workspace.current &&
+                          ws === mini.context?.workspace) void loadRevisions(id);
+                    } }} />
+                    : revisions === null ? <div class="history-load"><Spinner /> Loading earlier versions…</div>
                     : revisions.length === 0 ? <EmptyPanel size="compact" icon="history" title="No earlier versions yet." body="Notes keeps one each time you come back and change this note, up to 10." />
                     : <RewindScrubber items={timeline} value={revSel} onChange={setRevSel} onRestore={(id) => void restoreRevision(id)} label="Note versions" restoreLabel={restoring ? "Restoring…" : "Restore"} />}
                 </div>

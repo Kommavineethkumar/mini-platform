@@ -35,6 +35,32 @@ const tick = async (n = 4) => { for (let i = 0; i < n; i++) await act(async () =
 const button = (re: RegExp) => [...host.querySelectorAll("button")].find((b) => re.test(b.textContent ?? "") || re.test(b.getAttribute("aria-label") ?? "")) as HTMLButtonElement | undefined;
 
 describe("Notes history", () => {
+  it("reports unreadable history instead of no earlier versions and retries only the selected note", async () => {
+    apiMocks.list.mockResolvedValue([NOTE]);
+    apiMocks.revisions.mockClear().mockRejectedValue(new Error("Temporary history read failure"));
+    apiMocks.restoreRevision.mockClear();
+    try {
+      await act(() => render(<App />, host));
+      await tick();
+      await act(() => button(/^History$/)?.click());
+      await tick();
+      const panel = host.querySelector('[aria-label="Note history"]');
+      await vi.waitFor(() => expect(panel?.textContent).toContain("Temporary history read failure"));
+      expect(panel?.textContent).not.toContain("No earlier versions yet.");
+      const reads = apiMocks.revisions.mock.calls.length;
+      const retry = button(/^Retry history$/);
+      expect(retry).toBeDefined();
+      apiMocks.revisions.mockResolvedValue(REVS);
+      await act(() => { retry?.click(); retry?.click(); });
+      await vi.waitFor(() => expect(panel?.querySelector(".mk-rewind")).not.toBeNull());
+      expect(apiMocks.revisions.mock.calls.slice(reads)).toEqual([[NOTE.id]]);
+      expect(apiMocks.restoreRevision).not.toHaveBeenCalled();
+      expect(host.querySelector<HTMLTextAreaElement>("textarea[aria-label='Note text']")?.value).toBe(NOTE.text);
+    } finally {
+      apiMocks.revisions.mockResolvedValue([]);
+    }
+  });
+
   it("toggles a RewindScrubber, previews an earlier version read-only, and restores it", async () => {
     apiMocks.list.mockResolvedValue([NOTE]);
     apiMocks.revisions.mockResolvedValue(REVS);
