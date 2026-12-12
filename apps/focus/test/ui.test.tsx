@@ -308,6 +308,30 @@ it("keeps a chosen preset when the list order changes", async () => {
   expect(host.querySelector(".cta")?.textContent).toContain("Start 70m focus");
 });
 
+it("does not display a superseded completion while the current Focus timer is rechecked", async () => {
+  mocks.status = { status: "active", remainingSeconds: 60, progress: 0, todayCount: 0,
+    session: { title: "Current block", status: "active" } };
+  await mount();
+  const before = statusCalls();
+  let finishOld = (_s: Record<string, unknown>) => {};
+  let finishCurrent = (_s: Record<string, unknown>) => {};
+  mocks.delayed = new Promise(resolve => { finishOld = resolve; });
+  await emit("storage.changed", changed("focus.session"));
+  expect(statusCalls()).toBe(before + 1);
+  mocks.delayed = new Promise(resolve => { finishCurrent = resolve; });
+  await emit("storage.changed", changed("focus.session"));
+  const completed = (summary: string) => ({
+    status: "idle", remainingSeconds: 0, progress: 1, todayCount: 1,
+    session: { status: "completed" }, lastDigest: { summary },
+  });
+  await act(async () => { finishOld(completed("Superseded completion")); });
+  await vi.waitFor(() => expect(statusCalls()).toBe(before + 2));
+  expect(host.textContent).not.toContain("Superseded completion");
+  expect(host.querySelector(".setup")).toBeNull();
+  await act(async () => { finishCurrent(completed("Confirmed completion")); });
+  await vi.waitFor(() => expect(host.querySelector(".done")?.textContent).toContain("Confirmed completion"));
+});
+
 it("does not announce an old workspace's delayed completion", async () => {
   mocks.status = { status:"active", remainingSeconds:60, progress:0, todayCount:0,
     session:{ title:"Original block", status:"active" } };

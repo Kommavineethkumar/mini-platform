@@ -146,11 +146,10 @@ export function App() {
       if (workspace.current !== mini.context?.workspace) throw new Error(WORKSPACE_CHANGED);
       const at = workspace.current;
       const s = await mini.call<Status>("focus.session.status.v1", {});
-      if (!alive.current || version !== generation.current || at !== workspace.current || at !== mini.context?.workspace) return;
-      if (review === statusRevision.current) {
-        confirmedStatus.current = s;
-        setCheckingStatus(false);
-      }
+      if (!alive.current || version !== generation.current || review !== statusRevision.current ||
+          at !== workspace.current || at !== mini.context?.workspace) return;
+      confirmedStatus.current = s;
+      setCheckingStatus(false);
       const received = Date.now();
       setDeadline(s.status === "active" && s.remainingSeconds > 0 ? received + s.remainingSeconds * 1000 : undefined);
       setSyncedAt(received);
@@ -162,7 +161,7 @@ export function App() {
         }
         return s;
       });
-    } catch (e) { if (alive.current && version === generation.current) setError(errorText(e)); }
+    } catch (e) { if (alive.current && version === generation.current && review === statusRevision.current) setError(errorText(e)); }
   }
   async function loadPresets() {
     const version = generation.current, at = workspace.current;
