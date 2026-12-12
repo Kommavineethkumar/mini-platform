@@ -183,10 +183,13 @@ describe("following a presenter", () => {
     await click("Follow");
     // The presenter moves to a frame this board does not have yet.
     await shows(asha, { slide: F3, index: 2 });
-    expect(said()).toBe("Slide 1 of 2: Intro");
+    expect(title()).toBe("Following Asha | Intro");
+    expect(view()?.querySelector(".canvas-present-empty")?.textContent).toBe("Waiting for the frame Asha is showing to arrive on this board.");
+    expect(said()).toBe("Waiting for the frame Asha is showing to arrive on this board. Still showing Intro.");
     await act(async () => { await asha.batch([{ op: "set", id: F3, value: frame("e", 2000, "Next steps"), ifSeq: 0 }]); });
     await cross();
     expect(said()).toBe("Slide 3 of 3: Next steps");
+    expect(view()?.querySelector(".canvas-present-empty")).toBeNull();
     // Deleted under the follower: they stay on the board, on nothing, until the presenter moves somewhere that is here.
     await act(async () => { await asha.batch([{ op: "del", id: F3 }]); });
     await cross();
