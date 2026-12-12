@@ -104,6 +104,25 @@ it("sends only one Catalog decision when Approve and Reject are pressed before r
   } finally { release({}); }
 });
 
+it("retires Catalog approvals immediately after the listing sheet closes", async () => {
+  const { ReviewSheet } = await import("./sections/Catalog");
+  const l = listing({ status: "pending", versionBlockedAt: null });
+  const close = vi.fn(), decided = vi.fn();
+  const show = () => act(async () => { render(h(ReviewSheet, { listing: l, onClose: close, onDecided: decided }), root); });
+  const approve = () => [...root.querySelectorAll("button")].find(b => b.textContent?.startsWith("Approve for "))!;
+  await show();
+  const x = root.querySelector<HTMLButtonElement>('button[aria-label="Close"]')!;
+  const stale = approve();
+  await act(() => { x.click(); stale.click(); x.click(); });
+  expect(world.calls).toEqual([]);
+  expect(close).toHaveBeenCalledOnce();
+  await act(() => render(null, root));
+  await show();
+  await click(approve());
+  expect(world.calls).toEqual(["decide lst_1 approve"]);
+  expect(decided).toHaveBeenCalledOnce();
+});
+
 it("does not apply an old Unblock confirmation after the listing sheet is replaced", async () => {
   let release!: (approved: boolean) => void;
   world.holdReview = new Promise(resolve => { release = resolve; });

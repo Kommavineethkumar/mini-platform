@@ -94,10 +94,17 @@ function Listings({ onOpen }: { onOpen: (l: Listing) => void }) {
 function useCatalogMutation(account: string, refresh: () => unknown) {
   const [busy, setBusy] = useState(false);
   const inFlight = useRef<AbortController>();
-  useLayoutEffect(() => () => { inFlight.current?.abort(); }, []);
+  const retired = useRef(false);
+  const retire = () => {
+    if (retired.current) return false;
+    retired.current = true;
+    inFlight.current?.abort();
+    return true;
+  };
+  useLayoutEffect(() => { retired.current = false; return () => { retire(); }; }, []);
   const mutate = async (done: string | undefined, apply: () => Promise<unknown>, review?: Parameters<typeof confirmDialog>[0],
     after?: () => void, onError?: (error: PortalError) => void) => {
-    if (inFlight.current || api.getAccount() !== account) return;
+    if (retired.current || inFlight.current || api.getAccount() !== account) return;
     const scope = new AbortController();
     inFlight.current = scope;
     setBusy(true);
@@ -123,7 +130,7 @@ function useCatalogMutation(account: string, refresh: () => unknown) {
       if (!scope.signal.aborted) setBusy(false);
     }
   };
-  return { busy, mutate, editingLocked: () => !!inFlight.current };
+  return { busy, mutate, retire, editingLocked: () => !!inFlight.current };
 }
 
 type ReviewSheetProps = { listing: Listing; onClose: () => void; onDecided: () => unknown };
@@ -140,7 +147,7 @@ function ScopedReviewSheet({ listing, onClose, onDecided, account }: ReviewSheet
   const s = useSession();
   const [availability, setAvailability] = useState<"available" | "required">(listing.availability);
   const [note, setNote] = useState("");
-  const { busy, mutate } = useCatalogMutation(account, onDecided);
+  const { busy, mutate, retire } = useCatalogMutation(account, onDecided);
   const pending = listing.status === "pending";
   const name = listing.name ?? listing.packageId;
   const canRequire = listing.scopeKind === "org" || listing.scopeKind === "workspace";
@@ -166,7 +173,7 @@ function ScopedReviewSheet({ listing, onClose, onDecided, account }: ReviewSheet
   };
 
   return (
-    <Sheet title={pending ? "Review request" : "Listing"} sub={`Catalog › ${name}`} width={460} onClose={onClose}
+    <Sheet title={pending ? "Review request" : "Listing"} sub={`Catalog › ${name}`} width={460} onClose={() => { if (retire()) onClose(); }}
       footer={pending ? <><Button kind="danger" disabled={busy} onClick={() => decide("block")}>Block</Button><Button disabled={busy} onClick={() => decide("reject")}>Reject</Button><Button kind="primary" disabled={busy} onClick={() => decide("approve")}>Approve for {scopeName.replace(/^.* · /, "")}</Button></>
         : listing.status === "approved" ? <Button kind="danger" disabled={busy} onClick={() => decide("block")}>Block</Button> : undefined}>
       {listing.versionBlockedAt ? <Note icon="lock" tone="err">
