@@ -103,3 +103,46 @@ it("cannot checkpoint a previous workspace's preview after switching workspaces"
     root.remove();
   }
 });
+
+it.each(["loaded", "pending"])("retires a %s Rewind sheet when switching workspaces", async (state) => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const old = { id: "old", path: "first.txt", label: "Previous workspace checkpoint", size: 1, createdAt: 0 };
+  const next = { ...old, id: "next", label: "Current workspace checkpoint" };
+  let finish = () => {};
+  const deferred = new Promise<{ checkpoints: Array<typeof old> }>(resolve => {
+    finish = () => resolve({ checkpoints: [old] });
+  });
+  api.checkpoints.mockReset().mockImplementation(() => lifecycle.context.workspace === "fixture"
+    ? state === "pending" ? deferred : Promise.resolve({ checkpoints: [old] })
+    : Promise.resolve({ checkpoints: [next] }));
+  const open = async () => {
+    const button = await vi.waitFor(() => {
+      const found = root.querySelector<HTMLButtonElement>('[aria-label="Open checkpoints"]');
+      if (!found) throw new Error("missing Checkpoints action");
+      return found;
+    });
+    await act(() => button.click());
+  };
+  try {
+    await act(() => render(<App />, root));
+    await open();
+    await vi.waitFor(() => expect(root.textContent).toContain(state === "pending" ? "Reading checkpoints" : old.label));
+    await act(async () => {
+      lifecycle.context.workspace = "second-fixture";
+      for (const callback of lifecycle.listeners) callback();
+      finish();
+      await deferred;
+    });
+    expect(root.textContent).not.toContain("Checkpoints / Rewind");
+    expect(root.textContent).not.toContain(old.label);
+    expect(root.textContent).not.toContain("Reading checkpoints");
+    await open();
+    await vi.waitFor(() => expect(root.textContent).toContain(next.label));
+    expect(root.textContent).not.toContain(old.label);
+  } finally {
+    finish();
+    await act(() => render(null, root));
+    lifecycle.context.workspace = "fixture";
+    root.remove();
+  }
+});
