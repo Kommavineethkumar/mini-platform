@@ -9,6 +9,7 @@ import { mini } from "@mini/sdk";
 import type { Recipe, RunOutput } from "../src/core";
 import { api } from "../src/ui/api";
 import { Detail } from "../src/ui/Detail";
+import { Sidebar } from "../src/ui/Sidebar";
 import { StepsPreview } from "../src/ui/parts";
 
 const RECIPE: Recipe = {
@@ -16,6 +17,13 @@ const RECIPE: Recipe = {
   steps: [{ action: "notes.tidy.v1", label: "Tidy the list", input: { list: "Groceries" }, ask: true }, { action: "notes.create.v1", label: "Create a note", input: {} }],
   apps: [], actions: ["notes.tidy.v1", "notes.create.v1"], mode: "ask",
 };
+const sidebarData = vi.hoisted(() => ({ recipes: [] as Recipe[] }));
+vi.mock("../src/ui/parts", async load => ({
+  ...await load<object>(),
+  useData: () => ({ recipes: sidebarData.recipes, routines: [], installed: new Set(), error: null, routineError: null }),
+}));
+vi.mock("../src/ui/sidebarRows", () => ({ useSidebarRows: () => {} }));
+
 const OUT: RunOutput = { id: "run1", recipeId: "tidy", at: 0, durationMs: 0, via: "manual", status: "ok", summary: "2/2 steps done", steps: [] };
 
 let root: HTMLElement;
@@ -193,4 +201,24 @@ it.each(["Run it too", "Run without it"])("requires fresh review when the input 
   await act(() => byText(choice)?.click());
   if (choice === "Run it too") expect(run).toHaveBeenCalledExactlyOnceWith("tidy", { list: "Release checklist" }, false, [0]);
   else expect(run).toHaveBeenCalledExactlyOnceWith("tidy", { list: "Release checklist" }, false);
+});
+
+it.each([true, false])("opens review instead of starting a partial sidebar run when a step asks first (%s)", async asks => {
+  const recipe = asks ? RECIPE : { ...RECIPE, steps: RECIPE.steps.map(({ ask: _ask, ...step }) => step) };
+  sidebarData.recipes = [recipe];
+  const run = vi.spyOn(api, "run").mockResolvedValue(OUT);
+  const openView = vi.fn();
+  Object.defineProperty(mini, "ui", { configurable: true, value: { openView, toast() {} } });
+  vi.spyOn(mini, "context", "get").mockReturnValue({ account: "fixture", workspace: "fixture/work" } as never);
+  await act(() => render(<Sidebar />, root));
+  const button = root.querySelector<HTMLButtonElement>('[aria-label="Run Tidy and note"]');
+  if (!button) throw new Error("Missing sidebar Run button");
+  await act(async () => button.click());
+  if (asks) {
+    expect(run).not.toHaveBeenCalled();
+    expect(openView).toHaveBeenCalledExactlyOnceWith({ view: "main", params: { recipeId: "tidy" } });
+  } else {
+    expect(run).toHaveBeenCalledExactlyOnceWith("tidy", {});
+    expect(openView).not.toHaveBeenCalled();
+  }
 });
