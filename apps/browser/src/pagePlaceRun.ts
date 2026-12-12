@@ -41,6 +41,7 @@ export function createPagePlace(deps: PagePlaceDeps) {
   async function press(id: string, action: PagePlaceAction, at?: PagePoint | null): Promise<void> {
     if (!deps.on()) return;
     await deps.refresh().catch(() => {});
+    if (!deps.on()) return;
     const before = deps.tabs();
     // The menu was drawn a moment ago: run the step only if the tab still offers it.
     if (!pagePlaceItems(before.tabs.find((t) => t.id === id)).some((i) => i.action === action)) {
@@ -78,6 +79,7 @@ export function createPagePlace(deps: PagePlaceDeps) {
     // Switched off with the toast up: Undo sends nothing.
     if (!u || !deps.on()) return false;
     await deps.refresh().catch(() => {});
+    if (!deps.on()) return false;
     const plan = pagePlaceUndoPlan(u, deps.tabs(), deps.now());
     if (!plan) { deps.toast(pagePlaceUndoneWords(u, false)); return false; }
     await deps.dispatch(...plan);

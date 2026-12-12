@@ -119,3 +119,30 @@ describe("controller scheduler lifecycle", () => {
     expect(run).not.toHaveBeenCalled();
   });
 });
+
+it("recovers the scheduled chat after a temporary list failure without duplicating or running after stop", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(local(2026, 11, 17));
+  let row: ChatSchedule = { id: "fixture", chatId: "chat", bot: false, enabled: true, expression: "every 1m", prompt: "fixture only", nextRunAt: Date.now() };
+  const failure = new Error("Temporary schedule list failure");
+  const list = vi.fn(async () => [row]).mockRejectedValueOnce(failure);
+  const save = vi.fn(async (next: ChatSchedule) => { row = next; });
+  const run = vi.fn(async () => {});
+  const error = vi.fn();
+  const runner = new Scheduler({ list, save, run, error, busy: () => false });
+  try {
+    runner.start();
+    await vi.advanceTimersByTimeAsync(59_999);
+    expect(error.mock.calls).toEqual([[failure]]);
+    expect(list).toHaveBeenCalledTimes(1);
+    expect(run).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(row.nextRunAt).toBe(local(2026, 11, 17, 0, 2));
+    runner.stop();
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(run).toHaveBeenCalledTimes(1);
+  } finally { runner.stop(); }
+});

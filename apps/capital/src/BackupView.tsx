@@ -7,6 +7,8 @@ export function BackupView({hours, call, act, setError}: {hours: Row[]; call: <T
  const selection = useRef(0);
  const exportPending = useRef(false);
  const [exporting, setExporting] = useState(false);
+ const importPending = useRef(false);
+ const [importing, setImporting] = useState(false);
  useLayoutEffect(() => {
    active.current = true;
    return () => { active.current = false; };
@@ -26,18 +28,24 @@ export function BackupView({hours, call, act, setError}: {hours: Row[]; call: <T
    }
  }
  async function importFile(file: File) {
-   if (!active.current) return;
+   if (!active.current || importPending.current) return;
    const requested = ++selection.current;
    const current = () => active.current && requested === selection.current;
    try {
      const text = await file.text();
      if (current()) {
        const backup: unknown = JSON.parse(text);
-       await act("backup.import", { backup });
+       importPending.current = true;
+       setImporting(true);
+       try { await act("backup.import", { backup }); }
+       finally {
+         importPending.current = false;
+         if (current()) setImporting(false);
+       }
      }
    } catch (err) {
      if (current()) setError(String(err));
    }
  }
- return <section><h2>History & Backup</h2><div class="actions"><button type="button" onClick={()=>download("capital-hours.csv",hoursCsv(hours),"text/csv")}>Export CSV</button><button type="button" disabled={exporting} aria-busy={exporting} onClick={()=>void exportJson()}>Export JSON</button><FilePicker ariaLabel="Import backup" buttonLabel="Import backup" accept="application/json" onFiles={fs=>{const f=fs[0]; if(f) void importFile(f);}}/></div>{hours.map(h=><article><strong>{String(h.date)} {String(h.startTime)} · {String(h.intention)}</strong><p>{String(h.output??"")}</p></article>)}</section>;
+ return <section><h2>History & Backup</h2><div class="actions"><button type="button" onClick={()=>download("capital-hours.csv",hoursCsv(hours),"text/csv")}>Export CSV</button><button type="button" disabled={exporting} aria-busy={exporting} onClick={()=>void exportJson()}>Export JSON</button><FilePicker ariaLabel="Import backup" buttonLabel={importing ? "Importing backup…" : "Import backup"} disabled={importing} accept="application/json" onFiles={fs=>{const f=fs[0]; if(f) void importFile(f);}}/></div>{hours.map(h=><article><strong>{String(h.date)} {String(h.startTime)} · {String(h.intention)}</strong><p>{String(h.output??"")}</p></article>)}</section>;
 }

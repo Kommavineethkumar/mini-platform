@@ -293,7 +293,7 @@ function reduce(s: TabsState, a: TabAction): TabsState {
     case "closePrivate": {
       const tabs = s.tabs.filter((t) => !t.private);
       const active = s.tabs.find((t) => t.id === s.activeId);
-      return bump(s, { tabs, activeId: active?.private ? tabs.sort((x, y) => y.lastActive - x.lastActive)[0]?.id ?? null : s.activeId });
+      return bump(s, { tabs, activeId: active?.private ? neighbour({ ...s, tabs }, active) : s.activeId });
     }
   }
 }
