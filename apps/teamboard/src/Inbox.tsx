@@ -520,11 +520,15 @@ function Composer({ kind, subject: thread, people, onSend }: { kind: Conversatio
   const [query, setQuery] = useState<{ start: number; query: string } | null>(null);
   const [active, setActive] = useState(0);
   const [busy, setBusy] = useState(false);
+  const sending = useRef(false);
+  const draftVersion = useRef(0);
+  const renderedDraft = draftVersion.current;
   const input = useRef<HTMLTextAreaElement>(null);
   const options = query ? suggest(people, query.query) : [];
   const listId = "tb-in-people";
 
   const typed = (el: HTMLTextAreaElement) => {
+    draftVersion.current++;
     setDraft(el.value);
     setQuery(mentionQuery(el.value, el.selectionStart ?? el.value.length));
     setActive(0);
@@ -533,6 +537,7 @@ function Composer({ kind, subject: thread, people, onSend }: { kind: Conversatio
     const el = input.current;
     if (!el || !query) return;
     const caret = el.selectionStart ?? draft.length;
+    draftVersion.current++;
     setDraft(`${draft.slice(0, query.start)}@${p.name} ${draft.slice(caret)}`);
     setPicked((x) => (x.some((y) => y.address === p.address) ? x : [...x, p]));
     setQuery(null);
@@ -541,11 +546,20 @@ function Composer({ kind, subject: thread, people, onSend }: { kind: Conversatio
   };
   const submit = async () => {
     const body = encodeMentions(draft, picked).trim();
-    if (!body || busy) return;
+    if (!body || sending.current || renderedDraft !== draftVersion.current) return;
+    sending.current = true;
     setBusy(true);
-    const ok = await onSend(body, kind === "mail" && subject.trim() ? subject.trim() : undefined);
-    setBusy(false);
-    if (ok) { setDraft(""); setPicked([]); setQuery(null); setSubject(""); input.current?.focus(); }
+    try {
+      const ok = await onSend(body, kind === "mail" && subject.trim() ? subject.trim() : undefined);
+      // The composer remains editable while sending; a reply can clear only the draft it sent.
+      if (ok && draftVersion.current === renderedDraft) {
+        draftVersion.current++;
+        setDraft(""); setPicked([]); setQuery(null); setSubject(""); input.current?.focus();
+      }
+    } finally {
+      sending.current = false;
+      setBusy(false);
+    }
   };
   const onKey = (e: KeyboardEvent) => {
     if (options.length) {
@@ -559,7 +573,7 @@ function Composer({ kind, subject: thread, people, onSend }: { kind: Conversatio
   return (
     <form class="tb-in-compose" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
       <span id="tb-in-keys" class="sr-only">Enter sends. Shift+Enter starts a new line.</span>
-      {kind === "mail" && <input class="inp tb-in-subject-input" aria-label="Subject" placeholder={thread ? `Subject (optional, the thread is "${thread}")` : "Subject (optional)"} value={subject} onInput={(e) => setSubject((e.target as HTMLInputElement).value)} />}
+      {kind === "mail" && <input class="inp tb-in-subject-input" aria-label="Subject" placeholder={thread ? `Subject (optional, the thread is "${thread}")` : "Subject (optional)"} value={subject} onInput={(e) => { draftVersion.current++; setSubject(e.currentTarget.value); }} />}
       <div class="tb-in-compose-row">
         <div class="tb-in-input">
           <textarea ref={input} class="inp" rows={2} aria-label="Message" aria-describedby="tb-in-keys" placeholder="Message, @ to mention" value={draft}
