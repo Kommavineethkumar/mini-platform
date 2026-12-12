@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { signal } from "@preact/signals";
+import { tabs } from "./state";
 import type { WebviewEvent } from "./webview";
 
 const h = vi.hoisted(() => ({
@@ -164,6 +165,20 @@ describe("popOutElement", () => {
     expect(await pop.popOutElement("t1", { pollMs: 1, timeoutMs: 10 })).toBe("cancelled");
     expect(h.evals.at(-1)?.script).toBe(pop.PICK_CANCEL_SCRIPT);
     expect(h.opened).toEqual([]);
+  });
+
+  it("opens no pop-out when the selected tab closes before the pick reply", async () => {
+    let reply!: (value: unknown) => void;
+    h.answer = (s) => s === pop.PICK_POLL_SCRIPT ? new Promise(resolve => { reply = resolve; }) : true;
+    const before = tabs.value;
+    const picked = pop.popOutElement("t1", { pollMs: 1 });
+    try {
+      await vi.waitFor(() => expect(reply).toBeTypeOf("function"));
+      tabs.value = { ...before, tabs: before.tabs.filter(t => t.id !== "t1") };
+      reply({ done: true, selector: "#chat" });
+      expect(await picked).toBe("cancelled");
+      expect(h.opened).toEqual([]);
+    } finally { tabs.value = before; }
   });
 
   it("is unavailable for private tabs, non-web pages, unknown tabs and pages that cannot be scripted", async () => {
