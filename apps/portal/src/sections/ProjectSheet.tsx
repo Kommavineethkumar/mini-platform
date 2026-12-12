@@ -45,6 +45,8 @@ function ProjectView({ row, tasks, today, initialTab, onClose, onChanged }: Proj
   const [editing, setEditing] = useState(false);
   const [exporting, setExporting] = useState(false);
   useEffect(() => { const t = tabFrom(initialTab); if (t) setTab(t); }, [initialTab, row.key]);
+  const visibleTab = tab === "access" && !row.manages ? "overview" : tab;
+  useEffect(() => { if (visibleTab !== tab) setTab(visibleTab); }, [tab, visibleTab]);
 
   return (
     <Sheet title={row.name} sub={`${row.kind === "workspace" ? "Workspace board" : row.workspaceName} · ${row.roleLabel}`} width={520} onClose={onClose}
@@ -62,12 +64,12 @@ function ProjectView({ row, tasks, today, initialTab, onClose, onChanged }: Proj
         </>}
         {row.status && <Pill kind={STATUS_KIND[row.status]}>{STATUS_LABEL[row.status]}</Pill>}
       </div>
-      {isProject && <Tabs<Tab> label="Project" value={tab} onChange={setTab} items={[{ value: "home", label: "Home" }, { value: "overview", label: "Overview" }, { value: "updates", label: "Check-ins" }, { value: "milestones", label: <>Milestones{row.milestonesOpen > 0 && <span class="num muted"> {row.milestonesOpen}</span>}</> }, { value: "search", label: "Search" }, ...(row.manages ? [{ value: "access" as const, label: "Access" }] : [])]} />}
-      {!isProject || tab === "overview" ? <Overview row={row} tasks={tasks} today={today} />
-        : tab === "home" ? <ProjectHome row={row} tasks={tasks} today={today} />
-        : tab === "search" ? <ProjectSearch projectId={row.projectId!} projectName={row.name} />
-        : tab === "updates" ? <CheckIns row={row} onChanged={onChanged} />
-        : tab === "access" && row.projectId ? <ProjectAccess projectId={row.projectId} onChanged={onChanged} />
+      {isProject && <Tabs<Tab> label="Project" value={visibleTab} onChange={setTab} items={[{ value: "home", label: "Home" }, { value: "overview", label: "Overview" }, { value: "updates", label: "Check-ins" }, { value: "milestones", label: <>Milestones{row.milestonesOpen > 0 && <span class="num muted"> {row.milestonesOpen}</span>}</> }, { value: "search", label: "Search" }, ...(row.manages ? [{ value: "access" as const, label: "Access" }] : [])]} />}
+      {!isProject || visibleTab === "overview" ? <Overview row={row} tasks={tasks} today={today} />
+        : visibleTab === "home" ? <ProjectHome row={row} tasks={tasks} today={today} />
+        : visibleTab === "search" ? <ProjectSearch projectId={row.projectId!} projectName={row.name} />
+        : visibleTab === "updates" ? <CheckIns row={row} onChanged={onChanged} />
+        : visibleTab === "access" && row.projectId ? <ProjectAccess projectId={row.projectId} onChanged={onChanged} />
         : <Milestones row={row} today={today} onChanged={onChanged} />}
       {editing && <EditProject row={row} onClose={() => setEditing(false)} onSaved={onChanged} />}
       {exporting && row.projectId && <ExportProjectDialog projectId={row.projectId} onClose={() => setExporting(false)} />}
