@@ -84,7 +84,7 @@ import { RECALL_CLUE, RECALL_PREFIX, isRecallRow, isRecallThingRow, recallClueIt
 import { intentTilePaletteItems } from "./intentTileCommands";
 import { RecallClue, RecallNarrowHint } from "./RecallClue";
 import { RecallForgotLine, RecallRowForgetButton, alreadyGoneLine, forgetFromPalette, isRecallForgetKey, undoPaletteForget, type PaletteForgot } from "./recallPaletteForget";
-import { RecallNotItButton, RecallNotItOffer, RecallThingNotItButton, RecallThingNotItOffer, isRecallNotItKey, notItFromPalette, recallHiddenHere, recallRowNotIt, recallThingsHiddenHere, resetRecallNotIt, takeBackFromPalette, takeBackThingFromPalette, thingNotItFromPalette } from "./recallPaletteNotIt";
+import { RecallNotItButton, RecallNotItOffer, RecallNotItSaidLine, RecallThingNotItButton, RecallThingNotItOffer, isRecallNotItKey, notItFromPalette, recallHiddenHere, recallRowNotIt, recallThingsHiddenHere, resetRecallNotIt, takeBackFromPalette, takeBackThingFromPalette, thingNotItFromPalette, undoNotItFromPalette, type PaletteNotItChange } from "./recallPaletteNotIt";
 import { refreshRecallForFloating } from "../state/layoutRecallStore";
 import {
   clearClipboardHistory, clipboardHeld, clipboardKeep, closeFloatingPalette, dispatchPalettePayload, shownClipboard,
@@ -558,8 +558,9 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   // What the bar last did that the list does not show by itself (a pin), for screen readers.
   const [said, setSaid] = useState("");
   // Half-remembered's Forget on a typed row (frame/recallPaletteForget.tsx): what went, with Undo while this stays open
-  // (memory only); `recallRev` reads the rows again after a Forget or its Undo.
-  const [recallLine, setRecallLine] = useState<{ text: string; forgot?: PaletteForgot } | null>(null);
+  // (memory only); `recallRev` reads the rows again after a Forget or its Undo. A Not it or Take back on a typed row keeps
+  // its `change` the same way, so Undo can set the mark back (frame/recallPaletteNotIt.tsx).
+  const [recallLine, setRecallLine] = useState<{ text: string; forgot?: PaletteForgot; change?: PaletteNotItChange } | null>(null);
   const [recallRev, setRecallRev] = useState(0);
   // Not it said on a typed row hides that layout only for this search: a palette that opens anew hides nothing.
   useEffect(() => { resetRecallNotIt(); }, []);
@@ -1395,11 +1396,11 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const notItRecallRow = (it: PaletteItem) => {
     const t = recallRowNotIt(it);
     const thing = t ? null : recallThingRowNotIt(it);
-    const text = t ? notItFromPalette(t, q) : thing ? thingNotItFromPalette(thing, q) : null;
-    if (!text) return;
+    const done = t ? notItFromPalette(t, q) : thing ? thingNotItFromPalette(thing, q) : null;
+    if (!done) return;
     setRecallRev((n) => n + 1);
-    setRecallLine({ text });
-    setSaid(text);
+    setRecallLine({ text: done.line, change: done.change });
+    setSaid(done.line);
     input.current?.focus();
   };
   // Half-remembered: Take back on a typed row said Not it in an earlier search (state/recallTakeBack.ts): its mark comes off
@@ -1407,8 +1408,18 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const takeBackRecallRow = (it: PaletteItem) => {
     const t = recallRowNotIt(it);
     const thing = t ? null : recallThingRowNotIt(it);
-    const text = t ? takeBackFromPalette(t) : thing ? takeBackThingFromPalette(thing) : null;
-    if (!text) return;
+    const done = t ? takeBackFromPalette(t) : thing ? takeBackThingFromPalette(thing) : null;
+    if (!done) return;
+    setRecallRev((n) => n + 1);
+    setRecallLine({ text: done.line, change: done.change });
+    setSaid(done.line);
+    input.current?.focus();
+  };
+  // Undo on that Not it (the row shows again, its mark as it was) or that Take back (the mark is back), on the person's press.
+  const undoRecallNotIt = () => {
+    const c = recallLine?.change;
+    if (!c) return;
+    const text = undoNotItFromPalette(c, standalone);
     setRecallRev((n) => n + 1);
     setRecallLine({ text });
     setSaid(text);
@@ -1812,7 +1823,9 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
           <textarea class="inp" aria-label="Snippet text" placeholder="Text; {date}, {time} and {clipboard} fill in, and {name} or any {word} asks before it is used" value={snippetText} onInput={(e) => setSnippetText(e.currentTarget.value)} />
           <Button type="submit" size="sm">Save snippet</Button>
         </form>}
-        {recallLine && !clue && <RecallForgotLine text={recallLine.text} forgot={recallLine.forgot ?? null} onUndo={undoRecallForget} />}
+        {recallLine && !clue && (recallLine.change && recallOn
+          ? <RecallNotItSaidLine text={recallLine.text} change={recallLine.change} onUndo={undoRecallNotIt} />
+          : <RecallForgotLine text={recallLine.text} forgot={recallLine.forgot ?? null} onUndo={undoRecallForget} />)}
         {!clue && recallOn && <RecallNotItOffer query={q} onOpen={() => setClue(true)} />}
         {!clue && recallOn && <RecallThingNotItOffer query={q} onOpen={() => setClue(true)} />}
         <div class="pal-body">

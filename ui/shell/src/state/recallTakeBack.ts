@@ -51,6 +51,8 @@ export const notItUndoneLine = (name: string): string => `Undid Not it on ${name
 export const notItAgainLine = (name: string): string => `Your Not it on ${name} stands again.`;
 /** What Undo says it puts back. */
 export const undoLine = (c: Pick<NotItChange, "name" | "said">): string => (c.said === "noted" ? notItUndoneLine(c.name) : notItAgainLine(c.name));
+/** The words beside that Undo. */
+export const undoHint = (c: Pick<NotItChange, "said">): string => (c.said === "noted" ? "Pressed it by mistake? Undo shows it again." : "Undo puts your Not it back.");
 /** The accessible name of that Undo. */
 export const undoLabel = (c: Pick<NotItChange, "name" | "said">): string => (c.said === "noted" ? `Undo Not it: ${c.name}` : `Undo take back: ${c.name}`);
 /** Is this key Take back on a list (T, nothing held)? */
