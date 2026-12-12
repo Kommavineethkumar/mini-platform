@@ -45,6 +45,14 @@
 .ag-face-state[data-state="thinking"] .ag-face-pip { display: none; }
 
 
+/* A small bot face with no glyph and no picture (BotFace.tsx): the first letter of its name on its disc, so two bots
+   of near hues are told apart where the kit draws a plain disc. The disc takes the artwork's deep tone so the letter,
+   white in both themes (--on-badge), holds about 4:1 on it; its size follows the avatar's, like the kit's glyph. */
+.mini-bot.ag-bot-letter { --bot-mid-l: var(--bot-deep-l); }
+.mini-bot.ag-bot-letter .mini-bot-art::after { content: var(--ag-bot-letter, ""); font-size: calc(var(--bot-size) * .56); font-weight: var(--fw-semibold); line-height: 1; color: var(--on-badge); }
+@media (forced-colors: active) { .mini-bot.ag-bot-letter .mini-bot-art::after { color: CanvasText; } }
+
+
 /* The Agents list (inspector): a tree of rows, each a button that opens the sub-agent in place. */
 .ag-agents { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
 .ag-agents-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); }

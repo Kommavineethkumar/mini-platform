@@ -167,7 +167,7 @@ describe("2 · Parallel sub-agents and the checklist", () => {
     expect(kids[0]!.getAttribute("aria-label")).toBe("Researcher: Look up A");
     expect(kids[0]!.querySelector(".fan-status")!.textContent).toBeTruthy();
     expect(kids[0]!.querySelector(".fan-meta")!.textContent).toMatch(/1\.5K tokens/);
-    expect(kids[0]!.querySelector(".fan-meta")!.textContent).toContain("deep");
+    expect(kids[0]!.querySelector(".fan-foot .fan-model")!.textContent).toBe("deep"); // the model is on the card's last row, beside the links
     expect(kids[0]!.querySelector('.fan-meta [role="timer"]')).toBeTruthy();
     expect(kids[0]!.querySelector(".fan-report")!.textContent).toBe("A is fine.");
     expect(kids[1]!.querySelector(".fan-report.error")!.textContent).toBe("The sub-agent failed.");

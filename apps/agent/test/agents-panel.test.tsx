@@ -155,7 +155,8 @@ describe("the Agents list", () => {
     await panel(c);
     const bot = must(must(row("Relay")).closest(".ag-agent-row"));
     expect(bot.querySelector(".mini-bot")).not.toBeNull();
-    expect(bot.querySelector(".ag-face")).toBeNull(); // a bot is round, not a tile
+    expect(bot.querySelector(".ag-face")?.getAttribute("data-shape")).toBe("round"); // a bot is round, not a tile
+    expect(bot.querySelector(".ag-face-mark")).toBeNull();
     expect(root.textContent).not.toContain("bot:");
     expect(root.textContent).not.toContain(relay);
   });
@@ -390,7 +391,7 @@ describe("the transcript cards", () => {
     await act(() => render(<SubagentCard step={nth(steps, 1)} sub={c.state.runs.sub_bot} c={c} />, root));
     const card = the(".sub-card");
     expect(card.querySelector(".mini-bot")).not.toBeNull();
-    expect(card.querySelector(".ag-face")).toBeNull();
+    expect(card.querySelector(".ag-face")?.getAttribute("data-shape")).toBe("round");
     expect(the(".sub-name", card).textContent).toBe("Relay");
     expect(card.textContent).not.toContain("bot:");
     expect(card.textContent).not.toContain(relay);
@@ -432,7 +433,10 @@ describe("the transcript cards", () => {
     expect(kids.map((k) => k.getAttribute("aria-label"))).toEqual(["Explore: Look up A", "Relay: Ask Relay"]);
     expect(nth(kids, 0).querySelector(".ag-face")).not.toBeNull();
     expect(nth(kids, 1).querySelector(".mini-bot")).not.toBeNull();
-    expect(nth(kids, 1).querySelector(".ag-face")).toBeNull();
+    expect(nth(kids, 0).querySelector(".ag-face")?.getAttribute("data-shape")).toBe("tile");
+    expect(nth(kids, 1).querySelector(".ag-face")?.getAttribute("data-shape")).toBe("round");
+    // The bot is working on this piece, whatever its own chat is doing: the shared dot says so.
+    expect(nth(kids, 1).querySelector(".ag-face-state")?.getAttribute("data-state")).toBe("working");
     expect(the(".fan-card").textContent).not.toContain("bot:");
     await click(byLabel("View Relay in the agents list", nth(kids, 1)));
     expect(seen).toEqual([["r2", "fan:k2"]]);

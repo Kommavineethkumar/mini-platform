@@ -35,6 +35,16 @@ describe("runFamily", () => {
     expect(n?.botId).toBeUndefined();
   });
 
+  it("gives the task whole, as the step's input recorded it, where the run's title is cut to a line", () => {
+    const whole = "List every note and say which ones are still open. Report the titles only.\nKeep it short.";
+    const sub = run("sub", { title: "Explore · List every note and say which ones are still open. Report the tit", parentRunId: "r" });
+    const root = run("r", { steps: [tool("st", { virtual: "delegate", subRunId: "sub", subRole: "explore", input: { task: `  ${whole} `, mode: "read" } } as Partial<Step>)] });
+    expect(runFamily(view([root, sub]), root, NOW)[0]?.task).toBe(whole);
+    // An input with no task of its own (a stored reference, another shape) falls back to the title.
+    const bare = run("r", { steps: [tool("st", { virtual: "delegate", subRunId: "sub", input: "ref:1" } as Partial<Step>)] });
+    expect(runFamily(view([bare, sub]), bare, NOW)[0]?.task).toBe(sub.title);
+  });
+
   it("names a delegate to a bot by the bot, never by its raw role", () => {
     const root = run("r", { steps: [tool("st", { virtual: "delegate", subRunId: "sub", subRole: "bot:conv_9" } as Partial<Step>), tool("ho", { virtual: "handoff", subRunId: "sub2", subBotId: "conv_9", subBotTitle: " Scout " } as Partial<Step>)] });
     const [a, b] = runFamily(view([root], [{ id: "conv_9", title: "Scout", bot: true }]), root, NOW);
@@ -268,6 +278,16 @@ describe("counts, order and time", () => {
     expect(plainLine("Run `pnpm test` in __the app__, see [the guide](https://example.test/a) and ![a chart](x.png).")).toBe("Run pnpm test in the app, see the guide and a chart.");
     expect(plainLine("```ts\nconst a = 1;\n```\n> quoted ~~old~~ words")).toBe("const a = 1; quoted old words");
     expect(plainLine("  spaced \n\t out  ")).toBe("spaced out");
+  });
+
+  it("plainLine takes the number off every item of a list, on its own lines or already joined into one", () => {
+    expect(plainLine("1. Merge the two release checklists.\n2. Archive the copy.\n3. Turn the merged checklist into a recipe.")).toBe("Merge the two release checklists. Archive the copy. Turn the merged checklist into a recipe.");
+    expect(plainLine("  1) one\n  2) two\n 10. ten")).toBe("one two ten");
+    // The engine's summary of a report joins its lines before it is stored: the markers are then inside the line.
+    expect(plainLine("1. Merge the two release checklists. 2. Archive the copy. 3. Turn the merged checklist into a recipe.")).toBe("Merge the two release checklists. Archive the copy. Turn the merged checklist into a recipe.");
+    // Only the next number in turn is a marker: a number in prose stays.
+    expect(plainLine("1. Use version 4. It is stable. 2. Ship it.")).toBe("Use version 4. It is stable. Ship it.");
+    expect(plainLine("Found 3. Kept 2. Dropped 1.")).toBe("Found 3. Kept 2. Dropped 1.");
   });
 
   it("plainLine leaves plain words, sums and names alone", () => {

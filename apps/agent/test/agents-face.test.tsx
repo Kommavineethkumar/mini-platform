@@ -1,12 +1,15 @@
 // @vitest-environment happy-dom
 // A sub-agent's face (src/ui/agents/AgentFace.tsx): a tile wears one state dot at every size, a stack wears none, a
-// bot keeps the kit's own round face, and the stylesheet hides the kit's ring and badge inside a tile.
+// bot keeps its own round face under the same dot, and the stylesheet hides the kit's ring and badge inside a face.
+// A small bot face with no glyph and no picture carries the first letter of its name (src/ui/BotFace.tsx).
 import { readFileSync } from "node:fs";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { AgentFace, AgentFaceStack, FaceState } from "../src/ui/agents/AgentFace";
+import { BotFace, botFallbackGlyph } from "../src/ui/BotFace";
 import { CrewFace } from "../src/ui/NightCrew";
+import { PieceDur } from "../src/ui/agents/view";
 import type { StartedState } from "../src/ui/bots/startedWork";
 
 let root: HTMLElement;
@@ -53,10 +56,29 @@ describe("the state dot on a tile", () => {
     expect(root.querySelector(".ag-face-stack")?.getAttribute("aria-hidden")).toBe("true");
   });
 
-  it("a bot keeps the kit's round face: no tile and no dot", async () => {
-    await act(() => render(<AgentFace s={s} role="bot:conv_bot" id="a" state="running" />, root));
-    expect(root.querySelector(".ag-face")).toBeNull();
+  it("a bot keeps its round face and wears the state of this piece of work, not of its own chat", async () => {
+    // The bot's own chat is at rest (no session, no run), yet it is working here.
+    await act(() => render(<AgentFace s={s} role="bot:conv_bot" id="a" state="running" label="Relay" />, root));
+    const face = root.querySelector(".ag-face");
+    expect(face?.getAttribute("data-shape")).toBe("round");
+    expect(face?.querySelector(".ag-face-mark")).toBeNull(); // no role mark: it is the bot's own look
+    expect(dot()?.getAttribute("data-state")).toBe("working");
+    expect(face?.querySelector(".mini-bot")?.getAttribute("data-state")).toBe("working");
+    expect(face?.querySelector(".mini-bot")?.getAttribute("aria-label")).toBe("Relay, working");
+    const shown: [StartedState, boolean, string | null][] = [["waiting", false, "needs-you"], ["waiting", true, "thinking"], ["failed", false, "trouble"], ["stopped", false, "paused"], ["done", false, null]];
+    for (const [state, queued, want] of shown) {
+      await act(() => render(<AgentFace s={s} botId="conv_bot" id="a" state={state} queued={queued} size="md" />, root));
+      expect(dot()?.getAttribute("data-state") ?? null).toBe(want);
+      expect(root.querySelector('.ag-face[data-shape="round"] .mini-bot')?.getAttribute("data-state")).toBe(want ?? "idle");
+    }
+  });
+
+  it("a bot in a stack is at rest with no dot, and one given no state shows its own chat's", async () => {
+    await act(() => render(<AgentFaceStack s={s} agents={[{ id: "a", role: "bot:conv_bot", state: "running" }]} />, root));
+    expect(root.querySelector(".ag-face-stack > .mini-bot")?.getAttribute("data-state")).toBe("idle");
     expect(dot()).toBeNull();
+    await act(() => render(<AgentFace s={s} role="bot:conv_bot" id="a" />, root));
+    expect(root.querySelector(".ag-face")).toBeNull();
     expect(root.querySelector(".mini-bot")).not.toBeNull();
   });
 
@@ -84,13 +106,71 @@ describe("agents.css", () => {
     expect(rule).not.toContain("--ground-solid");
   });
 
-  it("only the working dot and a running step of an opened sub-agent move; names never pulse", () => {
-    const moving = css.split("\n").filter((l) => l.includes("animation: ag-working"));
-    expect(moving).toHaveLength(1);
-    expect(moving[0]).toContain('.ag-face-state[data-state="working"]');
-    expect(moving[0]).toContain(".ag-agent-steps .step.running .t");
-    for (const name of [".ag-agent-name", ".ag-strip-name", ".sub-name", ".fan-name"]) expect(moving[0]).not.toContain(name);
-    expect(css).toContain(':root[data-motion="reduced"] :is(.ag-agent-steps .step.running .t, .ag-face-state[data-state="working"]) { animation: none; }');
-    expect(css).toMatch(/prefers-reduced-motion: reduce\) \{\s*:root:not\(\[data-motion="full"\]\) :is\(\.ag-agent-steps \.step\.running \.t, \.ag-face-state\[data-state="working"\]\) \{ animation: none; \}/);
+  it("only the working pip and a running step of an opened sub-agent move; names never pulse", () => {
+    const moving = css.split("\n").filter((l) => /^\S.*animation: ag-/.test(l));
+    expect(moving).toHaveLength(2);
+    expect(moving[0]).toMatch(/^\.ag-agent-steps \.step\.running \.t \{ animation: ag-working /);
+    expect(moving[1]).toMatch(/^\.ag-face-state\[data-state="working"\] \.ag-face-pip \{ animation: ag-pip /);
+    for (const name of [".ag-agent-name", ".ag-strip-name", ".sub-name", ".fan-name"]) for (const line of moving) expect(line).not.toContain(name);
+    expect(css).toContain(':root[data-motion="reduced"] :is(.ag-agent-steps .step.running .t, .ag-face-state[data-state="working"] .ag-face-pip) { animation: none; }');
+    expect(css).toMatch(/prefers-reduced-motion: reduce\) \{\s*:root:not\(\[data-motion="full"\]\) :is\(\.ag-agent-steps \.step\.running \.t, \.ag-face-state\[data-state="working"\] \.ag-face-pip\) \{ animation: none; \}/);
+  });
+
+  it("the working pip stays opaque and breathes by size; the dot behind it is the surface", () => {
+    expect(css).toContain("@keyframes ag-pip { 50% { transform: scale(.8); } }");
+    const dotRule = css.split("\n").find((l) => l.startsWith(".ag-face-state {")) ?? "";
+    expect(dotRule).toContain("background: var(--bot-ground, var(--ground-solid))");
+    expect(css.split("\n").find((l) => l.startsWith(".ag-face-pip {"))).toContain("background: var(--agent)");
+  });
+
+  it("a tile is one flat fill at every size, and only a tile is squared and deepened", () => {
+    expect(css).toContain('.ag-face[data-shape="tile"] .mini-bot:not([data-plain]) .mini-bot-art { background: oklch(var(--bot-mid-l) var(--bot-art-c) var(--bot-h, 250)); }');
+    for (const line of css.split("\n").filter((l) => l.includes("border-radius: var(--r-") && /^\.ag-face[[ :]/.test(l))) expect(line).toContain('[data-shape="tile"]');
+  });
+
+  it("hover actions take the place of the state and time, which are hidden whole; no mask cuts the text", () => {
+    expect(css).toContain(".ag-agent-row:not([data-going]):has(.ag-agent-acts):is(:hover, :focus-within) .ag-agent-end { visibility: hidden; }");
+    expect(css).not.toContain("mask-image");
+  });
+});
+
+describe("a small bot face", () => {
+  const look = (el: Element | null) => ({ cls: el?.className, letter: (el as HTMLElement | null)?.style.getPropertyValue("--ag-bot-letter") ?? "" });
+  const conv = (over: Record<string, unknown> = {}) => ({ id: "conv_bot", title: "relay", bot: { id: "conv_bot" }, ...over }) as unknown as Parameters<typeof BotFace>[0]["bot"];
+
+  it("falls back to the first letter of the bot's name, upper-cased, at flat sizes only", () => {
+    expect(botFallbackGlyph({}, "scout", "xs")).toBe("S");
+    expect(botFallbackGlyph({}, "  édith", "sm")).toBe("É");
+    expect(botFallbackGlyph({}, "scout", "md")).toBeUndefined(); // the orb is drawn from 28px up
+    expect(botFallbackGlyph({ glyph: "✦" }, "scout", "xs")).toBeUndefined();
+    expect(botFallbackGlyph({ src: "blob:x" }, "scout", "xs")).toBeUndefined();
+    expect(botFallbackGlyph({}, "", "xs")).toBeUndefined();
+    expect(botFallbackGlyph({}, "👩‍🚀 crew", "xs")).toBe("👩‍🚀"); // one character as a person sees it
+  });
+
+  it("draws the letter as a mark on the disc, adding no text beside the bot's name", async () => {
+    await act(() => render(<BotFace s={s} bot={conv()} size="sm" />, root));
+    expect(look(root.querySelector(".mini-bot"))).toEqual({ cls: "mini-bot ag-bot-letter", letter: '"R"' });
+    expect(root.textContent).toBe("");
+    expect(root.querySelector(".mini-bot-glyph")).toBeNull();
+    expect(css).toContain(".mini-bot.ag-bot-letter .mini-bot-art::after { content: var(--ag-bot-letter, \"\");");
+  });
+
+  it("keeps the orb at larger sizes and a chosen glyph at any size", async () => {
+    await act(() => render(<BotFace s={s} bot={conv()} size="md" />, root));
+    expect(look(root.querySelector(".mini-bot"))).toEqual({ cls: "mini-bot", letter: "" });
+    await act(() => render(<BotFace s={s} bot={conv({ botIdentity: { look: { seed: "x", glyph: "✦" } } })} size="xs" />, root));
+    expect(look(root.querySelector(".mini-bot"))).toEqual({ cls: "mini-bot", letter: "" });
+    expect(root.querySelector(".mini-bot-glyph")?.textContent).toBe("✦");
+  });
+});
+
+describe("a piece's time on a card", () => {
+  it("says 'under 1s' for work that ended inside a second, as the Agents list does, and a clock otherwise", async () => {
+    await act(() => render(<PieceDur from={1000} to={1400} live={false} />, root));
+    expect(root.textContent).toBe("under 1s");
+    await act(() => render(<PieceDur from={1000} to={10_000} live={false} />, root));
+    expect(root.textContent).toBe("0:09");
+    expect(root.querySelector('[role="timer"]')).not.toBeNull();
   });
 });

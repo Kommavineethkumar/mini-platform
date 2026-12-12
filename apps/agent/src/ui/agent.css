@@ -917,13 +917,6 @@ button.bot-working-open:hover { background: var(--wash); }
 .explore-head:hover { background: var(--c-row-hov-c, var(--hover)); color: var(--ink); }
 .explore-body { display: flex; flex-direction: column; gap: var(--sp-05); margin: var(--sp-05) 0 var(--sp-05) var(--sp-2); padding-left: var(--sp-2); border-left: 1px solid var(--hair2); min-width: 0; }
 
-/* A small bot face with no glyph and no picture (BotFace.tsx): the first letter of its name on its disc, so two bots
-   of near hues are told apart where the kit draws a plain disc. The disc takes the artwork's deep tone so the letter,
-   white in both themes (--on-badge), holds about 4:1 on it; its size follows the avatar's, like the kit's glyph. */
-.mini-bot.ag-bot-letter { --bot-mid-l: var(--bot-deep-l); }
-.mini-bot.ag-bot-letter .mini-bot-art::after { content: var(--ag-bot-letter, ""); font-size: calc(var(--bot-size) * .56); font-weight: var(--fw-semibold); line-height: 1; color: var(--on-badge); }
-@media (forced-colors: active) { .mini-bot.ag-bot-letter .mini-bot-art::after { color: CanvasText; } }
-
 /* parallel sub-agents */
 .fan-card { padding: var(--sp-2) var(--sp-25); border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)), inset 2px 0 0 var(--agent-line); font-size: var(--fs-sm); min-width: 0; }
 .fan-top { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; margin-bottom: var(--sp-15); }
