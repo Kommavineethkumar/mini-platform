@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { BoxShape, ShapeId } from "../src/model";
+import { moveOps, transact, type BoxShape, type Connector, type ShapeId } from "../src/model";
 import { applyLinear } from "../src/transform";
 import { GRID, beginMove, beginResize, collectTargets, createSnapper, snapModeFor, snapMove, snapResize, type Guide } from "../src/snap";
 import { Layout } from "../src/spatial";
@@ -14,6 +14,21 @@ const vertical = (g: Guide) => Math.abs(g.x1 - g.x2) < 1e-6, horizontal = (g: Gu
 const pair = () => board({ "a:1": {}, "a:2": { x: 203, y: 37, h: 60, parent: { id: "root", pos: "W" } } });
 
 describe("snapping a move", () => {
+  it("moves a teammate's loose connector without inventing a snap box", () => {
+    const id = "peer:1" as ShapeId;
+    const link: Connector = {
+      kind: "connector", parent: { id: "root", pos: "V" }, from: { x: 10, y: 12 }, to: { x: 130, y: 12 },
+      route: "straight", fromHead: "none", toHead: "arrow", stroke: "accent",
+    };
+    const layout = new Layout(new Map([[id, link]]));
+    const snap = createSnapper();
+    const delta = snap.bind(layout, 1, "all").move([id], 13, 21);
+    expect(delta).toEqual({ dx: 13, dy: 21 });
+    expect(snap.guides()).toEqual([]);
+    expect(transact(layout.doc, moveOps(layout, [id], delta.dx, delta.dy, false)).doc.get(id))
+      .toMatchObject({ from: { x: 23, y: 33 }, to: { x: 143, y: 33 } });
+  });
+
   it("snaps an edge to a neighbour's edge within the threshold, and shows a guide along each", () => {
     const s = need(beginMove(pair(), ["a:1"]));
     const r = snapMove(s, 99, 35, 1);
