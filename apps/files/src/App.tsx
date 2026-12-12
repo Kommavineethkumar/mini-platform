@@ -246,6 +246,11 @@ export function App() {
     const hadFolder = folderSeen.current || (known ?? (await quietly(() => mini.kv?.get<boolean>(FOLDER_SEEN_KEY, workspace))) === true);
     seenLookup.current = { workspace, seen: hadFolder };
     if (lookup !== noFolderLookup.current || workspace !== mini.context?.workspace) return;
+    // A listing can start before the person types. Keep the draft accessible rather than swapping out the whole pane.
+    if (dirtyRef.current || fileTextComposing()) {
+      setError("The workspace folder couldn't be opened. Your draft is still open.");
+      return;
+    }
     setError(""); setEntries([]); setPath("");
     setNoFolder(noFolderView({ workspace, reason, hadFolder }));
   }
