@@ -34,6 +34,7 @@ import { BarDryRunView, useBarDryRun, type KeptSource } from "./BarDryRun";
 import { dryTabMark } from "./barPreview";
 import { useBarFill } from "./barFill";
 import { readKept, sweepKept, undoKey } from "./undo";
+import { fileMarks, marksTeller, type MarksTeller } from "./placeMarks";
 
 const LazyDiffView = lazyModule(() => import("./DiffView").then((m) => m.DiffView));
 const LazyFindInFiles = lazyModule(() => import("./FindInFiles").then((m) => m.FindInFiles));
@@ -165,6 +166,13 @@ export function App() {
   const placeTurn = useRef<Promise<unknown>>(Promise.resolve());
   /** Only the newest sidebar publish is sent: an older one that finishes late is dropped. */
   const publishSeq = useRef(0);
+  /** Gravity (placeMarks.ts): tells the shell how far down each pinned file its kept spots are, while the lab is on. */
+  const spotMarks = useRef<MarksTeller | null>(null);
+  useEffect(() => {
+    const teller = marksTeller(gravityLab);
+    spotMarks.current = teller;
+    return () => { teller.stop(); if (spotMarks.current === teller) spotMarks.current = null; };
+  }, []);
   const compactRef = useRef(compact); compactRef.current = compact;
 
   const host = useRef<HTMLDivElement>(null);
@@ -944,8 +952,10 @@ export function App() {
     const madeRead: Promise<MadeFile[]> = places.pins.length && kv ? Promise.resolve().then(() => kv.get(madeKey(ws), ws)).then(readMade, () => []) : Promise.resolve([]);
     const status = new Map<string, PinStatus>();
     const more = new Map<string, MorePlaceState[]>();
+    /** The text of each pinned file read here, for the small page with the spot marked (placeMarks.ts); kept for this publish only. */
+    const texts = new Map<string, string>();
     await Promise.all(places.pins.map(async (p) => {
-      const known = (text: string | null) => { status.set(p.path, placeStateOf(text, p.spot)); more.set(p.path, morePlaceStates(p, text)); };
+      const known = (text: string | null) => { status.set(p.path, placeStateOf(text, p.spot)); more.set(p.path, morePlaceStates(p, text)); if (text !== null) texts.set(p.path, text); };
       const open = stateOf(p.path);
       if (open) { known(open.doc.toString()); return; }
       try {
@@ -960,6 +970,7 @@ export function App() {
     // A pinned file that is gone no longer has the maker it had: one made at its path later is another file.
     const gone = new Set(places.pins.filter((p) => status.get(p.path) === "missing" && made.has(p.path)).map((p) => p.path));
     if (gone.size) { for (const p of gone) made.delete(p); void forgetMakers(gone, ws); }
+    spotMarks.current?.set(fileMarks(places, (path) => (status.get(path) === "missing" ? null : texts.get(path))));
     try { await sb.set(sidebarEntries(places, (p) => status.get(p.path) ?? null, openedFrom.current.of, (p) => more.get(p.path) ?? morePlaceStates(p, null), (path) => made.get(path))); } catch { /* the next change publishes again */ }
   };
 
@@ -975,6 +986,7 @@ export function App() {
       if (!live(seq)) return;
       setPins(new Set(r.places.pins.map((p) => p.path)));
       if (r.stored) await publishPlaces(r.places, seq);
+      else spotMarks.current?.set([]);
     });
   };
 

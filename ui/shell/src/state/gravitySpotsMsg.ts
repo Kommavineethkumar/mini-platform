@@ -3,7 +3,9 @@
 // lab is on (apps/browser/src/placeMarks.ts): for each place it keeps on a pinned tab, the tab's sidebar row id, which of the
 // page's places it is (null for the first, else the Browser's id for another place on the page) and roughly how far down the
 // page the spot is, as a share from 0 (top) to 1 (end) in steps of a twentieth. Never the page's words, scroll offsets or the
-// page's height. Checked here before anything reads it (state/bridgeMsg.ts). Pure, no imports.
+// page's height. The Editor and the Reader post the same message for their pinned files and PDFs (apps/editor/src/placeMarks.ts,
+// apps/reader/src/placeMarks.ts): the row id is the file's path, and the share is how far down the file the spot's line is, or
+// how far through the PDF its page is. Checked here before anything reads it (state/bridgeMsg.ts). Pure, no imports.
 
 /** The message the Browser posts. */
 export const GRAVITY_SPOTS = "gravity.spots";
