@@ -75,16 +75,18 @@ export async function closeTab(id: string): Promise<boolean> {
   // Look again (Labs): the page is being left for good; its reading is asked for now and waited for, briefly, before it goes.
   const reading = readBeforeClose(id);
   const entry = await closing(t);
-  if (entry) void closedSerial(async () => {
-    const next = pushClosed(await readStored(), entry);
+  const stored = entry ? closedSerial(async () => {
+    // A failed read is not an empty history: keep the already saved entries intact.
+    const next = pushClosed(readClosed(await mini.kv.get(KV.closed)), entry);
     await mini.kv.set(KV.closed, next);
     keepClosed(next);
-  }).catch(() => {});
+    return entry.tabId === id;
+  }).catch(() => false) : Promise.resolve(false);
   await dispatch({ type: "close", id });
   const page = reading.then(() => closePage(id)).finally(() => { if (pagesClosing.get(id) === page) pagesClosing.delete(id); });
   pagesClosing.set(id, page);
-  await page;
-  return !!entry && entry.tabId === id;
+  const [kept] = await Promise.all([stored, page]);
+  return kept;
 }
 
 /** The sidebar action that undoes a close (flow TAB-03); `sidebar.close` names it in its answer when the tab can come back. */
