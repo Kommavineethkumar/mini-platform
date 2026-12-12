@@ -71,8 +71,11 @@ export function putBacksFor(appId: string | undefined, grants: readonly (HeldGra
     && standing(p, appId === undefined ? grants.filter((g) => g.appId === undefined || g.appId === p.appId) : grants, now));
 }
 
-/** What a put-back said: a line for the toast, or the refusal in words for the page's error line. */
-export type PutBackResult = { said: string } | { error: string };
+/**
+ * What a put-back said: a line for the toast, or the refusal in words for the page's error line. `back`: the capability the
+ * app can reach again, when this press itself put it back (not when a newer yes already held it).
+ */
+export type PutBackResult = { said: string; back?: string } | { error: string };
 
 /**
  * Put back exactly what one revoke took, on the person's press. Once only: a second press anywhere does nothing (undefined).
@@ -88,7 +91,7 @@ export async function putBack(api: Pick<RevokeApi, "restoreTrust">, x: { appName
   if (putBacks.peek().some((p) => p.r === r)) putBacks.value = putBacks.peek().map((p) => (p.r === r ? { ...p, undoing: true } : p));
   try {
     await undoMapRevoke(api, r);
-    return { said: `${x.appName} can reach ${name} again` };
+    return { said: `${x.appName} can reach ${name} again`, back: r.capability };
   } catch (e) {
     return { error: undoRefusal(e) };
   } finally {

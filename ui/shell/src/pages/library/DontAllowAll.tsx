@@ -15,6 +15,7 @@ import { Button } from "@mini/kit";
 import { useAction } from "../common/hooks";
 import { TOUCH_UNDO_MS, andList, heldAnew, tileName, undoRefusal, type MapRevoke, type RevokeApi } from "../common/touchMap";
 import { claimPutBack, keepPutBack, putBackSpent, putBacks } from "../common/touchPutBack";
+import { capsGone, tellAccess, withTold } from "../../frame/touchTold";
 import {
   DONT_ALLOW_UNDO_MS, dontAllowAgentStayText, dontAllowAgents, dontAllowLabel, dontAllowPlan, dontAllowRestoredText, dontAllowStayText,
   dontAllowStruckText, dontAllowText, dontAllowUndoText,
@@ -75,7 +76,7 @@ export function useDontAllow(o: {
   useEffect(() => () => { for (const t of timers.current) clearTimeout(t); }, []);
 
   const undo = async (x: DontAllowDone) => {
-    const { api, appName, notify, reload, reloadAgents, grants } = live.current;
+    const { api, appName, appId, notify, reload, reloadAgents, grants } = live.current;
     // An area put back from its tile (or Settings) is spent and stays as it is. An area a newer yes holds again is left too,
     // so the Undo never adds a second grant. Taking the rest's put-backs here means no tile can restore them a second time.
     const lines = new Set<string>();
@@ -107,7 +108,10 @@ export function useDontAllow(o: {
       // The very agent line the press struck, with its limits and end; the host refuses one that ended meanwhile.
       try { await api.restoreTrust(agentLine(y)); agentsBack.push(y); } catch (e) { refusal ??= undoRefusal(e); }
     }
-    notify(dontAllowRestoredText(appName, back, todo.length, refusal, { back: agentsBack, of: todoAgents.length }));
+    // Round sixty-nine: the app's open views hear what it can reach again (frame/touchTold.ts); an area another grant kept
+    // was never lost, so it is not named.
+    const tell = tellAccess(appId, [], capsGone(grants ?? [], back));
+    notify(withTold(dontAllowRestoredText(appName, back, todo.length, refusal, { back: agentsBack, of: todoAgents.length }), appName, tell ? await tell : false));
     if (refusal) act.setError(refusal);
     setDone((cur) => (cur && cur.struck === x.struck && cur.agents === x.agents ? undefined : cur));
     reload();
@@ -160,7 +164,11 @@ export function useDontAllow(o: {
         });
       }, DONT_ALLOW_UNDO_MS);
       timers.current.add(t);
-      notify(dontAllowStruckText(appName, now, nowAgents), { action: "Undo", onAction: () => { void undo(x); }, ttl: TOUCH_UNDO_MS });
+      // Round sixty-nine: the app's open views are told at once what it can no longer reach (frame/touchTold.ts); an area an
+      // install grant still holds is not lost, so it is not named.
+      const tell = tellAccess(appId, capsGone(grants, now));
+      const said = withTold(dontAllowStruckText(appName, now, nowAgents), appName, tell ? await tell : false);
+      notify(said, { action: "Undo", onAction: () => { void undo(x); }, ttl: TOUCH_UNDO_MS });
     }
     reload();
     if (nowAgents.length || agentPlan.strike.length) reloadAgents?.();

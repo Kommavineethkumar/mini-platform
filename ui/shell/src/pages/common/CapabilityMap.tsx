@@ -21,6 +21,7 @@ import {
   type AgentUse, type MapMode, type MapRevoke, type PlainLine, type RevokeApi, type TouchLine, type TouchTile, type UseState,
 } from "./touchMap";
 import { keepPutBack, putBack, putBacksFor } from "./touchPutBack";
+import { tellAccess, withTold } from "../../frame/touchTold";
 import "./touchMap.css";
 
 export interface CapabilityMapProps {
@@ -322,31 +323,37 @@ export function useMapRevoke(o: { api: RevokeApi; grants: readonly MapGrant[]; a
     if (x && (!r || x.r === r)) { clearTimeout(x.t); timers.current.delete(id); }
   };
   const undo = async (r: MapRevoke) => {
-    const { api, appName, notify, reload, grants } = live.current;
+    const { api, appName, appId, notify, reload, grants } = live.current;
     act.setError(undefined);
     const out = await putBack(api, { appName, r }, grants);
     if (!out) return;
-    if ("said" in out) notify(out.said);
-    else act.setError(out.error);
+    if ("said" in out) {
+      // Round sixty-nine: the app's open views hear that it can reach the area again (frame/touchTold.ts).
+      const tell = out.back ? tellAccess(appId, [], [out.back]) : undefined;
+      notify(withTold(out.said, appName, tell ? await tell : false));
+    } else act.setError(out.error);
     reload();
   };
   const revoke = async (id: string) => {
-    const { api, grants, appName, notify, reload } = live.current;
+    const { api, grants, appName, appId, notify, reload } = live.current;
     const held = grants.filter((g) => g.capability === id && g.decision !== "deny");
     const r = await act.run(() => revokeFromMap(api, grants, id));
     if (!r) return;
-    const said = `${appName} can no longer reach ${tileName(id)}`;
+    // Round sixty-nine: the app's open views are told at once that it lost the area (frame/touchTold.ts); the toast, once
+    // they answered, says so. The tile and its put-back do not wait for them.
+    const tell = tellAccess(appId, [id]);
+    const lost = `${appName} can no longer reach ${tileName(id)}`;
     dropNote(id);
     if (r.undoable) {
       // A revoke Mini can put back stays on its tile for 10 minutes ("tick it again"), here and on Settings' map.
       keepPutBack({ appId: key, appName, r });
-      notify(said, { action: "Undo", onAction: () => { void undo(r); }, ttl: TOUCH_UNDO_MS });
+      notify(withTold(lost, appName, tell ? await tell : false), { action: "Undo", onAction: () => { void undo(r); }, ttl: TOUCH_UNDO_MS });
     } else {
       const fromInstall = held.some((g) => r.deleted.includes(g.id) && g.grantedBy === "user");
       const note = fromInstall ? "Allowed when it was installed, so there is no undo here" : "There is no undo here";
       setNotes((cur) => ({ ...cur, [id]: { r, note } }));
       timers.current.set(id, { r, t: setTimeout(() => dropNote(id, r), TOUCH_UNDO_MS) });
-      notify(`${said}. ${note}.`);
+      notify(withTold(`${lost}. ${note}.`, appName, tell ? await tell : false));
     }
     reload();
   };
