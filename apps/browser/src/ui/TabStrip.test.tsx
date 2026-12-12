@@ -35,7 +35,7 @@ const show = async () => { await act(async () => render(h(TabStrip, {}), root));
 beforeEach(() => {
   root = document.createElement("div"); document.body.append(root);
   tabs.value = { tabs: [], groups: [] }; audible.value = new Set(); muteStatus.value = {}; askingLines.value = {}; activeTab.value = undefined;
-  owners.value = {}; handleSidebarCommand.mockClear(); setTabMuted.mockClear(); retryTabMute.mockClear(); activate.mockClear();
+  owners.value = {}; handleSidebarCommand.mockClear(); setTabMuted.mockClear(); retryTabMute.mockClear(); activate.mockClear(); closeTabWithUndo.mockClear();
 });
 afterEach(() => { render(null, root); root.remove(); });
 
@@ -278,4 +278,25 @@ it.each(["click", "Enter"] as const)("does not activate a background tab via %s 
   await act(() => { owners.value = {}; });
   await act(() => activateChip(chip("b")));
   expect(activate).toHaveBeenCalledExactlyOnceWith("b");
+});
+
+
+it.each(["close button", "middle click"])("cannot close a moved background tab via %s from the old strip", async (how) => {
+  tabs.value = { tabs: [tab("a"), tab("b")], groups: [] };
+  activeTab.value = tabs.value.tabs[0];
+  await show();
+  const close = (el: HTMLElement) => {
+    if (how === "middle click") el.dispatchEvent(new MouseEvent("auxclick", { button: 1, bubbles: true }));
+    else {
+      const button = el.querySelector<HTMLButtonElement>('button[aria-label="Close B"]');
+      if (!button) throw new Error("Missing close button");
+      button.click();
+    }
+  };
+  const stale = chip("b");
+  await act(() => { owners.value = { b: { instance: "other-pane", at: Date.now() } }; close(stale); });
+  expect(closeTabWithUndo).not.toHaveBeenCalled();
+  await act(() => { owners.value = {}; });
+  await act(() => close(chip("b")));
+  expect(closeTabWithUndo).toHaveBeenCalledExactlyOnceWith("b");
 });
