@@ -1,6 +1,6 @@
 // The Issues tab: every Issue on this device, grouped, with the person's choices, and a Clear that asks once.
 import { Button, ago } from "@mini/kit";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { IssueChange } from "../core/run-health-issues";
 import type { IssueGroup, IssueView } from "../core/run-health-view";
 import { BackgroundAi, SpendLine } from "./BackgroundAi";
@@ -110,11 +110,15 @@ function rowNames(views: readonly IssueView[], titleOf: (v: IssueView) => string
 
 /** The two-step Clear: it is there whether run health is on or off, so a person who turned it off can still delete what was recorded. */
 function ClearFooter({ c }: { c: Controller }) {
-  const [confirming, setConfirming] = useState(false);
+  const [review, setReview] = useState<symbol>();
+  const activeReview = useRef<symbol>();
+  useLayoutEffect(() => () => { activeReview.current = undefined; }, []);
   const [clearing, setClearing] = useState(false);
   const [clearNote, setClearNote] = useState<"cleared" | "failed" | undefined>();
+  const cancel = () => { activeReview.current = undefined; setReview(undefined); };
   const clear = async () => {
-    setConfirming(false);
+    if (!review || activeReview.current !== review) return;
+    cancel();
     setClearing(true);
     const ok = await c.clearHealthData().catch(() => false);
     setClearing(false);
@@ -122,14 +126,19 @@ function ClearFooter({ c }: { c: Controller }) {
   };
   return (
     <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2)", alignItems: "center" }}>
-      {confirming && !clearing ? (
+      {review && !clearing ? (
         <>
           <span>This removes the list of issues, the health notes on your runs and what the failure alerts remember. What the agent said about a run stays with that run. It cannot be undone.</span>
           <Button size="sm" kind="danger" onClick={() => void clear()}>Clear it</Button>
-          <Button size="sm" kind="ghost" onClick={() => setConfirming(false)}>Cancel</Button>
+          <Button size="sm" kind="ghost" onClick={cancel}>Cancel</Button>
         </>
       ) : (
-        <Button size="sm" kind="ghost" busy={clearing} onClick={() => { if (clearing) return; setClearNote(undefined); setConfirming(true); }}>Clear run health data</Button>
+        <Button size="sm" kind="ghost" busy={clearing} onClick={() => {
+          if (clearing || activeReview.current) return;
+          const next = Symbol();
+          activeReview.current = next;
+          setClearNote(undefined); setReview(next);
+        }}>Clear run health data</Button>
       )}
       {clearNote === "cleared" ? <span role="status">Cleared.</span> : null}
       {clearNote === "failed" ? <span role="alert">Could not clear.</span> : null}
