@@ -9,7 +9,7 @@ const KINDS: PaletteKind[] = [
 function makeItems(n: number): PaletteItem[] {
   const out: PaletteItem[] = [];
   for (let i = 0; i < n; i++) {
-    const kind = KINDS[i % KINDS.length]!;
+    const kind = KINDS[i % KINDS.length];
     out.push({
       id: `${kind === "system" ? "command" : kind}:item_${i}`,
       kind,
