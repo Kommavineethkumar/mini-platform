@@ -788,6 +788,30 @@ describe("BRW-17: rename and search in the Bookmarks manager", () => {
     await vi.waitFor(() => expect(statusText()).not.toContain("Renamed"));
   });
 
+  it.each([
+    { kind: "bookmark", name: "Ferry timetable" },
+    { kind: "folder", name: "Travel" },
+  ])("does not undo a newer saved $kind rename from another pane", async ({ kind, name }) => {
+    await seed();
+    await act(() => must(byLabel(`Rename ${kind} ${name}`)).click());
+    const field = must(q<HTMLInputElement>(`input[aria-label="New name for ${kind} ${name}"]`));
+    await typeIn(field, "Local name");
+    await key_(field, "Enter");
+    await vi.waitFor(() => expect(btn("Undo")).toBeDefined());
+    const current = structuredClone(saved());
+    if (kind === "folder") must(current.folders[0]).name = "Newer name";
+    else must(current.items[0]).title = "Newer name";
+    store.set(key, current);
+    const write = vi.spyOn(mini.kv, "set");
+    try {
+      await act(() => must(btn("Undo")).click());
+      await vi.waitFor(() => expect(btn("Undo")).toBeUndefined());
+      expect(write).not.toHaveBeenCalled();
+      expect(saved()).toEqual(current);
+      expect(root.textContent).toContain(`That ${kind} was renamed again. Kept its current name.`);
+    } finally { write.mockRestore(); }
+  });
+
   it("waits for final composed text before saving a blurred bookmark rename", async () => {
     await seed();
     await act(() => must(byLabel("Rename bookmark Ferry timetable"), "rename").click());

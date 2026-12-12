@@ -480,8 +480,22 @@ export function BookmarksPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: 
     setRenaming(null);
     setFolderProblem("");
     try {
-      const next = await mutateBookmarks((s) => (r.kind === "bookmark" ? bm.rename(s, r.id, r.to) : bm.renameFolder(s, r.id, r.to)));
-      const now = r.kind === "bookmark" ? next.items.find((x) => x.id === r.id)?.title : next.folders.find((f) => f.id === r.id)?.name;
+      const nameIn = (state: typeof b) => r.kind === "bookmark"
+        ? state.items.find(item => item.id === r.id)?.title
+        : state.folders.find(folder => folder.id === r.id)?.name;
+      let changedAgain = false;
+      const next = await mutateBookmarks(state => {
+        const current = nameIn(state);
+        changedAgain = undoing && current !== undefined && current !== r.from && current !== r.to;
+        if (changedAgain) return state;
+        return r.kind === "bookmark" ? bm.rename(state, r.id, r.to) : bm.renameFolder(state, r.id, r.to);
+      });
+      if (changedAgain) {
+        setRenamed(null);
+        setFolderProblem(`That ${r.kind} was renamed again. Kept its current name.`);
+        return;
+      }
+      const now = nameIn(next);
       if (now === undefined) { setRenamed(null); setFolderProblem(`That ${r.kind} is no longer there.`); return; }
       if (now !== r.to) { setFolderProblem(r.kind === "folder" ? "A folder with that name already exists." : "Couldn’t rename the bookmark."); return; }
       setRenamed(undoing ? null : r);
