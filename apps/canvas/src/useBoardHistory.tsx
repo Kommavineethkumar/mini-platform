@@ -253,6 +253,15 @@ export function useBoardHistory(host: BoardHistoryHost): BoardHistory {
     }
     const ops = restoreOps(now, target);
     if (!ops.length) { setOpen(false); return; }
+    // The SDK can return from a queued write before Portal has accepted it. Confirm the entire recoverable snapshot,
+    // including any parts it depends on, before replacing the live board.
+    const confirmed = readTimeline(room.entries().filter(entry => !entry.pending && entry.seq > 0));
+    const head = confirmed.moments[confirmed.moments.length - 1];
+    const recovery = head && confirmed.docAt(head.id);
+    if (!recovery || restoreOps(recovery, now).length) {
+      h.toast("Nothing was restored: Mini could not confirm a backup of the current board. Check Board history before trying again.");
+      return;
+    }
     if (!h.commit(ops, true)) { h.toast("The board could not be restored."); return; }
     h.setSelection([]);
     setOpen(false);
