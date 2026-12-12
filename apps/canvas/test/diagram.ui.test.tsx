@@ -671,6 +671,23 @@ describe("the first press after the switch is turned on", () => {
     await act(async () => { for (const fn of [...scopeHeard]) fn(scope); });
   };
 
+  it("keeps a generated diagram off a different board when the workspace changes", async () => {
+    call.mockReturnValueOnce(answer(FLOW));
+    await mount();
+    await describe_("How we ship");
+    expect(call).toHaveBeenCalledTimes(1);
+    expect(button("Insert", need(panel(), "the preview")).disabled).toBe(false);
+    scope = personalCollabScope("local:ws_other", { workspace: "Other space" });
+    await act(() => { for (const fn of [...scopeHeard]) fn(scope); });
+    await tick(60);
+    const d = need(panel(), "the preview");
+    expect(d.textContent).toContain("This diagram belongs to another board.");
+    expect(button("Insert", d).disabled).toBe(true);
+    await click(button("Insert", d));
+    expect(await shapes()).toHaveLength(0);
+    expect(call).toHaveBeenCalledTimes(1);
+  });
+
   it("stays open when the board is opened again as the host settles who the person is", async () => {
     await mount();
     await pressAtOnce();

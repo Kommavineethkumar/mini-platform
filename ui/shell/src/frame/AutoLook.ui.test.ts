@@ -2,6 +2,9 @@
 // Auto rules in the UI (frame/AutoLook.tsx, frame/AutoLookSettings.tsx): the Look panel's "Auto" section and Settings ›
 // Appearance › Auto rules render the rules, add one with the inline editor (time pickers, days, a Look), edit and delete it,
 // show what Auto is doing (and "paused by your change — Resume"), and the real apply path changes the theme.
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
@@ -37,6 +40,19 @@ afterEach(() => {
 });
 
 describe("the Look panel's Auto section", () => {
+  it("gives the schedule's time fields a width on the element the kit renders around them", () => {
+    // The kit's time input is width-contained, so it has no natural width: without a width on its wrapper it collapses
+    // to its padding in this flex row and the value is clipped away.
+    act(() => render(h(AutoLookSection, {}), root));
+    click(btn("Add rule"));
+    const fields = [...root.querySelectorAll<HTMLElement>(".al-times > div")];
+    expect(fields.map((f) => f.querySelector("input")?.type)).toEqual(["time", "time"]);
+    expect(root.querySelector(".al-times .al-in")).toBeNull();
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "AutoLook.css"), "utf8");
+    expect(css).toMatch(/\.al-times > div \{[^}]*\bflex: 1 1 [\d.]+em;/);
+    expect(css).not.toContain(".al-times .al-in");
+  });
+
   it("adds a rule with the editor, which turns Auto on and saves appearance.auto", () => {
     act(() => render(h(AutoLookSection, {}), root));
     expect(q('[aria-labelledby="qs-h-auto"]')).not.toBeNull();

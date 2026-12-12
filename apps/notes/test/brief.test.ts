@@ -237,6 +237,31 @@ describe("drafts on this device", () => {
 });
 
 describe("online first brief initialization", () => {
+  it("trusts the complete first-brief receipt even if a follow-up room read would fail", async () => {
+    const room = await briefPortal().user("usr_ada", "Ada", "member").open();
+    const request = vi.fn(async (method: string) => {
+      if (method === "GET") throw new MiniApiError("network_error", "Connection dropped after the share.");
+      return { head: 3, applied: [{ i: 0, seq: 1 }, { i: 1, seq: 2 }, { i: 2, seq: 3 }], rejected: [] };
+    });
+    try {
+      expect(await initializeSharedBrief(room, "# Goal\nShip.\n# Next\nReview.", () => room.scope, request))
+        .toEqual({ count: 2, confirmed: true });
+      expect(request).toHaveBeenCalledTimes(1);
+    } finally { room.close(); }
+  });
+
+  it("does not accept an incomplete or duplicate acknowledgement as proof of sharing", async () => {
+    const room = await briefPortal().user("usr_ada", "Ada", "member").open();
+    const request = vi.fn(async (method: string) => method === "POST"
+      ? { head: 2, applied: [{ i: 0, seq: 1 }, { i: 0, seq: 2 }], rejected: [] }
+      : { v: 1, room: "notes.brief", entries: {} });
+    try {
+      expect(await initializeSharedBrief(room, "# Goal\nShip.\n# Next\nReview.", () => room.scope, request))
+        .toEqual({ count: 2, confirmed: false });
+      expect(request.mock.calls.map(call => call[0])).toEqual(["POST", "GET"]);
+    } finally { room.close(); }
+  });
+
   it("submits reviewed sections once and confirms a lost response by reading the exact entries", async () => {
     const room = await briefPortal().user("usr_ada", "Ada", "member").open();
     const calls: string[] = [];

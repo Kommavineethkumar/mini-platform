@@ -1067,18 +1067,23 @@ export async function checkConnectedPilotPortal(accountId: string, org: string, 
   return capability === "canvasWorkshopPublicationV1" ? me.workshopPublication === 1 : me.researchPacketRevisions === true;
 }
 
-export async function reportPilotCheck(accountId: string, org: string, rolloutId: string, body: {
+export type PilotReportDetails = {
   workspaceId: string; expectedCheckRevision: number; ok: boolean; note?: string;
   portalObservation: { capability: string; status: "supported" | "unsupported"; portalVersion: string };
-}) {
+};
+
+export function matchesPilotReport(rollout: StagedRollout | undefined, org: string, rolloutId: string, body: PilotReportDetails) {
+  const saved = rollout?.pilots?.find(p => p.workspaceId === body.workspaceId)?.check;
+  return rollout?.id === rolloutId && rollout.orgId === org && saved?.revision === body.expectedCheckRevision + 1 &&
+    saved.ok === body.ok && (saved.note ?? "") === (body.note ?? "") &&
+    saved.portalObservation?.capability === body.portalObservation.capability &&
+    saved.portalObservation.status === body.portalObservation.status && saved.portalObservation.portalVersion === body.portalObservation.portalVersion;
+}
+
+export async function reportPilotCheck(accountId: string, org: string, rolloutId: string, body: PilotReportDetails) {
   if (getAccount() !== accountId) throw new Error("The Portal account changed. Reopen Pilot checks.");
   const result = (await req<{ rollout: StagedRollout }>("POST", `/rollouts/${enc(rolloutId)}/checks`, body, accountId))?.rollout;
-  const saved = result?.pilots?.find(p => p.workspaceId === body.workspaceId)?.check;
-  if (result?.id !== rolloutId || result.orgId !== org || saved?.revision !== body.expectedCheckRevision + 1 || saved.ok !== body.ok
-    || (saved.note ?? "") !== (body.note ?? "") || saved.portalObservation?.capability !== body.portalObservation.capability
-    || saved.portalObservation.status !== body.portalObservation.status || saved.portalObservation.portalVersion !== body.portalObservation.portalVersion) {
-    throw new Error("Portal did not confirm this pilot report.");
-  }
+  if (!matchesPilotReport(result, org, rolloutId, body)) throw new Error("Portal did not confirm this pilot report.");
 }
 
 export type PromotionCheck = { rolloutId: string; expectedReview: string; toVersion: string };

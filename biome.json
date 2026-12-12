@@ -11,6 +11,7 @@
       "!packages",
       "!spikes",
       "!ui/mock",
+      "!prompts/mini-platform-handoff.md",
       "!docs/design"
     ]
   },

@@ -24,9 +24,14 @@
 .al-edit { display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-2); border: 1px solid var(--ns-glass-border, var(--hair)); border-radius: var(--c-card-r, var(--r-md)); min-width: 0; }
 .al-f { display: flex; align-items: center; gap: var(--sp-15); flex-wrap: wrap; min-width: 0; }
 .al-f > label { flex: none; min-width: 44px; color: var(--muted); }
-.al-times > label + label, .al-times > input + label { min-width: 0; }
+.al-times > label + label, .al-times > div + label { min-width: 0; }
 .al-in { flex: 1; min-width: 0; min-height: var(--hit-sm, 24px); padding: 0 var(--sp-15); border: 1px solid var(--ns-glass-border, var(--hair2)); border-radius: min(var(--c-field-r, var(--r-md)), 16px); box-shadow: var(--c-field-sh, none); background: var(--field, var(--raised)); color: var(--ink); font: inherit; font-size: max(var(--field-fs, 13px), var(--fs-sm, 12px)); }
-.al-times .al-in { flex: 0 1 auto; width: 7.5em; }
+/* The kit's TimeField is a wrapper around a width-contained input (no natural width), so the wrapper carries the width.
+   The two fields share what the row has left (the Look panel is narrow: a fixed 9.5em clips the M of a 12-hour value)
+   from a basis small enough to keep them on one row at the larger text sizes, and the input takes this form's own
+   field padding. */
+.al-times > div { flex: 1 1 8em; max-width: 12em; min-width: 0; }
+.al-times .inp { padding-left: var(--sp-15); }
 .al-in.num { width: 6em; }
 .al-unit { color: var(--muted); }
 .al-days { display: flex; flex-wrap: wrap; gap: 3px; }

@@ -179,6 +179,47 @@ describe("the import dialog", () => {
     expect(await lines()).toHaveLength(2);
   });
 
+  it("inserts only the latest complete diagram and ignores a rapid second click", async () => {
+    await mount();
+    await openImport();
+    await typeInto(area(), FLOW);
+    const input = area();
+    const insert = button("Insert", need(dialog(), "the dialog"));
+    await act(() => {
+      input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+      input.value = "flowchart LR\n  a[Partial]";
+      input.dispatchEvent(new InputEvent("input", { bubbles: true, isComposing: true }));
+      insert.click();
+    });
+    await tick(40);
+    expect(await shapes()).toHaveLength(0);
+    await act(() => {
+      input.value = "flowchart LR\n  a[Finished]";
+      input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+    });
+    const fresh = button("Insert", need(dialog(), "the dialog"));
+    await act(() => {
+      input.value = "flowchart LR\n  a[Latest]";
+      input.dispatchEvent(new InputEvent("input", { bubbles: true }));
+      fresh.click();
+      fresh.click();
+    });
+    await tick(40);
+    expect((await boxes()).map(s => s.text)).toEqual(["Latest"]);
+    expect(dialog()).toBeNull();
+  });
+
+  it("Cancel retires the old Insert button before repainting", async () => {
+    await mount();
+    await openImport();
+    await typeInto(area(), FLOW);
+    const d = need(dialog(), "the dialog");
+    await act(() => { button("Cancel", d).click(); button("Insert", d).click(); });
+    await tick(40);
+    expect(dialog()).toBeNull();
+    expect(await shapes()).toHaveLength(0);
+  });
+
   it("names the line of an error and keeps Insert off", async () => {
     await mount();
     await openImport();
@@ -204,6 +245,27 @@ describe("the import dialog while the board is opened again", () => {
     scope = { ...scope, self: { id: "usr_me", name: "Me" } };
     await act(async () => { for (const fn of [...scopeHeard]) fn(scope); });
   };
+
+  it("keeps a pending diagram off a different board after a workspace switch", async () => {
+    const original = scope;
+    await mount();
+    await openImport();
+    await typeInto(area(), FLOW);
+    try {
+      scope = personalCollabScope("local:ws_other", { workspace: "Other space" });
+      await act(() => { for (const fn of [...scopeHeard]) fn(scope); });
+      await tick(60);
+      expect(area().value).toBe(FLOW);
+      const d = need(dialog(), "the import review");
+      expect(button("Insert", d).disabled).toBe(true);
+      expect(d.textContent).toContain("This diagram was prepared for another board.");
+      await click(button("Insert", d));
+      expect(await shapes()).toHaveLength(0);
+    } finally {
+      scope = original;
+      await act(() => { for (const fn of [...scopeHeard]) fn(scope); });
+    }
+  });
 
   it("stays open with what was typed, waits with Insert off and says why, then inserts", async () => {
     await mount();

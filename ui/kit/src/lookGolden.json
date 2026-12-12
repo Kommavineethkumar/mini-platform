@@ -1313,7 +1313,7 @@
   "@media (forced-colors: active){.ns-glass-card, .ns-composer, .ns-pill, .ns-orb{border: 1px solid ButtonText;box-shadow: none;background: Canvas;color: CanvasText;}}"
  ],
  "tooltip.css": [
-  ".mini-tooltip{position: fixed;left: 0;top: 0;box-sizing: border-box;width: max-content;max-width: min(280px, calc(100vw - 16px));display: flex;align-items: center;gap: var(--sp-2);padding: var(--sp-1) var(--sp-2);border-radius: var(--r-sm);background: var(--raised);color: var(--ink);font-size: var(--fs-sm);line-height: 1.35;box-shadow: 0 0 0 var(--bw) var(--hair), var(--pop-shadow);pointer-events: none;-webkit-app-region: no-drag;opacity: 0;transition: opacity var(--dur-fast) var(--ease);}",
+  ".mini-tooltip{position: fixed;left: 0;top: 0;box-sizing: border-box;width: max-content;max-width: min(280px, calc(100vw - 16px));display: flex;align-items: center;gap: var(--sp-2);padding: var(--sp-1) var(--sp-2);border-radius: var(--r-sm);background-color: var(--ground-solid);background-image: linear-gradient(var(--raised), var(--raised));color: var(--ink);font-size: var(--fs-sm);line-height: 1.35;box-shadow: 0 0 0 var(--bw) var(--hair), var(--pop-shadow);pointer-events: none;-webkit-app-region: no-drag;opacity: 0;transition: opacity var(--dur-fast) var(--ease);}",
   ".mini-tooltip[data-shown=\"1\"]{opacity: 1;}",
   ".mini-tooltip[data-ready=\"0\"]{visibility: hidden;}",
   ":root[data-motion=\"reduced\"] .mini-tooltip{transition: none;}",
