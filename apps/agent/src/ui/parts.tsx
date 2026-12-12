@@ -6,7 +6,6 @@ import { Banner, Button, Chip, Condensed, Empty, ErrorNote, Icon, IconButton, Ic
 import { replyForZoom } from "./zoomModel";
 import { BotFaceOf } from "./BotFace";
 import type { ComponentChildren, JSX } from "preact";
-import { memo } from "preact/compat";
 import { useContext, useEffect, useMemo, useReducer, useState } from "preact/hooks";
 import { useLook } from "./look";
 import type { FanoutChild, Mode, Run, Source, Step } from "../core/types";
@@ -759,12 +758,12 @@ export interface RunActor { name: string; face: ComponentChildren; line: string 
  */
 /** A run in the chat that draws its own streamed tokens: it listens to just this run (`subscribeRun`), so a token redraws
  * this message and not the thread, the chat list or the composer around it. */
-export const LiveRunBody = memo(function LiveRunBody({ runId, c, ...rest }: { runId: string; c: Controller; compact?: boolean; by?: RunActor } & RunHooks) {
+export function LiveRunBody({ runId, c, ...rest }: { runId: string; c: Controller; compact?: boolean; by?: RunActor } & RunHooks) {
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   useEffect(() => c.subscribeRun(runId, () => redraw(undefined)), [c, runId]);
   const run = c.state.runs[runId];
   return run ? <RunBody run={run} c={c} {...rest} /> : null;
-});
+}
 
 /** The reply a run is writing right now: its text flows in frame by frame (`useFlowedText`) with the caret at the end. */
 function FlowingReply({ text, writing }: { text: string; writing: boolean }) {

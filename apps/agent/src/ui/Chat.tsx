@@ -228,9 +228,9 @@ function useStickToBottom(dep: unknown) {
       for (const c of kids) if (!observed.has(c)) { ro.observe(c); observed.add(c); }
     };
     syncObserved();
-    // Only watch direct childList (not subtree/characterData) so new thread containers register with ResizeObserver.
+    // Without resize notifications, text inside an existing reply can still grow the thread.
     const mo = typeof MutationObserver === "undefined" ? undefined : new MutationObserver(() => { syncObserved(); schedulePin(); });
-    mo?.observe(node, { childList: true });
+    mo?.observe(node, { childList: true, subtree: !ro, characterData: !ro });
     detach.current = () => {
       if (raf && typeof cancelAnimationFrame === "function") cancelAnimationFrame(raf);
       node.removeEventListener("scroll", on);

@@ -134,7 +134,8 @@ const grow = async (scroller: HTMLElement, text: string) => {
     const p = document.createElement("p");
     p.textContent = text;
     scroller.append(p);
-    await Promise.resolve();
+    await Promise.resolve(); // Let the mutation observer queue its frame first.
+    await new Promise(requestAnimationFrame);
   });
 };
 
@@ -145,6 +146,22 @@ describe("The thread pane in the chat", () => {
     measured(scroller, height);
     height.v = 900;
     await grow(scroller, "more of the reply");
+    expect(scroller.scrollTop).toBe(900);
+  });
+
+  it("follows nested text growth without ResizeObserver", async () => {
+    vi.stubGlobal("ResizeObserver", undefined);
+    const scroller = await threadChat();
+    const height = { v: 600 };
+    measured(scroller, height);
+    await grow(scroller, "start");
+    expect(scroller.scrollTop).toBe(600);
+    height.v = 900;
+    const reply = scroller.lastElementChild?.firstChild;
+    if (!reply) throw new Error("Expected a reply text node");
+    reply.nodeValue += " and more";
+    await Promise.resolve(); // Let the mutation observer queue its frame first.
+    await new Promise(requestAnimationFrame);
     expect(scroller.scrollTop).toBe(900);
   });
 
