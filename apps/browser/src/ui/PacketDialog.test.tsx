@@ -647,6 +647,17 @@ it("copies only the reviewed notes and their page references after a newer revis
   await vi.waitFor(() => expect(document.body.textContent).toContain("Draft notes copied"));
   const reviewed = "Original pricing\nhttps://old.example/pricing\nKeep this review detail";
   expect(copyText.mock.calls).toEqual([[reviewed], [reviewed]]);
+  const copy = need([...document.querySelectorAll("button")].find(b => b.textContent === "Copy draft notes"), "copy notes");
+  await act(async () => {
+    note.value = "Keep the newest note";
+    note.dispatchEvent(new Event("input", { bubbles: true }));
+    copy.click();
+  });
+  expect(copyText).toHaveBeenCalledTimes(2);
+  expect(document.body.textContent).not.toContain("Draft notes copied");
+  await click("Copy draft notes");
+  expect(copyText).toHaveBeenLastCalledWith("Original pricing\nhttps://old.example/pricing\nKeep the newest note");
+
   expect(posts()).toHaveLength(1);
   expect(stored.size).toBe(0);
   expect([...document.querySelectorAll("button")].find((b) => b.textContent === "Send revised packet")?.disabled).toBe(true);

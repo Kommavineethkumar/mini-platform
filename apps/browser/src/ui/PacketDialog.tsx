@@ -84,6 +84,7 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
   const editPacket = (apply: () => void) => {
     if (submitting.current || !isCurrent()) return;
     draftRevision.current++;
+    setCopyStatus("");
     apply();
   };
   const [draft, setDraft] = useState<{ key: string; record: PacketDraft }>();
@@ -597,9 +598,10 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
   const draftNotes = stale ? plan?.packet.entries.flatMap(entry => entry.note
     ? [[entry.title, entry.url, entry.note].join("\n")] : []).join("\n\n") : undefined;
   async function copyDraftNotes() {
-    if (!draftNotes || !isCurrent()) return;
+    const reviewed = () => !inComposition.current && isCurrent() && draftRevision.current === renderedDraftRevision;
+    if (!draftNotes || !reviewed()) return;
     const copied = await copyText(draftNotes);
-    if (isCurrent()) setCopyStatus(copied ? "Draft notes copied. Open the latest revision in Portal Shared to apply them."
+    if (reviewed()) setCopyStatus(copied ? "Draft notes copied. Open the latest revision in Portal Shared to apply them."
       : "Couldn’t copy the draft notes. Your notes are still visible below.");
   }
 
@@ -624,7 +626,7 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
       </div>}
       {stale && draftNotes && <div style={{ marginBottom: "var(--sp-2)" }}>
         <p>Copy the notes and page links before you close this draft. This won’t copy excerpts or send anything to Portal.</p>
-        <Button onClick={() => void copyDraftNotes()}>Copy draft notes</Button>
+        <Button disabled={composing} onClick={() => void copyDraftNotes()}>Copy draft notes</Button>
         {copyStatus && <div role="status">{copyStatus}</div>}
       </div>}
       {!account && <div role="status" style={{ fontSize: "var(--fs-sm)" }}>Sign in to a Portal account (Portal app) to send a packet.</div>}
