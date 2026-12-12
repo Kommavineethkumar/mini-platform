@@ -243,10 +243,14 @@ export function TestBench({ c, s, conv, seed, onChanged }: { c: Controller; s: U
     const input = formInput(current);
     if (!input.triggerId && !input.event && !input.prompt) { setError("Pick a trigger, or enter an event topic or a prompt."); return; }
     const steps = Number(maxSteps);
+    if (maxSteps.trim() && (!Number.isSafeInteger(steps) || steps < 1)) {
+      setError("Use a whole number of at least 1 for the step limit, or leave it blank.");
+      return;
+    }
     const expect: NonNullable<BotTestCase["expect"]> = {
       ...(parseList(contains).length ? { contains: parseList(contains) } : {}),
       ...(parseList(lacks).length ? { notContains: parseList(lacks) } : {}),
-      ...(maxSteps.trim() && Number.isInteger(steps) && steps > 0 ? { maxSteps: steps } : {}),
+      ...(maxSteps.trim() ? { maxSteps: steps } : {}),
       ...(noWrites ? { noMutations: true } : {}),
     };
     const made = testCaseOf(name, input, expect, cases);

@@ -251,6 +251,27 @@ describe("saving a test case", () => {
     expect(mocked.runSandbox).not.toHaveBeenCalled();
   });
 
+  it("does not silently drop an invalid Agent test step limit", async () => {
+    mocked.saveBotTestCases.mockResolvedValue([]);
+    const root = mount(<TestBench c={C} s={S} conv={conv([])} />);
+    await type(field("Event topic"), "deploy.finished");
+    await type(field("Name"), "Bounded test");
+    const limit = root.querySelector<HTMLInputElement>('input[placeholder="No limit"]');
+    if (!limit) throw new Error("Missing step limit");
+    await act(() => {
+      limit.value = "1.5";
+      limit.dispatchEvent(new Event("input", { bubbles: true }));
+      buttonText("Save test case").click();
+    });
+    expect(mocked.saveBotTestCases).not.toHaveBeenCalled();
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain("whole number");
+    await type(limit, "3");
+    await click(byText("Save test case"));
+    expect(mocked.saveBotTestCases).toHaveBeenCalledExactlyOnceWith(C, "b1", [
+      expect.objectContaining({ label: "Bounded test", expect: { maxSteps: 3 } }),
+    ], []);
+  });
+
   it("stops showing a pass or fail once the case it described is changed", async () => {
     const kase: BotTestCase = { id: "case1", label: "Quick check", event: "a" };
     const out = { status: "ok", triggerMatched: true, assertions: { passed: true, checks: [] }, metrics: { durationMs: 1, steps: 1, tokens: { inputTokens: 1, outputTokens: 1 } }, proposedMutations: [], stateDiff: { changedKeys: [], before: {}, after: {} }, handoffPreview: [], trace: [] } as unknown as BotTestOutput;
