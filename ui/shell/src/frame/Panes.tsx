@@ -612,10 +612,11 @@ export function Panes() {
       if (ended) return;
       ended = true;
       resize.current = null;
-      grip.removeEventListener("pointermove", move);
-      grip.removeEventListener("pointerup", up);
-      grip.removeEventListener("pointercancel", cancel);
+      window.removeEventListener("pointermove", move, true);
+      window.removeEventListener("pointerup", up, true);
+      window.removeEventListener("pointercancel", cancel, true);
       grip.removeEventListener("lostpointercapture", cancel);
+      window.removeEventListener("blur", blur);
       if (commit) frames.flush(); else frames.cancel();
       // The drag's one layout write. A drag that lost its pointer keeps what it had drawn (only the queued move is dropped).
       const next = draft.next?.(layout.peek());
@@ -627,11 +628,14 @@ export function Panes() {
     const move = (ev: PointerEvent) => { if (ev.pointerId === e.pointerId) frames.push(ev); };
     const up = (ev: PointerEvent) => { if (ev.pointerId === e.pointerId) finish(true); };
     const cancel = (ev?: PointerEvent) => { if (!ev || ev.pointerId === e.pointerId) finish(false); };
+    const blur = () => finish(false);
     resize.current = { grip, cancel };
-    grip.addEventListener("pointermove", move);
-    grip.addEventListener("pointerup", up);
-    grip.addEventListener("pointercancel", cancel);
+    // Capture can fail or the pointer can leave the divider before WebKit grants it.
+    window.addEventListener("pointermove", move, true);
+    window.addEventListener("pointerup", up, true);
+    window.addEventListener("pointercancel", cancel, true);
     grip.addEventListener("lostpointercapture", cancel);
+    window.addEventListener("blur", blur);
   };
 
   // ---- column grip

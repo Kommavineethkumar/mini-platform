@@ -54,6 +54,29 @@ const two = (): ShellLayout => ({ mode: 2, items: [item("a"), item("b")] });
 
 describe("dragging a grip", () => {
   describe.each([".grip.v", ".grip.h"])("%s lifecycle", (selector) => {
+    it.each(["pointerup", "blur"])("ends an uncaptured drag outside the grip on %s", end => {
+      show({ ...two(), items: [...two().items, item("d", "dock", 200)] });
+      const g = grip(selector);
+      g.setPointerCapture = () => { throw new DOMException("No capture", "NotFoundError"); };
+      const send = (target: HTMLElement, type: string, delta: number) => act(() => {
+        target.dispatchEvent(new PointerEvent(type, {
+          bubbles: true, pointerId: 3, clientX: 600 + delta, clientY: 600 - delta, altKey: true,
+        }));
+      });
+      send(g, "pointerdown", 0);
+      send(document.body, "pointermove", 75);
+      if (end === "blur") act(() => { window.dispatchEvent(new Event("blur")); });
+      else send(document.body, "pointerup", 75);
+      expect(resizing.value).toBe(false);
+      expect(g.classList.contains("on")).toBe(false);
+      if (selector === ".grip.v") expect(sizes()).toEqual([675, 525]);
+      else expect(layout.value.items.find(i => i.slot === "dock")?.size).toBe(275);
+      const settled = layout.value;
+      send(document.body, "pointermove", 150);
+      send(document.body, "pointerup", 150);
+      expect(layout.value).toBe(settled);
+    });
+
     it("keeps a replacement drag alive when the previous pointer loses capture late", () => {
       show({ ...two(), items: [...two().items, item("d", "dock", 200)] });
       const g = grip(selector);
