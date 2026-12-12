@@ -85,7 +85,7 @@ it("requires a fresh private plan preview after editing just before Save", async
   await act(async () => { render(h(AssignedPlanRevision, { mini: f.mini, source, current: () => true }), root); });
   const button = (name: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === name);
   const click = async (name: string) => {
-    await vi.waitFor(() => expect(button(name)?.disabled).toBe(false));
+    await vi.waitFor(() => expect(button(name)?.disabled, `Waiting for ${name}: ${root.textContent}`).toBe(false));
     await act(async () => { button(name)?.click(); });
   };
   await click("Write revised plan");
@@ -100,6 +100,20 @@ it("requires a fresh private plan preview after editing just before Save", async
   const saves = () => portal.mock.calls.filter(([, method, path]) => method === "POST" && path.endsWith("/revision-draft"));
   expect(saves()).toEqual([]);
   expect(f.journal.size).toBe(0);
+  const previewReads = () => portal.mock.calls.filter(([, , path]) => path.endsWith("/revision-preview"));
+  const beforeComposition = previewReads().length;
+  await act(async () => {
+    field.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+    edit("Fresh unreviewed");
+    need(button("Preview private revision"), "Preview").click();
+  });
+  await vi.waitFor(() => expect(button("Preview private revision")?.disabled, "Preview action should remain idle while composing").toBe(false));
+  expect(previewReads()).toHaveLength(beforeComposition);
+  expect(saves()).toEqual([]);
+  await act(async () => {
+    field.value = "Fresh unreviewed text";
+    field.dispatchEvent(new Event("compositionend", { bubbles: true }));
+  });
   await click("Preview private revision");
   await click("Save revised plan privately");
   await waitText("Revised plan saved privately");
