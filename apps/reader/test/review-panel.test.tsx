@@ -333,7 +333,7 @@ describe("review panel", () => {
     expect(control("Restore saved draft")).toBeUndefined();
   });
 
-  it("keeps an edited saved comment unsent if the page changes during local send preparation", async () => {
+  it.each([false, true])("keeps an edited comment unsent if its page changes during preparation (kept: %s)", async (kept) => {
     const hash = "a".repeat(64);
     const reviewed = { ...view, revisions:[{ ...meta, sha256:hash }, must(view.revisions[1])], commentReceipts:1 as const };
     const fixture = active({ view:reviewed });
@@ -365,10 +365,12 @@ describe("review panel", () => {
     const field = () => must(host.querySelector<HTMLTextAreaElement>("#note-body"));
     const posts = () => request.mock.calls.filter(([, method]) => method === "POST");
     await show(2);
-    await type(field(), "Original private draft");
-    await press("Keep draft on device");
-    await press("Restore saved draft");
-    await vi.waitFor(() => expect(field().value).toBe("Original private draft"));
+    if (kept) {
+      await type(field(), "Original private draft");
+      await press("Keep draft on device");
+      await press("Restore saved draft");
+      await vi.waitFor(() => expect(field().value).toBe("Original private draft"));
+    }
     await type(field(), "Updated private draft");
     try {
       await submit(must(field().form));
@@ -376,18 +378,73 @@ describe("review panel", () => {
       await show(1);
     } finally { release(); }
     await vi.waitFor(() => expect(must(control("Add comment")).disabled).toBe(true));
-    await vi.waitFor(async () => expect(await storage.list()).toMatchObject([
+    await vi.waitFor(async () => expect(await storage.list()).toMatchObject(kept ? [
       { state:"saved", draft:{ body:"Updated private draft", ref:{ page:2, quote:"two percent" } } },
-    ]));
+    ] : []));
     expect(posts()).toHaveLength(0);
-    await act(() => render(null, host));
+    if (kept) await act(() => render(null, host));
     await show(2);
-    await press("Restore saved draft");
+    if (kept) await press("Restore saved draft");
     await vi.waitFor(() => expect(field().value).toBe("Updated private draft"));
     await submit(must(field().form));
     expect(posts()).toHaveLength(1);
     expect(posts()[0]?.[3]).toMatchObject({ body:"Updated private draft", page:2, quote:"two percent" });
     expect(await storage.list()).toEqual([]);
+  });
+
+  it.each([false, true])("recovers a lost first comment reply without requiring Keep draft (other draft: %s)", async (kept) => {
+    const hash = "a".repeat(64);
+    const reviewed = { ...view, revisions:[{ ...meta, sha256:hash }, must(view.revisions[1])], commentReceipts:1 as const };
+    const device = draftDevice();
+    let id = "";
+    let matches = false;
+    const request = vi.fn(async (_account: string, method: string, path: string, body?: unknown) => {
+      if (method === "POST") {
+        id = (body as { requestId?:string }).requestId ?? "";
+        throw new Error("Fixture lost the successful comment response");
+      }
+      if (path.includes("/comment-requests/")) return { requestId:id, commentId:"first-comment", revision:1, contentHash:hash, page:matches ? 2 : 1 };
+      if (path.endsWith("/revisions/1")) return { revision:reviewed.revisions[0], textLayer:true, pages:active().pages };
+      return reviewed;
+    });
+    const c = new ReviewClient({ request } as unknown as PortalApi, "acct");
+    const show = () => act(() => render(<ReviewPanel {...base} client={c} draftKv={device} draftWorkspace="fixture"
+      active={active({ view:reviewed })} selection={() => "two percent"} />, host));
+    const field = () => must(host.querySelector<HTMLTextAreaElement>("#note-body"));
+    const posts = () => request.mock.calls.filter(([, method]) => method === "POST");
+    await show();
+    if (kept) {
+      await type(field(), "A separate private draft");
+      await press("Keep draft on device");
+      await vi.waitFor(() => expect(field().value).toBe(""));
+    }
+    await type(field(), "New comment, no private Keep step");
+    await submit(must(field().form));
+    expect(posts()).toHaveLength(1);
+    expect(id).toMatch(/^[a-f0-9-]{36}$/);
+    expect(posts()[0]?.[3]).toMatchObject({ body:"New comment, no private Keep step", page:2, quote:"two percent" });
+    await act(() => render(null, host));
+    await show();
+    expect(field().value).toBe("");
+    await press("Check Portal");
+    await vi.waitFor(() => expect(host.textContent).toContain("didn't confirm this exact comment"));
+    expect(request.mock.calls.filter(([, , path]) => path.endsWith(id))).toHaveLength(1);
+    await type(field(), "Do not post while awaiting confirmation");
+    expect(control("Add comment")?.disabled).toBe(true);
+    await submit(must(field().form));
+    expect(posts()).toHaveLength(1);
+    await type(field(), "");
+    matches = true;
+    await press("Check Portal");
+    await vi.waitFor(() => expect(control("Check Portal")).toBeUndefined());
+    expect(request.mock.calls.filter(([, , path]) => path.endsWith(id))).toHaveLength(2);
+    expect(posts()).toHaveLength(1);
+    const rows = await reviewDraftStore(device, "acct", "fixture").list();
+    if (kept) {
+      expect(rows).toMatchObject([{ state:"saved", draft:{ body:"A separate private draft" } }]);
+      await press("Restore saved draft");
+      await vi.waitFor(() => expect(field().value).toBe("A separate private draft"));
+    } else expect(rows).toEqual([]);
   });
 
   it.each(["comment", "reply"] as const)("keeps a confirmed %s separate from a failed review refresh", async (kind) => {
