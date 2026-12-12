@@ -66,7 +66,7 @@ export async function guardedHostFixture(binary: string, appId: string, apiError
     const { port, pid, shellToken } = runtime;
     const origin = `http://127.0.0.1:${port}`;
     const call = async (method: string, path: string, token: string, body?: unknown) => {
-      const url = new URL("/api/v1" + path, origin);
+      const url = new URL(`/api/v1${path}`, origin);
       if (!path.startsWith("/") || path.startsWith("//") || url.origin !== origin || !url.pathname.startsWith("/api/v1/")) {
         throw new Error("Invalid fixture API path.");
       }
