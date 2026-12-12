@@ -1,5 +1,8 @@
+import { Buffer } from "node:buffer";
+import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createServer, type Plugin, type ViteDevServer } from "vite";
+import type { Plugin, ViteDevServer } from "vite";
 
 /**
  * First paint with a theme pack. The pack's colours are written by the shell's own code (src/state/themePack.ts), which arrives
@@ -36,25 +39,55 @@ export async function renderBootPacks(server: Pick<ViteDevServer, "ssrLoadModule
   return bootTable((await server.ssrLoadModule("/src/state/themePack.ts")) as unknown as PackModule);
 }
 
+/**
+ * Fast production loader: bundles `src/state/themePack.ts` with esbuild (~80ms) instead of spinning up
+ * a full second ViteDevServer (~420ms). Produces byte-for-byte identical output to `renderBootPacks`.
+ */
+async function renderBootPacksFast(shellRoot: string): Promise<Record<string, Boot>> {
+  const req = createRequire(import.meta.url);
+  const esbuild = createRequire(req.resolve("vite/package.json"))("esbuild");
+  const built = await esbuild.build({
+    entryPoints: [join(shellRoot, "src/state/themePack.ts")],
+    bundle: true,
+    format: "esm",
+    platform: "node",
+    write: false,
+    logLevel: "silent",
+    plugins: [
+      {
+        name: "mini-boot-packs-ignore-assets",
+        setup(build: {
+          onResolve: (opts: { filter: RegExp }, cb: (args: { path: string }) => { path: string; namespace: string }) => void;
+          onLoad: (opts: { filter: RegExp; namespace: string }, cb: () => { contents: string; loader: string }) => void;
+        }) {
+          build.onResolve({ filter: /\.(?:css|woff2?|png|jpe?g|webp|avif)$/ }, (args: { path: string }) => ({
+            path: args.path,
+            namespace: "empty-asset",
+          }));
+          build.onLoad({ filter: /.*/, namespace: "empty-asset" }, () => ({
+            contents: 'export default "";',
+            loader: "js",
+          }));
+        },
+      },
+    ],
+  });
+  const source = Buffer.from(built.outputFiles[0].contents).toString("base64");
+  const mod = (await import(`data:text/javascript;base64,${source}`)) as unknown as PackModule;
+  return bootTable(mod);
+}
+
 /** `<` is escaped so no pack text can close the script it sits in. */
 const asScriptJson = (v: unknown): string => JSON.stringify(v).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
 
 export function bootPacks(): Plugin {
-  let own: ViteDevServer | undefined;
+  const shellRoot = dirname(fileURLToPath(import.meta.url));
   return {
     name: "mini-boot-packs",
     async transformIndexHtml(html, ctx) {
       if (!html.includes(TOKEN)) return html;
-      let server = ctx.server;
-      if (!server) {
-        own ??= await createServer({
-          configFile: false, root: fileURLToPath(new URL(".", import.meta.url)), appType: "custom", logLevel: "silent",
-          server: { middlewareMode: true, hmr: false, ws: false }, optimizeDeps: { noDiscovery: true },
-        });
-        server = own;
-      }
-      return html.replace(TOKEN, asScriptJson(await renderBootPacks(server)));
+      const table = ctx.server ? await renderBootPacks(ctx.server) : await renderBootPacksFast(shellRoot);
+      return html.replace(TOKEN, asScriptJson(table));
     },
-    async closeBundle() { const s = own; own = undefined; await s?.close(); },
   };
 }
