@@ -123,23 +123,25 @@ export function sameSession(a: SessionInfo | undefined, o: Opening): boolean {
 }
 
 export interface Listed extends Opening { by: Person; at: number }
-export interface SessionList { now: Listed[]; next: Listed[]; earlier: Listed[] }
+export interface SessionList { now: Listed[]; boards: Listed[]; next: Listed[]; earlier: Listed[] }
 
 /**
- * The sessions of a workspace in the order they are worth reading: the ones whose time is now, the ones still to
- * come (soonest first), then everything else, most recent first. A session without a time counts from when it was made.
+ * Boards made in Creative have no scheduled end. Keep them separate from past
+ * events so teammates can find a new board even while its host is presenting.
  */
 export function listSessions(entries: Iterable<Entry<SessionInfo>>, now: number): SessionList {
-  const out: SessionList = { now: [], next: [], earlier: [] };
+  const out: SessionList = { now: [], boards: [], next: [], earlier: [] };
   for (const e of entries) {
     if (!SESSION_ID.test(e.id) || sessionProblem(e.value) !== null) continue;
     const { title, kind, starts, ends, by, at } = e.value;
     const row: Listed = { session: e.id, title, kind, by, at, ...(starts !== undefined && ends !== undefined ? { starts, ends } : {}) };
-    if (starts !== undefined && ends !== undefined && starts <= now && now < ends) out.now.push(row);
-    else if (starts !== undefined && starts > now) out.next.push(row);
+    if (starts === undefined || ends === undefined) out.boards.push(row);
+    else if (starts <= now && now < ends) out.now.push(row);
+    else if (starts > now) out.next.push(row);
     else out.earlier.push(row);
   }
   const when = (r: Listed) => r.starts ?? r.at;
+  out.boards.sort((a, b) => b.at - a.at || a.session.localeCompare(b.session));
   out.now.sort((a, b) => when(a) - when(b) || a.session.localeCompare(b.session));
   out.next.sort((a, b) => when(a) - when(b) || a.session.localeCompare(b.session));
   out.earlier.sort((a, b) => when(b) - when(a) || a.session.localeCompare(b.session));

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini, type CollabRoom } from "@mini/sdk";
 import { notificationWords, type OrgNotification } from "@mini/types";
 import { CollabAvatarStack, CollabStatusPill, useCollabRoom } from "@mini/kit";
+import { bare } from "./core";
 import { onTaskChanges } from "./taskRefresh";
 
 export function useBoardPresence(enabled: boolean, selected: string | null) {
@@ -46,19 +47,40 @@ export function useBoardPresence(enabled: boolean, selected: string | null) {
   }, [room, selected]);
   return room;
 }
-export function BoardCollaboration({
-  room,
-  onOpen,
-}: {
+interface BoardCollaborationProps {
   room: CollabRoom<unknown, unknown> | null;
+  openId: string | null;
   onOpen(id: string): void;
-}) {
+}
+
+export function BoardCollaboration({ room, ...props }: BoardCollaborationProps) {
+  if (!room) return null;
+  return <BoardPeople key={room.scope.key} room={room} {...props} />;
+}
+
+function BoardPeople({ room, openId, onOpen }: BoardCollaborationProps & { room: CollabRoom<unknown, unknown> }) {
   const state = useCollabRoom(room);
   const [following, follow] = useState("");
   const [activity, setActivity] = useState<string[]>([]);
+  const peer = state.peers.find(p => p.session === following);
+  const selected = peer?.selection?.[0];
+  const last = useRef<{ session: string; task?: string }>();
+  useEffect(() => {
+    if (!peer) {
+      last.current = undefined;
+      if (following) follow("");
+      return;
+    }
+    // A presence heartbeat must not reopen a dismissed task. A teammate
+    // changing cards must never replace a task sheet with an unsaved draft.
+    if (last.current?.session === following && last.current.task === selected) return;
+    last.current = { session: following, task: selected };
+    if (selected && !openId) onOpen(selected);
+  }, [following, peer, selected, openId, onOpen]);
   useEffect(
     () =>
-      room?.subscribe("presence", (e) => {
+      room.subscribe("presence", (e) => {
+        if (!e.joined.length && !e.left.length) return;
         setActivity((current) =>
           [
             ...e.joined.map((p) => `${p.name} joined the board`),
@@ -66,15 +88,12 @@ export function BoardCollaboration({
             ...current,
           ].slice(0, 20),
         );
-        const peer = e.peers.find((p) => p.session === following);
-        const id = peer?.selection?.[0];
-        if (id) onOpen(id);
       }),
-    [room, following],
+    [room],
   );
   useEffect(
     () =>
-      room?.subscribe("change", (e) =>
+      room.subscribe("change", (e) =>
         setActivity((current) =>
           [
             `${e.by?.name ?? "A teammate"} updated shared content`,
@@ -85,20 +104,21 @@ export function BoardCollaboration({
     [room],
   );
   useEffect(() => {
-    if (!room) return;
+    const scope = room.scope;
     return mini.on("portal.event", (event) => {
       if (typeof event.action !== "string" || !event.action.startsWith("task."))
         return;
-      if (
-        event.workspaceId &&
-        room.scope.workspaceId &&
-        event.workspaceId !== room.scope.workspaceId
-      )
-        return;
+      if (event.account !== scope.account || typeof event.orgId !== "string" ||
+          bare(event.orgId) !== bare(scope.orgId)) return;
+      // The host reports bare IDs. Only display details from this board.
+      if (scope.kind === "project") {
+        if (typeof event.projectId !== "string" || bare(event.projectId) !== bare(scope.projectId)) return;
+      } else if (event.projectId || typeof event.workspaceId !== "string" ||
+                 bare(event.workspaceId) !== bare(scope.workspaceId)) return;
       const action = event.action;
       const detail =
         event.detail && typeof event.detail === "object" ? event.detail : {};
-      const title = "title" in detail ? String(detail.title) : "A task";
+      const title = "title" in detail && typeof detail.title === "string" ? detail.title : "A task";
       setActivity((items) =>
         [
           `${title}: ${action.replace(/^task\./, "").replaceAll(".", " ")}`,
@@ -107,7 +127,6 @@ export function BoardCollaboration({
       );
     });
   }, [room]);
-  if (!room) return null;
   return (
     <div
       style={{
@@ -123,25 +142,20 @@ export function BoardCollaboration({
         peers={state.peers}
       />
       <CollabAvatarStack peers={state.peers} />
-      <select
+      {state.peers.length > 0 && <select
         class="inp sm collab-follow"
         aria-label="Follow teammate"
         value={following}
-        onChange={(e) => {
-          const id = e.currentTarget.value;
-          follow(id);
-          const peer = state.peers.find((p) => p.session === id);
-          if (peer?.selection?.[0]) onOpen(peer.selection[0]);
-        }}
+        onChange={(e) => follow(e.currentTarget.value)}
       >
-        <option value="">Follow / watch teammate</option>
+        <option value="">{following ? "Stop following" : "Follow teammate"}</option>
         {state.peers.map((p) => (
           <option key={p.session} value={p.session}>
             {p.name}
             {p.editing ? " · editing" : " · viewing"}
           </option>
         ))}
-      </select>
+      </select>}
       <details class="collab-disclosure">
         <summary>Activity stream</summary>
         {activity.length ? (
@@ -189,9 +203,12 @@ export function BoardMentions({
     const off = onTaskChanges(() => void refresh(), { account, org });
     return () => { scope.live = false; off(); };
   }, [scope]);
-  const openTask = async (item: OrgNotification) => {
-    if (!scope.live || item.kind === "message") return;
-    onOpen(item.taskId);
+  const openMention = async (item: OrgNotification) => {
+    if (!scope.live) return;
+    if (item.kind === "message") {
+      mini.ui.openView({ app: "dev.mini.portal", view: "main", slot: "pane",
+        params: { section: "messages", conversation: item.conversationId, message: item.messageId } });
+    } else onOpen(item.taskId);
     if (item.readAt || scope.marking.has(item.id)) return;
     scope.marking.add(item.id);
     try {
@@ -212,12 +229,8 @@ export function BoardMentions({
           <b>{notificationWords(item).who}</b>
           {item.kind === "task" || item.kind === "message" ? ": " : ` ${notificationWords(item).action}: `}
           {item.body}{" "}
-          <button
-            class="btn sm"
-            disabled={item.kind === "message"}
-            onClick={() => void openTask(item)}
-          >
-            Open task
+          <button type="button" class="btn sm" onClick={() => void openMention(item)}>
+            {item.kind === "message" ? "Open message" : "Open task"}
           </button>
           {!item.readAt && " · Unread"}
         </p>

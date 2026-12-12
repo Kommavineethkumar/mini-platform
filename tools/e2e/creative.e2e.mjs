@@ -22,9 +22,9 @@ try {
   await check("starts with no sessions and opens one", async () => {
     await frame.getByText("No sessions yet").waitFor();
     await snap(page, "creative-home-empty-light");
-    assert.equal(await frame.getByRole("button", { name: "Open session" }).isDisabled(), true);
-    await frame.getByLabel("New session").fill("Offsite ideas");
-    await frame.getByRole("button", { name: "Open session" }).click();
+    assert.equal(await frame.getByRole("button", { name: "Create board" }).isDisabled(), true);
+    await frame.getByLabel("Board name").fill("Offsite ideas");
+    await frame.getByRole("button", { name: "Create board" }).click();
     await frame.getByRole("heading", { name: "Offsite ideas" }).waitFor();
     for (const name of ["Ideas", "Shortlist", "Decided"]) await lane(name).waitFor();
   });
@@ -100,8 +100,10 @@ try {
 
   await check("lists the session again from All sessions", async () => {
     await frame.getByRole("button", { name: "All sessions" }).click();
-    const row = frame.getByRole("region", { name: "Earlier" }).getByRole("button", { name: /^Offsite ideas/ });
+    const row = frame.getByRole("region", { name: "Session boards" }).getByRole("button", { name: /^Offsite ideas/ });
     await row.waitFor();
+    await frame.getByRole("button", { name: "Remove Offsite ideas from this list" }).click();
+    await frame.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
     await row.click();
     await card("Hack week").waitFor();
     await card("Hack week").getByRole("button", { name: /^Take back your vote for Hack week, 1 vote/ }).waitFor();
@@ -122,7 +124,7 @@ try {
     await snap(dark.page, "creative-session-dark");
     await dark.frame.getByRole("button", { name: "All sessions" }).click();
     await dark.frame.getByRole("region", { name: "On now" }).getByRole("button", { name: /^Design review: planner/ }).waitFor();
-    await dark.frame.getByRole("region", { name: "Earlier" }).getByRole("button", { name: /^Offsite ideas/ }).waitFor();
+    await dark.frame.getByRole("region", { name: "Session boards" }).getByRole("button", { name: /^Offsite ideas/ }).waitFor();
     await snap(dark.page, "creative-home-dark");
     await dark.page.close();
   });

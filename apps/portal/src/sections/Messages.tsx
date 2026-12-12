@@ -260,11 +260,13 @@ export function Messages() {
     try { opened(await msgs.create({ kind: "dm", members: [a] })); } catch (e) { toast(explain(e), "error"); }
   };
 
+  const newKind = kind === "all" ? "dm" : kind;
+  const newLabel = kind === "mail" ? "New mail" : kind === "channel" ? "New channel" : kind === "dm" ? "New message" : "New";
   const list = (
     <section class="msg-list" aria-label="Conversations">
       <div class="msg-list-head">
         <h1 class="msg-h1">Messages</h1>
-        <Button size="sm" kind="primary" icon="plus" onClick={() => setCreating("dm")}>New</Button>
+        <Button size="sm" kind="primary" icon="plus" onClick={() => setCreating(newKind)}>{newLabel}</Button>
       </div>
       <div class="msg-list-tools" role="search">
         <input class="inp" type="search" aria-label="Search conversations by title or member" placeholder="Search by title or member" value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} />
@@ -276,7 +278,7 @@ export function Messages() {
       {state === "ready" && !shown.length && (
         convs.length
           ? <p class="msg-note">Nothing matches. Try another search or show all kinds.</p>
-          : <Empty icon="mail" title="No conversations yet" sub="Message someone in your organisation, start a channel or send mail." action={<Button kind="primary" onClick={() => setCreating("dm")}>Start a conversation</Button>} />
+          : <Empty icon="mail" title="No conversations yet" sub={kind === "all" ? "Choose New to message someone, start a channel or send mail." : `Choose ${newLabel} to get started.`} />
       )}
       {state === "ready" && shown.length > 0 && (
         <ul class="msg-rows">
@@ -313,14 +315,16 @@ export function Messages() {
       onFocused={() => setFocus(null)} onRead={markedRead} onBack={narrow ? () => setOpenId(null) : undefined} onDm={dm}
       onLeft={() => { setOpenId(null); void load(); }} onChanged={load} />
   ) : (
-    <div class="msg-thread msg-thread-empty"><Empty icon="mail" title="Pick a conversation" sub="Or start one: a direct message, a channel or mail." action={<Button onClick={() => setCreating("dm")}>New conversation</Button>} /></div>
+    <div class="msg-thread msg-thread-empty"><Empty icon="mail" title="Pick a conversation" sub={`Choose a conversation from the list or select ${newLabel}.`} /></div>
   );
 
   return (
     <div ref={rootRef} class="msg-root" data-narrow={narrow ? "" : undefined}>
       {narrow ? (openId ? thread : list) : <>{list}{thread}</>}
       {creating && <NewConversation initial={creating} initialTo={startTo} msgs={msgs} me={me} directory={directory} outside={outside} onClose={() => { setCreating(null); setStartTo(""); }}
-        onOpened={(c) => { setCreating(null); setStartTo(""); opened(c); }} onQueued={() => { setCreating(null); setStartTo(""); toast("Your mail waits to be sent: it goes out once the portal can be reached."); }} />}
+        onOpened={(c) => { setCreating(null); setStartTo(""); opened(c); }}
+        onSent={(id) => { setCreating(null); setStartTo(""); pick(id); void load(); }}
+        onQueued={() => { setCreating(null); setStartTo(""); toast("Your mail waits to be sent: it goes out once the portal can be reached."); }} />}
     </div>
   );
 }
@@ -805,9 +809,9 @@ function scopeOptions(s: Session): { value: string; label: string }[] {
   return out;
 }
 
-function NewConversation({ initial, initialTo = "", msgs, me, directory, outside, onClose, onOpened, onQueued }: {
+function NewConversation({ initial, initialTo = "", msgs, me, directory, outside, onClose, onOpened, onSent, onQueued }: {
   initial: ConversationKind; initialTo?: string; msgs: MiniMessages; me: Address; directory: Person[]; outside: boolean;
-  onClose: () => void; onOpened: (c: Conversation) => void; onQueued: () => void;
+  onClose: () => void; onOpened: (c: Conversation) => void; onSent: (id: string) => void; onQueued: () => void;
 }) {
   const s = useSession();
   const [kind, setKind] = useState<ConversationKind>(initial);
@@ -899,8 +903,8 @@ function NewConversation({ initial, initialTo = "", msgs, me, directory, outside
         const m = await msgs.mail.send({ to: to.map((c) => c.address), subject: subject.trim(), body });
         if (!live.current) return;
         if (m.pending || !m.conversation) { onQueued(); return; }
-        const conversation = await msgs.get(m.conversation);
-        if (live.current) onOpened(conversation);
+        // Delivery succeeded. Let Thread handle any read failure so retrying cannot send a second copy.
+        onSent(m.conversation);
       }
     } catch (e) { if (live.current) setError(explain(e)); } finally { submitting.current = false; if (live.current) setBusy(false); }
   };

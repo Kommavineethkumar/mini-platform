@@ -375,6 +375,23 @@ describe("task sheet comments", () => {
 });
 
 describe("board mentions", () => {
+  it("opens message mentions directly in the matching Portal thread", async () => {
+    const item = { id: "m1", kind: "message", conversationId: "c1", messageId: "msg1", body: "Please review",
+      actor: { id: "p", name: "Priya" }, readAt: 20 };
+    sdk.mini.portal.request.mockResolvedValue({ notifications: [item] });
+    const onOpen = vi.fn();
+    await act(() => render(<BoardMentions account="acct" org="org_1" onOpen={onOpen} />, root));
+    const details = root.querySelector("details") as HTMLDetailsElement;
+    await act(async () => { details.open = true; details.dispatchEvent(new Event("toggle")); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    const button = root.querySelector("button");
+    expect(button?.textContent).toBe("Open message");
+    await act(() => { button?.click(); });
+    expect(sdk.mini.ui.openView).toHaveBeenCalledWith({ app: "dev.mini.portal", view: "main", slot: "pane",
+      params: { section: "messages", conversation: "c1", message: "msg1" } });
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
   it("keeps a confirmed mention read when an older inbox refresh arrives after it", async () => {
     const item = { id: "m1", kind: "task", taskId: "t1", body: "Please review", actor: { id: "p", name: "Priya" } };
     let delayed!: (value: unknown) => void;

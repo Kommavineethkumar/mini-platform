@@ -32,6 +32,7 @@ it.each(["refusal", "scope change"] as const)("starts one Creative session and h
     expect(onOpen).not.toHaveBeenCalled();
     if (outcome === "scope change") {
       await act(() => show(next));
+      expect(title().value).toBe("");
       await act(() => fill("New workspace session"));
       await act(async () => { finish(); await gate; });
       expect(onOpen).not.toHaveBeenCalled();

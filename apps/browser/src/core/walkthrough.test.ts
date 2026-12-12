@@ -105,6 +105,7 @@ describe("following", () => {
     expect(followTarget(r(s, { type: "rejoin" }))?.seq).toBe(1);
     s = r(s, { type: "step", step: step(2) });
     expect(followTarget(s)?.seq).toBe(2);
+    expect(s.blocked).toBeNull();
     s = r(s, { type: "opened", seq: 2 });
     expect(s.blocked).toBeNull();
   });

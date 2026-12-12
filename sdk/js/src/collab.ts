@@ -647,6 +647,12 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
   // A replacement can already have the same head, or a higher one, than the deleted room.
   const differentGeneration = (r: unknown) =>
     isRecord(r) && typeof r.roomGeneration === "string" && r.roomGeneration !== (roomGeneration ?? initialGeneration);
+  // The room coalesces overlapping reloads. Invalidate a read already in flight
+  // when a replacement write races the empty snapshot after deletion.
+  const reloadGeneration = () => {
+    snapshotVersion++;
+    emit({ k: "resync" });
+  };
   const pinned = new WeakMap<WireOp, string>();
   const persisting = new Map<string, { result?: CollabSendResult }>();
   const completed = new Map<Draft, boolean>();
@@ -1157,7 +1163,7 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
     }
     if (!online) { void sync(); return; }
     if (d.session === session) return;
-    if (differentGeneration(d)) { emit({ k: "resync" }); return; }
+    if (differentGeneration(d)) { reloadGeneration(); return; }
     if (!Array.isArray(d.ops)) { observe([], d.head); void catchUp(); return; }
     const ops = d.ops.filter(validOp).map((o) => ({ ...o, by: o.by ?? (typeof e.actorId === "string" ? e.actorId : undefined), ...(o.op !== "arr" ? { at: o.at ?? (num(e.at) ? e.at : undefined) } : {}) }) as WireOp);
     cache(ops);
@@ -1211,7 +1217,7 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
     const p = m.payload;
     if (p.k !== "ops") { emit(p); return; }
     if (p.session === session) return;
-    if (differentGeneration(p)) { emit({ k: "resync" }); return; }
+    if (differentGeneration(p)) { reloadGeneration(); return; }
     cache(p.ops);
     observe(p.ops, p.head);
     emit({ ...p, origin: "window" });
@@ -1254,7 +1260,7 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
         const next = typeof r.roomGeneration === "string" ? r.roomGeneration : undefined;
         const q = await loadDrafts(next);
         if (version !== accessVersion) return denied;
-        if (resetPending && snapshot !== snapshotVersion && !closed) return load();
+        if (snapshot !== snapshotVersion && !closed) return load();
         const replaced = next !== undefined && next !== roomGeneration && before > 0;
         const reset = resetPending || replaced;
         const changed = !!doc && (resetPending || next !== roomGeneration);

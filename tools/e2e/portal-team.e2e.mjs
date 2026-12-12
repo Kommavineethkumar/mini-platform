@@ -45,7 +45,7 @@ async function startPortal(name, resume) {
 async function startHost(name) {
   const home = join(dir, name); mkdirSync(home, { recursive: true });
   const port = await freePort(); let out = "";
-  const h = spawn(BIN, ["serve", "--dev", "--port", String(port), "--profile", home], { stdio: ["ignore", "pipe", "pipe"] });
+  const h = spawn(BIN, ["serve", "--dev", "--port", String(port), "--profile", home], { env: { ...process.env, MINI_KEYSTORE: "keyfile" }, stdio: ["ignore", "pipe", "pipe"] });
   procs.add(h); h.stdout.on("data", (d) => (out += d)); h.stderr.on("data", (d) => (out += d));
   await waitFor(() => existsSync(join(home, "runtime.json")) && /Mini host running/.test(out), "host start");
   const token = JSON.parse(readFileSync(join(home, "runtime.json"), "utf8")).shellToken;
@@ -211,7 +211,8 @@ await check("a member with no workspace who opens Settings > Workspaces is told 
   await page.evaluate(() => { localStorage.setItem("mini.onboarded", "true"); localStorage.removeItem("mini.onboarding.progress"); });
   await page.reload();
   await btn(page, "Settings").click();
-  await page.getByRole("button", { name: /^Workspaces/ }).first().click();
+  await page.getByRole("button", { name: /^Accounts/ }).first().click();
+  await page.getByRole("tab", { name: "Workspaces", exact: true }).click();
   await page.getByText(/Ask an owner or admin/).waitFor();
   if (await page.getByLabel("First workspace").count()) throw new Error("a member was offered a workspace form in Settings");
   await snap(page, "portal-team-settings-member");

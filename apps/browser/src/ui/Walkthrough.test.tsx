@@ -709,8 +709,20 @@ describe("presenter", () => {
     expect(presenter.share).toHaveBeenCalledWith({ url: "https://docs.example/guide", title: "Guide", private: false }, "Step two");
     expect(need(root.querySelector('[data-layout="bleed"] [aria-live="polite"]'), "root.querySelector('[role='status']')").textContent).toContain("Shared docs.example and the selected text.");
     await act(async () => { press("Copy invite code"); });
-    expect(copyText).toHaveBeenCalledWith("walkthrough:walkthrough-abc/u-asha");
+    expect(copyText).toHaveBeenCalledWith("walkthrough:walkthrough-abc/u-asha", expect.any(Function));
     expect(toast).toHaveBeenCalledWith("Invite code copied");
+  });
+
+  it("offers a selectable invite code if clipboard access fails", async () => {
+    await start();
+    copyText.mockResolvedValueOnce(false);
+    await act(async () => { press("Copy invite code"); });
+    const input = need(root.querySelector<HTMLInputElement>('input[aria-label="Invite code"]'), "invite code");
+    expect(input.readOnly).toBe(true);
+    expect(input.value).toBe("walkthrough:walkthrough-abc/u-asha");
+    await act(async () => { press("Done"); });
+    expect(input.isConnected).toBe(false);
+    expect(presenter.invite).not.toHaveBeenCalled();
   });
 
   it("keeps a guest refusal separate from page sharing and clears it on a successful retry", async () => {
@@ -738,7 +750,7 @@ describe("presenter", () => {
     copyText.mockReturnValueOnce(pending);
     try {
       await act(async () => { press("Copy invite code"); });
-      expect(copyText).toHaveBeenCalledExactlyOnceWith("walkthrough:walkthrough-abc/u-asha");
+      expect(copyText).toHaveBeenCalledExactlyOnceWith("walkthrough:walkthrough-abc/u-asha", expect.any(Function));
       await changeContext({ ...originalContext, project: "project-other" });
       expect(walkthroughOn()).toBe(false);
       await act(async () => { finish(copied); await pending; });
@@ -1761,7 +1773,8 @@ describe("teammate", () => {
     follower.apply({ type: "step", step: step(1, "https://intranet.example/x") });
     await flush(); await rerender();
     expect(follower.failed).toHaveBeenCalledWith(1, "403 Forbidden");
-    expect(need(root.querySelector('[data-tone="warn"] [aria-live="assertive"]'), "root.querySelector('[data-tone=warn] [aria-live=assertive]')").textContent).toContain("can't open step 1 (intranet.example) with your own sign-in: 403 Forbidden");
+    expect(need(root.querySelector('[data-tone="warn"] [aria-live="assertive"]'), "root.querySelector('[data-tone=warn] [aria-live=assertive]')").textContent).toContain("can't open step 1 (intranet.example) with your own sign-in. 403 Forbidden");
+    expect(status()).toContain("Step 1 couldn’t open");
     expect(openTab).toHaveBeenCalledTimes(1);
 
     pages.value = {};

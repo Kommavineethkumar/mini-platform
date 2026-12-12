@@ -946,7 +946,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
         ) : (
           <PageHead icon="kanban" title="Board" count={data ? tasks.length : undefined} sub={headSub} right={headRight} />
         )}
-        {!personal && <><BoardCollaboration room={presenceRoom} onOpen={setOpenId} /><BoardMentions account={ctx.account??""} org={bare(ctx.org)} onOpen={setOpenId}/></>}
+        {!personal && <><BoardCollaboration room={presenceRoom} openId={openId} onOpen={setOpenId} /><BoardMentions key={JSON.stringify([ctx.account, ctx.org])} account={ctx.account??""} org={bare(ctx.org)} onOpen={setOpenId}/></>}
         {!!pendingChecks.length && data && (
           <section aria-label="Pending completion checks" class="gate">
             <div class="cap">Pending completion checks</div>

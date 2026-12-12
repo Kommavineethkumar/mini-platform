@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { conversion, readRoom, type Coords } from "../src/collab";
+import { conversion, matchesShape, readRoom, type Coords } from "../src/collab";
 import type { BoxShape as Shape } from "../src/model";
 
 const shape = (o: Partial<Shape> = {}): Shape => ({ kind: "rect", parent: { id: "root", pos: "V" }, x: 0, y: 0, w: 10, h: 10, rot: 0, fill: "accent", stroke: "accent", ...o });
@@ -9,6 +9,18 @@ const room = (entries: [string, Shape, number, true?][], coords?: Coords) => ({
   arrangement: (): Record<string, Coords> => (coords ? { coords } : {}),
 });
 const inner = (o: Partial<Shape>) => shape({ ...o, parent: { id: "f:2", pos: "V" } });
+
+describe("reviewing a shape after a room read", () => {
+  it("accepts copied fields but preserves a teammate’s changes to them", () => {
+    const original = shape({ mind: { folded: false } });
+    const copy = structuredClone(original);
+    expect(matchesShape(copy, original)).toBe(true);
+    copy.mind = { folded: true };
+    expect(matchesShape(copy, original)).toBe(false);
+    expect(matchesShape(copy, original, { mind: {} })).toBe(false);
+    expect(matchesShape(copy, original, { x: 10 })).toBe(true);
+  });
+});
 
 describe("coordinates the first Canvas wrote", () => {
   // A frame at (50, 0) holding one at (100, 100) on the canvas, which holds two shapes at (130, 120) and (140, 130).

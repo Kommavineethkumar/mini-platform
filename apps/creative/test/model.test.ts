@@ -78,23 +78,25 @@ describe("parseParams", () => {
 });
 
 describe("listSessions", () => {
-  it("puts what is on now first, then what is coming, then the rest", () => {
+  it("separates unscheduled boards from past events, newest board first", () => {
     const now = T0 + 10 * HOUR;
     const out = listSessions([
       { id: "old", value: info({ title: "Old", starts: T0, ends: T0 + HOUR }) },
       { id: "later", value: info({ title: "Later", starts: now + 5 * HOUR, ends: now + 6 * HOUR }) },
       { id: "soon", value: info({ title: "Soon", starts: now + HOUR, ends: now + 2 * HOUR }) },
       { id: "on", value: info({ title: "On", starts: now - HOUR, ends: now + HOUR }) },
+      { id: "new", value: info({ title: "New board", at: now }) },
       { id: "adhoc", value: info({ title: "Ad hoc", at: now - HOUR }) },
     ], now);
     expect(out.now.map((r) => r.title)).toEqual(["On"]);
     expect(out.next.map((r) => r.title)).toEqual(["Soon", "Later"]);
-    expect(out.earlier.map((r) => r.title)).toEqual(["Ad hoc", "Old"]);
+    expect(out.boards.map((r) => r.title)).toEqual(["New board", "Ad hoc"]);
+    expect(out.earlier.map((r) => r.title)).toEqual(["Old"]);
   });
 
   it("leaves out what it cannot open", () => {
     const out = listSessions([{ id: "Bad Id", value: info() }, { id: "ok", value: { ...info(), kind: "party" } as unknown as SessionInfo }], T0);
-    expect([...out.now, ...out.next, ...out.earlier]).toEqual([]);
+    expect([...out.now, ...out.boards, ...out.next, ...out.earlier]).toEqual([]);
   });
 
   it("knows when opening a session changes nothing", () => {

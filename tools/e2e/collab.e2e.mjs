@@ -1214,6 +1214,71 @@ async function notesBrief() {
   } finally { await browser.close(); }
 }
 
+/** Two real members use the session list, board and live controls without refreshing. */
+async function creativeUiLive() {
+  if (APP !== "dev.mini.creative") throw new Inconclusive(`skipped: drives Creative, and --app is ${APP}`);
+  if (!existsSync(CHROME)) throw new Inconclusive("Chrome is required for Creative");
+  const { chromium } = await import("playwright-core");
+  const browser = await chromium.launch({ executablePath: CHROME, args: ["--no-sandbox"] });
+  const open = async (host, colorScheme) => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, colorScheme });
+    await page.goto(host.url);
+    const app = page.getByRole("toolbar", { name: "Favourites and apps" }).getByRole("button", { name: "Creative", exact: true });
+    await page.getByRole("complementary", { name: "Sidebar" }).waitFor();
+    if (await app.count()) await app.click();
+    else {
+      await page.getByRole("button", { name: /All apps/ }).first().click();
+      await page.getByRole("dialog").getByRole("button", { name: "Creative", exact: true }).first().click();
+    }
+    const f = await until("Creative frame", () => page.frames().find(f => f.url().includes(`/apps/${APP}/`)));
+    await f.getByLabel("Board name").waitFor();
+    return { page, f };
+  };
+  try {
+    const a = await open(A, "light"), b = await open(B, "dark");
+    const title = `Design ideas ${run}`;
+    await a.f.getByLabel("Board name").fill(title);
+    await a.f.getByLabel("Board name").press("Enter");
+    await a.f.getByRole("button", { name: "Start session" }).click();
+    const boards = b.f.getByRole("region", { name: "Session boards" });
+    await boards.getByRole("button", { name: new RegExp(`^${title}`) }).click();
+    await b.f.getByRole("region", { name: `Live session: ${title}` }).waitFor();
+    await b.f.getByRole("textbox", { name: "Add an idea" }).fill("Better signs");
+    await b.f.getByRole("button", { name: "Add an idea" }).click();
+    await a.f.getByRole("button", { name: /^Vote for Better signs/ }).click();
+    await b.f.getByRole("button", { name: /^Vote for Better signs, 1 vote/ }).waitFor();
+    await b.f.getByRole("button", { name: "Raise hand" }).click();
+    await a.f.getByRole("list", { name: "People in this session" }).getByText("Hand up").waitFor();
+    await a.f.getByRole("button", { name: "Show Better signs to everyone" }).click();
+    await b.f.getByRole("region", { name: "On screen for everyone" }).getByText("Better signs").waitFor();
+    await b.page.screenshot({ path: join(out, "creative-guest.png") });
+    await a.f.getByRole("button", { name: "End", exact: true }).click();
+    await a.f.getByRole("button", { name: "End session" }).click();
+    await b.f.getByText("This session has ended.").waitFor();
+    await b.f.getByRole("button", { name: "All sessions" }).click();
+    await boards.getByRole("button", { name: `Remove ${title} from this list` }).click();
+    const dialog = b.f.getByRole("dialog");
+    await dialog.getByText(/list for everyone/).waitFor();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await boards.getByRole("button", { name: new RegExp(`^${title}`) }).click();
+    await b.f.getByRole("button", { name: /^Vote for Better signs, 1 vote/ }).waitFor();
+    // Remove the listing from one host while the other is still viewing its cards.
+    await a.f.getByRole("button", { name: "All sessions" }).click();
+    const remove = a.f.getByRole("button", { name: `Remove ${title} from this list` });
+    await remove.click();
+    await a.f.getByRole("dialog").getByRole("button", { name: "Remove", exact: true }).click();
+    await remove.waitFor({ state: "detached" });
+    await b.f.getByRole("button", { name: /^Vote for Better signs, 1 vote/ }).waitFor();
+    await b.f.getByRole("button", { name: "All sessions" }).click();
+    await b.f.getByText("No sessions yet", { exact: true }).waitFor();
+  } catch (e) {
+    for (const [i, page] of browser.contexts().flatMap(c => c.pages()).entries()) {
+      await page.screenshot({ path: join(out, `creative-fail-${i}.png`) }).catch(() => {});
+    }
+    throw e;
+  } finally { await browser.close(); }
+}
+
 /** Chrome driven by playwright-core, for the checks that drive the Canvas UI. Inconclusive without Chrome or with another --app. */
 async function canvasBrowser() {
   if (APP !== "dev.mini.canvas") throw new Inconclusive(`skipped: drives the Canvas UI, and --app is ${APP}`);
@@ -1391,10 +1456,20 @@ async function canvasFeedback() {
     // Alice drags X; Bob's marker moves with it and stays on X. A dropped shape snaps to the grid or to a neighbour's
     // edge (apps/canvas/src/snap.ts: GRID 8, SNAP_PX 6), so the frame lands near the pointer rather than exactly under
     // it: the frame must be within a grid step of the drag, and the marker must have moved exactly as far as the frame.
+    const localBefore = await pinBox(a, X);
     const before = await pinBox(b, X);
     const [sx, sy] = at(80, 360);
     await a.page.mouse.move(sx, sy); await a.page.mouse.down(); await a.page.mouse.move(sx + 60, sy + 40, { steps: 10 }); await a.page.mouse.up();
-    const xNow = await until("Alice's drop of X in the room", async () => { const v = (await getRoom(A, CANVAS_ROOM_NAME)).entries?.[X]?.value; return v && (v.x !== 0 || v.y !== 300) ? v : null; }, 10000, 50).catch(() => null);
+    // A long drag also publishes intermediate positions. Match the snapped local
+    // destination before measuring the remote marker against the stored frame.
+    const localAfter = await until("Alice's marker at the drop", async () => {
+      const p = await pinBox(a, X);
+      return p && Math.abs(p.x - localBefore.x - 60) <= 8 && Math.abs(p.y - localBefore.y - 40) <= 8 ? p : null;
+    }, 10000, 50);
+    const xNow = await until("Alice's drop of X in the room", async () => {
+      const v = (await getRoom(A, CANVAS_ROOM_NAME)).entries?.[X]?.value;
+      return v && Math.abs(v.x - (localAfter.x - localBefore.x)) <= 1 && Math.abs(v.y - 300 - (localAfter.y - localBefore.y)) <= 1 ? v : null;
+    }, 10000, 50).catch(() => null);
     must(xNow && Math.abs(xNow.x - 60) <= 8 && Math.abs(xNow.y - 340) <= 8 && xNow.parent?.id === "root", "frame X is not where the drag left it (within a grid step of 60, 340)", xNow);
     const dx = xNow.x, dy = xNow.y - 300;
     const moved = await until("Bob's marker to follow X", async () => { const p = await pinBox(b, X); return p && Math.abs(p.x - before.x - dx) <= 3 && Math.abs(p.y - before.y - dy) <= 3 ? p : null; }, 10000, 50).catch(() => null);
@@ -1800,6 +1875,25 @@ async function portalMessagesUi() {
     must(got, "A's answer from the composer never reached the channel", m);
     await log.locator(".msg-item", { hasText: answer }).waitFor({ timeout: 10000 });
     await shot(page, "portal-messages-1280.png");
+    // Starting from Mail should go straight to a mail draft. Check delivery on
+    // the other account, not just the optimistic thread on the sender.
+    await f.getByRole("tab", { name: "Mail", exact: true }).click();
+    await f.getByRole("button", { name: "New mail", exact: true }).press("Enter");
+    const mail = f.getByRole("dialog");
+    await mail.getByRole("combobox", { name: "To" }).fill(people.bob.email);
+    await mail.getByRole("combobox", { name: "To" }).press("Enter");
+    const subject = `Launch plan ${run}`;
+    await mail.getByLabel("Subject", { exact: true }).fill(subject);
+    await mail.getByLabel("Message", { exact: true }).fill("Please review the plan.");
+    await mail.getByRole("button", { name: "Send mail" }).click();
+    await f.getByRole("log", { name: `Messages in ${subject}` }).getByText("Please review the plan.").waitFor({ timeout: 10000 });
+    const received = (await mb.api.mail.inbox()).filter(c => c.title === subject);
+    must(received.length === 1 && received[0].last?.from === alice, "Bob did not receive one mail from Alice");
+    m.mailDelivered = true;
+    await shot(page, "portal-mail-sent.png");
+    await f.getByRole("tab", { name: "All", exact: true }).click();
+    await row.click();
+    await log.waitFor();
     // Mail to another portal while this one has no federation: the dialog says why, in words.
     await f.getByRole("button", { name: "New", exact: true }).click();
     const dlg = f.getByRole("dialog");
@@ -3209,9 +3303,26 @@ async function browserWalkthrough() {
     await openDialog(va);
     await va.f().getByRole("textbox", { name: "Start a walkthrough" }).fill(`Onboarding ${run}`);
     await va.f().getByRole("button", { name: "Start", exact: true }).click();
-    await va.f().getByRole("button", { name: "Copy invite code" }).click();
+    const copyInvite = va.f().getByRole("button", { name: "Copy invite code" });
+    await va.page.setViewportSize({ width: 560, height: 760 });
+    await va.f().evaluate(() => {
+      Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
+      document.execCommand = () => false;
+    });
+    await copyInvite.click();
+    const manual = va.f().getByRole("dialog", { name: "Copy the invite code" });
+    const field = manual.getByLabel("Invite code", { exact: true });
+    const fallbackCode = await field.inputValue();
+    await field.focus();
+    must(await field.evaluate(el => el.readOnly && el.selectionStart === 0 && el.selectionEnd === el.value.length),
+      "the invite code was not selected for manual copying");
+    await manual.getByRole("button", { name: "Done" }).press("Enter");
+    await va.f().evaluate(() => { delete navigator.clipboard; delete document.execCommand; });
+    await va.page.setViewportSize({ width: 1280, height: 800 });
+    await copyInvite.click();
     const code = await until("the copied invite code", () => va.f().evaluate(() => window.__copied.at(-1) ?? null), 10000, 200);
     must(/^walkthrough:/.test(code), "the copied text is not an invite code", { code: redact(code) });
+    must(fallbackCode === code, "manual and automatic invite codes differ");
     must(!code.includes(site.cookie) && !code.includes(site.token), "the invite code carries a site secret");
     const room = decodeURIComponent(code.slice("walkthrough:".length).split("/")[0]);
     // Alice shares the page she is on. The site seeing her request does not mean her Browser has finished the load, and the
@@ -3282,6 +3393,20 @@ async function browserWalkthrough() {
     claim("followWithHighlight", { bobRequests: bob("/guide", t0).map((s) => s.path + s.search), highlightSelectedInBobsPage: hlText, bobBar: await barText(vb) });
     must(hlText === "Install the tool", "Bob's page did not select the shared highlight", { hlText });
     must(bob("/guide", t0).every((s) => !s.search.includes("token")), "Bob's Browser was sent the presenter's token");
+    // A successful navigation alone does not mean the follower can see the page.
+    const painted = await until("guide painted in Bob's Browser", async () => {
+      const screen = await vb.f().evaluate(() => {
+        const canvas = [...document.querySelectorAll(".eng-canvas")].find(c => c.offsetWidth > 0);
+        if (!canvas) return null;
+        const pixels = canvas.getContext("2d").getImageData(0, 0, Math.min(400, canvas.width), Math.min(200, canvas.height)).data;
+        let ink = 0;
+        for (let i = 0; i < pixels.length; i += 4) if (pixels[i + 3] && pixels[i] < 128) ink++;
+        return { width: canvas.width, height: canvas.height, ink };
+      });
+      m.guideFrame = screen;
+      return screen?.ink > 100;
+    }, 8000, 250).catch(() => false);
+    must(painted, "Bob’s guide loaded but the Browser did not paint the page", m.guideFrame);
     await shot(vb, "B-following");
 
     // ---- what reached the room: cleaned address, title, step number and highlight - nothing else
@@ -3293,7 +3418,9 @@ async function browserWalkthrough() {
     for (const bad of [site.cookie.split("=")[1], site.token, "Start here"]) must(!dump.includes(bad), `the room carries page data it should not: ${bad.slice(0, 6)}…`);
 
     // ---- Bob explores on his own: a new step does not move him; rejoining does
-    await vb.f().getByRole("button", { name: "Explore on my own" }).click();
+    await vb.f().getByRole("button", { name: "Explore on my own" }).press("Enter");
+    await until("exploration mode", async () => /Exploring on your own/.test(await barText(vb)), 5000, 150)
+      .catch(async e => { await shot(vb, "B-no-explore"); throw new Error(`${e.message} (bar: ${await barText(vb)})`); });
     t0 = Date.now();
     await openTab(A, "/next");
     await until("Alice's next page", () => alice("/next").length > 0, 30000, 200);
@@ -3450,13 +3577,21 @@ async function boardReviewRun({ workerOnly = false, settingsOnly = false } = {})
         return { entry: "settings UI", ruleStored: true };
       }
       const a = await openBoard(A);
+      const b = await openBoard(B);
+      const follow = b.f.getByRole("combobox", { name: "Follow teammate" });
+      await follow.selectOption({ index: 1 }, { timeout: 20000 });
       await openCard(a);
+      const watched = b.f.getByLabel("Task title");
+      await watched.waitFor({ timeout: 15000 });
+      must(await watched.inputValue() === "Confirm release notes", "Following Alice did not show Bob the selected task");
+      await watched.press("Escape");
+      await watched.waitFor({ state: "hidden", timeout: 5000 });
+      await follow.selectOption({ label: "Stop following" });
       const select = a.f.getByLabel("Status", { exact: true });
       must(await select.locator('option[value="done"]').isDisabled(), "Alice must not see a direct finish option");
       await select.selectOption("review");
       await a.f.getByRole("button", { name: "Save", exact: true }).click();
       await until("Alice's review write in Portal", async () => (await pu("GET", `/tasks/${card}`)).task.column === "review");
-      const b = await openBoard(B);
       await b.f.getByRole("listitem", { name: /^Review,/ }).locator(`[data-task="${card}"]`).waitFor({ timeout: 10000 });
       await openCard(b);
       await b.f.getByLabel("Status", { exact: true }).selectOption("done");
@@ -3510,6 +3645,7 @@ const SCENARIOS = [
   { name: "sdk-room-replacement", run: sdkRoomReplacement },
   { name: "notes-ui-live", run: notesUiLive },
   { name: "notes-brief", run: notesBrief },
+  { name: "creative-ui-live", run: creativeUiLive },
   { name: "canvas-ui-live", run: canvasUiLive },
   { name: "canvas-feedback", run: canvasFeedback },
   { name: "browser-walkthrough", run: browserWalkthrough },

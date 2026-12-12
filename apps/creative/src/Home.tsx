@@ -1,6 +1,6 @@
 // The sessions of this workspace or project, and the form that starts a new one.
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, Button, CollabStatusPill, Empty, ErrorNote, Field, Icon, IconButton, Segmented, Spinner, type CollabRoomState } from "@mini/kit";
+import { Banner, Button, CollabStatusPill, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Segmented, Spinner, type CollabRoomState } from "@mini/kit";
 import { KIND_ICON, KIND_LABEL, KINDS, LIMITS, listSessions, newSessionId, type Kind, type Listed, type Opening, type SessionInfo } from "./model";
 import { explain, ME, type Room } from "./rooms";
 
@@ -9,7 +9,7 @@ const KIND_ITEMS = KINDS.map((k) => ({ value: k, label: <span class="kind-item">
 const SHORT: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" };
 
 function whenText(row: Listed): string {
-  if (row.starts === undefined || row.ends === undefined) return `Started here ${new Date(row.at).toLocaleDateString(undefined, { month: "short", day: "numeric" })}`;
+  if (row.starts === undefined || row.ends === undefined) return `Created ${new Date(row.at).toLocaleDateString(undefined, { month: "short", day: "numeric" })}`;
   const end = new Date(row.ends).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
   return `${new Date(row.starts).toLocaleString(undefined, SHORT)} – ${end}`;
 }
@@ -27,15 +27,19 @@ export function Home({ room, state: rs, error, now, onOpen }: HomeProps) {
   const [kind, setKind] = useState<Kind>("brainstorm");
   const pending = useRef<{ room: Room<SessionInfo> }>();
   const [startingRoom, setStartingRoom] = useState<Room<SessionInfo>>();
+  const [removal, setRemoval] = useState<{ row: Listed; seq: number } | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const busy = !!room && room === startingRoom;
   useLayoutEffect(() => {
     setStartingRoom(undefined);
+    setTitle("");
+    setNotice(null);
+    setRemoval(null);
     return () => { pending.current = undefined; };
   }, [room]);
-  const [notice, setNotice] = useState<string | null>(null);
 
   const list = useMemo(() => listSessions(rs.entries, now), [rs.entries, now]);
-  const count = list.now.length + list.next.length + list.earlier.length;
+  const count = list.now.length + list.boards.length + list.next.length + list.earlier.length;
   // A personal workspace is named by its id, which says nothing to the person reading it.
   const place = !room ? "" : room.scope.kind === "personal" ? "on this device" : `in ${room.scope.label.project ?? room.scope.label.workspace}`;
 
@@ -63,7 +67,16 @@ export function Home({ room, state: rs, error, now, onOpen }: HomeProps) {
   };
 
   const forget = (row: Listed) => {
-    room?.remove(row.session).catch((e: unknown) => setNotice(`The session could not be removed from the list: ${explain(e)}`));
+    const entry = room?.get(row.session);
+    if (entry) setRemoval({ row, seq: entry.seq });
+  };
+
+  const confirmRemoval = () => {
+    if (!room || !removal || rs.readOnly || room.status === "closed") return;
+    setRemoval(null);
+    room.remove(removal.row.session, { ifSeq: removal.seq }).catch((e: unknown) => {
+      if (room.status !== "closed") setNotice(`Could not remove the session. ${explain(e)}`);
+    });
   };
 
   const section = (label: string, rows: Listed[]) => rows.length > 0 && (
@@ -101,18 +114,28 @@ export function Home({ room, state: rs, error, now, onOpen }: HomeProps) {
         <p class="hint">You can join the sessions here. Your role cannot start one.</p>
       ) : (
         <form class="new" onSubmit={(e) => { e.preventDefault(); void start(); }}>
-          <Field label="New session" value={title} onInput={(v) => setTitle(v.slice(0, LIMITS.title))} placeholder="What is it about?" />
+          <Field label="Board name" value={title} onInput={(v) => setTitle(v.slice(0, LIMITS.title))} placeholder="What is it about?" />
           <Segmented label="Kind of session" items={KIND_ITEMS} value={kind} onChange={setKind} />
-          <Button kind="primary" icon="plus" type="submit" disabled={busy || title.trim() === ""}>{busy ? "Starting…" : "Open session"}</Button>
+          <Button kind="primary" icon="plus" type="submit" disabled={busy || title.trim() === ""}>{busy ? "Creating…" : "Create board"}</Button>
         </form>
       ))}
 
       {!room && !error && <p class="hint"><Spinner /> Opening…</p>}
       {section("On now", list.now)}
+      {section("Session boards", list.boards)}
       {section("Coming up", list.next)}
       {section("Earlier", list.earlier)}
       {room && rs.status !== "loading" && count === 0 && (
-        <Empty icon="zap" title="No sessions yet" sub="Open one here, or choose Join in Mini on a live event in the Schedule." />
+        <Empty icon="zap" title="No sessions yet" sub={room.scope.kind === "personal"
+          ? "Boards here stay on this device. Switch to a team workspace to work together."
+          : rs.readOnly ? "When someone creates a board here, select its name to join."
+          : "Create a board here or choose Join in Mini on a live event in Schedule."} />
+      )}
+      {removal && room && !rs.readOnly && (
+        <Dialog title="Remove from the list?" onClose={() => setRemoval(null)}
+          footer={<><Button onClick={() => setRemoval(null)}>Cancel</Button><Button kind="danger" onClick={confirmRemoval}>Remove</Button></>}>
+          <p>“{removal.row.title}” will disappear from {room.scope.kind === "personal" ? "your list" : "the list for everyone"}. The board and its cards will remain.</p>
+        </Dialog>
       )}
     </main>
   );

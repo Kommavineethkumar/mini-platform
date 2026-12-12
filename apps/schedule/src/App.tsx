@@ -174,12 +174,15 @@ export function App() {
       setNotice(null);
       const ctx = mini.context as { account?: string; workspace?: string } | undefined;
       const expectTeam = scopeKind ? scopeKind !== "personal" : !!(ctx?.account && ctx.workspace && !ctx.workspace.startsWith("local:"));
+      // The editor compares the displayed sequence with the stored event. Refresh
+      // that sequence when a local write is confirmed without changing its text.
+      const options = { validate: validEvent, notifySetConfirmation: true };
       const privatePromise = expectTeam
-        ? c.room<ScheduleEvent, never>(PRIVATE_ROOM, { scope: "personal", validate: validEvent })
+        ? c.room<ScheduleEvent, never>(PRIVATE_ROOM, { ...options, scope: "personal" })
             .then((p) => ({ ok: true as const, room: p }), (e) => ({ ok: false as const, error: e }))
         : null;
       try {
-        const r = await c.room<ScheduleEvent, never>(SCHEDULE_ROOM, { validate: validEvent });
+        const r = await c.room<ScheduleEvent, never>(SCHEDULE_ROOM, options);
         if (gen !== openGen.current || scheduleContext() !== context) {
           r.close();
           if (privatePromise) void privatePromise.then((res) => { if (res.ok) res.room.close(); });
@@ -202,7 +205,7 @@ export function App() {
           else setNotice(`Your Only me events could not be opened: ${explain(res.error)}`);
         } else {
           try {
-            const p = await c.room<ScheduleEvent, never>(PRIVATE_ROOM, { scope: "personal", validate: validEvent });
+            const p = await c.room<ScheduleEvent, never>(PRIVATE_ROOM, { ...options, scope: "personal" });
             if (gen !== openGen.current) { p.close(); return; }
             privateRef.current = p;
             setPrivateRoom(p);

@@ -914,6 +914,33 @@ describe("sync", () => {
     } finally { release(); room.close(); }
   });
 
+  it("refetches once when a replacement arrives during the deletion read", async () => {
+    const portal = fakePortal();
+    portal.set("card", { title: "old" });
+    let release = () => {};
+    const paused = new Promise<void>((resolve) => { release = resolve; });
+    const h = fakeCollabHost(teamScope("member"), {
+      async request(method, path, body) {
+        const result = await portal.request(method, path, body);
+        if (method === "GET" && portal.gets() === 2) await paused;
+        return result;
+      },
+    });
+    const room = await createCollabRoom<Card>(h.host, "board", { presenceMs: 0 });
+    const notify = (data: object) => h.hostEmit("portal.collab.ops", { room: "board", scopeKey: TEAM_KEY, data });
+    try {
+      portal.drop();
+      notify({ deleted: true, head: 0 });
+      await vi.waitFor(() => expect(portal.gets()).toBe(2));
+      portal.set("card", { title: "replacement" });
+      notify({ roomGeneration: portal.roomGeneration, head: 1 });
+      notify({ roomGeneration: portal.roomGeneration, head: 1 });
+      release();
+      await vi.waitFor(() => expect(room.get("card")?.value.title).toBe("replacement"));
+      expect(portal.gets()).toBe(3);
+    } finally { release(); room.close(); }
+  });
+
   it("#22 resync triggers a full reload", async () => {
     const h = fakeCollabHost(teamScope("member"));
     const d = fakeCollabDriver({ c1: { title: "one" } });

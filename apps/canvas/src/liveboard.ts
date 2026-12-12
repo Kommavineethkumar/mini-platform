@@ -346,7 +346,7 @@ function frontsOf(doc: Doc, tree: Tree): (parent: ParentId) => string {
 const sameEnds = (a: Connector, from: ShapeId, to: ShapeId): boolean => attached(a.from) && attached(a.to) && a.from.shape === from && a.to.shape === to;
 
 /** What of `want` differs from `cur`, leaving alone what the live board does not own on this shape. */
-function patchOf(cur: Shape, want: Shape, keep: { place?: boolean; text?: boolean; kind?: boolean }): Partial<Shape> | null {
+function patchOf(cur: Shape, want: Shape, keep: { place?: boolean; kind?: boolean }): Partial<Shape> | null {
   const patch: Record<string, unknown> = {};
   if (isConnector(cur) && isConnector(want)) {
     const [f, t] = [want.from, want.to];
@@ -357,10 +357,8 @@ function patchOf(cur: Shape, want: Shape, keep: { place?: boolean; text?: boolea
   } else if (isBox(cur) && isBox(want)) {
     if (!keep.kind && cur.kind !== want.kind) patch.kind = want.kind;
     if (!keep.place) for (const k of ["x", "y"] as const) if (cur[k] !== want[k]) patch[k] = want[k];
-    if (!keep.text) {
-      for (const k of ["w", "h"] as const) if (cur[k] !== want[k]) patch[k] = want[k];
-      if (want.text !== undefined && cur.text !== want.text) patch.text = want.text;
-    }
+    for (const k of ["w", "h"] as const) if (cur[k] !== want[k]) patch[k] = want[k];
+    if (want.text !== undefined && cur.text !== want.text) patch.text = want.text;
     for (const k of ["fill", "stroke"] as const) if (cur[k] !== want[k]) patch[k] = want[k];
   } else return null;
   return Object.keys(patch).length ? (patch as Partial<Shape>) : null;
@@ -595,8 +593,11 @@ export function planApply(doc: LiveBoardDoc, resolves: readonly Resolve[], ctx: 
       creates.push({ op: "create", id, shape: inFrame ? { ...shape, parent: { id: frameId, pos: front(frameId) } } : shape });
       continue;
     }
+    // Even a colour change would give an unanswered edit a new sequence and author.
+    // Show its status on the separate mark until the Agent settles it.
+    if (held.has(id)) continue;
     const patch = patchOf(cur, shape, {
-      place: id === frameId ? false : stays.has(id) || held.has(id), text: held.has(id), kind: adopted.has(id) || held.has(id),
+      place: id !== frameId && stays.has(id), kind: adopted.has(id),
     });
     if (patch) updates.push({ op: "update", id, patch });
   }

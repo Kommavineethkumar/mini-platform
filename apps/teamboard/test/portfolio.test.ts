@@ -297,7 +297,7 @@ it("P67 records the exact reviewed proposal and privately checks a lost confirma
   const { Portfolio } = await import("../src/Portfolio");
   const show = async () => {
     await act(async () => { render(h(Portfolio, { ctx: scope }), host); });
-    await flush();
+    await vi.waitFor(() => expect(button("Propose goal change")).toBeTruthy());
   };
   await show();
   await click(need(button("Propose goal change"), "Propose goal change"));
@@ -313,7 +313,7 @@ it("P67 records the exact reviewed proposal and privately checks a lost confirma
   const input = need(host.querySelector<HTMLTextAreaElement>("textarea"), "textarea");
   await act(async () => { input.value = proposalGoal; input.dispatchEvent(new Event("input", { bubbles: true })); });
   await click(need(button("Preview goal impact"), "Preview goal impact"));
-  expect(host.textContent).toContain("Needs fresh team confirmation");
+  await vi.waitFor(() => expect(host.textContent).toContain("Needs fresh team confirmation"));
   expect(request.mock.calls.filter(x => x[2].endsWith("/goal-proposals"))).toHaveLength(0);
   const oldRecord = need(button("Record reviewed proposal"), "old Record control");
   const editProposal = need(button("Edit goal proposal"), "Edit goal proposal");
@@ -322,19 +322,21 @@ it("P67 records the exact reviewed proposal and privately checks a lost confirma
   expect(request.mock.calls.filter(x => x[1] === "POST" && x[2].endsWith("/goal-proposals"))).toHaveLength(0);
   expect(sdk.saved.size).toBe(0);
   await click(need(button("Preview goal impact"), "Preview proposal again"));
+  await vi.waitFor(() => expect(button("Record reviewed proposal")).toBeTruthy());
   await click(need(button("Record reviewed proposal"), "Record reviewed proposal"));
-  expect(host.textContent).toContain("Lost goal proposal confirmation");
+  await vi.waitFor(() => expect(host.textContent).toContain("Lost goal proposal confirmation"));
   expect(JSON.stringify([...sdk.saved.values()])).not.toContain(proposalGoal);
   await act(async () => { render(null, host); });
   await show();
   await click(need(button("Propose goal change"), "Propose goal change"));
+  await vi.waitFor(() => expect(button("Check proposal status")).toBeTruthy());
   await click(need(button("Check proposal status"), "Check proposal status"));
-  expect(host.textContent).toContain("Proposal revision 1 recorded: Use a smaller pilot");
+  await vi.waitFor(() => expect(host.textContent).toContain("Proposal revision 1 recorded: Use a smaller pilot"));
   expect(request.mock.calls.filter(x => x[2].endsWith("/goal-proposals"))).toHaveLength(1);
   await vi.waitFor(() => expect(button("Review share with Support")).toBeTruthy());
   expect(request.mock.calls.filter(x => x[1] === "POST" && x[2].includes("/review-shares/"))).toHaveLength(0);
   await click(need(button("Review share with Support"), "Review share with Support"));
-  expect(host.textContent).toContain("Share revision 1 with Support?");
+  await vi.waitFor(() => expect(host.textContent).toContain("Share revision 1 with Support?"));
   expect(request.mock.calls.filter(x => x[1] === "POST" && x[2].includes("/review-shares/"))).toHaveLength(0);
   const staleShare = need(button("Share reviewed proposal"), "old Share control");
   const cancelShare = need(button("Cancel sharing review"), "Cancel sharing review");
@@ -342,12 +344,14 @@ it("P67 records the exact reviewed proposal and privately checks a lost confirma
   await flush();
   expect(request.mock.calls.filter(x => x[1] === "POST" && x[2].includes("/review-shares/"))).toHaveLength(0);
   await click(need(button("Review share with Support"), "Reopen sharing review"));
+  await vi.waitFor(() => expect(button("Share reviewed proposal")).toBeTruthy());
   await click(need(button("Share reviewed proposal"), "Share reviewed proposal"));
   await vi.waitFor(() => expect(host.textContent).toContain("Shared · Awaiting response"));
   expect(request.mock.calls.filter(x => x[1] === "POST" && x[2].includes("/review-shares/"))).toHaveLength(1);
   await act(async () => { render(null, host); });
   await show();
   await click(need(button("Propose goal change"), "Propose goal change"));
+  await vi.waitFor(() => expect(button("Open latest proposal")).toBeTruthy());
   await click(need(button("Open latest proposal"), "Open latest proposal"));
   await vi.waitFor(() => expect(host.textContent).toContain("Shared · Awaiting response"));
   expect(request.mock.calls.filter(x => x[1] === "POST" && x[2].includes("/review-shares/"))).toHaveLength(1);

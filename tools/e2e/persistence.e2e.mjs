@@ -214,7 +214,7 @@ const CASES = {
       const urls = ["one", "two", "three"].map((p) => `${pages.base}/${p}-${Math.random().toString(36).slice(2, 6)}`);
       const addr = frame.locator('input[aria-label="Address and search"]');
       for (const [i, url] of urls.entries()) {
-        if (i) await frame.click('[role=tablist] button[aria-label="New tab"]');
+        if (i) await frame.getByRole("button", { name: "New tab", exact: true }).click();
         await addr.fill(url);
         await addr.press("Enter");
         await frame.waitForSelector(`[role=tab][title="${url}"]`);
@@ -238,7 +238,7 @@ const CASES = {
       if (shown.find((t) => t.active)?.url !== urls[0]) fail(`active tab after restart ${JSON.stringify(shown.find((t) => t.active))}, expected ${urls[0]}`);
       await frame.waitForSelector(`iframe[src="${urls[0]}"]`);
       // History: the pages visited before the quit are listed on mini://history.
-      await frame.click('[role=tablist] button[aria-label="New tab"]');
+      await frame.getByRole("button", { name: "New tab", exact: true }).click();
       const addr = frame.locator('input[aria-label="Address and search"]');
       await addr.fill("mini://history");
       await addr.press("Enter");
@@ -349,8 +349,8 @@ const CASES = {
     row: "AP-29", persisted: "a session and the ideas in it (a collab room on storage.kv)", kind: "collab room", w: 1180, h: 760,
     async create({ frame, reader }) {
       const session = token("Persisted session"), idea = token("Persisted idea");
-      await frame.getByLabel("New session").fill(session);
-      await frame.getByRole("button", { name: "Open session" }).click();
+      await frame.getByLabel("Board name").fill(session);
+      await frame.getByRole("button", { name: "Create board" }).click();
       await frame.getByRole("heading", { name: session }).waitFor();
       const ideas = frame.getByRole("region", { name: "Ideas", exact: true });
       await ideas.getByRole("textbox", { name: "Add an idea" }).fill(idea);

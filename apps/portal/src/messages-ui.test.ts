@@ -503,6 +503,31 @@ describe("new conversations", () => {
   const newOne = async () => { await act(async () => button(/^New$/).click()); await settle(); };
   const kind = async (name: string) => { await act(async () => [...dialog().querySelectorAll("button")].find((b) => b.textContent === name)!.click()); };
 
+  it("starts the selected conversation kind and retries only the read after sending mail", async () => {
+    await mount();
+    await act(async () => button(/^Channels$/).click());
+    await act(async () => button(/^New channel$/).click());
+    expect(dialog().querySelector("#msg-new-members")).toBeTruthy();
+    await act(async () => button(/^Cancel$/).click());
+    await act(async () => button(/^Mail$/).click());
+    await act(async () => button(/^New mail$/).click());
+    await type(dialog().querySelector<HTMLInputElement>("#msg-new-to")!, "Bea Lund");
+    const labels = [...dialog().querySelectorAll("label")];
+    await type(labels.find(l => l.textContent === "Subject")!.control as HTMLInputElement, "Team update");
+    await type(dialog().querySelector("textarea")!, "Ready to review.");
+    const { mini } = await import("./host");
+    const read = vi.spyOn(mini.messages, "get").mockRejectedValueOnce(new Error("Connection lost"));
+    try {
+      await act(async () => button(/^Send mail$/).click());
+      await settle();
+      expect(dialog()).toBeNull();
+      await act(async () => button(/^Try again$/).click());
+      await settle();
+      expect(root.querySelector(".msg-thread h2")?.textContent).toBe("Team update");
+      expect(world.calls.filter(([op]) => op === "mail.send")).toHaveLength(1);
+    } finally { read.mockRestore(); }
+  });
+
   it("starts a DM with a person picked by name", async () => {
     await mount();
     await newOne();

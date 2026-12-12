@@ -227,7 +227,7 @@ try {
     const page = await visit(live.url);
     const saved = await hosts.carol.portal("GET", shared.path.replace(/^\/portal\/v1/, ""));
     // No HTTP answer at all: refused, or a pooled keep-alive socket reset by the stop. Either is "unavailable".
-    must(page.status === 0 && ["ECONNREFUSED", "ECONNRESET"].includes(page.error), "the stopped source still answered", page);
+    must(page.status === 0 && ["ECONNREFUSED", "ECONNRESET", "UND_ERR_SOCKET"].includes(page.error), "expected a refused or closed socket from the stopped source", page);
     must(saved.status === 200 && saved.json.content === shared.request.content, "the saved item depends on the live source", saved.status);
     return (metrics.scenarios.unavailable = { live: page.error, savedItem: saved.status });
   });

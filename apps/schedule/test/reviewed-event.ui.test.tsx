@@ -48,6 +48,8 @@ it("does not duplicate a Schedule event after its create was recorded but the re
   document.body.append(root);
   await act(async () => { render(<App />, root); });
   await vi.waitFor(() => expect(button("New event")?.disabled).toBe(false));
+  expect(fixture.room).toHaveBeenCalledWith("schedule", expect.objectContaining({ notifySetConfirmation: true }));
+  expect(fixture.room).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ scope: "personal", notifySetConfirmation: true }));
   await choose("New event");
   await fill("One reviewed team event");
   await choose("Create event");

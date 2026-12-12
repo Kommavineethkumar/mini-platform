@@ -11,6 +11,7 @@
 // at a time: hide a moment (it stays for those built on it), fold a hidden entry into its only dependent, drop hidden
 // entries nothing depends on, and rewrite the oldest moment as a fresh snapshot when its chain holds more than it needs.
 // Pure: the room and the clock are useBoardHistory.tsx.
+import { stable } from "./stable";
 import { between } from "./fractional";
 import { buildTree, isConnector, isOpaque, validShape, withContents, type Doc, type DocOp, type End, type Shape, type ShapeId } from "./model";
 import { Layout } from "./spatial";
@@ -132,13 +133,6 @@ export function storedMoment(id: string, value: unknown): string | null {
 
 // ---- deltas ----
 
-/** JSON with its keys in order, so two shapes that say the same thing read the same. */
-function stable(v: unknown): string {
-  if (Array.isArray(v)) return `[${v.map(stable).join(",")}]`;
-  if (typeof v !== "object" || v === null) return JSON.stringify(v) ?? "null";
-  const o = v as Record<string, unknown>;
-  return `{${Object.keys(o).filter((k) => o[k] !== undefined).sort().map((k) => `${JSON.stringify(k)}:${stable(o[k])}`).join(",")}}`;
-}
 export const sameShape = (a: Shape | undefined, b: Shape | undefined): boolean => a === b || (!!a && !!b && stable(a) === stable(b));
 
 const UTF8 = new TextEncoder();

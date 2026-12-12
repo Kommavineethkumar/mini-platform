@@ -3,6 +3,7 @@
 import type { CollabOp, CollabRoom } from "@mini/sdk";
 import { COLLAB_LIMITS, type CollabEntry, type CollabPeer } from "@mini/types";
 import { buildTree, isConnector, isOpaque, isPlaceholderBox, isShapeId, placeIn, type Doc, type Shape, type ShapeId } from "./model";
+import { stable } from "./stable";
 import type { PresentState } from "./slides";
 import { IDENTITY, localMatrix, multiply, type Mat } from "./transform";
 
@@ -87,7 +88,12 @@ export function conversion(room: Source): CanvasOp[] {
 export function matchesShape(a: Shape, b: Shape, fields?: Partial<Shape>): boolean {
   if (a === b) return true;
   const keys = Object.keys(fields ?? { ...a, ...b }) as (keyof Shape)[];
-  return keys.every((k) => k === "parent" ? a.parent.id === b.parent.id && a.parent.pos === b.parent.pos : a[k] === b[k]);
+  // Room reads clone connector ends and mind map marks. Compare their contents
+  // while still checking only the fields an undo would change.
+  return keys.every((k) => {
+    const left = a[k], right = b[k];
+    return left === right || (typeof left === "object" && typeof right === "object" && stable(left) === stable(right));
+  });
 }
 
 /** Capture a delete's revision before any writes start. A restore, like a create, must never replace

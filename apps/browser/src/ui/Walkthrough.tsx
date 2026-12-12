@@ -767,7 +767,7 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <Dialog title="Live walkthrough" sub="Share pages with teammates in your project. They open each page in their own Browser, with their own sign-in." width={480} onClose={dismiss}
+    <Dialog title="Live walkthrough" sub="Send the code to teammates in this workspace or project. When they join, choose Invite to let them follow. Each page opens with their own sign-in." width={480} onClose={dismiss}
       footer={<Button onClick={dismiss}>Cancel</Button>}>
       <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}>
         <section aria-label="Start a walkthrough" style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-end" }}>
@@ -881,6 +881,7 @@ function PresenterBar({ s }: { s: PresenterSession }) {
   const { presenter } = s;
   const [, setTick] = useState(0);
   const [note, setNote] = useState<string | null>(null);
+  const [manualCopy, setManualCopy] = useState(false);
   const [guestNotes, setGuestNotes] = useState<Record<string, string>>({});
   const changingGuests = useRef(new Set<string>());
   const [ending, setEnding] = useState(false);
@@ -913,6 +914,14 @@ function PresenterBar({ s }: { s: PresenterSession }) {
     const stop = mini.activeInterval(reconcile, 500);
     return () => { off(); stop(); };
   }, [queuedEnd, presenter, s]);
+
+  async function copyInvite() {
+    if (!isCurrent()) return;
+    const copied = await copyText(s.code, isCurrent);
+    if (!isCurrent()) return;
+    if (copied) mini.ui.toast("Invite code copied");
+    else setManualCopy(true);
+  }
 
   async function changeGuest(id: string, change: () => Promise<void>) {
     if (!isCurrent() || changingGuests.current.has(id)) return;
@@ -1004,15 +1013,21 @@ function PresenterBar({ s }: { s: PresenterSession }) {
   }
 
   return (
-    <section aria-label="Live walkthrough">
+    <section aria-label="Live walkthrough" class="br-walkthrough">
       <div class="prompt-bar">
         <span class="prompt-ic" aria-hidden="true"><Icon name="users" size={15} /></span>
         <span class="prompt-t">Presenting <b>{s.title}</b><span class="muted"> · {followers.length} following</span></span>
         <Button size="sm" icon="send" disabled={!tab || ending || queuedEnd || endRefused} onClick={() => void share()}>Share this page</Button>
-        <Button size="sm" icon="copy" onClick={async () => { if (!isCurrent()) return; const copied = await copyText(s.code); if (!isCurrent()) return; if (copied) mini.ui.toast("Invite code copied"); else mini.ui.toastError("Couldn't copy the invite code"); }}>Copy invite code</Button>
+        <Button size="sm" icon="copy" onClick={() => void copyInvite()}>Copy invite code</Button>
         {ownBinding?.person === presenter.self.id && <Button size="sm" disabled={ending || queuedEnd || endRefused || s.room.status !== "live"} onClick={() => void remember()}>Remember as presenter</Button>}
         <Button size="sm" disabled={ending || queuedEnd} onClick={() => void end()}>{queuedEnd ? "End queued" : ending ? "Ending…" : "End"}</Button>
       </div>
+      {manualCopy && (
+        <Dialog title="Copy the invite code" sub="Mini couldn’t copy it automatically. Copy this code and send it to your teammate. Choose Invite when they join."
+          onClose={() => setManualCopy(false)} footer={<Button onClick={() => setManualCopy(false)}>Done</Button>}>
+          <input class="inp" aria-label="Invite code" value={s.code} readOnly autoFocus onFocus={e => e.currentTarget.select()} />
+        </Dialog>
+      )}
       {note && <Banner class="br-note" layout="bleed" role="status">{note}</Banner>}
       {(waiting.length > 0 || followers.length > 0) && (
         <ul aria-label="People in this walkthrough" class="prompt-bar" style={{ listStyle: "none", flexWrap: "wrap" }}>
@@ -1044,6 +1059,7 @@ function teammateText(state: FollowState): string {
   if (phase === "waiting") return "Waiting for the presenter to share a page.";
   const away = phase === "presenterAway" ? " The presenter is away right now." : "";
   if (state.mode === "exploring") return `Exploring on your own.${state.step ? ` The presenter is on step ${state.step.seq}.` : ""}${away}`;
+  if (state.blocked) return `Step ${state.blocked.seq} couldn’t open. You’ll follow the next page automatically.${away}`;
   return `Following: ${state.step ? `${state.step.title} · ${hostOf(state.step.url)}` : "the presenter"}.${away}`;
 }
 
@@ -1082,7 +1098,7 @@ function TeammateBar({ s }: { s: TeammateSession }) {
     }
   };
   return (
-    <section aria-label="Live walkthrough">
+    <section aria-label="Live walkthrough" class="br-walkthrough">
       <div class="prompt-bar">
         <span class="prompt-ic" aria-hidden="true"><Icon name="users" size={15} /></span>
         <span class="prompt-t" role="status">{teammateText(state)}</span>
@@ -1091,10 +1107,10 @@ function TeammateBar({ s }: { s: TeammateSession }) {
         {canFollow && binding && <Button size="sm" disabled={saving} onClick={() => void remember()}>Remember walkthrough</Button>}
         <Button size="sm" onClick={leave}>{over ? "Close" : "Leave"}</Button>
       </div>
-      {state.blocked && !over && (
+      {state.blocked && !over && state.mode === "following" && (
         <Banner class="br-note" layout="bleed" tone="warn" role="alert"
           action={state.mode === "following" ? <Button size="sm" onClick={() => { if (following(follower)) follower.rejoin(); }}>Try again</Button> : undefined}>
-          You can't open step {state.blocked.seq} ({hostOf(state.blocked.url)}) with your own sign-in: {state.blocked.reason}. It was not opened with the presenter's.
+          You can't open step {state.blocked.seq} ({hostOf(state.blocked.url)}) with your own sign-in. {state.blocked.reason}. Ask for access or sign in on this site, then try again.
         </Banner>
       )}
     </section>

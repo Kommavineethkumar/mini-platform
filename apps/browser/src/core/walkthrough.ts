@@ -136,7 +136,7 @@ export function followReducer(s: FollowState, a: FollowAction): FollowState {
     case "step":
       // Steps after revocation or the end are not taken. An older or repeated step changes nothing.
       if (s.access !== "invited" || s.ended || (s.step && a.step.seq <= s.step.seq)) return s;
-      return { ...s, step: a.step };
+      return { ...s, step: a.step, blocked: null };
     case "access": {
       const listed = a.guests.some((g) => g.id === a.self);
       if (listed) return s.access === "invited" ? s : { ...s, access: "invited" };

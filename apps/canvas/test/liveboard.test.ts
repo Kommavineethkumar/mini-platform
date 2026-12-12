@@ -524,8 +524,12 @@ describe("verdicts", () => {
 
   it("a held edit keeps the person's shape through later applies until it is settled", () => {
     const { b } = edited();
-    b.apply(doc([three()[0], step("b", "Draft", { status: "holding" }), three()[2]]));
+    const id = b.entry().steps.b[0];
+    const original = b.info(id);
+    b.apply(doc([three()[0], step("b", "Draft", { status: "waiting_owner" }), three()[2]]));
     expect(b.step("b").text).toBe("Draft it with charts");
+    expect(b.info(id)).toEqual(original);
+    expect(b.look()).toEqual([]);
   });
 
   it("ignores a verdict on an edit it does not hold", () => {
