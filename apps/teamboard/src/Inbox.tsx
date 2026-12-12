@@ -710,6 +710,16 @@ function NewConversation({ initial, ctx, msgs, me, directory, onClose, onOpened,
   const [body, setBody] = useState("");
   const [busy, setBusy] = useState(false);
   const submitting = useRef(false);
+  const visible = useRef(false);
+  useLayoutEffect(() => {
+    visible.current = true;
+    return () => { visible.current = false; };
+  }, []);
+  const close = () => {
+    if (!visible.current) return;
+    visible.current = false;
+    onClose();
+  };
   const [error, setError] = useState("");
   // A channel on a team board belongs to this board's project, or else its workspace; a personal one has no team to scope to.
   const scope = !inOrganisation(ctx) ? undefined
@@ -718,7 +728,7 @@ function NewConversation({ initial, ctx, msgs, me, directory, onClose, onOpened,
   const outsideHint = directory.outside ? "Someone on another portal: user:<id>@host or bot:<owner>/<bot>@host." : `${directory.orgName.charAt(0).toUpperCase()}${directory.orgName.slice(1)} does not send mail to other organisations, so only people here can be reached.`;
 
   const submit = async () => {
-    if (submitting.current) return;
+    if (!visible.current || submitting.current) return;
     submitting.current = true;
     setError("");
     try {
@@ -728,13 +738,15 @@ function NewConversation({ initial, ctx, msgs, me, directory, onClose, onOpened,
         const first = to[0];
         if (!first) { setError("Pick who to message."); return; }
         setBusy(true);
-        onOpened(await msgs.create({ kind: "dm", members: [first.address] }));
+        const conversation = await msgs.create({ kind: "dm", members: [first.address] });
+        if (visible.current) onOpened(conversation);
       } else if (kind === "channel") {
         const members = channelMembers.commit();
         if (!members) return;
         if (!title.trim()) { setError("Give the channel a title."); return; }
         setBusy(true);
-        onOpened(await msgs.create({ kind: "channel", title: title.trim(), ...(scope ? { scope } : {}), members: members.map((c) => c.address) }));
+        const conversation = await msgs.create({ kind: "channel", title: title.trim(), ...(scope ? { scope } : {}), members: members.map((c) => c.address) });
+        if (visible.current) onOpened(conversation);
       } else {
         const to = mailTo.commit();
         if (!to) return;
@@ -743,15 +755,18 @@ function NewConversation({ initial, ctx, msgs, me, directory, onClose, onOpened,
         if (!body.trim()) { setError("Write the mail."); return; }
         setBusy(true);
         const m = await msgs.mail.send({ to: to.map((c) => c.address), subject: subject.trim(), body });
+        if (!visible.current) return;
         if (m.pending || !m.conversation) { onQueued(); return; }
-        onOpened(await msgs.get(m.conversation));
+        const conversation = await msgs.get(m.conversation);
+        if (visible.current) onOpened(conversation);
       }
-    } catch (e) { setError(say(e)); } finally { submitting.current = false; setBusy(false); }
+    } catch (e) { if (visible.current) setError(say(e)); }
+    finally { submitting.current = false; if (visible.current) setBusy(false); }
   };
   const verb = kind === "dm" ? "Message" : kind === "channel" ? "Create channel" : "Send mail";
   return (
-    <Dialog title="New conversation" width={520} onClose={onClose}
-      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={busy} onClick={() => void submit()}>{busy ? "Working…" : verb}</Button></>}>
+    <Dialog title="New conversation" width={520} onClose={close}
+      footer={<><Button onClick={close}>Cancel</Button><Button kind="primary" disabled={busy} onClick={() => void submit()}>{busy ? "Working…" : verb}</Button></>}>
       <Segmented<ConversationKind> label="Kind" value={kind} onChange={(k) => { setKind(k); setError(""); }} items={[{ value: "dm", label: "Direct message" }, { value: "channel", label: "Channel" }, { value: "mail", label: "Mail" }]} />
       {kind === "dm" && <RecipientPicker r={dmTo} id="tb-in-new-dm" label="To" hint={outsideHint} />}
       {kind === "channel" && (

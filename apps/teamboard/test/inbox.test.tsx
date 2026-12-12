@@ -511,3 +511,36 @@ it.each(["keep the next draft", "ignore repeated submit"] as const)("protects In
     spy.mockRestore();
   }
 });
+
+it.each(["before sending", "while sending"] as const)("does not use a retired New conversation sheet %s", async timing => {
+  seedTeam();
+  let finish = () => {};
+  const pending = new Promise<void>(resolve => { finish = resolve; });
+  const create = sdk.mini.messages.create;
+  const send = vi.spyOn(sdk.mini.messages, "create").mockImplementation(async input => { await pending; return create(input); });
+  const title = () => need(host.querySelector<HTMLInputElement>('input[placeholder="design-reviews"]'));
+  const start = async (name: string) => {
+    await click(btn("New"));
+    await click(tab("Channel"));
+    await type(title(), name);
+  };
+  try {
+    await mount(TEAM);
+    await start("Earlier channel");
+    const previous = need(btn("Create channel"));
+    if (timing === "while sending") {
+      await act(() => previous.click());
+      expect(send).toHaveBeenCalledTimes(1);
+      await click(btn("Cancel"));
+      await start("New draft stays open");
+      await act(async () => { finish(); await pending; });
+      await flush();
+      expect(title().value).toBe("New draft stays open");
+      expect(rows().some(row => row.getAttribute("aria-current") === "true" && row.textContent?.includes("Earlier channel"))).toBe(false);
+      expect(fake.created).toHaveLength(1);
+    } else {
+      await act(() => { need(btn("Cancel")).click(); previous.click(); });
+      expect(send).not.toHaveBeenCalled();
+    }
+  } finally { finish(); send.mockRestore(); }
+});
