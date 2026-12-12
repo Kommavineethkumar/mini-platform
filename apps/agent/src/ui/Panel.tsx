@@ -64,7 +64,7 @@ export function PanelSwitcher({ c, s }: { c: Controller; s: UiState }) {
   const row = (x: ConversationSummary) => (
     <button key={x.id} type="button" role="menuitemradio" aria-checked={cur?.id === x.id} class="mrow" onClick={() => pick(x.id)}>
       <span class="l">
-        {x.bot ? <BotFace s={s} bot={x} /> : <Icon name={x.pinned ? "pin" : "agent"} size={12} color={x.pinned ? "var(--muted)" : "var(--agent)"} />}
+        {x.bot ? <BotFace s={s} bot={x} /> : <Icon name={x.pinned ? "pin" : "agent"} size={12} color="var(--muted)" />}
         <span class="t">{x.title}</span>
         {x.bot && x.pinned && <Icon name="pin" size={11} color="var(--muted)" />}
         {x.unread && cur?.id !== x.id && <span class="ubadge" role="img" aria-label="Unread" />}
@@ -75,7 +75,7 @@ export function PanelSwitcher({ c, s }: { c: Controller; s: UiState }) {
   return (
     <span class="ag-switch">
       <button ref={trigger} type="button" class="ag-switch-btn" aria-haspopup="menu" aria-expanded={open} aria-label={`Switch chat or bot (now ${cur?.bot ? "bot " : ""}${cur?.title ?? "a new chat"})`} onClick={() => setOpen(!open)}>
-        {cur?.bot ? <BotFace s={s} bot={cur} /> : <Icon name="agent" size={13} color="var(--agent)" />}
+        {cur?.bot ? <BotFace s={s} bot={cur} /> : <Icon name="agent" size={13} color="var(--muted)" />}
         <span class="t">{cur?.title ?? "New chat"}</span>
         <Icon name="down" size={11} />
       </button>
@@ -133,7 +133,7 @@ export function Panel({ c }: { c: Controller }) {
       <header class={`ag-head${hosted ? " hosted" : ""}`} data-mini-region="header" data-mini-region-label="Header">
         {!hosted && (
           <>
-            <span class="crumb"><Icon name="agent" size={14} color="var(--agent)" />Agent</span>
+            <span class="crumb"><Icon name="agent" size={14} color="var(--muted)" />Agent</span>
             <span class="muted crumb-sep">/</span>
           </>
         )}

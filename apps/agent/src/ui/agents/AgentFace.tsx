@@ -8,8 +8,8 @@ import type { StartedState } from "../bots/startedWork";
 import type { UiState } from "../uiState";
 import { botOfRole } from "./family";
 
-/** What a tile's state badge shows for each state a piece of work can be in. */
-export const FACE_STATE: Record<StartedState, BotAvatarState> = { running: "working", waiting: "thinking", done: "idle", failed: "trouble", stopped: "paused", interrupted: "paused", lost: "trouble" };
+/** What a tile's state badge shows for each state a piece of work can be in. Waiting is on the person; a queued piece is drawn thinking. */
+export const FACE_STATE: Record<StartedState, BotAvatarState> = { running: "working", waiting: "needs-you", done: "idle", failed: "trouble", stopped: "paused", interrupted: "paused", lost: "trouble" };
 
 const ROLE_MARK: Record<string, IconName> = { explore: "search", planner: "list", worker: "wand", reviewer: "eye", researcher: "globe" };
 const SIZES: Record<BotAvatarSize, number> = { xs: 16, sm: 20, md: 28, lg: 40, xl: 64, hero: 96 };
@@ -34,32 +34,34 @@ export interface AgentFaceProps {
   id?: string | undefined;
   kind?: string | undefined;
   state?: StartedState | undefined;
+  /** Waiting for a slot rather than for the person. */
+  queued?: boolean | undefined;
   size?: BotAvatarSize;
   /** The name to say where the face stands alone; leave out beside a visible name. */
   label?: string | undefined;
 }
 
 /** A sub-agent's face: the bot's own when it is one this view lists, otherwise a tile for its role. */
-export function AgentFace({ s, role, botId, id, kind, state, size = "sm", label }: AgentFaceProps) {
+export function AgentFace({ s, role, botId, id, kind, state, queued, size = "sm", label }: AgentFaceProps) {
   const bid = botOfRole(role, botId);
   const bot = bid ? s.convs?.find((x) => x.bot && x.id === bid) : undefined;
   if (bot) return <BotFace s={s} bot={bot} size={size} {...(state ? { still: state !== "running" && state !== "waiting" } : {})} {...(label ? { label } : {})} />;
   const px = SIZES[size];
   return (
     <span class="ag-face" data-kind={kind ?? "sub-task"} data-size={size}>
-      <BotAvatar seed={agentSeed({ role, id, kind })} size={px} state={state ? FACE_STATE[state] : "idle"} {...(label ? { label } : {})} />
+      <BotAvatar seed={agentSeed({ role, id, kind })} size={px} state={queued ? "thinking" : state ? FACE_STATE[state] : "idle"} {...(label ? { label } : {})} />
       <span class="ag-face-mark" aria-hidden="true"><Icon name={agentMark(role, kind)} size={Math.round(px * 0.56)} /></span>
     </span>
   );
 }
 
 /** Up to `max` faces overlapped, then how many more. */
-export function AgentFaceStack({ s, agents, max = 3, size = "sm" }: { s: AgentFaceProps["s"]; agents: readonly { id: string; role?: string | undefined; botId?: string | undefined; kind?: string | undefined; state?: StartedState | undefined }[]; max?: number; size?: BotAvatarSize }) {
+export function AgentFaceStack({ s, agents, max = 3, size = "sm" }: { s: AgentFaceProps["s"]; agents: readonly { id: string; role?: string | undefined; botId?: string | undefined; kind?: string | undefined; state?: StartedState | undefined; queued?: boolean | undefined }[]; max?: number; size?: BotAvatarSize }) {
   const shown = agents.slice(0, max);
   const more = agents.length - shown.length;
   return (
     <span class="ag-face-stack" aria-hidden="true">
-      {shown.map((a) => <AgentFace key={a.id} s={s} role={a.role} botId={a.botId} id={a.id} kind={a.kind} state={a.state} size={size} />)}
+      {shown.map((a) => <AgentFace key={a.id} s={s} role={a.role} botId={a.botId} id={a.id} kind={a.kind} state={a.state} queued={a.queued} size={size} />)}
       {more > 0 && <span class="ag-face-more num">+{more}</span>}
     </span>
   );

@@ -1,10 +1,13 @@
-// What the sub-agent surfaces share: the way a transcript card opens its sub-agent in the Agents list, and a run's
-// family read live (ticking while it is going, with the child runs it names loaded so their own steps can be read).
-import { createContext } from "preact";
-import { useEffect, useRef } from "preact/hooks";
+// What the sub-agent surfaces share: the way a transcript card opens its sub-agent in the Agents list, a run's family
+// read as the records change (with the child runs it names loaded so their own steps can be read), and the one small
+// piece that ticks: a sub-agent's elapsed time.
+import { createContext, h } from "preact";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { OWNER_TIMEOUT_MS } from "../../core/resume";
 import type { Run } from "../../core/types";
+import { starterLive } from "../bots/startedWork";
 import type { Controller, UiState } from "../controller";
-import { isLiveRun, useNow } from "../run/RunClock";
+import { useNow } from "../run/RunClock";
 import { agentGoing, elapsedWords, familyUnloaded, runFamily, type AgentNode } from "./family";
 
 /**
@@ -13,12 +16,39 @@ import { agentGoing, elapsedWords, familyUnloaded, runFamily, type AgentNode } f
  */
 export const AgentViewContext = createContext<((runId: string, id: string) => void) | undefined>(undefined);
 
-/** A run's family, read again each second while the run is going, and the child runs this view lacks asked for once. */
-export function useFamily(c: Controller, s: UiState, run: Run | undefined): { tree: AgentNode[]; now: number } {
-  const ticking = !!run && isLiveRun(run);
-  const tick = useNow(ticking);
-  const now = ticking ? tick : Date.now();
+/**
+ * The run a person started that a piece's run sits under: up through each starting run to one nothing started. The
+ * Agents list is a top run's family, so a card inside a sub-agent's own steps must point at that run, not at the
+ * sub-agent it sits in. Stops at the last run it can name where one above is not in memory.
+ */
+export function familyRootId(runs: Readonly<Record<string, Pick<Run, "parentRunId"> | undefined>>, runId: string | undefined): string | undefined {
+  let id = runId;
+  const seen = new Set<string>();
+  while (id && !seen.has(id)) {
+    seen.add(id);
+    const parent = runs[id]?.parentRunId;
+    if (!parent) break;
+    id = parent;
+  }
+  return id;
+}
+
+/**
+ * A run's family, read again whenever the records change, and the child runs this view lacks asked for once. Nothing
+ * here ticks: a going piece's time is drawn by `AgentTime`. One timer is set for the moment a run driven elsewhere
+ * would be given up on (its owner's last report plus the owner timeout), so its pieces turn to lost without an event.
+ */
+export function useFamily(c: Controller, s: UiState, run: Run | undefined): { tree: AgentNode[] } {
+  const now = Date.now();
   const tree = runFamily(s, run, now);
+  const driven = starterLive(s, run, now);
+  const beat = run?.resume?.heartbeatAt;
+  const [, again] = useState(0);
+  useEffect(() => {
+    if (!driven || beat === undefined) return;
+    const t = setTimeout(() => again((n) => n + 1), Math.max(0, beat + OWNER_TIMEOUT_MS - Date.now()) + 1);
+    return () => clearTimeout(t);
+  }, [driven, beat]);
   const missing = familyUnloaded(s, tree);
   const asked = useRef(new Set<string>());
   useEffect(() => {
@@ -29,14 +59,23 @@ export function useFamily(c: Controller, s: UiState, run: Run | undefined): { tr
       void c.loadRun(id).catch(() => undefined);
     }
   }, [missing.join(" ")]);
-  return { tree, now };
+  return { tree };
 }
 
+type Timed = Pick<AgentNode, "state" | "queued" | "startedAt" | "endedAt">;
+
 /** How long a piece has been going, or took: nothing for one still queued or one that never recorded its end. */
-export function agentElapsed(node: Pick<AgentNode, "state" | "startedAt" | "endedAt">, now: number): string | undefined {
-  if (node.state === "waiting") return undefined;
+export function agentElapsed(node: Timed, now: number): string | undefined {
+  if (node.queued) return undefined;
   const end = node.endedAt ?? (agentGoing(node) ? now : undefined);
   return end === undefined ? undefined : elapsedWords(end - node.startedAt);
+}
+
+/** A piece's elapsed time. It keeps its own clock, and only while the piece is going, so nothing around it re-renders. */
+export function AgentTime({ node, class: cls }: { node: Timed; class?: string }) {
+  const now = useNow(agentGoing(node) && !node.queued && node.endedAt === undefined);
+  const words = agentElapsed(node, now);
+  return words ? h("span", { class: cls ? `${cls} num` : "num" }, words) : null;
 }
 
 /** The piece with this id and the pieces above it, outermost first. */

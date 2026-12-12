@@ -60,14 +60,15 @@ function Card({ kind, lead, title, sub, hint, tip, onOpen }: { kind: string; lea
       <span class="pn-card-t num">{title}</span>
       <span class="pn-card-s">{sub}</span>
       <span class="visually-hidden">. {hint}</span>
-      <Icon name="right" size={10} />
+      <Icon name="right" size={9} />
     </button>
   );
 }
 
 /**
  * The outcome of an ended run. Files and sources open the run inspector, where the diffs and links are; sub-agents
- * open the full Agent view, where the Agents list is. Nothing is drawn for a run that left none of these.
+ * open the full Agent view, where the Agents list is. Sources are counted as the sites the card names (one site may
+ * have been cited more than once), so the number and the list agree. Nothing is drawn for a run that left none of these.
  */
 export function ResultCards({ c, s, run }: { c: Controller; s: UiState; run: Run }) {
   if (!runEnded(run)) return null;
@@ -85,7 +86,7 @@ export function ResultCards({ c, s, run }: { c: Controller; s: UiState; run: Run
         <Card kind="files" lead={<Icon name="file" size={13} />} title={`${count(files.length, "file")} changed`} sub={someOf(files.map(fileName))} tip={files.join("\n")} hint="Open the run inspector" onOpen={inspect} />
       )}
       {hosts.length > 0 && (
-        <Card kind="sources" lead={<Icon name="book" size={13} />} title={`${count(run.sources.length, "source")} cited`} sub={someOf(hosts)} hint="Open the run inspector" onOpen={inspect} />
+        <Card kind="sources" lead={<Icon name="book" size={13} />} title={`${count(hosts.length, "site")} cited`} sub={someOf(hosts)} tip={hosts.join("\n")} hint="Open the run inspector" onOpen={inspect} />
       )}
       {agents.length > 0 && (
         <Card kind="agents" lead={<AgentFaceStack s={s} agents={agents} size="xs" />} title={`${count(agents.length, "sub-agent")} used`} sub={familyLine(familyCounts(tree))} hint="Open the full Agent view" onOpen={full} />

@@ -3,8 +3,8 @@ import { Icon } from "@mini/kit";
 import type { Run } from "../../core/types";
 import type { Controller, UiState } from "../controller";
 import { AgentFace, AgentFaceStack } from "./AgentFace";
-import { AGENT_STATE_WORD, agentGoing, familyCounts, familyLine, flatFamily, sortFamily } from "./family";
-import { agentElapsed, useFamily } from "./view";
+import { agentGoing, agentStateWord, familyCounts, familyLine, flatFamily, sortFamily } from "./family";
+import { AgentTime, useFamily } from "./view";
 
 /** How many going sub-agents get a chip of their own before the rest are counted. */
 const CHIPS = 4;
@@ -14,7 +14,7 @@ const CHIPS = 4;
  * still going, which opens that one. Renders nothing when the run started no one.
  */
 export function AgentsStrip({ c, s, run, onOpen }: { c: Controller; s: UiState; run: Run | undefined; onOpen?: (() => void) | undefined }) {
-  const { tree, now } = useFamily(c, s, run);
+  const { tree } = useFamily(c, s, run);
   if (!run || !tree.length) return null;
   const all = flatFamily(sortFamily(tree));
   const line = familyLine(familyCounts(tree));
@@ -35,16 +35,15 @@ export function AgentsStrip({ c, s, run, onOpen }: { c: Controller; s: UiState; 
         </button>
         {going.length > 0 && (
           <span class="ag-strip-chips">
-            {going.slice(0, CHIPS).map((n) => {
-              const time = agentElapsed(n, now);
-              return (
-                <button key={n.id} type="button" class="ag-strip-chip" title={n.task} aria-label={`${n.name}: ${AGENT_STATE_WORD[n.state].toLowerCase()}${time ? `, ${time}` : ""}. Open it`} onClick={() => open(n.id)}>
-                  <AgentFace s={s} role={n.role} botId={n.botId} id={n.id} kind={n.kind} state={n.state} size="xs" />
-                  <span class="ag-strip-name">{n.name}</span>
-                  {time && <span class="ag-strip-time num">{time}</span>}
-                </button>
-              );
-            })}
+            {going.slice(0, CHIPS).map((n) => (
+              // The label names the piece and its state only: the time beside it ticks, and a label that changed each second would be read out each second.
+              <button key={n.id} type="button" class="ag-strip-chip" data-state={n.queued ? "queued" : n.state} title={n.task} aria-label={`${n.name}: ${agentStateWord(n).toLowerCase()}. Open it`} onClick={() => open(n.id)}>
+                <AgentFace s={s} role={n.role} botId={n.botId} id={n.id} kind={n.kind} state={n.state} queued={n.queued} size="xs" />
+                <span class="ag-strip-name">{n.name}</span>
+                {n.state === "waiting" && <span class="ag-strip-state">{agentStateWord(n)}</span>}
+                <AgentTime node={n} class="ag-strip-time" />
+              </button>
+            ))}
             {going.length > CHIPS && <span class="ag-strip-more num">+{going.length - CHIPS}</span>}
           </span>
         )}

@@ -215,6 +215,66 @@ describe("the Agents list", () => {
   });
 });
 
+describe("ids, helpers and waiting", () => {
+  const kid = (subRunId: string, task: string) => ({ id: "t1", subRunId, task, status: "done" as const, startedAt: 1000, endedAt: 2000 });
+
+  it("opens the right child when a run fanned out twice with the same task ids, and returns focus to its row", async () => {
+    const steps = [tool("f1", { children: [kid("a1", "First round")] } as Partial<Step>), tool("f2", { children: [kid("a2", "Second round")] } as Partial<Step>)];
+    const { c } = await setup({ root: { steps, childJobs: [] } });
+    await panel(c);
+    const rows = all("button.ag-agent-open");
+    expect(rows.map((b) => b.dataset.agentId)).toEqual(["f1:t1", "f2:t1"]);
+    await click(nth(rows, 1));
+    expect(the(".ag-agent-task").textContent).toBe("Second round");
+    await click(all("button").find((b) => b.textContent === "Back to all agents"));
+    expect(document.activeElement).toBe(nth(all("button.ag-agent-open"), 1));
+  });
+
+  it("lists a delegate sent to the background once, in the list and in the strip", async () => {
+    const steps = [tool("st_bg", { title: "Index the repo", status: "ok", virtual: "delegate", subRunId: "sub_job", subRole: "explore" } as Partial<Step>)];
+    const { c } = await setup({ root: { steps, childJobs: [{ id: "job_1", parentRunId: "r1", runId: "sub_job", state: "running", startedAt: Date.now() - 5000, delivered: false }] } });
+    const Host = () => { const s = useCtl(c); return <><AgentsStrip c={c} s={s} run={s.runs.r1} /><AgentsPanel c={c} s={s} run={s.runs.r1} /></>; };
+    await act(() => render(<Host />, root));
+    await settle();
+    await settle();
+    expect(text(".ag-agent-row .ag-agent-name")).toEqual(["Explore"]);
+    expect(the(".ag-agents-sum").textContent).toBe("1 working");
+    expect(the(".ag-strip-line").textContent).toBe("1 working");
+    expect(all(".ag-strip-chip")).toHaveLength(1);
+    expect(one('.ag-agent-row .ag-face[data-kind="helper"]')).not.toBeNull();
+    // It can still be stopped from its row.
+    const stop = vi.spyOn(c, "requestStop").mockResolvedValue(undefined as never);
+    await click(byLabel("Stop Explore"));
+    expect(stop).toHaveBeenCalledWith("sub_job");
+  });
+
+  it("says a sub-agent blocked on the person is waiting for them, with its time; only a child not begun is queued", async () => {
+    const steps = [
+      tool("st_res", { title: "Look into the logs", status: "running", endedAt: undefined, virtual: "delegate", subRunId: "sub_ask", subRole: "researcher" } as Partial<Step>),
+      tool("fan", { status: "running", endedAt: undefined, children: [{ id: "t1", subRunId: "", task: "Not begun", role: "explore", status: "waiting", startedAt: Date.now() }] } as Partial<Step>),
+    ];
+    const { c } = await setup({ root: { steps, childJobs: [] } });
+    await c.store.saveRun(run("sub_ask", "ask_conv", { status: "waiting", endedAt: undefined, startedAt: Date.now() - 42_000, parentRunId: "r1", title: "Look into the logs", steps: [tool("q", { status: "waiting", endedAt: undefined, virtual: "ask" } as Partial<Step>)] }));
+    const Host = () => { const s = useCtl(c); return <><AgentsStrip c={c} s={s} run={s.runs.r1} /><AgentsPanel c={c} s={s} run={s.runs.r1} /></>; };
+    await act(() => render(<Host />, root));
+    await settle();
+    await settle();
+    expect(text(".ag-agent-state")).toEqual(["Waiting for you", "Queued"]);
+    const rows = all(".ag-agent-row");
+    expect(the(".ag-agent-time", nth(rows, 0)).textContent).toMatch(/^4\ds$/);
+    expect(one(".ag-agent-time", nth(rows, 1))).toBeNull();
+    expect(the(".mini-bot", nth(rows, 0)).getAttribute("data-state")).toBe("needs-you");
+    expect(the(".mini-bot", nth(rows, 1)).getAttribute("data-state")).toBe("thinking");
+    expect(all(".ag-strip-chip").map((b) => b.getAttribute("aria-label"))).toEqual(["Researcher: waiting for you. Open it", "Explore: queued. Open it"]);
+    expect(text(".ag-strip-chip .ag-strip-state")).toEqual(["Waiting for you", "Queued"]);
+    await click(row("Researcher"));
+    expect(text(".ag-agent-pills .mini-pill, .ag-agent-pills > *").some((t) => t === "Waiting for you")).toBe(true);
+    const facts = Object.fromEntries(all(".ag-agent-facts > div").map((d) => [the("dt", d).textContent, the("dd", d).textContent]));
+    expect(facts.Status).toBe("Waiting for you");
+    expect(facts["Running for"]).toMatch(/^4\ds$/);
+  });
+});
+
 describe("the inspector's Agents tab", () => {
   it("comes after Run, counts the sub-agents that are going, and shows the list", async () => {
     const { c } = await setup();
@@ -263,7 +323,8 @@ describe("the strip above the composer", () => {
     expect(one(".ag-strip-open .ag-face-stack")).not.toBeNull();
     expect(text(".ag-strip-chip .ag-strip-name")).toEqual(["Researcher"]);
     expect(the(".ag-strip-chip .ag-strip-time").textContent).toMatch(/^4\ds$/);
-    expect(the(".ag-strip-chip").getAttribute("aria-label")).toMatch(/^Researcher: working, 4\ds\. Open it$/);
+    // The time is on show but not in the name: a label that changed each second would be read out each second.
+    expect(the(".ag-strip-chip").getAttribute("aria-label")).toBe("Researcher: working. Open it");
   });
 
   it("has no chips once everything ended", async () => {
@@ -360,6 +421,24 @@ describe("the transcript cards", () => {
     expect(nth(kids, 1).querySelector(".ag-face")).toBeNull();
     expect(the(".fan-card").textContent).not.toContain("bot:");
     await click(byLabel("View Relay in the agents list", nth(kids, 1)));
-    expect(seen).toEqual([["r2", "k2"]]);
+    expect(seen).toEqual([["r2", "fan:k2"]]);
+  });
+
+  it("View on a card inside a sub-agent's own steps leads to the run the person started, not to the sub-agent", async () => {
+    const { c } = await setup();
+    await act(async () => { await c.loadRun("sub_res"); await c.loadRun("sub_exp"); });
+    const inner = must(c.state.runs.sub_res?.steps.find((x) => x.id === "st_exp"));
+    const seen: [string, string][] = [];
+    await act(() => render(<AgentViewContext.Provider value={(runId, id) => { seen.push([runId, id]); }}><SubagentCard step={inner} sub={c.state.runs.sub_exp} c={c} /></AgentViewContext.Provider>, root));
+    await click(byLabel("View Explore in the agents list"));
+    expect(seen).toEqual([["r1", "st_exp"]]);
+    // And that lands on the explorer in the list, under the researcher that started it.
+    await act(() => render(null, root));
+    await act(async () => { c.openAgents({ runId: "r1", id: "st_exp" }); });
+    const Host = () => { const s = useCtl(c); return <Inspector c={c} s={s} sheet />; };
+    await act(() => render(<Host />, root));
+    await settle();
+    expect(the(".ag-agent-detail").getAttribute("aria-label")).toBe("Sub-agent: Explore");
+    expect(text(".ag-agent-crumbs button")).toEqual(["Researcher"]);
   });
 });

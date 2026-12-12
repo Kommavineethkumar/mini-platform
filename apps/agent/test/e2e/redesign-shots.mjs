@@ -230,12 +230,17 @@ try {
   browser = await chromium.launch({ executablePath: chromePath(), args: ["--no-sandbox"] });
 
   /** One page on one view at one size; `shot(step)` takes it in light and dark. */
+  // As built, the chat's thread does not scroll inside its pane: `.ag-thread-pane` (Chat.tsx) has no style, so a
+  // thread taller than the window pushes the composer and the strip off the bottom. The chat pictures are taken with
+  // the one rule below added, so the rest can be judged; `asBuilt(step)` takes the same screen without it.
+  const PANE_SHIM = ".ag-thread-pane{flex:1 1 0;min-height:0;display:flex;flex-direction:column;position:relative}";
   const open = async (scene, view, size, settings = {}) => {
     const name = `${scene}-${size}`;
     consoleErrors[name] ??= [];
     const page = await browser.newPage({ viewport: SIZES[size], deviceScaleFactor: 2 });
     page.on("pageerror", (e) => consoleErrors[name].push(`pageerror: ${String(e).slice(0, 400)}`));
     page.on("console", (m) => { if (m.type() === "error") consoleErrors[name].push(m.text().slice(0, 400)); });
+    page.on("response", (r) => { if (r.status() >= 400) consoleErrors[name].push(`HTTP ${r.status()} ${r.request().method()} ${r.url().replace(host, "").slice(0, 200)}`); });
     const key = `${host}/redesign-shots/${view}-${Object.keys(settings).join("-") || "plain"}`;
     await page.route(key, (r) => r.fulfill({ contentType: "text/html", body: pageFor(view, settings) }));
     await page.goto(key);
@@ -251,7 +256,21 @@ try {
       await sleep(100);
       log("shot", `${scene}-${step}-${size}`);
     };
-    return { page, f, frame, shot, size, close: () => page.close() };
+    const shim = async (on) => {
+      await frame().evaluate(([css, want]) => {
+        let el = document.getElementById("redesign-shots-shim");
+        if (want && !el) { el = document.createElement("style"); el.id = "redesign-shots-shim"; el.textContent = css; document.head.append(el); }
+        if (!want) el?.remove();
+      }, [PANE_SHIM, on]);
+      await sleep(300);
+    };
+    const asBuilt = async (stepName) => { await shim(false); await shot(`${stepName}-asbuilt`); await shim(true); };
+    if (view === "main") {
+      for (let i = 0; i < 100 && !frame(); i++) await sleep(100);
+      await f.locator("body").waitFor({ timeout: 15000 });
+      await shim(true);
+    }
+    return { page, f, frame, shot, asBuilt, size, close: () => page.close() };
   };
   /** A step of a scene: a failure is written down and the scene goes on. */
   const step = async (what, go) => {
@@ -276,6 +295,7 @@ try {
       await sleep(3500);
     });
     await t.shot("1-midrun");
+    await t.asBuilt("1-midrun");
     await step("chat: the Agents tab while they work", async () => { await openAgents(t); });
     await t.shot("2-agents-list-midrun");
     await step("chat: one going sub-agent opened", async () => {
@@ -308,6 +328,7 @@ try {
       await sleep(500);
     });
     await t.shot("7-done");
+    await t.asBuilt("7-done");
     await step("chat: the top of the reply, where the cards are", async () => {
       await t.frame().evaluate(() => { const el = document.querySelector(".sub-card, .fan-card"); el?.scrollIntoView({ block: "start" }); });
       await sleep(400);
@@ -319,6 +340,7 @@ try {
     const n = await open("chat", "main", "narrow");
     await step("chat narrow: the stored chat opens", async () => { await n.f.getByText("Here is what I found across").first().waitFor({ timeout: 20000 }); await sleep(800); });
     await n.shot("7-done");
+    await n.asBuilt("7-done");
     await step("chat narrow: the cards", async () => {
       await n.frame().evaluate(() => { const el = document.querySelector(".sub-card, .fan-card"); el?.scrollIntoView({ block: "start" }); });
       await sleep(400);

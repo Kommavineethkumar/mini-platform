@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // The side panel as a calm transcript: earlier turns folded to a line, the latest whole, every tool step of a run under
 // one activity line (live status while it works, a summary once it ended), a handoff card when a step waits on the
-// person, and the reply attributed to the bot or the agent.
+// person, and the reply attributed to the bot in a bot's chat (a plain chat has no by-line).
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -131,6 +131,8 @@ describe("the panel's transcript, drawn", () => {
     const line = one<HTMLButtonElement>("button.pn-act-line");
     expect(line.textContent).toContain("Worked for 2m 05s · 7 steps");
     expect(line.getAttribute("aria-expanded")).toBe("false");
+    // Folded, the line names no region: there is none to name.
+    expect(line.hasAttribute("aria-controls")).toBe(false);
     expect(all(".step")).toHaveLength(0);
     expect(one(".pn-act").hasAttribute("data-live")).toBe(false);
     expect(one(".pn-reply").textContent).toContain("Reply of r1.");
@@ -140,10 +142,55 @@ describe("the panel's transcript, drawn", () => {
     expect(all(".pn-act-steps .step")).toHaveLength(7);
     await click(line);
     expect(all(".step")).toHaveLength(0);
-    // The agent's own chat: the reply is the Agent's.
-    expect(one(".pn-by").textContent).toBe("Agent");
-    expect(maybe(".pn-by .mini-bot")).toBeNull();
+    expect(line.hasAttribute("aria-controls")).toBe(false);
+    // A plain chat: the reply stands alone, with no by-line and no face.
+    expect(maybe(".pn-by")).toBeNull();
+    expect(maybe(".pn-run .mini-bot")).toBeNull();
+    expect(one(".pn-run").firstElementChild?.classList.contains("pn-act")).toBe(true);
     expect(maybe(".pn-handoff")).toBeNull();
+    // When it was asked stands above the prompt.
+    const when = one<HTMLTimeElement>(".pn-ask time.pn-when");
+    expect(when.getAttribute("datetime")).toBe(new Date(T0).toISOString());
+    expect(when.nextElementSibling).toBe(one(".pn-prompt"));
+  });
+
+  it("a run that ended without taking a step still says how it ended, as a line that does not open", async () => {
+    const { c } = await setup();
+    await seed(c, chat({ lastStatus: "stopped" }), [run("r1", { status: "stopped", segments: [] })]);
+    await show(c);
+    const line = one(".pn-act .pn-act-line");
+    expect(line.tagName).toBe("DIV");
+    expect(one(".pn-act-t", line).textContent).toBe("Stopped");
+    expect(maybe("button.pn-act-line")).toBeNull();
+    expect(one(".pn-act").hasAttribute("data-live")).toBe(false);
+    await act(() => c.set({ runs: { ...c.state.runs, r1: run("r1", { status: "interrupted", segments: [] }) } }));
+    expect(one(".pn-act-t").textContent).toBe("Interrupted");
+    // A failed one keeps what went wrong underneath.
+    await act(() => c.set({ runs: { ...c.state.runs, r1: run("r1", { status: "error", error: "The model refused.", segments: [] }) } }));
+    expect(one(".pn-act-t").textContent).toBe("Failed");
+    expect(one(".pn-mark", one(".pn-act")).getAttribute("data-kind")).toBe("danger");
+    expect(one(".pn-error").textContent).toBe("The model refused.");
+    expect(one(".pn-act").compareDocumentPosition(one(".pn-error")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // One that ended well with no steps has only its reply.
+    await act(() => c.set({ runs: { ...c.state.runs, r1: run("r1") } }));
+    expect(maybe(".pn-act")).toBeNull();
+    expect(one(".pn-reply").textContent).toContain("Reply of r1.");
+  });
+
+  it("the chat's own lines are drawn: before the first turn, inside the latest, and inside an earlier one once opened", async () => {
+    const { c } = await setup();
+    const note = (id: string, text: string): ConvItem => ({ kind: "note", id, text, at: T0 });
+    const items = [note("n0", "Chat moved here"), user("m1", "First question"), note("n1", "Earlier messages were summarized"), runItem("i1", "r1"), user("m2", "Second question"), runItem("i2", "r2"), note("n2", "Model changed")];
+    expect(turnsOf({ items }, {}).map((t) => [t.lead ?? [], t.notes])).toEqual([[["Chat moved here"], ["Earlier messages were summarized"]], [[], ["Model changed"]]]);
+    await seed(c, chat({ items, lastRunId: "r2" }), [run("r1", { prompt: "First question" }), run("r2", { prompt: "Second question" })]);
+    await show(c);
+    expect(all(".note-line").map((n) => n.textContent)).toEqual(["Model changed"]);
+    await click(one("button.pn-past-row"));
+    expect(all(".pn-past-body .note-line").map((n) => n.textContent)).toEqual(["Chat moved here", "Earlier messages were summarized"]);
+    expect(all(".pn-past-body .note-line").every((n) => n.getAttribute("role") === "note")).toBe(true);
+    // A chat with lines and no turn yet still shows them.
+    await seed(c, chat({ id: "conv_n", items: [note("n9", "Chat moved here")], lastRunId: undefined, lastStatus: undefined }));
+    expect(all(".note-line").map((n) => n.textContent)).toEqual(["Chat moved here"]);
   });
 
   it("a run that is working: one live status line with the step in hand and the time so far", async () => {
@@ -183,8 +230,10 @@ describe("the panel's transcript, drawn", () => {
     const allowed = one<HTMLButtonElement>("button.pn-allowed-line");
     expect(allowed.textContent).toContain("Allowed for this task");
     expect(allowed.getAttribute("aria-expanded")).toBe("false");
+    expect(allowed.hasAttribute("aria-controls")).toBe(false);
     expect(maybe(".pn-allowed-body")).toBeNull();
     await click(allowed);
+    expect(one(".pn-allowed-body").id).toBe(allowed.getAttribute("aria-controls"));
     expect(one(".pn-allowed-body").textContent).toContain("notes.create");
     expect(one(".pn-allowed-body").textContent).toContain("Review requests");
   });
@@ -202,7 +251,11 @@ describe("the panel's transcript, drawn", () => {
     expect(by.textContent).toBe("Atlas");
     expect(one(".mini-bot", by)).not.toBeNull();
     expect(maybe(".pn-by-mark", by)).toBeNull();
+    expect(one(".pn-run").firstElementChild).toBe(by);
     expect(one(".pn-handoff h3").textContent).toBe("Atlas needs you");
+    // The agent's colour on the card is one small dot beside the title.
+    expect(all(".pn-handoff .pn-dot")).toHaveLength(1);
+    expect(one(".pn-handoff .pn-dot").getAttribute("aria-hidden")).toBe("true");
     expect(one(".pn-handoff-s").textContent).toContain("It wants to send the email");
   });
 
@@ -214,6 +267,7 @@ describe("the panel's transcript, drawn", () => {
     const rows = all<HTMLButtonElement>(".pn-past-list button.pn-past-row");
     expect(rows.map((r) => one(".pn-past-t", r).textContent)).toEqual(["First question", "Second question"]);
     expect(rows.every((r) => r.getAttribute("aria-expanded") === "false")).toBe(true);
+    expect(rows.every((r) => !r.hasAttribute("aria-controls"))).toBe(true);
     expect(one("time", must(rows[0])).textContent).toBe("3 h ago");
     expect(one("time", must(rows[1])).textContent).toBe("10 min ago");
     expect(one(".pn-mark", must(rows[0])).getAttribute("data-kind")).toBe("ok");
@@ -224,6 +278,8 @@ describe("the panel's transcript, drawn", () => {
     expect(all(".pn-reply").map((p) => p.textContent)).toEqual(["Reply of r3."]);
     await click(rows[0]);
     expect(must(rows[0]).getAttribute("aria-expanded")).toBe("true");
+    expect(one(".pn-past-body").id).toBe(must(rows[0]).getAttribute("aria-controls"));
+    expect(must(rows[1]).hasAttribute("aria-controls")).toBe(false);
     expect(one(".pn-past-body .pn-reply").textContent).toContain("Reply of r1.");
     await click(rows[1]);
     expect(all(".pn-past-body .pn-error").map((e) => e.textContent)).toEqual(["The model refused."]);
@@ -293,8 +349,10 @@ describe("what a run left, drawn", () => {
     const [files, sources, agents] = cards.map((b) => must(b));
     expect(one(".pn-card-t", must(files)).textContent).toBe("4 files changed");
     expect(one(".pn-card-s", must(files)).textContent).toBe("plan.md, list.md, ideas.md and 1 more");
-    expect(one(".pn-card-t", must(sources)).textContent).toBe("3 sources cited");
+    // Three pages on two sites: the card counts what it lists.
+    expect(one(".pn-card-t", must(sources)).textContent).toBe("2 sites cited");
     expect(one(".pn-card-s", must(sources)).textContent).toBe("example.com, docs.example.org");
+    expect(one(".pn-card-s", must(sources)).textContent?.split(", ")).toHaveLength(2);
     expect(one(".pn-card-t", must(agents)).textContent).toBe("1 sub-agent used");
     expect(one(".pn-card-s", must(agents)).textContent).toBe("1 done");
     expect(maybe(".ag-face-stack", must(agents))).not.toBeNull();
@@ -322,7 +380,7 @@ describe("what a run left, drawn", () => {
     expect(maybe(".pn-results")).toBeNull();
     // Only the card with something to show is drawn.
     await act(() => c.set({ runs: { ...c.state.runs, r1: run("r1", { sources: cited.slice(0, 1) }) } }));
-    expect(all(".pn-card").map((b) => b.textContent)).toEqual(["1 source citedexample.com. Open the run inspector"]);
+    expect(all(".pn-card").map((b) => b.textContent)).toEqual(["1 site citedexample.com. Open the run inspector"]);
   });
 
   it("an expanded earlier turn shows its cards, and its row says how long it took and who helped", async () => {

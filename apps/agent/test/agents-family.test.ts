@@ -1,10 +1,13 @@
 // A run's family (src/ui/agents/family.ts): every sub-agent a run started, as a tree, each in a state the records prove.
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { Run, Step } from "../src/core/types";
 import {
-  AGENT_STATE_WORD, agentGoing, agentName, botOfRole, elapsedWords, familyCounts, familyLine, familyUnloaded, flatFamily, roleName, runFamily, sortFamily,
+  AGENT_STATE_WORD, agentGoing, agentName, agentStateWord, botOfRole, elapsedWords, familyCounts, familyLine, familyUnloaded, fanoutChildId, flatFamily, roleName, runFamily, sortFamily,
   type AgentNode, type FamilyView,
 } from "../src/ui/agents/family";
+import { FACE_STATE } from "../src/ui/agents/AgentFace";
+import { agentElapsed, agentPath, familyRootId } from "../src/ui/agents/view";
 
 const NOW = 1_000_000;
 const run = (id: string, o: Partial<Run> = {}): Run => ({
@@ -52,13 +55,75 @@ describe("runFamily", () => {
     ] } as Partial<Step>)] });
     const kids = runFamily(view([root]), root, NOW);
     expect(kids.map((k) => [k.id, k.name, k.state, k.preview])).toEqual([
-      ["k1", "Explore", "done", "A is fine."],
-      ["k2", "Sub-agent", "failed", "The model went away"],
-      ["k3", "Sub-agent", "running", "Reading c.ts"],
-      ["k4", "Sub-agent", "waiting", undefined],
+      ["f:k1", "Explore", "done", "A is fine."],
+      ["f:k2", "Sub-agent", "failed", "The model went away"],
+      ["f:k3", "Sub-agent", "running", "Reading c.ts"],
+      ["f:k4", "Sub-agent", "waiting", undefined],
     ]);
     expect(kids[0]).toMatchObject({ model: "fast", tokens: 1500, endedAt: 3500, runId: "s1" });
     expect(familyUnloaded(view([root]), kids)).toEqual(["s1", "s2", "s3", "s4"]);
+  });
+
+  it("gives every piece an id of its own when a run fans out twice, and when a child fans out itself", () => {
+    // The model numbers its tasks t1, t2… afresh in every parallel step.
+    const kid = (subRunId: string, task: string) => ({ id: "t1", subRunId, task, status: "done" as const, startedAt: 1000, endedAt: 2000 });
+    const inner = run("s1", { parentRunId: "r", steps: [tool("f3", { children: [kid("s3", "Third")] } as Partial<Step>)] });
+    const root = run("r", { steps: [tool("f1", { children: [kid("s1", "First")] } as Partial<Step>), tool("f2", { children: [kid("s2", "Second")] } as Partial<Step>)] });
+    const tree = runFamily(view([root, inner]), root, NOW);
+    const ids = flatFamily(tree).map((n) => n.id);
+    expect(ids).toEqual(["f1:t1", "f3:t1", "f2:t1"]);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(fanoutChildId("f2", "t1")).toBe("f2:t1");
+    // Each id opens its own piece, with the pieces above it.
+    expect(agentPath(tree, "f2:t1")?.map((n) => n.task)).toEqual(["Second"]);
+    expect(agentPath(tree, "f3:t1")?.map((n) => n.task)).toEqual(["First", "Third"]);
+    expect(agentPath(tree, "t1")).toBeUndefined();
+  });
+
+  it("lists a delegate sent to the background once, as a helper in its job's state", () => {
+    // The step closes as soon as the helper is started; the job and the step name the same run.
+    const steps = [tool("st", { status: "ok", virtual: "delegate", subRunId: "h1", subRole: "researcher" } as Partial<Step>), tool("st2", { status: "ok", virtual: "delegate", subRunId: "h2" } as Partial<Step>)];
+    const jobs: NonNullable<Run["childJobs"]> = [
+      { id: "j1", parentRunId: "r", runId: "h1", state: "running", startedAt: 1, delivered: false },
+      { id: "j2", parentRunId: "r", runId: "h2", state: "done", startedAt: 1, endedAt: 9000, delivered: true },
+      { id: "j3", parentRunId: "r", runId: "h3", state: "done", startedAt: 1, endedAt: 2, delivered: true },
+    ];
+    const helper = run("h1", { status: "running", endedAt: undefined, parentRunId: "r", title: "Index the repo" });
+    const root = live("r", { steps, childJobs: jobs });
+    const got = runFamily(view([root, helper]), root, NOW);
+    expect(got.map((n) => [n.id, n.kind, n.name, n.state, n.runId])).toEqual([
+      ["st", "helper", "Researcher", "running", "h1"],
+      ["st2", "helper", "Background helper", "done", "h2"],
+      ["j3", "helper", "Background helper", "done", "h3"],
+    ]);
+    expect(got[1]?.endedAt).toBe(9000);
+    expect(familyCounts(got)).toMatchObject({ total: 3, going: 1, done: 2 });
+    const alone = live("r", { steps: steps.slice(0, 1), childJobs: jobs.slice(0, 1) });
+    expect(familyLine(familyCounts(runFamily(view([alone, helper]), alone, NOW)))).toBe("1 working");
+    // Once the run that started it is no longer driven, the helper is lost, still once.
+    const dead = run("r", { status: "running", endedAt: undefined, resume: { heartbeatAt: 1 } as Run["resume"], steps: steps.slice(0, 1), childJobs: jobs.slice(0, 1) });
+    expect(runFamily(view([dead, helper]), dead, NOW).map((n) => n.state)).toEqual(["lost"]);
+  });
+
+  it("tells a sub-agent waiting for the person from a child still queued for a slot", () => {
+    const asking = run("sub", { status: "waiting", endedAt: undefined, startedAt: NOW - 42_000, parentRunId: "r", steps: [tool("ask", { status: "waiting", endedAt: undefined })] });
+    const begun = run("s2", { status: "waiting", endedAt: undefined, parentRunId: "r", steps: [tool("ask2", { status: "waiting", endedAt: undefined })] });
+    const root = live("r", { steps: [
+      tool("st", { status: "running", endedAt: undefined, virtual: "delegate", subRunId: "sub" } as Partial<Step>),
+      tool("f", { status: "running", endedAt: undefined, children: [
+        { id: "t1", subRunId: "", task: "Not begun", status: "waiting", startedAt: NOW - 5000 },
+        { id: "t2", subRunId: "s2", task: "Asks you", status: "running", startedAt: NOW - 5000 },
+      ] } as Partial<Step>),
+    ] });
+    const [blocked, queued, child] = runFamily(view([root, asking, begun]), root, NOW);
+    expect([blocked?.state, blocked?.queued, queued?.state, queued?.queued, child?.state, child?.queued]).toEqual(["waiting", undefined, "waiting", true, "waiting", undefined]);
+    expect([blocked, queued, child].map((n) => n && agentStateWord(n))).toEqual(["Waiting for you", "Queued", "Waiting for you"]);
+    // A blocked sub-agent has been going all that time; a queued one has not started the clock.
+    expect(blocked && agentElapsed(blocked, NOW)).toBe("42s");
+    expect(child && agentElapsed(child, NOW)).toBe("5s");
+    expect(queued && agentElapsed(queued, NOW)).toBeUndefined();
+    expect(FACE_STATE.waiting).toBe("needs-you");
+    expect(AGENT_STATE_WORD.waiting).toBe("Waiting for you");
   });
 
   it("lists a background helper by what it is, in its job's state", () => {
@@ -98,6 +163,30 @@ describe("runFamily", () => {
     expect(runFamily(view([going, sub]), going, NOW).map((n) => n.state)).toEqual(["running"]);
     expect(agentGoing({ state: "lost" })).toBe(false);
     expect(AGENT_STATE_WORD.lost).toBe("Lost");
+  });
+});
+
+describe("the run a card's View points at", () => {
+  it("is the run a person started, however deep the card's own run sits", () => {
+    const runs = { r: run("r"), sub: run("sub", { parentRunId: "r" }), g: run("g", { parentRunId: "sub" }) };
+    expect(familyRootId(runs, "g")).toBe("r");
+    expect(familyRootId(runs, "sub")).toBe("r");
+    expect(familyRootId(runs, "r")).toBe("r");
+    expect(familyRootId(runs, undefined)).toBeUndefined();
+    // A loop in bad records ends instead of spinning.
+    expect(familyRootId({ a: run("a", { parentRunId: "b" }), b: run("b", { parentRunId: "a" }) }, "a")).toBeDefined();
+  });
+});
+
+describe("the working pulse", () => {
+  it("is scoped to sub-agent surfaces: no rule reaches every running step", () => {
+    const css = readFileSync(new URL("../src/ui/agents/agents.css", import.meta.url), "utf8");
+    const pulsing = css.split("\n").filter((line) => line.includes(".step.running"));
+    expect(pulsing).toHaveLength(3); // the rule, and the two that still it when motion is reduced
+    for (const line of pulsing) {
+      expect(line).toContain(".ag-agent-steps .step.running .t");
+      expect(line.replaceAll(".ag-agent-steps .step.running .t", "")).not.toContain(".step.running");
+    }
   });
 });
 

@@ -15,8 +15,8 @@ import type { Controller } from "./controller";
 import { copyText } from "./copy";
 import { Markdown } from "./markdown";
 import { AgentFace } from "./agents/AgentFace";
-import { agentName } from "./agents/family";
-import { AgentViewContext } from "./agents/view";
+import { agentName, fanoutChildId } from "./agents/family";
+import { AgentViewContext, familyRootId } from "./agents/view";
 import { LiveDur, useNow } from "./run/RunClock";
 
 const money = (usd: number) => (usd > 0 && usd < 0.001 ? "<$0.001" : `$${usd.toFixed(usd >= 1 ? 2 : 3)}`);
@@ -45,7 +45,7 @@ function PhaseIcon({ phase }: { phase: CrewPhase }) {
   return <Icon name="clock" size={12} color="var(--muted)" />;
 }
 
-function CrewMember({ child, index, c, lead, table }: { child: FanoutChild; index: number; c?: Controller; lead?: Run; table: PriceTable }) {
+function CrewMember({ child, stepId, index, c, lead, table }: { child: FanoutChild; stepId: string; index: number; c?: Controller; lead?: Run; table: PriceTable }) {
   const [open, setOpen] = useState(false);
   const sub = child.subRunId ? c?.state.runs[child.subRunId] : undefined;
   useEffect(() => {
@@ -60,12 +60,14 @@ function CrewMember({ child, index, c, lead, table }: { child: FanoutChild; inde
   const line = phase === "working" || phase === "retrying" ? child.lastAction || PHASE_LABEL[phase] : PHASE_LABEL[phase];
   const who = agentName(c?.state?.convs, child.role);
   const view = useContext(AgentViewContext);
-  const rootId = view ? lead?.id ?? sub?.parentRunId : undefined;
+  // The list is the family of the run a person started; the child there carries its step's id, as its own is unique only inside the step.
+  const rootId = view && c ? familyRootId(c.state.runs, lead?.id ?? sub?.parentRunId) : undefined;
+  const pieceId = fanoutChildId(stepId, child.id);
   const snippet = phase === "failed" ? child.summary ?? sub?.error ?? "The sub-agent failed." : child.summary;
   return (
     <li class={`crew-member ${phase}`} data-phase={phase} style={{ "--c": crewColor(index) }} aria-label={`Sub-agent ${index + 1}: ${title}. ${PHASE_LABEL[phase]}`}>
       <div class="crew-mhead">
-        {c?.state && <AgentFace s={c.state} role={child.role} id={child.id} state={child.status === "error" ? "failed" : child.status} size="xs" />}
+        {c?.state && <AgentFace s={c.state} role={child.role} id={pieceId} state={child.status === "error" ? "failed" : child.status} queued={child.status === "waiting"} size="xs" />}
         <span class="crew-model">{model || "Sub-agent"}</span>
         {child.role && <Pill kind="agent">{who}</Pill>}
         <span style={{ flex: 1 }} />
@@ -82,7 +84,7 @@ function CrewMember({ child, index, c, lead, table }: { child: FanoutChild; inde
       {open && (
         <div class="crew-mdetail">
           <div>{child.task}</div>
-          {view && rootId && <LinkButton label={`View sub-agent ${index + 1} in the agents list`} onClick={() => view(rootId, child.id)}>View</LinkButton>}
+          {view && rootId && <LinkButton label={`View sub-agent ${index + 1} in the agents list`} onClick={() => view(rootId, pieceId)}>View</LinkButton>}
           {child.subRunId && c && <LinkButton label={`Open trace of sub-agent ${index + 1}`} onClick={() => openRun(c, child.subRunId)}>Open trace</LinkButton>}
         </div>
       )}
@@ -156,7 +158,7 @@ export function CrewCard({ step, c }: { step: Step; c?: Controller }) {
       </div>
 
       <ul class="crew-members">
-        {kids.map((k, i) => <CrewMember key={k.id} child={k} index={i} c={c} lead={lead} table={table} />)}
+        {kids.map((k, i) => <CrewMember key={k.id} child={k} stepId={step.id} index={i} c={c} lead={lead} table={table} />)}
       </ul>
 
       <div class="crew-summary">

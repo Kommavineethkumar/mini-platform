@@ -3,7 +3,7 @@
 // waits on the person the task is paused and a handoff card at the foot of the thread says so. An ended run leaves its
 // outcome as compact cards (panel/Results.tsx); one still writing shows the reply as it comes.
 import { Button, Icon, LinkButton, Pill, Skeleton, Spinner, ago } from "@mini/kit";
-import { useEffect, useId, useReducer, useState } from "preact/hooks";
+import { useEffect, useId, useMemo, useReducer, useState } from "preact/hooks";
 import type { Conversation, Run, Step } from "../../core/types";
 import { AgentFaceStack } from "../agents/AgentFace";
 import { elapsedWords, flatFamily, runFamily, type AgentNode } from "../agents/family";
@@ -24,7 +24,10 @@ export interface Turn {
   prompt: string;
   at: number;
   runIds: string[];
+  /** The chat's own lines that fell inside this turn ("Earlier messages were summarized"), in order. */
   notes: string[];
+  /** Lines that came before the chat's first turn; only the first turn can carry any. */
+  lead?: string[];
 }
 
 /** How many earlier turns are listed before "Show earlier turns". */
@@ -38,26 +41,46 @@ export const PAST_WINDOW = 12;
 export function turnsOf(conv: Pick<Conversation, "items"> | undefined, runs: Readonly<Record<string, Run | undefined>>, liveRunId?: string): Turn[] {
   const out: Turn[] = [];
   let cur: Turn | undefined;
+  // Lines before the first turn wait for it: they are drawn above what it asked.
+  let lead: string[] = [];
+  const open = (turn: Turn): Turn => {
+    if (lead.length) turn.lead = lead;
+    lead = [];
+    out.push(turn);
+    return turn;
+  };
   for (const it of conv?.items ?? []) {
     if (it.kind === "user") {
-      cur = { id: it.id, prompt: it.text, at: it.at, runIds: [], notes: [] };
-      out.push(cur);
+      cur = open({ id: it.id, prompt: it.text, at: it.at, runIds: [], notes: [] });
     } else if (it.kind === "run") {
       const own = runs[it.runId]?.prompt?.trim();
       if (!cur || (cur.runIds.length > 0 && !!own && own !== cur.prompt.trim() && own !== runs[cur.runIds[0] ?? ""]?.prompt?.trim())) {
-        cur = { id: it.id, prompt: "", at: it.at, runIds: [], notes: [] };
-        out.push(cur);
+        cur = open({ id: it.id, prompt: "", at: it.at, runIds: [], notes: [] });
       }
       cur.runIds.push(it.runId);
     } else if (cur) {
       cur.notes.push(it.text);
+    } else {
+      lead.push(it.text);
     }
   }
   if (liveRunId && !out.some((t) => t.runIds.includes(liveRunId))) {
     const run = runs[liveRunId];
-    out.push({ id: `run:${liveRunId}`, prompt: "", at: run?.startedAt ?? Date.now(), runIds: [liveRunId], notes: [] });
+    open({ id: `run:${liveRunId}`, prompt: "", at: run?.startedAt ?? Date.now(), runIds: [liveRunId], notes: [] });
   }
   return out;
+}
+
+/** The chat's own lines when it has no turn yet to carry them. */
+export const looseNotes = (conv: Pick<Conversation, "items"> | undefined): string[] => (conv?.items ?? []).flatMap((it) => (it.kind === "note" ? [it.text] : []));
+
+/**
+ * The chat's own lines ("Earlier messages were summarized"), drawn as the full chat draws them (`.note-line`, Chat.tsx).
+ * One in the latest turn is announced; one in an earlier turn that was opened is only read.
+ */
+function Notes({ notes, quiet }: { notes: readonly string[] | undefined; quiet?: boolean }) {
+  if (!notes?.length) return null;
+  return <>{notes.map((t, i) => <div key={i} class="note-line" role={quiet ? "note" : "status"}><span>{t}</span></div>)}</>;
 }
 
 /** What a turn was about, in the person's words or else the run's. */
@@ -130,23 +153,26 @@ export function Activity({ c, s, run }: { c: Controller; s: UiState; run: Run })
   const tools = toolsOf(run);
   const live = run.status === "running";
   const going = live || run.status === "waiting";
-  if (!tools.length && !live) return null;
+  // A run that took no step and ended well has nothing to say here: its reply stands alone. Any other still says how
+  // it stands (stopped, interrupted, failed, waiting), as a line that does not open.
+  if (!tools.length && run.status === "done") return null;
   const family = flatFamily(runFamily(s, run, Date.now()));
-  const text = going ? liveLine(run, tools) : activitySummary(run, tools);
+  const text = going ? liveLine(run, tools) : tools.length ? activitySummary(run, tools) : (STATUS_LABEL[run.status] ?? run.status);
   const inner = (
     <>
-      <StatusMark status={run.status} />
-      <span class="pn-act-t">{text}</span>
+      {/* Work that ended well needs no mark: the words say it. */}
+      {run.status !== "done" && <StatusMark status={run.status} />}
+      <span class="pn-act-t num">{text}</span>
       {family.length > 0 && <AgentFaceStack s={s} agents={family} size="xs" />}
       {going && <LiveDur from={run.startedAt} live label="Elapsed time" />}
     </>
   );
   return (
-    <div class="pn-act" data-live={live ? "" : undefined} data-open={open ? "" : undefined}>
+    <div class="pn-act" data-live={live ? "" : undefined} data-going={going ? "" : undefined} data-open={open ? "" : undefined}>
       {tools.length ? (
-        <button type="button" class="pn-act-line" aria-expanded={open} aria-controls={id} title={going ? `${text} · ${steps(tools.length)} so far` : undefined} onClick={() => setOpen(!open)}>
+        <button type="button" class="pn-act-line" aria-expanded={open} aria-controls={open ? id : undefined} title={going ? `${text} · ${steps(tools.length)} so far` : undefined} onClick={() => setOpen(!open)}>
           {inner}
-          <Icon name={open ? "down" : "right"} size={10} />
+          <Icon name={open ? "down" : "right"} size={9} />
         </button>
       ) : (
         <div class="pn-act-line">{inner}</div>
@@ -157,12 +183,13 @@ export function Activity({ c, s, run }: { c: Controller; s: UiState; run: Run })
   );
 }
 
-/** Who the reply is from: the bot's own face and name in a bot's chat, the agent's mark and "Agent" otherwise. */
+/** Who the reply is from, in a bot's chat: the bot's own face and name. A plain chat has no by-line; the reply stands alone. */
 export function ReplyBy({ s, conv, live }: { s: UiState; conv: Conversation | undefined; live?: boolean }) {
+  if (!conv?.bot) return null;
   return (
     <div class="pn-by">
-      {conv?.bot ? <BotFace s={s} bot={conv} size="sm" still={!live} /> : <span class="pn-by-mark" aria-hidden="true"><Icon name="agent" size={12} /></span>}
-      <b>{conv?.bot ? botName(conv) : "Agent"}</b>
+      <BotFace s={s} bot={conv} size="sm" still={!live} />
+      <b>{botName(conv)}</b>
     </div>
   );
 }
@@ -222,17 +249,19 @@ export function turnAgents(s: UiState, turn: Pick<Turn, "runIds">, now = Date.no
  * An earlier turn on one line: how it ended, what was asked, who helped, how long it took and when. Pressing it opens
  * the reply underneath.
  */
-export function PastTurn({ c, s, turn, conv }: { c: Controller; s: UiState; turn: Turn; conv: Conversation | undefined }) {
+export function PastTurn({ c, s, turn, conv, loaded = 0 }: { c: Controller; s: UiState; turn: Turn; conv: Conversation | undefined; loaded?: number }) {
   const [open, setOpen] = useState(false);
   const id = useId();
   const last = s.runs[turn.runIds[turn.runIds.length - 1] ?? ""];
   const prompt = turnPrompt(turn, s.runs);
   const status = last?.status;
   const took = turnElapsed(turn, s.runs);
-  const agents = turnAgents(s, turn);
+  // Who helped is read from the turn's own runs and the sub-runs loaded so far, so it is worked out again only when
+  // one of those changes, not on every notification for every row listed.
+  const agents = useMemo(() => turnAgents(s, turn), [loaded, ...turn.runIds.map((rid) => s.runs[rid])]);
   return (
     <li class="pn-past" data-turn={turn.id} data-open={open ? "" : undefined}>
-      <button type="button" class="pn-past-row" aria-expanded={open} aria-controls={id} title={prompt} onClick={() => setOpen(!open)}>
+      <button type="button" class="pn-past-row" aria-expanded={open} aria-controls={open ? id : undefined} title={prompt} onClick={() => setOpen(!open)}>
         <StatusMark status={status ?? (turn.runIds.length ? undefined : "stopped")} />
         <span class="pn-past-t">{prompt}</span>
         {status && <span class="visually-hidden">{STATUS_LABEL[status] ?? status}</span>}
@@ -240,10 +269,12 @@ export function PastTurn({ c, s, turn, conv }: { c: Controller; s: UiState; turn
         {agents.length > 0 && <span class="visually-hidden">{agents.length === 1 ? "Used 1 sub-agent" : `Used ${agents.length} sub-agents`}</span>}
         {took && <span class="pn-past-dur num"><span class="visually-hidden">Took </span>{took}</span>}
         <time class="pn-past-at num" dateTime={new Date(turn.at).toISOString()}>{ago(turn.at)}</time>
-        <Icon name={open ? "down" : "right"} size={10} />
+        <Icon name={open ? "down" : "right"} size={9} />
       </button>
       {open && (
         <div id={id} class="pn-past-body">
+          <Notes notes={turn.lead} quiet />
+          <Notes notes={turn.notes} quiet />
           {turn.runIds.length ? <TurnRuns c={c} s={s} turn={turn} conv={conv} /> : <div class="pn-quiet">No reply was written for this message.</div>}
         </div>
       )}
@@ -271,11 +302,11 @@ export function HandoffCard({ c, conv, step }: { c: Controller; conv: Conversati
   return (
     <section class="pn-handoff" aria-labelledby={id} data-handoff={step.virtual === "ask" ? "ask" : "request"}>
       <div class="pn-handoff-head">
-        <span class="pn-handoff-mark" aria-hidden="true"><Icon name="hand" size={14} /></span>
-        <div class="pn-handoff-words">
+        <div class="pn-handoff-title">
+          <span class="pn-dot" aria-hidden="true" />
           <h3 id={id} class="pn-handoff-t">{conv?.bot ? `${botName(conv)} needs you` : "The agent needs you"}</h3>
-          <p class="pn-handoff-s">{handoffLine(step)} The task is paused until you answer.</p>
         </div>
+        <p class="pn-handoff-s">{handoffLine(step)} The task is paused until you answer.</p>
       </div>
       {step.virtual === "ask" ? <AskCard key={step.id} step={step} c={c} /> : <RequestCard key={step.id} step={step} c={c} />}
     </section>
@@ -289,11 +320,11 @@ export function AllowedLine({ c, run, waiting }: { c: Controller; run: Run; wait
   const n = run.grantsUsed.length;
   return (
     <div class="pn-allowed" data-open={open ? "" : undefined}>
-      <button type="button" class="pn-allowed-line" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
+      <button type="button" class="pn-allowed-line" aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen(!open)}>
         <Icon name="shield" size={12} />
         <span class="pn-allowed-t">Allowed for this task</span>
         <span class="pn-allowed-n num">{n ? n : "Nothing extra"}</span>
-        <Icon name={open ? "down" : "right"} size={10} />
+        <Icon name={open ? "down" : "right"} size={9} />
       </button>
       {open && (
         <div id={id} class="pn-allowed-body">
@@ -318,20 +349,30 @@ export function PanelThread({ c, s, run }: { c: Controller; s: UiState; run: Run
   const past = turns.slice(0, -1);
   const start = Math.max(0, past.length - PAST_WINDOW - extra);
   const waiting = run ? toolsOf(run).find((x) => x.status === "waiting") : undefined;
-  if (!current) return null;
+  // Sub-runs load after the rows are drawn: the count tells a row to read who helped again.
+  const loaded = Object.keys(s.runs).length;
+  if (!current) {
+    const loose = looseNotes(conv);
+    return loose.length ? <div class="pn-turn"><Notes notes={loose} /></div> : null;
+  }
+  const when = new Date(current.at);
   return (
     <>
       {past.length > 0 && (
         <div class="pn-earlier">
           {start > 0 && <Button size="sm" kind="ghost" onClick={() => setExtra(extra + PAST_WINDOW)}>Show earlier turns ({start})</Button>}
           <ul class="pn-past-list" aria-label="Earlier turns">
-            {past.slice(start).map((t) => <PastTurn key={t.id} c={c} s={s} turn={t} conv={conv} />)}
+            {past.slice(start).map((t) => <PastTurn key={t.id} c={c} s={s} turn={t} conv={conv} loaded={loaded} />)}
           </ul>
         </div>
       )}
       <div class="pn-turn" data-turn={current.id}>
-        <div class="pn-prompt" title={ago(current.at)}>{turnPrompt(current, s.runs)}</div>
-        {current.notes.map((t, i) => <div key={i} class="note-line" role="status"><span>{t}</span></div>)}
+        <Notes notes={current.lead} />
+        <div class="pn-ask">
+          <time class="pn-when" dateTime={when.toISOString()} title={when.toLocaleString()}>{ago(current.at)}</time>
+          <div class="pn-prompt">{turnPrompt(current, s.runs)}</div>
+        </div>
+        <Notes notes={current.notes} />
         <TurnRuns c={c} s={s} turn={current} conv={conv} />
       </div>
       {run && <AllowedLine c={c} run={run} waiting={waiting} />}

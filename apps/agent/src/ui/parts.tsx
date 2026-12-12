@@ -12,7 +12,7 @@ import { AskCard, RequestCard, RiskPill } from "./AskCard";
 import { SurfaceCard } from "./SurfaceCard";
 import { pieceState, starterLive, type StartedState } from "./bots/startedWork";
 import { dur, kTokens, openInEditor, openModelSettings, openRun, openView } from "./common";
-import type { Controller, UiState } from "./controller";
+import type { Controller } from "./controller";
 import { copyText, replyText } from "./copy";
 import { ChatAnswerShare } from "./ChatAnswerShare";
 import { ResearchReport } from "./ResearchReport";
@@ -20,8 +20,8 @@ import { isResearchReport } from "./researchCite";
 import { crewOn } from "../core/crew";
 import { CrewCard, leadRunOf } from "./CrewCard";
 import { AgentFace } from "./agents/AgentFace";
-import { AGENT_STATE_WORD, agentName, roleName } from "./agents/family";
-import { AgentViewContext } from "./agents/view";
+import { agentName, fanoutChildId, roleName } from "./agents/family";
+import { AgentViewContext, familyRootId } from "./agents/view";
 import { DiffView } from "./DiffView";
 import { HaltedCard } from "./HaltedCard";
 import { bringLabel, crossingLabel, customsChipText, sendBackLabel } from "../core/memory/customs";
@@ -321,7 +321,8 @@ export function SubagentCard({ step, sub, c, all }: { step: Step; sub?: Run; c?:
   const who = agentName(c?.state?.convs, step.subRole, step.subBotId, step.subBotTitle);
   const role = roleName(step.subRole);
   const view = useContext(AgentViewContext);
-  const rootId = view ? starterId ?? (c ? leadRunOf(c, step)?.id : undefined) : undefined;
+  // The list is the family of the run a person started, so a card inside a sub-agent's own steps points up to that run.
+  const rootId = view && c ? familyRootId(c.state.runs, starterId ?? leadRunOf(c, step)?.id) : undefined;
   return (
     <div class="sub-card" role="group" data-going={going ? "" : undefined} aria-label={`${step.virtual === "handoff" ? "Handed to" : "Sub-task"}: ${step.subBotTitle ?? name}`}
       style={{ margin: "var(--sp-05) 0 var(--sp-15) 26px", padding: "var(--sp-2) var(--sp-25)", borderRadius: "var(--r-lg)", border: "1px solid var(--agent-line)", background: "var(--raised)", display: "flex", flexDirection: "column", gap: "var(--sp-15)", minWidth: 0 }}>
@@ -354,7 +355,7 @@ export function SubagentCard({ step, sub, c, all }: { step: Step; sub?: Run; c?:
 const CHILD_LABEL: Record<FanoutChild["status"], string> = { running: "Running", waiting: "Queued", interrupted: "Interrupted", done: "Done", error: "Failed", stopped: "Stopped" };
 
 /** One child of a parallel fan-out: its role, task, live status, steps, tokens and time, and the way to its trace. */
-function FanoutChildCard({ child, c, rootId }: { child: FanoutChild; c?: Controller; rootId?: string }) {
+function FanoutChildCard({ child, stepId, c, rootId }: { child: FanoutChild; stepId: string; c?: Controller; rootId?: string }) {
   const sub = child.subRunId ? c?.state.runs[child.subRunId] : undefined;
   useEffect(() => {
     if (child.subRunId && c && !sub && typeof c.loadRun === "function") void c.loadRun(child.subRunId);
@@ -365,16 +366,18 @@ function FanoutChildCard({ child, c, rootId }: { child: FanoutChild; c?: Control
   const tokens = t ? t.inputTokens + t.outputTokens : 0;
   const who = agentName(c?.state?.convs, child.role);
   const view = useContext(AgentViewContext);
+  // The child as the Agents list knows it: its own id is unique only inside this step.
+  const pieceId = fanoutChildId(stepId, child.id);
   return (
     <li class={`fan-child ${child.status}`} data-status={child.status} aria-label={`${who}: ${child.task}`}>
       <div class="fan-head">
         {c?.state
-          ? <AgentFace s={c.state} role={child.role} id={child.id} state={child.status === "error" ? "failed" : child.status} size="xs" />
+          ? <AgentFace s={c.state} role={child.role} id={pieceId} state={child.status === "error" ? "failed" : child.status} queued={child.status === "waiting"} size="xs" />
           : <Icon name="agent" size={12} color="var(--agent)" />}
         <span class="fan-name">{who}</span>
         <span class="fan-status">{CHILD_LABEL[child.status] ?? child.status}</span>
         <span style={{ flex: 1 }} />
-        {view && rootId && <LinkButton label={`View ${who} in the agents list`} onClick={() => view(rootId, child.id)}>View</LinkButton>}
+        {view && rootId && <LinkButton label={`View ${who} in the agents list`} onClick={() => view(rootId, pieceId)}>View</LinkButton>}
         {child.subRunId && c && <LinkButton label={`Open trace of sub-agent ${child.id}`} onClick={() => openRun(c, child.subRunId)}>Open trace</LinkButton>}
       </div>
       <div class="fan-task" title={child.task}>{child.task}</div>
@@ -397,7 +400,7 @@ function FanoutCard({ step, c }: { step: Step; c?: Controller }) {
   const kids = step.children ?? [];
   const done = kids.filter((k) => k.status === "done" || k.status === "error" || k.status === "stopped").length;
   const view = useContext(AgentViewContext);
-  const rootId = view ? leadRunOf(c, step)?.id : undefined;
+  const rootId = view && c ? familyRootId(c.state.runs, leadRunOf(c, step)?.id) : undefined;
   return (
     <div class="fan-card" role="group" aria-label={`Parallel sub-agents: ${done} of ${kids.length} finished`}>
       <div class="fan-top">
@@ -405,7 +408,7 @@ function FanoutCard({ step, c }: { step: Step; c?: Controller }) {
         <b>{kids.length} sub-agents in parallel</b>
         <span class="muted num">{done} of {kids.length} finished</span>
       </div>
-      <ul class="fan-grid">{kids.map((k) => <FanoutChildCard key={k.id} child={k} c={c} rootId={rootId} />)}</ul>
+      <ul class="fan-grid">{kids.map((k) => <FanoutChildCard key={k.id} child={k} stepId={step.id} c={c} rootId={rootId} />)}</ul>
     </div>
   );
 }
@@ -868,33 +871,6 @@ export function NoModels({ c }: { c: Controller }) {
       action={<Button kind="primary" icon="gear" onClick={() => openModelSettings(c)}>Open Settings › Models</Button>}
     />
   );
-}
-
-const JOB_STATE: Record<NonNullable<Run["childJobs"]>[number]["state"], StartedState> = { running: "running", done: "done", error: "failed", stopped: "stopped" };
-
-/** A run's background helpers, one card each: a face, what it was asked, how it stands, and the way to stop or open it. */
-export function ChildJobCards({ run, c }: { run?: Run; c: Controller }) {
-  const view = useContext(AgentViewContext);
-  const s = (c.state ?? {}) as Partial<UiState>;
-  return <div class="sub-jobs" aria-label="Child jobs">{run?.childJobs?.map((job) => {
-    const own = job.runId ? s.runs?.[job.runId] : undefined;
-    const state = JOB_STATE[job.state] ?? "stopped";
-    const task = own?.title?.trim() || own?.prompt?.trim();
-    return (
-      <div class="sub-card" key={job.id} data-going={state === "running" ? "" : undefined}>
-        <div class="sub-head">
-          <AgentFace s={s as UiState} id={job.id} kind="helper" state={state} />
-          <b class="sub-name">Background helper</b>
-          <span class="muted">{AGENT_STATE_WORD[state]}</span>
-          <span style={{ flex: 1 }} />
-          {job.runId && job.state === "running" && <LinkButton onClick={() => void c.requestStop(job.runId)}>Cancel child</LinkButton>}
-          {view && run && <LinkButton label="View this helper in the agents list" onClick={() => view(run.id, job.id)}>View</LinkButton>}
-          {job.runId && <LinkButton label="Open trace of this helper" onClick={() => openRun(c, job.runId)}>Open trace</LinkButton>}
-        </div>
-        {task && <div class="muted">{task}</div>}
-      </div>
-    );
-  })}</div>;
 }
 
 /** A finished reply: as it is, or shortened when the chat is pinched (only inside a ZoomRegion with the lab on). */

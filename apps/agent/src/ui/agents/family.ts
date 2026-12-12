@@ -10,7 +10,7 @@ import { pieceState, starterLive, type StartedKind, type StartedState } from "..
 export const FAMILY_MAX_DEPTH = 3;
 
 export interface AgentNode {
-  /** Stable within the root run: the step, child or job it is read from. */
+  /** Unique within the root run: the step or job it is read from, or `fanoutChildId` for a child of a parallel step. */
   id: string;
   kind: StartedKind;
   /** Who is doing it: a bot's name, a role's label, or "Sub-agent". */
@@ -23,6 +23,8 @@ export interface AgentNode {
   botId?: string;
   model?: string;
   state: StartedState;
+  /** Waiting for a slot, not for the person: a child of a parallel step whose own run has not begun. */
+  queued?: boolean;
   startedAt: number;
   endedAt?: number;
   /** The run to open for it. */
@@ -43,11 +45,18 @@ export type FamilyView = Pick<UiState, "sessions" | "runs"> & { convs?: readonly
 const FROM_RUN: Record<Exclude<RunStatus, "running" | "waiting">, StartedState> = { done: "done", error: "failed", stopped: "stopped", interrupted: "interrupted" };
 const open = (status: string | undefined): status is "running" | "waiting" => status === "running" || status === "waiting";
 const BOT_ROLE = "bot:";
+type ChildJobRecord = NonNullable<Run["childJobs"]>[number];
 const total = (t: Usage | undefined): number | undefined => (t && t.inputTokens + t.outputTokens > 0 ? t.inputTokens + t.outputTokens : undefined);
 const oneLine = (text: string | undefined): string | undefined => {
   const line = text?.replace(/\s+/g, " ").trim();
   return line ? line : undefined;
 };
+
+/**
+ * The id of a parallel step's child within a run's family. The child's own id (`t1`, `t2`…) is the model's and is
+ * unique only inside its step, so a run that fans out twice would otherwise hold two pieces with one id.
+ */
+export const fanoutChildId = (stepId: string, childId: string): string => `${stepId}:${childId}`;
 
 /** A role id as a person reads it: a built-in role's label, a file role's own name, never a raw "bot:<id>". */
 export function roleName(role: string | undefined): string | undefined {
@@ -99,37 +108,51 @@ function nodesOf(view: FamilyView, run: Run, live: boolean, depth: number, seen:
   };
   const stepCount = (own: Run | undefined) => (own ? own.steps.filter((x) => x.kind === "tool").length : undefined);
   const out: AgentNode[] = [];
+  // A delegate sent to the background leaves both a step and a job for one run: it is listed once, from the step.
+  const jobOf = new Map((run.childJobs ?? []).flatMap((job) => (job.runId ? [[job.runId, job] as const] : [])));
+  const jobState = (job: ChildJobRecord, own: Run | undefined): StartedState =>
+    job.state === "running" ? (!live ? "lost" : own?.status === "waiting" ? "waiting" : "running") : job.state === "error" ? "failed" : job.state;
+  const listed = new Set<string>();
   for (const step of run.steps) {
     if (step.children?.length) {
       for (const child of step.children) {
         const own = view.runs[child.subRunId];
-        const state: StartedState = !open(child.status) ? FROM_RUN[child.status] : own && !open(own.status) ? FROM_RUN[own.status] : live && open(step.status) ? child.status : "lost";
+        const said: StartedState = !open(child.status) ? FROM_RUN[child.status] : own && !open(own.status) ? FROM_RUN[own.status] : live && open(step.status) ? child.status : "lost";
+        // A child that began and now asks the person something is waiting for them; one that has not begun is queued.
+        const state: StartedState = said === "running" && own?.status === "waiting" ? "waiting" : said;
+        const queued = state === "waiting" && child.status === "waiting" && !own?.steps.length;
         const botId = botOfRole(child.role);
+        if (child.subRunId) listed.add(child.subRunId);
         out.push({
-          id: child.id, kind: "sub-task", name: botTitle(botId) ?? roleName(child.role) ?? "Sub-agent", task: child.task,
+          id: fanoutChildId(step.id, child.id), kind: "sub-task", name: botTitle(botId) ?? roleName(child.role) ?? "Sub-agent", task: child.task,
           ...(child.role ? { role: child.role } : {}), ...(botId ? { botId } : {}), ...(child.model ?? own?.model ? { model: child.model ?? own?.model } : {}),
-          state, startedAt: child.startedAt, ...(child.endedAt ?? own?.endedAt ? { endedAt: child.endedAt ?? own?.endedAt } : {}), runId: child.subRunId,
+          state, ...(queued ? { queued } : {}), startedAt: child.startedAt, ...(child.endedAt ?? own?.endedAt ? { endedAt: child.endedAt ?? own?.endedAt } : {}), runId: child.subRunId,
           preview: previewOf(state, { live: child.lastAction, report: child.summary, error: child.summary, own }),
           tokens: total(child.tokens ?? own?.tokens), steps: stepCount(own), depth, children: below(child.subRunId, state),
         });
       }
     } else if (step.subRunId) {
       const own = view.runs[step.subRunId];
-      const state = pieceState(live, step.status, own?.status);
+      // In the background the step closes as soon as the helper is started, so the job says how the helper stands.
+      const job = jobOf.get(step.subRunId);
+      const state = job ? jobState(job, own) : pieceState(live, step.status, own?.status);
       const botId = botOfRole(step.subRole, step.subBotId);
+      const ended = job ? job.endedAt ?? own?.endedAt : own?.endedAt ?? step.endedAt;
+      listed.add(step.subRunId);
       out.push({
-        id: step.id, kind: step.virtual === "handoff" ? "hand-off" : "sub-task",
-        name: step.subBotTitle?.trim() || botTitle(botId) || roleName(step.subRole) || "Sub-agent", task: own?.title?.trim() || step.title,
+        id: step.id, kind: job ? "helper" : step.virtual === "handoff" ? "hand-off" : "sub-task",
+        name: step.subBotTitle?.trim() || botTitle(botId) || roleName(step.subRole) || (job ? "Background helper" : "Sub-agent"), task: own?.title?.trim() || step.title,
         ...(step.subRole ? { role: step.subRole } : {}), ...(botId ? { botId } : {}), ...(own?.model ? { model: own.model } : {}),
-        state, startedAt: own?.startedAt ?? step.startedAt, ...(own?.endedAt ?? step.endedAt ? { endedAt: own?.endedAt ?? step.endedAt } : {}), runId: step.subRunId,
+        state, startedAt: own?.startedAt ?? step.startedAt, ...(ended ? { endedAt: ended } : {}), runId: step.subRunId,
         preview: previewOf(state, { live: step.summary, report: reportText(step), error: step.error, own }),
         tokens: total(own?.tokens ?? step.tokens), steps: stepCount(own), depth, children: below(step.subRunId, state),
       });
     }
   }
   for (const job of run.childJobs ?? []) {
+    if (job.runId && listed.has(job.runId)) continue;
     const own = job.runId ? view.runs[job.runId] : undefined;
-    const state: StartedState = job.state === "running" ? (live ? "running" : "lost") : job.state === "error" ? "failed" : job.state;
+    const state = jobState(job, own);
     out.push({
       id: job.id, kind: "helper", name: "Background helper", task: own?.title?.trim() || own?.prompt?.trim() || "Background helper",
       ...(own?.model ? { model: own.model } : {}), state, startedAt: job.startedAt, ...(job.endedAt ? { endedAt: job.endedAt } : {}), ...(job.runId ? { runId: job.runId } : {}),
@@ -187,7 +210,10 @@ export function familyLine(counts: FamilyCounts): string {
 }
 
 /** A piece's state in a word, for a row's trailing label. */
-export const AGENT_STATE_WORD: Record<StartedState, string> = { running: "Working", waiting: "Queued", done: "Done", failed: "Failed", stopped: "Stopped", interrupted: "Interrupted", lost: "Lost" };
+export const AGENT_STATE_WORD: Record<StartedState, string> = { running: "Working", waiting: "Waiting for you", done: "Done", failed: "Failed", stopped: "Stopped", interrupted: "Interrupted", lost: "Lost" };
+
+/** A piece's state in a word: one waiting for a slot is queued, one waiting on the person says so. */
+export const agentStateWord = (node: Pick<AgentNode, "state" | "queued">): string => (node.queued ? "Queued" : AGENT_STATE_WORD[node.state]);
 
 /** Going pieces first (a parent counts as going while anything under it is), then the order they were started in. */
 export function sortFamily(nodes: readonly AgentNode[]): AgentNode[] {

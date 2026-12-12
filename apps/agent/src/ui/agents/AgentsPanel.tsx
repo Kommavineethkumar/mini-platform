@@ -1,6 +1,7 @@
 // The Agents list: every sub-agent of a run as a tree, each one openable in place to read what it did.
 import { Button, EmptyPanel, Icon, IconButton, LinkButton, Pill } from "@mini/kit";
-import { useEffect, useRef } from "preact/hooks";
+import type { ComponentChildren } from "preact";
+import { useCallback, useEffect, useMemo, useRef } from "preact/hooks";
 import type { Run } from "../../core/types";
 import { kTokens, openRun } from "../common";
 import type { Controller, UiState } from "../controller";
@@ -8,8 +9,8 @@ import { replyText } from "../copy";
 import { Markdown } from "../markdown";
 import { StepList } from "../parts";
 import { AgentFace } from "./AgentFace";
-import { AGENT_STATE_WORD, agentGoing, familyCounts, familyLine, roleName, sortFamily, type AgentNode } from "./family";
-import { AgentViewContext, agentElapsed, agentPath, useFamily } from "./view";
+import { agentGoing, agentStateWord, familyCounts, familyLine, roleName, sortFamily, type AgentNode } from "./family";
+import { AgentTime, AgentViewContext, agentElapsed, agentPath, useFamily } from "./view";
 
 const LOST = "The run that started it ended before it reported back.";
 const STATE_KIND: Record<AgentNode["state"], "agent" | "ok" | "neutral" | "danger"> = { running: "agent", waiting: "agent", done: "ok", failed: "danger", stopped: "neutral", interrupted: "danger", lost: "danger" };
@@ -24,22 +25,21 @@ function rowLine(node: AgentNode): string {
   return [node.model, said ?? node.task].filter(Boolean).join(" · ");
 }
 
-interface RowProps { c: Controller; s: UiState; node: AgentNode; now: number; onOpen: (id: string) => void }
+interface RowProps { c: Controller; s: UiState; node: AgentNode; onOpen: (id: string) => void }
 
 /** One sub-agent: its face, name, state and time, then its model and task; Stop while it is going, and its trace. */
-function AgentRow({ c, s, node, now, onOpen }: RowProps) {
+function AgentRow({ c, s, node, onOpen }: RowProps) {
   const going = agentGoing(node);
-  const time = agentElapsed(node, now);
   const runId = node.runId;
   return (
-    <div class="ag-agent-row" data-state={node.state} data-going={going ? "" : undefined}>
+    <div class="ag-agent-row" data-state={node.state} data-queued={node.queued ? "" : undefined} data-going={going ? "" : undefined}>
       <button type="button" class="ag-agent-open" data-agent-id={node.id} title={node.task} onClick={() => onOpen(node.id)}>
-        <AgentFace s={s} role={node.role} botId={node.botId} id={node.id} kind={node.kind} state={node.state} size="md" />
+        <AgentFace s={s} role={node.role} botId={node.botId} id={node.id} kind={node.kind} state={node.state} queued={node.queued} size="md" />
         <span class="ag-agent-text">
           <span class="ag-agent-l1">
             <span class="ag-agent-name">{node.name}</span>
-            <span class="ag-agent-state">{AGENT_STATE_WORD[node.state]}</span>
-            {time && <span class="ag-agent-time num">{time}</span>}
+            <span class="ag-agent-state">{agentStateWord(node)}</span>
+            <AgentTime node={node} class="ag-agent-time" />
           </span>
           <span class="ag-agent-l2">{rowLine(node)}</span>
         </span>
@@ -69,21 +69,31 @@ function AgentTree({ nodes, label, ...row }: Omit<RowProps, "node"> & { nodes: r
 }
 
 /** One sub-agent opened in place: who it is and how it went, the steps it took, what it reported, and whom it started. */
-function AgentDetail({ c, s, node, above, now, onOpen, onBack }: RowProps & { above: AgentNode[]; onBack: () => void }) {
+function AgentDetail({ c, s, node, above, onOpen, onBack }: RowProps & { above: AgentNode[]; onBack: () => void }) {
   const own = node.runId ? s.runs[node.runId] : undefined;
-  const tools = (own?.steps ?? []).filter((x) => x.kind === "tool");
+  const tools = useMemo(() => (own?.steps ?? []).filter((x) => x.kind === "tool"), [own]);
   const going = agentGoing(node);
-  const time = agentElapsed(node, now);
+  const timed = agentElapsed(node, node.startedAt) !== undefined;
+  // The trace is drawn again only when what it shows changes: this run, or a run one of its steps started (a step's
+  // card reads that run). A press inside it reaches the newest `onOpen` through the ref.
+  const openNow = useRef(onOpen);
+  openNow.current = onOpen;
+  const viewHere = useCallback((_runId: string, id: string) => openNow.current(id), []);
+  const started = tools.flatMap((x) => [x.subRunId, ...(x.children ?? []).map((k) => k.subRunId)]).map((id) => (id ? s.runs[id] : undefined));
+  const trace = useMemo(
+    () => (tools.length ? <AgentViewContext.Provider value={viewHere}><div class="steps ag-agent-steps"><StepList steps={tools} c={c} trace /></div></AgentViewContext.Provider> : null),
+    [tools, c, s.convs, ...started],
+  );
   const reply = own ? replyText(own) : "";
   const report = reply || (going || node.state === "failed" ? "" : node.preview ?? "");
   const runId = node.runId;
-  const facts: [string, string][] = [["Status", AGENT_STATE_WORD[node.state]]];
-  if (time) facts.push([going ? "Running for" : "Took", time]);
+  const facts: [string, ComponentChildren][] = [["Status", agentStateWord(node)]];
+  if (timed) facts.push([going ? "Running for" : "Took", <AgentTime key="t" node={node} />]);
   if (node.steps !== undefined) facts.push(["Steps", String(node.steps)]);
   if (node.tokens) facts.push(["Tokens", kTokens(node.tokens)]);
   if (node.model) facts.push(["Model", node.model]);
   return (
-    <section class="ag-agent-detail" aria-label={`Sub-agent: ${node.name}`} data-state={node.state} data-going={going ? "" : undefined}
+    <section class="ag-agent-detail" aria-label={`Sub-agent: ${node.name}`} data-state={node.state} data-queued={node.queued ? "" : undefined} data-going={going ? "" : undefined}
       onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onBack(); } }}>
       <div class="ag-agent-back"><Button size="sm" kind="ghost" icon="left" onClick={onBack}>Back to all agents</Button></div>
       {above.length > 0 && (
@@ -98,12 +108,12 @@ function AgentDetail({ c, s, node, above, now, onOpen, onBack }: RowProps & { ab
         </nav>
       )}
       <div class="ag-agent-who">
-        <AgentFace s={s} role={node.role} botId={node.botId} id={node.id} kind={node.kind} state={node.state} size="lg" />
+        <AgentFace s={s} role={node.role} botId={node.botId} id={node.id} kind={node.kind} state={node.state} queued={node.queued} size="lg" />
         <span class="ag-agent-text">
           <b class="ag-agent-name">{node.name}</b>
           <span class="ag-agent-pills">
             <Pill kind="neutral">{roleWord(node)}</Pill>
-            <Pill kind={STATE_KIND[node.state]} dot={going}>{AGENT_STATE_WORD[node.state]}</Pill>
+            <Pill kind={STATE_KIND[node.state]} dot={going}>{agentStateWord(node)}</Pill>
           </span>
         </span>
       </div>
@@ -121,9 +131,8 @@ function AgentDetail({ c, s, node, above, now, onOpen, onBack }: RowProps & { ab
       )}
       <section class="ag-agent-sec" aria-label="Steps">
         <div class="cap">Steps{tools.length ? ` · ${tools.length}` : ""}</div>
-        {tools.length > 0
-          ? <AgentViewContext.Provider value={(_runId, id) => onOpen(id)}><div class="steps ag-agent-steps"><StepList steps={tools} c={c} trace /></div></AgentViewContext.Provider>
-          : <div class="ag-agent-none">{!runId ? "Its steps were not recorded." : !own ? "Loading its steps…" : going ? "No steps yet." : "It took no steps."}</div>}
+        {trace
+          ?? <div class="ag-agent-none">{!runId ? "Its steps were not recorded." : !own ? "Loading its steps…" : going ? "No steps yet." : "It took no steps."}</div>}
       </section>
       {report && (
         <section class="ag-agent-sec" aria-label="Report">
@@ -134,7 +143,7 @@ function AgentDetail({ c, s, node, above, now, onOpen, onBack }: RowProps & { ab
       {node.children.length > 0 && (
         <section class="ag-agent-sec" aria-label="Sub-agents it started">
           <div class="cap">Started · {node.children.length}</div>
-          <AgentTree c={c} s={s} nodes={node.children} now={now} onOpen={onOpen} />
+          <AgentTree c={c} s={s} nodes={node.children} onOpen={onOpen} />
         </section>
       )}
     </section>
@@ -147,7 +156,7 @@ function AgentDetail({ c, s, node, above, now, onOpen, onBack }: RowProps & { ab
  * composer or a card's View lands on the same piece.
  */
 export function AgentsPanel({ c, s, run }: { c: Controller; s: UiState; run: Run | undefined }) {
-  const { tree, now } = useFamily(c, s, run);
+  const { tree } = useFamily(c, s, run);
   const sorted = sortFamily(tree);
   const focus = run && s.agentFocus?.runId === run.id ? s.agentFocus.id : undefined;
   const path = focus ? agentPath(sorted, focus) : undefined;
@@ -171,14 +180,14 @@ export function AgentsPanel({ c, s, run }: { c: Controller; s: UiState; run: Run
   return (
     <div class="ag-agents" ref={box}>
       {path && opened
-        ? <AgentDetail c={c} s={s} node={opened} above={path.slice(0, -1)} now={now} onOpen={open} onBack={() => open()} />
+        ? <AgentDetail c={c} s={s} node={opened} above={path.slice(0, -1)} onOpen={open} onBack={() => open()} />
         : (
           <>
             <div class="ag-agents-head">
               <span class="cap">Sub-agents</span>
               <span class="ag-agents-sum num" role="status">{familyLine(familyCounts(sorted))}</span>
             </div>
-            <AgentTree c={c} s={s} nodes={sorted} now={now} onOpen={open} label="Sub-agents of this run" />
+            <AgentTree c={c} s={s} nodes={sorted} onOpen={open} label="Sub-agents of this run" />
           </>
         )}
     </div>

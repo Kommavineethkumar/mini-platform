@@ -78,21 +78,21 @@
 .ag-strip-chip { padding: var(--sp-05) var(--sp-2) var(--sp-05) var(--sp-1); border-radius: var(--c-chip-r, var(--r-pill)); background: var(--c-chip-c, var(--fill2)); box-shadow: var(--c-chip-sh, none); color: var(--ink); max-width: 100%; }
 .ag-strip-chip:hover { color: var(--agent-ink); }
 .ag-strip-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ag-strip-time, .ag-strip-more { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
+.ag-strip-state, .ag-strip-time, .ag-strip-more { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
 :is(.ag-strip-open, .ag-strip-chip):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 
 /* A sub-agent on its card in the transcript: its face, then who it is. */
 .sub-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-15); min-width: 0; font-size: var(--fs-meta); }
 .sub-name { font-weight: var(--fw-semibold); }
-.sub-jobs { display: flex; flex-direction: column; gap: var(--sp-15); }
 
-/* Working: the name of what is going breathes. Opacity only; it stops when motion is reduced. */
+/* Working: the name of what is going breathes, on sub-agent surfaces only (a step of an opened sub-agent, never the
+   steps of other views, which keep their own rules). Opacity only; it stops when motion is reduced. */
 @keyframes ag-working { 50% { opacity: .55; } }
-.step.running .t, .ag-agent-row[data-going] .ag-agent-name, .ag-agent-detail[data-going] .ag-agent-who .ag-agent-name, .ag-strip-chip .ag-strip-name, .sub-card[data-going] .sub-name, .fan-child.running .fan-name { animation: ag-working var(--dur-loop-slow) var(--ease-in-out) infinite; }
-:root[data-motion="reduced"] :is(.step.running .t, .ag-agent-row[data-going] .ag-agent-name, .ag-agent-detail[data-going] .ag-agent-who .ag-agent-name, .ag-strip-chip .ag-strip-name, .sub-card[data-going] .sub-name, .fan-child.running .fan-name) { animation: none; }
+.ag-agent-steps .step.running .t, .ag-agent-row[data-going] .ag-agent-name, .ag-agent-detail[data-going] .ag-agent-who .ag-agent-name, .ag-strip-chip .ag-strip-name, .sub-card[data-going] .sub-name, .fan-child.running .fan-name { animation: ag-working var(--dur-loop-slow) var(--ease-in-out) infinite; }
+:root[data-motion="reduced"] :is(.ag-agent-steps .step.running .t, .ag-agent-row[data-going] .ag-agent-name, .ag-agent-detail[data-going] .ag-agent-who .ag-agent-name, .ag-strip-chip .ag-strip-name, .sub-card[data-going] .sub-name, .fan-child.running .fan-name) { animation: none; }
 :root[data-motion="reduced"] .ag-agent-acts { transition: none; }
 @media (prefers-reduced-motion: reduce) {
-  :root:not([data-motion="full"]) :is(.step.running .t, .ag-agent-row[data-going] .ag-agent-name, .ag-agent-detail[data-going] .ag-agent-who .ag-agent-name, .ag-strip-chip .ag-strip-name, .sub-card[data-going] .sub-name, .fan-child.running .fan-name) { animation: none; }
+  :root:not([data-motion="full"]) :is(.ag-agent-steps .step.running .t, .ag-agent-row[data-going] .ag-agent-name, .ag-agent-detail[data-going] .ag-agent-who .ag-agent-name, .ag-strip-chip .ag-strip-name, .sub-card[data-going] .sub-name, .fan-child.running .fan-name) { animation: none; }
   :root:not([data-motion="full"]) .ag-agent-acts { transition: none; }
 }
 @media (forced-colors: active) {
