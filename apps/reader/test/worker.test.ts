@@ -358,8 +358,20 @@ describe("a host from before compareExchangeMany", () => {
   });
 });
 
-describe("preferences", () => {
-  const fakeCtx = bareCtx;
+it("keeps overlapping command-bar preference patches to different fields", async () => {
+  const h = host("atomic");
+  const first = h.actor();
+  first.holdWrites();
+  const changeTheme = worker["reader.prefs.save.v1"]({ mode: "sepia" }, first.ctx);
+  await first.parked;
+  await worker["reader.prefs.save.v1"]({ fit: "page" }, h.ctx);
+  first.release();
+  expect((await changeTheme).prefs).toMatchObject({ mode: "sepia", fit: "page" });
+  expect((await worker["reader.prefs.get.v1"](undefined, h.ctx)).prefs).toMatchObject({ mode: "sepia", fit: "page" });
+});
+
+describe.each(["atomic", "old"] as const)("preferences (%s host)", (kind) => {
+  const fakeCtx = () => host(kind);
   it("start at the defaults, merge patches and clamp bad values", async () => {
     const { ctx } = fakeCtx();
     expect((await worker["reader.prefs.get.v1"](undefined, ctx)).prefs).toMatchObject({ mode: "auto", hdr: false, fontPx: 19 });
