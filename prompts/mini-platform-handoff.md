@@ -16622,3 +16622,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Use the exact reviewed file and action pairs while preserving live content checks. Files shown as skipped stay untouched even if they become eligible.
 
 **Verification:** 69 Agent tests and TypeScript passed. No real files or provider calls.
+
+## Prompt 1931: Match Greek sigma forms in Reader Find
+
+**Status:** Verified on main (5f2b7c5ea). Not deployed.
+
+**Prompt:** Fold final sigma consistently in Reading View search while preserving displayed text and exact highlight ranges.
+
+**Verification:** 126 Reader tests and TypeScript passed.
+
+## Prompt 1932: Retry an incomplete Portal offboarding preview without losing the draft
+
+**Status:** Verified on main (d545a866a). Not deployed.
+
+**Prompt:** Keep the recipient and timing choices while repeating only the read. Do not send or confirm offboarding from Retry.
+
+**Verification:** 6 focused Portal tests and strict TypeScript passed; no real records changed.
+
+## Prompt 1933: Keep Browser Copy from overwriting a newer selection
+
+**Status:** Verified on main (3c2c75cdb). Not deployed.
+
+**Prompt:** If copy replies finish out of order, allow only the latest copy request to reach the clipboard adapter. Preserve a completed cut that already removed text on the page.
+
+**Verification:** 77 focused Browser tests and TypeScript passed. No actual system clipboard.
