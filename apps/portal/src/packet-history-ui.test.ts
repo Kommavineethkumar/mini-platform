@@ -825,6 +825,33 @@ it("keeps older snapshots and pending pages out of a different filter", async ()
   expect(fx.request.mock.calls.filter(call => call[2].includes("before="))).toHaveLength(1);
 });
 
+
+it("keeps loaded snapshots visible and retries the failed history page", async () => {
+  const row = (n: number) => ({
+    id: `snap_${n}`, title: `History snapshot ${n}`, kind: "report", createdAt: 1_760_000_000_000 - n,
+    createdBy: { id: "author", name: "Author" },
+  });
+  const pages: string[] = [];
+  fx.request.mockImplementation(async (_account: string, method: string, path: string) => {
+    expect(method).toBe("GET");
+    const params = new URL(path, "http://fixture.invalid/").searchParams;
+    if (!params.has("before")) return { snapshots: Array.from({ length: 50 }, (_, n) => row(n)) };
+    pages.push(path);
+    if (pages.length === 1) throw new Error("Older history temporarily unavailable");
+    return { snapshots: [row(50)] };
+  });
+  await act(async () => { render(h(Shared, {}), root); });
+  await waitText("History snapshot 0");
+  await click("Show older snapshots");
+  await vi.waitFor(() => expect(root.querySelector('[role="alert"]')?.textContent ?? "").toContain("Could not load older snapshots"));
+  expect(root.textContent).toContain("History snapshot 49");
+  await click("Retry older snapshots");
+  await waitText("History snapshot 50");
+  expect(root.querySelector('[role="alert"]')).toBeNull();
+  expect(pages).toHaveLength(2);
+  expect(pages[0]).toBe(pages[1]);
+});
+
 it("dismisses an old snapshot delete review when the account changes", async () => {
   const own = { id: "before", title: "First account snapshot", kind: "report", createdAt: 1_760_000_000_000, createdBy: { id: "reader", name: "Reader" } };
   const next = { ...own, id: "next", title: "Second account snapshot" };

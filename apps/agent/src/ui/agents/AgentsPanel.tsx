@@ -71,7 +71,9 @@ function AgentTree({ nodes, label, ...row }: Omit<RowProps, "node"> & { nodes: r
 }
 
 /** One sub-agent opened in place: who it is and how it went, the steps it took, what it reported, and whom it started. */
-function AgentDetail({ c, s, node, above, onOpen, onBack }: RowProps & { above: AgentNode[]; onBack: () => void }) {
+function AgentDetail({ c, s, node, above, onOpen, onBack, stepsUnavailable, onRetrySteps }: RowProps & {
+  above: AgentNode[]; onBack: () => void; stepsUnavailable: boolean; onRetrySteps: () => void;
+}) {
   const own = node.runId ? s.runs[node.runId] : undefined;
   const tools = useMemo(() => (own?.steps ?? []).filter((x) => x.kind === "tool"), [own]);
   const going = agentGoing(node);
@@ -139,8 +141,12 @@ function AgentDetail({ c, s, node, above, onOpen, onBack }: RowProps & { above: 
       )}
       <section class="ag-agent-sec" aria-label="Steps">
         <div class="cap">Steps{tools.length ? ` · ${tools.length}` : ""}</div>
-        {trace
-          ?? <div class="ag-agent-none">{!runId ? "Its steps were not recorded." : !own ? "Loading its steps…" : going ? "No steps yet." : "It took no steps."}</div>}
+        {trace ?? (!own && stepsUnavailable
+          ? <div class="ag-agent-none">
+            <span role="status">Couldn’t read this sub-agent’s steps.</span>{" "}
+            <Button size="sm" kind="ghost" onClick={onRetrySteps}>Retry steps</Button>
+          </div>
+          : <div class="ag-agent-none">{!runId ? "Its steps were not recorded." : !own ? "Loading its steps…" : going ? "No steps yet." : "It took no steps."}</div>)}
       </section>
       {report && (
         <section class="ag-agent-sec" aria-label="Report">
@@ -164,7 +170,7 @@ function AgentDetail({ c, s, node, above, onOpen, onBack }: RowProps & { above: 
  * composer or a card's View lands on the same piece.
  */
 export function AgentsPanel({ c, s, run }: { c: Controller; s: UiState; run: Run | undefined }) {
-  const { tree } = useFamily(c, s, run);
+  const { tree, stepsUnavailable, retrySteps } = useFamily(c, s, run);
   const sorted = sortFamily(tree);
   const focus = run && s.agentFocus?.runId === run.id ? s.agentFocus.id : undefined;
   const path = focus ? agentPath(sorted, focus) : undefined;
@@ -188,7 +194,8 @@ export function AgentsPanel({ c, s, run }: { c: Controller; s: UiState; run: Run
   return (
     <div class="ag-agents" ref={box}>
       {path && opened
-        ? <AgentDetail c={c} s={s} node={opened} above={path.slice(0, -1)} onOpen={open} onBack={() => open()} />
+        ? <AgentDetail c={c} s={s} node={opened} above={path.slice(0, -1)} onOpen={open} onBack={() => open()}
+            stepsUnavailable={!!opened.runId && stepsUnavailable(opened.runId)} onRetrySteps={() => { if (opened.runId) retrySteps(opened.runId); }} />
         : (
           <>
             <div class="ag-agents-head">

@@ -17126,3 +17126,221 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Prevent sending or selecting a mention while composing a reply body or mail subject; send the completed text only on a deliberate action.
 
 **Verification:** b6c8cef1b; both synthetic early sends reproduced, then 23 focused Inbox tests and strict TypeScript passed. Nothing sent to Portal.
+
+## Prompt 1993: Agent keeps the selected chat and unsent draft on reopen
+
+**Status:** Verified on main (dcdd6d5a2). Not deployed.
+
+**Prompt:** Do not treat a temporary chat-list failure as a missing conversation. Preserve newer manual selections if restoration returns late.
+
+**Verification:** dcdd6d5a2; three intended regressions, 186 focused tests and full Agent TypeScript passed. Original draft recovered with no send. Installed Host opt-in skipped.
+
+## Prompt 1994: Browser profile setup retries the project list
+
+**Status:** Verified on main (359b2e9cc). Not deployed.
+
+**Prompt:** Offer a read-only retry in the same Add a project profile dialog. Coalesce repeat clicks and do not create or close a profile during retry.
+
+**Verification:** 359b2e9cc; reproduced the missing retry; 21 focused tests and full Browser TypeScript passed. No live Portal or native test.
+
+## Prompt 1995: Portal can retry loading older shared snapshots
+
+**Status:** Verified on main (31ca8e4a2). Not deployed.
+
+**Prompt:** Keep displayed snapshots visible on an older-page error. Offer a clear retry that reads the same page once instead of clearing or mutating snapshots.
+
+**Verification:** 31ca8e4a2; reproduced missing inline error, 21 focused synthetic tests and scoped Portal TypeScript passed, six opt-in live tests skipped.
+
+## Prompt 1996: Reader follows page-only PDF destinations immediately
+
+**Status:** Verified on main (dc5adefd2). Not deployed.
+
+**Prompt:** Skip geometry for destinations that specify only a page. Keep geometry handling for real coordinates.
+
+**Verification:** dc5adefd2; baseline waited on the mocked geometry read, then 53 focused destination tests and full Reader TypeScript passed. No native or real PDF test.
+
+## Prompt 1997: Team Board cancels a Timeline drag after pointer capture loss
+
+**Status:** Verified on main (1d8232c1b). Not deployed.
+
+**Prompt:** Cancel only the affected drag, ignore a late pointer release, and let the next deliberate drag reschedule the task normally.
+
+**Verification:** 1d8232c1b; reproduced the lingering drag, then 34 focused timeline/plan tests and strict TypeScript passed. No real task or native pointer test.
+
+## Prompt 1998: Canvas Add a bot recovers from a failed bot-list read
+
+**Status:** Verified on main (628fb9d4f). Not deployed.
+
+**Prompt:** Retry the list read in the existing picker or when reopening after a failure. A healthy reopen reuses the list. Retrying does not attach, fire, or write anything.
+
+**Verification:** 628fb9d4f; two intended regressions and 50 focused tests, with full Canvas TypeScript on the latest scoped inputs. No native or real bot actions.
+
+## Prompt 1999: Browser close controls follow tab ownership
+
+**Status:** Verified on main (2b0e89759). Not deployed.
+
+**Prompt:** Ignore Close and middle-click from an old pane when a tab has already moved. Current controls still close normally.
+
+**Verification:** 2b0e89759; two intended reds, 31 focused rendered tests and full Browser TypeScript passed. No native test.
+
+## Prompt 2000: Portal branding refresh preserves unrelated unsaved fields
+
+**Status:** Verified on main (585a464b8). Not deployed.
+
+**Prompt:** Keep an edited name when an unrelated saved colour changes in the same account and organisation. A new saved name or account change still takes precedence.
+
+**Verification:** 585a464b8; reproduced lost unsaved name, four synthetic tests and strict scoped Portal TypeScript passed. No live writes.
+
+## Prompt 2001: Reader sidebar Escape leaves Find open
+
+**Status:** Verified on main (873cbc101). Not deployed.
+
+**Prompt:** Leave the sidebar open during text composition. A deliberate Escape from inside the sidebar closes only that surface and does not close Find.
+
+**Verification:** 873cbc101; intended baseline failure, 90 focused tests, full Reader TypeScript and unchanged lint diagnostics. No native input test.
+
+## Prompt 2002: Team Board My Tasks restores Quick Add on refresh
+
+**Status:** Verified on main (6453ee641). Not deployed.
+
+**Prompt:** Recheck Quick Add permission for the current account and project after a failed lookup. Refresh creates nothing; deliberate Enter creates one self-assigned task.
+
+**Verification:** 6453ee641; reproduced the missing control, then 10 focused tests and strict TypeScript passed. One live Portal opt-in skipped.
+
+## Prompt 2003: Agent worktree branch picker recovers without losing the draft
+
+**Status:** Verified on main (49afeb081). Not deployed.
+
+**Prompt:** Offer a read-only branch-list retry on failure, keep the title, branch, and typed base, and do not create a worktree until separately requested.
+
+**Verification:** 49afeb081; both intended failures reproduced, then 126 focused synthetic tests and full Agent TypeScript passed. No actual worktree created.
+
+## Prompt 2004: Browser Peek promotes only the address the user saw
+
+**Status:** Verified on main (6180a726a). Not deployed.
+
+**Prompt:** Ignore Keep tab and Open in split actions from an earlier preview address after it navigates. A fresh action still promotes the current address.
+
+**Verification:** 6180a726a; reproduced both stale controls, then eight focused tests and full Browser TypeScript passed. No live browsing or native test.
+
+## Prompt 2005: Portal Agent services needs a fresh directory before Manage
+
+**Status:** Verified on main (4a2ebee27). Not deployed.
+
+**Prompt:** Hide Manage services if a Browse refresh fails. Restore it only after a successful read; management's own refresh behavior is unchanged.
+
+**Verification:** 4a2ebee27; reproduced stale access to the management view, 15 mock tests and scoped strict Portal TypeScript passed. No live activity.
+
+## Prompt 2006: Reader opens a PDF at the saved page when no page is specified
+
+**Status:** Verified on main (ee08701e2). Not deployed.
+
+**Prompt:** Resume the saved position for ordinary open. Explicit valid page selection still wins and invalid pages retain their existing handling.
+
+**Verification:** ee08701e2; reproduced jumping to page 1 instead of saved page 7, then 119 focused tests, full Reader TypeScript and lint delta passed. No native or real PDF test.
+
+## Prompt 2007: Agent Tasks distinguishes an unavailable shared queue from an empty one
+
+**Status:** Verified on main (45a0d206b). Not deployed.
+
+**Prompt:** Keep last confirmed waiting entries and local Runs visible, label the shared count unavailable, and provide read-only Retry.
+
+**Verification:** 45a0d206b; reproduced false zero and missing waiting row, then 51 synthetic tests and full Agent TypeScript passed. No real queue writes.
+
+## Prompt 2008: Browser packet notes survive temporarily unchecking a page
+
+**Status:** Verified on main (274a7816c). Not deployed.
+
+**Prompt:** Keep the note available inside the same review if the page and excerpt still match. Do not include notes for unchecked pages or reuse a note for changed content.
+
+**Verification:** 274a7816c; reproduced note loss, 47 focused tests passed, and full Browser TypeScript re-passed with the upstream Agent/Shell dependency change. No live actions.
+
+## Prompt 2009: Portal closes the old Agent tools menu when switching workspace
+
+**Status:** Verified on main (7470e0f67). Not deployed.
+
+**Prompt:** Bind the open menu to its original workspace. Switching by keyboard or click closes the menu; only deliberately reopening targets the new workspace.
+
+**Verification:** 7470e0f67; reproduced the retargeted menu, 34 mock tests and scoped strict Portal TypeScript passed. No live agent operations.
+
+## Prompt 2010: Reader Reflow Find distinguishes shown results from total matches
+
+**Status:** Verified on main (f224b265a). Not deployed.
+
+**Prompt:** When Results caps navigation at 200, label the navigable count as shown while keeping the full hit count in the sidebar.
+
+**Verification:** f224b265a; reproduced the misleading denominator, 68 focused tests and Reader TypeScript passed again on the updated shared Kit. No real document or native run.
+
+## Prompt 2011: Agent Changes sends only saved review note wording
+
+**Status:** Verified on main (14037e6f7). Not deployed.
+
+**Prompt:** Block the global Send and affected file's Send while its review note is open for edit. Other files can still send; Save then Send pins the updated wording.
+
+**Verification:** 14037e6f7; both stale sends reproduced, then 47 mock tests and full Agent TypeScript passed against the latest upstream UI. No live Agent or file writes.
+
+## Prompt 2012: Browser History restores focus after cancelling Forget
+
+**Status:** Verified on main (2ad6a19e1). Not deployed.
+
+**Prompt:** When Cancel or Escape closes the kept-text confirmation, restore keyboard focus to that same row’s Forget button only if focus was not deliberately moved elsewhere.
+
+**Verification:** 2ad6a19e1; two expected failures reproduced, then seven focused rendered tests and full Browser TypeScript passed. No native or live History test.
+
+## Prompt 2013: Portal Agent runs reports unavailable blocked decisions
+
+**Status:** Verified on main (62634d82e). Not deployed.
+
+**Prompt:** Keep the run list visible, warn that blocked decisions could not be checked, and retry only that read. Older Portals without the optional route remain quiet.
+
+**Verification:** 62634d82e; intended missing-warning failure, seven mock tests and exact scoped Portal TypeScript passed. No live actions.
+
+## Prompt 2014: Reader shares selection with the correct PDF page and chapter
+
+**Status:** Verified on main (8d1131ba6). Not deployed.
+
+**Prompt:** After text preparation, pair the actual selection with its current page, label, chapter, and text even if the user switched pages while waiting.
+
+**Verification:** 8d1131ba6; reproduced the old page paired with new selection, then 39 focused tests, Reader TypeScript and lint delta passed. No live Agent request.
+
+## Prompt 2015: Team Board resolves milestone edit conflicts without losing the draft
+
+**Status:** Proposed. Not implemented.
+
+**Prerequisite:** Portal currently records a wall-clock timestamp on milestone saves but does not compare the reviewed version before updating. Add a server-enforced comparison and a typed stale-version response before enabling the review flow for shared milestones. Keep the review flow off on older Portals that cannot enforce it. Use the existing keyboard-friendly task conflict dialog as the UI precedent; choosing only the latest values should be a no-op.
+
+**Prompt:** When a teammate changes a field you’re editing, show the original, your draft, and the latest value. Let the user choose what to keep for each conflicting field while retaining nonconflicting edits. Apply only after an explicit Save; use a version-checked write so a newer change returns to review rather than being overwritten.
+
+**Acceptance checks:** With two synthetic users, cover disjoint edits, same-field conflicts, a second remote edit during review, Cancel retaining the draft, keyboard-only resolution, and permission loss blocking Save. Verify exact resulting fields and that opening review or making choices issues no write.
+
+## Prompt 2016: Agent Inspector can retry unreadable subagent steps
+
+**Status:** Verified on main (59d76f8e5). Not deployed.
+
+**Prompt:** Show a read-only retry rather than spinning indefinitely when a selected subagent's details cannot be read. Retry only that run and never change selection or start or stop a run.
+
+**Verification:** 59d76f8e5; two intended regressions, 94 mock tests and full Agent TypeScript passed. No live runs.
+
+## Prompt 2017: Browser sends one Stop request while an Agent tab is releasing
+
+**Status:** Verified on main (e7a38ec55). Not deployed.
+
+**Prompt:** Ignore additional Stop presses for the same tab while the original request is pending. Preserve the existing confirmation or failure outcome.
+
+**Verification:** e7a38ec55; reproduced two mock calls, then 13 focused tests and full Browser TypeScript passed. No real Agent run.
+
+## Prompt 2018: Portal Roadmap still reads later projects after mixed errors
+
+**Status:** Verified on main (c8a6048e6). Not deployed.
+
+**Prompt:** Use the legacy no-milestones shortcut only when every first-batch probe says the route is missing. Continue after mixed failures and visibly mark partial results.
+
+**Verification:** c8a6048e6; reproduced a skipped seventh project, then 10 focused mocks and strict Portal TypeScript passed. No live writes.
+
+## Prompt 2019: Reader reports failed PDF text extraction accurately
+
+**Status:** Verified on main (8e439810d). Not deployed.
+
+**Prompt:** Distinguish an extraction failure from work in progress or a scanned file. Tell the agent that Page view remains usable instead of giving a misleading state.
+
+**Verification:** 8e439810d; reproduced the wrong pending state, then 40 scoped tests and Reader TypeScript passed, with no new lint diagnostics. No live PDF or native run.

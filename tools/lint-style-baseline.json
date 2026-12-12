@@ -123,13 +123,13 @@
       "fontSize": 1
     },
     "apps/browser/src/ui/styles.css": {
-      "color": 12,
-      "fontSize": 17,
+      "color": 11,
+      "fontSize": 13,
       "radius": 4,
-      "spacing": 28,
-      "shadow": 11,
+      "spacing": 23,
+      "shadow": 9,
       "zIndex": 6,
-      "duration": 9
+      "duration": 7
     },
     "apps/builder/src/core/visual.ts": {
       "color": 2,
@@ -245,8 +245,8 @@
     },
     "apps/portal/src/app.tsx": {
       "color": 2,
-      "fontSize": 5,
-      "radius": 3,
+      "fontSize": 4,
+      "radius": 2,
       "spacing": 3
     },
     "apps/portal/src/avatar.ts": {
@@ -321,7 +321,7 @@
     },
     "apps/portal/src/sections/Home.tsx": {
       "fontSize": 12,
-      "spacing": 5
+      "spacing": 4
     },
     "apps/portal/src/sections/Knowledge.tsx": {
       "fontSize": 1,
@@ -359,8 +359,8 @@
       "spacing": 1
     },
     "apps/portal/src/sections/Policies.tsx": {
-      "fontSize": 4,
-      "spacing": 4,
+      "fontSize": 3,
+      "spacing": 3,
       "shadow": 1
     },
     "apps/portal/src/sections/PolicyImpact.tsx": {
@@ -511,7 +511,7 @@
       "color": 12,
       "radius": 2,
       "spacing": 7,
-      "shadow": 2
+      "shadow": 1
     },
     "ui/kit/src/doorway.css": {
       "duration": 5
@@ -651,7 +651,7 @@
       "spacing": 9,
       "shadow": 4,
       "zIndex": 4,
-      "duration": 8
+      "duration": 7
     },
     "ui/shell/src/frame/frames/wall/wall.css": {
       "color": 23,

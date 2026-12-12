@@ -8,10 +8,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { guardedHostFixture } from "../../../tools/e2e/guarded-host-fixture";
 import { createGoal } from "../src/core/goal";
 import { parseLaunch } from "../src/core/launch";
+import { K } from "../src/core/store";
 import type { CompleteRequest } from "../src/core/types";
 import { useCtl } from "../src/ui/common";
 import { Controller } from "../src/ui/controller";
-import { selectionKey } from "../src/ui/restore";
+import { LEGACY_LAST_CONV, selectionKey } from "../src/ui/restore";
 import { Composer } from "../src/ui/parts";
 
 const root = document.createElement("div");
@@ -143,6 +144,105 @@ describe("reopening the Agent", () => {
     expect(c.state.conv?.id).toBe(b);
     expect(await c.draftOf(b)).toBe("draft b");
     c.dispose();
+  });
+});
+
+describe("reopening from a verified chat list", () => {
+  const selected = "kept-with-draft";
+  const latest = "more-recent";
+  const draft = "unfinished teammate brief";
+  const seed = async (w: ReturnType<typeof world>) => {
+    const c = mk(w);
+    try {
+      await c.store.saveConversation({ id: selected, title: "Kept chat", createdAt: 1, updatedAt: 1, items: [], history: [] });
+      await c.store.saveConversation({ id: latest, title: "More recent chat", createdAt: 2, updatedAt: 2, items: [], history: [] });
+      await c.store.setDraft(selected, draft);
+      w.ns().set(selectionKey(w.mini.context.workspace), selected);
+    } finally { await c.dispose(); }
+  };
+
+  it("keeps the saved chat and puts its draft back after a transient startup list failure", async () => {
+    const w = world();
+    await seed(w);
+    const key = selectionKey("local:a");
+    w.ns().set(LEGACY_LAST_CONV, latest);
+    const get = w.mini.kv.get.bind(w.mini.kv);
+    let unavailable = true;
+    const read = vi.spyOn(w.mini.kv, "get").mockImplementation(async (k) => {
+      if (unavailable && k === K.convIndex) throw new Error("Chat list temporarily unavailable");
+      return get(k);
+    });
+    const first = mk(w);
+    let retry: Controller | undefined;
+    try {
+      await first.load({ openLast: true });
+      expect(first.state.conv).toBeUndefined();
+      expect(w.ns().get(key)).toBe(selected);
+      expect(w.ns().get(LEGACY_LAST_CONV)).toBe(latest);
+      await first.dispose();
+
+      unavailable = false;
+      const reopened = retry = mk(w);
+      await reopened.load({ openLast: true });
+      await act(async () => { render(<View c={reopened} />, root); });
+      await vi.waitFor(() => expect(root.querySelector("textarea")?.value).toBe(draft));
+      expect(reopened.state.conv?.id).toBe(selected);
+      expect(w.requests).toEqual([]);
+    } finally { await first.dispose(); await retry?.dispose(); read.mockRestore(); }
+  });
+
+  it("keeps the target workspace's last chat when the first list read there fails", async () => {
+    const w = world("local:b");
+    await seed(w);
+    const key = selectionKey("local:b");
+    await w.switchTo("local:a");
+    const get = w.mini.kv.get.bind(w.mini.kv);
+    let unavailable = true;
+    const read = vi.spyOn(w.mini.kv, "get").mockImplementation(async (k) => {
+      if (unavailable && w.mini.context.workspace === "local:b" && k === K.convIndex) throw new Error("Chat list temporarily unavailable");
+      return get(k);
+    });
+    const c = mk(w);
+    try {
+      await c.load();
+      await w.switchTo("local:b");
+      expect(c.state.conv).toBeUndefined();
+      expect(w.ns().get(key)).toBe(selected);
+      unavailable = false;
+      await w.switchTo("local:a");
+      await w.switchTo("local:b");
+      expect(c.state.conv?.id).toBe(selected);
+      expect(await c.draftOf(selected)).toBe(draft);
+      expect(w.requests).toEqual([]);
+    } finally { await c.dispose(); read.mockRestore(); }
+  });
+
+  it("cannot erase a newer manual chat selection while an old startup restore is still reading", async () => {
+    const w = world();
+    await seed(w);
+    const key = selectionKey("local:a");
+    w.ns().set(key, "missing-chat");
+    const get = w.mini.kv.get.bind(w.mini.kv);
+    let started!: () => void, release!: () => void;
+    const observed = new Promise<void>((r) => { started = r; });
+    const pending = new Promise<void>((r) => { release = r; });
+    const read = vi.spyOn(w.mini.kv, "get").mockImplementation(async (k) => {
+      const saved = await get(k);
+      if (k === key) { started(); await pending; }
+      return saved;
+    });
+    const c = mk(w);
+    const loading = c.load({ openLast: true });
+    try {
+      await observed;
+      await c.open(latest);
+      expect(w.ns().get(key)).toBe(latest);
+      release();
+      await loading;
+      expect(c.state.conv?.id).toBe(latest);
+      expect(w.ns().get(key)).toBe(latest);
+      expect(w.requests).toEqual([]);
+    } finally { release(); await loading; await c.dispose(); read.mockRestore(); }
   });
 });
 

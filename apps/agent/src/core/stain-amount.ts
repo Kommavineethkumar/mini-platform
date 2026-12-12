@@ -5,7 +5,11 @@
 // that sends "€22". This file reads money amounts as values: a number with a currency mark next to it ("€22", "22.00 EUR",
 // "US$1,250", "1 250,00 €"), compared by what it says (the number and a currency that can be the same), not by spelling.
 // A bare number counts only in a call's amount field (`amount`, `total`, `price`), never in running text. Matching marks
-// more, never less: a "$" amount is taken as any dollar, a "¥" amount as yen or yuan. Pure, no I/O.
+// more, never less: a "$" amount is taken as any dollar, a "¥" amount as yen or yuan.
+// Round eighty-nine: a lower-case code or a currency word right after a number reads too ("22 eur", "1200 usd", "22 euros",
+// "10 dollars", "5 pounds"), never after a number that is part of a date, a version, a time or a phone number. Notes, the
+// Editor and the shell keep copies of this reading (apps/notes/src/stainAmount.ts, apps/editor/src/stainAmount.ts,
+// ui/shell/src/state/stainAmount.ts): a change here belongs in each. Pure, no I/O.
 
 /** One amount as written: its number in a fixed form ("1250.5"), its currency ("EUR", "$", or "" when none), and where it sits. */
 export interface Amount {
@@ -32,9 +36,25 @@ const AMOUNT = new RegExp(
   "gu",
 );
 
+// Round eighty-nine. Currency words, and lower-case codes, read only right after a number ("22 euros", "1200 usd"). A code
+// that is also a word ("try", "pen", "cop", "rub", "ron", "php") is left out lower-case. A "dollar" is any dollar, as "$".
+const WORDS: Record<string, string> = { euro: "EUR", euros: "EUR", dollar: "$", dollars: "$", pound: "GBP", pounds: "GBP", yen: "¥", rupee: "INR", rupees: "INR" };
+const LOWER_CODES = CODES.toLowerCase()
+  .split("|")
+  .filter((c) => !["try", "pen", "cop", "rub", "ron", "php"].includes(c))
+  .join("|");
+// The number may not follow a letter, a digit, `.` `,` `:` `/` `-` `+` `#`, or a digit and one separator: so a date
+// ("2026-12-09 eur"), a version ("1.2.3 usd"), a time ("10:30 euros") or a phone number ("555 123 4567 dollars") is no amount.
+const WORDED = new RegExp(
+  String.raw`(?<![\p{L}\p{N}.,:/+#-]|\p{N}[\s.,:/-])(?<n>${NUM})\s?(?<w>${LOWER_CODES}|[Ee]uros?|[Dd]ollars?|[Pp]ounds?|[Yy]en|[Rr]upees?)(?![\p{L}\p{N}])`,
+  "gu",
+);
+
 /** The currency of a mark as written: an ISO code, a symbol's code, or "$" / "¥" where the symbol alone can be several. */
 function currencyOf(mark: string): string {
   const m = mark.trim();
+  const word = WORDS[m.toLowerCase()];
+  if (word) return word;
   if (m.endsWith("$") && m.length > 1) return DOLLAR_PREFIX[m.slice(0, -1)] ?? "$";
   const code = SYMBOL[m] ?? m.toUpperCase();
   return code === "RMB" ? "CNY" : code;
@@ -70,26 +90,37 @@ export function amountsIn(text: string, whole = false): Amount[] {
   const out: Amount[] = [];
   const t = String(text ?? "");
   if (!/\d/.test(t)) return out;
-  for (const m of t.matchAll(AMOUNT)) {
-    const g = m.groups ?? {};
-    const rawNum = g.n1 ?? g.n2 ?? "";
-    const cur = currencyOf(g.pre ?? g.post ?? "");
+  const read = (rawNum: string, mark: string, at: number, len: number) => {
+    const cur = currencyOf(mark);
     const num = canonNumber(rawNum);
-    if (!num || !cur) continue;
-    const at = m.index ?? 0;
-    out.push({ num, cur, at, len: m[0].length });
+    if (!num || !cur) return;
+    out.push({ num, cur, at, len });
     // "Room 2 450 EUR" or "€22 100 times": the space may not be grouping. Keep each shorter reading too (it only marks more).
     if (!whole && rawNum.includes(" ")) {
       const parts = rawNum.split(" ");
       for (let i = 1; i < parts.length; i++) {
         for (const piece of [parts.slice(i).join(" "), parts.slice(0, i).join(" ")]) {
           const n = canonNumber(piece);
-          if (n && n !== num) out.push({ num: n, cur, at, len: m[0].length });
+          if (n && n !== num) out.push({ num: n, cur, at, len });
         }
       }
     }
+  };
+  for (const m of t.matchAll(AMOUNT)) {
+    const g = m.groups ?? {};
+    read(g.n1 ?? g.n2 ?? "", g.pre ?? g.post ?? "", m.index ?? 0, m[0].length);
+    if (out.length >= 400) return out;
+  }
+  // Round eighty-nine: a word or a lower-case code after a number. The person's own message (`whole`) is read as before, so
+  // it washes nothing it did not wash already.
+  if (whole) return out;
+  const before = out.length;
+  for (const m of t.matchAll(WORDED)) {
+    read(m.groups?.n ?? "", m.groups?.w ?? "", m.index ?? 0, m[0].length);
     if (out.length >= 400) break;
   }
+  // In order of where each sits (a stable sort, so the readings above keep their order among themselves).
+  if (out.length > before) out.sort((a, b) => a.at - b.at);
   return out;
 }
 

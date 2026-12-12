@@ -241,6 +241,7 @@ export interface DeleteOutcome {
 export interface TasksState {
   loaded: boolean;
   readError?: boolean;
+  queueReadError?: boolean;
   runs: RunSummary[];
   queued: QueuedTask[];
   days: DayUsage[];

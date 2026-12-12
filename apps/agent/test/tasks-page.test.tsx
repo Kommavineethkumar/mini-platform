@@ -141,6 +141,63 @@ describe("AGT-11 · section titles", () => {
   });
 });
 
+describe("reading the shared Tasks queue", () => {
+  const peer = (id: string, title: string) => ({ id, owner: "peer", at: Date.now(), title });
+
+  it("keeps runs visible, reports an unavailable shared count, and retries without starting work", async () => {
+    const { c, mini, streams } = await setup();
+    await c.store.saveRun(run("r_done", { title: "Completed in this pane" }));
+    const waiting = peer("waiting", "Teammate’s waiting report");
+    await mini.kv.set(K.queued, [waiting]);
+    const get = mini.kv.get.bind(mini.kv);
+    let unavailable = true;
+    vi.spyOn(mini.kv, "get").mockImplementation(async key => {
+      if (unavailable && key === K.queued) throw new Error("Shared queue temporarily unavailable");
+      return get(key);
+    });
+    await act(() => render(<Tasks c={c} onOpenChat={() => {}} />, root));
+    await until(() => expect(root.textContent).toContain("Completed in this pane"));
+    expect(root.querySelector(".tasks-head")?.textContent).toContain("queued 0 here, shared count unavailable");
+    expect(root.textContent).toContain("Couldn’t read the shared queue.");
+    expect(root.textContent).not.toContain("Showing its last loaded entries.");
+
+    unavailable = false;
+    await click(btn("Retry shared queue", root));
+    await until(() => expect(root.textContent).toContain("Teammate’s waiting report"));
+    expect(root.querySelector(".tasks-head")?.textContent).toContain("queued 1 ·");
+    expect(root.textContent).not.toContain("Couldn’t read the shared queue.");
+    expect(await get(K.queued)).toEqual([waiting]);
+    expect(streams()).toBe(0);
+  });
+
+  it("keeps the last confirmed peer entries through an outage, then removes them after a confirmed empty read", async () => {
+    const { c, mini, streams } = await setup();
+    const waiting = peer("waiting", "Last confirmed peer run");
+    await mini.kv.set(K.queued, [waiting]);
+    await act(() => render(<Tasks c={c} onOpenChat={() => {}} />, root));
+    await until(() => expect(root.textContent).toContain("Last confirmed peer run"));
+    const get = mini.kv.get.bind(mini.kv);
+    let unavailable = true;
+    vi.spyOn(mini.kv, "get").mockImplementation(async key => {
+      if (unavailable && key === K.queued) throw new Error("Shared queue temporarily unavailable");
+      return get(key);
+    });
+    await mini.kv.delete(K.queued);
+    await act(async () => { await c.loadTasks(); });
+    expect(root.textContent).toContain("Last confirmed peer run");
+    expect(root.textContent).toContain("Showing its last loaded entries.");
+    expect(root.querySelector(".tasks-head")?.textContent).toContain("shared count unavailable");
+
+    unavailable = false;
+    await click(btn("Retry shared queue", root));
+    await until(() => expect(root.textContent).not.toContain("Last confirmed peer run"));
+    expect(root.querySelector(".tasks-head")?.textContent).toContain("queued 0 ·");
+    expect(root.textContent).not.toContain("Couldn’t read the shared queue.");
+    expect(await get(K.queued)).toBeUndefined();
+    expect(streams()).toBe(0);
+  });
+});
+
 describe("publishing the shared Tasks queue", () => {
   // This pane's previously queued run just stopped waiting. Publishing now must retire only its own stale row.
   async function seed() {

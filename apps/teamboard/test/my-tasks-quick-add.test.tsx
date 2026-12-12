@@ -42,6 +42,23 @@ const inputText = (input: HTMLInputElement, text: string) => act(() => {
 const enter = (input: HTMLInputElement, options: KeyboardEventInit = {}) =>
   input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...options }));
 
+it("restores quick add on Refresh after the first permissions read fails", async () => {
+  test.board.mockRejectedValueOnce(new Error("Permission lookup temporarily unavailable"));
+  document.body.append(root);
+  await act(async () => { render(<MyTasks ctx={ctx} />, root); });
+  expect(root.querySelector("input")).toBeNull();
+  const refresh = root.querySelector<HTMLButtonElement>('[aria-label="Refresh my tasks"]');
+  if (!refresh) throw new Error("Expected My Tasks refresh");
+  await act(async () => { refresh.click(); });
+  await vi.waitFor(() => expect(root.querySelector("input")).not.toBeNull(), { timeout: 500 });
+  const input = root.querySelector<HTMLInputElement>("input");
+  expect(test.create).not.toHaveBeenCalled();
+  if (!input) throw new Error("Expected quick add after successful refresh");
+  await inputText(input, "Recovered fixture task");
+  await act(async () => { enter(input); });
+  expect(test.create).toHaveBeenCalledExactlyOnceWith({ title: "Recovered fixture task", assignee: "user:usr_fixture" });
+});
+
 it("does not submit quick add during composition or key repeat", async () => {
   const input = await mount();
   await inputText(input, "候補");

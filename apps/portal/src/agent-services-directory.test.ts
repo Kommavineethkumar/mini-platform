@@ -100,6 +100,25 @@ it.each(["latest", "blank", "close"] as const)("handles a %s service request bef
   }
 });
 
+
+it("requires a fresh directory before reopening service management after a failed refresh", async () => {
+  let reads = 0;
+  fx.request.mockImplementation(async (_account: string, method: string, path: string) => {
+    if (method !== "GET" || !path.endsWith("/agent-services")) throw new Error("Unexpected Portal operation");
+    if (++reads === 2) throw new Error("Directory temporarily unavailable");
+    return { offered: [], canManage: true, managed: [], requesterTeams: [] };
+  });
+  await show();
+  await vi.waitFor(() => expect(button("Manage services")?.disabled).toBe(false));
+  await click("Refresh directory");
+  await vi.waitFor(() => expect(root.querySelector('[role="alert"]')?.textContent ?? "").toContain("Directory temporarily unavailable"));
+  expect(button("Manage services")).toBeUndefined();
+  await click("Refresh directory");
+  await vi.waitFor(() => expect(button("Manage services")?.disabled).toBe(false));
+  expect(reads).toBe(3);
+  expect(fx.request.mock.calls.every(([, method]) => method === "GET")).toBe(true);
+});
+
 it("compares descriptions without writing and checks an uncertain request with its original key", async () => {
   let tries = 0;
   setup(() => { if (tries++ === 0) throw { message: "Connection reset", code: "network_error" }; return { order, duplicate: true }; });

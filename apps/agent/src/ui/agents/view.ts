@@ -2,7 +2,7 @@
 // read as the records change (with the child runs it names loaded so their own steps can be read), and the one small
 // piece that ticks: a sub-agent's elapsed time.
 import { createContext, h } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { OWNER_TIMEOUT_MS } from "../../core/resume";
 import type { Run } from "../../core/types";
 import { starterLive } from "../bots/startedWork";
@@ -38,7 +38,11 @@ export function familyRootId(runs: Readonly<Record<string, Pick<Run, "parentRunI
  * here ticks: a going piece's time is drawn by `AgentTime`. One timer is set for the moment a run driven elsewhere
  * would be given up on (its owner's last report plus the owner timeout), so its pieces turn to lost without an event.
  */
-export function useFamily(c: Controller, s: UiState, run: Run | undefined): { tree: AgentNode[] } {
+export function useFamily(c: Controller, s: UiState, run: Run | undefined): {
+  tree: AgentNode[];
+  stepsUnavailable(id: string): boolean;
+  retrySteps(id: string): void;
+} {
   const now = Date.now();
   const tree = runFamily(s, run, now);
   const driven = starterLive(s, run, now);
@@ -50,16 +54,25 @@ export function useFamily(c: Controller, s: UiState, run: Run | undefined): { tr
     return () => clearTimeout(t);
   }, [driven, beat]);
   const missing = familyUnloaded(s, tree);
-  const asked = useRef(new Set<string>());
+  const reads = useMemo(() => new Map<string, "reading" | "loaded" | "unavailable">(), [c, run?.id, c.mini?.context?.workspace]);
+  const activeReads = useRef<typeof reads | null>(reads);
+  activeReads.current = reads;
+  useLayoutEffect(() => () => { if (activeReads.current === reads) activeReads.current = null; }, [reads]);
+  const read = async (id: string, retry: boolean) => {
+    if (activeReads.current !== reads || typeof c.loadRun !== "function" || !missing.includes(id) ||
+      reads.get(id) !== (retry ? "unavailable" : undefined)) return;
+    reads.set(id, "reading");
+    if (retry) again(n => n + 1);
+    let result: Run | undefined;
+    try { result = await c.loadRun(id); } catch { /* no confirmed record */ }
+    if (activeReads.current !== reads) return;
+    reads.set(id, result ? "loaded" : "unavailable");
+    if (!result) again(n => n + 1);
+  };
   useEffect(() => {
-    if (typeof c.loadRun !== "function") return;
-    for (const id of missing) {
-      if (asked.current.has(id)) continue;
-      asked.current.add(id);
-      void c.loadRun(id).catch(() => undefined);
-    }
-  }, [missing.join(" ")]);
-  return { tree };
+    for (const id of missing) void read(id, false);
+  }, [reads, missing.join(" ")]);
+  return { tree, stepsUnavailable: (id) => reads.get(id) === "unavailable", retrySteps: (id) => void read(id, true) };
 }
 
 type Timed = Pick<AgentNode, "state" | "queued" | "startedAt" | "endedAt">;

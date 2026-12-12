@@ -101,3 +101,27 @@ it("does not call a roadmap empty while milestone reads failed", async () => {
     loadMilestones.mockReset();
   }
 });
+
+it("still loads later project milestones when the first batch has mixed read failures", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const workspaces = [{ ...tree[0], projects: Array.from({ length: 7 }, (_, n) => ({
+    id: `acct/p_${n}`, name: `Project ${n}`, role: "member" as const,
+  })) }];
+  const all = rollupProjects({ workspaces, tasks: [], meId: "u", today: TODAY, orgAdmin: true });
+  loadMilestones.mockReset().mockImplementation(async (id: string) => {
+    if (id === "p_6") return [ms("served later", "2026-12-01")];
+    if (id === "p_0") throw { code: "not_found", status: 404, message: "No such route" };
+    throw { code: "unavailable", status: 503, message: "Temporarily unavailable" };
+  });
+  try {
+    await act(() => render(h(Roadmap, { rows: all, today: TODAY, onOpen: vi.fn() }), root));
+    await vi.waitFor(() => expect(root.textContent).toContain("Could not load every project’s milestones"));
+    expect(loadMilestones).toHaveBeenCalledWith("p_6");
+    expect(root.textContent).toContain("Project 6");
+    expect(root.querySelector('[aria-label*="SERVED LATER"]')).not.toBeNull();
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+    loadMilestones.mockReset();
+  }
+});

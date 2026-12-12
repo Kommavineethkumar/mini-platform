@@ -60,7 +60,7 @@ export function AgentServicesDirectory({ account, person, workspace, workspaceNa
   };
   const reload = () => run(async () => {
     setChecked(false); setCanRetry(false);
-    setView(undefined); setOffered([]); setDraft(emptyDraft);
+    setView(undefined); setOffered([]); setDirectory(undefined); setDraft(emptyDraft);
     const saved = await store.read();
     if (!current()) return;
     setPending(saved); setChecked(true);

@@ -207,6 +207,26 @@ describe("App keys act on the state the previous key left", () => {
     expect(h.saved.at(-1)).toEqual({ view: "reflow", fontPx: DEFAULT_PREFS.fontPx + FONT_STEP });
   });
 
+  it("closes only the focused sidebar on Escape, keeping Find open", async () => {
+    await act(() => { key("f", { ctrlKey: true }); });
+    const field = host.querySelector<HTMLInputElement>('input[aria-label="Find in PDF"]');
+    if (!field) throw new Error("Find did not open");
+    // The PDF's Find field does not need focus to stay open while browsing sidebar tabs.
+    field.blur();
+    if (!host.querySelector(".side")) await pressAll("s");
+    const tab = host.querySelector<HTMLButtonElement>('.side [role="tab"]');
+    if (!tab) throw new Error("Sidebar did not open");
+    tab.focus();
+    const dispatchEscape = (isComposing = false) => tab.dispatchEvent(new KeyboardEvent("keydown", {
+      key: "Escape", bubbles: true, cancelable: true, isComposing,
+    }));
+    await act(() => { dispatchEscape(true); });
+    expect(host.querySelector(".side")).not.toBeNull();
+    await act(() => { dispatchEscape(); });
+    expect(host.querySelector(".side")).toBeNull();
+    expect(host.querySelector('input[aria-label="Find in PDF"]')).toBe(field);
+  });
+
   it("Escape right after s closes the sidebar s opened", async () => {
     await pressAll("s", "Escape");
     expect(host.querySelector(".side")).toBeNull();
@@ -637,6 +657,37 @@ it("steps through every quick Reader Find action in reflow", async () => {
   expect(session().state.page).toBe(3);
   await act(() => { step(true); step(true); });
   expect(count()).toBe("1 of 3");
+  expect(session().state.page).toBe(1);
+});
+
+it("discloses the limit when Reader Find can only step through the first matches in reflow", async () => {
+  const model = buildModel(Array.from({ length: 201 }, (_, i) => ({
+    pageNumber: i + 1, width: 612, height: 792, items: [
+      { str: "Distinct fixture passage", width: 180, transform: [12, 0, 0, 12, 20, 700] },
+    ],
+  })));
+  await act(() => {
+    session().state = { ...session().state, model };
+    session().goto(1);
+    key("r");
+    key("f", { ctrlKey: true });
+  });
+  const field = host.querySelector<HTMLInputElement>('input[aria-label="Find in PDF"]');
+  if (!field) throw new Error("Missing Find field");
+  await act(() => {
+    field.value = "fixture";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const count = () => host.querySelector(".findbar .count")?.textContent;
+  await vi.waitFor(() => expect(count()).toBe("1 of 200 shown"));
+  const step = (shiftKey: boolean) => field.dispatchEvent(new KeyboardEvent("keydown", {
+    key: "Enter", bubbles: true, cancelable: true, shiftKey,
+  }));
+  await act(() => { step(true); });
+  expect(count()).toBe("200 of 200 shown");
+  expect(session().state.page).toBe(200);
+  await act(() => { step(false); });
+  expect(count()).toBe("1 of 200 shown");
   expect(session().state.page).toBe(1);
 });
 

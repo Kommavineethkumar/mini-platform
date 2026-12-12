@@ -16,7 +16,7 @@ type Row = Pick<HistoryEntry, "url" | "by" | "profile">;
 export function LookAgainRowForget({ row, rowKey, viewer, title, disabled }: { row: Row; rowKey: string; viewer: HistoryViewer; title: string; disabled?: boolean }) {
   const f = historyForgetFor(row, viewer);
   if (!historyKeptFor(row, viewer) || f?.state === "ask" || f?.state === "busy") return null;
-  return <IconButton icon="eyeoff" label={historyForgetLabel(title)} title={HISTORY_FORGET_TIP} size={13} disabled={disabled} onClick={() => askForgetHistoryRow(row, viewer, rowKey)} />;
+  return <span data-history-forget-trigger="" style={{ display: "contents" }}><IconButton icon="eyeoff" label={historyForgetLabel(title)} title={HISTORY_FORGET_TIP} size={13} disabled={disabled} onClick={() => askForgetHistoryRow(row, viewer, rowKey)} /></span>;
 }
 
 /** Under the row that was pressed: the question, or what came of it. */
@@ -31,12 +31,26 @@ export function LookAgainRowAsk({ row, rowKey, viewer }: { row: Row; rowKey: str
   if (f.state === "done") return <div class="la-hist-ask"><span class="la-hist-note" role="status">{HISTORY_FORGOT_TEXT}</span></div>;
   if (f.state === "problem") return <div class="la-hist-ask"><span class="la-hist-note" role="alert">{HISTORY_FORGET_PROBLEM}</span></div>;
   const busy = f.state === "busy";
+  const cancel = () => {
+    const current = historyForgetFor(row, viewer);
+    if (current?.state !== "ask" || current.rowKey !== rowKey) return;
+    const question = box.current;
+    const historyRow = question?.previousElementSibling;
+    const restore = question?.contains(document.activeElement);
+    cancelForgetHistoryRow();
+    if (!restore || !historyRow?.classList.contains("hist-row")) return;
+    setTimeout(() => {
+      if (historyRow.isConnected && document.activeElement === document.body) {
+        historyRow.querySelector<HTMLButtonElement>("[data-history-forget-trigger] button:not(:disabled)")?.focus();
+      }
+    }, 0);
+  };
   return (
-    <fieldset ref={box} class="la-hist-ask" aria-label="Forget this page's kept text" onKeyDown={(e) => { if (e.key === "Escape" && !busy) { e.stopPropagation(); cancelForgetHistoryRow(); } }}>
+    <fieldset ref={box} class="la-hist-ask" aria-label="Forget this page's kept text" onKeyDown={(e) => { if (e.key === "Escape" && !e.isComposing && e.keyCode !== 229 && !busy) { e.preventDefault(); e.stopPropagation(); if (!e.repeat) cancel(); } }}>
       <span class="la-hist-q">{historyForgetQuestion(f.unseen)}</span>
       <span class="la-hist-acts">
         <Button size="sm" kind="danger" disabled={busy} onClick={() => void forgetHistoryRow(viewer)}>Forget</Button>
-        <Button size="sm" disabled={busy} onClick={() => cancelForgetHistoryRow()}>Cancel</Button>
+        <Button size="sm" disabled={busy} onClick={cancel}>Cancel</Button>
       </span>
     </fieldset>
   );
