@@ -62,7 +62,7 @@ export async function openReview(h: ContextReviewHost, text: string): Promise<vo
 /** Take an item out of the run, or put it back. */
 export async function toggleItem(h: ContextReviewHost, id: string, expected?: ContextReviewState): Promise<void> {
   const r = h.state.contextReview;
-  if (!r || (expected && expected !== r) || !r.preview.items.some((x) => x.id === id)) return;
+  if (!r || (expected && expected !== r) || launching.has(r) || !r.preview.items.some((x) => x.id === id)) return;
   const removed = r.removed.includes(id) ? r.removed.filter((x) => x !== id) : [...r.removed, id];
   const next = { ...r, removed };
   h.set({ contextReview: next });
@@ -72,7 +72,7 @@ export async function toggleItem(h: ContextReviewHost, id: string, expected?: Co
 /** Review again against what a run would read now (the person accepts the changes by looking at them). */
 export async function refreshReview(h: ContextReviewHost, expected?: ContextReviewState): Promise<void> {
   const r = h.state.contextReview;
-  if (!r || (expected && expected !== r) || refreshing.has(r)) return;
+  if (!r || (expected && expected !== r) || launching.has(r) || refreshing.has(r)) return;
   const conv = h.state.conv;
   if (conv?.id !== r.convId) return;
   refreshing.add(r);

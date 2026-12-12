@@ -297,6 +297,31 @@ describe("controller review steps (Prompt 35)", () => {
     expect(h.state.contextReview).toBeUndefined();
   });
 
+  it.each(["edit", "refresh"] as const)("does not start another launch by trying to %s the same context review while Launch is pending", async (action) => {
+    const p = agentsHost({ current: "ALPHA-RULES" });
+    const { h } = fakeHost(p, conv, [brief]);
+    await reviews.openReview(h, "One review request");
+    const original = need(h.state.contextReview, "original review");
+    const item = need(original.preview.items.find(x => x.kind === "attachment"), "review attachment");
+    let release!: (accepted: boolean) => void;
+    const held = new Promise<boolean>(resolve => { release = resolve; });
+    const send = vi.spyOn(h, "sendReviewed").mockImplementation(() => held);
+    const first = reviews.launchReview(h, undefined, original);
+    try {
+      if (action === "edit") await reviews.toggleItem(h, item.id, original);
+      else await reviews.refreshReview(h, original);
+      const latest = need(h.state.contextReview, "visible review");
+      const second = reviews.launchReview(h, undefined, latest);
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(latest).toBe(original);
+      release(false);
+      expect(await second).toBe(false);
+    } finally { release(false); await first; }
+    await reviews.toggleItem(h, item.id, original);
+    expect(h.state.contextReview?.removed).toEqual([item.id]);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
   it("does not delete a newer review saved by another view while Launch is pending", async () => {
     const p = agentsHost({ current: "ALPHA-RULES" });
     const { h } = fakeHost(p, conv);
