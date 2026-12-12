@@ -3,7 +3,7 @@
 // keyboard-reachable: ↑/↓ choose a section, Enter edits it, Ctrl/⌘+Enter saves, Escape cancels.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Empty, ErrorNote, PresenceStack, Spinner, useCollabRoom } from "@mini/kit";
-import { briefSession, briefShareProblem, diffLines, draftStore, editorsOf, MAX_HEADING, orderedSections, shareAsBrief, splitSections, type BriefArrangement, type BriefRoom, type BriefSession, type Draft, type DraftKv, type Section } from "./brief";
+import { briefSession, briefShareProblem, diffLines, draftStore, editorsOf, MAX_HEADING, orderedSections, splitSections, BriefShareRefused, type BriefArrangement, type BriefPublisher, type BriefRoom, type BriefSession, type Draft, type DraftKv, type Section } from "./brief";
 
 export interface BriefPanelProps {
   /** Opens the brief room for the current team scope. The panel closes the room when it goes away. */
@@ -12,11 +12,14 @@ export interface BriefPanelProps {
   kv: DraftKv;
   /** A personal note the person asked to share as the brief: the panel asks them to confirm before anything is sent. */
   share?: { title: string; text: string } | null;
+  publishShare?: BriefPublisher;
   onShareDone?: (outcome: "cancelled" | "shared" | "pending" | "unconfirmed") => void;
   onClose?: () => void;
   initialEdit?: BriefEdit;
   onEditChange?(previous: BriefEdit, next: BriefEdit | null): void;
 }
+
+export { initializeSharedBrief } from "./brief";
 
 export type BriefEdit = { id: string; base: Section | undefined; heading: string; body: string };
 type DeleteReview = { section: Section; seq: number; open: BriefPanelProps["open"]; scopeKey: string };
@@ -24,7 +27,7 @@ type DeleteReview = { section: Section; seq: number; open: BriefPanelProps["open
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const names = (peers: { name: string }[]) => peers.map((p) => p.name).join(", ");
 
-export function BriefPanel({ open, kv, share, onShareDone, onClose, initialEdit, onEditChange }: BriefPanelProps) {
+export function BriefPanel({ open, kv, share, publishShare, onShareDone, onClose, initialEdit, onEditChange }: BriefPanelProps) {
   const [room, setRoom] = useState<BriefRoom | null>(null);
   const [session, setSession] = useState<BriefSession | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -50,6 +53,7 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose, initialEdit,
   };
   const recovering = useRef(false);
   const [sharePending, setSharePending] = useState(false);
+  const [shareRefusal, setShareRefusal] = useState<{ review: BriefPanelProps["share"]; message: string } | null>(null);
   const [deletion, setDeletion] = useState<DeleteReview | null>(null);
   const activeDelete = useRef<DeleteReview | null>(null);
   const deleting = useRef(false);
@@ -234,15 +238,18 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose, initialEdit,
     setBusy(true);
     setError(null);
     setSharePending(false);
+    setShareRefusal(null);
     announce("");
     try {
-      const { count, confirmed } = await shareAsBrief(room, share.text);
+      if (!publishShare) throw new BriefShareRefused("First-brief sharing is unavailable. Nothing was shared.");
+      const { count, confirmed } = await publishShare(room, share.text);
       if (!reviewedHere()) return;
       if (confirmed) announce(`Shared as the project brief: ${count} section${count === 1 ? "" : "s"}.`);
       else setSharePending(true);
       onShareDone?.(confirmed ? "shared" : "pending");
     } catch (e) {
       if (!reviewedHere()) return;
+      if (e instanceof BriefShareRefused) { setShareRefusal({ review: share, message: e.message }); return; }
       setError(`Could not confirm sharing. Check the project brief before trying again. ${msg(e)}`);
       onShareDone?.("unconfirmed");
     }
@@ -404,6 +411,7 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose, initialEdit,
           </>}>
           <p>“{share.title}” is a personal note: only you can see it. Sharing copies it into the brief, where everyone in {scopeLabel} can read it{readOnly ? "" : " and members can edit it"}. Your personal note stays as it is.</p>
           {shareProblem && <p role="alert">{shareProblem}</p>}
+          {shareRefusal?.review === share && <p role="alert">{shareRefusal.message}</p>}
           {sharing.current && <p role="status">Sharing this note. Wait for the result before closing.</p>}
           {sections.length && !sharing.current ? <p class="brief-note" role="note">This project already has a brief, so nothing will be overwritten. Copy what you need into a section instead.</p> : null}
           {readOnly ? <p class="brief-note" role="note">You have view-only access here, so you cannot share into this brief.</p> : null}

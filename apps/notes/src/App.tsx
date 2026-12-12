@@ -1839,6 +1839,7 @@ export function App() {
       )}
       {team && briefOpen && briefMod && (
         <briefMod.BriefPanel open={openBrief} kv={mini.kv} share={briefShare}
+          publishShare={(room, text) => briefMod.initializeSharedBrief(room, text, () => collabApi()?.scope(), mini.request)}
           initialEdit={briefEdits.current.get(briefIdentity)} onEditChange={rememberBriefEdit}
           onShareDone={(outcome) => {
             setBriefShare(current => current === briefShare ? null : current);

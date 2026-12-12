@@ -8,7 +8,7 @@ import { act } from "preact/test-utils";
 import { createCollabRoom, MiniApiError, type CollabHost } from "@mini/sdk";
 import { capabilitiesFor, collabScopeKey, type CollabScope } from "@mini/types";
 import { BriefPanel } from "../src/BriefPanel";
-import { BRIEF_ROOM, MAX_HEADING, MAX_SECTIONS, orderedSections, shareAsBrief, type BriefRoom, type BriefArrangement, type Section } from "../src/brief";
+import { BRIEF_ROOM, MAX_HEADING, MAX_SECTIONS, initializeSharedBrief, orderedSections, shareAsBrief, type BriefRoom, type BriefArrangement, type Section } from "../src/brief";
 import { briefPortal } from "./brief-portal";
 const must = <T,>(v: T | undefined | null, what = "value"): T => {
   if (v == null) throw new Error(`missing ${what}`);
@@ -32,7 +32,7 @@ async function mount(user: User, props: Partial<Parameters<typeof BriefPanel>[0]
   document.body.append(host); hosts.push(host);
   let room: BriefRoom | undefined;
   const open = async () => (room = await user.open());
-  await act(async () => { render(<BriefPanel open={open} kv={user.kv} {...props} />, host); });
+  await act(async () => { render(<BriefPanel open={open} kv={user.kv} publishShare={shareAsBrief} {...props} />, host); });
   await settle();
   return { host, room: () => need(room, "room") };
 }
@@ -667,7 +667,7 @@ describe("brief screen", () => {
     const open = () => ada.open();
     const completed = vi.fn();
     const show = (share: { title: string; text: string }) => act(async () => {
-      render(<BriefPanel open={open} kv={ada.kv} share={share} onShareDone={completed} />, host);
+      render(<BriefPanel open={open} kv={ada.kv} publishShare={shareAsBrief} share={share} onShareDone={completed} />, host);
     });
     await show({ title: "Original personal note", text: "# Goal\nShare this only." });
     await settle();
@@ -707,6 +707,23 @@ describe("brief screen", () => {
     await settle();
     expect(done).toHaveBeenCalledExactlyOnceWith("shared");
     expect(orderedSections(peer.room()).map(s => s.body)).toEqual(["Share once."]);
+  });
+
+  it("keeps first-brief refusal inside the review and never falls back to queuing", async () => {
+    const portal = briefPortal(), ada = portal.user("usr_ada", "Ada", "member");
+    const request = vi.fn(async () => { throw new MiniApiError("not_found", "Unavailable.", 404); });
+    const done = vi.fn();
+    const { host } = await mount(ada, {
+      share: { title: "Private plan", text: "# Goal\nNot yet." },
+      publishShare: (room, text) => initializeSharedBrief(room, text, () => room.scope, request),
+      onShareDone: done,
+    });
+    const dialog = must(host.querySelector<HTMLElement>('[role="dialog"]'), "share dialog");
+    await act(() => button(dialog, "Share with Launch").click());
+    await vi.waitFor(() => expect(host.querySelector('[role="dialog"] [role="alert"]')?.textContent).toContain("Nothing was shared"));
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(portal.log).toEqual([]);
+    expect(done).not.toHaveBeenCalled();
   });
 
   it("does not say an offline brief share reached the project", async () => {
