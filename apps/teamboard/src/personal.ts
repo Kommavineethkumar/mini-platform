@@ -562,7 +562,7 @@ export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock
       const k = personalHeldKey(ws, id);
       const decided = await change(async (s, now) => {
         const t = s.tasks.find(x => x.id === id);
-        if (!t || !t.assignee || !myBot(t) || t.work?.state !== "waiting_owner" || t.work.wait !== "result" ||
+        if (!t?.assignee || !myBot(t) || t.work?.state !== "waiting_owner" || t.work.wait !== "result" ||
           (t.work.host ?? undefined) !== reviewed.host || !sameHeld(await store.get<PersonalHeld>(k), reviewed)) return false;
         t.updatedAt = now;
         if (decision === "decline") {
