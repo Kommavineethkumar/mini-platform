@@ -15190,3 +15190,35 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Drop old results, reject stale row and retry clicks, and rerun the query in the new workspace.
 
 **Verification:** f3f38dd39: 68 focused tests and Files TypeScript; no real Files operations.
+
+## Prompt 1752: Serialize outside-mail routing saves
+
+**Status:** Verified on main (1aec31f4c). Not deployed.
+
+**Prompt:** Only accept another routing choice after the current save has completed.
+
+**Verification:** 14 mocked Portal tests and focused TypeScript; no live mail.
+
+## Prompt 1753: Keep successful Files operations when Recent is unavailable
+
+**Status:** Verified on main (12f34402d). Not deployed.
+
+**Prompt:** Treat the optional Recent write as best effort and still return successful read, render, save, or restore results.
+
+**Verification:** 69 focused Files tests and full TypeScript.
+
+## Prompt 1754: Do not open Agent for a task the user already left
+
+**Status:** Verified on main (b9015a8a7). Not deployed.
+
+**Prompt:** Cancel a delayed Plan with Agent open after task navigation; deliberate new requests still work.
+
+**Verification:** 94 focused Team Board tests, three opt-ins skipped, full TypeScript.
+
+## Prompt 1755: Offer manual Canvas recovery before the first board link
+
+**Status:** Verified on main (f3d55c071). Not deployed.
+
+**Prompt:** For a still-running Agent whose first draw could not reach Canvas, offer to open the intended board without sending automatically.
+
+**Verification:** 98 focused Agent tests and full TypeScript; no native or live provider.
