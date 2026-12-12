@@ -126,7 +126,7 @@ describe("hand-offs to the Agent", () => {
     const rest = must(launch.attachments.find(a => a.label === "Canvas · remaining comments" && a.kind === "text"));
     expect("text" in rest && rest.text.length).toBeLessThanOrEqual(MAX_ATTACHMENT_TEXT);
     const delivered = [launch.prefill, "text" in rest ? rest.text : ""].join("\n");
-    comments.forEach((comment, i) => expect(delivered).toContain(`${i + 1}. About the "Event heading" text: ${comment}`));
+    comments.forEach((comment, i) => { expect(delivered).toContain(`${i + 1}. About the "Event heading" text: ${comment}`); });
   });
 });
 
