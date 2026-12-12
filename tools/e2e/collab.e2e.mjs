@@ -418,7 +418,8 @@ async function latency() {
 // The first host writes even streams and the second writes odd streams. Measure the opposite host's
 // app feed, so a sender echo cannot count as delivery. Preload and verification are outside throughput.
 async function portalLoad() {
-  const m = metrics.scenarios["portal-load"] = { accounts: 2, cells: [] };
+  const m = { accounts: 2, cells: [] };
+  metrics.scenarios["portal-load"] = m;
   const hosts = [A, B];
   for (const cell of loadPlan) {
     const room = roomName(`load-${cell.rows}-${cell.writers}`);
@@ -928,7 +929,8 @@ async function rolloutRehearsal() {
     }
     const epochBefore = await portalEpoch();
     // Keep observed recovery milestones separate from the harness's own verification and stability waits.
-    const timing = measureRecovery ? (m.recovery = { phasesMs: {} }) : null;
+    const timing = measureRecovery ? { phasesMs: {} } : null;
+    if (timing) m.recovery = timing;
     const restoreStart = now();
     let phaseStart = restoreStart;
     const finish = (name) => {
