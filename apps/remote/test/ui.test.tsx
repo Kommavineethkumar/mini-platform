@@ -371,6 +371,18 @@ describe("desktop Touch Bar and Control Deck", () => {
     expect(byLabel("Pairing QR code")).toBeTruthy();
   });
 
+  it("starts phone pairing only once on fast repeat clicks", async () => {
+    await openPairing();
+    const start = btn("Start Direct Link Pairing");
+    await act(async () => { start.click(); start.click(); });
+    await vi.waitFor(() => expect(btn("Stop Sharing")).toBeTruthy());
+    expect(starts()).toHaveLength(1);
+    await click(btn("Stop Sharing"));
+    await vi.waitFor(() => expect(btn("Start Direct Link Pairing")).toBeTruthy());
+    await click(btn("Start Direct Link Pairing"));
+    expect(starts()).toHaveLength(2);
+  });
+
   it("offers connected portals with phone addresses and shows the selected relay QR and devices", async () => {
     m.state.pairing.localPortalRunning = true;
     m.state.pairing.availablePortals = [

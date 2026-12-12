@@ -63,6 +63,7 @@ export function PairingModal({ ctl, onClose }: { ctl: RemoteCtl; onClose: () => 
   const api = ctl.source.pairing;
   const p = ctl.pairing;
   const [busy, setBusy] = useState<string | null>(null);
+  const changingPairing = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [portal, setPortal] = useState<string>("");
   const [scope,setScope] = useState<NonNullable<StartPairingRequest["scope"]>>("full");
@@ -98,8 +99,9 @@ export function PairingModal({ ctl, onClose }: { ctl: RemoteCtl; onClose: () => 
   const selectedPortal = portals.find(x => x.url === portal) ?? portals[0];
 
   async function act(label: string, fn: () => Promise<PairingStatus>) {
-    setBusy(label); setError(null);
-    try { await fn(); } catch (e) { setError(friendlyError(e)); } finally { setBusy(null); }
+    if (changingPairing.current) return;
+    changingPairing.current = true; setBusy(label); setError(null);
+    try { await fn(); } catch (e) { setError(friendlyError(e)); } finally { changingPairing.current = false; setBusy(null); }
   }
   const start = (req: StartPairingRequest, label: string) => act(label, () => api!.start({ ttlMinutes: 10, scope, deviceTtlMinutes:duration, selectedApps, ...req }));
 
