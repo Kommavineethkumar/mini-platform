@@ -220,8 +220,11 @@ export class AgentReplies {
       if (this.deps.now() > s.sentAt + FIND_MS) { this.patch(id, { state: "unknown" }); return; }
       await this.deps.sleep(FIND_EVERY_MS);
       if (this.closed) return;
+      const runs = await call(RUNS_LIST, { limit: 20 }).catch(() => null);
+      if (this.closed || !this.get(id)) return;
+      // Match and claim together: another pin may have claimed a run while this list was in flight.
       const claimed = new Set(this.list.flatMap((x) => (x.runId ? [x.runId] : [])));
-      runId = findRun(await call(RUNS_LIST, { limit: 20 }).catch(() => null), s, claimed) ?? undefined;
+      runId = findRun(runs, s, claimed) ?? undefined;
       if (runId) this.patch(id, { runId, state: "working" });
     }
     while (!this.closed) {
