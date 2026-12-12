@@ -18,9 +18,17 @@ import { Popup } from "./common";
 
 type Read = { stops: Stopped } | "failed" | "unsupported" | null;
 
-export function CutQuick({ tab, x, y, onClose, onMore }: { tab: { id: string; url: string }; x: number; y: number; onClose(): void; onMore(): void }) {
-  const on = settings.value.labsXray === true;
+type CutQuickProps = { tab: { id: string; url: string }; x: number; y: number; onClose(): void; onMore(): void };
+
+export function CutQuick(props: CutQuickProps) {
+  const { tab } = props;
   const wvId = useComputed(() => pages.value[tab.id]?.wvId).value;
+  // A WebView can navigate in place: request counts and the reload offer belong to the page just reviewed.
+  return <CutQuickPage key={JSON.stringify([tab.id, tab.url, wvId])} {...props} wvId={wvId} />;
+}
+
+function CutQuickPage({ tab, x, y, onClose, onMore, wvId }: CutQuickProps & { wvId?: string }) {
+  const on = settings.value.labsXray === true;
   const [read, setRead] = useState<Read>(null);
   const [change, setChange] = useState<QuickChange | null>(null);
   // The switch going off closes this, like the shield it hangs from.

@@ -34,8 +34,8 @@ let root: HTMLElement;
 let closed = 0;
 let more = 0;
 const settle = async () => { for (let i = 0; i < 3; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
-const show = async () => {
-  await act(async () => { render(h(CutQuick, { tab: { id: "t1", url: "https://news.test/a" }, x: 10, y: 10, onClose: () => { closed++; }, onMore: () => { more++; } }), root); });
+const show = async (url = "https://news.test/a") => {
+  await act(async () => { render(h(CutQuick, { tab: { id: "t1", url }, x: 10, y: 10, onClose: () => { closed++; }, onMore: () => { more++; } }), root); });
   await settle();
 };
 const text = () => document.body.textContent ?? "";
@@ -92,6 +92,22 @@ describe("the shield's quick view", () => {
     await settle();
     expect(cutState.pauses).toEqual([["wv_1", true], ["wv_1", false]]);
     expect(text()).toContain("Cuts are on again. Reload");
+  });
+
+  it("rereads cuts and clears the old reload offer after the same WebView navigates", async () => {
+    await show();
+    await act(() => { box()?.click(); });
+    expect(button("Reload")).toBeDefined();
+    expect(origins).toHaveBeenCalledTimes(1);
+    cutState.page = "next.test";
+    cutState.paused = false;
+    origins.mockResolvedValueOnce({ top: "https://next.test", other: 0, since: 2, complete: true, origins: [] });
+    await show("https://next.test/b");
+    expect(origins).toHaveBeenCalledTimes(2);
+    expect(origins).toHaveBeenLastCalledWith("wv_1");
+    expect(text()).toContain("Cuts on next.test");
+    expect(kinds()).toEqual([]);
+    expect(button("Reload")).toBeUndefined();
   });
 
   it("can't turn back on here what a regular tab turned off, and says so", async () => {
