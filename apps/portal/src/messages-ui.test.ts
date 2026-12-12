@@ -364,6 +364,48 @@ describe("a thread", () => {
     } finally { answer(); }
   });
 
+  it("clears only the original unread badge when its acknowledged mark returns after switching threads", async () => {
+    let finish!: () => void;
+    const pending = new Promise<void>(resolve => { finish=resolve; });
+    world.readMark = () => pending;
+    try {
+      await mount();
+      const design = () => rowFor(/^Channel: design/);
+      const dm = () => rowFor(/^Direct message: Bea Lund/);
+      await open(/^Channel: design/);
+      expect(world.calls).toContainEqual(["markRead","c1",{ seq:60 }]);
+      expect(design().getAttribute("aria-label")).toContain("3 unread");
+      await open(/^Direct message: Bea Lund/);
+      expect(dm().getAttribute("aria-current")).toBe("true");
+      expect(design().getAttribute("aria-label")).toContain("3 unread");
+      await act(async () => finish());
+      await settle();
+      expect(design().getAttribute("aria-label")).not.toContain("unread");
+      expect(dm().getAttribute("aria-current")).toBe("true");
+      expect(items()).toEqual(["Lunch?"]);
+      expect(world.calls.filter(([x]) => x==="markRead")).toEqual([["markRead","c1",{ seq:60 }]]);
+    } finally { finish(); }
+  });
+
+  it("leaves a matching row in another Portal untouched by an old read confirmation", async () => {
+    let finish!: () => void;
+    const pending = new Promise<void>(resolve => { finish=resolve; });
+    world.readMark = () => pending;
+    try {
+      await mount();
+      await open(/^Channel: design/);
+      expect(world.calls).toContainEqual(["markRead","c1",{ seq:60 }]);
+      await act(() => render(null,root));
+      const other = session();
+      await mount({ ...other, account:"other", org:{ ...other.org, id:"other/org2" } });
+      expect(rowFor(/^Channel: design/).getAttribute("aria-label")).toContain("3 unread");
+      await act(async () => finish());
+      await settle();
+      expect(rowFor(/^Channel: design/).getAttribute("aria-label")).toContain("3 unread");
+      expect(world.calls.filter(([kind]) => kind==="markRead")).toHaveLength(1);
+    } finally { finish(); }
+  });
+
   it("pages back to the start of the thread", async () => {
     await mount();
     await open(/^Channel: design/);

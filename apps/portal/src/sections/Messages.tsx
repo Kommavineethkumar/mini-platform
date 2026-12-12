@@ -95,7 +95,12 @@ export function Messages() {
 
   const listRead = useRef(0);
   const observedHeads = useMemo(() => new Map<string, number>(), [msgs, me]);
-  const confirmedReads = useMemo(() => new Map<string, number>(), [msgs, me]);
+  const confirmedReads = useMemo(() => new Map<string, number>(), [msgs, me, s.account, org]);
+  const activeReadScope = useRef<typeof confirmedReads>();
+  useLayoutEffect(() => {
+    activeReadScope.current = confirmedReads;
+    return () => { activeReadScope.current = undefined; };
+  }, [confirmedReads]);
   const load = useCallback(async () => {
     const read = ++listRead.current;
     try {
@@ -206,6 +211,7 @@ export function Messages() {
   }, [s.account, org, load, observedHeads]);
 
   const markedRead = useCallback((id: string, seq: number) => {
+    if (activeReadScope.current !== confirmedReads) return;
     const through = Math.max(confirmedReads.get(id) ?? 0, seq);
     confirmedReads.set(id, through);
     setConvs(list => list.map(c => c.id === id ? throughReadMark(c, me, through) : c));
@@ -430,10 +436,11 @@ function Thread({ id, summary, msgs, me, names, learn, directory, focus, onFocus
     setReadMarkFailed(false);
     try {
       await h.markRead({ seq });
+      // The named row can settle after this thread closes; only thread-local state requires the original open handle.
+      onRead(id, seq);
       if (handle.current !== h) return;
       readRefused.current = null;
       setReadSeq(current => Math.max(seq, current));
-      onRead(id, seq);
     } catch {
       if (handle.current === h) {
         readRefused.current = h;
