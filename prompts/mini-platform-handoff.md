@@ -16206,3 +16206,35 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Synchronously block duplicate confirmations for the exact review and ignore an old completion after it closes. A fresh review can still confirm.
 
 **Verification:** 19 focused UI tests passed, one opt-in skipped, and strict focused Shell TypeScript passed. No actual installation.
+
+## Prompt 1879: Send only the Browser Design Pick draft actually reviewed
+
+**Status:** Verified on main (47e2856f3). Not deployed.
+
+**Prompt:** If the preview changes before the prior button is clicked, refuse to send. The current reviewed draft can still be sent once.
+
+**Verification:** 91 focused Browser tests and TypeScript passed; no real Agent call.
+
+## Prompt 1880: Keep App Settings edits made while saving
+
+**Status:** Verified on main (f218dae74). Not deployed.
+
+**Prompt:** Merge newer local values only back into the same install, version and workspace after an earlier save returns.
+
+**Verification:** 15 focused mock Shell tests and strict TypeScript passed.
+
+## Prompt 1881: Run Library Update all only once per batch
+
+**Status:** Verified on main (bc565bd03). Not deployed.
+
+**Prompt:** Ignore a duplicate click before the disabled state paints, so one batch stops at the first permission review.
+
+**Verification:** 11 rendered Shell tests and strict TypeScript passed; no real updates.
+
+## Prompt 1882: Recover the exact saved private Agent plan after the task changes
+
+**Status:** Verified on main (9d1c0945a). Not deployed.
+
+**Prompt:** When the original action can no longer verify its assignment, use only an explicit existing scoped historical read to recover its saved plan. Do not rerun or share it.
+
+**Verification:** 61 focused Agent tests and TypeScript passed after reproof; no real provider or private-plan read.
