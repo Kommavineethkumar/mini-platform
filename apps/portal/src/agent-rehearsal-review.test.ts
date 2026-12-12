@@ -119,7 +119,7 @@ it("does not record a pilot recommendation from a cancelled confirmation", async
   expect(posts()).toEqual([["recipient", "POST", `/agent-service-rehearsals/${row.id}/pilot-plan-decision`, { planDigest:plan.planDigest, choice:"recommend" }]]);
 });
 
-it("retires a cancelled rehearsal decision before repaint and posts only the latest fresh feedback", async () => {
+it.each(["Cancel decision", "Close"])("retires a rehearsal decision after %s before repaint and posts only the latest fresh feedback", async (dismiss) => {
   const row = { id: "asr_current", service: { id: "svc", name: "Current rehearsal", revision: 2 },
     decision: null, publishedAt: 1, otherWorkspaceName: "Engineering" };
   const publication = { ...row, published: true, portalVerifiedReplay: false, failed: false, incomplete: false,
@@ -143,11 +143,17 @@ it("retires a cancelled rehearsal decision before repaint and posts only the lat
   await typeFeedback("Discard this private note.");
   const oldConfirm = button("Confirm decision");
   await act(async () => {
-    button("Cancel decision").click();
+    button(dismiss).click();
     oldConfirm.click();
     await new Promise<void>(resolve => setTimeout(resolve, 0));
   });
   expect(posts()).toHaveLength(0);
+  expect(fx.receipts.size).toBe(0);
+  if (dismiss === "Close") {
+    await act(async () => { render(null, root); });
+    await show("receiver", "reviewer", "ops", true);
+    await click(/Open Current rehearsal/);
+  }
   await click("Request changes");
   expect(editor()?.value).toBe("");
   await typeFeedback("Earlier words");

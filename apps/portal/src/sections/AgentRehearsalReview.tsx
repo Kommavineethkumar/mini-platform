@@ -501,8 +501,13 @@ export function AgentRehearsalReview({ account, person, workspace, workspaceName
     });
   };
 
+  const closeReview = () => {
+    live.current = false;
+    onClose();
+  };
+
   return <Dialog title="Rehearsal reviews" sub={`${workspaceName} · Decisions do not run models, change Gateway, or deploy a service.`} width={740}
-    onClose={onClose} footer={<Button onClick={onClose}>Close</Button>}>
+    onClose={closeReview} footer={<Button onClick={closeReview}>Close</Button>}>
     {followUp && renderFollowUp ? renderFollowUp(followUp, () => setFollowUp(undefined)) : <>
     <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2)" }}>
       <Button size="sm" disabled={busy} onClick={() => load("sent")}>Sent rehearsals</Button>
