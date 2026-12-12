@@ -46,6 +46,7 @@ type OpenDraft = Draft & { savedId?: string };
 const MAX_OPEN_DRAFTS = 8;
 const MAX_REPLY_DRAFTS = 16;
 type ReplyDrafts = {
+  compositionIn: (container: Element | null) => boolean;
   getReply: (id: string) => string;
   mayEditReply: (id: string) => boolean;
   editReply: (id: string, body: string) => void;
@@ -65,6 +66,8 @@ export function ReviewPanel(p: ReviewPanelProps) {
 
 function ReviewPane(p: ReviewPanelProps) {
   const composing = useRef<EventTarget | null>(null);
+  const compositionIn = (container: Element | null) =>
+    composing.current instanceof Node && !!container?.contains(composing.current);
   const [drafts, setDrafts] = useState<Record<string, OpenDraft>>({});
   const [replies, setReplies] = useState<Map<string, string>>(() => new Map());
   const active = p.active;
@@ -379,7 +382,7 @@ function ReviewPane(p: ReviewPanelProps) {
   return (
     <aside class="side review" aria-label="Review" data-mini-region="review" data-mini-region-label="Review panel"
       onCompositionStart={e => { composing.current = e.target; }}
-      onCompositionEnd={() => { composing.current = null; }}
+      onCompositionEnd={e => { if (composing.current === e.target) composing.current = null; }}
       onFocusOut={e => { if (composing.current === e.target) composing.current = null; }}
       onKeyDown={e => {
         if (e.key !== "Escape" || e.defaultPrevented) return;
@@ -397,7 +400,7 @@ function ReviewPane(p: ReviewPanelProps) {
         {!p.client ? <EmptyPanel size="compact" icon={null} title={p.unavailable} attrs={{ role: "note" }} />
           : active && meta ? <Thread key={key} {...p} onOpen={openRef} onGoto={goToNote} active={active} meta={meta} draft={draft} mayDraft={mayDraft} setDraft={setDraft}
             keep={storage && ready ? saveLocal : undefined} hasSaved={!!saved} submit={submitComment}
-            getReply={getReply} mayEditReply={mayEditReply} editReply={editReply} pendingReply={pendingReply} replyBlock={replyBlock}
+            compositionIn={compositionIn} getReply={getReply} mayEditReply={mayEditReply} editReply={editReply} pendingReply={pendingReply} replyBlock={replyBlock}
             checkReply={checkReply} reply={sendReply} replyMessage={id => replyStatus?.key === replyStatusKey(id) ? replyStatus.message : undefined}
             savedReply={savedReply} keepReply={savedReplyReady ? keepReply : undefined} restoreReply={restoreReply} removeReply={removeReply}
             busy={busy} />
@@ -465,7 +468,7 @@ function Thread(p: ReviewPanelProps & ReplyDrafts & { active: ActiveReview; meta
           <LinkButton size="inline" onClick={() => p.onOpen({ reviewId: view.review.id, revision: latest, page: 1 })}>Open revision {latest}</LinkButton></p>
       )}
       {(p.active.inexact || !p.active.textLayer) && <Fallback page={p.page} text={pageText} reason={p.active.inexact?.reason ?? "no_text"} />}
-      <form class="note-form" onSubmit={(e) => { e.preventDefault(); void add(); }}>
+      <form class="note-form" onSubmit={(e) => { e.preventDefault(); if (!p.compositionIn(e.currentTarget)) void add(); }}>
         <label for="note-body">Comment on {passage ? "the selected passage" : `page ${draft?.ref.page ?? p.page}`}</label>
         {draft && <p class="note-status" role="status">Draft is on revision {draft.ref.revision}, page {draft.ref.page}.{away ? " Return there before sending." : ""}</p>}
         {away && <LinkButton size="inline" disabled={p.busy} onClick={() => p.onOpen(draft.ref)}>Return to draft page</LinkButton>}
@@ -476,7 +479,7 @@ function Thread(p: ReviewPanelProps & ReplyDrafts & { active: ActiveReview; meta
           onInput={(e) => edit((e.currentTarget as HTMLTextAreaElement).value)} />
         <button type="submit" class="open-primary" disabled={p.busy || away || !draft?.body.trim()}>Add comment</button>
         {p.keep && <LinkButton size="inline" disabled={p.busy || p.hasSaved || !draft?.body.trim()}
-          onClick={() => { if (currentDraft.current?.body.trim()) void p.keep?.(currentDraft.current); }}>Keep draft on device</LinkButton>}
+          onClick={e => { if (e.currentTarget instanceof Element && !p.compositionIn(e.currentTarget.closest("form")) && currentDraft.current?.body.trim()) void p.keep?.(currentDraft.current); }}>Keep draft on device</LinkButton>}
       </form>
       <h3 class="notes-h">On this revision ({mine.length})</h3>
       <NoteList notes={mine} {...p} />
@@ -501,7 +504,7 @@ function NoteList(p: ReviewPanelProps & ReplyDrafts & { notes: Note[]; busy: boo
             {n.replies.map((r) => <p key={r.id} class="note-reply"><b>{r.author.name}:</b> {r.body} <span class="cites">{r.cites.text}</span></p>)}
             <form onSubmit={(e) => {
               e.preventDefault();
-              if (p.busy || !p.mayEditReply(n.id)) return;
+              if (p.busy || !p.mayEditReply(n.id) || p.compositionIn(e.currentTarget)) return;
               const field = e.currentTarget.elements.namedItem("reply");
               if (field instanceof HTMLInputElement && field.value.trim()) p.reply(n, field.value);
             }}>
@@ -518,7 +521,7 @@ function NoteList(p: ReviewPanelProps & ReplyDrafts & { notes: Note[]; busy: boo
                 onClick={() => p.restoreReply(n)}>Restore saved reply</button>
               <button type="button" class="link" disabled={p.busy} onClick={() => p.removeReply(n)}>Remove saved reply</button>
             </div> : p.keepReply && p.getReply(n.id).trim() && <button type="button" class="link" disabled={p.busy || !p.mayEditReply(n.id)}
-              onClick={() => p.keepReply?.(n)}>Keep reply draft</button>)}
+              onClick={e => { if (!p.compositionIn(e.currentTarget.closest("li"))) p.keepReply?.(n); }}>Keep reply draft</button>)}
             {message && <p class="note-status" role="status">{message}</p>}
           </li>
         );
