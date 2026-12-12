@@ -69,8 +69,15 @@ export function useDiagram(host: DiagramHost): DiagramFeature {
   const [open, paintOpen] = useState<Open | null>(null);
   const liveOpen = useRef<Open | null>(null);
   const setOpen = useCallback((next: Open | null) => { liveOpen.current = next; paintOpen(next); }, []);
-  const [ask, setAsk] = useState("");
-  const [want, setWant] = useState<Want>("auto");
+  const [ask, paintAsk] = useState("");
+  const askNow = useRef("");
+  const setAsk = useCallback((next: string) => { askNow.current = next; paintAsk(next); }, []);
+  const [want, paintWant] = useState<Want>("auto");
+  const wantNow = useRef<Want>("auto");
+  const setWant = (next: Want) => { wantNow.current = next; paintWant(next); };
+  const composing = useRef(false);
+  const [unfinished, setUnfinished] = useState(false);
+  const composition = useCallback((next: boolean) => { composing.current = next; setUnfinished(next); }, []);
   const [state, paintState] = useState<Ask | null>(null);
   const liveState = useRef<Ask | null>(null);
   const setState = useCallback((next: Ask | null) => { liveState.current = next; paintState(next); }, []);
@@ -99,7 +106,8 @@ export function useDiagram(host: DiagramHost): DiagramFeature {
       const h = live.current;
       return h.on && h.ready && !h.readOnly && h.boardIdentity() === at.board;
     };
-    if (!allowed() || liveOpen.current !== at || liveState.current?.step === "asking" || liveState.current?.step === "ready") return;
+    if (!allowed() || liveOpen.current !== at || composing.current || (at.mode !== "children" && !text.trim()) ||
+        liveState.current?.step === "asking" || liveState.current?.step === "ready") return;
     drop();
     const mine = run.current, abort = new AbortController();
     request.current = abort;
@@ -132,6 +140,7 @@ export function useDiagram(host: DiagramHost): DiagramFeature {
     drop();
     setState(null);
     setAsk("");
+    composition(false);
     if (mode === "new") { setOpen({ board, mode, base: null, mind: null, node: null, subject: "", path: null, under: null }); return; }
     const world = h.layout();
     const target = mode === "refine" ? mindTarget(world.doc, h.selection) : null, mind = target ? mindBase(world.doc, target.root) : null;
@@ -143,7 +152,7 @@ export function useDiagram(host: DiagramHost): DiagramFeature {
     const at: Open = { board, mode, base, mind: null, node: mode === "children" ? mindNodeOf(world.doc, h.selection) : null, subject: mode === "children" ? (label ? `“${label}”` : "this shape") : count(base.graph.nodes.length), path: mode === "refine" ? "flowchart" : null, under: null };
     setOpen(at);
     if (mode === "children") start(at, "", "mindmap");
-  }, [start, drop, setOpen, setState]);
+  }, [start, drop, setOpen, setState, setAsk, composition]);
 
   /** The graph a refine's answer asks for, or null when the answer is not one. */
   const wanted = (at: Open, read: Diagram): Graph | null =>
@@ -219,7 +228,8 @@ export function useDiagram(host: DiagramHost): DiagramFeature {
   };
   const overlay = open && !gone
     ? <DiagramPanel paused={reopening || changed} pausedReason={changed ? "This diagram belongs to another board. Return to it to continue." : undefined} mode={open.mode} subject={open.subject} path={open.path} under={open.under} ask={ask} want={want} state={state} written={written} change={change} full={full}
-        onAsk={setAsk} onWant={setWant} onSend={() => { if (currentPanel()) start(open, ask, want); }}
+        unfinished={unfinished} onComposition={composition} onAsk={setAsk} onWant={setWant}
+        onSend={() => { if (currentPanel()) start(open, askNow.current, wantNow.current); }}
         onCancel={() => { if (open.mode === "children") { if (currentPanel()) close(); } else clearPreview(); }}
         onDone={done} onBack={clearPreview} onClose={() => { if (liveOpen.current === open) close(); }} />
     : null;

@@ -259,6 +259,36 @@ describe("describing a diagram", () => {
     }
   });
 
+  it("keeps unfinished diagram instructions private and sends the latest completed prompt", async () => {
+    call.mockReturnValue(answer(FLOW));
+    await mount();
+    await click(need(wand(), "the diagram button"));
+    const input = field("Describe the diagram");
+    await typeInto(input, "Older diagram request");
+    const generate = button("Generate", need(panel(), "the dialog"));
+    await act(() => {
+      input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+      input.value = "Unfinished private prompt";
+      input.dispatchEvent(new InputEvent("input", { bubbles: true, isComposing: true }));
+      generate.click();
+    });
+    await tick(40);
+    expect(call).not.toHaveBeenCalled();
+    await act(() => {
+      input.value = "Completed diagram request";
+      input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+    });
+    const deliberate = button("Generate", need(panel(), "the dialog"));
+    await act(() => {
+      input.value = "Latest completed diagram request";
+      input.dispatchEvent(new InputEvent("input", { bubbles: true }));
+      deliberate.click();
+    });
+    expect(call).toHaveBeenCalledTimes(1);
+    expect(prompts()).toEqual([expect.stringContaining(JSON.stringify("Latest completed diagram request"))]);
+    expect(await shapes()).toHaveLength(0);
+  });
+
   it("Back retires the generated preview's Insert button before repaint", async () => {
     call.mockReturnValueOnce(answer(FLOW));
     await mount();
