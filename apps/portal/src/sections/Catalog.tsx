@@ -369,7 +369,11 @@ function ScopedTemplateEditor({ target, targetName, existing: incoming, catalog,
   const draftVersion = useRef(0);
   const reviewedDraft = draftVersion.current;
   const setItems = (next: TemplateItem[]) => { activeItems.current = next; draftVersion.current++; paintItems(next); };
-  const [add, setAdd] = useState("");
+  const [add, paintAdd] = useState("");
+  const chosenApp = useRef(add);
+  const chooseApp = (id: string) => { chosenApp.current = id; paintAdd(id); };
+  const currentCatalog = useRef(catalog);
+  currentCatalog.current = catalog;
   const { busy, mutate, editingLocked } = useCatalogMutation(account, onSaved);
   const journal = () => templateCreationJournal(mini.kv, { account, actor, org, hostWorkspace, target });
   const supportsSavedCheck = !!(account && actor && hostWorkspace);
@@ -416,7 +420,7 @@ function ScopedTemplateEditor({ target, targetName, existing: incoming, catalog,
     setReviewed(incoming);
     setCleanItems(incoming?.items ?? []);
     setItems(incoming?.items ?? []);
-    setAdd("");
+    chooseApp("");
   }, [incoming, changed, conflict, dirty, busy, creationBlocks]);
   const exact = (apply: () => Promise<unknown>) => () => {
     if (latestChanged.current) throw new Error("This template changed. Review the current Portal template first.");
@@ -523,8 +527,12 @@ function ScopedTemplateEditor({ target, targetName, existing: incoming, catalog,
         </Section>
       )}
       <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-end", flexWrap: "wrap" }}>
-        <Select label="Add an app" width={260} value={add} disabled={busy || creationBlocks || !addable.length} options={[{ value: "", label: addable.length ? "Choose an app" : catalog.length ? "All approved apps are in" : "No approved apps yet" }, ...addable.map((c) => ({ value: c.id, label: c.name }))]} onChange={(value) => { if (!editLocked()) setAdd(value); }} />
-        <Button disabled={busy || creationBlocks || !add} onClick={() => { if (editLocked()) return; setItems([...activeItems.current, { packageId: add, required: false }]); setAdd(""); }}>Add</Button>
+        <Select label="Add an app" width={260} value={add} disabled={busy || creationBlocks || !addable.length} options={[{ value: "", label: addable.length ? "Choose an app" : catalog.length ? "All approved apps are in" : "No approved apps yet" }, ...addable.map((c) => ({ value: c.id, label: c.name }))]} onChange={(value) => { if (!editLocked()) chooseApp(value); }} />
+        <Button disabled={busy || creationBlocks || !add} onClick={() => {
+          const id = chosenApp.current;
+          if (editLocked() || !id || !currentCatalog.current.some(app => app.id === id) || activeItems.current.some(item => item.packageId === id)) return;
+          setItems([...activeItems.current, { packageId: id, required: false }]); chooseApp("");
+        }}>Add</Button>
         <span style={{ flex: 1 }} />
         {existing && <Button kind="danger" disabled={busy || creationBlocks || needsReview || revision === undefined} onClick={() => {
           if (creationBlocks || needsReview || revision === undefined) return;
