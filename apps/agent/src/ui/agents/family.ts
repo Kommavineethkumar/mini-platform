@@ -1,0 +1,201 @@
+// A run's family: every sub-agent it started (a sub-task, the children of a parallel step, a background helper, work
+// handed to a bot) and what those started in turn, as one tree a person can read at a glance. Pure: worked out from
+// the runs this view already holds, with each piece's state proved the way bots/startedWork.ts proves it.
+import { BUILTIN_ROLES } from "../../core/roles";
+import type { ConversationSummary, Run, RunStatus, Step, Usage } from "../../core/types";
+import type { UiState } from "../uiState";
+import { pieceState, starterLive, type StartedKind, type StartedState } from "../bots/startedWork";
+
+/** How deep the tree is read. The engine stops at two levels of children; one more is room to spare. */
+export const FAMILY_MAX_DEPTH = 3;
+
+export interface AgentNode {
+  /** Stable within the root run: the step, child or job it is read from. */
+  id: string;
+  kind: StartedKind;
+  /** Who is doing it: a bot's name, a role's label, or "Sub-agent". */
+  name: string;
+  /** The task as it was given. */
+  task: string;
+  /** The role id it was given ("explore", a file role's id, "bot:<id>"), when the record says. */
+  role?: string;
+  /** The bot doing it, when it is one. */
+  botId?: string;
+  model?: string;
+  state: StartedState;
+  startedAt: number;
+  endedAt?: number;
+  /** The run to open for it. */
+  runId?: string;
+  /** One line of where it stands: its last action while going, its report or error once it ended. */
+  preview?: string;
+  /** Input and output tokens together, when known. */
+  tokens?: number;
+  /** Tool steps taken, when its run is loaded. */
+  steps?: number;
+  /** 1 for a child of the root run. */
+  depth: number;
+  children: AgentNode[];
+}
+
+export type FamilyView = Pick<UiState, "sessions" | "runs"> & { convs?: readonly Pick<ConversationSummary, "id" | "title" | "bot">[] };
+
+const FROM_RUN: Record<Exclude<RunStatus, "running" | "waiting">, StartedState> = { done: "done", error: "failed", stopped: "stopped", interrupted: "interrupted" };
+const open = (status: string | undefined): status is "running" | "waiting" => status === "running" || status === "waiting";
+const BOT_ROLE = "bot:";
+const total = (t: Usage | undefined): number | undefined => (t && t.inputTokens + t.outputTokens > 0 ? t.inputTokens + t.outputTokens : undefined);
+const oneLine = (text: string | undefined): string | undefined => {
+  const line = text?.replace(/\s+/g, " ").trim();
+  return line ? line : undefined;
+};
+
+/** A role id as a person reads it: a built-in role's label, a file role's own name, never a raw "bot:<id>". */
+export function roleName(role: string | undefined): string | undefined {
+  const id = role?.trim();
+  if (!id || id.startsWith(BOT_ROLE)) return undefined;
+  const builtin = (BUILTIN_ROLES as Record<string, { label: string } | undefined>)[id];
+  return builtin?.label ?? id;
+}
+
+/** The bot a step or role names, when there is one: the step's own record first, then a "bot:<id>" role. */
+export function botOfRole(role: string | undefined, botId?: string): string | undefined {
+  return botId ?? (role?.startsWith(BOT_ROLE) ? role.slice(BOT_ROLE.length) : undefined);
+}
+
+function reportOf(run: Run | undefined): string | undefined {
+  if (!run) return undefined;
+  for (let i = run.segments.length - 1; i >= 0; i--) {
+    const seg = run.segments[i];
+    if (seg?.type === "text" && seg.text.trim()) return seg.text;
+  }
+  return undefined;
+}
+
+function lastAction(run: Run | undefined): string | undefined {
+  const step = run?.steps.filter((x) => x.kind === "tool").at(-1);
+  return step ? (step.summary ? `${step.title}: ${step.summary}` : step.title) : undefined;
+}
+
+function previewOf(state: StartedState, o: { live?: string | undefined; report?: string | undefined; error?: string | undefined; own?: Run | undefined }): string | undefined {
+  if (state === "failed") return oneLine(o.error ?? o.own?.error ?? o.report);
+  if (open(state)) return oneLine(o.live ?? lastAction(o.own));
+  return oneLine(o.report ?? reportOf(o.own));
+}
+
+function nodesOf(view: FamilyView, run: Run, live: boolean, depth: number, seen: Set<string>): AgentNode[] {
+  if (depth > FAMILY_MAX_DEPTH || seen.has(run.id)) return [];
+  seen.add(run.id);
+  const botTitle = (id: string | undefined) => (id ? view.convs?.find((x) => x.bot && x.id === id)?.title.trim() || undefined : undefined);
+  const below = (runId: string | undefined, state: StartedState): AgentNode[] => {
+    const own = runId ? view.runs[runId] : undefined;
+    return own ? nodesOf(view, own, open(state), depth + 1, seen) : [];
+  };
+  const stepCount = (own: Run | undefined) => (own ? own.steps.filter((x) => x.kind === "tool").length : undefined);
+  const out: AgentNode[] = [];
+  for (const step of run.steps) {
+    if (step.children?.length) {
+      for (const child of step.children) {
+        const own = view.runs[child.subRunId];
+        const state: StartedState = !open(child.status) ? FROM_RUN[child.status] : own && !open(own.status) ? FROM_RUN[own.status] : live && open(step.status) ? child.status : "lost";
+        const botId = botOfRole(child.role);
+        out.push({
+          id: child.id, kind: "sub-task", name: botTitle(botId) ?? roleName(child.role) ?? "Sub-agent", task: child.task,
+          ...(child.role ? { role: child.role } : {}), ...(botId ? { botId } : {}), ...(child.model ?? own?.model ? { model: child.model ?? own?.model } : {}),
+          state, startedAt: child.startedAt, ...(child.endedAt ?? own?.endedAt ? { endedAt: child.endedAt ?? own?.endedAt } : {}), runId: child.subRunId,
+          preview: previewOf(state, { live: child.lastAction, report: child.summary, error: child.summary, own }),
+          tokens: total(child.tokens ?? own?.tokens), steps: stepCount(own), depth, children: below(child.subRunId, state),
+        });
+      }
+    } else if (step.subRunId) {
+      const own = view.runs[step.subRunId];
+      const state = pieceState(live, step.status, own?.status);
+      const botId = botOfRole(step.subRole, step.subBotId);
+      out.push({
+        id: step.id, kind: step.virtual === "handoff" ? "hand-off" : "sub-task",
+        name: step.subBotTitle?.trim() || botTitle(botId) || roleName(step.subRole) || "Sub-agent", task: own?.title?.trim() || step.title,
+        ...(step.subRole ? { role: step.subRole } : {}), ...(botId ? { botId } : {}), ...(own?.model ? { model: own.model } : {}),
+        state, startedAt: own?.startedAt ?? step.startedAt, ...(own?.endedAt ?? step.endedAt ? { endedAt: own?.endedAt ?? step.endedAt } : {}), runId: step.subRunId,
+        preview: previewOf(state, { live: step.summary, report: reportText(step), error: step.error, own }),
+        tokens: total(own?.tokens ?? step.tokens), steps: stepCount(own), depth, children: below(step.subRunId, state),
+      });
+    }
+  }
+  for (const job of run.childJobs ?? []) {
+    const own = job.runId ? view.runs[job.runId] : undefined;
+    const state: StartedState = job.state === "running" ? (live ? "running" : "lost") : job.state === "error" ? "failed" : job.state;
+    out.push({
+      id: job.id, kind: "helper", name: "Background helper", task: own?.title?.trim() || own?.prompt?.trim() || "Background helper",
+      ...(own?.model ? { model: own.model } : {}), state, startedAt: job.startedAt, ...(job.endedAt ? { endedAt: job.endedAt } : {}), ...(job.runId ? { runId: job.runId } : {}),
+      preview: previewOf(state, { own }), tokens: total(own?.tokens), steps: stepCount(own), depth, children: below(job.runId, state),
+    });
+  }
+  return out;
+}
+
+function reportText(step: Step): string | undefined {
+  const out = step.output;
+  if (out && typeof out === "object" && "report" in out && typeof (out as { report: unknown }).report === "string") return (out as { report: string }).report;
+  return undefined;
+}
+
+/**
+ * Every sub-agent under this run, as a tree in the order they were started. A piece is called going only while the run
+ * above it is being driven (the engine never corrects a child's record when its process dies).
+ */
+export function runFamily(view: FamilyView, run: Run | undefined, now: number): AgentNode[] {
+  if (!run) return [];
+  return nodesOf(view, run, starterLive(view, run, now), 1, new Set());
+}
+
+/** The tree as rows, parents before their children. */
+export function flatFamily(nodes: readonly AgentNode[]): AgentNode[] {
+  return nodes.flatMap((n) => [n, ...flatFamily(n.children)]);
+}
+
+/** The runs of the family this view has not loaded yet, so their steps and what they started can be read. */
+export function familyUnloaded(view: Pick<FamilyView, "runs">, nodes: readonly AgentNode[]): string[] {
+  return flatFamily(nodes).flatMap((n) => (n.runId && !view.runs[n.runId] ? [n.runId] : []));
+}
+
+export const agentGoing = (node: Pick<AgentNode, "state">): boolean => open(node.state);
+
+export interface FamilyCounts { total: number; going: number; done: number; failed: number; other: number }
+
+export function familyCounts(nodes: readonly AgentNode[]): FamilyCounts {
+  const all = flatFamily(nodes);
+  const going = all.filter(agentGoing).length;
+  const done = all.filter((n) => n.state === "done").length;
+  const failed = all.filter((n) => n.state === "failed" || n.state === "lost").length;
+  return { total: all.length, going, done, failed, other: all.length - going - done - failed };
+}
+
+/** The family in a line: "2 working · 3 done · 1 failed". Empty when there is no one. */
+export function familyLine(counts: FamilyCounts): string {
+  const parts: string[] = [];
+  if (counts.going) parts.push(`${counts.going} working`);
+  if (counts.done) parts.push(`${counts.done} done`);
+  if (counts.failed) parts.push(`${counts.failed} failed`);
+  if (counts.other) parts.push(`${counts.other} stopped`);
+  return parts.join(" · ");
+}
+
+/** A piece's state in a word, for a row's trailing label. */
+export const AGENT_STATE_WORD: Record<StartedState, string> = { running: "Working", waiting: "Queued", done: "Done", failed: "Failed", stopped: "Stopped", interrupted: "Interrupted", lost: "Lost" };
+
+/** Going pieces first (a parent counts as going while anything under it is), then the order they were started in. */
+export function sortFamily(nodes: readonly AgentNode[]): AgentNode[] {
+  const active = (n: AgentNode): boolean => agentGoing(n) || n.children.some(active);
+  return nodes
+    .map((n, i) => ({ n: { ...n, children: sortFamily(n.children) }, i, a: active(n) }))
+    .sort((x, y) => Number(y.a) - Number(x.a) || x.i - y.i)
+    .map((x) => x.n);
+}
+
+/** Elapsed time, compact: "42s", "3m 07s", "1h 05m". */
+export function elapsedWords(ms: number): string {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m ${String(s % 60).padStart(2, "0")}s`;
+  return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`;
+}

@@ -4,6 +4,8 @@ import { PALETTE_SKILL, PALETTE_SKILLS, skillNameOf, skillsForPalette } from "./
 import { mini } from "@mini/sdk";
 import "./ui/agent.css";
 import "./ui/look.css";
+import "./ui/agents/agents.css";
+import "./ui/panel.css";
 import { render } from "preact";
 import { Chat } from "./ui/Chat";
 import { hasLaunch, parseLaunch } from "./core/launch";
