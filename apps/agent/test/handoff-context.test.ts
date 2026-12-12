@@ -9,6 +9,7 @@ it("keeps intentional summaries and passes on only a directly quoted message whe
   const original = { task: "Plan pickup", contextSummary: "Use the west gate" };
   expect(handoffPayload("Send the delivery details to Logistics", original.task, original.contextSummary, () => [])).toEqual(original);
   expect(handoffPayload("Ask Logistics about pickup. Only give me the ETA.", original.task, original.contextSummary, () => [])).toEqual(original);
+  expect(handoffPayload("Only provide me the ETA.", original.task, original.contextSummary, () => [])).toEqual(original);
   expect(handoffPayload("Send only BOX-42.", original.task, original.contextSummary, () => []))
     .toEqual({ task: "BOX-42", contextSummary: "" });
   expect(handoffPayload('Share only "Please confirm pickup."', original.task, original.contextSummary, () => []))
@@ -16,9 +17,22 @@ it("keeps intentional summaries and passes on only a directly quoted message whe
 });
 
 it.each([
+  "Only provide the bot SHIP-22.",
+  "Only share with them SHIP-22.",
+  "Only tell the assistant SHIP-22.",
+])("respects the exact reference in %s", prompt => {
+  expect(handoffPayload(prompt, "Review SHIP-22 for Nora", "Private note", () => []))
+    .toEqual({ task: "SHIP-22", contextSummary: "" });
+});
+
+it.each([
   "Send only the order ID and a request for its status to the bot.",
   "Pass along just the order ID and a request for its status.",
   "Only pass along the order ID and the request for its status.",
+  "Only provide the order ID and a request for its status.",
+  "Only tell the bot the order ID and a request for its status.",
+  "Only share with them the order ID and a request for its status.",
+  "Only give it the order ID and a request for its status.",
   "Send the bot only the order ID and a request for its status.",
   "Share with the bot only the order ID and a request for its status.",
   "Forward to them just the order ID and a request for its status.",
