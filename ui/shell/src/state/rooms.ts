@@ -653,6 +653,8 @@ export const kinRelLabel = (r: Pick<KinRelative, "rel" | "dir" | "depth" | "viaN
 /** How far a pulled thread reaches: steps back towards where it started, and relatives in all. */
 export const KIN_THREAD_DEPTH = 8;
 export const KIN_THREAD_MAX = 24;
+/** How many relatives "Show all" lists at most (`KinGraph.threadAll`); a thread longer still says how many more it leaves out. */
+export const KIN_THREAD_ALL_MAX = 200;
 
 export interface KinGraph {
   /** The relatives of one entry: where it came from first (newest link first), then what came from it (newest first). */
@@ -675,6 +677,12 @@ export interface KinGraph {
    * 0 for a private row.
    */
   threadMore(key: string): number;
+  /**
+   * The whole thread one entry sits on, as "Show all" lists it: walked by the same rules as `thread` (a private row ends the
+   * walk and is never walked through, siblings are not on it, each relative once) but with no cap on steps or children per
+   * step, and at most `max` relatives (`KIN_THREAD_ALL_MAX`). Empty for a private row.
+   */
+  threadAll(key: string, max?: number): KinRelative[];
 }
 
 /**
@@ -775,7 +783,33 @@ export function kinGraph(entries: readonly SbEntry[], rooms: readonly Room[]): K
     ofCount: (key) => (privateKey(key) ? 0 : (up.get(key) ?? []).length + childrenOf(key, Infinity).length),
     thread,
     threadMore: (key) => (privateKey(key) ? 0 : Math.max(0, walk(key, Infinity, Infinity).length - thread(key).length)),
+    threadAll: (key, max = KIN_THREAD_ALL_MAX) => walk(key, Infinity, Infinity).slice(0, Math.max(0, max)),
   };
+}
+
+/** What a pulled thread lists (`list`), how many on it that leaves out (`more`), and whether there is a rest to show at all. */
+export interface KinListed {
+  list: KinRelative[];
+  more: number;
+  /** "Show all" lists the whole thread now (and only when there is more than `thread` lists). */
+  all: boolean;
+  /** The capped thread (`thread`) leaves some out, so "Show all" (or "Show fewer") is offered. */
+  longer: boolean;
+  /** How many are on the whole thread: what "Show all N" names. */
+  whole: number;
+}
+/**
+ * The thread a row's kin lists: `thread(key)` with what it leaves out (`threadMore`), or, after "Show all" (`all`), the whole
+ * thread (`threadAll`) with what even that leaves out past `KIN_THREAD_ALL_MAX`. Everything that acts on a pulled thread (the
+ * list, the head, what is announced, the rows lit, Stack N tabs) goes by this one list.
+ */
+export function kinThreadListed(graph: KinGraph, key: string, all = false, max = KIN_THREAD_ALL_MAX): KinListed {
+  const capped = graph.thread(key);
+  const cappedMore = graph.threadMore(key);
+  const whole = capped.length + cappedMore;
+  if (!all || cappedMore === 0) return { list: capped, more: cappedMore, all: false, longer: cappedMore > 0, whole };
+  const list = graph.threadAll(key, max);
+  return { list, more: Math.max(0, whole - list.length), all: true, longer: true, whole };
 }
 
 /** The relatives of one entry (spec 3.8 `kinOf`). */

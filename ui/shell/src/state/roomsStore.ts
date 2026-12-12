@@ -10,8 +10,8 @@ import { announce } from "./announce";
 import { MIN_PANE, applyWidths, columns, dockOf, resizePair, weights, type Mode, type ShellLayout } from "./layout";
 import {
   MAX_ROOMS, addMember, addRoom, arrangementSig, creditArrangement, deleteRoom, dismissSuggestion, emptyRooms, isRoomOnScreen, moveRoom, newRoomId, noteArrangement, orderedRooms, placeExactly,
-  kinEntries, kinGraph, kinAnnouncement, panesShowing, parseRooms, putRoom, removeMember, renameRoom, restoreRoom, roomFromArrangement, roomLayout, serializeRooms, shouldSuggest, suggestionText, syncRoom, unpinRoom, viewAt, visitRoom,
-  snapWeight, zoomRoom, type PaneKey, type Room, type RoomOrigin, type RoomsState,
+  kinEntries, kinGraph, kinAnnouncement, kinThreadListed, panesShowing, parseRooms, putRoom, removeMember, renameRoom, restoreRoom, roomFromArrangement, roomLayout, serializeRooms, shouldSuggest, suggestionText, syncRoom, unpinRoom, viewAt, visitRoom,
+  snapWeight, zoomRoom, type KinRelative, type PaneKey, type Room, type RoomOrigin, type RoomsState,
 } from "./rooms";
 import { bundleEnv, suggestName } from "./savedLayouts";
 import { labKin } from "./labs";
@@ -410,26 +410,50 @@ export function stepRoom(dir: 1 | -1): boolean {
 
 /** The row (`keyOf`) whose kin is shown, or null. Looking changes nothing. */
 export const kinShown = signal<string | null>(null);
+/**
+ * The row whose pulled thread lists all of it ("Show all"), or null when it lists the capped thread. Only in memory: it
+ * counts while that row's kin is shown and is let go when another row's kin is shown or kin is hidden. Nothing is stored.
+ */
+export const kinAllFor = signal<string | null>(null);
+/** Whether the thread pulled under `key` lists all of it ("Show all" pressed). */
+export const kinShowsAll = (key: string | null): boolean => key !== null && kinAllFor.value === key && kinShown.value === key;
 /** Show the thread a row sits on (its kin), or put everything back when it is already shown. Does nothing with the Kin lab off. */
 export function toggleKin(key: string): boolean {
   if (!labKin.peek()) return false;
   if (kinShown.peek() === key) { hideKin(); return false; }
   const graph = kinGraph(roomEntries.peek(), roomsState.peek().rooms);
-  const list = graph.thread(key);
+  const { list, more } = kinThreadListed(graph, key);
   if (!list.length) { announce("No related tabs"); return false; }
-  kinShown.value = key;
-  // Relatives on screen get a ring on their cell in the big miniature: say how many.
+  batch(() => { kinAllFor.value = null; kinShown.value = key; });
+  announceKin(list, more);
+  return true;
+}
+/** Says what a pulled thread lists, and how many of its relatives are on screen (they get a ring in the big miniature). */
+function announceKin(list: readonly KinRelative[], more: number) {
   const shown = panesShowing(layout.peek(), roomEntries.peek(), new Set(list.filter((r) => r.entry && !r.private).map((r) => r.key)), maxPanes.peek() as Mode).size;
-  announce(`${kinAnnouncement(list, graph.threadMore(key))}${shown ? `. ${shown} on screen` : ""}`);
+  announce(`${kinAnnouncement(list, more)}${shown ? `. ${shown} on screen` : ""}`);
+}
+/**
+ * "Show all N" (`all`) under a pulled thread lists the whole of it, up to `KIN_THREAD_ALL_MAX`; "Show fewer" lists the capped
+ * thread again. Says what is listed now, as showing the thread does. Does nothing when no thread is shown or it lists everything.
+ */
+export function setKinAll(all: boolean): boolean {
+  const key = kinShown.peek();
+  if (!labKin.peek() || key === null) return false;
+  if ((kinAllFor.peek() === key) === all) return false;
+  const listed = kinThreadListed(kinGraph(roomEntries.peek(), roomsState.peek().rooms), key, all);
+  if (!listed.longer) return false;
+  kinAllFor.value = all ? key : null;
+  announceKin(listed.list, listed.more);
   return true;
 }
 export function hideKin() {
   if (kinShown.peek() === null) return;
-  kinShown.value = null;
+  batch(() => { kinShown.value = null; kinAllFor.value = null; });
   announce("Showing all tabs");
 }
 // Turning the lab off puts everything back.
-effect(() => { if (!labKin.value) kinShown.value = null; });
+effect(() => { if (!labKin.value) batch(() => { kinShown.value = null; kinAllFor.value = null; }); });
 
 // ---------------------------------------------------------------- All tabs (flow TAB-18)
 
@@ -448,5 +472,5 @@ export function __resetRoomsForTests(ws = activeWorkspaceId.peek()) {
   clearTimeout(writeTimer); writeTimer = undefined;
   clearTimeout(autoTimer); autoTimer = undefined;
   applying = false; lastSig = ""; lastSigAt = 0; loadedWs = ws;
-  batch(() => { roomsState.value = read(ws); currentRoomId.value = readCurrent(ws); suggestion.value = null; roomResizing.value = false; kinShown.value = null; roomsFlat.value = false; });
+  batch(() => { roomsState.value = read(ws); currentRoomId.value = readCurrent(ws); suggestion.value = null; roomResizing.value = false; kinShown.value = null; kinAllFor.value = null; roomsFlat.value = false; });
 }

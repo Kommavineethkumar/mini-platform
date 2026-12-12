@@ -12,10 +12,10 @@ import { pageTitle } from "../../state/pages";
 import { labKin, labLanes } from "../../state/labs";
 import { lanesPeek, paneLanesMode, setPaneLanes, showsLanes, toggleLanes, togglePeek } from "../../state/lanesStore";
 import { paneLaneName, paneLanes, zipLanes } from "../../state/paneLanes";
-import { closedName, hallway, kinGraph, kinLabel, kinMarkLabel, kinRelLabel, paneKeyOf, panesShowing, roomFromArrangement, roomRows, LIST_ROWS, type KinGraph, type KinRelative, type PaneKey, type Room } from "../../state/rooms";
+import { closedName, hallway, kinGraph, kinLabel, kinMarkLabel, kinRelLabel, kinThreadListed, paneKeyOf, panesShowing, roomFromArrangement, roomRows, LIST_ROWS, type KinGraph, type KinRelative, type PaneKey, type Room } from "../../state/rooms";
 import {
   acceptSuggestion, armRooms, currentRoom, deleteRoomWithUndo, dismissRoomSuggestion, enterRoom, hideKin, kinShown, leaveRoom, moveEntryToHallway, moveEntryToRoom, placeRoom, renameRoomTo,
-  placeRooms, roomEntries, roomFromStack, rooms, roomsFlat, saveAsRoom, setRoomsFlat, suggestion, toggleKin, unplaceRoom,
+  placeRooms, roomEntries, roomFromStack, rooms, roomsFlat, saveAsRoom, setKinAll, setRoomsFlat, kinShowsAll, suggestion, toggleKin, unplaceRoom,
 } from "../../state/roomsStore";
 import { allTabs, staysWords, todayStrips, type StaySpan } from "../../state/roomsToday";
 import { placeInView } from "../../state/drift";
@@ -90,9 +90,12 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   const kinOn = labKin.value;
   const graph: KinGraph | null = kinOn ? kinGraph(live, list) : null;
   const shownKey = graph && kinShown.value && live.some((e) => keyOf(e) === kinShown.value) ? kinShown.value : null;
-  const thread = shownKey && graph ? graph.thread(shownKey) : [];
-  // What the listed thread leaves out (more than 12 opened from one tab, more steps, more than 24 in all): said, not listed.
-  const threadMore = shownKey && graph ? graph.threadMore(shownKey) : 0;
+  // What the listed thread leaves out (more than 12 opened from one tab, more steps, more than 24 in all): said, not listed,
+  // until "Show all" lists the whole of it (up to KIN_THREAD_ALL_MAX).
+  const listed = shownKey && graph ? kinThreadListed(graph, shownKey, kinShowsAll(shownKey)) : null;
+  const thread = listed?.list ?? [];
+  const threadMore = listed?.more ?? 0;
+  const threadAll = listed?.all ?? false;
   const kinBy = new Map(thread.map((r) => [r.key, r] as const));
   // Spec 3.8: a relative on screen in a pane gets a ring on its cell in the big miniature.
   const ring = shownKey ? panesShowing(l, live, new Set(thread.filter((r) => r.entry && !r.private).map((r) => r.key)), maxCols) : undefined;
@@ -116,7 +119,7 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
       <Fragment key={k}>
         <EntryRow node={{ entry: e, children: [] }} onMenu={menuFor} snooze pane={pane} sibs={sibs} meta={meta}
           metaLabel={rel ? kinRelLabel(rel) : mark || undefined} dim={!!shownKey && shownKey !== k && !rel} />
-        {shownKey === k && <KinThread entry={e} list={thread} more={threadMore} here={cur} />}
+        {shownKey === k && <KinThread entry={e} list={thread} more={threadMore} all={threadAll} here={cur} />}
       </Fragment>
     );
   };
@@ -339,7 +342,7 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
         // Drawn after the lists above: when the row whose kin is shown is not among them (it moved to another room), the
         // thread still shows, here.
         const e = live.find((x) => keyOf(x) === shownKey);
-        return e && !drawn.has(shownKey) && !(hallOpen && hall.loose.some((x) => keyOf(x) === shownKey)) ? <KinThread entry={e} list={thread} more={threadMore} here={cur} /> : null;
+        return e && !drawn.has(shownKey) && !(hallOpen && hall.loose.some((x) => keyOf(x) === shownKey)) ? <KinThread entry={e} list={thread} more={threadMore} all={threadAll} here={cur} /> : null;
       })()}
 
       <section class="rm-hall" aria-label="Hallway">
@@ -464,8 +467,11 @@ const KIN_INDENT_MAX = 4;
  * A press whose button goes leaves the keyboard on its relative (or the first relative, after a stack). When the thread
  * is longer than what is listed (`more`, `KinGraph.threadMore`), the head and the list say "12 of 15 related" and a line
  * under the list says how many are left out; that line is not an item, and every action still reaches only listed rows.
+ * Beside it, "Show all 15" (`setKinAll`) lists the whole thread (`all`, `KinGraph.threadAll`, up to KIN_THREAD_ALL_MAX, the
+ * line saying what even that leaves out) and becomes "Show fewer", which lists the capped thread again. It is reached by Tab,
+ * not by the arrow keys, and keeps the keyboard across the press: it is the same button.
  */
-export function KinThread({ entry, list, more, here }: { entry: SbEntry; list: KinRelative[]; more: number; here: Room | null }) {
+export function KinThread({ entry, list, more, all = false, here }: { entry: SbEntry; list: KinRelative[]; more: number; all?: boolean; here: Room | null }) {
   const ref = useRef<HTMLElement>(null);
   const k = keyOf(entry);
   useEffect(() => { ref.current?.querySelector<HTMLElement>(".rm-kin-item")?.focus(); }, [k]);
@@ -520,6 +526,8 @@ export function KinThread({ entry, list, more, here }: { entry: SbEntry; list: K
   const long = list.some((r) => (r.depth ?? 1) > 1);
   const deepest = Math.max(0, ...back.map((r) => r.depth ?? 1));
   const related = more > 0 ? `${list.length} of ${list.length + more} related` : `${list.length} related`;
+  // "Show all N" when the capped thread leaves some out; "Show fewer" once it lists all of it.
+  const whole = list.length + more;
   const indent = (r: KinRelative | null) => (long ? Math.min(KIN_INDENT_MAX, r ? (r.dir === "from" ? deepest - (r.depth ?? 1) : deepest + (r.depth ?? 1)) : deepest) : 0);
   const item = (r: KinRelative) => {
     const label = kinRelLabel(r);
@@ -589,7 +597,15 @@ export function KinThread({ entry, list, more, here }: { entry: SbEntry; list: K
         )}
         {on.map(item)}
       </ul>
-      {more > 0 && <p class="rm-kin-more muted">{`And ${more} more on this thread, not listed.`}</p>}
+      {(more > 0 || all) && (
+        <div class="rm-kin-foot">
+          {more > 0 && <p class="rm-kin-more muted">{`And ${more} more on this thread, not listed.`}</p>}
+          <button type="button" class="rm-ghost rm-kin-all" aria-expanded={all ? "true" : "false"}
+            aria-label={all ? "Show fewer related on this thread" : `Show all ${whole} related on this thread`} onClick={() => { setKinAll(!all); }}>
+            {all ? "Show fewer" : `Show all ${whole}`}
+          </button>
+        </div>
+      )}
     </section>
   );
 }
