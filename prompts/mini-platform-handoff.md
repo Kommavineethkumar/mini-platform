@@ -15985,7 +15985,7 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 1851: Open and review a shared Canvas frame on a teammate’s own Mini
 
-**Status:** Reproduced using the checked-in Canvas encoder and Shell resolver at `73b385d07` with two synthetic local accounts in the same fixture project. The unchanged link resolved for the author and returned the workspace refusal for the teammate, including after refreshing the workspace list. No Portal calls, installed packages, or native UI were involved. Recipient-safe implementation and packaged acceptance remain open.
+**Status:** Reproduced using the checked-in Canvas encoder and Shell resolver at `73b385d07` with two synthetic local accounts in the same fixture project. The unchanged link resolved for the author and returned the workspace refusal for the teammate, including after refreshing the workspace list. No Portal calls, installed packages, or native UI were involved. The separate team-frame locator codec is now on main (`5c7019bea`): 52 source-level tests passed, including unchanged local-link behavior. It does not open links or change permissions. Recipient resolution, opening the shared frame, and packaged acceptance remain open.
 
 **Prompt:** In an isolated loopback fixture, invite two ordinary members into the same Portal project with independent Mini profiles. Install exact Canvas and Portal packages through the normal workspace flow. On the recipient, start in a different allowed project with a same-named frame. From the author’s Canvas, copy the original frame link and send it once in Portal Messages. Paste its unchanged text into the recipient’s Mini Search, then verify that Mini stays in the recipient’s own account, opens the exact shared workspace, project and frame, and records one anchored comment. Confirm no comment appears on the decoy. After the happy path works, interrupt the recipient’s first read for that target room and verify that reopening the same unchanged link recovers without a duplicate comment or a false acknowledgement. Do not rewrite the link, share a profile, weaken membership checks, or claim native OS link coverage from browser testing.
 
@@ -16094,3 +16094,43 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Retry the exact completed child report read once; show what is unavailable without hiding healthy siblings, changing child state, or rerunning it.
 
 **Verification:** 68 Agent tests and TypeScript passed; no live provider.
+
+## Prompt 1865: Add Files items to Recent only after they open
+
+**Status:** Verified on main (a9372f0f0). Not deployed.
+
+**Prompt:** Add only the preview the workspace actually displayed. If opening fails, record it after the user successfully retries.
+
+**Verification:** 82 Files tests and TypeScript passed.
+
+## Prompt 1866: Pin the Browser page actually selected
+
+**Status:** Verified on main (f466bebe1). Not deployed.
+
+**Prompt:** After refreshing the tab list, report that the tab changed rather than pinning a replacement URL or profile.
+
+**Verification:** 49 Browser tests and TypeScript passed.
+
+## Prompt 1867: Do not hide an unresolved Agent change after success elsewhere
+
+**Status:** Verified on main (f0c70b122). Not deployed.
+
+**Prompt:** Correlate later successful writes to the same recorded input. A successful write to another file must not erase a denied or unconfirmed change.
+
+**Verification:** 107 Agent tests and TypeScript passed. No provider calls.
+
+## Prompt 1868: Keep a teammate’s due date when an old Timeline drag finishes
+
+**Status:** Verified on main (78f1a9206). Not deployed.
+
+**Prompt:** Retire the pending gesture if the same card’s due date changed on the board. A fresh drag uses the current date.
+
+**Verification:** 62 Team Board tests and TypeScript passed; reran after correcting the scratch fixture’s CSS path.
+
+## Prompt 1869: Keep Reader’s clipboard feedback with its original PDF
+
+**Status:** Verified on main (a0ba402ec). Not deployed.
+
+**Prompt:** Do not display stale copied confirmation or the old link after navigating to another document. This does not cancel an OS clipboard operation already handed off.
+
+**Verification:** 226 Reader tests and TypeScript passed. No live clipboard access.
