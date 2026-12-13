@@ -17464,3 +17464,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Do not run a slower older report's clipboard fallback after another report is copied or the old report closes. This does not cancel a clipboard request already issued.
 
 **Verification:** 3655eb087; both obsolete fallbacks reproduced, then 30 mock tests and Agent TypeScript passed. No real clipboard or provider calls.
+
+## Prompt 2035: Browser Pin this place rechecks the page after loading
+
+**Status:** Verified on main (0ac0b706e). Not deployed.
+
+**Prompt:** Before pinning, confirm the original document is still open once the Pin action has loaded. Do not use old coordinates on a replacement page.
+
+**Verification:** 0ac0b706e; reproduced one stale mock pin, then 13 focused tests and full Browser TypeScript passed. No live pins.
+
+## Prompt 2036: Portal Overview keeps catalog reviews available when Agent approvals fail
+
+**Status:** Verified on main (16fcd6403). Not deployed.
+
+**Prompt:** Show independently loaded catalog review links, retain Agent retry, and keep the combined count Unknown until both sources can be read.
+
+**Verification:** 16fcd6403; reproduced the hidden catalog link, then two focused mocks and strict scoped Portal TypeScript passed. No real requests.
