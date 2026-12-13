@@ -713,6 +713,34 @@ describe("presenter", () => {
     expect(toast).toHaveBeenCalledWith("Invite code copied");
   });
 
+  it("does not announce a live walkthrough page as shared when the room only queued it", async () => {
+    const { present } = await vi.importActual<typeof import("../walkthroughRoom")>("../walkthroughRoom");
+    let queued = true;
+    const entries = new Map<string, Awaited<ReturnType<WalkthroughRoom["update"]>>>();
+    const update = vi.fn<WalkthroughRoom["update"]>(async (id, value) => {
+      const entry = { id, value, seq: id === "meta" ? 1 : 2, by: "u-me", at: 1, ...(id === "step" && queued ? { pending: true as const } : {}) };
+      entries.set(id, entry);
+      return entry;
+    });
+    const liveRoom: Parameters<typeof present>[0] = {
+      scope: room.scope, get: (id) => entries.get(id), update, presence: () => [],
+      setPresence: () => {}, subscribe: () => () => {}, close: () => {},
+    };
+    presentRoom.mockImplementationOnce(async () => ({ ...presenter, ...await present(liveRoom, "Onboarding") }));
+    await start();
+    evalIn.mockResolvedValueOnce({ url: "https://docs.example/guide", highlight: "Fixture selection" });
+    await act(async () => { press("Share this page"); });
+    await flush();
+    expect(root.textContent).toContain("Page share is queued and not yet confirmed by Portal.");
+    expect(root.textContent).not.toContain("Shared docs.example");
+    expect(update.mock.calls.filter(([id]) => id === "step")).toHaveLength(1);
+    queued = false;
+    await act(async () => { press("Share this page"); });
+    await flush();
+    expect(root.textContent).toContain("Shared docs.example.");
+    expect(update.mock.calls.filter(([id]) => id === "step")).toHaveLength(2);
+  });
+
   it("keeps a guest refusal separate from page sharing and clears it on a successful retry", async () => {
     presenter.waitingList = [guest];
     await start();

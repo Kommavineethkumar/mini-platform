@@ -88,7 +88,7 @@ export interface Presenter {
   /** Takes a person off the invited list: their Browser stops following at once. */
   revoke(id: string): Promise<void>;
   guests(): WalkthroughPerson[];
-  /** Publishes a tab and the selected text as the next step; the reason when it cannot be shared, else null. */
+  /** Publishes the tab and selected text as the next step. Null only once confirmed; otherwise a status for the presenter. */
   share(tab: { url: string; title: string; private: boolean }, highlight?: string): Promise<string | null>;
   end(): Promise<EndStatus>;
   /** The room may queue End offline: the presenter's bar stays until the exact end is acknowledged. */
@@ -120,7 +120,7 @@ export async function present(room: Room, title: string, now: () => number = Dat
   };
   const put = async <K extends keyof typeof own>(id: K, value: NonNullable<(typeof own)[K]>) => {
     own[id] = value;
-    await room.update(id, value);
+    return room.update(id, value);
   };
   // Calculate each guest edit after the prior one settles. The room rolls back a rejected
   // optimistic update; mirror that here so a later invite or retry doesn't build on the refused list.
@@ -197,8 +197,8 @@ export async function present(room: Room, title: string, now: () => number = Dat
       if (ending || endStatus() !== "active") return "This walkthrough is ending or has ended.";
       const next = stepFrom(tab, highlight, (own.step?.seq ?? 0) + 1, now());
       if (!next.ok) return next.reason;
-      await put("step", next.step);
-      return null;
+      const receipt = await put("step", next.step);
+      return receipt.pending ? "Page share is queued and not yet confirmed by Portal." : null;
     },
     async end() {
       if (ending) return ending;
