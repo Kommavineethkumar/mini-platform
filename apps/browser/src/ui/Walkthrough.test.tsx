@@ -31,7 +31,7 @@ const openTab = vi.fn(async (url: string, opts: { private?: boolean }): Promise<
   return id;
 });
 const activate = vi.fn(async (): Promise<void> => undefined);
-const copyText = vi.fn(async (): Promise<boolean> => true);
+const copyText = vi.fn<typeof import("../clipboard").copyText>(async () => true);
 const toast = vi.fn<(text: string) => void>();
 const toastError = vi.fn<(text: string) => void>();
 const room = { name: "walkthrough-abc", status: "live", get scope(): CollabScope { return mini.collab.scope(); }, close: vi.fn(), get: vi.fn() };
@@ -91,7 +91,7 @@ vi.mock("../mini", () => ({ mini }));
 vi.mock("../pages", () => ({ pages, evalIn, navigate, waitLoaded, findIn, webviewIdOf }));
 vi.mock("../webview", () => ({ wv: { network } }));
 vi.mock("../state", () => ({ activeTab, tabs }));
-vi.mock("../tabActions", () => ({ activate, copyText, openTab, copyAndToast: async (text: string, done: string, failed: string) => { const ok = await (copyText as (t: string) => Promise<boolean>)(text); if (ok) toast(done); else toastError(failed); return ok; } }));
+vi.mock("../tabActions", () => ({ activate, copyText, openTab, copyAndToast: async (text: string, done: string, failed: string) => { const ok = await copyText(text); if (ok) toast(done); else toastError(failed); return ok; } }));
 vi.mock("../walkthroughRoom", async (actual) => ({
   ...(await actual<typeof import("../walkthroughRoom")>()),
   newWalkthroughRoomName: () => fixtureRoomName ?? "walkthrough-abc",
@@ -815,8 +815,37 @@ describe("presenter", () => {
     expect(presenter.share).toHaveBeenCalledWith({ url: "https://docs.example/guide", title: "Guide", private: false }, "Step two");
     expect(need(root.querySelector('[data-layout="bleed"] [aria-live="polite"]'), "root.querySelector('[role='status']')").textContent).toContain("Shared docs.example and the selected text.");
     await act(async () => { press("Copy invite code"); });
-    expect(copyText).toHaveBeenCalledWith("walkthrough:walkthrough-abc/u-asha");
+    expect(copyText.mock.lastCall?.[0]).toBe("walkthrough:walkthrough-abc/u-asha");
     expect(toast).toHaveBeenCalledWith("Invite code copied");
+  });
+
+  it.each(["current project", "left project"] as const)("limits invite clipboard fallback to the same walkthrough (%s)", async (scope) => {
+    const { copyText: copy } = await import("../clipboard");
+    await start();
+    let refuse!: (reason: Error) => void;
+    const pending = new Promise<void>((_resolve, reject) => { refuse = reject; });
+    void pending.catch(() => {});
+    const writeText = vi.fn().mockReturnValueOnce(pending);
+    const fallback = vi.fn(() => true);
+    const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    const command = Object.getOwnPropertyDescriptor(document, "execCommand");
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    Object.defineProperty(document, "execCommand", { value: fallback, configurable: true });
+    copyText.mockImplementationOnce(copy);
+    try {
+      await act(() => { press("Copy invite code"); });
+      expect(writeText).toHaveBeenCalledExactlyOnceWith("walkthrough:walkthrough-abc/u-asha");
+      if (scope === "left project") await changeContext({ ...originalContext, project: "project-replacement" });
+      await act(async () => { refuse(new Error("Fixture clipboard unavailable")); await pending.catch(() => {}); });
+      expect(fallback).toHaveBeenCalledTimes(scope === "current project" ? 1 : 0);
+      if (scope === "current project") expect(toast).toHaveBeenCalledExactlyOnceWith("Invite code copied");
+      else expect(toast).not.toHaveBeenCalled();
+      expect(toastError).not.toHaveBeenCalled();
+    } finally {
+      refuse(new Error("Fixture cleanup"));
+      if (command) Object.defineProperty(document, "execCommand", command); else Reflect.deleteProperty(document, "execCommand");
+      if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard); else Reflect.deleteProperty(navigator, "clipboard");
+    }
   });
 
   it("does not announce a live walkthrough page as shared when the room only queued it", async () => {
@@ -872,7 +901,7 @@ describe("presenter", () => {
     copyText.mockReturnValueOnce(pending);
     try {
       await act(async () => { press("Copy invite code"); });
-      expect(copyText).toHaveBeenCalledExactlyOnceWith("walkthrough:walkthrough-abc/u-asha");
+      expect(copyText.mock.calls.map(([code]) => code)).toEqual(["walkthrough:walkthrough-abc/u-asha"]);
       await changeContext({ ...originalContext, project: "project-other" });
       expect(walkthroughOn()).toBe(false);
       await act(async () => { finish(copied); await pending; });
