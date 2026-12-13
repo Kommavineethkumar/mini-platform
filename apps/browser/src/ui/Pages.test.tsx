@@ -2024,6 +2024,44 @@ it.each(["Last hour", "Today"])("keeps the text from an unconfirmed History rang
   } finally { forget.mockRestore(); request.mockRestore(); S.hostHistory.value = []; }
 });
 
+it.each([
+  { pick: "Last hour", phrase: "from the last hour", host: 12 },
+  { pick: "Today", phrase: "from today", host: 0 },
+])("confirms clearing $pick without reporting the preview as a deletion count", async ({ pick, phrase, host }) => {
+  const now = new Date(2026, 11, 13, 12, 0).getTime();
+  const time = vi.spyOn(Date, "now").mockReturnValue(now);
+  const { snapshots } = await import("../lookAgain");
+  const forget = vi.spyOn(snapshots(), "forgetPages").mockResolvedValue(undefined);
+  const key = "browser.history";
+  const row = { url: "https://history-receipt.fixture.invalid/", title: "One visible fixture visit", visitedAt: now - 1000, by: "you" as const };
+  store.set(key, [row]);
+  S.history.value = [row];
+  const request = vi.spyOn(mini, "request").mockImplementation(async <T,>(method: string, path: string) => {
+    if (method === "GET") return { entries: [] } as T;
+    if (method === "POST" && path === "/api/v1/data/clear-browsing") return { host } as T;
+    throw new Error("Unexpected request in the History fixture");
+  });
+  const click = (label: string) => act(async () => { must(btn(label), label).click(); });
+  try {
+    await act(() => render(<P.HistoryPage onOpen={onOpen} />, root));
+    await click("Clear history");
+    await click(pick);
+    expect(root.textContent).toContain(`Delete 1 page ${phrase}?`);
+    await click("Delete");
+    const status = () => [...root.querySelectorAll('[role="status"]')].map(node => node.textContent ?? "").join(" ");
+    await vi.waitFor(() => expect(status()).toMatch(/(?:Deleted|Cleared) .+\./));
+    const since = pick === "Last hour" ? now - 3_600_000 : new Date(2026, 11, 13).getTime();
+    expect(request.mock.calls.filter(([method]) => method === "POST")).toEqual([
+      ["POST", "/api/v1/data/clear-browsing", { since }],
+    ]);
+    expect(store.get(key)).toEqual([]);
+    expect(!!btn("Undo")).toBe(host === 0);
+    const confirmation = status();
+    expect(confirmation).toContain(`Cleared history ${phrase}.`);
+    expect(confirmation).not.toMatch(/\b\d+\b/);
+  } finally { time.mockRestore(); forget.mockRestore(); request.mockRestore(); S.history.value = []; S.hostHistory.value = []; }
+});
+
 it("cannot restore a deleted History visit from an Undo just dismissed by Clear history", async () => {
   const key = "browser.history";
   const older = { url: "https://older-undo.fixture.invalid/", title: "Older fixture visit", visitedAt: Date.now() - 2 * 86_400_000, by: "you" as const };

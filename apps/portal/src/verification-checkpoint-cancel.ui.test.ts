@@ -4,12 +4,12 @@ import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
 import { VerificationCheckpoints } from "./sections/VerificationCheckpoints";
 
-const { retryRead } = vi.hoisted(() => ({ retryRead: vi.fn() }));
+const { retryRead, exchange, write } = vi.hoisted(() => ({ retryRead: vi.fn(), exchange: vi.fn(async () => false), write: vi.fn() }));
 vi.mock("./host", async original => ({
   ...await original<typeof import("./host")>(),
-  mini: { context: { workspace: "fixture-workspace" }, kv: { get: async () => undefined, compareExchange: async () => false },
+  mini: { context: { workspace: "fixture-workspace" }, kv: { get: async () => undefined, compareExchange: exchange },
     portal: { request: async (account: string, method: string, path: string) => {
-      if (method !== "GET") throw new Error("Unexpected mock write");
+      if (method !== "GET") { write(account, method, path); throw new Error("Unexpected mock write"); }
       if (retryRead.getMockImplementation()) return retryRead(account, method, path);
       return { acceptedRevision: { number: 1, binding: "a".repeat(64) }, canPropose: true, canReview: false, checkpoints: [] };
     } } },
@@ -56,5 +56,40 @@ it("can refresh verification checkpoints after a teammate accepts the delivery",
     await act(() => render(null, root));
     root.remove();
     retryRead.mockReset();
+  }
+});
+
+it("does not reserve a teammate verification review after cancelling, even when reopening the same row", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label)!;
+  const revision = { number: 1, binding: "a".repeat(64) };
+  const checkpoint = { id: "report-fixture", revision: 1, outcome: "passed", state: "awaiting_review",
+    reportedBy: { id: "teammate", name: "Fixture teammate" }, reportedAt: 1, scope: "not_reported", portalObservedRun: false, review: null };
+  exchange.mockClear();
+  write.mockClear();
+  retryRead.mockResolvedValue({ acceptedRevision: revision, canPropose: false, canReview: true, checkpoints: [checkpoint] });
+  try {
+    await act(() => render(h(VerificationCheckpoints, { account: "fixture", viewer: "viewer", order: "order", onClose: vi.fn() }), root));
+    await vi.waitFor(() => expect(button("Review reported verification")).toBeTruthy());
+    await act(() => button("Review reported verification").click());
+    const oldRecord = button("Record review");
+    await act(() => { button("Cancel review").click(); oldRecord.click(); });
+    await vi.waitFor(() => expect(button("Review reported verification")?.disabled).toBe(false));
+    expect(exchange).not.toHaveBeenCalled();
+    expect(write).not.toHaveBeenCalled();
+    await act(() => button("Review reported verification").click());
+    await act(() => { oldRecord.click(); });
+    expect(exchange).not.toHaveBeenCalled();
+    await act(() => { const record = button("Record review"); record.click(); record.click(); });
+    await vi.waitFor(() => expect(exchange).toHaveBeenCalledOnce());
+    expect(exchange.mock.calls[0]).toEqual([
+      expect.stringMatching(/^verification-receipt:v1:/), undefined,
+      { kind: "review", id: "report-fixture", revision, outcome: "passed" }, "fixture-workspace",
+    ]);
+    expect(write).not.toHaveBeenCalled();
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+    retryRead.mockReset(); exchange.mockClear(); write.mockClear();
   }
 });

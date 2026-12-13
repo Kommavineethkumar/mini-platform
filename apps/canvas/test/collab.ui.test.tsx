@@ -2448,6 +2448,52 @@ describe("Comments on frames", () => {
     expect(notes.entries()[0]?.value).toMatchObject({ kind: "thread", frame: "asha1:1", text: "Keep this private until I reopen" });
   });
 
+  it.each([false, true])("reports only the latest same-text private draft edit (older refusal: %s)", async refuseFirst => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    const local = fakeKv();
+    const exchange = local.compareExchange;
+    let releaseFirst!: () => void, releaseLatest!: () => void;
+    const first = new Promise<void>(resolve => { releaseFirst = resolve; });
+    const latest = new Promise<void>(resolve => { releaseLatest = resolve; });
+    let calls = 0;
+    let draftKey = "";
+    local.compareExchange = async (...args) => {
+      if (args[0].startsWith("canvas-feedback-draft:")) {
+        draftKey = args[0];
+        if (++calls === 1) {
+          await first;
+          if (refuseFirst) throw new Error("Earlier private write was refused.");
+        }
+        if (calls === 3) await latest;
+      }
+      return exchange(...args);
+    };
+    mocks.kv = local;
+    await mount(teamScope("member"));
+    await pickFrame(1);
+    await click(commentButton());
+    await waitFor(() => expect(field("Comment on Frame 1")?.readOnly).toBe(false));
+    try {
+      await fillFrame(1, "First and latest");
+      await waitFor(() => expect(calls).toBe(1));
+      await fillFrame(1, "Middle");
+      await fillFrame(1, "First and latest");
+      await act(async () => { releaseFirst(); await first; });
+      await waitFor(() => expect(calls).toBe(3));
+      expect(local.store.get(draftKey)).toEqual({ text: "Middle" });
+      expect(field("Comment on Frame 1")?.value).toBe("First and latest");
+      expect(host.textContent).toContain("Saving on this device");
+      expect(host.textContent).not.toContain("Draft saved on this device only.");
+      expect(host.textContent).not.toContain("Earlier private write was refused.");
+      await act(async () => { releaseLatest(); await latest; });
+      await waitFor(() => expect(host.textContent).toContain("Draft saved on this device only."));
+      expect(local.store.get(draftKey)).toEqual({ text: "First and latest" });
+      expect(notes.entries()).toEqual([]);
+    } finally { releaseFirst(); releaseLatest(); }
+  });
+
   it("keeps a confirmed Canvas frame comment visible if local cleanup fails", async () => {
     const asha = await teammate();
     await twoFrames(asha);

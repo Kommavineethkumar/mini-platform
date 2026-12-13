@@ -61,11 +61,14 @@ impl Chromium {
     /// changes that would abort it, overdraw the PNG, and start the next capture.
     pub(super) fn resting_frame(self: &Arc<Self>, id: &str) {
         let mut tabs = self.tabs.lock().unwrap();
-        let Some(t) = tabs.get_mut(id).filter(|t| t.visible && !t.loading && !t.rested && t.streaming.is_some() && !t.restarting && t.seq - t.acked < FRAME_WINDOW) else { return };
-        let deadline = Instant::now() + Duration::from_millis(220);
+        let Some(t) = tabs.get_mut(id).filter(|t| {
+            let win = if t.raw_stream { RAW_FRAME_WINDOW } else { FRAME_WINDOW };
+            t.visible && !t.loading && !t.rested && t.streaming.is_some() && !t.restarting && t.seq - t.acked < win
+        }) else { return };
+        let deadline = Instant::now() + Duration::from_millis(180);
         t.resting_deadline = Some(deadline);
         // Fast path: if a watcher task is already sleeping (and no capture is in flight),
-        // just bump its deadline in-place — zero task aborts and zero tokio::spawn calls at 60fps!
+        // just bump its deadline in-place — zero task aborts and zero tokio::spawn calls at 120fps!
         if t.shot.is_none() && t.resting.as_ref().is_some_and(|job| !job.is_finished()) {
             return;
         }
@@ -82,7 +85,10 @@ impl Chromium {
                 let target = {
                     let Some(me) = me.upgrade() else { return };
                     let tabs = me.tabs.lock().unwrap();
-                    let Some(t) = tabs.get(&id).filter(|t| t.visible && !t.loading && !t.rested && t.streaming.is_some() && !t.restarting && t.seq - t.acked < FRAME_WINDOW) else {
+                    let Some(t) = tabs.get(&id).filter(|t| {
+                        let win = if t.raw_stream { RAW_FRAME_WINDOW } else { FRAME_WINDOW };
+                        t.visible && !t.loading && !t.rested && t.streaming.is_some() && !t.restarting && t.seq - t.acked < win
+                    }) else {
                         return;
                     };
                     match t.resting_deadline {

@@ -53,9 +53,13 @@ export function BranchCompare({ c, conv, choices, initial, onBack }: { c: Contro
   const [read, setRead] = useState<{ scope: string; result: Compare | { error: string } }>();
   const data = read?.scope === scope ? read.result : undefined;
   const retried = useRef<typeof read>();
-  const retry = () => {
+  const title = useRef<HTMLElement>(null);
+  const retry = (event: MouseEvent) => {
     if (!read || read.scope !== scope || retried.current === read) return;
     retried.current = read;
+    const heading = title.current;
+    // The focused retry is about to unmount. Move only its own focus before the read, never on settlement.
+    if (heading && event.currentTarget === heading.ownerDocument.activeElement) heading.focus();
     setAttempt((n) => n + 1);
   };
   useLayoutEffect(() => { if (key !== selected) setKey(selected); }, [key, selected]);
@@ -76,7 +80,7 @@ export function BranchCompare({ c, conv, choices, initial, onBack }: { c: Contro
     <section class="ag-compare" aria-label="Compare branches" data-mini-region="branch-compare" data-mini-region-label="Compare branches">
       <div class="ag-compare-head">
         <Button size="sm" kind="ghost" icon="left" onClick={onBack}>Back to chat</Button>
-        <b>Compare branches</b>
+        <b ref={title} role="heading" aria-level={2} tabIndex={-1}>Compare branches</b>
         <span style={{ flex: 1 }} />
         {choices.length > 1 && <Select ariaLabel="Compare with" value={selected} options={choices.map((x) => ({ value: x.key, label: x.label }))} onChange={setKey} />}
       </div>

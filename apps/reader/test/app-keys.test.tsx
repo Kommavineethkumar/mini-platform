@@ -144,6 +144,44 @@ it("distinguishes unreadable PDF metadata from empty fields and keeps the page f
   } finally { reader.doc = original; }
 });
 
+it("reports an unreadable page size, without treating a pending measurement as failed", async () => {
+  const reader = session(), original = reader.doc;
+  let failPage!: (reason: Error) => void;
+  let finishPage!: (page: { getViewport: () => { width: number; height: number } }) => void;
+  let finishMetadata!: (metadata: { info: { Title: string } }) => void;
+  const metadata = new Promise<{ info: { Title: string } }>((resolve) => { finishMetadata = resolve; });
+  const getPage = vi.fn()
+    .mockReturnValueOnce(new Promise((_, reject) => { failPage = reject; }))
+    .mockReturnValueOnce(new Promise((resolve) => { finishPage = resolve; }));
+  reader.doc = { ...original, getMetadata: () => metadata, getPage } as unknown as PdfDocument;
+  const sheet = () => host.querySelector('[role="dialog"][aria-label="Properties"]');
+  const value = (label: string) => [...(sheet()?.querySelectorAll("dt") ?? [])]
+    .find((labelNode) => labelNode.textContent === label)?.nextElementSibling?.textContent;
+  const size = () => value("Page size (page 150)");
+
+  try {
+    await act(() => { key("i", { ctrlKey: true }); });
+    expect(getPage).toHaveBeenCalledExactlyOnceWith(150);
+    await vi.waitFor(() => expect(size(), sheet()?.textContent ?? "Properties dialog not rendered").toBe("…"));
+    await act(async () => { failPage(new Error("Private fixture page details")); });
+    await vi.waitFor(() => expect(size()).toBe("Couldn’t read this page’s size"));
+    expect(value("Title")).toBe("…");
+    expect(sheet()?.textContent).not.toContain("Private fixture page details");
+
+    await act(async () => { finishMetadata({ info: { Title: "Fixture PDF" } }); });
+    await vi.waitFor(() => expect(value("Title")).toBe("Fixture PDF"));
+    expect(size()).toBe("Couldn’t read this page’s size");
+
+    await act(() => { sheet()?.querySelector<HTMLButtonElement>('button[aria-label="Close"]')?.click(); });
+    expect(sheet()).toBeNull();
+    await act(() => { key("i", { ctrlKey: true }); });
+    expect(getPage.mock.calls).toEqual([[150], [150]]);
+    await vi.waitFor(() => expect(size()).toBe("…"));
+    await act(async () => { finishPage({ getViewport: () => ({ width: 595.28, height: 841.89 }) }); });
+    await vi.waitFor(() => expect(size()).toBe("210 × 297 mm (A4, portrait)"));
+  } finally { reader.doc = original; }
+});
+
 it.each([false, true])("submits the actual PDF password field without waiting for repaint (input event: %s)", async inputEvent => {
   const reader = session();
   const before = reader.state;

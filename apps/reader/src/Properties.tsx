@@ -13,8 +13,10 @@ export interface PropertiesProps {
   page: number;
   /** Null while it is being read (or when it could not be read, once `loaded`). */
   properties: DocProperties | null;
-  /** The page's size in points; null while it is being read (or when it could not be read, once `loaded`). */
+  /** The page's size in points, when measured. */
   pageSize: { w: number; h: number } | null;
+  /** Present only after the current page could not be measured. */
+  pageSizeUnavailable?: boolean;
   /** Whether reading the properties and the page size has finished. */
   loaded: boolean;
   /** Present only after a failed metadata read, not if metadata is absent. */
@@ -52,6 +54,8 @@ export function Properties(p: PropertiesProps) {
   /** A row read from the document: "…" while reading, "—" when absent or unreadable. */
   const read = (show: (d: DocProperties) => ComponentChildren) => (props ? show(props) : p.loaded || p.metadataUnavailable ? ABSENT : LOADING);
   const text = (v: string) => v || ABSENT;
+  const size = p.pageSize ? pageSizeText(p.pageSize)
+    : p.pageSizeUnavailable ? "Couldn’t read this page’s size" : p.loaded ? ABSENT : LOADING;
   const rows: [string, ComponentChildren][] = [
     ["File name", text(p.name)],
     ["File size", fileSize(p.size)],
@@ -65,7 +69,7 @@ export function Properties(p: PropertiesProps) {
     ["Modified", read((d) => date(d.modified, d.modifiedCalendar))],
     ["PDF version", read((d) => text(d.pdfVersion))],
     ["Pages", String(p.pages)],
-    [`Page size (page ${p.page})`, p.pageSize ? pageSizeText(p.pageSize) : p.loaded ? ABSENT : LOADING],
+    [`Page size (page ${p.page})`, size],
   ];
   return (
     <Sheet title="Properties" sub={p.name} onClose={p.onClose}>

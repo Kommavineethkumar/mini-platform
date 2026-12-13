@@ -326,6 +326,25 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
   const [rootRef, width] = useWidth<HTMLDivElement>();
   const narrow = width > 0 && width < NARROW;
   const open = convs.find((c) => c.id === openId);
+  const listRef = useRef<HTMLElement>(null);
+  const backFocus = useRef<{ id: string; revision: number }>();
+  const backToList = (cid: string, keyboard: boolean) => {
+    if (!navigation.open || openIdRef.current !== cid) return;
+    backFocus.current = keyboard ? { id:cid, revision:navigation.revision + 1 } : undefined;
+    chooseConversation(null);
+  };
+  useLayoutEffect(() => {
+    const request = backFocus.current;
+    backFocus.current = undefined;
+    const list = listRef.current;
+    if (!request || !narrow || openId || creating || !navigation.open || request.revision !== navigation.revision || !list) return;
+    const document = list.ownerDocument;
+    const active = document.activeElement;
+    if (active?.isConnected && active !== document.body) return;
+    const row = [...list.querySelectorAll<HTMLButtonElement>("button[data-conversation]")]
+      .find(button => button.dataset.conversation === request.id);
+    (row ?? list.querySelector<HTMLInputElement>('input[type="search"]'))?.focus();
+  }, [navigation, narrow, openId, creating]);
 
   const opened = (c: Conversation, navigate = true) => {
     if (!navigation.open) return;
@@ -343,7 +362,7 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
   };
 
   const list = (
-    <section class="tb-in-list" aria-label="Conversations">
+    <section ref={listRef} class="tb-in-list" aria-label="Conversations">
       <div class="tb-in-list-head">
         <h1 class={inShell() ? "sr-only" : "tb-in-h1"}>Inbox</h1>
         <span class="grow" />
@@ -373,7 +392,7 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
             const remote = c.members.some((a) => addressParts(a)?.host);
             return (
               <li key={c.id}>
-                <button type="button" class="tb-in-row" aria-current={c.id === openId ? "true" : undefined} data-unread={unread ? "" : undefined} onClick={() => chooseConversation(c.id)}
+                <button type="button" class="tb-in-row" data-conversation={c.id} aria-current={c.id === openId ? "true" : undefined} data-unread={unread ? "" : undefined} onClick={() => chooseConversation(c.id)}
                   aria-label={`${KIND_LABEL[c.kind]}: ${title}${unread ? `, ${unread} unread` : ""}${line ? `. ${line}` : ""}`}>
                   <span class="tb-in-icon" aria-hidden="true"><Icon name={KIND_ICON[c.kind]} size={14} /></span>
                   <span class="tb-in-main">
@@ -396,7 +415,7 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
 
   const thread = openId ? (
     <Thread key={openId} cid={openId} drafts={drafts} summary={open} msgs={msgs} me={me} names={names} learn={learn} directory={dir}
-      onRead={markedRead} onBack={narrow ? () => chooseConversation(null) : undefined} onDm={dm}
+      onRead={markedRead} onBack={narrow ? keyboard => backToList(openId, keyboard) : undefined} onDm={dm}
       onLeft={() => {
         if (!navigation.open) return;
         drafts.forget(openId);
@@ -422,7 +441,7 @@ type Msgs = typeof mini.messages;
 
 function Thread({ cid, drafts, summary, msgs, me, names, learn, directory, onRead, onBack, onDm, onLeft, onChanged }: {
   cid: string; drafts: Drafts; summary?: MailItem; msgs: Msgs; me: Address; names: Names; learn: (n?: Names) => void; directory: Directory;
-  onRead: (id: string, seq: number) => void; onBack?: () => void; onDm: (a: Address) => void; onLeft: () => void; onChanged: () => void;
+  onRead: (id: string, seq: number) => void; onBack?: (keyboard: boolean) => void; onDm: (a: Address) => void; onLeft: () => void; onChanged: () => void;
 }) {
   const [conv, setConv] = useState<Conversation | null>(summary ?? null);
   const [items, setItems] = useState<ChatMessage[]>([]);
@@ -543,7 +562,11 @@ function Thread({ cid, drafts, summary, msgs, me, names, learn, directory, onRea
   return (
     <section class="tb-in-thread" aria-label={title ? `${conv ? KIND_LABEL[conv.kind] : ""}: ${title}` : "Conversation"}>
       <header class="tb-in-thread-head">
-        {onBack && <IconButton icon="left" label="All conversations" onClick={onBack} />}
+        {onBack && <IconButton icon="left" label="All conversations"
+          onClick={event => {
+            const button = event.currentTarget;
+            onBack(event.detail === 0 && button instanceof HTMLElement && button.ownerDocument.activeElement === button);
+          }} />}
         <span class="tb-in-icon" aria-hidden="true"><Icon name={KIND_ICON[kind ?? "channel"]} size={14} /></span>
         <div class="tb-in-thread-title">
           <h2 class="ell">{kind === "channel" ? `# ${title}` : title || " "}</h2>
@@ -822,9 +845,19 @@ function NewConversation({ initial, ctx, msgs, me, directory, onClose, onOpened,
   const [busy, setBusy] = useState(false);
   const submitting = useRef(false);
   const visible = useRef(false);
+  const visit = useRef(0);
+  const contextKey = () => JSON.stringify([mini.context?.account, mini.context?.org, mini.context?.workspace, mini.context?.project]);
+  type SentMail = { conversation: string; visit: number; context: string };
+  const [sentMail, setSentMail] = useState<SentMail>();
+  const sentReceipt = useRef<SentMail>();
   useLayoutEffect(() => {
     visible.current = true;
-    return () => { visible.current = false; };
+    let scope = contextKey();
+    const off = mini.on("context", () => {
+      const next = contextKey();
+      if (next !== scope) { scope = next; visit.current++; }
+    });
+    return () => { visible.current = false; off(); };
   }, []);
   const close = () => {
     if (!visible.current) return;
@@ -838,12 +871,24 @@ function NewConversation({ initial, ctx, msgs, me, directory, onClose, onOpened,
     : bare(ctx.workspace) ? { kind: "workspace" as const, id: bare(ctx.workspace) } : undefined;
   const outsideHint = directory.outside ? "Someone on another portal: user:<id>@host or bot:<owner>/<bot>@host." : `${directory.orgName.charAt(0).toUpperCase()}${directory.orgName.slice(1)} does not send mail to other organisations, so only people here can be reached.`;
 
-  const submit = async () => {
-    if (!visible.current || submitting.current) return;
+  const canOpen = (sent: SentMail) => visible.current && sentReceipt.current === sent &&
+    sent.visit === visit.current && sent.context === contextKey();
+  const openSent = async (sent: SentMail) => {
+    if (!canOpen(sent)) return;
+    const conversation = await msgs.get(sent.conversation);
+    if (!canOpen(sent)) return;
+    if (conversation.id !== sent.conversation || conversation.kind !== "mail") throw new Error("Mini did not confirm the sent conversation.");
+    onOpened(conversation);
+  };
+  const submit = async (reopen?: SentMail) => {
+    if (!visible.current || submitting.current || (reopen ? !canOpen(reopen) : sentReceipt.current)) return;
     submitting.current = true;
     setError("");
     try {
-      if (kind === "dm") {
+      if (reopen) {
+        setBusy(true);
+        await openSent(reopen);
+      } else if (kind === "dm") {
         const to = dmTo.commit();
         if (!to) return;
         const first = to[0];
@@ -865,34 +910,45 @@ function NewConversation({ initial, ctx, msgs, me, directory, onClose, onOpened,
         if (!subject.trim()) { setError("Give the mail a subject."); return; }
         if (!body.trim()) { setError("Write the mail."); return; }
         setBusy(true);
+        const origin = { visit: visit.current, context: contextKey() };
         const m = await msgs.mail.send({ to: to.map((c) => c.address), subject: subject.trim(), body });
         if (!visible.current) return;
         if (m.pending || !m.conversation) { onQueued(); return; }
-        const conversation = await msgs.get(m.conversation);
-        if (visible.current) onOpened(conversation);
+        // The send is already confirmed. Even if opening fails, the old form must never submit it again.
+        const sent = { ...origin, conversation: m.conversation };
+        sentReceipt.current = sent;
+        setSentMail(sent);
+        await openSent(sent);
       }
-    } catch (e) { if (visible.current) setError(say(e)); }
-    finally { submitting.current = false; if (visible.current) setBusy(false); }
+    } catch (e) {
+      if (visible.current && (!sentReceipt.current || canOpen(sentReceipt.current))) setError(say(e));
+    } finally { submitting.current = false; if (visible.current) setBusy(false); }
   };
   const verb = kind === "dm" ? "Message" : kind === "channel" ? "Create channel" : "Send mail";
   return (
     <Dialog title="New conversation" width={520} onClose={close}
-      footer={<><Button onClick={close}>Cancel</Button><Button kind="primary" disabled={busy} onClick={() => void submit()}>{busy ? "Working…" : verb}</Button></>}>
-      <Segmented<ConversationKind> label="Kind" value={kind} onChange={(k) => { setKind(k); setError(""); }} items={[{ value: "dm", label: "Direct message" }, { value: "channel", label: "Channel" }, { value: "mail", label: "Mail" }]} />
-      {kind === "dm" && <RecipientPicker r={dmTo} id="tb-in-new-dm" label="To" hint={outsideHint} />}
-      {kind === "channel" && (
-        <>
-          <Field label="Title" value={title} onInput={setTitle} placeholder="design-reviews" autoFocus />
-          <RecipientPicker r={channelMembers} id="tb-in-new-members" label="Members" hint="You are a member too. Add more later from the channel's members." />
-        </>
-      )}
-      {kind === "mail" && (
-        <>
-          <RecipientPicker r={mailTo} id="tb-in-new-to" label="To" hint={outsideHint} />
-          <Field label="Subject" value={subject} onInput={setSubject} />
-          <TextArea label="Message" rows={5} value={body} onInput={setBody} />
-        </>
-      )}
+      footer={<><Button onClick={close}>{sentMail ? "Close" : "Cancel"}</Button>
+        {sentMail ? <Button key="open-sent" kind="primary" disabled={busy || !canOpen(sentMail)} onClick={() => void submit(sentMail)}>
+          {busy ? "Opening…" : "Open sent conversation"}
+        </Button> : <Button key="submit-new" kind="primary" disabled={busy} onClick={() => void submit()}>{busy ? "Working…" : verb}</Button>}
+      </>}>
+      {sentMail ? <p role="status">Mail was sent. You can open the sent conversation without sending another copy.</p> : <>
+        <Segmented<ConversationKind> label="Kind" value={kind} onChange={(k) => { setKind(k); setError(""); }} items={[{ value: "dm", label: "Direct message" }, { value: "channel", label: "Channel" }, { value: "mail", label: "Mail" }]} />
+        {kind === "dm" && <RecipientPicker r={dmTo} id="tb-in-new-dm" label="To" hint={outsideHint} />}
+        {kind === "channel" && (
+          <>
+            <Field label="Title" value={title} onInput={setTitle} placeholder="design-reviews" autoFocus />
+            <RecipientPicker r={channelMembers} id="tb-in-new-members" label="Members" hint="You are a member too. Add more later from the channel's members." />
+          </>
+        )}
+        {kind === "mail" && (
+          <>
+            <RecipientPicker r={mailTo} id="tb-in-new-to" label="To" hint={outsideHint} />
+            <Field label="Subject" value={subject} onInput={setSubject} />
+            <TextArea label="Message" rows={5} value={body} onInput={setBody} />
+          </>
+        )}
+      </>}
       <ErrorNote error={error || null} />
     </Dialog>
   );

@@ -67,7 +67,12 @@ export function VerificationCheckpoints({ account, order, viewer, onClose }: {
     liveProposalReview.current = open ? Symbol() : null;
     paintProposalReview(liveProposalReview.current);
   };
-  const [selectedReview, setSelectedReview] = useState<string>();
+  const [selectedReview, paintSelectedReview] = useState<Pending>();
+  const liveSelectedReview = useRef<Pending>();
+  const setSelectedReview = (review?: Pending) => {
+    liveSelectedReview.current = review;
+    paintSelectedReview(review);
+  };
   const [pending, setPending] = useState<Pending>();
   const [retryAllowed, allowRetry] = useState(false);
   const [dismissAllowed, allowDismiss] = useState(false);
@@ -87,6 +92,7 @@ export function VerificationCheckpoints({ account, order, viewer, onClose }: {
   async function read() {
     if (!current() || running.current) return;
     running.current = true; setWorking(true); setError("");
+    setSelectedReview();
     try {
       if (store) {
         try {
@@ -113,7 +119,7 @@ export function VerificationCheckpoints({ account, order, viewer, onClose }: {
   useEffect(() => {
     active.current = true;
     const off = mini.on?.("context", () => {
-      if (!current()) { active.current = false; setSnapshot(undefined); invalidate(true); }
+      if (!current()) { active.current = false; setSelectedReview(); setSnapshot(undefined); invalidate(true); }
     });
     void read();
     return () => { active.current = false; off?.(); };
@@ -257,11 +263,15 @@ export function VerificationCheckpoints({ account, order, viewer, onClose }: {
             <p class="muted">Team report by {row.reportedBy.name} · {fmtTime(row.reportedAt)}</p>
             {row.review && <p>Reviewed by {row.review.by.name}. This does not approve the delivery again.</p>}
             {viewer && row.reportedBy.id !== viewer && row.state === "awaiting_review" && snapshot.canReview && !pending && !storageWarning &&
-              (selectedReview === row.id ? <>
+              (selectedReview?.id === row.id ? <>
                 <p>Record your review of this {OUTCOMES[row.outcome].toLowerCase()} outcome for revision {revision.number}? Both teams will be able to see it.</p>
-                <Button size="sm" disabled={working} onClick={() => setSelectedReview(undefined)}>Cancel review</Button>
-                <Button size="sm" kind="primary" disabled={working} onClick={() => void perform({ kind: "review", id: row.id, revision, outcome: row.outcome }, "write")}>Record review</Button>
-              </> : <Button size="sm" disabled={working || !!proposalReview} onClick={() => setSelectedReview(row.id)}>Review reported verification</Button>)}
+                <Button size="sm" disabled={working} onClick={() => { if (liveSelectedReview.current === selectedReview) setSelectedReview(); }}>Cancel review</Button>
+                <Button size="sm" kind="primary" disabled={working} onClick={() => {
+                  if (liveSelectedReview.current === selectedReview) void perform(selectedReview, "write");
+                }}>Record review</Button>
+              </> : <Button size="sm" disabled={working || !!proposalReview} onClick={() => {
+                if (current() && !running.current) setSelectedReview({ kind: "review", id: row.id, revision, outcome: row.outcome });
+              }}>Review reported verification</Button>)}
           </li>)}
         </ul>
         {viewer && snapshot.canPropose && !storageWarning && !pending && !selectedReview && <>

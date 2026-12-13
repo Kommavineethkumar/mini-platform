@@ -420,6 +420,45 @@ it("refuses a nonexistent clock time on the stored end date of a shared multi-da
   }
 });
 
+it.each(["start", "end"] as const)("keeps the shared draft when moving its original %s into a missing local clock time", async missing => {
+  const prior = process.env.TZ;
+  process.env.TZ = "America/New_York";
+  try {
+    const start = missing === "start" ? local(9, 2, 30) + 23_456 : local(8, 10, 0) + 23_456;
+    const end = missing === "start" ? local(11, 15, 30) + 42_321 : local(9, 2, 30) + 42_321;
+    const { net, peer, source, original, saved } = await setup({ start, end });
+    const update = vi.spyOn(source(), "update");
+    const neighbor = peer.get("decoy");
+    const requests = fx.request.mock.calls.length;
+    const gapDate = missing === "start" ? "2030-03-10" : "2030-03-09";
+    await setTimeField("Date", gapDate);
+    await act(async () => { button("Save").click(); });
+    expect(update).not.toHaveBeenCalled();
+    expect(net.log.filter(op => op.by === "a")).toEqual([]);
+    expect(peer.get("first")?.value).toEqual(original);
+    expect(root.textContent).toContain("An original clock time does not exist on the moved dates. Choose a different date.");
+    expect(timeField("Date").value).toBe(gapDate);
+    expect(timeField(missing === "start" ? "Starts" : "Ends").value).toBe("02:30");
+    expect(draft().value).toBe("A’s unsent agenda");
+
+    await setTimeField("Date", "2030-03-15");
+    await act(async () => { button("Save").click(); });
+    await vi.waitFor(() => expect(draft()).toBeNull());
+    const value = { ...original, notes:"A’s unsent agenda",
+      start: missing === "start" ? local(15, 2, 30) + 23_456 : local(15, 10, 0) + 23_456,
+      end: missing === "start" ? local(17, 15, 30) + 42_321 : local(16, 2, 30) + 42_321,
+    };
+    expect(peer.get("first")?.value).toEqual(value);
+    expect(update).toHaveBeenCalledExactlyOnceWith("first", value, { ifSeq:saved.seq });
+    expect(net.log.filter(op => op.by === "a")).toEqual([expect.objectContaining({ id:"first", value })]);
+    expect(peer.get("decoy")).toEqual(neighbor);
+    expect(fx.request).toHaveBeenCalledTimes(requests);
+  } finally {
+    if (prior === undefined) delete process.env.TZ;
+    else process.env.TZ = prior;
+  }
+});
+
 it.each(["Escape", "backdrop", "header close"] as const)("reviews dirty shared dismissal through %s without changing either teammate's work", async trigger => {
   const { net, peer, original, moved, saved } = await setup();
   const note = draft();

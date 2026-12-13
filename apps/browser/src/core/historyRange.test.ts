@@ -20,13 +20,14 @@ describe("history ranges", () => {
     expect(countSince(list, 151)).toBe(0);
   });
 
-  it("names the count in the confirm and after", () => {
+  it("names the preview count only in the confirmation", () => {
     expect(rangeConfirm("hour", 12)).toBe("Delete 12 pages from the last hour?");
     expect(rangeConfirm("today", 1)).toBe("Delete 1 page from today?");
     expect(rangeConfirm("all", 1340)).toBe(`Delete all history (${(1340).toLocaleString()} pages)?`);
     expect(rangeConfirm("today", 400, true)).toBe("Delete 400+ pages from today?");
-    expect(rangeDone("hour", 3)).toBe("Deleted 3 pages from the last hour.");
-    expect(rangeDone("all", 3)).toBe("Deleted all history.");
+    expect(rangeDone("hour")).toBe("Cleared history from the last hour.");
+    expect(rangeDone("today")).toBe("Cleared history from today.");
+    expect(rangeDone("all")).toBe("Deleted all history.");
   });
 
   it("Undo puts entries back in time order and never twice", () => {

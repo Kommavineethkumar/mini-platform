@@ -565,6 +565,71 @@ it.each(["success", "refusal", "unchanged success"] as const)("fences a late exi
   } finally { spy.mockRestore(); }
 });
 
+it.each(["exact row", "removed row", "pointer"] as const)(
+  "returns keyboard focus from a narrow Inbox conversation: %s", async scenario => {
+    seedTeam();
+    fake.convs = [
+      conv({ id:"first", kind:"channel", title:"same", head:1, lastAt:3000 }),
+      conv({ id:"second", kind:"channel", title:"same", head:1, lastAt:2000 }),
+    ];
+    fake.hist = {
+      first:[msg("first", 1, PRIYA, "The other conversation")],
+      second:[msg("second", 1, PRIYA, "The exact conversation")],
+    };
+    const measure = HTMLElement.prototype.getBoundingClientRect;
+    const narrow = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains("tb-in") ? new DOMRect(0, 600, 620, 720) : measure.call(this);
+    });
+    const get = vi.spyOn(sdk.mini.messages, "get");
+    const list = vi.spyOn(sdk.mini.messages, "conversations");
+    try {
+      await mount(TEAM);
+      expect(host.querySelector(".tb-in")?.hasAttribute("data-narrow")).toBe(true);
+      expect(rowTitles()).toEqual(["# same", "# same"]);
+      const origin = need(rows()[1]);
+      await focus(origin);
+      await click(origin); // The click emitted by keyboard activation has detail 0.
+      expect(host.querySelector(".tb-in-log")?.textContent).toContain("The exact conversation");
+      const draft = () => need(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]'));
+      await type(draft(), "Unsent text belongs to this conversation");
+      if (scenario === "removed row") {
+        fake.convs = fake.convs.filter(row => row.id !== "second");
+        await emitHost("visibility", true);
+        await flush();
+      }
+
+      const back = need(host.querySelector<HTMLButtonElement>('button[aria-label="All conversations"]'));
+      await focus(back);
+      expect(document.activeElement).toBe(back);
+      const counts = () => [get.mock.calls.length, list.mock.calls.length, fake.read.length, fake.sent.length];
+      const before = counts();
+      await act(() => {
+        back.dispatchEvent(new MouseEvent("click", { detail:scenario === "pointer" ? 1 : 0, bubbles:true, cancelable:true }));
+      });
+      expect(host.querySelector(".tb-in-log")).toBeNull();
+      expect(counts()).toEqual(before);
+      if (scenario === "exact row") {
+        expect(rows()).toHaveLength(2);
+        expect(document.activeElement).toBe(rows()[1]);
+        expect(document.activeElement).not.toBe(origin);
+        await click(rows()[1]);
+        expect(draft().value).toBe("Unsent text belongs to this conversation");
+        expect(fake.sent).toEqual([]);
+      } else if (scenario === "removed row") {
+        expect(rows()).toHaveLength(1);
+        expect(document.activeElement).toBe(host.querySelector('input[type="search"]'));
+        expect(fake.sent).toEqual([]);
+      } else {
+        expect(host.querySelector(".tb-in-list")?.contains(document.activeElement)).toBe(false);
+      }
+    } finally {
+      list.mockRestore();
+      get.mockRestore();
+      narrow.mockRestore();
+    }
+  },
+);
+
 it("retires old thread drafts before a different account with identical conversation IDs is confirmed", async () => {
   seedTeam();
   const me = vi.spyOn(sdk.mini.messages, "me");
@@ -701,6 +766,94 @@ it.each(["keep the next draft", "ignore repeated submit"] as const)("protects In
     spy.mockRestore();
   }
 });
+
+it.each(["recover", "close", "new scope", "refused", "queued"] as const)(
+  "separates first mail delivery from opening the sent conversation: %s", async scenario => {
+    seedTeam();
+    const subject = "Same subject, separate conversation";
+    const body = "This one exact new message";
+    const sentId = "sent-mail";
+    const decoy = conv({ id:"decoy-mail", kind:"mail", title:subject, head:1 });
+    fake.convs.push(decoy);
+    fake.hist["decoy-mail"] = [msg("decoy-mail", 1, PRIYA, "Another message with the same subject")];
+    const sent = sdk.mini.messages.mail.send;
+    sent.mockReset().mockImplementation(async () => {
+      if (scenario === "refused") throw new Error("Fixture refused this mail");
+      if (scenario === "queued") return { pending:true, clientId:"queued", conversation:"", body, subject, at:1 };
+      const saved = { ...msg(sentId, 1, ME, body), subject };
+      fake.convs.push(conv({ id:sentId, kind:"mail", title:subject, head:1 }));
+      fake.hist[sentId] = [...(fake.hist[sentId] ?? []), saved];
+      return saved;
+    });
+    const read = sdk.mini.messages.get;
+    let sentReads = 0;
+    const get = vi.spyOn(sdk.mini.messages, "get").mockImplementation(async cid => {
+      if (cid === sentId) {
+        if (++sentReads === 1) throw new Error("Could not open after sending");
+        if (scenario === "recover" && sentReads === 2) return { ...decoy }; // Same subject is not the receipt ID.
+      }
+      return read(cid);
+    });
+    sdk.mini.ui.toast.mockClear();
+    try {
+      await mount(TEAM);
+      await click(btn("New"));
+      const dialog = () => need(host.querySelector('[role="dialog"][aria-label="New conversation"]'));
+      const kind = [...dialog().querySelectorAll('[role="tab"]')].find(item => item.textContent?.trim() === "Mail");
+      await click(kind);
+      await type(need(dialog().querySelector<HTMLInputElement>("#tb-in-new-to")), PRIYA);
+      const label = [...dialog().querySelectorAll<HTMLLabelElement>("label")].find(el => el.textContent === "Subject");
+      const subj = need(document.getElementById(need(label).htmlFor)) as HTMLInputElement;
+      await type(subj, subject);
+      await type(need(dialog().querySelector<HTMLTextAreaElement>("textarea")), body);
+      const old = need(btn("Send mail"));
+      await click(old);
+      expect(sent).toHaveBeenCalledExactlyOnceWith({ to:[PRIYA], subject, body });
+
+      if (scenario === "refused") {
+        expect(host.textContent).toContain("Fixture refused this mail");
+        expect(dialog().querySelector("textarea")?.value).toBe(body);
+        expect(btn("Send mail")?.disabled).toBe(false);
+        expect(get).not.toHaveBeenCalled();
+      } else if (scenario === "queued") {
+        expect(host.querySelector('[role="dialog"][aria-label="New conversation"]')).toBeNull();
+        expect(sdk.mini.ui.toast).toHaveBeenCalledWith("Your mail waits to be sent. It goes out once the portal can be reached.");
+        expect(get).not.toHaveBeenCalled();
+      } else {
+        await act(() => old.click());
+        expect(sent).toHaveBeenCalledTimes(1);
+        expect(fake.hist[sentId]).toHaveLength(1);
+        expect(host.textContent).toContain("Mail was sent");
+        expect(btn("Send mail")).toBeUndefined();
+        const retry = need(btn("Open sent conversation"));
+        if (scenario === "recover") {
+          // One deliberate retry does not accept a different conversation or open a second request before repaint.
+          await act(() => { retry.click(); retry.click(); });
+          await flush();
+          expect(get.mock.calls).toEqual([[sentId], [sentId]]);
+          expect(fake.read).toEqual([]);
+          expect(host.textContent).not.toContain("Another message with the same subject");
+          await click(btn("Open sent conversation"));
+          await vi.waitFor(() => expect(host.querySelector(".tb-in-items")?.textContent).toContain(body));
+          expect(get.mock.calls).toEqual([[sentId], [sentId], [sentId], [sentId]]); // Last is the ordinary opened thread.
+          expect(fake.read.every(row => row.conversation === sentId)).toBe(true);
+        } else {
+          if (scenario === "close") await click(btn("Close"));
+          else await mount({ ...TEAM, workspace:"acct/ws2" });
+          await click(retry);
+          expect(get.mock.calls).toEqual([[sentId]]);
+          expect(fake.read).toEqual([]);
+        }
+        expect(sent).toHaveBeenCalledTimes(1);
+        expect(fake.hist[sentId]).toHaveLength(1);
+      }
+      expect(fake.sent).toEqual([]); // No thread-send fallback.
+    } finally {
+      get.mockRestore();
+      sent.mockReset();
+    }
+  },
+);
 
 it.each(["before sending", "while sending"] as const)("does not use a retired New conversation sheet %s", async timing => {
   seedTeam();

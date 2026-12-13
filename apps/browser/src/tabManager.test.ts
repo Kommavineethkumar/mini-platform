@@ -13,9 +13,9 @@ const tab = (id: string, lastActive: number, extra: Partial<Tab> = {}): Tab =>
 
 /** A view over `tabs` where the ids in `open` have a page; mutable so a test can change it between decisions. */
 function makeView(list: Tab[], activeId: string, open: string[] = list.map((t) => t.id)) {
-  const state = { tabs: { tabs: list, groups: [], activeId, rev: 0 } as TabsState, open: new Set(open), audible: new Set<string>(), protect: new Set<string>() };
+  const state = { tabs: { tabs: list, groups: [], activeId, rev: 0 } as TabsState, open: new Set(open), hostVisits: new Map<string, string>(), audible: new Set<string>(), protect: new Set<string>() };
   const view = (): LifeView => ({
-    tabs: state.tabs, hasPage: (id) => state.open.has(id), audible: state.audible, protect: (t) => state.protect.has(t.id),
+    tabs: state.tabs, hasPage: (id) => state.open.has(id), hostVisit: (id: string) => state.hostVisits.get(id), audible: state.audible, protect: (t) => state.protect.has(t.id),
   });
   return { state, view };
 }
@@ -167,7 +167,7 @@ describe("createTabManager", () => {
     const v = makeView([tab("a", now), tab("b", now - 40 * MIN), tab("c", now - 20 * MIN), tab("d", now - 1 * MIN)], "a");
     let emit: ((l: PressureLevel) => void) | undefined;
     const off = vi.fn();
-    const discard = vi.fn(async (id: string) => { v.state.open.delete(id); });
+    const discard = vi.fn(async (id: string, stillAllowed: () => boolean) => { if (stillAllowed()) v.state.open.delete(id); });
     const m = createTabManager({
       view: v.view, settings: () => ({ maxLiveTabs: opts.max ?? 0, sleepAfterMinutes: opts.minutes ?? 0 }), discard,
       formDirty: opts.dirty, refreshAudio: async () => {}, now: () => now,
@@ -278,6 +278,43 @@ describe("createTabManager", () => {
     expect(await p).toEqual([]);
     expect(discard).not.toHaveBeenCalled();
     m.stop();
+  });
+
+  it.each([
+    ["same host view after a known load", "view1-2"],
+    ["replacement host view", "view2-1"],
+    ["unchanged host visit", "view1-1"],
+  ])("limits a pending clean form answer to its host visit: %s", async (_, after) => {
+    let reply!: (clean: boolean) => void;
+    const dirty = vi.fn((id: string) => id === "b" ? new Promise<boolean>(resolve => { reply = resolve; }) : Promise.resolve(true));
+    const { m, v, discard } = setup({ max: 3, dirty });
+    try {
+      v.state.hostVisits.set("b", "view1-1");
+      const finding = m.run("budget");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(dirty).toHaveBeenCalledWith("b");
+      v.state.hostVisits.set("b", after);
+      reply(false);
+      const unchanged = after === "view1-1";
+      expect(await finding).toEqual(unchanged ? ["b"] : []);
+      expect(v.state.open.has("b")).toBe(!unchanged);
+      expect(discard).toHaveBeenCalledTimes(unchanged ? 1 : 0);
+    } finally { m.stop(); }
+  });
+
+  it("keeps a new visit when the existing discard guard runs after the scroll read", async () => {
+    const { m, v, discard } = setup({ max: 3, dirty: async (id) => id !== "b" });
+    v.state.hostVisits.set("b", "view1-1");
+    discard.mockImplementationOnce(async (id, stillAllowed) => {
+      await Promise.resolve(); // synthetic delayed scroll capture
+      v.state.hostVisits.set(id, "view2-1");
+      if (stillAllowed()) v.state.open.delete(id);
+    });
+    try {
+      expect(await m.run("budget")).toEqual([]);
+      expect(v.state.open.has("b")).toBe(true);
+      expect(discard).toHaveBeenCalledTimes(1);
+    } finally { m.stop(); }
   });
 
   it("skips the periodic check while the document is hidden", async () => {

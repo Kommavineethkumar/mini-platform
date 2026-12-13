@@ -21389,8 +21389,214 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2479: Do not put a replacement Browser page to sleep using an old form check
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (494fb792a). Not deployed.
 
 **Prompt:** Bind the in-flight ordinary sleep form check to the exact observed Host webview and load revision. If either changes, do not use the older result after the probe or at the existing pre-close check. Do not change the underlying sleep policy, the standalone path, or protections for navigation the Browser cannot observe.
 
+**Verification:** Two hundred forty-nine Browser tests and full TypeScript passed. Synthetic Host loading and fake view checks verified that an observed replacement or reload is not discarded on an old form result. No new scripts or requests, standalone unchanged, and native or unobserved navigation not verified.
+
 **Acceptance:** Use fake timers and synthetic views to hold a clean answer, replace the webview or reload the same URL, and verify no discard. Cover replacement during the existing scroll capture and the unchanged clean, dirty, and unknown controls. No new page scripts or native claims; run Browser type checking.
+
+## Prompt 2480: Do not offer Send again when Team Board mail was already sent
+
+**Status:** Verified on main (e741b5caf). Not deployed.
+
+**Prompt:** After an exact successful mail receipt, retire that Send control before reading the conversation. If opening it fails, say the mail was sent and offer a deliberate read-only action for that exact conversation. Do not send again or change existing pending, refused, direct-message or scope behavior.
+
+**Verification:** Thirty-eight mocked Inbox tests and Team Board TypeScript passed. A confirmed send retires its original button; a failed lookup can be retried only for the exact conversation and never resends. Closing or retiring scope stops retry. No real mail.
+
+**Acceptance:** In a fake Inbox, return a confirmed send and fail the first conversation read. Activate the old Send and verify zero additional sends, then retry the exact conversation read. Both failed and successful retry controls keep exactly one received message, no wrong conversation and no real mail. Run Team Board type checking.
+
+## Prompt 2481: Tie Canvas private draft status to the newest edit
+
+**Status:** Verified on main (d971628e9). Not deployed.
+
+**Prompt:** A delayed local save or refusal must not report completion for newer typing, even if the text was changed and then retyped identically. Bind status only to the latest live edit generation. Do not change persistence order, stored bytes, send, discard, space or shared room behavior.
+
+**Verification:** Forty-eight scoped Canvas tests and TypeScript passed. The latest same-text edit stays Saving until its own local write completes; an older refusal cannot unset the status. Queue, bytes, send and discard behavior were unchanged. No real traffic or native tests.
+
+**Acceptance:** In the existing local fake storage fixture, hold A, type B and retype A, settle the older writes while final A is still held, and verify status stays Saving. Settle the latest A, then verify exact bytes and a confirmed status. Cover an older rejection and scope retirement. Run Canvas type checking.
+
+## Prompt 2482: Do not claim a Library removal unless the Host confirms the exact reviewed result
+
+**Status:** Verified on main (b453d77740fb4dec626bbe2e19e18713ceab81bc). Not deployed.
+
+**Prompt:** Require the guarded removal response to match the exact app, reviewed scope and expected keep/delete-data flag before claiming success. If the response is malformed or mismatched, keep the dialog with the existing read-only Check installation affordance. Do not retry, fall back, navigate away or claim anything about data. Preserve existing scope and refusal guards.
+
+**Verification:** 65 offline Library tests and Shell type checking passed; two live-Host opt-ins skipped. Six malformed or mismatched receipts cannot trigger completion, and checking is read-only. No real uninstall or purge.
+
+**Acceptance:** Mock valid Keep and Delete responses plus malformed and wrong-app, scope or purge responses. Only exact matches get normal success. Others stay unconfirmed and can use the existing one read-only check without a new mutation. No real packages or files touched. Run Shell type checking.
+
+## Prompt 2483: Report blocked Context Reviews accurately
+
+**Status:** Verified on main (55510de1e73be496ac8223216c012861d12a183b). Not deployed.
+
+**Prompt:** For a blocked reviewed run, say this run sent nothing to the model and omit the Sent subsection. Preserve blocked reasons, omitted items and Review again; leave ordinary receipts unchanged.
+
+**Verification:** Two failures reproduced; ten focused renders passed, plus Agent and fixture TypeScript. Blocked receipts hide the Sent section; no action, model, provider, or runtime was invoked.
+
+**Acceptance:** Mock blocked historical receipts with and without inconsistent sent rows, plus ordinary message-only and sent-item receipts. Assert exact receipt wording and controls. No provider or action calls. Run Agent type checking.
+
+## Prompt 2484: Retire canceled verification reviews immediately
+
+**Status:** Verified on main (6441cb753343733d09639d9f9557bf5a1ce07aaa). Not deployed.
+
+**Prompt:** Bind the Record control to its exact local review and accepted report revision. Cancel, replacement, relevant refresh or completed receipt retires it before repaint, without changing normal confirmation or recovery.
+
+**Verification:** One intended failure reproduced and all three cancellation-fixture checks passed. Portal scoped TypeScript passed. Canceling prevented all mocked reservations and writes; a fresh review tested the exact reservation only. No live service.
+
+**Acceptance:** In the mocked verification panel, cancel then invoke the still-mounted Record control in one update. Assert no reservation or POST. Reopen and intentionally record the same row once.
+
+## Prompt 2485: Show when Save Page to Notes cannot read the page
+
+**Status:** Verified on main (e2893d63c7c3b8010e2abaac942185653f4795ba). Not deployed.
+
+**Prompt:** If the existing Browser text extraction rejects or returns a non-string, explain that the page was not saved instead of opening a bookmark-only capture. Preserve the genuine empty-string fallback, page and workspace checks, selection capture, and private exclusions.
+
+**Verification:** Two intended failures reproduced; 94 targeted Browser tests and full Browser TypeScript passed. Failed or malformed extraction no longer opens capture; real empty strings retain the bookmark fallback. Notes source unchanged; no live capture, writes, or native verification.
+
+**Acceptance:** Use the Browser integration mock to verify rejected and malformed reads do not open Notes, stale source still produces the existing warning, and empty-string and valid text reads open the existing capture sheet. No live pages, writes, or extra reads.
+
+## Prompt 2486: Keep unsaved Team Board Project workflow settings when switching scope
+
+**Status:** Verified on main (6deba8dfa77242fb158229a707bac286b34faeff). Not deployed.
+
+**Prompt:** Preserve an unsaved Project review workflow when switching Board Settings to Workspace or Organization. Keep the normal discard confirmation; require a return to Project before saving or using templates. Never write the draft to another scope, and keep ordinary saves unchanged when no draft is hidden.
+
+**Verification:** Three intended regressions reproduced on baseline; 35 offline rendered settings/template tests and full Team Board TypeScript passed. No Portal calls, permission changes, or native/deployment verification.
+
+## Prompt 2487: Confirm Canvas Workshop voting is empty before saying no ideas were shared
+
+**Status:** Verified on main (a656d69f1d645c97112618138574138e55bbdb23). Not deployed.
+
+**Prompt:** Show a definite no-ideas message only when voting is live and settled. When offline or awaiting confirmation, retain the existing status and keep cached confirmed ideas visible. Do not change voting or synchronization.
+
+**Verification:** One intended offline regression failed on baseline. Reconnect, genuinely empty state, and cached-idea control passed along with 92 Workshop UI/unit checks and Canvas TypeScript; five opt-ins skipped. No live or native verification.
+
+## Prompt 2488: Retry the Joint Runs workspace list without losing a draft
+
+**Status:** Verified on main (f1d13a60c096d48e6ccad69ab4f5de1be64cc7da). Not deployed.
+
+**Prompt:** Distinguish loading, failed, and genuinely empty workspace lists in the Joint Runs proposal form. Retry the existing scoped list in place, preserve entered fields, reject duplicate or retired retries, and leave the proposal and payment steps unchanged.
+
+**Verification:** Test-only cache isolation restored all six baseline tests. Two new rendered cases failed on baseline and passed after the fix; all eight and scoped Portal TypeScript passed. Retry coverage made no writes or live calls.
+
+## Prompt 2489: Keep keyboard focus in Agent Compare branches while retrying
+
+**Status:** Verified on main (1d884d61ae076f580bdd7566f271675698cb0bfa). Not deployed.
+
+**Prompt:** When an accepted retry removes the focused button, move focus directly to the existing comparison heading. Do not add a tab stop, move unfocused activation, or pull focus back on completion. Keep the comparison, selection, and read behavior unchanged.
+
+**Verification:** Two focus-loss regressions reproduced on baseline; six targeted renders and Agent TypeScript passed. An unrelated mocked fixture was excluded. No real provider or native run.
+
+## Prompt 2490: Keep a changed bookmark from being removed by an old toolbar dialog
+
+**Status:** Verified on main (3a2898a26ac1a06bfe6229f962721080af567b75). Not deployed.
+
+**Prompt:** Reject Remove when the bookmark no longer matches the exact row and scope originally reviewed. Keep the draft visible, ask for a fresh review, and do not show success. Keep the existing compare-and-swap retry and allow one deliberate fresh removal.
+
+**Verification:** Six intended regressions reproduced on baseline, including a concurrent update. 223 offline Browser tests and full Browser TypeScript passed. No real bookmark deletion, native check or deployment.
+
+## Prompt 2491: Clear unfinished Files previews when leaving a workspace
+
+**Status:** Verified on main (81a8f83bd2f908ec3b5c15aa25c774581bde8f5d). Not deployed.
+
+**Prompt:** Retire only the pending or failed preview from the workspace being left. Returning to that workspace must not revive the old answer. Keep the loaded editor and its draft intact, leave the new list usable, and read a file only when explicitly opened.
+
+**Verification:** Held, rejected, and switch-away-and-back regressions reproduced on baseline; 137 related offline tests and Files TypeScript passed. No actual file, native app, or deployment changes.
+
+## Prompt 2492: Return keyboard focus after leaving a narrow Team Board Inbox conversation
+
+**Status:** Verified on main (773b839ae2158862ddb41b79ed6bc5e801552590). Not deployed.
+
+**Prompt:** On explicit keyboard Back, focus the returned list’s exact conversation row by ID, or the existing search box if the row no longer exists. Do not select a row, open a thread, change the draft, or create new reads, marks, and sends. Preserve pointer navigation.
+
+**Verification:** Two intended lost-focus cases reproduced on baseline. All 41 Inbox offline rendered tests and Team Board TypeScript passed, with pointer and explicit draft reopen controls. No live/native verification.
+
+## Prompt 2493: Keep keyboard focus in a shared Brief when the focused section disappears
+
+**Status:** Verified on main (59edf0f08b59e134f898193e5fc3712984eafda4). Not deployed.
+
+**Prompt:** If another teammate removes the focused read row in the same open shared Brief, focus a surviving section at the prior position. Do not steal focus already elsewhere, open another panel, touch a draft, or perform an extra read or write.
+
+**Verification:** The two-client offline fixture reproduced focus dropping to the body. After the fix, Arrow navigation and the outside-focus control passed; 79 Brief checks and Notes TypeScript passed, four opt-ins skipped. No native/deployment verification.
+
+## Prompt 2494: Protect unsaved Portal Edit team changes from accidental dismissal
+
+**Status:** Verified on main (a8d404d0f118c9f20ccd81817bce12c9e3873701). Not deployed.
+
+**Prompt:** Keep the Edit team draft on Escape, backdrop, or Close if it has changes or text composition in progress. Explain how to save or explicitly cancel. Close a clean form normally and preserve deliberate Cancel, save behavior, and permissions.
+
+**Verification:** A test-only cache fix restored the 36 existing tests. The new draft regression then failed against old product and passed with the fix; 37 rendered tests and scoped Portal TypeScript passed. The new test made no patch calls.
+
+## Prompt 2495: Keep keyboard focus when closing Bot Profile version details
+
+**Status:** Verified on main (9c34d489dfd18c537050dad52adf6e6488c6f57f). Not deployed.
+
+**Prompt:** When the focused inline Close is activated, return focus to the same version’s existing disclosure button. If focus is elsewhere, leave it there. Do not restore a version, change profile settings, or add a read or tab stop.
+
+**Verification:** The exact row regression failed on baseline. Two focused offline cases and Agent TypeScript passed; 28 other tests were not run in this slice. No real settings or restore action.
+
+## Prompt 2496: Show when Reader Properties couldn’t measure the current page
+
+**Status:** Verified on main (5bc293aa63de45a4b6f2901dae52a43ed3669ca5). Not deployed.
+
+**Prompt:** For the exact current PDF and page, distinguish an unreadable size from genuine pending and absent properties. Keep other metadata independent and reopening on its existing read. Do not add a retry action or reveal parsing details.
+
+**Verification:** A held-metadata case reproduced the wrong loading label. All 143 related offline Reader checks and scoped TypeScript passed; reopening still displays a later valid measurement. No native or deployment verification.
+
+## Prompt 2497: Consider keeping a Start search draft when returning to the same ordinary tab
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Decide whether an ordinary Start tab should remember its completed unsent query and provider when switching tabs. Reuse an existing per-tab draft owner if available; do not add persisted state. Keep the existing keyed Start view and focus/navigation behavior. Do not implement if the only safe option requires retaining private, agent, or different-profile state.
+
+**Acceptance:** In a rendered A→B→A fixture, retain only A’s eligible draft and provider, never transfer it to B, never submit or focus on return, exclude private and agent tabs, and clear on closing, replacing, leaving Start, or scope/pane/profile changes. No unfinished IME text or restart restore.
+
+## Prompt 2498: Preserve original clock times on date-only shared Schedule moves
+
+**Status:** Verified on main (6dbb1f1857312d7ff7a30a6001333d78e46c79eb). Not deployed.
+
+**Prompt:** For a same-audience one-off shared date move, keep the draft and explain when either preserved clock time doesn’t exist on the chosen date. Do not save a normalized hour. A valid date must retain the original clock and precision. Leave recurrence and permissions unchanged.
+
+**Verification:** Two America/New_York cases reproduced silent 02:30-to-03:30 normalization. All 135 focused offline tests and Schedule TypeScript passed, including one mock save with exact clocks on a valid date. No real Calendar operations or deployment.
+
+## Prompt 2499: Warn before discarding an unsaved Canvas Workshop idea
+
+**Status:** Verified on main (5b5c42651b5ba14653175d27fd98fe88e7ccebb7). Not deployed.
+
+**Prompt:** After a teammate advances the workshop, protect the existing copy-only idea from explicit header Close. Keep open must preserve its exact text; deliberate discard must close once, only if it still reviews the same visible draft. Do not save or share it. Ordinary Close with no draft remains unchanged.
+
+**Verification:** A two-actor offline fixture reproduced immediate loss. All 93 Workshop checks and Canvas TypeScript passed, including stale confirmation and no-write checks; five opt-ins skipped. No native or deployment verification.
+
+## Prompt 2500: Confirm a Browser History clear without inventing the deletion count
+
+**Status:** Verified on main (746f81175fbf7fbd7d565b79dba93dd51e60b554). Not deployed.
+
+**Prompt:** After a confirmed Last hour or Today clear, name the cleared range rather than treating the preview count as an exact deletion total. Keep the pre-clear review count and existing clear, refusal, Undo, and Look Again behavior unchanged.
+
+**Verification:** Two rendered cases reproduced the preview count in the success receipt. All 165 offline Browser checks and full Browser TypeScript passed; the exact mock request was unchanged. No actual history was deleted.
+
+## Prompt 2501: Stage only the latest finished JSON from Portal settings
+
+**Status:** Verified on main (a2e493d0af9f5fecc29ac53905766c58deb4ffec). Not deployed.
+
+**Prompt:** When Use this code is invoked, validate the current local text even before repaint. Keep invalid text and its validation error in the editor. Do not apply unfinished text composition or change Save, Reset, validation, or permissions.
+
+**Verification:** Two offline rendered regressions reproduced staging the previous or provisional text. All 19 applicable App Settings tests and scoped Portal TypeScript passed; one opt-in skipped. The new tests made no settings writes.
+
+## Prompt 2502: Distinguish unavailable Library version history from the catalog listing
+
+**Status:** Verified on main (c3edea0204f956110f7878ec959384af9fe5815e). Not deployed.
+
+**Prompt:** When the current Portal version-history read fails, say that history couldn’t load and label the existing fallback as the listed version, not latest. Keep listing release notes and controls intact. Leave genuine history and bundled app behavior unchanged.
+
+**Verification:** A temporary fake read failure reproduced the misleading latest label. All 41 related offline checks and Shell TypeScript passed. No new reads, install actions, or deployment.
+
+## Prompt 2503: Distinguish unavailable details from a genuinely empty Agent run panel
+
+**Status:** Verified on main (362c43c12105286e36a71b5e469a4bafd82d89ed). Not deployed.
+
+**Prompt:** If the already selected run ID is known but the exact record is unavailable, say its details aren’t available. Keep the genuine no-run hint and loaded details unchanged. Do not infer a cause, show a different run, or add a read or action.
+
+**Verification:** Two intended false-empty regressions reproduced on baseline. Three focused offline renders and Agent TypeScript passed. No real provider, live action, or native verification.

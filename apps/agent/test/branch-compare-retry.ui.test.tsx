@@ -35,6 +35,54 @@ it("can retry reading the same selected comparison after a transient failure", a
   }
 });
 
+it.each([
+  { button: "Try again", focusRetry: true },
+  { button: "Retry comparison", focusRetry: true },
+  { button: "Try again", focusRetry: false },
+])("keeps comparison focus predictable on $button with source focus=$focusRetry", async ({ button, focusRetry }) => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const outside = document.body.appendChild(document.createElement("button"));
+  outside.textContent = "Other control";
+  const choices: CompareChoice[] = [{ key: "fork", label: "Selected fork", detail: "Forked from this chat" }, { key: "other", label: "Other fork", detail: "Forked from this chat" }];
+  const conv = { id: "conv", activeBranchId: "original" } as Conversation;
+  const answer = { kind: "run", id: "reply", runId: "saved-answer", at: 1 } as const;
+  const comparison: Comparison = {
+    key: "fork", left: { label: "Original thread", items: [answer] }, right: { label: "Selected fork", items: [] },
+    split: { left: [answer], right: [], shared: 0 }, runs: {},
+  };
+  const initial = button === "Try again" ? { error: "The comparison could not be read." }
+    : { ...comparison, unavailableRuns: new Set([answer.runId]) };
+  let release!: (result: Comparison) => void;
+  const held = new Promise<Comparison>((resolve) => { release = resolve; });
+  const loadBranchCompare = vi.fn().mockResolvedValueOnce(initial).mockReturnValueOnce(held);
+  const c = { loadBranchCompare } as unknown as Controller;
+  try {
+    await act(() => { render(<BranchCompare c={c} conv={conv} choices={choices} initial="fork" onBack={() => {}} />, root); });
+    await vi.waitFor(() => expect(root.querySelector('[role="alert"]')).not.toBeNull());
+    const title = root.querySelector<HTMLElement>(".ag-compare-head b");
+    const retry = [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === button);
+    if (!title || !retry) throw new Error("Missing the comparison title or retry button");
+    const initialFocus = focusRetry ? retry : outside;
+    initialFocus.focus();
+    expect(document.activeElement).toBe(initialFocus);
+    await act(() => { retry.click(); retry.click(); });
+    expect(loadBranchCompare.mock.calls).toEqual([["fork"], ["fork"]]);
+    expect(root.querySelector('[role="status"]')?.textContent).toBe("Reading both threads…");
+    expect(retry.isConnected).toBe(false);
+    expect(document.activeElement).toBe(focusRetry ? title : outside);
+    if (focusRetry) expect(title.getAttribute("tabindex")).toBe("-1");
+    outside.focus();
+    await act(async () => { release(comparison); await held; });
+    expect(root.querySelector('[aria-label="Selected fork"]')).not.toBeNull();
+    expect(document.activeElement).toBe(outside);
+  } finally {
+    release(comparison);
+    await act(() => render(null, root));
+    root.remove();
+    outside.remove();
+  }
+});
+
 it("opens the branch comparison without settling an overdue child job", async () => {
   const root = document.body.appendChild(document.createElement("div"));
   const kv = new MemoryKv();

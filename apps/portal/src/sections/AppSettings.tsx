@@ -261,26 +261,40 @@ function SettingControl({ def, value, disabled, problem, onChange }: { def: OrgS
 
 /** Structured settings: a summary line, with the raw JSON one click away for admins who want it. */
 function JsonControl({ def, value, disabled, onChange }: { def: OrgSetting; value: unknown; disabled: boolean; onChange: (v: unknown) => void }) {
-  const [open, setOpen] = useState(false);
-  const [text, setText] = useState("");
+  const [text, setText] = useState<string | null>(null);
+  const draft = useRef<string | null>(null);
+  const composing = useRef(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const show = () => { setText(JSON.stringify(value ?? null, null, 2)); setProblem(null); setOpen(true); };
+  const updateDraft = (next: string | null) => { draft.current = next; setText(next); setProblem(null); };
+  const show = () => {
+    if (disabled || draft.current !== null) return;
+    composing.current = false;
+    updateDraft(JSON.stringify(value ?? null, null, 2));
+  };
+  const update = (next: string) => { if (!disabled && draft.current !== null) updateDraft(next); };
+  const close = () => { composing.current = false; updateDraft(null); };
   const apply = () => {
-    if (disabled) return;
-    const r = checkInput(def, text);
+    if (disabled || composing.current || draft.current === null) return;
+    const r = checkInput(def, draft.current);
     if (!r.ok) { setProblem(r.problem); return; }
+    close();
     onChange(r.value);
-    setOpen(false);
   };
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
       <div style={{ fontSize: 12.5 }}>{summarize(def, value)}</div>
-      {!open && <div><Button size="sm" kind="ghost" icon="code" disabled={disabled} onClick={show} title="Edit this setting as JSON">Advanced: edit as code</Button></div>}
-      {open && (
+      {text === null && <div><Button size="sm" kind="ghost" icon="code" disabled={disabled} onClick={show} title="Edit this setting as JSON">Advanced: edit as code</Button></div>}
+      {text !== null && (
         <>
-          <TextArea ariaLabel={`${def.title} JSON`} mono rows={10} value={text} disabled={disabled} onInput={(v) => { if (!disabled) { setText(v); setProblem(null); } }} />
+          <div onCompositionStart={() => { if (!disabled && draft.current !== null) composing.current = true; }}
+            onCompositionEnd={event => {
+              composing.current = false;
+              if (event.target instanceof HTMLTextAreaElement) update(event.target.value);
+            }}>
+            <TextArea ariaLabel={`${def.title} JSON`} mono rows={10} value={text} disabled={disabled} onInput={update} />
+          </div>
           {problem && <div class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>{problem}</div>}
-          <div style={{ display: "flex", gap: "var(--sp-15)" }}><Button size="sm" kind="primary" disabled={disabled} onClick={apply} title="Use this JSON">Use this code</Button><Button size="sm" disabled={disabled} onClick={() => setOpen(false)}>Cancel</Button></div>
+          <div style={{ display: "flex", gap: "var(--sp-15)" }}><Button size="sm" kind="primary" disabled={disabled} onClick={apply} title="Use this JSON">Use this code</Button><Button size="sm" disabled={disabled} onClick={close}>Cancel</Button></div>
         </>
       )}
     </div>

@@ -6,7 +6,7 @@ import { WorkspacesHome, roleLabel, splitWorkspaces, workspaceSub } from "./sect
 import { Workspaces, TEAM_DESCRIPTION_MAX } from "./sections/Workspaces";
 import { SessionProvider, useBoot, type Session } from "./session";
 import { ConfirmHost, ToastHost } from "./kitx";
-import { setAccount } from "./portal";
+import { setAccount, clearPortalGetCache } from "./portal";
 
 const state = vi.hoisted(() => ({ role: "member", workspaces: [] as unknown[], failCounts: false, accessStatus: 200, accessHold: null as Promise<void> | null, requests: [] as string[], asked: false, askFails: false, lostAskReply: false, offer: false, patchTeam: vi.fn(),
   withdrawStatus: 200, withdrawMessage: "", exactWithdrawal: "pending", readHold: null as Promise<void> | null, meWorkspaces: [] as unknown[] }));
@@ -74,9 +74,9 @@ function Harness({ edit }: { edit?: boolean }) {
   return h(SessionProvider, { session: s }, h("span", {}, `at:${s.nav.section}:${s.nav.params.workspace ?? ""}`), edit ? h(Workspaces, { manage: true }) : h(WorkspacesHome, {}), h(ConfirmHost, {}), h(ToastHost, {}));
 }
 const ws = (id: string, name: string, role?: string, more: Record<string, unknown> = {}) => ({ id, slug: id, name, ...(role ? { role } : {}), ...more });
-beforeEach(() => { state.role = "member"; state.failCounts = false; state.accessStatus = 200; state.accessHold = null; state.asked = false; state.askFails = false; state.lostAskReply = false; state.offer = false; state.requests.length = 0;
+beforeEach(() => { clearPortalGetCache(); state.role = "member"; state.failCounts = false; state.accessStatus = 200; state.accessHold = null; state.asked = false; state.askFails = false; state.lostAskReply = false; state.offer = false; state.requests.length = 0;
   state.withdrawStatus = 200; state.withdrawMessage = ""; state.exactWithdrawal = "pending"; state.readHold = null; state.meWorkspaces = []; document.body.append(root); });
-afterEach(() => { act(() => render(null, root)); root.remove(); });
+afterEach(() => { act(() => render(null, root)); clearPortalGetCache(); root.remove(); });
 const mount = () => act(() => render(h(Harness, { edit: false }), root));
 
 it("splits the member's workspaces into Mine and Available with people and project counts", async () => {
@@ -594,4 +594,36 @@ it("retires a workspace withdrawal review when the signed-in member changes on t
     expect(state.requests.some(s => s.endsWith("/withdraw"))).toBe(false);
     await findText("Request goes to Priya Nair");
   } finally { setAccount(""); }
+});
+
+it("keeps a team draft on incidental dismissal and still honors explicit Cancel", async () => {
+  state.role = "admin";
+  state.workspaces = [ws("product", "Product", "admin")];
+  state.patchTeam.mockClear();
+  await act(() => render(h(Harness, { edit: true }), root));
+  await findText("Edit team");
+  await click("Edit team");
+  const editor = root.querySelector('[role="dialog"]');
+  const text = editor?.querySelector("textarea");
+  const scrim = root.querySelector<HTMLElement>(".mini-scrim");
+  const close = editor?.querySelector<HTMLButtonElement>('button[aria-label="Close"]');
+  if (!editor || !text || !scrim || !close) throw new Error("Missing team editor controls");
+  await act(() => {
+    text.value = "Unsent team description";
+    text.dispatchEvent(new Event("input", { bubbles: true }));
+    scrim.click();
+  });
+  expect(root.querySelector('[role="dialog"]')).toBe(editor);
+  expect(editor.querySelector('[role="status"]')?.textContent).toContain("Save team");
+  expect(text.value).toBe("Unsent team description");
+  await act(() => close.click());
+  await act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+  expect(root.querySelector('[role="dialog"]')).toBe(editor);
+  await click("Cancel");
+  expect(root.querySelector('[role="dialog"]')).toBeNull();
+  await click("Edit team");
+  expect(root.querySelector("textarea")?.value).toBe("");
+  await act(() => root.querySelector<HTMLElement>(".mini-scrim")?.click());
+  expect(root.querySelector('[role="dialog"]')).toBeNull();
+  expect(state.patchTeam).not.toHaveBeenCalled();
 });

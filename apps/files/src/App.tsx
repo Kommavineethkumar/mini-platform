@@ -237,6 +237,7 @@ export function App() {
   const folderListing = useRef(false);
   const settledListing = useRef<{ entries: FileEntry[]; workspace?: string }>();
   const previewRequest = useRef(0);
+  const unconfirmedPreview = useRef<{ request: number; workspace?: string }>();
   const [previewError, setPreviewError] = useState<{ file: string; workspace?: string; request: number; message: string }>();
   const readerFlights = useRef(new Set<string>());
   const [readerOpening, setReaderOpening] = useState<ReadonlySet<string>>(new Set());
@@ -308,6 +309,7 @@ export function App() {
     if (!force && dirtyRef.current) { guard(() => void openFile(file, true)); return; }
     const workspace = mini.context?.workspace;
     const request = ++previewRequest.current;
+    unconfirmedPreview.current = { request, workspace };
     closeDiskReview();
     setPreviewError(undefined);
     setSelection(file); setPreview(null); setOpenedRevision(undefined); setSaveError(""); setShowPreview(true); setEdit(false); setError("");
@@ -315,6 +317,7 @@ export function App() {
       const value = await api.read(file);
       if (request !== previewRequest.current || workspace !== mini.context?.workspace) return;
       if (!value?.preview) throw new Error("The file read did not include a preview.");
+      unconfirmedPreview.current = undefined;
       openedWorkspace.current = workspace;
       setRecent((paths) => [file, ...paths.filter((p) => p !== file)].slice(0, 50));
       setPreview(value.preview); setOpenedRevision(value.revision); setDraft(rawText(value.preview) ?? "");
@@ -491,6 +494,15 @@ export function App() {
     const offBookmarkContext = mini.on("context", () => {
       if (bookmarkWorkspace === mini.context?.workspace) return;
       bookmarkWorkspace = mini.context?.workspace;
+      const opening = unconfirmedPreview.current;
+      // Retire just the pending or failed preview; an editor with loaded bytes keeps its draft.
+      if (opening && opening.request === previewRequest.current && opening.workspace !== bookmarkWorkspace) {
+        unconfirmedPreview.current = undefined;
+        previewRequest.current++;
+        setSelection(null);
+        setPreviewError(undefined);
+        setShowPreview(false);
+      }
       folderRequest.current++;
       settledListing.current = undefined;
       // Don't carry a checkpoint list, loading state, or reviewed restore into a different workspace.

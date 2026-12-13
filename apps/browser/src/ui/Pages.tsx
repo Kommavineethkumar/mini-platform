@@ -582,7 +582,7 @@ export function HistoryPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: st
       if (mini.context?.workspace !== r.workspace) return;
       setDeleteProblem(!res.ok);
       if (!res.ok) return;
-      setDone({ text: rangeDone(r.range, r.count), workspace: r.workspace, ...(res.host === 0 && res.removed.length ? { undo: res.removed } : {}) });
+      setDone({ text: rangeDone(r.range), workspace: r.workspace, ...(res.host === 0 && res.removed.length ? { undo: res.removed } : {}) });
       // Look again: after a confirmed clear, a removed page's kept text goes with it.
       if (gone.length) void snapshots().forgetPages(gone).catch(() => {});
     }

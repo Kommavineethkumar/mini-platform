@@ -215,27 +215,29 @@ export function ContextReviewPanel({ c, s, onLaunched }: { c: Controller; s: UiS
 /** What a reviewed run actually received, from its consumed record. */
 export function ConsumedContextView({ c, run, consumed }: { c: Controller; run: Parameters<Controller["reviewRunAgain"]>[0]; consumed?: ConsumedContext }) {
   if (!consumed) return <p class="muted">This run was not reviewed, so no record of its context was kept.</p>;
-  const sent = sentTokens(consumed);
+  const blocked = consumed.blocked;
+  const sent = blocked ? undefined : sentTokens(consumed);
   return (
     <section aria-label="What this run received">
       <p class="muted" style={{ margin: "0 0 var(--sp-15)", fontSize: "var(--fs-sm)" }}>From {where(consumed.scope)} · to {destinationText(consumed.destination)}</p>
-      {consumed.blocked && (
+      {blocked ? (
         <div role="status" style={{ marginBottom: "var(--sp-2)" }}>
-          <strong>The run did not start.</strong> These reviewed items had changed:
+          <strong>The run did not start.</strong> Nothing was sent to the model. These reviewed items had changed:
           <ul style={{ margin: "var(--sp-1) 0", paddingLeft: 18 }}>
-            {consumed.blocked.problems.map((p) => <li key={p.id}>{p.label ?? p.id}: {PROBLEM_LABEL[p.reason]}</li>)}
+            {blocked.problems.map((p) => <li key={p.id}>{p.label ?? p.id}: {PROBLEM_LABEL[p.reason]}</li>)}
           </ul>
           <Button size="sm" onClick={() => void c.reviewRunAgain(run)}>Review again</Button>
         </div>
-      )}
-      <h4 style={{ margin: "var(--sp-15) 0 var(--sp-05)" }}>Sent ({consumed.sent.length}){consumed.sent.length > 0 && sent !== undefined ? <span class="muted" title={TOKEN_NOTE}> · {tokenText(sent)}</span> : null}</h4>
-      {consumed.sent.length === 0 ? <p class="muted">Nothing beyond the message.</p> : (
-        <ul aria-label="Sent items" style={{ margin: 0, paddingLeft: 18 }}>
-          {consumed.sent.map((x) => (
-            <li key={x.id}>{KIND_LABEL[x.kind]}: {x.label}{typeof x.tokens === "number" ? <> · <span title={TOKEN_NOTE}>{tokenText(x.tokens)}</span></> : ""} · revision <code>{x.revision.slice(0, 8)}</code>{x.redactions > 0 ? ` · ${x.redactions} secret${x.redactions === 1 ? "" : "s"} redacted` : ""}</li>
-          ))}
-        </ul>
-      )}
+      ) : <>
+        <h4 style={{ margin: "var(--sp-15) 0 var(--sp-05)" }}>Sent ({consumed.sent.length}){consumed.sent.length > 0 && sent !== undefined ? <span class="muted" title={TOKEN_NOTE}> · {tokenText(sent)}</span> : null}</h4>
+        {consumed.sent.length === 0 ? <p class="muted">Nothing beyond the message.</p> : (
+          <ul aria-label="Sent items" style={{ margin: 0, paddingLeft: 18 }}>
+            {consumed.sent.map((x) => (
+              <li key={x.id}>{KIND_LABEL[x.kind]}: {x.label}{typeof x.tokens === "number" ? <> · <span title={TOKEN_NOTE}>{tokenText(x.tokens)}</span></> : ""} · revision <code>{x.revision.slice(0, 8)}</code>{x.redactions > 0 ? ` · ${x.redactions} secret${x.redactions === 1 ? "" : "s"} redacted` : ""}</li>
+            ))}
+          </ul>
+        )}
+      </>}
       {consumed.leftOut.length > 0 && <>
         <h4 style={{ margin: "var(--sp-2) 0 var(--sp-05)" }}>Left out ({consumed.leftOut.length})</h4>
         <ul aria-label="Left out items" style={{ margin: 0, paddingLeft: 18 }}>

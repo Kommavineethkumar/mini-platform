@@ -66,6 +66,31 @@ describe("brief screen", () => {
     expect(host.querySelector(".brief-editor")?.getAttribute("aria-label")).toBe("Editing Decision");
   });
 
+  it.each([false, true])("returns focus after a teammate removes the reading row (outside: %s)", async outside => {
+    const { ada, ben, portal } = await team("# Goal\nShip.\n\n# Risks\nNone.\n\n# Decision\nProceed.");
+    const a = await mount(ada), b = await mount(ben);
+    const readRow = (name: string) => must(a.host.querySelector<HTMLElement>(`.brief-read[aria-label="${name}"]`), name);
+    const removed = readRow("Risks");
+    const fallback = readRow("Decision");
+    const other = document.body.appendChild(document.createElement("button"));
+    try {
+      removed.focus();
+      await act(() => { button(b.host, "Delete Risks").click(); });
+      // Focus in this fixture is document-global; restore the synthetic reviewer’s focus before the peer update.
+      (outside ? other : removed).focus();
+      const before = portal.log.length;
+      await act(() => { button(b.host, "Delete section").click(); });
+      await vi.waitFor(() => expect(removed.isConnected).toBe(false));
+      expect(document.activeElement).toBe(outside ? other : fallback);
+      if (!outside) {
+        expect(fallback.tabIndex).toBe(0);
+        await key(fallback, "ArrowUp");
+        expect(document.activeElement).toBe(readRow("Goal"));
+      }
+      expect(portal.log.length).toBe(before + 1); // only the teammate removal
+    } finally { other.remove(); }
+  });
+
   it("does not add a shared section from the old button after opening a brief editor", async () => {
     const { ada, ben, portal } = await team();
     const a = await mount(ada), b = await mount(ben);

@@ -137,8 +137,14 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
     initial.visibility === "everyone" && d.visibility === initial.visibility && d.date === initial.date &&
     initial.repeat === "none" && d.repeat === "none" &&
     (initial.start !== "00:00" || initial.end !== "00:00") && daysBetween(base.start, base.end) > 1;
-  const invalidClock = (d: Draft, value: Span) => keepsClockDates(d) &&
-    (minuteOfInput(d.start) !== minuteOfDay(value.start) || minuteOfInput(d.end) !== minuteOfDay(value.end));
+  const clockProblem = (d: Draft, value: Span) => {
+    const movedDate = sharedEvent && d.visibility === initial.visibility && d.date !== initial.date && keepsTimes(d);
+    if ((movedDate || keepsClockDates(d)) &&
+        (minuteOfInput(d.start) !== minuteOfDay(value.start) || minuteOfInput(d.end) !== minuteOfDay(value.end))) {
+      return movedDate ? "An original clock time does not exist on the moved dates. Choose a different date."
+        : "That clock time does not exist on the event date.";
+    }
+  };
   const eventFor = (d: Draft) => {
     const value = eventOf(d, host, known, base);
     if (!value || !base) return value;
@@ -163,9 +169,8 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
   const value = eventFor(draft);
   const linkProblem = draft.link.trim() && !isJoinLink(draft.link.trim()) ? "The join link must start with https://" : undefined;
   const repeatProblem = untilProblem(draft);
-  const clockGap = value && invalidClock(draft, value);
-  const problem = clockGap ? "That clock time does not exist on the event date."
-    : value ? eventProblem(value) : "Choose a date, a start and an end time.";
+  const clockError = value && clockProblem(draft, value);
+  const problem = clockError || (value ? eventProblem(value) : "Choose a date, a start and an end time.");
   const series = mode === "edit" && initial.repeat !== "none";
   const draftDay = dayFromKey(draft.date);
   const leavesSkippedDates = sharedEvent && !readOnly && series && draft.visibility === "everyone" &&
@@ -211,14 +216,14 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
     setTried(true);
     const exact = currentDraft.current;
     const event = eventFor(exact);
-    if (event && !invalidClock(exact, event) && !eventProblem(event)) void submit("save", () => onSave(event, exact.visibility));
+    if (event && !clockProblem(exact, event) && !eventProblem(event)) void submit("save", () => onSave(event, exact.visibility));
   };
   const remove = (which: "one" | "all") => {
     if (!composing.current && reviewingDeletion.current && onDelete) void submit("delete", () => onDelete(which));
   };
 
   const title = readOnly ? draft.title || "Event" : mode === "new" ? "New event" : series ? "Edit repeating event" : "Edit event";
-  const when = value && !clockGap ? rangeLabel(value.start, value.end, hour12) : null;
+  const when = value && !clockError ? rangeLabel(value.start, value.end, hour12) : null;
   const endHint = value && (keepsTimes(draft) || keepsClockDates(draft)) && dayKey(value.end) !== dayKey(value.start)
     ? `Ends on ${dayKey(value.end)}`
     : endsNextDay(draft) ? "The next day" : undefined;

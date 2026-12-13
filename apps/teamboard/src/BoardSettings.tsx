@@ -59,15 +59,18 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
 
   const draft = { columns, fields, cardFields };
   const problems = useMemo(() => setupProblems(draft), [columns, fields, cardFields]);
-  const hasReviewSetting = level === "project" && !!board.project && !board.personal;
+  const hasProjectReview = !!board.project && !board.personal;
+  const hasReviewSetting = level === "project" && hasProjectReview;
   const supportsExactReview = board.exactReviewVersion === 1;
   const savedExactReview = board.reviewWorkflow?.requireExactReview === true;
   const exactReviewChanged = reviewEnabled && supportsExactReview && exactReviewDraft !== undefined && exactReviewDraft !== savedExactReview;
   const draftRule = reviewEnabled ? { reviewColumn, doneColumn, reviewerId } : undefined;
   const sameRule = (a: typeof draftRule | null, b: typeof draftRule | null) => a?.reviewColumn === b?.reviewColumn &&
     a?.doneColumn === b?.doneColumn && a?.reviewerId === b?.reviewerId && !!a === !!b;
-  const ruleChanged = hasReviewSetting && (exactReviewChanged ||
+  const projectReviewDirty = hasProjectReview && (exactReviewChanged ||
     (!sameRule(draftRule, originalRule) && !sameRule(draftRule, board.reviewWorkflow)));
+  const ruleChanged = hasReviewSetting && projectReviewDirty;
+  const hiddenReviewDraft = !hasReviewSetting && projectReviewDirty;
   const ruleConflict = ruleChanged && (!sameRule(originalRule, board.reviewWorkflow) ||
     originalRule?.revision !== board.reviewWorkflow?.revision);
   const effectiveRule = ruleChanged ? draftRule : board.reviewWorkflow;
@@ -78,11 +81,12 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
   const setupKeys = ["columns", "fields", "cardFields"] as const;
   const different = (a: unknown, b: unknown) => JSON.stringify(a) !== JSON.stringify(b);
   const changes = setupKeys.filter(key => different(clean[key], originalSetup[key]) && different(clean[key], latestSetup[key]));
-  const dirty = ruleChanged || changes.length > 0;
+  const dirty = projectReviewDirty || changes.length > 0;
   const tasksIn = (id: string) => data.tasks.filter((t) => t.column === id).length;
 
   const save = async () => {
-    if (closed.current || !levelAllowed || selectedLevel.current !== level || discardReview.current || !dirty || problems.length || reviewInvalid || savingNow.current) return;
+    if (closed.current || !levelAllowed || selectedLevel.current !== level || discardReview.current || hiddenReviewDraft ||
+        !dirty || problems.length || reviewInvalid || savingNow.current) return;
     if (ruleConflict) {
       setError("The review workflow changed since you opened settings. Your draft is still here. Reopen settings to review the current workflow before saving.");
       return;
@@ -143,7 +147,7 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
             {can.levels?.org && <Button kind="ghost" icon="copy" onClick={() => setSaveTpl(true)} disabled={dirty}>Save as template</Button>}
             <span class="grow" />
             <Button onClick={close} disabled={saving}>{dirty ? "Cancel" : "Close"}</Button>
-            <Button kind="primary" onClick={() => void save()} disabled={!levelAllowed || !dirty || problems.length > 0 || reviewInvalid || saving}>{saving ? "Saving…" : "Save"}</Button>
+            <Button kind="primary" onClick={() => void save()} disabled={!levelAllowed || !dirty || hiddenReviewDraft || problems.length > 0 || reviewInvalid || saving}>{saving ? "Saving…" : "Save"}</Button>
           </>
         )}>
         <fieldset class="bs" disabled={saving} aria-busy={saving} style={{ border: 0, margin: 0, padding: 0, minInlineSize: 0 }}>
@@ -163,6 +167,9 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
               <div class="grow"><div class="bs-h">Start from a template</div><div class="muted">Replaces the columns and fields below. Tasks are kept.</div></div>
               <Button size="sm" icon="layers" onClick={() => setPicking(true)} disabled={dirty || (hasReviewSetting && reviewEnabled)}>Templates…</Button>
             </div>
+            {hiddenReviewDraft && <p class="hint" role="status">{choices.some(choice => choice.value === "project")
+              ? "Return to the project to review its unsaved workflow changes before saving here."
+              : "Your project review changes are still unsaved, but the project is no longer available as a save target."}</p>}
             {dirty && <div class="hint">Save or cancel your edits to use templates.</div>}
           </section>
 

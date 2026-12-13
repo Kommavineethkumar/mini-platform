@@ -408,6 +408,87 @@ describe("Checkpoints rewind", () => {
   const byText = (text: string) => [...host.querySelectorAll("button")].find((b) => b.textContent === text) ?? null;
   const type = async (el: HTMLInputElement | HTMLTextAreaElement, value: string) => { await act(async () => { el.value = value; el.dispatchEvent(new Event("input", { bubbles: true })); }); };
 
+
+  const switchPreviewWorkspace = async (workspace: string, name: string) => {
+    apiMocks.list.mockResolvedValueOnce({ path: "", entries: [
+      { path: name, name, kind: "file", size: 1, mtime: 1, hidden: false, blocked: false },
+    ] });
+    await act(async () => { sdkMocks.currentWorkspace = workspace; sdkMocks.contextChanged?.(); });
+    expect(host.querySelector('[aria-label="Workspace files"]')?.textContent).toContain(name);
+  };
+  const openPreviewLink = (path: string) => act(async () => {
+    sdkMocks.command?.({ name: "view.params", args: { path } });
+  });
+  const noPreviousPreview = () => {
+    expect(host.querySelector(".preview-path")).toBeNull();
+    expect(host.querySelector('[aria-label="File preview"]')?.textContent).toContain("Choose a file to preview");
+  };
+
+  it.each([false, true])("retires a held preview on departure without auto-opening another file (return: %s)", async (returnToA) => {
+    const a = sdkMocks.currentWorkspace, b = "fixture-two";
+    await mount();
+    const before = apiMocks.read.mock.calls.length;
+    const path = "still-reading.md";
+    const old = { preview: { kind: "markdown", content: "Old visit's file contents", size: 24 } };
+    let finish!: (value: Awaited<ReturnType<typeof apiMocks.read>>) => void;
+    const pending = new Promise<Awaited<ReturnType<typeof apiMocks.read>>>(resolve => { finish = resolve; });
+    apiMocks.read.mockReturnValueOnce(pending);
+    try {
+      await openPreviewLink(path);
+      expect(host.textContent).toContain("Reading " + path);
+      await switchPreviewWorkspace(b, "from-b.md");
+      if (returnToA) await switchPreviewWorkspace(a, "from-new-a.md");
+      await act(async () => { finish(old); await pending; });
+      expect(host.textContent).not.toContain("Old visit's file contents");
+      noPreviousPreview();
+      expect(apiMocks.read.mock.calls.slice(before)).toEqual([[path]]);
+      const fresh = { preview: { kind: "markdown", content: "New visit's file contents", size: 24 } };
+      apiMocks.read.mockResolvedValueOnce(fresh);
+      await openPreviewLink(path);
+      expect(host.querySelector(".preview-path")?.textContent).toBe(path);
+      expect(host.textContent).toContain("New visit's file contents");
+      expect(apiMocks.read.mock.calls.slice(before)).toEqual([[path], [path]]);
+    } finally {
+      await act(async () => { finish(old); await pending; sdkMocks.currentWorkspace = a; });
+    }
+  });
+
+  it("retires a refused preview when a different workspace's narrow file list opens", async () => {
+    const a = sdkMocks.currentWorkspace;
+    sdkMocks.slot = "sidebar-panel";
+    await mount();
+    const before = apiMocks.read.mock.calls.length;
+    const path = "unavailable.md";
+    apiMocks.read.mockRejectedValueOnce(new Error("Fixture preview read was unavailable."));
+    try {
+      await openPreviewLink(path);
+      const retry = byText("Retry preview");
+      expect(retry).not.toBeNull();
+      expect(host.querySelector('[aria-label="Workspace files"]')?.classList.contains("hidden-narrow")).toBe(true);
+      await switchPreviewWorkspace("fixture-two", "fresh-list.md");
+      noPreviousPreview();
+      expect(host.querySelector('[aria-label="Workspace files"]')?.classList.contains("hidden-narrow")).toBe(false);
+      expect(byText("Retry preview")).toBeNull();
+      await act(() => { retry?.click(); });
+      expect(apiMocks.read.mock.calls.slice(before)).toEqual([[path]]);
+    } finally { sdkMocks.currentWorkspace = a; }
+  });
+
+  it("keeps a preview that has already been read and edited on workspace departure", async () => {
+    const a = sdkMocks.currentWorkspace;
+    await mount();
+    await click(byText("Edit"));
+    const editor = host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Edit README.md"]')!;
+    await type(editor, "# Keep this private draft");
+    const before = apiMocks.read.mock.calls.length;
+    try {
+      await switchPreviewWorkspace("fixture-two", "fresh-list.md");
+      expect(host.querySelector('textarea[aria-label="Edit README.md"]')).toBe(editor);
+      expect(editor.value).toBe("# Keep this private draft");
+      expect(apiMocks.read.mock.calls.length).toBe(before);
+    } finally { sdkMocks.currentWorkspace = a; }
+  });
+
   it("edits HTML as its raw markup, never the stripped text", async () => {
     await mount();
     apiMocks.read.mockResolvedValueOnce({ preview: { kind: "html", content: "Hello World", source: "<h1>Hello</h1><p>World</p>", size: 40 } });

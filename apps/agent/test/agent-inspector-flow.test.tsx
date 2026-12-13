@@ -6,7 +6,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Conversation, ConvItem, Run, Step } from "../src/core/types";
-import { Controller } from "../src/ui/controller";
+import { Controller, type UiState } from "../src/ui/controller";
 import { Inspector } from "../src/ui/Inspector";
 import { RunView } from "../src/ui/RunView";
 
@@ -123,6 +123,41 @@ describe("AGT-08 · the run page", () => {
     expect(side.textContent).toContain("Not reversible");
     expect(side.textContent).toContain("1 step reached outside Mini");
     expect(text(".run-reach")).toBe("0 reads · 0 writes in Mini · 1 outside Mini");
+  });
+});
+
+describe("Inspector Run details availability", () => {
+  const c = { mini: { context: { workspace: "test" } } } as unknown as Controller;
+  const conversation: Conversation = { id: "conv_1", title: "Release brief", createdAt: 1, updatedAt: 2, items: [], history: [] };
+  const neighbor = run({ id: "older", model: "Older saved details" });
+  type InspectorState = Pick<UiState, "inspectorOpen" | "inspectorTab" | "session" | "sessions" | "conv" | "runs">;
+  const base: InspectorState = {
+    inspectorOpen: true, inspectorTab: "run", session: { running: false, queue: [] }, sessions: {},
+    conv: conversation, runs: { older: neighbor },
+  };
+  const draw = (s: InspectorState) => act(() => render(<Inspector c={c} s={s as UiState} />, root));
+  const panel = () => q('[role="tabpanel"][aria-label="Run"]');
+  const status = () => panel().querySelector('[role="status"]')?.textContent;
+
+  it.each(["saved run", "same-chat active run"] as const)("does not claim no run when a known %s is missing its details", async (source) => {
+    const selected: InspectorState = source === "saved run"
+      ? { ...base, conv: { ...conversation, lastRunId: "r1", items: [{ kind: "run", id: "item1", runId: "r1", at: 2 }] } }
+      : { ...base, session: { ...base.session, running: true, runId: "r1", conversationId: conversation.id } };
+    await draw(selected);
+    expect(status()).toBe("Details for this run aren’t available.");
+    expect(panel().textContent).not.toMatch(/No run yet|Send a message|Older saved details/);
+    expect(panel().querySelector("button")).toBeNull();
+
+    const exact = run({ model: "Current saved details" });
+    await draw({ ...selected, runs: { ...selected.runs, [exact.id]: exact } });
+    expect(panel().textContent).toContain("Current saved details");
+    expect(panel().textContent).not.toMatch(/aren’t available|Older saved details/);
+  });
+
+  it("keeps the genuinely empty Run tab even if an unrelated session has a run", async () => {
+    await draw({ ...base, session: { ...base.session, running: true, runId: "another-run", conversationId: "another-chat" } });
+    expect(status()).toBe("No run yet. Send a message and its steps, cost and checkpoints show here.");
+    expect(panel().textContent).not.toContain("Details for this run aren’t available.");
   });
 });
 

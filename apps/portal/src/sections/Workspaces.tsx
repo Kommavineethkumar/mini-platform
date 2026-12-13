@@ -207,6 +207,7 @@ function TeamDialog({ ws, onClose, onSaved }: { ws: Workspace; onClose: () => vo
   const [form, showForm] = useState({ description: ws.description ?? "", lead: ws.leadUserId ?? "" });
   const currentForm = useRef(form);
   const [busy, setBusy] = useState(false);
+  const [dismissBlocked, setDismissBlocked] = useState(false);
   const writing = useRef(false);
   const composingDescription = useRef(false);
   const active = useRef(true);
@@ -228,6 +229,14 @@ function TeamDialog({ ws, onClose, onSaved }: { ws: Workspace; onClose: () => vo
     if (lead !== (ws.leadUserId ?? "")) body.leadUserId = lead || null;
     return body;
   };
+  const dismiss = () => {
+    if (!active.current || writing.current) return;
+    if (composingDescription.current || Object.keys(bodyOf(currentForm.current)).length) {
+      setDismissBlocked(true);
+      return;
+    }
+    close();
+  };
   const tooLong = form.description.trim().length > TEAM_DESCRIPTION_MAX;
   const save = async () => {
     if (!active.current || writing.current || composingDescription.current || currentForm.current.description.trim().length > TEAM_DESCRIPTION_MAX) return;
@@ -240,8 +249,9 @@ function TeamDialog({ ws, onClose, onSaved }: { ws: Workspace; onClose: () => vo
     } finally { writing.current = false; if (active.current) setBusy(false); }
   };
   return (
-    <Dialog title={`Edit ${ws.name}`} sub="A workspace is a team: everyone in it sees what it does and who leads it." width={500} onClose={cancel}
+    <Dialog title={`Edit ${ws.name}`} sub="A workspace is a team: everyone in it sees what it does and who leads it." width={500} onClose={dismiss}
       footer={<><Button onClick={cancel} disabled={busy}>Cancel</Button><Button kind="primary" disabled={busy || tooLong || !Object.keys(bodyOf(form)).length} onClick={() => void save()}>Save team</Button></>}>
+      <div role="status">{dismissBlocked && "Unsaved team changes. Choose Save team or Cancel."}</div>
       <div onCompositionStart={() => { if (active.current && !writing.current) composingDescription.current = true; }}
         onCompositionEnd={event => {
           composingDescription.current = false;

@@ -61,6 +61,40 @@ it("opens the sheet with the page's text for Save page to Notes, and says when o
   await sharePageAction("a", "notePage");
   expect(sheet().capture.textCut).toBe(true);
 });
+it.each(["rejected", "malformed"] as const)("does not open Notes when the whole-page read is %s", async (mode) => {
+  if (mode === "rejected") evalIn.mockRejectedValueOnce(new Error("Fixture page read unavailable"));
+  else evalIn.mockResolvedValueOnce({ text: "not a page-read result" });
+
+  await sharePageAction("a", "notePage");
+  expect(evalIn).toHaveBeenCalledExactlyOnceWith("a", 'String(document.body?.innerText ?? "").slice(0, 20000)');
+  expect(openView).not.toHaveBeenCalled();
+  expect(send).not.toHaveBeenCalled();
+  expect(call).not.toHaveBeenCalled();
+  expect(quietToast).toHaveBeenCalledExactlyOnceWith("Browser couldn’t read this page for Notes. Try again after it loads, or save a selection.");
+});
+
+it("keeps the supported Notes capture for a successful empty page read", async () => {
+  evalIn.mockResolvedValueOnce("");
+  await sharePageAction("a", "notePage");
+  expect(openView).toHaveBeenCalledOnce();
+  expect(sheet().capture).toEqual({ url: "https://source.example/", title: "Source", text: "", app: "Browser", prefer: "page" });
+  expect(send).not.toHaveBeenCalled();
+  expect(call).not.toHaveBeenCalled();
+  expect(quietToast).not.toHaveBeenCalled();
+});
+
+it("uses the changed-page notice when a rejected Notes extract belongs to an earlier workspace", async () => {
+  let fail!: (reason: Error) => void;
+  evalIn.mockReturnValueOnce(new Promise<string>((_, reject) => { fail = reject; }));
+  const opening = sharePageAction("a", "notePage");
+  scope.workspace = "fixture/operations";
+  fail(new Error("Fixture page read unavailable"));
+  await opening;
+  expect(openView).not.toHaveBeenCalled();
+  expect(send).not.toHaveBeenCalled();
+  expect(quietToast).toHaveBeenCalledExactlyOnceWith("The page or workspace changed. Select the content again.");
+});
+
 it("asks for a selection before opening the sheet for Save selection to Notes", async () => {
   evalIn.mockResolvedValue("");
   await sharePageAction("a", "noteSelection");

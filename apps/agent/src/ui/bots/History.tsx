@@ -164,7 +164,13 @@ export function BotHistory({ c, conv, versions, running }: { c: Controller; conv
                       <OpenVersion v={v} older={list[i + 1]} label={`The version from ${stampText(v.at)}`}
                         actions={<>
                           {isCurrent ? <span class="muted bs-note">This is the bot as it is now.</span> : restoreButton("Restore this version")}
-                          <Button size="sm" kind="ghost" onClick={() => setOpen(undefined)}>Close</Button>
+                          <Button size="sm" kind="ghost" onClick={(event) => {
+                            const close = event.currentTarget;
+                            if (close instanceof HTMLButtonElement && close.ownerDocument.activeElement === close) {
+                              close.closest(".bs-history-item")?.querySelector<HTMLButtonElement>('.bs-handoff-row > button[aria-expanded="true"]')?.focus();
+                            }
+                            setOpen(undefined);
+                          }}>Close</Button>
                         </>} />
                     </div>
                   )}

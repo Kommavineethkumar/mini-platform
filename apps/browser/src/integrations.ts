@@ -48,9 +48,17 @@ export async function sharePageAction(tabId: string, action: PageAction, selecte
         return;
       }
       text = read;
+    } else if (action === "notePage") {
+      const read = await evalIn<unknown>(tabId, `String(document.body?.innerText ?? "").slice(0, ${NOTE_PAGE_TEXT})`).catch(() => undefined);
+      if (typeof read !== "string") {
+        quietToast(isCurrentPageActionSource(source)
+          ? "Browser couldn’t read this page for Notes. Try again after it loads, or save a selection."
+          : pageActionChanged);
+        return;
+      }
+      text = read;
     } else {
-      text = action === "notePage" ? await evalIn<string>(tabId, `String(document.body?.innerText ?? "").slice(0, ${NOTE_PAGE_TEXT})`).catch(() => "")
-        : selected ?? await readPageSelection(tabId).catch(() => "");
+      text = selected ?? await readPageSelection(tabId).catch(() => "");
     }
     if (!isCurrentPageActionSource(source)) { quietToast(pageActionChanged); return; }
     if (["askSelection", "noteSelection", "editor", "speak"].includes(action) && !text) { quietToast("Select some text on the page first."); return; }
