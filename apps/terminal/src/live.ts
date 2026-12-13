@@ -177,6 +177,8 @@ export class Reconnector {
   private attempt: PtyLink | null = null;
   private checking = false;
   private checkTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Access taken back (accessTaken.ts): no retry and no attempt until `resume`. */
+  private paused = false;
 
   constructor(private readonly h: ReconnectHooks) {}
 
@@ -204,15 +206,38 @@ export class Reconnector {
     if (a) { try { a.close(); } catch { /* ignore */ } }
   }
 
+  /**
+   * The person took the Terminal's shells back: stop watching the live link (it is about to be closed on purpose), drop any
+   * retry or attempt in flight, and open nothing until `resume`. Unlike `stop`, the session is not given up on.
+   */
+  pause(): void {
+    if (this.stopped || this.paused) return;
+    this.paused = true;
+    this.offClose?.(); this.offClose = null; this.current = null;
+    if (this.timer !== null) { clearTimeout(this.timer); this.timer = null; }
+    if (this.abandon !== null) { clearTimeout(this.abandon); this.abandon = null; }
+    const a = this.attempt; this.attempt = null;
+    if (a) { try { a.close(); } catch { /* ignore */ } }
+  }
+
+  /** Access came back: reconnect to the same session from the short delay (the host sends what it printed meanwhile). */
+  resume(): void {
+    if (this.stopped || !this.paused) return;
+    this.paused = false;
+    this.delay = RETRY_FIRST_MS;
+    this.h.lost();
+    this.schedule();
+  }
+
   private schedule(): void {
-    if (this.stopped || this.timer !== null || this.attempt || this.checking) return;
+    if (this.stopped || this.paused || this.timer !== null || this.attempt || this.checking) return;
     const wait = this.delay;
     this.delay = Math.min(wait * 2, RETRY_MAX_MS);
     this.timer = setTimeout(() => { this.timer = null; this.try(); }, wait);
   }
 
   private try(): void {
-    if (this.stopped || this.attempt) return;
+    if (this.stopped || this.paused || this.attempt) return;
     const link = this.h.open();
     this.attempt = link;
     let settled = false;
@@ -223,13 +248,13 @@ export class Reconnector {
       if (this.attempt === link) this.attempt = null;
       return true;
     };
-    const failed = (): void => { if (finish() && !this.stopped) void this.check(); };
+    const failed = (): void => { if (finish() && !this.stopped && !this.paused) void this.check(); };
     const off = link.onClose(failed);
     this.abandon = setTimeout(() => { this.abandon = null; if (!settled) { failed(); try { link.close(); } catch { /* ignore */ } } }, ATTEMPT_TIMEOUT_MS);
     link.ready.then(() => {
       if (!finish()) return;
       off();
-      if (this.stopped) { try { link.close(); } catch { /* ignore */ } return; }
+      if (this.stopped || this.paused) { try { link.close(); } catch { /* ignore */ } return; }
       this.h.attach(link);
       this.watch(link);
     }, failed);
@@ -246,7 +271,7 @@ export class Reconnector {
     } catch { listed = true; }
     if (this.checkTimer !== null) { clearTimeout(this.checkTimer); this.checkTimer = null; }
     this.checking = false;
-    if (this.stopped) return;
+    if (this.stopped || this.paused) return;
     if (!listed) { this.stop(); this.h.gone(); return; }
     this.schedule();
   }
@@ -759,6 +784,37 @@ export class LiveSession {
       });
       this.reconnector.watch(conn);
     }
+  }
+
+  /** The person took the Terminal's shells back (accessTaken.ts): see `hold`. */
+  private held = false;
+  get holding(): boolean { return this.held; }
+
+  /**
+   * Access taken back (`true`) or put back (`false`). Taken: nothing more is sent to the shell (keys, pastes, resizes, what was
+   * typed ahead), this pane's socket is closed and no other is opened, and the screen with its scrollback stays exactly as it
+   * is. The shell itself is not ended: the host keeps it running. Put back: the pane reconnects to the same session, and the
+   * host sends what it printed meanwhile (or says it ended). It never starts a shell.
+   */
+  hold(on: boolean): void {
+    if (this.disposed || this.held === on) return;
+    this.held = on;
+    if (on) {
+      this.ahead = null;
+      this.cancelSettling();
+      this.copilotUi?.clear();
+      this.showNotice(null);
+      if (this.ended) return;
+      this.offline = true;
+      // Without a reconnector a closed link could never come back, so such a pane keeps its link and only stops sending.
+      if (!this.reconnector) return;
+      this.reconnector.pause();
+      this.conn?.close();
+      return;
+    }
+    if (this.ended) return;
+    if (this.reconnector) this.reconnector.resume();
+    else this.offline = false;
   }
 
   /**
