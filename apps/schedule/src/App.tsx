@@ -533,7 +533,9 @@ export function App() {
       if (saved?.pending) throw new Error("This date’s deletion is queued for syncing and has not been confirmed. Closing the editor does not cancel it.");
       return;
     }
-    await source.remove(s.id, { ifSeq: seq });
+    let removed = false;
+    await source.batch([{ op: "del", id: s.id, ifSeq: seq }], { onApplied: () => { removed = true; } });
+    if (!removed) throw new Error("The deletion has not been confirmed. It may still sync. Closing the editor does not cancel it.");
   };
 
   const joining = joiningAt?.generation === openGen.current ? joiningAt.occurrence : undefined;
