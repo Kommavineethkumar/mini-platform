@@ -38,3 +38,31 @@ function need<T>(v: T | null | undefined, what: string): T {
   if (v == null) throw new Error(`missing ${what}`);
   return v;
 }
+
+it("retries unreadable Release gates without treating missing data as an empty milestone list", async () => {
+  const milestoneRead = vi.fn().mockRejectedValueOnce(new Error("Milestones temporarily unavailable")).mockResolvedValue(null);
+  const storage = vi.mocked((await import("@mini/sdk")).mini.cap);
+  const original = storage;
+  const patched = vi.spyOn((await import("@mini/sdk")).mini, "cap").mockImplementation((...args) => {
+    const [, op, input] = args as unknown as [string, string, { key: string }];
+    return op === "get" && input.key === key({ workspace: "local:one" } as never, "milestones")
+      ? milestoneRead().then((value: unknown) => ({ value }))
+      : original(...args);
+  });
+  mocks.call.mockResolvedValue({ board: { columns: [{ id: "done" }] }, tasks: [] });
+  try {
+    await act(() => render(<App />, host));
+    const gates = need([...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === "Release gates"), "Release gates");
+    await act(() => gates.click());
+    await vi.waitFor(() => expect(host.textContent).toContain("Milestones temporarily unavailable"));
+    expect(host.textContent).not.toContain("No active milestones.");
+    const retry = need([...host.querySelectorAll("button")].find(button => button.textContent === "Retry release gates"), "Retry release gates");
+    patched.mockClear();
+    await act(() => { retry.click(); retry.click(); });
+    await vi.waitFor(() => expect(host.textContent).toContain("No active milestones."));
+    expect(host.textContent).not.toContain("Milestones temporarily unavailable");
+    expect(milestoneRead).toHaveBeenCalledTimes(2);
+    expect(mocks.call).toHaveBeenCalledTimes(2);
+    expect(patched.mock.calls.map(([cap, op]) => [cap, op])).toEqual([["storage.kv", "get"], ["actions.invoke", "list"]]);
+  } finally { patched.mockRestore(); }
+});
