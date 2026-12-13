@@ -595,3 +595,35 @@ it("retires a workspace withdrawal review when the signed-in member changes on t
     await findText("Request goes to Priya Nair");
   } finally { setAccount(""); }
 });
+
+it("keeps a team draft on incidental dismissal and still honors explicit Cancel", async () => {
+  state.role = "admin";
+  state.workspaces = [ws("product", "Product", "admin")];
+  state.patchTeam.mockClear();
+  await act(() => render(h(Harness, { edit: true }), root));
+  await findText("Edit team");
+  await click("Edit team");
+  const editor = root.querySelector('[role="dialog"]');
+  const text = editor?.querySelector("textarea");
+  const scrim = root.querySelector<HTMLElement>(".mini-scrim");
+  const close = editor?.querySelector<HTMLButtonElement>('button[aria-label="Close"]');
+  if (!editor || !text || !scrim || !close) throw new Error("Missing team editor controls");
+  await act(() => {
+    text.value = "Unsent team description";
+    text.dispatchEvent(new Event("input", { bubbles: true }));
+    scrim.click();
+  });
+  expect(root.querySelector('[role="dialog"]')).toBe(editor);
+  expect(editor.querySelector('[role="status"]')?.textContent).toContain("Save team");
+  expect(text.value).toBe("Unsent team description");
+  await act(() => close.click());
+  await act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+  expect(root.querySelector('[role="dialog"]')).toBe(editor);
+  await click("Cancel");
+  expect(root.querySelector('[role="dialog"]')).toBeNull();
+  await click("Edit team");
+  expect(root.querySelector("textarea")?.value).toBe("");
+  await act(() => root.querySelector<HTMLElement>(".mini-scrim")?.click());
+  expect(root.querySelector('[role="dialog"]')).toBeNull();
+  expect(state.patchTeam).not.toHaveBeenCalled();
+});
