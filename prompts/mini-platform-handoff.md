@@ -17648,3 +17648,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** After a tab is confirmed removed, focus an active or remaining tab, or New tab if needed. Do not move focus away from another control the user chose.
 
 **Verification:** 76e83e427; reproduced focus loss, then 32 focused tests passed and full Browser TypeScript re-passed after Agent and SDK changes. No native test.
+
+## Prompt 2058: Portal Shared Action retry and confirmation read fresh data
+
+**Status:** Verified on main (0e368ae89). Not deployed.
+
+**Prompt:** Refresh incomplete previews on deliberate Retry. Recheck the current sharing audience before confirming, and do not reuse a cached audience for a pending confirmation.
+
+**Verification:** 0e368ae89; reproduced both failures independently and on baseline, then all five mock cases in the affected file and strict Portal TypeScript passed. One live opt-in skipped. Paging is separate.
