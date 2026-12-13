@@ -21768,3 +21768,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep the exact new inline draft in the same repo, file and patch while it contains unsent text or composition. Explain how to finish or cancel before picking another line. Leave explicit Add and Cancel and cross-diff retirement alone.
 
 **Verification:** Three offline cases reproduced the draft loss on baseline. All 13 Changes tests and Agent TypeScript passed. No new tests submitted a comment; no native or deployment check.
+
+## Prompt 2525: Offer the existing Files Retry if a folder listing is incomplete
+
+**Status:** Verified on main (21968f29d5336e6885d8eb6b128581aed4b33195). Not deployed.
+
+**Prompt:** If a current foreground read does not include its top-level path or entries list, treat it as a failed read before updating the view. Keep the last confirmed listing on quiet refresh and preserve valid empty folders. Do not change folder operations or paths.
+
+**Verification:** Two offline missing-field cases reproduced the broken view. All 162 related tests and Files TypeScript passed with no unhandled errors. A deliberate Retry reached valid empty without opening a file. No real filesystem action or deployment.
