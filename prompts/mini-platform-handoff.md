@@ -21014,3 +21014,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Offer an explicit Try again for a temporary failure of the first existing-Browser-session hint read, before normal startup. Retry only that exact read in the same mounted scope, coalesce duplicate clicks, and continue startup at most once on confirmed state. Unreadable or denied is not evidence of no other session. Do not rerun startup, reset persisted tabs or change existing first-session or private-tab rules.
 
 **Acceptance:** In a rendered fake SDK fixture fail the first hint read, hold one explicit retry, double-click and return a valid other-instance hint. Confirm a single no-reset continuation and no delete or duplicate handler. An obsolete scope must not continue; preserve ordinary first-session policy and unrelated startup errors.
+
+## Prompt 2442: Distinguish unconfirmed and last recorded outcomes in Agent Change Set review
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** On the existing read-only Change Set outcome card, when known in-progress or interrupted evidence says a newer user-authorized operation has no confirmed result, do not label a missing row Not written yet. Show Outcome not confirmed. If an older row or summary remains, label it Last recorded rather than current. Leave idle and settled labels, execution, approvals, and operation tracking unchanged.
+
+**Acceptance:** Render synthetic existing claim-only and claim-with-older-result states, verify unconfirmed wording and older-result labels. Idle proposal and settled receipt retain their labels. Assert no action callbacks, tools, writes, or extra reads.
