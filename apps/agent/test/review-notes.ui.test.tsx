@@ -105,6 +105,33 @@ describe("the review notes list", () => {
     expect(byLabel("Edit comment")).toBeNull();
   });
 
+  it.each(["src/a.ts", "b.ts"])("keeps unsaved review text when Edit on %s is pressed again", async path => {
+    const h = await show(queue({}, { path: "b.ts", text: "Another comment" }));
+    await click(byLabel("Edit comment on src/a.ts line 2"));
+    const edit = byLabel("Edit comment") as HTMLTextAreaElement;
+    const editButton = byLabel(`Edit comment on ${path} line 2`) as HTMLButtonElement;
+    await act(() => {
+      edit.value = "Keep the test command in this comment";
+      edit.dispatchEvent(new Event("input", { bubbles: true }));
+      editButton.click(); // Use the old enabled button before repaint.
+    });
+    expect((byLabel("Edit comment") as HTMLTextAreaElement)?.value).toBe("Keep the test command in this comment");
+    expect(editButton.disabled).toBe(true);
+    expect(root.textContent).toContain("Save or cancel this edit before opening another comment.");
+    expect(h.onEdit).not.toHaveBeenCalled();
+    expect(h.onSend).not.toHaveBeenCalled();
+
+    if (path === "src/a.ts") {
+      await click(byText("Save"));
+      expect(h.onEdit).toHaveBeenCalledExactlyOnceWith("n1", "Keep the test command in this comment");
+    } else {
+      await click(byText("Cancel"));
+      expect(h.onEdit).not.toHaveBeenCalled();
+    }
+    await click(byLabel("Edit comment on b.ts line 2"));
+    expect((byLabel("Edit comment") as HTMLTextAreaElement)?.value).toBe("Another comment");
+  });
+
   it("does not save unfinished IME text and saves the final comment once", async () => {
     const h = await show(queue({}));
     await click(byLabel("Edit comment on src/a.ts line 2"));
