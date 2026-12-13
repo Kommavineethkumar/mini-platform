@@ -18360,3 +18360,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Offer a local UI retry for the original task when its first read cannot load, without fetching models, generating or sharing anything. If the user switches projects, retire the retry and discard its late reply.
 
 **Verification:** Two rendered cases tested duplicate retry clicks and changed project scope. The retry sent one exact task GET; no model or share was called. Thirty-five proposal and handoff tests and Agent TypeScript passed.
+
+## Prompt 2147: Protect unsaved Team Board notes when opening a mention
+
+**Status:** Verified on main (4fc39c8e8). Not deployed.
+
+**Prompt:** Use the existing task draft guard before an Inbox mention opens another task, including after an off-board lookup. Keep the current notes and the mention unread. A fresh clean click opens the exact target and marks it read.
+
+**Verification:** A rendered regression reproduced the unsaved notes being detached. Afterward it blocked the jump and left the mention unread until one deliberate safe navigation. Forty collaboration tests and Team Board TypeScript passed; two opt-ins skipped.
