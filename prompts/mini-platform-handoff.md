@@ -20809,8 +20809,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2421: Resume keyboard input after recovering a Canvas Workshop draft
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (3dcc7e1b5). Not deployed.
 
 **Prompt:** When a contributor explicitly retries a failed local Drafts read in the Collect stage, resume their keyboard flow once it completes. Put focus in the enabled idea field for the same mounted participant and workshop only if the focused Retry was displaced and the person has not moved elsewhere. Keep recovered drafts private. Do not change vote loading, stored data, privacy, or add I/O.
+
+**Verification:** Rendered baseline reproduced focus falling to the body. Collect draft Retry now returns focus to the enabled idea field only within the same still-current workshop and only if focus was not moved elsewhere. Held read and voting controls preserved; 87 offline tests and Canvas typechecking passed, five opt-ins skipped. No native or live verification.
 
 **Acceptance:** Use the existing two-participant synthetic draft-read failure fixture. Focus Retry, recover the exact draft and assert focus moves to the enabled idea field without a public write. Hold a second retry, move focus outside, resolve, and assert the outside control retains focus.
