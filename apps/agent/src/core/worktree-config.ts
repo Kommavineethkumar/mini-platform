@@ -142,8 +142,10 @@ export interface WorktreeSeedPlan {
   share: string[];
   copy: string[];
   setup?: { script: string; hash: string; trusted: boolean };
-  /** Set when the file exists but cannot be used; nothing from it is applied. */
+  /** Set when the preview cannot be used; nothing from it is applied. */
   problem?: string;
+  /** A temporary read failure, not a missing, inaccessible, or invalid configuration. */
+  retryableRead?: true;
 }
 
 /** What a person chose in the dialog: the lists as shown, and the hash of the script they approved (absent: do not run it). */

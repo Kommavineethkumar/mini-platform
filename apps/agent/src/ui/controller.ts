@@ -27,7 +27,7 @@ const taskGraphs = () => import("../core/task-graph");
 // UI-side state for the Agent app: conversations, runs, the session (with its follow-up queue), composer options.
 // The state's types live in uiState.ts; the bot actions (Bot Studio, responsibilities, Save as recipe) in
 // controllerBots.ts; images, rewinding a turn and bot schedules have pure helpers of their own.
-import { indexedSearchKeys, type InitInfo, type Mini } from "@mini/sdk";
+import { indexedSearchKeys, isMiniError, type InitInfo, type Mini } from "@mini/sdk";
 import { clearSelection, readSelection, writeSelection } from "./restore";
 import { estimateTokens, shouldCompact } from "../core/compact";
 import { RunSlots, remoteSteers, type RemoteCommand } from "../core/control";
@@ -7619,11 +7619,13 @@ export class Controller {
    */
   async worktreeSeedPlan(): Promise<WorktreeSeedPlan | null> {
     if (!worktreeSeedOn(this.mini.settings) || !this.platform.readPath) return null;
+    const retryable = (error: unknown) => isMiniError(error) && (error.code === "network_error" || error.code === "timeout"
+      || (error.code === "internal" && [502, 503, 504].includes(error.status)));
     let top: string;
     try {
       top = (await this.git().worktrees({})).repo;
-    } catch {
-      return null;
+    } catch (error) {
+      return retryable(error) ? { share: [], copy: [], problem: "it could not be read", retryableRead: true } : null;
     }
     if (!top) return null;
     let raw: string;
@@ -7632,7 +7634,8 @@ export class Controller {
       if (typeof file?.content !== "string") return { share: [], copy: [], problem: "it could not be read" };
       raw = file.content;
     } catch (e) {
-      return (e as { code?: string })?.code === "not_found" ? null : { share: [], copy: [], problem: "it could not be read" };
+      return (e as { code?: string })?.code === "not_found" ? null
+        : { share: [], copy: [], problem: "it could not be read", ...(retryable(e) ? { retryableRead: true } : {}) };
     }
     try {
       const config = parseWorktreeConfig(raw);

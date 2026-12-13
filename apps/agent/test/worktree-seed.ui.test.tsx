@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 // Labs: Worktree setup file. The "New worktree thread" dialog showing what `.mini/worktree.json` asks for, the Changes
 // pane following the setup script, and the controller that reads the file, records the approval and starts the script.
+import { MiniApiError } from "@mini/sdk";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -104,6 +105,55 @@ describe("New worktree thread dialog", () => {
     const second = await dialog(plan);
     await act(async () => { const make = button("Make thread"); second.box()?.click(); make.click(); });
     expect(second.make).toHaveBeenCalledExactlyOnceWith({ title: "", seed: { share: [], copy: [] } });
+  });
+
+  it.each([false, true])("retries the worktree setup preview without accepting a setup choice (previous trust: %s)", async trusted => {
+    const target = `${REPO}/${CONFIG}`;
+    const host = seedHost({ files: { [target]: config({ share: ["fixture-cache"], copy: ["fixture-settings.json"], setup: SCRIPT }) } });
+    if (trusted) await host.mini.kv.set(K.worktreeTrust, { [REPO]: { hashes: [HASH], at: 1 } });
+    const calls: string[] = [];
+    let finish!: () => void;
+    const pending = new Promise<void>(resolve => { finish = resolve; });
+    const raw = host.mini.cap.bind(host.mini);
+    vi.spyOn(host.mini, "cap").mockImplementation(async (cap, op, args) => {
+      if (cap === "host.fs" && op === "read" && (args as { path?: string })?.path === target) {
+        calls.push(target);
+        if (calls.length === 1) throw new MiniApiError("network_error", "Fixture preview temporarily unavailable");
+        await pending;
+      }
+      return raw(cap, op, args);
+    });
+    const c = new Controller(host.mini as never, seedInit as never);
+    const make = vi.spyOn(c, "newWorktreeThread").mockResolvedValue("fixture-thread");
+    try {
+      await c.load();
+      await act(async () => { render(<WorktreeDialog c={c} onClose={() => {}} />, root); });
+      await vi.waitFor(() => expect(root.querySelector(".ag-wt-seed [role=status]")).not.toBeNull());
+      expect(calls).toEqual([target]);
+      const retry = [...root.querySelectorAll("button")].find(element => element.textContent?.trim() === "Retry setup preview");
+      expect(retry).toBeDefined();
+      expect(root.querySelector('[aria-label="Setup script"]')).toBeNull();
+      const fields = [...root.querySelectorAll<HTMLInputElement>("form input")].slice(0, 3);
+      const values = ["Keep my worktree title", "mini/keep-this", "review~2"];
+      await act(() => fields.forEach((field, i) => {
+        field.value = values[i]!;
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+      }));
+      const oldMake = button("Make thread");
+      await act(() => { retry?.click(); retry?.click(); oldMake.click(); });
+      await vi.waitFor(() => expect(calls).toEqual([target, target]));
+      expect(button("Make thread").disabled).toBe(true);
+      expect(root.textContent).toContain("Checking worktree setup preview…");
+      await act(async () => { finish(); await pending; });
+      await vi.waitFor(() => expect(root.textContent).toContain("fixture-settings.json"));
+      expect(fields.map(field => field.value)).toEqual(values);
+      expect(root.querySelector<HTMLInputElement>('.ag-wt-seed input[type="checkbox"]')?.checked).toBe(false);
+      expect(button("Make thread").disabled).toBe(false);
+      expect(root.textContent).not.toContain("Retry setup preview");
+      expect(make).not.toHaveBeenCalled();
+      expect(host.added).toEqual([]);
+      expect(host.started).toEqual([]);
+    } finally { finish(); await act(() => render(null, root)); await c.dispose(); }
   });
 
   it("says why a file cannot be used and makes the thread without it", async () => {
