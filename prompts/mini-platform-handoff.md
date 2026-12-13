@@ -21319,9 +21319,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2472: Ignore an older Browser Back to Spot result after a new passage is saved
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (e3860e1ec). Not deployed.
 
 **Prompt:** For the primary remembered spot, bind the result to the exact tab, workspace/profile, pinned page and saved position that started it. Ignore a superseded response before state or notice, including if the reducer replays against newer storage. Keep ordinary restore, named spots and native behavior unchanged.
+
+**Verification:** Two hundred forty-four affected offline Browser checks and full TypeScript passed against the updated engine inputs. A late response cannot mark a replacement spot or show a stale warning, including on replay. Ordinary primary and named-spot behavior stayed covered; no native scroll was tested.
 
 **Acceptance:** Hold synthetic spot A’s final response, remember B on the same page, return A as moved, and verify B is unchanged with no stale toast. Check replay against B and normal A-only found/moved results. Run Browser type checking.
 
