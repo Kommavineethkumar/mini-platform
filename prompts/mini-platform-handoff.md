@@ -18353,6 +18353,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 **Acceptance:** Use the existing Schedule reviewed-event UI harness and a synthetic two-member same-project room. Confirm zero writes before review, one event write on rapid confirm, zero Board writes, and that the second member opens only the exact reviewed task. A different project, removed access, and a deleted or restricted task must not navigate or reveal task details. Current Schedule overlays already provide exact task IDs; River only writes private blocks. No deployment in this experiment.
 
+**Project and package compatibility:** Use an actual project room route and IDs in the two-member fixture, not the existing workspace-scoped test as-is. Include a workspace-only participant and a same-name different project as negative controls. Recheck the exact task scope and access on save and open; never fall back to another Board. Use a generic event title by default and do not copy task notes. Block audience moves for linked events unless an explicit detach safely removes the link and any task-derived details.
+
+**Mixed-version acceptance:** Create a linked event, make an ordinary time or title edit with the current Schedule package, and reopen it with the proposed package. The task reference must still resolve to the exact card. If old whole-event saves cannot preserve it, use a compatible package boundary or a representation that survives them. Never silently drop the link or store it in the external meeting URL.
+
 ## Prompt 2146: Retry the exact task read in Agent’s proposal screen
 
 **Status:** Verified on main (bba5d93ac). Not deployed.
