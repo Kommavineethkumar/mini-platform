@@ -17808,3 +17808,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If the focused layer disappears, focus the adjacent surviving row or Canvas when empty, without changing selection or stealing focus from another control.
 
 **Verification:** Shipped `7636d963e`. Two synthetic SDK members exercised the update; 139 tests and strict Canvas TypeScript passed. Three installed or Portal opt-ins skipped.
+
+## Prompt 2078: Submit the latest typed text in Browser page prompts
+
+**Status:** Verified on main (4ad2aa5d8). Not deployed.
+
+**Prompt:** If Continue is activated immediately after input, send the live value instead of the previous/default text. Preserve non-text confirmation behavior.
+
+**Verification:** Shipped `4ad2aa5d8`. Rendered regression reproduced stale text at baseline; ten focused tests and full Browser TypeScript passed. No real page or native UI tested.
