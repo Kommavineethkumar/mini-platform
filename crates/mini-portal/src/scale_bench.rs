@@ -1078,6 +1078,453 @@ fn bench_adaptive_scale_ladder() {
     }
 }
 
+/// Massive Sustained Event-Volume Benchmark (E1: End-to-End Portal EventHub multi-feature storm +
+/// E2: 100,000,000 sustained scale events across routing, presence coalescing, WAL rollover & backpressure).
+#[test]
+#[ignore = "100M+ sustained event storm benchmark: CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 cargo test -p mini-portal --release --lib bench_event_storm -- --ignored --nocapture --test-threads=1"]
+fn bench_event_storm() {
+    use crate::events::{CollabDraft, EventHub, MessageDraft, StreamScopes};
+    use crate::scale::{AdaptiveEventWal, AdaptiveScaleHub, PresenceDelta};
+    use crate::model::AuditRow;
+    use axum::body::Bytes;
+    use std::sync::Arc;
+
+    let pct = |v: &[u128], q: f64| v[((v.len() - 1) as f64 * q).round() as usize] as f64 / 1000.0;
+
+    // -----------------------------------------------------------------------
+    // E1: End-to-End Portal EventHub Mixed Multi-Feature Storm (200,000 real portal events)
+    //     Covers: message.created + collab.ops + collab.presence + board/task/mail/agent publish_audit
+    //     with 50 active live SSE subscribers + replay buffer + AdaptiveScaleHub bridge!
+    // -----------------------------------------------------------------------
+    {
+        let hub = EventHub::new();
+        let scale = hub.ensure_scale().clone();
+        scale.register_uplinks(8);
+        let s_ws = scale.intern_scope("org_storm:ws:ws_0");
+        let s_conv = scale.intern_scope("org_storm:conv:c_0");
+        scale.subscribe_scope_uplink(s_ws, 0);
+        scale.subscribe_scope_uplink(s_conv, 1);
+
+        let mut drains = Vec::with_capacity(50);
+        for i in 0..50usize {
+            let mut digest = [0u8; 32];
+            digest[..8].copy_from_slice(&(i as u64 + 1).to_le_bytes());
+            let scopes = StreamScopes {
+                active: true,
+                is_admin: i < 5,
+                is_approver: i < 10,
+                workspaces: vec![format!("ws_{}", i % 5)],
+                projects: vec![(format!("pr_{}", i % 5), format!("ws_{}", i % 5))],
+                conversations: vec![(format!("c_{}", i % 5), 0)],
+            };
+            let (_, drain) = hub.bench_register_and_drain(
+                "org_storm",
+                Arc::from(format!("u_{i}")),
+                digest,
+                &scopes,
+            );
+            drains.push(drain);
+        }
+
+        let rss_e1_0 = rss_kib().unwrap_or(0);
+        let n_events = 200_000usize;
+        let mut lat_ns = Vec::with_capacity(20_000);
+        let mut frames_delivered = 0usize;
+        let t0 = Instant::now();
+
+        for i in 0..n_events {
+            let kind = i % 20;
+            let sample = (i % 10) == 0;
+            let ts = if sample { Some(Instant::now()) } else { None };
+            if kind < 8 {
+                // 40%: Chat / Mail messages
+                hub.publish_message_created(MessageDraft {
+                    org_id: "org_storm".into(),
+                    actor_id: "u_1".into(),
+                    conversation_id: format!("c_{}", i % 5),
+                    seq: (i + 1) as i64,
+                    workspace_id: Some(format!("ws_{}", i % 5)),
+                    project_id: None,
+                    data: json!({"body": "hello world", "idx": i}),
+                });
+            } else if kind < 13 {
+                // 25%: Collaborative canvas / doc ops
+                hub.publish_collab_ops(CollabDraft {
+                    org_id: "org_storm".into(),
+                    actor_id: "u_2".into(),
+                    workspace_id: format!("ws_{}", i % 5),
+                    project_id: None,
+                    target_id: "dev.mini.canvas/main".into(),
+                    data: json!({"op": "patch", "v": i}),
+                });
+            } else if kind < 17 {
+                // 20%: Live cursor / presence
+                hub.publish_collab_presence(CollabDraft {
+                    org_id: "org_storm".into(),
+                    actor_id: "u_3".into(),
+                    workspace_id: format!("ws_{}", i % 5),
+                    project_id: None,
+                    target_id: "dev.mini.canvas/main".into(),
+                    data: json!({"x": i & 1023, "y": (i >> 2) & 1023}),
+                });
+            } else {
+                // 15%: Board / Task / Agent audit events
+                hub.publish_audit(&[AuditRow {
+                    id: "aud_1".into(),
+                    org_id: Some("org_storm".into()),
+                    actor_user_id: Some("u_4".into()),
+                    actor_kind: "user".into(),
+                    action: "task.create".into(),
+                    target_kind: "task".into(),
+                    target_id: "tsk_1".into(),
+                    detail: json!({"title": "Ship fast", "workspaceId": format!("ws_{}", i % 5), "projectId": null}),
+                    at: 1_780_000_000_000 + i as i64,
+                }]);
+            }
+            if let Some(t_ev) = ts {
+                lat_ns.push(t_ev.elapsed().as_nanos());
+            }
+            // Drain live SSE queues every 32 events so subscribers never lag
+            if (i & 31) == 31 {
+                for d in &drains {
+                    frames_delivered += d();
+                }
+            }
+        }
+        for d in &drains {
+            frames_delivered += d();
+        }
+        let e1_elapsed = t0.elapsed();
+        let rss_e1_delta = rss_kib().unwrap_or(0).saturating_sub(rss_e1_0);
+        lat_ns.sort_unstable();
+        println!(
+            "BENCH E1_portal_eventhub_storm ({n_events} mixed events, 50 live SSE streams):\n  \
+             elapsed={:?} throughput={:.0} ev/s sse_frames={} ({:.0} frames/s)\n  \
+             latency: p50={:.2}us p99={:.2}us p99.9={:.2}us | rss_delta={:.2} MiB",
+            e1_elapsed,
+            n_events as f64 / e1_elapsed.as_secs_f64(),
+            frames_delivered,
+            frames_delivered as f64 / e1_elapsed.as_secs_f64(),
+            pct(&lat_ns, 0.50),
+            pct(&lat_ns, 0.99),
+            pct(&lat_ns, 0.999),
+            rss_e1_delta as f64 / 1024.0,
+        );
+    }
+
+    // -----------------------------------------------------------------------
+    // E2: 100,000,000 Sustained Scale Event Storm on 2 Cores!
+    //     20M routed scope events + 50M raw presence events + 30M WAL events = 100,000,000 REAL EVENTS
+    // -----------------------------------------------------------------------
+    {
+        let hub = Arc::new(AdaptiveScaleHub::new());
+        hub.register_uplinks(256);
+        hub.mark_users_online_range(0, 1_000_000_000_000);
+        hub.activate_home_scopes_range(0, 1_000_000_000);
+
+        let rss_before_100m = rss_kib().unwrap_or(0);
+        let t_all = Instant::now();
+
+        // E2a: 20,000,000 routed scope events across 1B active scopes (2 threads, 256-event batches, full ring rollover)
+        let t_route = Instant::now();
+        let route_per_thread: usize = 10_000_000;
+        let frame = Bytes::from_static(b"event: message.created\nid: 1\ndata: {\"ok\":1}\n\n");
+        let total_pushes = std::sync::atomic::AtomicUsize::new(0);
+        std::thread::scope(|sc| {
+            for tid in 0..2u64 {
+                let h = hub.clone();
+                let f = frame.clone();
+                let tp = &total_pushes;
+                sc.spawn(move || {
+                    let mut batch = Vec::with_capacity(256);
+                    let mut pushed = 0usize;
+                    let mut done = 0usize;
+                    while done < route_per_thread {
+                        batch.clear();
+                        let take = (route_per_thread - done).min(256);
+                        for j in 0..take {
+                            let idx = (done + j) as u64;
+                            let sid = (idx.wrapping_mul(2654435761) ^ (tid << 20)) % 1_000_000_000;
+                            batch.push((sid, idx + 1, f.clone()));
+                        }
+                        pushed += h.dispatch_batch(&batch);
+                        done += take;
+                    }
+                    tp.fetch_add(pushed, std::sync::atomic::Ordering::Relaxed);
+                });
+            }
+        });
+        let route_elapsed = t_route.elapsed();
+        let routed_total = route_per_thread * 2;
+
+        // E2b: 50,000,000 raw presence/cursor events across 64 shards (2 threads, 1,000-event batches + periodic flushes)
+        let t_pres = Instant::now();
+        let pres_per_thread: usize = 25_000_000;
+        std::thread::scope(|sc| {
+            for tid in 0..2u64 {
+                let h = hub.clone();
+                sc.spawn(move || {
+                    let mut pkt = Vec::with_capacity(1_000);
+                    let mut done = 0usize;
+                    let mut seq = 1u64;
+                    while done < pres_per_thread {
+                        pkt.clear();
+                        let take = (pres_per_thread - done).min(1_000);
+                        for j in 0..take {
+                            let idx = (done + j) as u64;
+                            let scope = ((idx + tid * 333) % 4_096) as u64;
+                            pkt.push((
+                                scope,
+                                PresenceDelta {
+                                    user_id: 900_000_000_000 + scope * 32 + (idx & 31),
+                                    x: (idx & 0x1FFF) as i16,
+                                    y: ((idx >> 3) & 0x1FFF) as i16,
+                                    flags: 1,
+                                    tool: 1,
+                                },
+                            ));
+                        }
+                        h.presence().ingest_batch(&pkt);
+                        done += take;
+                        if tid == 0 && (done % 5_000_000) == 0 {
+                            let _ = h.flush_presence_batches(seq);
+                            seq += 1;
+                        }
+                    }
+                });
+            }
+        });
+        let _ = hub.flush_presence_batches(999);
+        let pres_elapsed = t_pres.elapsed();
+        let pres_total = pres_per_thread * 2;
+
+        // E2c: 30,000,000 persistent WAL events under strict 8 MiB storage cap (dozens of evictions!)
+        let tmp = tempfile::tempdir().unwrap();
+        let t_wal = Instant::now();
+        let wal_total: u64 = 30_000_000;
+        let wal_cap: u64 = 8 * 1024 * 1024;
+        let mut wal = AdaptiveEventWal::open(tmp.path(), wal_cap, 1024 * 1024).unwrap();
+        let mut wal_bytes = 0u64;
+        for i in 1..=wal_total {
+            wal_bytes += wal
+                .append(i, 1_780_000_000_000 + (i >> 4), 10_000 + (i & 255), 500_000 + (i & 1023), 1, b"ok")
+                .unwrap() as u64;
+        }
+        wal.flush().unwrap();
+        let wal_elapsed = t_wal.elapsed();
+        assert!(wal.total_disk_bytes() <= wal_cap);
+        assert!(wal.evicted_segments() >= 200);
+
+        let all_elapsed = t_all.elapsed();
+        let rss_after_100m = rss_kib().unwrap_or(0);
+        let rss_growth_mib = rss_after_100m.saturating_sub(rss_before_100m) as f64 / 1024.0;
+        let total_100m = routed_total as u64 + pres_total as u64 + wal_total;
+
+        println!(
+            "BENCH E2_100M_event_storm (TOTAL={total_100m} REAL EVENTS on 2 cores):\n  \
+             E2a routed_20M:   {:.2}s -> {:.0} ev/s (pushes={})\n  \
+             E2b presence_50M: {:.2}s -> {:.0} raw_ev/s\n  \
+             E2c wal_30M:      {:.2}s -> {:.0} rec/s (avg={:.1}B/rec, wraps={}, writes={} syscalls, meta_ops={}, disk={:.2}MiB <= 8MiB)\n  \
+             COMBINED 100M:    {:.2}s -> {:.0} ev/s | rss_growth_across_100M={:.2} MiB",
+            route_elapsed.as_secs_f64(),
+            routed_total as f64 / route_elapsed.as_secs_f64(),
+            total_pushes.load(std::sync::atomic::Ordering::Relaxed),
+            pres_elapsed.as_secs_f64(),
+            pres_total as f64 / pres_elapsed.as_secs_f64(),
+            wal_elapsed.as_secs_f64(),
+            wal_total as f64 / wal_elapsed.as_secs_f64(),
+            wal_bytes as f64 / wal_total as f64,
+            wal.evicted_segments(),
+            wal.write_syscalls(),
+            wal.metadata_ops(),
+            wal.total_disk_bytes() as f64 / (1024.0 * 1024.0),
+            all_elapsed.as_secs_f64(),
+            total_100m as f64 / all_elapsed.as_secs_f64(),
+            rss_growth_mib,
+        );
+        assert!(
+            wal.metadata_ops() <= 8,
+            "Ring WAL must never exceed 8 file creations across 30M records (got {})",
+            wal.metadata_ops()
+        );
+        assert!(
+            rss_growth_mib < 32.0,
+            "RSS must stay flat across 100,000,000 events (grew {rss_growth_mib:.2} MiB)"
+        );
+
+        // E3: 1,000,000,000 (1 BILLION) raw collaborative edge bursts folded live on 2 cores!
+        let rss_e3_0 = rss_kib().unwrap_or(0);
+        let t_e3 = Instant::now();
+        let edge_per_thread: u64 = 500_000_000;
+        let chunk_sz: usize = 4_096;
+        std::thread::scope(|sc| {
+            for tid in 0..2u64 {
+                let h = hub.clone();
+                sc.spawn(move || {
+                    use crate::scale::EdgeEvent;
+                    let mut buf = Vec::with_capacity(chunk_sz);
+                    let mut done = 0u64;
+                    while done < edge_per_thread {
+                        buf.clear();
+                        let take = ((edge_per_thread - done) as usize).min(chunk_sz);
+                        for j in 0..take {
+                            let idx = done + j as u64;
+                            buf.push(EdgeEvent {
+                                scope_id: (idx & 255) + tid * 256,
+                                actor_id: 900_000_000_000 + (idx & 65535),
+                                seq: idx + 1,
+                                value_delta: 1,
+                                kind_id: (idx & 3) as u8,
+                            });
+                        }
+                        h.edge_coalescer().ingest_batch(&buf);
+                        done += take as u64;
+                    }
+                });
+            }
+        });
+        let (envelopes, env_pushes) = hub.flush_edge_events();
+        let e3_elapsed = t_e3.elapsed();
+        let (raw_folded, emitted) = hub.edge_coalescer().stats();
+        let rss_e3_growth = rss_kib().unwrap_or(0).saturating_sub(rss_e3_0) as f64 / 1024.0;
+        assert_eq!(raw_folded, 1_000_000_000);
+        let wire_saved_pct = (1.0 - (emitted as f64 * 51.0) / (raw_folded as f64 * 80.0)) * 100.0;
+        println!(
+            "BENCH E3_1B_edge_coalesced_events (1,000,000,000 raw events on 2 cores):\n  \
+             elapsed={:.2}s -> {:.0} raw_ev/s | folded={} -> {} envelopes (pushes={}) | wire_saved={:.6}% | rss_delta={:.2} MiB",
+            e3_elapsed.as_secs_f64(),
+            raw_folded as f64 / e3_elapsed.as_secs_f64(),
+            raw_folded,
+            envelopes,
+            env_pushes,
+            wire_saved_pct,
+            rss_e3_growth,
+        );
+
+        // E4: Disk Health + Instant Crash Recovery (< 1ms 1T Checkpoint + Ring WAL Recovery)
+        //     + Anti-Saturation Portal Control Responsiveness Under 100% Bulk Storm + Cloud Cost Meter!
+        let cpt_path = tmp.path().join("scale_1t.cpt");
+        let t_cpt_save = Instant::now();
+        let cpt_size = hub.save_checkpoint(&cpt_path, wal_total).unwrap();
+        let cpt_save_us = t_cpt_save.elapsed().as_nanos() as f64 / 1000.0;
+
+        let t_cpt_load = Instant::now();
+        let (restored_hub, restored_seq) = AdaptiveScaleHub::load_checkpoint(&cpt_path).unwrap();
+        let cpt_load_us = t_cpt_load.elapsed().as_nanos() as f64 / 1000.0;
+        assert_eq!(restored_seq, wal_total);
+        assert_eq!(restored_hub.online_user_count(), 1_000_000_000_000);
+
+        // Measure full 8 MiB Ring-WAL CRC32 recovery across all 8 active slots!
+        let t_wal_rec = Instant::now();
+        let wal_rec = AdaptiveEventWal::recover(tmp.path()).unwrap();
+        let wal_rec_ms = t_wal_rec.elapsed().as_secs_f64() * 1000.0;
+        assert_eq!(wal_rec.last_seq, wal_total);
+        assert_eq!(wal_rec.crc_verified_slots, wal_rec.slots_recovered);
+
+        // Anti-Saturation CPU Headroom Proof: hammer 2 background bulk threads continuously while
+        // firing 5,000 interactive portal Control-lane operations (revocation/auth check/message publish)!
+        let stop_bulk = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let mut ctrl_ns = Vec::with_capacity(5_000);
+        std::thread::scope(|sc| {
+            for tid in 0..2u64 {
+                let h = hub.clone();
+                let stop = stop_bulk.clone();
+                sc.spawn(move || {
+                    use crate::scale::EdgeEvent;
+                    let mut buf = Vec::with_capacity(512);
+                    let mut i = 0u64;
+                    while !stop.load(std::sync::atomic::Ordering::Acquire) {
+                        h.cpu_guard().bulk_cooperative_checkpoint();
+                        buf.clear();
+                        for j in 0..512u64 {
+                            let idx = i + j;
+                            buf.push(EdgeEvent {
+                                scope_id: (idx & 63) + tid * 64,
+                                actor_id: idx,
+                                seq: idx + 1,
+                                value_delta: 1,
+                                kind_id: 1,
+                            });
+                        }
+                        h.edge_coalescer().ingest_batch(&buf);
+                        i += 512;
+                    }
+                });
+            }
+            // Control-lane interactive probe: must remain ultra-responsive (< 1 ms p99) with 0 freezes!
+            for q in 0..5_000u64 {
+                let tq = Instant::now();
+                let _guard = hub.cpu_guard().enter_control();
+                let _ = hub.is_user_online(500_000_000_000 + q * 97);
+                ctrl_ns.push(tq.elapsed().as_nanos());
+            }
+            stop_bulk.store(true, std::sync::atomic::Ordering::Release);
+        });
+        ctrl_ns.sort_unstable();
+        // Measure lossless LZ77 uplink egress compression on realistic SSE batches
+        let u_comp = hub.register_uplink(0);
+        let _ = u_comp.drain_all();
+        for seq in 1..=250u64 {
+            let sse = Bytes::from(format!(
+                "event: message.created\nid: {seq}\ndata: {{\"orgId\":\"org_1\",\"scope\":{{\"kind\":\"workspace\",\"workspaceId\":\"ws_42\"}},\"body\":\"collab update {seq}\"}}\n\n"
+            ));
+            u_comp.push(42, seq, &sse);
+        }
+        let (comp_cnt, comp_raw, comp_wire) = u_comp.drain_compressed_wire_batch(64 * 1024);
+        let wire_lz_saved = (1.0 - (comp_wire.len() as f64 / comp_raw as f64)) * 100.0;
+        let decomp = crate::scale::decompress_wire_batch(&comp_wire).expect("lossless decompress");
+        assert_eq!(decomp.len(), comp_raw);
+
+        // Zero-leak post-surge idle scale-down + reclamation check
+        hub.mark_users_offline_range(0, 1_000_000_000_000);
+        hub.deactivate_home_scopes_range(0, 1_000_000_000);
+        hub.deactivate_all_uplinks();
+        hub.reset_idle_traffic();
+        let reclaimed_bytes = hub.reclaim_idle_memory();
+        assert_eq!(hub.tier(), crate::scale::ScaleTier::Direct);
+
+        let snap = hub.cloud_cost_snapshot(Some(&wal));
+        let iops_saved_pct = (1.0 - (wal.write_syscalls() as f64 / wal_total as f64)) * 100.0;
+        println!(
+            "BENCH E4_disk_health_recovery_cpu_cloud:\n  \
+             1T Checkpoint: size={}B | save={:.1}us | cold_restore={:.1}us\n  \
+             8MiB Ring-WAL Recovery: {} recs across {} CRC-verified slots in {:.2}ms\n  \
+             Disk Health (30M recs): write_syscalls={} (IOPS saved={:.4}%), meta_ops={} (0 unlinks!)\n  \
+             Wire Egress LZ77 ({} SSE frames): raw={}B -> comp={}B (saved={:.1}% extra egress!)\n  \
+             CPU Anti-Saturation (Control under 2-core Bulk storm): p50={:.2}us p99={:.2}us p99.9={:.2}us (bulk_yields={})\n  \
+             Zero-Leak Idle Scale-Down: tier={:?}, reclaimed={}B | Cloud Profile: {:?} ({}c, {} MiB RAM, {}% headroom)",
+            cpt_size,
+            cpt_save_us,
+            cpt_load_us,
+            wal_rec.records_recovered,
+            wal_rec.crc_verified_slots,
+            wal_rec_ms,
+            wal.write_syscalls(),
+            iops_saved_pct,
+            wal.metadata_ops(),
+            comp_cnt,
+            comp_raw,
+            comp_wire.len(),
+            wire_lz_saved,
+            pct(&ctrl_ns, 0.50),
+            pct(&ctrl_ns, 0.99),
+            pct(&ctrl_ns, 0.999),
+            snap.bulk_yields,
+            hub.tier(),
+            reclaimed_bytes,
+            snap.host_profile.class,
+            snap.host_profile.cpu_cores,
+            snap.host_profile.ram_mib,
+            snap.cpu_headroom_reserved_pct,
+        );
+        assert!(
+            pct(&ctrl_ns, 0.99) < 100.0,
+            "Portal Control-lane p99 must stay < 100us even under 2-core bulk storm (got {:.2}us)",
+            pct(&ctrl_ns, 0.99)
+        );
+    }
+}
+
 
 
 

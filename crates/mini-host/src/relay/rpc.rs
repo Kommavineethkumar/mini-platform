@@ -17,6 +17,7 @@ use axum::{
     Extension, Router,
 };
 use mini_store::TokenKind;
+#[cfg(test)]
 use serde_json::Value;
 use std::{collections::HashSet, net::SocketAddr, sync::Arc, time::Duration};
 use tokio::{
@@ -130,11 +131,6 @@ async fn upgrade(
     ws.max_message_size(MAX_FRAME).max_frame_size(MAX_FRAME).on_upgrade(move |socket| serve(socket, state, hash, ctx))
 }
 
-struct RpcReply {
-    id: String,
-    frame: String,
-}
-
 async fn serve(mut socket: WebSocket, state: S, hash: String, ctx: Arc<Ctx>) {
     let hello = format!(
         r#"{{"type":"hello","protocol":1,"maxInFlight":{MAX_IN_FLIGHT},"maxBody":{MAX_BODY}}}"#
@@ -156,8 +152,8 @@ async fn serve(mut socket: WebSocket, state: S, hash: String, ctx: Arc<Ctx>) {
             biased;
             _ = &mut revoked => { close(&mut socket, 4401, "Relay session ended.").await; break; }
             Some(reply) = rx.recv() => {
-                ids.remove(&reply.id);
-                if send_raw(&mut socket, reply.frame).await.is_err() { break; }
+                if let Some(id) = reply.id.as_deref() { ids.remove(id); }
+                if send_raw(&mut socket, reply.wire).await.is_err() { break; }
             }
             Some(_) = calls.join_next(), if !calls.is_empty() => {}
             _ = ping.tick() => {
@@ -178,7 +174,7 @@ async fn serve(mut socket: WebSocket, state: S, hash: String, ctx: Arc<Ctx>) {
                                 drop(permit);
                             });
                         }
-                        Err(reply) => if send_raw(&mut socket, reply).await.is_err() { break },
+                        Err(reply) => if send_raw(&mut socket, reply.wire).await.is_err() { break },
                     },
                     Message::Binary(_) => { close(&mut socket, 1003, "Text frames only.").await; break; }
                     Message::Close(_) => break,
@@ -194,12 +190,30 @@ pub(super) async fn send_message(socket: &mut WebSocket, message: Message) -> Re
     tokio::time::timeout(SEND_LIMIT, socket.send(message)).await.map_err(|_| ())?.map_err(|_| ())
 }
 
-async fn send_raw(socket: &mut WebSocket, frame: String) -> Result<(), ()> {
-    send_message(socket, Message::Text(frame.into())).await
+async fn send_raw(socket: &mut WebSocket, wire: String) -> Result<(), ()> {
+    send_message(socket, Message::Text(wire.into())).await
 }
 
 pub(super) async fn close(socket: &mut WebSocket, code: u16, reason: &'static str) {
     let _ = send_message(socket, Message::Close(Some(CloseFrame { code, reason: reason.into() }))).await;
+}
+
+struct RpcReply {
+    id: Option<String>,
+    wire: String,
+}
+
+#[inline]
+fn push_json_str(out: &mut String, s: &str) {
+    if !s.bytes().any(|b| b == b'"' || b == b'\\' || b < 0x20) {
+        out.push('"');
+        out.push_str(s);
+        out.push('"');
+    } else if let Ok(escaped) = serde_json::to_string(s) {
+        out.push_str(&escaped);
+    } else {
+        out.push_str("\"\"");
+    }
 }
 
 struct Call {
@@ -215,69 +229,148 @@ enum Refuse {
     UseHttp,
 }
 
-fn refusal_frame(id: &str, refuse: Refuse) -> String {
+fn refusal(id: &str, refuse: Refuse) -> RpcReply {
+    let mut wire = String::with_capacity(id.len() + 128);
+    wire.push_str(r#"{"id":"#);
+    push_json_str(&mut wire, id);
     match refuse {
-        Refuse::UseHttp => format!(
-            r#"{{"id":{},"status":0,"code":"use_http"}}"#,
-            serde_json::to_string(id).unwrap_or_else(|_| "\"\"".into())
+        Refuse::UseHttp => wire.push_str(r#","status":0,"code":"use_http"}"#),
+        Refuse::Invalid => wire.push_str(
+            r#","status":400,"code":"invalid_request","body":{"error":{"message":"Invalid relay RPC request."}}}"#,
         ),
-        Refuse::Invalid => format!(
-            r#"{{"id":{},"status":400,"code":"invalid_request","body":{{"error":{{"message":"Invalid relay RPC request."}}}}}}"#,
-            serde_json::to_string(id).unwrap_or_else(|_| "\"\"".into())
-        ),
+    }
+    RpcReply { id: Some(id.to_owned()), wire }
+}
+
+fn invalid_frame() -> RpcReply {
+    RpcReply {
+        id: None,
+        wire: r#"{"id":null,"status":400,"code":"invalid_frame"}"#.to_owned(),
     }
 }
 
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct IncomingFrame<'a> {
-    id: &'a str,
-    method: &'a str,
-    path: &'a str,
-    #[serde(default)]
-    body: Option<&'a serde_json::value::RawValue>,
-    #[serde(default)]
-    instance: Option<&'a str>,
-}
+/// Captures a JSON string without failing on non-string JSON types, so malformed sibling fields
+/// still allow `id` to be read for accurate `invalid_request` attribution.
+struct AnyStr<'a>(Option<std::borrow::Cow<'a, str>>);
 
-/// Extract valid `id` only when full strict parsing fails (to preserve exact error replies for malformed frames).
-fn extract_valid_id(text: &str) -> Option<String> {
-    let v: Value = serde_json::from_str(text).ok()?;
-    let id = v.get("id").and_then(Value::as_str)?;
-    if !id.is_empty() && id.len() <= 64 && !id.chars().any(char::is_control) {
-        Some(id.to_owned())
-    } else {
-        None
-    }
-}
-
-/// Parse and police one frame with zero `serde_json::Value` DOM allocation on valid frames.
-fn accept(text: &str, ids: &mut HashSet<String>, permits: &Arc<Semaphore>) -> Result<(Call, OwnedSemaphorePermit), String> {
-    let parsed: IncomingFrame<'_> = match serde_json::from_str(text) {
-        Ok(f) => f,
-        Err(_) => {
-            return Err(match extract_valid_id(text) {
-                Some(id) => refusal_frame(&id, Refuse::Invalid),
-                None => r#"{"id":null,"status":400,"code":"invalid_frame"}"#.to_owned(),
-            });
+impl<'de: 'a, 'a> serde::Deserialize<'de> for AnyStr<'a> {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct V;
+        impl<'de> serde::de::Visitor<'de> for V {
+            type Value = AnyStr<'de>;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("any JSON value")
+            }
+            fn visit_borrowed_str<E>(self, v: &'de str) -> Result<Self::Value, E> {
+                Ok(AnyStr(Some(std::borrow::Cow::Borrowed(v))))
+            }
+            fn visit_str<E>(self, v: &str) -> Result<Self::Value, E> {
+                Ok(AnyStr(Some(std::borrow::Cow::Owned(v.to_owned()))))
+            }
+            fn visit_string<E>(self, v: String) -> Result<Self::Value, E> {
+                Ok(AnyStr(Some(std::borrow::Cow::Owned(v))))
+            }
+            fn visit_bool<E>(self, _: bool) -> Result<Self::Value, E> { Ok(AnyStr(None)) }
+            fn visit_i64<E>(self, _: i64) -> Result<Self::Value, E> { Ok(AnyStr(None)) }
+            fn visit_u64<E>(self, _: u64) -> Result<Self::Value, E> { Ok(AnyStr(None)) }
+            fn visit_f64<E>(self, _: f64) -> Result<Self::Value, E> { Ok(AnyStr(None)) }
+            fn visit_unit<E>(self) -> Result<Self::Value, E> { Ok(AnyStr(None)) }
+            fn visit_none<E>(self) -> Result<Self::Value, E> { Ok(AnyStr(None)) }
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+                while seq.next_element::<serde::de::IgnoredAny>()?.is_some() {}
+                Ok(AnyStr(None))
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+                while map.next_entry::<serde::de::IgnoredAny, serde::de::IgnoredAny>()?.is_some() {}
+                Ok(AnyStr(None))
+            }
         }
-    };
-    let id = parsed.id;
-    if id.is_empty() || id.len() > 64 || id.chars().any(char::is_control) {
-        return Err(r#"{"id":null,"status":400,"code":"invalid_frame"}"#.to_owned());
+        deserializer.deserialize_any(V)
     }
-    let call = parse_incoming(&parsed).map_err(|r| refusal_frame(id, r))?;
+}
+
+struct RawFrame<'a> {
+    id: Option<std::borrow::Cow<'a, str>>,
+    method: Option<std::borrow::Cow<'a, str>>,
+    path: Option<std::borrow::Cow<'a, str>>,
+    body: Option<&'a serde_json::value::RawValue>,
+    has_instance: bool,
+    instance: Option<std::borrow::Cow<'a, str>>,
+    unknown_field: bool,
+}
+
+impl<'de: 'a, 'a> serde::Deserialize<'de> for RawFrame<'a> {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct V;
+        impl<'de> serde::de::Visitor<'de> for V {
+            type Value = RawFrame<'de>;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("an RPC frame object")
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+                let mut frame = RawFrame {
+                    id: None,
+                    method: None,
+                    path: None,
+                    body: None,
+                    has_instance: false,
+                    instance: None,
+                    unknown_field: false,
+                };
+                while let Some(key) = map.next_key::<std::borrow::Cow<'de, str>>()? {
+                    match key.as_ref() {
+                        "id" => frame.id = map.next_value::<AnyStr<'de>>()?.0,
+                        "method" => frame.method = map.next_value::<AnyStr<'de>>()?.0,
+                        "path" => frame.path = map.next_value::<AnyStr<'de>>()?.0,
+                        "body" => {
+                            let raw: Option<&'de serde_json::value::RawValue> = map.next_value()?;
+                            frame.body = raw.filter(|r| r.get() != "null");
+                        }
+                        "instance" => {
+                            frame.has_instance = true;
+                            frame.instance = map.next_value::<AnyStr<'de>>()?.0;
+                        }
+                        _ => {
+                            frame.unknown_field = true;
+                            let _ = map.next_value::<serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(frame)
+            }
+        }
+        deserializer.deserialize_map(V)
+    }
+}
+
+/// Parse and police one frame without building a `serde_json::Value` DOM. Every refusal here happens before anything runs.
+fn accept(text: &str, ids: &mut HashSet<String>, permits: &Arc<Semaphore>) -> Result<(Call, OwnedSemaphorePermit), RpcReply> {
+    let Ok(frame) = serde_json::from_str::<RawFrame<'_>>(text) else {
+        return Err(invalid_frame());
+    };
+    let Some(id) = frame
+        .id
+        .as_deref()
+        .filter(|i| !i.is_empty() && i.len() <= 64 && !i.chars().any(char::is_control))
+    else {
+        return Err(invalid_frame());
+    };
+    let call = parse(&frame).map_err(|r| refusal(id, r))?;
     if ids.contains(id) {
-        return Err(refusal_frame(id, Refuse::Invalid));
+        return Err(refusal(id, Refuse::Invalid));
     }
     // Full: nothing ran, so plain HTTP is a safe place for this one.
-    let permit = permits.clone().try_acquire_owned().map_err(|_| refusal_frame(id, Refuse::UseHttp))?;
-    ids.insert(id.to_owned());
-    Ok((Call { id: id.to_owned(), ..call }, permit))
+    let permit = permits.clone().try_acquire_owned().map_err(|_| refusal(id, Refuse::UseHttp))?;
+    let id_owned = id.to_owned();
+    ids.insert(id_owned.clone());
+    Ok((Call { id: id_owned, ..call }, permit))
 }
 
-fn parse_incoming(frame: &IncomingFrame<'_>) -> Result<Call, Refuse> {
-    let method = match frame.method {
+fn parse(frame: &RawFrame<'_>) -> Result<Call, Refuse> {
+    if frame.unknown_field {
+        return Err(Refuse::Invalid);
+    }
+    let method = match frame.method.as_deref().ok_or(Refuse::Invalid)? {
         "GET" => Method::GET,
         "POST" => Method::POST,
         "PUT" => Method::PUT,
@@ -286,23 +379,32 @@ fn parse_incoming(frame: &IncomingFrame<'_>) -> Result<Call, Refuse> {
         m if m.bytes().all(|b| b.is_ascii_uppercase()) && !m.is_empty() => return Err(Refuse::UseHttp),
         _ => return Err(Refuse::Invalid),
     };
-    let raw_body = frame.body.map(|b| b.get().trim()).filter(|b| *b != "null");
-    if method == Method::GET && raw_body.is_some() {
+    if method == Method::GET && frame.body.is_some() {
         return Err(Refuse::Invalid);
     }
-    let uri = route(&method, frame.path)?;
-    let body = raw_body.map(|b| b.as_bytes().to_vec());
-    if body.as_ref().is_some_and(|b| b.len() > MAX_BODY) {
-        return Err(Refuse::UseHttp);
-    }
-    let instance = match frame.instance {
+    let path = frame.path.as_deref().ok_or(Refuse::Invalid)?;
+    let uri = route(&method, path)?;
+    let body = match frame.body {
         None => None,
-        Some(v) => Some(
-            Some(v)
+        Some(raw) => {
+            let bytes = raw.get().as_bytes();
+            if bytes.len() > MAX_BODY {
+                return Err(Refuse::UseHttp);
+            }
+            Some(bytes.to_vec())
+        }
+    };
+    let instance = if frame.has_instance {
+        Some(
+            frame
+                .instance
+                .as_deref()
                 .filter(|v| crate::auth::valid_instance(v))
                 .and_then(|v| HeaderValue::from_str(v).ok())
                 .ok_or(Refuse::Invalid)?,
-        ),
+        )
+    } else {
+        None
     };
     Ok(Call { id: String::new(), method, uri, body, instance })
 }
@@ -322,19 +424,8 @@ fn query_ok(q: &str) -> bool {
     })
 }
 
-/// Canonical `/api/v1/...` JSON calls only. Malformed paths are invalid; well-formed paths that stream, upgrade,
-/// proxy, serve files, wait long, bootstrap credentials or manage the computer locally go over plain HTTP.
-fn route(method: &Method, raw: &str) -> Result<Uri, Refuse> {
-    if raw.len() > 2048 {
-        return Err(Refuse::Invalid);
-    }
-    let (path, query) = raw.split_once('?').map_or((raw, None), |(p, q)| (p, Some(q)));
-    let rest = path.strip_prefix("/api/v1/").ok_or(Refuse::Invalid)?;
-    let segments: Vec<&str> = rest.split('/').collect();
-    if !segments.iter().all(|s| segment_ok(s)) || query.is_some_and(|q| !query_ok(q)) {
-        return Err(Refuse::Invalid);
-    }
-    let http_only = match segments.as_slice() {
+fn is_http_only(method: &Method, segments: &[&str], query: Option<&str>) -> bool {
+    let http_only = match segments {
         ["data-protection", "status"] if *method == Method::GET => false,
         ["remote", "shell-state"] if *method == Method::PUT => false,
         ["relay" | "dev" | "ws" | "service" | "portal" | "local" | "remote" | "collab" | "mcp" | "fs" | "data"
@@ -350,31 +441,55 @@ fn route(method: &Method, raw: &str) -> Result<Uri, Refuse> {
         ["cap", "model" | "process", _] => true,
         _ => false,
     };
-    if http_only || *method == Method::GET && segments == ["requests"] && query.is_some_and(|q| q.contains("wait")) {
+    http_only || *method == Method::GET && segments == ["requests"] && query.is_some_and(|q| q.contains("wait"))
+}
+
+/// Canonical `/api/v1/...` JSON calls only. Malformed paths are invalid; well-formed paths that stream, upgrade,
+/// proxy, serve files, wait long, bootstrap credentials or manage the computer locally go over plain HTTP.
+fn route(method: &Method, raw: &str) -> Result<Uri, Refuse> {
+    if raw.len() > 2048 {
+        return Err(Refuse::Invalid);
+    }
+    let (path, query) = raw.split_once('?').map_or((raw, None), |(p, q)| (p, Some(q)));
+    let rest = path.strip_prefix("/api/v1/").ok_or(Refuse::Invalid)?;
+    if query.is_some_and(|q| !query_ok(q)) {
+        return Err(Refuse::Invalid);
+    }
+    let mut stack = [""; 8];
+    let mut count = 0usize;
+    let mut overflow: Option<Vec<&str>> = None;
+    for seg in rest.split('/') {
+        if !segment_ok(seg) {
+            return Err(Refuse::Invalid);
+        }
+        if let Some(vec) = overflow.as_mut() {
+            vec.push(seg);
+        } else if count < stack.len() {
+            stack[count] = seg;
+            count += 1;
+        } else {
+            let mut vec = Vec::with_capacity(12);
+            vec.extend_from_slice(&stack);
+            vec.push(seg);
+            overflow = Some(vec);
+        }
+    }
+    let segments = overflow.as_deref().unwrap_or(&stack[..count]);
+    if is_http_only(method, segments, query) {
         return Err(Refuse::UseHttp);
     }
     raw.parse().map_err(|_| Refuse::Invalid)
 }
 
-fn unknown_frame(id: &str, status: u16, message: &str) -> String {
-    format!(
-        r#"{{"id":{},"status":{status},"code":"outcome_unknown","body":{{"error":{{"message":{}}}}}}}"#,
-        serde_json::to_string(id).unwrap_or_else(|_| "\"\"".into()),
-        serde_json::to_string(message).unwrap_or_else(|_| "\"\"".into())
-    )
-}
-
-fn splice_json_reply(id: &str, status: u16, raw_body: &str) -> String {
-    let id_json = serde_json::to_string(id).unwrap_or_else(|_| "\"\"".into());
-    let mut out = String::with_capacity(id_json.len() + raw_body.len() + 36);
-    out.push_str(r#"{"id":"#);
-    out.push_str(&id_json);
-    out.push_str(r#","status":"#);
-    out.push_str(&status.to_string());
-    out.push_str(r#","body":"#);
-    out.push_str(raw_body);
-    out.push('}');
-    out
+fn unknown(id: &str, status: u16, message: &str) -> RpcReply {
+    use std::fmt::Write;
+    let mut wire = String::with_capacity(id.len() + message.len() + 96);
+    wire.push_str(r#"{"id":"#);
+    push_json_str(&mut wire, id);
+    let _ = write!(wire, r#","status":{status},"code":"outcome_unknown","body":{{"error":{{"message":"#);
+    push_json_str(&mut wire, message);
+    wire.push_str("}}}");
+    RpcReply { id: Some(id.to_owned()), wire }
 }
 
 async fn dispatch(ctx: &Ctx, call: Call, permit: Arc<OwnedSemaphorePermit>) -> RpcReply {
@@ -395,8 +510,7 @@ async fn dispatch(ctx: &Ctx, call: Call, permit: Arc<OwnedSemaphorePermit>) -> R
         request = request.header(header::CONTENT_TYPE, "application/json");
     }
     let Ok(mut request) = request.body(Body::from(call.body.unwrap_or_default())) else {
-        let frame = refusal_frame(&call.id, Refuse::Invalid);
-        return RpcReply { id: call.id, frame };
+        return refusal(&call.id, Refuse::Invalid);
     };
     if let Some(connect) = ctx.connect {
         request.extensions_mut().insert(connect);
@@ -410,49 +524,74 @@ async fn dispatch(ctx: &Ctx, call: Call, permit: Arc<OwnedSemaphorePermit>) -> R
         let Ok(response) = inner.oneshot(request).await;
         collect(&reply_id, response).await
     });
-    let frame = match tokio::time::timeout(CALL_TIMEOUT, execution).await {
-        Ok(Ok(frame)) => frame,
-        Ok(Err(_)) => unknown_frame(&id, 500, "The call ended without a response; its outcome is unknown."),
-        Err(_) => unknown_frame(&id, 504, "The response deadline elapsed; the host operation may still complete."),
-    };
-    RpcReply { id, frame }
+    match tokio::time::timeout(CALL_TIMEOUT, execution).await {
+        Ok(Ok(reply)) => reply,
+        Ok(Err(_)) => unknown(&id, 500, "The call ended without a response; its outcome is unknown."),
+        Err(_) => unknown(&id, 504, "The response deadline elapsed; the host operation may still complete."),
+    }
 }
 
-async fn collect(id: &str, response: Response) -> String {
+async fn collect(id: &str, response: Response) -> RpcReply {
+    use std::fmt::Write;
     let status = response.status().as_u16();
-    let kind = response.headers().get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or_default().to_ascii_lowercase();
-    let json_body = kind.starts_with("application/json") || kind.contains("+json");
-    let text_body = kind.starts_with("text/plain");
-    if !(json_body || text_body || kind.is_empty()) {
+    let ct_raw = response
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default();
+    let json_body = ct_raw.len() >= 16 && ct_raw[..16].eq_ignore_ascii_case("application/json")
+        || ct_raw.to_ascii_lowercase().contains("+json");
+    let text_body = !json_body && ct_raw.len() >= 10 && ct_raw[..10].eq_ignore_ascii_case("text/plain");
+    if !(json_body || text_body || ct_raw.is_empty()) {
         return if status >= 400 {
-            let err_body = format!(r#"{{"error":{{"message":"HTTP {status}"}}}}"#);
-            splice_json_reply(id, status, &err_body)
+            let mut wire = String::with_capacity(id.len() + 64);
+            wire.push_str(r#"{"id":"#);
+            push_json_str(&mut wire, id);
+            let _ = write!(wire, r#","status":{status},"body":{{"error":{{"message":"HTTP {status}"}}}}}}"#);
+            RpcReply { id: Some(id.to_owned()), wire }
         } else {
-            unknown_frame(id, 502, "The call ran but its reply is not JSON; use HTTP for this call.")
+            unknown(id, 502, "The call ran but its reply is not JSON; use HTTP for this call.")
         };
     }
     let Ok(bytes) = to_bytes(response.into_body(), MAX_BODY).await else {
-        return unknown_frame(id, 502, "The call ran but its reply is larger than the relay RPC limit.");
+        return unknown(id, 502, "The call ran but its reply is larger than the relay RPC limit.");
     };
     if bytes.is_empty() {
-        return splice_json_reply(id, status, "null");
+        let mut wire = String::with_capacity(id.len() + 40);
+        wire.push_str(r#"{"id":"#);
+        push_json_str(&mut wire, id);
+        let _ = write!(wire, r#","status":{status},"body":null}}"#);
+        return RpcReply { id: Some(id.to_owned()), wire };
     }
     if json_body {
-        // Zero-DOM validation + raw UTF-8 splice: avoids allocating and re-serializing a serde_json::Value tree.
+        // Zero-DOM validation: verifies strict RFC 8259 JSON + UTF-8 without allocating any serde_json::Value nodes,
+        // then splices the raw JSON bytes directly into the WebSocket frame.
         if serde_json::from_slice::<serde::de::IgnoredAny>(&bytes).is_err() {
-            return unknown_frame(id, 502, "The call ran but its reply is not valid JSON.");
+            return unknown(id, 502, "The call ran but its reply is not valid JSON.");
         }
-        let Ok(raw) = std::str::from_utf8(&bytes) else {
-            return unknown_frame(id, 502, "The call ran but its reply is not valid JSON.");
+        let Ok(raw_json) = std::str::from_utf8(&bytes) else {
+            return unknown(id, 502, "The call ran but its reply is not valid JSON.");
         };
-        return splice_json_reply(id, status, raw);
+        let raw_json = raw_json.trim();
+        let mut wire = String::with_capacity(id.len() + raw_json.len() + 36);
+        wire.push_str(r#"{"id":"#);
+        push_json_str(&mut wire, id);
+        let _ = write!(wire, r#","status":{status},"body":"#);
+        wire.push_str(raw_json);
+        wire.push('}');
+        return RpcReply { id: Some(id.to_owned()), wire };
     }
     if status >= 400 {
-        let msg = serde_json::to_string(&*String::from_utf8_lossy(&bytes)).unwrap_or_else(|_| "\"\"".into());
-        let err_body = format!(r#"{{"error":{{"message":{msg}}}}}"#);
-        return splice_json_reply(id, status, &err_body);
+        let msg = String::from_utf8_lossy(&bytes);
+        let mut wire = String::with_capacity(id.len() + msg.len() + 64);
+        wire.push_str(r#"{"id":"#);
+        push_json_str(&mut wire, id);
+        let _ = write!(wire, r#","status":{status},"body":{{"error":{{"message":"#);
+        push_json_str(&mut wire, &msg);
+        wire.push_str("}}}");
+        return RpcReply { id: Some(id.to_owned()), wire };
     }
-    unknown_frame(id, 502, "The call ran but its reply is not JSON; use HTTP for this call.")
+    unknown(id, 502, "The call ran but its reply is not JSON; use HTTP for this call.")
 }
 
 #[cfg(test)]
@@ -836,5 +975,72 @@ pub(super) mod tests {
             "[WAVE6 GUARD relay/rpc+gateway] 50x_zero_dom_rpc_avg={rpc_us:.0}us | signed_in_font_cc={font_cc:?} | relay_licenses={lic_bytes}B (ce={lic_ce}) + 304"
         );
         f.host.stop().await.unwrap();
+    }
+
+    #[test]
+    #[ignore = "Relay RPC codec benchmark: CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 cargo test -p mini-host --release --lib bench_relay_rpc_codec -- --ignored --nocapture"]
+    fn bench_relay_rpc_codec() {
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let req_text = format!(
+            r#"{{"id":"req_1","method":"POST","path":"/api/v1/kv/notes/item_42","body":{{"title":"Project Plan","tags":["fast","relay"],"content":"{}"}}}}"#,
+            "collaborative note paragraph ".repeat(120)
+        );
+        let resp_bytes = Bytes::from(format!(
+            r#"{{"items":[{}],"nextCursor":null}}"#,
+            (0..64)
+                .map(|i| format!(
+                    r#"{{"id":"it_{i}","title":"Task {i}","done":false,"body":"details for remote workspace item {i}"}}"#
+                ))
+                .collect::<Vec<_>>()
+                .join(",")
+        ));
+
+        let iters = 10_000usize;
+        let permits = Arc::new(Semaphore::new(MAX_IN_FLIGHT));
+        let mut ids = HashSet::new();
+        let mut acc_ns = Vec::with_capacity(iters);
+        let t_acc = Instant::now();
+        for _ in 0..iters {
+            let t0 = Instant::now();
+            let (call, permit) = accept(&req_text, &mut ids, &permits).ok().unwrap();
+            ids.remove(&call.id);
+            drop(permit);
+            std::hint::black_box(call);
+            acc_ns.push(t0.elapsed().as_nanos());
+        }
+        let acc_el = t_acc.elapsed();
+
+        let mut col_ns = Vec::with_capacity(iters);
+        let t_col = Instant::now();
+        rt.block_on(async {
+            for _ in 0..iters {
+                let t0 = Instant::now();
+                let resp = Response::builder()
+                    .status(StatusCode::OK)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(resp_bytes.clone()))
+                    .unwrap();
+                let reply = collect("req_1", resp).await;
+                std::hint::black_box(reply.wire);
+                col_ns.push(t0.elapsed().as_nanos());
+            }
+        });
+        let col_el = t_col.elapsed();
+        acc_ns.sort_unstable();
+        col_ns.sort_unstable();
+        let pct = |v: &[u128], q: f64| v[((v.len() - 1) as f64 * q).round() as usize] as f64 / 1000.0;
+        println!(
+            "BENCH R4_relay_rpc_codec ({iters} reqs={}B, resps={}B):\n  \
+             accept:  {:.0} req/s | p50={:.2}us p99={:.2}us\n  \
+             collect: {:.0} res/s | p50={:.2}us p99={:.2}us",
+            req_text.len(),
+            resp_bytes.len(),
+            iters as f64 / acc_el.as_secs_f64(),
+            pct(&acc_ns, 0.50),
+            pct(&acc_ns, 0.99),
+            iters as f64 / col_el.as_secs_f64(),
+            pct(&col_ns, 0.50),
+            pct(&col_ns, 0.99),
+        );
     }
 }

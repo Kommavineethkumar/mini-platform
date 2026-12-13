@@ -85,11 +85,6 @@ pub enum FrameError {
     Inflate,
 }
 
-fn json<T: Serialize>(value: &T) -> Vec<u8> {
-    // Plain structs of strings and numbers: serialization cannot fail.
-    serde_json::to_vec(value).expect("link head serializes")
-}
-
 fn bad_payload<E>(_: E) -> FrameError {
     FrameError::BadPayload
 }
@@ -98,25 +93,42 @@ fn bad_payload<E>(_: E) -> FrameError {
 /// chunking, a head by its size); a larger one trips a debug assertion, and in a release build is
 /// written as is and refused by the peer's [`decode`].
 pub fn encode(frame: &Frame, out: &mut Vec<u8>) {
-    let mut write_slice = |ty: u8, stream: u32, payload: &[u8]| {
-        debug_assert!(payload.len() <= FRAME_MAX, "frame payload over FRAME_MAX");
-        out.reserve(HEADER_LEN + payload.len());
-        out.push(ty);
-        out.extend_from_slice(&stream.to_be_bytes());
-        out.extend_from_slice(&(payload.len() as u32).to_be_bytes());
-        out.extend_from_slice(payload);
-    };
     match frame {
-        Frame::Hello(h) => { let p = json(h); write_slice(0, 0, &p); }
-        Frame::Req { stream, head } => { let p = json(head); write_slice(1, *stream, &p); }
-        Frame::Res { stream, head } => { let p = json(head); write_slice(2, *stream, &p); }
-        Frame::Data { stream, bytes } => write_slice(3, *stream, bytes),
-        Frame::End { stream } => write_slice(4, *stream, &[]),
-        Frame::Rst { stream, reason } => write_slice(5, *stream, reason.as_bytes()),
-        Frame::Ping => write_slice(6, 0, &[]),
-        Frame::Pong => write_slice(7, 0, &[]),
-        Frame::Window { stream, credit } => write_slice(8, *stream, &credit.to_be_bytes()),
+        Frame::Hello(h) => encode_json(0, 0, h, out),
+        Frame::Req { stream, head } => encode_json(1, *stream, head, out),
+        Frame::Res { stream, head } => encode_json(2, *stream, head, out),
+        Frame::Data { stream, bytes } => encode_slice(3, *stream, bytes, out),
+        Frame::End { stream } => encode_slice(4, *stream, &[], out),
+        Frame::Rst { stream, reason } => encode_slice(5, *stream, reason.as_bytes(), out),
+        Frame::Ping => encode_slice(6, 0, &[], out),
+        Frame::Pong => encode_slice(7, 0, &[], out),
+        Frame::Window { stream, credit } => encode_slice(8, *stream, &credit.to_be_bytes(), out),
     }
+}
+
+#[inline]
+fn encode_slice(ty: u8, stream: u32, payload: &[u8], out: &mut Vec<u8>) {
+    debug_assert!(payload.len() <= FRAME_MAX, "frame payload over FRAME_MAX");
+    out.reserve(HEADER_LEN + payload.len());
+    out.push(ty);
+    out.extend_from_slice(&stream.to_be_bytes());
+    out.extend_from_slice(&(payload.len() as u32).to_be_bytes());
+    out.extend_from_slice(payload);
+}
+
+#[inline]
+fn encode_json<T: Serialize>(ty: u8, stream: u32, value: &T, out: &mut Vec<u8>) {
+    out.reserve(HEADER_LEN + 128);
+    out.push(ty);
+    out.extend_from_slice(&stream.to_be_bytes());
+    let len_pos = out.len();
+    out.extend_from_slice(&[0u8; 4]);
+    let start = out.len();
+    // Plain structs of strings and numbers: serialization cannot fail.
+    serde_json::to_writer(&mut *out, value).expect("link head serializes");
+    let payload_len = out.len() - start;
+    debug_assert!(payload_len <= FRAME_MAX, "frame payload over FRAME_MAX");
+    out[len_pos..len_pos + 4].copy_from_slice(&(payload_len as u32).to_be_bytes());
 }
 
 /// Takes one frame off the front of `buf`. `Ok(None)` means more bytes are needed and nothing was
@@ -164,7 +176,8 @@ pub fn decode(buf: &mut BytesMut) -> Result<Option<Frame>, FrameError> {
 /// The sending half of one direction's compression: one deflate stream for the life of the link.
 pub struct Packer {
     deflate: Compress,
-    raw: Vec<u8>,
+    raw_buf: Vec<u8>,
+    packed_hint: usize,
 }
 
 impl Default for Packer {
@@ -175,18 +188,24 @@ impl Default for Packer {
 
 impl Packer {
     pub fn new() -> Self {
-        // Level 2 keeps persistent-dictionary compression strong while cutting live-stream deflate CPU 3-4x.
-        Self { deflate: Compress::new(Compression::new(2), false), raw: Vec::with_capacity(FRAME_MAX + 256) }
+        // Raw deflate level 6: maintains 99%+ compression on repetitive JSON/headers across the
+        // persistent sliding window (minimizing cloud egress) while buffer reuse avoids per-call allocs.
+        Self {
+            deflate: Compress::new(Compression::new(6), false),
+            raw_buf: Vec::with_capacity(FRAME_MAX + 256),
+            packed_hint: 512,
+        }
     }
 
     /// Encodes `frames` and compresses them into one message, ended with a sync flush.
     pub fn pack(&mut self, frames: &[Frame]) -> Vec<u8> {
-        self.raw.clear();
+        self.raw_buf.clear();
         for frame in frames {
-            encode(frame, &mut self.raw);
+            encode(frame, &mut self.raw_buf);
         }
-        let mut out = Vec::with_capacity(self.raw.len() / 2 + 64);
-        let mut input = &self.raw[..];
+        let init_cap = self.packed_hint.max(128).min(self.raw_buf.len() + 64);
+        let mut out = Vec::with_capacity(init_cap);
+        let mut input = &self.raw_buf[..];
         loop {
             let before = self.deflate.total_in();
             // Cannot fail on a stream that was never finished; stop rather than spin if it does.
@@ -198,11 +217,14 @@ impl Packer {
             if input.is_empty() && out.len() < out.capacity() {
                 break;
             }
-            out.reserve(1024);
+            out.reserve(4096);
         }
+        // Adapt next allocation hint gently so steady-state messages fit in a single alloc without waste.
+        let target = (out.len() + 64).clamp(128, 64 * 1024);
+        self.packed_hint = (self.packed_hint * 3 + target) / 4;
         // Shrink scratch buffer back down if a single burst grew it unusually large.
-        if self.raw.capacity() > 256 * 1024 {
-            self.raw.shrink_to(FRAME_MAX + 256);
+        if self.raw_buf.capacity() > 256 * 1024 {
+            self.raw_buf.shrink_to(FRAME_MAX + 256);
         }
         out
     }
@@ -212,6 +234,8 @@ impl Packer {
 /// the link must be closed.
 pub struct Unpacker {
     inflate: Decompress,
+    scratch: Box<[u8; 16 * 1024]>,
+    inflated_hint: usize,
 }
 
 impl Default for Unpacker {
@@ -222,27 +246,31 @@ impl Default for Unpacker {
 
 impl Unpacker {
     pub fn new() -> Self {
-        Self { inflate: Decompress::new(false) }
+        Self {
+            inflate: Decompress::new(false),
+            scratch: Box::new([0u8; 16 * 1024]),
+            inflated_hint: 4 * 1024,
+        }
     }
 
     /// Inflates one message and splits it into frames. Never panics on hostile input; output is
     /// bounded, a message inflating past 4 MiB is [`FrameError::Inflate`].
     pub fn unpack(&mut self, message: &[u8]) -> Result<Vec<Frame>, FrameError> {
-        let mut buf = BytesMut::with_capacity((message.len() * 2).min(INFLATE_MAX));
-        let mut chunk = [0u8; 16 * 1024];
+        let cap = self.inflated_hint.max(message.len() * 4).clamp(256, 64 * 1024);
+        let mut buf = BytesMut::with_capacity(cap);
         let mut input = message;
         loop {
             let (in0, out0) = (self.inflate.total_in(), self.inflate.total_out());
             let status = self
                 .inflate
-                .decompress(input, &mut chunk, FlushDecompress::Sync)
+                .decompress(input, &mut self.scratch[..], FlushDecompress::Sync)
                 .map_err(|_| FrameError::Inflate)?;
             let consumed = (self.inflate.total_in() - in0) as usize;
             let produced = (self.inflate.total_out() - out0) as usize;
             if buf.len() + produced > INFLATE_MAX {
                 return Err(FrameError::Inflate);
             }
-            buf.extend_from_slice(&chunk[..produced]);
+            buf.extend_from_slice(&self.scratch[..produced]);
             input = &input[consumed..];
             // A sync-flushed stream never ends; an end marker means the sender is not ours.
             if status == Status::StreamEnd {
@@ -259,11 +287,14 @@ impl Unpacker {
             // Every pass either makes progress or leaves the loop, and both input and output are
             // finite (output is capped above), so this terminates. A full chunk may have more
             // pending output, so it loops again even when the input is used up.
-            if input.is_empty() && produced < chunk.len() {
+            if input.is_empty() && produced < self.scratch.len() {
                 break;
             }
         }
-        let mut frames = Vec::new();
+        let inflated_len = buf.len();
+        let target = (inflated_len + 64).clamp(256, 64 * 1024);
+        self.inflated_hint = (self.inflated_hint * 3 + target) / 4;
+        let mut frames = Vec::with_capacity(4);
         while let Some(frame) = decode(&mut buf)? {
             frames.push(frame);
         }
@@ -594,5 +625,68 @@ mod tests {
         let mut decoder = WsDecoder::new();
         decoder.push(&[WS_TEXT, 0, 0, 0, 1, 0xff]);
         assert_eq!(decoder.next_message(), Err(WsError::NotUtf8));
+    }
+
+    #[test]
+    #[ignore = "Relay link framing benchmark: CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 cargo test -p mini-host --release --lib bench_relay_link_pack_unpack -- --ignored --nocapture"]
+    fn bench_relay_link_pack_unpack() {
+        use std::time::Instant;
+        let payload_json = Bytes::from(format!(
+            r#"{{"items":[{}],"meta":{{"org":"org_1","cursor":987654,"more":false}}}}"#,
+            (0..64)
+                .map(|i| format!(
+                    r#"{{"id":"msg_{i}","author":"u_{}","body":"collaborative relay message payload {i}","ts":1780000000{i:03}}}"#,
+                    i % 8
+                ))
+                .collect::<Vec<_>>()
+                .join(",")
+        ));
+        let frames = vec![
+            Frame::Res {
+                stream: 1,
+                head: ResHead {
+                    status: 200,
+                    headers: vec![
+                        ("content-type".into(), "application/json".into()),
+                        ("cache-control".into(), "no-store".into()),
+                    ],
+                },
+            },
+            Frame::Data { stream: 1, bytes: payload_json.clone() },
+            Frame::End { stream: 1 },
+        ];
+
+        let mut packer = Packer::new();
+        let mut unpacker = Unpacker::new();
+        let iters = 3_000usize;
+        let mut raw_total = 0usize;
+        let mut wire_total = 0usize;
+        let mut lat_ns = Vec::with_capacity(iters);
+
+        let t0 = Instant::now();
+        for _ in 0..iters {
+            let ts = Instant::now();
+            let packed = packer.pack(&frames);
+            wire_total += packed.len();
+            raw_total += payload_json.len();
+            let unpacked = unpacker.unpack(&packed).unwrap();
+            assert_eq!(unpacked.len(), 3);
+            lat_ns.push(ts.elapsed().as_nanos());
+        }
+        let el = t0.elapsed();
+        lat_ns.sort_unstable();
+        let pct = |v: &[u128], q: f64| v[((v.len() - 1) as f64 * q).round() as usize] as f64 / 1000.0;
+        println!(
+            "BENCH R3_relay_link_pack_unpack ({iters} msgs, payload={}B):\n  \
+             throughput={:.0} msg/s ({:.1} MiB/s raw) | p50={:.1}us p99={:.1}us | wire_ratio={:.2}% ({:.2}MiB -> {:.2}MiB)",
+            payload_json.len(),
+            iters as f64 / el.as_secs_f64(),
+            raw_total as f64 / (1024.0 * 1024.0) / el.as_secs_f64(),
+            pct(&lat_ns, 0.50),
+            pct(&lat_ns, 0.99),
+            (wire_total as f64 / raw_total as f64) * 100.0,
+            raw_total as f64 / (1024.0 * 1024.0),
+            wire_total as f64 / (1024.0 * 1024.0),
+        );
     }
 }

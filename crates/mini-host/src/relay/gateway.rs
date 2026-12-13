@@ -163,15 +163,25 @@ pub async fn guard(State(state): State<S>, mut req: Request, next: Next) -> Resp
     if path == "/_relay/login" {
         return sign_in_answer(&state, req).await;
     }
-    let cookie = req
-        .headers()
-        .get(header::COOKIE)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| {
-            v.split(';')
-                .find_map(|p| p.trim().strip_prefix("__Host-mini-relay="))
-        });
-    let session = cookie.and_then(|t| state.relay.sessions.lock().unwrap().get(&state, t));
+    let link_read = asset_prefix.is_none()
+        && matches!(method, Method::GET | Method::HEAD)
+        && crate::grants::Package::of_path(&path).is_some()
+        && req.extensions().get::<super::link::server::LinkRead>().is_some();
+    let needs_cookie_session = path == "/api/v1/dev/shell-token"
+        || (asset_prefix.is_none() && path.starts_with("/apps/") && !link_read)
+        || (caller.is_none() && asset_prefix.is_none());
+    let session = if needs_cookie_session {
+        req.headers()
+            .get(header::COOKIE)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| {
+                v.split(';')
+                    .find_map(|p| p.trim().strip_prefix("__Host-mini-relay="))
+            })
+            .and_then(|t| state.relay.sessions.lock().unwrap().get(&state, t))
+    } else {
+        None
+    };
     if path == "/api/v1/dev/shell-token" {
         return match session {
             Some(s) if browser_origin.is_none() || browser_origin == Some(origin.as_str()) => {
@@ -180,10 +190,6 @@ pub async fn guard(State(state): State<S>, mut req: Request, next: Next) -> Resp
             _ => StatusCode::UNAUTHORIZED.into_response(),
         };
     }
-    let link_read = asset_prefix.is_none()
-        && matches!(method, Method::GET | Method::HEAD)
-        && crate::grants::Package::of_path(&path).is_some()
-        && req.extensions().get::<super::link::server::LinkRead>().is_some();
     if asset_prefix.is_none() && path.starts_with("/apps/") && !link_read {
         return app_file_answer(&state, &req, session.as_ref());
     }
@@ -226,22 +232,29 @@ pub async fn guard(State(state): State<S>, mut req: Request, next: Next) -> Resp
         .get(header::CONTENT_SECURITY_POLICY)
         .and_then(|v| v.to_str().ok())
     {
-        let remote_ws = origin.replacen("https://", "wss://", 1);
-        let mut csp = csp
-            .replace(&format!("http://127.0.0.1:{}", state.port()), &origin)
-            .replace(&format!("http://localhost:{}", state.port()), &origin)
-            .replace(&format!("ws://127.0.0.1:{}", state.port()), &remote_ws)
-            .replace(&format!("ws://localhost:{}", state.port()), &remote_ws);
-        if let Some(prefix) = &asset_prefix {
-            csp = csp.replace(
-                &format!("{origin}/apps/"),
-                &format!("{origin}{prefix}/apps/"),
-            );
-        }
-        if let Ok(value) = HeaderValue::from_str(&csp) {
-            response
-                .headers_mut()
-                .insert(header::CONTENT_SECURITY_POLICY, value);
+        let has_local = csp.contains("127.0.0.1") || csp.contains("localhost");
+        if has_local || asset_prefix.is_some() {
+            let mut csp = if has_local {
+                let remote_ws = origin.replacen("https://", "wss://", 1);
+                let port = state.port();
+                csp.replace(&format!("http://127.0.0.1:{port}"), &origin)
+                    .replace(&format!("http://localhost:{port}"), &origin)
+                    .replace(&format!("ws://127.0.0.1:{port}"), &remote_ws)
+                    .replace(&format!("ws://localhost:{port}"), &remote_ws)
+            } else {
+                csp.to_owned()
+            };
+            if let Some(prefix) = &asset_prefix {
+                csp = csp.replace(
+                    &format!("{origin}/apps/"),
+                    &format!("{origin}{prefix}/apps/"),
+                );
+            }
+            if let Ok(value) = HeaderValue::from_str(&csp) {
+                response
+                    .headers_mut()
+                    .insert(header::CONTENT_SECURITY_POLICY, value);
+            }
         }
     }
     let static_asset = matches!(method, Method::GET | Method::HEAD)

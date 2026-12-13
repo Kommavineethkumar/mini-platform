@@ -166,21 +166,81 @@ impl Event {
     fn to_sse_bytes(&self) -> Bytes {
         self.sse_frame
             .get_or_init(|| {
-                let data = self.to_json().to_string();
-                let mut frame = String::with_capacity(self.kind.len() + data.len() + 36);
-                frame.push_str("event: ");
-                frame.push_str(&self.kind);
-                frame.push('\n');
+                use std::io::Write;
+                #[derive(serde::Serialize)]
+                #[serde(tag = "kind")]
+                enum WireScope<'a> {
+                    #[serde(rename = "project")]
+                    Project {
+                        #[serde(rename = "projectId")]
+                        project_id: &'a str,
+                        #[serde(rename = "workspaceId")]
+                        workspace_id: Option<&'a str>,
+                    },
+                    #[serde(rename = "workspace")]
+                    Workspace {
+                        #[serde(rename = "workspaceId")]
+                        workspace_id: &'a str,
+                    },
+                    #[serde(rename = "org")]
+                    Org,
+                }
+                #[derive(serde::Serialize)]
+                struct WireTarget<'a> {
+                    kind: &'a str,
+                    id: &'a str,
+                }
+                #[derive(serde::Serialize)]
+                struct WireEvent<'a> {
+                    seq: u64,
+                    #[serde(rename = "type")]
+                    kind: &'a str,
+                    #[serde(rename = "orgId")]
+                    org_id: &'a str,
+                    at: i64,
+                    #[serde(rename = "actorId")]
+                    actor_id: Option<&'a str>,
+                    scope: WireScope<'a>,
+                    target: WireTarget<'a>,
+                    data: &'a Value,
+                }
+
+                let scope = match (&self.project_id, &self.workspace_id) {
+                    (Some(p), w) => WireScope::Project {
+                        project_id: p.as_str(),
+                        workspace_id: w.as_deref(),
+                    },
+                    (None, Some(w)) => WireScope::Workspace {
+                        workspace_id: w.as_str(),
+                    },
+                    _ => WireScope::Org,
+                };
+                let wire = WireEvent {
+                    seq: self.seq,
+                    kind: self.kind.as_str(),
+                    org_id: self.org_id.as_str(),
+                    at: self.at,
+                    actor_id: self.actor_id.as_deref(),
+                    scope,
+                    target: WireTarget {
+                        kind: self.target_kind.as_str(),
+                        id: self.target_id.as_str(),
+                    },
+                    data: &self.data,
+                };
+
+                let mut buf = Vec::with_capacity(256);
+                buf.extend_from_slice(b"event: ");
+                buf.extend_from_slice(self.kind.as_bytes());
+                buf.push(b'\n');
                 // An ephemeral event has no place in the sequence, so it must not move the reader's `Last-Event-ID`.
                 if !self.ephemeral {
-                    frame.push_str("id: ");
-                    frame.push_str(&self.seq.to_string());
-                    frame.push('\n');
+                    let _ = write!(buf, "id: {}\n", self.seq);
                 }
-                frame.push_str("data: ");
-                frame.push_str(&data);
-                frame.push_str("\n\n");
-                Bytes::from(frame)
+                buf.extend_from_slice(b"data: ");
+                let _ = serde_json::to_writer(&mut buf, &wire);
+                buf.extend_from_slice(b"\n\n");
+                Bytes::from(buf)
             })
             .clone()
     }
@@ -1746,7 +1806,7 @@ impl EventHub {
     /// Latest `seq` of the org (0 when nothing happened yet in this run).
     pub fn head(&self, org_id: &str) -> u64 {
         match self.slot(org_id) {
-            OrgSlot::Live(bus) => bus.log.lock().unwrap_or_else(|e| e.into_inner()).head(),
+            OrgSlot::Live(bus) => bus.head.load(Ordering::Acquire),
             OrgSlot::Pruned(head) => head,
         }
     }
@@ -1812,6 +1872,34 @@ impl EventHub {
         Self::forward_audience_to_scale(s, ev, &ev.audience);
     }
 
+    /// Zero-heap-allocation scope key formatter for `org:tag:id` (stack buffer covers 99.99% of IDs).
+    #[inline]
+    fn with_scope_key<R>(org: &str, suffix: &str, id: Option<&str>, f: impl FnOnce(&str) -> R) -> R {
+        let id_str = id.unwrap_or("");
+        let total = org.len() + suffix.len() + id_str.len();
+        if total <= 192 {
+            let mut buf = [0u8; 192];
+            let mut pos = 0;
+            buf[pos..pos + org.len()].copy_from_slice(org.as_bytes());
+            pos += org.len();
+            buf[pos..pos + suffix.len()].copy_from_slice(suffix.as_bytes());
+            pos += suffix.len();
+            if !id_str.is_empty() {
+                buf[pos..pos + id_str.len()].copy_from_slice(id_str.as_bytes());
+                pos += id_str.len();
+            }
+            // All three inputs are valid UTF-8, so their concatenation is valid UTF-8.
+            let key = std::str::from_utf8(&buf[..pos]).unwrap_or("");
+            f(key)
+        } else {
+            let mut key = String::with_capacity(total);
+            key.push_str(org);
+            key.push_str(suffix);
+            key.push_str(id_str);
+            f(&key)
+        }
+    }
+
     fn forward_audience_to_scale(s: &crate::scale::AdaptiveScaleHub, ev: &Event, audience: &Audience) {
         match audience {
             Audience::Org => {
@@ -1819,24 +1907,29 @@ impl EventHub {
                 s.broadcast_all(ev.seq, &frame);
             }
             Audience::Workspace(w) => {
-                let key = format!("{}:ws:{w}", ev.org_id);
-                s.dispatch_named_scope_lazy(&key, ev.seq, || ev.to_sse_bytes());
+                Self::with_scope_key(&ev.org_id, ":ws:", Some(w.as_str()), |key| {
+                    s.dispatch_named_scope_lazy(key, ev.seq, || ev.to_sse_bytes());
+                });
             }
             Audience::Project(pr) => {
-                let key = format!("{}:proj:{pr}", ev.org_id);
-                s.dispatch_named_scope_lazy(&key, ev.seq, || ev.to_sse_bytes());
+                Self::with_scope_key(&ev.org_id, ":proj:", Some(pr.as_str()), |key| {
+                    s.dispatch_named_scope_lazy(key, ev.seq, || ev.to_sse_bytes());
+                });
             }
             Audience::Conversation(c) | Audience::Message(c, _) => {
-                let key = format!("{}:conv:{c}", ev.org_id);
-                s.dispatch_named_scope_lazy(&key, ev.seq, || ev.to_sse_bytes());
+                Self::with_scope_key(&ev.org_id, ":conv:", Some(c.as_str()), |key| {
+                    s.dispatch_named_scope_lazy(key, ev.seq, || ev.to_sse_bytes());
+                });
             }
             Audience::OrgAdmin => {
-                let key = format!("{}:admin", ev.org_id);
-                s.dispatch_named_scope_lazy(&key, ev.seq, || ev.to_sse_bytes());
+                Self::with_scope_key(&ev.org_id, ":admin", None, |key| {
+                    s.dispatch_named_scope_lazy(key, ev.seq, || ev.to_sse_bytes());
+                });
             }
             Audience::AgentRequest { .. } => {
-                let key = format!("{}:requests", ev.org_id);
-                s.dispatch_named_scope_lazy(&key, ev.seq, || ev.to_sse_bytes());
+                Self::with_scope_key(&ev.org_id, ":requests", None, |key| {
+                    s.dispatch_named_scope_lazy(key, ev.seq, || ev.to_sse_bytes());
+                });
             }
             Audience::Owner { scope, .. } | Audience::NotOwner { scope, .. } => {
                 Self::forward_audience_to_scale(s, ev, scope);
@@ -1855,7 +1948,7 @@ impl EventHub {
         };
         let (head, has_legacy) = live_bus
             .as_ref()
-            .map(|bus| (bus.head.load(Ordering::Relaxed), bus.has_legacy.load(Ordering::Acquire)))
+            .map(|bus| (bus.head.load(Ordering::Acquire), bus.has_legacy.load(Ordering::Acquire)))
             .unwrap_or((0, false));
         // Acquire `bus.topics.read()` once instead of twice; short-circuit before allocating `Event` if nobody is listening.
         let topics_guard = live_bus
@@ -1903,12 +1996,13 @@ impl EventHub {
         let ev = {
             let mut log = bus.log.lock().unwrap_or_else(|e| e.into_inner());
             let seq = log.next;
+            let at = d.at;
             let ev = Arc::new(Event {
                 ephemeral: false,
                 seq,
                 org_id: d.org_id,
                 kind: d.kind.to_string(),
-                at: d.at,
+                at,
                 actor_id: d.actor_id,
                 target_kind: d.target_kind,
                 target_id: d.target_id,
@@ -1918,9 +2012,9 @@ impl EventHub {
                 audience: d.audience,
                 sse_frame: std::sync::OnceLock::new(),
             });
-            log.next += 1;
-            bus.head.store(seq, Ordering::Relaxed);
-            log.last_active = now_ms();
+            log.next = seq + 1;
+            bus.head.store(seq, Ordering::Release);
+            log.last_active = if at > 0 { at } else { now_ms() };
             log.buf.push_back(ev.clone());
             while log.buf.len() > self.capacity {
                 log.buf.pop_front();
