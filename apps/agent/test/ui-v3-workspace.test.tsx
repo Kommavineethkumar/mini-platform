@@ -634,7 +634,7 @@ describe("6 · Composer: unknown commands, the queue, and export", () => {
   });
 
   const state = (o: Record<string, unknown> = {}) => ({ conv: { id: "x" }, runs: {}, slots: { limit: 2, running: 1, queued: 0 }, session: { running: true, queue: [{ id: "q1", text: "then tag them", how: "queue" }] }, ...o });
-  const fake = () => ({ updateQueuedMessage: vi.fn(), removeQueuedMessage: vi.fn(), interruptAndSend: vi.fn(), stop: vi.fn(), session: { resume: vi.fn() } });
+  const fake = () => ({ state: state(), updateQueuedMessage: vi.fn(), removeQueuedMessage: vi.fn(), interruptAndSend: vi.fn(), stop: vi.fn(), session: { resume: vi.fn() } });
 
   it("a queued message is edited in place, or sent now by interrupting the run", async () => {
     const c = fake();
@@ -654,6 +654,70 @@ describe("6 · Composer: unknown commands, the queue, and export", () => {
     expect(c.updateQueuedMessage).toHaveBeenCalledTimes(1);
     await click(byLabel("Interrupt and send now: then tag them", root));
     expect(c.interruptAndSend).toHaveBeenCalledWith("q1");
+  });
+
+  const queueSubmit = (form: HTMLFormElement) => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  async function queuedEditor() {
+    const c = fake();
+    await act(() => render(<Queue c={c as never} s={c.state as never} />, root));
+    await click(byLabel("Edit queued message: then tag them", root));
+    return { c, box: need(byLabel<HTMLInputElement>("Edit queued message", root), "queued editor input"), form: need(root.querySelector<HTMLFormElement>("form.ag-queue-edit"), "queued editor form") };
+  }
+
+  it("queued editor submits the newest finished text only once before repaint", async () => {
+    const { c, box, form } = await queuedEditor();
+    await act(() => {
+      box.value = "then tag all of them";
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+      queueSubmit(form); queueSubmit(form);
+    });
+    expect(c.updateQueuedMessage.mock.calls).toEqual([["q1", { text: "then tag all of them" }]]);
+    expect(root.querySelector(".ag-queue-edit")).toBeNull();
+    expect(c.interruptAndSend).not.toHaveBeenCalled();
+  });
+
+  it("queued editor retires Cancel before a late submit can change the message", async () => {
+    const { c, box, form } = await queuedEditor();
+    await type(box, "this must stay cancelled");
+    await act(() => { need(btn("Cancel", form), "cancel queued edit").click(); queueSubmit(form); });
+    expect(c.updateQueuedMessage).not.toHaveBeenCalled();
+    expect(root.querySelector(".ag-queue-edit")).toBeNull();
+    await click(byLabel("Edit queued message: then tag them", root));
+    const fresh = need(byLabel<HTMLInputElement>("Edit queued message", root), "fresh queued input");
+    expect(fresh.value).toBe("then tag them");
+    await type(fresh, "the deliberate replacement");
+    await act(() => { queueSubmit(need(root.querySelector<HTMLFormElement>("form.ag-queue-edit"), "fresh queued form")); });
+    expect(c.updateQueuedMessage.mock.calls).toEqual([["q1", { text: "the deliberate replacement" }]]);
+  });
+
+  it("queued editor leaves IME Escape and an unfinished word in the editor", async () => {
+    const { c, box, form } = await queuedEditor();
+    await act(() => { box.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })); });
+    await type(box, "候補");
+    await key(box, "Escape", { isComposing: true });
+    await act(() => { queueSubmit(form); });
+    expect(root.querySelector(".ag-queue-edit")).toBe(form);
+    expect(c.updateQueuedMessage).not.toHaveBeenCalled();
+    await act(() => {
+      box.value = "候補を確認";
+      box.dispatchEvent(new CompositionEvent("compositionend", { data: box.value, bubbles: true }));
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+      queueSubmit(form);
+    });
+    expect(c.updateQueuedMessage.mock.calls).toEqual([["q1", { text: "候補を確認" }]]);
+  });
+
+  it("queued editor remembers its unsaved text when its row is briefly not shown", async () => {
+    const { c, box } = await queuedEditor();
+    await type(box, "keep this unsaved update");
+    const owning = c.state;
+    c.state = state({ conv: { id: "other" }, session: { running: false, queue: [] } });
+    await act(() => render(<Queue c={c as never} s={c.state as never} />, root));
+    expect(root.querySelector(".ag-queue-edit")).toBeNull();
+    c.state = owning;
+    await act(() => render(<Queue c={c as never} s={c.state as never} />, root));
+    expect(byLabel<HTMLInputElement>("Edit queued message", root)?.value).toBe("keep this unsaved update");
+    expect(c.updateQueuedMessage).not.toHaveBeenCalled();
   });
 
   it("a bot's queue is shown but cannot be edited, re-routed, interrupted or removed", async () => {

@@ -595,6 +595,41 @@ const CANCEL_TEXT: Record<BotCancelState, string> = {
   kept: "Not sent from here; still saved as unsent:",
 };
 
+type QueuedEdit = { id: string; convId: string | undefined };
+
+function QueuedMessageEditor({ text, onText, onFinish }: { text: string; onText: (text: string) => void; onFinish: (text?: string) => void }) {
+  const [composing, setComposing] = useState(false);
+  const composingNow = useRef(false);
+  const input = useRef<HTMLInputElement>(null);
+  useLayoutEffect(() => { input.current?.focus(); }, []);
+
+  return (
+    <form class="queue ag-queue-chip ag-queue-edit" onSubmit={(e) => {
+      e.preventDefault();
+      const finished = input.current?.value.trim();
+      if (!composingNow.current && finished) onFinish(finished);
+    }}>
+      <Icon name="edit" size={13} color="var(--muted)" />
+      <input
+        class="inp"
+        aria-label="Edit queued message"
+        value={text}
+        style={{ flex: 1, minWidth: 0 }}
+        ref={input}
+        onInput={(e) => onText(e.currentTarget.value)}
+        onCompositionStart={() => { composingNow.current = true; setComposing(true); }}
+        onCompositionEnd={(e) => { composingNow.current = false; onText(e.currentTarget.value); setComposing(false); }}
+        onKeyDown={(e) => {
+          if (e.key !== "Escape" || e.isComposing || e.keyCode === 229 || composingNow.current) return;
+          e.preventDefault(); e.stopPropagation(); onFinish();
+        }}
+      />
+      <Button size="sm" type="submit" disabled={composing || !text.trim()}>Save</Button>
+      <Button size="sm" kind="ghost" onClick={() => onFinish()}>Cancel</Button>
+    </form>
+  );
+}
+
 /** What waits behind the run: each message as a chip that can be switched between queueing and steering, or removed. */
 export function Queue({ c, s }: { c: Controller; s: UiState }) {
   const st = s.session;
@@ -615,16 +650,29 @@ export function Queue({ c, s }: { c: Controller; s: UiState }) {
   ) : null;
   const canChange = !s.conv?.bot;
   const canSteer = canChange && st.running && typeof c.updateQueuedMessage === "function";
-  const [editing, setEditing] = useState<{ id: string; text: string } | undefined>(undefined);
+  const [editing, setEditing] = useState<QueuedEdit>();
+  const [editText, setEditText] = useState("");
+  const activeEdit = useRef<QueuedEdit>();
   const [dragging, setDragging] = useState<string | null>(null);
   // Reorder: the queue goes out from the top. Buttons, Alt+↑/↓ on a chip, or drag a chip onto another.
   const canMove = canChange && st.queue.length > 1 && typeof c.moveQueuedMessage === "function";
   const move = (id: string, delta: number) => c.moveQueuedMessage(id, delta);
-  const saveEdit = () => {
-    if (!editing) return;
-    const text = editing.text.trim();
-    if (text) c.updateQueuedMessage(editing.id, { text });
+  const beginEdit = (id: string, text: string) => {
+    const convId = s.conv?.id;
+    if (activeEdit.current?.id === id && activeEdit.current?.convId === convId) return;
+    const next = { id, convId };
+    activeEdit.current = next;
+    setEditText(text);
+    setEditing(next);
+  };
+  const finishEdit = (edit: QueuedEdit, text?: string) => {
+    if (activeEdit.current !== edit) return;
+    activeEdit.current = undefined;
     setEditing(undefined);
+    if (!text) return;
+    const current = c.state;
+    if (current.conv?.id !== edit.convId || current.conv?.bot || !current.session.queue.some((q) => q.id === edit.id)) return;
+    c.updateQueuedMessage(edit.id, { text });
   };
   const cancel = s.queueCancel && s.queueCancel.convId === s.conv?.id ? (
     <div class="queue" role="status">
@@ -640,23 +688,9 @@ export function Queue({ c, s }: { c: Controller; s: UiState }) {
       {cancel}
       {st.queue.map((q, i) => {
         const steer = q.how === "steer";
-        if (canChange && editing?.id === q.id) {
-          return (
-            <form class="queue ag-queue-chip ag-queue-edit" key={q.id} onSubmit={(e) => { e.preventDefault(); saveEdit(); }}>
-              <Icon name="edit" size={13} color="var(--muted)" />
-              <input
-                class="inp"
-                aria-label="Edit queued message"
-                value={editing.text}
-                style={{ flex: 1, minWidth: 0 }}
-                ref={(el) => { if (el && document.activeElement !== el) el.focus(); }}
-                onInput={(e) => setEditing({ id: q.id, text: (e.target as HTMLInputElement).value })}
-                onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setEditing(undefined); } }}
-              />
-              <Button size="sm" type="submit" disabled={!editing.text.trim()}>Save</Button>
-              <Button size="sm" kind="ghost" onClick={() => setEditing(undefined)}>Cancel</Button>
-            </form>
-          );
+        if (canChange && editing?.id === q.id && editing.convId === s.conv?.id) {
+          return <QueuedMessageEditor key={q.id} text={editText} onText={(text) => { if (activeEdit.current === editing) setEditText(text); }}
+            onFinish={(text) => finishEdit(editing, text)} />;
         }
         return (
           <div class={`queue ag-queue-chip${dragging === q.id ? " dragging" : ""}`} key={q.id}
@@ -686,7 +720,7 @@ export function Queue({ c, s }: { c: Controller; s: UiState }) {
             )}
             {!st.running && <Button size="sm" kind="ghost" onClick={() => c.session.resume()}>Send now</Button>}
             {canChange && typeof c.updateQueuedMessage === "function" && (
-              <IconButton icon="edit" size={13} label={`Edit queued message: ${q.text}`} onClick={() => setEditing({ id: q.id, text: q.text })} />
+              <IconButton icon="edit" size={13} label={`Edit queued message: ${q.text}`} onClick={() => beginEdit(q.id, q.text)} />
             )}
             {canMove && <IconButton icon="up" size={12} label={`Move up: ${q.text}`} disabled={i === 0} onClick={() => move(q.id, -1)} />}
             {canMove && <IconButton icon="down" size={12} label={`Move down: ${q.text}`} disabled={i === st.queue.length - 1} onClick={() => move(q.id, 1)} />}
