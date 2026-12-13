@@ -32,7 +32,8 @@ export function targetOf(board: Board, level: SettingsLevel): LevelTarget {
 }
 
 export function useTemplates(api: BoardApi) {
-  const source = useMemo(() => ({ api }), [api]);
+  const [attempt, setAttempt] = useState(0);
+  const source = useMemo(() => ({ api }), [api, attempt]);
   const [result, setResult] = useState<{ source: typeof source; list?: Template[]; error?: string }>();
   useEffect(() => {
     let current = true;
@@ -42,7 +43,8 @@ export function useTemplates(api: BoardApi) {
     );
     return () => { current = false; };
   }, [source]);
-  return result?.source === source ? result : { list: null, error: null };
+  const current = result?.source === source ? result : { list: null, error: null };
+  return { ...current, retry: () => setAttempt(attempt + 1) };
 }
 
 /** One template as a tile: its columns in order and its fields. */
@@ -68,7 +70,7 @@ function Tile({ t, selected, onPick, busy, disabled }: { t: Template; selected: 
  * (the portal says which), and moves them to the first column if the person agrees.
  */
 export function TemplatePicker({ api, board, can, onApplied, compact }: { api: BoardApi; board: Board; can: BoardCan; onApplied: () => void; compact?: boolean }) {
-  const { list, error } = useTemplates(api);
+  const { list, error, retry } = useTemplates(api);
   const choices = levelChoices(board, can);
   const [level, setLevel] = useState<SettingsLevel>(() => defaultLevel(board, can));
   const levelAllowed = choices.some(choice => choice.value === level);
@@ -142,7 +144,7 @@ export function TemplatePicker({ api, board, can, onApplied, compact }: { api: B
         {!levelAllowed && <p role="status">You no longer have access to apply a template there. Choose another scope to continue.</p>}
         {levelAllowed && level !== "project" && <Checkbox checked={resetBelow} disabled={busy !== null} onChange={value => edit(() => setResetBelow(value))} label="Also replace setups that individual boards changed" sub="Otherwise boards with their own setup keep it." />}
       </div>
-      {error && <ErrorNote error={error} />}
+      {error && <div><ErrorNote error={error} /><Button size="sm" onClick={retry}>Retry templates</Button></div>}
       {!list && !error && <div class="tpl-grid"><Skeleton height={120} radius={10} /><Skeleton height={120} radius={10} /></div>}
       {list && (
         <div class="tpl-grid">
