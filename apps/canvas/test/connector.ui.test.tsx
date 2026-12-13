@@ -122,6 +122,46 @@ describe("Connectors on the canvas", () => {
     expect((await stored()).size).toBe(3);
   });
 
+  it.each([
+    { name: "a box beyond the last loose preview", move: [150, 50], release: [250, 50], to: { shape: "me1:2", side: "auto" } },
+    { name: "empty canvas after hovering a box", move: [250, 50], release: [250, 165], to: { x: 250, y: 165 } },
+  ] as const)("saves a new connector at its actual release on $name", async ({ move, release, to }) => {
+    await mount();
+    await key("l");
+    await pointer("pointerdown", 50, 50);
+    await pointer("pointermove", move[0], move[1]);
+    expect(lines(await stored())).toEqual([]);
+    await pointer("pointerup", release[0], release[1]);
+    await vi.waitFor(async () => expect(lines(await stored())).toEqual([
+      expect.objectContaining({ from: { shape: "me1:1", side: "auto" }, to }),
+    ]));
+    await key("z", { ctrlKey: true });
+    expect(lines(await stored())).toEqual([]);
+  });
+
+  it("saves a reattached connector at its actual release and leaves a click or cancel alone", async () => {
+    await mount();
+    await key("l");
+    await drag([50, 50], [250, 50]);
+    const before = await stored();
+    expect(lines(before)).toHaveLength(1);
+    await click(200, 50); // pressing the existing endpoint is not a change
+    expect(await stored()).toEqual(before);
+    await pointer("pointerdown", 200, 50);
+    await pointer("pointermove", 155, 60);
+    await pointer("pointercancel", 250, 165);
+    expect(await stored()).toEqual(before);
+
+    await pointer("pointerdown", 200, 50);
+    await pointer("pointermove", 155, 60);
+    await pointer("pointerup", 250, 165);
+    await vi.waitFor(async () => expect(lines(await stored())).toEqual([
+      expect.objectContaining({ from: { shape: "me1:1", side: "auto" }, to: { x: 250, y: 165 } }),
+    ]));
+    await key("z", { ctrlKey: true });
+    expect(await stored()).toEqual(before);
+  });
+
   it("L is the Connector key and the toolbar says so; C picks no tool, with a shape selected or without", async () => {
     await mount();
     const picked = () => el.querySelector('[role="tablist"][aria-label="Tool"] [role="tab"][aria-selected="true"]');

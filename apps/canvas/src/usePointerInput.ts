@@ -63,6 +63,7 @@ export interface PointerApi {
   present(state: PresentState | null): void;
   onPointerDown(e: PointerEvent): void;
   onPointerMove(e: PointerEvent): void;
+  onPointerUp(e: PointerEvent): void;
   onDblClick(e: MouseEvent): void;
 }
 
@@ -281,6 +282,14 @@ export function usePointerInput(host: PointerHost): PointerApi {
     const el = canvasRef.current;
     if (el && el.style.cursor !== cursor) el.style.cursor = cursor;
   };
+  const onPointerUp = (e: PointerEvent) => {
+    const { mode, store, canvasRef } = hostRef.current;
+    if (mode.current.kind === "connecting" && canvasRef.current) {
+      const at = toWorld(local(e));
+      dispatch({ type: "up", release: { at, over: boxAtPoint(store.current, at.x, at.y) } });
+    } else dispatch({ type: "up" });
+    if (canvasRef.current) canvasRef.current.style.cursor = "";
+  };
   const onDblClick = (e: MouseEvent) => {
     const { readOnly, store, vpRef } = hostRef.current;
     if (readOnly) return;
@@ -292,5 +301,5 @@ export function usePointerInput(host: PointerHost): PointerApi {
     if (hit && isKnown(s) && s.kind !== "frame") dispatch({ type: "edit", id: hit });
   };
 
-  return { dispatch, finishText, local, sendCursor, present, onPointerDown, onPointerMove, onDblClick };
+  return { dispatch, finishText, local, sendCursor, present, onPointerDown, onPointerMove, onPointerUp, onDblClick };
 }
