@@ -331,6 +331,7 @@ export function App() {
       incomplete: setIncomplete,
       replaced() {
         retirePresentation.current();
+        nextVersion.retire();
         setIncomplete(null);
         mode.current = { kind: "idle" }; gesture.current = false;
         setEditing(null); setSelection([]);

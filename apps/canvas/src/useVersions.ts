@@ -80,7 +80,7 @@ export async function askForVersion(call: (action: string, input: unknown) => Pr
 
 /** Local draft and placement state belong to one opening of a board, not to a frame ID. */
 export function useNextVersion(call: (action: string, input: unknown) => Promise<unknown>, board?: object | null) {
-  const session = useMemo(() => ({ draft: null as Draft | null, ask: null as object | null, placing: false }), [board]);
+  const session = useMemo(() => ({ draft: null as Draft | null, ask: null as object | null, placing: false, generation: 0 }), [board]);
   const active = useRef<typeof session | null>(session);
   active.current = session;
   useLayoutEffect(() => () => {
@@ -88,32 +88,40 @@ export function useNextVersion(call: (action: string, input: unknown) => Promise
   }, [session]);
   const [, redraw] = useState(0);
   const paint = () => redraw(n => n + 1);
+  const reviewedGeneration = session.generation;
+  const current = () => active.current === session && session.generation === reviewedGeneration;
   const start = (brief: Brief, read: () => Doc) => {
-    if (active.current !== session || session.ask || session.placing) return;
+    if (!current() || session.ask || session.placing) return;
     const request = {};
     session.ask = request;
     session.draft = { frame: brief.frame, status: "drafting" };
     paint();
     void askForVersion(call, brief, read).then((d) => {
-      if (active.current !== session || session.ask !== request) return;
+      if (!current() || session.ask !== request) return;
       session.ask = null;
       session.draft = d;
       paint();
     });
   };
-  const discard = () => {
-    if (active.current !== session) return;
+  const clear = () => {
     session.ask = null;
     session.draft = null;
     paint();
   };
+  const discard = () => { if (current()) clear(); };
+  const retire = () => {
+    if (active.current !== session) return;
+    // The SDK can replace this board while keeping the same room handle and shape IDs.
+    session.generation++;
+    clear();
+  };
   const place = async (review: Draft, run: () => ReturnType<typeof placeVersion>) => {
-    if (active.current !== session || review.status !== "ready" || session.draft !== review || session.placing) return;
+    if (!current() || review.status !== "ready" || session.draft !== review || session.placing) return;
     session.placing = true;
     paint();
     try {
       const result = await run();
-      if (active.current !== session || session.draft !== review) return;
+      if (!current() || session.draft !== review) return;
       if ("frame" in result) discard();
       else if (result.unconfirmed) session.draft = { frame: review.frame, status: "problem", problem: result.problem };
       return result;
@@ -122,7 +130,7 @@ export function useNextVersion(call: (action: string, input: unknown) => Promise
       if (active.current === session) paint();
     }
   };
-  return { draft: session.draft, start, discard, place, placing: session.placing };
+  return { draft: session.draft, start, discard, retire, place, placing: session.placing };
 }
 
 export interface PlaceDeps {
