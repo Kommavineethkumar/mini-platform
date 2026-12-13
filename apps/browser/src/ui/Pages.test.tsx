@@ -949,6 +949,49 @@ it("does not move a bookmark into a folder another view already deleted", async 
   expect(q('[role="alert"]')).toBeNull();
 });
 
+it.each([false, true])("retries an unavailable saved Bookmarks list without hiding cached rows (%s)", async cached => {
+  const key = "browser.bookmarks";
+  const earlier = { id: "cached-fixture", url: "https://cached-bookmark.fixture.invalid/", title: "Cached fixture bookmark", folder: null, addedAt: 1 };
+  const recovered = { id: "saved-fixture", url: "https://saved-bookmark.fixture.invalid/", title: "Recovered fixture bookmark", folder: null, addedAt: 2 };
+  const saved = { folders: [], items: [earlier, recovered] };
+  S.bookmarks.value = { folders: [], items: cached ? [earlier] : [] };
+  store.set(key, saved);
+  let refuse!: (error: Error) => void;
+  let finish!: (value: typeof saved) => void;
+  const first = new Promise<never>((_, reject) => { refuse = reject; });
+  const retry = new Promise<typeof saved>(resolve => { finish = resolve; });
+  let reads = 0;
+  const read = vi.spyOn(mini.kv, "get").mockImplementation(async <T,>(name: string) => {
+    if (name !== key) return store.get(name) as T;
+    return await (++reads === 1 ? first : retry) as T;
+  });
+  const write = vi.spyOn(mini.kv, "set");
+  try {
+    await act(() => { void S.loadBookmarks().catch(() => {}); render(<P.BookmarksPage onOpen={onOpen} />, root); });
+    const whileLoading = root.textContent;
+    await act(async () => { refuse(new Error("Fixture storage read unavailable")); });
+    await vi.waitFor(() => expect(q('[role="alert"]')?.textContent ?? "", root.textContent).toContain("Couldn’t load saved bookmarks"));
+    expect(whileLoading).toContain("Loading saved bookmarks");
+    expect(root.textContent).not.toContain("No bookmarks here");
+    if (cached) expect(root.textContent).toContain(earlier.title);
+    const button = must(btn("Retry bookmarks"));
+    await act(() => { button.click(); button.click(); });
+    expect(read.mock.calls.filter(([name]) => name === key)).toHaveLength(2);
+    await act(async () => { finish(saved); });
+    await vi.waitFor(() => expect(root.textContent).toContain(recovered.title));
+    expect(root.textContent).toContain(earlier.title);
+    expect(q('[role="alert"]')).toBeNull();
+    expect(write).not.toHaveBeenCalled();
+    expect(store.get(key)).toEqual(saved);
+  } finally {
+    if (reads === 1) refuse(new Error("Fixture storage read unavailable"));
+    finish(saved);
+    read.mockRestore();
+    write.mockRestore();
+    S.bookmarks.value = emptyBookmarks();
+  }
+});
+
 describe("BRW-17: rename and search in the Bookmarks manager", () => {
   const key = "browser.bookmarks";
   const saved = () => store.get(key) as { items: { title: string }[]; folders: { name: string }[] };

@@ -15,7 +15,7 @@ import { bookmarkUrlKey, findBookmark } from "../core/bookmarks";
 import { hostOf, parseInput } from "../core/url";
 import { mini } from "../mini";
 import { peekLink } from "../peekLink";
-import { activeTab, allHistory, bm, bookmarks, clearHistory, clearHistorySince, history, hostHistory, hostHistoryStatus, loadHostHistory, mutateBookmarks, restoreHistory, settings, uid } from "../state";
+import { activeTab, allHistory, bm, bookmarks, bookmarksRead, clearHistory, clearHistorySince, history, hostHistory, hostHistoryStatus, loadBookmarks, loadHostHistory, mutateBookmarks, restoreHistory, settings, uid } from "../state";
 import { SiteBadge, SiteTile } from "./common";
 import { LookAgainForget } from "./LookAgainForget";
 import { LookAgainRowAsk, LookAgainRowForget } from "./LookAgainHistoryForget";
@@ -612,6 +612,13 @@ export function BookmarksPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: 
   const [renaming, setRenaming] = useState<Omit<Renamed, "to"> | null>(null);
   const [renamed, setRenamed] = useState<Renamed | null>(null);
   const b = bookmarks.value;
+  const read = bookmarksRead.value;
+  const readStatus = read?.workspace === mini.context?.workspace ? read?.kind : undefined;
+  const retryBookmarks = () => {
+    if (read?.kind === "unavailable" && bookmarksRead.peek() === read && mini.context?.workspace === read.workspace) {
+      void loadBookmarks().catch(() => {});
+    }
+  };
   const folder = selectedFolder === "none" || b.folders.some(f => f.id === selectedFolder) ? selectedFolder : "all";
   useEffect(() => { setVisibleLimit(BOOKMARKS_PAGE_STEP); }, [folder, search]);
   const words = useMemo(() => bookmarkSearchText(search).split(/\s+/).filter(Boolean), [search]);
@@ -723,6 +730,11 @@ export function BookmarksPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: 
   return (
     <div class="int"><div class="int-in" style={{ maxWidth: 960 }}>
       <PageHead icon="bookmark" title="Bookmarks" count={b.items.length} sub="mini://bookmarks" right={<ImportBookmarksButton />} />
+      {readStatus === "loading" && <p role="status">Loading saved bookmarks…</p>}
+      {readStatus === "unavailable" && <div>
+        <p role="alert">Couldn’t load saved bookmarks.</p>
+        <Button size="sm" onClick={retryBookmarks}>Retry bookmarks</Button>
+      </div>}
       <div style={{ display: "flex", gap: "var(--sp-6)", alignItems: "flex-start" }}>
         <nav aria-label="Folders" style={{ width: 200, flex: "none", display: "flex", flexDirection: "column", gap: "var(--sp-05)" }}>
           {nav("all", "All bookmarks", b.items.length)}
@@ -753,7 +765,7 @@ export function BookmarksPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: 
               <Button size="sm" kind="ghost" onClick={() => void rename({ ...renamed, from: renamed.to, to: renamed.from }, true)}>Undo</Button>
             </p>
           )}
-          {!items.length && (words.length
+          {!items.length && !readStatus && (words.length
             ? <Empty icon="search" title="No matching bookmarks" sub="Try fewer words." />
             : <Empty icon="bookmark" title="No bookmarks here" sub="Use the star in the address bar to bookmark the page you're on." />)}
           {shownItems.map((x) => (
