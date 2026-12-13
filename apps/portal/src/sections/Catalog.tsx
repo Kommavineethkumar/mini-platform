@@ -176,8 +176,8 @@ function ScopedReviewSheet({ listing, onClose, onDecided, account }: ReviewSheet
       decision, note: currentNote.current.trim() || undefined, availability: decision === "approve" && canRequire ? currentAvailability.current : undefined,
     };
     return mutate(`${name} ${label}`, () => api.decideListing(listing.id, reviewed), decision === "block" ? {
-      title: `Block ${name} ${listing.version}?`,
-      body: "A blocked version is blocked everywhere it is listed in this portal, and cannot be installed until someone approves it again.",
+      title: `Block this listing for ${name} ${listing.version}?`,
+      body: `This blocks only the listing for ${scopeName}. Other listings of this version are unchanged.`,
       confirmLabel: "Block",
     } : undefined);
   };
