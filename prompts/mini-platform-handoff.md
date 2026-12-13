@@ -17488,3 +17488,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When the draw succeeds after a sizing lookup failed, use the actual unrotated dimensions instead of keeping the guessed page layout.
 
 **Verification:** e18351698; reproduced missing geometry report, then 101 focused layout tests, Reader TypeScript and lint delta passed. No real PDF or native test.
+
+## Prompt 2038: Team Board comment retry clears only its own failure
+
+**Status:** Verified on main (e9b580b9c). Not deployed.
+
+**Prompt:** Keep the draft on a refused post, show the error on the composer, and clear it on a successful explicit retry without hiding unrelated task errors.
+
+**Verification:** e9b580b9c; reproduced a retained failure banner after success, then 22 focused tests and strict TypeScript passed. One live opt-in skipped.
