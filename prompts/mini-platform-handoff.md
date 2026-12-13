@@ -19230,3 +19230,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Treat the SDK pending result as queued, not saved. Keep the original event and audience in review. A recheck must read the original entry without resending or moving it to another audience.
 
 **Verification:** A scripted pending response preserves the exact draft and produces no second write; same payload confirmed later closes only after deliberate recheck. 77 focused tests and Schedule TypeScript passed. No deployed reconnect or cancellation of queued writes.
+
+## Prompt 2253: Keep Agent Compare branches read-only
+
+**Status:** Verified on main (35ee8c762). Not deployed.
+
+**Prompt:** Load the saved answer without settling overdue background child jobs. Leave normal recovery unchanged so only its explicit path reconciles the overdue status.
+
+**Verification:** Opening real mounted comparison against fixture storage leaves every record and write count unchanged; ordinary recovery still settles the overdue child once. 15 offline tests and Agent TypeScript passed, with no model calls.
