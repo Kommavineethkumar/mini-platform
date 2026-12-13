@@ -17880,3 +17880,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Submit a completed goal, including when form submission follows composition end immediately. Do not submit an unfinished or already-running rewrite.
 
 **Verification:** One rendered regression reproduced premature submit. 48 focused synthetic tests and full Browser TypeScript passed against the updated upstream. No native or live provider test.
+
+## Prompt 2087: Keep revealed Canvas Layers rows when a shape is added or removed
+
+**Status:** Verified on main (83bf35ee8). Not deployed.
+
+**Prompt:** Reset the visible chunk only when changing board scope, not when a teammate changes the shape count. Keep already-revealed rows and keyboard focus within the same board.
+
+**Verification:** Rendered baseline dropped from 119 rows to 60; all five BoardView tests and strict Canvas TypeScript passed. Synthetic app fixture, not a large-board benchmark.
