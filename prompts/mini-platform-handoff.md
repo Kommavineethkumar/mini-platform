@@ -17480,3 +17480,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Show independently loaded catalog review links, retain Agent retry, and keep the combined count Unknown until both sources can be read.
 
 **Verification:** 16fcd6403; reproduced the hidden catalog link, then two focused mocks and strict scoped Portal TypeScript passed. No real requests.
+
+## Prompt 2037: Reader restores accurate PDF page dimensions after a failed initial lookup
+
+**Status:** Verified on main (e18351698). Not deployed.
+
+**Prompt:** When the draw succeeds after a sizing lookup failed, use the actual unrotated dimensions instead of keeping the guessed page layout.
+
+**Verification:** e18351698; reproduced missing geometry report, then 101 focused layout tests, Reader TypeScript and lint delta passed. No real PDF or native test.
