@@ -26,7 +26,10 @@ export interface Thread {
    */
   shape?: ShapeId;
 }
-export interface Reply { kind: "reply"; thread: ThreadId; author: Author; text: string; created: number }
+export type VersionId = `v:${string}`;
+export const isVersionId = (id: unknown): id is VersionId => typeof id === "string" && /^v:[a-z0-9]{8,32}$/.test(id);
+export interface ReviewRevision { version: VersionId; source: ShapeId; target: ShapeId }
+export interface Reply { kind: "reply"; thread: ThreadId; author: Author; text: string; created: number; reviewRevision?: ReviewRevision }
 export type Note = Thread | Reply;
 export type ThreadId = `t:${string}`;
 export type ReplyId = `r:${string}`;
@@ -63,6 +66,11 @@ export function validNote(id: string, value: unknown): string | null {
   const text = textProblem(value.text);
   if (text) return text;
   if (!isTime(value.created)) return "the time is malformed";
+  const revision = value.reviewRevision;
+  if (revision !== undefined && (kind !== "reply" || !isRecord(revision) || Object.keys(revision).length !== 3 ||
+      !isVersionId(revision.version) || !isShapeId(revision.source) || !isShapeId(revision.target) || revision.source === revision.target)) {
+    return "the review revision is malformed";
+  }
   if (kind === "reply") return isThreadId(value.thread) ? null : "the reply belongs to no thread";
   if (!isShapeId(value.frame)) return "the frame id is malformed";
   if (value.shape !== undefined && !isShapeId(value.shape)) return "the pinned shape id is malformed";

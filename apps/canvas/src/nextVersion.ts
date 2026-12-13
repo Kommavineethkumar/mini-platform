@@ -13,7 +13,7 @@
 // to use no tools), with the comments passed as quoted data. Its answer is parsed strictly here: unknown kinds, colours,
 // shapes and comments are dropped, numbers are bounded, text is cut. Nothing in this file talks to the engine.
 import { ROOM_MAX } from "./collab";
-import { MAX_NAME, isThreadId, type Author, type ThreadId, type ThreadView } from "./feedback";
+import { MAX_NAME, isThreadId, isVersionId, type Author, type ThreadId, type ThreadView, type VersionId } from "./feedback";
 import { between } from "./fractional";
 import { FILLS, MAX_TEXT, boxOf, edgePos, isBox, isShapeId, type BoxKind, type Doc, type DocOp, type Fill, type ParentId, type ShapeId, type Tree } from "./model";
 import { MAX_COORD, MAX_SIZE, toDegrees, toRadians } from "./review";
@@ -257,7 +257,7 @@ export function receiptText(a: Answer, label: string): string {
 
 // ------------------------------------------------------------------ the versions room
 
-export type VersionId = `v:${string}`;
+export type { VersionId } from "./feedback";
 /** One round, as the board remembers it: which frame came of which, who asked, what changed, and what it answered. */
 export interface Version { kind: "version"; frame: ShapeId; of: ShapeId; by: Author; at: number; summary: string; answered: ThreadId[]; from: [ShapeId, ShapeId][] }
 
@@ -268,12 +268,11 @@ export function newVersion(frame: ShapeId, of: ShapeId, by: Author, at: number, 
   };
 }
 
-const VERSION_ID = /^v:[a-z0-9]{8,32}$/;
 const isTime = (n: unknown) => typeof n === "number" && Number.isFinite(n) && n >= 0;
 
 /** The room's `validate`: a teammate's malformed record is refused, never shown. */
 export function validVersion(id: string, value: unknown): string | null {
-  if (!VERSION_ID.test(id)) return "not a version id";
+  if (!isVersionId(id)) return "not a version id";
   if (!isRecord(value) || value.kind !== "version") return "not a version";
   if (!isShapeId(value.frame) || !isShapeId(value.of) || value.frame === value.of) return "the frames are malformed";
   const by = value.by;

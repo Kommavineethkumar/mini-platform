@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import type { CollabRoom, MiniCollab } from "@mini/sdk";
 import type { CanvasRoom } from "./collab";
 import type { EditConfirmation } from "./edits";
-import { newReply, noteId, type Author, type Note, type ThreadId } from "./feedback";
+import { newReply, noteId, type Author, type Note, type ReviewRevision, type ThreadId } from "./feedback";
 import { isBox, type Doc, type DocOp, type ShapeId, type Tree } from "./model";
 import {
   AGENT_ASK, VERSIONS_ROOM, frameLabel, miniAuthor, newVersion, parseProposal, receiptText, roomFits, validVersion,
@@ -147,6 +147,8 @@ export interface PlaceDeps {
   count: number;
   versions: Pick<VersionsRoom, "update" | "readOnly"> | null;
   feedback: Pick<CollabRoom<Note, never>, "update" | "readOnly"> | null;
+  /** Recheck the exact live board, version record and thread just before adding link metadata. */
+  canLinkReply?(revision: ReviewRevision, seq: number, thread: ThreadId): boolean;
   rand?: () => VersionId;
   replyId?: () => `r:${string}`;
 }
@@ -165,10 +167,18 @@ export async function placeVersion(d: PlaceDeps): Promise<{ frame: ShapeId; rece
   const late: string[] = [];
   const pending: string[] = [];
   const history = "its place in version history";
+  let confirmed: { revision: ReviewRevision; seq: number; answered: readonly ThreadId[] } | undefined;
   if (d.versions && !d.versions.readOnly) {
     try {
-      const saved = await d.versions.update((d.rand ?? versionId)(), newVersion(made.frame, d.proposal.frame, d.me, d.now, d.proposal, made.from));
+      const id = (d.rand ?? versionId)();
+      const record = newVersion(made.frame, d.proposal.frame, d.me, d.now, d.proposal, made.from);
+      const saved = await d.versions.update(id, record, { ifSeq: 0 });
       if (saved.pending) pending.push(history);
+      else if (saved.id === id && Number.isSafeInteger(saved.seq) && saved.seq > 0 && saved.by === d.me.id &&
+          validVersion(id, saved.value) === null && saved.value.of === record.of && saved.value.frame === record.frame &&
+          saved.value.by.id === record.by.id && saved.value.at === record.at) {
+        confirmed = { revision: { version: id, source: record.of, target: record.frame }, seq: saved.seq, answered: saved.value.answered };
+      }
     } catch { late.push(history); }
   } else late.push(history);
   let receipts = 0, pendingReceipts = 0;
@@ -176,7 +186,12 @@ export async function placeVersion(d: PlaceDeps): Promise<{ frame: ShapeId; rece
     const author = miniAuthor(d.me);
     for (const a of d.proposal.answers) {
       try {
-        const saved = await d.feedback.update((d.replyId ?? (() => noteId("r")))(), newReply(a.thread as ThreadId, author, receiptText(a, label), d.now));
+        const thread = a.thread as ThreadId;
+        const note = newReply(thread, author, receiptText(a, label), d.now);
+        if (confirmed?.answered.includes(thread) && d.canLinkReply?.(confirmed.revision, confirmed.seq, thread)) {
+          note.reviewRevision = confirmed.revision;
+        }
+        const saved = await d.feedback.update((d.replyId ?? (() => noteId("r")))(), note);
         if (saved.pending) pendingReceipts++; else receipts++;
       } catch { /* counted below */ }
     }
