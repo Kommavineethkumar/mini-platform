@@ -1491,3 +1491,64 @@ it("blocks old partner artifact controls when the workspace changes before repai
   await vi.waitFor(() => expect(topic()).toContain("Exact fixture bytes"));
   expect(request.mock.calls.slice(before).map(([, , path]) => path.split("/").at(-1))).toEqual(["result-open"]);
 });
+
+it.each(["unchanged", "different"] as const)("retires an unsent counteroffer preview after rechecking the proposal: %s", async basis => {
+  const original = verified();
+  const next = basis === "unchanged" ? original : {
+    ...original, proposal: { ...original.proposal, reviewDigest: "b".repeat(64), objective: "Review the new milestone" },
+  };
+  let reads = 0;
+  let release!: (result: typeof original) => void;
+  const held = new Promise<typeof original>(resolve => { release = resolve; });
+  request.mockImplementation(async (_a, _method, path) => {
+    if (path.endsWith("counter-status")) return { messageId, counter: null };
+    if (path.endsWith("/received/review")) {
+      if (++reads === 1) return original;
+      if (reads === 2) throw new Error("Temporary verification failure");
+      return held;
+    }
+    throw new Error("Unexpected operation");
+  });
+  const counterWrites = () => request.mock.calls.filter(([, , path]) => path.endsWith("/received/counter"));
+  const objective = () => {
+    const label = [...root.querySelectorAll("label")].find(l => l.textContent === "Revised objective");
+    return label && document.getElementById(label.htmlFor) as HTMLTextAreaElement | null;
+  };
+  try {
+    await show();
+    await click("Check for partner proposal");
+    await click("Draft counteroffer");
+    await act(async () => {
+      const input = objective();
+      expect(input).toBeTruthy();
+      if (input) {
+        input.value = "My private revision";
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+    });
+    await click("Preview counteroffer");
+    const previousConfirm = mustButton("Confirm counteroffer");
+    const previousPreview = mustButton("Preview counteroffer");
+    await act(async () => { mustButton("Check for partner proposal").click(); previousConfirm.click(); });
+    await vi.waitFor(() => expect(topic()).toContain("Portal could not verify the proposal right now"));
+    await click("Check for partner proposal");
+    await vi.waitFor(() => expect(reads).toBe(3));
+    await act(async () => { release(next); });
+    await vi.waitFor(() => expect(topic()).toContain("Verified partner proposal"));
+    await act(async () => { previousPreview.click(); previousConfirm.click(); });
+    expect(counterWrites()).toHaveLength(0);
+    expect(button("Confirm counteroffer")).toBeUndefined();
+    if (basis === "unchanged") {
+      expect(objective()?.value).toBe("My private revision");
+      await click("Preview counteroffer");
+      expect(button("Confirm counteroffer")).toBeDefined();
+    } else {
+      expect(objective()).toBeFalsy();
+      expect(topic()).toContain("Review the new milestone");
+      await click("Draft counteroffer");
+      expect(objective()?.value).toBe("Review the new milestone");
+    }
+    expect(counterWrites()).toHaveLength(0);
+    expect(request.mock.calls.every(([, , path]) => path.endsWith("/review") || path.endsWith("/counter-status"))).toBe(true);
+  } finally { release(next); }
+});
