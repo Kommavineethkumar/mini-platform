@@ -14765,6 +14765,8 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 **Verification:** 12 focused synthetic tests and exact focused Portal TypeScript. No actual decision.
 
+**Exact fresh-read follow-up (1ac7d2c88):** Refresh and Check now bypass the read cache only for the exact delivery revision. A mismatched fresh reply is refused, and a recorded decision after a lost reply is read without a second POST. With identical fixture normalization on both sides, 12/14 before and 14/14 after; Portal TypeScript passed. Fixture cleanup was committed separately (af6ca7ec0). No real action.
+
 ## Prompt 1698: Agent recovers other interrupted runs when one record cannot be read
 
 **Status:** Verified on main (47d0fbf7f). Not deployed.
