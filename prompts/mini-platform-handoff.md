@@ -18304,3 +18304,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Require Recipes to confirm the same recipe ID, prompt and mode before acknowledging success or linking a specific recipe. If the reply cannot confirm the save, point to the Recipes list without starting another save or creating a fallback copy.
 
 **Verification:** Four missing or mismatched cases reproduced and now pass. Twenty-one targeted tests and Agent TypeScript passed. An unrelated held-draft lease assertion remains unchanged in the broader suite; no real Recipes action or model call.
+
+## Prompt 2140: Keep Save and Rename from racing in the same Files pane
+
+**Status:** Verified on main (fd5b4b10d). Not deployed.
+
+**Prompt:** Let the current Save or Rename settle before starting the other. Preserve unsaved text when a rename changes the path, so the next explicit Save uses the new name. Keep this to one pane; no external filesystem guarantee.
+
+**Verification:** Two rendered regressions caught a forbidden action in each direction. Afterward the new-path Save kept exact text, and a fresh Rename still worked. All 65 Files UI tests and strict TypeScript passed with fake adapters.
