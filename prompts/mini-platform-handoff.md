@@ -18476,3 +18476,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** In Agent Memory’s saved web values list, distinguish an unreadable list from a confirmed empty list even after Forget. Offer one read-only retry in the original workspace without repeating deletion. A stale button after switching workspaces does nothing.
 
 **Verification:** Three rendered failures reproduced. All 42 focused Stain tests and Agent TypeScript passed; no real saved records or model calls.
+
+## Prompt 2161: Dismiss stale Portal partner-draft discard reviews when switching organizations
+
+**Status:** Verified on main (94ed77f17). Not deployed.
+
+**Prompt:** If the account stays the same but its organization changes, dismiss the old private draft’s discard dialog. A stale confirm must not write; only a fresh review can discard the exact current draft.
+
+**Verification:** Two focused rendered tests and Portal TypeScript passed. The broad suite still had the same 14 previous failures; no hosted Portal requests.
