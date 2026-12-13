@@ -19542,3 +19542,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep a folder read error separate from a confirmed empty listing. Scope Retry to the exact workspace and folder, prevent repeated activation, and do not open a file as part of retry.
 
 **Verification:** Rendered startup regression reproduced a false empty claim. 79 focused Files checks and strict TypeScript passed, including exactly one retry and existing no-folder/permission behavior.
+
+## Prompt 2290: Keep an Agent chat name when its save cannot be confirmed
+
+**Status:** Verified on main (c5d0b2c51). Not deployed.
+
+**Prompt:** Read the latest visible field, wait for confirmation, keep the typed name on a storage failure, and retry only when asked. A blur after failure must not submit again.
+
+**Verification:** Rendered chat menu reproduced old text sent and editor closed too early. Two targeted checks and full scoped Agent TypeScript passed with simulated storage only.
