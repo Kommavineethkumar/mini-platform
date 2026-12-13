@@ -6434,6 +6434,8 @@ Signed test `1458c0eb6`. Reproduce with `cargo test --offline --locked -p mini-p
 
 **Caret movement follow-up (a868666c9):** Moving away from the active mention with the pointer or keyboard closes the old suggestion list without editing, choosing a person, or sending. Both rendered regressions reproduced. 21 focused Canvas tests and full TypeScript passed; a separate fade fixture also fails unchanged on baseline. No real chat or native run.
 
+**Test-only follow-up (448825b55):** The old fade test checked before Kit’s scheduled animation-frame update. It now verifies the initial edge and waits for both edges after scroll. All 22 Chat panel/helper tests and Canvas TypeScript passed without skips; product code was unchanged.
+
 ## Prompt 620: Keep unsaved Files edits visible while reviewing folder navigation
 
 **Goal:** Opening a folder from the Files list must not clear the file selection, preview or draft before the person approves discarding it.
