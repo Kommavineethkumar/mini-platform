@@ -381,6 +381,43 @@ describe("review panel", () => {
     expect(request.mock.calls.filter(c => c[1] === "POST")).toHaveLength(0);
   });
 
+  it("does not restore older private draft text after another view updates the kept copy", async () => {
+    const hash = "a".repeat(64);
+    const v = { ...view, revisions:[{...meta, sha256:hash}, must(view.revisions[1])] };
+    const displayed = active({view:v});
+    const device = draftDevice();
+    const store = reviewDraftStore(device, "acct", "workspace");
+    const draft = { ref:{ reviewId:v.review.id, revision:1, page:2 }, body:"Earlier text", passage:null };
+    await store.keep(hash, draft);
+    const old = must((await store.list())[0]);
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const request = vi.fn(async (_a:string, _method:string, _path:string) => {
+      await held;
+      return {revision:v.revisions[0], textLayer:true, pages:displayed.pages};
+    });
+    const c = new ReviewClient({request} as unknown as PortalApi, "acct");
+    try {
+      await act(async () => render(<ReviewPanel {...base} client={c} active={displayed} selection={() => ""}
+        draftKv={device} draftWorkspace="workspace" />, host));
+      await press("Restore saved draft");
+      expect(request.mock.calls.map(call => call[1])).toEqual(["GET"]);
+      // Another view changed its own kept text before a send that was cancelled locally.
+      await store.markPending(old.id, hash, {...draft, body:"Newer private text"});
+      await store.restoreUnsent(old.id, undefined);
+      const writes = vi.spyOn(device, "compareExchange");
+      await act(async () => { release(); await held; });
+      await vi.waitFor(() => expect(must(host.querySelector("textarea")).readOnly).toBe(false));
+      expect(must(host.querySelector("textarea")).value).toBe("");
+      expect(host.textContent).toContain("The saved draft changed in another Reader view.");
+      await press("Restore saved draft");
+      await vi.waitFor(() => expect(must(host.querySelector("textarea")).value).toBe("Newer private text"));
+      expect(request.mock.calls.map(call => call[1])).toEqual(["GET","GET"]);
+      expect(writes).not.toHaveBeenCalled();
+      expect((await store.list())[0]?.draft.body).toBe("Newer private text");
+    } finally { release(); }
+  });
+
   it("P105 keeps a private draft across reopen without replacing newer text or auto-sending", async () => {
     const hash = "a".repeat(64);
     const v = { ...view, revisions:[{ ...meta, sha256:hash }, must(view.revisions[1], "second revision")] };

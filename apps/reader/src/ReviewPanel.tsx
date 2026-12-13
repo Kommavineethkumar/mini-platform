@@ -395,10 +395,13 @@ function ReviewPane(p: ReviewPanelProps) {
     }
     const rows = await storage.list();
     if (!current()) return;
-    if (!rows.some(x => x.id === saved.id && x.state === "saved")) {
-      throw new Error("The saved draft changed in another Reader view. Reopen this panel to check.");
+    setStored(rows);
+    const latest = rows.find(row => row.id === saved.id && row.state === "saved");
+    if (!latest || draftKey(latest.draft.ref, latest.hash) !== key || latest.draft.ref.page !== ref.page
+        || latest.draft.body !== saved.draft.body || !samePassage(latest.draft.passage, passage)) {
+      throw new Error("The saved draft changed in another Reader view. Check the refreshed draft before restoring.");
     }
-    setDrafts(previous => previous[key] ? previous : { ...previous, [key]: { ...saved.draft, savedId: saved.id } });
+    setDrafts(previous => previous[key] ? previous : { ...previous, [key]: { ...latest.draft, savedId: latest.id } });
   });
   const clearConfirmedComment = async (id: string) => {
     if (!storage || !scopeCurrent() || !confirmedCommentChecks.current.has(id)) return;
