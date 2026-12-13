@@ -18810,3 +18810,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When the presenter chooses Keep presentation active, invalidate that exact confirmation before repaint. Ignore an obsolete Confirm click but preserve a fresh, deliberate End for the original room.
 
 **Verification:** 74 offline Walkthrough tests and Browser TypeScript passed; two opt-ins skipped. The rendered race went from an unwanted fake End request to zero requests; fresh review ended once.
+
+## Prompt 2202: Add a Portal team bot to Agent only once per deliberate action
+
+**Status:** Verified on main (87367c41e). Not deployed.
+
+**Prompt:** Claim the Add action before paint, ignore competing clicks while it runs, and release the action on success or failure so a deliberate retry remains available.
+
+**Verification:** Nine offline Team Bots tests and full Portal TypeScript passed. Two immediate fixture clicks produced one request; after failure a deliberate click performed one new request. No real Agent/model run.
