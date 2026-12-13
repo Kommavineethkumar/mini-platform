@@ -19126,3 +19126,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Block pilot report and stage action submission while optional note text is still composing. Read the finished note on composition end and retain the duplicate-flight guard.
 
 **Verification:** Synthetic partial Japanese sends nothing; deliberate repeats after composition send one report with the exact finished note. Two focused tests and Portal TypeScript passed. The broader run has the same four failures as pristine baseline. No live reports.
+
+## Prompt 2240: Retire Canvas Next Version drafts when the same board handle is replaced
+
+**Status:** Verified on main (81197e82f). Not deployed.
+
+**Prompt:** A replacement board can reuse the same handle and frame IDs. Retire pending proposals and stale Draft, Place and Discard controls at the replacement notification, before repaint.
+
+**Verification:** Modeled two-editor replacements accept no late proposal and no stale shape, lineage or comment writes. Fresh explicit review still works. 74 rendered/model checks and Canvas TypeScript passed. Does not cancel already-issued requests.
