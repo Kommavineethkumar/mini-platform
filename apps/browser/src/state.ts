@@ -1,8 +1,9 @@
 // App state: signals backed by storage.kv, shared between the Browser's views (main, sidebar) through kv polling.
 import { computed, signal } from "@preact/signals";
+import { MiniApiError } from "@mini/sdk";
 import { addBookmark, addFolder, emptyBookmarks, removeBookmark, removeFolder, moveBookmark, renameBookmark, renameFolder } from "./core/bookmarks";
 import { historyScope, historyTitle, historyUrlKey, historyWindow, recordVisit, restoreEntries, updateTitle } from "./core/history";
-import { fromHost, mergeByTime, mergeHistory, toHostBody, type HostHistoryRow } from "./core/hostHistory";
+import { fromHost, hostHistoryReadScope, hostHistoryRows, mergeByTime, mergeHistory, toHostBody, type HostHistoryRow } from "./core/hostHistory";
 import { saveBatcher } from "./core/saveBatch";
 import { TAB_WRITE_ATTEMPTS, tabWriter } from "./core/tabStore";
 import { emptyTabs, restoreTabs, splitPrivate, tabsReducer, type TabAction } from "./core/tabs";
@@ -389,6 +390,7 @@ export async function flushHistory(): Promise<void> {
 async function mirrorToHost(visits: PendingVisit[], titles: PendingTitle[]) {
   if (!visits.length) return;
   const workspace = mini.context?.workspace;
+  const scope = hostHistoryReadScope(mini.context);
   const latestTitle = new Map(titles.map((t) => [t.scope + t.url, t.title] as const));
   const posted: HistoryEntry[] = [];
   for (const v of visits) {
@@ -399,7 +401,10 @@ async function mirrorToHost(visits: PendingVisit[], titles: PendingTitle[]) {
       if (r?.recorded && r.entry) posted.push(fromHost(r.entry));
     } catch { return; /* no host, locked, or an older host: the Browser's own list still has it */ }
   }
-  if (posted.length) hostHistory.value = mergeByTime(hostHistory.value, posted).slice(-HOST_HISTORY_LIMIT);
+  if (posted.length && scope === hostHistoryReadScope(mini.context)) {
+    clearOtherHostHistoryScope(scope);
+    hostHistory.value = mergeByTime(hostHistory.value, posted).slice(-HOST_HISTORY_LIMIT);
+  }
 }
 
 // Leaving (quit, reload, view closed) or going to the background: store what still waits, tabs first.
@@ -420,21 +425,43 @@ export async function loadHistory() {
 }
 
 let hostHistoryRead = 0;
-export const hostHistoryStatus = signal<{ workspace: string | undefined; kind: "loading" | "unavailable" }>();
+// This module is imported before the SDK handshake. Only a normal read or visit receipt establishes cache ownership.
+let hostHistoryOwner: string | undefined;
+export const hostHistoryStatus = signal<{ scope: string; kind: "loading" | "unavailable" }>();
 
-/** The host's list, newest 400 (what the page can list). Left as it was when the host cannot answer. */
+function clearOtherHostHistoryScope(scope: string) {
+  const previous = hostHistoryOwner;
+  hostHistoryOwner = scope;
+  if (previous !== undefined && previous !== scope) hostHistory.value = [];
+}
+
+function hostHistoryRefused(error: unknown): boolean {
+  if (!(error instanceof MiniApiError)) return false;
+  const detail = error.detail as { reason?: unknown } | null | undefined;
+  return error.status === 401 || error.status === 403 || (error.code === "conflict" && detail?.reason === "sealed_locked") ||
+    ["unauthenticated", "forbidden", "capability_not_declared", "capability_not_granted", "denied_by_rule", "request_denied"].includes(error.code);
+}
+
+/** The host's newest visits. A temporary failure can keep only the current scope's last confirmed rows. */
 export async function loadHostHistory() {
-  const workspace = mini.context?.workspace;
+  const scope = hostHistoryReadScope(mini.context);
   const read = ++hostHistoryRead;
-  const pending = { workspace, kind: "loading" as const };
+  const pending = { scope, kind: "loading" as const };
   hostHistoryStatus.value = pending;
-  const current = () => read === hostHistoryRead && workspace === mini.context?.workspace;
+  clearOtherHostHistoryScope(scope);
+  const current = () => read === hostHistoryRead && scope === hostHistoryReadScope(mini.context);
   try {
-    const r = await mini.request<{ entries?: HostHistoryRow[] }>("GET", `/api/v1/history?limit=${HOST_HISTORY_LIMIT}`);
+    // The existing Host history view stays Host-wide; skip same-path Relay sharing when this frame needs a fresh read.
+    const reply = await mini.request<unknown>("GET", `/api/v1/history?limit=${HOST_HISTORY_LIMIT}`, undefined, { cache: "no-store" });
     if (!current()) return;
-    hostHistory.value = (r?.entries ?? []).map(fromHost).sort((a, b) => a.visitedAt - b.visitedAt).slice(-HOST_HISTORY_LIMIT);
-  } catch {
-    if (current()) hostHistoryStatus.value = { workspace, kind: "unavailable" };
+    const rows = hostHistoryRows(reply);
+    if (!rows) { hostHistoryStatus.value = { scope, kind: "unavailable" }; return; }
+    hostHistory.value = rows.map(fromHost).sort((a, b) => a.visitedAt - b.visitedAt).slice(-HOST_HISTORY_LIMIT);
+  } catch (error) {
+    if (current()) {
+      if (hostHistoryRefused(error)) hostHistory.value = [];
+      hostHistoryStatus.value = { scope, kind: "unavailable" };
+    }
   } finally {
     if (hostHistoryStatus.peek() === pending) hostHistoryStatus.value = undefined;
   }

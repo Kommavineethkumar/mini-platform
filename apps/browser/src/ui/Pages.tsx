@@ -11,6 +11,7 @@ import { createPortal } from "preact/compat";
 import { Fragment } from "preact";
 import { HISTORY_RANGES, countSince, groupByDay, rangeConfirm, rangeDone, rangeStart, searchHistory, type HistoryRange } from "../core/history";
 import type { HistoryEntry, SearchEngine } from "../core/types";
+import { hostHistoryReadScope } from "../core/hostHistory";
 import { bookmarkUrlKey, findBookmark } from "../core/bookmarks";
 import { hostOf, parseInput } from "../core/url";
 import { mini } from "../mini";
@@ -629,13 +630,22 @@ export function HistoryPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: st
           }
         }} disabled={busy || !allHistory.value.length}>Clear history</Button>;
   // The host keeps who opened each page (and for the agent, which run): read it again whenever the page is opened.
-  const historyWorkspace = mini.context?.workspace;
+  const scope = hostHistoryReadScope(mini.context);
   const hostRead = hostHistoryStatus.value;
-  const status = hostRead?.workspace === historyWorkspace ? hostRead?.kind : undefined;
-  useLayoutEffect(() => { void loadHostHistory(); }, [historyWorkspace]);
+  const status = hostRead?.scope === scope ? hostRead.kind : undefined;
+  useLayoutEffect(() => {
+    let current = hostHistoryReadScope(mini.context);
+    void loadHostHistory();
+    return mini.on?.("context", () => {
+      const next = hostHistoryReadScope(mini.context);
+      if (next === current) return;
+      current = next;
+      void loadHostHistory();
+    });
+  }, []);
   const retryHistory = () => {
     const failed = hostHistoryStatus.peek();
-    if (failed?.kind === "unavailable" && failed.workspace === historyWorkspace && mini.context?.workspace === historyWorkspace) {
+    if (failed?.kind === "unavailable" && failed.scope === scope && hostHistoryReadScope(mini.context) === scope) {
       void loadHostHistory();
     }
   };

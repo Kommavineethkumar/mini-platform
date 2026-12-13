@@ -4,16 +4,22 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
+import { MiniApiError } from "@mini/sdk";
 
 const store = new Map<string, unknown>();
-const context: { workspace?: string } = {};
+const context: { workspace?: string; account?: string; org?: string; project?: string } = {};
+const frameContextListeners = new Set<() => void>();
+const announceFrameContext = () => { for (const receive of frameContextListeners) receive(); };
 let useAtomicBookmarks = false;
 vi.mock("../mini", () => ({
   standalone: false, isVisible: () => true, iframeRect: async () => null, refreshRect: async () => null, hostRole: async () => null, viewId: () => "main", viewInstance: () => "i1", viewParams: () => ({}),
   ready: async () => ({ view: { id: "main", instance: "i1", slot: "pane" }, settings: {} }),
   mini: {
     context,
-    on: () => () => {},
+    on: (event: string, receive: () => void) => {
+      if (event === "context") frameContextListeners.add(receive);
+      return () => { frameContextListeners.delete(receive); };
+    },
     kv: { get: async (k: string) => store.get(k), set: async (k: string, v: unknown) => { store.set(k, JSON.parse(JSON.stringify(v))); }, delete: async (k: string) => { store.delete(k); }, list: async () => [] },
     ui: { toast: vi.fn(), openView: vi.fn() }, cap: vi.fn(async (capability?: string, op?: string, args?: { key: string; expected: { value?: unknown }; replacement: { value?: unknown } }) => {
       if (useAtomicBookmarks && capability === "storage.kv" && op === "compareExchange" && args?.key === "browser.bookmarks") {
@@ -1553,6 +1559,128 @@ it.each([false, true])("distinguishes an unavailable History read from an empty 
   }
 });
 
+const HISTORY_VISIT = { id: "known-host-visit", url: "https://history.fixture.invalid/known", title: "Known Host-only visit", visitedAt: 1234, actor: { kind: "person" } };
+const readHistoryRoute = "/api/v1/history?limit=400";
+
+it.each([
+  { label: "missing entries", invalid: {} },
+  { label: "partial row", invalid: { entries: [{ ...HISTORY_VISIT, title: "Do not present a partial reply" }, { id: "partial-visit" }] } },
+  { label: "unknown actor", invalid: { entries: [{ ...HISTORY_VISIT, actor: { kind: "unexpected" } }] } },
+])("keeps confirmed History visible when a refresh has $label", async ({ invalid }) => {
+  S.history.value = [];
+  S.hostHistory.value = [];
+  const next = { ...HISTORY_VISIT, id: "replacement-visit", title: "Recovered Host-only visit" };
+  const replies: unknown[] = [{ entries: [HISTORY_VISIT] }, invalid, { entries: [next] }, { entries: [] }];
+  const request = vi.spyOn(mini, "request").mockImplementation(async <T,>(method: string, route: string) => {
+    if (method !== "GET" || route !== readHistoryRoute) throw new Error("Unexpected History operation");
+    return replies.shift() as T;
+  });
+  const paint = async () => { await act(async () => { render(<P.HistoryPage onOpen={onOpen} />, root); }); };
+  try {
+    await paint();
+    expect(root.textContent).toContain(HISTORY_VISIT.title);
+    await act(async () => { await S.loadHostHistory(); });
+    expect(root.textContent).toContain("couldn’t load Mini’s saved history");
+    expect(root.textContent).toContain(HISTORY_VISIT.title);
+    expect(root.textContent).not.toContain("No history yet");
+    expect(root.textContent).not.toContain("Do not present a partial reply");
+    const retry = must(btn("Retry history"));
+    await act(() => { retry.click(); retry.click(); });
+    await vi.waitFor(() => expect(root.textContent).toContain(next.title));
+    expect(root.textContent).not.toContain(HISTORY_VISIT.title);
+    expect(request).toHaveBeenCalledTimes(3);
+    await act(async () => { await S.loadHostHistory(); });
+    expect(root.textContent).toContain("No history yet");
+    expect(btn("Retry history")).toBeUndefined();
+    expect(request.mock.calls).toEqual(Array.from({ length: 4 }, () => ["GET", readHistoryRoute, undefined, { cache: "no-store" }]));
+    expect(onOpen).not.toHaveBeenCalled();
+  } finally {
+    request.mockRestore();
+    S.hostHistory.value = [];
+  }
+});
+
+it.each(["other scope", "denied", "locked"] as const)("does not keep old Host History after %s", async (change) => {
+  S.history.value = [];
+  S.hostHistory.value = [];
+  context.workspace = "fixture/work";
+  context.account = "previous-account";
+  context.org = "same-name-org";
+  context.project = "same-name-project";
+  const refusal = change === "locked"
+    ? new MiniApiError("conflict", "locked fixture", 409, { reason: "sealed_locked" })
+    : new MiniApiError("forbidden", "refused fixture", 403);
+  let reads = 0;
+  const request = vi.spyOn(mini, "request").mockImplementation(async <T,>(method: string, route: string) => {
+    if (method !== "GET" || route !== readHistoryRoute) throw new Error("Unexpected History operation");
+    if (++reads === 1) return { entries: [HISTORY_VISIT] } as T;
+    if (change === "other scope") throw new Error("temporary unavailable fixture");
+    throw refusal;
+  });
+  try {
+    await act(async () => { render(<P.HistoryPage onOpen={onOpen} />, root); });
+    expect(root.textContent).toContain(HISTORY_VISIT.title);
+    if (change === "other scope") context.account = "current-account";
+    await act(async () => { await S.loadHostHistory(); });
+    await vi.waitFor(() => expect(root.textContent).toContain("couldn’t load Mini’s saved history"));
+    expect(root.textContent).not.toContain(HISTORY_VISIT.title);
+    expect(root.textContent).not.toContain("No history yet");
+    expect(onOpen).not.toHaveBeenCalled();
+  } finally {
+    request.mockRestore();
+    delete context.account;
+    delete context.org;
+    delete context.workspace;
+    delete context.project;
+    S.hostHistory.value = [];
+  }
+});
+
+it.each([false, true])("uses the SDK view context event once per change and drops the held result (return: %s)", async (returnToFirst) => {
+  S.hostHistory.value = [];
+  context.workspace = "fixture/work";
+  context.account = "previous-account";
+  let release!: (reply: { entries: typeof HISTORY_VISIT[] }) => void;
+  const held = new Promise<{ entries: typeof HISTORY_VISIT[] }>(resolve => { release = resolve; });
+  const current = { ...HISTORY_VISIT, id: "current-host-visit", title: "Current confirmed history" };
+  const returned = { ...HISTORY_VISIT, id: "returned-host-visit", title: "Fresh history after return" };
+  let reads = 0;
+  const request = vi.spyOn(mini, "request").mockImplementation(async <T,>(method: string, route: string) => {
+    if (method !== "GET" || route !== readHistoryRoute) throw new Error("Unexpected History operation");
+    if (++reads === 1) return await held as T;
+    return { entries: [reads === 2 ? current : returned] } as T;
+  });
+  const announce = async (account: string) => {
+    await act(() => {
+      context.account = account; // SDK updates mini.context before publishing the ordinary local event.
+      announceFrameContext();
+      announceFrameContext();
+    });
+  };
+  try {
+    await act(async () => { render(<P.HistoryPage onOpen={onOpen} />, root); });
+    await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(1));
+    await announce("current-account");
+    await vi.waitFor(() => expect(root.textContent).toContain(current.title));
+    if (returnToFirst) {
+      await announce("previous-account");
+      await vi.waitFor(() => expect(root.textContent).toContain(returned.title));
+    }
+    await act(async () => { release({ entries: [HISTORY_VISIT] }); await held; });
+    expect(root.textContent).toContain((returnToFirst ? returned : current).title);
+    expect(root.textContent).not.toContain(HISTORY_VISIT.title);
+    expect(S.hostHistory.peek()).toMatchObject([{ id: (returnToFirst ? returned : current).id }]);
+    expect(request.mock.calls).toEqual(Array.from({ length: returnToFirst ? 3 : 2 }, () => ["GET", readHistoryRoute, undefined, { cache: "no-store" }]));
+    expect(onOpen).not.toHaveBeenCalled();
+  } finally {
+    release({ entries: [] });
+    request.mockRestore();
+    delete context.account;
+    delete context.workspace;
+    S.hostHistory.value = [];
+  }
+});
+
 describe("Clear history keyboard review", () => {
   const row = { id: "keyboard-history", url: "https://history.fixture.invalid/", title: "Saved fixture visit", visitedAt: Date.now() - 2 * 86_400_000 };
 
@@ -1676,7 +1804,7 @@ it("keeps Look Again text when deleting all History is not confirmed", async () 
 it.each(["Last hour", "Today"])("keeps the text from an unconfirmed History range clear (%s)", async (range) => {
   const { snapshots } = await import("../lookAgain");
   const now = Date.now();
-  const recent = { id: "recent-host", url: "https://range-recent.fixture.invalid/article", title: "Recent fixture visit", visitedAt: now, actor: { profile: "project-fixture" } };
+  const recent = { id: "recent-host", url: "https://range-recent.fixture.invalid/article", title: "Recent fixture visit", visitedAt: now, actor: { kind: "person", profile: "project-fixture" } };
   const earlier = { id: "older-host", url: "https://range-older.fixture.invalid/article", title: "Earlier fixture visit", visitedAt: now - 2 * 86_400_000 };
   let refused = true;
   const request = vi.spyOn(mini, "request").mockImplementation(async <T,>(method: string, route: string) => {
