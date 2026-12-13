@@ -17688,3 +17688,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Do not route the board's Undo or Redo shortcut through a focused dialog. Preserve ordinary board history behavior after closing it.
 
 **Verification:** fac6d0939; reproduced Undo removing five synthetic shapes under Import Mermaid, then 62 focused tests and Canvas TypeScript passed. No actual board data.
+
+## Prompt 2063: Browser Bookmark Edit waits for finished input before Remove
+
+**Status:** Verified on main (76fa6158f). Not deployed.
+
+**Prompt:** Block Remove while the name is still being composed. After composition ends, a deliberate Remove still works once.
+
+**Verification:** 76fa6158f; reproduced premature removal then 13 focused mock tests and full Browser TypeScript passed. No actual bookmarks removed.
