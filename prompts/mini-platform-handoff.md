@@ -19704,3 +19704,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** A literal case-insensitive search for sigma should find uppercase, medial, and final forms while highlighting the exact original letters and jumping to the right line. Leave model tool regex and fallback behavior unchanged.
 
 **Verification:** Two rendered search failures reproduced. 32 focused checks and Agent TypeScript passed, including exact offsets around decomposed casing and model-tool compatibility; no real provider or tool run.
+
+## Prompt 2306: Retry Browser saved History without hiding known visits
+
+**Status:** Verified on main (0acf7fd69). Not deployed.
+
+**Prompt:** A failed Host history read is not empty history. Keep already known visits, show loading and an honest read failure, and repeat only the exact history read on deliberate Retry. Leave deletion, Downloads, and recently closed tabs unchanged.
+
+**Verification:** Two rendered regressions reproduced. 133 focused checks and full Browser TypeScript passed with one opt-in skipped; existing fixture mocks now reflect read status. No real browsing or native run.
