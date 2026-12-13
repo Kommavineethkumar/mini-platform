@@ -1402,6 +1402,67 @@ describe("Prompt 42 screens: the author captures and publishes", () => {
     expect(JSON.stringify([...kv.data.values()])).not.toContain(AUTHOR_SECRET_TRANSCRIPT);
   });
 
+  it("retires an unfinished capture preview when the author edits the method", async () => {
+    const run = authorRun();
+    const { c, started } = host({ role: "member", kv: new MemoryKv(), runs: [run] });
+    const capture = c.playbooks.capture.bind(c.playbooks);
+    let finish!: () => void;
+    const gate = new Promise<void>(resolve => { finish = resolve; });
+    const pending = vi.spyOn(c.playbooks, "capture").mockImplementationOnce(async (...args) => {
+      await gate;
+      return capture(...args);
+    });
+    const stored = vi.spyOn(c.playbooks, "publish");
+    const r = await mount(<CapturePlaybook c={c} run={run} />);
+
+    try {
+      await typeInto(r, "Title", "Old method title");
+      await click(r, "Preview");
+      expect(pending).toHaveBeenCalledTimes(1);
+      await typeInto(r, "Title", "Latest method title");
+      await act(async () => { finish(); }); await flush();
+      expect(button(r, "Save locally")).toBeUndefined();
+      expect(el<HTMLInputElement>(r, "Title").value).toBe("Latest method title");
+      expect(stored).not.toHaveBeenCalled();
+
+      await click(r, "Preview");
+      await click(r, "Save locally");
+      expect(stored).toHaveBeenCalledTimes(1);
+      expect(stored.mock.calls[0]?.[0].title).toBe("Latest method title");
+      expect(await c.playbooks.list()).toMatchObject([{ title: "Latest method title" }]);
+      expect(started).toEqual([]);
+    } finally { finish(); pending.mockRestore(); stored.mockRestore(); }
+  });
+
+  it("does not save an obsolete capture review when an edit and old Save land in one turn", async () => {
+    const run = authorRun();
+    const { c, started } = host({ role: "member", kv: new MemoryKv(), runs: [run] });
+    const stored = vi.spyOn(c.playbooks, "publish");
+    const r = await mount(<CapturePlaybook c={c} run={run} />);
+    try {
+      await typeInto(r, "Title", "Old review title");
+      await click(r, "Preview");
+      const stale = need(button(r, "Save locally"), "Save locally");
+      const title = el<HTMLInputElement>(r, "Title");
+      await act(async () => {
+        title.value = "Edited review title";
+        title.dispatchEvent(new Event("input", { bubbles: true }));
+        stale.click();
+      });
+      await flush();
+      expect(stored).not.toHaveBeenCalled();
+      expect(await c.playbooks.list()).toEqual([]);
+      expect(button(r, "Save locally")).toBeUndefined();
+      expect(el<HTMLInputElement>(r, "Title").value).toBe("Edited review title");
+
+      await click(r, "Preview");
+      await click(r, "Save locally");
+      expect(stored).toHaveBeenCalledTimes(1);
+      expect(await c.playbooks.list()).toMatchObject([{ title: "Edited review title" }]);
+      expect(started).toEqual([]);
+    } finally { stored.mockRestore(); }
+  });
+
   it("offers Save as playbook on a finished run only to people who may publish", async () => {
     const kv = new MemoryKv();
     const run = authorRun();
