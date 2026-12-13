@@ -166,6 +166,7 @@ export function App() {
   const surfaceShow = useRef<(params: unknown) => void>(() => {});
   /** Links: follow a link to a frame or shapes (set below, once navigation exists). */
   const linkOpen = useRef<(params: unknown) => void>(() => {});
+  const retirePresentation = useRef<() => void>(() => {});
   // One listener for view params, so a host that keeps one handler per event still reaches every use.
   useEffect(() => mini.on("command", (c) => {
     if (c.name !== "view.params") return;
@@ -329,6 +330,7 @@ export function App() {
       failed: e => { if (!(e instanceof CollabConflictError)) setToast(explain(e)); },
       incomplete: setIncomplete,
       replaced() {
+        retirePresentation.current();
         setIncomplete(null);
         mode.current = { kind: "idle" }; gesture.current = false;
         setEditing(null); setSelection([]);
@@ -546,6 +548,7 @@ export function App() {
     ],
   });
   linkOpen.current = nav.openParams;
+  retirePresentation.current = nav.retirePresentation;
   const describeShape = (id: ShapeId) => {
     const s = store.current.doc.get(id), b = store.current.bounds(id);
     // A kind this build does not know is not described to the Agent: there is nothing true to say about it but its box.

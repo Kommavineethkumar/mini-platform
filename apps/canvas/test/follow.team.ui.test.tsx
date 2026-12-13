@@ -289,6 +289,26 @@ describe("following a presenter", () => {
 });
 
 describe("presenting to teammates", () => {
+  it("ends a slideshow when the same shared room receives a replacement board generation", async () => {
+    await mount("member");
+    const written = net.log.length;
+    await click("Present frames as slides");
+    await key("ArrowRight");
+    await vi.waitFor(() => expect(mine(asha)).toEqual({ slide: F2, index: 1 }));
+    expect(view()).not.toBeNull();
+    await act(() => { net.replace(); });
+    await vi.waitFor(() => expect(el.textContent).toContain("This canvas was replaced"));
+    expect(view(), "the old deck must not stay open on the replaced board generation").toBeNull();
+    await vi.waitFor(() => expect(mine(asha)).toBeNull());
+    expect(mine(ben)).toBeNull();
+    expect(net.log).toHaveLength(written);
+
+    await click("Present frames as slides");
+    await vi.waitFor(() => expect(mine(asha)).toEqual({ slide: F1, index: 0 }));
+    expect(view()).not.toBeNull();
+    expect(net.log).toHaveLength(written);
+  });
+
   it("carries the slide in presence while the show runs, and withdraws it at the end", async () => {
     await mount("member");
     const before = board(), sent = net.log.length;
