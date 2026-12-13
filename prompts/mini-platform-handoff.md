@@ -21156,3 +21156,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Verification:** Three focused Portal tests and TypeScript passed. Refresh listing status cannot reset an open draft, including a click before the control repaints. The existing refresh still works after intentional close. No real submission or live Portal test.
 
 **Acceptance:** Open a mocked receiving-order report, type a title, and try refreshing the listing from the mounted or just-retired control. Verify no refresh or write occurs and the exact title remains visible. Deliberately close the editor and confirm the existing listing refresh becomes available again. Run Portal type checking.
+
+## Prompt 2456: Keep unsent Team Board milestone edits when the row disappears
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** If a successful ordinary refresh no longer lists the exact milestone, preserve only the author’s changed title or description in ephemeral, read-only recovery within the same continuously authorized board visit. Do not claim deletion, expose untouched metadata, reattach, save or start a read. Access refusal or scope change retires recovery; clean edits and in-flight writes keep their existing path.
+
+**Acceptance:** Use the fake two-teammate fixture with a same-title decoy. The missing item’s unsent text remains copyable without Save or extra network work. Clean, outstanding-write, changed-access and changed-visit controls prevent stale recovery. Run Team Board type checking.
