@@ -21186,3 +21186,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Verification:** One hundred thirty-three offline Reader tests and TypeScript passed. The original mock showed A’s Unpin action in B. B now shows an unknown state until its exact read succeeds. Rapid Retry performs one read with no sidebar publication, PDF reopen, or storage write. No real PDFs or native test.
 
 **Acceptance:** Use fake workspaces with the same PDF path and different pin states. Reject the current workspace’s exact list read, verify there is no stale label or action, retry once and show only the confirmed workspace’s result. No storage writes, PDF reopen, or teammate data. Run Reader type checking.
+
+## Prompt 2459: Report only confirmed passing checks in Agent Test Bench
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** In the Run all summary for manually started Test Bench cases, count only completed tests with explicit passing assertions as passes. Distinguish execution errors, assertion failures and checks that ran without a verdict. Keep case storage, execution, Stop, permissions and providers unchanged.
+
+**Acceptance:** Mock existing Run all results with an explicit pass, returned error and no-assertion completion. Assert exact truthful totals and no all-passed message, then verify all-explicit-pass and Stop controls. Do not run a provider or real tools. Run Agent type checking.
