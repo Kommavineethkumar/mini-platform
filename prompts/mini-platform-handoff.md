@@ -20569,9 +20569,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2397: Retry the project check inside Agent’s Share answer review
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (95c12097fdb4b5bfa453f621628614ecac53830a). Not deployed.
 
 **Prompt:** If the initial project or local receipt check cannot be confirmed, let the person retry those same reads inside the open review. Keep the exact answer, project, and opening; never send on Retry. Do not offer Retry for an unsupported or out-of-scope result. An existing share attempt must still offer Check Portal rather than a second Send.
+
+**Verification:** 24 offline Agent tests passed, one Portal opt-in skipped, and Agent TypeScript passed. Manual retry performs just the original check and shows the exact review or existing attempt; it never sends or modifies the journal. Late retries and known out-of-scope results remain fenced.
 
 **Acceptance:** In a rendered fake share review, fail the first project or local receipt read. Two quick retries must yield one read sequence and no write. Confirm retry restores only the exact answer or existing Check Portal action, and late replies after cancel or replacement do nothing.
 
