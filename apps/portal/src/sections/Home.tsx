@@ -107,7 +107,8 @@ function HomeContent({ needs }: InboxLayoutProps) {
   ].filter(Boolean).join(" · ");
   const hasShared = (shared.data?.length ?? 0) > 0 || !!shared.error;
   // With several workspaces the picker stays, so an empty one can be swapped for another; with one, an empty panel is hidden.
-  const hasApps = (effective.data?.length ?? 0) > 0 || !!effective.error || wsList.length > 1;
+  const checkingWorkspaceApps = wsList.length === 1 && effective.loading && effective.data === undefined;
+  const hasApps = checkingWorkspaceApps || (effective.data?.length ?? 0) > 0 || !!effective.error || wsList.length > 1;
   const hasCatalog = (catalog.data?.length ?? 0) > 0 || !!catalog.error;
   const news: News[] = [
     ...(notes.data ?? []).map((r) => announcementOf(r, s.nameOf)).filter((x): x is News => !!x),
@@ -225,7 +226,7 @@ function HomeContent({ needs }: InboxLayoutProps) {
 
           {hasApps && (
             <Section title="Apps for your workspace" right={wsList.length > 1 ? <Select label="" width={170} value={wsId} options={wsList.map((w) => ({ value: bare(w.id), label: w.name }))} onChange={setWsId} /> : undefined}>
-              <Async res={effective} rows={3} isEmpty={(d) => d.length === 0} empty={<div class="muted" style={{ fontSize: "var(--fs-sm)" }}>No apps are set for {ws?.name ?? "this workspace"}. Choose another workspace to see its apps.</div>}>
+              {checkingWorkspaceApps ? <p class="muted" role="status">Checking workspace apps…</p> : <Async res={effective} rows={3} isEmpty={(d) => d.length === 0} empty={<div class="muted" style={{ fontSize: "var(--fs-sm)" }}>No apps are set for {ws?.name ?? "this workspace"}. Choose another workspace to see its apps.</div>}>
                 {(items) => (
                   <div style={{ display: "flex", flexDirection: "column" }}>
                     {[...items].sort((a, b) => Number(b.required) - Number(a.required)).map((i) => (
@@ -237,7 +238,7 @@ function HomeContent({ needs }: InboxLayoutProps) {
                     ))}
                   </div>
                 )}
-              </Async>
+              </Async>}
             </Section>
           )}
         </div>
