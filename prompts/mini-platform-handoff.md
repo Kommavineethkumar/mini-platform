@@ -20702,3 +20702,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When a recipient checks a saved result, pin that read to the exact attempt and open handoff. If Portal reports a different current step, do not show it as the checked result. Show a confirmed closure only for the exact old attempt, otherwise say it could not be confirmed. A separate deliberate reload may show the current step. No automatic request, run, or write.
 
 **Acceptance:** Use a fictional handoff with pending attempt A. The checked reply contains finished B and A’s closure. The screen reports A’s closure without showing B’s result or controls until deliberate reload. Check same-A completion, missing proof, and replies after the view changes. No writes or models.
+
+## Prompt 2411: Return keyboard focus to the exact Portal work order after its timeline
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** On opening a work order timeline by keyboard or activating its control, focus the internal Back control or heading. On Back, restore the exact visible launcher by order identity and Sent/Received list. If it is no longer visible, focus the list heading rather than another order. Do not change Dialog close, loading, or requests.
+
+**Acceptance:** Give two fake orders the same objective, one in each list. Open each timeline and return to its own exact button. A held reply resolving after Back must not move focus. Confirm order and timeline reads are unchanged and no write occurs.
