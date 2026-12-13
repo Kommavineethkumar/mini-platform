@@ -118,7 +118,7 @@ export function PartnerResultAttachment({ account, org, author, requestId, recip
     setDecisionRead("checking");
     let reply: api.PartnerAuthorResultDecision;
     try {
-      reply = await api.partnerAuthorResultDecision(account, org, requestId);
+      reply = await api.withFreshPortalReads(() => api.partnerAuthorResultDecision(account, org, requestId));
     } catch (e) {
       if (live.current) {
         const { status, code } = toPortalError(e);
