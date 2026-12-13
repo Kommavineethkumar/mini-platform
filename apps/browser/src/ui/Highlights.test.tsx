@@ -27,7 +27,15 @@ vi.mock("../mini", () => ({ mini: {
 const toasts: string[] = [];
 vi.mock("../live", () => ({ quietToast: (m: string) => toasts.push(m) }));
 const copied: string[] = [];
-vi.mock("../clipboard", () => ({ copyText: async (t: string) => { copied.push(t); return true; } }));
+let useClipboardImplementation = false;
+vi.mock("../clipboard", async actual => {
+  const { copyText } = await actual<typeof import("../clipboard")>();
+  return { copyText: async (text: string, current?: () => boolean) => {
+    if (useClipboardImplementation) return copyText(text, current);
+    copied.push(text);
+    return true;
+  } };
+});
 const posted: Record<string, unknown>[] = [];
 vi.mock("../shell", async (orig) => ({ ...(await orig<typeof import("../shell")>()), postShell: (m: Record<string, unknown>) => { posted.push(m); } }));
 
@@ -208,6 +216,38 @@ describe("with the switch on", () => {
     expect(sheet(1).capture).toMatchObject({ url: article.url, title: "Where I Lived", selection: "> \u{1F7E1} live deliberately.\n\n#highlights", quoted: true, kind: "clip" });
     await press("Copy all highlights");
     expect(copied[1]).toBe("> live deliberately.\n\n> Time");
+  });
+
+  it.each(["current rail", "closed rail", "replaced page"] as const)("scopes a deferred highlight copy fallback to its original rail (%s)", async (scope) => {
+    await show({ url: article.url, title: article.title });
+    select(0, 40, 58); await mouseup(block(0)); await press("Highlight yellow");
+    let refuse!: (reason: Error) => void;
+    const platform = new Promise<void>((_resolve, reject) => { refuse = reject; });
+    void platform.catch(() => {});
+    const writeText = vi.fn().mockReturnValueOnce(platform);
+    const fallback = vi.fn(() => true);
+    const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    const command = Object.getOwnPropertyDescriptor(document, "execCommand");
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    Object.defineProperty(document, "execCommand", { value: fallback, configurable: true });
+    useClipboardImplementation = true;
+    try {
+      await press("Copy");
+      expect(writeText).toHaveBeenCalledExactlyOnceWith("> live deliberately.");
+      if (scope === "closed rail") await show(undefined);
+      if (scope === "replaced page") {
+        const other = { ...article, title: "Replacement", url: "https://other.invalid/" };
+        await show({ url: other.url, title: other.title }, other);
+      }
+      await act(async () => { refuse(new Error("Fixture clipboard denied")); await platform.catch(() => {}); });
+      expect(fallback).toHaveBeenCalledTimes(scope === "current rail" ? 1 : 0);
+      expect(toasts).toEqual(scope === "current rail" ? ["Highlight copied"] : []);
+    } finally {
+      useClipboardImplementation = false;
+      refuse(new Error("Fixture cleanup"));
+      if (command) Object.defineProperty(document, "execCommand", command); else Reflect.deleteProperty(document, "execCommand");
+      if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard); else Reflect.deleteProperty(navigator, "clipboard");
+    }
   });
 
   it("hands Notes only whole highlights, up to what its sheet keeps, and says how many did not fit", async () => {
