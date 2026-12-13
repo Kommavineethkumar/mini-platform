@@ -73,7 +73,7 @@ export function ShareWithPartner({ snap, onClose }: { snap: SnapshotMeta; onClos
     if (!pendingCheck) return;
     setCheckNote("");
     try {
-      const list = await api.partnerShares(s.org.id, s.account);
+      const list = await api.withFreshPortalReads(() => api.partnerShares(s.org.id, s.account));
       if (!isCurrent()) return;
       if (!list) { setCheckNote("The sharing record could not be checked."); return; }
       const matches = list.shares.filter(row => row.id && row.snapshotId === request.snapshotId &&
