@@ -52,7 +52,8 @@ export function useBoardKeys(host: KeyHost): void {
     const onKey = (e: KeyboardEvent) => {
       const { acts, mode, canvasRef, layersRef, spaceDown, store, selRef, roomRef, annotating, tools } = live.current;
       const t = e.target as HTMLElement | null, a = acts.current;
-      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
+      // A modal's controls must not let global board Undo/Redo silently edit the board behind it.
+      if (t?.closest?.('[aria-modal="true"]') || t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
       const onCanvas = !t || t === document.body || t === canvasRef.current || !!layersRef.current?.contains(t);
       const mod = e.metaKey || e.ctrlKey, k = e.key.toLowerCase();
       if (e.key === " " && onCanvas) { spaceDown.current = true; e.preventDefault(); return; }
