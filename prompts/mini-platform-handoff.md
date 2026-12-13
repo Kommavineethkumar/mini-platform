@@ -19398,3 +19398,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Normalize Arabic-Indic, Persian, Devanagari and fullwidth decimal digits for the article Typeset Go to page control. Preserve existing input validation, clamping and composition rules.
 
 **Verification:** Each rendered script-specific digit for 5 opens page 5 rather than staying on page 1. 71 focused tests and Browser TypeScript passed; no native smoke.
+
+## Prompt 2273: Wait for finished text when adding a Portal milestone
+
+**Status:** Verified on main (e3cee2595). Not deployed.
+
+**Prompt:** Block Add and Enter while the name is being composed and capture the finished name at composition end. Keep the duplicate-submit guard.
+
+**Verification:** A synthetic Japanese composition creates nothing while unfinished, then sends exactly one request with the completed name. Three focused milestone checks and Portal TypeScript passed; no real milestones.
