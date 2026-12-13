@@ -19874,3 +19874,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Acceptance:** With Team Board 1.1 current, use a synthetic template to pin approved 1.0 for workspace A, save once, and reopen showing 1.0. A same-name neighboring workspace, blocked or withdrawn entries, and unreadable listing data cannot provide a selectable pin. Existing unpinned entries do not change. Preview, target switching and package-list refresh make no writes. No installation or listing mutation; exact recipient eligibility remains separate.
 
 **Verified slice:** The template editor, preview, and comparison display the stored version or Not pinned without changing the template. 30 focused tests and Portal TypeScript passed; one live opt-in was skipped. No selector, install, or listing eligibility check was added.
+
+## Prompt 2324: Distinguish queued shared Notes edits from confirmed saves
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** In ordinary shared Notes autosave, show Queued for sync when the existing collaboration queue accepts the edit without a server receipt. Preserve the editor draft and the SDK queue; neither a no-op Save, reconnect, nor matching text in the optimistic list proves this edit landed. Report Saved only after confirmation tied to the exact account, room generation, note and edit. If delayed queue confirmation is not observable through the existing SDK, keep the status unconfirmed and treat that receipt as its own follow-up. Do not add application-level replay or change personal Notes.
+
+**Acceptance:** In two synthetic teammate panes on the same board, pause only the author’s send while editing an existing note. The author sees Queued for sync; the teammate still sees the earlier numbered revision. Allow the original operation to arrive once and verify the teammate sees the exact new revision once; only a receipt for that operation may confirm the author's save. Cover an ordinary immediate confirmed save, a newer local edit, and switching to a different note or workspace. No real Portal or model calls.
