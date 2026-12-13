@@ -21107,8 +21107,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2451: Focus the ready Canvas bot selector after keyboard activation
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (b69ea1beb). Not deployed.
 
 **Prompt:** In Canvas Comments, when the directory is already loaded and the focused Add a bot button opens the form, move focus to its visible enabled Bot selector. Do not take focus from a different control or change directory loading, permissions or attachment.
+
+**Verification:** Sixty-one focused rendered and unit tests plus Canvas TypeScript passed. Keyboard activation from the focused Add a bot control focuses the ready selector. Existing or newer outside focus stays put; there is no attach or extra directory request. No native or live test.
 
 **Acceptance:** With cached directory in the rendered fixture, activate the focused trigger and assert the exact selector gets focus and no bot is attached or extra listing fetched. Control: opening with focus already somewhere else keeps that focus. Run Canvas type checking.
