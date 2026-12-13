@@ -18184,3 +18184,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Give the sender a read-only Check review offer action while Team Board is waiting for a teammate. Keep Withdraw separate and do not resend or change the offer when checking.
 
 **Verification:** Rendered test: two rapid clicks made one exact offer lookup, no writes, then showed acceptance. Eighteen synthetic tests and Team Board TypeScript passed; two opt-in tests skipped.
+
+## Prompt 2125: Keep keyboard focus when replying from Canvas Inspect
+
+**Status:** Verified on main (c9192bd5a). Not deployed.
+
+**Prompt:** Move focus from Reply in Comments to the selected frame's Comments heading. Preserve newer focus elsewhere and do not reopen the composer from a previous action.
+
+**Verification:** Two rendered regressions failed before the fix, then passed without writes. Four targeted collaboration tests, 41 Review tests and Canvas TypeScript passed. No native or live testing.
