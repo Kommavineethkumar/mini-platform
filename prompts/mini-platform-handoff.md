@@ -19985,7 +19985,7 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2336: Show a Portal refusal on the requester’s exact Agent step
 
-**Status:** Proposed. Not implemented.
+**Status:** Partial (cab878508). Agent no longer guesses who declined. Trusted Portal attribution needs a note-free, requester-scoped decision result and a two-role test.
 
 **Prompt:** Use the already-authorized exact request decision to show Declined in Portal · action did not run beside the exact matching Agent step. Keep a local decline, expiry, and unknown evidence distinct; do not infer origin from prose. In a separate opt-in Details slice, show the existing reason only if the current requester, account, workspace, project, and matching request/step can be confirmed. Do not add permissions, look up another reviewer, expose private action inputs, rerun anything, or send the reason into a model, shared transcript, or export.
 
@@ -19993,7 +19993,7 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2337: Open the exact Canvas revision that answered a teammate’s comment
 
-**Status:** Proposed. Not implemented.
+**Status:** Partial (dde188596). New confirmed replies carry the exact revision binding. Opening from Comments requires evidence the exact frames survived restore without being replaced or reused. Installed-client verification is pending.
 
 **Prompt:** In the opt-in Canvas Review Round, let a teammate open the exact revision recorded by a confirmed placement reply, even when a newer fork has the same title. Today `useVersions.ts` keeps the exact IDs in the Canvas version record but `feedback.ts` posts only a label, and Inspect may open a different sibling. First add optional, bounded version-record ID and source/target frame IDs to new confirmed placement replies using the existing reply write, after the matching version record is acknowledged; leave legacy and partial receipts unlinked. Then render **Review this revision** in the existing Comments reply using the currently readable numbered feedback and version rows. Verify the exact active board, room handles, scope and local board epoch, the original thread and matching version membership, and exact frame identities; recheck on click, and leave it unavailable if continuity is unverified after a board replacement or restart. Use the existing same-board navigation to open the target and show its comparison with the original **as they look now**, not an immutable snapshot. Do not infer from a title, current selection, newest version or an optimistic receipt. Do not add permissions, cross-app calls, notifications, decision changes or writes on click.
 
