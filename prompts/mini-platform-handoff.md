@@ -18776,3 +18776,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Bind overlays and their links to the current account, organization, workspace, project, and room. Clear old rows on transition, reject late reads, and prevent an old link from opening a task under the new context.
 
 **Verification:** 102 offline Schedule tests and full TypeScript passed. Four rendered scope races failing before now pass; zero shared or private Schedule event writes. Not the separate #2145 event-link feature.
+
+## Prompt 2198: Stop following a Team Board teammate immediately
+
+**Status:** Verified on main (f8c0492d3). Not deployed.
+
+**Prompt:** Update the selected teammate synchronously so an already-queued presence event cannot take over the task after Stop following. An explicit refollow still opens their latest task.
+
+**Verification:** 41 offline collaboration tests and Team Board TypeScript passed, two opt-ins skipped. Rendered test reproduced an unexpected task switch and confirms no navigation after Stop.
