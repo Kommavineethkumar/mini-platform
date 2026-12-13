@@ -20157,9 +20157,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2356: Keep earlier Agent plan attempts visible after a retry
 
-**Status:** Proposed. Not implemented.
+**Status:** Local prior-attempt first slice verified on main (7f3091a0ae287f6cd9a563cb95d5aae7e91dbc5a). Not deployed.
 
 **Prompt:** Preserve a bounded history for read-only graph steps when a human explicitly retries one. The graph currently keeps an attempt count and the latest job or run pointers, so successful retries remove the earlier recorded outcome. Inside the existing atomic exact-snapshot plan edit, retain each prior attempt’s ordinal and recorded failed, stopped or interrupted state, with timestamps only if already present. Show those alongside current status in an optional local Attempt history disclosure. Recorded status is not proof of whether an interrupted worker actually ran. Older records with missing history say Earlier attempts unavailable; never reconstruct it from IDs or dates. Do not add reads, commands, grants, execution, approval, Portal sharing or model behavior to the disclosure.
+
+**Verification:** 18 focused graph renderer and synthetic store tests and scoped Agent TypeScript passed. Stores only bounded earlier read-state ordinals and status during existing exact manual Retry. The disclosure does not run or approve work. Legacy history stays unknown. In-memory JSON reload is not native, installed, real-worker or cross-user proof.
 
 **Acceptance:** Use the existing graph renderer and a synthetic in-memory atomic-store fixture. A read-only step fails then succeeds on retry; after serialization and reopen, its history shows the prior failure and current success. A same-title sibling is untouched. Stale or repeated snapshots cannot append another history row, and unknown application preserves existing unresolved behavior. Missing legacy history remains unknown. Opening the disclosure calls zero execution, approval or write callbacks. Report installed and shared supervision separately.
 
