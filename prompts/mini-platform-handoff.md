@@ -18744,3 +18744,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When an existing private review’s context cannot be verified, hide unchecked items and keep Launch disabled. Allow a read-only Retry of the original saved review, retaining exclusions; any changed source still requires a separate Review again.
 
 **Verification:** 64 offline Agent tests and scoped TypeScript passed. Two rendered scenarios prove one recheck on double click, no draft writes or launch, and a continued block after source changes.
+
+## Prompt 2194: Cancel only the Reader copy attempt shown on screen
+
+**Status:** Verified on main (6785cb09e). Not deployed.
+
+**Prompt:** Bind Cancel to the current download attempt, not just the PDF identity. An old Cancel control must not stop a newer copy of the same document.
+
+**Verification:** 34 offline Reader tests and strict TypeScript passed. The original Cancel stopped only its attempt, and the second mock copy saved exact bytes once despite a stale click.
