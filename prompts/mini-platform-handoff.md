@@ -21139,9 +21139,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2454: Keep keyboard focus in the same Agent review note when editing or cancelling
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (073cf872f). Not deployed.
 
 **Prompt:** Opening inline Edit from a focused review comment button should focus its own textarea. Cancelling from the focused Cancel control should restore the exact same comment’s Edit control when it is still live. Do not steal a newer focus, target a replacement comment, or change writes, draft handling or conflict recovery.
+
+**Verification:** Fifty-four offline Review Notes tests and Agent TypeScript passed. Edit focuses the selected comment’s textarea and Cancel returns to the same row. Deliberate outside focus is unchanged and no save or send occurs. No native or live test.
 
 **Acceptance:** Render at least two comments; Edit the second by keyboard, verify the matching textarea, then Cancel and verify focus returns to the second comment. Cover deliberate outside focus or a vanished trigger and assert zero saves, sends or real actions. Run Agent type checking.
 
