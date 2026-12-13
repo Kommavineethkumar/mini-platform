@@ -137,6 +137,62 @@ it("keeps the draft when Keep editing retires the old Discard", async () => {
   expect(put).not.toHaveBeenCalled();
 });
 
+it.each(["close", "save", "templates", "clean control"] as const)(
+  "handles a hidden Project workflow draft when another settings level is selected: %s", async action => {
+    const source = data({ ...board, exactReviewVersion:1, sources:{ fields:"project" } });
+    const { put, close } = mount({
+      ...source, can:{ ...source.can, levels:{ org:true, workspace:true, project:true } },
+    });
+    const level = root.querySelector<HTMLSelectElement>('select[aria-label="Save changes for"]')!;
+    const choose = (value: "workspace" | "project") => act(() => {
+      level.value = value;
+      level.dispatchEvent(new Event("change", { bubbles:true }));
+    });
+    expect(level.value).toBe("project");
+    if (action !== "clean control") await check();
+    await choose("workspace");
+    expect(control()).toBeUndefined();
+
+    if (action === "close") {
+      await act(() => (footerButton("Cancel") ?? footerButton("Close")).click());
+      expect(close).not.toHaveBeenCalled();
+      expect(root.textContent).toContain("Discard your changes?");
+      await act(() => footerButton("Keep editing").click());
+      await choose("project");
+      expect(expectControl().checked).toBe(true);
+      expect(put).not.toHaveBeenCalled();
+      return;
+    }
+
+    if (action === "templates") {
+      expect(footerButton("Templates…").disabled).toBe(true);
+      expect(footerButton("Save as template").disabled).toBe(true);
+      expect(put).not.toHaveBeenCalled();
+      return;
+    }
+
+    const column = root.querySelector<HTMLInputElement>('[aria-label="Column 1 name"]')!;
+    await act(() => { column.value = "New review column label"; column.dispatchEvent(new Event("input", { bubbles:true })); });
+    if (action === "clean control") {
+      await submit();
+      expect(put).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ level:"workspace" }),
+        expect.not.objectContaining({ reviewWorkflow:expect.anything() }));
+    } else {
+      await act(() => save()?.click());
+      expect(put).not.toHaveBeenCalled();
+      expect(close).not.toHaveBeenCalled();
+      expect(root.textContent).toContain("Return to the project to review its unsaved workflow changes before saving here.");
+      await choose("project");
+      expect(expectControl().checked).toBe(true);
+      expect(column.value).toBe("New review column label");
+      await submit();
+      expect(put).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ level:"project", projectId:"proj" }), expect.objectContaining({
+        reviewWorkflow:{ reviewColumn:"review", doneColumn:"done", reviewerId:"ada", requireExactReview:true, expectedRevision:"rw1" },
+      }));
+    }
+  },
+);
+
 it("locks the reviewed settings and target while the save is pending, then allows corrections after a refusal", async () => {
   let refuse!: (error: Error) => void;
   const put = vi.fn<BoardApi["putConfig"]>(async () => ({}))
