@@ -63,7 +63,7 @@ export function WorkspacesHome() {
         back={s.isAdmin ? undefined : <LinkButton onClick={() => s.go("workspaces", {})}>All your workspaces</LinkButton>} />
     );
   }
-  return <MemberWorkspaces key={JSON.stringify([s.account, s.org.id])} />;
+  return <MemberWorkspaces key={JSON.stringify([s.account, s.me.user.id, s.org.id, s.role])} />;
 }
 
 function MemberWorkspaces() {

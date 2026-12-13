@@ -4,8 +4,9 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { WorkspacesHome, roleLabel, splitWorkspaces, workspaceSub } from "./sections/WorkspacesHome";
 import { Workspaces, TEAM_DESCRIPTION_MAX } from "./sections/Workspaces";
-import { SessionProvider, useBoot } from "./session";
+import { SessionProvider, useBoot, type Session } from "./session";
 import { ConfirmHost, ToastHost } from "./kitx";
+import { setAccount } from "./portal";
 
 const state = vi.hoisted(() => ({ role: "member", workspaces: [] as unknown[], failCounts: false, accessStatus: 200, accessHold: null as Promise<void> | null, requests: [] as string[], asked: false, askFails: false, lostAskReply: false, offer: false, patchTeam: vi.fn(),
   withdrawStatus: 200, withdrawMessage: "", exactWithdrawal: "pending", readHold: null as Promise<void> | null, meWorkspaces: [] as unknown[] }));
@@ -568,4 +569,29 @@ it("finds newly granted membership when checking a lost access request reply", a
   expect(root.textContent).not.toContain("This workspace request was approved.");
   await click("Open");
   await findText("at:workspaces:platform");
+});
+
+it("retires a workspace withdrawal review when the signed-in member changes on the same account", async () => {
+  state.workspaces = [];
+  state.offer = true;
+  state.asked = true;
+  const show = (id: string) => act(() => render(h(SessionProvider, {
+    session: { account: "member-scope-fixture", me: { user: { id } }, org: { id: "acme" }, role: "member",
+      isAdmin: false, nav: { section: "workspaces", params: {} }, nameOf: () => "Someone" } as Session,
+  }, h(WorkspacesHome, {}), h(ConfirmHost, {})), root));
+  setAccount("member-scope-fixture");
+  try {
+    await show("original-member");
+    await findText("Pending with Priya Nair");
+    await click("Withdraw");
+    await findText("Withdraw your request to join Platform?");
+    const stale = buttons().find(b => b.textContent === "Withdraw request");
+    if (!stale) throw new Error("Missing withdrawal confirmation");
+    state.asked = false;
+    await show("replacement-member");
+    expect(buttons().find(b => b.textContent === "Withdraw request")).toBeUndefined();
+    await act(() => stale.click());
+    expect(state.requests.some(s => s.endsWith("/withdraw"))).toBe(false);
+    await findText("Request goes to Priya Nair");
+  } finally { setAccount(""); }
 });
