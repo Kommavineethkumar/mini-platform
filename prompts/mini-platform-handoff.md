@@ -17568,3 +17568,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Replace the indefinite placeholder with a per-reply read-only retry. Keep readable siblings visible, coalesce repeated Retry, and never restart a run or tool.
 
 **Verification:** dcd259dd0; reproduced the stuck placeholder, then 31 rendered tests and full Agent TypeScript passed. Fake local storage only.
+
+## Prompt 2048: Browser late Show Changes error preserves the user’s keyboard focus
+
+**Status:** Verified on main (28cef5188). Not deployed.
+
+**Prompt:** Recover focus only if it is still on the document body and the original tab remains active. Continue to show the failure without moving focus away from a newer control.
+
+**Verification:** 28cef5188; reproduced stolen focus, then 14 focused tests and full Browser TypeScript passed on the latest inputs. No real site or native test.
