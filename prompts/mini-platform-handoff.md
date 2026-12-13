@@ -20109,9 +20109,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2351: Retire interrupted-run recovery controls when Agent Run Details changes
 
-**Status:** Proposed. Not implemented.
+**Status:** Run Details first slice verified on main (a76c262a986df28fa266c122c192ef997230494e). Not deployed.
 
 **Prompt:** Bind the interrupted run’s Resume and Discard controls to the exact current controller, run, chat and account, organization, workspace and project at opening. Run Details currently checks mount and in-flight state for those controls but the view can stay mounted with the same run ID while context changes. Refuse old clicks synchronously before dispatch if ownership, navigation generation, exact record or interrupted status changed. Require reopening the exact current interrupted record before another explicit action. Keep the existing recovery authority and persisted checkpoint unchanged; never resume or discard automatically. A prior action may settle without changing a replacement view.
+
+**Verification:** 23 rendered Run Details tests and scoped Agent TypeScript passed. Four regressions reproduced on the old view. The fix blocks stale dispatch and retires the view on observed scope departure; previously dispatched recovery is not cancelled. This validates local UI only, not Tasks, engine authorization, actual recovery, native app or restart.
 
 **Acceptance:** In the existing Run Details renderer fixture, hold the actual buttons, change project or account before repaint, and verify neither old control calls mocked recovery. Replace the interrupted record under the same ID with a completed one; leave and return to the same apparent context without reopening; both old controls remain inactive. A fresh verified opening still performs exactly one requested mocked action. A late reply never changes a replacement view. Run no live tools/provider/action and report native verification separately.
 
