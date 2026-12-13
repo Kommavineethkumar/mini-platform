@@ -20712,3 +20712,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** On opening a work order timeline by keyboard or activating its control, focus the internal Back control or heading. On Back, restore the exact visible launcher by order identity and Sent/Received list. If it is no longer visible, focus the list heading rather than another order. Do not change Dialog close, loading, or requests.
 
 **Acceptance:** Give two fake orders the same objective, one in each list. Open each timeline and return to its own exact button. A held reply resolving after Back must not move focus. Confirm order and timeline reads are unchanged and no write occurs.
+
+## Prompt 2412: Keep the end date when editing a shared multi-day event’s clock time
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** For an existing shared one-off event spanning several calendar days, changing only a clock field must not change the event’s calendar dates. Preserve the untouched timestamp and show the resulting end date before Save. Keep all-day, new, recurring, overnight and deliberate date changes under their existing rules. Use the ordinary conditional Save.
+
+**Acceptance:** In the existing fake two-member Schedule fixture, change the start time on a Friday-to-Monday event. Before Save show Monday, preserve the exact original end and the same-title neighbor, and send only one explicit existing patch. Repeat for the end time. If a teammate edits first, the conditional Save refuses without losing the private draft.
