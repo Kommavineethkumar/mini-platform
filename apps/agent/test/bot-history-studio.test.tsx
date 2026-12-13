@@ -2,10 +2,14 @@
 // A bot's version history where a person meets it: every save of who the bot is or how it behaves keeps a version,
 // the Profile tab lists the last ones with what changed in plain words, and Restore puts one back as a new version
 // (so a restore can itself be undone). Schedules, triggers, handoffs and the picture are not versioned.
+import { render } from "preact";
 import { act } from "preact/test-utils";
 import { describe, expect, it, vi } from "vitest";
 import type { BotVersion } from "../src/core/bot-history";
 import { K, convKeys } from "../src/core/store";
+import type { Conversation } from "../src/core/types";
+import { BotHistory } from "../src/ui/bots/History";
+import type { Controller } from "../src/ui/controller";
 import { studioHarness } from "./studioHarness";
 
 const h = studioHarness();
@@ -252,6 +256,51 @@ describe("each version has a number", () => {
     await h.click(restoreIn(rows()[1]));
     expect(numbers()).toEqual(["v3", "v2", "v1"]);
   });
+});
+
+it.each([
+  { focus: "the inline Close", focused: true },
+  { focus: "a different control", focused: false },
+])("keeps the right focus when closing a version with focus on $focus", async ({ focused }) => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const outside = document.body.appendChild(document.createElement("button"));
+  outside.textContent = "Other control";
+  const conv: Conversation = { id: "fixture-bot", title: "Project Notes", createdAt: 1, updatedAt: 2, history: [], items: [], bot: true };
+  const versions: BotVersion[] = [
+    { at: 2, title: conv.title, settings: { botRole: "Current role" } },
+    { at: 1, title: conv.title, settings: { botRole: "Earlier role" } },
+  ];
+  const loadBotHistory = vi.fn(async () => {});
+  const restoreBotVersion = vi.fn();
+  const c = { loadBotHistory, restoreBotVersion } as unknown as Controller;
+  try {
+    await act(() => render(<BotHistory c={c} conv={conv} versions={versions} running={false} />, root));
+    const [first, second] = root.querySelectorAll(".bs-history-item");
+    const firstToggle = first?.querySelector<HTMLButtonElement>("button[aria-expanded]");
+    const toggle = second?.querySelector<HTMLButtonElement>("button[aria-expanded]");
+    if (!firstToggle || !toggle) throw new Error("Missing a version disclosure");
+    await act(() => toggle.click());
+    expect(second?.querySelector(".bs-version-open")?.textContent).toContain("Earlier role");
+    expect(second?.querySelector(".bs-version-open")?.textContent).not.toBe(first?.querySelector(".bs-version-open")?.textContent);
+    expect(firstToggle.getAttribute("aria-expanded")).toBe("false");
+    const close = [...(second?.querySelectorAll<HTMLButtonElement>(".bs-version-open button") ?? [])].find((b) => b.textContent === "Close");
+    if (!close) throw new Error("Missing inline Close");
+    const prior = focused ? close : outside;
+    prior.focus();
+    expect(document.activeElement).toBe(prior);
+    await act(() => close.click());
+    expect(close.isConnected).toBe(false);
+    expect(toggle.textContent).toBe("Open");
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(focused ? toggle : outside);
+    expect(firstToggle.getAttribute("aria-expanded")).toBe("false");
+    expect(loadBotHistory).toHaveBeenCalledExactlyOnceWith("fixture-bot");
+    expect(restoreBotVersion).not.toHaveBeenCalled();
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+    outside.remove();
+  }
 });
 
 describe("opening a version (AGT-43)", () => {
