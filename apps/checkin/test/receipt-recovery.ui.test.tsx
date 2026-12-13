@@ -5,7 +5,7 @@ import { act } from "preact/test-utils";
 
 const state = vi.hoisted(() => {
   const ctx = { account: "account1", org: "org1", workspace: "portal/workspace1", project: "project1" };
-  return { ctx, context: { ...ctx }, actor: "author1", store: new Map<string, unknown>(),
+  return { ctx, context: { ...ctx }, actor: "author1", refuseClear: false, store: new Map<string, unknown>(),
     listeners: new Map<string, (c: unknown) => void>(), request: vi.fn(), receipts: new Map<string, unknown>() };
 });
 vi.mock("@mini/sdk", () => ({
@@ -22,6 +22,7 @@ vi.mock("@mini/sdk", () => ({
       async compareExchange(key: string, before: unknown, after: unknown, workspace: string) {
         if (workspace !== state.context.workspace) throw new Error("Workspace changed");
         if (JSON.stringify(state.store.get(key)) !== JSON.stringify(before)) return false;
+        if (after === undefined && state.refuseClear) throw new Error("Private marker cleanup temporarily unavailable");
         if (after === undefined) state.store.delete(key); else state.store.set(key, structuredClone(after));
         return true;
       },
@@ -35,6 +36,7 @@ beforeEach(() => {
   state.store.clear();
   state.receipts.clear();
   state.actor = "author1";
+  state.refuseClear = false;
   state.context = { ...state.ctx };
   document.body.append(root);
 });
@@ -361,4 +363,29 @@ it.each([false, true])("does not leave a confirmed check-in queued as a draft wh
     expect(state.store.size).toBe(0);
     expect(writes()).toHaveLength(1);
   } finally { release(); }
+});
+
+it("shows the confirmed check-in even if retiring its private check temporarily fails", async () => {
+  transport({ dropped: true, committed: true });
+  await mount();
+  await draft("Recorded before the response was lost");
+  await click("Post check-in");
+  await vi.waitFor(() => expect(root.textContent).toContain("Reply was lost"));
+  await draft("Private next check-in");
+  state.refuseClear = true;
+  await click("Check saved check-in");
+  await vi.waitFor(() => expect(root.textContent).toContain("Portal confirmed the original check-in"));
+  expect(root.querySelector("article")?.textContent).toContain("Recorded before the response was lost");
+  expect(field().value).toBe("Private next check-in");
+  expect(state.store.size).toBe(1);
+  expect(button("Check saved check-in")).toBeDefined();
+  expect(button("Retry reviewed check-in")).toBeUndefined();
+  expect(button("Post check-in")?.disabled).toBe(true);
+
+  state.refuseClear = false;
+  await click("Check saved check-in");
+  await vi.waitFor(() => expect(state.store.size).toBe(0));
+  expect(root.querySelectorAll("article")).toHaveLength(1);
+  expect(writes()).toHaveLength(1);
+  expect(field().value).toBe("Private next check-in");
 });
