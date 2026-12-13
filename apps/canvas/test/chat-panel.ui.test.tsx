@@ -442,3 +442,50 @@ it("does not save unfinished Canvas chat text while the keyboard is composing", 
     expect.objectContaining({ text: "完成した文字", picked: [] }), "fixture-workspace");
   expect(send).not.toHaveBeenCalled();
 });
+
+it.each(["reordered", "removed with remaining suggestions", "removed with no suggestions"] as const)(
+  "keeps the explicitly highlighted Canvas Chat mention by address: %s", async change => {
+    const send = vi.fn(async () => undefined);
+    const chat: CanvasChat = {
+      identity: "fixture", status: "ready", error: null, conversation: null, canWrite: true,
+      items: [], failed: {}, refusals: [], dismissRefusal: async () => true, me: "user:usr_me",
+      names: {}, unread: 0, send, async readSendReceipt() { return undefined; }, markRead() {},
+    };
+    document.body.append(root);
+    const show = (names: CanvasChat["names"]) => act(() => render(<ChatPanel chat={{ ...chat, names }} peers={[]} onClose={() => {}} />, root));
+    await show({ "user:usr_rhea": "Rhea", "user:usr_rita": "Rita" });
+    const field = root.querySelector<HTMLTextAreaElement>('[aria-label="Message"]');
+    if (!field) throw new Error("Missing chat composer");
+    field.focus();
+    await act(() => {
+      field.value = "Review @R";
+      field.setSelectionRange(field.value.length, field.value.length);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const key = (key: string) => act(() => {
+      const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+      field.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(true);
+    });
+    const highlighted = () => root.querySelector('[role="option"][aria-selected="true"]')?.textContent;
+    await key("ArrowDown");
+    expect(highlighted()).toBe("Rita");
+    if (change === "reordered") {
+      await show({ "user:usr_rae": "Rae", "user:usr_rhea": "Rhea", "user:usr_rita": "Rita" });
+      expect(highlighted()).toBe("Rita");
+      await key("Enter");
+      expect(field.value).toBe("Review @Rita ");
+    } else {
+      await show(change === "removed with remaining suggestions" ? { "user:usr_rhea": "Rhea" } : {});
+      await key("Enter");
+      await key("Tab");
+      expect(field.value).toBe("Review @R");
+      expect(field.hasAttribute("aria-activedescendant")).toBe(false);
+      await show({ "user:usr_rhea": "Rhea" });
+      await key("ArrowDown");
+      await key("Tab");
+      expect(field.value).toBe("Review @Rhea ");
+    }
+    expect(send).not.toHaveBeenCalled();
+  }
+);
