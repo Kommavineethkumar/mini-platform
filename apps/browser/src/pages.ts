@@ -201,14 +201,37 @@ const iframeReplacementError = "The preview frame cannot confirm that the replac
 
 // ---------------------------------------------------------------- geometry
 
+function fastOffscreenResize(): boolean {
+  if (!container || syncing) return false;
+  const active = wantedPageId();
+  if (!active || sentVis.get(active) !== true) return false;
+  const cur = activeTab.value && pages.value[activeTab.value.id];
+  if (!cur || cur.wvId !== active || !isOff(cur)) return false;
+  const sendFast = (mini as { sendFrameBounds?: (id: string, w: number, h: number, scale?: number, viewInstance?: string) => boolean }).sendFrameBounds;
+  if (typeof sendFast !== "function") return false;
+  const box = container.getBoundingClientRect();
+  if (box.width < 2 || box.height < 2) return false;
+  const scale = dpr();
+  const b: Placed = { x: 0, y: 0, w: box.width, h: box.height };
+  const next = toSent(b, scale);
+  if (sameSent(sentBounds.get(active), next)) return true;
+  if (sendFast(active, next.w, next.h, scale, viewInstance())) {
+    sentBounds.set(active, next);
+    return true;
+  }
+  return false;
+}
+
 export function setContainer(el: HTMLElement | null) {
   ro?.disconnect();
   container = el;
   if (el && typeof ResizeObserver !== "undefined") {
-    ro = new ResizeObserver(() => scheduleBounds());
+    ro = new ResizeObserver(() => {
+      if (!fastOffscreenResize()) scheduleBounds();
+    });
     ro.observe(el);
   }
-  scheduleBounds();
+  if (!fastOffscreenResize()) scheduleBounds();
 }
 
 // The shell already places the iframe once per animation frame. Use its new rect immediately
@@ -217,6 +240,7 @@ export function setContainer(el: HTMLElement | null) {
 export function onShellRect() {
   if (boundsRaf) cancelAnimationFrame(boundsRaf);
   boundsRaf = 0;
+  if (fastOffscreenResize()) return;
   if (!standalone && !syncing && container && "cachedRect" in miniEnv && "fastSetBounds" in miniEnv && typeof miniEnv.cachedRect === "function" && typeof miniEnv.fastSetBounds === "function") {
     const active = wantedPageId();
     const cur = activeTab.value && pages.value[activeTab.value.id];

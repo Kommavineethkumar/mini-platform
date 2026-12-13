@@ -1377,11 +1377,11 @@ impl Chromium {
     }
 
     /// Zero-HTTP, zero-blackout live resize path invoked from the open frame WebSocket (`frame.bounds`).
-    /// Pipelines `Emulation.setDeviceMetricsOverride` via `cdp.post_raw` and updates `Page.startScreencast`
-    /// in-place without stopping the stream, bumping generation, or blocking on CDP replies.
-    pub fn set_bounds_fast(self: &Arc<Self>, id: &str, app: &str, instance: Option<&str>, size: (u32, u32), scale: Option<f64>) -> MiniResult<()> {
+    /// Pipelines `Emulation.setDeviceMetricsOverride` via `cdp.post_raw` with ZERO `Page.startScreencast`
+    /// calls so Chromium never tears down or recreates its Viz `FrameSinkVideoCapturer` during drag-resize.
+    pub(crate) fn set_bounds_fast(self: &Arc<Self>, id: &str, app: &str, instance: Option<&str>, size: (u32, u32), scale: Option<f64>) -> MiniResult<()> {
         use std::fmt::Write as _;
-        let (cdp, session, eff_scale, need_stream_update, spec) = {
+        let (cdp, session, eff_scale) = {
             let mut tabs = self.tabs.lock().unwrap();
             let Some(t) = tabs.get_mut(id) else {
                 return Err(MiniError::not_found("That page is not open."));
@@ -1397,33 +1397,20 @@ impl Chromium {
             t.width = size.0;
             t.height = size.1;
             t.scale = new_scale;
-            let spec = t.stream_spec();
-            let need_update = t.visible && !t.restarting && t.streaming != Some(spec);
-            if need_update {
-                t.streaming = Some(spec);
-                t.rested = false;
+            t.rested = false;
+            // Push resting-frame capture deadline forward so PNG screenshot never stalls active drag-resize.
+            if t.resting_deadline.is_some() {
+                t.resting_deadline = Some(Instant::now() + Duration::from_millis(500));
             }
-            (t.cdp.clone(), t.session.clone(), stream_scale(new_scale), need_update, spec)
+            (t.cdp.clone(), t.session.clone(), stream_scale(new_scale))
         };
         let mut m = String::with_capacity(96);
         let _ = write!(m, r#"{{"width":{},"height":{},"deviceScaleFactor":{},"mobile":false}}"#, size.0, size.1, eff_scale);
         cdp.post_raw("Emulation.setDeviceMetricsOverride", &m, Some(&session));
-        if need_stream_update {
-            let mut p = String::with_capacity(96);
-            let _ = write!(
-                p,
-                r#"{{"format":"jpeg","quality":{},"maxWidth":{},"maxHeight":{},"everyNthFrame":1}}"#,
-                spec.quality,
-                spec.width.max(1),
-                spec.height.max(1),
-            );
-            cdp.post_raw("Page.startScreencast", &p, Some(&session));
-        }
-        self.resting_frame(id);
         Ok(())
     }
 
-    /// Update an already-running screencast's parameters in-place (resize, scroll start/end) without
+    /// Update an already-running screencast's parameters in-place (HTTP resize, HTTP scroll) without
     /// `Page.stopScreencast`, without setting `restarting = true`, and without bumping `generation`.
     /// Falls back to full `start_screencast` if the page is not currently streaming.
     async fn update_screencast_smooth(self: &Arc<Self>, id: &str) -> MiniResult<()> {
@@ -1435,17 +1422,25 @@ impl Chromium {
             if t.streaming.is_none() {
                 return None;
             }
-            Some(Some((t.cdp.clone(), t.session.clone(), spec)))
+            Some(Some((t.cdp.clone(), t.session.clone(), spec, t.scroll.active(), t.scale)))
         });
         let Some(maybe) = prepared else {
             return self.start_screencast(id, false).await;
         };
-        let Some((cdp, session, spec)) = maybe else {
+        let Some((cdp, session, spec, scrolling, scale)) = maybe else {
             return Ok(());
         };
-        // In Chromium CDP, calling `Page.startScreencast` while a screencast is active updates
-        // maxWidth/maxHeight/quality in-place with zero frame blackout.
-        cdp.send("Page.startScreencast", spec.screencast_params(), Some(&session)).await?;
+        // Only send Page.startScreencast when quality or downscaling actually changed (e.g. scroll quality or macOS 1x).
+        // When not downscaling, Chrome automatically emits native resized frames on Emulation.setDeviceMetricsOverride!
+        let needs_cap = scrolling || (cfg!(target_os = "macos") && stream_scale(scale) < 2.0);
+        let params = if needs_cap {
+            spec.screencast_params()
+        } else {
+            json!({ "format": "jpeg", "quality": spec.quality, "everyNthFrame": 1 })
+        };
+        if scrolling || self.tabs.lock().unwrap().get(id).and_then(|t| t.streaming).is_none_or(|prev| prev.quality != spec.quality || needs_cap) {
+            cdp.send("Page.startScreencast", params, Some(&session)).await?;
+        }
         if let Some(tab) = self.tabs.lock().unwrap().get_mut(id) {
             tab.streaming = Some(spec);
             tab.rested = false;
@@ -1473,12 +1468,20 @@ impl Chromium {
         let Some((t, need_stop)) = prepared else { return Ok(()) };
         let b = self.browser_of(&t)?;
         let spec = t.stream_spec();
+        // When not downscaling (Linux/Windows or Retina macOS), omit maxWidth/maxHeight so Chromium
+        // emits native resized frames automatically on Emulation.setDeviceMetricsOverride with zero restarts!
+        let needs_cap = t.scroll.active() || (cfg!(target_os = "macos") && stream_scale(t.scale) < 2.0);
+        let sc_params = if needs_cap {
+            spec.screencast_params()
+        } else {
+            json!({ "format": "jpeg", "quality": spec.quality, "everyNthFrame": 1 })
+        };
         // Stop even after a failed/cancelled start, when host bookkeeping may no longer reflect Chrome's stream.
         let started = async {
             if need_stop {
                 b.cdp.send("Page.stopScreencast", json!({}), Some(&t.session)).await?;
             }
-            b.cdp.send("Page.startScreencast", spec.screencast_params(), Some(&t.session)).await
+            b.cdp.send("Page.startScreencast", sc_params, Some(&t.session)).await
         }.await;
         // Messages on the CDP socket are ordered: every frame of the old stream came before this reply.
         if let Some(tab) = self.tabs.lock().unwrap().get_mut(id) {
@@ -1707,8 +1710,9 @@ impl Chromium {
     }
 
     /// Zero-HTTP, fire-and-forget interactive input path invoked from the open frame WebSocket (`frame.input`).
-    /// Dispatches all events via `cdp.post` in strict FIFO order without waiting for CDP replies or HTTP overhead.
-    pub(crate) fn input_fast(self: &Arc<Self>, id: &str, app: &str, instance: Option<&str>, events: &[Value], scroll: Option<ScrollPhase>) -> MiniResult<usize> {
+    /// Dispatches all events via `cdp.post` in strict FIFO order without waiting for CDP replies, HTTP overhead,
+    /// or `Page.startScreencast` capturer teardowns on scroll start/end.
+    pub(crate) fn input_fast(self: &Arc<Self>, id: &str, app: &str, instance: Option<&str>, events: &[Value], _scroll: Option<ScrollPhase>) -> MiniResult<usize> {
         if events.len() > MAX_INPUT_EVENTS {
             return Err(MiniError::invalid(format!("At most {MAX_INPUT_EVENTS} input events at a time.")));
         }
@@ -1720,20 +1724,23 @@ impl Chromium {
         let acts = cmds.iter().any(|(m, p)| *m != "Input.dispatchMouseEvent" || p["type"] == "mouseReleased");
         let has_wheel = events.iter().any(|e| e["type"] == "wheel");
         let (cdp, session) = {
-            let tabs = self.tabs.lock().unwrap();
-            let Some(t) = tabs.get(id) else {
+            let mut tabs = self.tabs.lock().unwrap();
+            let Some(t) = tabs.get_mut(id) else {
                 return Err(MiniError::not_found("That page is not open."));
             };
             if t.app_id != app {
                 return Err(MiniError::forbidden("That page belongs to another app."));
             }
             t.check_instance(instance)?;
+            if has_wheel && t.resting_deadline.is_some() {
+                // Keep resting PNG capture from firing mid-scroll and withholding frames.
+                t.resting_deadline = Some(Instant::now() + Duration::from_millis(500));
+            }
             (t.cdp.clone(), t.session.clone())
         };
         for (method, params) in cmds {
             cdp.post(method, params, Some(&session));
         }
-        self.note_scroll(id, scroll, has_wheel);
         if let Some(e) = events.iter().rev().find(|e| e["type"] == "mouse" && e["action"] == "move") {
             let should_probe = {
                 let mut tabs = self.tabs.lock().unwrap();

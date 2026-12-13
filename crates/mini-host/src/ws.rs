@@ -288,15 +288,19 @@ async fn events_loop(s: S, caller: Caller, delivery: Option<crate::delivery::Del
             'events: loop {
                 if !live.is_live() { break; }
                 tokio::select! {
-                    _ = ping.tick() => {
-                        if !ws_send(&mut socket, Message::Ping(axum::body::Bytes::new())).await {
-                            break;
-                        }
-                    }
+                    biased;
                     frame = next_frame(&mut frames) => match frame {
-                        Ok(frame) => {
+                        Ok(mut frame) => {
                             if frame_app != Some(frame.app_id.as_str()) || !wants(&topics, FRAME_EVENT) {
                                 continue;
+                            }
+                            // If a newer frame for this app is already queued, send the newest directly to keep latency sub-ms.
+                            if let Some(rx_f) = frames.as_mut() {
+                                while let Ok(newer) = rx_f.try_recv() {
+                                    if frame_app == Some(newer.app_id.as_str()) {
+                                        frame = newer;
+                                    }
+                                }
                             }
                             // A token revoked or expired while this socket waited gets no picture.
                             if !live.is_live() || !ws_send(&mut socket, frame_message(&frame, binary)).await {
@@ -451,6 +455,11 @@ async fn events_loop(s: S, caller: Caller, delivery: Option<crate::delivery::Del
                         }
                         Some(Ok(_)) => {}
                     },
+                    _ = ping.tick() => {
+                        if !ws_send(&mut socket, Message::Ping(axum::body::Bytes::new())).await {
+                            break;
+                        }
+                    }
                 }
             }
         } => {},

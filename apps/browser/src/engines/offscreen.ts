@@ -168,7 +168,7 @@ export function openSurface(wvId: string, tabId: string, deps: SurfaceDeps = { a
       decode: (f) => s.canvas ? s.decode(f) : Promise.resolve(null),
       draw: (img, f) => { if (surfaces.get(wvId) === s) paint(s, img, f); else if (img) (img as ImageBitmap).close?.(); },
       ack: (seq, generation) => { if (surfaces.get(wvId) === s) return deps.ack(wvId, seq, generation); },
-      coalesceRaf: true,
+      coalesceRaf: false,
     }),
   };
   surfaces.set(wvId, s);
@@ -334,7 +334,7 @@ export function bindInput(s: Surface, canvas: HTMLElement, ta: HTMLTextAreaEleme
     pressed.clear();
   };
   const capture = (e: PointerEvent) => { if (interactive && e.pointerType !== "touch") { try { canvas.setPointerCapture(e.pointerId); } catch { /* window mouseup is the fallback */ } } };
-  const wheel = (e: WheelEvent) => { stopMomentum(); e.preventDefault(); send(wheelEvent(e, point(e))); };
+  const wheel = (e: WheelEvent) => { stopMomentum(); e.preventDefault(); send(wheelEvent(e, point(e)), true); };
   const menu = (e: Event) => e.preventDefault();
 
   const touchStart = (e: TouchLikeEvent) => {

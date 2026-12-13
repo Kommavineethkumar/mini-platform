@@ -1915,6 +1915,8 @@ async fn live_resize_and_fast_bounds_update_in_place_without_stopping_screencast
 
     let stops = sent_on(&f, start, &session, "Page.stopScreencast").await;
     assert!(stops.is_empty(), "resize must never call Page.stopScreencast: {stops:?}");
+    let starts = sent_on(&f, start, &session, "Page.startScreencast").await;
+    assert!(starts.is_empty(), "resize must never rebuild Chrome screencast capturer: {starts:?}");
     let metrics = sent_on(&f, start, &session, "Emulation.setDeviceMetricsOverride").await;
     assert_eq!(metrics.len(), 7, "every distinct resize step sent device metrics");
     f.lifecycle("close", &id, None).await.unwrap();
@@ -1937,19 +1939,14 @@ async fn fast_scroll_and_input_stream_smoothly_without_stop_screencast_or_blacko
     }
     f.cr.input_fast(&id, "app", Some("pane-1"), &[], Some(ScrollPhase::End)).unwrap();
 
-    // Wait for async sync_stream to settle back to full quality
-    for _ in 0..100 {
-        let t = f.cr.tab_of(&id, "app").unwrap();
-        assert!(!t.restarting, "scroll transition must never black out frames");
-        assert_eq!(t.generation, gen0, "scroll transition must keep stream generation");
-        if t.streaming.is_some_and(|s| s.quality == tab0.quality) {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
+    let t = f.cr.tab_of(&id, "app").unwrap();
+    assert!(!t.restarting, "scroll transition must never black out frames");
+    assert_eq!(t.generation, gen0, "scroll transition must keep stream generation");
 
     let stops = sent_on(&f, start, &session, "Page.stopScreencast").await;
     assert!(stops.is_empty(), "scroll transitions must never call Page.stopScreencast: {stops:?}");
+    let starts = sent_on(&f, start, &session, "Page.startScreencast").await;
+    assert!(starts.is_empty(), "fast scroll must never rebuild Chrome screencast capturer: {starts:?}");
     let wheels = sent_on(&f, start, &session, "Input.dispatchMouseEvent").await;
     assert_eq!(wheels.len(), 31, "all 31 wheel events dispatched via fast path");
     f.lifecycle("close", &id, None).await.unwrap();
