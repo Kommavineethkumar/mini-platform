@@ -145,6 +145,92 @@ beforeEach(() => {
 });
 afterEach(() => { render(null, host); vi.clearAllMocks(); });
 
+function sameTitleShares(): PortfolioData {
+  return { ...viewerData(), items: viewerData().items.filter(item => item.due !== null).map(item =>
+    ({ ...item, title: "Ship together", due: day(3) })) };
+}
+
+describe("portfolio timeline marker navigation", () => {
+  const markers = () => [...host.querySelectorAll<HTMLButtonElement>("button.pf-mark")];
+  const titles = () => [...host.querySelectorAll<HTMLButtonElement>("button.pf-open")];
+
+  it("focuses and reveals only the exact second project commitment on deliberate activation", async () => {
+    data = sameTitleShares();
+    await mount();
+    const [first, second] = titles();
+    const [one, two] = markers();
+    expect(first.textContent).toBe(second.textContent);
+    const firstScroll = vi.spyOn(first, "scrollIntoView");
+    const secondScroll = vi.spyOn(second, "scrollIntoView");
+    const reads = sdk.mini.portal.request.mock.calls.length;
+    two.focus();
+    await click(two);
+    expect(document.activeElement).toBe(second);
+    expect(secondScroll).toHaveBeenCalledExactlyOnceWith({ block: "nearest", inline: "nearest" });
+    expect(firstScroll).not.toHaveBeenCalled();
+    expect(one.getAttribute("aria-label")).toContain("API");
+    expect(two.getAttribute("aria-label")).toContain("Billing");
+    expect(second.getAttribute("aria-current")).toBe("true");
+    expect(first.getAttribute("aria-current")).toBe("false");
+    await key("ArrowUp", second);
+    expect(document.activeElement).toBe(first);
+    expect(sdk.mini.portal.request).toHaveBeenCalledTimes(reads);
+    expect(sdk.mini.ui.openView).not.toHaveBeenCalled();
+  });
+
+  it("does not focus a retained marker after switching portfolios before repaint", async () => {
+    data = sameTitleShares();
+    listing = [...listing, { id: "pf2", name: "Support", role: "viewer" }];
+    const regular = sdk.mini.portal.request.getMockImplementation()!;
+    sdk.mini.portal.request.mockImplementation((account, method, path, body) =>
+      path === "portfolios/pf2" ? Promise.resolve({ ...data, portfolio: { ...data.portfolio, id: "pf2", name: "Support" } }) :
+      regular(account, method, path, body));
+    await mount();
+    const picker = need(host.querySelector<HTMLSelectElement>('select[aria-label="Portfolio"]'), "portfolio picker");
+    const old = need(markers()[1], "previous portfolio marker");
+    const oldScroll = vi.spyOn(titles()[1], "scrollIntoView");
+    picker.focus();
+    await act(() => {
+      picker.value = "pf2";
+      picker.dispatchEvent(new Event("change", { bubbles: true }));
+      old.click();
+    });
+    await flush();
+    expect(picker.value).toBe("pf2");
+    expect(document.activeElement).toBe(picker);
+    expect(oldScroll).not.toHaveBeenCalled();
+    expect(host.querySelector("tr.sel")).toBeNull();
+    expect(sdk.mini.portal.request.mock.calls.filter(call => call[1] !== "GET")).toEqual([]);
+  });
+
+  it("keeps focus through passive removal and refuses duplicate share identity", async () => {
+    const initial = sameTitleShares();
+    data = initial;
+    await mount();
+    const first = need(titles()[0], "first commitment");
+    const old = need(markers()[1], "removed marker");
+    first.focus();
+    data = { ...initial, items: initial.items.slice(0, 1) };
+    await act(() => { window.dispatchEvent(new Event("focus")); });
+    await flush();
+    expect(markers()).toHaveLength(1);
+    await click(old);
+    expect(document.activeElement).toBe(first);
+    expect(host.querySelector("tr.sel")).toBeNull();
+
+    data = { ...initial, items: initial.items.map(item => ({ ...item, shareId: initial.items[0].shareId })) };
+    await act(() => { window.dispatchEvent(new Event("focus")); });
+    await flush();
+    const [safeControl, ambiguous] = markers();
+    safeControl.focus();
+    const reads = sdk.mini.portal.request.mock.calls.length;
+    await click(ambiguous);
+    expect(document.activeElement).toBe(safeControl);
+    expect(host.querySelector("tr.sel")).toBeNull();
+    expect(sdk.mini.portal.request).toHaveBeenCalledTimes(reads);
+  });
+});
+
 describe("portfolio lead view", () => {
   it("shows both projects on the timeline and, beside it, a table with changes, the risk's reason and who decides", async () => {
     await mount();

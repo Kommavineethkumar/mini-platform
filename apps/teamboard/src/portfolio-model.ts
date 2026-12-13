@@ -129,7 +129,7 @@ function waitsKind(data: PortfolioData, dependencyId: string): ItemKind {
   return data.dependencies.find((d) => d.id === dependencyId)?.dependentKind ?? "milestone";
 }
 
-export interface PortfolioMarker { key: string; title: string; offset: number; done: boolean; late: boolean; atRisk: boolean; changed: boolean; due: string }
+export interface PortfolioMarker { key: string; shareId: string; title: string; offset: number; done: boolean; late: boolean; atRisk: boolean; changed: boolean; due: string }
 export interface PortfolioLane { projectId: string; name: string; markers: PortfolioMarker[]; undated: PortfolioRow[] }
 export interface PortfolioTimeline { start: string; days: number; todayOffset: number; weeks: { date: string; offset: number; label: string }[]; lanes: PortfolioLane[] }
 
@@ -151,7 +151,7 @@ export function buildPortfolioTimeline(data: PortfolioData, rows: PortfolioRow[]
       projectId: p.id,
       name: p.name,
       markers: mine.filter((r) => isDay(r.item.due)).map((r) => ({
-        key: r.key, title: r.item.title, offset: offsetOf(r.item.due as string), done: r.item.done, late: r.status === "late",
+        key: r.key, shareId: r.item.shareId, title: r.item.title, offset: offsetOf(r.item.due as string), done: r.item.done, late: r.status === "late",
         atRisk: r.causes.length > 0 || r.exposed, changed: r.changes.length > 0, due: r.item.due as string,
       })),
       undated: mine.filter((r) => !isDay(r.item.due)),
