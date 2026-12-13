@@ -21409,8 +21409,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2481: Tie Canvas private draft status to the newest edit
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (d971628e9). Not deployed.
 
 **Prompt:** A delayed local save or refusal must not report completion for newer typing, even if the text was changed and then retyped identically. Bind status only to the latest live edit generation. Do not change persistence order, stored bytes, send, discard, space or shared room behavior.
+
+**Verification:** Forty-eight scoped Canvas tests and TypeScript passed. The latest same-text edit stays Saving until its own local write completes; an older refusal cannot unset the status. Queue, bytes, send and discard behavior were unchanged. No real traffic or native tests.
 
 **Acceptance:** In the existing local fake storage fixture, hold A, type B and retype A, settle the older writes while final A is still held, and verify status stays Saving. Settle the latest A, then verify exact bytes and a confirmed status. Cover an older rejection and scope retirement. Run Canvas type checking.
