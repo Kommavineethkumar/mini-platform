@@ -82,9 +82,9 @@ export function NoticeRow({ n, onChanged }: { n: AccessNotice; onChanged: () => 
 }
 
 /** This person's notices, reloaded when membership changes. A portal without them gives none. */
-export function useAccessNotices(): { list: AccessNotice[]; reload: () => void } {
-  const res = useResource(() => api.accessNotices().catch(() => [] as AccessNotice[]), [], false, ["members", "tree"]);
-  return { list: res.data ?? [], reload: () => void res.reload() };
+export function useAccessNotices() {
+  const res = useResource(api.accessNotices, [], false, ["members", "tree"]);
+  return { list: res.data ?? [], error: res.error, reload: () => void res.reload() };
 }
 
 /** Rows for the project list: each lost project or workspace as an `<li>`. */
@@ -94,13 +94,14 @@ export function NoticeItems({ list, onChanged }: { list: AccessNotice[]; onChang
 
 /** Projects and workspaces this person lost and cannot see now (Home). Nothing is shown when there are none. */
 export function AccessNotices() {
-  const { list, reload } = useAccessNotices();
-  if (!list.length) return null;
+  const { list, error, reload } = useAccessNotices();
+  if (!list.length && !error) return null;
   return (
     <Section title="Access you no longer have" sub="Open one to ask to be let back in, or dismiss it.">
-      <ul class="portal-list" aria-label="Access you no longer have">
+      {error && <Note icon="warn">Could not check access notices. <LinkButton onClick={reload}>Retry access notices</LinkButton></Note>}
+      {list.length > 0 && <ul class="portal-list" aria-label="Access you no longer have">
         <NoticeItems list={list} onChanged={reload} />
-      </ul>
+      </ul>}
     </Section>
   );
 }
