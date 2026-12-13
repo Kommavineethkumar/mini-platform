@@ -22040,3 +22040,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** For identical workspace names in Mine, show the existing distinct human-readable slugs in the labels and Open buttons. Do not fall back to internal IDs or invent unique labels for incomplete or colliding data. Exact workspace navigation and access rules stay unchanged.
 
 **Verification:** Both rendered list orders reproduced duplicate labels on baseline; 39 offline tests and scoped TypeScript passed. Exact selected workspace and existing synthetic directory read preserved. No real navigation, native test or deployment.
+
+## Prompt 2559: Keep keyboard focus in Notes task-title review
+
+**Status:** Verified on main (5c28a258d4278ba56171371aee8c2a60784e1a54). Not deployed.
+
+**Prompt:** When explicitly opening a focused task-title review, move focus to its existing unchecked-item chooser. On focused Close, return to the same exact note’s trigger. Don’t move outside focus on pointer use or remote changes. Leave copy and Board behavior unchanged.
+
+**Verification:** One focused baseline regression failed; 56 two-member synthetic collaboration tests and Notes TypeScript passed. No real clipboard, request, Board write, native test or deployment.
