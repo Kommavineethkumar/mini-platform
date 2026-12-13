@@ -18,16 +18,30 @@ export function lastAnswerUsed(conv: { lastRunId?: string } | undefined, runs: R
 
 function Line({ c, s, it, used, waiting }: { c: Controller; s: UiState; it: MemoryItem; used: boolean; waiting?: string }) {
   const [edit, setEdit] = useState<string | undefined>();
+  const draft = useRef<string>();
+  const changeEdit = (value?: string) => { draft.current = value; setEdit(value); };
   const [saving, setSaving] = useState(false);
   const busy = useRef(false);
+  const [composing, paintComposition] = useState(false);
+  const composingNow = useRef(false);
+  const setComposition = (active: boolean) => { composingNow.current = active; paintComposition(active); };
+  const takeInput = (value: string) => {
+    if (draft.current !== undefined && !busy.current) changeEdit(value);
+  };
+  const cancel = () => {
+    if (busy.current) return;
+    setComposition(false);
+    changeEdit(undefined);
+  };
   const chat = it.source.chatId ? s.convs.find((x) => x.id === it.source.chatId)?.title : undefined;
   const by = saidBy(it);
   const save = async () => {
-    if (edit === undefined || busy.current) return;
+    const value = draft.current;
+    if (value === undefined || busy.current || composingNow.current) return;
     busy.current = true;
     setSaving(true);
     try {
-      if (await c.editMemory(it.id, edit)) setEdit(undefined);
+      if (await c.editMemory(it.id, value)) changeEdit(undefined);
     } finally {
       busy.current = false;
       setSaving(false);
@@ -41,8 +55,10 @@ function Line({ c, s, it, used, waiting }: { c: Controller; s: UiState; it: Memo
         {edit === undefined ? (
           struck ? <s class="nb-text">{it.text}</s> : <div class="nb-text">{it.text}</div>
         ) : (
-          <Field value={edit} onInput={setEdit} disabled={saving} autoFocus onEnter={() => void save()}
-            trailing={<><Button size="sm" kind="primary" onClick={() => void save()} disabled={saving}>{saving ? "Saving…" : "Save"}</Button><Button size="sm" onClick={() => setEdit(undefined)} disabled={saving}>Cancel</Button></>} />
+          <Field value={edit} ariaLabel="Notebook wording" onInput={takeInput} disabled={saving} autoFocus onEnter={() => void save()}
+            onCompositionStart={() => setComposition(true)}
+            onCompositionEnd={(value) => { setComposition(false); takeInput(value); }}
+            trailing={<><Button size="sm" kind="primary" onClick={() => void save()} disabled={saving || composing}>{saving ? "Saving…" : "Save"}</Button><Button size="sm" onClick={cancel} disabled={saving}>Cancel</Button></>} />
         )}
         <div class="nb-from">
           <span class={`nb-said ${by === "inferred" ? "inferred" : "you"}`}>{by === "inferred" ? "Inferred" : "Your words"}</span>
@@ -69,7 +85,7 @@ function Line({ c, s, it, used, waiting }: { c: Controller; s: UiState; it: Memo
           </>
         ) : (
           <>
-            {!it.digest && <IconButton icon="edit" size={13} label={`Edit: ${it.text}`} onClick={() => { if (!busy.current) setEdit(it.text); }} />}
+            {!it.digest && <IconButton icon="edit" size={13} label={`Edit: ${it.text}`} onClick={() => { if (!busy.current && draft.current === undefined) changeEdit(it.text); }} />}
             <IconButton icon="minus" size={13} label={`Strike out: ${it.text}`} onClick={() => void c.strikeMemory(it.id, true)} />
             <IconButton icon="trash" size={13} label={`Forget: ${it.text}`} onClick={() => void c.forgetMemory(it.id)} />
           </>
