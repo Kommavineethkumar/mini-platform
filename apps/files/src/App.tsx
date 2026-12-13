@@ -679,7 +679,10 @@ export function App() {
       && previewRequest.current === expectedView && checkpointListRequest.current === expectedList && !activeRestoreTarget.current;
     const closeSpentConfirmation = () => { if (mounted.current && !activeRestoreTarget.current) setRestoreTarget(null); };
     try {
-      await api.restore(target.id, review);
+      const result = await api.restore(target.id, review);
+      if (result?.restored !== true || result.path !== target.path || result.checkpointId !== target.id) {
+        throw new Error("Files could not confirm this restore. Check the file on disk before trying again.");
+      }
       closeSpentConfirmation();
       if (!current(view, list)) return;
       // The confirmation discarded the old draft, not edits started while the worker was restoring the file.
