@@ -30,10 +30,14 @@ html.mini-windows .pop-bar, html.mini-linux .pop-bar { -webkit-app-region: no-dr
 .pop.rt.with-sb .pop-bar, .pop.rt.with-sb .rt-main { margin-left: var(--sbw); }
 .pop.rt.with-sb .pop-bar { min-height: max(var(--band-h, 48px), calc(var(--hit, 28px) + 8px)); padding-left: var(--sp-15); border-bottom: 0; }
 .pop.rt.with-sb .rt-main { border-radius: var(--stage-r, 16px) var(--r-xl) var(--r-xl) var(--pane-r, 14px); }
-.pop.rt.with-sb:not(.sb-live) .pop-bar, .pop.rt.with-sb:not(.sb-live) .rt-main { transition: margin-left var(--dur-layout, 220ms) var(--e-glide, var(--ease)); }
-.pop.rt.with-sb > .sidebar { animation: rt-sb-in var(--dur-layout, 220ms) var(--e-glide, var(--ease)); }
+.pop.rt:not(.sb-live) .pop-bar, .pop.rt:not(.sb-live) .rt-main { transition: margin-left var(--sb-motion); }
+.pop.rt.with-sb > .sidebar { animation: rt-sb-in var(--sb-motion); }
 @keyframes rt-sb-in { from { opacity: 0; transform: translateX(-14px); } }
 /* The traffic lights sit over the sidebar then, so the bar needs no room for them. */
 html.mini-macos .pop.rt.with-sb .pop-bar { padding-left: var(--sp-15); }
 :root[data-motion="reduced"] .pop.rt.with-sb > .sidebar { animation: none; }
-:root[data-motion="reduced"] .pop.rt.with-sb .pop-bar, :root[data-motion="reduced"] .pop.rt.with-sb .rt-main { transition: none; }
+:root[data-motion="reduced"] .pop.rt .pop-bar, :root[data-motion="reduced"] .pop.rt .rt-main { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .pop.rt > .sidebar { animation: none; }
+  :root:not([data-motion="full"]) .pop.rt .pop-bar, :root:not([data-motion="full"]) .pop.rt .rt-main { transition: none; }
+}

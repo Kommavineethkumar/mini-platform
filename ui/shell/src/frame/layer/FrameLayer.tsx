@@ -428,7 +428,8 @@ function startLayer(layerEl: HTMLDivElement): () => void {
     if ("propertyName" in e && typeof (e as TransitionEvent).propertyName === "string" && !LAYOUT_PROPS.has((e as TransitionEvent).propertyName)) return;
     const t = e.target;
     if (!(t instanceof Element) || t.closest(".fl-host")) return;
-    if (t.closest(".fl-slot") || t.querySelector(".fl-slot")) requestPlace(200);
+    // Follow the sidebar through its full glide, including the last few small steps.
+    if (t.closest(".fl-slot") || t.querySelector(".fl-slot")) requestPlace(t.matches(".main, .rt-main") ? 350 : 200);
   };
   const onResize = () => { radiusGen++; requestPlace(160); };
   const onScroll = (e: Event) => {

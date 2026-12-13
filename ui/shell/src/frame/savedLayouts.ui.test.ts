@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { Frame } from "./Frame";
-import { apps, contexts, islandOpen, layout, sidebarCollapsed, winW } from "../state/store";
+import { apps, contexts, islandOpen, layout, hideSidebarOnCollapse, sidebarCollapsed, winW } from "../state/store";
 import { columns, dockOf, emptyLayout, type ShellLayout, type ViewItem } from "../state/layout";
 import { SAVED_LAYOUTS_KEY, pinnedLayouts, saveCurrentLayout, savedLayouts } from "../state/savedLayouts";
 import { paletteCommands, runCommand } from "./commands";
@@ -38,7 +38,7 @@ beforeEach(() => {
   savedLayouts.value = [];
   apps.value = [app(term.appId, "Terminal"), app(notes.appId, "Notes")];
   contexts.value = { local: [{ id: "local:home", name: "Home" }], accounts: [], active: { workspace: "local:home" } } as never;
-  winW.value = 1400; sidebarCollapsed.value = false;
+  hideSidebarOnCollapse.value = true; winW.value = 1400; sidebarCollapsed.value = false;
   root = document.createElement("div"); document.body.appendChild(root);
   act(() => render(h(Frame, {}), root));
 });
@@ -174,7 +174,7 @@ describe("layouts pinned to the sidebar", () => {
 
   it("keeps them one click away in the rail", () => {
     show({ mode: 1, items: [term] });
-    act(() => { saveCurrentLayout({ name: "Solo", pinned: true, includeApps: false }); winW.value = 1050; });
+    act(() => { saveCurrentLayout({ name: "Solo", pinned: true, includeApps: false }); hideSidebarOnCollapse.value = false; winW.value = 1050; });
     const btn = $<HTMLButtonElement>('.sidebar.rail .sb-lays-rail [aria-label="Layout: Solo"]');
     expect(btn.title).toBe("Solo · Layout · Full");
     expect(btn.getAttribute("aria-current")).toBe("true");

@@ -18,7 +18,7 @@ import { sidePanelOf } from "../state/layout";
 import { sidePanelRoom } from "../state/agentPanel";
 import {
   activeLabel, badges, closeRuntimeWindow, contexts, isRuntimeWindow, dragging, focusView, focused, island, islands, layout, openCore,
-  paletteOpen, phoneMode, SIDEBAR_WIDTH_DEFAULT, sidebarCollapsed, sidebarHidden, sidebarMode, sidebarResizing, sidebarSheet, sidebarTint, sidebarWidth, slotsOf, toggleAgentPanel as toAgent, winH,
+  paletteOpen, phoneMode, SIDEBAR_WIDTH_DEFAULT, setSidebarCollapsed, sidebarHidden, sidebarMode, sidebarResizing, sidebarSheet, sidebarTint, sidebarWidth, slotsOf, toggleAgentPanel as toAgent, winH,
 } from "../state/store";
 import { appSlots, categoryIcon, launcher, launcherApps, launcherOpen, openLauncher, wireLauncher } from "../state/launcher";
 import { sidebarApps } from "../state/launcherModel";
@@ -97,7 +97,7 @@ function LayoutMenu({ x, y, onClose }: { x: number; y: number; onClose: () => vo
       {labs.map((l) => <MenuItem key={l.id} icon={ICON[l.id]} check={cur === l.id} sub={l.hint} onClick={pick(l.id)}>{l.label}</MenuItem>)}
       <MenuSep />
       <MenuItem icon="layers" onClick={() => { onClose(); openCore("widgets"); }}>Add a widget…</MenuItem>
-      {!strip && !filled && <MenuItem icon="sidebar" onClick={() => { onClose(); sidebarCollapsed.value = true; }}>Collapse to a rail</MenuItem>}
+      {!strip && !filled && <MenuItem icon="sidebar" onClick={() => { onClose(); setSidebarCollapsed(true); }}>Collapse sidebar</MenuItem>}
       <MenuSep />
       <div class="sb-mh">Window</div>
       <MenuItem icon="sidebar" check={strip} sub={strip ? "Choose again to open the workspace" : "Opening an app attaches the workspace"} onClick={() => { onClose(); if (strip) attachStage(); else enterStrip(); }}>Sidebar only (Launcher strip)</MenuItem>
@@ -524,7 +524,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
           onCancel={() => batch(() => { sidebarWidth.value = resizeFrom.current; sidebarResizing.value = false; })}
           onSet={(w) => { sidebarWidth.value = w; }}
           onReset={() => { sidebarWidth.value = SIDEBAR_WIDTH_DEFAULT; }}
-          onCollapse={() => { sidebarDetent.value = null; sidebarCollapsed.value = true; }} />
+          onCollapse={() => { sidebarDetent.value = null; setSidebarCollapsed(true); }} />
       )}
 
       {/* Sidebar announcements (`sbAnnounce`) are the shell's polite region, mounted once in FrameOverlays: a second

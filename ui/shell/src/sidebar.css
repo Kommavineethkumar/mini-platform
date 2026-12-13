@@ -276,8 +276,8 @@
 /* During a drag the edge tracks the pointer (.sb-live); keyboard steps, detent steps and the reset glide. */
 .shell.sb-live .sidebar, .shell.sb-live .topband, .shell.sb-live .main { transition: none; }
 .shell.sb-live .sidebar { box-shadow: var(--canvas-recess, inset -1px 0 0 var(--sb-sep)); }
-.shell:not(.sb-live) .sidebar:not(.sheet) { transition: width var(--dur-layout) var(--e-glide, var(--ease)), left var(--dur-layout) var(--e-glide, var(--ease)); }
-.shell:not(.sb-live) .topband, .shell:not(.sb-live) .main { transition: left var(--dur-layout) var(--e-glide, var(--ease)); }
+.shell:not(.sb-live) .sidebar:not(.sheet) { transition: width var(--sb-motion), left var(--sb-motion); }
+.shell:not(.sb-live) .topband, .shell:not(.sb-live) .main { transition: left var(--sb-motion); }
 :root[data-motion="reduced"] .shell .sidebar, :root[data-motion="reduced"] .shell .topband, :root[data-motion="reduced"] .shell .main { transition: none; }
 :root[data-motion="reduced"] .sb-grip::before, :root[data-motion="reduced"] .sb-grip::after { transition: none; transform: none; }
 @media (prefers-reduced-motion: reduce) {

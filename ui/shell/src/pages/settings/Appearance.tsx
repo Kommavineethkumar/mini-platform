@@ -7,7 +7,7 @@ import { switchTheme } from "../../state/themeWipeShell";
 import { reduceTransparency } from "../../state/glass";
 import { chooseIsland } from "../../state/islandChoice";
 import { presenter } from "../../state/islandWire";
-import { sidebarCollapsed, sidebarHidden, sidebarHoverReveal, sidebarTint, setSidebarTint, sidebarTransparency, setSidebarTransparency, topbarRelayChip, topbarSearchEntry, topbarVoiceButton } from "../../state/store";
+import { hideSidebarOnCollapse, setSidebarCollapsed, sidebarCollapsed, sidebarHidden, sidebarHoverReveal, sidebarTint, setSidebarTint, sidebarTransparency, setSidebarTransparency, topbarRelayChip, topbarSearchEntry, topbarVoiceButton } from "../../state/store";
 import { detachedSidebarScope, resetRowShow, rowShow, setDetachedSidebarScope, setRowShow, setSidebarLayout, sidebarLayout, type DetachedSidebarScope } from "../../state/sidebar";
 import { DEFAULT_ROW_SHOW, ROW_PROPS, sameRowShow } from "../../state/rowFacts";
 import { LAYOUTS, type SidebarLayout } from "../../state/sidebarModel";
@@ -140,8 +140,13 @@ export function Appearance(props: PageProps) {
       <SettingGroup title="Sidebar" sub={sidebarNote}>
         {can("layout") && <Setting id="sidebar-layout" title="Sidebar layout" sub="How the sidebar lists your apps, tabs and day." help="Thread puts your stacks on today's timeline, with Day, Stacks and Tabs one tap apart, and follows the open app and your split panes; Browser lists favourites, tabs and your apps' sections; Day puts today on a timeline; Stacks keeps one pile on screen. Each window remembers its own."
           control={<Segmented<SidebarLayout> label="Sidebar layout" value={sidebarLayout.value} onChange={(v) => setSidebarLayout(v, "default")} items={LAYOUTS.map((l) => ({ value: l.id, label: l.label }))} />} />}
-        {can("collapse") && <Setting id="sidebar" title="Sidebar" sub="Collapse it to a rail for more room."
-          control={<Segmented<"full" | "rail"> label="Sidebar" value={collapsed || sidebarHidden.value ? "rail" : "full"} onChange={(v) => { sidebarHidden.value = false; sidebarCollapsed.value = v === "rail"; }} items={[{ value: "full", label: "Expanded" }, { value: "rail", label: "Collapsed" }]} />} />}
+        {can("collapse") && <Setting id="sidebar" title="Sidebar" sub="Collapse the sidebar for more room."
+          control={<Segmented<"full" | "rail"> label="Sidebar" value={collapsed || sidebarHidden.value ? "rail" : "full"} onChange={(v) => setSidebarCollapsed(v === "rail")} items={[{ value: "full", label: "Expanded" }, { value: "rail", label: "Collapsed" }]} />} />}
+        {can("collapse") && <Setting id="sidebar-collapse" title="When collapsed" sub="Keep a strip of icons or hide the sidebar completely."
+          control={<Segmented<"rail" | "hidden"> label="When collapsed" value={hideSidebarOnCollapse.value ? "hidden" : "rail"} onChange={(v) => {
+            hideSidebarOnCollapse.value = v === "hidden";
+            if (sidebarCollapsed.value || sidebarHidden.value) setSidebarCollapsed(true);
+          }} items={[{ value: "rail", label: "Show icons" }, { value: "hidden", label: "Hide completely" }]} />} />}
         {/* Windows only, and always there on Windows: it used to show only with the "Accessibility that previews" lab off. */}
         {windows && <Setting id="window-backdrop" title="Window backdrop" sub={backdropNote(backdropState.value, backdropPref.value) ?? "What shows behind the sidebar. Takes effect the next time Mini starts."} help="Mica needs Windows 11; Acrylic lags while the window is moved or resized."
           control={<Segmented<WindowBackdrop> label="Window backdrop" value={backdropPref.value} onChange={setWindowBackdrop} items={[{ value: "none", label: "None" }, { value: "mica", label: "Mica" }, { value: "acrylic", label: "Acrylic" }]} />} />}

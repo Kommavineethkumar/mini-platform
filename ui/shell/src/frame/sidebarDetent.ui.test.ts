@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { Frame } from "./Frame";
-import { sidebarCollapsed, sidebarHidden, sidebarHoverReveal, sidebarResizing, sidebarSheet, sidebarWidth, winW } from "../state/store";
+import { hideSidebarOnCollapse, sidebarCollapsed, sidebarHidden, sidebarHoverReveal, sidebarResizing, sidebarSheet, sidebarWidth, winW } from "../state/store";
 import { sidebarDetent } from "../state/sidebarDetents";
 import { politeText, resetAnnouncements } from "../state/announce";
 
@@ -66,7 +66,8 @@ it("says its value and steps with the keyboard", () => {
   act(() => key(g, "Enter")); expect(sidebarWidth.value).toBe(274);
 });
 
-it("Shift+ArrowLeft from the compact detent collapses to the rail", () => {
+it("Shift+ArrowLeft from the compact detent collapses to the rail when enabled", () => {
+  hideSidebarOnCollapse.value = false;
   act(() => { sidebarWidth.value = 274; });
   act(() => key(grip(), "ArrowLeft", true));
   expect(sidebarWidth.value).toBe(212); expect(sidebarCollapsed.value).toBe(false);

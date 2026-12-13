@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { apps, layout, sidebarCollapsed, sidebarMode, winW } from "./store";
+import { apps, hideSidebarOnCollapse, layout, sidebarCollapsed, sidebarMode, winW } from "./store";
 import { isLayoutMode, layoutMode, parseLayoutMode, surfaceAppFor } from "./layoutModeModel";
 import { focusSurface, setLayoutMode } from "./layoutMode";
 
@@ -35,6 +35,16 @@ describe("layout.mode model", () => {
 });
 
 describe("layout.mode in the shell", () => {
+  it("uses the collapse preference at narrow widths without changing the wide layout", () => {
+    winW.value = 1000;
+    expect(sidebarMode.value).toBe("hidden");
+    hideSidebarOnCollapse.value = false;
+    try {
+      expect(sidebarMode.value).toBe("rail");
+      winW.value = 1400;
+      expect(sidebarMode.value).toBe("full");
+    } finally { hideSidebarOnCollapse.value = true; }
+  });
   it("tucks the sidebar away in a focused mode and brings it back for the shell", () => {
     expect(sidebarMode.value).toBe("full");
     layoutMode.value = "browser";

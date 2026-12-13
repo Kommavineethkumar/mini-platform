@@ -20,7 +20,7 @@ import {
 } from "../state/appearance";
 import { activeLook, allLooks, applyLookById, chooseMotion, resetAppearance, saveCurrentLook, textSizePref } from "../state/looks";
 import {
-  isRuntimeWindow, layout, maxPanes, motionPref, openCore, paletteOpen, replaceLayout, resolvedTheme, setSidebarTint, setSidebarTransparency, sidebarCollapsed, sidebarHidden, sidebarTint,
+  isRuntimeWindow, layout, maxPanes, motionPref, openCore, paletteOpen, replaceLayout, resolvedTheme, setSidebarTint, setSidebarTransparency, setSidebarCollapsed, sidebarCollapsed, sidebarHidden, sidebarTint,
   sidebarTransparency, themePref, type ThemePref,
 } from "../state/store";
 import { frameOptionNote, frameSupports, type SidebarOption } from "./frames/capabilities";
@@ -302,7 +302,7 @@ export function QuickStylePanel() {
           <Section title="Sidebar" id="sidebar">
             {sidebarNote && <p class="qs-note">{sidebarNote}</p>}
             {can("layout") && <Row label="Layout"><Segmented<SidebarLayout> label="Sidebar layout" value={sidebarLayout.value} onChange={(v) => setSidebarLayout(v, "default")} items={sbItems} /></Row>}
-            {can("collapse") && <Row label="Width"><Segmented<"full" | "rail"> label="Sidebar" value={collapsed ? "rail" : "full"} onChange={(v) => { sidebarHidden.value = false; sidebarCollapsed.value = v === "rail"; }} items={[{ value: "full", label: "Expanded" }, { value: "rail", label: "Collapsed" }]} /></Row>}
+            {can("collapse") && <Row label="Width"><Segmented<"full" | "rail"> label="Sidebar" value={collapsed ? "rail" : "full"} onChange={(v) => setSidebarCollapsed(v === "rail")} items={[{ value: "full", label: "Expanded" }, { value: "rail", label: "Collapsed" }]} /></Row>}
             {can("colour") && <Row label="Tint">
               <RadioRow<SidebarTint> class="qs-swatches tint" label="Sidebar colour" value={sidebarTint.value} items={TINTS} onChange={setSidebarTint}
                 render={(it) => <span class={`qs-sw${it.value === "clear" ? " clear" : ""}`} aria-hidden="true" style={it.value === "clear" ? undefined : { background: TINTS.find((t) => t.value === it.value)!.color }} />} />

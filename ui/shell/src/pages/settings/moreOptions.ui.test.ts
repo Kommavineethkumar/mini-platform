@@ -8,7 +8,7 @@ import { act } from "preact/test-utils";
 import { api, bootstrap } from "../../api/client";
 import { apps } from "../../state/store";
 import { labA11yPreview } from "../../state/labs";
-import { sidebarTint } from "../../state/store";
+import { hideSidebarOnCollapse, setSidebarCollapsed, sidebarCollapsed, sidebarHidden, sidebarTint } from "../../state/store";
 import { Appearance } from "./Appearance";
 import { General } from "./General";
 import { MoreOptions, Setting, focusSetting } from "./SettingsUi";
@@ -115,6 +115,33 @@ describe("Settings › Appearance › Look", () => {
     for (const id of ["auto-look", "auto-rules", "app-looks"]) expect(look.querySelector(`[data-setting="${id}"]`), id).not.toBeNull();
     expect(disc("theme-pack-more").querySelector('[data-testid="your-packs"]')).not.toBeNull();
     for (const id of ["look", "theme", "font", "accent", "density", "theme-pack", "sidebar-layout"]) expect(must(root.querySelector(`[data-setting="${id}"]`), id).closest("details"), id).toBeNull();
+  });
+
+  it("switches a collapsed sidebar between icons and hidden and remembers the choice when expanded", async () => {
+    await mount();
+    const pick = (id: string, label: string) => {
+      const buttons = root.querySelectorAll<HTMLButtonElement>(`[data-setting="${id}"] button`);
+      act(() => must([...buttons].find(b => b.textContent === label), label).click());
+    };
+    try {
+      pick("sidebar", "Collapsed");
+      expect(sidebarHidden.value).toBe(true);
+      expect(sidebarCollapsed.value).toBe(false);
+      pick("sidebar-collapse", "Show icons");
+      expect(sidebarHidden.value).toBe(false);
+      expect(sidebarCollapsed.value).toBe(true);
+      pick("sidebar", "Expanded");
+      expect(sidebarCollapsed.value).toBe(false);
+      expect(localStorage.getItem("mini.hideSidebarOnCollapse")).toBe("false");
+      pick("sidebar", "Collapsed");
+      expect(sidebarCollapsed.value).toBe(true);
+      pick("sidebar-collapse", "Hide completely");
+      expect(sidebarHidden.value).toBe(true);
+      expect(sidebarCollapsed.value).toBe(false);
+    } finally {
+      hideSidebarOnCollapse.value = true;
+      setSidebarCollapsed(false);
+    }
   });
 
   it("opens the sidebar extras by itself once one of them is not the default", async () => {

@@ -97,6 +97,25 @@ describe("native webview placement", () => {
     await vi.waitFor(() => expect(wv.show).toHaveBeenCalledWith("moving"));
   });
 
+  it("places a moving page on each shell rect without waiting another frame or hiding it", async () => {
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(wv.show).toHaveBeenCalledWith("wv1"));
+    const el = document.createElement("div");
+    wv.hide.mockClear(); wv.show.mockClear();
+    const raf = vi.spyOn(window, "requestAnimationFrame").mockReturnValue(42);
+    try {
+      P.setContainer(el);
+      for (const width of [820, 850, 880, 850, 820]) {
+        el.getBoundingClientRect = () => new DOMRect(10, 40, width, 600);
+        P.onShellRect();
+        await flush();
+        expect(wv.setBounds).toHaveBeenLastCalledWith("wv1", { x: 110, y: 90, w: width, h: 600 });
+      }
+      expect(wv.hide).not.toHaveBeenCalled();
+      expect(wv.show).not.toHaveBeenCalled();
+    } finally { raf.mockRestore(); }
+  });
+
   it("hides a collapsed split until it has a usable page box again", async () => {
     await open("a", "https://a.example/");
     await vi.waitFor(() => expect(wv.show).toHaveBeenCalledWith("wv1"));

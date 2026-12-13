@@ -140,7 +140,7 @@ button { -webkit-tap-highlight-color: transparent; }
     var(--ground); }
 .shell.nosb::before { left: calc(var(--safe-left) + var(--card-gap)); }
 /* The plate glides with the band and the stage (sidebar.css animates their `left` the same way); a drag (.sb-live) tracks the pointer. */
-.shell::before { transition: left var(--dur-layout) var(--e-glide, var(--ease)); }
+.shell::before { transition: left var(--sb-motion); }
 .shell.sb-live::before { transition: none; }
 :root[data-motion="reduced"] .shell::before { transition: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .shell::before { transition: none; } }
@@ -536,7 +536,7 @@ body { overscroll-behavior: none; }
    still alive), where a transparent .main would leave the frames showing. Nothing is unmounted or re-parented. */
 .shell[data-stage="launcher-strip"] .topband { opacity: 0; pointer-events: none; transform: translateX(-12px); }
 .shell[data-stage="launcher-strip"] .main, .shell[data-stage="launcher-strip"] .sb-edge { display: none; }
-.shell[data-stage="full-shell"]:not(.sb-live) .topband { transition: left var(--dur-layout) var(--e-glide, var(--ease)), opacity var(--dur-layout) var(--ease), transform var(--dur-layout) var(--e-glide, var(--ease)); }
+.shell[data-stage="full-shell"]:not(.sb-live) .topband { transition: left var(--sb-motion), opacity var(--dur-layout) var(--ease), transform var(--dur-layout) var(--e-glide, var(--ease)); }
 
 /* full-skin, one view: no band, no gutter, no pane header; the marked pane is the window. */
 .shell[data-stage="full-skin"][data-skin="view"] .topband { transform: translateY(-100%); opacity: 0; pointer-events: none; }

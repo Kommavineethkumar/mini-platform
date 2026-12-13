@@ -122,7 +122,7 @@ export function Grip({ width, onStart, onPreview, onCommit, onCancel, onSet, onR
       e.preventDefault();
       const d = stepDetent(width, dir);
       if (!d) { set(dir < 0 ? SIDEBAR_MIN : SIDEBAR_MAX); return; }
-      if (d.id === "rail") { hold(null, false); announce("Sidebar collapsed to a rail."); onCollapse(); return; }
+      if (d.id === "rail") { hold(null, false); announce("Sidebar collapsed."); onCollapse(); return; }
       set(d.width);
     } else if (dir) { e.preventDefault(); set(width + dir * SIDEBAR_STEP); }
     else if (e.key === "Home") { e.preventDefault(); set(SIDEBAR_MIN); }
