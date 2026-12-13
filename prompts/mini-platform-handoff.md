@@ -21259,8 +21259,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2466: Read the latest published summary when a Portal provider explicitly checks
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (dbf4d1d68). Not deployed.
 
 **Prompt:** Use the current authenticated read of the exact work order and delivery revision when checking for a published summary. Do not reuse a cached empty response after the other team publishes. Keep the existing identity, version, outcome and refusal validation, with no review metadata, extra writes or permission changes.
+
+**Verification:** Three targeted Portal tests and TypeScript passed. Explicit checking reads the exact current revision rather than a cached empty response. Refusal and a mismatched revision do not display an earlier summary. Twenty-four unrelated cases filtered; no live service, authority change or write.
 
 **Acceptance:** Render an exact fake delivery revision with no summary. Simulate the teammate publishing, press Check before the old cache expires, and verify the minimal confirmed outcome appears. Cover wrong revision or access refusal. Assert exact GETs and no writes, then run Portal type checking.
