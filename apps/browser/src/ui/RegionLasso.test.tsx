@@ -80,6 +80,30 @@ describe("Lasso a region layer (BRW-22)", () => {
     expect(root.querySelector("[role=dialog] [role=status]")?.textContent).toBe("This area has no text to keep. Notes keeps text.");
   });
 
+  it("only cancels for a fresh, unhandled Escape outside of composition", async () => {
+    regionLasso.value = { phase: "picking", tabId: "t1", url: "https://h.example/", bounds, page };
+    await show();
+    const layer = root.querySelector<HTMLElement>(".region-layer");
+    if (!layer) throw new Error("Missing lasso");
+    const send = async (init: KeyboardEventInit = {}, handled = false, legacyComposition = false) => {
+      const event = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, ...init });
+      if (handled) event.preventDefault();
+      if (legacyComposition) Object.defineProperty(event, "keyCode", { value: 229 });
+      await act(() => { layer.dispatchEvent(event); });
+      return event;
+    };
+    expect((await send({ isComposing: true })).defaultPrevented).toBe(false);
+    expect((await send({}, false, true)).defaultPrevented).toBe(false);
+    expect((await send({ repeat: true })).defaultPrevented).toBe(false);
+    expect((await send({ altKey: true })).defaultPrevented).toBe(false);
+    await send({}, true);
+    expect(cancelRegionLasso).not.toHaveBeenCalled();
+    expect(layer.isConnected).toBe(true);
+    expect((await send()).defaultPrevented).toBe(true);
+    expect(cancelRegionLasso).toHaveBeenCalledOnce();
+    expect(layer.isConnected).toBe(false);
+  });
+
   it("Escape and another tab in front both cancel", async () => {
     regionLasso.value = { phase: "picking", tabId: "t1", url: "https://h.example/", bounds, page };
     await show();

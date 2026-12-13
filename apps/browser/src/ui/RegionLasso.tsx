@@ -16,7 +16,12 @@ export function RegionLasso() {
   useEffect(() => { if (st && front !== st.tabId) cancelRegionLasso(); else dropStaleRegion(); });
   useEffect(() => {
     if (!st) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); cancelRegionLasso(); } };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.repeat ||
+          e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || !regionLasso.peek()) return;
+      e.preventDefault();
+      cancelRegionLasso();
+    };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [!!st]);
