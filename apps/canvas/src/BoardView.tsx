@@ -1,7 +1,7 @@
 // The board view: everything Canvas puts on screen, laid out from what `App` hands it. Nothing here
 // holds state or talks to the room; it is the markup and the few helpers only the markup uses.
 import type { JSX, RefObject } from "preact";
-import { useLayoutEffect, type Dispatch, type MutableRef, type StateUpdater } from "preact/hooks";
+import { useLayoutEffect, useRef, type Dispatch, type MutableRef, type StateUpdater } from "preact/hooks";
 import type { SurfaceState, SurfaceView } from "@mini/types/oneSurface";
 import type { BoardBotsView } from "./useBoardBots";
 import type { BoardHistory } from "./useBoardHistory";
@@ -185,6 +185,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     annotPinsRef, annotateKey, annotateSentKey, annotating, canAnnotate, canComment, canPutHere, canvasRef, cap, chat, chatDraftKey, chatMod, chatOpen, chipAnchors, commentOnFrame, commenting, commit, composeFor, composeRequest, count, describeShape, diagram, dispatch, door, doorwayOn, draft, draftWorkspace, editShape, editing, error, feedback, feedbackMod, feedbackOpen, finishText, fit, focus, frameName, frameNo, fs, hasSel, historyLen, kv, layersOpen, layersRef, liveboard, me, mermaid, mind, moved, nav, nextVersionPanel, onDblClick, onPointerDown, onPointerMove, onWheel, onlySelected, openThreads, order, palette, past, pictureOf, pinName, pinnedNow, pins, pinsRef, placePins, putInNotes, readOnly, removeSelection, reorderSelection, request, reviewFrame, reviewMod, reviewOn, reviewOpen, retryOpen, room, rs, said, sayDone, selectedLink, selectedSticky, selection, sendCursor, separateSticky, setChatOpen, setCommenting, setComposeFor, setDraft, setFeedbackOpen, setLayersOpen, setReviewOpen, setSelection, setToast, setTool, setWorkshopOpen, shapeExists, stageRef, status, store, surf, surfaceApi, tagBots, team, tidy, toast, togglePin, tool, travel, views, vp, workshop, workshopMod, workshopOpen, ws, zoomBy,
   } = p;
   const unavailable = rs.status === "closed" || rs.status === "access-removed";
+  const composingText = useRef<HTMLTextAreaElement | null>(null);
 
   // A teammate can delete the focused row. Remember its position before the keyed DOM changes, then keep keyboard
   // focus in the Layers list. Never select the fallback or replace focus that has already moved elsewhere.
@@ -329,11 +330,18 @@ export function BoardView(p: BoardViewProps): JSX.Element {
           {editing && editShape && (
             <textarea class="text-edit" aria-label="Text" value={draft} ref={(el) => { if (el && document.activeElement !== el) el.focus(); }}
               style={{ left: (editShape.x - vp.x) * vp.zoom, top: (editShape.y - vp.y) * vp.zoom, width: Math.max(40, editShape.w * vp.zoom), minHeight: editShape.h * vp.zoom, fontSize: TEXT_SIZE * vp.zoom }}
-              onInput={(e) => setDraft((e.currentTarget as HTMLTextAreaElement).value)}
-              onBlur={(e) => finishText(editing, (e.currentTarget as HTMLTextAreaElement).value)}
+              onInput={(e) => setDraft(e.currentTarget.value)}
+              onCompositionStart={(e) => { composingText.current = e.currentTarget; }}
+              onCompositionEnd={(e) => {
+                if (composingText.current === e.currentTarget) composingText.current = null;
+                setDraft(e.currentTarget.value);
+              }}
+              onBlur={(e) => finishText(editing, e.currentTarget.value)}
               onKeyDown={(e) => {
-                if (e.key === "Escape") { e.preventDefault(); (e.currentTarget as HTMLTextAreaElement).blur(); }
-                else mind.editKey(e, editing, (e.currentTarget as HTMLTextAreaElement).value, finishText);
+                const field = e.currentTarget;
+                if (composingText.current === field || e.isComposing || e.keyCode === 229) return;
+                if (e.key === "Escape") { e.preventDefault(); field.blur(); }
+                else mind.editKey(e, editing, field.value, finishText);
               }} />
           )}
           {room && rs.status === "loading" && <div class="hint"><Spinner /> Loading the canvas</div>}
