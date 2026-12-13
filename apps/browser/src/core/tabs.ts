@@ -109,7 +109,7 @@ export type TabAction =
   | { type: "placeForget"; id: string; placeId: string; now: number }
   | { type: "placeRestore"; id: string; placeId: string; now: number }
   | { type: "setGroup"; id: string; group: string | null }
-  | { type: "createGroup"; id: string; name: string; tabId?: string; color?: string }
+  | { type: "createGroup"; id: string; name: string; tabId?: string; color?: string; ifMissing?: true }
   | { type: "renameGroup"; id: string; name: string }
   | { type: "toggleGroup"; id: string }
   | { type: "removeGroup"; id: string }
@@ -239,6 +239,7 @@ function reduce(s: TabsState, a: TabAction): TabsState {
       return bump(s, { tabs: s.tabs.map((t) => (t.id === a.id ? { ...t, group: a.group, pinned: a.group ? false : t.pinned } : t)) });
     }
     case "createGroup": {
+      if (a.ifMissing && s.groups.some(g => g.id === a.id)) return s;
       const g: Group = { id: a.id, name: a.name.trim() || "Group", color: a.color ?? GROUP_COLORS[s.groups.length % GROUP_COLORS.length]!, collapsed: false };
       const tabs = a.tabId ? s.tabs.map((t) => (t.id === a.tabId ? { ...t, group: g.id, pinned: false } : t)) : s.tabs;
       return bump(s, { groups: [...s.groups, g], tabs });

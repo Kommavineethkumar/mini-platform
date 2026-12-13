@@ -179,7 +179,7 @@ export async function reopenClosed(ids?: readonly string[]): Promise<{ id: strin
   });
   if (!taken.length) return [];
   const acts: TabAction[] = [];
-  const made = new Map<string, string>();
+  const restoringGroups = new Set<string>();
   const used = new Set<string>();
   const now = Date.now();
   const opening = (entry: ClosedTab, id: string, group: string | null, kin: boolean): TabAction => ({
@@ -193,11 +193,12 @@ export async function reopenClosed(ids?: readonly string[]): Promise<{ id: strin
     let group: string | null = null;
     const eg = entry.group;
     if (eg && !entry.pinned) {
-      const g = tabs.value.groups.find((x) => x.id === eg.id) ?? tabs.value.groups.find((x) => x.name === eg.name);
-      const again = made.get(eg.id);
-      if (g) group = g.id;
-      else if (again) group = again;
-      else { group = eg.id; made.set(group, group); acts.push({ type: "createGroup", id: group, name: eg.name, color: eg.color }); }
+      group = eg.id;
+      // Use the saved id, not a display name. The reducer reuses a current group even on a storage retry.
+      if (!restoringGroups.has(group)) {
+        restoringGroups.add(group);
+        acts.push({ type: "createGroup", id: group, name: eg.name, color: eg.color, ifMissing: true });
+      }
     }
     const kept = entry.tabId && isTabId(entry.tabId) && !used.has(entry.tabId) && !tabs.value.tabs.some((t) => t.id === entry.tabId) ? entry.tabId : null;
     // Its old page may still be closing (Cmd+W then Shift+Cmd+T at once): that close must not take the new page's place.
