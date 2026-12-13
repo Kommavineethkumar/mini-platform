@@ -19603,6 +19603,8 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 **Verification:** Rendered and room-store regressions reproduced an orphan plain note and a first plain record. 108 synthetic Notes checks and strict TypeScript passed, including existing copy and worker behavior. No deployed Portal or native check.
 
+**Repeated click follow-up (5f7e003c1):** Keep one starter creation in flight per workspace, store, and kind, even while a draft is being saved. If creation fails, allow a deliberate retry without doing so automatically. The rendered duplicate reproduced; 107 Notes checks and strict TypeScript passed. No actual notes or deployment.
+
 ## Prompt 2294: Let viewers refresh an empty Team Board portfolio
 
 **Status:** Verified on main (eb750b6a0). Not deployed.
