@@ -17496,3 +17496,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep the draft on a refused post, show the error on the composer, and clear it on a successful explicit retry without hiding unrelated task errors.
 
 **Verification:** e9b580b9c; reproduced a retained failure banner after success, then 22 focused tests and strict TypeScript passed. One live opt-in skipped.
+
+## Prompt 2039: Agent retries a failed current-project preview without moving the draft
+
+**Status:** Verified on main (4d5107319). Not deployed.
+
+**Prompt:** Offer Check project again for a failed preview only, preserve the draft and attachments, and require a separate confirmation to use the displayed project.
+
+**Verification:** 4d5107319; reproduced the missing retry, then 12 focused tests and full Agent TypeScript passed. One live Portal opt-in skipped.
