@@ -19812,3 +19812,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Add a native continuity rehearsal for an ordinary Portal teammate updating Mini on a disposable visible Ubuntu desktop. Use a documented compatible, checksum-pinned pair of Mini desktop builds and unchanged Portal and Team Board builds. On the old Mini, sign in, open a shared task, then quit normally. Update only that client through the supported Debian package path and launch Mini from the app menu using the same OS account and profile. Reopen the exact shared task without enrolling, reconnecting or approving permissions again.
 
 **Acceptance:** Record both Mini package checksums, verified client versions, Team Board and Portal build IDs, and browser/display surface. The original teammate reopens the same account/workspace/task and posts one uniquely identifiable comment; a teammate on the unchanged client sees it once on that exact task, with the same author, and a similarly named decoy remains unchanged. This tests continuity, not push delivery, rollback or new enrollment. If no compatible candidate pair or visible isolated desktop is available, mark it unverified rather than substituting a headless restart.
+
+## Prompt 2318: Show which onboarding templates require this exact release
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** In Catalog, let an authorized admin check saved onboarding requirements for an approved organization listing. Read the selected organization’s existing template list and show only saved items explicitly marked required that match both the package ID and pinned version. Label these as saved requirements, not proof a teammate will lose access: alternate offers, overrides, and unpinned items can change actual availability. Use the existing read permission; do not change grants, templates, releases or Block behavior.
+
+**Acceptance:** Use synthetic templates for required 1.0, optional 1.0, required 1.1, unpinned, and another organization. Only the same-org exact required pin is listed. An unreadable or incomplete response shows Unknown, distinct from an empty valid result; a late reply cannot replace another listing’s preview. No writes are made and Block remains available without running the preview.
