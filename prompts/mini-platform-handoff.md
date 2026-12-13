@@ -21339,8 +21339,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2474: Keep Team Board comment badges from counting an acknowledged reply twice
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (8a6e858bd). Not deployed.
 
 **Prompt:** When an ordinary refresh has published a newer same-board count, a delayed reply acknowledgement must not add blindly to that count. Preserve immediate feedback on the original unchanged snapshot; rely on the existing refresh for eventual correction when the newer read preceded the commit. Keep exact scope, thread dedup and write paths unchanged.
+
+**Verification:** Sixty-six affected offline tests and Team Board TypeScript passed; two opt-ins skipped. Both fake participants see exactly two comments. Late acknowledgement no longer inflates the card; a refresh that preceded the commit catches up on its next ordinary read. No new request, live post, or native test.
 
 **Acceptance:** In a fake two-teammate Board, commit the author’s reply and hold its acknowledgement. Refresh after both replies and verify the badge stays at two when the hold releases, the thread has two exact rows, and a same-title neighbor stays unchanged. Cover acknowledgement without intervening refresh and refresh before commit. Run Team Board type checking.
