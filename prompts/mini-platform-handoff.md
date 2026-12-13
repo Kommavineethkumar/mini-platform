@@ -18136,3 +18136,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Once a reply has text or an input method is composing, prevent another row’s Reply button from silently changing its parent. Explicit Cancel reply remains available.
 
 **Verification:** Canonical regression caught the wrong parent before the fix. 25 tests passed, one live opt-in skipped, and scoped Team Board TypeScript passed. No real comments.
+
+## Prompt 2119: Keep new Canvas chat messages unread while reading earlier messages
+
+**Status:** Verified on main (88e0b0884). Not deployed.
+
+**Prompt:** Do not mark a new message read while the log is scrolled away from the end. When the visible reader returns to the end, record the latest read marker without repeatedly marking the same item.
+
+**Verification:** Baseline marked an unseen synthetic message. 20 complete chat UI/unit tests, 22 selected collaboration cases, and full Canvas TypeScript passed. A separate cold Comments fixture was not covered by this result.
