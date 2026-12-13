@@ -2817,6 +2817,38 @@ describe("Comments on frames", () => {
     expect(wire.log).toHaveLength(before);
   });
 
+  it("keeps focus outside the restored reply when a teammate reopens its thread", async () => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    const thread = noteId("t") as ThreadId;
+    await notes.update(thread, newThread("asha1:1", ASHA, "Review this", 1));
+    mocks.kv = fakeKv();
+    await mount(teamScope("member"));
+    await tick(40);
+    await pickFrame(1);
+    await click(commentButton());
+    await openReply();
+    const editor = must(field("Reply to Asha"), "reply editor");
+    await waitFor(() => expect(document.activeElement).toBe(editor));
+    await act(() => { editor.value = "Keep this private reply."; editor.dispatchEvent(new Event("input", { bubbles: true })); });
+    await tick();
+
+    const row = must(notes.get(thread), "seeded thread");
+    await notes.patch(thread, resolution(ASHA, 2), row.value);
+    await waitFor(() => expect(shownThreads()[0]?.querySelector("textarea[readonly]")).toBeTruthy());
+    canvas().focus();
+    expect(document.activeElement).toBe(canvas());
+    const current = must(notes.get(thread), "resolved thread");
+    await notes.patch(thread, resolution(null, 3), current.value);
+    await waitFor(() => expect(field("Reply to Asha")?.value).toBe("Keep this private reply."));
+    await tick(40);
+    const restored = must(field("Reply to Asha"), "restored editor");
+    expect(restored.readOnly).toBe(false);
+    expect(document.activeElement).toBe(canvas());
+    expect(notes.entries().filter(entry => entry.value.kind === "reply")).toEqual([]);
+  });
+
   it.each(["return to draft check", "keep outside focus"] as const)("keeps an open saved reply copyable after teammate resolution: %s", async action => {
     const asha = await teammate();
     await twoFrames(asha);
