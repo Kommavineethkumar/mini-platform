@@ -21176,3 +21176,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Verification:** Seventy-five offline Brief tests and Notes TypeScript passed, four opt-ins skipped. First failed write leaves exact text in the editor; successful deliberate retry removes only its obsolete failure and preserves a device-only copy. No additional shared writes or teammate visibility in the two-client fixture.
 
 **Acceptance:** With fake local storage, fail the exact first save and confirm the editor and failure remain. Retry deliberately, then verify the same private draft is listed with no obsolete error, no new Portal write, and no visibility to a teammate. Run Notes type checking.
+
+## Prompt 2458: Show Reader pin status as unknown when the current workspace list cannot be read
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** In Reader’s More menu, show loading or an unavailable status until the current workspace’s pin-list read has succeeded. A failed read offers a coalesced read-only retry. Withhold Pin, Unpin and saved-spot changes while unconfirmed, and never show another workspace’s pin data. Keep normal storage and PDF behavior unchanged.
+
+**Acceptance:** Use fake workspaces with the same PDF path and different pin states. Reject the current workspace’s exact list read, verify there is no stale label or action, retry once and show only the confirmed workspace’s result. No storage writes, PDF reopen, or teammate data. Run Reader type checking.
