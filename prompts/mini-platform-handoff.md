@@ -20431,8 +20431,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2383: Keep a held Space or Enter from skipping Canvas slides
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (5a94810316e2e713e7a1ac0a32e96bf9b9a196a2). Not deployed.
 
 **Prompt:** On the Canvas presentation stage, advance once per deliberate Space or Enter press and consume held-key repeats. Keep Shift+Space, existing arrow navigation, and native focused controls unchanged. Do not change sharing or presenter permissions.
+
+**Verification:** Both repeated-key cases failed on baseline; 63 offline Canvas navigation/follow tests and Canvas TypeScript passed on the patch. Held Space or Enter no longer advances stage slides or emits an extra slide update; native controls and arrow handling are unchanged. No live or native run.
 
 **Acceptance:** Use a rendered three-slide fixture. A deliberate press advances once; a repeated stage key must not change the slide or emit another slide update; the next deliberate press still advances. Check intentional backward navigation and that native controls keep their own behavior.
