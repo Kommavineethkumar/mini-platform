@@ -629,6 +629,15 @@ export function BookmarksPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: 
     return words.every(w => title.includes(w) || url.includes(w));
   }), [b.items, folder, words]);
   const shownItems = useMemo(() => items.length > visibleLimit ? items.slice(0, visibleLimit) : items, [items, visibleLimit]);
+  const bookmarkList = useRef<HTMLDivElement>(null);
+  const revealFocus = useRef<{ trigger: HTMLButtonElement; id: string }>();
+  useLayoutEffect(() => {
+    const reveal = revealFocus.current;
+    revealFocus.current = undefined;
+    if (!reveal || (document.activeElement !== reveal.trigger && document.activeElement !== document.body)) return;
+    [...(bookmarkList.current?.querySelectorAll<HTMLButtonElement>("button[data-bookmark-id]") ?? [])]
+      .find(button => button.dataset.bookmarkId === reveal.id)?.focus();
+  }, [shownItems]);
   const folderCounts = useMemo(() => {
     const counts = new Map<string, number>();
     let unfiled = 0;
@@ -757,7 +766,7 @@ export function BookmarksPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: 
             {folderProblem && <p role="alert">{folderProblem}</p>}
           </div>
         </nav>
-        <div style={{ flex: 1, minWidth: 0 }}>
+        <div ref={bookmarkList} style={{ flex: 1, minWidth: 0 }}>
           <div style={{ maxWidth: 320, marginBottom: "var(--sp-2)" }}><Field icon="search" value={search} onInput={setSearch} placeholder="Search bookmarks" /></div>
           {renamed && (
             <p role="status" style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>
@@ -774,7 +783,7 @@ export function BookmarksPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: 
               {renaming?.kind === "bookmark" && renaming.id === x.id
                 ? <RenameField value={renaming.from} label={`New name for bookmark ${renaming.from}`} onCancel={() => setRenaming(null)} onSave={(to) => void rename({ ...renaming, to })} />
                 : (() => { const ch = lookOn ? tileChangeFor(x.url, viewer) : undefined; return (
-                  <button type="button" class="lnk" onClick={(e) => openPage(x.url, ch, e, onOpen, onOpenAtChange)} title={historyRowTitle(x.url, ch, now)}><span class="ti">{x.title}</span><span class="ho">{hostOf(x.url)}</span>{ch && <Chip class="hist-changes" size="sm" icon="eye">{historyChipText(ch, now)}</Chip>}</button>
+                  <button type="button" class="lnk" data-bookmark-id={x.id} onClick={(e) => openPage(x.url, ch, e, onOpen, onOpenAtChange)} title={historyRowTitle(x.url, ch, now)}><span class="ti">{x.title}</span><span class="ho">{hostOf(x.url)}</span>{ch && <Chip class="hist-changes" size="sm" icon="eye">{historyChipText(ch, now)}</Chip>}</button>
                 ); })()}
               <IconButton icon="edit" label={`Rename bookmark ${x.title}`} size={13} onClick={() => setRenaming({ kind: "bookmark", id: x.id, from: x.title })} />
               {b.folders.length > 0 && (
@@ -785,7 +794,12 @@ export function BookmarksPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: 
           ))}
           {items.length > shownItems.length && (
             <div style={{ marginTop: "var(--sp-3)", display: "flex", justifyContent: "center" }}>
-              <Button size="sm" kind="ghost" onClick={() => setVisibleLimit((n) => n + BOOKMARKS_PAGE_STEP)}>
+              <Button size="sm" kind="ghost" onClick={(e) => {
+                const first = items[shownItems.length];
+                const trigger = e.currentTarget;
+                if (first && trigger instanceof HTMLButtonElement && document.activeElement === trigger) revealFocus.current = { trigger, id: first.id };
+                setVisibleLimit((n) => n + BOOKMARKS_PAGE_STEP);
+              }}>
                 {`Show more (${items.length - shownItems.length} remaining)`}
               </Button>
             </div>

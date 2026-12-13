@@ -992,6 +992,28 @@ it.each([false, true])("retries an unavailable saved Bookmarks list without hidi
   }
 });
 
+it.each([201, 401, "newer focus"] as const)("keeps keyboard orientation when revealing more bookmarks (%s)", async count => {
+  const total = typeof count === "number" ? count : 201;
+  const items = Array.from({ length: total }, (_, i) => ({
+    id: `fixture-bookmark-${i}`, title: `Fixture bookmark ${i}`, url: `https://more-bookmarks.fixture.invalid/${i}`, folder: null, addedAt: i,
+  }));
+  S.bookmarks.value = { folders: [], items };
+  await act(() => { render(<P.BookmarksPage onOpen={onOpen} />, root); });
+  const show = must(btn(`Show more (${total - 200} remaining)`), "initial Show more");
+  expect(btn("Fixture bookmark 200more-bookmarks.fixture.invalid")).toBeUndefined();
+  const search = must(q<HTMLInputElement>('input[placeholder="Search bookmarks"]'));
+  show.focus();
+  expect(document.activeElement).toBe(show);
+  await act(() => {
+    show.click();
+    if (count === "newer focus") search.focus();
+  });
+  const newlyVisible = must([...root.querySelectorAll<HTMLButtonElement>(".hist-row .lnk")].find(button => button.querySelector(".ti")?.textContent === "Fixture bookmark 200"));
+  expect(document.activeElement).toBe(count === "newer focus" ? search : newlyVisible);
+  expect(root.querySelectorAll(".hist-row")).toHaveLength(Math.min(total, 400));
+  expect(onOpen).not.toHaveBeenCalled();
+});
+
 describe("BRW-17: rename and search in the Bookmarks manager", () => {
   const key = "browser.bookmarks";
   const saved = () => store.get(key) as { items: { title: string }[]; folders: { name: string }[] };
