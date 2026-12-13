@@ -19158,3 +19158,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Honor the actual open state of the Mentions disclosure before and after a task lookup, even if its change event has not fired.
 
 **Verification:** Closing before a held lookup returns starts no navigation or read receipt. A fresh click after reopening navigates once and marks only that mention. 29 synthetic tests passed, one opt-in skipped, plus Team Board TypeScript.
+
+## Prompt 2244: Preserve shortcut keys while choosing a Browser profile
+
+**Status:** Verified on main (003f82260). Not deployed.
+
+**Prompt:** Do not let Command or Control plus a digit or modified Enter/Space activate a profile or close the picker. Keep ordinary number-key selection and arrows working.
+
+**Verification:** Four synthetic shortcut activations leave the profile and picker unchanged, while plain 2 selects once. 72 focused tests and Browser TypeScript passed. Native platform shortcuts and modifier arrows are not covered.
