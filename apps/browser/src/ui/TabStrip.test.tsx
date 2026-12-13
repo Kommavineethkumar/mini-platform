@@ -137,6 +137,43 @@ describe("TabStrip options", () => {
     expect(handleSidebarCommand).not.toHaveBeenCalled();
   });
 
+  const openOptions = (id: string) => chip(id).dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+  const option = (name: string) => {
+    const item = [...document.querySelectorAll<HTMLElement>('[aria-label="Tab options"] [role="menuitem"]')].find(el => el.textContent?.trim() === name);
+    if (!item) throw new Error(`Missing tab option: ${name}`);
+    return item;
+  };
+
+  it.each(["Duplicate", "Close tab"])("accepts only the first action when %s follows Duplicate before redraw", async (second) => {
+    tabs.value = { tabs: [tab("a"), tab("b")], groups: [] };
+    activeTab.value = tabs.value.tabs[0];
+    await show();
+    await act(() => { openOptions("b"); });
+    const duplicate = option("Duplicate");
+    const oldOption = option(second);
+    await act(() => { duplicate.click(); oldOption.click(); });
+    expect(handleSidebarCommand).toHaveBeenCalledExactlyOnceWith("sidebar.action", { id: "b", action: "duplicate" });
+    expect(document.querySelector('[aria-label="Tab options"]')).toBeNull();
+
+    handleSidebarCommand.mockClear();
+    await act(() => { openOptions("b"); });
+    await act(() => { option("Duplicate").click(); });
+    expect(handleSidebarCommand).toHaveBeenCalledExactlyOnceWith("sidebar.action", { id: "b", action: "duplicate" });
+  });
+
+  it("retires the old tab's options immediately when another tab opens its menu", async () => {
+    tabs.value = { tabs: [tab("a"), tab("b")], groups: [] };
+    activeTab.value = tabs.value.tabs[0];
+    await show();
+    await act(() => { openOptions("a"); });
+    const oldClose = option("Close tab");
+    await act(() => { openOptions("b"); oldClose.click(); });
+    expect(handleSidebarCommand).not.toHaveBeenCalled();
+
+    await act(() => { option("Close tab").click(); });
+    expect(handleSidebarCommand).toHaveBeenCalledExactlyOnceWith("sidebar.action", { id: "b", action: "close" });
+  });
+
   it("retires a menu when its tab moves to another Browser pane", async () => {
     tabs.value = { tabs: [tab("a"), tab("b")], groups: [] };
     activeTab.value = tabs.value.tabs[0];

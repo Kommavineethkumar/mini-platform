@@ -1,6 +1,6 @@
 // Compact horizontal tab strip inside the Browser. Shown only when Mini's own sidebar is not showing the tabs (see Main).
 import { memo } from "preact/compat";
-import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useCallback, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Icon, IconButton, MenuItem, MenuSep } from "@mini/kit";
 import { canPlace, type Owners } from "../core/ownership";
 import { tabActions } from "../core/sidebar";
@@ -73,19 +73,30 @@ function closeStripTab(id: string, trigger?: HTMLElement) {
 export const TabStrip = memo(function TabStrip() {
   const active = activeTab.value;
   const cur = active?.peek ? active.parentId : active?.id;
-  const [menu, setMenu] = useState<StripMenu | null>(null);
+  const [menu, paintMenu] = useState<StripMenu | null>(null);
+  const activeMenu = useRef<StripMenu | null>(null);
+  const openMenu = useCallback((next: StripMenu) => {
+    activeMenu.current = next;
+    paintMenu(next);
+  }, []);
+  const closeMenu = useCallback((expected: StripMenu) => {
+    if (activeMenu.current !== expected) return false;
+    activeMenu.current = null;
+    paintMenu(null);
+    return true;
+  }, []);
+  useLayoutEffect(() => () => { activeMenu.current = null; }, []);
   const groups = new Map(tabs.value.groups.map((g) => [g.id, g]));
   const held = owners.value;
   const local = instanceId();
   const shown = tabs.value.tabs.filter((t) => shownInStrip(t, held, local, cur));
   const mt = menu ? shown.find((t) => t.id === menu.id) : undefined;
   useLayoutEffect(() => {
-    if (menu && !mt) setMenu(null);
-  }, [menu, mt]);
-  const runMenuAction = (id: string, action: string) => {
-    setMenu(null);
-    if (!currentStripTab(id)) return;
-    void handleSidebarCommand("sidebar.action", { id, action }).catch(() => {});
+    if (menu && !mt) closeMenu(menu);
+  }, [menu, mt, closeMenu]);
+  const runMenuAction = (menu: StripMenu, action: string) => {
+    if (!closeMenu(menu) || !currentStripTab(menu.id)) return;
+    void handleSidebarCommand("sidebar.action", { id: menu.id, action }).catch(() => {});
   };
   // Labs, Ask from where it asked: tabs whose permission card waits for the person (empty with the switch off).
   const asking = askingLines.value;
@@ -103,16 +114,16 @@ export const TabStrip = memo(function TabStrip() {
     <div class="br-tabs-row" data-mini-region="tab-strip" data-mini-region-label="Tab strip">
       <div ref={stripRef} class="br-strip" role="tablist" aria-label="Tabs" onDragOver={allowTabDrop} onDrop={(e) => void dropTab(e)}>
         {edges.left && <AskEdgeButton edge={edges.left} onReveal={reveal} />}
-        {shown.map((t) => <TabChip key={t.id} tab={t} selected={t.id === cur} group={t.group ? groups.get(t.group) : undefined} asking={waiting[t.id] ?? null} onMenu={setMenu} />)}
+        {shown.map((t) => <TabChip key={t.id} tab={t} selected={t.id === cur} group={t.group ? groups.get(t.group) : undefined} asking={waiting[t.id] ?? null} onMenu={openMenu} />)}
         {edges.right && <AskEdgeButton edge={edges.right} onReveal={reveal} />}
       </div>
       <IconButton icon="plus" label="New tab" onClick={() => newTab()} />
       {menu && mt && (
-        <Popup label="Tab options" x={menu.x} y={menu.y} width={TAB_MENU_WIDTH} onClose={() => setMenu(null)}>
+        <Popup label="Tab options" x={menu.x} y={menu.y} width={TAB_MENU_WIDTH} onClose={() => closeMenu(menu)}>
           {tabActions(mt, tabs.value, engines.value.length > 1 ? menuCtx(engineOfTab) : undefined).map((a, i, all) => (
             <div key={a.id}>
               {(a.id === "close" || (i > 0 && all[i - 1]!.id.startsWith("snooze:") && !a.id.startsWith("snooze:")) || (a.id.startsWith("snooze:") && !all[i - 1]!.id.startsWith("snooze:") && i > 0)) && <MenuSep />}
-              <MenuItem danger={a.destructive} onClick={() => runMenuAction(mt.id, a.id)}>{a.label}</MenuItem>
+              <MenuItem danger={a.destructive} onClick={() => runMenuAction(menu, a.id)}>{a.label}</MenuItem>
             </div>
           ))}
         </Popup>
