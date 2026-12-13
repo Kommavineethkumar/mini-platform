@@ -19108,3 +19108,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Put feed read failures beside Recent check-ins. An automatic refresh, successful or not, must not clear or replace a warning about an unresolved post.
 
 **Verification:** With one synthetic post attempt, a successful feed read preserves its warning and a failed read displays a separate history message without showing a false empty state. 39 rendered tests and Check-ins TypeScript passed.
+
+## Prompt 2238: Respect shortcuts and composing arrows in Browser New Tab Search with
+
+**Status:** Verified on main (f51779709). Not deployed.
+
+**Prompt:** The search-provider picker should only use ordinary arrow keys for scope selection; leave shortcuts and input-method navigation alone.
+
+**Verification:** Three synthetic modified/composing keys are not consumed and change neither scope nor focus. Plain Right continues to choose and focus the next scope. 88 focused tests and Browser TypeScript passed.
