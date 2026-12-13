@@ -394,9 +394,12 @@ export class BoardBotsEngine {
   }
 
   async setBots(next: BoardBot[]): Promise<void> {
-    this.bots = readBoardBots(next);
+    const saved = readBoardBots(next);
+    // Keep the saved roster, including mention choices, until the device accepts the change.
+    await this.deps.kv?.set(this.keys.bots, saved);
+    if (this.closed) return;
+    this.bots = saved;
     this.changed();
-    await this.deps.kv?.set(this.keys.bots, this.bots);
   }
 
   /** Comments to fire for, as they are now. Exposed for tests. */
