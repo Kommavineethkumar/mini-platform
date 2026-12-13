@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, EmptyPanel, Icon, IconButton, useAutoChunk } from "@mini/kit";
-import { canOpenInReader, inProgress, statusLine } from "../core/downloads";
+import { canOpenInReader, inProgress, statusLine, type Download } from "../core/downloads";
 import { cancelDownload, cancellingDownloads, openDownloadInReader, openingDownloads, clearDownloads, downloads, downloadsUnseen, loadDownloads, removeDownload, reviewedDownload } from "../live";
 import { copyAndToast } from "../tabActions";
 import { Popup } from "./common";
@@ -26,6 +26,16 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
     if (restore.row.isConnected && (active === restore.trigger || active === document.body)) {
       restore.row.querySelector<HTMLButtonElement>('button[aria-label^="Remove "]')?.focus();
     }
+  }, [list]);
+  const heading = useRef<HTMLSpanElement>(null);
+  const removeFocus = useRef<{ trigger: HTMLButtonElement; neighbours: HTMLElement[] }>();
+  useLayoutEffect(() => {
+    const restore = removeFocus.current;
+    if (!restore || restore.trigger.isConnected) return;
+    removeFocus.current = undefined;
+    if (!live.current || (document.activeElement !== restore.trigger && document.activeElement !== document.body)) return;
+    // Return to the surviving row, not its Remove button: a second Enter shouldn't delete another item.
+    (restore.neighbours.find(row => row.isConnected) ?? heading.current)?.focus();
   }, [list]);
   const [history, setHistory] = useState<"loading" | "ready" | "unavailable">("loading");
   const readHistory = async () => {
@@ -59,11 +69,24 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
       }
     });
   };
+  const removeFrom = (d: Download, event: MouseEvent) => {
+    if (!live.current) return;
+    const current = downloads.peek().find(row => row.id === d.id);
+    if (current?.state !== d.state || current.path !== d.path || current.downloadId !== d.downloadId) return;
+    const trigger = event.currentTarget;
+    if (current.state !== "started" && trigger instanceof HTMLButtonElement && trigger === document.activeElement) {
+      const row = trigger.closest(".dl-row");
+      const neighbours = [row?.nextElementSibling, row?.previousElementSibling]
+        .filter((el): el is HTMLElement => el instanceof HTMLElement && el.matches(".dl-row"));
+      removeFocus.current = { trigger, neighbours };
+    }
+    removeDownload(d.id);
+  };
   const now = Date.now();
   return (
     <Popup label="Downloads" x={x} y={y} width={340} onClose={close}>
       <div class="dl-head">
-        <span style={{ fontWeight: 650, flex: 1 }}>Downloads</span>
+        <span ref={heading} tabIndex={-1} role="heading" aria-level={2} style={{ fontWeight: 650, flex: 1 }}>Downloads</span>
         {downloadsLandOn.value && <Button size="sm" kind="ghost" icon="box" onClick={() => actOnList(() => { close(); void openShelf(); })}>Shelf</Button>}
         {finished.length > 0 && <Button size="sm" kind="ghost" onClick={() => actOnList(() => clearDownloads(finished))}>Clear</Button>}
       </div>
@@ -77,7 +100,7 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
           ? Math.max(0, Math.min(100, Math.floor(100 * d.receivedBytes / d.totalBytes))) : undefined;
         const origin = d.private ? undefined : downloadOriginOf(d.id);
         return (
-        <div class="dl-row" key={d.id}>
+        <div class="dl-row" key={d.id} tabIndex={-1} role="group" aria-label={d.name}>
           <span class="dl-file" aria-hidden="true"><Icon name={d.state === "failed" ? "warn" : "file"} size={16} /></span>
           <div class="dl-main">
             <div class="dl-name" title={d.name}>{d.name}</div>
@@ -94,10 +117,7 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
             if (path) void copyAndToast(path, "Location copied", "Couldn't copy the location", () => live.current && reviewedDownload(d)?.path === path);
           }} />}
           {d.state === "started" && <Button size="sm" kind="ghost" disabled={cancelling.includes(d.id)} onClick={(e) => cancelFrom(d.id, e)}>{cancelling.includes(d.id) ? "Cancelling…" : "Cancel"}</Button>}
-          <IconButton icon="x" disabled={cancelling.includes(d.id)} label={`${d.state === "started" ? "Cancel and remove" : "Remove"} ${d.name} from the list`} size={13} onClick={() => actOnList(() => {
-            const row = downloads.peek().find(item => item.id === d.id);
-            if (row?.state === d.state && row.path === d.path && row.downloadId === d.downloadId) removeDownload(d.id);
-          })} />
+          <IconButton icon="x" disabled={cancelling.includes(d.id)} label={`${d.state === "started" ? "Cancel and remove" : "Remove"} ${d.name} from the list`} size={13} onClick={(e) => removeFrom(d, e)} />
         </div>
         );
       })}
