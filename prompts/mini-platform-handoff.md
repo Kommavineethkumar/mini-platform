@@ -20829,8 +20829,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2423: Keep snoozed tab reminders when opening Browser History or Bookmarks
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (67572c4c0). Not deployed.
 
 **Prompt:** In the ordinary internal History and Bookmarks shortcut/helper, do not reuse a still-snoozed matching tab. Reuse a visible eligible matching tab, or create the normal internal tab if none exists. Preserve the snoozed tab’s exact reminder and existing privacy/explicit Bring Back behavior. Do not change schedules, native chrome, or tab view handoffs.
+
+**Verification:** Four rendered regressions reproduced lost snooze timestamps. History and Bookmarks now reuse only eligible visible tabs or fall back to their ordinary new tab. Exact due times, private-tab behavior and explicit Wake stayed intact. 197 offline tests and Browser typechecking passed; no native navigation or scheduler verification.
 
 **Acceptance:** Render a snoozed History row ahead of an eligible same-URL row and use the real History shortcut. Verify the visible row activates, no duplicate is opened, and the snoozed row’s due timestamp is unchanged. With no eligible visible match verify the usual new internal tab; keep the reminder intact.
