@@ -331,7 +331,10 @@ export function App() {
     setShownSources(next);
     mini.cap("storage.kv", "set", { key: SHOWN_KEY, value: next }).catch(() => { /* kept for this session only */ });
     if (!enabling) {
-      setGathered((prev) => (ownsOverlayRoom() && prev ? { ...prev, state: { ...prev.state, [s]: prev.state[s] === "missing" ? "missing" : "off" } } : prev));
+      setGathered((prev) => (ownsOverlayRoom() && prev ? {
+        items: prev.items.filter((item) => item.source !== s),
+        state: { ...prev.state, [s]: prev.state[s] === "missing" ? "missing" : "off" },
+      } : prev));
       return;
     }
     const single: Shown = { board: false, focus: false, capital: false, [s]: true };
@@ -581,7 +584,7 @@ export function App() {
       : null;
   const tasksNote = !shownSources.board
     ? "Team board tasks are hidden. Turn on Tasks due above to plan them."
-    : gathered === null ? "Looking for Team board tasks…"
+    : gathered === null || gathered.state.board === "off" ? "Looking for Team board tasks…"
     : gathered.state.board === "missing" ? "Team board is not installed here, so there are no tasks to plan."
     : gathered.state.board === "unavailable" ? "Team board did not answer, so its tasks cannot be listed right now."
     : null;
