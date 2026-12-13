@@ -102,6 +102,24 @@ describe("frame pump", () => {
       globalThis.requestAnimationFrame = origRaf;
     }
   });
+
+  it("acknowledges before decode completes when earlyAck is enabled so Chromium encodes frame N+1 in parallel", async () => {
+    const log: string[] = [];
+    let finishDecode!: () => void;
+    const p = new O.FramePump<string>({
+      earlyAck: true,
+      decode: (f) => new Promise((r) => { finishDecode = () => r(`img${f.seq}`); }),
+      draw: (d) => log.push(`draw ${d}`),
+      ack: (s) => log.push(`ack ${s}`),
+    });
+    p.push(frame(1));
+    // Ack fires on the next microtask, long before async decode finishes!
+    await Promise.resolve();
+    expect(log).toEqual(["ack 1"]);
+    finishDecode();
+    await tick();
+    expect(log).toEqual(["ack 1", "draw img1"]);
+  });
 });
 
 describe("surfaces", () => {

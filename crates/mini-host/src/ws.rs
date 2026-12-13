@@ -327,6 +327,36 @@ fn frame_wheel_fast_ctl(t: &str) -> Option<(&str, Option<&str>, f64, f64, f64, f
     (cur == "}").then_some((id, vi, x, y, dx, dy, mods))
 }
 
+/// Single-pass zero-allocation parser for single-mouse `frame.input` WS messages emitted by `EventsSocket.sendFrameInput`.
+/// Returns `(id, view_instance, action, x, y, button, buttons, clickCount, modifiers)`.
+#[allow(clippy::type_complexity)]
+fn frame_mouse_fast_ctl(t: &str) -> Option<(&str, Option<&str>, &str, f64, f64, &str, u64, u64, u64)> {
+    let mut cur = t.strip_prefix(r#"{"type":"frame.input","id":""#)?;
+    let id = take_quoted(&mut cur)?;
+    cur = cur.strip_prefix(r#","events":[{"type":"mouse","action":""#)?;
+    let action = take_quoted(&mut cur)?;
+    cur = cur.strip_prefix(r#","x":"#)?;
+    let x = take_f64(&mut cur)?;
+    cur = cur.strip_prefix(r#","y":"#)?;
+    let y = take_f64(&mut cur)?;
+    cur = cur.strip_prefix(r#","button":""#)?;
+    let btn = take_quoted(&mut cur)?;
+    cur = cur.strip_prefix(r#","buttons":"#)?;
+    let buttons = take_u64(&mut cur)?;
+    cur = cur.strip_prefix(r#","clickCount":"#)?;
+    let click_count = take_u64(&mut cur)?;
+    cur = cur.strip_prefix(r#","modifiers":"#)?;
+    let mods = take_u64(&mut cur)?;
+    cur = cur.strip_prefix("}]")?;
+    let vi = if let Some(rest) = cur.strip_prefix(r#","viewInstance":""#) {
+        cur = rest;
+        Some(take_quoted(&mut cur)?)
+    } else {
+        None
+    };
+    (cur == "}").then_some((id, vi, action, x, y, btn, buttons, click_count, mods))
+}
+
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct FrameInputMsg {
@@ -451,6 +481,12 @@ async fn events_loop(s: S, caller: Caller, delivery: Option<crate::delivery::Del
                             if let (Some(app), Some((id, vi, x, y, dx, dy, mods))) = (frame_app, frame_wheel_fast_ctl(&t)) {
                                 if let Some(cr) = s.frame_source.get().and_then(std::sync::Weak::upgrade) {
                                     let _ = cr.input_wheel_fast(id, app, vi, x, y, dx, dy, mods);
+                                }
+                                continue;
+                            }
+                            if let (Some(app), Some((id, vi, action, x, y, btn, buttons, cc, mods))) = (frame_app, frame_mouse_fast_ctl(&t)) {
+                                if let Some(cr) = s.frame_source.get().and_then(std::sync::Weak::upgrade) {
+                                    let _ = cr.input_mouse_fast(id, app, vi, action, x, y, btn, buttons, cc, mods);
                                 }
                                 continue;
                             }
@@ -1550,10 +1586,12 @@ mod frame_tests {
         let ack = r#"{"type":"frame.ack","id":"cr_wv123456","seq":420,"generation":3}"#;
         let bounds = r#"{"type":"frame.bounds","id":"cr_wv123456","w":1440,"h":900,"scale":2,"viewInstance":"pane-1"}"#;
         let wheel = r#"{"type":"frame.input","id":"cr_wv123456","events":[{"type":"wheel","x":320,"y":240,"deltaX":0,"deltaY":60,"modifiers":0}],"viewInstance":"pane-1"}"#;
+        let mouse = r#"{"type":"frame.input","id":"cr_wv123456","events":[{"type":"mouse","action":"move","x":410,"y":180,"button":"none","buttons":0,"clickCount":0,"modifiers":0}],"viewInstance":"pane-1"}"#;
 
         assert_eq!(frame_ack_ctl(ack), Some(("cr_wv123456", 420, Some(3))));
         assert_eq!(frame_bounds_ctl(bounds), Some(("cr_wv123456", (1440, 900), Some(2.0), Some("pane-1"))));
         assert_eq!(frame_wheel_fast_ctl(wheel), Some(("cr_wv123456", Some("pane-1"), 320.0, 240.0, 0.0, 60.0, 0)));
+        assert_eq!(frame_mouse_fast_ctl(mouse), Some(("cr_wv123456", Some("pane-1"), "move", 410.0, 180.0, "none", 0, 0, 0)));
 
         const N: u64 = 50_000;
         let t0 = Instant::now();
@@ -1580,12 +1618,19 @@ mod frame_tests {
         }
         let new_wheel_ns = t0.elapsed().as_nanos() as f64 / N as f64;
 
+        let t0 = Instant::now();
+        for _ in 0..N {
+            black_box(frame_mouse_fast_ctl(black_box(mouse)).unwrap());
+        }
+        let new_mouse_ns = t0.elapsed().as_nanos() as f64 / N as f64;
+
         eprintln!(
-            "WS_CTL_BENCH | frame.ack: {old_ack_ns:.1} ns -> {new_ack_ns:.1} ns ({:.1}x) | frame.wheel: {old_wheel_ns:.1} ns -> {new_wheel_ns:.1} ns ({:.1}x)",
+            "WS_CTL_BENCH | frame.ack: {old_ack_ns:.1} ns -> {new_ack_ns:.1} ns ({:.1}x) | frame.wheel: {old_wheel_ns:.1} ns -> {new_wheel_ns:.1} ns ({:.1}x) | frame.mouse: {new_mouse_ns:.1} ns",
             old_ack_ns / new_ack_ns.max(0.1),
             old_wheel_ns / new_wheel_ns.max(0.1),
         );
         assert!(new_ack_ns < old_ack_ns);
         assert!(new_wheel_ns < old_wheel_ns);
+        assert!(new_mouse_ns < old_wheel_ns);
     }
 }

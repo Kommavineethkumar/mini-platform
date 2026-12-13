@@ -24,13 +24,14 @@ export interface PumpOps<D> {
   ack(seq: number, generation?: number): unknown;
   /** Coalesce burst frames arriving within the same display refresh onto one requestAnimationFrame. */
   coalesceRaf?: boolean;
+  /** Acknowledge as soon as decode begins so Chromium encodes frame N+1 in parallel with decoding frame N (120Hz pipeline). */
+  earlyAck?: boolean;
 }
 
 /**
- * Processes one frame at a time and acknowledges it after drawing or skipping it. While one is decoding only the newest
- * later frame is kept; a replaced frame is acknowledged at once. A frame that cannot be decoded is acknowledged too.
- * When `coalesceRaf` is enabled, the first frame draws immediately (0 ms latency) and any burst frames arriving before
- * the next vsync coalesce into a single rAF draw (closing superseded ImageBitmaps).
+ * Processes one frame at a time and acknowledges it after drawing or skipping it (or as soon as decode starts when
+ * `earlyAck` is set, overlapping Chrome's capture/encode with the browser's decode for 120Hz throughput). While one is
+ * decoding only the newest later frame is kept; a replaced frame is acknowledged at once.
  */
 export class FramePump<D = ImageBitmap> {
   private busy = false;
@@ -66,6 +67,8 @@ export class FramePump<D = ImageBitmap> {
 
   private async run(f: FrameEvent) {
     this.busy = true;
+    const early = !!this.ops.earlyAck;
+    if (early) queueMicrotask(() => this.safeAck(f.seq, f.generation));
     try {
       const d = await this.ops.decode(f);
       if (this.ops.coalesceRaf && typeof requestAnimationFrame === "function") {
@@ -88,8 +91,7 @@ export class FramePump<D = ImageBitmap> {
       }
     } catch { this.failed++; }
     this.busy = false;
-    // Ack as soon as decode finishes so Chromium pipelines the next frame in parallel with vsync.
-    this.safeAck(f.seq, f.generation);
+    if (!early) this.safeAck(f.seq, f.generation);
     const next = this.pending;
     this.pending = null;
     if (next) void this.run(next);
@@ -147,7 +149,7 @@ export async function decodeFrame(f: FrameEvent): Promise<ImageBitmap> {
   const bytes = typeof f.data === "string" ? fromBase64(f.data) : f.data;
   const blob = new Blob([bytes as Uint8Array<ArrayBuffer>], { type: f.mime || "image/jpeg" });
   try {
-    return await createImageBitmap(blob, { premultiplyAlpha: "none" });
+    return await createImageBitmap(blob, { premultiplyAlpha: "none", colorSpaceConversion: "none" });
   } catch {
     return createImageBitmap(blob);
   }
@@ -174,6 +176,7 @@ export function openSurface(wvId: string, tabId: string, deps: SurfaceDeps = { a
       draw: (img, f) => { if (surfaces.get(wvId) === s) paint(s, img, f); else if (img) (img as ImageBitmap).close?.(); },
       ack: (seq, generation) => { if (surfaces.get(wvId) === s) return deps.ack(wvId, seq, generation); },
       coalesceRaf: false,
+      earlyAck: true,
     }),
   };
   surfaces.set(wvId, s);
@@ -346,7 +349,7 @@ export function bindInput(s: Surface, canvas: HTMLElement, ta: HTMLTextAreaEleme
     e.preventDefault(); pressed.set(e.button, e); lastMouse = e; moveTaAt(e.clientX, e.clientY); focus(); send(mouseEvent("down", e, point(e)), true);
   };
   const up = (e: MouseEvent) => { if (suppressedMouse() || !pressed.delete(e.button)) return; send(mouseEvent("up", e, point(e)), true); };
-  const move = (e: MouseEvent) => { if (suppressedMouse()) return; lastMouse = e; send(mouseEvent("move", e, point(e))); };
+  const move = (e: MouseEvent) => { if (suppressedMouse()) return; lastMouse = e; send(mouseEvent("move", e, point(e)), e.buttons !== 0); };
   const outsideMove = (e: MouseEvent) => { if (!suppressedMouse() && pressed.size && e.target !== canvas) move(e); };
   const release = () => {
     for (const [button, e] of pressed) send(mouseEvent("up", { button, buttons: 0, detail: 1, altKey: false, ctrlKey: false, metaKey: false, shiftKey: false }, point(lastMouse ?? e)), true);

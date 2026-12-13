@@ -1828,6 +1828,77 @@ impl Chromium {
         Ok(())
     }
 
+    /// Zero-`serde_json::Value`, sub-microsecond mouse dispatch for single-mouse `frame.input` WS messages.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn input_mouse_fast(
+        self: &Arc<Self>,
+        id: &str,
+        app: &str,
+        instance: Option<&str>,
+        action: &str,
+        x: f64,
+        y: f64,
+        btn_raw: &str,
+        buttons: u64,
+        click_count: u64,
+        modifiers: u64,
+    ) -> MiniResult<()> {
+        use std::fmt::Write as _;
+        let t = match action {
+            "down" | "pressed" | "mousePressed" => "mousePressed",
+            "up" | "released" | "mouseReleased" => "mouseReleased",
+            "move" | "moved" | "mouseMoved" => "mouseMoved",
+            _ => return Err(MiniError::invalid("mouse action must be down, up or move.")),
+        };
+        let moved = t == "mouseMoved";
+        let btn = match btn_raw {
+            "left" => "left",
+            "middle" => "middle",
+            "right" => "right",
+            "back" => "back",
+            "forward" => "forward",
+            _ => "none",
+        };
+        let (cdp, session, should_probe) = {
+            let mut tabs = self.tabs.lock().unwrap();
+            let Some(tab) = tabs.get_mut(id) else {
+                return Err(MiniError::not_found("That page is not open."));
+            };
+            if tab.app_id != app {
+                return Err(MiniError::forbidden("That page belongs to another app."));
+            }
+            tab.check_instance(instance)?;
+            let probe = if moved && !tab.cursor_busy && tab.cursor_at.is_none_or(|at| at.elapsed() >= Duration::from_millis(33)) {
+                tab.cursor_busy = true;
+                true
+            } else {
+                false
+            };
+            (tab.cdp.clone(), tab.session.clone(), probe)
+        };
+        let x = if x.is_finite() { x.clamp(-1e6, 1e6) } else { 0.0 };
+        let y = if y.is_finite() { y.clamp(-1e6, 1e6) } else { 0.0 };
+        let m = modifiers & 0xF;
+        let btns = buttons & 0x1F;
+        let cc = click_count.min(3);
+        let mut raw = String::with_capacity(128);
+        let _ = write!(
+            raw,
+            r#"{{"type":"{t}","x":{x},"y":{y},"modifiers":{m},"button":"{btn}","buttons":{btns},"clickCount":{cc}}}"#
+        );
+        cdp.post_raw("Input.dispatchMouseEvent", &raw, Some(&session));
+        if should_probe {
+            let (me, id, app) = (self.clone(), id.to_owned(), app.to_owned());
+            tokio::spawn(async move {
+                me.update_cursor(&id, &app, x, y).await;
+            });
+        }
+        if t == "mouseReleased" {
+            self.later_title(id);
+        }
+        Ok(())
+    }
+
     pub(super) fn later_title(self: &Arc<Self>, id: &str) {
         self.later_title_at(id, &[120, 500]);
     }
@@ -2385,6 +2456,10 @@ pub fn launch_args(user_data: &std::path::Path, store: Store, no_sandbox: bool) 
         "--disable-renderer-backgrounding".into(),
         // Prevent Chromium from throttling high-frequency 120Hz scroll, pointer, and live-resize CDP IPCs.
         "--disable-ipc-flooding-protection".into(),
+        // OS trackpad/wheel events are already smooth; disabling Chromium's extra easing curve eliminates scroll lag.
+        "--disable-smooth-scrolling".into(),
+        // Rasterize scrolling tiles on GPU (Metal/Vulkan/GL) instead of CPU software raster.
+        "--enable-gpu-rasterization".into(),
     ]);
     if std::env::var_os("MINI_TEST_MUTE_AUDIO").is_some() { args.push("--mute-audio".into()); }
     if store == Store::Private {

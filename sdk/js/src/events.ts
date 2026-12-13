@@ -155,14 +155,22 @@ export class EventsSocket implements EventBus {
     const ws = this.ws;
     if (!ws || ws.readyState !== 1) return false;
     try {
-      // Zero-object template fast path for the 99% single-wheel scroll case.
+      // Zero-object template fast path for single wheel and single mouse events.
       if (events.length === 1) {
-        const e = events[0] as { type?: unknown; x?: unknown; y?: unknown; deltaX?: unknown; deltaY?: unknown; modifiers?: unknown } | null;
+        const e = events[0] as { type?: unknown; action?: unknown; x?: unknown; y?: unknown; deltaX?: unknown; deltaY?: unknown; button?: unknown; buttons?: unknown; clickCount?: unknown; modifiers?: unknown } | null;
         if (e && e.type === "wheel" && typeof e.x === "number" && typeof e.y === "number" && typeof e.deltaX === "number" && typeof e.deltaY === "number") {
           const m = typeof e.modifiers === "number" ? e.modifiers : 0;
           const sc = scroll !== undefined ? `,"scroll":${JSON.stringify(scroll)}` : "";
           const vi = viewInstance !== undefined ? `,"viewInstance":${JSON.stringify(viewInstance)}` : "";
           ws.send(`{"type":"frame.input","id":${JSON.stringify(id)},"events":[{"type":"wheel","x":${e.x},"y":${e.y},"deltaX":${e.deltaX},"deltaY":${e.deltaY},"modifiers":${m}}]${sc}${vi}}`);
+          return true;
+        }
+        if (e && e.type === "mouse" && typeof e.action === "string" && typeof e.x === "number" && typeof e.y === "number" && typeof e.button === "string") {
+          const btns = typeof e.buttons === "number" ? e.buttons : 0;
+          const cc = typeof e.clickCount === "number" ? e.clickCount : 0;
+          const m = typeof e.modifiers === "number" ? e.modifiers : 0;
+          const vi = viewInstance !== undefined ? `,"viewInstance":${JSON.stringify(viewInstance)}` : "";
+          ws.send(`{"type":"frame.input","id":${JSON.stringify(id)},"events":[{"type":"mouse","action":${JSON.stringify(e.action)},"x":${e.x},"y":${e.y},"button":${JSON.stringify(e.button)},"buttons":${btns},"clickCount":${cc},"modifiers":${m}}]${vi}}`);
           return true;
         }
       }
