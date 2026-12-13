@@ -66,3 +66,28 @@ it("does not add a just-excluded source to the check-in draft", async () => {
   await act(() => { box("Note plan").click(); build.click(); });
   expect(area("Up next").value).toContain("Note plan");
 });
+
+it("builds using a source item just moved to a new bucket before repaint", async () => {
+  await open();
+  const move = host.querySelector<HTMLSelectElement>('select[aria-label="Move Board next to"]')!;
+  const build = button("Build draft from selection");
+  expect(move.value).toBe("today");
+  await act(() => {
+    move.value = "blockers";
+    move.dispatchEvent(new Event("change", { bubbles: true }));
+    build.click();
+  });
+  expect(area("Blockers").value).toContain("- Board next");
+  expect(area("Up next").value).not.toContain("- Board next");
+});
+
+it("keeps the health just explicitly selected before building from sources", async () => {
+  await open();
+  const health = [...host.querySelectorAll("select")].find(s => [...s.options].some(o => o.value === "off_track"))!;
+  await act(() => {
+    health.value = "at_risk";
+    health.dispatchEvent(new Event("change", { bubbles: true }));
+    button("Build draft from selection").click();
+  });
+  expect(health.value).toBe("at_risk");
+});

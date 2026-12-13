@@ -43,7 +43,10 @@ export function App() {
   const loadedSigns = useRef<{ key: string; snapshot: Signoff[] | null; entries: Signoff[] } | null>(null);
   const writingSigns = useRef(false);
   const [gatesLoaded, setGatesLoaded] = useState(false), [signsLoaded, setSignsLoaded] = useState(false);
-  const [gathered, setGathered] = useState<Gathered | null>(null), [picked, paintPicked] = useState<Set<string>>(new Set()), [moved, setMoved] = useState<Record<string, Bucket>>({}), [healthTouched, setHealthTouched] = useState(false);
+  const [gathered, setGathered] = useState<Gathered | null>(null), [picked, paintPicked] = useState<Set<string>>(new Set()), [moved, paintMoved] = useState<Record<string, Bucket>>({});
+  const currentMoved = useRef(moved);
+  const healthTouched = useRef(false);
+  const setMoved = (next: Record<string, Bucket>) => { currentMoved.current = next; paintMoved(next); };
   const currentPicked = useRef(picked);
   const setPicked = (next: Set<string> | ((current: Set<string>) => Set<string>)) => {
     currentPicked.current = typeof next === "function" ? next(currentPicked.current) : next;
@@ -114,7 +117,7 @@ export function App() {
       setFeed(null);
       setError(null);
       setNotice("");
-      setHeldCheckin(null); setShare(false); setForm(empty); setHealth("on_track"); setSelected(""); setList([]); setMilestonesLoaded(false); setTasks([]); setGatesLoaded(false); setSignsLoaded(false); setChecklist([]); setGathered(null); setPicked(new Set()); setMoved({}); setHealthTouched(false);
+      setHeldCheckin(null); setShare(false); setForm(empty); setHealth("on_track"); setSelected(""); setList([]); setMilestonesLoaded(false); setTasks([]); setGatesLoaded(false); setSignsLoaded(false); setChecklist([]); setGathered(null); setPicked(new Set()); setMoved({}); healthTouched.current = false;
       setCtx(next);
     });
     const b = mini.on("visibility", v => { visible.current = v; if (v) void reload(); });
@@ -313,10 +316,10 @@ export function App() {
           <h3>{sourceLabel[id]} <span class="muted">({items.length})</span></h3>
           {gathered.state[id] === "unavailable" ? <p role="status" class="muted">{sourceLabel[id]} is unavailable right now.</p> : items.length ? items.map((i: Candidate) => <div class="entry-head" key={i.key}>
             <Checkbox checked={picked.has(i.key)} label={i.title} sub={i.detail} onChange={v => setPicked(p => { const nx = new Set(p); if (v) nx.add(i.key); else nx.delete(i.key); return nx; })} />
-            {picked.has(i.key) ? <Select<Bucket> ariaLabel={`Move ${i.title} to`} value={moved[i.key] ?? i.bucket} onChange={v => setMoved(m => ({ ...m, [i.key]: v }))} options={[{ value: "done", label: "Done" }, { value: "today", label: "Today" }, { value: "blockers", label: "Blockers" }]} /> : null}
+            {picked.has(i.key) ? <Select<Bucket> ariaLabel={`Move ${i.title} to`} value={moved[i.key] ?? i.bucket} onChange={v => setMoved({ ...currentMoved.current, [i.key]: v })} options={[{ value: "done", label: "Done" }, { value: "today", label: "Today" }, { value: "blockers", label: "Blockers" }]} /> : null}
           </div>) : <p class="muted">Nothing to include.</p>}
         </div>; })}
-        <div class="actions"><Button disabled={picked.size === 0} onClick={() => { const chosen = gathered.items.filter((i: Candidate) => currentPicked.current.has(i.key)).map((i: Candidate) => ({ ...i, bucket: moved[i.key] ?? i.bucket })); if (!chosen.length) return; draftRevision.current++; const d = composeDraft(chosen); setForm(f => ({ ...f, ...mergeDraft(f, d) })); if (!healthTouched) setHealth(d.suggestedHealth); setNotice("Selected items added to your draft."); }}>Build draft from selection</Button></div>
+        <div class="actions"><Button disabled={picked.size === 0} onClick={() => { const chosen = gathered.items.filter((i: Candidate) => currentPicked.current.has(i.key)).map((i: Candidate) => ({ ...i, bucket: currentMoved.current[i.key] ?? i.bucket })); if (!chosen.length) return; draftRevision.current++; const d = composeDraft(chosen); setForm(f => ({ ...f, ...mergeDraft(f, d) })); if (!healthTouched.current) setHealth(d.suggestedHealth); setNotice("Selected items added to your draft."); }}>Build draft from selection</Button></div>
       </section> : null}
       {([["done", "Completed"], ["next", "Up next"], ["blockers", "Blockers"]] as const).map(([field, label]) => (
         <div key={field} onCompositionStart={() => { if (activeContext.current === ctx) composingDraft.current.add(field); }}
@@ -328,7 +331,7 @@ export function App() {
           <TextArea label={label} value={form[field]} onInput={value => patch(field, value)} rows={3} />
         </div>
       ))}
-      <Select<Health> label="Health" value={health} onChange={v => { draftRevision.current++; setHealthTouched(true); setHealth(v); }} options={(["on_track", "at_risk", "off_track"] as Health[]).map(value => ({ value, label: healthLabel(value) }))} />
+      <Select<Health> label="Health" value={health} onChange={v => { draftRevision.current++; healthTouched.current = true; setHealth(v); }} options={(["on_track", "at_risk", "off_track"] as Health[]).map(value => ({ value, label: healthLabel(value) }))} />
       {!personal(ctx) && ctx.org && <Checkbox checked={share} onChange={setShare} label="Also share as snapshot" />}
       {heldCheckin && <div class="stack">
         <p class="muted">A check-in is waiting to be verified. Checking it will not post again.</p>
