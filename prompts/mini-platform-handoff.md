@@ -17456,3 +17456,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If the board already shows that a teammate moved the task to another column, close the earlier confirmation and ask the user to review the current state. Do not send the old move.
 
 **Verification:** 565e296d4; reproduced a stale mock force Move, then 12 focused tests and strict Team Board TypeScript passed. This guards observed changes, not server-side concurrent writes; no live Portal.
+
+## Prompt 2034: Agent Research report Copy retires an obsolete fallback
+
+**Status:** Verified on main (3655eb087). Not deployed.
+
+**Prompt:** Do not run a slower older report's clipboard fallback after another report is copied or the old report closes. This does not cancel a clipboard request already issued.
+
+**Verification:** 3655eb087; both obsolete fallbacks reproduced, then 30 mock tests and Agent TypeScript passed. No real clipboard or provider calls.
