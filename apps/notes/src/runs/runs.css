@@ -12,7 +12,7 @@
 .notes .run-when { color: var(--muted); }
 .notes .run-body { display: flex; flex-direction: column; gap: var(--sp-2); }
 .notes .run-note { display: flex; align-items: flex-start; gap: var(--sp-15, 6px); padding: var(--sp-15, 6px) var(--sp-2); border-radius: var(--r-md); background: var(--fill); color: var(--ink2); font-size: var(--fs-sm); overflow-wrap: anywhere; }
-.notes .run-note > svg { flex: none; margin-top: 2px; }
+.notes .run-note > svg { flex: none; margin-top: var(--sp-05); }
 .notes .run-note > span, .notes .run-note > div { flex: 1; min-width: 0; }
 .notes .run-note.warn { background: var(--warn-wash); color: var(--warn-ink); }
 .notes .run-note.danger { background: var(--danger-wash); color: var(--danger-ink); }
@@ -36,7 +36,7 @@
 /* Output never scrolls inside the block: long output is cut with "Show all" (Output.tsx), so Tab reaches all of it. */
 .notes .run-code, .notes .run-out { margin: 0; padding: var(--sp-15, 6px) var(--sp-2); border-radius: var(--r-sm); background: var(--wash); color: var(--ink2); font-family: var(--mono); font-size: var(--fs-sm); line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
 .notes .run-out.run-out-text { font-family: inherit; font-size: var(--fs-sm); color: var(--ink); }
-.notes .run-output, .notes .run-clip { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
+.notes .run-output, .notes .run-clip { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-05); min-width: 0; }
 .notes .run-output > *, .notes .run-clip > .run-out { align-self: stretch; }
 .notes .run-output > .btn, .notes .run-clip > .btn { align-self: flex-start; }
 .notes .run-records { list-style: none; margin: 0; padding: 0; border-radius: var(--r-sm); background: var(--wash); font-size: var(--fs-sm); }
@@ -45,7 +45,7 @@
 .notes .run-rec-title { color: var(--ink); font-weight: var(--fw-medium); }
 .notes .run-rec-fields { color: var(--muted); }
 .notes .run-rec-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
-.notes .run-fields { margin: 0; padding: var(--sp-15, 6px) var(--sp-2); border-radius: var(--r-sm); background: var(--wash); display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); gap: 2px var(--sp-25, 10px); font-size: var(--fs-sm); }
+.notes .run-fields { margin: 0; padding: var(--sp-15, 6px) var(--sp-2); border-radius: var(--r-sm); background: var(--wash); display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); gap: var(--sp-05) var(--sp-25, 10px); font-size: var(--fs-sm); }
 .notes .run-field { display: contents; }
 .notes .run-field dt { color: var(--muted); overflow-wrap: anywhere; }
 .notes .run-field dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
@@ -63,7 +63,7 @@
 .notes .run-sched-when > * { flex: 1 1 140px; min-width: 0; }
 .notes .run-sched-days { margin: 0; padding: 0; border: 0; min-width: 0; display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-25, 10px); }
 .notes .run-sched-facts { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 3px; color: var(--ink2); font-size: var(--fs-sm); overflow-wrap: anywhere; }
-.notes .run-examples { list-style: none; margin: 0; padding: 0; font-size: var(--fs-sm); display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
+.notes .run-examples { list-style: none; margin: 0; padding: 0; font-size: var(--fs-sm); display: flex; flex-direction: column; gap: var(--sp-05); overflow-wrap: anywhere; }
 .notes .run-answer { padding: var(--sp-2); border-radius: var(--r-md); background: var(--agent-wash); color: var(--ink); overflow-wrap: anywhere; }
 .notes .run-answer .run-out { padding: 0; background: none; }
 .notes .run-ask { margin: 0; padding: var(--sp-2); border: 1px solid var(--hair2); border-radius: var(--r-lg); }
