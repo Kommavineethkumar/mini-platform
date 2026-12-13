@@ -89,15 +89,16 @@ function screenSummaryOf(f: Pick<PeekFile, "existedThen" | "after">, side: Scree
   if (!f.existedThen && !side.exists) return "Not there after this step, and not there on the thread on screen";
   if (!f.existedThen) return "Removed by this step; still there on the thread on screen";
   if (!side.exists) return "Not there on the thread on screen";
-  if (f.after === undefined || side.text === undefined) return "No copy from one side was kept, so Mini can't compare them";
+  if (side.text === undefined) return "The saved text from the thread on screen is unavailable.";
+  if (f.after === undefined) return "No copy from one side was kept, so Mini can't compare them";
   if (f.after === side.text) return "The same as on the thread on screen";
   const h = how(diff);
   return `Differs from the thread on screen${h ? `: ${h}` : ""}`;
 }
 
 /**
- * The thread on screen's side of each label: how its runs left the file, else how it was where the branches split (the
- * copy kept from just before the set-aside branch's first change to it after the split).
+ * The thread on screen's side of each label: how its runs left the file, even if the text is unavailable. Use the copy
+ * from before the set-aside branch's first change only when the thread on screen has no record for that file.
  */
 async function screenSides(
   store: ReadOnlyStore, conv: Conversation, view: Conversation, shared: number, labels: readonly string[],
@@ -109,7 +110,6 @@ async function screenSides(
     const w = await worldAt(store, conv, onScreenRuns, { turn: onScreenTurns.length }, { turns: onScreenTurns, ...(cache ? { cache } : {}) });
     for (const f of w.files) {
       if (!labels.includes(f.label)) continue;
-      if (f.existsNow && f.now === undefined) continue;
       out.set(f.label, { against: "thread", exists: f.existsNow, ...(f.now !== undefined ? { text: f.now } : {}) });
     }
   }

@@ -88,6 +88,13 @@ const rewoundThenEdited = (): Conversation => {
   c.checkpoints = [...(c.checkpoints ?? []), cp("r5", [snap("src/a.ts", "a\n", "z\n", 1500)])];
   return c;
 };
+const rewoundThenUnreadable = (): Conversation => {
+  const c = rewoundThenEdited();
+  c.checkpoints = c.checkpoints?.map((record) => record.runId === "r5" ? {
+    ...record, files: record.files.map((file) => ({ ...file, afterContent: undefined, afterRef: "snap:screen-copy" })),
+  } : record);
+  return c;
+};
 const byId = (): Record<string, Run> => Object.fromEntries(runs().map((r) => [r.id, r]));
 /** A store that can only be read: every write would throw. */
 const readOnlyStore = (data: Record<string, unknown> = {}) => ({ get: async <T,>(k: string) => data[k] as T | undefined });
@@ -126,6 +133,29 @@ describe("Replay's look: a set-aside step's files, the pure half", () => {
     expect(f.against).toBe("thread");
     expect(must(f.screenDiff, "screen diff").unified).toContain("-z");
     expect(f.screenSummary).toBe("Differs from the thread on screen: 1 line added, 1 line removed");
+  });
+
+  it.each(["missing", "refused"])("does not substitute the split for a %s on-screen copy", async (outcome) => {
+    const conv = rewoundThenUnreadable();
+    conv.checkpoints = conv.checkpoints?.map((record) => record.runId === "r2" ? {
+      ...record, files: record.files.map((file) => ({ ...file, beforeContent: undefined, contentRef: "snap:split-copy" })),
+    } : record);
+    const read = vi.fn(async (ref: string) => {
+      // The old split text happens to match the set-aside step. It says nothing about the on-screen branch.
+      if (ref === "snap:split-copy") return "b\n";
+      if (outcome === "refused") throw new Error("Could not read the fixture's saved copy");
+      return undefined;
+    });
+    const store = { get: async <T,>(ref: string) => (await read(ref)) as T | undefined };
+    const result = must(await peekStepFiles(store, conv, MAIN_BRANCH_ID, "r2:w1", byId(), byId(), { cache: new Map() }));
+    const file = must(result.files[0]);
+    expect(file).toMatchObject({
+      against: "thread", onScreenExists: true, after: "b\n",
+      screenSummary: "The saved text from the thread on screen is unavailable.",
+    });
+    expect(file.screenDiff).toBeUndefined();
+    expect(must(file.branchDiff).unified).toContain("+c");
+    expect(read.mock.calls).toEqual([["snap:screen-copy"]]);
   });
 
   it("says the same when nothing differs, and reads full copies out of the store", async () => {
@@ -222,6 +252,35 @@ describe("Replay's look: a set-aside step's files, in the Agent", () => {
     expect(c.state.conv?.activeBranchId).toBe(active);
     expect(c.state.conv?.items.map((i) => i.id)).toEqual(["m1", "i1"]);
     expect(c.state.conv?.checkpoints?.map((x) => x.id)).toEqual(["cp_r2", "cp_r3"]);
+  });
+
+  it("shows unavailable on-screen text without substituting a split diff in See its files", async () => {
+    const { c, mini, invoked } = await setup({ labsReplay: true }, rewoundThenUnreadable());
+    await act(async () => { await c.openReplayPeek(MAIN_BRANCH_ID, "r2"); });
+    await settleUntil(() => !!peekEl());
+    const look = must(peekEl(), "look");
+    const original = JSON.stringify(c.state.conv);
+    const read = vi.spyOn(mini.kv, "get");
+    const write = vi.spyOn(mini.kv, "set");
+    const cap = vi.spyOn(mini, "cap");
+
+    await press(button("See its files", look));
+    await settleUntil(() => !!look.querySelector(".ag-replay-peek-file"));
+    const box = must(look.querySelector(".ag-replay-peek-filebox"), "files");
+    expect(box.textContent).toContain("The saved text from the thread on screen is unavailable.");
+    expect(box.textContent).not.toContain(PEEK_FILE_WORDS.split);
+    expect(button("Show the difference from the thread on screen", box)).toBeUndefined();
+    await press(button("Show the file as it was", box));
+    const text = must(box.querySelector<HTMLTextAreaElement>("textarea"));
+    expect([text.value, text.readOnly]).toEqual(["b\n", true]);
+    await press(button("Show what this branch changed later", box));
+    expect(box.querySelector('[aria-label^="src/a.ts: from right after this step"]')?.textContent).toContain("c");
+
+    expect(read.mock.calls.filter(([key]) => key === "snap:screen-copy")).toHaveLength(1);
+    expect(write).not.toHaveBeenCalled();
+    expect(cap.mock.calls.filter(([namespace, op]) => namespace === "actions.invoke" || op === "compareExchange")).toEqual([]);
+    expect(invoked).toEqual([]);
+    expect(JSON.stringify(c.state.conv)).toBe(original);
   });
 
   it("clears an old kept-copy error when refreshed checkpoints load successfully", async () => {
