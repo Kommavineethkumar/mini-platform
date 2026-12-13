@@ -21096,3 +21096,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Verification:** Eighteen focused Portal fixtures passed (one opt-in skipped), including exact fresh preview read, no stale overwrite or duplicate request in a visit, and unchanged unread state. Portal type checking passed. No live Portal or native client.
 
 **Acceptance:** Hold the first fetch in a rendered fixture, close and reopen the same notice, and show its revised mock text from a new exact authorized GET before the old fetch resolves. Verify repeated Open within either attempt issues no duplicate GET, the old response cannot replace the panel, and unread state stays unchanged.
+
+## Prompt 2450: Say when moving a daily Schedule event did not change it
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** In Schedule’s recurring timing editor, a teammate moving a Daily or Weekdays occurrence to another day at the same clock time should see that nothing changed. Change only the no-op message; preserve actual time shifts, weekly moves, access checks and compare-before-save behavior.
+
+**Acceptance:** Use two fake SDK clients: press Alt+Right on a teammate’s Daily occurrence, verify honest status and no write or team revision change, then apply a real time nudge and confirm it saves to that same series. Run Schedule type checks.
