@@ -67,6 +67,7 @@ impl ChildContainer {
             let wf = wk.frame();
             if wf.origin.x.abs() >= 0.01 || wf.origin.y.abs() >= 0.01 || (wf.size.width - w).abs() >= 0.01 || (wf.size.height - h).abs() >= 0.01 {
                 wk.setFrame(NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(w, h)));
+                wk.layoutSubtreeIfNeeded();
             }
         }
         objc2_quartz_core::CATransaction::commit();
@@ -164,7 +165,30 @@ impl ChildContainer {
     }
 
     pub fn set_visible(&self, visible: bool) {
+        objc2_quartz_core::CATransaction::begin();
+        objc2_quartz_core::CATransaction::setDisableActions(true);
         self.view.setHidden(!visible);
+        objc2_quartz_core::CATransaction::commit();
+    }
+
+    /// Ensure the child `WKWebView` matches the container's current bounds and commits layout immediately
+    /// when revealed from hidden state, avoiding stale or misaligned tiles on first paint.
+    pub fn sync_layout(&self, wk: &WKWebView) {
+        let sz = self.view.bounds().size;
+        if sz.width < 1.0 || sz.height < 1.0 {
+            return;
+        }
+        objc2_quartz_core::CATransaction::begin();
+        objc2_quartz_core::CATransaction::setDisableActions(true);
+        if self.view.subviews().count() == 1 {
+            let wf = wk.frame();
+            if wf.origin.x.abs() >= 0.01 || wf.origin.y.abs() >= 0.01 || (wf.size.width - sz.width).abs() >= 0.01 || (wf.size.height - sz.height).abs() >= 0.01 {
+                wk.setFrame(NSRect::new(NSPoint::new(0.0, 0.0), sz));
+            }
+        }
+        wk.setNeedsLayout(true);
+        wk.layoutSubtreeIfNeeded();
+        objc2_quartz_core::CATransaction::commit();
     }
 }
 

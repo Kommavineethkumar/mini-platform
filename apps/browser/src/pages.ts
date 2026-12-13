@@ -297,7 +297,7 @@ async function place(id: string, b: Placed, scale?: number) {
   if (sameSent(sentBounds.get(id), next)) return;
   sentBounds.set(id, next);
   if (!scale && "fastSetBounds" in miniEnv && typeof miniEnv.fastSetBounds === "function") {
-    miniEnv.fastSetBounds(id, b, b.radius);
+    if (miniEnv.fastSetBounds(id, b, b.radius)) return;
   }
   // An older shell sends no radius: the call is then exactly what it always was.
   const sent = b.radius !== undefined ? wv.setBounds(id, b, scale, Math.round(b.radius)) : scale ? wv.setBounds(id, b, scale) : wv.setBounds(id, b);

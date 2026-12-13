@@ -431,8 +431,9 @@ impl Native {
         #[cfg(target_os = "macos")]
         let first = Bounds { x: 0.0, y: 0.0, ..first };
         // The builder borrows `self.contexts` (Linux); everything else is a clone or a disjoint field.
+        // Do NOT pass `.with_url(url)` here: load the URL only after Desktop mode, exact bounds,
+        // WebKitGTK cache/DNS/GPU settings, delegates, and content rules are installed.
         let builder = builder_for(&mut self.contexts, if self.desktop_services { store } else { Store::Private })
-            .with_url(url)
             .with_bounds(first.to_rect())
             .with_visible(shown)
             .with_focused(false)
@@ -561,7 +562,7 @@ impl Native {
             last_target: None,
             last_window_height: 0.0,
             last_radius: None,
-            last_native_visible: std::cell::Cell::new(Some(visible)),
+            last_native_visible: std::cell::Cell::new(Some(shown)),
         };
         apply_policy(&child, third_party.unwrap_or_else(|| shared.policy(store)), Box::new(|_| {}));
         self.children.insert(id.to_string(), child);
@@ -569,6 +570,11 @@ impl Native {
         // wry rounds the first frame to whole points (pixels); put it exactly where `place` would.
         #[cfg(any(target_os = "macos", windows))]
         self.place(id, bounds)?;
+        // Load the URL only now that Desktop mode, exact bounds, cache/DNS/GPU settings, delegates,
+        // and content rules are all active.
+        if !url.is_empty() {
+            self.children[id].view.load_url(url).map_err(to_mini)?;
+        }
         Ok(())
     }
 }
