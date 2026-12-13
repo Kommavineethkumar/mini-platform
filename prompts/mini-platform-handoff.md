@@ -18910,3 +18910,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Fetch fresh details when a person expands a document review. Retain exact review, project, and minimum revision validation so cached older details cannot block the revision already listed.
 
 **Verification:** 17 offline Portal document review tests and full TypeScript passed. A seeded old GET result reproduced the failure; the updated fixture sent the exact latest Reader intent without opening a real Reader.
+
+## Prompt 2214: Keep the exact Agent proposal wording copyable after an unconfirmed share
+
+**Status:** Verified on main (c0bb529bd). Not deployed.
+
+**Prompt:** Freeze the exact submitted title and notes, including omissions, and show them read-only in the same view if Portal does not confirm. Preserve the existing no-resend outcome, and hide the text on scope change.
+
+**Verification:** 41 offline Agent proposal and handoff tests and scoped TypeScript passed. Two rendered scenarios cover lost and wrong-project replies; neither permits another share or changes the attempted text.
