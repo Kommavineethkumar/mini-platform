@@ -17592,3 +17592,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** While the completion review is open, do not move focus to background cards or switch Board views. Restore ordinary shortcuts after the dialog closes.
 
 **Verification:** 1b7eba61e; reproduced a background focus move, then four focused tests and strict Team Board TypeScript passed. No task writes.
+
+## Prompt 2051: Canvas Workshop waits for a finished idea before saving
+
+**Status:** Verified on main (a378a1d09). Not deployed.
+
+**Prompt:** Ignore Add idea while text is composing. Save the completed wording only on a deliberate click, and share it with teammates only when voting opens.
+
+**Verification:** a378a1d09; reproduced saving a composing fragment, then 70 focused tests including a synthetic teammate and full Canvas TypeScript passed. Five installed or Portal opt-ins skipped.
