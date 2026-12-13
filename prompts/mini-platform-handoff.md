@@ -20786,3 +20786,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Verification:** Two independent renders reproduced the missing Retry. Four tests and scoped Portal typechecking passed. Retry coalesces duplicate clicks and reads only the exact saved marker, ignores an old scope even after returning, and restores Check only for confirmed valid state. Zero Portal reads, sends, or local writes from Retry; no live verification.
 
 **Acceptance:** Render the ordinary receiving recovery entry with a failed first local read, hold a retry and double-click it, proving one exact key read and no Portal calls or writes. Restore the saved marker and show Check. In a second scenario switch workspace while the read is held and verify the old marker never appears.
+
+## Prompt 2419: Check a queued shared Schedule edit without replacing the open draft
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** In the open editor for an existing shared one-off project event, keep the submitted value in memory when a same-audience update queues. Add a read-only Check control that uses only the already loaded exact room incarnation and exact event: only a newer numbered, nonpending row matching the submission can say the current shared event matches. That is a comparison, not a save receipt or attribution. Keep later unsent edits and do not resend, rebase, close, or add I/O. Refuse to confirm offline, replaced, removed, changed, pending, or uncertain scope.
+
+**Acceptance:** Use two synthetic teammates. Queue one edit as A, type a newer draft, let the existing room load the matching revision, then deliberately Check. Keep the open newer text and prove one original update, no extra read or write. A different row value or room incarnation and offline or pending state cannot confirm.
