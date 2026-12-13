@@ -14,6 +14,7 @@ export function SharedActionFixtures({ account, workspace, workspaceName, canMan
   const [managing, setManaging] = useState(false);
   const [page, setPage] = useState<Page>();
   const [history, setHistory] = useState<(SharedActionCursor | undefined)[]>([undefined]);
+  const [failedPage, setFailedPage] = useState<typeof history>();
   const [view, setView] = useState<View>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -32,8 +33,14 @@ export function SharedActionFixtures({ account, workspace, workspaceName, canMan
 
   const load = (trail: (SharedActionCursor | undefined)[]) => perform(async () => {
     setPage(undefined);
-    const found = await sharedActionFixtures.list(account, workspace, trail.at(-1));
-    if (current()) { setPage(found); setHistory(trail); }
+    setFailedPage(undefined);
+    try {
+      const found = await sharedActionFixtures.list(account, workspace, trail.at(-1));
+      if (current()) { setPage(found); setHistory(trail); }
+    } catch (err) {
+      if (current()) setFailedPage(trail);
+      throw err;
+    }
   });
 
   const open = (row: SharedActionSummary) => perform(async () => {
@@ -67,6 +74,7 @@ export function SharedActionFixtures({ account, workspace, workspaceName, canMan
     <p>These synthetic actions are for review only. Opening a contract does not give anyone permission to run it.</p>
     {busy && <p role="status">Checking Portal…</p>}
     {error && <p role="alert">{error}</p>}
+    {failedPage && <Button disabled={busy} onClick={() => void load(failedPage)}>Retry action page</Button>}
     {page && <>
       {page.offered.length === 0 ? <p>No action revisions are shared with this workspace.</p> :
         <ul class="portal-list gap" aria-label="Offered action revisions">

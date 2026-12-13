@@ -188,3 +188,32 @@ it("does not present an incomplete permission contract as the exact shared revis
   await vi.waitFor(() => expect(root.querySelector('[aria-label="Exact action contract"]')?.textContent).toContain("fixture.service-record.read"));
   expect(root.textContent).not.toContain("Portal did not return a complete action contract");
 });
+
+it("retries a failed next action page at the same cursor", async () => {
+  const next = { afterOwner: "eng", afterRevision: 1 };
+  const paths: string[] = [];
+  let allowNextPage = false;
+  request.mockImplementation(async (_acct, method, path) => {
+    expect(method).toBe("GET");
+    if (path.includes("?afterOwner=eng&afterRevision=1")) {
+      paths.push(path);
+      if (!allowNextPage) throw new Error("Action page temporarily unavailable");
+      return { offered: [{ ...row, revision: 2 }], next: null };
+    }
+    return { offered: [row], next };
+  });
+  await show("page-retry-fixture");
+  await click("Next page");
+  await vi.waitFor(() => expect(root.textContent).toContain("Action page temporarily unavailable"));
+  expect(button("Retry action page")).toBeDefined();
+  allowNextPage = true;
+  const priorAttempts = paths.length;
+  expect(priorAttempts).toBeGreaterThan(0);
+  await click("Retry action page");
+  await vi.waitFor(() => expect(button("Preview Engineering · revision 2")).toBeDefined());
+  expect(root.textContent).not.toContain("Action page temporarily unavailable");
+  expect(paths.length).toBeGreaterThan(priorAttempts);
+  expect(new Set(paths).size).toBe(1);
+  await click("Previous page");
+  await vi.waitFor(() => expect(button("Preview Engineering · revision 1")).toBeDefined());
+});
