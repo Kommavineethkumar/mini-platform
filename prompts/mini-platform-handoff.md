@@ -19288,3 +19288,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Retire the exact menu synchronously after its first action or dismissal. Do not let an old Duplicate or Close control dispatch again before the repaint.
 
 **Verification:** Synthetic Double Duplicate sends one command; Duplicate followed immediately by a stale Close sends no Close; a fresh menu still works. 76 focused tests and Browser TypeScript passed. Shell sidebar and native behavior not covered.
+
+## Prompt 2260: Prevent an old Portal branding save from refreshing a different organisation
+
+**Status:** Verified on main (3dcb244b7). Not deployed.
+
+**Prompt:** Bind the branding form and save response to the signed-in account, person, organisation and role. After switching, ignore the old completion and avoid stale refreshes or success messages.
+
+**Verification:** Hold the old synthetic save, switch organisation, then complete it. No destination readback runs. A fresh save in the new organisation refreshes as usual. Five focused tests and Portal TypeScript passed; no live writes.
