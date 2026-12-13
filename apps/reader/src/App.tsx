@@ -365,14 +365,37 @@ export function App() {
         .then((st) => { if (source && st.status !== "error" && st.path) placesRef.current?.openedFrom(st.path, source); })
         .catch((e) => setNotice(explain(e)));
     };
-    openParams(mini.view.params);
-    const initial = mini.intents.initial();
-    if (initial) openParams({ intent: initial.intent, data: initial.data, from: initial.from });
-    const offIntent = mini.on("intent", (d) => openParams({ intent: d.intent, data: d.data, from: d.from }));
-    const offCmd = mini.on("command", ({ name, args }) => { if (name === "view.params") openParams(args); });
+    const bootParams = mini.view.params;
+    let receivedBoot = false, bootFromParams = false;
+    // SDK flushes held params before its queued initial intent if this listener subscribes first. During boot the
+    // actual queued params take priority over both the startup snapshot and its intent notification.
+    let offBootParams: (() => void) | undefined = mini.on("params", (p) => {
+      if (!live) return;
+      receivedBoot = bootFromParams = true;
+      openParams(p);
+    });
+    const stopBootParams = () => { offBootParams?.(); offBootParams = undefined; };
+    const offIntent = mini.on("intent", (d) => {
+      if (!live || bootFromParams) return;
+      receivedBoot = true;
+      openParams({ intent: d.intent, data: d.data, from: d.from });
+    });
+    const offCmd = mini.on("command", ({ name, args }) => {
+      if (!live || name !== "view.params") return;
+      // A modern command's nested params are delivered separately. Only the legacy raw arguments belong here.
+      const nested = args && typeof args === "object" && "params" in args ? args.params : undefined;
+      if (nested && typeof nested === "object" && !Array.isArray(nested)) return;
+      receivedBoot = true;
+      openParams(args);
+    });
+    queueMicrotask(() => {
+      stopBootParams();
+      bootFromParams = false;
+      if (live && !receivedBoot) openParams(bootParams);
+    });
     // What it can touch (accessTaken.ts): the shell's word that the person took the workspace folder back on the map, or put it back.
     const offAccess = mini.on("access", (change) => { session.folder.access(change); });
-    return () => { live = false; pendingReview.current = null; recentRequest.current = null; offTheme(); offContext(); if (roRaf) cancelAnimationFrame(roRaf); ro.disconnect(); offIntent(); offCmd(); offAccess(); };
+    return () => { live = false; pendingReview.current = null; recentRequest.current = null; offTheme(); offContext(); if (roRaf) cancelAnimationFrame(roRaf); ro.disconnect(); stopBootParams(); offIntent(); offCmd(); offAccess(); };
   }, [loadRecent]);
 
   // ---- the agent's actions ---------------------------------------------------------------------------------
