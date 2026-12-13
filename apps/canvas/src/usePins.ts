@@ -13,7 +13,7 @@ export const boardOf = (r: CanvasRoom): BoardRef => ({ key: r.scope.key, title: 
 /** Only the scope's own board is a place: a board in another room (a copy on this device) is not pinned or published. */
 export const placeBoard = (r: CanvasRoom | null | undefined): r is CanvasRoom => !!r && r.name === CANVAS_ROOM;
 const placeBoardIn = (r: CanvasRoom | null, ws: string): r is CanvasRoom =>
-  placeBoard(r) && !!ws && r.scope.workspaceId === ws && r.status !== "closed" && r.status !== "loading";
+  placeBoard(r) && !!ws && r.scope.workspaceId === ws && (r.status === "live" || r.status === "offline");
 
 type Sidebar = { set(entries: unknown[]): Promise<unknown>; on(command: string, fn: (args: { id: string; action?: string }) => unknown): () => void };
 
@@ -208,12 +208,12 @@ export function usePins(host: PinsHost): PinsApi {
         if (!kv || !ws) throw new Error("Saved places are unavailable.");
         spot = (await inTurn(() => loadPlaces(kv, ws))).places.pins.find((p) => p.key === id)?.spot;
       } catch {
-        if (workspaceNow() === ws && roomRef.current === r) setToast("Could not read the saved spot. Try again.");
+        if (workspaceNow() === ws && roomRef.current === r && placeBoardIn(r, ws)) setToast("Could not read the saved spot. Try again.");
         return { done: false };
       }
       // A drag, resize or marquee under way is the person's: going back waits for it rather than cut it short (text being
       // typed is left to finish as their own edit when the canvas takes focus).
-      if (workspaceNow() !== ws || roomRef.current !== r || (mode.current.kind !== "idle" && mode.current.kind !== "editingText")) return { done: false };
+      if (workspaceNow() !== ws || roomRef.current !== r || !placeBoardIn(r, ws) || (mode.current.kind !== "idle" && mode.current.kind !== "editingText")) return { done: false };
       if (!spot) return { done: true, found: "none" };
       const at = resolveSpot(spot as Parameters<typeof resolveSpot>[0], stageSize(), boundsNow);
       setSelection(at.sel as ShapeId[]);
