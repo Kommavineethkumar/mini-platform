@@ -20644,3 +20644,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Add a read-only disclosure to the existing accepted handoff. From the already loaded Portal response, distinguish the current attempt’s recorded events from the one earlier closure it returns. Show only valid timestamps tied to each exact record. Do not infer that a model ran, a duration, or a complete timeline, and make no more requests.
 
 **Acceptance:** Reopen a fake completed handoff with a distinct earlier closed attempt. The disclosure shows only the supplied events tied to the correct attempt. Missing, conflicting, or old-scope values must not appear; expanding adds no request, write, or change to normal controls.
+
+## Prompt 2405: Distinguish same-name teammates in the Team Board Assignee picker
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Only for colliding teammate names in the writable shared TaskSheet, use distinct contact labels already available under the same board context and used by its review pickers. Keep the exact underlying selection and the unique names compact. Don’t add a directory request, invent a distinguishing identity, or change assignment behavior.
+
+**Acceptance:** In the rendered fake TaskSheet, choose the second of two same-name eligible members. The menu and collapsed draft identify the choice, preserve the unsaved text, and send no write before Save. The ordinary Save sends only the exact picked member and the existing draft.
