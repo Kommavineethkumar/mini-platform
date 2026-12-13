@@ -338,9 +338,9 @@ export function ReviewCoverage({ task, meId, workflow, reviewColumn, people, con
       {activeOffer ? <>
         <p role="status">{awaiting ? `Waiting for ${named?.name ?? "the teammate"} to accept this review.`
           : `${named?.name ?? "The teammate"} accepted coverage for this review.`}</p>
-        {checkNeeded
-          ? <Button size="sm" disabled={busy} onClick={check}>Check review offer</Button>
-          : (activeOffer.offeredBy === meId || manage) && <Button size="sm" disabled={busy || !writable} onClick={withdraw}>Withdraw offer</Button>}
+        {(awaiting || checkNeeded) && <Button size="sm" disabled={busy} onClick={check}>Check review offer</Button>}
+        {!checkNeeded && (activeOffer.offeredBy === meId || manage) &&
+          <Button size="sm" disabled={busy || !writable} onClick={withdraw}>Withdraw offer</Button>}
       </> : canOffer && candidates.length > 0 && <>
           {offer?.status === "withdrawn" && <p role="status">The review offer was withdrawn.</p>}
           <label>Cover this review

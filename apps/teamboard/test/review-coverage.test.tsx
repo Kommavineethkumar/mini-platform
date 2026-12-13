@@ -32,6 +32,27 @@ async function click(word: string) {
 }
 afterEach(() => render(null, root));
 
+it("lets the sender check whether a teammate accepted an outstanding offer", async () => {
+  const request = vi.fn(async (method: string, path: string) => {
+    if (method !== "GET") throw new Error("Unexpected write");
+    if (path.endsWith("/review-coverage")) return { reviewCoverage:2, offer };
+    if (path.endsWith("/offer")) return { offer:{ ...offer, status:"accepted" } };
+    throw new Error("Unexpected path");
+  });
+  await mount({ request:request as PortalClient["request"] }, "lead", task, "rule", {
+    reviewer:"lead", people:[{ id:"backup", name:"Backup teammate", email:"backup@fixture.test", role:"member" }],
+  });
+  await vi.waitFor(() => expect(root.textContent).toContain("Waiting for Backup teammate to accept this review."));
+  const check = find("Check review offer");
+  expect(check?.disabled).toBe(false);
+  await act(async () => { check?.click(); check?.click(); });
+  await vi.waitFor(() => expect(root.textContent).toContain("Backup teammate accepted coverage for this review."));
+  expect(request.mock.calls).toEqual([
+    ["GET", "/tasks/task/review-coverage"],
+    ["GET", "/tasks/task/review-coverage/offer"],
+  ]);
+});
+
 it("opens a fresh exact task, sends one acceptance, and recovers a lost response by reading its exact offer", async () => {
   let accepted = false;
   const request = vi.fn(async (method: string, path: string, body?: unknown) => {
