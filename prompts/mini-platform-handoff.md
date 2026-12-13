@@ -20478,3 +20478,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Verification:** 37 synthetic Approvals and Project Access tests plus Portal TypeScript passed. Failed or malformed reads no longer show an empty queue; Retry repeats the current read only. Other categories and approval actions are unchanged. No live Portal or approvals were used.
 
 **Acceptance:** In the rendered queue fixture, keep another category usable while Project Access fails. Verify selecting Project Access shows unavailable, Retry reads only, a recognized empty list says nothing is waiting, and a later confirmed row appears normally. Malformed or unsupported replies must not count as zero.
+
+## Prompt 2388: Keep Notes Split-view checklist clicks tied to the text shown
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** A teammate can reorder a checklist while Split view is still painting the previous text. Require the same note opening and rendered text before applying a preview click. If the preview has not caught up, leave the draft and shared note untouched. Keep normal save and read-only behavior.
+
+**Acceptance:** In the existing two-member fake room, insert a new item above the other member’s rendered checklist and hold the preview update. Clicking the old preview must send nothing and check neither item. After repaint, a deliberate click must send one update to the intended item only.
