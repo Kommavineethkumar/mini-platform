@@ -20049,7 +20049,7 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2344: Carry one shared Notes checklist item into a reviewed Team Board draft
 
-**Status:** Proposed. Not implemented.
+**Status:** Partial (a4d452c9f). Copy only one title after reviewing the saved shared note revision you are viewing; paste manually in Board. Fifty-five synthetic tests and Notes TypeScript passed. No Board draft, task creation or installed clipboard verification. An observed change invalidates the review; the Notes replica does not certify atomic cross-user freshness.
 
 **Prompt:** Let a teammate turn one confirmed unchecked line from an already-shared project note into a human-reviewed task draft without using Agent. Today Notes can send all unchecked lines to an unsent Agent prompt or open a blank Board. Use one numbered, nonpending note record from the exact current account/org/workspace/project and shared room, with its note ID, confirmed sequence and selected line occurrence; never infer from repeated text. Review only the title and recheck the exact active scope and record immediately before transfer. Prefer an empty, local draft in the already active exact Board only if that connection is proven; otherwise start with explicit **Copy task title** and manual paste, clearly labeled, with no navigation. Reuse normal human task validation and confirmation. Do not inherit Board filters for assignee, milestone or other fields without explicitly showing and reviewing them. No copy of whole notes, private fork/draft, Agent or hidden create call, automatic retry, or checklist toggle.
 
