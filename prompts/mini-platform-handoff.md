@@ -21436,3 +21436,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Verification:** Two failures reproduced; ten focused renders passed, plus Agent and fixture TypeScript. Blocked receipts hide the Sent section; no action, model, provider, or runtime was invoked.
 
 **Acceptance:** Mock blocked historical receipts with and without inconsistent sent rows, plus ordinary message-only and sent-item receipts. Assert exact receipt wording and controls. No provider or action calls. Run Agent type checking.
+
+## Prompt 2484: Retire canceled verification reviews immediately
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Bind the Record control to its exact local review and accepted report revision. Cancel, replacement, relevant refresh or completed receipt retires it before repaint, without changing normal confirmation or recovery.
+
+**Acceptance:** In the mocked verification panel, cancel then invoke the still-mounted Record control in one update. Assert no reservation or POST. Reopen and intentionally record the same row once.
+
+## Prompt 2485: Show when Save Page to Notes cannot read the page
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** If the existing Browser text extraction rejects or returns a non-string, explain that the page was not saved instead of opening a bookmark-only capture. Preserve the genuine empty-string fallback, page and workspace checks, selection capture, and private exclusions.
+
+**Acceptance:** Use the Browser integration mock to verify rejected and malformed reads do not open Notes, stale source still produces the existing warning, and empty-string and valid text reads open the existing capture sheet. No live pages, writes, or extra reads.
