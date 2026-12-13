@@ -25,13 +25,13 @@ const apiMocks = vi.hoisted(() => ({
   revisions: vi.fn(async () => [] as unknown[]),
   restoreRevision: vi.fn(),
 }));
-const sdk = vi.hoisted(() => ({ listeners: new Map<string, (a: unknown) => void>(), params: {} as Record<string, unknown>, slot: "pane", width: 1100, client: null as KeptClient | null }));
+const sdk = vi.hoisted(() => ({ listeners: new Map<string, (a: unknown) => void>(), contexts: new Set<(a: unknown) => void>(), params: {} as Record<string, unknown>, slot: "pane", width: 1100, client: null as KeptClient | null }));
 vi.mock("../src/api", () => ({ api: apiMocks, explain: (e: unknown) => String((e as Error)?.message ?? e) }));
 vi.mock("../src/kept/host", () => ({ keptClient: () => sdk.client }));
 vi.mock("@mini/sdk", () => ({
   mini: {
     context: { workspace: "local:ws_1" }, settings: {}, view: { get params() { return sdk.params; }, get slot() { return sdk.slot; } },
-    on: (name: string, cb: (a: unknown) => void) => { sdk.listeners.set(name, cb); return () => {}; }, handle: () => () => {}, sidebar: { on: () => () => {} },
+    on: (name: string, cb: (a: unknown) => void) => { sdk.listeners.set(name, cb); if (name === "context") sdk.contexts.add(cb); return () => { sdk.contexts.delete(cb); }; }, handle: () => () => {}, sidebar: { on: () => () => {} },
     ui: { setTitle: vi.fn(), toast: vi.fn(), openView: vi.fn() },
   },
 }));
@@ -78,7 +78,7 @@ const use = (providers: FakeProvider[], timeoutMs = 150) => { host = fakeHost(pr
 const root = document.createElement("div");
 document.body.append(root);
 beforeEach(() => {
-  vi.clearAllMocks(); sdk.listeners.clear(); sdk.params = {}; sdk.slot = "pane"; sdk.width = 1100;
+  vi.clearAllMocks(); sdk.listeners.clear(); sdk.contexts.clear(); Object.assign(mini.context!, { workspace: "local:ws_1" }); sdk.params = {}; sdk.slot = "pane"; sdk.width = 1100;
   apiMocks.list.mockImplementation(async () => LIBRARY);
   apiMocks.trash.mockResolvedValue([]); apiMocks.search.mockResolvedValue([]);
   use([agent(), browser()]);
@@ -177,6 +177,64 @@ describe("the Agent's memory inside Notes", () => {
     expect(texts(".list .mini-empty .et")).toEqual(["No matches"]);
     // Notes' own search was never asked for these words, and Notes' list was never searched with them.
     expect(apiMocks.search).not.toHaveBeenCalled();
+  });
+
+  it("only searches the selected source after IME composition ends", async () => {
+    await mount();
+    await click(entry(MEM));
+    const box = must(root.querySelector<HTMLInputElement>(".shelf-list-head input"), "the search box");
+    const queries = () => host.calls.filter((c) => c.action === "agent.kept.list.v1").map(c => (c.input as FakeInput)?.query).filter(Boolean);
+    const input = (value: string) => { box.value = value; box.dispatchEvent(new Event("input", { bubbles: true })); };
+    await act(async () => {
+      box.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+      input("unfinished");
+    });
+    await wait(300);
+    expect(queries()).toEqual([]);
+    expect(keptRow("The staging server is called Orion")).toBeTruthy();
+    await act(async () => {
+      box.value = "orion";
+      box.dispatchEvent(new Event("compositionend", { bubbles: true }));
+      input("orion");
+    });
+    await wait(300);
+    expect(queries()).toEqual(["orion"]);
+    expect(texts(".kept-row .title")).toEqual(["The staging server is called Orion"]);
+    expect(apiMocks.search).not.toHaveBeenCalled();
+  });
+
+  it.each(["source", "workspace"] as const)("does not send retired IME input after a %s switch", async (scope) => {
+    await mount();
+    await click(entry(MEM));
+    const field = () => must(root.querySelector<HTMLInputElement>(".shelf-list-head input"), "the search box");
+    const old = field();
+    old.focus();
+    const event = (box: HTMLInputElement, type: string) => box.dispatchEvent(new Event(type, { bubbles: true }));
+    const input = (box: HTMLInputElement, value: string) => { box.value = value; event(box, "input"); };
+    const typed = () => host.calls.filter(c => c.action.endsWith(".kept.list.v1"))
+      .map(c => (c.input as FakeInput)?.query).filter(Boolean);
+    await act(async () => { event(old, "compositionstart"); input(old, "unfinished"); });
+    expect(field()).toBe(old);
+    expect(document.activeElement).toBe(old);
+    await act(async () => {
+      if (scope === "source") (entry("kept:dev.mini.browser/bookmarks") as HTMLElement).click();
+      else {
+        Object.assign(mini.context!, { workspace: "local:ws_2" });
+        for (const listener of sdk.contexts) listener(mini.context);
+      }
+      old.value = "old committed";
+      event(old, "compositionend");
+      input(old, "old committed");
+    });
+    const current = field();
+    await act(async () => { event(old, "compositionend"); input(old, "old after repaint"); });
+    await wait(300);
+    expect(typed()).toEqual([]);
+    expect(current).not.toBe(old);
+    expect(current.value).toBe("");
+    await act(async () => { input(current, "fresh"); });
+    await wait(300);
+    expect(typed()).toEqual(["fresh"]);
   });
 
   it("a deep link opens it; one to an app or source not here shows every note", async () => {

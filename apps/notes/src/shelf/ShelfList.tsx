@@ -32,7 +32,8 @@ export function ShelfListHead({ shelf, entry }: { shelf: Shelf; entry: Kept }) {
       </div>
       <div class="shelf-where">{entry.private ? privateWords(entry.provider.appId, app) : `${keptIn(app, false)}. Opens there.`}</div>
       <div class="grow">
-        <Field value={shelf.query} onInput={shelf.setQuery} placeholder={`Search ${entry.label.toLowerCase()}`} ariaLabel={`Search ${entry.label} in ${app}`} icon="search" />
+        <Field key={shelf.queryVisit} value={shelf.query} onInput={shelf.setQuery} onCompositionStart={shelf.startQueryComposition}
+          onCompositionEnd={shelf.endQueryComposition} placeholder={`Search ${entry.label.toLowerCase()}`} ariaLabel={`Search ${entry.label} in ${app}`} icon="search" />
       </div>
     </div>
   );
