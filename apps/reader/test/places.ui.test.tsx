@@ -196,6 +196,78 @@ it("ignores an old PDF pin control as soon as its workspace changes", async () =
   expect(kept()?.pins).toMatchObject([{ path:"papers/paper.pdf" }]);
 });
 
+
+it("keeps a new workspace's pin controls unknown until rereading its saved places", async () => {
+  const path = "papers/paper.pdf", a = "ws-a", b = "ws-b", aKey = placesKey(a), bKey = placesKey(b);
+  const aPins = { v: 1, pins: [{ path, title: "A's PDF", at: 1 }] };
+  const bPins = { v: 1, pins: [] };
+  kvHost.data.set(a + "|" + aKey, aPins);
+  kvHost.data.set(b + "|" + bKey, bPins);
+  await act(async () => { must(fx.listeners.get("context"))({} as never); });
+  await vi.waitFor(() => expect(lastRows().map(r => r.id)).toEqual([path]));
+  await open(path);
+  await more();
+  expect(item("Unpin from the sidebar")).toBeDefined();
+  expect(item("Remember this spot")).toBeDefined();
+
+  const get = must(kvHost.get.getMockImplementation());
+  let fail!: (error: Error) => void;
+  let finish!: (value: unknown) => void;
+  const first = new Promise<unknown>((_resolve, reject) => { fail = reject; });
+  const retry = new Promise<unknown>(resolve => { finish = resolve; });
+  let reads = 0;
+  kvHost.get.mockImplementation((key, ws) => {
+    if (key !== bKey || ws !== b) return get(key, ws);
+    reads++;
+    return reads === 1 ? first : retry;
+  });
+  const writes = kvHost.set.mock.calls.length;
+  const published = sidebar.set.mock.calls.length;
+  const noPinControl = () => {
+    expect(item("Pin to the sidebar")).toBeUndefined();
+    expect(item("Unpin from the sidebar")).toBeUndefined();
+    expect(item("Remember this spot")).toBeUndefined();
+    expect(item("Keep another place")).toBeUndefined();
+  };
+  try {
+    await act(() => { fx.workspace = b; must(fx.listeners.get("context"))({} as never); });
+    await open(path);
+    if (!host.querySelector('[role="menu"]')) await more();
+    const generation = stub.props?.gen;
+    expect(generation).toBeDefined();
+    expect(reads).toBe(1);
+    noPinControl();
+    expect(item("Checking saved places")).toBeDefined();
+    expect(item("Retry reading saved places")).toBeUndefined();
+
+    await act(async () => { fail(new Error("Temporary saved-place read failure")); await first.catch(() => {}); });
+    await vi.waitFor(() => expect(item("Retry reading saved places")).toBeDefined());
+    noPinControl();
+    expect(sidebar.set.mock.calls).toHaveLength(published);
+    const button = must(item("Retry reading saved places"));
+    await act(() => { button.click(); button.click(); });
+    expect(reads).toBe(2);
+    noPinControl();
+
+    await act(async () => { finish(bPins); await retry; });
+    await vi.waitFor(() => expect(item("Pin to the sidebar")).toBeDefined());
+    expect(reads).toBe(2);
+    expect(item("Unpin from the sidebar")).toBeUndefined();
+    expect(item("Remember this spot")).toBeUndefined();
+    expect(item("Retry reading saved places")).toBeUndefined();
+    expect(stub.props?.gen).toBe(generation);
+    expect(sidebar.set.mock.calls).toHaveLength(published);
+    expect(kvHost.set.mock.calls).toHaveLength(writes);
+    expect(kvHost.data.get(a + "|" + aKey)).toEqual(aPins);
+    expect(kvHost.data.get(b + "|" + bKey)).toEqual(bPins);
+  } finally {
+    fail(new Error("End of fixture"));
+    finish(bPins);
+    await first.catch(() => {});
+    kvHost.get.mockImplementation(get);
+  }
+});
+
 it.each(["saved after a workspace switch", "failed after opening a different PDF"])("does not show an old pin notice when the save %s", async (outcome) => {
   await open("papers/paper.pdf");
   const save = must(kvHost.set.getMockImplementation());
