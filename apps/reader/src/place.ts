@@ -472,6 +472,11 @@ export async function updatePlaces(kv: PlacesKv, workspace: string, current: () 
     if (!current()) throw new Error("The workspace changed. Try again.");
     const raw = await kv.get(key, workspace);
     if (!current()) throw new Error("The workspace changed. Try again.");
+    // Reading can fall back to an empty view, but a write must not replace an unknown envelope.
+    const stored = raw as { v?: unknown; pins?: unknown } | null | undefined;
+    if (stored != null && (typeof stored !== "object" || stored.v !== 1 || !Array.isArray(stored.pins))) {
+      throw new Error("Existing saved places could not be read. Nothing was changed.");
+    }
     const next = change(readPlaces(raw));
     if (!kv.compareExchange) {
       await savePlaces(kv, workspace, next);
