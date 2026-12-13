@@ -124,6 +124,7 @@ import { SETUP_OUTPUT_CHARS, WORKTREE_CONFIG_PATH, parseWorktreeConfig, readSeed
 import { MAX_PASTED, WASH_KEEP_MS, liveWashes, rootRunId, sentRecipients, stainItems, stainOn, swapChoices, takeBackWash, unwashValue, vouchPicked, vouchedForHost, washableBy, washedForHost, vouchValue, washKey, washShelf, washValue, type KnownRecipients, type ShelfAddress, type VouchSaid, type WashEntry, type WashRecord } from "../core/stain-wash";
 import { stainForHost } from "../core/stain";
 import { CLIPBOARD_VIA, STAIN_CARRY_KEY, cleanCarried, rememberCarried } from "../core/stain-carry";
+import { forgetAllCarriedIn, forgetCarriedIn, writtenRows, type WrittenRow } from "../core/stain-notes";
 import { chatStainTable, clipFlavour, clipValues, readClipFlavour } from "../core/stain-clipboard";
 import { FILE_SWAP_MAX_BYTES, MAX_COPIES_ALL, NOTE_UNDO_MS, fileCopyOf, filesReadText, isFilesRevision, noteOf, stainCopies, swapInNote, sweepSaid, type StainCopies } from "../core/stain-copies";
 import { STAIN_SENT_KEY, cleanStainSent, forgetStainSent, loadStainPeople, rememberStainSent, stainAddress, stainPeopleKey, stainSentIn, type StainSentEntry } from "./stainKnown";
@@ -4425,6 +4426,30 @@ export class Controller {
     for (const e of this.stainKeptList()) {
       if (e.workspace === ws && e.how === "wash" && e.source === "sent" && (a === undefined || e.key === a)) this.takeBackStain(e.runId, e.key, "wash");
     }
+  }
+
+  /**
+   * Stain (labs, round ninety-eight): the values from web pages the agent put into Mini in this workspace (a note, a file, its
+   * memory, a paste with the private clipboard flavour), one row per value and site, newest first, for the memory sheet's
+   * list. Read from the Agent's own storage on this device each time. None with the lab off.
+   */
+  async stainWrittenList(): Promise<WrittenRow[]> {
+    if (!stainOn(this.mini.settings) || this.disposed) return [];
+    const now = Date.now();
+    return writtenRows(cleanCarried(await this.platform.store.get<unknown>(STAIN_CARRY_KEY), now), this.mini.context?.workspace ?? "");
+  }
+
+  /**
+   * Stain (labs, round ninety-eight): forget one value for its site (`row`), or every value of this workspace, from what the
+   * agent put into Mini, the person's own press in the memory sheet. The same forget the shell's sheet asks of the worker
+   * (core/stain-notes.ts), with no Undo: a later run that reads the value back from Mini no longer marks it. It only removes,
+   * in this workspace only. Answers how many entries went; throws when storage fails.
+   */
+  async forgetStainWritten(row?: { value: string; origin: string }): Promise<number> {
+    const ws = this.mini.context?.workspace ?? "";
+    const now = Date.now();
+    if (!row) return forgetAllCarriedIn(this.platform.store, ws, now);
+    return (await forgetCarriedIn(this.platform.store, ws, now, row.value, row.origin)).forgot;
   }
 
   /**

@@ -318,7 +318,7 @@ export function AppSettings(props: {
             <div class="card" style={{ padding: "var(--sp-3) var(--sp-35)" }}>
               {trialNote && <UpdateTrialNote note={trialNote} />}
               <CapabilityMap lines={withUpdateMarks(held, recent)} appName={m.name} busy={revoke.busy || mapRevoke.busy || dontAllow.busy} onRevoke={(id) => { void mapRevoke.revoke(id); }}
-                recent={mapRevoke.recent} lastUsed={lastUse.data?.last} use={lastUse.data?.use} heldSince={heldSince(a.grants)} />
+                recent={mapRevoke.recent} taken={mapRevoke.taken} lastUsed={lastUse.data?.last} use={lastUse.data?.use} heldSince={heldSince(a.grants)} />
               {/* The Installed view's four cells (portal.html#touch): what a press here does, and what Mini can put back. Only says. */}
               <FourCells testid="installed-cells" label="Revoking here, in four cells" cells={installedCells({
                 lines: held, grants: a.grants, where: scopeLabel(a.scope, props.tree), scopeKind: a.scope.kind,

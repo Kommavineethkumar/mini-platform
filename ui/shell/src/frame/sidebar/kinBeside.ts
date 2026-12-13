@@ -6,7 +6,9 @@
 // whose run found it, the Terminal session, PDF or file it was opened from) go in a Browser pane and that app's pane, and the
 // app is asked to show that row there, as pressing the row would. Two open rows of one other app (two notes, two Editor files,
 // two Agent chats, two Terminal sessions) go in two panes of that app, a second one opened when needed, and each pane is
-// asked to show its own row. Never a private row on either side.
+// asked to show its own row. Two open rows of two different apps other than the Browser (a note and the chat whose run made it,
+// a Terminal session and the chat it was started from) go in a pane of each app, and each pane is asked to show its own row.
+// Never a private row on either side.
 import { announce } from "../../state/announce";
 import { recordLabUse } from "../../state/labUse";
 import { columnSlots, type ViewItem } from "../../state/layout";
@@ -32,11 +34,12 @@ const isOpenAppRow = (e: SbEntry | null | undefined): e is SbEntry => !!e && e.a
 
 /**
  * Can `rel` be opened beside `row`: the lab is on, neither is private, two panes fit, and either both are open Browser tabs,
- * one is an open Browser tab and the other an open row of another app that can be a pane, or both are open rows of one other app.
+ * one is an open Browser tab and the other an open row of another app that can be a pane, or both are open rows of apps other
+ * than the Browser that can be panes (one app or two).
  */
 export function canOpenBeside(row: SbEntry, rel: Pick<KinRelative, "entry" | "private">): boolean {
   if (!labKin.peek() || rel.private || !rel.entry || keyOf(rel.entry) === keyOf(row) || maxPanes.peek() < 2) return false;
-  if (isOpenAppRow(row) && isOpenAppRow(rel.entry) && row.appId === rel.entry.appId) return true;
+  if (isOpenAppRow(row) && isOpenAppRow(rel.entry)) return true;
   if (!canPair(BROWSER_APP)) return false;
   return (isOpenTab(row) && isOpenTab(rel.entry)) || (isOpenTab(row) && isOpenAppRow(rel.entry)) || (isOpenAppRow(row) && isOpenTab(rel.entry));
 }
@@ -62,8 +65,13 @@ function alreadyBeside(a: SbEntry, b: SbEntry): boolean {
  */
 export function openKinBeside(row: SbEntry, rel: KinRelative): boolean {
   if (!canOpenBeside(row, rel)) return false;
-  const [a, b] = besideOrder(row, rel)!;
-  const opened = a.appId === BROWSER_APP && b.appId === BROWSER_APP ? tabsBeside(row, a, b) : a.appId === b.appId ? oneAppBeside(row, a, b) : acrossApps(row, a, b);
+  const pair = besideOrder(row, rel);
+  if (!pair) return false;
+  const [a, b] = pair;
+  const opened = a.appId === BROWSER_APP && b.appId === BROWSER_APP ? tabsBeside(row, a, b)
+    : a.appId === b.appId ? oneAppBeside(row, a, b)
+    : a.appId === BROWSER_APP || b.appId === BROWSER_APP ? acrossApps(row, a, b)
+    : twoAppsBeside(row, a, b);
   if (opened) recordLabUse("kin");
   return opened;
 }
@@ -170,7 +178,28 @@ function oneAppBeside(row: SbEntry, a: SbEntry, b: SbEntry): boolean {
   left ??= free.shift() ?? newPane(a.appId) ?? undefined;
   right ??= free.shift() ?? newPane(a.appId) ?? undefined;
   if (!left || !right || left.id === right.id) { announce(`${a.title} and ${b.title} cannot be shown side by side.`); return false; }
-  const l: ViewItem = left, r: ViewItem = right;
+  return rowsBeside(row, a, b, left, right);
+}
+
+/**
+ * Two rows of two different apps, neither the Browser (round ninety-nine): a note and the chat whose run made it, an Editor
+ * file and its chat, a Terminal session and the chat it was started from. Each goes in a pane of its own app, `a` (further back
+ * on the thread) on the left: the pane that already holds it, else that app's open pane (those on screen first), else a new
+ * view of the app. Each pane is then asked to show its own row, and focus stays with the row whose thread is shown.
+ */
+function twoAppsBeside(row: SbEntry, a: SbEntry, b: SbEntry): boolean {
+  const paneOf = (e: SbEntry) => ownPane(e) ?? appPanes(e.appId)[0] ?? newPane(e.appId) ?? undefined;
+  const left = paneOf(a), right = paneOf(b);
+  if (!left || !right || left.id === right.id) { announce(`${a.title} and ${b.title} cannot be shown side by side.`); return false; }
+  return rowsBeside(row, a, b, left, right);
+}
+
+/**
+ * Show `a` in pane `l` and `b` in pane `r`, side by side, `l` on the left: one layout change with Undo, each pane asked for its
+ * own row only, then focus back on the row whose thread is shown. When the two panes are already the ones on screen in that
+ * order, only the rows are brought forward (no layout change, no toast) and it returns false.
+ */
+function rowsBeside(row: SbEntry, a: SbEntry, b: SbEntry, l: ViewItem, r: ViewItem): boolean {
   const rowPane = row === a ? l.id : r.id;
   const words = `${a.title} and ${b.title} side by side.`;
   const show = async (after: string) => {
