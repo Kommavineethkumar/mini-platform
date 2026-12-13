@@ -518,6 +518,47 @@ describe("5 · Versions of a turn, rewind, per-file revert, project instructions
     expect((await c.store.getConversation(need(c.state.conv, "the open chat").id))?.fileNotes).toEqual([expect.stringContaining("src/a.ts")]);
   });
 
+  it("Inspector retries an unavailable saved net diff without reverting or hiding other confirmed changes", async () => {
+    const { c, mini, data } = await setup();
+    const before = "snap:r1:1:before", after = "snap:r1:1:after";
+    data.set(before, "Old fixture wording");
+    data.set(after, "New fixture wording");
+    const a = { ...snapshot, contentRef: before, afterRef: after, beforeContent: undefined, afterContent: undefined };
+    const b = { ...snapshot, path: "src/b.ts", beforeContent: "Buyer", afterContent: "Reader" };
+    await seed(c, chat({ checkpoints: [{ ...checkpoint, files: [a, b] }] as never }), [editRun()]);
+    const original = mini.kv.get.bind(mini.kv);
+    let tries = 0, release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const storage = vi.spyOn(mini.kv, "get").mockImplementation(async (key) => {
+      if (key === before && ++tries === 1) throw new Error("Fixture store unavailable");
+      if (key === before) await held;
+      return original(key);
+    });
+    const restore = vi.spyOn(c, "restoreCheckpointFiles");
+    const invoke = vi.spyOn(mini, "invoke");
+    const net = () => need(root.querySelector<HTMLElement>(".ag-inspector-body"), "Changes pane");
+    try {
+      c.toggleInspector(true, "files");
+      await show(c);
+      await vi.waitFor(() => expect(net().textContent).toContain("Incomplete: snapshots unavailable or too large."));
+      expect(net().textContent).toContain("src/b.ts");
+      const retry = need(btn("Retry saved snapshots", net()), "snapshot retry");
+      await act(() => { retry.click(); retry.click(); });
+      await vi.waitFor(() => expect(tries).toBe(2));
+      expect(net().textContent).toContain("src/b.ts");
+      expect(net().textContent).toContain("Checking saved snapshots");
+      await act(async () => { release(); await held; });
+      await vi.waitFor(() => expect(net().textContent).not.toContain("Incomplete: snapshots unavailable or too large."));
+      expect(net().textContent).toContain("src/a.ts");
+      expect(net().textContent).toContain("src/b.ts");
+      expect(btn("Retry saved snapshots", net())).toBeUndefined();
+      await act(() => retry.click());
+      expect(storage.mock.calls.filter(([key]) => key === before || key === after)).toEqual([[before, "test"], [after, "test"], [before, "test"], [after, "test"]]);
+      expect(restore).not.toHaveBeenCalled();
+      expect(invoke).not.toHaveBeenCalled();
+    } finally { release(); }
+  });
+
   it("Inspector: a changed file can be reverted on its own, and project instruction files are listed", async () => {
     const { c, views } = await setup();
     await seed(c, chat({ checkpoints: [checkpoint] as never, projectContext: { files: [{ path: "AGENTS.md", bytes: 1234, loadedAt: Date.now() }], text: "Be brief." } }), [editRun()]);

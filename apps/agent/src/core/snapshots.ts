@@ -78,16 +78,16 @@ export function snapshotRefs(f: Pick<FileSnapshot, "contentRef" | "afterRef">): 
   return [f.contentRef, f.afterRef].filter((r): r is string => typeof r === "string" && r.startsWith("snap:"));
 }
 
-/** Read one out-of-band snapshot text; undefined when it is gone or not a snapshot key. */
-export async function loadSnapshotText(store: KvStore, ref: string | undefined): Promise<string | undefined> {
+/** Read one out-of-band snapshot; let callers distinguish a failed read from an absent copy. */
+export async function loadSnapshotText(store: KvStore, ref: string | undefined, onUnreadable?: () => void): Promise<string | undefined> {
   if (!ref || !ref.startsWith("snap:")) return undefined;
-  const v = await store.get<unknown>(ref).catch(() => undefined);
+  const v = await store.get<unknown>(ref).catch(() => { onUnreadable?.(); return undefined; });
   return typeof v === "string" ? v : undefined;
 }
 
 /** The full before-text of a snapshot: its out-of-band copy, else a safe (non-truncated) inline copy. */
-export async function snapshotBefore(store: KvStore, f: FileSnapshot): Promise<string | undefined> {
-  const full = await loadSnapshotText(store, f.contentRef);
+export async function snapshotBefore(store: KvStore, f: FileSnapshot, onUnreadable?: () => void): Promise<string | undefined> {
+  const full = await loadSnapshotText(store, f.contentRef, onUnreadable);
   if (full !== undefined) return full;
   if (isUnsafeSnapshot(f)) return undefined;
   return f.beforeContent;
@@ -195,7 +195,7 @@ export class SnapshotRecorder {
 export const SNAPSHOT_SINKS = new WeakMap<RunGuard, SnapshotRecorder>();
 
 /** Collapse a run's writes using its first and last snapshots, retaining unavailable paths. */
-export async function netSnapshotDiffs(store: KvStore, files: readonly FileSnapshot[]): Promise<import("./types").StepDiff[]> {
+export async function netSnapshotDiffs(store: KvStore, files: readonly FileSnapshot[], onIncompleteRead?: () => void): Promise<import("./types").StepDiff[]> {
   const groups = new Map<string, FileSnapshot[]>();
   for (const f of [...files].sort((a, b) => a.at - b.at)) {
     const path = f.path ?? (f.id ? `${f.app}/${f.id}` : f.title ?? f.action);
@@ -206,9 +206,12 @@ export async function netSnapshotDiffs(store: KvStore, files: readonly FileSnaps
   for (const [path, group] of groups) {
     const first = group[0]!;
     const last = group[group.length - 1]!;
-    const beforeText = first.existed ? await snapshotBefore(store, first) : "";
-    const afterText = await loadSnapshotText(store, last.afterRef) ?? last.afterContent;
+    let unreadable = false;
+    const missed = () => { unreadable = true; };
+    const beforeText = first.existed ? await snapshotBefore(store, first, missed) : "";
+    const afterText = await loadSnapshotText(store, last.afterRef, missed) ?? last.afterContent;
     const complete = beforeText !== undefined && afterText !== undefined;
+    if (!complete && unreadable) onIncompleteRead?.();
     if (complete && beforeText === afterText) continue;
     result.push(complete ? {...computeUnifiedDiff(path, beforeText, afterText), isNew: !first.existed} : {path, unified: "", additions: 0, deletions: 0, complete: false, isNew: !first.existed});
   }

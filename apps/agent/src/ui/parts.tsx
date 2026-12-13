@@ -5,7 +5,7 @@ import { costLabel } from "../core/pricing";
 import { Banner, Button, Chip, Condensed, Empty, ErrorNote, Icon, IconButton, IconSwapButton, LinkButton, Pill, Spinner, useZoomLevel } from "@mini/kit";
 import { replyForZoom } from "./zoomModel";
 import { createContext, type ComponentChildren, type JSX } from "preact";
-import { useContext, useEffect, useId, useMemo, useReducer, useState } from "preact/hooks";
+import { useContext, useEffect, useId, useMemo, useReducer, useRef, useState } from "preact/hooks";
 import { useLook } from "./look";
 import type { FanoutChild, Mode, Run, Source, Step } from "../core/types";
 import { AskCard, RequestCard, RiskPill } from "./AskCard";
@@ -363,20 +363,40 @@ export function SubagentCard({ step, sub, c, all }: { step: Step; sub?: Run; c?:
   const steps = (sub?.steps ?? []).filter((x) => x.kind === "tool");
   // The step a request card is showing for steps aside, so the request is said once.
   const shown = withoutHeldStep(all ? steps : steps.slice(-SUB_SHOWN), sub);
-  // The engine never corrects a child's record when its process dies, so the piece is going only while the run that
-  // started it is. That run is read once when it is not in memory; until it is known the piece's own record stands.
+  // An unreadable starter is not evidence that unfinished work was lost.
   const starterId = sub?.parentRunId;
   const starter = starterId ? c?.state.runs[starterId] : undefined;
-  const [looked, setLooked] = useState<string>();
+  const scopeNow = () => {
+    const context = c?.mini?.context;
+    return JSON.stringify([starterId, context?.account, context?.org, context?.workspace, context?.project]);
+  };
+  const scope = scopeNow();
+  const [failedRead, setFailedRead] = useState<{ c: Controller; scope: string }>();
+  const retryStarter = useRef<() => void>();
+  const canRead = !!c && typeof c.loadRun === "function";
   useEffect(() => {
-    if (!starterId || !c || starter || typeof c.loadRun !== "function") return;
-    let live = true;
-    void c.loadRun(starterId).catch(() => undefined).then(() => { if (live) setLooked(starterId); });
-    return () => { live = false; };
-  }, [starterId, !!starter]);
-  const known = !!starter || !starterId || looked === starterId || !c;
-  const state = pieceState(known && c ? starterLive(c.state, starter, Date.now()) : true, step.status, sub?.status);
-  const going = state === "running" || state === "waiting";
+    if (!starterId || !canRead || starter) return;
+    let live = true, pending = false;
+    const current = () => live && scopeNow() === scope;
+    const read = async () => {
+      if (pending || !current() || c.state.runs[starterId]) return;
+      pending = true;
+      setFailedRead(undefined);
+      let result: Run | undefined;
+      try { result = await c.loadRun(starterId); } catch { /* no confirmed record */ }
+      pending = false;
+      if (current() && !result) setFailedRead({ c, scope });
+    };
+    retryStarter.current = () => void read();
+    void read();
+    return () => { live = false; retryStarter.current = undefined; };
+  }, [c, starterId, !!starter, canRead, scope]);
+  const state = pieceState(c && (starter || !starterId) ? starterLive(c.state, starter, Date.now()) : true, step.status, sub?.status);
+  const unfinished = state === "running" || state === "waiting";
+  const unconfirmed = unfinished && !!c && !!starterId && !starter;
+  const unavailable = !canRead || (failedRead?.c === c && failedRead?.scope === scope);
+  const visibleState = unconfirmed ? undefined : state;
+  const going = unfinished && !unconfirmed;
   const name = sub?.title ?? step.title;
   const t = sub?.tokens;
   const tokens = t ? t.inputTokens + t.outputTokens : 0;
@@ -389,25 +409,28 @@ export function SubagentCard({ step, sub, c, all }: { step: Step; sub?: Run; c?:
   const view = useContext(AgentViewContext);
   // Its request card is right under the block, headed "Worker needs your approval": the head keeps the dot and the time.
   const cardBelow = useContext(CardBelow);
-  const quietWait = state === "waiting" && cardBelow.has(step.id);
+  const quietWait = visibleState === "waiting" && cardBelow.has(step.id);
   // The list is the family of the run a person started, so a card inside a sub-agent's own steps points up to that run.
   const rootId = view && c ? familyRootId(c.state.runs, starterId ?? leadRunOf(c, step)?.id) : undefined;
   // What it reported, once it is done, as one muted line under its head (the row above it reads as the task only).
   const said = state === "done" ? subReport(step) : "";
   return (
-    <div class="sub-card" role="group" data-state={state} data-going={going ? "" : undefined} aria-label={`${step.virtual === "handoff" ? "Handed to" : "Sub-task"}: ${step.subBotTitle ?? name}`}>
+    <div class="sub-card" role="group" data-state={visibleState} data-going={going ? "" : undefined} aria-label={`${step.virtual === "handoff" ? "Handed to" : "Sub-task"}: ${step.subBotTitle ?? name}`}>
       <div class="sub-head">
         {c?.state
-          ? <AgentFace s={c.state} role={step.subRole} botId={step.subBotId} id={step.id} kind={step.virtual === "handoff" ? "hand-off" : "sub-task"} state={state} size="xs" />
+          ? <AgentFace s={c.state} role={step.subRole} botId={step.subBotId} id={step.id} kind={step.virtual === "handoff" ? "hand-off" : "sub-task"} state={visibleState} bare={unconfirmed} size="xs" />
           : <Icon name={step.virtual === "handoff" ? "agent" : "users"} size={13} color="var(--agent)" />}
         <b class="sub-name">{who}</b>
         {role && role !== who && <span class="sub-role">{role}</span>}
         {/* The state is a word, not a pill: muted, agent-ink while it waits on you, danger-ink when it failed or was lost (the stylesheet's). */}
-        <span class={quietWait ? "sub-state visually-hidden" : "sub-state"} data-state={state}>{AGENT_STATE_WORD[state]}</span>
-        <AgentTime class="run-clock" node={{ state, startedAt: sub?.startedAt ?? step.startedAt, endedAt: sub?.endedAt ?? step.endedAt ?? (going ? undefined : starter?.endedAt) }} />
+        <span class={quietWait ? "sub-state visually-hidden" : "sub-state"} data-state={visibleState} role={unconfirmed ? "status" : undefined}>
+          {unconfirmed ? unavailable ? "Status unconfirmed" : "Checking status…" : AGENT_STATE_WORD[state]}
+        </span>
+        {visibleState && <AgentTime class="run-clock" node={{ state: visibleState, startedAt: sub?.startedAt ?? step.startedAt, endedAt: sub?.endedAt ?? step.endedAt ?? (going ? undefined : starter?.endedAt) }} />}
         {counts && <span class="visually-hidden">{counts}</span>}
         {/* In the order they are drawn, so Tab reads them left to right: Cancel sub-agent and Open trace, then View at the end. */}
         <span class="sub-acts">
+          {unconfirmed && unavailable && canRead && <LinkButton tone="muted" onClick={() => retryStarter.current?.()}>Retry status</LinkButton>}
           {subRunId && c && (
             <span class="sub-more">
               {going && <LinkButton tone="muted" label={`Cancel sub-agent: ${who}`} onClick={() => void c.requestStop(subRunId)}>Cancel sub-agent</LinkButton>}

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { Button } from "@mini/kit";
 import { mini } from "../host";
 import { AssignmentOffer } from "./AssignmentOffer";
-import { assignmentNominees, assignmentPreflight, getAccount, type AssignmentNominee } from "../portal";
+import { assignmentNominees, assignmentPreflight, getAccount, withFreshPortalReads, type AssignmentNominee } from "../portal";
 
 const REASON = {
   order_not_accepted: "This order is no longer accepted.",
@@ -77,7 +77,7 @@ export function AssignmentNomineeReview({ account, order, lead }: { account: str
     </label>}
     {person && <Button size="sm" disabled={pending} onClick={() => {
       const candidate = found?.people.find(row => row.id === currentSelection.current);
-      if (candidate) void run(() => assignmentPreflight(account, order, candidate.id), setCheck);
+      if (candidate) void run(() => withFreshPortalReads(() => assignmentPreflight(account, order, candidate.id)), setCheck);
     }}>
       Check assignment
     </Button>}

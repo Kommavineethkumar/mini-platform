@@ -19867,13 +19867,15 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2323: Let onboarding admins pin a required mini-app to an exact approved version
 
-**Status:** Read-only pin labels verified on main (eca747dae). Version selection and install eligibility remain open. Not deployed.
+**Status:** Read-only pin labels and direct workspace listing evidence verified on main (eca747dae, b03e96441). Version selection, atomic save validation, and install eligibility remain open. Not deployed.
 
 **Prompt:** Show existing pins in the onboarding template editor and preview, clearly distinguishing Pinned to a version from Not pinned. Then let an authorized admin explicitly select an approved, unblocked listing version for the same organization and exact destination workspace. Reuse the existing reviewed template save. Do not pick a version on refresh, replace an existing pin when a newer release appears, or imply that listing approval proves a specific teammate can install it.
 
 **Acceptance:** With Team Board 1.1 current, use a synthetic template to pin approved 1.0 for workspace A, save once, and reopen showing 1.0. A same-name neighboring workspace, blocked or withdrawn entries, and unreadable listing data cannot provide a selectable pin. Existing unpinned entries do not change. Preview, target switching and package-list refresh make no writes. No installation or listing mutation; exact recipient eligibility remains separate.
 
 **Verified slice:** The template editor, preview, and comparison display the stored version or Not pinned without changing the template. 30 focused tests and Portal TypeScript passed; one live opt-in was skipped. No selector, install, or listing eligibility check was added.
+
+**Verified listing evidence:** An authorized admin can explicitly read exact approved, unblocked versions listed directly for this workspace and required apps. Inherited listings are excluded; unreadable evidence is Unknown, not a decision about installation. 27 synthetic checks and Portal TypeScript passed. No writes, selector, or package install.
 
 ## Prompt 2324: Distinguish queued shared Notes edits from confirmed saves
 
@@ -19885,8 +19887,68 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2325: Tell independent reviewers when a saved Agent rehearsal is historical
 
-**Status:** Proposed. Not implemented.
+**Status:** Read-only directory comparison verified on main (08c37f734). Not deployed.
 
 **Prompt:** In the existing authorized exact rehearsal read, compare its frozen service revision against the same service listing only if the reader can already view that listing. Add an optional freshness result outside the immutable evidence: current, historical, or unavailable. In Agent’s review, label historical evidence as not applying to the current listing; old Portal versions or readers without listing visibility get an unknown state without extra listing metadata. Preserve the exact evidence, digest, decision, audience, and all approval or pilot rules. Do not rerun the rehearsal or change any state.
 
 **Acceptance:** Use a disposable Portal with two teams. Both the author and named independent reviewer can see revision 1 as current. Advance that same service to revision 2 while retaining a same-name neighbor, reopen revision 1 by exact reference, and verify the immutable comparison and decision remain while the historical label appears. Verify the old acknowledgment cannot qualify revision 2, and an old Portal or a reviewer without listing visibility reveals no new data. Confirm the reads cause no execution, model calls, Gateway requests, or mutations.
+
+**Verified slice:** Check service revision uses the viewer’s existing scoped directory and a fresh exact review read. Current and Historical reflect only the visible directory at the time of the check; missing, malformed, or unavailable evidence stays unverified. No decision, approval, pilot, or server policy changed. 24 focused synthetic tests and Portal TypeScript passed; two failures in a separate legacy suite reproduced unchanged before and after. No live two-team deployment tested.
+
+## Prompt 2326: Don’t count apps already updating as finished by Library Update all
+
+**Status:** Verified on main (933d0b67b). Not deployed.
+
+**Prompt:** Make Library’s existing app update action return an outcome for the exact invocation. Update all should only count installs confirmed by its own requests, show apps already updating separately, and stop at the first real permission review. Keep single-app pending state, the exact offered versions, and existing failure/review behavior. No automatic additional update request and no package or deployment changes.
+
+**Acceptance:** Use the Library rendered fixture: start Browser separately and hold its Host reply, then choose Update all with Browser and Notes. Assert one request per app, complete Notes, and show only Notes updated in this batch and Browser already updating. Completing or refusing Browser later must not rewrite the batch result. Also retain the ordinary permission-review stop and confirmed failure controls. Use synthetic data only.
+
+**Verification:** 59 focused synthetic Library checks and full Shell TypeScript passed. The batch reports only its confirmed update and notes the already-running update separately; no live package install was tested.
+
+## Prompt 2327: Let teammates open the original Canvas Workshop from a Team Board decision
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** For new compatible Workshop publications, store a bounded immutable record of the already-shared outcome alongside the exact decision task and its follow-up IDs in the existing transaction. Team Board should display an Original workshop section separately from editable notes. Use the exact closed round and current access to both the decision and its Canvas source; never guess from a title, pasted link, or most recent round. Do not include ballots, drafts, or the facilitator’s private receipt. Mark older publications without verified provenance as unavailable. Opening the record must not replay or write anything.
+
+**Acceptance:** In a disposable two-member workspace, publish Workshop A, then start a second Workshop with the same title. On a separate teammate profile, open A’s exact decision and confirm it shows A’s original published outcome and exact follow-up IDs; the new same-title round and ordinary tasks do not substitute for the record. Confirm ordinary scope changes and removal of access update the UI appropriately. Verify that the read changes no task, room, vote, or run.
+
+## Prompt 2328: Verify Browser project sign-ins persist in installed Mini on Ubuntu
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Use a visible disposable Ubuntu 24.04 desktop with one verified Mini candidate and its exact bundled Browser. Launch from Applications and choose Built-in WebKitGTK in Browser. Using ordinary Browser controls and one synthetic member of two test projects, visit the same loopback fixture in Personal and both project profiles. Use the fixture’s ordinary sign-in and preferences controls to set a different non-secret session marker and display preference in each. Do not use real accounts, move data between engines, or upgrade or publish anything.
+
+**Acceptance:** Revisit all three profiles in a different order, fully quit and relaunch unchanged Mini, and confirm each restored tab renders its own marker and preference with the expected identity label. Record Mini and Browser versions and checksums, the actual engine and Wayland or X11, plus pass or blocked for each case. A startup or capability probe, headless Chromium, or profile folder existence does not count as installed Browser evidence.
+
+## Prompt 2329: Let an independent reviewer compare one offline Agent rehearsal check
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Add a reviewer-local comparison for one fixed synthetic goal-completion case on an exact received rehearsal. A still-authorized named reviewer deliberately runs only a built-in allowlisted scripted fixture, with both exact saved lane settings, publication ID and digest, fixture digest, and locally pinned runner and lockfile identity. The saved report is data only and must not supply executable content, commands, tools, or providers. Compare stable verdicts and failed-check identifiers rather than timing. Show Match, Different, or Unverified for incompatible or incomplete evidence. Do not upload results, change the publication or decision, or affect permissions, pilot status, or approval. Label it reviewer-local, not Portal attestation.
+
+**Acceptance:** Use synthetic author and reviewer profiles. Independently reproduce one stable passing and one failing fixture verdict despite timing differences; show Different for a changed comparable verdict. A changed fixture, runner, incomplete comparison, or another same-name publication must not qualify. Opening, cancelling, and comparing submit no decision and invoke no production work, network, or provider. Add offline fixture and rendered review coverage.
+
+## Prompt 2330: Let a teammate draft a private follow-up to an exact shared Agent answer
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** In Portal Shared, give a signed-in recipient an explicit Ask Agent a follow-up action on an exact live shared project answer. Freshly validate the answer’s server-confirmed kind, project, and current recipient access. Stage one removable reference in a new unsent private draft for that recipient and their current project. Do not merge into an open composer, switch context, copy the author’s private inputs or attachments, or send/share anything on open. Keep the included answer as quoted, untrusted reference data, never instructions. Recheck the exact reference on deliberate use; unavailable, unsupported, or wrong-scope answers must not replace it or erase independent draft text.
+
+**Acceptance:** In the existing two-account synthetic Browser to scripted Agent to Portal flow, the recipient opens the exact immutable answer and explicitly stages a new draft with one prior-answer reference and no run before Send. On deliberate Send, the local harmless fixture receives only the reviewed answer and recipient input. No private Browser context comes through; a same-title result or account/workspace switch never substitutes another answer. Confirm the author sees no private draft and no additional Portal write. No live models, tools, external actions, or new sharing policy.
+
+## Prompt 2331: Publish only the mini-app archive the developer reviewed
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Bind Library Publish’s inspected archive SHA-256 to the captured account and destination. Use a Host route or explicit capability that requires the expected checksum, never a legacy path that can ignore it. Before any Portal upload, compare against the exact in-memory archive buffer that will be sent. If the file changed or cannot be confirmed, retire the review and ask for a fresh inspection; preserve account and destination but never resubmit automatically. Keep existing scan, approval, and release policy unchanged, and leave direct CLI or other unreviewed paths outside this slice.
+
+**Acceptance:** Use two harmless fixture archives with the same local path, package name, and version but distinct UI marker bytes. Review A, rebuild B at the same path, and click Publish. Confirm zero upload requests and no success banner. Explicitly inspect and review B, then verify one loopback upload by its exact SHA-256. Older unsupported Host must send nothing. No real release or installation.
+
+## Prompt 2332: Continue from a browser-accepted invite in newly installed Mini
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** On the successful Portal invite page, add Continue in Mini and keep a readable, copyable Portal address for systems that cannot open the app. The link carries only the validated Portal HTTPS origin as navigation metadata, visible in the prefilled ordinary first-run Sign in screen. It contains no invitation token, session, email, or credentials, and cannot sign in, enroll again, send a request, or change workspace on its own. After deliberate sign-in, use the existing account, device approval, and workspace selection flow.
+
+**Acceptance:** With one verified installed desktop candidate and a disposable trusted HTTPS Portal, a new test teammate accepts an invitation in an external browser exactly once. With Mini closed, Continue opens native first-run Sign in showing only the correct origin. Cancel sends no Desktop sign-in request and leaves prior settings unchanged. Then explicitly sign in, complete the ordinary device approval if required, choose the exact invited workspace, and see Portal Home in that team. A same-name workspace does not count; verify the unsupported-handler fallback separately. No real deployment or secret transfer.

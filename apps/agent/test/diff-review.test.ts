@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { netSnapshotDiffs, SnapshotRecorder } from "../src/core/snapshots";
 import { commentsContext, prPrefill } from "../src/ui/changes";
 import type { ReviewNote } from "../src/ui/reviewNotes";
@@ -21,6 +21,18 @@ it("collapses create then edit and labels missing snapshots incomplete", async (
   const base = {action: "write", app: "files", path: "a", at: 1};
   expect(await netSnapshotDiffs(store, [{...base, existed: false, afterContent: "a"}, {...base, at: 2, existed: true, beforeContent: "a", afterContent: "b"}])).toMatchObject([{isNew: true, beforeText: "", afterText: "b", complete: true}]);
   expect(await netSnapshotDiffs(store, [{...base, existed: true, truncated: true}])).toMatchObject([{path: "a", complete: false}]);
+});
+
+it("reports a failed snapshot read only when its diff could not use a complete inline copy", async () => {
+  const base = { action: "write", app: "files", path: "a", at: 1, existed: true, contentRef: "snap:run:1:before", afterContent: "b" };
+  const missing = { get: async <T>() => undefined as T | undefined, set: async () => {} };
+  const refusal = { ...missing, get: async () => { throw new Error("Fixture reader unavailable"); } };
+  const unavailable = vi.fn();
+  expect(await netSnapshotDiffs(missing, [base], unavailable)).toMatchObject([{ complete: false }]);
+  expect(await netSnapshotDiffs(refusal, [{ ...base, beforeContent: "a" }], unavailable)).toMatchObject([{ complete: true }]);
+  expect(unavailable).not.toHaveBeenCalled();
+  expect(await netSnapshotDiffs(refusal, [base], unavailable)).toMatchObject([{ complete: false }]);
+  expect(unavailable).toHaveBeenCalledTimes(1);
 });
 
 it("prefills PR summary and goal evidence and fences comments safely", () => {

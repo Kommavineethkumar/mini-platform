@@ -111,6 +111,40 @@ describe("a kept page", () => {
     expect(button("Forget this page")).toBeUndefined();
   });
 
+  it.each(["cancelled", "switched tabs"] as const)("leaves retained text alone when the current review was %s before repaint", async (retired) => {
+    const other = tab({ id: "other", url: "https://other.fixture.invalid/article" });
+    const storage = L.snapshots();
+    await storage.record({ url: other.url, text: "unrelated fixture text" });
+    const forget = vi.spyOn(storage, "forgetPage");
+    const original = await storage.read(URL1);
+    expect(original).toBeDefined();
+    try {
+      await show();
+      await press("Forget this page");
+      const cancel = button("Cancel");
+      const obsolete = button("Forget");
+      if (!cancel || !obsolete) throw new Error("Missing page review");
+      await act(() => {
+        if (retired === "cancelled") cancel.click();
+        else tabs.value = { ...tabs.peek(), tabs: [tab(), other], activeId: "other" };
+        obsolete.click();
+      });
+      await settle();
+      expect(forget).not.toHaveBeenCalled();
+      expect(await storage.read(URL1)).toEqual(original);
+      expect(await storage.read(other.url)).toBeDefined();
+      if (retired !== "cancelled") return;
+      await press("Forget this page");
+      const fresh = button("Forget");
+      if (!fresh) throw new Error("Missing fresh page review");
+      await act(() => { fresh.click(); fresh.click(); });
+      await settle();
+      expect(forget).toHaveBeenCalledExactlyOnceWith(URL1, undefined);
+      expect(await storage.read(URL1)).toBeUndefined();
+      expect(await storage.read(other.url)).toBeDefined();
+    } finally { forget.mockRestore(); }
+  });
+
   it("forgets nothing when the tab moved to another page before the press", async () => {
     await show();
     await press("Forget this page");

@@ -269,6 +269,30 @@ describe("milestones", () => {
     ]);
   });
 
+  it("does not click Add task through an unfinished Quick Add title", async () => {
+    await mount();
+    await click(byLabel("Add a task to To do", host));
+    const input = must(host.querySelector<HTMLInputElement>('input[aria-label="New task in To do"]'));
+    const add = must(button("Add task", must(input.parentElement)));
+    await type(input, "設");
+    await act(() => {
+      input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles:true }));
+      add.click();
+    });
+    expect(sent("POST", /\/tasks$/)).toEqual([]);
+    expect(add.disabled).toBe(true);
+    expect(input.value).toBe("設");
+    await act(() => {
+      input.value = "設計レビュー";
+      input.dispatchEvent(new CompositionEvent("compositionend", { bubbles:true }));
+    });
+    expect(sent("POST", /\/tasks$/)).toEqual([]);
+    await act(async () => { add.click(); add.click(); });
+    expect(sent("POST", /\/tasks$/)).toEqual([
+      expect.objectContaining({ body: expect.objectContaining({ title:"設計レビュー", column:"todo" }) }),
+    ]);
+  });
+
   it("column quick add keeps composing text private and claims one attempt until it settles", async () => {
     await mount();
     let refuse!: (error: Error) => void;

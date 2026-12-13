@@ -13,11 +13,17 @@ const ICON: Record<TimelineKind, string> = {
 
 export { REVEAL_ITEM, scrollToItem } from "./scrollItem";
 
+function timelineScope(c: Controller): string {
+  const scope = c.mini?.context;
+  return JSON.stringify([scope?.account, scope?.org, scope?.workspace, scope?.project]);
+}
+
 export function TimelinePane({ c, s }: { c: Controller; s: UiState }) {
   const conv = s.conv;
   const events = useMemo(() => (conv ? chatTimeline(conv, s.runs) : []), [conv, s.runs]);
   if (!conv) return <EmptyPanel size="inline" icon={null} announce title="Open a chat to see its timeline." />;
   if (!events.length) return <EmptyPanel size="inline" icon={null} announce title="Nothing has happened in this chat yet." />;
+  const scope = timelineScope(c);
   const waiting = waitingEvents(events);
   const target = (state: UiState) => {
     const run = conv.lastRunId ? state.runs[conv.lastRunId] : undefined;
@@ -52,7 +58,14 @@ export function TimelinePane({ c, s }: { c: Controller; s: UiState }) {
               <li key={e.id} class={`ag-timeline-ev k-${e.kind}${e.live ? " live" : ""}`}>
                 <span class="ag-timeline-dot" aria-hidden="true"><Icon name={ICON[e.kind] as never} size={11} /></span>
                 <button type="button" class="ag-timeline-body" disabled={!e.itemId && !e.runId}
-                  onClick={() => { if (!(e.itemId && scrollToItem(e.itemId)) && e.runId) openRun(c, e.runId); }}>
+                  onClick={() => {
+                    const current = c.state.conv;
+                    if (!current || current.id !== conv.id || timelineScope(c) !== scope) return;
+                    // A rewind may have removed this turn before the open Timeline repaints.
+                    if (e.itemId && !current.items.some((item) => item.id === e.itemId &&
+                        (!e.runId || (item.kind === "run" && item.runId === e.runId)))) return;
+                    if (!(e.itemId && scrollToItem(e.itemId)) && e.runId) openRun(c, e.runId);
+                  }}>
                   <span class="l">{e.label}</span>
                   {e.cause && <Chip title={[e.cause.ref, e.cause.text].filter(Boolean).join(": ") || e.cause.kind}>{e.cause.kind.replace(/_/g, " ")}</Chip>}
                   {e.detail && <span class="d muted">{e.detail}</span>}

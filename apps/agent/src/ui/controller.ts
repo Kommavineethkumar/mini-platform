@@ -7692,8 +7692,10 @@ export class Controller {
     return result.url + encodeURIComponent(result.branch) + "?" + new URLSearchParams({ expand: "1", ...prefill });
   }
 
-  netRunDiffs(files: import("../core/types").FileSnapshot[]) {
-    return netSnapshotDiffs(this.platform.store, files);
+  async netRunDiffs(files: import("../core/types").FileSnapshot[]) {
+    let unavailable = false;
+    const diffs = await netSnapshotDiffs(this.platform.store, files, () => { unavailable = true; });
+    return { diffs, unavailable };
   }
 
   async gitStage(paths: string[], stage: boolean, target = this.gitRepo()): Promise<GitStatus> {

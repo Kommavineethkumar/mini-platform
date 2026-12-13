@@ -205,6 +205,8 @@ export function Main() {
   const [narrow, setNarrow] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const findInput = useRef<HTMLInputElement>(null);
+  const findOpen = useRef(find.open);
+  findOpen.current = find.open;
   useEffect(() => { if (find.open) { findInput.current?.focus(); findInput.current?.select(); } }, [find.open]);
 
   const tab = activeTab.value;
@@ -715,12 +717,19 @@ export function Main() {
     }
   }, [findPage]);
   function closeFind() {
+    const from = document.activeElement;
     clearFind();
     if (!tab) return;
     typesetFinder(tab.id)?.("", false);
     void findIn(tab.id, "").catch(() => {});
+    if (from && from !== document.body && !from.closest(".find-bar")) return;
+    const closed = findSeq.current;
     setTimeout(() => {
-      if (activeTab.peek()?.id === tab.id) focusSurface(pages.value[tab.id]?.wvId);
+      const page = pages.peek()[tab.id];
+      const focused = document.activeElement;
+      if (findOpen.current || findSeq.current !== closed || findDocument(activeTab.peek(), page) !== findPage ||
+          (focused && focused !== document.body && focused !== from)) return;
+      focusSurface(page?.wvId);
     }, 0);
   }
 
@@ -741,13 +750,18 @@ export function Main() {
   /** "Share page…": hand the page to whichever app the person picks (share.url, CONTRACT § 3.8). */
   async function sharePage(source?: PageActionSource) {
     const t = activeTab.peek();
-    if (source && (t?.id !== source.tabId || !isCurrentPageActionSource(source))) { quietToast(pageActionChanged); return; }
+    const reviewed = source ?? (t ? capturePageActionSource(t.id) : undefined);
+    const current = () => !!reviewed && activeTab.peek()?.id === reviewed.tabId && isCurrentPageActionSource(reviewed);
+    if (source && !current()) { quietToast(pageActionChanged); return; }
     const data = shareData(t, t ? readerExcerpt(t.id, 2000) : undefined);
     if (!data) { if (t?.private) quietToast("Private pages are not shared with other apps."); return; }
     try {
       const res = await mini.intents.send({ intent: "share.url", data });
-      if (!res.ok && res.status === "error" && res.error) quietToast(res.error.message);
-    } catch (e) { quietToast((e as Error).message); }
+      if (res.ok || !current()) return;
+      if (res.status === "none") quietToast("No Mini app is available to share this page.");
+      else if (res.status === "denied") quietToast(res.error?.message ?? "Browser wasn’t allowed to share this page.");
+      else if (res.status === "error") quietToast(res.error?.message ?? "Browser couldn’t share this page.");
+    } catch (e) { if (current()) quietToast((e as Error).message); }
   }
   const beside = (url: string) => mini.ui.openView({ view: "main", slot: "pane", params: { url } });
   const ask = (q: string, article?: Article & { url: string }) => {
@@ -771,7 +785,8 @@ export function Main() {
   const auth = waiting.find((p) => p.kind === "auth");
   const pageDialog = waiting.find((p) => p.kind === "dialog");
   const fileAsk = waiting.find((p) => p.kind === "file");
-  useEffect(() => { if (!pageDialog && !auth && !find.open && !agentDriving) focusSurface(info?.wvId); }, [pageDialog?.requestId, auth?.requestId, info?.wvId, agentDriving, find.open]);
+  // Explicit Find closure owns its own scoped restore. Do not run a second restore from this dialog/engine effect.
+  useEffect(() => { if (!pageDialog && !auth && !findOpen.current && !agentDriving) focusSurface(info?.wvId); }, [pageDialog?.requestId, auth?.requestId, info?.wvId, agentDriving]);
   useEffect(() => { setPageMenu(null); }, [tab?.id]);
   const askAccess = accessRequests.value;
   const tabHost = tab ? hostOf(tab.url) : "";

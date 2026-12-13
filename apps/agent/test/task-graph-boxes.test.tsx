@@ -308,3 +308,48 @@ it("removes saved worker evidence and retires its controls when Inspector change
     root.remove();
   }
 });
+
+it("retries one exact read of a completed saved plan without restarting or changing it", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const graph = graphOf(DIAMOND);
+  set(graph, { src: "done", docs: "done", review: "approved", apply: "done" });
+  const state = { inspectorOpen: true, inspectorTab: "plan", session: { running: false },
+    conv: { id: "fixture-chat", activeGraphId: graph.id }, taskGraph: graph, runs: {},
+  } as unknown as UiState;
+  let finish!: () => void;
+  const held = new Promise<void>(resolve => { finish = resolve; });
+  const read = vi.fn<Controller["loadTaskGraph"]>().mockRejectedValueOnce(new Error("Fixture store unavailable")).mockReturnValueOnce(held);
+  const run = vi.fn(), decide = vi.fn(), retryNode = vi.fn();
+  const c = { state, mini: { context: { account: "fixture", workspace: "fixture", project: "fixture-project" } }, todoItems: () => [],
+    loadTaskGraph: read, ownsTaskGraph: () => false, canPreviewTaskGraphProgress: () => false,
+    runTaskGraph: run, decideTaskGraphNode: decide, retryTaskGraphNode: retryNode,
+  } as unknown as Controller;
+  const button = () => [...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent === "Retry saved plan");
+  try {
+    await act(async () => render(<Inspector c={c} s={state} />, root));
+    await vi.waitFor(() => expect(root.textContent).toContain("Could not refresh this plan"));
+    expect(root.textContent).toContain("Review the change");
+    expect(read).toHaveBeenCalledExactlyOnceWith(graph.id, { readOnly: true });
+    const retry = need(button(), "Retry saved plan");
+    // The old Plan control may still be painted when the controller selects another tab.
+    await act(() => { state.inspectorTab = "run"; retry.click(); state.inspectorTab = "plan"; });
+    expect(read).toHaveBeenCalledTimes(1);
+    await act(() => { retry.click(); retry.click(); });
+    expect(read.mock.calls).toEqual([[graph.id, { readOnly: true }], [graph.id, { readOnly: true }]]);
+    expect(root.textContent).toContain("Checking the saved plan");
+    await act(async () => { finish(); await held; });
+    await vi.waitFor(() => expect(root.textContent).not.toContain("Could not refresh this plan"));
+    expect(root.textContent).not.toContain("Checking the saved plan");
+    expect(root.textContent).toContain("Review the change");
+    expect(button()).toBeUndefined();
+    await act(() => retry.click());
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(run).not.toHaveBeenCalled();
+    expect(decide).not.toHaveBeenCalled();
+    expect(retryNode).not.toHaveBeenCalled();
+  } finally {
+    finish();
+    await act(() => render(null, root));
+    root.remove();
+  }
+});

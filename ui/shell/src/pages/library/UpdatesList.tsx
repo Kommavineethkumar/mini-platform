@@ -5,7 +5,7 @@ import { useRef, useState } from "preact/hooks";
 import type { ContextsTree } from "@mini/types";
 import { Button, Pill, textPx } from "@mini/kit";
 import { UpdateButton } from "../../frame/UpdateButton";
-import { startUpdate, updateFailures, updateReview, updatingApps } from "../../state/updates";
+import { startUpdate, updatingApps } from "../../state/updates";
 import { offerFromEntry } from "../../state/updatesModel";
 import { AppIcon } from "../common/ui";
 import { catalogKey, entryByline, type RichEntry } from "./logic";
@@ -24,21 +24,24 @@ export function UpdatesList(props: {
     if (updatingAll.current) return;
     updatingAll.current = true;
     setAll(true);
-    const updated: string[] = [], failed: string[] = [];
+    const updated: string[] = [], failed: string[] = [], alreadyUpdating: string[] = [], unconfirmed: string[] = [];
     let stopped: string | undefined;
     try {
       for (const e of plan.now) {
         const offer = offerFromEntry(e);
         if (!offer) continue;
-        await startUpdate(e.packageId, offer);
-        if (updateReview.peek()?.appId === e.packageId) { stopped = e.name; break; }
-        if (updateFailures.peek()[e.packageId]) failed.push(e.name); else updated.push(e.name);
+        const outcome = await startUpdate(e.packageId, offer);
+        if (outcome === "review") { stopped = e.name; break; }
+        if (outcome === "updated") updated.push(e.name);
+        else if (outcome === "already-updating") alreadyUpdating.push(e.name);
+        else if (outcome === "unconfirmed") unconfirmed.push(e.name);
+        else failed.push(e.name);
       }
     } finally {
       updatingAll.current = false;
       setAll(false);
     }
-    const s = updateAllSummary({ updated, failed, stoppedForReview: stopped });
+    const s = updateAllSummary({ updated, failed, alreadyUpdating, unconfirmed, stoppedForReview: stopped });
     if (s.error) props.toast(s.text, undefined, "error");
     else props.toast(s.text);
     props.onDone();

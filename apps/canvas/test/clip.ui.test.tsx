@@ -79,6 +79,19 @@ describe("the Contents control", () => {
     expect(writes).toEqual([[{ op: "update", id: F1, patch: { clip: true } }]]);
   });
 
+  it("offers a keyboard entry into mixed frame contents without choosing anything on focus", async () => {
+    const { el, writes } = mount({ selection: [F1, F3] });
+    const control = must(contents(el));
+    const options = [...control.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+    expect(options.map(option => option.tabIndex)).toEqual([0, -1]);
+    expect(control.querySelector('[aria-selected="true"]')).toBeNull();
+    options[0]?.focus();
+    expect(document.activeElement).toBe(options[0]);
+    expect(writes).toEqual([]);
+    await act(async () => { options[0]?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true })); });
+    expect(writes).toEqual([[{ op: "update", id: F1, patch: { clip: true } }]]);
+  });
+
   it("is absent for a viewer", () => {
     const { el } = mount({ selection: [F1, F2], readOnly: true });
     expect(contents(el)).toBeNull();

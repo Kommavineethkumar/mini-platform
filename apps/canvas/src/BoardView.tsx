@@ -116,6 +116,7 @@ export interface BoardViewProps {
   onDblClick: (e: MouseEvent) => void;
   onPointerDown: (e: PointerEvent) => void;
   onPointerMove: (e: PointerEvent) => void;
+  onPointerUp: (e: PointerEvent) => void;
   onWheel: (e: WheelEvent) => void;
   onlySelected: ShapeId | undefined;
   openThreads: number;
@@ -167,6 +168,7 @@ export interface BoardViewProps {
   tagBots: BoardBotsView;
   team: boolean;
   tidy: (a: TidyAction) => void;
+  textConflict?: { text: string; dismiss(): void } | undefined;
   toast: string | null;
   togglePin: () => Promise<void>;
   tool: Tool;
@@ -181,9 +183,9 @@ export interface BoardViewProps {
 }
 
 export function BoardView(p: BoardViewProps): JSX.Element {
-  const { incomplete, setIncomplete } = p;
+  const { incomplete, setIncomplete, textConflict } = p;
   const {
-    annotPinsRef, annotateKey, annotateSentKey, annotating, canAnnotate, canComment, canPutHere, canvasRef, cap, chat, chatDraftKey, chatMod, chatOpen, chipAnchors, commentOnFrame, commenting, commit, composeFor, composeRequest, count, describeShape, diagram, dispatch, door, doorwayOn, draft, draftWorkspace, editShape, editing, error, feedback, feedbackMod, feedbackOpen, finishText, fit, focus, frameName, frameNo, fs, hasSel, historyLen, kv, layersOpen, layersRef, liveboard, me, mermaid, mind, moved, nav, nextVersionPanel, onDblClick, onPointerDown, onPointerMove, onWheel, onlySelected, openThreads, order, palette, past, pictureOf, pinName, pinnedNow, pins, pinsRef, placePins, putInNotes, readOnly, removeSelection, reorderSelection, request, reviewFrame, reviewMod, reviewOn, reviewOpen, retryOpen, room, rs, said, sayDone, selectedLink, selectedSticky, selection, sendCursor, separateSticky, setChatOpen, setCommenting, setComposeFor, setDraft, setFeedbackOpen, setLayersOpen, setReviewOpen, setSelection, setToast, setTool, setWorkshopOpen, shapeExists, showFrame, stageRef, status, store, surf, surfaceApi, tagBots, team, tidy, toast, togglePin, tool, travel, views, vp, workshop, workshopMod, workshopOpen, ws, zoomBy,
+    annotPinsRef, annotateKey, annotateSentKey, annotating, canAnnotate, canComment, canPutHere, canvasRef, cap, chat, chatDraftKey, chatMod, chatOpen, chipAnchors, commentOnFrame, commenting, commit, composeFor, composeRequest, count, describeShape, diagram, dispatch, door, doorwayOn, draft, draftWorkspace, editShape, editing, error, feedback, feedbackMod, feedbackOpen, finishText, fit, focus, frameName, frameNo, fs, hasSel, historyLen, kv, layersOpen, layersRef, liveboard, me, mermaid, mind, moved, nav, nextVersionPanel, onDblClick, onPointerDown, onPointerMove, onPointerUp, onWheel, onlySelected, openThreads, order, palette, past, pictureOf, pinName, pinnedNow, pins, pinsRef, placePins, putInNotes, readOnly, removeSelection, reorderSelection, request, reviewFrame, reviewMod, reviewOn, reviewOpen, retryOpen, room, rs, said, sayDone, selectedLink, selectedSticky, selection, sendCursor, separateSticky, setChatOpen, setCommenting, setComposeFor, setDraft, setFeedbackOpen, setLayersOpen, setReviewOpen, setSelection, setToast, setTool, setWorkshopOpen, shapeExists, showFrame, stageRef, status, store, surf, surfaceApi, tagBots, team, tidy, toast, togglePin, tool, travel, views, vp, workshop, workshopMod, workshopOpen, ws, zoomBy,
   } = p;
   const unavailable = rs.status === "closed" || rs.status === "access-removed";
   const composingText = useRef<HTMLTextAreaElement | null>(null);
@@ -303,6 +305,13 @@ export function BoardView(p: BoardViewProps): JSX.Element {
           </details>
         </div>
       )}
+      {textConflict && (
+        <section class="cap-note" aria-label="Unsaved shape edit">
+          <p role="alert">Someone changed this shape’s text while you were editing. Your text was not added to the board.</p>
+          <textarea class="inp" aria-label="Your unsaved shape text" rows={2} value={textConflict.text} readOnly />
+          <Button size="sm" kind="ghost" onClick={textConflict.dismiss}>Dismiss unsaved text</Button>
+        </section>
+      )}
       {error && retryOpen && <Button size="sm" onClick={retryOpen}>Retry canvas</Button>}
       {surf.on && selectedLink && (selectedLink.elsewhere.length > 0 || selectedLink.pending) && (
         <fieldset class="surface-strip" aria-label="Where else this sticky lives" data-mini-region="surface" data-mini-region-label="Also on">
@@ -331,7 +340,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
       <div class="main">
         <div ref={stageRef} class="stage" data-mini-region="off">
           <canvas ref={canvasRef} hidden={unavailable} style={unavailable ? { display: "none" } : undefined} tabIndex={unavailable ? -1 : 0} role="img" aria-label={unavailable ? undefined : `Canvas with ${count} ${count === 1 ? "shape" : "shapes"}${selection.length ? `, ${selection.length} selected` : ""}`}
-            onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={() => { dispatch({ type: "up" }); if (canvasRef.current) canvasRef.current.style.cursor = ""; }} onPointerCancel={() => { dispatch({ type: "cancel" }); if (canvasRef.current) canvasRef.current.style.cursor = ""; }}
+            onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={() => { dispatch({ type: "cancel" }); if (canvasRef.current) canvasRef.current.style.cursor = ""; }}
             onPointerLeave={() => sendCursor(null)} onDblClick={onDblClick} onWheel={onWheel} />
           {unavailable ? <p class="hint" role="status">This canvas is no longer available.</p> : <>
           {doorwayOn ? door.items.map((it) => {

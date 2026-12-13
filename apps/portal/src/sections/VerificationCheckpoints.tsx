@@ -277,8 +277,8 @@ export function VerificationCheckpoints({ account, order, viewer, onClose }: {
             }}>Send for review</Button>
           </> : <Button size="sm" disabled={working || !picked} onClick={() => setProposalReview(true)}>Review verification report</Button>}
         </>}
-        {!pending && <Button size="sm" disabled={working} onClick={() => void read()}>Refresh verifications</Button>}
       </>}
+      {snapshot && !pending && <Button size="sm" disabled={working} onClick={() => void read()}>Refresh verifications</Button>}
     </>}
   </section>;
 }

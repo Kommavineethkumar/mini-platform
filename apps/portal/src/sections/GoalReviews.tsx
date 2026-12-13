@@ -45,6 +45,7 @@ export function GoalReviews({ account, workspace, workspaceName, onClose }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [retryCursor, setRetryCursor] = useState<string>();
+  const [refreshFailed, setRefreshFailed] = useState(false);
   const active = useRef(false);
   const lock = useRef(false);
   const hostWorkspace = useRef(mini.context?.workspace).current;
@@ -58,15 +59,18 @@ export function GoalReviews({ account, workspace, workspaceName, onClose }: {
     finally { lock.current = false; if (current()) setBusy(false); }
   };
   const load = (after?: string) => perform(async () => {
-    if (!after) setPage(undefined);
     setOpen(undefined); setReview(undefined); setReason(""); setRetryCursor(undefined);
     try {
       const found = await mini.portal.request<Page>(account, "GET", path + (after ? `?after=${encodeURIComponent(after)}` : ""));
       if (!current()) return;
       if (found?.workspaceId !== workspace || !Array.isArray(found.reviews)) throw new Error("Portal did not return this workspace’s goal reviews.");
       setPage(found);
+      setRefreshFailed(false);
     } catch (err) {
-      if (current() && after) setRetryCursor(after);
+      if (current()) {
+        if (after) setRetryCursor(after);
+        else setRefreshFailed(true);
+      }
       throw err;
     }
   });
@@ -118,6 +122,7 @@ export function GoalReviews({ account, workspace, workspaceName, onClose }: {
     <ErrorNote error={error} />
     {busy && <p role="status">Checking Portal…</p>}
     {page && !open && <>
+      {refreshFailed && <p role="status">Showing the last loaded reviews.</p>}
       {page.reviews.length === 0 && <p>No goal reviews are shared with this workspace.</p>}
       <ul class="portal-list gap" aria-label="Received goal reviews">{page.reviews.map(entry => <li key={entry.shareId}>
         <Button disabled={busy} onClick={() => void preview(entry)}>Review {entry.portfolioName} · revision {entry.proposalRevision} · {entry.requesterName}</Button>

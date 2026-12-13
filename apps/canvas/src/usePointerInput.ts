@@ -40,6 +40,7 @@ export interface PointerHost {
   setSelection(ids: ShapeId[]): void;
   setEditing(id: ShapeId | null): void;
   setDraft(text: string): void;
+  keepConflictingText?(text: string): void;
   setComposeFor(id: ShapeId | null): void;
   commit: EditHistoryApi["commit"];
   create(kind: BoxKind, rect: Rect): void;
@@ -62,6 +63,7 @@ export interface PointerApi {
   present(state: PresentState | null): void;
   onPointerDown(e: PointerEvent): void;
   onPointerMove(e: PointerEvent): void;
+  onPointerUp(e: PointerEvent): void;
   onDblClick(e: MouseEvent): void;
 }
 
@@ -159,10 +161,17 @@ export function usePointerInput(host: PointerHost): PointerApi {
     invalidate();
   };
   const finishText = (id: ShapeId, text: string) => {
-    const { store, mode, mind, fresh, roomRef, commit } = hostRef.current;
+    const { store, mode, mind, fresh, roomRef, commit, keepConflictingText } = hostRef.current;
     const started = textStart.current;
     if (!started || started.id !== id || started.room !== roomRef.current || mode.current.kind !== "editingText" || mode.current.id !== id) return;
     const s = store.current.doc.get(id);
+    const latest = textOf(s) ?? "";
+    if (isKnown(s) && text !== started.value && latest !== started.value && latest !== text) {
+      keepConflictingText?.(text);
+      fresh.current = null;
+      dispatch({ type: "editDone" });
+      return;
+    }
     // With no local edit, preserve any teammate wording received while this editor was open.
     // A newly created, still-blank text shape is the exception: leaving it empty cleans it up.
     const blankNew = fresh.current === id && isKnown(s) && s.kind === "text" && !text.trim() && s.text === started.value;
@@ -273,6 +282,14 @@ export function usePointerInput(host: PointerHost): PointerApi {
     const el = canvasRef.current;
     if (el && el.style.cursor !== cursor) el.style.cursor = cursor;
   };
+  const onPointerUp = (e: PointerEvent) => {
+    const { mode, store, canvasRef } = hostRef.current;
+    if (mode.current.kind === "connecting" && canvasRef.current) {
+      const at = toWorld(local(e));
+      dispatch({ type: "up", release: { at, over: boxAtPoint(store.current, at.x, at.y) } });
+    } else dispatch({ type: "up" });
+    if (canvasRef.current) canvasRef.current.style.cursor = "";
+  };
   const onDblClick = (e: MouseEvent) => {
     const { readOnly, store, vpRef } = hostRef.current;
     if (readOnly) return;
@@ -284,5 +301,5 @@ export function usePointerInput(host: PointerHost): PointerApi {
     if (hit && isKnown(s) && s.kind !== "frame") dispatch({ type: "edit", id: hit });
   };
 
-  return { dispatch, finishText, local, sendCursor, present, onPointerDown, onPointerMove, onDblClick };
+  return { dispatch, finishText, local, sendCursor, present, onPointerDown, onPointerMove, onPointerUp, onDblClick };
 }

@@ -10,7 +10,7 @@ import { downloadText } from "./export";
 import { Button, Dialog, Icon, IconButton, LinkButton, Pill, Tabs, ago } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import type { ContextBreakdown, Conversation, Goal, PermissionDecision, RewindReviewedFile, Run } from "../core/types";
+import type { ContextBreakdown, Conversation, Goal, PermissionDecision, RewindReviewedFile, Run, StepDiff } from "../core/types";
 import { runEnd } from "./run/summary";
 import { TodoList, dur, kTokens, openInEditor, openRun, openView } from "./common";
 import { DECISION_WORDS, healthOf, rulesThatMatched } from "./inspectorTabs";
@@ -216,20 +216,32 @@ function PlanTab({ c, s, conv }: { c: Controller; s: UiState; conv?: Conversatio
   const graph = s.taskGraph?.id === graphId ? s.taskGraph : undefined;
   const ownsGraph = !!graph && c.ownsTaskGraph(graph.id);
   const terminalGraph = !!graph && !graph.owner && !graph.handoffDraft?.offering && graph.nodes.length > 0 && graph.nodes.every((n) => TERMINAL_NODE_STATUSES.has(n.status));
-  const [unreadableGraph, setUnreadableGraph] = useState<string>();
-  const unreadable = !!graphId && unreadableGraph === graphId;
+  const chatId = conv?.id;
+  const scope = checkpointScope(c);
+  const planKey = JSON.stringify([chatId, graphId, scope]);
+  type FailedRead = { controller: Controller; key: string; pending: boolean; retry: () => void };
+  const [failedRead, showFailedRead] = useState<FailedRead>();
+  const unreadable = failedRead?.key === planKey && failedRead.controller === c ? failedRead : undefined;
   useEffect(() => {
     if (!graphId) return;
     let active = true, loading = false;
+    let failed: FailedRead | undefined;
     let timer: ReturnType<typeof setInterval> | undefined;
-    const refresh = async () => {
-      if (!active || loading || document.visibilityState === "hidden") return;
+    const current = () => active && c.state.inspectorOpen && c.state.inspectorTab === "plan" &&
+      c.state.conv?.id === chatId && c.state.conv?.activeGraphId === graphId && checkpointScope(c) === scope;
+    const refresh = async (from?: FailedRead) => {
+      if (!current() || (from && from !== failed) || loading || document.visibilityState === "hidden") return;
       loading = true;
+      if (failed) showFailedRead({ ...failed, pending: true });
       try {
         await c.loadTaskGraph(graphId, { readOnly: true });
-        if (active) setUnreadableGraph(undefined);
+        if (current()) { failed = undefined; showFailedRead(undefined); }
       } catch {
-        if (active) setUnreadableGraph(graphId);
+        if (current()) {
+          const reply: FailedRead = { controller: c, key: planKey, pending: false, retry: () => void refresh(reply) };
+          failed = reply;
+          showFailedRead(reply);
+        }
       } finally { loading = false; }
     };
     const syncTimer = () => {
@@ -250,7 +262,7 @@ function PlanTab({ c, s, conv }: { c: Controller; s: UiState; conv?: Conversatio
       if (timer !== undefined) clearInterval(timer);
       document.removeEventListener("visibilitychange", onVis);
     };
-  }, [c, graphId, terminalGraph]);
+  }, [c, chatId, graphId, scope, planKey, terminalGraph]);
   const progressEnabled = import.meta.env.VITE_MINI_AGENT_PROGRESS_PREVIEW === "1" && c.canPreviewTaskGraphProgress();
   const savedProgress = progressEnabled ? <>
     <SavedAgentProgress c={c} />
@@ -268,13 +280,16 @@ function PlanTab({ c, s, conv }: { c: Controller; s: UiState; conv?: Conversatio
   return (
     <>
       {conv && goal && <GoalCard key={`${conv.id}:${goal.id}`} goal={goal} c={c} chatId={conv.id} />}
-      {unreadable && empty("Could not refresh this plan. It may have changed in another pane.")}
+      {unreadable && <div>
+        {empty(unreadable.pending ? "Checking the saved plan…" : "Could not refresh this plan. It may have changed in another pane.")}
+        <Button size="sm" disabled={unreadable.pending} onClick={unreadable.retry}>Retry saved plan</Button>
+      </div>}
       {graph && (
         <TaskGraphCard
           key={graph.id}
           graph={graph}
           running={ownsGraph}
-          busy={s.session.running || s.taskGraphRunning || unreadable}
+          busy={s.session.running || s.taskGraphRunning || !!unreadable}
           onRun={() => void c.runTaskGraph(graph).catch(fail)}
           onStop={() => c.stopTaskGraph(graph.id)}
           onInspect={() => c.inspectTaskGraph(graph.id)}
@@ -307,15 +322,36 @@ function FilesTab({ c, s, run, conv, actions }: { c: Controller; s: UiState; run
   useLayoutEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   // A file can be put back when the run's checkpoint kept it.
   const cp = run ? conv?.checkpoints?.find((x) => x.runId === run.id) : undefined;
-  const [net, setNet] = useState<import("../core/types").StepDiff[] | null>(null);
+  type NetRead = { diffs: StepDiff[]; checking: boolean; retry?: () => void };
+  const [net, setNet] = useState<NetRead>({ diffs: [], checking: true });
   useEffect(() => {
-    let alive = true;
-    setNet(null);
-    void c.netRunDiffs(cp?.files ?? []).then((diffs) => {
-      const known = new Set((cp?.files ?? []).map((f) => f.path));
-      const missing = new Set([...(run?.steps.flatMap((step) => step.diff ? [step.diff.path] : []) ?? []), ...(run?.files?.flatMap((f) => f.path ? [f.path] : []) ?? [])].filter((path) => !known.has(path)));
-      if (alive) setNet([...diffs, ...[...missing].map((path) => ({path, unified: "", additions: 0, deletions: 0, complete: false}))]);
-    });
+    let alive = true, loading = false;
+    let confirmed: StepDiff[] = [];
+    let failed: NetRead | undefined;
+    const current = () => alive && actions.current() &&
+      (!cp || c.state.conv?.checkpoints?.find(x => x.id === cp.id && x.runId === run?.id)?.files === cp.files);
+    const showFailure = () => {
+      const attempt: NetRead = { diffs: confirmed, checking: false, retry: () => void refresh(attempt) };
+      failed = attempt;
+      setNet(attempt);
+    };
+    const refresh = async (from?: NetRead) => {
+      if (!current() || loading || (from && from !== failed)) return;
+      loading = true; failed = undefined;
+      setNet({ diffs: confirmed, checking: true });
+      try {
+        const { diffs, unavailable } = await c.netRunDiffs(cp?.files ?? []);
+        if (!current()) return;
+        const known = new Set((cp?.files ?? []).map((f) => f.path));
+        const missing = new Set([...(run?.steps.flatMap((step) => step.diff ? [step.diff.path] : []) ?? []), ...(run?.files?.flatMap((f) => f.path ? [f.path] : []) ?? [])].filter((path) => !known.has(path)));
+        confirmed = [...diffs, ...[...missing].map((path) => ({ path, unified: "", additions: 0, deletions: 0, complete: false }))];
+        if (unavailable) showFailure();
+        else setNet({ diffs: confirmed, checking: false });
+      } catch {
+        if (current()) showFailure();
+      } finally { loading = false; }
+    };
+    void refresh();
     return () => { alive = false; };
   }, [c, run?.id, cp?.files]);
   const kept = (path: string) => !!cp?.files.some((f) => f.path === path || (f.id && `notes/${f.id}` === path));
@@ -349,7 +385,13 @@ function FilesTab({ c, s, run, conv, actions }: { c: Controller; s: UiState; run
     <>
       {head("This run's edits")}
       <span>Net changes in this run</span>
-      {net === null ? empty("Loading snapshots…") : net.length ? net.map((diff) => <div key={diff.path}><DiffView diff={diff} />{!diff.complete && <span>Incomplete: snapshots unavailable or too large.</span>}</div>) : empty("No net changes in available snapshots.")}
+      {net.checking && empty("Checking saved snapshots…")}
+      {net.retry && <div>
+        {empty("Could not read all saved snapshots.")}
+        <Button size="sm" onClick={net.retry}>Retry saved snapshots</Button>
+      </div>}
+      {net.diffs.length ? net.diffs.map((diff) => <div key={diff.path}><DiffView diff={diff} />{!diff.complete && <span>Incomplete: snapshots unavailable or too large.</span>}</div>)
+        : !net.checking && !net.retry && empty("No net changes in available snapshots.")}
       <details><summary>Individual step diffs</summary>
       {head("This run's edits")}
       {diffs.map((st) => {

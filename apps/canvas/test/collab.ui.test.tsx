@@ -469,6 +469,64 @@ describe("Canvas in a team workspace", () => {
     expect(net.log).toHaveLength(writes + 1);
   });
 
+  it.each(["dismiss", "replace board"] as const)("keeps a conflicting on-canvas label draft private through %s", async exit => {
+    const asha = await teammate();
+    const id = "asha1:1";
+    const original = rect({ text: "First shared label" });
+    await asha.update(id, original);
+    const client = fakeCollab(teamScope("member"), net);
+    const open = client.collab.room.bind(client.collab);
+    let mine: CanvasRoom | undefined;
+    client.collab.room = (async (name, opts) => {
+      const room = await open(name, opts);
+      if (name === "canvas") mine = room as unknown as CanvasRoom;
+      return room;
+    }) as MiniCollab["room"];
+    mocks.collab = client.collab;
+    await act(() => { render(<App />, host); });
+    await waitFor(() => expect(canvas().getAttribute("aria-label")).toBe("Canvas with 1 shape"));
+
+    const editor = () => host.querySelector<HTMLTextAreaElement>("textarea.text-edit");
+    const copy = () => host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your unsaved shape text"]');
+    const edit = async () => {
+      await act(() => { canvas().dispatchEvent(new MouseEvent("dblclick", { clientX: 90, clientY: 90, bubbles: true })); });
+      return must(editor(), "on-canvas Text editor");
+    };
+    const field = await edit();
+    const draft = "  My edited label\nwith exact spacing  ";
+    await act(() => {
+      field.value = draft;
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => { await asha.update(id, { ...original, text: "The teammate’s newer text" }); });
+    await waitFor(() => expect(mine?.get(id)?.value).toMatchObject({ text: "The teammate’s newer text" }));
+    const writes = net.log.length;
+
+    await act(() => { field.dispatchEvent(new FocusEvent("blur")); });
+    await tick(50);
+    expect(net.log, "closing a conflicting text editor must not send a write").toHaveLength(writes);
+    expect(asha.get(id)?.value).toMatchObject({ text: "The teammate’s newer text" });
+    expect(editor()).toBeNull();
+    expect(copy()?.value).toBe(draft);
+    expect(copy()?.readOnly).toBe(true);
+
+    // After reviewing the current shape, the person can deliberately draft a new label.
+    const fresh = await edit();
+    expect(fresh.value).toBe("The teammate’s newer text");
+    await act(() => {
+      fresh.value = "A new reviewed label";
+      fresh.dispatchEvent(new Event("input", { bubbles: true }));
+      fresh.dispatchEvent(new FocusEvent("blur"));
+    });
+    await waitFor(() => expect(asha.get(id)?.value).toMatchObject({ text: "A new reviewed label" }));
+    expect(net.log).toHaveLength(writes + 1);
+    expect(copy()?.value).toBe(draft);
+    if (exit === "dismiss") await click(button("Dismiss unsaved text"));
+    else await act(() => net.replace());
+    await waitFor(() => expect(copy()).toBeNull());
+    expect(net.log).toHaveLength(writes + 1);
+  });
+
   it("still removes a new blank on-canvas text shape when its editor closes untouched", async () => {
     const asha = await teammate();
     await mount(teamScope("member"));
@@ -2439,6 +2497,48 @@ describe("Comments on frames", () => {
     expect(local.store.get(frameKey)).toEqual({ text: "Keep the exact private review" });
     await click(button("View drafts for removed frames"));
     await waitFor(() => expect(field("Saved comment for a removed frame")?.value).toBe("Keep the exact private review"));
+  });
+
+  it("keeps the exact private frame draft readable when a teammate fills the comments room", async () => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    const local = fakeKv();
+    const exchange = vi.spyOn(local, "compareExchange");
+    mocks.kv = local;
+    await mount(teamScope("member"));
+    await pickFrame(1);
+    await click(commentButton());
+    await waitFor(() => expect(field("Comment on Frame 1")?.readOnly).toBe(false));
+    const draft = "  Keep this review\nUntil there is space  ";
+    await fillFrame(1, draft);
+    await waitFor(() => expect(host.textContent).toContain("Draft saved on this device only."));
+    const frameKey = must([...local.store.keys()].find(key => key.startsWith("canvas-feedback-draft:")), "frame draft key");
+    const before = exchange.mock.calls.length;
+    const comments = net.room(FEEDBACK_ROOM);
+
+    const peer = Array.from({ length: COLLAB_LIMITS.roomEntries }, (_, i) => ({
+      op: "set" as const, id: noteId("t"), value: newThread("asha1:2", ASHA, `Peer comment ${i + 1}`, i + 1), ifSeq: 0,
+    }));
+    await act(async () => { await notes.batch(peer); });
+    await waitFor(() => expect(host.textContent).toContain("This canvas holds the most comments"));
+    const copy = host.querySelector<HTMLTextAreaElement>(".feedback textarea[readonly]");
+    expect(copy?.labels?.[0]?.textContent).toBe("Saved draft for Frame 1");
+    expect(copy?.value).toBe(draft);
+    expect(host.querySelector('.feedback button[type="submit"]')).toBeNull();
+    expect(await local.get(frameKey)).toEqual({ text: draft });
+    expect(exchange.mock.calls).toHaveLength(before);
+    expect(comments.log).toEqual(peer.map(({ id }) => expect.objectContaining({ op: "set", id })));
+
+    const freed = must(peer.at(-1));
+    await act(async () => { await notes.remove(freed.id); });
+    await waitFor(() => expect(field("Comment on Frame 1")?.value).toBe(draft));
+    expect(field("Comment on Frame 1")?.readOnly).toBe(false);
+    expect(comments.log).toHaveLength(peer.length + 1);
+    expect(exchange.mock.calls).toHaveLength(before);
+    await click(must(field("Comment on Frame 1")).closest("form")?.querySelector('button[type="submit"]') ?? null);
+    await waitFor(() => expect(notes.entries().map(row => row.value.text)).toContain(draft.trim()));
+    expect(comments.log).toHaveLength(peer.length + 2);
   });
 
   it("lets the original reviewer copy an unsent frame draft after becoming view-only", async () => {

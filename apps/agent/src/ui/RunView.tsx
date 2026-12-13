@@ -282,14 +282,18 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
       clearTimeout(timer);
       timer = undefined;
       let r: Run | null | undefined;
+      const before = c.state.runs[runId];
       try {
         const own = Object.values(c.state.sessions).some((session) => session.running && session.runId === runId);
-        r = (own ? c.state.runs[runId] : undefined) ?? (await c.store.getRun(runId));
+        r = (own ? before : undefined) ?? (await c.store.getRun(runId));
       } catch {
         if (alive) { failed = true; setReadFailed(true); }
         return;
       } finally { reading = false; }
       if (!alive) return;
+      // A decision can update the open run without changing its status while this saved record is being read.
+      const newer = c.state.runs[runId];
+      if (newer?.id === runId && newer !== before && runActivityScope(c, runId) === activityScope) r = newer;
       failed = false;
       setReadFailed(false);
       setRun(r ?? null);

@@ -31,7 +31,12 @@ function KeptPage({ tab, url, now = Date.now, onDone }: PageProps & { url: strin
   // A reading kept while the panel is open (the 2.5 s after a load) brings the section in.
   const keptNow = keptPages.value[tab.id];
   const [facts, setFacts] = useState<KeptPageFacts | null>(null);
-  const [asked, setAsked] = useState<Asked | null>(null);
+  const [asked, paintAsked] = useState<Asked | null>(null);
+  const activeAsk = useRef<Asked | null>(null);
+  const setAsked = (next: Asked | null) => {
+    activeAsk.current = next;
+    paintAsked(next);
+  };
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<"" | "done" | "problem" | "never-problem">("");
   const [round, setRound] = useState(0);
@@ -39,7 +44,7 @@ function KeptPage({ tab, url, now = Date.now, onDone }: PageProps & { url: strin
   const retryingRead = useRef(false);
   const working = useRef(false);
   const mounted = useRef(true);
-  useLayoutEffect(() => () => { mounted.current = false; }, []);
+  useLayoutEffect(() => () => { mounted.current = false; activeAsk.current = null; }, []);
   useEffect(() => {
     setAsked(null);
     if (!allowed || !url) { setFacts(null); setReadState(null); retryingRead.current = false; return; }
@@ -68,10 +73,10 @@ function KeptPage({ tab, url, now = Date.now, onDone }: PageProps & { url: strin
     setReadState("retrying");
     setRound(r => r + 1);
   };
-  const forget = async () => {
-    const a = asked;
-    if (!a || working.current) return;
-    if (!stillAsked(a)) { setAsked(null); setRound((r) => r + 1); return; }
+  const forget = async (a: Asked) => {
+    if (!mounted.current || activeAsk.current !== a || working.current) return;
+    if (tabs.peek().activeId !== tab.id || !stillAsked(a)) { setAsked(null); setRound((r) => r + 1); return; }
+    activeAsk.current = null;
     working.current = true;
     setBusy(true);
     try {
@@ -107,14 +112,14 @@ function KeptPage({ tab, url, now = Date.now, onDone }: PageProps & { url: strin
         ? <fieldset class="la-page-ask" aria-label="Forget this page">
             <span class="la-page-q">{forgetPageQuestion(facts)}</span>
             <span class="la-page-acts">
-              <Button size="sm" kind="danger" disabled={busy} onClick={() => void forget()}>Forget</Button>
-              <Button size="sm" disabled={busy} onClick={() => setAsked(null)}>Cancel</Button>
+              <Button size="sm" kind="danger" disabled={busy} onClick={() => void forget(asked)}>Forget</Button>
+              <Button size="sm" disabled={busy} onClick={() => { if (activeAsk.current === asked) setAsked(null); }}>Cancel</Button>
             </span>
           </fieldset>
         : <span class="la-page-acts">
             <Button size="sm" kind="ghost" icon="trash" disabled={busy}
               title="Mini forgets the text it kept of this page. It keeps a fresh copy the next time you open it."
-              onClick={() => { if (url) { setNote(""); setAsked({ url, profile }); } }}>Forget this page</Button>
+              onClick={() => { if (mounted.current && !working.current && !activeAsk.current && url) { setNote(""); setAsked({ url, profile }); } }}>Forget this page</Button>
             {site && <Button size="sm" kind="ghost" icon="eyeoff" disabled={busy}
               title={`Mini stops keeping the text of pages from ${site} and forgets what it kept`}
               onClick={() => void never()}>Never keep this site</Button>}

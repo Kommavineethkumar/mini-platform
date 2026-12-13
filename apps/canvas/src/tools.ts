@@ -38,7 +38,7 @@ export type Input =
   /** `over` is the box shape under the pointer that a connector's end can attach to; `end` is the end of the one selected connector that was pressed. */
   | { type: "down"; at: Pt; screen: Pt; hit: ShapeId | null; handle: Handle | null; shift: boolean; pan: boolean; over?: ShapeId | null; end?: "from" | "to" | null }
   | { type: "move"; at: Pt; screen: Pt; over?: ShapeId | null }
-  | { type: "up" }
+  | { type: "up"; release?: { at: Pt; over: ShapeId | null } }
   | { type: "cancel" }
   | { type: "edit"; id: ShapeId }
   | { type: "editDone" };
@@ -187,12 +187,14 @@ export function step(mode: Mode, e: Input, c: Ctx): { mode: Mode; effects: Effec
       if (e.type === "move") return none({ ...mode, tip: tipAt(e.at, e.over) });
       if (e.type === "cancel") return none(idle);
       if (e.type !== "up") return none(mode);
+      // Pointerup can be newer than the last move, including which box was actually under the pointer.
+      const tip = e.release ? tipAt(e.release.at, e.release.over) : mode.tip;
       // Released on the shape it started from: a shape is not joined to itself, nor to a point inside itself.
-      if (mode.fixed && "shape" in mode.fixed && "shape" in mode.tip && mode.fixed.shape === mode.tip.shape) return none(idle);
-      const slop = CLICK_SLOP / c.viewport.zoom, at = "at" in mode.tip ? mode.tip.at : null;
+      if (mode.fixed && "shape" in mode.fixed && "shape" in tip && mode.fixed.shape === tip.shape) return none(idle);
+      const slop = CLICK_SLOP / c.viewport.zoom, at = e.release?.at ?? ("at" in tip ? tip.at : null);
       // A press that did not go anywhere is not a connector (and leaves a pressed end where it was).
       if (at && Math.abs(at.x - mode.start.x) < slop && Math.abs(at.y - mode.start.y) < slop) return none(idle);
-      return { mode: idle, effects: [{ type: "connect", id: mode.id, end: mode.end, fixed: mode.fixed, tip: mode.tip }] };
+      return { mode: idle, effects: [{ type: "connect", id: mode.id, end: mode.end, fixed: mode.fixed, tip }] };
     }
 
     case "selecting": {

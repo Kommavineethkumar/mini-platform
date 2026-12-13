@@ -102,6 +102,7 @@ export function FeedbackPanel(p: FeedbackProps) {
   const canReadCurrent = () => !closed.current && (room?.status === "live" || room?.status === "offline") &&
     liveRoom.current === room && liveFocus.current === focus && liveAuthor.current === me.id;
   const canSend = () => canReadCurrent() && liveWritable.current && !!room && !room.readOnly;
+  const canAddThread = () => canSend() && !!room && roomHas(room.entries().length);
   const [removalDrafts, setRemovalDrafts] = useState<{ scope: string; room: FeedbackRoom; offset: number; page?: RemovedFrameDrafts; failedOffset?: number }>();
   const removal = removalDrafts?.scope === scope && removalDrafts?.room === room ? removalDrafts : undefined;
   useEffect(() => () => { request.current++; }, [scope, room]);
@@ -152,7 +153,7 @@ export function FeedbackPanel(p: FeedbackProps) {
     }
   };
   const addThread = async (text: string) => {
-    if (!focus) return false;
+    if (!focus || !canAddThread()) return false;
     if (!p.frameExists(focus)) { setProblem("This frame was removed. The comment was not submitted."); return false; }
     return write((r) => r.update(noteId("t"), newThread(focus, me, text, Date.now())));
   };
@@ -248,13 +249,13 @@ export function FeedbackPanel(p: FeedbackProps) {
       )}
       {roomVisible && readOnly && <p class="chat-note" role="note">You can read these comments but not add to them: your access to this canvas is view only.</p>}
       {roomVisible && !readOnly && focus && roomFull && <p class="chat-note" role="note">This canvas holds the most comments it can ({COLLAB_LIMITS.roomEntries}). Older threads stay; nothing new can be added.</p>}
-      {roomVisible && room && focus && !roomFull && (
+      {roomVisible && room && focus && (
         draftKey && draftStorage
           ? <SavedFeedbackComposer key={JSON.stringify([draftStorage.workspace, draftKey])} storageKey={draftKey} storage={draftStorage} room={room}
-              target={{ kind: "frame", id: focus }} me={me} canSend={canSend} frameExists={p.frameExists} {...(tags ? { tags } : {})}
+              target={{ kind: "frame", id: focus }} me={me} canSend={canAddThread} frameExists={p.frameExists} {...(tags ? { tags } : {})}
               inputRef={composer} label={`Comment on ${p.frameName(focus)}`}
-              copyLabel={readOnly ? `Saved draft for ${p.frameName(focus)}` : undefined} />
-          : !readOnly && <Composer {...(tags ? { tags } : {})} inputRef={composer} label={`Comment on ${p.frameName(focus)}`} draft={draft} setDraft={setDraft} submit="Comment"
+              copyLabel={readOnly || roomFull ? `Saved draft for ${p.frameName(focus)}` : undefined} />
+          : !readOnly && !roomFull && <Composer {...(tags ? { tags } : {})} inputRef={composer} label={`Comment on ${p.frameName(focus)}`} draft={draft} setDraft={setDraft} submit="Comment"
               onSubmit={async (t) => { if (frameDraft && await addThread(t)) setDraft("", frameDraft); }} />
       )}
       {roomVisible && !readOnly && !focus && views.length > 0 && <p class="chat-note">Select a frame to add a comment.</p>}

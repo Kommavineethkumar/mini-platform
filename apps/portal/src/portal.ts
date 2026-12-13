@@ -130,6 +130,16 @@ async function req<T = unknown>(method: string, path: string, body?: unknown, ta
   }
 }
 
+/** An explicit review check must start its own GET, not join a background read that began before the click. */
+async function readForExplicitCheck<T>(targetAccount: string, path: string): Promise<T> {
+  if (!targetAccount) throw toPortalError({ code: "not_found", message: "No portal account is active." });
+  try {
+    return await mini.portal.request<T>(targetAccount, "GET", path, undefined);
+  } catch (e) {
+    throw toPortalError(e);
+  }
+}
+
 const enc = encodeURIComponent;
 export interface AgentServiceListing {
   id: string; revision: number; team: { id: string; name: string }; owner: { id: string; name: string };
@@ -749,6 +759,8 @@ export const agentServices = {
   settleStewardship: (account: string, workspace: string, id: string, offer: string, action: StewardshipAction) =>
     req<{ transfer: ServiceTransfer }>("POST", `${stewardshipPath(workspace, id)}/${enc(offer)}/${action}`, {}, account),
   list: (account: string, workspace: string) => req<AgentServiceDirectory>("GET", servicePath(workspace), undefined, account),
+  listForRevisionCheck: (account: string, workspace: string) =>
+    readForExplicitCheck<AgentServiceDirectory>(account, servicePath(workspace)),
   publish: (account: string, workspace: string, body: ServiceListingDraft) =>
     req<{ listing: ManagedAgentService }>("POST", servicePath(workspace), body, account),
   revise: (account: string, workspace: string, id: string, expectedRevision: number, listing: ServiceListingDraft) =>
@@ -843,6 +855,8 @@ export const agentRehearsals = {
   list: (account: string, workspace: string, direction: RehearsalDirection, before?: string) =>
     req<RehearsalPage>("GET", `/workspaces/${enc(workspace)}/agent-service-rehearsals${qs({ direction, before })}`, undefined, account),
   open: (account: string, id: string) => req<OpenRehearsal>("GET", rehearsalPath(id), undefined, account),
+  openForRevisionCheck: (account: string, id: string) =>
+    readForExplicitCheck<OpenRehearsal>(account, rehearsalPath(id)),
   pilotReadiness: (account: string, id: string) =>
     req<PilotReadiness>("GET", `${rehearsalPath(id)}/pilot-readiness`, undefined, account),
   pilotPlanPreview: (account: string, id: string) =>
@@ -1265,6 +1279,25 @@ export async function pendingListings(o: string): Promise<Listing[]> {
 }
 export async function orgListings(o: string, status?: string): Promise<Listing[]> {
   return asList(await req("GET", `/orgs/${enc(o)}/listings${qs({ status })}`), "listings").map(normListing);
+}
+/** Exact approved workspace listing evidence, not an assessment of who can install the package. */
+export async function workspaceListingVersions(accountId: string, org: string, workspace: string, packages: readonly string[]) {
+  const reply = await withFreshPortalReads(() => req<{ listings?: Listing[] }>(
+    "GET", `/orgs/${enc(org)}/listings?status=approved`, undefined, accountId));
+  if (!Array.isArray(reply?.listings)) throw new Error("Portal did not return workspace listing evidence.");
+  const versions = new Map<string, { packageId: string; version: string }>();
+  for (const listing of reply.listings) {
+    if (!listing || listing.orgId !== org || listing.scopeKind !== "workspace" || listing.scopeId !== workspace ||
+        !packages.includes(listing.packageId) || listing.status !== "approved") continue;
+    if (listing.versionBlockedAt === undefined || typeof listing.version !== "string" || !listing.version.trim() ||
+        typeof listing.sha256 !== "string" || !/^[a-f0-9]{64}$/.test(listing.sha256)) {
+      throw new Error("Portal returned incomplete workspace listing evidence.");
+    }
+    if (listing.versionBlockedAt === null) {
+      versions.set(JSON.stringify([listing.packageId, listing.version]), { packageId: listing.packageId, version: listing.version });
+    }
+  }
+  return [...versions.values()];
 }
 export const decideListing = (id: string, body: { decision: "approve" | "reject" | "block"; note?: string; availability?: "available" | "required" }) => req("POST", `/listings/${enc(id)}/decide`, body);
 export const withdrawListing = (id: string, targetAccount: string) => req("POST", `/listings/${enc(id)}/withdraw`, undefined, targetAccount);

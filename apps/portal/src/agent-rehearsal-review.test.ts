@@ -8,7 +8,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
 import { agentRehearsalConfig } from "@mini/types";
-import { setAccount, type ManagedAgentService } from "./portal";
+import { clearPortalGetCache, setAccount, type ManagedAgentService } from "./portal";
 import { PrepareRehearsalShare } from "./sections/PrepareRehearsalShare";
 import { AgentRehearsalReview } from "./sections/AgentRehearsalReview";
 import { suite } from "./strategyRehearsal";
@@ -44,7 +44,7 @@ const fx = vi.hoisted(() => {
 });
 vi.mock("@mini/sdk", async orig => ({ ...(await orig<object>()), mini: { context:fx.context, kv:fx.kv, portal: { request: fx.request } } }));
 const root = document.body.appendChild(document.createElement("div"));
-afterEach(() => { render(null, root); setAccount(""); fx.request.mockReset(); fx.receipts.clear(); fx.device.host = undefined; fx.device.lastKey = undefined; fx.context.workspace = "fixture-host"; });
+afterEach(() => { render(null, root); setAccount(""); clearPortalGetCache(); fx.request.mockReset(); fx.receipts.clear(); fx.device.host = undefined; fx.device.lastKey = undefined; fx.context.workspace = "fixture-host"; });
 const text = () => root.textContent ?? "";
 const click = async (label: string | RegExp) => {
   const find = () => [...root.querySelectorAll("button")].find(b => label instanceof RegExp ? label.test(b.textContent ?? "") : b.textContent?.trim() === label);
@@ -78,7 +78,7 @@ it("does not show a previously opened comparison after the selected actor change
   await vi.waitFor(() => expect(giveLate).toBeTypeOf("function"));
   await show("b", "b-person", "workspace-b", true);
   await act(async () => { giveLate({ publication: { ...row, reviewer: { id:"a-person" }, reviewerWorkspace: { id:"workspace-a" } }, decision:null }); });
-  expect(text()).toContain("No rehearsals in this list.");
+  await vi.waitFor(() => expect(text()).toContain("No rehearsals in this list."));
   expect(text()).not.toContain("Old private rehearsal");
   expect(evidence()).toBeNull();
 });

@@ -40,7 +40,9 @@ export function useNoteHistory(
       ws === mini.context?.workspace && selRef.current.kind === "note" && selRef.current.id === id;
     try {
       const list = await api.revisions(id);
-      if (currentRequest()) setRevisions(list);
+      if (!currentRequest()) return;
+      if (!Array.isArray(list)) throw new Error("Notes received an incomplete history list.");
+      setRevisions(list);
     } catch (e) { if (currentRequest()) setHistoryError({ message: explain(e), request, id, workspace: ws }); }
   }, []);
   useEffect(() => {
