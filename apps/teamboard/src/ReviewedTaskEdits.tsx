@@ -21,19 +21,19 @@ export function ReviewedTaskEdits({ api, base, draft, onClose, onFinishWithoutEd
   const [decisions, paintDecisions] = useState<Decisions>({});
   const currentDecisions = useRef(decisions);
   const applying = useRef(false);
+  const heldChoices = useRef<{ revision: string; saved: TextFields; draft: Draft; choices: Decisions }>();
+  const setChoices = (choices: Decisions) => { currentDecisions.current = choices; paintDecisions(choices); };
   const choose = (field: Field, value: NonNullable<Decisions[Field]>) => {
     if (!active.current || !latest || activeReview.current !== latest) return;
-    currentDecisions.current = { ...currentDecisions.current, [field]: value };
-    paintDecisions(currentDecisions.current);
+    setChoices({ ...currentDecisions.current, [field]: value });
   };
-  const resetDecisions = () => { currentDecisions.current = {}; paintDecisions({}); };
   const [error, setError] = useState<string>();
 
   const load = async () => {
     if (!active.current || busy.current) return;
     busy.current = true;
     activeReview.current = undefined;
-    setLoading(true); setError(undefined); setLatest(undefined); resetDecisions();
+    setLoading(true); setError(undefined); setLatest(undefined); setChoices({});
     try {
       const result = await api.readTaskReview?.(base.id);
       if (!active.current) return;
@@ -43,9 +43,19 @@ export function ReviewedTaskEdits({ api, base, draft, onClose, onFinishWithoutEd
       }
       if (result.task?.id !== base.id) { setError("Portal did not return the task you were reviewing. Nothing was saved."); return; }
       const review = { task: result.task, reviewedRevision: result.reviewedRevision };
+      const held = heldChoices.current;
+      heldChoices.current = undefined;
+      if (held?.revision === review.reviewedRevision &&
+          fields.every(field => held.saved[field] === review.task[field] && held.draft[field] === draft[field])) {
+        setChoices(held.choices);
+      }
       activeReview.current = review;
       setLatest(review);
     } catch (e) {
+      const failure = e as { code?: string; status?: number } | null;
+      if (failure?.code === "forbidden" || failure?.code === "not_found" || failure?.status === 401 || failure?.status === 403 || failure?.status === 404) {
+        heldChoices.current = undefined;
+      }
       if (active.current) setError(explain(e));
     } finally {
       busy.current = false;
@@ -98,9 +108,14 @@ export function ReviewedTaskEdits({ api, base, draft, onClose, onFinishWithoutEd
       if (active.current) onSaved(task);
     } catch (e) {
       if (!active.current) return;
-      const err = e as { code?: string; detail?: { reason?: string } } | undefined;
-      setLatest(undefined); resetDecisions();
-      setError(err?.detail?.reason === "reviewed_task_changed" || err?.code === "conflict"
+      const err = e as { code?: string; status?: number; detail?: { reason?: string } } | undefined;
+      const conflict = err?.detail?.reason === "reviewed_task_changed" || err?.code === "conflict";
+      if (!conflict && err?.code !== "forbidden" && err?.code !== "not_found" && ![401, 403, 404, 409].includes(err?.status ?? 0)) {
+        heldChoices.current = { revision: latest.reviewedRevision, saved: { title: latest.task.title, notes: latest.task.notes },
+          draft: { ...draft }, choices: { ...currentDecisions.current } };
+      }
+      setLatest(undefined); setChoices({});
+      setError(conflict
         ? "The task changed after this review. Nothing was saved. Load the latest task to review again."
         : `${explain(e)} Load the latest task before trying again.`);
     } finally {
