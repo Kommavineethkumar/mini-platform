@@ -99,12 +99,12 @@ function Marks({ occ }: { occ: Occurrence }) {
 
 /** Where the app shows a way in: "Join in Mini" for a live event, the https link for one held elsewhere (or both). */
 function JoinActions({ occ, primary, joining, onJoin, onJoinLink }: {
-  occ: Occurrence; primary?: boolean; joining: boolean; onJoin(o: Occurrence): void; onJoinLink(o: Occurrence, event: MouseEvent): void;
+  occ: Occurrence; primary?: boolean; joining: Occurrence["id"] | undefined; onJoin(o: Occurrence): void; onJoinLink(o: Occurrence, event: MouseEvent): void;
 }) {
   const v = occ.value;
   return (
     <>
-      {v.live && <Button size="sm" kind={primary ? "primary" : "ghost"} icon="play" class="join" disabled={joining} onClick={() => onJoin(occ)}>{joining ? "Opening in Mini…" : "Join in Mini"}</Button>}
+      {v.live && <Button size="sm" kind={primary ? "primary" : "ghost"} icon="play" class="join" disabled={joining !== undefined} onClick={() => onJoin(occ)}>{joining === occ.id ? "Opening in Mini…" : "Join in Mini"}</Button>}
       {v.link && (
         <a class={`btn sm ${primary && !v.live ? "primary" : "ghost"} join`} href={v.link} target="_blank" rel="noopener noreferrer"
           onClick={(event) => onJoinLink(occ, event)} onAuxClick={(event) => { if (event.button === 1) onJoinLink(occ, event); }}>
@@ -128,7 +128,7 @@ export function App() {
   const privateRef = useRef<Room | null>(null);
   const openGen = useRef(0);
   const joinFlight = useRef<number>();
-  const [joiningAt, setJoiningAt] = useState<number>();
+  const [joiningAt, setJoiningAt] = useState<{ generation: number; occurrence: Occurrence["id"] }>();
   const [openFailure, setOpenFailure] = useState<{ message: string; retry?: () => void } | null>(null);
   const [privateRecovery, setPrivateRecovery] = useState<{ message: string; retry: () => void } | "loading" | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -515,7 +515,7 @@ export function App() {
     await source.remove(s.id, { ifSeq: seq });
   };
 
-  const joining = joiningAt === openGen.current;
+  const joining = joiningAt?.generation === openGen.current ? joiningAt.occurrence : undefined;
   const join = async (o: Occurrence) => {
     if (o.private || !o.value.live) return;
     const generation = openGen.current;
@@ -541,7 +541,7 @@ export function App() {
       return;
     }
     joinFlight.current = generation;
-    setJoiningAt(generation);
+    setJoiningAt({ generation, occurrence: o.id });
     setNotice(null);
     try {
       const result = await joinInMini(o.eventId, o.repeating, o.value, undefined, current);

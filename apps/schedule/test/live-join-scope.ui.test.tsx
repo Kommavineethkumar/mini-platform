@@ -78,6 +78,62 @@ it.each(["stay", "switch"] as const)("joins the intended Schedule occurrence whe
     root.remove();
   }
 });
+it("shows Opening in Mini only for the Schedule occurrence actually being opened", async () => {
+  fx.workspace = "team:first"; fx.request.mockReset(); fx.openView.mockReset(); fx.room.mockReset();
+  const found = [{ id: CREATIVE_APP }];
+  let finish!: (apps: typeof found) => void;
+  const held = new Promise<typeof found>(resolve => { finish = resolve; });
+  fx.request.mockReturnValueOnce(held).mockResolvedValue(found);
+  const now = Date.now();
+  const event = (id: string, title: string): CollabEntry<ScheduleEvent> => ({
+    id, seq: 1, by: "author", at: now,
+    value: { title, kind: "meeting", start: now - 30_000, end: now + 600_000,
+      host: { id: "author", name: "Author" }, attendees: [], live: true },
+  });
+  const first = event("monthly-review", "Monthly review");
+  const second = event("team-check-in", "Team check-in");
+  const write = vi.fn();
+  fx.room.mockImplementation(async (name: string) => ({
+    scope: { key: fx.workspace, kind: name === PRIVATE_ROOM ? "personal" : "workspace", label: { workspace: fx.workspace } },
+    status: "live", close() {}, entries: name === PRIVATE_ROOM ? [] : [first, second], update: write, remove: write,
+    get(id: string) { return this.entries.find((item: CollabEntry<ScheduleEvent>) => item.id === id); },
+  }));
+  const root = document.body.appendChild(document.createElement("div"));
+  const joins = (title: string) => [...root.querySelectorAll(".next .card, .agenda .row")].flatMap(row => {
+    const label = row.querySelector(".t, .row-title")?.textContent;
+    const button = row.querySelector<HTMLButtonElement>("button.join");
+    return label?.startsWith(title) && button ? [button] : [];
+  });
+  try {
+    await act(() => render(<App />, root));
+    const agenda = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Agenda");
+    await vi.waitFor(() => expect(agenda()).toBeTruthy());
+    await act(() => { agenda()!.click(); });
+    await vi.waitFor(() => expect(joins(first.value.title)).toHaveLength(2));
+    expect(joins(second.value.title)).toHaveLength(2);
+
+    await act(() => { joins(first.value.title)[1]!.click(); });
+    expect(fx.request).toHaveBeenCalledTimes(1);
+    expect(joins(first.value.title).map(b => b.textContent?.trim())).toEqual(["Opening in Mini…", "Opening in Mini…"]);
+    expect(joins(second.value.title).map(b => b.textContent?.trim())).toEqual(["Join in Mini", "Join in Mini"]);
+    expect([...joins(first.value.title), ...joins(second.value.title)].every(b => b.disabled)).toBe(true);
+    await act(() => { joins(second.value.title)[0]!.click(); });
+    expect(fx.request).toHaveBeenCalledTimes(1);
+    expect(fx.openView).not.toHaveBeenCalled();
+
+    await act(async () => { finish(found); await held; });
+    await vi.waitFor(() => expect(joins(second.value.title)[0]!.disabled).toBe(false));
+    expect(fx.openView).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ params: expect.objectContaining({ session: first.id }) }));
+    await act(async () => { joins(second.value.title)[0]!.click(); });
+    expect(fx.openView).toHaveBeenNthCalledWith(2, expect.objectContaining({ params: expect.objectContaining({ session: second.id }) }));
+    expect(write).not.toHaveBeenCalled();
+  } finally {
+    finish(found);
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
 it("keeps an older Only me event out of Creative while preserving its external join link", async () => {
   fx.workspace = "team:first"; fx.request.mockReset().mockResolvedValue([{ id: CREATIVE_APP }]); fx.openView.mockReset(); fx.room.mockReset();
   const now = Date.now();
