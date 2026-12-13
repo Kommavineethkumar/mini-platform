@@ -21296,3 +21296,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Verification:** Ninety applicable Workshop tests and Canvas TypeScript passed, five opt-ins skipped. The same readback confirms only the exact stored draft. Missing or mismatched results retain the input, and newer text stays intact. No extra local save, shared write, or teammate visibility.
 
 **Acceptance:** In the two-actor fake Workshop, commit the exact local compare-and-set then reject its reply. Check one confirmed saved idea, no duplicate submission or shared write, and no teammate visibility. A refusal with same-text/different ID keeps the input. Run Canvas type checking.
+
+## Prompt 2470: Do not open Library’s previous package after a replacement drop fails
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** A new package drop retires the previous ready selection immediately. Keep the old path editable, but block Continue and Enter during a pending or unresolved replacement. Only a deliberate path edit or valid newer drop can re-enable review. Keep existing package validation; never install automatically.
+
+**Acceptance:** Use a fake valid path A and a held drop B without a usable path. Verify Continue and Enter open no review during or after B, with no stale Ready hint. Selecting fresh C opens C only. Keep stale B-after-C and normal valid-drop controls, then run Shell type checking.
