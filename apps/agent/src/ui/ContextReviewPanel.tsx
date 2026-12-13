@@ -85,9 +85,9 @@ function useCapturePreviews(review: UiState["contextReview"]) {
       const source = a.url ? captureSource(a.url) : "";
       return source || excerpt ? [id, { revision, source, excerpt }] as const : undefined;
     });
-    void Promise.all(captures).then(rows => {
-      if (active) show({ input, captures: new Map(rows.filter(row => row !== undefined)) });
-    }).catch(() => { /* No matched preview is safer than showing unchecked text. */ });
+    void Promise.allSettled(captures).then(rows => {
+      if (active) show({ input, captures: new Map(rows.flatMap(row => row.status === "fulfilled" && row.value ? [row.value] : [])) });
+    });
     return () => { active = false; };
   }, [input]);
   return result?.input === input ? result?.captures : undefined;
