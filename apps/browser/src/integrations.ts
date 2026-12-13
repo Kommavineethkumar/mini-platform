@@ -38,9 +38,20 @@ export async function sharePageAction(tabId: string, action: PageAction, selecte
     if (action === "recipe") { mini.ui.openView({ app: "dev.mini.recipes", view: "main", slot: "pane", params: { recipeId: "summarise-page", inputs: { url: tab.url } } }); return; }
     if (source.loading) { quietToast("Wait for this page to finish loading before sharing."); return; }
     const title = tab.title || tab.url;
-    const text = action === "askPage" ? await evalIn<string>(tabId, 'String(document.body?.innerText ?? "").slice(0, 4000)').catch(() => "")
-      : action === "notePage" ? await evalIn<string>(tabId, `String(document.body?.innerText ?? "").slice(0, ${NOTE_PAGE_TEXT})`).catch(() => "")
-      : selected ?? await readPageSelection(tabId).catch(() => "");
+    let text: string;
+    if (action === "askPage") {
+      const read = await evalIn<unknown>(tabId, 'String(document.body?.innerText ?? "").slice(0, 4000)').catch(() => undefined);
+      if (typeof read !== "string") {
+        quietToast(isCurrentPageActionSource(source)
+          ? "Browser couldn’t read this page for Agent. Try again after it loads, or ask about a selection."
+          : pageActionChanged);
+        return;
+      }
+      text = read;
+    } else {
+      text = action === "notePage" ? await evalIn<string>(tabId, `String(document.body?.innerText ?? "").slice(0, ${NOTE_PAGE_TEXT})`).catch(() => "")
+        : selected ?? await readPageSelection(tabId).catch(() => "");
+    }
     if (!isCurrentPageActionSource(source)) { quietToast(pageActionChanged); return; }
     if (["askSelection", "noteSelection", "editor", "speak"].includes(action) && !text) { quietToast("Select some text on the page first."); return; }
     if (action === "speak") {

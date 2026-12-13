@@ -8,8 +8,8 @@ const pages = signal<Record<string, unknown>>({ a: { adapter: "system", wvId: "w
 const tabs = signal<{ activeId: string; tabs: Record<string, unknown>[] }>({ activeId: "a", tabs: [] });
 const posted: unknown[] = [];
 const edits = { n: 0 };
-const editSite = vi.fn(), revertSite = vi.fn(), send = vi.fn(), quietToast = vi.fn();
-vi.mock("../pages", () => ({ pages, evalIn: vi.fn(async () => "A synthetic page."), control: vi.fn(), inspectTab: vi.fn(), reopenTab: vi.fn() }));
+const editSite = vi.fn(), revertSite = vi.fn(), send = vi.fn(), quietToast = vi.fn(), evalIn = vi.fn();
+vi.mock("../pages", () => ({ pages, evalIn, control: vi.fn(), inspectTab: vi.fn(), reopenTab: vi.fn() }));
 vi.mock("../state", () => ({ tabs }));
 vi.mock("../mini", () => ({ mini: { context: { workspace: "w" }, intents: { send } } }));
 vi.mock("../live", () => ({ quietToast }));
@@ -27,6 +27,7 @@ beforeEach(() => {
   root = document.createElement("div"); document.body.append(root);
   posted.length = 0; edits.n = 0;
   editSite.mockClear(); revertSite.mockClear(); send.mockReset().mockResolvedValue({ ok: true }); quietToast.mockClear();
+  evalIn.mockReset().mockResolvedValue("A synthetic page.");
   tabs.value = { activeId: "a", tabs: [tab()] };
 });
 afterEach(() => { render(null, root); root.remove(); });
@@ -75,6 +76,27 @@ it.each([
   await act(async () => { finish(); });
   if (feedback) expect(quietToast).toHaveBeenCalledExactlyOnceWith(feedback);
   else expect(quietToast).not.toHaveBeenCalled();
+});
+
+it.each(["read rejected", "malformed reply"] as const)("does not stage an unread page for Agent (%s)", async failure => {
+  if (failure === "read rejected") evalIn.mockRejectedValueOnce(new Error("Fixture page read unavailable"));
+  else evalIn.mockResolvedValueOnce({ unexpected: "synthetic reply" });
+  const close = contextMenu();
+  await act(async () => { item("Ask Agent about Page").click(); });
+  expect(close).toHaveBeenCalledOnce();
+  expect(evalIn).toHaveBeenCalledOnce();
+  expect(send).not.toHaveBeenCalled();
+  expect(quietToast).toHaveBeenCalledExactlyOnceWith("Browser couldn’t read this page for Agent. Try again after it loads, or ask about a selection.");
+
+  const closeRetry = contextMenu();
+  evalIn.mockResolvedValueOnce("Reviewed synthetic page text.");
+  await act(async () => { item("Ask Agent about Page").click(); });
+  expect(closeRetry).toHaveBeenCalledOnce();
+  expect(evalIn).toHaveBeenCalledTimes(2);
+  expect(send).toHaveBeenCalledExactlyOnceWith({ intent: "ask.agent", data: {
+    prompt: "Help me understand Harbour",
+    attachments: [{ kind: "page", title: "Harbour", url: "https://harbourline.example/news", text: "Reviewed synthetic page text." }],
+  } });
 });
 
 it("BRW-21: no shortcuts without a selection, nor on a private or agent tab", () => {

@@ -23,6 +23,25 @@ it("attaches page context when asking the Agent", async () => {
   expect(send).toHaveBeenCalledWith({ intent: "ask.agent", data: { prompt: "Help me understand Source", attachments: [{ kind: "page", title: "Source", url: "https://source.example/", text: "Page text" }] } });
   expect(evalIn).toHaveBeenCalledTimes(1);
 });
+it("keeps the supported link-only draft for an empty string returned by a successful page read", async () => {
+  evalIn.mockResolvedValueOnce("");
+  await sharePageAction("a", "askPage");
+  expect(send).toHaveBeenCalledExactlyOnceWith({ intent: "ask.agent", data: { prompt: "Help me understand Source",
+    attachments: [{ kind: "page", title: "Source", url: "https://source.example/", text: "" }] } });
+  expect(quietToast).not.toHaveBeenCalled();
+});
+
+it("keeps the page-change notice if the original page read fails after a same-address reload", async () => {
+  let fail!: (error: Error) => void;
+  evalIn.mockReturnValueOnce(new Promise<string>((_, reject) => { fail = reject; }));
+  const asking = sharePageAction("a", "askPage");
+  pages.value = { a: { ...pages.value.a, loadCompletion: 2 } };
+  fail(new Error("Fixture read unavailable"));
+  await asking;
+  expect(send).not.toHaveBeenCalled();
+  expect(quietToast).toHaveBeenCalledExactlyOnceWith("The page or workspace changed. Select the content again.");
+});
+
 /** The params "Save page to Notes" and "Save selection to Notes" open Notes' capture sheet with. */
 const sheet = () => { const o = openView.mock.calls[0]?.[0]; expect(o).toMatchObject({ app: "dev.mini.notes", view: "capture", slot: "pane" }); return o.params; };
 it("opens Notes' capture sheet with the selection, its whitespace and its source, and saves nothing itself", async () => {
