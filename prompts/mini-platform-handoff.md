@@ -21279,8 +21279,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2468: Keep an unsent Team Board goal proposal while viewing the last recorded one
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (7cbde56c0). Not deployed.
 
 **Prompt:** Distinguish a read-only view of the latest recorded proposal from a confirmed submission of the current draft. Preserve the exact unsent text and selected work orders. Add a local return to the draft and keep normal Close/Discard protection; neither action should read, send, save or replace the draft. Preserve exact scope and confirmed-send behavior.
+
+**Verification:** Thirty-one offline Team Board tests and TypeScript passed. Return and Close then Keep editing preserve the exact text and work-order selections without another read or any write. The existing recorded proposal and confirmed-submission behavior stay unchanged. Tested against the updated SDK.
 
 **Acceptance:** In the fake Portal fixture, edit a newer proposal and select the exact work-order rows. Open the previous record once, choose Close then Keep, and return to editing. Verify every draft value and selection, no extra GET or writes, plus clean and submitted close behavior. Run Team Board type checking.
