@@ -19198,3 +19198,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** For a visible retained item, offer read-only recovery from a transient or malformed detail reply. Retry the exact selection, preserve its list row, and don't offer retry for access refusal or missing app.
 
 **Verification:** Two clicks attempt one fresh scoped detail read without another list read, opening the app, or changing Notes. 36 focused tests and Notes TypeScript passed. Deep links without a listed row are not covered.
+
+## Prompt 2249: Keep Check-ins sign-off drafts with the milestone they were typed for
+
+**Status:** Verified on main (527ea4ce0). Not deployed.
+
+**Prompt:** Hold drafts in memory for the exact current scope and milestone. Switching between milestones restores their distinct text; switching workspace clears them. Reject clicks from the previous rendered milestone.
+
+**Verification:** A to B to A restores only each milestone’s own unsent text, a stale Add sends nothing, and a different workspace with the same milestone ID starts blank. 40 rendered tests and Check-ins TypeScript passed.
