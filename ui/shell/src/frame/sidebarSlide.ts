@@ -80,6 +80,7 @@ export function useSidebarSlide(
     fullW: number;
     duration: number;
     startAt: number;
+    lastNow: number;
     lastW: number;
     cachedSb: HTMLElement | null;
     finish: () => void;
@@ -114,15 +115,15 @@ export function useSidebarSlide(
     const baseDuration = isReducedMotion() ? SLIDE_REDUCED_DURATION_MS : SLIDE_DURATION_MS;
     const active = glideRef.current;
     if (active) {
-      // O(1) continuous mid-flight reversal: never snap to the old target, never stall a dead frame,
-      // and never spawn a second rAF. Handles 1,000+ Cmd+S toggles/second from the exact current pixel.
+      // O(1) continuous mid-flight reversal: stay strictly in the rAF `now` clock domain (never mix
+      // `performance.now()` with WebKit rAF timestamps) and keep >= 90ms duration so reversals never snap shut.
       const fullW = Math.max(active.fullW, fullWidth, curW, 1);
       active.fromW = active.currentW;
       active.toW = curW;
       active.fullW = fullW;
-      active.startAt = typeof performance !== "undefined" ? performance.now() : 0;
+      active.startAt = active.lastNow;
       const frac = Math.abs(curW - active.fromW) / fullW;
-      active.duration = Math.max(16, baseDuration * frac);
+      active.duration = Math.max(90, baseDuration * Math.max(frac, 0.5));
       // Restore current in-flight --sbw synchronously before paint (Frame's JSX style prop resets --sbw on mode re-render).
       el.style.setProperty("--sbw", `${active.currentW}px`);
       const hiding = curW === 0;
@@ -146,7 +147,6 @@ export function useSidebarSlide(
     const fullW = Math.max(fullWidth, fromW, toW, 1);
     const isHiding = toW === 0;
     const isExpanding = fromW === 0 && toW > 0;
-    const dpr = typeof window !== "undefined" && window.devicePixelRatio > 0 ? window.devicePixelRatio : 1;
 
     if (isHiding && !sidebarGlidingOut.peek()) sidebarGlidingOut.value = true;
     if (isExpanding && !sidebarGlidingIn.peek()) sidebarGlidingIn.value = true;
@@ -161,6 +161,7 @@ export function useSidebarSlide(
       fullW,
       duration: baseDuration,
       startAt: 0,
+      lastNow: 0,
       lastW: -1,
       cachedSb: el.querySelector<HTMLElement>(":scope > .sidebar:not(.sheet)"),
       finish: () => {},
@@ -206,14 +207,17 @@ export function useSidebarSlide(
 
     const step = (now: number) => {
       if (glideRef.current !== state) return;
+      state.lastNow = now;
       if (!state.startAt) state.startAt = now;
-      const t = (now - state.startAt) / state.duration;
+      const elapsed = Math.max(0, now - state.startAt);
+      const t = elapsed / state.duration;
       if (t >= 1) {
         state.finish();
         return;
       }
-      const raw = state.fromW + (state.toW - state.fromW) * easeSidebarGlide(t);
-      const snapped = Math.round(raw * dpr) / dpr;
+      // Snap to whole integer CSS pixels so --sbw, .topband, .shell::before, .fl-host, and WKWebView
+      // agree to 0.00px on every frame (eliminates alternating 0.5px/1px right-edge wobble).
+      const snapped = Math.round(state.fromW + (state.toW - state.fromW) * easeSidebarGlide(t));
       applyWidth(snapped);
       state.raf = requestAnimationFrame(step);
     };

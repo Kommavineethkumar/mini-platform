@@ -5,6 +5,7 @@
 // panel slot, the run card and the footer. Styles: sidebar.css.
 import { anchorOf, slowUse } from "../state/firstHints";
 import { toggleSidebar } from "./TopBand";
+import { sidebarGlidingOut } from "./sidebarSlide";
 import { batch } from "@preact/signals";
 import type { ComponentChildren } from "preact";
 import { UpdateButton } from "./UpdateButton";
@@ -210,7 +211,7 @@ function WidthGrip(props: Omit<GripProps, "width">) {
 export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, onPeekBlur, detachedAppIds, locked }: { /** Set by a detached window: the apps open in it (frame/PopWindow.tsx). */ detachedAppIds?: readonly string[]; sheet?: boolean; peek?: boolean; onPeekEnter?: () => void; onPeekCancel?: () => void; onPeekLeave?: (event: MouseEvent, menuFocused?: boolean) => void; onPeekBlur?: (event: FocusEvent) => void; /** First-run setup (frame/Frame.tsx `Gate`): shown in full and inert, so it reacts to setup but takes no input. */ locked?: boolean }) {
   useEffect(() => { wireSidebar(); wireGravity(); wireAttention(); wireLauncher(); wireUpdates(); wireWidgets(); wireStageMode(); }, []);
   const detached = detachedAppIds !== undefined;
-  const mode = sheet || detached || locked ? "full" : stagedSidebarMode.value;
+  const mode = sheet || detached || locked || sidebarGlidingOut.value ? "full" : stagedSidebarMode.value;
   const rail = mode === "rail";
   const strip = !sheet && !detached && !locked && shellStageMode.value === "launcher-strip";
   // A detached window lists only its own apps unless the person asked for the whole workspace (or it holds none).
@@ -396,7 +397,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
             </button>
             <span class="grow window-drag-space" />
             <SidebarMenuButton open={menu?.kind === "layout"} onClick={(e) => setMenu({ kind: "layout", ...at(e as any, -230) })} />
-            {sidebarMode.value === "full" && <IconButton icon="sidebar" size={18} label="Hide sidebar" onClick={(e) => { toggleSidebar(); slowUse("sidebar", anchorOf(e.currentTarget as Element)); }} />}
+            {(sidebarMode.value === "full" || sidebarGlidingOut.value) && <IconButton icon="sidebar" size={18} label="Hide sidebar" onClick={(e) => { toggleSidebar(); slowUse("sidebar", anchorOf(e.currentTarget as Element)); }} />}
           </>
         )}
       </div>

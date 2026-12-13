@@ -26,8 +26,9 @@ const horizontalIds = computed(() => {
     return mode === "always" || (mode === "auto" && !sidebarShown.value);
   }).map(({ appId }) => appId).join("\n");
 });
+import { sidebarGlidingOut } from "../frame/sidebarSlide";
 export const horizontalTabApps = computed(() => new Set(horizontalIds.value.split("\n").filter(Boolean)));
-const needsTabChip = (appId: string) => sidebarMode.value !== "full" && !horizontalTabApps.value.has(appId);
+const needsTabChip = (appId: string) => sidebarMode.value !== "full" && !sidebarGlidingOut.value && !horizontalTabApps.value.has(appId);
 /** The view that owned the band last, so focus moving to another pane does not hand the band back (and resize the page). */
 const lastOwner = signal<string | null>(null);
 /** Bumped when an app asks the band to open its address field (⌘L where only the app hears it); `itemId` is the pane that should open, null in classic. */
