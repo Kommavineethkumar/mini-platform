@@ -20649,8 +20649,18 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2405: Distinguish same-name teammates in the Team Board Assignee picker
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (d9e3fc89ef92c3c05902ca8a9b68f7f3ceda3370). Not deployed.
 
 **Prompt:** Only for colliding teammate names in the writable shared TaskSheet, use distinct contact labels already available under the same board context and used by its review pickers. Keep the exact underlying selection and the unique names compact. Don’t add a directory request, invent a distinguishing identity, or change assignment behavior.
 
+**Verification:** 51 offline Team Board tests and Team Board TypeScript passed; three live opt-ins skipped. Fake eligible same-name members can be distinguished without losing the task draft. Only explicit Save writes the exact selected member. No live Portal.
+
 **Acceptance:** In the rendered fake TaskSheet, choose the second of two same-name eligible members. The menu and collapsed draft identify the choice, preserve the unsaved text, and send no write before Save. The ordinary Save sends only the exact picked member and the existing draft.
+
+## Prompt 2406: Refresh work order evidence metadata without showing an earlier count
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Read the existing metadata for the exact selected work order on open and explicit Refresh without reusing a cached value. Keep existing checks on account and order, row limits, and supported/unavailable states. Do not request evidence contents or change any grant.
+
+**Acceptance:** In the fake Timeline and Evidence panel, show a harmless existing count then change it before an immediate Refresh. The same metadata route should show the new count without another read or write. A failed refresh hides stale data and a late reply after close cannot repopulate the panel.
