@@ -17840,3 +17840,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If an explicitly selected bot leaves the list before Add, keep the board unchanged and require the user to pick again. Do not substitute another bot.
 
 **Verification:** Shipped 33096c31b. Rendered baseline attached the wrong bot; 53 focused tests and Canvas TypeScript passed. No live bot or board was contacted.
+
+## Prompt 2082: Keep Browser Engine Lens previews in sync with keyboard and pointer focus
+
+**Status:** Verified on main (dc17177ea). Not deployed.
+
+**Prompt:** Track hover separately from keyboard focus, restore the focused description when the pointer exits, and clear it when focus moves away.
+
+**Verification:** Two rendered regressions failed before the fix; 29 focused Browser tests and the full Browser typecheck passed. No native or live browser test.
+
+## Prompt 2083: Help a new teammate finish team setup after accepting an invite
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Build on P5/P85 account, workspace and device checks; P26/P342/P347 starter kit configuration; and the launch fixture in P363. For an approved device and an explicitly selected workspace, let a teammate check one required app. Show the requirement, exact installed version and whether that revision actually opened. Distinguish unverified from ready and suggest one next action. Let the teammate preview and explicitly share the result with one named authorized admin through existing Members or Devices UI. Keep the receipt minimal, expiring, and scoped to member, device, workspace and exact kit requirement, readable only by the author and the still-authorized named admin. Keep approval paths unchanged; no logs, files, tokens, telemetry, unrelated inventory, automatic installs or grants.
+
+**Acceptance:** Use disposable Portal with independent test profiles. Compare a confirmed launch against accepted invite with unusable app; verify one authorized repair and a fresh actual launch, plus same-name workspace isolation. Lost reply recovery must not duplicate the receipt. Unrelated members, removed admins and pending devices must be denied as appropriate; stale/expired results must not read as current. Assert minimal receipt and audit fields, no silent permissions changes, and label native versus headless verification.
