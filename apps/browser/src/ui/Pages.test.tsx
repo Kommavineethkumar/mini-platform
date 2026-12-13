@@ -1269,6 +1269,44 @@ it("keeps Look Again text when deleting all History is not confirmed", async () 
   } finally { forget.mockRestore(); request.mockRestore(); S.hostHistory.value = []; }
 });
 
+it.each(["Last hour", "Today"])("keeps the text from an unconfirmed History range clear (%s)", async (range) => {
+  const { snapshots } = await import("../lookAgain");
+  const now = Date.now();
+  const recent = { id: "recent-host", url: "https://range-recent.fixture.invalid/article", title: "Recent fixture visit", visitedAt: now, actor: { profile: "project-fixture" } };
+  const earlier = { id: "older-host", url: "https://range-older.fixture.invalid/article", title: "Earlier fixture visit", visitedAt: now - 2 * 86_400_000 };
+  let refused = true;
+  const request = vi.spyOn(mini, "request").mockImplementation(async <T,>(method: string, route: string) => {
+    if (method === "POST" && route === "/api/v1/data/clear-browsing") {
+      if (refused) throw new Error("Synthetic Host range deletion refused");
+      return { host: 1 } as T;
+    }
+    return { entries: [recent, earlier] } as T;
+  });
+  const forget = vi.spyOn(snapshots(), "forgetPages").mockResolvedValue(undefined);
+  const click = (label: string) => act(async () => { must(btn(label), label).click(); });
+  const clearRange = async () => { await click("Clear history"); await click(range); await click("Delete"); };
+  const clears = () => request.mock.calls.filter(([method]) => method === "POST");
+  try {
+    await act(() => { render(<P.HistoryPage onOpen={onOpen} />, root); });
+    await vi.waitFor(() => expect(root.textContent).toContain(recent.title));
+    await clearRange();
+    await vi.waitFor(() => expect(root.textContent).toContain("Browser couldn’t confirm the deletion"));
+    expect(root.textContent).toContain(recent.title);
+    expect(root.textContent).toContain(earlier.title);
+    expect(clears()).toHaveLength(1);
+    expect(forget).not.toHaveBeenCalled();
+
+    refused = false;
+    await clearRange();
+    await vi.waitFor(() => expect(forget).toHaveBeenCalledExactlyOnceWith([
+      expect.objectContaining({ url: recent.url, profile: "project-fixture" }),
+    ]));
+    expect(clears()).toHaveLength(2);
+    expect(root.textContent).not.toContain(recent.title);
+    expect(root.textContent).toContain(earlier.title);
+  } finally { forget.mockRestore(); request.mockRestore(); S.hostHistory.value = []; }
+});
+
 it("lets the user retry History Undo after an unconfirmed restore without duplicating a visit", async () => {
   const key = "browser.history";
   const row = { url: "https://fixture.example/visit", title: "Kept fixture page", visitedAt: Date.now(), by: "you" as const };
