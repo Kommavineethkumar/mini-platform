@@ -21159,8 +21159,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2456: Keep unsent Team Board milestone edits when the row disappears
 
-**Status:** Proposed. Not implemented.
+**Status:** Held for authorization design. Not implemented.
 
 **Prompt:** If a successful ordinary refresh no longer lists the exact milestone, preserve only the author’s changed title or description in ephemeral, read-only recovery within the same continuously authorized board visit. Do not claim deletion, expose untouched metadata, reattach, save or start a read. Access refusal or scope change retires recovery; clean edits and in-flight writes keep their existing path.
+
+**Dependency:** Do not use the form’s WriteTasks flag or an empty milestone list as proof of authority. Milestones require ManageProject or ManageWorkspace, and their list refresh is independent of the Board capability read. Bind a validated list to the current manager capability, actor and uninterrupted visit using the already paired parent reads; retire recovery on an explicit refusal. Use a parent-level two-member test that proves permitted removal and role loss separately. No source change or verification yet.
 
 **Acceptance:** Use the fake two-teammate fixture with a same-title decoy. The missing item’s unsent text remains copyable without Save or extra network work. Clean, outstanding-write, changed-access and changed-visit controls prevent stale recovery. Run Team Board type checking.
