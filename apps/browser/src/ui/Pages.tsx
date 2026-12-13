@@ -549,6 +549,8 @@ export function HistoryPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: st
 }
 
 const HIST_TIME_FMT = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", hour12: false });
+
+const bookmarkSearchText = (value: string) => value.toLowerCase().normalize("NFC");
 const BOOKMARKS_PAGE_STEP = 200;
 
 /**
@@ -580,9 +582,13 @@ export function BookmarksPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: 
   const b = bookmarks.value;
   const folder = selectedFolder === "none" || b.folders.some(f => f.id === selectedFolder) ? selectedFolder : "all";
   useEffect(() => { setVisibleLimit(BOOKMARKS_PAGE_STEP); }, [folder, search]);
-  const words = useMemo(() => search.toLowerCase().split(/\s+/).filter(Boolean), [search]);
-  const items = useMemo(() => b.items.filter((x) => (folder === "all" || (folder === "none" ? !x.folder : x.folder === folder))
-    && words.every((w) => x.title.toLowerCase().includes(w) || x.url.toLowerCase().includes(w))), [b.items, folder, words]);
+  const words = useMemo(() => bookmarkSearchText(search).split(/\s+/).filter(Boolean), [search]);
+  const items = useMemo(() => b.items.filter((x) => {
+    if (folder !== "all" && (folder === "none" ? x.folder : x.folder !== folder)) return false;
+    if (!words.length) return true;
+    const title = bookmarkSearchText(x.title), url = bookmarkSearchText(x.url);
+    return words.every(w => title.includes(w) || url.includes(w));
+  }), [b.items, folder, words]);
   const shownItems = useMemo(() => items.length > visibleLimit ? items.slice(0, visibleLimit) : items, [items, visibleLimit]);
   const folderCounts = useMemo(() => {
     const counts = new Map<string, number>();
