@@ -27,20 +27,33 @@ export class ChatPlacesStore {
     if (!this.kv) { this.loaded = true; return Promise.resolve(); }
     if (this.loading && !fresh) return this.loading;
     const kv = this.kv;
+    this.loaded = false;
     const loading: Promise<void> = loadChatPlaces(kv).then((p) => {
       // A fresh workspace read supersedes earlier replies, even if those finish later.
       if (this.loading !== loading) return this.loading;
       this.places = p;
       this.loaded = true;
       this.emit();
+    }, () => {
+      if (this.loading !== loading) return this.loading;
+      this.loading = undefined;
+      // Do not display a previous workspace's places or make this unavailable read a writable empty list.
+      this.places = emptyPlaces();
+      this.emit();
     });
     this.loading = loading;
     return loading;
   }
 
+  /** An explicit action needs a confirmed list. The next press can re-read an unavailable one. */
+  async requireLoaded(): Promise<void> {
+    await this.load();
+    if (!this.loaded) throw new Error("Mini couldn’t read the saved chat places. Try again.");
+  }
+
   /** Change what is kept and write it. `pinned`: the chats still pinned, so spots of chats no longer pinned go too. */
   async change(fn: (p: ChatPlaces) => ChatPlaces, pinned?: ReadonlySet<string>): Promise<ChatPlaces> {
-    await this.load();
+    await this.requireLoaded();
     let next = fn(this.places);
     if (pinned) next = keepPinned(next, pinned);
     this.places = next;
@@ -131,7 +144,7 @@ export async function undoUnpin(c: Ctl, id: string): Promise<string> {
   const conv = c.state.convs.find((x) => x.id === id);
   if (!conv || conv.archived || conv.pinned) refuse("That place can't be brought back now.");
   const st = placesFor(c);
-  await st.load();
+  await st.requireLoaded();
   const back = undoGiveUp(st.places, id, Date.now());
   if (!back) refuse("That place can't be brought back now.");
   await c.pin(id, true);
@@ -154,7 +167,7 @@ export async function keepMore(c: Ctl, id: string): Promise<{ placeId: string; n
   if (!spot) return refuse("Couldn't keep a place in this chat. Try again.");
   const placeId = newPlaceId();
   const st = placesFor(c);
-  await st.load();
+  await st.requireLoaded();
   const r = addMorePlace(st.places, id, placeId, spot);
   if ("why" in r) return refuse(r.why);
   const next = await st.change(() => r.places, pinnedIds(c, id));
@@ -166,7 +179,7 @@ export async function keepMore(c: Ctl, id: string): Promise<{ placeId: string; n
 /** Forget one more place (Places' remove button, or "Forget the moved place"); kept a minute for Mini's Undo. */
 export async function forgetMore(c: Ctl, id: string, placeId: string): Promise<void> {
   const st = placesFor(c);
-  await st.load();
+  await st.requireLoaded();
   const next = forgetMorePlace(st.places, id, placeId, Date.now());
   if (!next) refuse("This place is no longer kept in this chat.");
   await st.change(() => next as ChatPlaces);
@@ -175,7 +188,7 @@ export async function forgetMore(c: Ctl, id: string, placeId: string): Promise<v
 /** Undo on Mini's toast after a more place was forgotten: only that one, within a minute, while there is room. */
 export async function restoreMore(c: Ctl, id: string, placeId: string): Promise<void> {
   const st = placesFor(c);
-  await st.load();
+  await st.requireLoaded();
   const next = restoreMorePlace(st.places, id, placeId, Date.now());
   if (!next || !c.state.convs.find((x) => x.id === id)?.pinned) refuse("That place can't be brought back now.");
   await st.change(() => next as ChatPlaces, pinnedIds(c));
@@ -204,7 +217,7 @@ export const forgetSpot = (c: Ctl, id: string) => placesFor(c).change((p) => wit
  */
 export async function goBack(c: Ctl, id: string, placeId?: string): Promise<{ done: boolean; found?: SpotFound | "none" }> {
   const st = placesFor(c);
-  await st.load();
+  await st.requireLoaded();
   // Another place in the chat (`place:<id>`) is gone back to the same way, by its own spot.
   const spot = placeId ? moreOf(st.places, id).find((m) => m.id === placeId)?.spot : spotOf(st.places, id);
   if (c.state.conv?.id !== id && !(await c.open(id))) return { done: false };

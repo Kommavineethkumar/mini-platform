@@ -312,9 +312,9 @@ export interface PlacesKv {
   set(key: string, value: unknown): Promise<void>;
 }
 
-/** What is kept on this device; nothing (an empty list) when nothing was ever kept or storage cannot be read. */
+/** Read the saved places; a failed read is not a confirmed empty list. */
 export async function loadChatPlaces(kv: PlacesKv): Promise<ChatPlaces> {
-  try { return readChatPlaces(await kv.get(CHAT_PLACES_KEY)); } catch { return emptyPlaces(); }
+  return readChatPlaces(await kv.get(CHAT_PLACES_KEY));
 }
 
 export const saveChatPlaces = (kv: PlacesKv, p: ChatPlaces): Promise<void> => kv.set(CHAT_PLACES_KEY, p);
