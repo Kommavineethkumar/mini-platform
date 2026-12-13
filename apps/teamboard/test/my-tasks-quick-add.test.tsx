@@ -168,3 +168,18 @@ it("uses the current quick-add title before repaint and keeps a newer draft", as
     expect(input.readOnly).toBe(false);
   } finally { confirm(); }
 });
+
+it("keeps candidate-confirmation Enter from posting unfinished input when key flags are missing", async () => {
+  const input = await mount();
+  const compose = (type: string) => input.dispatchEvent(new CompositionEvent(type, { bubbles: true }));
+  await inputText(input, "候");
+  await act(() => { compose("compositionstart"); enter(input, { isComposing: false, keyCode: 13 }); });
+  expect(test.create).not.toHaveBeenCalled();
+  expect(input.value).toBe("候");
+
+  await inputText(input, "候補を確認");
+  await act(() => { compose("compositionend"); });
+  expect(test.create).not.toHaveBeenCalled();
+  await act(() => { enter(input); enter(input); });
+  expect(test.create).toHaveBeenCalledExactlyOnceWith({ title: "候補を確認", assignee: "user:usr_fixture" });
+});

@@ -21,6 +21,10 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
   const [text, setText] = useState("");
   const [adding, setAdding] = useState(false);
   const submission = useRef(false);
+  const composingInput = useRef<HTMLInputElement>();
+  const finishComposition = (e: { currentTarget: HTMLInputElement }) => {
+    if (composingInput.current === e.currentTarget) composingInput.current = undefined;
+  };
 
   const scope = useMemo(() => ({ active: false, ticket: 0, accessTicket: 0 }), [api]);
   useLayoutEffect(() => {
@@ -137,8 +141,11 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
       {quickAddUser && (
         <div class="panel-add">
           <input class="inp" aria-label="Add a task for yourself" placeholder="Add a task for yourself" value={text} maxLength={200} readOnly={adding} aria-busy={adding}
-            onInput={(e) => setText((e.target as HTMLInputElement).value)} onKeyDown={(e) => {
-              if (e.key !== "Enter" || e.isComposing || e.keyCode === 229 || e.repeat) return;
+            onInput={(e) => setText((e.target as HTMLInputElement).value)}
+            onCompositionStart={e => { composingInput.current = e.currentTarget; }}
+            onCompositionEnd={finishComposition} onBlur={finishComposition}
+            onKeyDown={(e) => {
+              if (e.key !== "Enter" || composingInput.current === e.currentTarget || e.isComposing || e.keyCode === 229 || e.repeat) return;
               e.preventDefault();
               void add(e.currentTarget.value);
             }} />
