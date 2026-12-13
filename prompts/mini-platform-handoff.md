@@ -19786,3 +19786,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Acceptance:** Extend the existing rendered KitDialogs fixture with a synthetic kit whose required Team Board app supplies main plus Portfolio. With Board enabled but only main available, describe the unavailable view and keep Create disabled; assert zero workspace creations, layout writes, switches, or adoption records. Restore the compatible fixture, reopen, and explicitly Create once: verify both exact views saved and one adoption record. The existing optional-app behavior stays unchanged; no actual installation, Portal mutation, or model call.
 
 **Verification:** 53 focused Kit tests passed at the refreshed Shell baseline, plus Shell TypeScript. Required Portfolio, wrong placement, insufficient width, and stale adoption were covered. The compatible fixture saves both exact views; no native or live Portal rehearsal.
+
+## Prompt 2315: Check exact Recipe actions before a manual run starts
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** In Recipe detail, validate the exact action IDs the recipe is about to use against the current enabled apps before starting a manual run. Today Recipe detail treats an app as connected if any action is registered (`apps/recipes/src/ui/Detail.tsx`), while the worker can finish an earlier step before noticing a later action is unavailable. Reuse the existing read-only planning semantics from `apps/recipes/src/barPreview.ts` where they fit manual runs. Preserve input and explicit approvals. Distinguish a confirmed missing action from a lookup that could not be verified. Do not change schedules, worker behavior, allowlists, or approval behavior in this slice.
+
+**Acceptance:** Extend the rendered manual-run fixture with a local two-step recipe, Create note then Update note. Use a Notes fixture that lists Create but not Update; the Run attempt identifies Update note and makes zero run calls. A refused read leaves input untouched and says verification failed, not that Notes is missing. Restore the exact action and verify one deliberate Run with the original inputs, respecting the existing confirmation. No automatic update, execution retry, or production data.
