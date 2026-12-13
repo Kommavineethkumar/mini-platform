@@ -112,7 +112,10 @@ function JoinActions({ occ, primary, joining, onJoin }: { occ: Occurrence; prima
   );
 }
 
-const scheduleContext = () => JSON.stringify([mini.context?.account, mini.context?.workspace]);
+const scheduleContext = () => {
+  const context = mini.context;
+  return JSON.stringify([context?.account, context?.org, context?.workspace, context?.project]);
+};
 
 export function App() {
   const [room, setRoom] = useState<Room | null>(null);
@@ -139,7 +142,9 @@ export function App() {
   const shownRef = useRef<Shown>(shownSources);
   shownRef.current = shownSources;
   const [shownLoaded, setShownLoaded] = useState(false);
-  const [gathered, setGathered] = useState<Gathered | null>(null);
+  const [overlayResult, setGathered] = useState<Gathered | null>(null);
+  const ownsOverlayRoom = () => !!room && roomRef.current === room && roomContext.current === scheduleContext();
+  const gathered = ownsOverlayRoom() ? overlayResult : null;
   // Polls and chip reads share one freshness counter per source.
   const overlayReads = useRef({ board: 0, focus: 0, capital: 0 });
   // The day as a river (Labs): Schedule's own `labsRiver` setting, followed live. Off, the River view is not offered.
@@ -170,6 +175,7 @@ export function App() {
       privateRef.current = null;
       setRoom(null);
       setPrivateRoom(null);
+      setGathered(null);
       setOpen(null);
       setPlanned(null);
       setError(null);
@@ -261,15 +267,23 @@ export function App() {
   // Ask the apps that are shown, each on its own: one that is missing or fails is "unavailable" and nothing else changes.
   // Paused while hidden; toggling chips off filters locally without refetching other apps.
   useEffect(() => {
-    if (!shownLoaded) return;
+    if (!shownLoaded || !room) return;
     let alive = true;
+    const currentRoom = () => alive && ownsOverlayRoom();
+    const client: OverlayClient = {
+      ...overlayClient,
+      // The app list can finish after changing scope. Don't dispatch old reads in the new scope.
+      invoke: (action, input) => currentRoom() ? overlayClient.invoke(action, input) : Promise.reject(new Error("Schedule scope changed.")),
+    };
     const ask = () => {
+      if (!currentRoom()) return;
       const reads = overlayReads.current;
       for (const s of OVERLAY_SOURCES) reads[s]++;
       const started = { ...reads };
-      void gatherOverlays(overlayClient, shownRef.current).then((g) => {
-        if (!alive) return;
+      void gatherOverlays(client, shownRef.current).then((g) => {
+        if (!currentRoom()) return;
         setGathered((prev) => {
+          if (!currentRoom()) return prev;
           const current = OVERLAY_SOURCES.filter((s) => reads[s] === started[s]);
           if (!current.length) return prev;
           const state = { ...(prev?.state ?? g.state) };
@@ -285,11 +299,12 @@ export function App() {
     // Asks at once, then every OVERLAY_REFRESH_MS while shown; showing it again asks at once only if a refresh is due.
     const stop = mini.activeInterval(ask, OVERLAY_REFRESH_MS, { immediate: true });
     return () => { alive = false; stop(); };
-  }, [shownLoaded]);
+  }, [shownLoaded, room]);
 
   const offered = gathered ? OVERLAY_SOURCES.filter((s) => gathered.state[s] !== "missing") : [];
 
   const toggleSource = (s: (typeof OVERLAY_SOURCES)[number]) => {
+    if (!ownsOverlayRoom()) return;
     const enabling = !shownSources[s];
     const started = ++overlayReads.current[s];
     const next = { ...shownSources, [s]: enabling };
@@ -297,13 +312,13 @@ export function App() {
     setShownSources(next);
     mini.cap("storage.kv", "set", { key: SHOWN_KEY, value: next }).catch(() => { /* kept for this session only */ });
     if (!enabling) {
-      setGathered((prev) => (prev ? { ...prev, state: { ...prev.state, [s]: prev.state[s] === "missing" ? "missing" : "off" } } : prev));
+      setGathered((prev) => (ownsOverlayRoom() && prev ? { ...prev, state: { ...prev.state, [s]: prev.state[s] === "missing" ? "missing" : "off" } } : prev));
       return;
     }
     const single: Shown = { board: false, focus: false, capital: false, [s]: true };
     void gatherOverlays({ invoke: overlayClient.invoke }, single).then((g) => {
       setGathered((prev) => {
-        if (overlayReads.current[s] !== started || !shownRef.current[s]) return prev;
+        if (!ownsOverlayRoom() || overlayReads.current[s] !== started || !shownRef.current[s]) return prev;
         if (!prev) return g;
         return {
           items: [...prev.items.filter((i) => i.source !== s), ...g.items.filter((i) => i.source === s)],
@@ -508,6 +523,7 @@ export function App() {
   };
 
   const openItem = (it: OverlayItem) => {
+    if (!ownsOverlayRoom()) return;
     setNotice(null);
     try { mini.ui.openView({ app: it.open.app, view: it.open.view, ...(it.open.params ? { params: it.open.params } : {}) }); }
     catch (e) { setNotice(`Could not open ${OVERLAY_APP[it.source]}: ${explain(e)}`); }
@@ -535,7 +551,7 @@ export function App() {
     : null;
 
   const planTask = async (task: RiverTask, span: Reach) => {
-    if (!riverRef.current) return;
+    if (!riverRef.current || !ownsOverlayRoom()) return;
     setNotice(null); setInfo(null);
     const target = planWhere ? roomFor(planWhere === "private") : null;
     if (!planWhere || !target) { setNotice("Your Only me events are not available right now, so nothing was planned."); return; }
@@ -583,6 +599,7 @@ export function App() {
   };
 
   const openTask = (t: RiverTask) => {
+    if (!ownsOverlayRoom()) return;
     setNotice(null);
     try { mini.ui.openView({ app: t.open.app, view: t.open.view, ...(t.open.params ? { params: t.open.params } : {}) }); }
     catch (e) { setNotice(`Could not open Team board: ${explain(e)}`); }

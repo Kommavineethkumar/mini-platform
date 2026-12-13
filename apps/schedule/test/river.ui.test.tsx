@@ -10,10 +10,14 @@ const at = (hour: number, minute = 0) => new Date(2024, 1, 5, hour, minute).getT
 const mock = vi.hoisted(() => ({
   settings: { labsRiver: true } as Record<string, unknown>,
   onSettings: undefined as ((s: Record<string, unknown>) => void) | undefined,
+  onScope: undefined as ((s: { key: string; kind: string }) => void) | undefined,
+  workspace: "team:first",
+  scopeKey: "first",
   room: vi.fn(),
   call: vi.fn(),
   refreshOverlays: undefined as (() => void) | undefined,
   installed: [{ id: "dev.mini.teamboard" }],
+  setTitle: vi.fn(),
   openView: vi.fn(),
   cap: vi.fn(async (..._args: unknown[]): Promise<unknown> => ({})),
   shared: [] as { id: string; value: unknown; seq: number }[],
@@ -22,11 +26,11 @@ const mock = vi.hoisted(() => ({
 vi.mock("@mini/sdk", async (load) => ({
   ...await load<typeof import("@mini/sdk")>(),
   mini: {
-    context: { account: "fixture", workspace: "team:first" },
+    get context() { return { account: "fixture", workspace: mock.workspace, project: mock.scopeKey }; },
     get settings() { return mock.settings; },
     on: (name: string, cb: (s: Record<string, unknown>) => void) => { if (name === "settings") mock.onSettings = cb; return () => { mock.onSettings = undefined; }; },
-    collab: { room: mock.room, onScope: () => () => {} },
-    ui: { setTitle: vi.fn(), openView: mock.openView },
+    collab: { room: mock.room, onScope: (fn: typeof mock.onScope) => { mock.onScope = fn; return () => { mock.onScope = undefined; }; } },
+    ui: { setTitle: mock.setTitle, openView: mock.openView },
     activeInterval: (fn: () => void, ms: number, o?: { immediate?: boolean }) => {
       if (ms === 5 * 60_000) mock.refreshOverlays = fn;
       if (o?.immediate) fn();
@@ -82,8 +86,11 @@ afterEach(async () => {
   vi.useRealTimers();
   mock.room.mockReset();
   mock.call.mockReset();
+  mock.setTitle.mockClear();
   mock.openView.mockReset();
   mock.refreshOverlays = undefined;
+  mock.workspace = "team:first";
+  mock.scopeKey = "first";
   mock.installed = [{ id: "dev.mini.teamboard" }];
   mock.cap.mockReset();
   mock.cap.mockImplementation(async () => ({}));
@@ -170,6 +177,87 @@ describe("the River in Schedule", () => {
     if (view === "Week") expect(root.textContent).toContain("Refined focus notes");
     expect(mock.call.mock.calls.every(([action]) =>
       ["teamboard.tasks.list.v1", "focus.digest.list.v1", "focus.session.status.v1"].includes(action))).toBe(true);
+    for (const write of [sharedUpdate, sharedRemove, mineUpdate, mineRemove]) expect(write).not.toHaveBeenCalled();
+  });
+
+  const scopedRoom = (name: string) => name === PRIVATE_ROOM
+    ? { scope: { key: "private", kind: "personal", label: { workspace: "Me" } }, status: "connected", close: vi.fn(), update: mineUpdate }
+    : { scope: { key: mock.scopeKey, kind: "project", label: { workspace: mock.workspace, project: mock.scopeKey }, self: host }, status: "connected", close: vi.fn(), update: sharedUpdate };
+  const dueTask = (id: string, title: string) => ({ tasks: [{ id, title, due: "2024-02-05" }] });
+  const holdTaskRead = () => {
+    let resolve!: (value: ReturnType<typeof dueTask>) => void;
+    const promise = new Promise<ReturnType<typeof dueTask>>(finish => { resolve = finish; });
+    return { promise, resolve };
+  };
+
+  it.each([
+    { lane: "poll", workspace: "team:second", view: "Week" },
+    { lane: "chip", workspace: "team:first", view: "River" },
+  ])("keeps old Tasks due results out of a new scope after a pending $lane read in $view", async ({ lane, workspace, view }) => {
+    mock.room.mockImplementation(async (name: string) => scopedRoom(name));
+    const held = holdTaskRead();
+    const fresh = holdTaskRead();
+    const oldRead = vi.fn().mockResolvedValueOnce(dueTask("old", "First project's task")).mockReturnValueOnce(held.promise);
+    const newRead = vi.fn(() => fresh.promise);
+    mock.call.mockImplementation((name: string) => {
+      expect(name).toBe("teamboard.tasks.list.v1");
+      return mock.scopeKey === "first" ? oldRead() : newRead();
+    });
+    try {
+      await act(async () => render(<App />, root));
+      await vi.waitFor(() => expect(button("Tasks due")).toBeTruthy());
+      await act(() => need(button(view), view).click());
+      await vi.waitFor(() => expect(root.textContent).toContain("First project's task"));
+      if (lane === "poll") await act(async () => need(mock.refreshOverlays, "overlay interval")());
+      else {
+        await act(() => need(button("Tasks due"), "hide tasks").click());
+        await act(() => need(button("Tasks due"), "show tasks").click());
+      }
+      await vi.waitFor(() => expect(oldRead).toHaveBeenCalledTimes(2));
+      await act(() => {
+        mock.workspace = workspace;
+        mock.scopeKey = "second";
+        mock.onScope?.({ key: "second", kind: "project" });
+      });
+      await vi.waitFor(() => expect(mock.setTitle).toHaveBeenLastCalledWith("Schedule", "second"));
+      await vi.waitFor(() => expect(button(view)).toBeTruthy());
+      expect(root.textContent, "the replacement schedule must not render the prior scope's cached overlay").not.toContain("First project's task");
+      await vi.waitFor(() => expect(newRead).toHaveBeenCalledTimes(1));
+      await act(async () => {
+        held.resolve(dueTask("old", "Late task from first project"));
+        await new Promise<void>(resolve => setTimeout(resolve, 0));
+      });
+      expect(root.textContent).not.toContain("Late task from first project");
+      await act(async () => fresh.resolve(dueTask("new", "Second project's task")));
+      await vi.waitFor(() => expect(root.textContent).toContain("Second project's task"));
+      expect(root.textContent).not.toContain("First project's task");
+      expect(mock.openView).not.toHaveBeenCalled();
+      for (const write of [sharedUpdate, sharedRemove, mineUpdate, mineRemove]) expect(write).not.toHaveBeenCalled();
+    } finally {
+      held.resolve(dueTask("old", "Late task from first project"));
+      fresh.resolve(dueTask("new", "Second project's task"));
+    }
+  });
+
+  it.each(["team:second", "team:first"])("does not open an old Tasks due link after the shell changes context to %s before the scope event", async workspace => {
+    mock.room.mockImplementation(async (name: string) => scopedRoom(name));
+    mock.call.mockImplementation(async () => mock.scopeKey === "first" ? dueTask("old", "First project's link") : dueTask("new", "Second project's link"));
+    await act(async () => render(<App />, root));
+    await vi.waitFor(() => expect(button("Week")).toBeTruthy());
+    await act(() => need(button("Week"), "Week").click());
+    await vi.waitFor(() => expect(button("First project's link")).toBeTruthy());
+    const old = need(button("First project's link"), "previous project task link");
+    await act(() => {
+      mock.workspace = workspace;
+      mock.scopeKey = "second";
+      old.click();
+    });
+    expect(mock.openView, "an old task link must not navigate under the replacement workspace").not.toHaveBeenCalled();
+
+    await act(() => mock.onScope?.({ key: "second", kind: "project" }));
+    await vi.waitFor(() => expect(button("Second project's link")).toBeTruthy());
+    await act(() => need(button("Second project's link"), "current project task link").click());
+    expect(mock.openView).toHaveBeenCalledExactlyOnceWith({ app: "dev.mini.teamboard", view: "main", params: { task: "new" } });
     for (const write of [sharedUpdate, sharedRemove, mineUpdate, mineRemove]) expect(write).not.toHaveBeenCalled();
   });
 
