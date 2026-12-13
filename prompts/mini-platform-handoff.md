@@ -21520,3 +21520,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If another teammate removes the focused read row in the same open shared Brief, focus a surviving section at the prior position. Do not steal focus already elsewhere, open another panel, touch a draft, or perform an extra read or write.
 
 **Verification:** The two-client offline fixture reproduced focus dropping to the body. After the fix, Arrow navigation and the outside-focus control passed; 79 Brief checks and Notes TypeScript passed, four opt-ins skipped. No native/deployment verification.
+
+## Prompt 2494: Protect unsaved Portal Edit team changes from accidental dismissal
+
+**Status:** Verified on main (a8d404d0f118c9f20ccd81817bce12c9e3873701). Not deployed.
+
+**Prompt:** Keep the Edit team draft on Escape, backdrop, or Close if it has changes or text composition in progress. Explain how to save or explicitly cancel. Close a clean form normally and preserve deliberate Cancel, save behavior, and permissions.
+
+**Verification:** A test-only cache fix restored the 36 existing tests. The new draft regression then failed against old product and passed with the fix; 37 rendered tests and scoped Portal TypeScript passed. The new test made no patch calls.
