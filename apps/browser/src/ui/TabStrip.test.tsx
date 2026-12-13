@@ -334,15 +334,19 @@ it.each(["close button", "middle click"])("cannot close a moved background tab v
 });
 
 
-it("returns keyboard focus to the remaining tab when closing removes the focused chip", async () => {
-  tabs.value = { tabs: [tab("a"), tab("b")], groups: [] };
+it.each([
+  { kind: "ordinary", extra: {}, offersUndo: true },
+  { kind: "private", extra: { private: true }, offersUndo: false },
+  { kind: "blank", extra: { url: "mini://newtab", title: "" }, offersUndo: false },
+])("returns keyboard focus after closing a focused $kind tab", async ({ extra, offersUndo }) => {
+  tabs.value = { tabs: [tab("a"), tab("b", extra)], groups: [] };
   activeTab.value = tabs.value.tabs[0];
   await show();
-  const close = chip("b").querySelector<HTMLButtonElement>('button[aria-label="Close B"]');
-  if (!close) throw new Error("Missing Close B");
+  const close = root.querySelector<HTMLButtonElement>('[data-tab-id="b"] button[aria-label^="Close"]');
+  if (!close) throw new Error("Missing focused tab close button");
   closeTabWithUndo.mockImplementationOnce(async () => {
     tabs.value = { tabs: [tab("a")], groups: [] };
-    return true;
+    return offersUndo;
   });
   close.focus();
   await act(async () => close.click());
