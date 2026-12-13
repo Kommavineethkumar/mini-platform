@@ -20339,8 +20339,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2374: Protect a changed shared Schedule draft from accidental dismissal
 
-**Status:** Proposed. Not implemented.
+**Status:** Passive dismissal guard verified on main (9049d4c4e9f7768b1649010f530b867a637a1145). Not deployed.
 
 **Prompt:** Only a passive backdrop click, Escape or dialog close button on an edited ordinary shared event should first offer Keep editing or Discard draft. Detect changes against the opening form fields, not new teammate values, and preserve the current draft and comparison. A clean passive close and the existing explicit footer Cancel retain their behavior. Keep active composition, delete review, pending save, original revision, audience and access-loss fences. Retire the discard prompt synchronously on Keep; stale Save, Delete or Discard callbacks must do nothing. Do not add persistence, requests, writes, undo or carryover across room loss.
+
+**Verification:** 57 focused Schedule tests and full TypeScript passed. In the synthetic two-teammate flow, Keep editing restores the unsent draft and focus without changing the saved reschedule. A fresh explicit Discard closes; stale controls do not save or delete. Explicit Cancel and existing write and delete safeguards remain unchanged. No native or live proof.
 
 **Acceptance:** A types an unsent agenda in the rendered two-teammate shared event while B confirms a reschedule of that exact event with a same-title decoy present. Passive dismiss asks rather than closing. Keep restores the same draft and focus, and an old discard does nothing. One fresh explicit discard closes without changing B’s saved time or writing to either room. Clean/explicit dismissal, IME and delete-review controls retain existing behavior. No native or live proof.
