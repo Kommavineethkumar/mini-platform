@@ -8,7 +8,7 @@ import { AppSettings } from "./sections/AppSettings";
 import { ConfirmHost } from "./kitx";
 
 const ui = vi.hoisted(() => ({ apps:vi.fn(), config:vi.fn(), put:vi.fn(), org:"org_fixture", account:"fixture", workspaces:[] as {id:string; name:string; projects:{id:string; name:string}[]}[] }));
-vi.mock("./portal", () => ({ orgApps:ui.apps, appConfig:ui.config, putAppConfig:ui.put }));
+vi.mock("./portal", async original => ({ ...await original<typeof import("./portal")>(), orgApps:ui.apps, appConfig:ui.config, putAppConfig:ui.put }));
 vi.mock("./session", () => ({ useSession:() => ({ account:ui.account, org:{ id:ui.org, name:"Fixture org", workspaces:ui.workspaces }, nav:{ params:{} } }) }));
 
 const def = (p: Partial<OrgSetting> & { key: string }): OrgSetting => ({ type: "string", title: p.key, ...p });
