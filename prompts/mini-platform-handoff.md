@@ -20789,9 +20789,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2419: Check a queued shared Schedule edit without replacing the open draft
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (47300a493). Not deployed.
 
 **Prompt:** In the open editor for an existing shared one-off project event, keep the submitted value in memory when a same-audience update queues. Add a read-only Check control that uses only the already loaded exact room incarnation and exact event: only a newer numbered, nonpending row matching the submission can say the current shared event matches. That is a comparison, not a save receipt or attribution. Keep later unsent edits and do not resend, rebase, close, or add I/O. Refuse to confirm offline, replaced, removed, changed, pending, or uncertain scope.
+
+**Verification:** Six rendered regressions with two real SDK clients on a simulated relay reproduced the missing Check. Existing shared event comparison is read-only, distinguishes current equality from any save receipt, and preserves a newer open draft. 70 offline checks and Schedule typechecking passed; one live Portal opt-in skipped.
 
 **Acceptance:** Use two synthetic teammates. Queue one edit as A, type a newer draft, let the existing room load the matching revision, then deliberately Check. Keep the open newer text and prove one original update, no extra read or write. A different row value or room incarnation and offline or pending state cannot confirm.
 
