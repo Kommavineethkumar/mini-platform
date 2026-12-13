@@ -121,13 +121,13 @@ function TaskProposalView({ mini, params }: TaskProposalProps) {
   const [reviewRetired, paintReviewRetired] = useState(false);
   const retiredReview = useRef(false);
   const setReviewRetired = (value: boolean) => { retiredReview.current = value; paintReviewRetired(value); };
-  const [publicationAttempted, paintPublicationAttempted] = useState(false);
-  const attempted = useRef(false);
-  const setPublicationAttempted = (value: boolean) => { attempted.current = value; paintPublicationAttempted(value); };
+  const [publicationAttempted, paintPublicationAttempted] = useState<Draft>();
+  const attempted = useRef<Draft>();
+  const setPublicationAttempted = (value?: Draft) => { attempted.current = value; paintPublicationAttempted(value); };
 
   useLayoutEffect(() => {
     const token = ++issue.current;
-    setReview(undefined); setDraft(undefined); setAlternative(undefined); setModels([]); setModelChoice(""); setStatus(""); setBusy(false); setPublicationAttempted(false); setReviewRetired(false);
+    setReview(undefined); setDraft(undefined); setAlternative(undefined); setModels([]); setModelChoice(""); setStatus(""); setBusy(false); setPublicationAttempted(); setReviewRetired(false);
     const read = () => {
       if (issue.current !== token) return;
       // Consume Retry before the read so rapid clicks can't start additional requests.
@@ -143,6 +143,7 @@ function TaskProposalView({ mini, params }: TaskProposalProps) {
     };
     const off = mini.on("context", () => {
       issue.current++; retryRead.current = undefined; setReadFailed(false);
+      setPublicationAttempted(); setStatus("");
       setReview(undefined); setDraft(undefined); setAlternative(undefined); setModels([]);
       setError("The active project changed. Reopen this task from Team Board.");
     });
@@ -202,9 +203,10 @@ function TaskProposalView({ mini, params }: TaskProposalProps) {
     const draft = currentDraft.current;
     if (!review || !draft || !validDraft(draft, review.task)) return;
     const r = scope(mini, params);
-    setPublicationAttempted(true);
+    const wording = { ...draft };
+    setPublicationAttempted(wording);
     const answer = await mini.portal.request<{ proposal?: { id: string; projectId: string } }>(r.account, "POST", `${taskPath(r)}/edit-proposals`,
-      { ...draft, reviewedRevision: review.reviewedRevision });
+      { ...wording, reviewedRevision: review.reviewedRevision });
     current();
     if (!answer?.proposal?.id || answer.proposal.projectId !== r.project) throw new Error("Portal did not confirm sharing. Check the task's proposals before trying again.");
     setStatus("Proposal shared. The task itself was not changed.");
@@ -251,7 +253,16 @@ function TaskProposalView({ mini, params }: TaskProposalProps) {
             <Button kind="primary" disabled={reviewing || reviewRetired || !validDraft(draft, review.task)} onClick={() => void publish()}>Share reviewed proposal</Button>
           </div>}
         </>}
-        {publicationAttempted && error && <p>Check the task’s proposals before reopening this view. Mini will not retry the share.</p>}
+        {publicationAttempted && error && <>
+          <p>Check the task’s proposals before reopening this view. Mini will not retry the share.</p>
+          <section aria-label="Text from this proposal attempt">
+            <h3>Text from this proposal attempt</h3>
+            <p>You can copy this wording until you leave this view.</p>
+            {publicationAttempted.title !== undefined && <p><label>Proposed title <input class="inp" readOnly value={publicationAttempted.title} /></label></p>}
+            {publicationAttempted.notes !== undefined && <p><label>Proposed notes <textarea class="inp" rows={4}
+              readOnly placeholder="Clear existing notes" value={publicationAttempted.notes} /></label></p>}
+          </section>
+        </>}
       </>}
     </Section>
   </main>;
