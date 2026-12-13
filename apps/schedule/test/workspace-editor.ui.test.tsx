@@ -96,6 +96,81 @@ it.each(["same workspace", "switch before retry", "switch during retry"] as cons
   }
 });
 
+it.each(["current workspace", "replacement workspace"] as const)("recovers only the failed Only me calendar without reopening the shared Schedule (%s)", async outcome => {
+  mock.workspace = "team:first";
+  mock.room.mockReset();
+  const host = document.body.appendChild(document.createElement("div"));
+  const now = Date.now();
+  const write = vi.fn();
+  const roomFor = (workspace: string, name: string, title: string) => ({
+    scope: { key: workspace, label: { workspace }, kind: name === PRIVATE_ROOM ? "personal" : "workspace" },
+    status: "connected", close: vi.fn(), update: write, remove: write, get: () => undefined,
+    entries: [{
+      id: name, seq: 1, by: "fixture-author", at: now,
+      value: { title, kind: "meeting", start: now - 60_000, end: now + 540_000, host: { id: "fixture-author", name: "Test host" }, attendees: [] },
+    } satisfies CollabEntry<ScheduleEvent>],
+  });
+  const shared = roomFor("team:first", "schedule", "First team's shared review");
+  const missedPrivate = roomFor("team:first", PRIVATE_ROOM, "Original Only me appointment");
+  const next = roomFor("team:second", "schedule", "Second team's shared review");
+  const nextPrivate = roomFor("team:second", PRIVATE_ROOM, "Current Only me appointment");
+  const reads: { workspace: string; name: string; scope?: string }[] = [];
+  let release!: (room: typeof missedPrivate) => void;
+  const held = new Promise<typeof missedPrivate>(resolve => { release = resolve; });
+  mock.room.mockImplementation(async (name: string, options: { scope?: string }) => {
+    const workspace = mock.workspace;
+    reads.push({ workspace, name, ...(options.scope ? { scope: options.scope } : {}) });
+    if (name !== PRIVATE_ROOM) return workspace === "team:first" ? shared : next;
+    if (workspace === "team:second") return nextPrivate;
+    if (reads.filter(r => r.name === PRIVATE_ROOM).length === 1) throw new Error("Fixture private calendar read failed.");
+    return held;
+  });
+  const button = (label: string) => [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+  try {
+    await act(() => render(<App />, host));
+    await vi.waitFor(() => expect(host.textContent).toContain("Fixture private calendar read failed."));
+    expect(host.textContent).toContain("First team's shared review");
+    const retry = button("Retry opening Only me events");
+    expect(retry, "private calendar recovery must not require reopening the team schedule").toBeTruthy();
+    await act(() => { retry?.click(); retry?.click(); });
+    const firstReads = reads.filter(r => r.workspace === "team:first");
+    expect(firstReads.filter(r => r.name === PRIVATE_ROOM).map(r => r.scope)).toEqual(["personal", "personal"]);
+    expect(firstReads.filter(r => r.name !== PRIVATE_ROOM)).toHaveLength(1);
+    expect(host.textContent).toContain("First team's shared review");
+    expect(host.textContent).toContain("Opening your Only me events");
+    expect(shared.close).not.toHaveBeenCalled();
+
+    if (outcome === "current workspace") {
+      await act(() => button("New event")?.click());
+      const field = host.querySelector<HTMLInputElement>('input[placeholder="What is it?"]');
+      if (!field) throw new Error("Missing team event draft");
+      await act(() => { field.value = "Unsent team review"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+      await act(async () => { release(missedPrivate); await held; });
+      await vi.waitFor(() => expect(host.textContent).toContain("Original Only me appointment"));
+      expect(host.querySelector('input[placeholder="What is it?"]')).toBe(field);
+      expect(field.value).toBe("Unsent team review");
+      expect(host.querySelector('[aria-label="Who can see it"]')).toBeTruthy();
+      expect(reads).toHaveLength(3);
+      expect(shared.close).not.toHaveBeenCalled();
+    } else {
+      await act(() => { mock.workspace = "team:second"; mock.change?.({ key: "team:second", kind: "workspace" }); });
+      await vi.waitFor(() => expect(host.textContent).toContain("Current Only me appointment"));
+      await act(async () => { release(missedPrivate); await held; });
+      expect(missedPrivate.close).toHaveBeenCalledTimes(1);
+      expect(host.textContent).not.toContain("Original Only me appointment");
+      expect(host.textContent).toContain("Second team's shared review");
+      expect(reads).toHaveLength(5);
+    }
+    expect(button("Retry opening Only me events")).toBeUndefined();
+    expect(write).not.toHaveBeenCalled();
+  } finally {
+    release(missedPrivate);
+    await act(() => render(null, host));
+    host.remove();
+    mock.workspace = "team:first";
+  }
+});
+
 it("closes the old schedule editor before the replacement workspace is ready", async () => {
   const root = document.createElement("div");
   document.body.append(root);
