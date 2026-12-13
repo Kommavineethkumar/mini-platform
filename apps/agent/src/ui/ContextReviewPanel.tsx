@@ -4,7 +4,7 @@
  * consumed record, never re-derived).
  */
 import { Button, ErrorNote, Pill } from "@mini/kit";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { attachmentKey, attachmentRevision, contextItemId,
   type ConsumedContext, type ContextItem, type ContextItemKind, type ContextProblem, type LeftOutReason } from "../core/context-review";
 import { redactSecrets } from "../core/memory/safety";
@@ -66,14 +66,19 @@ function captureSource(url: string): string {
 }
 
 function useCapturePreviews(review: UiState["contextReview"]) {
-  const [result, show] = useState<{ review: NonNullable<typeof review>; captures: Map<string, CapturePreview> }>();
+  const eligible = review?.savedCheckFailed || review?.recheck?.scopeChanged || review?.recheck?.destinationChanged ? undefined : review;
+  const { attachments, preview, convId, recheck } = eligible ?? {};
+  // Remove/Put back changes only what will be sent, not the bytes or the review the disclosure already checked.
+  const input = useMemo(() => attachments && preview ? { attachments, preview } : undefined, [attachments, preview, convId, recheck]);
+  const [result, show] = useState<{ input: NonNullable<typeof input>; captures: Map<string, CapturePreview> }>();
   useEffect(() => {
-    if (!review || review.savedCheckFailed || (review.recheck && (review.recheck.scopeChanged || review.recheck.destinationChanged))) return;
+    if (!input) return;
     let active = true;
-    const revisions = new Map(review.preview.items.map(item => [item.id, item.revision]));
-    const captures = review.attachments.map(async (a, i) => {
+    const { attachments, preview } = input;
+    const revisions = new Map(preview.items.map(item => [item.id, item.revision]));
+    const captures = attachments.map(async (a, i) => {
       if (a.kind !== "page") return undefined;
-      const id = contextItemId("attachment", review.preview.scope, attachmentKey(a, i));
+      const id = contextItemId("attachment", preview.scope, attachmentKey(a, i));
       const revision = await attachmentRevision(a);
       if (revision !== revisions.get(id)) return undefined;
       const excerpt = redactSecrets(a.excerpt ?? "").text;
@@ -81,11 +86,11 @@ function useCapturePreviews(review: UiState["contextReview"]) {
       return source || excerpt ? [id, { revision, source, excerpt }] as const : undefined;
     });
     void Promise.all(captures).then(rows => {
-      if (active) show({ review, captures: new Map(rows.filter(row => row !== undefined)) });
+      if (active) show({ input, captures: new Map(rows.filter(row => row !== undefined)) });
     }).catch(() => { /* No matched preview is safer than showing unchecked text. */ });
     return () => { active = false; };
-  }, [review]);
-  return result?.review === review ? result?.captures : undefined;
+  }, [input]);
+  return result?.input === input ? result?.captures : undefined;
 }
 
 function ItemRow({ toggle, item, removed, state, capture, disabled }: {

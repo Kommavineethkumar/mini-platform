@@ -163,6 +163,56 @@ describe("context review panel (Prompt 35)", () => {
     expect(root.textContent).not.toContain("CHARLIE");
   });
 
+  it("keeps an open captured-page preview while changing which other items are sent", async () => {
+    const captures: ContextAttachment[] = [
+      { kind: "page", label: "Release notes", url: "https://fixture.test/releases", text: "First excerpt", excerpt: "First excerpt" },
+      { kind: "page", label: "Release notes", url: "https://fixture.test/releases", text: "Second excerpt", excerpt: "Second excerpt" },
+    ];
+    const items = await contextItems({ scope: ALPHA, attachments: captures });
+    const initial = review({ attachments: captures, preview: { ...review().preview, items } });
+    let shown = initial;
+    const draw = () => render(<ContextReviewPanel c={c as never} s={{ contextReview: shown } as never} />, root);
+    const c = {
+      ...controller(),
+      toggleReviewItem: vi.fn(async (id: string, visible: ContextReviewState) => {
+        expect(visible).toBe(shown);
+        const removed = shown.removed.includes(id) ? [] : [id];
+        shown = { ...shown, removed };
+        draw();
+      }),
+    };
+    const previews = () => [...root.querySelectorAll<HTMLDetailsElement>("details")];
+    await act(() => draw());
+    await vi.waitFor(() => expect(previews()).toHaveLength(2));
+    const [first, second] = previews();
+    first.open = true;
+    const otherRow = need(second.closest("li"), "other capture row");
+    const toggle = (label: string) => need([...otherRow.querySelectorAll("button")].find(b => b.textContent === label), label);
+    await act(async () => toggle("Remove").click());
+    expect(root.textContent).toContain("1 of 2 items");
+    expect(previews()[0]).toBe(first);
+    expect(previews()[0]?.open).toBe(true);
+    await act(async () => toggle("Put back").click());
+    expect(root.textContent).toContain("2 of 2 items");
+    expect(previews()[0]).toBe(first);
+    expect(previews()[0]?.open).toBe(true);
+    expect(c.toggleReviewItem.mock.calls.map(([id]) => id)).toEqual([items[1].id, items[1].id]);
+
+    // New bytes with the same title, URL and item ID do not borrow a previous verification.
+    shown = { ...shown, attachments: [{ ...captures[0], excerpt: "Unreviewed replacement" }, captures[1]] };
+    await act(() => draw());
+    await vi.waitFor(() => expect(previews()).toHaveLength(1));
+    expect(root.textContent).not.toContain("First excerpt");
+    expect(root.textContent).not.toContain("Unreviewed replacement");
+    expect(previews()[0]?.textContent).toContain("Second excerpt");
+
+    shown = { ...shown, recheck: { items: items.map(item => ({ item, state: "unchanged", removed: false })),
+      scopeChanged: true, destinationChanged: false, clean: false } };
+    await act(() => draw());
+    expect(previews()).toHaveLength(0);
+    expect(c.launchReview).not.toHaveBeenCalled();
+  });
+
   it("a reopened draft that changed is marked, cannot launch, and offers a fresh review", async () => {
     const c = controller();
     const r = review();
