@@ -20886,3 +20886,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Verification:** The baseline claimed Saved while an ordinary Brief edit was still pending. Two real SDK fixtures confirmed queued wording, no operation offline, and one delivery only after reconnect. Confirmed online wording remained unchanged. 71 offline checks and Notes typechecking passed; four opt-ins skipped, no live Portal.
 
 **Acceptance:** Edit a numbered section while one synthetic member is offline. Verify their exact pending text is retained, the other member still sees the older text, and the UI says Queued for sync, not Saved. Online same-section Save keeps the confirmed wording. No duplicate write.
+
+## Prompt 2429: Keep the receiving Browser pane selected when Recent Pages routes elsewhere
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** When an ordinary Recent Pages open resolves to an exact profile-specific tab owned by another pane and existing routing can reach it, preserve the receiving pane’s current selection. Let the owner activate its own tab. Verify the source is specific enough to avoid changing generic URL, tab-ID, fallback, move, or resume behavior. Keep ownership unchanged.
+
+**Acceptance:** Use a synthetic selected local tab, a same-address default-profile decoy, and the requested project-profile tab in a second pane. The Recent Pages request routes exactly once without selecting, opening, or taking anything locally. The owning pane receives one exact activation. Existing fallback controls remain green.
