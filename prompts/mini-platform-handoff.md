@@ -18800,3 +18800,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Add a read-only readiness check for all effective required apps in the explicitly opened team workspace. Compare each requirement with the installed app Mini would actually open; label matched, missing, disabled, version mismatched, and unverified separately. A failed or malformed template read must not look like zero requirements. Show relevant existing Library or settings actions without installing, enabling, changing grants, or trusting a Portal mirror as a first-party release. This complements #2083’s single-app launch receipt; it is not another launch or automatic repair.
 
 **Acceptance:** Source gap: onboarding currently lists only installed required flags. Verify a healthy app plus a second missing, disabled, or wrong-version app; only the exact target workspace may paint a held result after switching to a same-name workspace. Verify malformed/unreadable template vs genuine empty set, and that readiness makes zero Portal or install writes. Source-only proposal; no implementation or deployment.
+
+## Prompt 2201: Retire a canceled Browser walkthrough End immediately
+
+**Status:** Verified on main (d3c265f72). Not deployed.
+
+**Prompt:** When the presenter chooses Keep presentation active, invalidate that exact confirmation before repaint. Ignore an obsolete Confirm click but preserve a fresh, deliberate End for the original room.
+
+**Verification:** 74 offline Walkthrough tests and Browser TypeScript passed; two opt-ins skipped. The rendered race went from an unwanted fake End request to zero requests; fresh review ended once.
