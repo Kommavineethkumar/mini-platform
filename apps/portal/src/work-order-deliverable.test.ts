@@ -3,7 +3,7 @@ import { request as httpRequest } from "node:http";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
-import { setAccount } from "./portal";
+import { clearPortalGetCache, setAccount } from "./portal";
 import { WorkOrderHistory } from "./sections/WorkOrderHistory";
 import { DeliverySubmission } from "./sections/DeliverySubmission";
 
@@ -24,9 +24,9 @@ const fx = vi.hoisted(() => {
     }),
   }};
 });
-vi.mock("@mini/sdk", async orig => ({...(await orig<object>()),mini:{context:{workspace:"fixture-host"},kv:fx.kv,portal:{request:fx.request}}}));
+vi.mock("@mini/sdk", async orig => ({...(await orig<object>()),mini:{context:{workspace:"fixture-host"},kv:fx.kv,portal:{request:async (...args: unknown[]) => fx.request(...args)}}}));
 const root = document.body.appendChild(document.createElement("div"));
-afterEach(() => { render(null,root); setAccount(""); fx.request.mockReset(); fx.receipts.clear(); });
+afterEach(() => { render(null,root); clearPortalGetCache(); setAccount(""); fx.request.mockReset(); fx.receipts.clear(); });
 const show = async (account:string, workspace:string, person?:string) => {
   setAccount(account);
   await act(async () => { render(h(WorkOrderHistory,{key:[account,workspace,person].join("/"),account,workspace,person,workspaceName:"Team",onClose:vi.fn()}),root); });
@@ -412,7 +412,7 @@ it.each([
 it("keeps unfinished delivery text off Portal until a user previews and confirms the complete draft", async () => {
   const reviewBinding = "a".repeat(64), artifactDigest = "b".repeat(64);
   const previews: unknown[] = [], submissions: unknown[] = [];
-  fx.request.mockImplementation(async (_account, method, path, body) => {
+  fx.request.mockImplementation((_account, method, path, body) => {
     const shared = { workOrderId:"order", deliverableId:"dlv_fixture", contractVersion:1 };
     if (method === "GET" && path.endsWith("/submission-context")) return { ...shared, latestRevision:null, checks:[] };
     if (method === "POST" && path.endsWith("/submit-preview")) {
