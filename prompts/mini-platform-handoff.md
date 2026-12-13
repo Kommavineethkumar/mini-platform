@@ -18582,3 +18582,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Fetch a fresh read-only decision for the original and replacement digests on each explicit Check. Never treat a mismatched revision or a result arriving after account switch as approval.
 
 **Verification:** Focused P127 regression failed before and passed after; four exact fixture GETs and zero writes. Portal TypeScript passed; broad suite and deployed Portal remain unverified.
+
+## Prompt 2174: Retire pending Agent Apply when Canvas replaces a board
+
+**Status:** Verified on main (b4b5b5d27). Not deployed.
+
+**Prompt:** Fence each Liveboard Apply to the board generation it began on. A replacement ends the continuation without claiming an already-issued write was canceled. A new explicit Apply can proceed on the replacement and preserve the teammate edit.
+
+**Verification:** 72 synthetic Liveboard tests and Canvas TypeScript passed. Actual rendered same-handle replacement reproduced the stale write before the fix; fresh Apply passed. No real models, native app, or deployment.
