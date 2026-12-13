@@ -19478,3 +19478,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Preserve the exact selected crop on missing or refused draft handoff; prevent repeat activation while pending, and close only after successful opening or approval handoff. Keep the retry deliberate.
 
 **Verification:** Two rendered regressions reproduced. All 31 focused checks and Browser TypeScript passed with synthetic image payload and mock intent. No native capture, real draft or model call.
+
+## Prompt 2283: Keep local Check-ins milestone drafts with their workspace
+
+**Status:** Verified on main (c9ddebfa9). Not deployed.
+
+**Prompt:** Tie the in-session draft and its pending save ID to the exact milestone storage key. Switching away must not move the draft. Back in its original workspace, an explicit retry after a lost reply checks the same ID before any new write. No restart recovery.
+
+**Verification:** Two rendered regressions reproduced: draft followed the switch, and retry duplicated the milestone. All 42 Check-ins UI tests and scoped TypeScript passed with synthetic storage.
