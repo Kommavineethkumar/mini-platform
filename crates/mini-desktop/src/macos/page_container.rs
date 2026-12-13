@@ -91,7 +91,6 @@ impl ChildContainer {
             let Some(layer) = layer else { return };
             let Some(anim_cls) = AnyClass::get(c"CABasicAnimation") else { return };
             let Some(num_cls) = AnyClass::get(c"NSNumber") else { return };
-            let Some(tf_cls) = AnyClass::get(c"CAMediaTimingFunction") else { return };
 
             let key_path = NSString::from_str("transform.translation.x");
             let anim: Option<Retained<AnyObject>> = msg_send![anim_cls, animationWithKeyPath: &*key_path];
@@ -104,13 +103,8 @@ impl ChildContainer {
             let _: () = msg_send![&*anim, setDuration: (duration_ms / 1000.0).max(0.001)];
 
             // Exact match with CSS SLIDE_EASING = cubic-bezier(.2, .9, .2, 1).
-            let timing: Option<Retained<AnyObject>> = msg_send![
-                tf_cls,
-                functionWithControlPoints: 0.2_f32, 0.9_f32, 0.2_f32, 1.0_f32
-            ];
-            if let Some(timing) = timing {
-                let _: () = msg_send![&*anim, setTimingFunction: &*timing];
-            }
+            let timing = objc2_quartz_core::CAMediaTimingFunction::functionWithControlPoints(0.2, 0.9, 0.2, 1.0);
+            let _: () = msg_send![&*anim, setTimingFunction: &*timing];
             if hold {
                 let forwards = NSString::from_str("forwards");
                 let _: () = msg_send![&*anim, setFillMode: &*forwards];
