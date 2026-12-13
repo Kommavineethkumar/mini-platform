@@ -1,7 +1,7 @@
 // A rail of dashes down the left edge of a long chat, one per message you sent. Hovering or focusing one swells it and its
 // neighbours (a dock magnifier), shows what that turn said, and a click jumps the thread to it. It works from the
 // conversation's items, not the DOM, so turns the thread has windowed out are still on it (the jump mounts them back).
-import { useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ConvItem } from "../core/types";
 import { scrollToItem } from "./scrollItem";
 
@@ -35,17 +35,22 @@ const gist = (text: string) => {
 export function TurnRail({ items }: { items: readonly ConvItem[] }) {
   const { turns, total } = railTurns(items);
   const [hover, setHover] = useState<number | null>(null);
-  const [at, setAt] = useState(turns.length - 1);
+  const [at, setAt] = useState<string>();
   const [focused, setFocused] = useState(false);
   const list = useRef<HTMLUListElement>(null);
   // A button a mouse click focuses is not a keyboard visit: only focus that did not come from a pointer shows the card.
   const pointerDown = useRef(false);
+  // Streamed messages can move a retained button to another position without a focus event.
+  const selected = turns.findIndex(turn => turn.id === at);
+  const tab = selected < 0 ? turns.length - 1 : selected;
+  useLayoutEffect(() => {
+    if (selected < 0 && focused) setFocused(false);
+  }, [selected, focused]);
   if (total < TURN_RAIL_MIN) return null;
-  const tab = Math.min(at, turns.length - 1);
-  const active = hover ?? (focused ? tab : null);
+  const active = hover ?? (focused && selected >= 0 ? selected : null);
   const move = (to: number) => {
     const next = Math.max(0, Math.min(turns.length - 1, to));
-    setAt(next);
+    setAt(turns[next]?.id);
     (list.current?.children[next]?.firstElementChild as HTMLElement | undefined)?.focus();
   };
   return (
@@ -56,7 +61,7 @@ export function TurnRail({ items }: { items: readonly ConvItem[] }) {
             <button type="button" tabIndex={i === tab ? 0 : -1} aria-label={`Message ${t.n}: ${gist(t.text)}`}
               onPointerDown={() => { pointerDown.current = true; }}
               onClick={(e) => { scrollToItem(t.id); if (e.detail > 0) setFocused(false); }}
-              onFocus={() => { setAt(i); setFocused(!pointerDown.current); pointerDown.current = false; }}
+              onFocus={() => { setAt(t.id); setFocused(!pointerDown.current); pointerDown.current = false; }}
               onBlur={() => setFocused(false)}
               onKeyDown={(e) => {
                 const k = e.key;
