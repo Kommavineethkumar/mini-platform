@@ -494,13 +494,15 @@ impl Native {
             None => builder,
         };
 
-        // Console (and, where the engine has no network feed of its own, network) hooks, at document start in
-        // every frame; they report through wry's IPC with a nonce only they know.
+        // Console (and, where the engine has no network feed of its own, network) hooks run only in the main
+        // frame; subframes get only the ~350-byte press forwarder (plus page-peek in Browser tabs) so WebKit
+        // never parses 14.5 KB of dead JS per iframe.
         let nonce = crate::ipc::new_nonce();
-        let mut hooks = automation::hooks_script(&nonce, !Os::current().is_windows(), !crate::autostate::NETWORK_COMPLETE);
+        let main_hooks = automation::hooks_script(&nonce, !Os::current().is_windows(), !crate::autostate::NETWORK_COMPLETE);
+        let mut frame_hooks = automation::subframe_press_script(&nonce);
         if app_id == "dev.mini.browser" && store != Store::Agent {
             let peek = include_str!("../../../../assets/automation/page-peek.js");
-            hooks.push_str(&peek.replace("__MINI_NONCE__", &nonce));
+            frame_hooks.push_str(&peek.replace("__MINI_NONCE__", &nonce));
         }
         let on_hook = {
             let (page, notify, registry) = (id.to_string(), self.notify.clone(), reg.clone());
@@ -516,7 +518,8 @@ impl Native {
         #[cfg(windows)]
         let frame_hook = Rc::new(on_hook.clone());
         let builder = builder
-            .with_initialization_script_for_main_only(hooks, false)
+            .with_initialization_script_for_main_only(main_hooks, true)
+            .with_initialization_script_for_main_only(frame_hooks, false)
             .with_ipc_handler(move |req| on_hook(req.body()));
 
         #[cfg(target_os = "macos")]

@@ -22,5 +22,5 @@
   window.addEventListener('keydown', (e) => {
     if (!e.isTrusted || e.defaultPrevented || document.fullscreenElement || e.key !== 'Escape' || e.repeat || e.isComposing || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
     try { send({ k: 'peekDismiss' }); } catch { /* The page is closing. */ }
-  });
+  }, { passive: true });
 })();

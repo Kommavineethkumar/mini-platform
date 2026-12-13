@@ -130,7 +130,7 @@ pub fn attach(view: &wry::WebView, shared: &Rc<Shared>, page: &str) -> Page {
     for (method, params) in [
         ("Page.enable", json!({})),
         ("Runtime.enable", json!({})),
-        ("Network.enable", json!({})),
+        ("Network.enable", json!({ "maxTotalBufferSize": 0, "maxResourceBufferSize": 0, "maxPostDataSize": 0 })),
         // the agent is installed in the isolated world of every new document
         ("Page.addScriptToEvaluateOnNewDocument", json!({ "source": automation::PAGE_AGENT_JS, "worldName": WORLD_NAME })),
     ] {

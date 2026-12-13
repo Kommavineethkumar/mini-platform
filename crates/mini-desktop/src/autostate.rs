@@ -118,35 +118,61 @@ impl ConsoleEntry {
 /// The `type` of a network entry from the response's MIME type: document, script, stylesheet, image, font,
 /// media, fetch (data), websocket, other. `main` is the top-level document.
 pub fn kind_of_mime(mime: &str, main: bool) -> &'static str {
-    let m = mime.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
-    if main || m == "text/html" || m == "application/xhtml+xml" {
+    if main {
         return "document";
     }
-    match m.as_str() {
-        "text/css" => "stylesheet",
-        "text/javascript" | "application/javascript" | "application/x-javascript" | "application/ecmascript" | "text/ecmascript" => "script",
-        "application/json" | "application/xml" | "text/xml" | "text/plain" => "fetch",
-        _ if m.starts_with("image/") => "image",
-        _ if m.starts_with("font/") || m.contains("font") => "font",
-        _ if m.starts_with("audio/") || m.starts_with("video/") => "media",
-        _ if m.ends_with("+json") => "fetch",
-        _ => "other",
+    let m = mime.split(';').next().unwrap_or("").trim();
+    if m.eq_ignore_ascii_case("text/html") || m.eq_ignore_ascii_case("application/xhtml+xml") {
+        return "document";
     }
+    if m.eq_ignore_ascii_case("text/css") {
+        return "stylesheet";
+    }
+    if m.eq_ignore_ascii_case("text/javascript")
+        || m.eq_ignore_ascii_case("application/javascript")
+        || m.eq_ignore_ascii_case("application/x-javascript")
+        || m.eq_ignore_ascii_case("application/ecmascript")
+        || m.eq_ignore_ascii_case("text/ecmascript")
+    {
+        return "script";
+    }
+    if m.eq_ignore_ascii_case("application/json")
+        || m.eq_ignore_ascii_case("application/xml")
+        || m.eq_ignore_ascii_case("text/xml")
+        || m.eq_ignore_ascii_case("text/plain")
+        || (m.len() >= 5 && m[m.len() - 5..].eq_ignore_ascii_case("+json"))
+    {
+        return "fetch";
+    }
+    if m.len() >= 6 && m[..6].eq_ignore_ascii_case("image/") {
+        return "image";
+    }
+    if (m.len() >= 5 && m[..5].eq_ignore_ascii_case("font/")) || m.as_bytes().windows(4).any(|w| w.eq_ignore_ascii_case(b"font")) {
+        return "font";
+    }
+    if m.len() >= 6 && (m[..6].eq_ignore_ascii_case("audio/") || m[..6].eq_ignore_ascii_case("video/")) {
+        return "media";
+    }
+    "other"
 }
 
 /// `warn` → `warning`, anything unknown → `log`.
 pub fn normalize_level(l: &str) -> &'static str {
-    match l.to_ascii_lowercase().as_str() {
-        "error" | "fatal" | "exception" => "error",
-        "warning" | "warn" => "warning",
-        "info" | "information" => "info",
-        "debug" | "verbose" | "trace" => "debug",
-        _ => "log",
+    if l.eq_ignore_ascii_case("error") || l.eq_ignore_ascii_case("fatal") || l.eq_ignore_ascii_case("exception") {
+        "error"
+    } else if l.eq_ignore_ascii_case("warning") || l.eq_ignore_ascii_case("warn") {
+        "warning"
+    } else if l.eq_ignore_ascii_case("info") || l.eq_ignore_ascii_case("information") {
+        "info"
+    } else if l.eq_ignore_ascii_case("debug") || l.eq_ignore_ascii_case("verbose") || l.eq_ignore_ascii_case("trace") {
+        "debug"
+    } else {
+        "log"
     }
 }
 
 pub fn clip(s: &str, max_chars: usize) -> String {
-    if s.chars().count() <= max_chars {
+    if s.len() <= max_chars || s.chars().count() <= max_chars {
         s.to_string()
     } else {
         s.chars().take(max_chars).collect()
@@ -353,6 +379,22 @@ pub enum HookEvent {
 pub fn parse_hook_message(body: &str, nonce: &str) -> Vec<HookEvent> {
     if body.len() > 512 * 1024 {
         return vec![];
+    }
+    // Fast-path for standard compact hook messages (`{"n":"<nonce>","b":[...]}`):
+    // 1) Reject forged/untrusted messages without parsing JSON (~15 ns, 0 allocations).
+    // 2) Recognize single press notices (`{"n":"...","b":[{"k":"p","ts":...}]}`) in ~30 ns without JSON parsing.
+    if let Some(after_n) = body.strip_prefix(r#"{"n":""#) {
+        if let Some(rest) = after_n.strip_prefix(nonce) {
+            if let Some(after_b) = rest.strip_prefix(r#"","b":[{"k":"p","ts":"#) {
+                if let Some(ts_str) = after_b.strip_suffix("}]}") {
+                    if !ts_str.is_empty() && ts_str.bytes().all(|b| b.is_ascii_digit()) {
+                        return vec![HookEvent::Press];
+                    }
+                }
+            }
+        } else if !after_n.contains('\\') {
+            return vec![];
+        }
     }
     let Ok(v) = serde_json::from_str::<Value>(body) else { return vec![] };
     if v.get("n").and_then(|n| n.as_str()) != Some(nonce) {

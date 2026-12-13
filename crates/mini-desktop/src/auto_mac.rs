@@ -106,6 +106,9 @@ impl Page {
 
     /// Third-party cookie policy: a content rule list on this page's controller; `done(false)` when it did not compile.
     pub fn set_policy(&self, policy: CookiePolicy, done: Box<dyn FnOnce(bool)>) {
+        thread_local! {
+            static CACHED_RULES: RefCell<Option<Retained<WKContentRuleList>>> = const { RefCell::new(None) };
+        }
         // SAFETY: the controller belongs to this page.
         let ucc = unsafe { self.wk.configuration().userContentController() };
         if let Some(old) = self.rules.borrow_mut().take() {
@@ -113,6 +116,12 @@ impl Page {
             unsafe { ucc.removeContentRuleList(&old) };
         }
         if policy == CookiePolicy::Allow {
+            return done(true);
+        }
+        if let Some(cached) = CACHED_RULES.with(|c| c.borrow().clone()) {
+            // SAFETY: adding a compiled rule list on the main thread.
+            unsafe { ucc.addContentRuleList(&cached) };
+            *self.rules.borrow_mut() = Some(cached);
             return done(true);
         }
         let Some(mtm) = MainThreadMarker::new() else { return done(false) };
@@ -124,6 +133,7 @@ impl Page {
             // SAFETY: WebKit passes a live list or null.
             match unsafe { Retained::retain(list) } {
                 Some(list) => {
+                    CACHED_RULES.with(|c| *c.borrow_mut() = Some(list.clone()));
                     unsafe { ucc.addContentRuleList(&list) };
                     *rules.borrow_mut() = Some(list);
                     done(true);

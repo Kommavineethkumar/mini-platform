@@ -1185,6 +1185,13 @@ pub fn hooks_script(nonce: &str, console: bool, network: bool) -> String {
         .replace("__MINI_NETWORK__", if network { "true" } else { "false" })
 }
 
+/// Tiny subframe-only press forwarder (~350 bytes) so iframes never parse/compile the full 14.5 KB `page-hooks.js`.
+/// Returns immediately in the top frame (which already runs `hooks_script`).
+pub fn subframe_press_script(nonce: &str) -> String {
+    const SUBFRAME_PRESS_JS: &str = "(()=>{if(window===window.top)return;var i=window.ipc||window.webkit?.messageHandlers?.ipc;if(!i||typeof i.postMessage!=='function')return;var p=i.postMessage.bind(i),s=JSON.stringify,n=Date.now.bind(Date);window.addEventListener(window.PointerEvent?'pointerdown':'mousedown',function(e){if(e.isTrusted)p(s({n:'__MINI_NONCE__',b:[{k:'p',ts:n()}]}));},{capture:true,passive:true});})();";
+    SUBFRAME_PRESS_JS.replace("__MINI_NONCE__", nonce)
+}
+
 // ------------------------------------------------------------------------------------------ input planning
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
