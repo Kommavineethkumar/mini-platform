@@ -15,6 +15,12 @@ const SWATCHES = ["#1f4fd1", "#2c9f6b", "#d9822b", "#c2477d", "#8a5cd6", "#2b8fb
 const HEX = /^#[0-9a-fA-F]{6}$/;
 export function Organisation() {
   const s = useSession();
+  return <ScopedOrganisation key={JSON.stringify([s.account, s.me.user.id, s.org.id, s.role])} s={s} />;
+}
+
+function ScopedOrganisation({ s }: { s: ReturnType<typeof useSession> }) {
+  const [scope] = useState(() => new AbortController());
+  useLayoutEffect(() => () => scope.abort(), [scope]);
   const org = bare(s.org.id);
   const info = s.orgInfo;
   const editable = can(s.role, "members.manage");
@@ -56,12 +62,12 @@ export function Organisation() {
   const logoBad = logoProblem(logo);
   const save = async () => {
     const next = currentDraft.current;
-    if (!editable || writing.current || composingName.current || !dirty(next) || !next.name.trim() || badColor(next.color) || logoProblem(next.logo)) return;
+    if (scope.signal.aborted || !editable || writing.current || composingName.current || !dirty(next) || !next.name.trim() || badColor(next.color) || logoProblem(next.logo)) return;
     writing.current = true;
     try {
-      await wrap(() => run({ done: "Organisation saved" }, () => api.patchOrg(org, {
+      await wrap(() => run({ done: "Organisation saved", signal: scope.signal }, () => api.patchOrg(org, {
         name: next.name.trim(), color: next.color || null, logoSvg: next.logo.trim() || null,
-      }), async () => { await s.reloadOrg(); await s.reloadMe(); }));
+      }), async () => { await s.reloadOrg(); if (!scope.signal.aborted) await s.reloadMe(); }));
     } finally { writing.current = false; }
   };
 

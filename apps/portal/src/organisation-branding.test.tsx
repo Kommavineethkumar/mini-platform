@@ -4,9 +4,9 @@ import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
 import { Organisation } from "./sections/Organisation";
 
-const fixture = vi.hoisted(() => ({ webhooksInUse: false, savedName: "Saved organisation", savedColor: "", patch: vi.fn(), reloadOrg: vi.fn(async () => {}), reloadMe: vi.fn(async () => {}) }));
+const fixture = vi.hoisted(() => ({ webhooksInUse: false, orgId: "fixture-org", savedName: "Saved organisation", savedColor: "", patch: vi.fn(), reloadOrg: vi.fn(async () => {}), reloadMe: vi.fn(async () => {}) }));
 vi.mock("./session", () => ({ useSession: () => ({
-  org: { id: "fixture-org", name: fixture.savedName }, orgInfo: { name: fixture.savedName, color: fixture.savedColor }, role: "owner",
+  account: "fixture-account", me: { user: { id: "fixture-user" } }, org: { id: fixture.orgId, name: fixture.savedName }, orgInfo: { name: fixture.savedName, color: fixture.savedColor }, role: "owner",
   reloadOrg: fixture.reloadOrg, reloadMe: fixture.reloadMe,
 }) }));
 vi.mock("./portal", () => ({ patchOrg: fixture.patch }));
@@ -140,6 +140,46 @@ it("preserves an unsaved organisation name when only the saved colour changes", 
     fixture.savedName = "Saved organisation";
     fixture.savedColor = "";
     fixture.patch.mockReset();
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it("keeps a late branding save from refreshing another organisation", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  let finish!: () => void;
+  fixture.patch.mockReset().mockImplementation(() => new Promise<void>(resolve => { finish = resolve; }));
+  fixture.reloadOrg.mockClear();
+  fixture.reloadMe.mockClear();
+  const show = () => act(() => render(<Organisation />, root));
+  const changeName = (text: string) => {
+    const field = root.querySelector<HTMLInputElement>("input:not([aria-label])");
+    if (!field) throw new Error("Missing organisation name");
+    field.value = text;
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  const save = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Save changes");
+  try {
+    await show();
+    await act(() => changeName("Original branding draft"));
+    await act(() => save()?.click());
+    expect(fixture.patch).toHaveBeenCalledExactlyOnceWith("fixture-org", { name: "Original branding draft", color: null, logoSvg: null });
+    fixture.orgId = "other-org";
+    await show();
+    await act(() => finish());
+    expect(fixture.reloadOrg).not.toHaveBeenCalled();
+    expect(fixture.reloadMe).not.toHaveBeenCalled();
+    fixture.patch.mockResolvedValue(undefined);
+    await act(() => changeName("Fresh branding"));
+    await act(() => save()?.click());
+    expect(fixture.patch).toHaveBeenLastCalledWith("other-org", { name: "Fresh branding", color: null, logoSvg: null });
+    expect(fixture.reloadOrg).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(fixture.reloadMe).toHaveBeenCalledTimes(1));
+  } finally {
+    fixture.orgId = "fixture-org";
+    fixture.patch.mockReset();
+    fixture.reloadOrg.mockClear();
+    fixture.reloadMe.mockClear();
     await act(() => render(null, root));
     root.remove();
   }
