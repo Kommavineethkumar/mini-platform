@@ -17345,13 +17345,15 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2015: Team Board resolves milestone edit conflicts without losing the draft
 
-**Status:** Proposed. Not implemented.
+**Status:** Read-only comparison verified on main (40828bafb). Server-checked resolution remains open. Not deployed.
 
 **Prerequisite:** Portal currently records a wall-clock timestamp on milestone saves but does not compare the reviewed version before updating. Add a server-enforced comparison and a typed stale-version response before enabling the review flow for shared milestones. Keep the review flow off on older Portals that cannot enforce it. Use the existing keyboard-friendly task conflict dialog as the UI precedent; choosing only the latest values should be a no-op.
 
 **Prompt:** When a teammate changes a field you’re editing, show the original, your draft, and the latest value. Let the user choose what to keep for each conflicting field while retaining nonconflicting edits. Apply only after an explicit Save; use a version-checked write so a newer change returns to review rather than being overwritten.
 
 **Acceptance checks:** With two synthetic users, cover disjoint edits, same-field conflicts, a second remote edit during review, Cancel retaining the draft, keyboard-only resolution, and permission loss blocking Save. Verify exact resulting fields and that opening review or making choices issues no write.
+
+**Verified slice:** After a same-field edit is refused, the existing milestone editor shows Original, Your draft, and Last seen on board. It preserves the draft and does not write or reread anything. 153 focused tests and Team Board TypeScript passed. The compare-and-save workflow below was not enabled.
 
 ## Prompt 2016: Agent Inspector can retry unreadable subagent steps
 
