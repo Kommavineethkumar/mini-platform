@@ -21776,3 +21776,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If a current foreground read does not include its top-level path or entries list, treat it as a failed read before updating the view. Keep the last confirmed listing on quiet refresh and preserve valid empty folders. Do not change folder operations or paths.
 
 **Verification:** Two offline missing-field cases reproduced the broken view. All 162 related tests and Files TypeScript passed with no unhandled errors. A deliberate Retry reached valid empty without opening a file. No real filesystem action or deployment.
+
+## Prompt 2526: Avoid attributing an unconfirmed Brief save to a teammate
+
+**Status:** Verified on main (bf1e5bdb38773a99f9f8938913d1a9d97c06c430). Not deployed.
+
+**Prompt:** If a kept draft has a shared comparison but its save is unconfirmed, say that the edit could not be confirmed and offer the existing comparison. Keep the exact private text and the existing clear messages for access loss or removed sections. Do not change writes or recovery.
+
+**Verification:** A two-client offline fixture reproduced mistaken blame after a mocked author save refusal. All 80 applicable Brief tests and Notes TypeScript passed, four opt-ins skipped. The shared text did not change. No native or production verification.
