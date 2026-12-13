@@ -21204,3 +21204,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Ordinary Reopen and Undo should seed the new tab with the exact local mute choice recorded at close. Store only literal muted true on existing eligible closed records. Old/unmuted records remain compatible; never record private or agent tabs or change a pre-existing colliding tab. Do not change site settings, engine audio or native behavior.
 
 **Acceptance:** Use in-memory state and rendered Reopen and Undo. Mute a synthetic tab, close it, then verify its new tab and Unmute control before any page opens. Verify legacy/unmuted, ID collision, and private/agent controls. Run Browser type checking; do not claim an audible native result.
+
+## Prompt 2461: Show confirmed pending Portal workspace requests during a directory outage
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** When the general Workspaces directory fails, show a passive list only from the current member and organization’s independently confirmed pending access requests. Require the exact pending request ID; do not use optimistic, denied, missing or stale rows. No new action, read, grant, or claim of membership. Normal directory Retry still works.
+
+**Acceptance:** Mock successful access options with one pending and one available item while directory GET fails. Show only the confirmed pending row, then restore ordinary rows with no duplicate on Retry. An access failure or member/organization switch hides the fallback; assert no writes. Run Portal type checking.
