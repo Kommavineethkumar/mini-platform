@@ -18280,3 +18280,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Show Posting comment and keep the task open while the original request settles. If Portal refuses it, retain the reply text and parent; once settled allow the ordinary explicit discard or keep editing.
 
 **Verification:** A rendered regression previously closed the task and lost the reply. Afterward a late refusal left both text and parent, with one original POST only. Twenty-six focused tests and TypeScript passed; one opt-in skipped.
+
+## Prompt 2137: Preserve saved Canvas Agent answers when local history cannot load
+
+**Status:** Verified on main (65386d539). Not deployed.
+
+**Prompt:** Keep older confirmed answer pins intact when a new annotation starts during a slow or failed history read. Offer an explicit read retry, merge old and new pins once, and never resend the Agent action.
+
+**Verification:** Two rendered cases previously overwrote saved history; both now restore old and new pins on reopen after reading or retrying. Fifty-three focused tests and full Canvas TypeScript passed. If the user leaves before retry, unsaved new pins remain only in memory; same-board concurrent writes are out of scope.
