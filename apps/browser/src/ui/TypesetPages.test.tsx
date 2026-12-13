@@ -436,6 +436,20 @@ it("scrolling the Highlights rail does not turn the underlying article page", as
   expect(shownAt()).toBe(1);
 });
 
+it("lets a note editor scroll without turning the underlying article page", async () => {
+  await show();
+  const n = pageCountNow();
+  const note = document.createElement("textarea");
+  note.value = Array.from({ length: 20 }, (_, i) => `Note line ${i}`).join("\n");
+  must(root.querySelector(".ts-in"), "article").append(note);
+  try {
+    const event = new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 80 });
+    await act(() => { note.dispatchEvent(event); });
+    expect(label()).toBe(`Page 1 of ${n}`);
+    expect(event.defaultPrevented).toBe(false);
+  } finally { note.remove(); }
+});
+
 it.each([
   { mode: 1, amount: 3 },
   { mode: 2, amount: 1 },

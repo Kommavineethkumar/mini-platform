@@ -332,7 +332,7 @@ export function TypesetView({ article, prefs, page, gathered, onOpenPage, pageZo
   // A wheel or a trackpad swipe turns one view at a time (a pinch, with Ctrl, is the length switch's).
   const wheel = useRef({ sum: 0, until: 0 });
   const onWheel = (e: WheelEvent) => {
-    if (!geomRef.current || e.ctrlKey || (e.target as Element | null)?.closest?.(".hl-rail")) return;
+    if (!geomRef.current || e.ctrlKey || e.defaultPrevented || (e.target as Element | null)?.closest?.(OWN_KEYS)) return;
     // Compare distances in the same units: some wheel devices report lines or pages, not pixels.
     const unit = e.deltaMode;
     const scale = unit === WheelEvent.DOM_DELTA_LINE ? 40 : unit === WheelEvent.DOM_DELTA_PAGE ? 800 : 1;
