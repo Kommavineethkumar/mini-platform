@@ -56,11 +56,11 @@ export function roomStore(room: NotesRoom, ifSeqOf?: (id: string) => number | un
     list: async () => all().map(view),
     // The kind narrows the notes before the best 100 are taken, as the worker's search does.
     search: async (query, kind) => searchNotes(kind ? all().filter((n) => kindOf(n) === kind) : all(), query, 100),
-    async create(text, pinned = false, _expectedWorkspace, forkOf) {
+    async create(text, pinned = false, _expectedWorkspace, forkOf, kind) {
       const now = Date.now(), id = newId(now);
-      // A copy is what its original in this room is, as in the worker; anything else starts as a plain note, with no `kind` key.
+      // Match the worker: an explicit kind wins, otherwise a copy keeps its original kind and new notes are plain.
       const original = forkOf ? room.get(forkOf)?.value : undefined;
-      const note = withKind<Note>({ id, text: requireText(text), pinned, createdAt: now, updatedAt: now }, kindOf(original));
+      const note = withKind<Note>({ id, text: requireText(text), pinned, createdAt: now, updatedAt: now }, optionalKind(kind) ?? kindOf(original));
       await room.batch([{ op: "set", id, value: note }, ...(pinned ? pinOp(id, true) : [])]);
       return { id, note: view(note) };
     },
