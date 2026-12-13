@@ -164,6 +164,50 @@ describe("ChangeSetCard", () => {
     expect(root.querySelector('.mini-banner-text[aria-live="assertive"]')?.textContent).toMatch(/cut off/);
   });
 
+  const outcomeCells = () => [...root.querySelectorAll("table[aria-label='Write set'] tbody td:last-child")].map((td) => td.textContent);
+  const phases = ["local attempt", "fresh other window", "cut-off attempt"] as const;
+  function claimed(phase: typeof phases[number], record?: RunChangeSet["record"]) {
+    const c = ctl();
+    const now = Date.now();
+    if (phase === "local attempt") c.changeSetBusy.add("r1");
+    const attempt = phase === "fresh other window" ? { applyingSince: now, applyingHeartbeat: now, applyingOwner: "other" }
+      : phase === "cut-off attempt" ? { applyingSince: record?.at ?? 1 }
+      : {};
+    show({ proposal, record, ...attempt }, c);
+    return c;
+  }
+
+  it.each(phases)("states that no file outcome is confirmed during a %s", (phase) => {
+    const c = claimed(phase);
+    expect(outcomeCells()).toEqual(Array(3).fill("Outcome not confirmed"));
+    expect(root.textContent).not.toContain("Not written yet");
+    expect(c.proposeRunChangeSet).not.toHaveBeenCalled();
+    expect(c.decideRunChangeSet).not.toHaveBeenCalled();
+    expect(c.revertRunChangeSet).not.toHaveBeenCalled();
+  });
+
+  it.each(phases)("labels prior file outcomes and summary as last recorded during a %s", (phase) => {
+    const record = {
+      id: "cs_r1", runId: "r1", status: "applied", atomic: false, at: 2,
+      files: proposal.files.map(({ path }) => ({ path, outcome: "applied" })),
+      written: proposal.files.map(({ path, existed, before, after }, index) => ({
+        path, existed, beforeContent: before, afterContent: after, action: "editor.write.v1", app: "dev.mini.editor", at: index + 1,
+      })),
+      summary: "Applied all 3 files.",
+    } satisfies NonNullable<RunChangeSet["record"]>;
+    const c = claimed(phase, record);
+    expect(outcomeCells()).toEqual(Array(3).fill("Last recorded: Applied"));
+    expect([...root.querySelectorAll("[role='status']")].map((el) => el.textContent)).toContain("Last recorded: Applied all 3 files.");
+    expect(c.proposeRunChangeSet).not.toHaveBeenCalled();
+    expect(c.decideRunChangeSet).not.toHaveBeenCalled();
+    expect(c.revertRunChangeSet).not.toHaveBeenCalled();
+
+    c.changeSetBusy.clear();
+    show({ proposal, record }, c);
+    expect(outcomeCells()).toEqual(Array(3).fill("Applied"));
+    expect([...root.querySelectorAll("[role='status']")].map((el) => el.textContent)).toContain("Applied all 3 files.");
+  });
+
   it("shows the write set as a File / Change / Outcome table under a one-line summary (AGT-20)", () => {
     show({ proposal });
     const table = root.querySelector("table[aria-label='Write set']");

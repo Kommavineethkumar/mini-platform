@@ -163,7 +163,7 @@ export function App() {
   const [openedRevision, setOpenedRevision] = useState<string>();
   const openedWorkspace = useRef<string>();
   const draftRevision = useRef(0);
-  const writingFile = useRef(false);
+  const writingFile = useRef<{ preview: number; workspace?: string; text: string }>();
   const renamingFile = useRef(false);
   const [savingFile, setSavingFile] = useState(false);
   const [saveError, setSaveError] = useState("");
@@ -249,7 +249,12 @@ export function App() {
     scope.list === checkpointListRequest.current;
   const narrow = isNarrowWidth || mini.view.slot === "sidebar-panel";
 
-  const dirty = edit && !!preview && draft !== (rawText(preview) ?? "");
+  const draftIsDirty = (text: string) => {
+    const pending = writingFile.current;
+    return text !== (rawText(preview) ?? "") ||
+      (!!pending && pending.preview === previewRequest.current && pending.workspace === openedWorkspace.current && text !== pending.text);
+  };
+  const dirty = edit && !!preview && draftIsDirty(draft);
   dirtyRef.current = dirty;
   /** Files lists this workspace's folder: remember it, so a later no-folder refusal reads as "moved or removed". */
   function markFolderSeen() {
@@ -844,7 +849,7 @@ export function App() {
   };
   const updateFileText = (text: string) => {
     draftRevision.current++;
-    dirtyRef.current = text !== (rawText(preview) ?? "");
+    dirtyRef.current = draftIsDirty(text);
     setDraft(text);
   };
   const saveEdit = async () => {
@@ -870,7 +875,7 @@ export function App() {
       setSaveError(scopeChanged);
       return false;
     };
-    writingFile.current = true;
+    writingFile.current = { preview: view, workspace, text };
     setSavingFile(true);
     setSaveError("");
     setSaveFail(null);
@@ -904,7 +909,7 @@ export function App() {
       }
       setSaveError(text);
     }
-    finally { writingFile.current = false; setSavingFile(false); }
+    finally { writingFile.current = undefined; setSavingFile(false); }
   };
   const compareWithDisk = async () => {
     const opened = rawText(preview);

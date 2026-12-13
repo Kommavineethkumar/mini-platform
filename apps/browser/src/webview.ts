@@ -143,7 +143,13 @@ export const wv = {
   hitTest: (id: string, x: number, y: number) => call<HitTest>("hitTest", { id, x, y }),
   edit: (id: string, action: "copy" | "cut") => call<{ text?: string }>("edit", { id, command: action, action }),
   /** `radius`: bottom-corner radius of the page in shell CSS px (macOS rounds the page container; other hosts ignore it). Omitted when unknown, so an older host sees the same message as before. */
-  setBounds: (id: string, b: Bounds, scale?: number, radius?: number) => call("setBounds", { id, bounds: toBounds(b), ...(scale ? { scale } : {}), ...(radius !== undefined ? { radius } : {}) }),
+  setBounds: (id: string, b: Bounds, scale?: number, radius?: number) => {
+    const bounds = toBounds(b);
+    if (scale !== undefined && (mini as { sendFrameBounds?: (id: string, w: number, h: number, scale?: number, viewInstance?: string) => boolean }).sendFrameBounds?.(id, bounds.w, bounds.h, scale, viewInstance())) {
+      return Promise.resolve({});
+    }
+    return call("setBounds", { id, bounds, ...(scale ? { scale } : {}), ...(radius !== undefined ? { radius } : {}) });
+  },
   show: (id: string) => call("show", { id }),
   hide: (id: string) => call("hide", { id }),
   back: (id: string) => call<NavigationResult>("back", { id }),
@@ -166,7 +172,12 @@ export const wv = {
     return call("frameAck", { id, seq, ...(generation !== undefined ? { generation } : {}) });
   },
   /** Off-screen engines: pointer, wheel, key, text and IME events for the page. */
-  input: (id: string, events: unknown[], scroll?: "start" | "end") => call("input", { id, events, ...(scroll ? { scroll } : {}) }),
+  input: (id: string, events: unknown[], scroll?: "start" | "end") => {
+    if ((mini as { sendFrameInput?: (id: string, events: unknown[], scroll?: string, viewInstance?: string) => boolean }).sendFrameInput?.(id, events, scroll, viewInstance())) {
+      return Promise.resolve({});
+    }
+    return call("input", { id, events, ...(scroll ? { scroll } : {}) });
+  },
   // ---- Automation, prompts and inspection (CONTRACT § 3.1.1). An engine that cannot do one answers `unsupported`.
   /** The page as an accessibility-style tree with refs. */
   snapshot: (id: string, a: { frameId?: string; maxNodes?: number; includeHidden?: boolean; bounds?: boolean } = {}) => call<Snapshot>("snapshot", { id, ...a }),

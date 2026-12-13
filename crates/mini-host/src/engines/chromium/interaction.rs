@@ -62,6 +62,13 @@ impl Chromium {
     pub(super) fn resting_frame(self: &Arc<Self>, id: &str) {
         let mut tabs = self.tabs.lock().unwrap();
         let Some(t) = tabs.get_mut(id).filter(|t| t.visible && !t.loading && !t.rested && t.streaming.is_some() && !t.restarting && t.seq - t.acked < FRAME_WINDOW) else { return };
+        let deadline = Instant::now() + Duration::from_millis(220);
+        t.resting_deadline = Some(deadline);
+        // Fast path: if a watcher task is already sleeping (and no capture is in flight),
+        // just bump its deadline in-place — zero task aborts and zero tokio::spawn calls at 60fps!
+        if t.shot.is_none() && t.resting.as_ref().is_some_and(|job| !job.is_finished()) {
+            return;
+        }
         if let Some(job) = t.resting.take() {
             job.abort();
             // A capture cut short will not be answered: its window closes after the settle time, not the full budget.
@@ -69,51 +76,76 @@ impl Chromium {
                 shot.settle();
             }
         }
-        let (generation, seq, navigation) = (t.generation, t.seq, t.auto.nav_started());
         let (me, id) = (Arc::downgrade(self), id.to_owned());
         let job = tokio::spawn(async move {
-            tokio::time::sleep(Duration::from_millis(220)).await;
-            let Some(me) = me.upgrade() else { return };
-            let t = { me.tabs.lock().unwrap().get(&id).cloned() };
-            let Some(t) =
-                t.filter(|t| t.visible && !t.loading && t.auto.nav_started() == navigation && t.generation == generation && t.seq == seq && !t.restarting && t.seq - t.acked < FRAME_WINDOW)
-            else {
+            loop {
+                let target = {
+                    let Some(me) = me.upgrade() else { return };
+                    let tabs = me.tabs.lock().unwrap();
+                    let Some(t) = tabs.get(&id).filter(|t| t.visible && !t.loading && !t.rested && t.streaming.is_some() && !t.restarting && t.seq - t.acked < FRAME_WINDOW) else {
+                        return;
+                    };
+                    match t.resting_deadline {
+                        Some(d) => d,
+                        None => return,
+                    }
+                };
+                tokio::time::sleep_until(tokio::time::Instant::from_std(target)).await;
+                let Some(me) = me.upgrade() else { return };
+                let ready = {
+                    let mut tabs = me.tabs.lock().unwrap();
+                    let Some(t) = tabs.get_mut(&id).filter(|t| t.visible && !t.loading && !t.rested && t.streaming.is_some() && !t.restarting && t.seq - t.acked < FRAME_WINDOW) else {
+                        return;
+                    };
+                    if let Some(d) = t.resting_deadline {
+                        if d > Instant::now() {
+                            // A newer frame pushed the deadline forward; keep sleeping in the same task.
+                            None
+                        } else {
+                            t.resting_deadline = None;
+                            Some((t.clone(), t.generation, t.seq, t.auto.nav_started()))
+                        }
+                    } else {
+                        return;
+                    }
+                };
+                let Some((t, generation, seq, navigation)) = ready else { continue };
+                let Ok(b) = me.browser_of(&t) else { return };
+                if !me.open_shot(&id, generation) {
+                    return;
+                }
+                let r = b.cdp.send("Page.captureScreenshot", json!({"format":"png", "optimizeForSpeed":true}), Some(&t.session)).await;
+                // Chrome's own frames of the capture trail its answer: the window stays open a little longer.
+                if let Some(shot) = me.tabs.lock().unwrap().get_mut(&id).and_then(|t| t.shot.as_mut()).filter(|s| s.generation == generation) {
+                    shot.settle();
+                }
+                let Ok(r) = r else { return };
+                let Some(data) = r["data"].as_str() else { return };
+                let (width, height, scale) = frame_geometry(data, Some(t.width as f64), Some(t.height as f64), stream_scale(t.scale));
+                let next_seq = seq + 1;
+                let frame = json!({"id":id,"generation":generation,"seq":next_seq,"mime":"image/png","data":data,"width":width,"height":height,"scale":scale});
+                let encoded = me.encode_frame(&t.app_id, frame);
+                let mut tabs = me.tabs.lock().unwrap();
+                let Some(t) = tabs.get_mut(&id).filter(|t| {
+                    t.visible
+                        && !t.loading
+                        && t.auto.nav_started() == navigation
+                        && t.streaming.is_some()
+                        && !t.restarting
+                        && t.generation == generation
+                        && t.seq == seq
+                        && t.seq - t.acked < FRAME_WINDOW
+                }) else {
+                    return;
+                };
+                t.seq = next_seq;
+                t.rested = true;
+                if let Some(encoded) = encoded {
+                    me.publish_frame(t, encoded);
+                } else {
+                    t.sent = None;
+                }
                 return;
-            };
-            let Ok(b) = me.browser_of(&t) else { return };
-            if !me.open_shot(&id, generation) {
-                return;
-            }
-            let r = b.cdp.send("Page.captureScreenshot", json!({"format":"png", "optimizeForSpeed":true}), Some(&t.session)).await;
-            // Chrome's own frames of the capture trail its answer: the window stays open a little longer.
-            if let Some(shot) = me.tabs.lock().unwrap().get_mut(&id).and_then(|t| t.shot.as_mut()).filter(|s| s.generation == generation) {
-                shot.settle();
-            }
-            let Ok(r) = r else { return };
-            let Some(data) = r["data"].as_str() else { return };
-            let (width, height, scale) = frame_geometry(data, Some(t.width as f64), Some(t.height as f64), stream_scale(t.scale));
-            let next_seq = seq + 1;
-            let frame = json!({"id":id,"generation":generation,"seq":next_seq,"mime":"image/png","data":data,"width":width,"height":height,"scale":scale});
-            let encoded = me.encode_frame(&t.app_id, frame);
-            let mut tabs = me.tabs.lock().unwrap();
-            let Some(t) = tabs.get_mut(&id).filter(|t| {
-                t.visible
-                    && !t.loading
-                    && t.auto.nav_started() == navigation
-                    && t.streaming.is_some()
-                    && !t.restarting
-                    && t.generation == generation
-                    && t.seq == seq
-                    && t.seq - t.acked < FRAME_WINDOW
-            }) else {
-                return;
-            };
-            t.seq = next_seq;
-            t.rested = true;
-            if let Some(encoded) = encoded {
-                me.publish_frame(t, encoded);
-            } else {
-                t.sent = None;
             }
         });
         t.resting = Some(job.abort_handle());

@@ -31,7 +31,10 @@ type CounterState = api.PartnerCounter | null | "unsupported" | "unknown";
 function OpenProposal({ account, org, recipientId, workspace, conversationId, messageId, origin }: {
   account: string; org: string; recipientId: string; workspace?: string; conversationId: string; messageId: string; origin: string;
 }) {
-  const [proposal, setProposal] = useState<api.ReceivedPartnerProposalReview["proposal"]>();
+  const [proposal, showProposal] = useState<api.ReceivedPartnerProposalReview["proposal"]>();
+  const proposalGeneration = useRef(0);
+  const reviewedGeneration = proposalGeneration.current;
+  const setProposal = (next?: typeof proposal) => { proposalGeneration.current++; showProposal(next); };
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [pendingDigest, setPendingDigest] = useState<string>();
@@ -94,6 +97,8 @@ function OpenProposal({ account, org, recipientId, workspace, conversationId, me
     if (!current() || inflight.current) return;
     inflight.current = true;
     setBusy(true); setProposal(undefined); setNotice("");
+    // Rechecking retires the unsent preview, not the existing recovery for a submitted counteroffer.
+    setCounterPreview(undefined);
     try {
       const result = await api.reviewReceivedPartnerProposal(account, org, conversationId, messageId);
       if (!current()) return;
@@ -126,6 +131,10 @@ function OpenProposal({ account, org, recipientId, workspace, conversationId, me
         setPendingDigest(undefined);
       }
       reconcileCounter(savedCounter);
+      if (!pendingCounter && editing && editing.reviewDigest !== p.reviewDigest) {
+        setEditing(undefined);
+        setNotice("The original terms changed. Review them before drafting another counteroffer.");
+      }
       setProposal(p);
     } catch (error) {
       if (!current()) return;
@@ -187,7 +196,8 @@ function OpenProposal({ account, org, recipientId, workspace, conversationId, me
   };
 
   const proposeCounter = async () => {
-    if (!proposal || closed || !counterPreview || counterPreview !== exactCounterPreview.current ||
+    if (!proposal || reviewedGeneration !== proposalGeneration.current || proposal.accepted || closed ||
+        !counterPreview || counterPreview !== exactCounterPreview.current || counterPreview.reviewDigest !== proposal.reviewDigest ||
         counter !== null || pendingCounter || pendingDigest || !current() || inflight.current) return;
     const expected = counterPreview;
     inflight.current = true; setBusy(true); setNotice(""); setPendingCounter(expected); setCounterPreview(undefined);
@@ -242,12 +252,15 @@ function OpenProposal({ account, org, recipientId, workspace, conversationId, me
         })}>Draft counteroffer</Button>}{" "}
       {!closed && !proposal.accepted && counter === "unsupported" && <p class="muted">Counteroffers are not available on this Portal.</p>}
       {!closed && !proposal.accepted && counter === "unknown" && <p class="muted">The counteroffer status could not be checked. Check the proposal again before deciding.</p>}
-      {!closed && editing && !pendingCounter && counter === null && <Section title="Revise the terms">
+      {!closed && !proposal.accepted && editing?.reviewDigest === proposal.reviewDigest && !pendingCounter && counter === null && <Section key={reviewedGeneration} title="Revise the terms">
         <TextArea label="Revised objective" value={editing.objective} rows={2} maxLength={2048} disabled={busy} onInput={v => editCounter("objective", v)} />
         <TextArea label="Revised acceptance condition" value={editing.acceptanceCondition} rows={2} maxLength={2048} disabled={busy} onInput={v => editCounter("acceptanceCondition", v)} />
         <Button size="sm" disabled={busy || !editing.objective.trim() || !editing.acceptanceCondition.trim() ||
           (editing.objective.trim() === proposal.objective && editing.acceptanceCondition.trim() === proposal.acceptanceCondition)}
-          onClick={() => setCounterPreview({ reviewDigest: editing.reviewDigest, objective: editing.objective.trim(), acceptanceCondition: editing.acceptanceCondition.trim() })}>Preview counteroffer</Button>{" "}
+          onClick={() => {
+            if (!current() || inflight.current || reviewedGeneration !== proposalGeneration.current) return;
+            setCounterPreview({ reviewDigest: editing.reviewDigest, objective: editing.objective.trim(), acceptanceCondition: editing.acceptanceCondition.trim() });
+          }}>Preview counteroffer</Button>{" "}
         <Button size="sm" disabled={busy} onClick={() => {setEditing(undefined); setCounterPreview(undefined);}}>Cancel counteroffer</Button>
         {counterPreview && <Section title="Exact revised terms" sub="The sender must decide on these terms. This does not accept or start work.">
           <KV rows={[["Revised objective", counterPreview.objective],["Revised acceptance condition", counterPreview.acceptanceCondition]]} />

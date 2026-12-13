@@ -103,7 +103,7 @@ async function setup(span?: Span, queueFirst = false) {
   return { a, project, net, peer, source: () => source, original, moved, saved, flush, queuedSends, roomLoads };
 }
 
-async function recurringFixture(role: "member" | "viewer") {
+async function recurringFixture(role: "member" | "viewer", dates: Pick<ScheduleEvent, "skipped" | "until"> = {}) {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(local(9, 8, 0));
   const net = relay(SCHEDULE_ROOM);
@@ -118,7 +118,7 @@ async function recurringFixture(role: "member" | "viewer") {
   const peer = await b.collab.room<ScheduleEvent, never>(SCHEDULE_ROOM, { validate: validEvent, presenceMs: 0 });
   played.push(peer);
   const original: ScheduleEvent = { title: "Evening design review", kind: "meeting", repeat: "weekly",
-    start: local(2, 23, 30), end: local(3, 3, 30), host: { id: "b", name: "B" }, attendees: [] };
+    start: local(2, 23, 30), end: local(3, 3, 30), host: { id: "b", name: "B" }, attendees: [], ...dates };
   const saved = await peer.update("series", original);
   await peer.update("decoy", { ...original, repeat: "none", start: local(9, 10, 0), end: local(9, 10, 30) });
   document.body.appendChild(root);
@@ -173,6 +173,49 @@ it("leaves the shared recurring event editor on its original series fields", asy
   expect(start.labels?.[0]?.textContent).toContain("Date");
   expect(button("Save")).toBeTruthy();
   expect(net.log.filter(row => row.by === "a")).toEqual([]);
+});
+
+it.each([
+  { scenario:"one cancellation in the opening weekly series", skipped:["2030-03-16"], warns:true },
+  { scenario:"cancellations outside its bounds or weekday", skipped:["2030-02-23", "2030-03-17", "2030-04-06"], warns:false },
+])("explains unchanged cancellations after changing a weekday only for $scenario", async ({ skipped, warns }) => {
+  const { net, peer, original, saved, selectOccurrence } = await recurringFixture("member", { skipped, until:"2030-03-30" });
+  await selectOccurrence(9);
+  const warning = () => root.querySelector('[aria-label="Weekly cancellations"]');
+  const decoy = peer.get("decoy");
+  const requests = fx.request.mock.calls.length;
+  const agenda = draft();
+  expect(warning()).toBeNull();
+  await act(() => {
+    agenda.value = "A’s unsent weekly agenda";
+    agenda.dispatchEvent(new Event("input", { bubbles:true }));
+  });
+  await setTimeField("Date", "2030-03-10");
+  if (warns) expect(warning()?.textContent ?? "").toContain("Previously skipped dates stay on their original dates");
+  else expect(warning()).toBeNull();
+  expect(draft()).toBe(agenda);
+  expect(agenda.value).toBe("A’s unsent weekly agenda");
+  expect(peer.get("series")?.value).toEqual(original);
+  expect(net.log.filter(op => op.by === "a")).toEqual([]);
+
+  await setTimeField("Date", "2030-03-09");
+  expect(warning()).toBeNull();
+  if (warns) {
+    await setTimeField("Date", "2030-03-10");
+    await act(() => button("Only me").click());
+    expect(warning()).toBeNull();
+    await act(() => button("Everyone here").click());
+    expect(warning()).not.toBeNull();
+    expect(net.log.filter(op => op.by === "a")).toEqual([]);
+    await act(() => button("Save").click());
+    await vi.waitFor(() => expect(draft()).toBeNull());
+    const updated = peer.get("series");
+    expect(updated?.seq).toBeGreaterThan(saved.seq);
+    expect(updated?.value).toEqual({ ...original, start:local(10, 23, 30), end:local(11, 3, 30), notes:"A’s unsent weekly agenda" });
+    expect(net.log.filter(op => op.by === "a")).toEqual([expect.objectContaining({ id:"series", value:updated?.value })]);
+  }
+  expect(peer.get("decoy")).toEqual(decoy);
+  expect(fx.request).toHaveBeenCalledTimes(requests);
 });
 
 const expectTimes = (original: ScheduleEvent, moved: ScheduleEvent) => expect(times())

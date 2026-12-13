@@ -77,6 +77,18 @@ describe("useSaveCopy", () => {
     expect(calls).toHaveLength(2);
   });
 
+  it("drops a prepared ranged copy when its original scope has retired before browser handoff", async () => {
+    let current = true;
+    await show({ canDownload: () => current });
+    await run(() => out.start());
+    current = false;
+    await run(() => calls[0].resolve(BYTES));
+    expect(save).not.toHaveBeenCalled();
+    expect(onStarted).not.toHaveBeenCalled();
+    expect(onFailed).not.toHaveBeenCalled();
+    expect(out.preparing).toBeNull();
+  });
+
   it("another document while preparing does the same as Cancel, even if the old read still answers", async () => {
     await run(() => out.start());
     await show({ generation: 2, name: "other.pdf" });

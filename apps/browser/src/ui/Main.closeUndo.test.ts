@@ -60,6 +60,56 @@ it("a private tab closed with Cmd+W gets no Undo toast", async () => {
   } finally { render(null, root); root.remove(); }
 });
 
+it.each([
+  { label: "Ctrl+W", ctrlKey: true },
+  { label: "Cmd+W", metaKey: true },
+])("closes only one private tab per deliberate $label in the Browser document", async ({ ctrlKey, metaKey }) => {
+  await init(); await boot({ wipePrivate: false });
+  const before = tabs.peek();
+  const sentinel = "t_close_sentinel", next = "t_close_next", first = "t_close_first";
+  const now = Date.now(), url = "mini://newtab";
+  await dispatch(
+    { type: "replace", state: { tabs: [], groups: [], activeId: null, rev: before.rev } },
+    { type: "open", id: sentinel, url, now },
+    { type: "open", id: next, url, private: true, now },
+    { type: "open", id: first, url, private: true, now },
+  );
+  const close = vi.spyOn(await import("../closeUndo"), "closeTabWithUndo");
+  const root = document.body.appendChild(document.createElement("div"));
+  const press = async (repeat = false) => {
+    const e = new KeyboardEvent("keydown", { key: "w", ctrlKey, metaKey, repeat, cancelable: true });
+    await act(() => { window.dispatchEvent(e); });
+    expect(e.defaultPrevented).toBe(true);
+  };
+  const tabIds = () => tabs.peek().tabs.map(t => t.id);
+  const replacedWith = (id: string) => act(async () => {
+    await vi.waitFor(() => expect(tabs.peek().activeId).toBe(id));
+  });
+  try {
+    await act(() => render(h(Main, {}), root));
+    expect(tabs.peek().activeId).toBe(first);
+    await press();
+    await replacedWith(next);
+    expect(tabIds()).not.toContain(first);
+
+    await press(true); await press(true);
+    expect(close).toHaveBeenCalledExactlyOnceWith(first);
+    expect(tabIds()).toContain(next);
+    expect(tabs.peek().activeId).toBe(next);
+
+    await press();
+    await replacedWith(sentinel);
+    expect(close.mock.calls).toEqual([[first], [next]]);
+    expect(tabIds()).not.toContain(next);
+    expect(toastButton(root, "Undo")).toBeUndefined();
+  } finally {
+    act(() => render(null, root));
+    root.remove();
+    close.mockRestore();
+    await dispatch({ type: "replace", state: before });
+  }
+});
+
 it("Undo pressed after the tab came back another way says so on the failure toast", async () => {
   await init(); await boot({ wipePrivate: false });
   await dispatch({ type: "open", id: "t_cu_twice", url: "https://twice.example/", title: "Twice", now: Date.now() });

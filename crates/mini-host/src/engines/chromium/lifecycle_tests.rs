@@ -713,7 +713,7 @@ async fn media_setup_reconciles_the_running_document_with_a_set_muted_issued_aft
 
 fn context_created(session: &str, ctx: i64, frame: &str, name: &str) -> CdpEvent {
     CdpEvent{received_at:Instant::now(),method:"Runtime.executionContextCreated".into(),session_id:Some(session.into()),
-        params:json!({"context":{"id":ctx,"origin":"http://127.0.0.1","name":name,"auxData":{"frameId":frame,"isDefault":true}}})}
+        params:json!({"context":{"id":ctx,"origin":"http://127.0.0.1","name":name,"auxData":{"frameId":frame,"isDefault":true}}}),raw_frame:None}
 }
 
 /// The `Runtime.evaluate`s on `session` for context `ctx` since `start`, once the spawned reconciliation has run (it is
@@ -765,7 +765,7 @@ async fn a_page_context_reported_after_a_mute_is_set_to_the_latest_mute_state() 
 
 fn frame_navigated(session: &str, frame: &str) -> CdpEvent {
     CdpEvent{received_at:Instant::now(),method:"Page.frameNavigated".into(),session_id:Some(session.into()),
-        params:json!({"frame":{"id":frame,"url":"http://127.0.0.1/next","securityOrigin":"http://127.0.0.1"},"type":"Navigation"})}
+        params:json!({"frame":{"id":frame,"url":"http://127.0.0.1/next","securityOrigin":"http://127.0.0.1"},"type":"Navigation"}),raw_frame:None}
 }
 
 /// The `Runtime.evaluate`s of the mute script sent since `start`, as (session, contextId).
@@ -1299,7 +1299,7 @@ async fn an_adoption_stalled_on_the_engine_does_not_hold_the_page_lock() {
 /// A `Page.screencastFrame` of the page's session: `data` stands for the picture, `css` for the page size Chrome says it has.
 fn screencast_frame_event(data: &str, css: (u32, u32)) -> CdpEvent {
     CdpEvent{received_at:Instant::now(),method:"Page.screencastFrame".into(),session_id:Some("session".into()),
-        params:json!({"data":data,"sessionId":1,"metadata":{"deviceWidth":css.0,"deviceHeight":css.1,"offsetTop":0,"pageScaleFactor":1}})}
+        params:json!({"data":data,"sessionId":1,"metadata":{"deviceWidth":css.0,"deviceHeight":css.1,"offsetTop":0,"pageScaleFactor":1}}),raw_frame:None}
 }
 
 /// A page that streams at 400x300 and is at rest: its PNG was sent after a JPEG of `last`.
@@ -1431,7 +1431,7 @@ async fn a_frame_of_another_size_during_a_resting_capture_is_no_part_of_the_page
     assert_eq!(f.cr.tab_of(&id,"app").unwrap().shot.unwrap().finish().unwrap()["data"],"page, changed");
     // A frame that does not say its size is taken for the page's.
     f.cr.update(&id,|t| t.shot=Some(Shot::new(generation,t.last_frame)));
-    f.cr.on_event("test-engine",Store::Personal,CdpEvent{received_at:Instant::now(),method:"Page.screencastFrame".into(),session_id:Some("session".into()),params:json!({"data":"nosize","sessionId":2,"metadata":{}})});
+    f.cr.on_event("test-engine",Store::Personal,CdpEvent{received_at:Instant::now(),method:"Page.screencastFrame".into(),session_id:Some("session".into()),params:json!({"data":"nosize","sessionId":2,"metadata":{}}),raw_frame:None});
     assert_eq!(f.cr.tab_of(&id,"app").unwrap().shot.unwrap().finish().unwrap()["data"],"nosize");
 }
 
@@ -1790,7 +1790,7 @@ async fn clear_store_deletes_only_that_project_profile() {
 }
 
 fn page_ev(session: &str, method: &str, params: Value) -> CdpEvent {
-    CdpEvent{received_at:Instant::now(),method:method.into(),session_id:Some(session.into()),params}
+    CdpEvent{received_at:Instant::now(),method:method.into(),session_id:Some(session.into()),params,raw_frame:None}
 }
 
 /// What Chrome sends for one document of the main frame, start to finish.
@@ -1885,4 +1885,167 @@ async fn a_load_that_ends_without_a_load_event_or_from_the_back_cache_is_still_r
     let inner=load_reports(&f,&mut events,&id,0).await;
     assert!(kinds(&inner).iter().all(|k| *k!="loaded"),"{inner:?}");
     f.lifecycle("close",&id,None).await.unwrap();
+}
+
+#[tokio::test]
+async fn live_resize_and_fast_bounds_update_in_place_without_stopping_screencast_or_blacking_out_frames() {
+    let f = Fixture::new().await;
+    let (id, _) = f.create("about:blank").await;
+    f.lifecycle("show", &id, Some("pane-1")).await.unwrap();
+    let tab0 = f.cr.tab_of(&id, "app").unwrap();
+    let gen0 = tab0.generation;
+    let session = tab0.session.clone();
+    let start = f.commands.lock().unwrap().len();
+
+    // Scenario 1: Rapid drag-resize (widen, shrink, aspect flip, DPR change) via WS fast path
+    for (w, h, scale) in [
+        (900, 650, 2.0), (1020, 710, 2.0), (1280, 800, 2.0), (640, 900, 2.0), (800, 600, 1.0), (1440, 900, 2.0),
+    ] {
+        f.cr.set_bounds_fast(&id, "app", Some("pane-1"), (w, h), Some(scale)).unwrap();
+        let t = f.cr.tab_of(&id, "app").unwrap();
+        assert!(!t.restarting, "live resize must never enter restarting blackout");
+        assert_eq!(t.generation, gen0, "live resize must preserve stream generation");
+        assert_eq!((t.width, t.height), (w, h));
+    }
+    // Scenario 2: HTTP set_bounds also updates in-place with zero Page.stopScreencast
+    f.cr.set_bounds(&id, "app", Some("pane-1"), (1000, 700), Some(2.0)).await.unwrap();
+    let t = f.cr.tab_of(&id, "app").unwrap();
+    assert!(!t.restarting);
+    assert_eq!(t.generation, gen0);
+
+    let stops = sent_on(&f, start, &session, "Page.stopScreencast").await;
+    assert!(stops.is_empty(), "resize must never call Page.stopScreencast: {stops:?}");
+    let starts = sent_on(&f, start, &session, "Page.startScreencast").await;
+    assert!(starts.is_empty(), "resize must never rebuild Chrome screencast capturer: {starts:?}");
+    let metrics = sent_on(&f, start, &session, "Emulation.setDeviceMetricsOverride").await;
+    assert_eq!(metrics.len(), 7, "every distinct resize step sent device metrics");
+    f.lifecycle("close", &id, None).await.unwrap();
+}
+
+#[tokio::test]
+async fn fast_scroll_and_input_stream_smoothly_without_stop_screencast_or_blackout() {
+    let f = Fixture::new().await;
+    let (id, _) = f.create("about:blank").await;
+    f.lifecycle("show", &id, Some("pane-1")).await.unwrap();
+    let tab0 = f.cr.tab_of(&id, "app").unwrap();
+    let gen0 = tab0.generation;
+    let session = tab0.session.clone();
+    let start = f.commands.lock().unwrap().len();
+
+    let wheel = json!({"type": "wheel", "x": 200, "y": 200, "deltaX": 0, "deltaY": 60, "modifiers": 0});
+    f.cr.input_fast(&id, "app", Some("pane-1"), std::slice::from_ref(&wheel), Some(ScrollPhase::Start)).unwrap();
+    for _ in 0..30 {
+        f.cr.input_fast(&id, "app", Some("pane-1"), std::slice::from_ref(&wheel), None).unwrap();
+    }
+    f.cr.input_fast(&id, "app", Some("pane-1"), &[], Some(ScrollPhase::End)).unwrap();
+
+    let t = f.cr.tab_of(&id, "app").unwrap();
+    assert!(!t.restarting, "scroll transition must never black out frames");
+    assert_eq!(t.generation, gen0, "scroll transition must keep stream generation");
+
+    let stops = sent_on(&f, start, &session, "Page.stopScreencast").await;
+    assert!(stops.is_empty(), "scroll transitions must never call Page.stopScreencast: {stops:?}");
+    let starts = sent_on(&f, start, &session, "Page.startScreencast").await;
+    assert!(starts.is_empty(), "fast scroll must never rebuild Chrome screencast capturer: {starts:?}");
+    let wheels = sent_on(&f, start, &session, "Input.dispatchMouseEvent").await;
+    assert_eq!(wheels.len(), 31, "all 31 wheel events dispatched via fast path");
+    f.lifecycle("close", &id, None).await.unwrap();
+}
+
+#[tokio::test]
+async fn real_chromium_resize_and_scroll_scenarios_stream_binary_frames_without_blackout() {
+    let exe = PathBuf::from("/usr/bin/google-chrome");
+    if !exe.exists() {
+        return;
+    }
+    std::env::set_var("MINI_ENGINE_NO_SANDBOX", "1");
+    let dir = tempfile::tempdir().unwrap();
+    let host = crate::HostBuilder::new(dir.path()).memory_keystore().ui_dir(None).build().unwrap();
+    let cr = host.engines.chromium.clone();
+    let _bin_guard = host.state.binary_frames();
+    let mut frames_rx = host.state.frames.subscribe();
+
+    let launch = Launch {
+        pack: "real-chrome-test".into(),
+        version: "1".into(),
+        exe,
+        root: dir.path().join("engine"),
+    };
+    let (id, nav_err) = cr
+        .create(&launch, "app", &Context::default(), Store::Personal, "pane-1", "about:blank", (800, 600), 2.0, true, 82)
+        .await
+        .unwrap();
+    assert!(nav_err.is_none());
+
+    let html = "<!doctype html><html><head><style>body{margin:0;background:#111;color:#eee}.c{height:120px;margin:8px;background:#2563eb}</style></head><body>"
+        .to_owned()
+        + &"<div class=c>card</div>".repeat(80)
+        + "</body></html>";
+    let url = format!("data:text/html;charset=utf-8,{}", html.replace('#', "%23"));
+    cr.navigate(&id, "app", Some("pane-1"), &url).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(250)).await;
+
+    let mut total_binary_frames = 0usize;
+    let drain_and_ack = |rx: &mut tokio::sync::broadcast::Receiver<Arc<crate::state::Frame>>, cr: &Arc<Chromium>, id: &str, count: &mut usize| {
+        while let Ok(frame) = rx.try_recv() {
+            if let Some(bin) = &frame.binary {
+                assert_eq!(&bin[0..4], b"MWF1", "binary frame must carry MWF1 header");
+                let seq = u32::from_le_bytes(bin[8..12].try_into().unwrap()) as u64;
+                let gen = u32::from_le_bytes(bin[12..16].try_into().unwrap()) as u64;
+                let _ = cr.frame_ack(id, "app", seq, Some(gen));
+                *count += 1;
+            }
+        }
+    };
+    drain_and_ack(&mut frames_rx, &cr, &id, &mut total_binary_frames);
+    let gen0 = cr.tab_of(&id, "app").unwrap().generation;
+
+    // Scenario 1: Live widen drag-resize (800x600 -> 1200x800)
+    for i in 1..=10 {
+        cr.set_bounds_fast(&id, "app", Some("pane-1"), (800 + i * 40, 600 + i * 20), Some(2.0)).unwrap();
+        assert_eq!(cr.tab_of(&id, "app").unwrap().generation, gen0);
+        tokio::time::sleep(Duration::from_millis(12)).await;
+        drain_and_ack(&mut frames_rx, &cr, &id, &mut total_binary_frames);
+    }
+
+    // Scenario 2: Live shrink + aspect flip + DPR change (1200x800 -> 500x760 at 1x -> 900x640 at 2x)
+    for (w, h, s) in [(960, 720, 2.0), (680, 740, 1.0), (500, 760, 1.0), (900, 640, 2.0)] {
+        cr.set_bounds_fast(&id, "app", Some("pane-1"), (w, h), Some(s)).unwrap();
+        assert_eq!(cr.tab_of(&id, "app").unwrap().generation, gen0);
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        drain_and_ack(&mut frames_rx, &cr, &id, &mut total_binary_frames);
+    }
+
+    // Scenario 3: Continuous wheel scrolling via WS fast path
+    let wheel = json!({"type": "wheel", "x": 300, "y": 300, "deltaX": 0, "deltaY": 120, "modifiers": 0});
+    cr.input_fast(&id, "app", Some("pane-1"), std::slice::from_ref(&wheel), Some(ScrollPhase::Start)).unwrap();
+    for _ in 0..24 {
+        cr.input_fast(&id, "app", Some("pane-1"), std::slice::from_ref(&wheel), None).unwrap();
+        tokio::time::sleep(Duration::from_millis(12)).await;
+        drain_and_ack(&mut frames_rx, &cr, &id, &mut total_binary_frames);
+    }
+    cr.input_fast(&id, "app", Some("pane-1"), &[], Some(ScrollPhase::End)).unwrap();
+
+    // Scenario 4: Simultaneous scroll + resize
+    cr.input_fast(&id, "app", Some("pane-1"), std::slice::from_ref(&wheel), Some(ScrollPhase::Start)).unwrap();
+    for i in 1..=5 {
+        cr.set_bounds_fast(&id, "app", Some("pane-1"), (900 + i * 30, 640 + i * 16), Some(2.0)).unwrap();
+        cr.input_fast(&id, "app", Some("pane-1"), std::slice::from_ref(&wheel), None).unwrap();
+        tokio::time::sleep(Duration::from_millis(16)).await;
+        drain_and_ack(&mut frames_rx, &cr, &id, &mut total_binary_frames);
+    }
+    cr.input_fast(&id, "app", Some("pane-1"), &[], Some(ScrollPhase::End)).unwrap();
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    drain_and_ack(&mut frames_rx, &cr, &id, &mut total_binary_frames);
+
+    let scroll_y = cr.eval(&id, "app", "window.scrollY").await.unwrap().as_f64().unwrap_or(0.0);
+    let inner_w = cr.eval(&id, "app", "window.innerWidth").await.unwrap().as_f64().unwrap_or(0.0);
+    assert!(scroll_y > 500.0, "real Chromium page must have scrolled smoothly: scrollY={scroll_y}");
+    assert_eq!(inner_w as u32, 1050, "real Chromium viewport must match final resize width");
+    assert!(total_binary_frames >= 5, "real Chromium must stream binary MWF1 frames continuously: {total_binary_frames}");
+    assert_eq!(cr.tab_of(&id, "app").unwrap().generation, gen0, "generation must never bump across resize/scroll");
+    eprintln!("REAL_CHROMIUM_E2E | binary_frames={total_binary_frames} | scrollY={scroll_y:.0} | finalInnerWidth={inner_w:.0} | generation_bumps=0");
+
+    cr.close(&id, "app", Some("pane-1")).await.unwrap();
+    cr.stop_all().await;
 }

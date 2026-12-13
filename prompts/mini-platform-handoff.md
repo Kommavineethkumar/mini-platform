@@ -20849,8 +20849,228 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2425: Compare each saved onboarding version pin with direct workspace listings
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (58d307709). Not deployed.
 
 **Prompt:** In the existing approved direct-listing check, group confirmed rows by stable package ID and compare each required app’s exact saved pin. Distinguish a confirmed direct match, no direct match, and no pin. Do not infer member eligibility, inherited offers or whether installation would work. Bind the result to the inspected workspace, account lifetime and exact saved app/pin set; ignore a held response after those change. Keep the existing authorized read, add no requests or writes.
 
+**Verification:** Two rendered regressions covered exact saved-pin grouping and obsolete responses. 33 focused tests and Portal typechecking passed. Four unrelated broad API fixtures fail identically on untouched and patched baselines. The check reports only direct approved listing evidence, not eligibility or installation. No real Portal or install was used.
+
 **Acceptance:** Render two same-name packages, an exact pinned match, a pinned 1.0 with only direct 1.1, and an unpinned app. Assert no name conflation or eligibility claim and only one existing GET. Change a pin or workspace during a held read, then assert its obsolete result is not shown.
+
+## Prompt 2426: Keep a new Team Board task open when an older save finishes
+
+**Status:** Verified on main (3d4df0e21). Not deployed.
+
+**Prompt:** Apply post-save UI callbacks only to the exact still-active task sheet that sent the save. A legitimate save already dispatched must not be cancelled or replayed. Preserve normal success for the active sheet and keep its draft if it fails. Do not allow a late reply to close, update, or trigger optional callbacks on a replacement sheet.
+
+**Verification:** A rendered full-Board regression reproduced replacement draft loss after the original task save delayed and a refresh removed the original row. The replacement keeps exact notes and late UI callbacks are ignored, with exactly one original write. Active save control remained green. 32 focused offline tests and Team Board typechecking passed; one live Portal opt-in skipped.
+
+**Acceptance:** Hold task A’s synthetic save reply, apply an ordinary refreshed board that drops A, open same-title task B and type new notes, then release the reply. B remains open with exact unsent text; there is one original write and no stale close or callback.
+
+## Prompt 2427: Preserve a Files draft reverted while an earlier save is pending
+
+**Status:** Verified on main (c5e886951). Not deployed.
+
+**Prompt:** When the open preview’s pending submission differs from the text now in the editor, keep the draft protected by the existing Cancel and navigation discard review even if it equals the original opened bytes. Limit the additional comparison to the exact same preview while that save is pending. Preserve existing revision checks, file writes, destination and subsequent deliberate Save; do not add I/O or cancel the already dispatched save.
+
+**Verification:** Four rendered regressions reproduced bypassed discard warnings while an earlier save is held. Same-preview original text now stays protected until that save settles. 113 offline checks and strict Files typechecking passed; expanded suite retained one identical unrelated list-fade failure. In-memory adapter only, no real file writes or native verification.
+
+**Acceptance:** Open A, submit B while holding the reply, return editor text to A, and press Cancel. The existing Keep editing option should preserve A with only one write so far. Resolve B, verify B is saved while A remains open, and deliberately save A against B’s revision. Include a refused first save and ordinary clean Cancel controls.
+
+## Prompt 2428: Label an offline shared Notes Brief edit as queued rather than saved
+
+**Status:** Verified on main (9a24d7e1e). Not deployed.
+
+**Prompt:** Carry the existing SDK’s pending result through the normal Save action for an existing shared Brief section. Announce Queued for sync when the author only has a local pending copy, and keep Saved for a confirmed online result. Do not change storage, sync, permissions, publishing or rebroadcast, and do not infer acknowledgement from matching text.
+
+**Verification:** The baseline claimed Saved while an ordinary Brief edit was still pending. Two real SDK fixtures confirmed queued wording, no operation offline, and one delivery only after reconnect. Confirmed online wording remained unchanged. 71 offline checks and Notes typechecking passed; four opt-ins skipped, no live Portal.
+
+**Acceptance:** Edit a numbered section while one synthetic member is offline. Verify their exact pending text is retained, the other member still sees the older text, and the UI says Queued for sync, not Saved. Online same-section Save keeps the confirmed wording. No duplicate write.
+
+## Prompt 2429: Keep the receiving Browser pane selected when Recent Pages routes elsewhere
+
+**Status:** Verified on main (aa73453eb). Not deployed.
+
+**Prompt:** When an ordinary Recent Pages open resolves to an exact profile-specific tab owned by another pane and existing routing can reach it, preserve the receiving pane’s current selection. Let the owner activate its own tab. Verify the source is specific enough to avoid changing generic URL, tab-ID, fallback, move, or resume behavior. Keep ownership unchanged.
+
+**Verification:** Two regressions reproduced the original selection change using genuine Recent Pages widget params. The exact requested profile now forwards to the owner once without selecting locally, and the existing stale-target fallback remains. 161 offline checks and Browser typechecking passed; no native or live browser.
+
+**Acceptance:** Use a synthetic selected local tab, a same-address default-profile decoy, and the requested project-profile tab in a second pane. The Recent Pages request routes exactly once without selecting, opening, or taking anything locally. The owning pane receives one exact activation. Existing fallback controls remain green.
+
+## Prompt 2430: Focus the exact Agent output line after a successful search jump
+
+**Status:** Verified on main (d7ec8222d). Not deployed.
+
+**Prompt:** In Full output, transfer focus from the activated search result to the exact highlighted line once its page is ready, only if the result still owns focus when the jump succeeds. The line should not add a Tab stop. Respect newer focus or a newer jump, and preserve reading, scrolling, Retry behavior, Copy and authorization unchanged.
+
+**Verification:** The held-jump baseline lost keyboard focus. The exact highlighted line now receives focus only if the activating result still owns it, with zero extra sequential stops or reads. 72 focused offline checks and Agent typechecking passed; an unrelated parallel-run fixture failed identically on both baselines. No native keyboard or assistive-technology proof.
+
+**Acceptance:** Render a far result with a held page. Activate with focus on the result and verify the exact highlighted line receives focus without an extra tab stop. In a held control move focus to Search or Close, then resolve and verify the newer control retains focus. Keep the same read count.
+
+## Prompt 2431: Retry checking an unconfirmed Portal Goal Review decision without resending
+
+**Status:** Verified on main (9a344f8e1). Not deployed.
+
+**Prompt:** When the original Goal Review decision reply and first read both remain uncertain, keep its exact share, revision, account and workspace open for an explicit read-only Check. Lock new decision sends; coalesce repeated checks and suppress results from obsolete scope. Show only the currently recorded team response, not a success receipt for the original send. Keep private text local in memory and hide remote details on confirmed refusal. No new writes, grants, persistence or workflows.
+
+**Verification:** All 17 renders and scoped Portal typechecking passed; three baseline regressions reproduced destructive or missing recovery. After a lost decision reply and lookup failure, the exact check stays read-only, coalesces duplicate clicks, and hides refused or stale content. The original POST remains the only send. No live Portal.
+
+**Acceptance:** With a synthetic one-time POST whose reply is lost and a first GET that fails, check that the same review stays open and decisions cannot be resent. Repeated Check while held yields one fresh exact GET; recorded response is labeled as such, no response stays unconfirmed, and late data after a scope switch never appears.
+
+## Prompt 2432: Explain unchanged cancellations when moving a weekly shared Schedule series
+
+**Status:** Verified on main (6401b103f). Not deployed.
+
+**Prompt:** In the existing shared weekly event editor, warn before Save if the weekday changes and a saved skipped date actually matched the opening series’ weekday and bounds. Explain that cancellations stay on their original dates and do not automatically move to the new weekday. Do not move cancellations, change a save or recurrence rule, or interfere with the separate whole-series move.
+
+**Verification:** Two synthetic members reproduced the missing warning. The existing shared-weekly editor now distinguishes matching saved cancellations from unrelated dates before a weekday change. Save preserves skips and Until exactly and does not change the separate grid move. 98 offline tests and Schedule typechecking passed, one live opt-in skipped.
+
+**Acceptance:** Seed a shared Saturday series with a matching saved skipped date, open it in a second synthetic member, and change to Sunday. The warning appears before a write, changes no notes or settings, and disappears when back on Saturday. No warning for skips unrelated to the original series. Keep conditional Save behavior unchanged.
+
+## Prompt 2433: Clear a stale Reader copy failure when the same retry starts a download
+
+**Status:** Verified on main (8960480e8). Not deployed.
+
+**Prompt:** When an explicit Save a copy retry for the same current PDF successfully reaches the existing browser handoff, retire only that preceding failure notice. Leave newer or unrelated notices, repeat failures, cancellation, permission and Print fallback unchanged. Do not claim that a file reached disk.
+
+**Verification:** A rendered baseline left a false failure after the browser handoff. Retry now clears only that PDF’s own prior failure. Repeat refusal and an unrelated notice with identical wording remain. Three focused tests and Reader typechecking passed. Across related files 156 passed and one pre-existing unrelated failure remained. No real download.
+
+**Acceptance:** In the rendered Reader fixture, fail one copy, then deliberately retry the same PDF. Assert one handoff with exact filename and bytes, and the preceding failure disappears. Hold another retry while a newer unrelated notice appears; the newer notice remains after success. No real browser download.
+
+## Prompt 2434: Show a teammate’s intentionally empty version in a shared Notes conflict
+
+**Status:** Verified on main (4b4bf4322). Not deployed.
+
+**Prompt:** When a still-existing shared note was cleared by a teammate, the ordinary conflict comparison should label their version empty, not hide it as if no comparison were available. Keep the author’s exact unsent text and existing Keep theirs behavior. Leave deletion distinct and do not add shared reads or writes.
+
+**Verification:** A two-client fixture reproduced the missing comparison for a teammate’s blank version and confirmed choosing it adopts empty text without another write. Deletion still shows its distinct choice. 69 scoped offline tests and Notes typechecking passed; no live Portal.
+
+**Acceptance:** With two synthetic teammates, edit one note locally without saving, then clear it on the other device without deleting. Show an explicitly empty teammate version and the local text; Keep theirs adopts empty text without a new shared operation. Separate deletion and nonempty controls retain existing behavior.
+
+## Prompt 2435: Close one Browser tab per deliberate Ctrl or Cmd plus W press
+
+**Status:** Verified on main (e751fb3e0). Not deployed.
+
+**Prompt:** In Browser’s document keyboard handler, consume the existing Ctrl/Cmd+W chord but do not dispatch another close for an auto-repeat. Keep deliberate press behavior, existing menus, privacy, undo and host/native handlers unchanged.
+
+**Verification:** Ctrl and Cmd baseline regressions each showed repeated keydowns closing more tabs. Browser document now consumes repeats without closing another, and fresh separate presses still work. 105 offline checks and Browser typechecking passed. Native and Shell shortcuts were unchanged and not tested.
+
+**Acceptance:** Render two synthetic private tabs and a regular sentinel. A fresh press closes the selected first tab, a repeated keydown is prevented and leaves the second selected tab alive, and a second deliberate press closes it. Confirm the existing absence of private Undo. Synthetic DOM only.
+
+## Prompt 2436: Show only recorded timing for archived Agent runs
+
+**Status:** Verified on main (7bdd55234). Not deployed.
+
+**Prompt:** In Run Details’ run-level Trace and Receipt, do not derive elapsed time from the current clock for a non-live run without a supported end. If an interrupted run has a recorded observation, call it Last recorded, not Finished. Keep live timing and reliable completed durations, count labels, per-step timing and existing execution or recovery unchanged.
+
+**Verification:** Three baseline cases showed invented elapsed time or mislabeled interruption. Archived run details now mark unsupported duration unavailable and label a supported last observation accurately; live and confirmed-completed controls stay intact. 68 offline checks and Agent typechecking passed without running a model or tool.
+
+**Acceptance:** Render an old archived run with no end, advance the clock, and verify there is still no duration or finished claim. Render an interrupted run with last observation and a confirmed completed run; only the latter displays its recorded finished duration. No tool, model or additional reads.
+
+## Prompt 2437: Retire an unsent Portal counteroffer preview when checking original terms again
+
+**Status:** Verified on main (7a6fe4739). Not deployed.
+
+**Prompt:** When a recipient explicitly rechecks the incoming proposal, retire any unsent counteroffer review immediately. Preserve private draft text in the editor only against the unchanged exact base and require a newly generated preview before Confirm. If terms change, do not silently rebase or allow submission from the old preview. Keep already-submitted response recovery, ordinary status reads, authorization and withdrawal behavior unchanged.
+
+**Verification:** Two regressions reproduced revived previews after rechecking. A verified unchanged digest keeps the draft but needs a fresh preview; changed terms require a new draft, and detached controls cannot submit. 39 offline checks and scoped Portal typechecking passed, with five live opt-ins skipped. Already-submitted recovery remained unchanged.
+
+**Acceptance:** Using a synthetic exact proposal, type a private draft and preview it, then fail and retry the original status read. On the same verified digest with no counter recorded, keep the draft but never restore the old Confirm button. A new preview is required; make no counter submission during checks.
+
+## Prompt 2438: Check a Team Board decision’s current approved version before submitting a draft
+
+**Status:** Verified on main (552be7f4c). Not deployed.
+
+**Prompt:** Add a deliberate Check current decision to the ordinary open decision draft using the existing fresh authorized read for the exact current task and viewer scope. Preserve all draft fields and block submission during uncertainty. If there is a newer confirmed version, present the existing explicit adoption choice; do not automatically rebase, submit, or change access.
+
+**Verification:** Five rendered regressions covered the absent Check and expected recovery paths. The explicit fresh read retains all draft fields and only deliberate adoption can change the base without submitting. Late, mismatched and refused results cannot permit submission. 71 offline checks and Team Board typechecking passed; one live opt-in skipped.
+
+**Acceptance:** With two synthetic teammates, hold the explicit check after A types a draft against version 2 and B approves version 3. Double-click produces one fresh exact read and no write. Confirm that A’s text remains and Submit is blocked until explicit adoption. A refused or late result from a retired scope cannot qualify.
+
+## Prompt 2439: Stop Reader’s ranged copy when the opened workspace PDF has detectably changed
+
+**Status:** Verified on main (7ef641301). Not deployed.
+
+**Prompt:** For a deliberate Save a copy of a workspace PDF read in ranges, use the existing stat route for the exact current authorized path before reading and before handoff. Refuse confirmed size or known modification-time changes, keep the document open and advise reopening it. Do not call missing information a confirmed change or claim that equal metadata proves atomic content. Preserve generation cancellation, other source types, permissions and regular rendering.
+
+**Verification:** Four baseline cases incorrectly handed off a detectably changed or unverified source. Exact read-only metadata checks now stop those ranged copies with distinct notices, without an atomic-snapshot claim. The re-pinned SDK/Reader proof passed 137 related checks, eight memory-only Session checks, and Reader typechecking. No real file or browser download.
+
+**Acceptance:** With a synthetic large PDF, replace its range data with a same-size different-stamp version before or during a held copy. Verify an actionable refusal and zero handoffs. Unchanged stamp/bytes still export and a closed or inaccessible scope cannot continue. Use no real files or download.
+
+## Prompt 2440: Show both headings when comparing a shared Notes Brief draft
+
+**Status:** Verified on main (596793e0c). Not deployed.
+
+**Prompt:** In the existing Brief Compare draft dialog, show the exact local and shared section headings when they differ, with explicit untitled wording for a blank heading. Keep body diff, same-heading and deleted-section behavior, access and recovery choices unchanged. Comparison must perform no additional reads or writes.
+
+**Verification:** Two rendered regressions reproduced the missing exact shared heading and untitled state. Both now appear when headings differ; same-heading and recovery behavior remain unchanged. 74 offline tests and Notes typechecking passed, with four opt-outs. No new writes or live testing.
+
+**Acceptance:** Create a synthetic two-member concurrent draft with different headings. Open comparison, verify both exact labeled headings and the existing body comparison, and assert zero new writes. Same-heading and missing shared section controls retain their existing behavior.
+
+## Prompt 2441: Retry Browser’s interrupted startup check without resetting the session
+
+**Status:** Verified on main (37952a4a5). Not deployed.
+
+**Prompt:** Offer an explicit Try again for a temporary failure of the first existing-Browser-session hint read, before normal startup. Retry only that exact read in the same mounted scope, coalesce duplicate clicks, and continue startup at most once on confirmed state. Unreadable or denied is not evidence of no other session. Do not rerun startup, reset persisted tabs or change existing first-session or private-tab rules.
+
+**Verification:** Two startup regressions reproduced missing Retry. Only typed temporary failures can retry the existing hint read; duplicate clicks coalesce and retired contexts do not boot. Existing other-pane and confirmed first-session policies are unchanged, and unrelated boot failures do not retry. 49 offline checks and Browser typechecking passed; no native runtime.
+
+**Acceptance:** In a rendered fake SDK fixture fail the first hint read, hold one explicit retry, double-click and return a valid other-instance hint. Confirm a single no-reset continuation and no delete or duplicate handler. An obsolete scope must not continue; preserve ordinary first-session policy and unrelated startup errors.
+
+## Prompt 2442: Distinguish unconfirmed and last recorded outcomes in Agent Change Set review
+
+**Status:** Verified on main (ae5fac81d). Not deployed.
+
+**Prompt:** On the existing read-only Change Set outcome card, when known in-progress or interrupted evidence says a newer user-authorized operation has no confirmed result, do not label a missing row Not written yet. Show Outcome not confirmed. If an older row or summary remains, label it Last recorded rather than current. Leave idle and settled labels, execution, approvals, and operation tracking unchanged.
+
+**Verification:** Six rendered regressions showed unsettled states misrepresented as not written or current. Change Set now marks unconfirmed outcomes and separates last recorded results, with no approval or execution changes. All 13 selected display-only tests and Agent typechecking passed; five action-triggering cases were not run.
+
+**Acceptance:** Render synthetic existing claim-only and claim-with-older-result states, verify unconfirmed wording and older-result labels. Idle proposal and settled receipt retain their labels. Assert no action callbacks, tools, writes, or extra reads.
+
+## Prompt 2443: Give Portal Document Review links distinct accessible Reader names
+
+**Status:** Verified on main (6bf2d31f5). Not deployed.
+
+**Prompt:** Keep visible Reader action text familiar while giving the latest-revision action and each historical note a distinct accessible name using displayed revision, page and a meaningful visible note ordinal when needed. Do not expose raw IDs, author names or private text in labels. Keep the existing exact Reader intent, fallback and authorization unchanged.
+
+**Verification:** Historical note actions now include note number, revision and page in their accessible names. The document-level Open in Reader name stays familiar and distinct. Exact note intent and fallback are unchanged. One baseline regression reproduced indistinguishable buttons; 25 offline tests and scoped Portal typechecking passed. No native assistive-technology run.
+
+**Acceptance:** Render two synthetic notes on the same revision and page plus the latest action. Assert distinct accessible names and activate the second note to prove the unchanged intent targets its exact page, revision and comment. Rendering alone causes no Reader open, fallback or new reads.
+
+## Prompt 2444: Preserve unsent Team Board conflict choices after a temporary refresh failure
+
+**Status:** Verified on main (b0a90d499). Not deployed.
+
+**Prompt:** Keep unsent choice keys in memory after a transient proposal refresh, bound to the exact current task/actor/workspace visit, ordered proposal pair, reviewed merge revision and complete comparison. Do not display an active preview or permit Apply during uncertainty. Restore choices only after the reviewer explicitly compares again and the confirmed comparison matches exactly. Drop choices after scope, permissions, selection, or evidence changes. No extra reads or automatic Apply.
+
+**Verification:** A baseline rendered test reproduced loss of an unsent choice across refresh. Choices return only after the exact same deliberate comparison, and changed evidence, permissions, actor, or scope cannot restore them. 72 offline checks and Team Board typechecking passed; one live opt-in skipped. No extra read, write or automatic Apply.
+
+**Acceptance:** Choose a conflict side with two synthetic authors. Fail refresh, retry and deliberately compare the exact same inputs. Choices return with zero Apply calls. Changed revision, changed conflict text, different same-title proposal, scope transition or refusal cannot restore them.
+
+## Prompt 2445: Stop a Library Update all batch when its workspace visit ends
+
+**Status:** Verified on main (32620817c). Not deployed.
+
+**Prompt:** Bind a deliberate Library Update all batch to the exact authorized workspace visit that started it. Leave an already-dispatched update alone. After any scope transition, including away and back, stop before starting another item. Suppress only stale batch summary/refresh; keep current UI, exact package pins, policy and the normal deliberate new batch.
+
+**Verification:** Four rendered regressions reproduced old work or stale controls dispatching after a workspace change. A batch now stops before its next request, including away-and-back visits, without cancelling an already-started update. Shell typechecking and all four focused cases passed; expanded run had 109 passes and the same unrelated catalogue fixture failure as baseline. No real install.
+
+**Acceptance:** Hold the first synthetic app update in workspace A, switch scope (including A to B to A), and resolve it. No next old request or summary is allowed. An explicit fresh batch in the current visit still runs with exact offers. No real install.
+
+## Prompt 2446: Keep Canvas Comments totals honest while a thread awaits confirmation
+
+**Status:** Verified on main (0eeca7fe4). Not deployed.
+
+**Prompt:** Have the existing Comments summary use the same pending revision and in-flight status as the exact thread row. Do not count a pending Resolve or Reopen as confirmed open or resolved and do not say all threads are resolved while any are awaiting confirmation. Preserve settled counts, write, retry, queue, and authorization behavior.
+
+**Verification:** A held Reopen reproduced the incorrect all-resolved summary. Totals now follow the same pending state as the thread to distinguish confirmation and the original settled count returned after refusal. 62 offline checks and Canvas typechecking passed. One request only; no live Portal.
+
+**Acceptance:** In the synthetic renderer, hold the normal Reopen of the sole resolved thread. The row and summary both show awaiting confirmation and there is one original request. A refusal restores the confirmed resolved total; success shows the confirmed open total. No extra requests or native run.
+
+## Prompt 2447: Keep an inline Browser bookmark rename draft when saving cannot be confirmed
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Keep the exact name in the current inline bookmark or folder editor while its existing conditional save is pending, and leave it editable if the result is unconfirmed. Do not auto-resend on blur or a repeated key; do not overwrite a newer stored name or affect a replacement editor. Preserve existing Cancel, IME, conditional save and Undo rules. Do not claim an unconfirmed write failed.
+
+**Acceptance:** Hold and refuse a synthetic inline rename, then confirm one original attempt, exact unsent text retained, no confirmed rename or Undo, and repeated key/blur causes no resend. Explicit Cancel or deliberate retry through the existing confirmed-current path works. Include a different editor and competing stored name control.

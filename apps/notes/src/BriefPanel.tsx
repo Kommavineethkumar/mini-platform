@@ -193,7 +193,7 @@ export function BriefPanel({ open, kv, share, publishShare, onShareDone, onClose
         announce("Draft kept on this device. Nothing was restored to the brief.");
       } else {
         const r = await session.save(edit.id, edit, edit.base);
-        if (r.ok) announce(r.merged ? "Saved. A teammate's edit to other lines was merged in." : "Saved.");
+        if (r.ok) announce(r.pending ? "Queued for sync." : r.merged ? "Saved. A teammate's edit to other lines was merged in." : "Saved.");
         else if (r.draft.reason === "denied") announce("Not saved: you can no longer edit this brief. Your text is kept as a draft on this device.");
         else if (!r.draft.theirs) announce("The section is gone. Your text is kept as a draft on this device.");
         else announce("Not saved: someone changed the same lines. Your text is kept as a draft; compare it below.");
@@ -444,6 +444,12 @@ export function BriefPanel({ open, kv, share, publishShare, onShareDone, onClose
             {!readOnly ? <Button kind="primary" onClick={() => void recover(draft, "mine")} disabled={busy}>{draft.theirs ? "Keep mine" : "Restore as shared section"}</Button> : null}
           </>}>
           {readOnly ? <p class="brief-note">You cannot write to this brief now, so your draft can only be read or discarded. Copy what you need first.</p> : null}
+          {draft.theirs && draft.heading !== draft.theirs.heading && (
+            <dl aria-label="Heading differences">
+              <dt>Your heading</dt><dd>{draft.heading || "Untitled section"}</dd>
+              <dt>Shared heading</dt><dd>{draft.theirs.heading || "Untitled section"}</dd>
+            </dl>
+          )}
           <ol class="brief-diff" aria-label="Differences">
             {diffLines(draft.body, draft.theirs?.body ?? "").map((l, i) => (
               <li key={i} class={`d-${l.kind}`}><span class="d-tag">{l.kind === "mine" ? "Yours: " : l.kind === "theirs" ? "Shared: " : ""}</span>{l.text}</li>

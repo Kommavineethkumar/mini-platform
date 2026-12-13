@@ -13,10 +13,12 @@ export interface SaveCopyInput {
   ranged: boolean;
   /** The open document: when it changes (another document, or the PDF closed) a copy being prepared is cancelled. */
   generation: number;
+  /** Still in the scope that prepared these bytes, just before browser handoff. */
+  canDownload?: () => boolean;
   /** A download started under `name`. */
   onStarted: (name: string) => void;
   /** The read failed, or the browser refused the download. */
-  onFailed: () => void;
+  onFailed: (error?: unknown) => void;
   /** Hands the bytes to the browser; false when it refused. Tests swap it. */
   save?: (bytes: Uint8Array, name: string) => boolean;
 }
@@ -74,6 +76,7 @@ export function useSaveCopy(input: SaveCopyInput): SaveCopy {
         if (!live()) return;
         running.current = null;
         setPreparing(null);
+        if (input.canDownload?.() === false) return;
         const { save = saveCopy, onStarted, onFailed } = latest.current;
         const file = copyName(name);
         if (save(bytes, file)) onStarted(file); else onFailed();
@@ -82,7 +85,7 @@ export function useSaveCopy(input: SaveCopyInput): SaveCopy {
         if (!live()) return;
         running.current = null;
         setPreparing(null);
-        if (!isAbort(e)) latest.current.onFailed();
+        if (!isAbort(e)) latest.current.onFailed(e);
       },
     );
   };

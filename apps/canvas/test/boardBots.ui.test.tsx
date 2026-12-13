@@ -39,8 +39,7 @@ function fakeRoom(entries: { id: string; value: Note; seq: number }[]) {
 let host: HTMLElement | null = null;
 afterEach(() => { if (host) { render(null, host); host.remove(); host = null; } });
 
-function mount(tagBots?: BoardBotsView, extra: { id: string; value: Reply; seq: number }[] = [], suppliedRoom?: FeedbackRoom) {
-  const head: Thread = newThread(FRAME, ME, "First pass", 1);
+function mount(tagBots?: BoardBotsView, extra: { id: string; value: Reply; seq: number }[] = [], suppliedRoom?: FeedbackRoom, head: Thread = newThread(FRAME, ME, "First pass", 1)) {
   const entries: { id: string; value: Note; seq: number }[] = [{ id: T, value: head, seq: 1 }, ...extra];
   const views: ThreadView[] = [{ id: T, value: head, replies: extra.map((e) => ({ id: e.id as ReplyId, value: e.value })), orphan: false }];
   const el = document.createElement("div");
@@ -267,6 +266,29 @@ describe("Tag a bot on the board, in Comments", () => {
     } finally { await act(async () => { finish(); await waiting; }); }
     expect(resolve.disabled).toBe(false);
     expect(el.textContent).not.toContain("Waiting for Canvas to confirm this thread.");
+  });
+
+  it("does not count the last thread as resolved while its Reopen waits", async () => {
+    const head = { ...newThread(FRAME, ME, "First pass", 1), ...resolution(ME, 2) };
+    const room = fakeRoom([{ id: T, value: head, seq: 1 }]);
+    let finish!: () => void;
+    const waiting = new Promise<void>(resolve => { finish = resolve; });
+    vi.mocked(room.update).mockImplementationOnce(async () => {
+      await waiting;
+      throw new Error("Fixture declined the reopen");
+    });
+    const el = mount(undefined, [], room, head);
+    const reopen = need([...el.querySelectorAll("button")].find(button => button.textContent === "Reopen"), "reopen thread");
+    const summary = () => el.querySelector(".chat-log > p[role=status]")?.textContent;
+    expect(summary()).toContain("Every thread is resolved");
+    try {
+      await act(() => { reopen.click(); reopen.click(); });
+      expect(room.update).toHaveBeenCalledTimes(1);
+      expect(reopen.disabled).toBe(true);
+      expect(summary()).toBe("0 open, 0 resolved, 1 awaiting confirmation");
+    } finally { await act(async () => { finish(); await waiting; }); }
+    expect(summary()).toContain("Every thread is resolved");
+    expect(reopen.disabled).toBe(false);
   });
 
   it("does not resolve a Canvas thread from a closed Comments panel", async () => {

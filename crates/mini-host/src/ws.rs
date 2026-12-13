@@ -209,6 +209,54 @@ fn frame_ack_ctl(t: &str) -> Option<(&str, u64, Option<u64>)> {
     (msg.kind == "frame.ack").then_some((msg.id, msg.seq, msg.generation))
 }
 
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FrameInputMsg {
+    #[serde(rename = "type")]
+    kind: String,
+    id: String,
+    events: Vec<serde_json::Value>,
+    #[serde(default)]
+    scroll: Option<String>,
+    #[serde(default)]
+    view_instance: Option<String>,
+}
+
+fn frame_input_ctl(t: &str) -> Option<FrameInputMsg> {
+    if !t.contains("\"frame.input\"") {
+        return None;
+    }
+    let msg: FrameInputMsg = serde_json::from_str(t).ok()?;
+    (msg.kind == "frame.input").then_some(msg)
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FrameBoundsMsg<'a> {
+    #[serde(rename = "type")]
+    kind: &'a str,
+    id: &'a str,
+    w: f64,
+    h: f64,
+    #[serde(default)]
+    scale: Option<f64>,
+    #[serde(default)]
+    view_instance: Option<&'a str>,
+}
+
+fn frame_bounds_ctl(t: &str) -> Option<(&str, (u32, u32), Option<f64>, Option<&str>)> {
+    if !t.contains("\"frame.bounds\"") {
+        return None;
+    }
+    let msg: FrameBoundsMsg<'_> = serde_json::from_str(t).ok()?;
+    if msg.kind != "frame.bounds" || !msg.w.is_finite() || !msg.h.is_finite() {
+        return None;
+    }
+    let size = (msg.w.round().clamp(1.0, 8192.0) as u32, msg.h.round().clamp(1.0, 8192.0) as u32);
+    let scale = msg.scale.filter(|s| s.is_finite() && *s > 0.0 && *s <= 8.0);
+    Some((msg.id, size, scale, msg.view_instance))
+}
+
 async fn events_loop(s: S, caller: Caller, delivery: Option<crate::delivery::Delivery>, binary: bool, mut socket: WebSocket) {
     let _open = crate::metrics::ws_guard(crate::metrics::WsKind::Events);
     // Held while this stream is open, dropped with it however it ends.
@@ -240,15 +288,95 @@ async fn events_loop(s: S, caller: Caller, delivery: Option<crate::delivery::Del
             'events: loop {
                 if !live.is_live() { break; }
                 tokio::select! {
-                    _ = ping.tick() => {
-                        if !ws_send(&mut socket, Message::Ping(axum::body::Bytes::new())).await {
-                            break;
+                    biased;
+                    msg = socket.recv() => match msg {
+                        Some(Ok(Message::Close(_))) | None | Some(Err(_)) => break,
+                        Some(Ok(Message::Ping(p))) => { if !ws_send(&mut socket, Message::Pong(p)).await { break; } }
+                        Some(Ok(Message::Text(t))) => {
+                            if let (Some(app), Some((id, seq, generation))) = (frame_app, frame_ack_ctl(&t)) {
+                                if let Some(cr) = s.frame_source.get().and_then(std::sync::Weak::upgrade) {
+                                    let _ = cr.frame_ack(id, app, seq, generation);
+                                }
+                                continue;
+                            }
+                            if let (Some(app), Some(msg)) = (frame_app, frame_input_ctl(&t)) {
+                                if let Some(cr) = s.frame_source.get().and_then(std::sync::Weak::upgrade) {
+                                    let scroll = match msg.scroll.as_deref() {
+                                        Some("start") => Some(crate::engines::chromium::ScrollPhase::Start),
+                                        Some("end") => Some(crate::engines::chromium::ScrollPhase::End),
+                                        _ => None,
+                                    };
+                                    let _ = cr.input_fast(&msg.id, app, msg.view_instance.as_deref(), &msg.events, scroll);
+                                }
+                                continue;
+                            }
+                            if let (Some(app), Some((id, size, scale, vi))) = (frame_app, frame_bounds_ctl(&t)) {
+                                if let Some(cr) = s.frame_source.get().and_then(std::sync::Weak::upgrade) {
+                                    let _ = cr.set_bounds_fast(id, app, vi, size, scale);
+                                }
+                                continue;
+                            }
+                            if let Some(asked) = events_sub(&t) {
+                                let had_frames = wants(&topics, FRAME_EVENT);
+                                topics = asked;
+                                let wants_frames = wants(&topics, FRAME_EVENT);
+                                // Drop frame channel subscription completely while this socket does not want frames,
+                                // eliminating 60fps wakeups and Lagged errors on Canvas, Teamboard, Agent, Portal, etc.
+                                if !wants_frames {
+                                    frames = None;
+                                } else if frames.is_none() {
+                                    frames = frame_app.map(|_| s.frames.subscribe());
+                                }
+                                // No binary encoding for a socket that stopped wanting frames; again once it wants them.
+                                if binary && wants_frames != binary_guard.is_some() {
+                                    binary_guard = wants_frames.then(|| s.binary_frames());
+                                }
+                                // Frames skipped while it did not want them may include a page's newest, which its viewer
+                                // must draw: as after a lag, the newest of each of the app's pages goes now.
+                                if !had_frames && wants_frames {
+                                    if let (Some(app), Some(rx)) = (frame_app, frames.as_mut()) {
+                                        for frame in s.frames_after_lag(app, rx) {
+                                            if !ws_send(&mut socket, frame_message(&frame, binary)).await {
+                                                break 'events;
+                                            }
+                                        }
+                                    }
+                                }
+                                continue;
+                            }
+                            if !caller.is_user() {
+                                continue;
+                            }
+                            let Some(active) = remote_events_ctl(&t) else { continue };
+                            if explicit_remote_interest == Some(active) {
+                                continue;
+                            }
+                            explicit_remote_interest = Some(active);
+                            if !active {
+                                remote_reader = None;
+                                continue;
+                            }
+                            remote_reader.get_or_insert_with(|| s.remote.state_reader());
+                            // Refresh once after a pause or reconnect, including changes sent only to other readers.
+                            let hint = crate::remote::remote_state_event("resumed");
+                            if !ws_send(&mut socket, Message::Text(serde_json::to_string(&hint).unwrap_or_default().into())).await {
+                                break;
+                            }
                         }
-                    }
+                        Some(Ok(_)) => {}
+                    },
                     frame = next_frame(&mut frames) => match frame {
-                        Ok(frame) => {
+                        Ok(mut frame) => {
                             if frame_app != Some(frame.app_id.as_str()) || !wants(&topics, FRAME_EVENT) {
                                 continue;
+                            }
+                            // If a newer frame for this app is already queued, send the newest directly to keep latency sub-ms.
+                            if let Some(rx_f) = frames.as_mut() {
+                                while let Ok(newer) = rx_f.try_recv() {
+                                    if frame_app == Some(newer.app_id.as_str()) {
+                                        frame = newer;
+                                    }
+                                }
                             }
                             // A token revoked or expired while this socket waited gets no picture.
                             if !live.is_live() || !ws_send(&mut socket, frame_message(&frame, binary)).await {
@@ -327,65 +455,11 @@ async fn events_loop(s: S, caller: Caller, delivery: Option<crate::delivery::Del
                         }
                         Err(RecvError::Closed) => break,
                     },
-                    msg = socket.recv() => match msg {
-                        Some(Ok(Message::Close(_))) | None | Some(Err(_)) => break,
-                        Some(Ok(Message::Ping(p))) => { if !ws_send(&mut socket, Message::Pong(p)).await { break; } }
-                        Some(Ok(Message::Text(t))) => {
-                            if let (Some(app), Some((id, seq, generation))) = (frame_app, frame_ack_ctl(&t)) {
-                                if let Some(cr) = s.frame_source.get().and_then(std::sync::Weak::upgrade) {
-                                    let _ = cr.frame_ack(id, app, seq, generation);
-                                }
-                                continue;
-                            }
-                            if let Some(asked) = events_sub(&t) {
-                                let had_frames = wants(&topics, FRAME_EVENT);
-                                topics = asked;
-                                let wants_frames = wants(&topics, FRAME_EVENT);
-                                // Drop frame channel subscription completely while this socket does not want frames,
-                                // eliminating 60fps wakeups and Lagged errors on Canvas, Teamboard, Agent, Portal, etc.
-                                if !wants_frames {
-                                    frames = None;
-                                } else if frames.is_none() {
-                                    frames = frame_app.map(|_| s.frames.subscribe());
-                                }
-                                // No binary encoding for a socket that stopped wanting frames; again once it wants them.
-                                if binary && wants_frames != binary_guard.is_some() {
-                                    binary_guard = wants_frames.then(|| s.binary_frames());
-                                }
-                                // Frames skipped while it did not want them may include a page's newest, which its viewer
-                                // must draw: as after a lag, the newest of each of the app's pages goes now.
-                                if !had_frames && wants_frames {
-                                    if let (Some(app), Some(rx)) = (frame_app, frames.as_mut()) {
-                                        for frame in s.frames_after_lag(app, rx) {
-                                            if !ws_send(&mut socket, frame_message(&frame, binary)).await {
-                                                break 'events;
-                                            }
-                                        }
-                                    }
-                                }
-                                continue;
-                            }
-                            if !caller.is_user() {
-                                continue;
-                            }
-                            let Some(active) = remote_events_ctl(&t) else { continue };
-                            if explicit_remote_interest == Some(active) {
-                                continue;
-                            }
-                            explicit_remote_interest = Some(active);
-                            if !active {
-                                remote_reader = None;
-                                continue;
-                            }
-                            remote_reader.get_or_insert_with(|| s.remote.state_reader());
-                            // Refresh once after a pause or reconnect, including changes sent only to other readers.
-                            let hint = crate::remote::remote_state_event("resumed");
-                            if !ws_send(&mut socket, Message::Text(serde_json::to_string(&hint).unwrap_or_default().into())).await {
-                                break;
-                            }
+                    _ = ping.tick() => {
+                        if !ws_send(&mut socket, Message::Ping(axum::body::Bytes::new())).await {
+                            break;
                         }
-                        Some(Ok(_)) => {}
-                    },
+                    }
                 }
             }
         } => {},

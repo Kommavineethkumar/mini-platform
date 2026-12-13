@@ -87,6 +87,61 @@ async function started(c: Controller, r: Run): Promise<string> {
   return root.querySelector(".run-started")?.textContent ?? "";
 }
 
+describe("Run Details run-level timing", () => {
+  const at = 1_700_000_000_000;
+  const traceHeader = () => [...root.querySelectorAll(".run-main .cap")]
+    .find((node) => node.textContent === "Trace")?.parentElement?.textContent;
+  const receipt = () => Object.fromEntries([...root.querySelectorAll(".run-receipt dt")]
+    .map((node) => [node.textContent, node.nextElementSibling?.textContent]));
+  const receiptSummary = () => root.querySelector(".run-receipt")?.previousElementSibling?.textContent;
+  const readStep = { id: "read", kind: "tool", title: "Read the brief", action: "notes.get.v1", risk: "read",
+    status: "ok", startedAt: at + 1_000, endedAt: at + 2_000 } as const;
+
+  it.each(["done", "interrupted"] as const)("does not make the saved %s run's duration grow after reopening", async (status) => {
+    const { c, id } = await setup();
+    const now = vi.spyOn(Date, "now").mockReturnValue(at + 30 * 60_000);
+    const stored = run("old-run", id, { status, startedAt: at, endedAt: undefined, steps: [readStep] });
+    const reads = vi.spyOn(c.store, "getRun");
+    await started(c, stored);
+
+    expect(traceHeader()).toContain("Duration unavailable · 1 tokens in · 1 out");
+    expect(receiptSummary()).toContain("1 action. Duration unavailable.");
+    expect(receipt().Started).not.toContain("finished");
+    expect(receipt().Steps).toBe("1");
+    const before = { trace: traceHeader(), summary: receiptSummary(), reads: reads.mock.calls.length };
+    now.mockReturnValue(at + 60 * 60_000);
+    await act(() => render(<RunView c={c} runId={stored.id} />, root));
+    expect({ trace: traceHeader(), summary: receiptSummary(), reads: reads.mock.calls.length }).toEqual(before);
+  });
+
+  it("labels an interrupted run's supported observation as last recorded, not finished", async () => {
+    const { c, id } = await setup();
+    const end = at + 12_000;
+    await started(c, run("interrupted-timing", id, {
+      status: "interrupted", startedAt: at, endedAt: end, steps: [readStep],
+    }));
+
+    expect(receipt()["Last recorded"]).toBe(new Date(end).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }));
+    expect(receipt().Started).not.toContain("finished");
+    expect(traceHeader()).toContain("Duration unavailable");
+    expect(receiptSummary()).toContain("1 action. Duration unavailable.");
+  });
+
+  it.each(["running", "done"] as const)("keeps the %s timing when current or completed elapsed time is supported", async (status) => {
+    const { c, id } = await setup();
+    vi.spyOn(Date, "now").mockReturnValue(at + 4_000);
+    await started(c, run("timed-run", id, {
+      status, startedAt: at, endedAt: status === "done" ? at + 4_000 : undefined, steps: [readStep],
+    }));
+    expect(traceHeader()).toContain("4s · 1 tokens in · 1 out");
+    if (status === "done") {
+      expect(receipt().Started).toContain("finished");
+      expect(receipt()["Last recorded"]).toBeUndefined();
+      expect(receiptSummary()).toContain("1 action in 4s.");
+    } else expect(root.querySelector(".run-receipt")).toBeNull();
+  });
+});
+
 describe("the run page says who started the run", () => {
   it("is the person for a run they asked for in this app", async () => {
     const { c, id } = await setup();

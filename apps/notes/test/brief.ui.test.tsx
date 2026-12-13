@@ -143,6 +143,31 @@ describe("brief screen", () => {
     expect(portal.log).toHaveLength(before + 1);
   });
 
+  it.each([false, true])("announces the exact existing Brief edit outcome (offline: %s)", async offline => {
+    const { portal, ada, ben } = await team();
+    const a = await mount(ada), b = await mount(ben);
+    const before = portal.log.length;
+    if (offline) {
+      ada.offline();
+      await vi.waitFor(() => expect(a.host.textContent).toContain("Offline: edits wait"));
+    }
+    await act(() => { button(a.host, "Edit Goal").click(); });
+    await type(must(a.host.querySelector<HTMLTextAreaElement>(".brief-editor textarea")), "A revised pilot plan.");
+    await act(() => { button(a.host, "Save").click(); });
+    await vi.waitFor(() => expect(a.host.querySelector(".brief-editor")).toBeNull());
+    expect(orderedSections(a.room())[0]?.body).toBe("A revised pilot plan.");
+    const said = () => [...a.host.querySelectorAll('[role="status"]')].map(el => el.textContent?.trim());
+    if (offline) {
+      expect(said()).toContain("Queued for sync.");
+      expect(said()).not.toContain("Saved.");
+      expect(portal.log).toHaveLength(before);
+      expect(orderedSections(b.room())[0]?.body).toBe("Ship the beta.");
+      await ada.online();
+    } else expect(said()).toContain("Saved.");
+    await vi.waitFor(() => expect(orderedSections(b.room())[0]?.body).toBe("A revised pilot plan."));
+    expect(portal.log).toHaveLength(before + 1);
+  });
+
   it("keeps composing brief text private even when the old Save or Cancel is clicked", async () => {
     const { ada, ben, portal } = await team();
     const a = await mount(ada), b = await mount(ben);
@@ -505,6 +530,38 @@ describe("brief screen", () => {
     const goal = need(a.host.querySelector<HTMLElement>("[data-section]"), "a.host.querySelector<HTMLElement>('[data-section]'");
     expect(goal.getAttribute("aria-label")).toBe("Goal, Ben editing");
     expect(need(a.host.querySelector(".brief-editing"), "a.host.querySelector('.brief-editing')").textContent).toBe("Ben is editing");
+  });
+
+  it.each([
+    { current: "Current shared heading", mine: "My reviewed heading" },
+    { current: "", mine: "My reviewed heading" },
+    { current: "Goal", mine: "Goal" },
+  ])("shows only the exact changed headings in a Brief conflict: %j", async ({ current, mine }) => {
+    const { portal, ada, ben } = await team();
+    const a = await mount(ada), b = await mount(ben);
+    const edit = async (host: HTMLElement, heading: string, body: string) => {
+      await act(() => { button(host, "Edit Goal").click(); });
+      await type(must(host.querySelector<HTMLInputElement>(".brief-editor input")), heading);
+      await type(must(host.querySelector<HTMLTextAreaElement>(".brief-editor textarea")), body);
+    };
+    await edit(a.host, current, "Shared section version.");
+    await edit(b.host, mine, "My private section version.");
+    await act(() => { button(a.host, "Save").click(); });
+    await settle();
+    await act(() => { button(b.host, "Save").click(); });
+    await settle();
+    const writes = portal.log.length;
+    await act(() => { button(b.host, "Compare…").click(); });
+    const compare = must(b.host.querySelector('[aria-label="Compare draft"]'));
+    const headings = compare.querySelector('[aria-label="Heading differences"]');
+    if (current === mine) expect(headings).toBeNull();
+    else {
+      expect([...must(headings).querySelectorAll("dt, dd")].map(row => row.textContent))
+        .toEqual(["Your heading", mine, "Shared heading", current || "Untitled section"]);
+    }
+    expect(compare.textContent).toContain("Yours: My private section version.");
+    expect(compare.textContent).toContain("Shared: Shared section version.");
+    expect(portal.log).toHaveLength(writes);
   });
 
   it("keeps a same-lines clash as a draft and recovers it with Keep both", async () => {

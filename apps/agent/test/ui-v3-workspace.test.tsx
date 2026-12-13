@@ -1090,6 +1090,44 @@ it("keeps the latest match selected when an older jump finishes late", async () 
   } finally { release(output); }
 });
 
+it.each(["keep", "move"] as const)("keeps the intended DOM focus after an Agent output jump (%s)", async (focus) => {
+  const { OutputViewer } = await import("../src/ui/run/OutputViewer");
+  const line = "Reviewed line: the sample passed.";
+  const output = "x\n".repeat(10_000) + line + "\n";
+  const ref = "out:fixture:focus-jump";
+  let release!: (value: string) => void;
+  const pending = new Promise<string>(resolve => { release = resolve; });
+  const read = vi.fn(async (_key: string) => output).mockResolvedValueOnce(output).mockResolvedValueOnce(output).mockReturnValueOnce(pending);
+  const store = { get: <T,>(key: string) => read(key) as Promise<T>, set: vi.fn(async () => {}) };
+  await act(() => render(<OutputViewer store={store} outputRef={ref} title="Jump focus" onClose={() => {}} />, root));
+  const sheet = () => must(byLabel("Full output of Jump focus"), "the output sheet");
+  const search = () => must(byLabel<HTMLInputElement>("Search the full output", sheet()), "the output search field");
+  try {
+    await vi.waitFor(() => expect(sheet().querySelector(".out-text")?.textContent).toBe(output.slice(0, 20_000)));
+    await type(search(), line);
+    await vi.waitFor(() => expect(sheet().querySelector(".out-match")?.textContent).toContain(line));
+    const result = must(sheet().querySelector<HTMLButtonElement>(".out-match"), "the output match");
+    result.focus();
+    await click(result);
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(3));
+    expect(document.activeElement).toBe(result);
+    if (focus === "move") search().focus();
+
+    await act(() => { release(output); });
+    await vi.waitFor(() => expect(sheet().querySelector(".out-focus")?.textContent).toBe(line));
+    expect(result.isConnected).toBe(false);
+    const selected = must(sheet().querySelector<HTMLElement>(".out-focus"), "the highlighted line");
+    if (focus === "keep") {
+      expect(document.activeElement).toBe(selected);
+      expect(selected.tabIndex).toBe(-1);
+    } else {
+      expect(document.activeElement).toBe(search());
+    }
+    expect(read.mock.calls).toEqual([[ref], [ref], [ref]]);
+    expect(store.set).not.toHaveBeenCalled();
+  } finally { release(output); }
+});
+
 it("keeps saved-output matches and offers an exact retry when a jump cannot load its page", async () => {
   const { OutputViewer } = await import("../src/ui/run/OutputViewer");
   const output = `${"x\n".repeat(10_000)}target on the next page\n`;

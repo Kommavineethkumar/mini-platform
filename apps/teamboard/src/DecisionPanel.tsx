@@ -40,6 +40,22 @@ function VersionBody({ v }: { v: DecisionVersion }) {
   );
 }
 
+function exactCheckedDecision(record: DecisionRecord | null, scope: DecisionImpactScope): record is DecisionRecord {
+  if (record?.decision?.taskId !== scope.task || record.decision.workspaceId !== scope.workspace ||
+      record.decision.projectId !== scope.project || typeof record.canSuggest !== "boolean" ||
+      !Array.isArray(record.versions) || !Array.isArray(record.reviewedWork)) return false;
+  const isVersion = (v: DecisionVersion) => !!v && v.taskId === scope.task && Number.isSafeInteger(v.version) && v.version > 0 &&
+    typeof v.owner?.name === "string" && typeof v.createdBy?.name === "string" && typeof v.outcome === "string" &&
+    Array.isArray(v.evidence) && v.evidence.every(e => !!e);
+  if (!record.versions.every(isVersion) || !record.reviewedWork.every(w => !!w)) return false;
+  const current = record.current;
+  const active = record.versions.filter(v => v.current);
+  return current === null ? active.length === 0 :
+    isVersion(current) && current.status === "approved" && current.current === true && current.superseded === false &&
+      active.length === 1 && active[0]?.version === current.version && active[0].status === "approved" &&
+      record.versions.filter(v => v.version === current.version).length === 1;
+}
+
 /** The record of a task labelled "Decision". */
 type RecordProps = { task: Task; api: BoardApi; meId: string; people: Person[]; tasks: Task[];
   draftDirty?: { current: boolean }; maySubmitDraft?: () => boolean;
@@ -54,7 +70,7 @@ function DecisionRecordView({ task, api, meId, people, tasks, draftDirty, maySub
   const confirmedVersion = useRef<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  type Read = { status: "loading" | "ready" } | { status: "failed"; message: string };
+  type Read = { status: "loading" | "ready" } | { status: "failed"; message: string; draftCheck?: true };
   const [read, paintRead] = useState<Read>({ status: "loading" });
   const currentRead = useRef<Read>(read);
   const readFlight = useRef(false);
@@ -73,8 +89,12 @@ function DecisionRecordView({ task, api, meId, people, tasks, draftDirty, maySub
   const recordForImpact = useRef<ConfirmedRecord>();
   const impactRequest = useRef<ImpactRequest>();
   const scopeVisit = useRef(0);
+  type DraftVisit = { scope: DecisionImpactScope; visit: number };
+  const draftVisit = useRef<DraftVisit>();
   const [impact, setImpact] = useState<Impact>({ state: "closed" });
   const scopeNow = () => decisionImpactScope(mini.context, task, meId);
+  const currentDraftVisit = (from: DraftVisit) => draftVisit.current === from && latest.current !== null &&
+    scopeVisit.current === from.visit && scopeNow()?.key === from.scope.key;
   const closeImpact = () => { impactRequest.current = undefined; setImpact({ state: "closed" }); };
   useLayoutEffect(() => {
     let key = scopeNow()?.key;
@@ -90,7 +110,7 @@ function DecisionRecordView({ task, api, meId, people, tasks, draftDirty, maySub
   }, [api]);
 
   const setDraft = (next: DecisionVersionIn | null) => {
-    if (!next) { composing.current.clear(); baseline.current = null; }
+    if (!next) { composing.current.clear(); baseline.current = null; draftVisit.current = undefined; }
     if (draftDirty) draftDirty.current = !!next && (composing.current.size > 0 || JSON.stringify(next) !== JSON.stringify(baseline.current));
     latest.current = next;
     renderDraft(next);
@@ -108,23 +128,34 @@ function DecisionRecordView({ task, api, meId, people, tasks, draftDirty, maySub
     if (composing.current.delete(field)) editDraft(d => ({ ...d, [field]: text }));
   };
 
-  const load = async () => {
+  const load = async (checkDraft = false) => {
     if (!live.current || readFlight.current) return;
+    const origin = checkDraft ? draftVisit.current : undefined;
+    if (checkDraft && (!origin || !currentDraftVisit(origin) || acting.current)) return;
     readFlight.current = true;
     const scope = scopeNow(), visit = scopeVisit.current;
+    const active = () => live.current && (!origin || currentDraftVisit(origin));
     recordForImpact.current = undefined;
     closeImpact();
-    setRead({ status: "loading" });
+    const waiting: Read = { status: "loading" };
+    setRead(waiting);
     try {
-      const value = await api.decision(task.id);
-      if (live.current) {
-        if (scope && visit === scopeVisit.current && scopeNow()?.key === scope.key) recordForImpact.current = { scope, value };
-        confirmedVersion.current = value.current?.version ?? null;
-        setRec(value); setRead({ status: "ready" });
-      }
+      const value = origin
+        ? await mini.request<DecisionRecord>("GET", `/api/v1/portal/${encodeURIComponent(origin.scope.account)}/tasks/${encodeURIComponent(origin.scope.task)}/decision`, undefined, { cache: "no-store" })
+        : await api.decision(task.id);
+      if (!active()) return;
+      if (origin && !exactCheckedDecision(value, origin.scope)) throw new Error("Mini could not confirm the current version for this decision.");
+      if (scope && visit === scopeVisit.current && scopeNow()?.key === scope.key) recordForImpact.current = { scope, value };
+      confirmedVersion.current = value.current?.version ?? null;
+      setRec(value); setRead({ status: "ready" });
     } catch (e) {
-      if (live.current) setRead({ status: "failed", message: explain(e) });
-    } finally { readFlight.current = false; }
+      if (active()) setRead({ status: "failed", message: explain(e), ...(origin ? { draftCheck:true } : {}) });
+    } finally {
+      readFlight.current = false;
+      if (origin && live.current && currentRead.current === waiting) {
+        setRead({ status: "failed", message: "The draft or its decision view changed while checking. Nothing was sent.", draftCheck:true });
+      }
+    }
   };
   useEffect(() => { void load(); }, []);
 
@@ -170,7 +201,9 @@ function DecisionRecordView({ task, api, meId, people, tasks, draftDirty, maySub
 
   const readStatus = read.status === "failed" ? <>
     <ErrorNote error={read.message} />
-    <Button size="sm" disabled={busy} onClick={() => { if (!acting.current && currentRead.current.status === "failed") void load(); }}>Retry decision record</Button>
+    {(!read.draftCheck || !draft) && <Button size="sm" disabled={busy} onClick={() => {
+      if (!acting.current && currentRead.current.status === "failed" && (!currentRead.current.draftCheck || !latest.current)) void load();
+    }}>Retry decision record</Button>}
   </> : read.status === "loading" ? <span class="muted" role="status">Checking decision record…</span> : null;
   if (!rec) return <section class="dr" aria-label="Decision record"><div class="cap">Decision record</div>{readStatus}</section>;
   const unavailable = read.status !== "ready";
@@ -178,6 +211,8 @@ function DecisionRecordView({ task, api, meId, people, tasks, draftDirty, maySub
   const cur = rec.current;
   const currentVersion = cur?.version ?? null;
   const draftNeedsBaseReview = !!draft && draft.baseVersion !== currentVersion;
+  const canCheckDraft = !!draftVisit.current && currentDraftVisit(draftVisit.current);
+  const draftVisitExpired = !!draftVisit.current && !canCheckDraft;
   const evidenceChoices = tasks.filter((t) => t.id !== task.id);
   const toggleEvidence = (id: string) => editDraft(d => ({
     ...d,
@@ -237,17 +272,29 @@ function DecisionRecordView({ task, api, meId, people, tasks, draftDirty, maySub
         </div>
       )}
 
-      {rec.canSuggest && !draft && <Button size="sm" icon="edit" disabled={busy || unavailable} onClick={() => { if (!acting.current && currentRead.current.status === "ready") { const next = draftFrom(cur, meId); baseline.current = next; setDraft(next); } }}>{cur ? "Suggest a change" : "Suggest the decision"}</Button>}
+      {rec.canSuggest && !draft && <Button size="sm" icon="edit" disabled={busy || unavailable} onClick={() => {
+        if (acting.current || currentRead.current.status !== "ready") return;
+        const next = draftFrom(cur, meId);
+        baseline.current = next;
+        draftVisit.current = exactScope ? { scope:exactScope.scope, visit:scopeVisit.current } : undefined;
+        setDraft(next);
+      }}>{cur ? "Suggest a change" : "Suggest the decision"}</Button>}
       {draft && (
         <form class="dr-form" onSubmit={(e) => {
           e.preventDefault();
           const exact = latest.current;
-          if ((maySubmitDraft?.() ?? true) && rec.canSuggest && composing.current.size === 0 && exact?.outcome.trim() && exact.baseVersion === confirmedVersion.current) void act(() => api.suggestDecision(task.id, exact), () => setDraft(null));
+          if ((!draftVisit.current || currentDraftVisit(draftVisit.current)) && (maySubmitDraft?.() ?? true) &&
+            rec.canSuggest && composing.current.size === 0 && exact?.outcome.trim() && exact.baseVersion === confirmedVersion.current) {
+            void act(() => api.suggestDecision(task.id, exact), () => setDraft(null));
+          }
         }}>
+          {canCheckDraft && <Button size="sm" type="button" disabled={busy || read.status === "loading"}
+            onClick={() => void load(true)}>Check current decision</Button>}
           {draftNeedsBaseReview && <>
             <p role="status">The current decision changed. Review it above before updating the base of this draft. Your edits will stay.</p>
-            <Button size="sm" type="button" disabled={busy || unavailable || !rec.canSuggest} onClick={() => {
-              if (currentRead.current.status !== "ready" || confirmedVersion.current !== currentVersion) return;
+            <Button size="sm" type="button" disabled={busy || unavailable || draftVisitExpired || !rec.canSuggest} onClick={() => {
+              if (currentRead.current.status !== "ready" || confirmedVersion.current !== currentVersion ||
+                  (draftVisit.current && !currentDraftVisit(draftVisit.current))) return;
               editDraft(d => ({ ...d, baseVersion: currentVersion }));
               setError(null);
             }}>{currentVersion === null ? "Use current decision record as draft base" : `Use version ${currentVersion} as draft base`}</Button>
@@ -272,7 +319,7 @@ function DecisionRecordView({ task, api, meId, people, tasks, draftDirty, maySub
             </fieldset>
           )}
           <div class="t-labels">
-            <Button size="sm" kind="primary" type="submit" disabled={busy || unavailable || draftNeedsBaseReview || !rec.canSuggest || !draft.outcome.trim()}>Suggest</Button>
+            <Button size="sm" kind="primary" type="submit" disabled={busy || unavailable || draftVisitExpired || draftNeedsBaseReview || !rec.canSuggest || !draft.outcome.trim()}>Suggest</Button>
             <Button size="sm" disabled={busy} onClick={() => { if (!acting.current) setDraft(null); }}>Cancel</Button>
           </div>
         </form>

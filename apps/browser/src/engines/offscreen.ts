@@ -60,14 +60,12 @@ export class FramePump<D = ImageBitmap> {
       if (q) {
         this.ops.draw(q.d, q.f);
         this.drawn++;
-        this.safeAck(q.f.seq, q.f.generation);
       }
     });
   }
 
   private async run(f: FrameEvent) {
     this.busy = true;
-    let deferredAck = false;
     try {
       const d = await this.ops.decode(f);
       if (this.ops.coalesceRaf && typeof requestAnimationFrame === "function") {
@@ -81,10 +79,8 @@ export class FramePump<D = ImageBitmap> {
           if (this.rafQueued) {
             (this.rafQueued.d as unknown as { close?: () => void } | null)?.close?.();
             this.dropped++;
-            this.safeAck(this.rafQueued.f.seq, this.rafQueued.f.generation);
           }
           this.rafQueued = { d, f };
-          deferredAck = true;
         }
       } else {
         this.ops.draw(d, f);
@@ -92,7 +88,8 @@ export class FramePump<D = ImageBitmap> {
       }
     } catch { this.failed++; }
     this.busy = false;
-    if (!deferredAck) this.safeAck(f.seq, f.generation);
+    // Ack as soon as decode finishes so Chromium pipelines the next frame in parallel with vsync.
+    this.safeAck(f.seq, f.generation);
     const next = this.pending;
     this.pending = null;
     if (next) void this.run(next);
@@ -117,7 +114,7 @@ export interface Surface {
   wvId: string;
   tabId: string;
   canvas: HTMLCanvasElement | null;
-  ctx?: CanvasRenderingContext2D | null;
+  ctx?: CanvasRenderingContext2D | ImageBitmapRenderingContext | null;
   cssW?: number;
   cssH?: number;
   cssCursor?: string;
@@ -148,7 +145,12 @@ export interface SurfaceDeps {
 export async function decodeFrame(f: FrameEvent): Promise<ImageBitmap> {
   if (f.mime && !["image/jpeg", "image/png", "image/webp"].includes(f.mime)) throw new Error("Unsupported frame format");
   const bytes = typeof f.data === "string" ? fromBase64(f.data) : f.data;
-  return createImageBitmap(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: f.mime || "image/jpeg" }));
+  const blob = new Blob([bytes as Uint8Array<ArrayBuffer>], { type: f.mime || "image/jpeg" });
+  try {
+    return await createImageBitmap(blob, { premultiplyAlpha: "none" });
+  } catch {
+    return createImageBitmap(blob);
+  }
 }
 
 /** Base64 -> bytes: the native decoder where the engine has one, else `atob` and a copy loop. */
@@ -171,7 +173,7 @@ export function openSurface(wvId: string, tabId: string, deps: SurfaceDeps = { a
       decode: (f) => s.canvas ? s.decode(f) : Promise.resolve(null),
       draw: (img, f) => { if (surfaces.get(wvId) === s) paint(s, img, f); else if (img) (img as ImageBitmap).close?.(); },
       ack: (seq, generation) => { if (surfaces.get(wvId) === s) return deps.ack(wvId, seq, generation); },
-      coalesceRaf: true,
+      coalesceRaf: false,
     }),
   };
   surfaces.set(wvId, s);
@@ -193,17 +195,31 @@ function paint(s: Surface, img: ImageBitmap | HTMLImageElement | null, f: FrameE
   s.viewport = { width: f.width / s.scale, height: f.height / s.scale };
   if (f.cursor) s.cursor = cursorName(f.cursor);
   const c = s.canvas;
+  let transferred = false;
   try {
     if (c && img) {
-      // The backing store is in device pixels, the CSS size follows the box, so a 2x display stays sharp.
-      if (c.width !== f.width || c.height !== f.height) { c.width = f.width; c.height = f.height; }
+      // Prefer zero-copy GPU texture transfer (`bitmaprenderer`) when available; falls back to 2d canvas.
+      if (!s.ctx) {
+        const br = c.getContext("bitmaprenderer");
+        s.ctx = (br && "transferFromImageBitmap" in br)
+          ? br
+          : (c.getContext("2d", { alpha: false, desynchronized: true }) ?? c.getContext("2d", { alpha: false }) ?? c.getContext("2d"));
+      }
       if (s.cssW !== s.viewport.width) { s.cssW = s.viewport.width; c.style.width = `${s.viewport.width}px`; }
       if (s.cssH !== s.viewport.height) { s.cssH = s.viewport.height; c.style.height = `${s.viewport.height}px`; }
       if (s.cssCursor !== s.cursor) { s.cssCursor = s.cursor; c.style.cursor = s.cursor; }
-      s.ctx ??= c.getContext("2d", { alpha: false }) ?? c.getContext("2d");
-      s.ctx?.drawImage(img as CanvasImageSource, 0, 0);
+      if (s.ctx && "transferFromImageBitmap" in s.ctx && typeof ImageBitmap !== "undefined" && img instanceof ImageBitmap) {
+        s.ctx.transferFromImageBitmap(img);
+        transferred = true;
+      } else {
+        // 2d fallback: backing store is in device pixels, CSS size follows the box.
+        if (c.width !== f.width || c.height !== f.height) { c.width = f.width; c.height = f.height; }
+        (s.ctx as CanvasRenderingContext2D | null)?.drawImage(img as CanvasImageSource, 0, 0);
+      }
     }
-  } finally { (img as ImageBitmap | null)?.close?.(); }
+  } finally {
+    if (!transferred) (img as ImageBitmap | null)?.close?.();
+  }
   s.listeners.forEach((l) => l());
 }
 
@@ -337,7 +353,7 @@ export function bindInput(s: Surface, canvas: HTMLElement, ta: HTMLTextAreaEleme
     pressed.clear();
   };
   const capture = (e: PointerEvent) => { if (interactive && e.pointerType !== "touch") { try { canvas.setPointerCapture(e.pointerId); } catch { /* window mouseup is the fallback */ } } };
-  const wheel = (e: WheelEvent) => { stopMomentum(); e.preventDefault(); send(wheelEvent(e, point(e))); };
+  const wheel = (e: WheelEvent) => { stopMomentum(); e.preventDefault(); send(wheelEvent(e, point(e)), true); };
   const menu = (e: Event) => e.preventDefault();
 
   const touchStart = (e: TouchLikeEvent) => {

@@ -1,0 +1,150 @@
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+
+const fx = vi.hoisted(() => ({
+  get: vi.fn<(key: string) => Promise<unknown>>(),
+  boot: vi.fn(async (_options: { wipePrivate: boolean }) => {}),
+  set: vi.fn(), remove: vi.fn(), onViewParams: vi.fn(), start: vi.fn(),
+  context: { account: "fixture-account", workspace: "fixture/workspace", project: "fixture-project" },
+  listeners: new Set<() => void>(),
+}));
+vi.mock("./mini", () => ({
+  mini: {
+    context: fx.context,
+    kv: { get: fx.get, set: fx.set, delete: fx.remove },
+    on: (event: string, cb: () => void) => {
+      if (event === "context") fx.listeners.add(cb);
+      return () => fx.listeners.delete(cb);
+    },
+  },
+  ready: async () => ({ view: { id: "main", instance: "fixture-main" } }),
+  viewInstance: () => "fixture-main",
+  onViewParams: fx.onViewParams,
+}));
+vi.mock("./state", () => ({ boot: fx.boot, refreshTabs: vi.fn(), tabs: { value: { tabs: [] } } }));
+vi.mock("./ui/Main", () => ({ Main: () => <div>Browser started</div>, mainMounted: Promise.resolve() }));
+vi.mock("./agent", () => ({ registerAgentActions: fx.start }));
+vi.mock("./viewHandoff", () => ({ handleViewParams: vi.fn() }));
+vi.mock("./live", () => ({ quietToast: vi.fn() }));
+vi.mock("./pages", () => ({ anchorIn: vi.fn(), evalIn: vi.fn(), owners: { value: {} }, pages: { value: {} } }));
+vi.mock("./engines/registry", () => ({ loadAlways: vi.fn(), loadEngines: vi.fn(), loadRules: vi.fn() }));
+vi.mock("./orgPolicy", () => ({ loadOrgPolicy: vi.fn(), startOrgPolicy: vi.fn() }));
+vi.mock("./siteLayoutLive", () => ({ setRuntimeSource: vi.fn(), startSiteLayout: vi.fn() }));
+vi.mock("./profiles", () => ({ loadProfiles: vi.fn() }));
+vi.mock("./seams", () => ({ placeSeams: vi.fn(), seamTabNote: vi.fn(), watchSeams: vi.fn() }));
+vi.mock("./seamPassage", () => ({ goToPassage: vi.fn(), passageParams: vi.fn(), seamPassages: {} }));
+vi.mock("./pointParts", () => ({ watchPointParts: vi.fn() }));
+vi.mock("./xrayHold", () => ({ startXrayHold: vi.fn() }));
+vi.mock("./xrayCuts", () => ({ startXrayCuts: vi.fn() }));
+vi.mock("./xrayKeep", () => ({ startXrayKeep: vi.fn() }));
+vi.mock("./askArm", () => ({ startAskArm: vi.fn() }));
+vi.mock("./askEarly", () => ({ startAskEarly: vi.fn() }));
+vi.mock("./askAuth", () => ({ startAskAuth: vi.fn() }));
+vi.mock("./askDialog", () => ({ startAskDialog: vi.fn() }));
+vi.mock("./highlightsLive", () => ({ startHighlightsLive: vi.fn() }));
+vi.mock("./duplicate", () => ({ startDuplicate: vi.fn() }));
+vi.mock("./pdfLinks", () => ({ startPdfLinks: vi.fn() }));
+vi.mock("./loginOffer", () => ({ startLoginOffer: vi.fn() }));
+vi.mock("./premended", () => ({ watchPremended: vi.fn() }));
+vi.mock("./closedTabsLab", () => ({ watchClosedTabs: vi.fn() }));
+vi.mock("./gravity", () => ({ gravityOn: { value: false }, watchGravity: vi.fn() }));
+vi.mock("./placeMarks", () => ({ watchPlaceMarks: vi.fn() }));
+vi.mock("./shell", () => ({ postShell: vi.fn() }));
+vi.mock("./pagePlaceRun", () => ({ watchPagePlaceUndo: vi.fn() }));
+vi.mock("./kinPage", () => ({ watchKinPage: vi.fn() }));
+
+let root: HTMLDivElement;
+beforeEach(() => {
+  vi.resetModules();
+  vi.clearAllMocks();
+  fx.get.mockReset();
+  fx.boot.mockReset().mockResolvedValue(undefined);
+  fx.context.workspace = "fixture/workspace";
+  fx.listeners.clear();
+  root = document.body.appendChild(document.createElement("div"));
+  root.id = "app";
+});
+afterEach(() => root.remove());
+const tryAgain = () => [...root.querySelectorAll<HTMLButtonElement>("button")].find(button => button.textContent?.trim() === "Try again");
+const hint = () => ({ instance: "other-pane", at: Date.now() });
+const noWrites = () => { expect(fx.set).not.toHaveBeenCalled(); expect(fx.remove).not.toHaveBeenCalled(); };
+const heldRead = () => {
+  let finish!: (value: unknown) => void;
+  const pending = new Promise<unknown>(resolve => { finish = resolve; });
+  fx.get.mockReturnValueOnce(pending);
+  return finish;
+};
+
+it("lets a transient failure retry only the Browser session hint, then starts once without a reset", async () => {
+  const { MiniApiError } = await import("@mini/sdk");
+  fx.get.mockRejectedValueOnce(new MiniApiError("network_error", "Fake local transport break"));
+  const finish = heldRead();
+  await import("./main");
+  await vi.waitFor(() => expect(tryAgain()).toBeDefined());
+  expect(fx.boot).not.toHaveBeenCalled();
+  const button = tryAgain()!;
+  button.click(); button.click();
+  expect(fx.get.mock.calls).toEqual([["browser.focus"], ["browser.focus"]]);
+  expect(fx.boot).not.toHaveBeenCalled();
+  noWrites();
+  finish(hint());
+  await vi.waitFor(() => expect(root.textContent).toContain("Browser started"));
+  button.click();
+  expect(fx.boot).toHaveBeenCalledExactlyOnceWith({ wipePrivate: false });
+  expect(fx.get).toHaveBeenCalledTimes(2);
+  expect(fx.onViewParams).toHaveBeenCalledOnce();
+  expect(fx.start).toHaveBeenCalledOnce();
+  expect(fx.listeners.size).toBe(0);
+  noWrites();
+});
+
+it("retires a held session hint if the Browser context changes and then returns", async () => {
+  const { MiniApiError } = await import("@mini/sdk");
+  fx.get.mockRejectedValueOnce(new MiniApiError("timeout", "Fake local read timeout"));
+  const finish = heldRead();
+  await import("./main");
+  await vi.waitFor(() => expect(tryAgain()).toBeDefined());
+  tryAgain()!.click();
+  for (const workspace of ["fixture/different", "fixture/workspace"]) {
+    fx.context.workspace = workspace;
+    for (const listener of fx.listeners) listener();
+  }
+  finish(undefined);
+  await vi.waitFor(() => expect(root.textContent).toContain("Reopen Browser"));
+  expect(fx.get).toHaveBeenCalledTimes(2);
+  expect(fx.boot).not.toHaveBeenCalled();
+  expect(fx.start).not.toHaveBeenCalled();
+  expect(tryAgain()).toBeUndefined();
+  noWrites();
+});
+
+it("does not treat a storage refusal as a missing session", async () => {
+  const { MiniApiError } = await import("@mini/sdk");
+  fx.get.mockRejectedValueOnce(new MiniApiError("forbidden", "Fixture cannot read the session hint", 403));
+  await import("./main");
+  await vi.waitFor(() => expect(root.textContent).toContain("Fixture cannot read the session hint"));
+  expect(tryAgain()).toBeUndefined();
+  expect(fx.get).toHaveBeenCalledExactlyOnceWith("browser.focus");
+  expect(fx.boot).not.toHaveBeenCalled();
+  noWrites();
+});
+
+it("preserves ordinary first-session startup after a successful missing hint", async () => {
+  fx.get.mockResolvedValueOnce(undefined);
+  await import("./main");
+  await vi.waitFor(() => expect(root.textContent).toContain("Browser started"));
+  expect(fx.boot).toHaveBeenCalledExactlyOnceWith({ wipePrivate: true });
+  expect(fx.get).toHaveBeenCalledExactlyOnceWith("browser.focus");
+  expect(tryAgain()).toBeUndefined();
+  noWrites();
+});
+
+it("does not retry a later boot failure implicitly", async () => {
+  fx.get.mockResolvedValueOnce(hint());
+  fx.boot.mockRejectedValueOnce(new Error("Fixture later boot error"));
+  await import("./main");
+  await vi.waitFor(() => expect(root.textContent).toContain("Fixture later boot error"));
+  expect(fx.boot).toHaveBeenCalledExactlyOnceWith({ wipePrivate: false });
+  expect(fx.get).toHaveBeenCalledExactlyOnceWith("browser.focus");
+  expect(tryAgain()).toBeUndefined();
+  noWrites();
+});

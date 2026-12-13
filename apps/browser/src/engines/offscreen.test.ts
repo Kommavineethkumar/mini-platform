@@ -70,6 +70,38 @@ describe("frame pump", () => {
     await tick();
     expect(p.drawn).toBe(1);
   });
+
+  it("coalesces burst paints onto rAF while acking decoded frames immediately so Chromium never stalls", async () => {
+    const origRaf = globalThis.requestAnimationFrame;
+    const rafs: FrameRequestCallback[] = [];
+    globalThis.requestAnimationFrame = ((cb: FrameRequestCallback) => { rafs.push(cb); return rafs.length; }) as typeof requestAnimationFrame;
+    try {
+      const log: string[] = [];
+      const closed: number[] = [];
+      const p = new O.FramePump<{ seq: number; close: () => void }>({
+        coalesceRaf: true,
+        decode: async (f) => ({ seq: f.seq, close: () => closed.push(f.seq) }),
+        draw: (d) => log.push(`draw ${d.seq}`),
+        ack: (s) => log.push(`ack ${s}`),
+      });
+      p.push(frame(1));
+      await tick();
+      // Frame 1 paints immediately (0ms latency) and acks immediately.
+      expect(log).toEqual(["draw 1", "ack 1"]);
+      // Burst frames 2 and 3 arrive before vsync: both ack immediately after decode, frame 2 is superseded & closed.
+      p.push(frame(2));
+      await tick();
+      p.push(frame(3));
+      await tick();
+      expect(log).toEqual(["draw 1", "ack 1", "ack 2", "ack 3"]);
+      expect(closed).toEqual([2]);
+      // Next vsync paints only the newest queued frame (3).
+      rafs.shift()!(16);
+      expect(log).toEqual(["draw 1", "ack 1", "ack 2", "ack 3", "draw 3"]);
+    } finally {
+      globalThis.requestAnimationFrame = origRaf;
+    }
+  });
 });
 
 describe("surfaces", () => {

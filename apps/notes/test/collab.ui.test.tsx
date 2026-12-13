@@ -256,6 +256,38 @@ describe("Notes in a team workspace", () => {
     expect(textarea().value).toBe("My latest edit after conflict");
   });
 
+  it.each([false, true])("distinguishes a cleared note from a removed one in conflict review (deleted: %s)", async deleted => {
+    const asha = await teammate();
+    await asha.update("n_a", note("n_a", "Previously shared note"));
+    await mount(teamScope("member"));
+    await click(host.querySelector(".item"));
+    await act(() => {
+      const ta = textarea();
+      ta.value = "Keep my unsaved text";
+      ta.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    if (deleted) await asha.remove("n_a");
+    else await asha.update("n_a", note("n_a", ""));
+    const banner = () => host.querySelector('[data-testid="conflict-banner"]');
+    await vi.waitFor(() => expect(banner()).not.toBeNull());
+    expect(textarea().value).toBe("Keep my unsaved text");
+    const comparison = banner()?.querySelector('[aria-label="Their version"]');
+    if (deleted) {
+      expect(comparison).toBeNull();
+      expect(byText("Accept deletion")).toBeTruthy();
+      expect(byText("Keep theirs")).toBeUndefined();
+    } else {
+      expect(comparison?.textContent).toContain("Empty note");
+      expect(byText("Accept deletion")).toBeUndefined();
+      const writes = net.log.length;
+      await click(byText("Keep theirs"));
+      expect(banner()).toBeNull();
+      expect(textarea().value).toBe("");
+      expect(asha.get("n_a")?.value.text).toBe("");
+      expect(net.log).toHaveLength(writes);
+    }
+  });
+
   it("updates a Notes conflict review when the teammate edits again", async () => {
     const asha = await teammate();
     await asha.update("n_a", note("n_a", "Base note"));

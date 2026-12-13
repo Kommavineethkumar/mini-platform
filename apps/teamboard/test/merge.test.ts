@@ -151,3 +151,86 @@ it("keeps proposal picks on a failed refresh but requires a new comparison befor
     expect(selectors()[0]?.options).toHaveLength(1);
   } finally { await act(() => render(null, root)); root.remove(); context.mockRestore(); }
 });
+
+it.each(["same", "changed conflict", "changed safe text", "changed revision", "different same-name proposal",
+  "scope returns", "actor changes", "permission returns", "refused"] as const)
+("restores unsent conflict choices only for the same verified refresh comparison (%s)", async scenario => {
+  const left = { id:"left", createdBy:{ id:"one", name:"One" }, createdAt:1 };
+  const right = { id:"right", createdBy:{ id:"two", name:"Two" }, createdAt:2 };
+  const alternate = { ...right, id:"other", createdBy:{ id:"other", name:right.createdBy.name } };
+  const list = { proposals:[left, right, alternate], applyReceipts:false };
+  const initial = {
+    taskId:"task", left, right, mergeRevision:"a".repeat(64), safePatch:{ notes:"Reviewed notes" },
+    conflicts:[{ field:"title" as const, current:"Current text", left:"One’s title", right:"Two’s title" }],
+  };
+  const next = { ...initial,
+    mergeRevision:scenario === "changed revision" ? "b".repeat(64) : initial.mergeRevision,
+    right:scenario === "different same-name proposal" ? alternate : right,
+    safePatch: scenario === "changed safe text" ? { notes:"Unseen notes" } : initial.safePatch,
+    conflicts: scenario === "changed conflict" ? [{ ...initial.conflicts[0]!, right:"Unseen replacement" }] : initial.conflicts,
+  };
+  const error = scenario === "refused" ? Object.assign(new Error("Proposal refresh refused"), { status:403 }) : new Error("Temporary refresh failure");
+  const tools = {
+    list:vi.fn().mockResolvedValueOnce(list).mockRejectedValueOnce(error).mockResolvedValueOnce(list),
+    preview:vi.fn().mockResolvedValueOnce(initial).mockResolvedValueOnce(next),
+    apply:vi.fn(), receipt:vi.fn(), current:vi.fn(),
+  } satisfies ProposalTools;
+  const originalScope = { account:"acct", org:"org", workspace:"acct/workspace", project:"project" };
+  const context = vi.spyOn(mini, "context", "get").mockReturnValue(originalScope);
+  const listeners = new Set<() => void>();
+  const events = vi.spyOn(mini, "on").mockImplementation((event, fn) => {
+    if (event === "context") listeners.add(fn as () => void);
+    return () => { listeners.delete(fn as () => void); };
+  });
+  const root = document.body.appendChild(document.createElement("div"));
+  const button = (title: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === title)!;
+  const radios = () => [...root.querySelectorAll<HTMLInputElement>('input[type="radio"]')];
+  const show = (writable = true, actor = "reviewer") => act(() => render(h(TaskProposals, {
+    id:"task", actor, tools, writable, receiptStore:null, onClose() {}, onApplied() {},
+  }), root));
+  const select = (rightId: string) => act(() => [...root.querySelectorAll("select")].forEach((node, n) => {
+    node.value = n ? rightId : left.id;
+    node.dispatchEvent(new Event("change", { bubbles:true }));
+  }));
+  try {
+    await show();
+    await vi.waitFor(() => expect(root.querySelector('option[value="right"]')).not.toBeNull());
+    await select(right.id);
+    await act(() => button("Compare").click());
+    await vi.waitFor(() => expect(radios()).toHaveLength(3));
+    await act(() => radios()[1]!.click());
+    expect(radios()[1]?.checked).toBe(true);
+    expect(button("Apply compared edits").disabled).toBe(false);
+
+    await act(() => button("Refresh proposals").click());
+    await vi.waitFor(() => expect(root.textContent).toContain(error.message));
+    expect(radios()).toHaveLength(0);
+    expect(button("Apply compared edits").disabled).toBe(true);
+    if (scenario === "scope returns") await act(() => {
+      context.mockReturnValue({ ...originalScope, workspace:"acct/other" });
+      listeners.forEach(fn => fn());
+      context.mockReturnValue(originalScope);
+      listeners.forEach(fn => fn());
+    });
+    if (scenario === "actor changes") await show(true, "other-reviewer");
+    if (scenario === "permission returns") { await show(false); await show(); }
+
+    await act(() => button("Refresh proposals").click());
+    await vi.waitFor(() => expect(button("Refresh proposals").disabled).toBe(false));
+    if (scenario === "refused" || scenario === "different same-name proposal") await select(next.right.id);
+    expect(button("Apply compared edits").disabled).toBe(true);
+    await act(() => button("Compare").click());
+    await vi.waitFor(() => expect(radios()).toHaveLength(3));
+    expect(radios().map(radio => radio.checked)).toEqual([false, scenario === "same", false]);
+    expect(button("Apply compared edits").disabled).toBe(scenario !== "same");
+    expect(tools.list.mock.calls).toEqual([["task"], ["task"], ["task"]]);
+    expect(tools.preview.mock.calls).toEqual([["task", left.id, right.id], ["task", left.id, next.right.id]]);
+    expect(tools.apply).not.toHaveBeenCalled();
+    expect(tools.receipt).not.toHaveBeenCalled();
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+    context.mockRestore();
+    events.mockRestore();
+  }
+});

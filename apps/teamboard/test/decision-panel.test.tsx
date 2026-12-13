@@ -348,6 +348,111 @@ it.each(["account", "same account returns", "org", "task"] as const)("retires an
   expect(a.recordDecisionReview).not.toHaveBeenCalled();
 });
 
+const checkButton = "Check current decision";
+const freshDecisionPath = "/api/v1/portal/acct_fixture/tasks/dec/decision";
+const nextDecision = () => {
+  const current = ver(3, { current:true, outcome:"Priya’s newly approved version", decidedBy:priya });
+  return record({ current, versions:[current, { ...v2, current:false, superseded:true }, v1] });
+};
+const typeDecisionDraft = async () => {
+  await click(btn("Suggest a change"));
+  const outcome = host.querySelector<HTMLInputElement>("#dr-outcome")!;
+  const rationale = host.querySelector<HTMLTextAreaElement>("#dr-rationale")!;
+  const owner = host.querySelector<HTMLSelectElement>("#dr-owner")!;
+  await act(() => {
+    outcome.value = "My proposed outcome";
+    outcome.dispatchEvent(new Event("input", { bubbles:true }));
+    rationale.value = "Keep my private rationale";
+    rationale.dispatchEvent(new Event("input", { bubbles:true }));
+    owner.value = "priya";
+    owner.dispatchEvent(new Event("change", { bubbles:true }));
+  });
+  return { outcome, rationale, owner, submit:() => act(() => {
+    outcome.closest("form")!.dispatchEvent(new Event("submit", { bubbles:true, cancelable:true }));
+  }) };
+};
+
+it("checks the approved decision before posting an open draft and adopts no version automatically", async () => {
+  const a = api();
+  await showScoped(a);
+  const draft = await typeDecisionDraft();
+  const request = held<DecisionRecord>();
+  impactHost.request.mockReturnValueOnce(request.result);
+  const check = btn(checkButton);
+  expect(check).toBeTruthy();
+  await act(() => { check!.click(); check!.click(); });
+  expect(impactHost.request).toHaveBeenCalledExactlyOnceWith("GET", freshDecisionPath, undefined, { cache:"no-store" });
+  expect(a.decision).toHaveBeenCalledExactlyOnceWith("dec");
+  expect(btn("Suggest")?.disabled).toBe(true);
+  await draft.submit();
+  expect(a.suggestDecision).not.toHaveBeenCalled();
+
+  await act(async () => { request.finish(nextDecision()); await request.result; });
+  await vi.waitFor(() => expect(text()).toContain("Priya’s newly approved version"));
+  expect(host.querySelector("#dr-outcome")).toBe(draft.outcome);
+  expect(draft.outcome.value).toBe("My proposed outcome");
+  expect(draft.rationale.value).toBe("Keep my private rationale");
+  expect(draft.owner.value).toBe("priya");
+  expect(btn("Suggest")?.disabled).toBe(true);
+  await draft.submit();
+  expect(a.suggestDecision).not.toHaveBeenCalled();
+  expect(a.decideDecision).not.toHaveBeenCalled();
+  expect(a.recordDecisionReview).not.toHaveBeenCalled();
+
+  await click(btn("Use version 3 as draft base"));
+  expect(impactHost.request).toHaveBeenCalledTimes(1);
+  expect(a.suggestDecision).not.toHaveBeenCalled();
+  await click(btn("Suggest"));
+  expect(a.suggestDecision).toHaveBeenCalledExactlyOnceWith("dec", expect.objectContaining({
+    baseVersion:3, outcome:"My proposed outcome", rationale:"Keep my private rationale", ownerId:"priya",
+  }));
+});
+
+it.each(["refused", "other task", "wrong project", "retired visit"] as const)
+("leaves the decision draft unconfirmed after an explicit check is %s", async outcome => {
+  const a = api();
+  await showScoped(a);
+  const draft = await typeDecisionDraft();
+  const request = held<DecisionRecord>();
+  const remote = nextDecision();
+  if (outcome === "refused") impactHost.request.mockRejectedValueOnce(new Error("Fixture decision read refused"));
+  else if (outcome === "other task") impactHost.request.mockResolvedValueOnce({
+    ...remote, decision:{ ...remote.decision, taskId:"another_decision" },
+  });
+  else if (outcome === "wrong project") impactHost.request.mockResolvedValueOnce({
+    ...remote, decision:{ ...remote.decision, projectId:"another_project" },
+  });
+  else impactHost.request.mockReturnValueOnce(request.result);
+  await click(btn(checkButton));
+  if (outcome === "retired visit") {
+    await act(() => {
+      switchImpactScope({ ...scopedHost, account:"acct_other", workspace:"acct_other/ws1" });
+      switchImpactScope(scopedHost);
+    });
+    await act(async () => { request.finish(remote); await request.result; });
+  }
+  await vi.waitFor(() => expect(text()).toContain("Last confirmed decision record."));
+  expect(text()).not.toContain("Priya’s newly approved version");
+  expect(btn("Use version 3 as draft base")).toBeUndefined();
+  expect(draft.outcome.value).toBe("My proposed outcome");
+  expect(draft.rationale.value).toBe("Keep my private rationale");
+  expect(draft.owner.value).toBe("priya");
+  expect(btn("Suggest")?.disabled).toBe(true);
+  await draft.submit();
+  expect(impactHost.request).toHaveBeenCalledTimes(1);
+  expect(a.decision).toHaveBeenCalledTimes(1);
+  expect(a.suggestDecision).not.toHaveBeenCalled();
+
+  if (outcome === "refused") {
+    impactHost.request.mockResolvedValueOnce(remote);
+    await click(btn(checkButton));
+    expect(text()).toContain("Priya’s newly approved version");
+    expect(btn("Suggest")?.disabled).toBe(true);
+    expect(impactHost.request).toHaveBeenNthCalledWith(2, "GET", freshDecisionPath, undefined, { cache:"no-store" });
+    expect(a.suggestDecision).not.toHaveBeenCalled();
+  }
+});
+
 describe("decisions on ordinary work", () => {
   const showWork = async (a: ReturnType<typeof api>, canEdit = true) => {
     await act(async () => { render(h(WorkDecisionsPanel, { task: workA, api: a as never, tasks: [decision, workA, workB], canEdit }), host); });

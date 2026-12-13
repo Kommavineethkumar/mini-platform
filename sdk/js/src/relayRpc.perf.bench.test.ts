@@ -141,4 +141,47 @@ describe("Wave 6 RelayRpc latency, dedup, and eager-connect benchmark", () => {
     off();
     expect(bus.sendFrameAck("cr_1", 1001, 2)).toBe(false);
   });
+
+  it("sends off-screen frame.input and frame.bounds directly on open EventsSocket without HTTP overhead", async () => {
+    const { EventsSocket } = await import("./events");
+    const sent: string[] = [];
+    class FakeEventsWs {
+      readyState = 1;
+      binaryType = "blob";
+      onopen: (() => void) | null = null;
+      onmessage: ((m: { data: unknown }) => void) | null = null;
+      onclose: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      send(data: string) { sent.push(data); }
+      close() { this.readyState = 3; }
+    }
+    const bus = new EventsSocket(() => "ws://127.0.0.1:7410/api/v1/events", FakeEventsWs as unknown as new (u: string) => WebSocket, ["webview.frame"]);
+    const off = bus.subscribe("webview.frame", () => {});
+    const t0 = performance.now();
+    for (let i = 0; i < 500; i++) {
+      expect(bus.sendFrameInput("cr_1", [{ type: "wheel", x: 100, y: 100, deltaX: 0, deltaY: 60, modifiers: 0 }], i === 0 ? "start" : undefined, "v1")).toBe(true);
+      expect(bus.sendFrameBounds("cr_1", 800 + i, 600 + i, 2, "v1")).toBe(true);
+    }
+    const usPerMsg = ((performance.now() - t0) * 1000) / 1000;
+    console.log(`[CHROMIUM WS FASTPATH] 1000 input+bounds msgs avg=${usPerMsg.toFixed(2)}us/msg`);
+    expect(sent).toHaveLength(1000);
+    expect(JSON.parse(sent[0]!)).toEqual({
+      type: "frame.input",
+      id: "cr_1",
+      events: [{ type: "wheel", x: 100, y: 100, deltaX: 0, deltaY: 60, modifiers: 0 }],
+      scroll: "start",
+      viewInstance: "v1",
+    });
+    expect(JSON.parse(sent[1]!)).toEqual({
+      type: "frame.bounds",
+      id: "cr_1",
+      w: 800,
+      h: 600,
+      scale: 2,
+      viewInstance: "v1",
+    });
+    off();
+    expect(bus.sendFrameInput("cr_1", [])).toBe(false);
+    expect(bus.sendFrameBounds("cr_1", 800, 600, 2)).toBe(false);
+  });
 });

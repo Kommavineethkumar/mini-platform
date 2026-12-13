@@ -307,3 +307,64 @@ it.each(["same", "changed", "refused", "unavailable"] as const)("rechecks the ex
   expect(posts()).toEqual([["recipient-fixture", "POST", `${path}/${shareId}/decision`,
     { decisionBinding: outcome === "changed" ? changed : original, choice: "changes_requested", reason: "Keep our deadline" }]]);
 });
+
+it.each(["recorded", "refused", "left"] as const)("can check the exact goal response after both replies fail: %s", async outcome => {
+  const account = "recipient-fixture", workspace = "support", shareId = "fixture-response";
+  const path = "/workspaces/support/goal-reviews";
+  const entry = { shareId, proposalRevision: 1, portfolioName: "Launch pilot", requesterName: "Engineering", currentProposal: true, decision: null };
+  const detail = { shareId, currentProposal: true, decisionBinding: "a".repeat(64), decision: null,
+    proposal: { portfolio: { name: "Launch pilot" }, requester: { name: "Engineering" }, recipient: { id: workspace, name: "Support" },
+      proposalRevision: 1, proposedGoal: "Use a smaller pilot", changesApplied: false, impact: [] } };
+  let sent = false;
+  request.mockImplementation(async (a, method, p) => {
+    if (a !== account) throw new Error("Unexpected account");
+    if (p === path && method === "GET") return { workspaceId: workspace, reviews: [entry], next: null };
+    if (p === `${path}/${shareId}` && method === "GET") {
+      if (sent) throw new Error("First response lookup interrupted");
+      return detail;
+    }
+    if (p === `${path}/${shareId}/decision` && method === "POST") {
+      sent = true;
+      throw new Error("Lost response submission reply");
+    }
+    throw new Error("Unexpected request");
+  });
+  let finish!: (value: unknown) => void;
+  const held = new Promise(resolve => { finish = resolve; });
+  const recorded = { ...detail, decision: { choice: "acknowledged", reason: null, changesApplied: false } };
+  fresh.mockResolvedValueOnce(detail).mockImplementationOnce(() => outcome === "refused" ? Promise.reject({ status: 403, code: "forbidden" }) : held);
+  try {
+    await show(workspace);
+    await click("Review Launch pilot · revision 1 · Engineering");
+    await click("Review acknowledgement");
+    const oldRecheck = need(button("Recheck this review"), "original recheck");
+    const stale = need(button("Record team response"), "original confirm");
+    await click("Record team response");
+    await vi.waitFor(() => expect(button("Check team response")?.disabled).toBe(false));
+    expect(button("Refresh reviews")).toBeUndefined();
+    expect(button("Review acknowledgement")).toBeUndefined();
+    expect(button("Back to reviews")).toBeUndefined();
+    await act(async () => { oldRecheck.click(); });
+    expect(fresh).not.toHaveBeenCalled();
+    await click("Check team response");
+    await vi.waitFor(() => expect(root.textContent).toContain("Portal has not confirmed the team response."));
+    const check = need(button("Check team response"), "exact response check");
+    await act(async () => { check.click(); check.click(); stale.click(); });
+    expect(fresh.mock.calls).toEqual(Array.from({ length: 2 }, () =>
+      ["GET", `/api/v1/portal/${account}${path}/${shareId}`, undefined, { cache: "no-store" }]));
+    if (outcome === "left") {
+      await act(async () => render(null, root));
+      await act(async () => { finish(recorded); });
+      expect(root.textContent).toBe("");
+    } else if (outcome === "recorded") {
+      await act(async () => { finish(recorded); });
+      await vi.waitFor(() => expect(root.textContent).toContain("Acknowledged"));
+      expect(button("Check team response")).toBeUndefined();
+    } else {
+      await vi.waitFor(() => expect(root.textContent).toContain("This goal review is not available."));
+      expect(root.textContent).not.toContain("Use a smaller pilot");
+      expect(button("Record team response")).toBeUndefined();
+    }
+    expect(request.mock.calls.filter(([, method]) => method === "POST")).toHaveLength(1);
+  } finally { finish(recorded); }
+});

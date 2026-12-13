@@ -143,7 +143,7 @@ describe("the Library's catalogue grid", () => {
 describe("Library update accuracy", () => {
   const pending = { entries: [], uncheckedUpdates: [{ id: "com.acme.notes", name: "Private notes" }] };
   const verified = { entries: [], uncheckedUpdates: [] };
-  const show = async (tab: "apps" | "updates" = "updates") => { await act(async () => render(h(LibraryPage, { params: { tab }, navigate: vi.fn(), openApp: vi.fn(), toast: vi.fn() }), root)); };
+  const show = async (tab: "apps" | "updates" = "updates", toast = vi.fn()) => { await act(async () => render(h(LibraryPage, { params: { tab }, navigate: vi.fn(), openApp: vi.fn(), toast }), root)); };
   const click = async (name: string) => {
     const button = [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === name);
     expect(button).toBeDefined();
@@ -303,6 +303,97 @@ describe("Library update accuracy", () => {
     } finally {
       await act(async () => { render(null, root); contexts.value = prior; });
     }
+  });
+
+
+  describe("Library Update all visit", () => {
+    const a = "local:fixture-a", b = "local:fixture-b";
+    const tree = { local: [{ id: a, name: "A" }, { id: b, name: "B" }], accounts: [] };
+    const activate = (workspace: string) => { contexts.value = { ...tree, active: { workspace } }; };
+    const offer = (name: string, digit: string): RichEntry => ({
+      ...entry(name, { installed: true, updateAvailable: true, version: "1.1.0", sha256: digit.repeat(64) }),
+      installedVersion: "1.0.0",
+    });
+    const fromA = [offer("Calendar", "a"), offer("Notes", "b")];
+    const fromB = [offer("Files", "c"), offer("Focus", "d")];
+    const completed = { status: "updated" as const, app: {} as InstalledApp };
+    const request = (e: RichEntry) => [e.packageId, { version: e.version, expectedSource: e.source, expectedSha256: e.sha256 }];
+    const batchButton = () => root.querySelector<HTMLButtonElement>('[data-testid="updates-list"] button.btn.primary');
+    const ready = async (e: RichEntry) => {
+      await vi.waitFor(() => expect(root.querySelector('[data-update-row="' + e.packageId + '"]')).not.toBeNull());
+    };
+
+    it.each(["away", "away and back"])("stops a held Update all when changing workspace %s", async (journey) => {
+      const prior = contexts.peek(), priorApps = apps.peek();
+      activate(a);
+      vi.spyOn(api, "catalogWithStatus").mockImplementation(async (options) => ({
+        ...verified, entries: options?.localOnly ? [] : contexts.peek()?.active.workspace === a ? fromA : fromB,
+      }));
+      vi.spyOn(api, "updates").mockResolvedValue({ updates: [] });
+      const rereadApps = vi.spyOn(api, "apps").mockResolvedValue([]);
+      let finish!: (result: Awaited<ReturnType<typeof api.updateApp>>) => void;
+      const pending = new Promise<Awaited<ReturnType<typeof api.updateApp>>>(resolve => { finish = resolve; });
+      const send = vi.spyOn(api, "updateApp").mockReturnValueOnce(pending).mockResolvedValue(completed);
+      const toast = vi.fn();
+      try {
+        await show("updates", toast);
+        await ready(fromA[0]!);
+        await click("Update all");
+        expect(send.mock.calls).toEqual([request(fromA[0]!)]);
+        await act(async () => { activate(b); });
+        await ready(fromB[0]!);
+        if (journey === "away and back") {
+          await act(async () => { activate(a); });
+          await ready(fromA[0]!);
+        }
+        await act(async () => { finish(completed); await pending; });
+        expect(send.mock.calls).toEqual([request(fromA[0]!)]);
+        expect(toast).not.toHaveBeenCalled();
+        expect(rereadApps).not.toHaveBeenCalled();
+        if (journey === "away") {
+          await click("Update all");
+          expect(send.mock.calls).toEqual([request(fromA[0]!), ...fromB.map(request)]);
+          await vi.waitFor(() => expect(toast).toHaveBeenCalledExactlyOnceWith("Updated Files and Focus."));
+        }
+      } finally {
+        await act(async () => { finish(completed); await pending; render(null, root); contexts.value = prior; apps.value = priorApps; });
+      }
+    });
+
+    it.each(["before repaint", "while checking offers"])("rejects a previous workspace's Update all %s", async (clickWhen) => {
+      const prior = contexts.peek(), priorApps = apps.peek();
+      activate(a);
+      let reply!: (value: Awaited<ReturnType<typeof api.catalogWithStatus>>) => void;
+      const calledInB = new Promise<Awaited<ReturnType<typeof api.catalogWithStatus>>>(resolve => { reply = resolve; });
+      vi.spyOn(api, "catalogWithStatus").mockImplementation(async (options) =>
+        options?.localOnly ? verified : contexts.peek()?.active.workspace === a ? { ...verified, entries: fromA } : calledInB);
+      vi.spyOn(api, "updates").mockResolvedValue({ updates: [] });
+      vi.spyOn(api, "apps").mockResolvedValue([]);
+      const send = vi.spyOn(api, "updateApp").mockResolvedValue(completed);
+      const toast = vi.fn();
+      try {
+        await show("updates", toast);
+        await ready(fromA[0]!);
+        const drawnInA = batchButton()!;
+        expect(drawnInA.textContent).toBe("Update all");
+        if (clickWhen === "before repaint") {
+          await act(async () => { activate(b); drawnInA.click(); });
+        } else {
+          await act(async () => { activate(b); });
+          expect(root.querySelector('[data-update-row="dev.test.calendar"]')).not.toBeNull();
+          await act(async () => { batchButton()?.click(); });
+        }
+        expect(send).not.toHaveBeenCalled();
+        expect(toast).not.toHaveBeenCalled();
+        await act(async () => { reply({ ...verified, entries: fromB }); });
+        await ready(fromB[0]!);
+        await click("Update all");
+        expect(send.mock.calls).toEqual(fromB.map(request));
+        await vi.waitFor(() => expect(toast).toHaveBeenCalledExactlyOnceWith("Updated Files and Focus."));
+      } finally {
+        await act(async () => { reply(verified); render(null, root); contexts.value = prior; apps.value = priorApps; });
+      }
+    });
   });
 
   it("keeps the selected scoped update pinned when the Library action needs a retry", async () => {

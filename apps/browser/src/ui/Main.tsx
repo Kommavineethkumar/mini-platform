@@ -640,7 +640,7 @@ export function Main() {
     else if (k === "t" && e.shiftKey) { e.preventDefault(); runCommand("browser.reopenClosedTab"); }
     else if (k === "t") { e.preventDefault(); runCommand("browser.newTab"); }
     else if (k === "n" && e.shiftKey) { e.preventDefault(); runCommand("browser.newPrivateTab"); }
-    else if (k === "w" && !e.shiftKey) { e.preventDefault(); runCommand("browser.closeTab"); }
+    else if (k === "w" && !e.shiftKey) { e.preventDefault(); if (!e.repeat) runCommand("browser.closeTab"); }
     else if (k === "l") { e.preventDefault(); runCommand("browser.focusAddress"); }
     else if (k === "f" && !e.shiftKey) { e.preventDefault(); runCommand("browser.find"); }
     // BRW-07: ⇧⌘R toggles Reader, as in other browsers; ⌥⌘R, its older key, still does (Option changes `key` on a Mac, so the code counts).

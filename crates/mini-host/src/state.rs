@@ -64,7 +64,15 @@ impl Frame {
     /// The event serialised as JSON text, computed at most once and shared across text sockets.
     pub fn text(&self) -> Option<axum::extract::ws::Utf8Bytes> {
         self.text
-            .get_or_init(|| self.event.as_ref().and_then(|ev| serde_json::to_string(ev).ok()).map(Into::into))
+            .get_or_init(|| {
+                if let Some(ev) = self.event.as_ref() {
+                    return serde_json::to_string(ev).ok().map(Into::into);
+                }
+                self.binary
+                    .as_ref()
+                    .and_then(|b| crate::engines::chromium::frame_wire::binary_to_text_event(&self.app_id, b))
+                    .map(Into::into)
+            })
             .clone()
     }
 }
@@ -484,6 +492,26 @@ impl HostState {
             None
         };
         Some(Arc::new(Frame { app_id, text, event: kept_event, binary }))
+    }
+
+    /// Wrap an already-encoded binary `MWF1` frame with zero JSON AST allocation or base64 retention.
+    /// Legacy text sockets still work via lazy reconstruction in [`Frame::text`].
+    pub(crate) fn encode_binary_frame(&self, app_id: &str, binary: bytes::Bytes) -> Option<Arc<Frame>> {
+        if self.frames.receiver_count() == 0 {
+            return None;
+        }
+        Some(Arc::new(Frame {
+            app_id: app_id.to_owned(),
+            text: std::sync::OnceLock::new(),
+            event: None,
+            binary: Some(binary),
+        }))
+    }
+
+    /// Whether any event socket is currently subscribed to frames.
+    #[inline]
+    pub(crate) fn has_frame_receivers(&self) -> bool {
+        self.frames.receiver_count() > 0
     }
 
     /// Publish an already-encoded frame onto the broadcast channel (fast O(1) send safe inside a short critical section).

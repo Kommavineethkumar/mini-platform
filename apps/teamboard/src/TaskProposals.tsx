@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Select } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import type { PendingProposal, ProposalReceiptStore } from "./proposalPending";
@@ -10,8 +10,23 @@ const label = (key: typeof fields[number]) => key === "title" ? "Title" : "Notes
 
 const scope = () => JSON.stringify([mini.context?.account, mini.context?.org, mini.context?.workspace, mini.context?.project]);
 
-export function TaskProposals({ id, tools, writable, receiptStore, onClose, onApplied }: {
-  id: string; tools: ProposalTools; writable: boolean; receiptStore: ProposalReceiptStore | null;
+function choiceProof(preview: ProposalPreview) {
+  const { taskId, left, right, mergeRevision, safePatch, conflicts } = preview;
+  if (!safePatch || typeof safePatch !== "object" || Array.isArray(safePatch) || !Array.isArray(conflicts) ||
+      Object.entries(safePatch).some(([k, v]) => !fields.some(field => field === k) || typeof v !== "string")) return;
+  const cells = new Map<typeof fields[number], string[]>();
+  for (const c of conflicts) {
+    if (!c || !fields.includes(c.field) || cells.has(c.field) || safePatch[c.field] !== undefined ||
+        Object.keys(c).length !== 4 || [c.current, c.left, c.right].some(text => typeof text !== "string")) return;
+    cells.set(c.field, [c.current, c.left, c.right]);
+  }
+  const proposal = (p: ProposalMeta) => [p.id, p.createdBy.id, p.createdBy.name, p.createdAt] as const;
+  return JSON.stringify([taskId, proposal(left), proposal(right), mergeRevision,
+    fields.map(k => [safePatch[k] ?? null, cells.get(k) ?? null])]);
+}
+
+export function TaskProposals({ id, actor, tools, writable, receiptStore, onClose, onApplied }: {
+  id: string; actor?: string; tools: ProposalTools; writable: boolean; receiptStore: ProposalReceiptStore | null;
   onClose: () => void; onApplied: (task: Task) => void;
 }) {
   const startedIn = useRef(scope()).current;
@@ -37,6 +52,22 @@ export function TaskProposals({ id, tools, writable, receiptStore, onClose, onAp
   const [absent, setAbsent] = useState(false);
   const [openCurrent, setOpenCurrent] = useState(false);
   const current = () => alive.current && scope() === startedIn;
+  const choiceVisit = useRef(0);
+  const previewVisit = useRef<number>();
+  const heldChoices = useRef<{ visit:number; proof:string; choices:ProposalApproval["choices"] }>();
+  const canKeepChoices = () => {
+    const ctx = mini.context;
+    return !!(actor && ctx?.account && ctx.org && ctx.workspace && ctx.project && canWrite.current);
+  };
+  useLayoutEffect(() => {
+    let key = scope();
+    const retire = () => { choiceVisit.current++; heldChoices.current = undefined; previewVisit.current = undefined; };
+    const off = mini.on("context", () => {
+      const next = scope();
+      if (next !== key) { key = next; retire(); }
+    });
+    return () => { off(); retire(); };
+  }, [id, actor, tools, writable, receiptStore]);
 
   const run = async (work: () => Promise<void>, onError?: () => void) => {
     if (!current() || lock.current) return;
@@ -47,18 +78,34 @@ export function TaskProposals({ id, tools, writable, receiptStore, onClose, onAp
       if (current()) { onError?.(); setError(explain(e)); }
     } finally { lock.current = false; if (current()) setBusy(false); }
   };
-  const reset = () => { setPreview(undefined); setChoices({}); };
+  const reset = (keepHeldChoices = false) => {
+    if (!keepHeldChoices) heldChoices.current = undefined;
+    previewVisit.current = undefined;
+    setPreview(undefined); setChoices({});
+  };
   const reload = () => run(async () => {
-    reset();
+    const visit = choiceVisit.current;
+    const previous = currentPreview.current;
+    const proof = previous && previewVisit.current === visit && canKeepChoices() &&
+      Object.keys(currentChoices.current).length > 0 ? choiceProof(previous) : undefined;
+    const unsent = proof ? { visit, proof, choices:{ ...currentChoices.current } } : undefined;
+    reset(true);
     setSupportsReceipts(undefined);
     const held = await receiptStore?.read();
     if (!current()) return;
+    if (held) heldChoices.current = undefined;
     setPending(held);
     try {
       const found = await tools.list(id);
       if (!current()) return;
-      if (!Array.isArray(found?.proposals)) throw new Error("Portal did not return the proposals for this task.");
+      if (!Array.isArray(found?.proposals)) {
+        heldChoices.current = undefined;
+        throw new Error("Portal did not return the proposals for this task.");
+      }
       const choices = currentPair.current;
+      if (heldChoices.current && [choices.left, choices.right].some(pick => found.proposals.filter(p => p.id === pick).length !== 1)) {
+        heldChoices.current = undefined;
+      }
       const present = new Set(found.proposals.map(proposal => proposal.id));
       setPair({ left: present.has(choices.left) ? choices.left : "", right: present.has(choices.right) ? choices.right : "" });
       setItems(found.proposals);
@@ -66,8 +113,14 @@ export function TaskProposals({ id, tools, writable, receiptStore, onClose, onAp
     } catch (e) {
       const failure = e as { code?: string; status?: number } | null;
       if (current() && (failure?.code === "forbidden" || failure?.code === "not_found" || failure?.status === 401 || failure?.status === 403 || failure?.status === 404)) {
+        heldChoices.current = undefined;
         setItems([]);
         setPair({ left: "", right: "" });
+      } else {
+        const transient = !failure?.status && !failure?.code || failure?.code === "network_error" || failure?.code === "timeout" ||
+          failure?.status === 429 || (failure?.status ?? 0) >= 500;
+        if (transient && current() && unsent && !held && choiceVisit.current === visit && canKeepChoices()) heldChoices.current = unsent;
+        else if (!transient) heldChoices.current = undefined;
       }
       throw e;
     }
@@ -83,11 +136,21 @@ export function TaskProposals({ id, tools, writable, receiptStore, onClose, onAp
     const pair = currentPair.current;
     const a = items.find(item => item.id === pair.left), b = items.find(item => item.id === pair.right);
     if (supportsReceipts === undefined || !a || !b || a.createdBy.id === b.createdBy.id || pending || openCurrent) return;
+    const visit = choiceVisit.current, unsent = heldChoices.current;
     reset();
     const result = await tools.preview(id, pair.left, pair.right);
     if (!current() || pair !== currentPair.current) return;
-    if (result.taskId === id && result.left.id === pair.left && result.right.id === pair.right && /^[a-f0-9]{64}$/.test(result.mergeRevision)) setPreview(result);
-    else throw new Error("Portal did not return the selected proposal pair.");
+    if (result.taskId !== id || result.left.id !== pair.left || result.right.id !== pair.right || !/^[a-f0-9]{64}$/.test(result.mergeRevision)) {
+      throw new Error("Portal did not return the selected proposal pair.");
+    }
+    setPreview(result);
+    if (visit === choiceVisit.current && canKeepChoices()) {
+      previewVisit.current = visit;
+      if (unsent?.visit === visit && unsent.proof === choiceProof(result)) {
+        setChoices(unsent.choices);
+        setNotice("Your conflict choices were kept. Review them before applying.");
+      }
+    }
   });
   const choose = (field: typeof fields[number], value: ProposalChoice) => {
     if (!lock.current && currentPreview.current === preview && preview) setChoices({ ...currentChoices.current, [field]: value });
@@ -220,6 +283,7 @@ export function TaskProposals({ id, tools, writable, receiptStore, onClose, onAp
   const close = () => {
     if (!alive.current || lock.current) return;
     alive.current = false;
+    heldChoices.current = undefined;
     onClose();
   };
   return <Dialog title="Compare task proposals" width={640} onClose={close}

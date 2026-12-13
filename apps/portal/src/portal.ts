@@ -1314,8 +1314,7 @@ export async function orgListings(o: string, status?: string): Promise<Listing[]
 }
 /** Exact approved workspace listing evidence, not an assessment of who can install the package. */
 export async function workspaceListingVersions(accountId: string, org: string, workspace: string, packages: readonly string[]) {
-  const reply = await withFreshPortalReads(() => req<{ listings?: Listing[] }>(
-    "GET", `/orgs/${enc(org)}/listings?status=approved`, undefined, accountId));
+  const reply = await readPortalReviewFresh<{ listings?: Listing[] }>(accountId, `/orgs/${enc(org)}/listings?status=approved`);
   if (!Array.isArray(reply?.listings)) throw new Error("Portal did not return workspace listing evidence.");
   const versions = new Map<string, { packageId: string; version: string }>();
   for (const listing of reply.listings) {

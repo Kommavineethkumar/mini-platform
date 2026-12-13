@@ -48,6 +48,8 @@ export function ChangeSetCard({ c, run }: { c: Controller; run: Run }) {
   const cutOff = interruptedChangeSet(cs, busy, c.changeSetOwner, now);
   // Another window holds the claim and keeps it fresh: it is writing these files now.
   const elsewhere = !busy && changeSetClaim(cs, c.changeSetOwner, now) === "other";
+  // The previous record describes its own attempt, not the files during an unsettled one.
+  const outcomeUnconfirmed = busy || elsewhere || cutOff;
   // A cut-off attempt (its window closed or stopped refreshing the claim) does not block: going on re-checks every file
   // against what the proposal saw, so a file the earlier attempt reached is reported as a conflict, not written twice.
   const blocked = working || elsewhere;
@@ -78,11 +80,11 @@ export function ChangeSetCard({ c, run }: { c: Controller; run: Run }) {
           { key: "change", title: "Change", render: (f) => <span style={{ whiteSpace: "nowrap" }}>{changeCell(f)}</span> },
           { key: "outcome", title: "Outcome", render: (f) => {
             const st = states.get(f.path);
-            if (!st) return <span class="muted">Not written yet</span>;
+            if (!st) return <span class="muted">{outcomeUnconfirmed ? "Outcome not confirmed" : "Not written yet"}</span>;
             const o = OUTCOME[st.outcome];
             return (
               <span style={{ display: "inline-flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-1)" }}>
-                <Pill kind={o.kind}>{o.label}</Pill>
+                <Pill kind={o.kind}>{outcomeUnconfirmed ? "Last recorded: " : ""}{o.label}</Pill>
                 {st.reason && <span class="muted" title={st.reason}>{st.reason}</span>}
               </span>
             );
@@ -96,7 +98,7 @@ export function ChangeSetCard({ c, run }: { c: Controller; run: Run }) {
       {elsewhere && (
         <Banner role="status" icon="clock">{HELD_ELSEWHERE}</Banner>
       )}
-      {rec && <div class="muted" role="status" style={{ fontSize: "var(--fs-meta)" }}>{rec.summary}</div>}
+      {rec && <div class="muted" role="status" style={{ fontSize: "var(--fs-meta)" }}>{outcomeUnconfirmed ? "Last recorded: " : ""}{rec.summary}</div>}
 
       {cs && (
         <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>

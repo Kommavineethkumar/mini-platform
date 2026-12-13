@@ -13,9 +13,12 @@ import type { LinkTarget } from "../src/view/links";
 import type { PdfDocument } from "../src/pdf";
 import { buildModel } from "../src/reading/model";
 
+type ViewCommand = { name: string; args?: unknown };
 const h = vi.hoisted(() => ({
   sessions: [] as ReaderSession[],
   lifecycle: undefined as ((info: LifecycleInfo) => void) | undefined,
+  commands: new Set<(command: ViewCommand) => void>(),
+  download: vi.fn((_bytes: Uint8Array, _name: string) => true),
   saved: [] as Partial<Prefs>[],
   finishPrefs: undefined as ((result: { prefs: Prefs }) => void) | undefined,
   /** Every `scrollToPage` the page view was sent, in order. */
@@ -35,7 +38,11 @@ const h = vi.hoisted(() => ({
 vi.mock("@mini/sdk", () => ({
   mini: {
     theme: "light", view: { params: {}, slot: "full-page" },
-    on: (name: string, cb: (info: LifecycleInfo) => void) => {
+    on: (name: string, cb: (info: LifecycleInfo | ViewCommand) => void) => {
+      if (name === "command") {
+        h.commands.add(cb);
+        return () => { h.commands.delete(cb); };
+      }
       if (name !== "lifecycle") return () => {};
       h.lifecycle = cb;
       return () => { h.lifecycle = undefined; };
@@ -90,6 +97,11 @@ vi.mock("../src/view/PageScroller", () => ({
   },
 }));
 
+vi.mock("../src/view/save", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../src/view/save")>(),
+  saveCopy: h.download,
+}));
+
 const { App } = await import("../src/App");
 
 const host = document.createElement("div");
@@ -105,6 +117,7 @@ const settle = (ms = 500) => new Promise((r) => setTimeout(r, ms));
 beforeEach(async () => {
   h.saved.length = 0; h.jumps.length = 0; h.points.length = 0; h.reports.length = 0; h.toasts.length = 0;
   h.send = async () => ({ ok: true });
+  h.download.mockReset().mockReturnValue(true);
   await act(async () => { render(<App />, host); });
   session().goto(150);
   await act(async () => {});
@@ -482,6 +495,60 @@ const prepareNotesPage = async () => {
 };
 const more = () => host.querySelector<HTMLButtonElement>('button[aria-label="More"]')!;
 const saveToNotes = () => [...host.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(b => b.textContent?.includes("to Notes"))!;
+
+it.each(["successful retry", "another refusal", "same text from another action"] as const)(
+  "shows the current Save a copy outcome after %s",
+  async (outcome) => {
+    const warning = "Could not save a copy.";
+    const copied = new Uint8Array([37, 80, 68, 70, 45, 49]);
+    let finish!: (value: Uint8Array) => void;
+    const retry = new Promise<Uint8Array>(resolve => { finish = resolve; });
+    const reader = session();
+    const bytes = vi.spyOn(reader, "bytes")
+      .mockRejectedValueOnce(new Error("Fixture read refused"))
+      .mockReturnValueOnce(retry);
+    const save = async () => {
+      await act(() => more().click());
+      const item = [...host.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(b => b.textContent === "Save a copy");
+      if (!item) throw new Error("Missing Save a copy");
+      await act(() => item.click());
+    };
+    const alert = () => host.querySelector('.notice[role="alert"]')?.textContent;
+    try {
+      await save();
+      expect(bytes).toHaveBeenCalledTimes(1);
+      expect(alert()).toBe(warning);
+      expect(h.download).not.toHaveBeenCalled();
+      expect(h.toasts).toEqual([]);
+
+      await save();
+      expect(bytes).toHaveBeenCalledTimes(2);
+      expect(alert()).toBe(warning);
+      expect(h.download).not.toHaveBeenCalled();
+      if (outcome === "another refusal") h.download.mockReturnValueOnce(false);
+      if (outcome === "same text from another action") {
+        const open = vi.spyOn(reader, "openPath").mockRejectedValueOnce(new Error(warning));
+        try {
+          await act(async () => {
+            for (const listener of h.commands) listener({ name: "view.params", args: { path: "another-fixture.pdf" } });
+          });
+          expect(open).toHaveBeenCalledExactlyOnceWith("another-fixture.pdf", undefined);
+          expect(alert()).toBe(warning);
+        } finally { open.mockRestore(); }
+      }
+
+      await act(async () => { finish(copied); await retry; });
+      expect(h.download).toHaveBeenCalledExactlyOnceWith(copied, "long.pdf");
+      expect(bytes).toHaveBeenCalledTimes(2);
+      expect(h.toasts).toEqual(outcome === "another refusal" ? [] : ["Download started: long.pdf"]);
+      expect(alert()).toBe(outcome === "successful retry" ? undefined : warning);
+      expect(host.querySelector("main")?.getAttribute("aria-label")).toContain("Long");
+    } finally {
+      finish(copied);
+      bytes.mockRestore();
+    }
+  },
+);
 
 it.each(["same page", "next page", "different PDF"])("keeps the reopened menu after clipboard refusal (%s)", async (destination) => {
   await prepareNotesPage();

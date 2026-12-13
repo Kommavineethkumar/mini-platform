@@ -1165,6 +1165,10 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     get eventsConnected() { return events?.connected ?? false; },
     /** Send an off-screen frame ack directly on the open frame WebSocket, bypassing HTTP/RPC; returns false if unavailable. */
     ackFrame: (id: string, seq: number, generation?: number): boolean => events?.sendFrameAck?.(id, seq, generation) ?? false,
+    /** Send off-screen interactive input directly on the open frame WebSocket, bypassing HTTP/RPC; returns false if unavailable. */
+    sendFrameInput: (id: string, inputEvents: unknown[], scroll?: string, viewInstance?: string): boolean => events?.sendFrameInput?.(id, inputEvents, scroll, viewInstance) ?? false,
+    /** Send off-screen viewport resize directly on the open frame WebSocket, bypassing HTTP/RPC; returns false if unavailable. */
+    sendFrameBounds: (id: string, w: number, h: number, scale?: number, viewInstance?: string): boolean => events?.sendFrameBounds?.(id, w, h, scale, viewInstance) ?? false,
 
     cap, capStream, invoke, invokeOrWait, call, typed, on,
 
