@@ -506,7 +506,7 @@ export const workOrderHistory = {
   },
   async evidenceLifecycle(account: string, order: string) {
     try {
-      const result = await req<EvidenceLifecycle>("GET", `/work-orders/${enc(order)}/evidence-lifecycle`, undefined, account);
+      const result = await readPortalReviewFresh<EvidenceLifecycle>(account, `/work-orders/${enc(order)}/evidence-lifecycle`);
       if (result?.workOrderId !== order || !Array.isArray(result.grants) || result.grants.length > 50 ||
           !result.grants.every(row => typeof row?.id === "string" && typeof row.sourceTitle === "string" &&
             Number.isSafeInteger(row.expiresAt) && Number.isSafeInteger(row.recordedReads) && row.recordedReads >= 0 &&

@@ -20609,8 +20609,230 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2401: Avoid creating a duplicate shared note when a teammate fills a missing wiki link
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (bca815a48e801a9ccf106e133f102b5ef80c0275). Not deployed.
 
 **Prompt:** If the same shared note opening already shows a live note with the missing link’s title when Create is pressed, retire the stale confirmation. Check again after any existing source save. Keep the source open and ask the person to open the link again. Make no extra request or destination write, and leave private notes unchanged. This is not a uniqueness guarantee.
 
+**Verification:** 98 offline Notes tests and Notes TypeScript passed. An already observed matching teammate note prevents a second destination write before Create or during the existing source save. No general uniqueness guarantee.
+
 **Acceptance:** In the two-member fake Notes fixture, one member opens Create from a missing link and the other creates that destination. The stale confirmation leaves only one destination and the source open. A fresh click opens the existing note. An unrelated title must still create normally.
+
+## Prompt 2402: Keep a queued Browser engine switch tied to the page selected
+
+**Status:** Verified on main (49efcb87e9b096f0c9a45353defbd950b153eec7). Not deployed.
+
+**Prompt:** Bind an engine choice waiting on warm-up to the tab and observed current page where the user made it. If navigation or Agent activity changes the tab before dispatch, retire only that request and ask for a fresh choice. Leave shared engine preparation and unrelated tabs alone. Do not change what happens inside an already dispatched switch.
+
+**Verification:** 65 offline Browser tests and Browser TypeScript passed. A pending switch is dropped when its observed page changes or Agent takes control, but other tabs sharing the pack are unaffected. No real engine, native app, or benchmark was run.
+
+**Acceptance:** Hold mocked engine preparation. Change the first tab before release; it must not dispatch a reopen, while an unchanged sibling switches once. Stable tabs still work. Prove the Browser controller only, not native launch, storage, or performance.
+
+## Prompt 2403: Keep keyboard focus when a teammate reopens a Canvas thread
+
+**Status:** Verified on main (5d26e54a30de6fec854973ba98600e45000f27aa). Not deployed.
+
+**Prompt:** When a remote change restores the editing controls for a saved reply, keep focus where the reviewer put it if it is already on another control. Preserve the local reply and the existing focus from an explicit Reply action. Do not post, move, or discard the draft.
+
+**Verification:** 25 scoped Canvas tests and Canvas TypeScript passed. When a fictional teammate reopens the thread, the saved reply becomes editable and an outside control retains focus. A deliberate Reply still focuses its editor. No live posts or native tests.
+
+**Acceptance:** In the fake two-person Canvas fixture, type a local reply, have the teammate resolve the thread, then focus a different mounted control. Reopen from the other actor: the same reply becomes editable, focus stays put and no author write occurs. A deliberate fresh Reply still focuses the editor.
+
+## Prompt 2404: Show the recorded events when an Agent handoff is reopened
+
+**Status:** Verified on main (6544a170fd985e1e8fce3b37d0ab951ce9150ef5). Not deployed.
+
+**Prompt:** Add a read-only disclosure to the existing accepted handoff. From the already loaded Portal response, distinguish the current attempt’s recorded events from the one earlier closure it returns. Show only valid timestamps tied to each exact record. Do not infer that a model ran, a duration, or a complete timeline, and make no more requests.
+
+**Verification:** 12 selected offline handoff viewer tests and Agent TypeScript passed. The recorded events are scoped to the current step and one returned closed attempt. Opening the disclosure adds no calls or writes and does not claim execution. Other mutation and provider cases were not run.
+
+**Acceptance:** Reopen a fake completed handoff with a distinct earlier closed attempt. The disclosure shows only the supplied events tied to the correct attempt. Missing, conflicting, or old-scope values must not appear; expanding adds no request, write, or change to normal controls.
+
+## Prompt 2405: Distinguish same-name teammates in the Team Board Assignee picker
+
+**Status:** Verified on main (d9e3fc89ef92c3c05902ca8a9b68f7f3ceda3370). Not deployed.
+
+**Prompt:** Only for colliding teammate names in the writable shared TaskSheet, use distinct contact labels already available under the same board context and used by its review pickers. Keep the exact underlying selection and the unique names compact. Don’t add a directory request, invent a distinguishing identity, or change assignment behavior.
+
+**Verification:** 51 offline Team Board tests and Team Board TypeScript passed; three live opt-ins skipped. Fake eligible same-name members can be distinguished without losing the task draft. Only explicit Save writes the exact selected member. No live Portal.
+
+**Acceptance:** In the rendered fake TaskSheet, choose the second of two same-name eligible members. The menu and collapsed draft identify the choice, preserve the unsaved text, and send no write before Save. The ordinary Save sends only the exact picked member and the existing draft.
+
+## Prompt 2406: Refresh work order evidence metadata without showing an earlier count
+
+**Status:** Verified on main (186b7836ef19c165507bbb41f90a26e7203f820e). Not deployed.
+
+**Prompt:** Read the existing metadata for the exact selected work order on open and explicit Refresh without reusing a cached value. Keep existing checks on account and order, row limits, and supported/unavailable states. Do not request evidence contents or change any grant.
+
+**Verification:** Both rendered evidence-lifecycle tests and Portal TypeScript passed. Explicit Refresh reads the current exact work-order metadata; no evidence contents were opened, and access and writes are unchanged. No live service test.
+
+**Acceptance:** In the fake Timeline and Evidence panel, show a harmless existing count then change it before an immediate Refresh. The same metadata route should show the new count without another read or write. A failed refresh hides stale data and a late reply after close cannot repopulate the panel.
+
+## Prompt 2407: Keep a failed PDF handoff distinct from a missing Reader
+
+**Status:** Verified on main (6b4c662d1aff96d5bb2d7a63fddfe0d876e6d4fa). Not deployed.
+
+**Prompt:** In Files, only a confirmed no-handler response should try the existing legacy PDF handoff. If the selected app failed or its response is unconfirmed, keep the preview and ask the person to check whether Reader opened before retrying. Keep existing pending, declined and cancelled behavior. Do not dispatch a second request on uncertainty.
+
+**Verification:** 101 offline Files tests and Files TypeScript passed. A confirmed absence is distinct from a failed or unconfirmed PDF handoff. The latter leaves the preview open and does not retry automatically. No actual PDF or Reader launch.
+
+**Acceptance:** Use the rendered fake PDF handoff to simulate error, timeout and confirmed no handler. Error or timeout must make one attempt and no installation claim. Only two confirmed absent results should show install guidance. A new deliberate click can recover.
+
+## Prompt 2408: Return presenter keyboard focus to the same Canvas board
+
+**Status:** Verified on main (6cf8aee8c40b30167d5bcbb8291bc2e21c58d3f4). Not deployed.
+
+**Prompt:** When the presenter exits with focus inside the outgoing presentation, return it to the same board’s canvas. Leave outside focus alone. Reuse the existing presentation return path without changing the board’s view, selection, follower behavior, or shape data.
+
+**Verification:** 65 offline Canvas navigation and follow tests and Canvas TypeScript passed. Presenter Exit returns focus to the board only from inside the presentation. Outside focus and existing follower behavior remain. No native test.
+
+**Acceptance:** In the offline rendered app, present from the board, focus Exit and return. Verify the exact canvas receives focus and its previous selection and geometry remain. If focus was outside, it stays there. Keep the existing follower controls working.
+
+## Prompt 2409: Keep a confirmed walkthrough share separate from its local check
+
+**Status:** Verified on main (e4091aefb328d3e518d9c5ea3a503f092e5c2320). Not deployed.
+
+**Prompt:** If Portal confirms the exact recorded share but the existing private check cannot be cleared, show those two outcomes separately. Offer a local-only retry for the same recorded check when exact conditional cleanup and readback can prove it. Never resend the share, retry Portal unnecessarily, or change a replacement marker.
+
+**Verification:** 107 offline Browser tests passed, two opt-ins skipped, and Browser TypeScript passed. Exact confirmed shares stay confirmed when the local check cannot be cleared. Retrying only checks and conditionally clears the same local record, never contacting Portal or resending. No live tests.
+
+**Acceptance:** In the rendered fake Walkthrough, confirm the exact share and fail local cleanup. The shared step remains confirmed. A deliberate retry uses only the exact local operation and optional readback, with no new Portal calls. Scopes that change, malformed responses, or replacement markers cannot clear newer state.
+
+## Prompt 2410: Check only the selected Agent handoff attempt’s result
+
+**Status:** Verified on main (374a1bb066d204e2daafbc6bbbb82408229d874b). Not deployed.
+
+**Prompt:** When a recipient checks a saved result, pin that read to the exact attempt and open handoff. If Portal reports a different current step, do not show it as the checked result. Show a confirmed closure only for the exact old attempt, otherwise say it could not be confirmed. A separate deliberate reload may show the current step. No automatic request, run, or write.
+
+**Verification:** 23 selected offline Agent handoff tests and Agent TypeScript passed. The result check stays on the exact attempt and requires a separate explicit reload for a different current step. A stale read cannot restart a closed attempt. No real Portal reads, model, or write; mutation paths were not run.
+
+**Acceptance:** Use a fictional handoff with pending attempt A. The checked reply contains finished B and A’s closure. The screen reports A’s closure without showing B’s result or controls until deliberate reload. Check same-A completion, missing proof, and replies after the view changes. No writes or models.
+
+## Prompt 2411: Return keyboard focus to the exact Portal work order after its timeline
+
+**Status:** Verified on main (08cba9957). Not deployed.
+
+**Prompt:** On opening a work order timeline by keyboard or activating its control, focus the internal Back control or heading. On Back, restore the exact visible launcher by order identity and Sent/Received list. If it is no longer visible, focus the list heading rather than another order. Do not change Dialog close, loading, or requests.
+
+**Verification:** Two rendered regressions and Portal typechecking passed. Timeline focuses Back when opened, and returning restores the exact visible row or the list heading. The unchanged full baseline independently reproduced all 17 legacy failures. A diagnostic-only cache reset removes 12; the remaining five match with and without the fix. No live or native verification.
+
+**Acceptance:** Give two fake orders the same objective, one in each list. Open each timeline and return to its own exact button. A held reply resolving after Back must not move focus. Confirm order and timeline reads are unchanged and no write occurs.
+
+## Prompt 2412: Keep the end date when editing a shared multi-day event’s clock time
+
+**Status:** Verified on main (b0b681d3e). Not deployed.
+
+**Prompt:** For an existing shared one-off event spanning several calendar days, changing only a clock field must not change the event’s calendar dates. Preserve the untouched timestamp and show the resulting end date before Save. Keep all-day, new, recurring, overnight and deliberate date changes under their existing rules. Use the ordinary conditional Save.
+
+**Verification:** Four targeted regressions reproduced date shortening, missing end-date context, and saving a nonexistent local clock. Shared multi-day one-off clock edits now keep endpoint dates and the untouched timestamp. Across two synthetic members, a newer teammate save still blocks stale writes without dropping the draft. 90 offline tests and Schedule typechecking passed; live Portal opt-in skipped. Native/deployed behavior not tested.
+
+**Acceptance:** In the existing fake two-member Schedule fixture, change the start time on a Friday-to-Monday event. Before Save show Monday, preserve the exact original end and the same-title neighbor, and send only one explicit existing patch. Repeat for the end time. If a teammate edits first, the conditional Save refuses without losing the private draft.
+
+## Prompt 2413: Report when the requested Browser tab is gone before a move
+
+**Status:** Verified on main (575f2873f). Not deployed.
+
+**Prompt:** If the freshly loaded destination view confirms the exact requested tab is missing, do not record an explicit split or pop-out move as applied. Show that the tab is no longer available. Do not move a same-address substitute, change passive resume, or close the destination pane.
+
+**Verification:** Explicit split and pop-out now report a missing requested tab instead of recording success or operating on a same-address decoy. Passive resume and other moves retain their prior behavior. Three targeted regressions reproduced the problem; all 120 affected checks and Browser typechecking passed. SDK/Shell completion used an in-memory channel, not a native window or deployed Host.
+
+**Acceptance:** Use the fake view handoff fixture with a closed requested tab and a remaining same-address tab. The explicit move fails rather than reporting success; neither tab nor ownership is changed. A valid move and passive resume keep their existing behavior.
+
+## Prompt 2414: Keep denied and simulated edits out of the Agent changed-files count
+
+**Status:** Verified on main (76ddfd330). Not deployed.
+
+**Prompt:** In the Agent side panel Result Cards, distinguish recorded file changes from pre-dispatch diff previews. A diff-only path should contribute to the changed-files card only when its persisted edit step succeeded and was not simulated, blocked, or unsettled. Do not represent a dry run as applied. Keep confirmed paths and Open run intact; do not change dispatch, approvals, or Change Set apply behavior. Avoid broad claims about ambiguous legacy path-only records.
+
+**Verification:** Seven targeted rendered regressions reproduced false changed-file claims. Denied, failed, simulated, blocked and unsettled previews no longer count; dry runs do not claim changes were applied. Ordinary confirmed paths and Open run still work. 65 offline tests and Agent typechecking passed without a live provider, file actions, or native testing.
+
+**Acceptance:** Render a completed benign run with distinct confirmed, denied, simulated, and unsettled diff paths; only the confirmed diff-only path counts as changed. Render a dry-run-only history with a preview diff and assert there is no completed changed-files claim. Confirm that ordinary recorded changes and exact Open run navigation still work. Test offline without a provider.
+
+## Prompt 2415: Avoid blaming the previous teammate for an unidentified Notes conflict
+
+**Status:** Verified on main (c189c10b3). Not deployed.
+
+**Prompt:** In ordinary shared Notes, use only the current change event’s author when describing a concurrent edit or deletion of the open dirty note. Reconnect events without an author should say Someone. Preserve both exact versions and existing controls; do not change queued acknowledgements, identity access, or save behavior.
+
+**Verification:** Two targeted regressions reproduced an unrelated teammate name on actorless edit and deletion conflicts. Notes now attributes only to the current event, or says Someone; named control, draft text and conflict choices stayed intact. All 67 scoped offline checks and Notes typechecking passed. No live or native run.
+
+**Acceptance:** Offline rendered regression: a known teammate modifies a different note, then an authorless catch-up change conflicts with the open unsaved note. Show neutral attribution and exact local and remote texts, without an automatic author save. A later change with its own named author should still name that author.
+
+## Prompt 2416: Load a shared PDF review once when Portal opens a new Reader pane
+
+**Status:** Verified on main (6cffe762b). Not deployed.
+
+**Prompt:** Give Reader’s existing SDK listener sole ownership of a cold open.review intent that also appears in startup parameters/accessors. Preserve standalone boot parameters without an intent, direct command behavior and later explicit same-review opens. Do not globally deduplicate payloads or change what a user may open, sender requests, or receipt contracts.
+
+**Verification:** Actual SDK with a fake Shell verified one cold review metadata/PDF pair, deliberate same-review reopen, and no older init override of newer held raw input. Three baseline regressions reproduced; 52 exact-final rendered tests and Reader typechecking passed. The same production bytes passed 221 checks across nine files before fixture-only tightening, with two skips. No live Portal or native windows.
+
+**Acceptance:** In an offline rendered fixture, present the same cold envelope through view params, the initial accessor and the SDK’s queued event. Hold the reads and assert one review metadata request and one PDF read, then verify the intended PDF becomes ready. Deliver the same envelope in a later deliberate open and assert one additional pair. Direct params with no startup intent still work.
+
+## Prompt 2417: Make the compact Browser tab strip faster to cross by keyboard
+
+**Status:** Verified on main (9d76eeca1). Not deployed.
+
+**Prompt:** Use one sequential tab-chip entry per compact Browser tab strip, with only the currently focused chip’s Close and audio controls in the sequence when available. Preserve exact-pane arrow navigation without activation, Enter/Space activation, all mouse controls, and a safe fallback when a focused candidate disappears. Do not steal focus from another pane or alter the sidebar.
+
+**Verification:** Three rendered regressions reproduced extra sequential stops. Compact strip now exposes one chip and its own controls to Tab, lets arrows explore without activation, and resets safely on exit or removal. All 205 affected checks and Browser typechecking passed. Synthetic DOM coverage, not native keyboard or assistive-technology testing.
+
+**Acceptance:** Render selected A, actionable B, and a different-pane decoy. Confirm entry via A and only its controls, arrow focus on B without selection changes, keyboard access to B’s own controls, and safe reset on disappearance/exit. Keep the other pane untouched. Distinguish DOM keyboard tests from native and assistive-technology testing.
+
+## Prompt 2418: Retry reading a saved Portal assignment offer without resending
+
+**Status:** Verified on main (ade3ea6c9). Not deployed.
+
+**Prompt:** Give Portal Work Orders’ Assignment Offer a local-only Retry when the first saved marker read is unconfirmed. Read only the same account, owner, workspace and order key, once per attempt; ignore stale results after a scope switch. A valid marker restores the existing Check control, not a new send. Do not write or clear a marker, change permissions, reset a draft, or bypass fresh attestation on any later deliberate action.
+
+**Verification:** Two independent renders reproduced the missing Retry. Four tests and scoped Portal typechecking passed. Retry coalesces duplicate clicks and reads only the exact saved marker, ignores an old scope even after returning, and restores Check only for confirmed valid state. Zero Portal reads, sends, or local writes from Retry; no live verification.
+
+**Acceptance:** Render the ordinary receiving recovery entry with a failed first local read, hold a retry and double-click it, proving one exact key read and no Portal calls or writes. Restore the saved marker and show Check. In a second scenario switch workspace while the read is held and verify the old marker never appears.
+
+## Prompt 2419: Check a queued shared Schedule edit without replacing the open draft
+
+**Status:** Verified on main (47300a493). Not deployed.
+
+**Prompt:** In the open editor for an existing shared one-off project event, keep the submitted value in memory when a same-audience update queues. Add a read-only Check control that uses only the already loaded exact room incarnation and exact event: only a newer numbered, nonpending row matching the submission can say the current shared event matches. That is a comparison, not a save receipt or attribution. Keep later unsent edits and do not resend, rebase, close, or add I/O. Refuse to confirm offline, replaced, removed, changed, pending, or uncertain scope.
+
+**Verification:** Six rendered regressions with two real SDK clients on a simulated relay reproduced the missing Check. Existing shared event comparison is read-only, distinguishes current equality from any save receipt, and preserves a newer open draft. 70 offline checks and Schedule typechecking passed; one live Portal opt-in skipped.
+
+**Acceptance:** Use two synthetic teammates. Queue one edit as A, type a newer draft, let the existing room load the matching revision, then deliberately Check. Keep the open newer text and prove one original update, no extra read or write. A different row value or room incarnation and offline or pending state cannot confirm.
+
+## Prompt 2420: Warn before an Agent excerpt is too long to save to Notes
+
+**Status:** Verified on main (0f495b7a6). Not deployed.
+
+**Prompt:** When somebody explicitly selects an excerpt longer than the existing Notes capture limit, neither the answer menu nor Research Report should open Notes with silently clipped text. Tell them to select a shorter passage, preserve the selection, and do not fall back to the whole answer. Keep exact at-limit and shorter excerpts, existing whole-answer size notice, real open failures, and the existing Notes contract unchanged.
+
+**Verification:** Three targeted regressions reproduced a clipped payload and two premature view opens. Both Agent entry points now show a shorter-selection notice and send nothing for oversized selected text, with exact shorter and at-limit requests preserved. All 35 offline checks and scoped Agent typechecking passed; no system clipboard, real Notes save, or native test.
+
+**Acceptance:** With synthetic answer and report selections over the limit, check the actionable notice and zero Notes open requests. Reselect a shorter excerpt and assert one request with those exact characters. Confirm exact-limit capture and the no-selection whole-answer path still work.
+
+## Prompt 2421: Resume keyboard input after recovering a Canvas Workshop draft
+
+**Status:** Verified on main (3dcc7e1b5). Not deployed.
+
+**Prompt:** When a contributor explicitly retries a failed local Drafts read in the Collect stage, resume their keyboard flow once it completes. Put focus in the enabled idea field for the same mounted participant and workshop only if the focused Retry was displaced and the person has not moved elsewhere. Keep recovered drafts private. Do not change vote loading, stored data, privacy, or add I/O.
+
+**Verification:** Rendered baseline reproduced focus falling to the body. Collect draft Retry now returns focus to the enabled idea field only within the same still-current workshop and only if focus was not moved elsewhere. Held read and voting controls preserved; 87 offline tests and Canvas typechecking passed, five opt-ins skipped. No native or live verification.
+
+**Acceptance:** Use the existing two-participant synthetic draft-read failure fixture. Focus Retry, recover the exact draft and assert focus moves to the enabled idea field without a public write. Hold a second retry, move focus outside, resolve, and assert the outside control retains focus.
+
+## Prompt 2422: Keep a failed Library update attached to the exact offer attempted
+
+**Status:** Verified on main (7e3beb6e1). Not deployed.
+
+**Prompt:** Bind a local one-click update failure to the exact offer identity actually submitted. Sidebar and Library must not borrow that local error for a replacement version, source or package digest of the same app. Preserve same-offer Retry, app-level in-flight lock, explicit update/review behavior, genuine Host errors, policies and dispatch contracts.
+
+**Verification:** Five rendered regressions reproduced misattribution across target, source, digest, installed base, and workspace. Exact offer Retry now remains separate from an untouched replacement. 60 focused tests and Shell typechecking passed; an expanded suite retained the same pre-existing unrelated Calendar read-count failure. No live update or install.
+
+**Acceptance:** Hold a synthetic failure for 1.1 while the list replaces it with 1.2 or the same version with a different digest. The replacement shows its ordinary Update or Needs review, never Retry or a claim that it failed. The same original offer retains Retry. Verify no automatic POST and an explicit replacement click uses its own tuple.
+
+## Prompt 2423: Keep snoozed tab reminders when opening Browser History or Bookmarks
+
+**Status:** Verified on main (67572c4c0). Not deployed.
+
+**Prompt:** In the ordinary internal History and Bookmarks shortcut/helper, do not reuse a still-snoozed matching tab. Reuse a visible eligible matching tab, or create the normal internal tab if none exists. Preserve the snoozed tab’s exact reminder and existing privacy/explicit Bring Back behavior. Do not change schedules, native chrome, or tab view handoffs.
+
+**Verification:** Four rendered regressions reproduced lost snooze timestamps. History and Bookmarks now reuse only eligible visible tabs or fall back to their ordinary new tab. Exact due times, private-tab behavior and explicit Wake stayed intact. 197 offline tests and Browser typechecking passed; no native navigation or scheduler verification.
+
+**Acceptance:** Render a snoozed History row ahead of an eligible same-URL row and use the real History shortcut. Verify the visible row activates, no duplicate is opened, and the snoozed row’s due timestamp is unchanged. With no eligible visible match verify the usual new internal tab; keep the reminder intact.

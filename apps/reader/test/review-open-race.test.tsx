@@ -1,5 +1,7 @@
 // @vitest-environment happy-dom
 import { createHash } from "node:crypto";
+import { createMini, type Mini } from "../../../sdk/js/src/mini";
+import { FakeWS, fakeRoot, makeFetch, makeShell } from "../../../sdk/js/test/harness";
 import type { PdfDocument } from "../src/pdf";
 import { render } from "preact";
 import { act } from "preact/test-utils";
@@ -15,6 +17,7 @@ const fx = vi.hoisted(() => ({
   request: vi.fn(),
   freshRequest: vi.fn(),
   actions: vi.fn(),
+  deliverySdk: undefined as Mini | undefined,
   historyKv: undefined as { get: ReturnType<typeof vi.fn>; compareExchange: ReturnType<typeof vi.fn> } | undefined,
   workspacePdf: "",
   modelHold: undefined as Promise<void> | undefined,
@@ -25,8 +28,12 @@ const fx = vi.hoisted(() => ({
 vi.mock("@mini/sdk", () => ({
   mini: {
     context: fx.context,
-    theme: "light", view: { params: {}, slot: "full-page" },
+    theme: "light",
+    get view() { return fx.deliverySdk?.view ?? { params: {}, slot: "full-page" }; },
     on: (name: string, cb: (data: { name: string; args: unknown }) => void) => {
+      if (fx.deliverySdk && (name === "intent" || name === "params" || name === "command")) {
+        return fx.deliverySdk.on(name, event => cb(event as unknown as Parameters<typeof cb>[0]));
+      }
       fx.commands.set(name, cb);
       return () => { fx.commands.delete(name); };
     },
@@ -35,7 +42,7 @@ vi.mock("@mini/sdk", () => ({
     portal: { request: fx.request },
     request: fx.freshRequest,
     get kv() { return fx.historyKv; },
-    intents: { initial: () => null },
+    get intents() { return fx.deliverySdk?.intents ?? { initial: () => null }; },
     fs: {
       stat: async (path: string) => {
         if (path !== hostPath("replacement.pdf") || !fx.workspacePdf) throw new Error("Unknown fixture PDF");
@@ -81,6 +88,7 @@ vi.mock("../src/pdf", async (load) => {
 });
 
 const host = document.createElement("div");
+let deliveryShell: ReturnType<typeof makeShell> | undefined;
 const fixture = (revision: number, count = 1, textAt?: (page: number) => string): RevisionPages => {
   const pages = Array.from({ length: count }, (_, i) => ({
     page: i + 1, text: textAt?.(i + 1) ?? (count === 1 ? `Fixture text for revision ${revision}. It deliberately differs from the other revision.` : `Fixture revision ${revision}, page ${i + 1}.`), hasText: true,
@@ -97,6 +105,88 @@ const view: ReviewView = {
   review: { id: "review", title: "Fixture review", projectId: "project", latestRevision: 2, canRevise: false },
   revisions: [first.revision, second.revision], comments: [],
 };
+
+async function bootDelivery(params: Record<string, unknown>) {
+  const shell = makeShell({ init: { view: { id: "main", instance: "fixture-reader", slot: "full-page", params } } });
+  deliveryShell = shell;
+  const mini = createMini({ bridge: shell.bridge, fetch: makeFetch(() => ({ json: {} })).fetch, root: fakeRoot(), WebSocket: FakeWS as unknown as typeof WebSocket });
+  await mini.ready();
+  fx.deliverySdk = mini;
+  return { mini, shell };
+}
+const coldReview = { reviewId: "review", revision: 1, page: 2 };
+const coldIntent = { intent: "open.review", data: { review: coldReview }, from: "dev.mini.portal" };
+const reviewReads = (revision: number) => [
+  ["fixture", "GET", `/document-reviews/review/revisions/${revision}?pdf=1`],
+  ["fixture", "GET", "/document-reviews/review"],
+];
+const calledReview = () => fx.request.mock.calls.filter(([, , path]) => typeof path === "string" && path.startsWith("/document-reviews/"));
+const reviewPage = () => host.querySelector<HTMLInputElement>(".pageno input")?.value;
+
+it.each(["intent", "direct"] as const)("loads a cold Reader review once and honors a subsequent deliberate open (%s)", async delivery => {
+  const doc = fixture(1, 2);
+  const review = { ...view, revisions: [doc.revision], review: { ...view.review, latestRevision: 1 } };
+  const { mini, shell } = await bootDelivery(delivery === "intent" ? coldIntent : { review: coldReview });
+  if (delivery === "intent") expect(mini.intents.initial()).toEqual(coldIntent);
+  else expect(mini.intents.initial()).toBeNull();
+  let release!: () => void;
+  const held = new Promise<void>(r => { release = r; });
+  fx.request.mockImplementation(async (_account, _method, path: string) => {
+    await held;
+    return path.endsWith("?pdf=1") ? doc : review;
+  });
+  await act(() => render(<App />, host));
+  try { expect(calledReview()).toEqual(reviewReads(1)); } finally { release(); }
+  await vi.waitFor(() => expect(host.querySelector(".rev-line")?.textContent).toContain("Revision 1 of 1"), { timeout: 8_000 });
+  expect(reviewPage()).toBe("2");
+  const firstReview = host.querySelector(".rev-line");
+  fx.request.mockClear();
+
+  shell.send({ type: "command", name: "view.params", id: "again", args: delivery === "intent" ? { params: coldIntent } : { review: coldReview } });
+  await vi.waitFor(() => {
+    const reopened = host.querySelector(".rev-line");
+    expect(reopened?.textContent).toContain("Revision 1 of 1");
+    expect(reopened).not.toBe(firstReview);
+    expect(reviewPage()).toBe("2");
+    expect(calledReview()).toEqual(reviewReads(1));
+  }, { timeout: 8_000 });
+});
+
+it("opens newer raw params queued before Reader mounts instead of replaying its older initial intent", async () => {
+  const { mini, shell } = await bootDelivery(coldIntent);
+  const newer = { review: { ...coldReview, revision: 2, page: 1 } };
+  shell.send({ type: "command", name: "view.params", id: "waiting", args: { params: newer } });
+  await vi.waitFor(() => expect(mini.view.params).toEqual(newer));
+  const firstDoc = fixture(1, 2);
+  const review = { ...view, revisions: [firstDoc.revision, second.revision] };
+  fx.request.mockImplementation(async (_account, _method, path: string) => {
+    if (path.includes("/revisions/1")) return firstDoc;
+    return path.includes("/revisions/2") ? second : review;
+  });
+  await act(() => render(<App />, host));
+  expect(calledReview()).toEqual(reviewReads(2));
+  await vi.waitFor(() => expect(host.querySelector(".rev-line")?.textContent).toContain("Revision 2 of 2"), { timeout: 8_000 });
+  expect(reviewPage()).toBe("1");
+  fx.request.mockClear();
+
+  // A modern command can include other top-level fields; only its canonical nested params designate the open.
+  shell.send({ type: "command", name: "view.params", id: "wrapped", args: { params: coldIntent, review: newer.review } });
+  await vi.waitFor(() => expect(calledReview()).toEqual(reviewReads(1)), { timeout: 8_000 });
+  await vi.waitFor(() => expect(host.querySelector(".rev-line")?.textContent).toContain("Revision 1 of 2"), { timeout: 8_000 });
+  expect(reviewPage()).toBe("2");
+});
+
+it("keeps a newer held raw PDF path instead of opening a cold review behind it", async () => {
+  const { mini, shell } = await bootDelivery(coldIntent);
+  fx.workspacePdf = fixture(1, 2).pdf!;
+  const newer = { path: "replacement.pdf", page: 2 };
+  shell.send({ type: "command", name: "view.params", id: "file", args: { params: newer } });
+  await vi.waitFor(() => expect(mini.view.params).toEqual(newer));
+  await act(() => render(<App />, host));
+  await vi.waitFor(() => expect(reviewPage()).toBe("2"), { timeout: 8_000 });
+  expect(host.querySelector(".rev-line")).toBeNull();
+  expect(calledReview()).toEqual([]);
+});
 
 const commentsScope = { orgId: "org_fixture", workspaceId: "ws_fixture" };
 const hostReviewPath = "/api/v1/portal/acct_fixture/document-reviews/review";
@@ -206,6 +296,7 @@ beforeEach(() => { document.body.append(host); fx.request.mockReset(); fx.freshR
 afterEach(async () => {
   await act(async () => { render(null, host); });
   host.remove(); fx.commands.clear();
+  deliveryShell?.close(); deliveryShell = undefined; fx.deliverySdk = undefined;
   delete fx.context.org; delete fx.context.project; fx.historyKv = undefined;
 });
 

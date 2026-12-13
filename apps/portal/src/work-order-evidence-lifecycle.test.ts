@@ -3,7 +3,7 @@ import { request as httpRequest } from "node:http";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
-import { setAccount } from "./portal";
+import { clearPortalGetCache, setAccount } from "./portal";
 import { WorkOrderHistory } from "./sections/WorkOrderHistory";
 
 function need<T>(v: T | null | undefined, what: string): T {
@@ -12,12 +12,21 @@ function need<T>(v: T | null | undefined, what: string): T {
 }
 const env = (name: string) => need(process.env[name], name);
 
-const fx = vi.hoisted(() => ({ request:vi.fn() }));
+const fx = vi.hoisted(() => {
+  const request = vi.fn();
+  return { request, fresh: vi.fn((method: string, path: string, body: unknown, init: RequestInit) => {
+    const route = /^\/api\/v1\/portal\/([^/]+)(\/work-orders\/[^/]+\/evidence-lifecycle)$/.exec(path);
+    if (method !== "GET" || !route || body !== undefined || init?.cache !== "no-store") {
+      throw new Error("Unexpected evidence retention request");
+    }
+    return request(decodeURIComponent(route[1]!), method, route[2]!, body);
+  }) };
+});
 vi.mock("@mini/sdk", async orig => ({ ...(await orig<object>()), mini:{
-  context:{workspace:"fixture-host"}, portal:{request:fx.request},
+  context:{workspace:"fixture-host"}, portal:{request:fx.request}, request:fx.fresh,
 } }));
 const root = document.body.appendChild(document.createElement("div"));
-afterEach(() => { render(null,root); setAccount(""); fx.request.mockReset(); });
+afterEach(() => { render(null,root); setAccount(""); clearPortalGetCache(); fx.request.mockReset(); fx.fresh.mockClear(); });
 const click = async (label: string) => {
   const node = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label || b.getAttribute("aria-label") === label);
   await vi.waitFor(() => expect(node()?.disabled, root.textContent ?? "").toBe(false));
@@ -39,7 +48,7 @@ it("distinguishes older Portal support from revoked order visibility, and preven
   let error = {status:404,code:"not_found",message:"No such endpoint."};
   let deferred: ((body:unknown) => void) | undefined;
   let mode = "normal";
-  fx.request.mockImplementation((account, method, path) => {
+  fx.request.mockImplementation(async (account, method, path) => {
     expect(method).toBe("GET");
     if (path.endsWith("/work-orders")) return account === "second" ? {sent:[],received:[]} : {sent:[order],received:[]};
     if (path.endsWith("/timeline")) return {workOrderId:order.id,coverage:{},earlierEventsOmitted:0,events:[]};
@@ -65,6 +74,39 @@ it("distinguishes older Portal support from revoked order visibility, and preven
   await show("second","support");
   await act(async () => { deferred?.({workOrderId:order.id,grants:[record]}); });
   expect(root.textContent).not.toContain("Fixture evidence");
+});
+
+it("refreshes the exact evidence read count without opening any evidence", async () => {
+  const endpoint = "/work-orders/order/evidence-lifecycle";
+  let reads = 1;
+  let fail = false;
+  fx.request.mockImplementation(async (account, method, path) => {
+    if (account !== "first" || method !== "GET") throw new Error("Unexpected operation");
+    if (path.endsWith("/work-orders")) return {sent:[order],received:[]};
+    if (path.endsWith("/timeline")) return {workOrderId:order.id,coverage:{},earlierEventsOmitted:0,events:[]};
+    if (path !== endpoint) throw new Error("Unexpected read");
+    if (fail) throw {status:503,message:"Could not check evidence retention"};
+    return {workOrderId:order.id,grants:[{...record, recordedReads:reads}]};
+  });
+  await show("first","eng");
+  await click("View timeline for Fixture work (order)");
+  expect(fx.fresh).not.toHaveBeenCalled();
+  await click("View evidence retention");
+  await vi.waitFor(() => expect(status()).toContain("1 recorded read"));
+  reads = 2;
+  await click("Refresh evidence retention");
+  await vi.waitFor(() => expect(status()).toContain("2 recorded reads"));
+  fail = true;
+  await click("Refresh evidence retention");
+  await vi.waitFor(() => expect(status()).toContain("Could not check evidence retention"));
+  expect(status()).not.toContain("2 recorded reads");
+  fail = false;
+  await click("Refresh evidence retention");
+  await vi.waitFor(() => expect(status()).toContain("2 recorded reads"));
+  expect(fx.fresh.mock.calls).toEqual(Array.from({length:4}, () =>
+    ["GET", "/api/v1/portal/first" + endpoint, undefined, {cache:"no-store"}]));
+  expect(fx.request.mock.calls.filter(([, , path]) => path !== endpoint).map(([, , path]) => path))
+    .toEqual(["/workspaces/eng/work-orders", "/work-orders/order/timeline"]);
 });
 
 const base = process.env.MINI_P68_FIXTURE;

@@ -118,6 +118,59 @@ it("discards the earlier selected order’s response after opening another timel
   expect(root.textContent).toContain("earlier milestones are not shown");
 });
 
+it("returns focus to the exact timeline launcher after reviewing same-name work across both teams", async () => {
+  const target = (direction: "Sent" | "Received", id: string) =>
+    [...root.querySelectorAll<HTMLButtonElement>(`section[aria-label="${direction} work orders"] button`)]
+      .find(b => b.getAttribute("aria-label") === `View timeline for Same objective (${id})`);
+  const back = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Back to work orders");
+  let finish!: (data: unknown) => void;
+  const held = new Promise(resolve => { finish = resolve; });
+  fx.request.mockImplementation(async (_account, method, path) => {
+    expect(method).toBe("GET");
+    if (path.endsWith("/work-orders")) return {
+      sent: [row("focus-sent", "Same objective")],
+      received: [{ ...row("focus-received", "Same objective"), from: { id: "support", name: "Support" }, to: { id: "eng", name: "Engineering" } }],
+    };
+    if (path.includes("/focus-received/")) return held;
+    return timeline("focus-sent", "sent-fixture");
+  });
+  try {
+    await show("focus-fixture");
+    await vi.waitFor(() => expect(target("Received", "focus-received")).toBeDefined());
+    const received = need(target("Received", "focus-received"), "received launcher");
+    received.focus();
+    await click("View timeline for Same objective (focus-received)");
+    expect(document.activeElement).toBe(back());
+    await click("Back to work orders");
+    const restored = target("Received", "focus-received");
+    expect(restored).not.toBe(received);
+    expect(document.activeElement).toBe(restored);
+    await act(async () => { finish(timeline("focus-received", "received-fixture")); });
+    expect(document.activeElement).toBe(restored);
+    await click("View timeline for Same objective (focus-sent)");
+    expect(document.activeElement).toBe(back());
+    await click("Back to work orders");
+    expect(document.activeElement).toBe(target("Sent", "focus-sent"));
+    expect(fx.request.mock.calls.map(([, , p]) => p)).toEqual([
+      "/workspaces/eng/work-orders", "/work-orders/focus-received/timeline", "/work-orders/focus-sent/timeline",
+    ]);
+  } finally { finish(timeline("focus-received", "received-fixture")); }
+});
+
+it("returns focus to the work-order heading if the launcher is not in the current list", async () => {
+  fx.request.mockImplementation(async (_account, method, path) => {
+    expect(method).toBe("GET");
+    if (path.endsWith("/work-orders")) return { sent: [row("fallback-order")], received: [] };
+    return timeline("fallback-order", "fallback-fixture");
+  });
+  await show("focus-fallback");
+  await click("View timeline for Review fixture (fallback-order)");
+  fx.context.workspace = "next-host";
+  await click("Back to work orders");
+  expect(document.activeElement?.textContent).toBe("Work order list");
+  expect(fx.request).toHaveBeenCalledTimes(2);
+});
+
 it("does not open work order rows retired by an explicit refresh", async () => {
   let lists = 0;
   let finish!: (data: unknown) => void;

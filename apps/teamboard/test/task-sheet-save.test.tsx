@@ -349,6 +349,55 @@ it("does not save an earlier assignee when a teammate is selected immediately be
   expect(onClose).toHaveBeenCalledTimes(1);
 });
 
+it.each([
+  { scenario:"shared writable", personal:false, writable:true, secondEmail:"second@fixture.test", distinct:true },
+  { scenario:"shared read-only", personal:false, writable:false, secondEmail:"second@fixture.test", distinct:false },
+  { scenario:"personal", personal:true, writable:true, secondEmail:"second@fixture.test", distinct:false },
+  { scenario:"shared with missing contact", personal:false, writable:true, secondEmail:" ", distinct:false },
+  { scenario:"shared with repeated contact", personal:false, writable:true, secondEmail:"FIRST@fixture.test", distinct:false },
+])("distinguishes same-name human assignments only with distinct contacts on a $scenario task", async ({ personal, writable, secondEmail, distinct }) => {
+  const api = personalApi({ get: async () => undefined, set: async () => {} }, { workspace: "local:fixture" });
+  const base = await api.board();
+  const first = { id:"member-one", name:"Same teammate", email:"first@fixture.test", role:"member" };
+  const second = { ...first, id:"member-two", email:secondEmail };
+  const unique = { ...first, id:"member-three", name:"Unique teammate", email:"unique@fixture.test" };
+  const task: Task = { ...must(base.tasks[0]), assignee:"user:member-one", assigneeLabel:first.name };
+  const data = { ...base, board:{ ...base.board, personal }, can:{ ...base.can, write:writable },
+    tasks:[task], people:[first, second, unique] };
+  const updateTask = vi.fn(async () => ({ ...task, assignee:"user:member-two" as const }));
+  document.body.append(root);
+  await act(() => render(<TaskSheet task={task} data={data} api={{ ...api, updateTask }} today="2026-12-12" meId="me" agents={[]}
+    onClose={() => {}} onSaved={() => {}} onCommented={() => {}} onDeleted={() => {}} />, root));
+
+  const picker = must(root.querySelector<HTMLButtonElement>('button[aria-label^="Assignee:"]'));
+  expect(picker.getAttribute("aria-label")).toBe(`Assignee: ${first.name}${distinct ? ` · ${first.email}` : ""}`);
+  if (!writable) {
+    expect(picker.disabled).toBe(true);
+    expect(updateTask).not.toHaveBeenCalled();
+    return;
+  }
+
+  const notes = must(root.querySelector<HTMLTextAreaElement>("#ts-notes"));
+  await act(() => { notes.value = "Keep my assignment draft"; notes.dispatchEvent(new Event("input", { bubbles:true })); });
+  await act(() => picker.click());
+  const options = [...document.querySelectorAll<HTMLButtonElement>('[role="option"]')];
+  const named = options.filter(option => option.textContent?.startsWith(first.name));
+  expect(named.map(option => option.textContent)).toEqual(distinct
+    ? [`${first.name} · ${first.email}`, `${second.name} · ${second.email}`] : [first.name, second.name]);
+  expect(options.map(option => option.textContent)).toContain(unique.name);
+  expect(updateTask).not.toHaveBeenCalled();
+  if (!distinct) return;
+
+  await act(() => must(named[1]).click());
+  expect(picker.getAttribute("aria-label")).toBe(`Assignee: ${second.name} · ${second.email}`);
+  expect(notes.value).toBe("Keep my assignment draft");
+  expect(updateTask).not.toHaveBeenCalled();
+  await act(async () => must(button("Save")).click());
+  expect(updateTask).toHaveBeenCalledExactlyOnceWith(task.id, {
+    base:task, notes:"Keep my assignment draft", assignee:"user:member-two",
+  });
+});
+
 it.each(["confirmed", "refused"] as const)("locks draft editing until a pending save is %s", async outcome => {
   const dataStore = new Map<string, unknown>();
   const api = personalApi({

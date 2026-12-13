@@ -19,6 +19,8 @@ function readRef(value: unknown): PreviewRef | null {
 
 interface Preparation {
   successorId: string; preparedAt: number; instruction: string; state: "prepared" | "unconfirmed" | "completed";
+  startedAt?: number | null;
+  finishedAt?: number | null;
   output?: string | null;
 }
 interface TextModel { id: string; provider: string; name?: string }
@@ -120,6 +122,76 @@ export async function runHandoffText(mini: Pick<Mini, "context" | "portal" | "mo
   return result;
 }
 
+type RecordedEvent = { label: string; at?: number | null };
+
+// This is only a display projection; incomplete or conflicting dates never change what controls a receipt permits.
+const recordTime = (value: unknown): value is number => typeof value === "number" &&
+  Number.isSafeInteger(value) && value >= 0 && new Date(value).getTime() === value;
+
+function stepEvents(step: Preparation): RecordedEvent[] | undefined {
+  const { preparedAt, startedAt, finishedAt, state } = step;
+  if (!recordTime(preparedAt) ||
+    (startedAt != null && (!recordTime(startedAt) || startedAt < preparedAt)) ||
+    (finishedAt != null && (!recordTime(finishedAt) || !recordTime(startedAt) || finishedAt < startedAt)) ||
+    (state === "prepared" && startedAt != null) ||
+    (state === "completed" ? !step.output?.trim() : finishedAt != null || step.output != null)) return undefined;
+  const events: RecordedEvent[] = [{ label: "Preparation saved", at: preparedAt }];
+  if (state !== "prepared") events.push({ label: "Start receipt recorded", at: startedAt });
+  if (state === "completed") events.push({ label: "Result saved", at: finishedAt });
+  return events;
+}
+
+function closedEvents(attempt: ClosedAttempt): RecordedEvent[] | undefined {
+  if (!recordTime(attempt.startedAt) || !recordTime(attempt.closedAt) || attempt.closedAt < attempt.startedAt) return undefined;
+  return [{ label: "Start receipt recorded", at: attempt.startedAt }, { label: "Closed without a saved result", at: attempt.closedAt }];
+}
+
+function checkedResult(previous: Received, refreshed: Received): "same" | "closed" | "unconfirmed" {
+  const step = previous.preparation, next = refreshed.preparation;
+  if (!step || refreshed.preview.version !== previous.preview.version) return "unconfirmed";
+  // Portal's continuation read returns its current step, which may not be the one we checked.
+  if (next?.successorId === step.successorId && next.instruction === step.instruction && next.preparedAt === step.preparedAt &&
+    (step.startedAt == null || next.startedAt === step.startedAt) &&
+    (next.state === "unconfirmed" ? next.finishedAt == null && next.output == null
+      : next.state === "completed" && !!next.output?.trim())) return "same";
+  const closure = refreshed.closedAttempt;
+  if (closure?.successorId === step.successorId && (step.startedAt == null || closure.startedAt === step.startedAt) &&
+    closure.startedAt >= step.preparedAt && closedEvents(closure)) return "closed";
+  return "unconfirmed";
+}
+
+function RecordEvents({ label, events }: { label: string; events?: RecordedEvent[] }) {
+  return <section aria-label={label}>
+    <b>{label}</b>
+    {events ? <ul>{events.map(event => {
+      const date = event.at == null ? null : new Date(event.at);
+      return <li key={event.label}>{event.label}: {date
+        ? <time dateTime={date.toISOString()}>{date.toLocaleString()}</time> : "Time not confirmed"}</li>;
+    })}</ul> : <p class="muted">Recorded times could not be confirmed.</p>}
+  </section>;
+}
+
+function PortalRecord({ step, previous, current }: {
+  step?: Preparation | null; previous?: ClosedAttempt | null; current: () => boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  let currentTimes = step ? stepEvents(step) : undefined;
+  let previousTimes = previous ? closedEvents(previous) : undefined;
+  // The previous closure and the current preparation are separate records. Don't present them as a verified order
+  // when the recorded wall-clock values disagree (for example, after a clock change on the server).
+  if (step && previous && currentTimes && previousTimes && previous.closedAt > step.preparedAt) {
+    currentTimes = previousTimes = undefined;
+  }
+  return <div>
+    <Button size="sm" kind="ghost" expanded={open} onClick={() => { if (current()) setOpen(value => !value); }}>Portal record</Button>
+    {open && current() && <div>
+      {step && <RecordEvents label="Current step" events={currentTimes} />}
+      {previous && <RecordEvents label="Most recent closed attempt" events={previousTimes} />}
+      <p class="muted">A start receipt does not confirm the model ran. This is not a complete history.</p>
+    </div>}
+  </div>;
+}
+
 type HandoffMini = Pick<Mini, "context" | "portal" | "on" | "model">;
 
 export function HandoffPreview({ mini, params: rawParams }: { mini: HandoffMini; params: unknown }) {
@@ -129,8 +201,14 @@ export function HandoffPreview({ mini, params: rawParams }: { mini: HandoffMini;
   return <HandoffView key={JSON.stringify(params)} mini={mini} params={params} />;
 }
 
+type HandoffViewState = { data?: Received; error?: string; resultCheck?: "closed" | "unconfirmed"; reloadUnavailable?: boolean };
+
 function HandoffView({ mini, params }: { mini: HandoffMini; params: PreviewRef | null }) {
-  const [state, setState] = useState<{ data?: Received; error?: string }>({});
+  const [state, paintState] = useState<HandoffViewState>({});
+  const stateNow = useRef(state);
+  const setState = (next: HandoffViewState) => { stateNow.current = next; paintState(next); };
+  // A scoped read can retire still-painted controls before their next render.
+  const actionable = () => stateNow.current === state && state.resultCheck === undefined;
   const [instruction, showInstruction] = useState("");
   const instructionRef = useRef("");
   const composing = useRef(false);
@@ -184,7 +262,7 @@ function HandoffView({ mini, params }: { mini: HandoffMini; params: PreviewRef |
 
   async function change(action: "prepare" | "cancel") {
     const data = state.data, current = viewIsCurrent.current;
-    if (!current() || operating.current || !data || data === submittedReview.current || mutationError !== null) return;
+    if (!current() || !actionable() || operating.current || !data || data === submittedReview.current || mutationError !== null) return;
     const text = instructionRef.current.trim();
     if (action === "prepare" ? composing.current || !text || !!data.preparation : data.preparation?.state !== "prepared") return;
     submittedReview.current = data;
@@ -212,9 +290,14 @@ function HandoffView({ mini, params }: { mini: HandoffMini; params: PreviewRef |
     } finally { operating.current = false; setWorking(false); }
   }
 
+  const showConfirmedView = (data: Received) => {
+    setState({ data }); setMutationError(null); setUncertainClose(null); setStartPhase(undefined);
+    setModels(null); setChoice(""); setModelError("");
+  };
+
   async function resolveAttempt(action: "close" | "check") {
     const data = state.data, current = viewIsCurrent.current, step = data?.preparation;
-    if (!current() || operating.current || !data) return;
+    if (!current() || !actionable() || operating.current || !data) return;
     if (action === "close" && (!data.supportsCloseUnconfirmed || step?.state !== "unconfirmed"
       || currentCloseReview.current !== step.successorId || mutationError !== null)) return;
     operating.current = true; setWorking(true); setCloseReview(null);
@@ -237,8 +320,14 @@ function HandoffView({ mini, params }: { mini: HandoffMini; params: PreviewRef |
       if (!current()) return;
       const refreshed = await loadHandoffPreview(mini, params);
       if (!current()) return;
-      setState({ data: refreshed }); setMutationError(null); setUncertainClose(null); setStartPhase(undefined);
-      setModels(null); setChoice(""); setModelError("");
+      if (action === "check" && !uncertainClose && step?.state === "unconfirmed") {
+        const checked = checkedResult(data, refreshed);
+        if (checked !== "same") {
+          setState({ data, resultCheck: checked });
+          return;
+        }
+      }
+      showConfirmedView(refreshed);
     } catch {
       if (!current()) return;
       if (action === "close" && step) setUncertainClose(step.successorId);
@@ -249,7 +338,7 @@ function HandoffView({ mini, params }: { mini: HandoffMini; params: PreviewRef |
 
   async function chooseModel() {
     const current = viewIsCurrent.current;
-    if (!current() || operating.current) return;
+    if (!current() || !actionable() || operating.current) return;
     operating.current = true; setWorking(true); setModelError("");
     try {
       scopedRef(mini, params);
@@ -270,7 +359,7 @@ function HandoffView({ mini, params }: { mini: HandoffMini; params: PreviewRef |
   async function startText() {
     const picked = choiceRef.current;
     const data = state.data, model = picked ? models?.[Number(picked)] : undefined, current = viewIsCurrent.current;
-    if (!current() || operating.current || !data || !model || data === submittedReview.current || mutationError !== null) return;
+    if (!current() || !actionable() || operating.current || !data || !model || data === submittedReview.current || mutationError !== null) return;
     submittedReview.current = data;
     operating.current = true; setWorking(true); setModelError(""); setStartPhase("pending");
     try {
@@ -287,7 +376,30 @@ function HandoffView({ mini, params }: { mini: HandoffMini; params: PreviewRef |
   const p = state.data?.preview;
   const preparation = state.data?.preparation;
   const closedAttempt = state.data?.closedAttempt;
-  const stepStatus = startPhase === "pending" ? "Waiting for the start or result to be confirmed."
+  const resultCheck = state.resultCheck;
+  const reloadHandoff = async () => {
+    const data = state.data, step = data?.preparation, current = viewIsCurrent.current;
+    if (!resultCheck || !data || !step || stateNow.current !== state || operating.current || !current()) return;
+    operating.current = true; setWorking(true);
+    try {
+      const refreshed = await loadHandoffPreview(mini, params);
+      if (!current()) return;
+      const checked = checkedResult(data, refreshed), next = refreshed.preparation;
+      const replacement = next && next.successorId !== step.successorId && stepEvents(next);
+      // Reload can show a different current step; it cannot turn this same already-started or closed attempt
+      // back into a preparable one if the server or a stale response disagrees.
+      if (replacement || (!next && checked === "closed") || (resultCheck !== "closed" && checked === "same")) {
+        showConfirmedView(refreshed);
+      } else {
+        setState({ data, resultCheck, reloadUnavailable: true });
+      }
+    } catch {
+      if (current()) setState({ data, resultCheck, reloadUnavailable: true });
+    } finally { operating.current = false; setWorking(false); }
+  };
+  const stepStatus = resultCheck === "closed" ? "Portal confirmed the selected attempt closed without a saved result. Mini cannot tell whether its model ran."
+    : resultCheck === "unconfirmed" ? "Mini could not confirm the selected attempt."
+    : startPhase === "pending" ? "Waiting for the start or result to be confirmed."
     : startPhase === "unconfirmed" || preparation?.state === "unconfirmed" ? "The outcome of this start is unconfirmed."
     : closedAttempt ? "Nothing starts automatically." : "Nothing is running.";
   return (
@@ -296,14 +408,23 @@ function HandoffView({ mini, params }: { mini: HandoffMini; params: PreviewRef |
         : !p ? <Spinner size={18} /> : (
           <Section title={p.task} sub="Accepted handoff · Nothing runs automatically" gap={10}>
             <p><span role="status">{stepStatus}</span> This view does not copy the original chat, approvals or local work.</p>
-            {closedAttempt && <p role="status">Previous attempt closed without a saved result. Mini cannot tell whether its model ran.</p>}
+            {!resultCheck && closedAttempt && <p role="status">Previous attempt closed without a saved result. Mini cannot tell whether its model ran.</p>}
+            {!resultCheck && (preparation || closedAttempt) && viewIsCurrent.current() && <PortalRecord
+              key={JSON.stringify([p.handoffId, p.version, preparation?.successorId, closedAttempt?.successorId])}
+              step={preparation} previous={closedAttempt} current={() => viewIsCurrent.current()} />}
             {p.note && <div style={{ whiteSpace: "pre-wrap" }}>{p.note}</div>}
             {p.completedSteps.length > 0 && <div><b>Already completed</b><ul>{p.completedSteps.map((item) => <li key={item.id}>{item.title}</li>)}</ul></div>}
             <div><b>Decision:</b> {p.decision}</div>
             <div><b>Recorded answer:</b> {p.answer ?? "Left open"}</div>
             <div><b>Next step:</b> {p.nextStep ?? "No step selected"}</div>
             {p.evidenceCount > 0 && <p>Review the shared evidence in Portal before continuing.</p>}
-            {preparation ? (
+            {resultCheck ? (
+              <div>
+                <p>Reload the handoff to review the current step separately.</p>
+                {state.reloadUnavailable && <p role="alert">Mini could not confirm the current handoff step.</p>}
+                <Button disabled={working} onClick={() => void reloadHandoff()}>{working ? "Reloading handoff…" : "Reload handoff"}</Button>
+              </div>
+            ) : preparation ? (
               <div>
                 <b>Prepared next step</b>
                 <p style={{ whiteSpace: "pre-wrap" }}>{preparation.instruction}</p>
@@ -349,7 +470,7 @@ function HandoffView({ mini, params }: { mini: HandoffMini; params: PreviewRef |
                 <Button kind="primary" disabled={working || mutationError !== null || isComposing || !instruction.trim()} onClick={() => void change("prepare")}>{closedAttempt ? "Prepare separate step" : "Prepare next step"}</Button>
               </>
             )}
-            {mutationError && <div role="alert">{mutationError} <Button disabled={working} onClick={() => uncertainClose || preparation?.state === "unconfirmed"
+            {!resultCheck && mutationError && <div role="alert">{mutationError} <Button disabled={working} onClick={() => uncertainClose || preparation?.state === "unconfirmed"
               ? void resolveAttempt("check") : setAttempt((n) => n + 1)}>Check Portal</Button></div>}
           </Section>
         )}

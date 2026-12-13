@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { HandoffPreview, loadHandoffPreview, runHandoffText } from "../src/ui/HandoffPreview";
 
 const context = { account: "recipient", org: "org", project: "project", workspace: "recipient/workspace" };
@@ -551,4 +551,265 @@ it("can check again for models after an empty handoff catalogue without starting
   expect(catalog).toHaveBeenCalledTimes(2);
   expect(request).toHaveBeenCalledTimes(1);
   expect(complete).not.toHaveBeenCalled();
+});
+
+describe("the saved Portal record", () => {
+  const at = Date.UTC(2030, 0, 1, 9);
+  const completed = { ...preparation, preparedAt: at + 60_000, startedAt: at + 70_000, finishedAt: at + 80_000,
+    state: "completed", output: "Saved fictional handoff result." };
+  const previous = { successorId: "previous-step", state: "closed_unconfirmed", startedAt: at, closedAt: at + 12_000 };
+  const recorded = { ...receipt, preparation: completed, supportsCloseUnconfirmed: true, closedAttempt: previous };
+  const button = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Portal record");
+  const group = (name: string) => root.querySelector(`[aria-label="${name}"]`);
+  const dates = (name: string) => [...(group(name)?.querySelectorAll("time") ?? [])].map(time => time.getAttribute("datetime"));
+  const iso = (...ms: number[]) => ms.map(value => new Date(value).toISOString());
+  const readCalls = (...handoffs: string[]) => handoffs.map(handoffId => ["recipient", "GET", `/orgs/org/handoffs/${handoffId}/continuation`]);
+  function fixture(read: (path: string) => unknown = () => recorded) {
+    const request = vi.fn(async (_account: string, method: string, path: string) => {
+      if (method !== "GET") throw new Error("Only fixture reads are allowed");
+      return read(path);
+    });
+    const catalog = vi.fn(), complete = vi.fn();
+    let changed: (() => void) | undefined;
+    const mini = { context: { ...context }, portal: { request }, model: { catalog, complete },
+      on: (_event: string, fn: () => void) => { changed = fn; return () => { if (changed === fn) changed = undefined; }; } };
+    const show = async (params = id, wait = true) => {
+      await act(async () => { render(<HandoffPreview mini={mini as never} params={params} />, root); });
+      if (wait) await vi.waitFor(() => expect(root.textContent).toContain(receipt.preview.task));
+    };
+    const open = () => act(() => need(button(), "Portal record disclosure").click());
+    return { mini, request, show, open, changed: () => changed?.(), catalog, complete };
+  }
+
+  it("shows the exact current result and the separate prior closure when the handoff reopens", async () => {
+    const { show, open, request, catalog, complete } = fixture();
+    await show();
+    expect(button()?.getAttribute("aria-expanded")).toBe("false");
+    expect(group("Current step")).toBeNull();
+    await open();
+    expect(button()?.getAttribute("aria-expanded")).toBe("true");
+    expect(group("Current step")?.textContent).toContain("Start receipt recorded");
+    expect(group("Current step")?.textContent).toContain("Result saved");
+    expect(dates("Current step")).toEqual(iso(completed.preparedAt, completed.startedAt, completed.finishedAt));
+    expect(dates("Most recent closed attempt")).toEqual(iso(previous.startedAt, previous.closedAt));
+    expect(group("Most recent closed attempt")?.textContent).toContain("Closed without a saved result");
+    expect(root.textContent).toContain("A start receipt does not confirm the model ran.");
+    expect(request.mock.calls).toEqual(readCalls("accepted"));
+    await act(() => render(null, root));
+    await show();
+    expect(button()?.getAttribute("aria-expanded")).toBe("false");
+    await open();
+    expect(dates("Current step")).toEqual(iso(completed.preparedAt, completed.startedAt, completed.finishedAt));
+    expect(dates("Most recent closed attempt")).toEqual(iso(previous.startedAt, previous.closedAt));
+    expect(request.mock.calls).toEqual(readCalls("accepted", "accepted"));
+    expect(catalog).not.toHaveBeenCalled();
+    expect(complete).not.toHaveBeenCalled();
+  });
+
+  it("keeps legacy times unconfirmed and never paints an unconfirmed result as saved", async () => {
+    const { show, open, request } = fixture(path => path.includes("/legacy/")
+      ? { preview: { ...receipt.preview, handoffId: "legacy" },
+        preparation: { ...completed, startedAt: undefined, finishedAt: undefined }, closedAttempt: previous }
+      : { ...receipt, preparation: { ...completed, state: "unconfirmed", finishedAt: null, output: null } });
+    await show({ ...id, handoffId: "legacy" });
+    await open();
+    expect(group("Current step")?.textContent).toContain("Result saved");
+    expect(dates("Current step")).toEqual(iso(completed.preparedAt));
+    expect(group("Current step")?.textContent).toContain("Time not confirmed");
+    expect(group("Most recent closed attempt")).toBeNull();
+    await show();
+    expect(button()?.getAttribute("aria-expanded")).toBe("false");
+    await open();
+    expect(dates("Current step")).toEqual(iso(completed.preparedAt, completed.startedAt));
+    expect(group("Current step")?.textContent).not.toContain("Result saved");
+    expect(request.mock.calls).toEqual(readCalls("legacy", "accepted"));
+  });
+
+  it.each([
+    { example: "finish before the start", data: { ...receipt, preparation: { ...completed, finishedAt: at } }, section: "Current step" },
+    { example: "start on a merely prepared step", data: { ...receipt, preparation: { ...completed, state: "prepared", finishedAt: null, output: null } }, section: "Current step" },
+    { example: "non-displayable timestamp", data: { ...receipt, preparation: { ...completed, startedAt: 8_700_000_000_000_000, finishedAt: null } }, section: "Current step" },
+    { example: "closure before its start", data: { ...recorded, closedAttempt: { ...previous, closedAt: at - 1 } }, section: "Most recent closed attempt" },
+    { example: "previous closure after the new preparation", data: { ...recorded, closedAttempt: { ...previous, closedAt: at + 65_000 } }, section: "Current step" },
+  ])("does not display inconsistent dates: $example", async ({ data, section }) => {
+    const { show, open, request } = fixture(() => data);
+    await show();
+    await open();
+    expect(dates(section)).toEqual([]);
+    expect(group(section)?.textContent).toContain("Recorded times could not be confirmed.");
+    expect(request.mock.calls).toEqual(readCalls("accepted"));
+  });
+
+  it("does not let a held record fill a replacement handoff or appear after leaving its project", async () => {
+    let finish!: (value: typeof recorded) => void;
+    const held = new Promise<typeof recorded>(resolve => { finish = resolve; });
+    const next = { ...receipt, preview: { ...receipt.preview, handoffId: "another" }, preparation: { ...completed, preparedAt: at + 92_000,
+      startedAt: null, finishedAt: null, state: "prepared", output: null } };
+    const { show, open, mini, changed, request } = fixture(path => path.includes("/another/") ? next : held);
+    try {
+      await show(id, false);
+      await show({ ...id, handoffId: "another" });
+      await open();
+      await act(async () => { finish(recorded); await held; });
+      expect(dates("Current step")).toEqual(iso(next.preparation.preparedAt));
+      expect(group("Most recent closed attempt")).toBeNull();
+      expect(root.textContent).not.toContain(completed.output);
+      await act(() => { mini.context.project = "other-project"; changed(); });
+      expect(button()).toBeUndefined();
+      expect(root.querySelector("time")).toBeNull();
+      expect(request.mock.calls).toEqual(readCalls("accepted", "another"));
+    } finally { finish(recorded); }
+  });
+
+  it("can review the previous closure without changing an unsent instruction", async () => {
+    const { show, open, request, complete } = fixture(() => ({ ...recorded, preparation: null }));
+    await show();
+    const field = need(root.querySelector("textarea"), "next instruction");
+    await act(() => {
+      field.value = "Private unsent fixture words.";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await open();
+    expect(dates("Most recent closed attempt")).toEqual(iso(previous.startedAt, previous.closedAt));
+    expect(root.querySelector("textarea")?.value).toBe("Private unsent fixture words.");
+    expect(request.mock.calls).toEqual(readCalls("accepted"));
+    expect(complete).not.toHaveBeenCalled();
+  });
+});
+
+describe("checking the selected handoff result", () => {
+  const pending = { ...preparation, state: "unconfirmed", startedAt: 2 };
+  const stepB = { ...preparation, successorId: "another-step", preparedAt: 5, instruction: "Review the other outline.",
+    state: "completed", startedAt: 6, finishedAt: 7, output: "Separate saved answer from B." };
+  const closedA = { successorId: pending.successorId, state: "closed_unconfirmed", startedAt: 2, closedAt: 4 };
+  const initial = { ...receipt, preparation: pending, supportsCloseUnconfirmed: true };
+  const replacement = { ...initial, preparation: stepB, closedAttempt: closedA };
+  const button = (name: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === name);
+  const click = (name: string) => act(() => need(button(name), name).click());
+  const text = (value: string) => vi.waitFor(() => expect(root.textContent).toContain(value));
+  const calls = (...ids: string[]) => ids.map(handoffId => ["recipient", "GET", `/orgs/org/handoffs/${handoffId}/continuation`]);
+  function fixture() {
+    const request = vi.fn(async (_account: string, method: string, _path: string): Promise<unknown> => {
+      if (method === "GET") return initial;
+      throw new Error("A fixture result check cannot write");
+    });
+    const catalog = vi.fn(), complete = vi.fn();
+    let contextChange: (() => void) | undefined;
+    const mini = { context: { ...context }, portal: { request }, model: { catalog, complete },
+      on: (_event: string, fn: () => void) => { contextChange = fn; return () => { if (contextChange === fn) contextChange = undefined; }; } };
+    const show = (params = id) => act(async () => { render(<HandoffPreview mini={mini as never} params={params} />, root); });
+    return { request, catalog, complete, mini, show, changed: () => contextChange?.() };
+  }
+  function readOnlyOutcome() {
+    for (const name of ["Check for saved result", "Choose model for this step", "Start text-only step", "Discard preparation",
+      "Review closing this attempt", "Close attempt without a result", "Prepare next step", "Prepare separate step"]) {
+      expect(button(name), name).toBeUndefined();
+    }
+    expect(root.querySelector("textarea, select")).toBeNull();
+  }
+
+  it("reports A's confirmed closure but doesn't disclose a same-handoff replacement B until deliberate reload", async () => {
+    const { request, catalog, complete, show } = fixture();
+    request.mockResolvedValueOnce(initial).mockResolvedValueOnce(replacement).mockResolvedValueOnce(replacement);
+    await show();
+    await text("Portal has one start receipt");
+    await click("Review closing this attempt");
+    const oldCheck = need(button("Check for saved result"), "check A");
+    const oldClose = need(button("Close attempt without a result"), "close A");
+    await act(() => { oldCheck.click(); oldCheck.click(); oldClose.click(); });
+    await text("Portal confirmed the selected attempt closed without a saved result.");
+    expect(root.textContent).not.toContain(stepB.instruction);
+    expect(root.textContent).not.toContain(stepB.output);
+    readOnlyOutcome();
+    expect(request.mock.calls).toEqual(calls("accepted", "accepted"));
+    await act(() => { const reload = need(button("Reload handoff"), "separate reload"); reload.click(); reload.click(); });
+    await text(stepB.output);
+    expect(root.textContent).toContain(stepB.instruction);
+    expect(request.mock.calls).toEqual(calls("accepted", "accepted", "accepted"));
+    expect(catalog).not.toHaveBeenCalled();
+    expect(complete).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { case: "another result with no exact closure", data: { ...replacement, closedAttempt: { ...closedA, successorId: "wrong-closure" } } },
+    { case: "a closure for a different handoff version", data: { ...replacement, preview: { ...receipt.preview, version: 3 } } },
+    { case: "a closure with contradictory evidence", data: { ...replacement, closedAttempt: { ...closedA, startedAt: 3 } } },
+    { case: "no selected or closed record", data: { ...initial, preparation: null } },
+    { case: "the same id regressed to prepared", data: { ...initial, preparation: { ...pending, state: "prepared", startedAt: null } } },
+    { case: "the same id returned a different instruction", data: { ...initial, preparation: { ...stepB, successorId: pending.successorId, preparedAt: pending.preparedAt } } },
+  ])("keeps controls inert when Portal returns $case", async ({ data }) => {
+    const { request, catalog, complete, show } = fixture();
+    request.mockResolvedValueOnce(initial).mockResolvedValueOnce(data);
+    await show();
+    await text("Portal has one start receipt");
+    await click("Check for saved result");
+    await text("Mini could not confirm the selected attempt.");
+    expect(root.textContent).not.toContain("Portal confirmed the selected attempt closed");
+    expect(root.textContent).not.toContain(stepB.output);
+    readOnlyOutcome();
+    expect(button("Reload handoff")).toBeDefined();
+    expect(request.mock.calls).toEqual(calls("accepted", "accepted"));
+    expect(catalog).not.toHaveBeenCalled();
+    expect(complete).not.toHaveBeenCalled();
+  });
+
+  it.each(["unconfirmed", "closed"] as const)("does not allow the same %s attempt to become actionable on reload", async result => {
+    const regressed = { ...initial, preparation: { ...pending, state: "prepared", startedAt: null } };
+    const staleCompleted = { ...initial, preparation: { ...pending, state: "completed", finishedAt: 3, output: "Do not reopen closed A." } };
+    const { request, catalog, complete, show } = fixture();
+    request.mockResolvedValueOnce(initial)
+      .mockResolvedValueOnce(result === "closed" ? replacement : regressed)
+      .mockResolvedValueOnce(result === "closed" ? staleCompleted : regressed);
+    await show();
+    await text("Portal has one start receipt");
+    await click("Check for saved result");
+    await text(result === "closed" ? "Portal confirmed the selected attempt closed" : "Mini could not confirm the selected attempt.");
+    await click("Reload handoff");
+    await text("Mini could not confirm the current handoff step.");
+    expect(root.textContent).not.toContain(staleCompleted.preparation.output);
+    expect(root.textContent).not.toContain(stepB.output);
+    readOnlyOutcome();
+    expect(button("Reload handoff")).toBeDefined();
+    expect(request.mock.calls).toEqual(calls("accepted", "accepted", "accepted"));
+    expect(catalog).not.toHaveBeenCalled();
+    expect(complete).not.toHaveBeenCalled();
+  });
+
+  it("shows a completed result for the same exact selected attempt without a second read", async () => {
+    const same = { ...initial, preparation: { ...pending, state: "completed", finishedAt: 3, output: "Exact checked answer from A." } };
+    const { request, catalog, complete, show } = fixture();
+    request.mockResolvedValueOnce(initial).mockResolvedValueOnce(same);
+    await show();
+    await text("Portal has one start receipt");
+    await click("Check for saved result");
+    await text(same.preparation.output);
+    expect(button("Reload handoff")).toBeUndefined();
+    expect(request.mock.calls).toEqual(calls("accepted", "accepted"));
+    expect(catalog).not.toHaveBeenCalled();
+    expect(complete).not.toHaveBeenCalled();
+  });
+
+  it("does not apply an old selected result check after the opening or observed project changes", async () => {
+    let finish!: (value: typeof replacement) => void;
+    const held = new Promise<typeof replacement>(resolve => { finish = resolve; });
+    const fresh = { ...receipt, preview: { ...receipt.preview, handoffId: "fresh", task: "Other handoff" } };
+    const { request, catalog, complete, show, mini, changed } = fixture();
+    request.mockResolvedValueOnce(initial).mockReturnValueOnce(held).mockResolvedValueOnce(fresh);
+    try {
+      await show();
+      await text("Portal has one start receipt");
+      await click("Check for saved result");
+      await show({ ...id, handoffId: "fresh" });
+      await text("Other handoff");
+      await act(async () => { finish(replacement); await held; });
+      expect(root.textContent).not.toContain(stepB.output);
+      expect(button("Reload handoff")).toBeUndefined();
+      await act(() => { mini.context.project = "different-project"; changed(); });
+      expect(root.textContent).toContain("active project changed");
+      expect(button("Reload handoff")).toBeUndefined();
+      expect(request.mock.calls).toEqual(calls("accepted", "accepted", "fresh"));
+      expect(catalog).not.toHaveBeenCalled();
+      expect(complete).not.toHaveBeenCalled();
+    } finally { finish(replacement); }
+  });
 });

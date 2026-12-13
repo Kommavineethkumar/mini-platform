@@ -3,10 +3,10 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
 import { capabilitiesFor, collabScopeKey } from "@mini/types";
-import type { CollabRoom, MiniCollab } from "@mini/sdk";
+import type { CollabDriver, CollabDriverEvent, CollabRoom, MiniCollab } from "@mini/sdk";
 import { fakeCollab, relay, teamScope } from "../../canvas/test/teamNet";
 import { App } from "../src/App";
-import { rangeLabel, SCHEDULE_ROOM, validEvent, type ScheduleEvent } from "../src/model";
+import { rangeLabel, SCHEDULE_ROOM, validEvent, type ScheduleEvent, type Span } from "../src/model";
 
 const fx = vi.hoisted(() => ({
   collab: undefined as MiniCollab | undefined,
@@ -38,10 +38,35 @@ afterEach(async () => {
   vi.resetAllMocks();
 });
 
-async function setup() {
+async function setup(span?: Span, queueFirst = false) {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(local(9, 8, 0));
   const net = relay(SCHEDULE_ROOM);
+  const transport = net.driver;
+  const queuedSends = vi.fn(), roomLoads = vi.fn();
+  let flush = async () => {};
+  if (queueFirst) net.driver = ctx => {
+    const real = transport(ctx);
+    if (ctx.scope.self?.id !== "a") return real;
+    let listener: ((event: CollabDriverEvent) => void) | undefined;
+    let queued: Parameters<CollabDriver["send"]>[0] | undefined;
+    flush = async () => {
+      if (!queued || !listener) throw new Error("No queued fixture edit");
+      const ops = queued;
+      queued = undefined;
+      listener({ k:"flushed", ops, result:await real.send(ops) });
+    };
+    return { ...real,
+      load: since => { roomLoads(); return real.load(since); },
+      listen(cb) { listener = cb; return real.listen(cb); },
+      async send(ops) {
+        queuedSends(ops);
+        if (queued) throw new Error("Fixture edit unexpectedly sent again");
+        queued = ops;
+        return { head:0, applied:[], rejected:[], queued:true };
+      },
+    };
+  };
   const scope = teamScope("member", { id: "a", name: "A" });
   const project = { ...scope, kind: "project" as const, projectId: "prj_1" };
   project.key = collabScopeKey("project", project);
@@ -56,7 +81,7 @@ async function setup() {
     return opened;
   }) as MiniCollab["room"] };
   fx.request.mockResolvedValue([]);
-  const original: ScheduleEvent = { title: "Design review", kind: "meeting", start: local(9, 10, 0), end: local(9, 10, 30),
+  const original: ScheduleEvent = { title: "Design review", kind: "meeting", start: local(9, 10, 0), end: local(9, 10, 30), ...span,
     host: { id: "b", name: "B" }, attendees: [] };
   const moved = { ...original, start: local(10, 23, 30), end: local(11, 0, 30) };
   const saved = await peer.update("first", original);
@@ -75,7 +100,7 @@ async function setup() {
     el.value = "A’s unsent agenda";
     el.dispatchEvent(new Event("input", { bubbles: true }));
   });
-  return { a, project, net, peer, source: () => source, original, moved, saved };
+  return { a, project, net, peer, source: () => source, original, moved, saved, flush, queuedSends, roomLoads };
 }
 
 async function recurringFixture(role: "member" | "viewer") {
@@ -180,6 +205,73 @@ it("shows the exact teammate reschedule while preserving the Schedule draft and 
   expect(net.log.filter(row => row.by === "a")).toEqual([]);
 });
 
+const multiday = (): Span => ({ start:local(8, 10, 0) + 23_456, end:local(11, 15, 30) + 42_321 });
+const timeField = (label: string) => [...root.querySelectorAll<HTMLInputElement>(".when-row input")]
+  .find(input => [...(input.labels ?? [])].some(l => l.textContent?.trim() === label))!;
+const setTimeField = (label: string, value: string) => act(() => {
+  const field = timeField(label);
+  field.value = value;
+  field.dispatchEvent(new Event("input", { bubbles:true }));
+});
+const endHint = () => root.querySelector(".when-row")?.textContent;
+
+it.each(["Starts", "Ends", "Date"] as const)("keeps the shared multi-day span when editing %s", async field => {
+  const { net, peer, source, original, saved } = await setup(multiday());
+  const update = vi.spyOn(source(), "update");
+  const requests = fx.request.mock.calls.length;
+  const neighbor = peer.get("decoy");
+  const expected = field === "Starts" ? { start:local(8, 9, 15), end:original.end }
+    : field === "Ends" ? { start:original.start, end:local(11, 16, 5) }
+    : { start:local(15, 10, 0) + 23_456, end:local(18, 15, 30) + 42_321 };
+  await setTimeField(field, field === "Starts" ? "09:15" : field === "Ends" ? "16:05" : "2030-03-15");
+  const shownEnd = endHint();
+  expect(draft().value).toBe("A’s unsent agenda");
+  expect(net.log.filter(op => op.by === "a")).toEqual([]);
+  await act(async () => { button("Save").click(); });
+  await vi.waitFor(() => expect(draft()).toBeNull());
+  const value = { ...original, ...expected, notes:"A’s unsent agenda" };
+  expect(peer.get("first")?.value).toEqual(value);
+  expect(shownEnd).toContain(field === "Date" ? "Ends on 2030-03-18" : "Ends on 2030-03-11");
+  expect(net.log.filter(op => op.by === "a")).toEqual([
+    expect.objectContaining({ id:"first", value }),
+  ]);
+  expect(update).toHaveBeenCalledExactlyOnceWith("first", value, { ifSeq:saved.seq });
+  expect(peer.get("decoy")).toEqual(neighbor);
+  expect(fx.request).toHaveBeenCalledTimes(requests);
+});
+
+it("keeps the multi-day clock edit and agenda in the original draft when a teammate saves first", async () => {
+  const { net, peer, original, saved } = await setup(multiday());
+  await setTimeField("Starts", "09:15");
+  const later = { ...original, notes:"B’s saved agenda" };
+  await act(async () => { await peer.update("first", later, { ifSeq:saved.seq }); });
+  await act(() => button("Save").click());
+  await vi.waitFor(() => expect(root.textContent).toContain("Someone else changed this event"));
+  expect(timeField("Starts").value).toBe("09:15");
+  expect(endHint()).toContain("Ends on 2030-03-11");
+  expect(draft().value).toBe("A’s unsent agenda");
+  expect(peer.get("first")?.value).toEqual(later);
+  expect(net.log.filter(op => op.by === "a")).toEqual([]);
+});
+
+it("refuses a nonexistent clock time on the stored end date of a shared multi-day event", async () => {
+  const prior = process.env.TZ;
+  process.env.TZ = "America/New_York";
+  try {
+    const { net, peer, original } = await setup({ ...multiday(), end:local(10, 15, 30) + 42_321 });
+    await setTimeField("Ends", "02:30");
+    await act(() => button("Save").click());
+    await vi.waitFor(() => expect(root.textContent).toContain("That clock time does not exist on the event date."));
+    expect(timeField("Ends").value).toBe("02:30");
+    expect(draft().value).toBe("A’s unsent agenda");
+    expect(peer.get("first")?.value).toEqual(original);
+    expect(net.log.filter(op => op.by === "a")).toEqual([]);
+  } finally {
+    if (prior === undefined) delete process.env.TZ;
+    else process.env.TZ = prior;
+  }
+});
+
 it.each(["Escape", "backdrop", "header close"] as const)("reviews dirty shared dismissal through %s without changing either teammate's work", async trigger => {
   const { net, peer, original, moved, saved } = await setup();
   const note = draft();
@@ -247,6 +339,88 @@ it("does not compare a genuinely pending or refused Schedule time write", async 
   expect(source().get("first")?.value.start).toBe(original.start);
   expect(net.log.filter(row => row.by === "a")).toEqual([]);
   expect(draft().value).toBe("A’s unsent agenda");
+});
+
+it.each(["match", "different value", "room replacement", "role changes and returns", "removed and recreated", "conflicting recreation under the pending overlay"] as const)
+("checks a queued shared edit without resending or changing the newer draft: %s", async scenario => {
+  const { a, project, net, peer, source, original, saved, flush, queuedSends, roomLoads } = await setup(undefined, true);
+  const submit = { ...original, notes:"A’s unsent agenda" };
+  const newerDraft = "A’s later, unsubmitted agenda";
+  const check = async (expected: string) => {
+    const loads = roomLoads.mock.calls.length;
+    const requests = fx.request.mock.calls.length;
+    const writes = net.log.length;
+    const control = button("Check saved edit");
+    expect(control).toBeTruthy();
+    await act(() => control.click());
+    await vi.waitFor(() => expect(root.textContent).toContain(expected));
+    expect(roomLoads).toHaveBeenCalledTimes(loads);
+    expect(fx.request).toHaveBeenCalledTimes(requests);
+    expect(net.log).toHaveLength(writes);
+    expect(queuedSends).toHaveBeenCalledTimes(1);
+    expect(draft().value).toBe(newerDraft);
+  };
+  const unavailable = "The current shared event could not be confirmed as matching.";
+  const matched = "The current shared event matches the submitted edit.";
+  await act(() => { net.status("offline"); button("Save").click(); });
+  await vi.waitFor(() => expect(root.textContent).toContain("The event change is queued for syncing"));
+  expect(source().get("first")?.pending).toBe(true);
+  expect(peer.get("first")?.value).toEqual(original);
+  expect(queuedSends).toHaveBeenCalledExactlyOnceWith([expect.objectContaining({ id:"first", ifSeq:saved.seq, value:submit })]);
+  await act(() => {
+    draft().value = newerDraft;
+    draft().dispatchEvent(new Event("input", { bubbles:true }));
+  });
+  await check(unavailable);
+  await act(() => net.status("live"));
+  await check(unavailable);
+  if (scenario === "conflicting recreation under the pending overlay") {
+    await act(async () => {
+      await peer.remove("first", { ifSeq:saved.seq });
+      await peer.update("first", submit, { ifSeq:0 });
+    });
+    expect(source().get("first")?.pending).toBe(true);
+  }
+  await act(async () => { await flush(); });
+  const stored = peer.get("first")!;
+  expect(stored.value).toEqual(submit);
+  expect(stored.seq).toBeGreaterThan(saved.seq);
+  expect(source().get("first")).toMatchObject({ seq:stored.seq, value:submit });
+  expect(source().get("first")?.pending).toBeUndefined();
+
+  if (scenario === "different value") {
+    await act(async () => { await peer.update("first", { ...submit, notes:"B’s own latest agenda" }, { ifSeq:stored.seq }); });
+  } else if (scenario === "room replacement") {
+    const replaced = vi.fn();
+    const off = source().subscribe("replaced", replaced);
+    try {
+      await act(() => net.replace());
+      await vi.waitFor(() => expect(replaced).toHaveBeenCalledTimes(1));
+      expect(source().get("first")?.value).toEqual(submit);
+    } finally { off(); }
+  } else if (scenario === "role changes and returns") {
+    await act(() => {
+      a.setScope({ ...project, role:"viewer", capabilities:capabilitiesFor("viewer", "project") });
+      a.setScope(project);
+    });
+  } else if (scenario === "removed and recreated") {
+    await act(async () => {
+      await peer.remove("first", { ifSeq:stored.seq });
+      await peer.update("first", submit, { ifSeq:0 });
+    });
+    expect(source().get("first")?.value).toEqual(submit);
+  }
+  await check(scenario === "match" ? matched : unavailable);
+  if (scenario === "match") {
+    expect(draft()).not.toBeNull();
+    await act(() => net.status("offline"));
+    await vi.waitFor(() => expect(root.textContent).not.toContain(matched));
+    await act(() => net.status("live"));
+    expect(root.textContent).not.toContain(matched);
+    await check(matched);
+  } else expect(root.textContent).not.toContain(matched);
+  expect(net.log.filter(op => op.by === "a")).toEqual(scenario === "conflicting recreation under the pending overlay"
+    ? [] : [expect.objectContaining({ id:"first", value:submit })]);
 });
 
 it.each(["room replacement", "role change", "offline", "lost access"] as const)("does not retain a Schedule time comparison after %s", async change => {

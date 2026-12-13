@@ -32,7 +32,8 @@ function ReportView({ run, reply, c }: ReportProps) {
   const save = (e: MouseEvent) => {
     const chat = c.state.convs.find((cv) => cv.id === run.conversationId);
     const picked = selectionIn((e.currentTarget as HTMLElement | null)?.closest("[data-item]"));
-    if (!openSaveToNotes(c, { id: run.conversationId, title: chat?.title ?? run.title }, text, picked)) toastError(c, "Notes could not be opened from here.");
+    const problem = openSaveToNotes(c, { id: run.conversationId, title: chat?.title ?? run.title }, text, picked);
+    if (problem) toastError(c, problem);
   };
   const copy = async () => {
     if (!alive.current) return;

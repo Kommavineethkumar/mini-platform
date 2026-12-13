@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Pill } from "@mini/kit";
 import { mini, toPortalError } from "../host";
 import { getAccount, withFreshPortalReads, compareRecommendations, checkRecommendationEvidence, previewRecommendationSummary, publishRecommendationSummary, readPublishedRecommendationSummary, saveRecommendationDecision, fixtureDispatchControls, workOrderHistory, type RecommendationChoice,
@@ -74,27 +74,51 @@ export function WorkOrderHistory({ account, workspace, workspaceName, person, on
 }) {
   const [selected, select] = useState<WorkOrderSummary>();
   const [comparing, setComparing] = useState(false);
+  const listBody = useRef<HTMLDivElement>(null);
+  const listHeading = useRef<HTMLHeadingElement>(null);
+  const timelineBack = useRef<HTMLSpanElement>(null);
+  const launcher = useRef<{ direction: "Sent" | "Received"; id: string }>();
   const list = useScopedRead(account, workspace, () => workOrderHistory.list(account, workspace),
     "Work orders are unavailable for this workspace.", true);
+  const openTimeline = (direction: "Sent" | "Received", order: WorkOrderSummary) => {
+    if (!list.isCurrent()) return;
+    launcher.current = { direction, id: order.id };
+    select(order);
+  };
+  // Only view changes move focus; refreshes and late responses do not.
+  useLayoutEffect(() => {
+    if (selected) {
+      timelineBack.current?.querySelector("button")?.focus();
+      return;
+    }
+    const previous = launcher.current;
+    launcher.current = undefined;
+    if (!previous) return;
+    const rows = listBody.current?.querySelectorAll<HTMLElement>(
+      `section[aria-label="${previous.direction} work orders"] [data-work-order-id]`);
+    const row = rows && Array.from(rows).find(node => node.dataset.workOrderId === previous.id);
+    (row?.querySelector("button") ?? listHeading.current)?.focus();
+  }, [selected]);
   return <Dialog title="Work orders" sub={`${workspaceName} · Shared history between teams`} width={700} onClose={onClose}
     footer={<Button onClick={onClose}>Close</Button>}>
     {comparing && list.result?.data ? <>
       <Button size="sm" onClick={() => setComparing(false)}>Back to work orders</Button>
       <CompareOrders key={JSON.stringify([account, workspace])} account={account} orders={list.result.data.sent} />
     </> : selected ? <>
-      <Button size="sm" onClick={() => select(undefined)}>Back to work orders</Button>
+      <span ref={timelineBack}><Button size="sm" onClick={() => select(undefined)}>Back to work orders</Button></span>
       <Timeline key={selected.id} account={account} viewer={person} order={selected} receiving={selected.to.id === workspace} />
-    </> : <>
+    </> : <div ref={listBody}>
+      <h3 tabIndex={-1} ref={listHeading}>Work order list</h3>
       {!list.result && <p role="status">Loading work orders…</p>}
       {list.result?.error && <><p role="alert">{list.result.error}</p><Button onClick={list.reload}>Retry work orders</Button></>}
       {list.result?.data && <>
         {new Set(list.result.data.sent.map(order => order.to.id)).size > 1 &&
           <Button size="sm" onClick={() => { if (list.isCurrent()) setComparing(true); }}>Compare recommendations</Button>}
-        <Orders direction="Sent" rows={list.result.data.sent} onSelect={order => { if (list.isCurrent()) select(order); }} />
-        <Orders direction="Received" rows={list.result.data.received} onSelect={order => { if (list.isCurrent()) select(order); }} />
+        <Orders direction="Sent" rows={list.result.data.sent} onSelect={order => openTimeline("Sent", order)} />
+        <Orders direction="Received" rows={list.result.data.received} onSelect={order => openTimeline("Received", order)} />
         <Button size="sm" onClick={list.reload}>Refresh work orders</Button>
       </>}
-    </>}
+    </div>}
   </Dialog>;
 }
 
@@ -439,7 +463,7 @@ function Orders({ direction, rows, onSelect }: {
   return <section aria-label={`${direction} work orders`}>
     <h3>{direction}</h3>
     {rows.length === 0 ? <p>No {direction.toLowerCase()} work orders.</p> : <ul class="portal-list">
-      {rows.map(order => <li key={order.id} style={{ padding: "var(--sp-2) 0" }}>
+      {rows.map(order => <li key={order.id} data-work-order-id={order.id} style={{ padding: "var(--sp-2) 0" }}>
         <strong>{order.objective}</strong>
         <p>{direction === "Sent" ? `To ${order.to.name}` : `From ${order.from.name}`} · {STATES.get(order.status) ?? "Status not available"}</p>
         {order.acceptanceHold?.scope === "new_acceptance_only" && <p>Acceptance held for goal review.</p>}

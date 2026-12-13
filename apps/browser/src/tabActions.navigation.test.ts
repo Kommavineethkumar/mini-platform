@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import * as browser from "./mini";
 import { owners } from "./pages";
 import { boot, dispatch, tabs } from "./state";
-import { activate, closeTab, newTab, openTab, reopenClosedTab, splitTab, switchableTabs, undoCloseTab } from "./tabActions";
+import { activate, closeTab, newTab, openTab, reopenClosedTab, splitTab, switchableTabs, undoCloseTab, windowTab } from "./tabActions";
 import { OWNER_TTL } from "./core/ownership";
 import { KV, type TabsState } from "./core/types";
 import { handleSidebarCommand } from "./sidebar";
@@ -44,6 +44,18 @@ it("splits a background link without changing the source tab, and leaves a fresh
   owners.value = { [first]: { at: Date.now(), instance: "left" }, [link]: { at: Date.now(), instance: "right" } };
   await splitTab(source);
   expect(tabs.value.tabs.find(t => t.id === tabs.value.activeId)?.url).toBe("mini://newtab");
+});
+
+it("reports a missing explicit split or pop-out without changing the move target", async () => {
+  const show = vi.spyOn(browser, "openBrowserView").mockImplementation(() => {});
+  const source = await openTab("mini://bookmarks", { activate: false });
+  await splitTab(source);
+  windowTab(source);
+  const params = { tabId: source, adoptFrom: browser.viewInstance(), moveTab: true, reportMissingMove: true };
+  expect(show.mock.calls).toEqual([
+    [{ view: "main", slot: "pane", newInstance: true, params }],
+    [{ view: "main", slot: "window", newInstance: true, params }],
+  ]);
 });
 
 it("prefers the local tab after a close even when a different pane was more recently active", async () => {

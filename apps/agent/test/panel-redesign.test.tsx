@@ -593,6 +593,48 @@ describe("what a run left, drawn", () => {
     expect(maybe(".pn-agents")).not.toBeNull();
   });
 
+  it.each([
+    { outcome: "denied", edit: { status: "denied" } },
+    { outcome: "failed", edit: { status: "error" } },
+    { outcome: "simulated", edit: { simulated: true } },
+    { outcome: "blocked", edit: { status: "error", blocked: true } },
+    { outcome: "unsettled", edit: { unsettled: true } },
+  ] satisfies { outcome: string; edit: Partial<Step> }[])("excludes a $outcome diff from the changed-files result", async ({ outcome, edit }) => {
+    const { c, views } = await setup();
+    const preview = "drafts/outline.md";
+    await seed(c, chat(), [run("r1", {
+      steps: [
+        step("preview", "Edit outline", { action: "editor.write.v1", diff: diff(preview), ...edit }),
+        step("confirmed", "Update notes", { action: "notes.update.v1", diff: diff("notes/confirmed") }),
+      ],
+      files: [
+        ...(outcome === "unsettled" ? [{ app: "editor", action: "editor.write.v1", path: preview, existed: true, at: T0 + 1000 }] : []),
+        { app: "editor", action: "editor.write.v1", path: "drafts/saved.md", existed: true, at: T0 + 2000 },
+      ],
+    })]);
+    await show(c);
+
+    const card = one('button.pn-card[data-result="files"]');
+    expect(one(".pn-card-t", card).textContent).toBe("2 files changed");
+    expect(one(".pn-card-s", card).textContent).toBe("confirmed, saved.md");
+    expect(card.getAttribute("title")).toBe("notes/confirmed\ndrafts/saved.md");
+    await click(card);
+    expect(views).toEqual([{ view: "run", params: { runId: "r1" }, slot: "pane" }]);
+  });
+
+  it.each([true, undefined])("does not report applied edits from a dry run (step simulated: %s)", async (simulated) => {
+    const { c } = await setup();
+    await seed(c, chat(), [run("r1", {
+      dryRun: true,
+      steps: [step("preview", "Preview an outline edit", {
+        action: "editor.write.v1", simulated, diff: diff("drafts/outline.md"),
+      })],
+      sources: cited.slice(0, 1),
+    })]);
+    await show(c);
+    expect(all(".pn-card").map((b) => b.getAttribute("data-result"))).toEqual(["sources"]);
+  });
+
   it("the strip above the composer opens the full view on the Agents list of the run, and a chip on that sub-agent", async () => {
     const { c, views } = await setup();
     const going = step("st_help", "Look into the logs", { status: "running", endedAt: undefined, virtual: "delegate", subRunId: "r_sub" });

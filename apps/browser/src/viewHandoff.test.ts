@@ -4,7 +4,8 @@ const tabs = signal<any>({ tabs: [{ id: "a", url: "https://a.example/" }] });
 const owners = signal<any>({}), pages = signal<any>({});
 const activate = vi.fn(), openTab = vi.fn(), takePage = vi.fn(), openBrowserView = vi.fn();
 vi.mock("./pages", () => ({ owners, pages, takePageCommitted: takePage }));
-vi.mock("./state", () => ({ tabs, refreshTabs: async () => {} }));
+const refreshTabs = vi.fn(async () => {});
+vi.mock("./state", () => ({ tabs, refreshTabs }));
 vi.mock("./tabActions", () => ({ activate, openTab }));
 let currentInstance = "main";
 /** The view's ledger of applied hand-off ids: off (unreadable, as without app KV) unless a test turns it on. */
@@ -42,6 +43,46 @@ beforeEach(() => { vi.clearAllMocks(); owners.value = {}; pages.value = {}; curr
 it.each([{ tabId: "a", moveTab: true }, { tabId: "a", adoptFrom: "other" }])("adopts a warm handoff %j", async (params) => {
   await handleViewParams(params); expect(activate).toHaveBeenCalledWith("a"); expect(takePage).toHaveBeenCalledWith("a");
 });
+it("refuses an explicit move when a refreshed tab list no longer has its id", async () => {
+  const before = tabs.peek();
+  const url = "https://same-address.fixture.invalid/";
+  const requested = { id: "closed-tab", url };
+  const decoy = { id: "same-address-neighbor", url };
+  tabs.value = { tabs: [requested, decoy] };
+  owners.value = { [decoy.id]: { instance: "other", at: Date.now() } };
+  const beforeOwners = owners.peek();
+  ledger.clear();
+  ledgerOn = true;
+  refreshTabs.mockImplementationOnce(async () => { tabs.value = { tabs: [decoy] }; });
+  try {
+    await expect(handleViewParams({
+      tabId: requested.id, url, moveTab: true, reportMissingMove: true, adoptFrom: "other",
+    }, { id: "closed-split" })).rejects.toThrow("That tab is no longer available to move.");
+    expect(refreshTabs).toHaveBeenCalledOnce();
+    expect(tabs.peek().tabs).toEqual([decoy]);
+    expect(owners.peek()).toEqual(beforeOwners);
+    expect(activate).not.toHaveBeenCalled();
+    expect(openTab).not.toHaveBeenCalled();
+    expect(takePage).not.toHaveBeenCalled();
+    expect(openBrowserView).not.toHaveBeenCalled();
+    expect(records.size).toBe(0);
+    expect(ledger.size).toBe(0);
+  } finally {
+    tabs.value = before;
+    ledger.clear();
+    ledgerOn = false;
+  }
+});
+
+it("keeps passive resume and other missing-tab transfers as no-ops", async () => {
+  await expect(handleViewParams({ tabId: "absent", moveTab: true, reportMissingMove: true }, { resume: true })).resolves.toBeUndefined();
+  await expect(handleViewParams({ tabId: "absent", moveTab: true, adoptFrom: "other" })).resolves.toBeUndefined();
+  await expect(handleViewParams({ tabId: "absent", adoptFrom: "other" })).resolves.toBeUndefined();
+  expect(activate).not.toHaveBeenCalled();
+  expect(openTab).not.toHaveBeenCalled();
+  expect(takePage).not.toHaveBeenCalled();
+});
+
 it("focuses the owning pane on a normal agent return", async () => {
   owners.value = { a: { instance: "other", at: Date.now() } };
   await handleViewParams({ tabId: "a" });

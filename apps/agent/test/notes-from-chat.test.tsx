@@ -6,7 +6,7 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Chat } from "../src/ui/Chat";
 import { Controller } from "../src/ui/controller";
-import { NOTES_FROM_CHAT_LABEL, SAVE_SELECTION_MAX, notesFromChatView, openNotesFromChat, openSaveToNotes, saveToNotesView, selectionIn } from "../src/ui/notesFromChat";
+import { NOTES_FROM_CHAT_LABEL, SAVE_SELECTION_MAX, SAVE_TEXT_MAX, notesFromChatView, openNotesFromChat, openSaveToNotes, saveToNotesView, selectionIn } from "../src/ui/notesFromChat";
 
 /** The value, or the test fails here saying it was missing. */
 function must<T>(v: T | null | undefined): T {
@@ -92,19 +92,29 @@ describe("Save to Notes from an answer", () => {
       params: { capture: { title: "Ring buffers", text: "Use a ring buffer.", app: "Agent", prefer: "page" }, kinFrom: "conv_ring" },
     });
     // The part selected is offered first, as a clip, beside the whole answer.
-    expect(saveToNotesView({ id: "c", title: "T" }, "All of it.", " a part ").params.capture).toEqual({ title: "T", text: "All of it.", selection: "a part", app: "Agent", prefer: "clip" });
-    expect(saveToNotesView({ id: "c", title: "T" }, "x", "s".repeat(SAVE_SELECTION_MAX + 5)).params.capture.selection).toHaveLength(SAVE_SELECTION_MAX);
-    expect(saveToNotesView({ id: "c", title: "" }, "x").params.capture.title).toBe("Agent chat");
+    expect(must(saveToNotesView({ id: "c", title: "T" }, "All of it.", " a part ")).params.capture).toEqual({ title: "T", text: "All of it.", selection: "a part", app: "Agent", prefer: "clip" });
+    expect(must(saveToNotesView({ id: "c", title: "" }, "x")).params.capture.title).toBe("Agent chat");
     // Whatever else a chat holds stays behind.
     const sent = saveToNotesView({ id: "c", title: "T", project: "Secret project" } as never, "x");
-    expect(Object.keys(sent.params).sort()).toEqual(["capture", "kinFrom"]);
+    expect(Object.keys(must(sent).params).sort()).toEqual(["capture", "kinFrom"]);
+  });
+
+  it("accepts the exact excerpt limit but does not build a clipped capture", () => {
+    const chat = { id: "c", title: "T" };
+    const limit = "✨".repeat(SAVE_SELECTION_MAX);
+    expect(must(saveToNotesView(chat, limit, limit)).params.capture.selection).toBe(limit);
+    expect(saveToNotesView(chat, limit + "x", limit + "x")).toBeUndefined();
+    const whole = "w".repeat(SAVE_TEXT_MAX);
+    expect(must(saveToNotesView(chat, whole + "x")).params.capture).toEqual({
+      title: "T", text: whole, textCut: true, app: "Agent", prefer: "page",
+    });
   });
 
   it("opens nothing for an empty answer, and nothing breaks outside the shell", () => {
     const openView = vi.fn();
-    expect(openSaveToNotes({ mini: { ui: { openView } } } as never, { id: "c", title: "T" }, "  ")).toBe(false);
+    expect(openSaveToNotes({ mini: { ui: { openView } } } as never, { id: "c", title: "T" }, "  ")).toBe("Notes could not be opened from here.");
     expect(openView).not.toHaveBeenCalled();
-    expect(openSaveToNotes({ mini: { ui: { openView() { throw new Error("not in Mini"); } } } } as never, { id: "c", title: "T" }, "x")).toBe(false);
+    expect(openSaveToNotes({ mini: { ui: { openView() { throw new Error("not in Mini"); } } } } as never, { id: "c", title: "T" }, "x")).toBe("Notes could not be opened from here.");
   });
 
   it("takes a selection only from inside the answer", () => {

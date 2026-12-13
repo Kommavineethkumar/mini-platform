@@ -7,6 +7,7 @@ import type { EngineInfo } from "../engines/model";
 const workspace = { workspace: "work-one" };
 const tab = { id: "a", url: "https://old.example/", private: false, agent: false, control: "person" as "person" | "agent" };
 const tabs = signal({ tabs: [tab] });
+const source = { url: tab.url, private: tab.private };
 const pages = signal({ a: { wvId: "wv-a", loading: false, loadStart: 1, loadCompletion: 1 } });
 const saveRule = vi.fn<() => Promise<void>>();
 const reopenTab = vi.fn<() => Promise<void>>();
@@ -93,14 +94,14 @@ it.each([
   { label: "Retry", phase: "error", by: "replacement" },
   { label: "Dismiss engine progress", phase: "download", by: "replacement" },
 ] as const)("does not apply stale $label after $by", async ({ label, phase, by }) => {
-  switches.pendingSwitches.value = { a: { token: 1, engineId: "old", phase, ...(phase === "error" ? { error: "download stopped" } : {}) } };
+  switches.pendingSwitches.value = { a: { source, token: 1, engineId: "old", phase, ...(phase === "error" ? { error: "download stopped" } : {}) } };
   await act(() => render(h(EngineProgress, { tabId: "a" }), root));
   const button = [...root.querySelectorAll("button")].find(b => b.textContent === label || b.getAttribute("aria-label") === label);
   if (!button) throw new Error(`Missing ${label} button`);
   await act(() => {
     switches.pendingSwitches.value = { a: by === "replacement"
-      ? { token: 2, engineId: "new", phase: "download" }
-      : { token: 1, engineId: "old", phase: "switching" } };
+      ? { source, token: 2, engineId: "new", phase: "download" }
+      : { source, token: 1, engineId: "old", phase: "switching" } };
     button.click();
   });
   expect(switches.cancelEngineSwitch).not.toHaveBeenCalled();
@@ -111,7 +112,7 @@ it.each([
 it("keeps download byte updates and controls outside the engine phase status", async () => {
   const mb = 1024 * 1024;
   engineLoad.value = { ...engine, download: { phase: "Downloading", total: 100 * mb, received: 40 * mb } };
-  switches.pendingSwitches.value = { a: { token: 1, engineId: "system", phase: "download" } };
+  switches.pendingSwitches.value = { a: { source, token: 1, engineId: "system", phase: "download" } };
   await act(() => render(h(EngineProgress, { tabId: "a" }), root));
   const status = root.querySelector('[role="status"]');
   if (!status) throw new Error("Missing engine status");
@@ -125,7 +126,7 @@ it("keeps download byte updates and controls outside the engine phase status", a
   expect(status.querySelector("button,progress")).toBeNull();
 
   await act(() => {
-    switches.pendingSwitches.value = { a: { token: 1, engineId: "system", phase: "error", error: "Fixture transfer stopped" } };
+    switches.pendingSwitches.value = { a: { source, token: 1, engineId: "system", phase: "error", error: "Fixture transfer stopped" } };
   });
   expect(root.querySelector('[role="status"]')).toBe(status);
   expect(status.textContent).toBe("Fixture transfer stopped");
@@ -135,7 +136,7 @@ it("keeps download byte updates and controls outside the engine phase status", a
 
 it.each(["preparing", "warming", "switching"] as const)("does not expose a stale download meter during %s", async phase => {
   engineLoad.value = { ...engine, download: { phase: "Complete", total: 100, received: 100 } };
-  switches.pendingSwitches.value = { a: { token: 1, engineId: "system", phase } };
+  switches.pendingSwitches.value = { a: { source, token: 1, engineId: "system", phase } };
   await act(() => render(h(EngineProgress, { tabId: "a" }), root));
   expect(root.querySelector("progress")).toBeNull();
   expect(root.querySelector('[role="status"]')?.textContent).toBe("Built-in · " + phase);
@@ -143,7 +144,7 @@ it.each(["preparing", "warming", "switching"] as const)("does not expose a stale
 });
 
 it("allows a current request to be cancelled", async () => {
-  switches.pendingSwitches.value = { a: { token: 1, engineId: "old", phase: "download" } };
+  switches.pendingSwitches.value = { a: { source, token: 1, engineId: "old", phase: "download" } };
   await act(() => render(h(EngineProgress, { tabId: "a" }), root));
   const cancel = [...root.querySelectorAll("button")].find(b => b.textContent === "Cancel");
   if (!cancel) throw new Error("Missing Cancel button");
@@ -153,7 +154,7 @@ it("allows a current request to be cancelled", async () => {
 
 
 it("retries the same engine while its current request still has an error", async () => {
-  switches.pendingSwitches.value = { a: { token: 1, engineId: "old", phase: "error", error: "download stopped" } };
+  switches.pendingSwitches.value = { a: { source, token: 1, engineId: "old", phase: "error", error: "download stopped" } };
   await act(() => render(h(EngineProgress, { tabId: "a" }), root));
   const retry = [...root.querySelectorAll("button")].find(b => b.textContent === "Retry");
   if (!retry) throw new Error("Missing Retry button");
@@ -163,7 +164,7 @@ it("retries the same engine while its current request still has an error", async
 
 
 it("does not retry after the engine recovers and the same request starts switching", async () => {
-  switches.pendingSwitches.value = { a: { token: 1, engineId: "system", phase: "download" } };
+  switches.pendingSwitches.value = { a: { source, token: 1, engineId: "system", phase: "download" } };
   engineLoad.value = { ...engine, download: { error: "Engine download interrupted" } };
   await act(() => render(h(EngineProgress, { tabId: "a" }), root));
   const retry = [...root.querySelectorAll("button")].find(b => b.textContent === "Retry");
@@ -172,7 +173,7 @@ it("does not retry after the engine recovers and the same request starts switchi
     engineLoad.value = engine;
   offered.value = [engine];
   siteRules.value = {};
-    switches.pendingSwitches.value = { a: { token: 1, engineId: "system", phase: "switching" } };
+    switches.pendingSwitches.value = { a: { source, token: 1, engineId: "system", phase: "switching" } };
     retry.click();
   });
   expect(switches.requestEngine).not.toHaveBeenCalled();

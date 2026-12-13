@@ -1,7 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { signal } from "@preact/signals";
+import type { Tab } from "../core/types";
 
-const engines = signal<any[]>([]), tabs = signal<any>({ tabs: [] });
+type FixtureTab = Pick<Tab, "id" | "url" | "openedAt" | "private" | "agent" | "control">;
+const sourceTab = (id: string): FixtureTab => ({ id, url: "https://" + id + ".fixture.invalid/", openedAt: 1, private: false, agent: false });
+const engines = signal<any[]>([]), tabs = signal<{ tabs: FixtureTab[] }>({ tabs: [] });
+const changeTab = (id: string, update: Partial<FixtureTab>) => {
+  tabs.value = { tabs: tabs.peek().tabs.map(t => t.id === id ? { ...t, ...update } : t) };
+};
+const quietToast = vi.fn();
+vi.mock("../live", () => ({ quietToast }));
 const engineAction = vi.fn(async (_args: any): Promise<unknown> => ({}));
 const reopenTab = vi.fn(async (_id: string, _options: any) => {});
 vi.mock("../state", () => ({ tabs }));
@@ -11,8 +19,9 @@ const S = await import("./switch");
 let stop: () => void;
 beforeEach(() => {
   engineAction.mockReset().mockResolvedValue({}); reopenTab.mockReset().mockResolvedValue();
+  quietToast.mockClear();
   S.pendingSwitches.value = {};
-  tabs.value = { tabs: [{ id: "a" }, { id: "b" }] };
+  tabs.value = { tabs: [sourceTab("a"), sourceTab("b")] };
   engines.value = [{ id: "chromium", downloaded: false }];
   stop = S.startPendingSwitches();
 });
@@ -45,7 +54,7 @@ describe("download and switch", () => {
     await vi.waitFor(() => expect(reopenTab).toHaveBeenCalledTimes(1));
   });
   it("does not switch a tab closed during download", async () => {
-    await S.requestEngine("a", "chromium"); tabs.value = { tabs: [{ id: "b" }] }; ready();
+    await S.requestEngine("a", "chromium"); tabs.value = { tabs: [sourceTab("b")] }; ready();
     expect(reopenTab).not.toHaveBeenCalled();
     expect(S.pendingSwitches.value.a).toBeUndefined();
   });
@@ -87,4 +96,52 @@ it("leaves pending download on cancellation and permits retry", async () => {
   engines.value = [{ id: "chromium", downloaded: false }];
   await S.requestEngine("a", "chromium"); ready();
   await vi.waitFor(() => expect(reopenTab).toHaveBeenCalledTimes(1));
+});
+
+it("retires a page changed during download without cancelling a sibling switch", async () => {
+  await S.requestEngine("a", "chromium");
+  engines.value = [{ id: "chromium", downloaded: false, download: { phase: "downloading" } }];
+  await S.requestEngine("b", "chromium");
+  const b = S.pendingSwitches.value.b;
+  changeTab("a", { url: "https://replacement.fixture.invalid/" });
+  ready();
+
+  await vi.waitFor(() => expect(reopenTab).toHaveBeenCalledWith("b", { engine: "chromium" }));
+  expect(reopenTab).toHaveBeenCalledExactlyOnceWith("b", { engine: "chromium" });
+  expect(b?.engineId).toBe("chromium");
+  expect(S.pendingSwitches.value.a).toBeUndefined();
+  expect(engineAction.mock.calls.map(([args]) => args.action)).toEqual(["download", "warm"]);
+  expect(quietToast).toHaveBeenCalledExactlyOnceWith("The page or tab controls changed. Reopen Engine options.");
+});
+
+it.each(["agent drives", "private changed", "same id new tab", "navigated away and back"] as const)(
+  "does not reopen an engine selection invalidated during warm (%s)", async change => {
+    await S.requestEngine("a", "chromium");
+    let warmed!: () => void;
+    engineAction.mockImplementationOnce(() => new Promise<void>(resolve => { warmed = resolve; }));
+    ready();
+    expect(S.pendingSwitches.value.a?.phase).toBe("warming");
+
+    if (change === "agent drives") changeTab("a", { agent: true, control: "agent" });
+    else if (change === "private changed") changeTab("a", { private: true });
+    else if (change === "same id new tab") changeTab("a", { openedAt: 9 });
+    else {
+      changeTab("a", { url: "https://replacement.fixture.invalid/" });
+      changeTab("a", { url: sourceTab("a").url });
+    }
+    warmed();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(reopenTab).not.toHaveBeenCalled();
+    expect(S.pendingSwitches.value.a).toBeUndefined();
+    expect(quietToast).toHaveBeenCalledExactlyOnceWith("The page or tab controls changed. Reopen Engine options.");
+    expect(engineAction.mock.calls.map(([args]) => args.action)).toEqual(["download", "warm"]);
+  });
+
+it("checks live Agent control again before starting an engine request", async () => {
+  changeTab("a", { agent: true, control: "agent" });
+  await expect(S.requestEngine("a", "chromium")).rejects.toThrow("The page or tab controls changed.");
+  expect(engineAction).not.toHaveBeenCalled();
+  expect(reopenTab).not.toHaveBeenCalled();
+  expect(S.pendingSwitches.value.a).toBeUndefined();
 });

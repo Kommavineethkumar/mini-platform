@@ -138,6 +138,9 @@ async function applyViewParams(params: Record<string, unknown>, opts: HandoffMet
     : tabs.value.tabs.find((t) => t.url === params.url && !t.snoozedUntil && !t.private && !t.agent
       && (profile === undefined || (t.profile ?? null) === profile));
   if (!tab) {
+    if (!opts.resume && params.moveTab === true && params.reportMissingMove === true && typeof params.tabId === "string" && params.tabId) {
+      throw new Error("That tab is no longer available to move.");
+    }
     if (!opts.resume && typeof params.tabId !== "string" && typeof params.url === "string" && isWebUrl(params.url)) {
       // Kin (round two hundred and twenty-five): the row the params name as stamped by Mini (`kinFrom: { id, appId }`), such
       // as the Agent chat a cited page was found by, is kept on the new tab, so the tab joins that row's thread. Ids only.

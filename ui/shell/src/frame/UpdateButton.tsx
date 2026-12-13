@@ -2,7 +2,7 @@
 // the new version asks for more permission). Hover and keyboard focus show the tip; a failed try shows an error chip.
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Icon } from "@mini/kit";
-import { updateFailures, updateOffers, updatingApps, startUpdate, UPDATE_TIP } from "../state/updates";
+import { updateFailureFor, updateOffers, updatingApps, startUpdate, UPDATE_TIP } from "../state/updates";
 import { errorChip, iconState, REVIEW_TIP, showsUpdate, updateLabel, type UpdateOffer } from "../state/updatesModel";
 
 /** Where the tip's centre goes so a tip `width` wide stays `pad` px inside a window `win` wide: over the button when
@@ -24,7 +24,7 @@ export function UpdateButton({ appId, offer, class: cls = "", tabIndex, mayStart
   });
   if (!showsUpdate(o)) return null;
   const busy = updatingApps.value.has(appId);
-  const failure = updateFailures.value[appId];
+  const failure = updateFailureFor(appId, o);
   const state = iconState(o, busy, failure);
   // An update that asks for more is marked Needs review (amber, LIB-09): its click opens the review.
   const needs = state === "ready" && o.added.length > 0;

@@ -68,6 +68,66 @@ it("⌘Y on a Mac, Ctrl+H elsewhere, opens History (BRW-18)", async () => {
   } finally { render(null, root); root.remove(); }
 });
 
+it.each([
+  { page: "History", surface: "keyboard", visible: true },
+  { page: "History", surface: "keyboard", visible: false },
+  { page: "Bookmarks", surface: "More", visible: true },
+  { page: "Bookmarks", surface: "More", visible: false },
+])("opens $page from $surface without waking a snoozed match (visible match: $visible)", async ({ page, surface, visible }) => {
+  await init(); await boot({ wipePrivate: false });
+  const before = tabs.peek();
+  const now = Date.now();
+  const due = now + 3_600_000;
+  const url = "mini://" + page.toLowerCase();
+  const old = "t-snoozed-internal", ready = "t-visible-internal", priv = "t-private-internal", start = "t-internal-start";
+  await dispatch(
+    { type: "replace", state: { tabs: [], groups: [], activeId: null, rev: before.rev } },
+    { type: "open", id: old, url, now },
+    { type: "snooze", id: old, until: due, now },
+    { type: "open", id: priv, url, private: true, now },
+    ...(visible ? [{ type: "open", id: ready, url, now } as const] : []),
+    { type: "open", id: start, url: "mini://newtab", now },
+  );
+  const root = document.body.appendChild(document.createElement("div"));
+  const openMore = () => act(() => root.querySelector<HTMLButtonElement>('button[aria-label="More"]')!.click());
+  const reminder = () => tabs.peek().tabs.find(t => t.id === old)?.snoozedUntil;
+  try {
+    await act(() => render(h(Main, {}), root));
+    expect(reminder()).toBe(due);
+    if (surface === "keyboard") {
+      const press = isApplePlatform() ? { key: "y", code: "KeyY", metaKey: true } : { key: "h", code: "KeyH", ctrlKey: true };
+      const event = new KeyboardEvent("keydown", { ...press, cancelable: true });
+      await act(() => { window.dispatchEvent(event); });
+      expect(event.defaultPrevented).toBe(true);
+    } else {
+      await openMore();
+      const item = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(button => button.textContent?.trim() === page);
+      if (!item) throw new Error("Missing internal page menu item");
+      await act(() => item.click());
+    }
+
+    expect(activeTab.peek()).toMatchObject({ url, private: false });
+    expect(reminder()).toBe(due);
+    expect(activeTab.peek()?.id).not.toBe(old);
+    if (visible) expect(activeTab.peek()?.id).toBe(ready);
+    expect(tabs.peek().tabs.filter(t => t.url === url && !t.private)).toHaveLength(2);
+    expect(tabs.peek().tabs.find(t => t.id === priv)?.private).toBe(true);
+
+    if (visible && surface === "keyboard") {
+      await openMore();
+      const wake = document.querySelector<HTMLElement>('[data-snoozed-tab="' + old + '"]')?.closest("button");
+      if (!wake) throw new Error("Missing explicit Snoozed-tab row");
+      await act(() => wake.click());
+      await vi.waitFor(() => expect(reminder()).toBeNull());
+      expect(activeTab.peek()?.id).toBe(ready);
+    }
+  } finally {
+    act(() => render(null, root));
+    root.remove();
+    await dispatch({ type: "replace", state: before });
+  }
+});
+
 it("⌘D on a bookmarked page opens the sheet to edit it, with Remove (BRW-16)", async () => {
   await init(); await boot({ wipePrivate: false });
   const root = document.createElement("div"); document.body.appendChild(root);

@@ -297,6 +297,10 @@ function SavedFeedbackComposer(p: {
 }) {
   const d = useFeedbackDraft(p.storage.kv, p.storage.workspace, p.storageKey);
   const { kind, id: targetId } = p.target;
+  // A teammate reopening the thread can remount its editor without a local Reply click.
+  const wasCopyOnly = useRef(false);
+  const restoringReply = wasCopyOnly.current;
+  useLayoutEffect(() => { wasCopyOnly.current = p.visible !== false && !!p.copyLabel; });
   const [waiting, setWaiting] = useState(false);
   const [discardReview, paintDiscardReview] = useState<{ text: string }>();
   const currentDiscardReview = useRef<typeof discardReview>();
@@ -342,7 +346,7 @@ function SavedFeedbackComposer(p: {
           <label class="chat-input">{p.copyLabel}<textarea class="inp" rows={2} value={d.text} readOnly /></label>
           {p.onCancel && <Button size="sm" kind="ghost" onClick={p.onCancel}>Close reply</Button>}
         </div>
-      : <Composer {...(p.tags ? { tags: p.tags } : {})} {...(p.inputRef ? { inputRef: p.inputRef } : {})} {...(p.onCancel ? { onCancel: p.onCancel, cancelLabel: "Close reply", autoFocus: true } : {})}
+      : <Composer {...(p.tags ? { tags: p.tags } : {})} {...(p.inputRef ? { inputRef: p.inputRef } : {})} {...(p.onCancel ? { onCancel: p.onCancel, cancelLabel: "Close reply", autoFocus: true, keepOutsideFocus: restoringReply } : {})}
         label={p.label} draft={d.text} setDraft={text => { confirmDiscard(); d.edit(text); }} submit={kind === "reply" ? "Reply" : "Comment"}
         readOnly={!d.ready || !!d.sending || d.discarding} onSubmit={async (text) => {
           if (!p.canSend()) return;
@@ -478,7 +482,7 @@ function ThreadItem(p: {
 
 function Composer(p: {
   label: string; draft: string; setDraft(s: string): void; submit: string; onSubmit(text: string): Promise<void>;
-  readOnly?: boolean; onCancel?(): void; cancelLabel?: string; autoFocus?: boolean; inputRef?: { current: HTMLTextAreaElement | null };
+  readOnly?: boolean; onCancel?(): void; cancelLabel?: string; autoFocus?: boolean; keepOutsideFocus?: boolean; inputRef?: { current: HTMLTextAreaElement | null };
   /** Bots this board can tag (Labs): typing `@` lists them. */
   tags?: readonly BoardBot[];
 }) {
@@ -494,7 +498,13 @@ function Composer(p: {
   const composing = useRef(false);
   const own = useRef<HTMLTextAreaElement>(null);
   const ref = p.inputRef ?? own;
-  useEffect(() => { if (p.autoFocus) ref.current?.focus(); }, []);
+  useEffect(() => {
+    const field = ref.current;
+    if (!field || !p.autoFocus) return;
+    const { activeElement, body } = field.ownerDocument;
+    if (p.keepOutsideFocus && activeElement && activeElement !== body && !field.closest(".fb-thread")?.contains(activeElement)) return;
+    field.focus();
+  }, []);
   const choices = p.readOnly ? null : tagChoices(p.tags, p.draft, caret);
   const listed = choices && dismissed !== `${choices.at.start}:${p.draft}` ? choices : null;
   const selected = (value: typeof active) => value?.draft === p.draft && value.caret === caret ? value : null;

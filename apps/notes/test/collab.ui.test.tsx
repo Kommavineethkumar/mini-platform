@@ -37,7 +37,7 @@ import { useCopyActions, type CollabRefs } from "../src/ui/useCollabSession";
 import { App } from "../src/App";
 import { BRIEF_ROOM, validSection, type BriefArrangement, type Section } from "../src/brief";
 import { NOTE_ENTRY_BYTES, type NotesArrangement, type NotesRoom } from "../src/collab";
-import type { Note } from "../src/core";
+import { titleOf, type Note } from "../src/core";
 
 /** The value, or the test fails here saying it was missing. */
 function must<T>(v: T | null | undefined): T {
@@ -62,11 +62,21 @@ function relay() {
   const log: WireOp[] = [];
   const traffic = { loads: 0, sends: 0 };
   let refuseNext = false;
+  let actorless = false;
   let generation = 0;
+  let setHold: { id: string; enter: () => void; wait: Promise<void> } | undefined;
   return {
     log, traffic,
+    holdSet(id: string) {
+      let entered!: () => void, release!: () => void;
+      const started = new Promise<void>(resolve => { entered = resolve; });
+      const wait = new Promise<void>(resolve => { release = resolve; });
+      setHold = { id, enter: entered, wait };
+      return { started, release };
+    },
     setStatus(status: "offline" | "live") { for (const member of members) member.deliver({ k: "status", status }); },
     refuseNextWrite() { refuseNext = true; },
+    replayNextWithoutSession() { actorless = true; },
     replaceWithSameRows() { generation++; for (const member of members) member.deliver({ k: "resync" }); },
     driver: (ctx: CollabDriverContext): CollabDriver => {
       const listeners = new Set<(m: CollabDriverEvent) => void>();
@@ -78,13 +88,21 @@ function relay() {
         async load() { traffic.loads++; const generationChanged = seen !== generation; seen = generation; return { ops: copy(log), head, ...(generationChanged ? { generationChanged: true as const } : {}) }; },
         async send(ops) {
           traffic.sends++;
+          const holding = setHold;
+          if (holding && ops.some(op => op.op === "set" && op.id === holding.id)) {
+            setHold = undefined;
+            holding.enter();
+            await holding.wait;
+          }
           if (refuseNext) {
             refuseNext = false;
             return { head, applied: [], rejected: ops.map((_, i) => ({ i, code: "storage", message: "Test write refused" })) };
           }
           const numbered = ops.map((op) => ({ ...copy(op), seq: ++head }) as WireOp);
           log.push(...numbered);
-          others({ k: "ops", head, session: ctx.session, ops: numbered, origin: "remote" });
+          const session = actorless ? "" : ctx.session;
+          actorless = false;
+          others({ k: "ops", head, session, ops: numbered, origin: "remote" });
           return { head, applied: numbered.map((op, i) => ({ i, seq: must(op.seq) })), rejected: [] };
         },
         presence(p: WirePresence) { others({ k: "presence", peer: p }); },
@@ -262,6 +280,37 @@ describe("Notes in a team workspace", () => {
     expect(net.log).toHaveLength(writes);
   });
 
+  it.each(["edit", "delete", "named edit"] as const)("attributes a shared Notes conflict to the current event only: %s", async change => {
+    const asha = await teammate();
+    const bea = await teammate("Bea");
+    await asha.update("n_a", note("n_a", "Base note"));
+    await mount(teamScope("member"));
+    await click(host.querySelector(".item"));
+    asha.setPresence({ selection: ["n_other"], editing: "n_other" });
+    await vi.waitFor(() => expect(host.querySelector(".presence-stack")?.textContent).toContain("A"));
+    await asha.update("n_other", note("n_other", "Unrelated note"));
+    await vi.waitFor(() => expect(polite()).toContain("Asha changed 1 note"));
+
+    await act(() => {
+      const ta = textarea();
+      ta.value = "Keep my unsaved note";
+      ta.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const current = asha.get("n_a");
+    if (!current) throw new Error("Missing original note");
+    if (change !== "named edit") net.replayNextWithoutSession();
+    if (change === "delete") await bea.remove("n_a");
+    else await (change === "named edit" ? asha : bea).update("n_a", note("n_a", "Current remote note"));
+    const conflict = () => host.querySelector('[data-testid="conflict-banner"]');
+    await vi.waitFor(() => expect(conflict()).not.toBeNull());
+    expect(conflict()?.textContent).toContain(change === "delete" ? "Someone deleted this note" : change === "named edit" ? "Asha edited this note" : "Someone edited this note");
+    expect(textarea().value).toBe("Keep my unsaved note");
+    if (change !== "delete") expect(conflict()?.querySelector('[aria-label="Their version"]')?.textContent).toContain("Current remote note");
+    expect(byText("Keep mine")).toBeTruthy();
+    expect(byText(change === "delete" ? "Accept deletion" : "Keep theirs")).toBeTruthy();
+    expect(net.log).toHaveLength(3);
+  });
+
   it("keeps the Notes conflict draft and review when edit access is lost", async () => {
     const asha = await teammate();
     await asha.update("n_a", note("n_a", "Base note"));
@@ -407,6 +456,71 @@ describe("Notes in a team workspace", () => {
     await asha.update(must(mine).id, { ...must(asha.get(must(mine).id)).value, text: "Mine\nedited by Asha" });
     await tick();
     expect(textarea().value).toBe("Mine\nedited by Asha");
+  });
+
+  it.each(["link now has a destination", "only an unrelated note arrived"] as const)("reviews a missing shared wiki link when %s", async scenario => {
+    mocks.state.context = { workspace: "ws_1", account: "acc_1", org: "org_1", project: "proj_1" };
+    const asha = await teammate();
+    await asha.update("n_source", note("n_source", "# Source plan\n\n[[Release notes]]"));
+    await mount(teamScope("member"));
+    await click(host.querySelector(".item"));
+    await click(byText("Preview"));
+    await click(host.querySelector(".md-wiki.missing"));
+    const confirm = must(byText("Create note"));
+    const exists = scenario === "link now has a destination";
+    const other = exists ? "# Release NOTES\n\nAsha's confirmed draft" : "# Deployment status";
+    await asha.update("n_teammate", note("n_teammate", other, false, 2));
+    await vi.waitFor(() => expect(titles()).toContain(titleOf(other)));
+    const previous = { ...net.traffic };
+
+    await click(confirm);
+    const destinations = asha.entries().filter(row => titleOf(row.value.text).toLowerCase() === "release notes");
+    expect(destinations).toHaveLength(1);
+    expect(destinations[0]?.pending).not.toBe(true);
+    if (exists) {
+      expect(destinations[0]?.id).toBe("n_teammate");
+      expect(net.traffic).toEqual(previous);
+      expect(host.querySelector(".preview h1")?.textContent).toBe("Source plan");
+      expect(mocks.toast).toHaveBeenCalledWith("A note with that title is now available. Open the link again.");
+      await click(host.querySelector(".md-wiki"));
+      expect(host.querySelector(".preview")?.textContent).toContain("Asha's confirmed draft");
+      expect(net.traffic.sends).toBe(previous.sends);
+    } else {
+      expect(destinations[0]?.id).not.toBe("n_teammate");
+      expect(net.traffic.sends).toBe(previous.sends + 1);
+      expect(textarea().value).toBe("Release notes\n\n");
+    }
+  });
+
+  it("rechecks the shared wiki destination after the existing source save finishes", async () => {
+    mocks.state.context = { workspace: "ws_1", account: "acc_1", org: "org_1", project: "proj_1" };
+    const asha = await teammate();
+    const original = "# Source plan\n\n[[Release notes]]";
+    const edited = original + "\n\nKeep the reviewed source edit.";
+    await asha.update("n_source", note("n_source", original));
+    await mount(teamScope("member"));
+    await click(host.querySelector(".item"));
+    await click(byText("Split"));
+    const held = net.holdSet("n_source");
+    try {
+      await act(() => {
+        const field = textarea();
+        field.value = edited;
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await click(host.querySelector(".md-wiki.missing"));
+      await click(byText("Create note"));
+      await held.started;
+      expect(asha.get("n_source")?.value.text).toBe(original);
+      await asha.update("n_teammate", note("n_teammate", "# Release notes\n\nAsha's confirmed destination", false, 2));
+      await vi.waitFor(() => expect(titles()).toContain("Release notes"));
+    } finally { held.release(); }
+    await vi.waitFor(() => expect(asha.get("n_source")?.value.text).toBe(edited));
+    await tick();
+    expect(asha.entries().filter(row => titleOf(row.value.text) === "Release notes").map(row => row.id)).toEqual(["n_teammate"]);
+    expect(textarea().value).toBe(edited);
+    expect(mocks.toast).toHaveBeenCalledWith("A note with that title is now available. Open the link again.");
+    expect(net.log).toHaveLength(3); // Initial source, Asha's destination, B's already-started source save.
   });
 
   it("does not toggle a teammate's inserted task through a stale Split preview", async () => {
