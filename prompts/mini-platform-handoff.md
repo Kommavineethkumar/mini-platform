@@ -21219,8 +21219,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2462: Keep the exact time when moving a one-off Schedule event by a day
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (66d87b5ea). Not deployed.
 
 **Prompt:** For the one-off horizontal keyboard move only, preserve the exact local start clock, including seconds and milliseconds, and preserve elapsed duration on the adjacent local day. If that clock time does not exist there, do not snap or write. Keep pointer, vertical-key, recurring and compare-before-save behavior unchanged.
+
+**Verification:** One hundred one Schedule tests and TypeScript passed. Both day keys preserve the teammate’s exact clock and duration with one compare-and-set and no decoy change. A missing local clock time and viewer actions send no writes. One live opt-in skipped; other input paths unchanged.
 
 **Acceptance:** Use two fake SDK clients with a teammate’s exact 10:07:21.123 event and same-title decoy. Confirm one exact compare-and-set changes only the intended day. Verify the clock-gap, viewer/refusal and established pointer/vertical controls. Run Schedule type checking.
