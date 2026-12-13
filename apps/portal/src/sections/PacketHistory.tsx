@@ -153,7 +153,9 @@ function PacketComparison({ account, project, packetId, first, second, onClose }
         {result.changed.map((row) => <li key={row.after.position}>
           <b>{row.after.entry.title}</b>
           <div class="muted" style={{ overflowWrap: "anywhere" }}>{row.after.entry.url}</div>
-          {row.reordered && <p>Order changed: position {row.before.position} → {row.after.position}</p>}
+          {row.reordered && <p>{row.before.position === row.after.position
+            ? `Relative order changed; still at position ${row.after.position}.`
+            : `Order changed: position ${row.before.position} → ${row.after.position}`}</p>}
           {row.changed.map((key) => <div key={key} style={{ overflowWrap: "anywhere" }}>
             <b>{fieldLabel[key]} changed</b>
             <p>Before: {entryValue(row.before.entry, key)}</p>
