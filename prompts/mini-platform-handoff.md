@@ -21049,9 +21049,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2445: Stop a Library Update all batch when its workspace visit ends
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (32620817c). Not deployed.
 
 **Prompt:** Bind a deliberate Library Update all batch to the exact authorized workspace visit that started it. Leave an already-dispatched update alone. After any scope transition, including away and back, stop before starting another item. Suppress only stale batch summary/refresh; keep current UI, exact package pins, policy and the normal deliberate new batch.
+
+**Verification:** Four rendered regressions reproduced old work or stale controls dispatching after a workspace change. A batch now stops before its next request, including away-and-back visits, without cancelling an already-started update. Shell typechecking and all four focused cases passed; expanded run had 109 passes and the same unrelated catalogue fixture failure as baseline. No real install.
 
 **Acceptance:** Hold the first synthetic app update in workspace A, switch scope (including A to B to A), and resolve it. No next old request or summary is allowed. An explicit fresh batch in the current visit still runs with exact offers. No real install.
 
