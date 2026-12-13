@@ -3,7 +3,8 @@ import { anchorOf, slowUse } from "../state/firstHints";
 import { batch } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Icon, IconButton, MenuItem, MenuSep, Popover, formatShortcut, useTooltip } from "@mini/kit";
-import { sidebarMode, sidebarSheet, setSidebarCollapsed, sidebarCollapsed, sidebarHidden, sidebarToggleStyle, layout, focused, activeLabel, toggleAgentPanel, agentPanelOpen, connection, maxPanes, soloPane, islandEntries, islandOpen, peerWindows, winW, relaySessionId } from "../state/store";
+import { hideSidebarOnCollapse, sidebarMode, sidebarSheet, setSidebarCollapsed, sidebarCollapsed, sidebarHidden, sidebarToggleStyle, layout, focused, activeLabel, toggleAgentPanel, agentPanelOpen, connection, maxPanes, soloPane, islandEntries, islandOpen, peerWindows, winW, relaySessionId } from "../state/store";
+import { sidebarGlidingIn, sidebarGlidingOut } from "./sidebarSlide";
 import { hasActivities } from "../state/islandActivities";
 import { micActive } from "./micRuntime";
 import { PaneHeader, startSoloMove } from "./Panes";
@@ -225,7 +226,8 @@ export function toggleSidebar() {
     return;
   }
   batch(() => {
-    if (sidebarToggleStyle.peek() === "overlay") {
+    const style = sidebarToggleStyle.peek();
+    if (style === "overlay") {
       if (!sidebarHidden.value) {
         sidebarHidden.value = true;
         sidebarCollapsed.value = false;
@@ -235,10 +237,18 @@ export function toggleSidebar() {
       }
       return;
     }
-    if (sidebarHidden.value) { sidebarHidden.value = false; sidebarSheet.value = sidebarMode.value === "hidden"; }
-    else if (sidebarMode.value === "full") setSidebarCollapsed(true);
-    else if (sidebarMode.value === "rail" && window.innerWidth >= 1100) sidebarCollapsed.value = false;
-    else sidebarSheet.value = !sidebarSheet.value;
+    if (sidebarHidden.value) {
+      if (style === "slide") sidebarGlidingIn.value = true;
+      sidebarHidden.value = false;
+      sidebarSheet.value = sidebarMode.value === "hidden";
+    } else if (sidebarMode.value === "full") {
+      if (style === "slide" && hideSidebarOnCollapse.peek()) sidebarGlidingOut.value = true;
+      setSidebarCollapsed(true);
+    } else if (sidebarMode.value === "rail" && window.innerWidth >= 1100) {
+      sidebarCollapsed.value = false;
+    } else {
+      sidebarSheet.value = !sidebarSheet.value;
+    }
   });
 }
 
@@ -336,8 +346,12 @@ export function TopBand() {
     <header ref={headerRef} class="topband" data-mini-region="shell.topband" data-mini-region-label="Top bar" onMouseDown={windowDrag} aria-label="Window" data-voice={voiceUp ? "up" : undefined} aria-hidden={covered || voiceUp ? "true" : undefined} {...({ inert: covered || voiceUp } as object)}>
       {/* No box under Classic (display: contents); Liquid Glass makes it the band's leading capsule (liquid.css). */}
       <div class="tb-lead" data-glass="" data-glass-id="band-lead" data-glass-depth="1">
-        {/* With the sidebar full the toggle lives in the sidebar's own top row (Sidebar.tsx); here only for a rail or hidden sidebar. */}
-        {sidebarMode.value !== "full" && (<IconButton icon="sidebar" size={18} label="Show sidebar" expanded={sidebarMode.value === "hidden" ? sidebarSheet.value : undefined} onClick={(e) => { toggleSidebar(); slowUse("sidebar", anchorOf(e.currentTarget as Element)); }} />)}
+        {/* With the sidebar full the toggle lives in the sidebar's own top row (Sidebar.tsx); here only for a rail or hidden sidebar (smoothly folded via --sb-p during Slide). */}
+        {(sidebarMode.value !== "full" || sidebarGlidingIn.value) && (
+          <span class="tb-sb-slot">
+            <IconButton icon="sidebar" size={18} label="Show sidebar" expanded={sidebarMode.value === "hidden" ? sidebarSheet.value : undefined} onClick={(e) => { toggleSidebar(); slowUse("sidebar", anchorOf(e.currentTarget as Element)); }} />
+          </span>
+        )}
         {/* Rooms on a tablet (labs.tabletrooms): the Rooms sheet's way in, only in the tablet mode. */}
         <TabletRoomsButton />
         {bv ? (

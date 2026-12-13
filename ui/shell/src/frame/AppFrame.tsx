@@ -385,34 +385,45 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
     let activePageInset: PageInset | null = null;
     let lastPredictedAt = 0;
     let lastRectAt = 0;
+    let skippedRect = false;
     const pushRect = (placed?: PlacedInfo) => {
       raf = 0;
       if (!rectOn) return;
       const r = measure(placed);
-      if (r && !(sameRect(r, lastRect) && r.radius === lastRect?.radius)) {
-        lastRect = r;
-        const now = performance.now();
-        lastRectAt = now;
-        // 0-hop native bounds prediction: move/resize the native WKWebView synchronously on the exact same
-        // tick as FrameLayer.place(), eliminating the 2x cross-frame postMessage round-trip (8-20ms lag).
-        let predicted = false;
-        if (activePageInset && isDesktop() && !live.current.hidden) {
-          const pred = predictPageBounds(r, activePageInset);
-          if (pred) {
-            predicted = true;
-            lastPredictedAt = now;
-            postDesktop({
-              type: "webview.bounds",
-              id: activePageInset.pageId,
-              viewInstance: live.current.item.id,
-              bounds: { x: pred.x, y: pred.y, w: pred.w, h: pred.h },
-              radius: pred.radius,
-            });
+      const sliding = !!document.querySelector(".shell.sb-sliding");
+      const changed = !!(r && !(sameRect(r, lastRect) && r.radius === lastRect?.radius));
+      if (r && (changed || (skippedRect && !sliding))) {
+        if (changed) {
+          lastRect = r;
+          const now = performance.now();
+          lastRectAt = now;
+          // 0-hop native bounds prediction: move/resize the native WKWebView synchronously on the exact same
+          // tick as FrameLayer.place(), eliminating the 2x cross-frame postMessage round-trip (8-20ms lag).
+          let predicted = false;
+          if (activePageInset && isDesktop() && !live.current.hidden) {
+            const pred = predictPageBounds(r, activePageInset);
+            if (pred) {
+              predicted = true;
+              lastPredictedAt = now;
+              postDesktop({
+                type: "webview.bounds",
+                id: activePageInset.pageId,
+                viewInstance: live.current.item.id,
+                bounds: { x: pred.x, y: pred.y, w: pred.w, h: pred.h },
+                radius: pred.radius,
+              });
+            }
           }
-        }
-        // During a live sidebar glide where 0-hop native bounds is already driving the WKWebView,
-        // skip redundant cross-frame postMessage churn; the final post-glide sync sends one clean rect.
-        if (!(predicted && document.querySelector(".shell.sb-sliding"))) {
+          // During a live sidebar glide where 0-hop native bounds is already driving the WKWebView,
+          // skip redundant cross-frame postMessage churn; the final post-glide sync sends one clean rect.
+          if (predicted && sliding) {
+            skippedRect = true;
+          } else {
+            skippedRect = false;
+            post(reg.ctx, { type: "rect", ...r });
+          }
+        } else {
+          skippedRect = false;
           post(reg.ctx, { type: "rect", ...r });
         }
       }

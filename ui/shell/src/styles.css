@@ -30,6 +30,8 @@ button { -webkit-tap-highlight-color: transparent; }
 .topband .ib:is(:hover, [data-active]) { --agent-mark: var(--agent-ink); }
 /* The sidebar button and the title: one group for Liquid Glass's leading capsule (frame/liquid.css), no box here. */
 .tb-lead { display: contents; }
+.tb-sb-slot { display: inline-flex; align-items: center; overflow: hidden; flex: none; }
+.shell.sb-anim .tb-sb-slot { width: calc(var(--icon-hit, 26px) * (1 - var(--sb-p, 0))); opacity: calc(1 - var(--sb-p, 0)); }
 /* Only macOS draws traffic lights over the window (Windows and Linux keep their native title bar). */
 .shell.traffic.rail .topband, .shell.traffic.nosb .topband { padding-left: 80px; }
 /* During a sidebar glide, ramp traffic-light clearance smoothly as --sbw crosses 80px instead of jumping 80px on frame 0. */
@@ -208,8 +210,6 @@ button { -webkit-tap-highlight-color: transparent; }
 .shell.is-resizing .panes { transition: none !important; }
 .shell.sb-live .panes, .shell.sb-anim .panes, .shell.win-resizing .panes { transition: none !important; }
 .shell.sb-anim iframe { pointer-events: none; }
-.shell.sb-anim .main, .shell.sb-anim::before, .shell.sb-anim .fl-host { will-change: transform, clip-path; }
-.shell.sb-anim .sidebar:not(.sheet) { will-change: transform; }
 .shell.win-resizing .sidebar, .shell.win-resizing .topband, .shell.win-resizing .main, .shell.win-resizing::before { transition: none !important; }
 :root[data-motion="reduced"] .shell .panes { transition: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .shell .panes { transition: none; } }

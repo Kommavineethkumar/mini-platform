@@ -109,7 +109,10 @@ describe("useSidebarSlide synchronized 0-hop live glide", () => {
     expect(sidebarSheet.value).toBe(false);
   });
 
-  it("collapse (252 -> 0) keeps sidebar mounted during 160ms live --sbw glide and unmounts cleanly on finish", () => {
+  it("collapse (252 -> 0) keeps the SAME sidebar DOM node sliding & fading smoothly and unfolds .tb-sb-slot via --sb-p", () => {
+    const sbBefore = root.querySelector<HTMLElement>(".sidebar:not(.sheet)")!;
+    expect(sbBefore).not.toBeNull();
+
     act(() => toggleSidebar());
     expect(sidebarMode.value).toBe("hidden");
     const shell = root.querySelector<HTMLElement>(".shell")!;
@@ -117,26 +120,33 @@ describe("useSidebarSlide synchronized 0-hop live glide", () => {
     expect(shell.classList.contains("sb-live")).toBe(true);
     expect(sidebarGlidingOut.value).toBe(true);
     expect(shell.style.getPropertyValue("--sbw")).toBe("252px");
-    // Sidebar stays mounted while gliding off-screen so the left edge never goes blank.
-    expect(root.querySelector(".sidebar:not(.sheet)")).not.toBeNull();
+    expect(shell.style.getPropertyValue("--sb-p")).toBe("1.0000");
+    // Exact same Sidebar DOM node (zero unmount/remount flash on Frame 0).
+    const sbDuring = root.querySelector<HTMLElement>(".sidebar:not(.sheet)")!;
+    expect(sbDuring).toBe(sbBefore);
+    // Show sidebar button is wrapped in .tb-sb-slot (starts at --sb-p = 1 -> 0px width, 0 opacity).
+    expect(root.querySelector(".topband .tb-sb-slot")).not.toBeNull();
 
-    // Mid-glide (t = 80ms / 160ms = 0.5 -> ease = 0.875 -> w = 32px)
+    // Mid-glide (t = 90ms / 180ms = 0.5 -> ease = 0.5 -> w = 126px, opacity = 0.5)
     act(() => flushRaf(1000));
     act(() => flushRaf(1000 + SLIDE_DURATION_MS / 2));
     const midW = Number.parseInt(shell.style.getPropertyValue("--sbw"), 10);
     expect(midW).toBeGreaterThan(0);
     expect(midW).toBeLessThan(252);
+    expect(Number.parseFloat(sbDuring.style.opacity)).toBeCloseTo(0.5, 1);
+    expect(sbDuring.style.transform).toContain("translate3d(");
 
-    // Finish (t >= 160ms)
+    // Finish (t >= 180ms)
     act(() => flushRaf(1000 + SLIDE_DURATION_MS + 10));
     expect(shell.style.getPropertyValue("--sbw")).toBe("0px");
+    expect(shell.style.getPropertyValue("--sb-p")).toBe("");
     expect(shell.classList.contains("sb-anim")).toBe(false);
     expect(shell.classList.contains("sb-live")).toBe(false);
     expect(sidebarGlidingOut.value).toBe(false);
     expect(root.querySelector(".sidebar:not(.sheet)")).toBeNull();
   });
 
-  it("expand (0 -> 252) glides --sbw and sidebar smoothly from 0 to 252 without overflowing right edge", () => {
+  it("expand (0 -> 252) glides --sbw, fades sidebar in, and folds .tb-sb-slot cleanly without popping", () => {
     // First collapse and finish
     act(() => toggleSidebar());
     act(() => flushRaf(1000));
@@ -150,6 +160,8 @@ describe("useSidebarSlide synchronized 0-hop live glide", () => {
     expect(shell.classList.contains("sb-anim")).toBe(true);
     expect(shell.classList.contains("sb-live")).toBe(true);
     expect(shell.style.getPropertyValue("--sbw")).toBe("0px");
+    // .tb-sb-slot stays mounted during expand so it folds away smoothly instead of popping off on Frame 0.
+    expect(root.querySelector(".topband .tb-sb-slot")).not.toBeNull();
 
     // Mid-glide
     act(() => flushRaf(2000));
@@ -163,5 +175,51 @@ describe("useSidebarSlide synchronized 0-hop live glide", () => {
     expect(shell.style.getPropertyValue("--sbw")).toBe("252px");
     expect(shell.classList.contains("sb-anim")).toBe(false);
     expect(shell.classList.contains("sb-live")).toBe(false);
+    expect(root.querySelector(".topband .tb-sb-slot")).toBeNull();
+  });
+
+  it("works on machines with Reduce Motion enabled (calm 130ms glide when Slide is explicitly selected)", () => {
+    document.documentElement.setAttribute("data-motion", "reduced");
+    act(() => toggleSidebar());
+    const shell = root.querySelector<HTMLElement>(".shell")!;
+    expect(shell.classList.contains("sb-anim")).toBe(true);
+    act(() => flushRaf(3000));
+    act(() => flushRaf(3000 + 65));
+    const midW = Number.parseInt(shell.style.getPropertyValue("--sbw"), 10);
+    expect(midW).toBeGreaterThan(0);
+    expect(midW).toBeLessThan(252);
+    act(() => flushRaf(3000 + 135));
+    expect(shell.style.getPropertyValue("--sbw")).toBe("0px");
+    expect(shell.classList.contains("sb-anim")).toBe(false);
+  });
+
+  it("handles 1,000 rapid Cmd+S toggles smoothly with continuous O(1) reversal and only 1 active rAF", () => {
+    const shell = root.querySelector<HTMLElement>(".shell")!;
+    // Start collapsing and advance halfway to 126px
+    act(() => toggleSidebar());
+    act(() => flushRaf(4000));
+    act(() => flushRaf(4000 + SLIDE_DURATION_MS / 2));
+    const midBefore = Number.parseFloat(shell.style.getPropertyValue("--sbw"));
+    expect(midBefore).toBeGreaterThan(50);
+    expect(midBefore).toBeLessThan(200);
+
+    // Spam 1,000 rapid toggles synchronously (even count -> back to hidden target, odd -> full)
+    const t0 = performance.now();
+    act(() => {
+      for (let i = 0; i < 1001; i++) toggleSidebar();
+    });
+    const elapsedMs = performance.now() - t0;
+    console.log(`[BENCH] 1,001 rapid Cmd+S toggles (Slide O(1) reversible): ${elapsedMs.toFixed(2)} ms (${((elapsedMs * 1000) / 1001).toFixed(1)} µs/toggle)`);
+
+    // Must remain O(1) coalesced (1 glide rAF + at most 1 coalesced IslandHost dock rAF, NEVER 1,002)
+    // and NEVER snap --sbw back to 0 or 252 mid-flight.
+    expect(rafQueue.length).toBeLessThanOrEqual(2);
+    expect(Number.parseFloat(shell.style.getPropertyValue("--sbw"))).toBeCloseTo(midBefore, 1);
+
+    // Finishes smoothly to the final target (full = 252px)
+    act(() => flushRaf(4200));
+    act(() => flushRaf(4200 + SLIDE_DURATION_MS + 10));
+    expect(shell.style.getPropertyValue("--sbw")).toBe("252px");
+    expect(shell.classList.contains("sb-anim")).toBe(false);
   });
 });

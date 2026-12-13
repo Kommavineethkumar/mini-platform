@@ -64,7 +64,10 @@ impl ChildContainer {
         }
         self.view.setFrame(NSRect::new(NSPoint::new(x, y), NSSize::new(w, h)));
         if self.view.subviews().count() == 1 {
-            wk.setFrame(NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(w, h)));
+            let wf = wk.frame();
+            if wf.origin.x.abs() >= 0.01 || wf.origin.y.abs() >= 0.01 || (wf.size.width - w).abs() >= 0.01 || (wf.size.height - h).abs() >= 0.01 {
+                wk.setFrame(NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(w, h)));
+            }
         }
         objc2_quartz_core::CATransaction::commit();
     }

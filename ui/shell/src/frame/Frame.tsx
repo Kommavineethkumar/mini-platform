@@ -82,7 +82,7 @@ import { shellKeyOf, type ShellKey } from "@mini/types/shellKeys";
 import { Panes, isInteracting, arrange } from "./Panes";
 import { FrameLayer } from "./layer/FrameLayer";
 import { sidebarWidthPx, useSidebarWidthVar } from "./sidebar/widthVar";
-import { sidebarGlidingOut, useSidebarSlide } from "./sidebarSlide";
+import { isReducedMotion, sidebarGlidingOut, useSidebarSlide } from "./sidebarSlide";
 import { Sidebar } from "./Sidebar";
 import { frameDef } from "./frames/registry";
 import { trafficLights, trafficRoom } from "./frames/actions";
@@ -474,11 +474,13 @@ const MemoSheetSidebar = memo(function MemoSheetSidebar({ onPeekEnter, onPeekLea
 function OverlaySidebarHost({ onPeekEnter, onPeekLeave, onPeekBlur }: { onPeekEnter: () => void; onPeekLeave: (e: MouseEvent, menuFocused?: boolean) => void; onPeekBlur: (e: FocusEvent) => void }) {
   const open = sidebarSheet.value;
   // Keep macOS lifted occlusion alive through the full 190ms close slide so the sheet doesn't vanish mid-glide.
+  // Under Reduce Motion the CSS transition is 0ms, so release immediately.
   const wasOpen = useRef(false);
   useEffect(() => {
     if (open) { wasOpen.current = true; return; }
     if (!wasOpen.current) return;
     wasOpen.current = false;
+    if (isReducedMotion()) return;
     const release = occlude("sidebar-sheet");
     const t = setTimeout(release, 220);
     return () => { clearTimeout(t); release(); };

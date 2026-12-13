@@ -225,7 +225,12 @@ export function IslandHost() {
     });
     // Tide: the Island app's card is open while it asks for more than the pill; opening it starts Approve's guard again.
     const stopTideCard = effect(() => { tideCardOpen(dock.value.h > 48 && presenter.value === "app"); });
-    const stopDock = effect(() => { void [dock.value, presenter.value, winW.value, sidebarMode.value, sidebarWidth.value, takeover.value, tailShown.value, ccOpen.value, ccPress.value]; requestAnimationFrame(placeDock); });
+    let dockRaf = 0;
+    const scheduleDock = () => {
+      if (dockRaf) return;
+      dockRaf = requestAnimationFrame(() => { dockRaf = 0; placeDock(); });
+    };
+    const stopDock = effect(() => { void [dock.value, presenter.value, winW.value, sidebarMode.value, sidebarWidth.value, takeover.value, tailShown.value, ccOpen.value, ccPress.value]; scheduleDock(); });
 
     // ---- the shortcut, read from Voice's settings (validated: see shortcut.ts), and registered system-wide when the desktop can
     let alive = true;

@@ -2362,7 +2362,23 @@ effect(() => { if (!PREVIEW) applyThemePack(packById(themePackPref.value)); }); 
 // it is not the default. Only registered app frames get them; native pages (host.webview, any website) never do.
 startAppLookBridge(resolvedTheme);
 // Apps hear when the sidebar is shown or hidden (the Browser draws its own tab strip only while it is hidden).
-effect(() => { broadcast({ type: "sidebar", visible: sidebarShown.value }); });
+// Coalesce in a microtask so rapid Cmd+S bursts send 1 postMessage instead of N.
+let sbBroadcastQueued = false;
+let sbBroadcastLast: boolean | null = null;
+effect(() => {
+  const vis = sidebarShown.value;
+  if (sbBroadcastLast === null) { sbBroadcastLast = vis; broadcast({ type: "sidebar", visible: vis }); return; }
+  if (sbBroadcastQueued) return;
+  sbBroadcastQueued = true;
+  queueMicrotask(() => {
+    sbBroadcastQueued = false;
+    const latest = sidebarShown.peek();
+    if (latest !== sbBroadcastLast) {
+      sbBroadcastLast = latest;
+      broadcast({ type: "sidebar", visible: latest });
+    }
+  });
+});
 let sbPersistTimer: ReturnType<typeof setTimeout> | null = null;
 const scheduleSbPersist = () => {
   if (sbPersistTimer) return;

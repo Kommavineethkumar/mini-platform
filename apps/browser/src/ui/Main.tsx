@@ -741,8 +741,9 @@ export function Main() {
   const onlyElement = elementView.value;
   const hosted = hostedBar.value;
   const stripMode = settings.value.tabStrip;
-  const showStrip = !onlyElement && (stripMode === "always" ||
-    (stripMode === "auto" && (standalone ? !hosted.tabs : shellSidebar.value === false)));
+  // Horizontal tab strip below the topbar is disabled when hosted inside the shell (only shown in standalone
+  // or when explicitly set to "always"), preventing vertical page shift and greyish bar flicker on sidebar toggle.
+  const showStrip = !onlyElement && (stripMode === "always" || (stripMode === "auto" && standalone && !hosted.tabs));
   const snoozed = tabs.value.tabs.filter((t) => t.snoozedUntil).sort((a, b) => a.snoozedUntil! - b.snoozedUntil!);
   const waiting = tab ? prompts.value.filter((p) => p.tabId === tab.id) : [];
   const perm = waiting.find((p) => p.kind === "permission");
