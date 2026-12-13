@@ -50,11 +50,17 @@ describe("Compact (sidebar panel)", () => {
     expect(openDiagnostics).toHaveBeenCalledOnce();
   });
   it("says what it is waiting for, or what went wrong, before the first reading", async () => {
-    const f = fakeDeps(() => Object.assign(new Error("x"), { code: "capability_not_granted" }));
+    const f = fakeDeps(() => Object.assign(new Error("x"), { code: "unsupported_role" }));
     const live = new Live(f.deps);
     await live.start();
     await act(() => { render(<App mode="compact" live={live} actions={{} as Actions} appVersion="1" openDiagnostics={() => {}} />, host); });
-    expect(q("[role=alert]")!.textContent).toMatch(/Allow it in Library/);
+    expect(q("[role=alert]")?.textContent).toMatch(/cannot report/);
+    // A missing grant is the access banner instead (access-taken.ui.test.tsx).
+    const g = fakeDeps(() => Object.assign(new Error("x"), { code: "capability_not_granted" }));
+    const denied = new Live(g.deps);
+    await denied.start();
+    await act(() => { render(<App mode="compact" live={denied} actions={{} as Actions} appVersion="1" openDiagnostics={() => {}} />, host); });
+    expect(q("[data-access-taken]")?.textContent).toMatch(/not allowed to see Mini's resource use/);
   });
 });
 

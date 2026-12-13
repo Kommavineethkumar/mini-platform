@@ -28,7 +28,7 @@
 // later forget of the same value, or Forget all, drops the matching records, so it can no longer be brought back. Nothing
 // leaves Mini.
 import { normalizeStain } from "./stain";
-import { STAIN_CARRY_KEY, cleanCarried, wentInto, type CarriedStain } from "./stain-carry";
+import { MAX_SPOTS, STAIN_CARRY_KEY, cleanCarried, spotsOf, wentInto, type CarriedSpot, type CarriedStain } from "./stain-carry";
 import { updateKv } from "./store";
 import type { KvStore } from "./types";
 
@@ -254,6 +254,11 @@ export interface WrittenRow {
   origin: string;
   /** The apps it went into, newest first, once each (`via` and `earlier` of every entry of this value and site). */
   places: string[];
+  /**
+   * The notes and files it went into that the Agent knows (round one hundred and four), newest first, once each, at most
+   * `MAX_SPOTS`: what the list's Open buttons open. Empty for memory, a paste, or a value kept before this round.
+   */
+  spots: CarriedSpot[];
   /** When it last went into one. */
   at: number;
 }
@@ -270,10 +275,11 @@ export function writtenRows(list: readonly CarriedStain[], workspace: string): W
     const key = `${forgetKey(e.value)}\n${e.origin}`;
     let row = rows.get(key);
     if (!row) {
-      row = { value: e.value, origin: e.origin, places: [], at: e.at };
+      row = { value: e.value, origin: e.origin, places: [], spots: [], at: e.at };
       rows.set(key, row);
     }
     for (const p of [e.via, ...(e.earlier ?? [])]) if (!row.places.includes(p)) row.places.push(p);
+    if (e.spots?.length && row.spots.length < MAX_SPOTS) row.spots = spotsOf([...row.spots, ...e.spots]);
     if (e.at > row.at) row.at = e.at;
   }
   return [...rows.values()].sort((a, b) => b.at - a.at);

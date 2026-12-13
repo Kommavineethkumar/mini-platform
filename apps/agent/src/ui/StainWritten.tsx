@@ -10,6 +10,10 @@
 // one before it after the last row, or the sheet's Close once nothing is left; a polite status line says what went.
 // Round one hundred and one: a Forget that took something also tells Mini's window (the controller's `forgetStainWritten`,
 // ui/stainForgotTell.ts), so the value's marks leave the notes and files open in this window at once.
+// Round one hundred and four: a row whose value the Agent wrote into a note or a file it knows (core/stain-carry.ts `spots`)
+// gets one quiet Open for each, at most three, newest first ("Open note “Ferry refund”", "Open refund.md"): a press opens
+// that note in Notes, or that file in the app that wrote it, beside the chat (ui/stainSpot.ts), and the status line says so.
+// It only opens: nothing is written, sent or asked, and the keyboard stays on the button.
 import { Button, IconButton, ago } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { WrittenRow } from "../core/stain-notes";
@@ -17,6 +21,7 @@ import { CLIPBOARD_VIA, MEMORY_VIA } from "../core/stain-carry";
 import { stainOn } from "../core/stain-wash";
 import type { Controller } from "./controller";
 import { keptKind, keptSpoken } from "./StainKeptList";
+import { spotButton, spotFailedSaid, spotLabel, spotOpenedSaid } from "./stainSpot";
 
 /** The most rows listed; the rest are counted. */
 const SHOWN = 8;
@@ -90,7 +95,8 @@ export function StainWritten({ c }: { c: Controller }) {
     if (!focusReq.n) return;
     const el = box.current;
     const named = (label: string) => [...(el?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((b) => b.textContent?.trim() === label);
-    const row = focusReq.at >= 0 ? el?.querySelectorAll<HTMLButtonElement>("ul.mem-list > li button")[focusReq.at] : undefined;
+    // Each row's own Forget, never one of its Open buttons (round one hundred and four).
+    const row = focusReq.at >= 0 ? el?.querySelectorAll<HTMLButtonElement>("ul.mem-list > li > button")[focusReq.at] : undefined;
     const target = focusReq.at === -2 ? named("Forget all") : focusReq.at === -3 ? named("Cancel") : row;
     const close = el?.closest(".mini-sheet")?.querySelector<HTMLButtonElement>(".dh button[aria-label='Close']");
     (target ?? close ?? el?.querySelector<HTMLElement>(".menu-head"))?.focus();
@@ -138,6 +144,22 @@ export function StainWritten({ c }: { c: Controller }) {
                 <div class="mem-text">
                   {writtenShown(r.value)}
                   <div class="mem-sub">{writtenLine(r)}</div>
+                  {r.spots.length > 0 && (
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-1)", marginTop: "var(--sp-05)" }} data-stain-written-spots>
+                      {r.spots.map((spot) => (
+                        <Button
+                          key={spot.app === "notes" ? spot.note : spot.path}
+                          size="sm"
+                          kind="ghost"
+                          label={spotLabel(spot)}
+                          title={spot.app === "notes" ? undefined : spot.path}
+                          onClick={() => setSaid(c.openStainSpot(spot) ? spotOpenedSaid(spot) : spotFailedSaid(spot))}
+                        >
+                          {spotButton(spot)}
+                        </Button>
+                      ))}
+                    </div>
+                  )}
                 </div>
                 <IconButton icon="trash" size={13} label={`Forget ${keptSpoken(r)}`} onClick={() => void forget(r, i)} />
               </li>

@@ -12,6 +12,7 @@ import { Bars, type BarRow } from "./Bars";
 import { Legend, LineChart } from "./LineChart";
 import { PondSection, type PondView } from "./Pond";
 import { Spark } from "./Spark";
+import { TakenNote } from "./Taken";
 import { useLive } from "./useLive";
 
 export interface Actions {
@@ -64,11 +65,11 @@ function ChartCard({ title, sub, times, series, format, floor, label }: { title:
   );
 }
 
-function diskRows(cats: MetricsDiskCategory[], busy: boolean, scanning: boolean, a: { open: () => void; clear: () => void }): BarRow[] {
+function diskRows(cats: MetricsDiskCategory[], busy: boolean, scanning: boolean, taken: boolean, a: { open: () => void; clear: () => void }): BarRow[] {
   return cats.filter((c) => c.bytes > 0 || c.clearable).sort((x, y) => y.bytes - x.bytes).map((c) => ({
     id: c.id, label: c.label, value: c.bytes, display: bytes(c.bytes), tone: c.id === "caches" ? undefined : "faint",
     note: c.clearable ? (c.clearableBytes > 0 ? `${bytes(c.clearableBytes)} Mini can clear` : "Nothing Mini can clear right now") : plural(c.files, "file"),
-    actions: c.clearable ? (
+    actions: c.clearable && !taken ? (
       <>
         <button type="button" class="btn sm" disabled={busy} onClick={a.open}>Open folder</button>
         <button type="button" class="btn sm danger" disabled={busy || scanning || c.clearableBytes <= 0} onClick={a.clear}>Clear cache…</button>
@@ -82,7 +83,7 @@ function diskRows(cats: MetricsDiskCategory[], busy: boolean, scanning: boolean,
  * `addOns`: opened from the shell's Add-on performance warning (core/addOns.ts): the page shows Numbers with those add-ons'
  * parts of Mini marked, and a note that can be closed. A new hand-off (a new object) shows again.
  */
-export function Diagnostics({ live, actions, appVersion, pond = false, addOns = null }: { live: Live; actions: Actions; appVersion: string; pond?: boolean; addOns?: AddOnFocus | null }) {
+export function Diagnostics({ live, actions, appVersion, pond = false, addOns = null, openLibrary }: { live: Live; actions: Actions; appVersion: string; pond?: boolean; addOns?: AddOnFocus | null; openLibrary?: () => void }) {
   useLive(live);
   const [view, setView] = useState<PondView>("pond");
   const [focus, setFocus] = useState<AddOnFocus | null>(addOns);
@@ -141,6 +142,7 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
   }, [hist, snap, live.colors]);
 
   if (!snap || !derived) {
+    if (live.taken) return <main class="sm page"><TakenNote live={live} openLibrary={openLibrary} /></main>;
     return <main class="sm page">{live.error ? <Banner tone="warn" role="alert">{live.error}</Banner> : <EmptyPanel size="compact" icon={null} announce title="Reading how much Mini uses…" />}</main>;
   }
   const { times, cpuSeries, memSeries, cpuSpark, memSpark, memRows } = derived;
@@ -148,12 +150,14 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
   const note = focus ? focusNote(focus, marked.size) : null;
   const disk = snap.disk;
   const caches = disk.categories.find((c) => c.id === "caches");
+  // While Mini's resource use is not allowed, what would ask for it (Measure again, Open folder, Clear cache) is not offered.
+  const taken = live.taken !== null;
 
   const run = async (f: () => Promise<string>) => {
     setBusy(true); setMsg(null);
-    try { setMsg(await f()); } catch (e) { setMsg((e as Error).message || "That did not work. Try again."); }
+    try { setMsg(await f()); } catch (e) { if (!live.refused(e)) setMsg((e as Error).message || "That did not work. Try again."); }
     setBusy(false); setConfirm(false);
-    void live.tick();
+    if (!live.taken) void live.tick();
   };
   const copy = async () => {
     const text = buildReport({ snapshot: snap, appVersion, now: Date.now() });
@@ -167,7 +171,7 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
         <div>
           {/* Inside Mini the shell already names this view; the heading is kept for standalone use only. */}
           {!inShell() && <h1>Diagnostics</h1>}
-          <p class="muted">Mini only, never your other programs. Updated {clock(snap.t)}{live.hidden ? " (paused while hidden)" : ""}. Up for {duration(snap.uptimeMs)}.</p>
+          <p class="muted">Mini only, never your other programs. Updated {clock(snap.t)}{live.hidden ? " (paused while hidden)" : taken ? " (stopped: not allowed)" : ""}. Up for {duration(snap.uptimeMs)}.</p>
         </div>
         <div class="row-gap">
           {pond && <Segmented label="View" value={view} onChange={setView} items={[{ value: "pond", label: "Pond" }, { value: "list", label: "List" }, { value: "numbers", label: "Numbers" }]} />}
@@ -177,6 +181,7 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
       </header>
 
       {live.error && <Banner tone="warn" role="alert">{live.error}</Banner>}
+      <TakenNote live={live} openLibrary={openLibrary} />
       {msg && <Banner tone="ok">{msg}</Banner>}
       {note && <Banner tone="info" role="note" title={note.title} onDismiss={() => setFocus(null)} dismissLabel="Close add-on note" attrs={{ "data-testid": "addon-focus" }}>{note.body}</Banner>}
       {manual !== null && (
@@ -208,10 +213,10 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
       <section class="card" aria-label="Disk">
         <header class="card-h">
           <div><h2>Disk</h2><p class="muted">{disk.scannedAt ? `Counted ${ago(disk.scannedAt, snap.t)}${disk.partial ? ". Partly: there are very many files." : "."}` : "Adding up Mini's folders…"}{disk.scanning && disk.scannedAt ? " Counting again…" : ""}</p></div>
-          <button type="button" class="btn sm ghost" disabled={live.busy || disk.scanning} onClick={() => void live.refreshDisk()}>Measure again</button>
+          {!taken && <button type="button" class="btn sm ghost" disabled={live.busy || disk.scanning} onClick={() => void live.refreshDisk()}>Measure again</button>}
         </header>
-        {disk.scannedAt ? <Bars rows={diskRows(disk.categories, busy, disk.scanning, { open: () => void run(async () => { await actions.openCacheFolder(); return "Opened the cache folder."; }), clear: () => setConfirm(true) })} label="Disk use by folder" /> : <EmptyPanel size="compact" icon={null} title="This takes a moment the first time." />}
-        {confirm && caches && (
+        {disk.scannedAt ? <Bars rows={diskRows(disk.categories, busy, disk.scanning, taken, { open: () => void run(async () => { await actions.openCacheFolder(); return "Opened the cache folder."; }), clear: () => setConfirm(true) })} label="Disk use by folder" /> : <EmptyPanel size="compact" icon={null} title="This takes a moment the first time." />}
+        {confirm && caches && !taken && (
           <div class="confirm" role="alertdialog" aria-labelledby="clr-t" aria-describedby="clr-d">
             <b id="clr-t">Clear {bytes(caches.clearableBytes)} of caches?</b>
             <p id="clr-d" class="muted">These are copies Mini keeps to load pages faster. Mini builds them again as you browse. Your sign-ins, history, settings and files stay. A browser engine that is running keeps its cache.</p>

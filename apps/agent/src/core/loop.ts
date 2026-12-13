@@ -28,6 +28,7 @@ import { ambiguousContact } from "./contact-target";
 import { invokeKey, receiptReason, replayOutcome, retryKey } from "./invoke-key";
 import { washedForHost } from "./stain-wash";
 import { carryBookFor, personTexts, type CarryBook } from "./stain-carry";
+import { writtenSpotOf } from "./stain-copies";
 import { leaveStainChatIfWalled, nameStainChat } from "./stain-chat";
 import { type GoalProof, completeGoal, goalPrompt, shouldContinue, updateGoal } from "./goal";
 import { carriedRead, carriedSet } from "./customs-carried";
@@ -3429,7 +3430,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       // Mini that carries marked values is remembered, so they come back marked in a later run.
       if (carry && !simulated) {
         if (!web.web) carry.markIn(cleanOutput.output, action.id === "agent.memory.recall.v1");
-        carry.noteWrite(action.id, input, risk, action.sideEffect);
+        carry.noteWrite(action.id, input, risk, action.sideEffect, writtenSpotOf(action.id, input, cleanOutput.output));
       }
       if (web.web) {
         guard.recordStain(web.source, cleanOutput.output);
