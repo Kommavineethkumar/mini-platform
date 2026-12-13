@@ -20836,3 +20836,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Verification:** Four rendered regressions reproduced lost snooze timestamps. History and Bookmarks now reuse only eligible visible tabs or fall back to their ordinary new tab. Exact due times, private-tab behavior and explicit Wake stayed intact. 197 offline tests and Browser typechecking passed; no native navigation or scheduler verification.
 
 **Acceptance:** Render a snoozed History row ahead of an eligible same-URL row and use the real History shortcut. Verify the visible row activates, no duplicate is opened, and the snoozed row’s due timestamp is unchanged. With no eligible visible match verify the usual new internal tab; keep the reminder intact.
+
+## Prompt 2424: Do not substitute an older Replay snapshot for unavailable current text
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** In Agent Replay’s read-only branch file preview, preserve the distinction between an exact current-branch record with missing text and a path that truly has no current-branch record. In the former case, show that current-branch text is unavailable and omit its diff or equality claim. Preserve readable set-aside snapshots and the valid split fallback where no record exists. Don’t read live disk, execute a tool, or alter switching, retry, restore or apply.
+
+**Acceptance:** Use a synthetic matching path whose recorded current after-copy is missing or refused while a split copy and selected branch text are readable. Verify the UI makes no false Same/current diff claim and still shows known selected branch information. Known current bytes and true no-record fallback remain unchanged.
