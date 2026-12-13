@@ -21179,8 +21179,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2458: Show Reader pin status as unknown when the current workspace list cannot be read
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (e6507f657). Not deployed.
 
 **Prompt:** In Reader’s More menu, show loading or an unavailable status until the current workspace’s pin-list read has succeeded. A failed read offers a coalesced read-only retry. Withhold Pin, Unpin and saved-spot changes while unconfirmed, and never show another workspace’s pin data. Keep normal storage and PDF behavior unchanged.
+
+**Verification:** One hundred thirty-three offline Reader tests and TypeScript passed. The original mock showed A’s Unpin action in B. B now shows an unknown state until its exact read succeeds. Rapid Retry performs one read with no sidebar publication, PDF reopen, or storage write. No real PDFs or native test.
 
 **Acceptance:** Use fake workspaces with the same PDF path and different pin states. Reject the current workspace’s exact list read, verify there is no stale label or action, retry once and show only the confirmed workspace’s result. No storage writes, PDF reopen, or teammate data. Run Reader type checking.
