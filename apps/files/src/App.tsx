@@ -20,6 +20,15 @@ import { tellMoved } from "./kinMoved";
 const parent = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf("/")));
 const basename = (path: string) => path.slice(path.lastIndexOf("/") + 1) || "Workspace";
 
+function readableCheckpoint(value: unknown): boolean {
+  if (!value || typeof value !== "object") return false;
+  const cp = value as Partial<Checkpoint>;
+  return typeof cp.id === "string" && !!cp.id && typeof cp.path === "string" && !!cp.path
+    && typeof cp.label === "string"
+    && typeof cp.size === "number" && Number.isSafeInteger(cp.size) && cp.size >= 0
+    && typeof cp.createdAt === "number" && Number.isFinite(cp.createdAt);
+}
+
 type CheckpointScope = { workspace?: string; preview?: number; list: number };
 type RestoreChoice = CheckpointScope & { checkpoint: Checkpoint; review: RestoreReview; diff: string };
 
@@ -432,7 +441,13 @@ export function App() {
     setInspectId(CURRENT_ID);
     try {
       const result = await api.checkpoints(filePath);
-      if (current()) { setCheckpointRows(result.checkpoints); setCheckpointList("ready"); }
+      if (!current()) return;
+      const rows = result?.checkpoints;
+      if (!Array.isArray(rows) || !rows.every(readableCheckpoint)) {
+        throw new Error("Saved checkpoints could not be read.");
+      }
+      setCheckpointRows(rows);
+      setCheckpointList("ready");
     } catch (e) {
       if (current()) setCheckpointList({ error: explain(e), file: filePath, workspace, request, preview });
     }

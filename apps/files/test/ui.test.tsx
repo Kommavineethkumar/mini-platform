@@ -311,6 +311,25 @@ describe("Checkpoints rewind", () => {
     expect(apiMocks.createCheckpoint.mock.calls.length).toBe(creates);
   });
 
+  it("does not expose a partial checkpoint history when the list reply is malformed", async () => {
+    const malformed = { ...CPS[1]!, size: "unknown" } as unknown as typeof CPS[number];
+    apiMocks.checkpoints.mockResolvedValueOnce({ checkpoints:[CPS[0]!, malformed] });
+    await mount();
+    await act(() => host.querySelector<HTMLButtonElement>('[aria-label="Open checkpoints"]')?.click());
+    await vi.waitFor(() => expect(host.textContent).toContain("Saved checkpoints could not be read."));
+    expect(host.textContent).not.toContain("No checkpoints yet");
+    expect(host.querySelectorAll(".checkpoint-card")).toHaveLength(0);
+    apiMocks.checkpoints.mockResolvedValueOnce({ checkpoints: CPS });
+    const retry = [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry checkpoints");
+    expect(retry).toBeDefined();
+    const reads = apiMocks.checkpoints.mock.calls.length;
+    const creates = apiMocks.createCheckpoint.mock.calls.length;
+    await act(() => { retry?.click(); retry?.click(); });
+    await vi.waitFor(() => expect(host.querySelectorAll(".checkpoint-card")).toHaveLength(2));
+    expect(apiMocks.checkpoints.mock.calls.slice(reads)).toEqual([["README.md"]]);
+    expect(apiMocks.createCheckpoint.mock.calls.length).toBe(creates);
+  });
+
   it("steps through checkpoints with the scrubber, shows each diff, and restores the inspected one", async () => {
     apiMocks.checkpoints.mockResolvedValue({ checkpoints: CPS });
     await mount();
