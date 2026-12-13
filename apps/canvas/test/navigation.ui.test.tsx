@@ -203,6 +203,40 @@ describe("command menu", () => {
     expect(await ids()).toHaveLength(first === "Enter" ? 9 : 6);
   });
 
+  it.each(["Enter", "old row click"] as const)("does not activate a Canvas command from the previous search via %s", async method => {
+    await seed();
+    await mount();
+    await key("a", { ctrlKey: true });
+    expect(canvasLabel()).toContain("3 selected");
+    await key("j", { ctrlKey: true });
+    await type("Delete selection");
+    expect(rows()[0]).toBe("Delete selection");
+    const input = need(field(), "the command search");
+    const oldRow = need(el.querySelector<HTMLElement>('[role="option"][aria-selected="true"]'), "the old delete command");
+    const next = "Go to frame: Frame 2";
+    await act(() => {
+      input.value = next;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      if (method === "Enter") input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+      else oldRow.click();
+    });
+    await tick(40);
+    expect(await ids(), "A command from the old results must not remove these shapes").toEqual([F1, F2, R]);
+    expect(field()?.value).toBe(next);
+    expect(rows()[0]).toBe(next);
+    expect(await kv.get(RECENTS_KEY)).toBeUndefined();
+
+    await key("Enter", { repeat: true }, need(field(), "the reviewed search"));
+    expect(field()?.value).toBe(next);
+    expect(await kv.get(RECENTS_KEY)).toBeUndefined();
+
+    await key("Enter", {}, need(field(), "the reviewed search"));
+    expect(field()).toBeNull();
+    expect(canvasLabel()).toContain("1 selected");
+    expect(await kv.get(RECENTS_KEY)).toEqual([`frame.go:${F2}`]);
+    expect(await ids()).toEqual([F1, F2, R]);
+  });
+
   it("deletes through the menu, as one undoable change", async () => {
     await seed();
     await mount();

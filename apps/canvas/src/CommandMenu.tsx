@@ -21,13 +21,21 @@ export function hintText(shortcut: string): string {
 }
 
 export function CommandMenu<C>({ commands, recents, onRun, onClose }: CommandMenuProps<C>) {
-  const [query, setQuery] = useState("");
+  const [search, setSearch] = useState({ text: "" });
+  const latestSearch = useRef(search);
+  const query = search.text;
   const [activeId, setActiveId] = useState<string | null>(null);
+  const filter = (text: string) => {
+    const next = { text };
+    latestSearch.current = next;
+    setSearch(next);
+    setActiveId(null);
+  };
   const rows: MenuRow<C>[] = useMemo(() => menuRows(commands, query, recents), [commands, query, recents]);
   const list = useRef<HTMLDivElement>(null);
   // A live board update can remove a highlighted command. Leave nothing active rather than running another command.
   const current = activeId === null ? (rows.length ? 0 : -1) : rows.findIndex(({ command }) => command.id === activeId);
-  const select = (i: number) => setActiveId(rows[i]?.command.id ?? null);
+  const select = (i: number) => { if (latestSearch.current === search) setActiveId(rows[i]?.command.id ?? null); };
   const rowId = (i: number) => `canvas-cmd-${i}`;
 
   // The current row stays in view as the arrows move it.
@@ -37,7 +45,12 @@ export function CommandMenu<C>({ commands, recents, onRun, onClose }: CommandMen
     if (el && typeof el.scrollIntoView === "function") el.scrollIntoView({ block: "nearest" });
   }, [current, rows.length]);
 
-  const run = (i: number) => { const row = rows[i]; if (row) onRun(row.command); };
+  const run = (i: number) => {
+    // The visible rows can still belong to the previous search when the next input arrives.
+    if (latestSearch.current !== search) return;
+    const row = rows[i];
+    if (row) onRun(row.command);
+  };
   const onKey = (e: KeyboardEvent) => {
     if (e.isComposing) return;
     const n = rows.length;
@@ -45,7 +58,7 @@ export function CommandMenu<C>({ commands, recents, onRun, onClose }: CommandMen
     else if (e.key === "ArrowUp") { e.preventDefault(); if (n) select(current < 0 ? n - 1 : (current - 1 + n) % n); }
     else if (e.key === "Home" && n) { e.preventDefault(); select(0); }
     else if (e.key === "End" && n) { e.preventDefault(); select(n - 1); }
-    else if (e.key === "Enter") { e.preventDefault(); run(current); }
+    else if (e.key === "Enter") { e.preventDefault(); if (!e.repeat) run(current); }
   };
   const firstOther = rows.findIndex((r) => !r.recent);
   const grouped = !query.trim() && rows.some((r) => r.recent);
@@ -59,7 +72,7 @@ export function CommandMenu<C>({ commands, recents, onRun, onClose }: CommandMen
         aria-label="Search commands" aria-expanded="true" aria-controls="canvas-cmd-list" aria-autocomplete="list"
         aria-activedescendant={current >= 0 ? rowId(current) : undefined}
         placeholder="Search commands" value={query}
-        onInput={(e) => { setQuery((e.target as HTMLInputElement).value); setActiveId(null); }} onKeyDown={onKey} />
+        onInput={(e) => filter(e.currentTarget.value)} onKeyDown={onKey} />
       <div ref={list} id="canvas-cmd-list" class="canvas-cmd-list" role="listbox" aria-label="Commands">
         {rows.map((row, i) => (
           <div
