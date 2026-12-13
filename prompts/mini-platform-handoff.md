@@ -21568,3 +21568,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** After a teammate advances the workshop, protect the existing copy-only idea from explicit header Close. Keep open must preserve its exact text; deliberate discard must close once, only if it still reviews the same visible draft. Do not save or share it. Ordinary Close with no draft remains unchanged.
 
 **Verification:** A two-actor offline fixture reproduced immediate loss. All 93 Workshop checks and Canvas TypeScript passed, including stale confirmation and no-write checks; five opt-ins skipped. No native or deployment verification.
+
+## Prompt 2500: Confirm a Browser History clear without inventing the deletion count
+
+**Status:** Verified on main (746f81175fbf7fbd7d565b79dba93dd51e60b554). Not deployed.
+
+**Prompt:** After a confirmed Last hour or Today clear, name the cleared range rather than treating the preview count as an exact deletion total. Keep the pre-clear review count and existing clear, refusal, Undo, and Look Again behavior unchanged.
+
+**Verification:** Two rendered cases reproduced the preview count in the success receipt. All 165 offline Browser checks and full Browser TypeScript passed; the exact mock request was unchanged. No actual history was deleted.
