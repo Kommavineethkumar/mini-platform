@@ -20137,8 +20137,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2354: Tell teammates when a Browser packet’s review history is incomplete
 
-**Status:** Proposed. Not implemented.
+**Status:** Bounded read-only first slice verified on main (13228a98c018cd4c860ed4d1f9bcadb2b07af6c2). Not deployed.
 
 **Prompt:** Portal Shared reads at most 50 newest project note snapshots and silently drops failed bodies, but the current packet view can interpret the result as complete. Return typed coverage with the reviews for the exact already-authorized account, reviewer, organization, project, snapshot and packet revision. Request only the existing bounded note list and its permitted bodies, using explicit account and fresh reads for Retry; do not broaden the scan or add authority. Treat reaching the cap, missing or failed bodies, or unknown coverage as partial, never as evidence that nobody reviewed it. Show verified visible review rows with an incomplete-history label but suppress definitive aggregate pills. Only when the authorized window is known to be complete, say No visible teammate reviews for an empty result. Do not change reviewing, editing, or snapshot content.
+
+**Verification:** 47 rendered Portal tests and scoped TypeScript passed; seven opt-in cases were skipped. Current Portal does not attest complete coverage. The first slice checks at most 50 already-authorized, exact-project notes and shows only observed matching reviews; it never renders definitive empty or aggregate verdicts. Completeness requires a future authoritative scope and coverage contract. Native and live Portal are unverified.
 
 **Acceptance:** In a synthetic two-member fixture, B disputes one exact r1 entry. A opens r1 alongside 50 newer notes or a missing body and sees Incomplete, not Not reviewed or Verified. Simulate a later fully covered authorized Retry and show the matching dispute at its original entry; same title and URL on r2 cannot inherit it. Changing account, actor, project or snapshot during a held read must drop the result; refusal exposes no review content. Preserve the existing read budget and exercise zero writes. Report installed and live results separately.
