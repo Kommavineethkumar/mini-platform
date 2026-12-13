@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Overview } from "./sections/Overview";
 import { Home } from "./sections/Home";
 import { publishLive } from "./live";
+import { clearPortalGetCache } from "./portal";
 import { ConfirmHost, ToastHost } from "./kitx";
 import { forgetGlanceView } from "./sections/Floor";
 import { SessionProvider, useBoot, useSession } from "./session";
@@ -71,7 +72,7 @@ function must<T>(x: T | null | undefined, what: string): T { if (x === null || x
 const button = (label: RegExp) => [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => label.test(b.getAttribute("aria-label") ?? b.textContent ?? ""));
 const gets = () => state.calls.filter((c) => c.method === "GET").map((c) => c.path.split("?")[0]);
 
-beforeEach(() => { state.settings = { labsFloor: true }; state.listeners = []; state.calls = []; state.role = "admin"; nav = undefined; forgetGlanceView(); document.body.append(root); });
+beforeEach(() => { clearPortalGetCache(); state.settings = { labsFloor: true }; state.listeners = []; state.calls = []; state.role = "admin"; nav = undefined; forgetGlanceView(); document.body.append(root); });
 afterEach(() => { render(null, root); root.remove(); });
 
 describe("on Overview, for an admin", () => {
