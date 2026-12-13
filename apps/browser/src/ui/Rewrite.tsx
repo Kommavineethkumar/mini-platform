@@ -3,6 +3,7 @@
 // hovering or focusing it lights that passage in the original beside it. "What I dropped" lists what the rewrite left out,
 // each with Restore. Sentences Mini couldn't find in the page are set apart and never shown as part of the rewrite. "Show
 // original" is one press away, and nothing is saved: the state is in memory (../rewrite.ts), the logic in ../core/rewrite.ts.
+import { useSignal } from "@preact/signals";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Field, IconButton, Segmented, Spinner } from "@mini/kit";
 import type { Article } from "../core/reader";
@@ -32,6 +33,7 @@ export function RewriteView({ tabId, article, prefs, condenser, isPrivate }: {
   const srcEl = useRef<HTMLElement>(null);
   const headEl = useRef<HTMLHeadingElement>(null);
   const prevStatus = useRef(st?.status);
+  const composingGoal = useSignal(false);
   const [lit, setLit] = useState<{ key: string; ids: number[] } | null>(null);
   const rw = st?.rewrite;
   const noText = !!rw && !rw.sentences.length;
@@ -57,8 +59,16 @@ export function RewriteView({ tabId, article, prefs, condenser, isPrivate }: {
 
   const missing = modelMissing.value;
   const onDevice = !!st.ask.local || !!missing || !condenser || st.ask.mode === "plainer";
-  const canRun = st.ask.mode !== "goal" || !!st.ask.goal?.trim();
-  const run = () => { if (canRun) void runRewrite(tabId, article.blocks, condenser, isPrivate); };
+  const canRun = st.ask.mode !== "goal" || (!composingGoal.value && !!st.ask.goal?.trim());
+  const updateGoal = (goal: string) => {
+    const current = rewriteFor(tabId, article);
+    if (current?.status === "asking" && current.ask.mode === "goal") setAsk(tabId, { ...current.ask, goal });
+  };
+  const run = () => {
+    const current = rewriteFor(tabId, article);
+    if (current?.status !== "asking" || (current.ask.mode === "goal" && (composingGoal.peek() || !current.ask.goal?.trim()))) return;
+    void runRewrite(tabId, article.blocks, condenser, isPrivate);
+  };
   const light = (key: string, ids: number[]) => setLit({ key, ids });
   const unlight = (key: string) => setLit((l) => (l?.key === key ? null : l));
   // Hovering a sentence lights its source: the article listens once and finds the sentence by its data attributes. The keyboard
@@ -102,10 +112,14 @@ export function RewriteView({ tabId, article, prefs, condenser, isPrivate }: {
 
       {st.status === "asking" && (
         <form class="rw-ask" onSubmit={(e) => { e.preventDefault(); run(); }}>
-          <Segmented label="Rewrite it" value={st.ask.mode} items={MODES} onChange={(mode) => setAsk(tabId, { ...st.ask, mode })} />
+          <Segmented label="Rewrite it" value={st.ask.mode} items={MODES} onChange={(mode) => {
+            if (mode !== "goal") composingGoal.value = false;
+            setAsk(tabId, { ...st.ask, mode });
+          }} />
           {st.ask.mode === "goal" && (
             <Field label="Your goal" value={st.ask.goal ?? ""} placeholder="What do you want from this page?" autoFocus
-              onInput={(goal) => setAsk(tabId, { ...st.ask, goal })} />
+              onInput={updateGoal} onCompositionStart={() => { composingGoal.value = true; }}
+              onCompositionEnd={(goal) => { updateGoal(goal); composingGoal.value = false; }} />
           )}
           {condenser && !missing && st.ask.mode !== "plainer" && (
             <Checkbox label="Only on this device" sub="Keep the page's own sentences, chosen here; nothing goes to your model."
