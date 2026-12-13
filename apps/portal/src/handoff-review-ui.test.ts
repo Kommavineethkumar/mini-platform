@@ -11,16 +11,18 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { RunHandoffs } from "./sections/RunHandoffs";
 import type { RunHandoff } from "./runHandoffs";
+import { clearPortalGetCache } from "./portal";
 
-const fx = vi.hoisted(() => ({ request: vi.fn(), go: vi.fn(), openView: vi.fn(), account: "receipt-fixture", org: "org", user: "recipient" }));
+const fx = vi.hoisted(() => ({ request: vi.fn(), fresh: vi.fn(), go: vi.fn(), openView: vi.fn(), account: "receipt-fixture", org: "org", user: "recipient" }));
 vi.mock("./session", () => ({ useSession: () => ({
   account: fx.account, org: { id: fx.org, workspaces: [{ id: "workspace", projects: [{ id: "project" }] }] }, me: { user: { id: fx.user } }, nameOf: () => "Teammate", go: fx.go,
 }) }));
-vi.mock("@mini/sdk", async (orig) => ({ ...(await orig<typeof import("@mini/sdk")>()), mini: { portal: { request: fx.request }, ui: { openView: fx.openView } } }));
+vi.mock("@mini/sdk", async (orig) => ({ ...(await orig<typeof import("@mini/sdk")>()), mini: { request: fx.fresh, portal: { request: fx.request }, ui: { openView: fx.openView } } }));
 const root = document.createElement("div");
 let offer: RunHandoff;
 
 beforeEach(() => {
+  clearPortalGetCache();
   fx.account = "receipt-fixture"; fx.org = "org"; fx.user = "recipient"; fx.go.mockClear(); fx.openView.mockClear();
   offer = { id: "handoff", orgId: "org", projectId: "project", from: { id: "sender", name: "Sender" }, to: { id: "recipient", name: "Recipient" },
     status: "offered", version: 1, task: "Release notes", note: "Parked waiting for a decision", expiresAt: Date.now() + 600_000,
@@ -28,6 +30,11 @@ beforeEach(() => {
     localOnlySteps: [{ id: "local", title: "Run local preview" }], decision: { question: "What tone?", options: ["Formal", "Casual"] },
     evidence: [{ snapshotId: "evidence-1", title: "Shared test log", accessible: true }],
   };
+  fx.fresh.mockReset().mockImplementation(async (method: string, path: string, body?: unknown) => {
+    if (!path.startsWith("/api/v1/portal/")) throw new Error("Unexpected Host request");
+    const [, , , , account, ...route] = path.split("/");
+    return fx.request(decodeURIComponent(account), method, "/" + route.join("/"), body);
+  });
   fx.request.mockReset().mockImplementation(async (_account: string, method: string, path: string, body?: { version: number; choice: string; continueStep: string }) => {
     if (method === "GET") return { received: fx.user === "recipient" ? [offer] : [], sent: fx.user === "sender" ? [offer] : [] };
     if (path.endsWith("/accept") && body?.version === 1) {
@@ -259,6 +266,8 @@ it("clears Portal handoff content when the same account points to a new person",
     await open();
     expect(root.textContent).not.toContain("Release notes");
     expect(root.textContent).not.toContain("Shared test log");
+    expect(fx.fresh.mock.calls).toHaveLength(2);
+    expect(fx.fresh.mock.calls[1]).toEqual(["GET", "/api/v1/portal/receipt-fixture/orgs/org/handoffs", undefined, { cache: "no-store" }]);
     expect(button("Accept handoff")).toBeUndefined();
     await act(() => accept.click());
     expect(posts()).toEqual([]);
@@ -267,6 +276,26 @@ it("clears Portal handoff content when the same account points to a new person",
   }
   await waitText("New reviewer task");
   expect(root.textContent).not.toContain("Release notes");
+});
+
+it("never paints an earlier reviewer’s held list or wrong-person rows", async () => {
+  let resolve!: (result: unknown) => void;
+  fx.request.mockImplementationOnce(() => new Promise(r => { resolve = r; }));
+  await open();
+  const current = { ...offer, id: "current", to: { id: "second-reviewer" }, task: "Current reviewer task" };
+  const wrongDirection = { ...offer, id: "wrong-direction", from: { id: "second-reviewer" }, task: "Wrong direction task" };
+  fx.user = "second-reviewer";
+  fx.request.mockResolvedValueOnce({ received: [offer, wrongDirection, current], sent: [] });
+  try {
+    await open();
+    await waitText("Current reviewer task");
+  } finally {
+    await act(async () => resolve({ received: [offer], sent: [] }));
+  }
+  expect(root.textContent).toContain("Current reviewer task");
+  expect(root.textContent).not.toContain("Release notes");
+  expect(root.textContent).not.toContain("Wrong direction task");
+  expect(posts()).toEqual([]);
 });
 
 it("keeps refused Portal handoffs hidden until Retry has a fresh list", async () => {

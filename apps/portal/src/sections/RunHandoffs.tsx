@@ -50,7 +50,7 @@ function ScopedRunHandoffs({ account, org }: { account: string; org: string }) {
     // Keep the decision monotonic without copying evidence or permissions from the old receipt.
     return { ...row, version: receipt.version, status: receipt.status, choice: receipt.choice, continueStep: receipt.continueStep };
   };
-  const res = useResource(() => api.runHandoffs(account, org), [account, org]);
+  const res = useResource(() => api.runHandoffs(account, org, s.me.user.id), [account, org, s.me.user.id]);
   const refreshGeneration = useRef(0);
   const refreshPending = useRef(false);
   const reviewedGeneration = refreshGeneration.current;

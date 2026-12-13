@@ -912,10 +912,21 @@ export async function orMissing<T>(p: Promise<T>): Promise<T | null> {
 
 // ---------------------------------------------------------------- human Agent handoffs
 
-export async function runHandoffs(targetAccount: string, org: string): Promise<HandoffInbox> {
-  const r = await req<HandoffInbox>("GET", `/orgs/${enc(org)}/handoffs`, undefined, targetAccount);
+/** Handoff reads must never reuse a Portal or Relay response from a previous reviewer. */
+async function readHandoffFresh<T>(targetAccount: string, path: string): Promise<T> {
+  if (!targetAccount) throw toPortalError({ code: "not_found", message: "No portal account is active." });
+  try {
+    return await mini.request<T>("GET", `/api/v1/portal/${enc(targetAccount)}${path}`, undefined, { cache: "no-store" });
+  } catch (e) { throw toPortalError(e); }
+}
+
+export async function runHandoffs(targetAccount: string, org: string, reviewer: string): Promise<HandoffInbox> {
+  const r = await readHandoffFresh<HandoffInbox>(targetAccount, `/orgs/${enc(org)}/handoffs`);
   if (!Array.isArray(r?.received) || !Array.isArray(r?.sent)) throw new Error("Portal did not return the run handoffs.");
-  return { received: r.received.filter((h) => h.orgId === org), sent: r.sent.filter((h) => h.orgId === org) };
+  const actor = bare(reviewer);
+  const matches = (h: RunHandoff, side: "to" | "from") =>
+    h?.orgId === org && !!actor && typeof h[side]?.id === "string" && bare(h[side].id) === actor;
+  return { received: r.received.filter(h => matches(h, "to")), sent: r.sent.filter(h => matches(h, "from")) };
 }
 
 export async function decideRunHandoff(targetAccount: string, offer: RunHandoff, action: RunHandoffAction, choice?: string, continueStep?: string) {
