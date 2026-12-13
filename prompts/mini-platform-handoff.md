@@ -20509,9 +20509,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2391: Show the selected occurrence in read-only shared Schedule
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (67763e6fbd32b2c65b5b7de7e99063c0b9dc71fd). Not deployed.
 
 **Prompt:** When a teammate opens a later occurrence of an existing recurring event, label the selected occurrence’s local start and end separately from the series start. Use only the exact confirmed event already loaded in that scope. Hide the selected timing if it cannot still be confirmed. Add no request and leave edits and Join unchanged.
+
+**Verification:** 85 offline Schedule tests and Schedule TypeScript passed. A two-member synthetic fixture confirms the exact selected occurrence across midnight and a DST boundary, then a confirmed skip clears the old timing. Editor, delete and Join remained unchanged; no extra reads or writes.
 
 **Acceptance:** In a fake two-member room, open a later evening occurrence with an after-midnight end and a same-title decoy. Confirm exact dates for the selected occurrence and separate series start. After a confirmed skip or change, retire the old displayed timing and require a fresh selection. Opening and reading must make no writes or extra requests.
 
