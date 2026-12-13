@@ -127,6 +127,36 @@ it("ignores a superseded live refresh that would bring back unread rows", async 
   expect(root.textContent).not.toContain("Old-superseded-item");
 });
 
+it("shows an unconfirmed linked review check and lets the teammate retry once", async () => {
+  const data: OrgNotification = { ...row("Linked review fixture"), externalReview: {
+    id: "linked-review", taskId: "task-linked", projectId: "project",
+    source: { id: "source", provider: "simulator", scope: "fixture/team", status: "active" },
+    item: { kind: "pull_request", number: 2, title: "Fixture review", url: "https://example.test/review", state: "open", author: "fixture", updatedAt: 1 },
+    state: "current", lastSyncedAt: 1, lastCheckAt: null, lastError: null, mirrored: ["state"], miniOwned: ["notes"],
+  } };
+  const checked = { ...data, externalReview: { ...need(data.externalReview, "linked review"), item: { ...need(data.externalReview, "linked review").item, state: "merged" } } };
+  let checks = 0;
+  world.request.mockImplementation(async (_a, method, path) => {
+    if (method === "POST" && path === "/review-links/linked-review/refresh") {
+      if (++checks === 1) throw new Error("Remote check failed.");
+      return {};
+    }
+    if (method === "GET") return { notifications: [checks > 1 ? checked : data] };
+    throw new Error("Unexpected fixture request");
+  });
+  await mount("linked-viewer", "linked-team");
+  const button = () => need([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Check now"), "Check now");
+  await act(() => button().click());
+  await vi.waitFor(() => expect(root.textContent).toContain("Could not confirm the linked review check."));
+  expect(root.textContent).toContain("open");
+  await act(() => { const retry = button(); retry.click(); retry.click(); });
+  await vi.waitFor(() => expect(root.textContent).toContain("merged"));
+  expect(checks).toBe(2);
+  expect(root.textContent).not.toContain("Could not confirm the linked review check.");
+  expect(world.openBoard).not.toHaveBeenCalled();
+  expect(go).not.toHaveBeenCalled();
+});
+
 it("opens an unread thread and marks it read once while the reply is pending", async () => {
   const data = row("Queued thread");
   let finish!: () => void;
