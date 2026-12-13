@@ -20619,9 +20619,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2402: Keep a queued Browser engine switch tied to the page selected
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (49efcb87e9b096f0c9a45353defbd950b153eec7). Not deployed.
 
 **Prompt:** Bind an engine choice waiting on warm-up to the tab and observed current page where the user made it. If navigation or Agent activity changes the tab before dispatch, retire only that request and ask for a fresh choice. Leave shared engine preparation and unrelated tabs alone. Do not change what happens inside an already dispatched switch.
+
+**Verification:** 65 offline Browser tests and Browser TypeScript passed. A pending switch is dropped when its observed page changes or Agent takes control, but other tabs sharing the pack are unaffected. No real engine, native app, or benchmark was run.
 
 **Acceptance:** Hold mocked engine preparation. Change the first tab before release; it must not dispatch a reopen, while an unchanged sibling switches once. Stable tabs still work. Prove the Browser controller only, not native launch, storage, or performance.
 
