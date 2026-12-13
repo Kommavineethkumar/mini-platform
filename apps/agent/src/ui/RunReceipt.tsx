@@ -1,6 +1,6 @@
 import { Button, Checkbox, Icon, LinkButton, Pill, Popover } from "@mini/kit";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import type { FileSnapshot, RunCheckpoint } from "../core/types";
+import type { FileSnapshot, RewindConflict, RunCheckpoint } from "../core/types";
 import { runReceipt } from "../core/rewind-files";
 import type { Controller, RestoreFilesResult } from "./controller";
 
@@ -58,7 +58,7 @@ function RewindPanel({ c, cp, locked, active }: { c: Controller; cp: RunCheckpoi
     setBusy(true);
     try {
       const r = await c.restoreCheckpointFiles(cp.id, { targets, ...(confirmed.length ? { reviewed: confirmed } : {}) });
-      setNote(undoNote(r, 0, words.noun));
+      setNote(undoNote(r, words.noun));
     } catch (e) {
       setNote(e instanceof Error ? e.message : String(e));
     }
@@ -103,14 +103,18 @@ function RewindPanel({ c, cp, locked, active }: { c: Controller; cp: RunCheckpoi
   );
 }
 
-/** The one-line outcome of an undo: what was put back and what was left alone because it changed since. */
-const undoNote = (r: RestoreFilesResult, alreadyLeft = 0, noun: (m: number) => string = (m) => `file${m === 1 ? "" : "s"}`): string => {
-  const left = alreadyLeft + (r.conflicts ?? []).length;
+/** Keep confirmed restores and left-alone items visible even when another restore or the chat record fails. */
+const undoNote = (r: RestoreFilesResult, noun: (m: number) => string, alreadyLeft: readonly RewindConflict[] = []): string => {
+  const left = new Map<string, RewindConflict["reason"]>();
+  for (const { path, action, reason } of [...alreadyLeft, ...(r.conflicts ?? [])]) left.set(JSON.stringify([path, action]), reason);
+  const edited = [...left.values()].filter((reason) => reason === "modified_since_run").length;
+  const unavailable = left.size - edited;
   const put = r.restored ? `Put back ${r.restored} ${noun(r.restored)}.`
     : r.errors.length ? "No restores were confirmed."
       : `No ${noun(2)} were put back.`;
-  const kept = left ? ` ${left} changed since and ${left === 1 ? "was" : "were"} left alone.` : "";
-  return [r.errors.length ? `${put} ${r.errors.join(" ")}` : put + kept, r.recordWarning].filter(Boolean).join(" ");
+  const kept = edited ? `${edited} changed since and ${edited === 1 ? "was" : "were"} left alone.` : "";
+  const skipped = unavailable ? `${unavailable} ${noun(unavailable)} could not be restored and ${unavailable === 1 ? "was" : "were"} left alone.` : "";
+  return [put, kept, skipped, ...r.errors, r.recordWarning].filter(Boolean).join(" ");
 };
 
 /**
@@ -231,7 +235,7 @@ export function Rewind({ c, cp, locked }: { c: Controller; cp: RunCheckpoint; lo
     setBusy(true);
     try {
       const r = await c.restoreCheckpointFiles(cp.id, { targets });
-      setNote(undoNote(r, checked.conflicts?.length ?? 0, words.noun));
+      setNote(undoNote(r, words.noun, checked.conflicts));
       if (r.restored && !r.errors.length) setUndone(true);
     } catch (e) { setNote(e instanceof Error ? e.message : String(e)); }
     restoring.current = false;
