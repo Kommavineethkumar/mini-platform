@@ -193,6 +193,51 @@ describe("Values from web pages the agent put into Mini (Labs: Stain)", () => {
     expect(data.get(STAIN_UNDO_KEY)).toBeUndefined();
   });
 
+  it.each(["one", "all"] as const)("does not say none remain after an unreadable saved-values check following Forget %s", async mode => {
+    const { c, data } = await setup({ labsStain: true }, LIST);
+    const read = vi.spyOn(c, "stainWrittenList");
+    const forget = vi.spyOn(c, "forgetStainWritten");
+    await show(c, true);
+    read.mockRejectedValueOnce(new Error("Could not read the remaining values"));
+    if (mode === "one") await press(rows()[0]);
+    else {
+      await press(named("Forget all")[0]);
+      await press(root.querySelector("[data-stain-written-confirm] button") as HTMLButtonElement);
+    }
+    expect(status()).not.toContain("None is kept now.");
+    expect(root.textContent).toContain("Mini could not read which values are still kept.");
+    const retry = named("Retry saved values")[0];
+    expect(document.activeElement).toBe(retry);
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(forget).toHaveBeenCalledTimes(1);
+    expect(keptIn(data).filter(e => e.workspace === "test")).toHaveLength(mode === "one" ? 2 : 0);
+    const beforeRetry = structuredClone(data.get(STAIN_CARRY_KEY));
+    await act(() => { retry?.click(); retry?.click(); });
+    await settle();
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(forget).toHaveBeenCalledTimes(1);
+    expect(data.get(STAIN_CARRY_KEY)).toEqual(beforeRetry);
+    expect(rows()).toHaveLength(mode === "one" ? 2 : 0);
+    expect(status()).toBe(mode === "one" ? "2 are still kept." : "None is kept now.");
+  });
+
+  it("does not retry an unreadable saved-values check after leaving that workspace", async () => {
+    const { c, s } = await setup({ labsStain: true }, LIST);
+    const read = vi.spyOn(c, "stainWrittenList").mockRejectedValueOnce(new Error("Saved values offline"));
+    const forget = vi.spyOn(c, "forgetStainWritten");
+    await show(c);
+    const retry = named("Retry saved values")[0];
+    expect(retry).toBeDefined();
+    s.context.workspace = "other";
+    await act(() => retry?.click());
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(forget).not.toHaveBeenCalled();
+    await show(c);
+    expect(root.textContent).toContain("other@elsewhere.example");
+    expect(root.textContent).not.toContain(ADDR);
+    expect(named("Retry saved values")).toEqual([]);
+  });
+
   it("the last row's Forget moves the keyboard to the row before it", async () => {
     const { c } = await setup({ labsStain: true }, LIST);
     await show(c);

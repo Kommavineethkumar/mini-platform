@@ -57,6 +57,69 @@ async function burst() {
 beforeEach(() => { vi.useFakeTimers(); sdk.setVisible(true); });
 afterEach(() => { render(null, root); vi.useRealTimers(); sdk.handlers.clear(); sdk.active.clear(); vi.clearAllMocks(); });
 
+it("retries a private held bot report read without posting or declining the report", async () => {
+  const held: Task = { ...task, work: { state: "waiting_owner", wait: "result" } };
+  const api = boardApi({ request: (async () => ({ members: [], comments: [] })) as PortalClient["request"] },
+    { account: "acct", org: "org_1", workspace: "w1" });
+  const onPostReport = vi.fn(), onDeclineWork = vi.fn();
+  const reviewed = { text: "Private recovered report", botTitle: "Scout", at: 1 };
+  const read = vi.fn().mockRejectedValueOnce(new Error("Private read unavailable")).mockResolvedValueOnce(reviewed);
+  await act(async () => {
+    render(<TaskSheet task={held} data={{ ...data(true), tasks: [held] }} meId="p" api={api} today="2026-12-03" agents={[]}
+      onClose={() => {}} onSaved={() => {}} onCommented={() => {}} onDeleted={() => {}}
+      heldReport={read} onPostReport={onPostReport} onDeclineWork={onDeclineWork} />, root);
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+  expect(root.textContent).toContain("Mini could not load the private bot report.");
+  expect(button("Post report")).toBeUndefined();
+  expect(button("Turn down")).toBeUndefined();
+  const retry = button("Retry reading report");
+  expect(retry).toBeDefined();
+  await act(async () => { retry?.click(); retry?.click(); await vi.advanceTimersByTimeAsync(0); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+  expect(read.mock.calls).toEqual([[held], [held]]);
+  expect(root.querySelector<HTMLTextAreaElement>("#ts-held")?.value).toBe(reviewed.text);
+  expect(onPostReport).not.toHaveBeenCalled();
+  expect(onDeclineWork).not.toHaveBeenCalled();
+});
+
+it("keeps edited private bot report text until leaving is deliberately confirmed", async () => {
+  const held: Task = { ...task, work: { state: "waiting_owner", wait: "result" } };
+  const api = boardApi({ request: (async () => ({ members: [], comments: [] })) as PortalClient["request"] },
+    { account: "acct", org: "org_1", workspace: "w1" });
+  const close = vi.fn(), post = vi.fn(), decline = vi.fn();
+  const reviewed = { text: "Original private report", botTitle: "Scout", at: 1 };
+  await act(async () => {
+    render(<TaskSheet task={held} data={{ ...data(true), tasks: [held] }} meId="p" api={api} today="2026-12-03" agents={[]}
+      onClose={close} onSaved={() => {}} onCommented={() => {}} onDeleted={() => {}}
+      heldReport={async () => reviewed} onPostReport={post} onDeclineWork={decline} />, root);
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+  const field = root.querySelector<HTMLTextAreaElement>("#ts-held")!;
+  const button = (name: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === name || b.getAttribute("aria-label") === name)!;
+  await act(() => {
+    field.value = "My revised private report";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    button("Close").click();
+    button("Post report").click();
+    button("Turn down").click();
+  });
+  expect(close).not.toHaveBeenCalled();
+  expect(post).not.toHaveBeenCalled();
+  expect(decline).not.toHaveBeenCalled();
+  expect(button("Discard")).toBeDefined();
+  await act(() => button("Keep editing").click());
+  expect(field.value).toBe("My revised private report");
+  await act(() => button("Close").click());
+  await act(() => button("Discard").click());
+  expect(close).toHaveBeenCalledTimes(1);
+  expect(post).not.toHaveBeenCalled();
+  expect(decline).not.toHaveBeenCalled();
+});
+
 it("posts the latest held bot report text from the personal Task Sheet", async () => {
   const held: Task = { ...task, work: { state: "waiting_owner", wait: "result" } };
   const api = boardApi({ request: (async () => ({ members: [], comments: [] })) as PortalClient["request"] },

@@ -78,6 +78,8 @@ export interface Navigation {
   presenting: boolean;
   /** View params handed over while the Canvas is open: follows them when they are a link, ignores them otherwise. */
   openParams: (params: unknown) => void;
+  /** A replacement generation must not inherit the previous board's slideshow or its saved selection. */
+  retirePresentation(): void;
   /** The toolbar's buttons for the menu and for presenting. */
   toolbar: ComponentChildren;
   /** The menu and the presentation, when open. */
@@ -201,8 +203,17 @@ export function useNavigation(host: NavigationHost): Navigation {
     slide.current = { slide: null, index: 0 };
     setFollowed({ session: who.session, name: who.name });
   };
+  const resetPresentation = () => {
+    const was = before.current;
+    before.current = null;
+    if (show && was) live.current.present?.(null);
+    setShow(null);
+    setFollowed(null);
+    slide.current = { slide: null, index: 0 };
+    return was;
+  };
   const leave = () => {
-    const was = before.current, h = live.current;
+    const h = live.current;
     if (followed) {
       const stage = h.stage();
       const view = stage?.closest(".canvas-app")?.querySelector(".canvas-present[data-following]");
@@ -211,11 +222,7 @@ export function useNavigation(host: NavigationHost): Navigation {
         stage?.querySelector<HTMLCanvasElement>("canvas:not([hidden])")?.focus({ preventScroll: true });
       }
     }
-    before.current = null;
-    if (show) h.present?.(null);
-    setShow(null);
-    setFollowed(null);
-    slide.current = { slide: null, index: 0 };
+    const was = resetPresentation();
     if (!was) return;
     h.setViewport(was.viewport, true);
     const still = was.selection.filter((id) => h.layout().doc.has(id));
@@ -349,7 +356,7 @@ export function useNavigation(host: NavigationHost): Navigation {
     window.addEventListener("resize", measure);
     return () => { ro?.disconnect(); window.removeEventListener("resize", measure); };
   }, [presenting]);
-  useEffect(() => { if (presenting && shown) frameOn([shown], 24); }, [presenting, shown, boxKey, stageSize, slideTick]);
+  useEffect(() => { if (presenting && shown && before.current) frameOn([shown], 24); }, [presenting, shown, boxKey, stageSize, slideTick]);
 
   // Following ends when the presenter stops or leaves: their presence no longer carries a presentation.
   const leaveRef = useRef(leave);
@@ -379,16 +386,16 @@ export function useNavigation(host: NavigationHost): Navigation {
         <PresentMode order={order} skipped={slidesSkipped(doc, order)} name={name} from={show.from} onExit={leave}
           onSkip={host.readOnly ? undefined : (id, skip) => {
             const h = live.current, { doc, tree } = h.layout();
-            if (h.readOnly || !slideOrder(doc, tree).includes(id) || slidesSkipped(doc, [id]).has(id) === skip) return;
+            if (!before.current || h.readOnly || !slideOrder(doc, tree).includes(id) || slidesSkipped(doc, [id]).has(id) === skip) return;
             h.commit(toggleSkip(doc, id));
           }}
-          onSlide={(s) => { slide.current = s; setSlideTick((n) => n + 1); live.current.present?.(s); }} />
+          onSlide={(s) => { if (before.current) { slide.current = s; setSlideTick((n) => n + 1); live.current.present?.(s); } }} />
       )}
       {followed && !show && (
         // Until the effect above has ended a show whose presenter is gone, the view holds where it stood.
         <PresentMode order={order} skipped={slidesSkipped(doc, order)} name={name} onExit={leave}
           follow={{ name: followed.name, state: leader?.state ?? { slide: null, index: 0 } }}
-          onSlide={(s) => { slide.current = s; setSlideTick((n) => n + 1); }} />
+          onSlide={(s) => { if (before.current) { slide.current = s; setSlideTick((n) => n + 1); } }} />
       )}
       {/* Who is presenting, one line each: beside the board, never over it, and nothing waits on an answer. */}
       {offered.length > 0 && (
@@ -405,5 +412,5 @@ export function useNavigation(host: NavigationHost): Navigation {
       {menuOpen && <CommandMenu commands={available} recents={recents} onRun={run} onClose={() => { if (activeMenu.current === menu) setMenuOpen(false); }} />}
     </>
   );
-  return { presenting, openParams, toolbar, overlay };
+  return { presenting, openParams, retirePresentation: resetPresentation, toolbar, overlay };
 }

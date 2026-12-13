@@ -98,18 +98,40 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   // a personal board's report that waits for my yes, as it will be posted (I may edit it)
   const [heldText, setHeldText] = useState<string | undefined>(undefined);
   const [heldReview, setHeldReview] = useState<PersonalHeld>();
+  const [heldReadError, setHeldReadError] = useState(false);
+  const [heldReadAttempt, setHeldReadAttempt] = useState(0);
+  const canRetryHeld = useRef(false);
+  const retryHeld = () => {
+    if (!sheet.open || !canRetryHeld.current) return;
+    canRetryHeld.current = false;
+    setHeldReadError(false);
+    setHeldReadAttempt(n => n + 1);
+  };
   const heldInput = useRef<HTMLTextAreaElement>(null);
   const composingHeld = useRef(false);
+  const heldReportEdited = () => {
+    const input = heldInput.current;
+    return !!heldReview && !!input && (composingHeld.current || input.value !== heldReview.text);
+  };
   useEffect(() => {
     let live = true;
     composingHeld.current = false;
     setHeldText(undefined);
     setHeldReview(undefined);
+    setHeldReadError(false);
+    canRetryHeld.current = false;
+    const failed = () => {
+      if (!live || !sheet.open) return;
+      canRetryHeld.current = true;
+      setHeldReadError(true);
+    };
     if (heldReport && task.work?.state === "waiting_owner" && task.work.wait === "result") void heldReport(task).then((h) => {
-      if (live) { setHeldReview(h); setHeldText(h?.text); }
-    }).catch(() => {});
+      if (!live || !sheet.open) return;
+      if (!h) { failed(); return; }
+      setHeldReview(h); setHeldText(h.text);
+    }).catch(failed);
     return () => { live = false; };
-  }, [task.id, task.work?.state, task.work?.wait]);
+  }, [sheet, task.id, task.work?.state, task.work?.wait, heldReadAttempt]);
   const [agentName, setAgentName] = useState("");
   const [due, setDue] = useState(task.due ?? "");
   const [labels, setLabels] = useState(task.labels.join(", "));
@@ -283,7 +305,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   useLayoutEffect(() => {
     if (!blockFollowing) return;
     const blocked = () => !sheet.open || dirty || !draftReviewed() ||
-      !!commentDraft.current.text.trim() || composingComment.current || decisionDraftDirty.current ||
+      !!commentDraft.current.text.trim() || composingComment.current || heldReportEdited() || decisionDraftDirty.current ||
       savingTask.current || postingComment.current || decisionInFlight.current || sendingDelete.current ||
       !!currentDiscard.current || !!reviewDraft || showProposals || !!held || !!deletionHere;
     blockFollowing.current = blocked;
@@ -292,7 +314,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   const requestLeave = (then: () => void) => {
     if (!sheet.open || savingTask.current || postingComment.current || reviewDraft || showProposals || currentDiscard.current) return;
     const unsentComment = composingComment.current || !!commentDraft.current.text.trim();
-    if (unsentComment || decisionDraftDirty.current || ((dirty || !draftReviewed()) && canEdit)) setDiscard({ then }); else then();
+    if (unsentComment || heldReportEdited() || decisionDraftDirty.current || ((dirty || !draftReviewed()) && canEdit)) setDiscard({ then }); else then();
   };
   const close = () => requestLeave(retire);
   const openBlocker = (id: string) => requestLeave(() => {
@@ -513,19 +535,26 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
                   {onStartWork && task.work.state === "waiting_owner" && task.work.wait === "start" ? <> <Button size="sm" kind="primary" onClick={() => onStartWork(task)} title="Read the task first: the bot runs on it as it is">Start</Button></> : null}
                   {onDeclineWork && task.work.state === "waiting_owner" && task.work.wait !== "result" ? <> <Button size="sm" onClick={() => onDeclineWork(task)}>Turn down</Button></> : null}
                 </span>
+                {heldReadError && task.work.state === "waiting_owner" && task.work.wait === "result" && <>
+                  <span class="k">Report</span>
+                  <div class="stack">
+                    <p role="alert">Mini could not load the private bot report.</p>
+                    <Button size="sm" onClick={retryHeld}>Retry reading report</Button>
+                  </div>
+                </>}
                 {heldText !== undefined && task.work.state === "waiting_owner" && task.work.wait === "result" && (
                   <>
                     <label class="k" for="ts-held">Report</label>
                     <div class="stack">
-                      <textarea id="ts-held" class="inp notes" ref={heldInput} rows={5} maxLength={4000} value={heldText} onInput={(e) => setHeldText(e.currentTarget.value)}
+                      <textarea id="ts-held" class="inp notes" ref={heldInput} rows={5} maxLength={4000} value={heldText} readOnly={!!discard} onInput={(e) => setHeldText(e.currentTarget.value)}
                         onCompositionStart={() => { composingHeld.current = true; }}
                         onCompositionEnd={e => { composingHeld.current = false; setHeldText(e.currentTarget.value); }} aria-describedby="ts-held-hint" />
                       <span id="ts-held-hint" class="muted">As it will be posted on the task as the bot; you can edit it.</span>
-                      {onPostReport && <Button size="sm" kind="primary" disabled={!heldText.trim()} onClick={() => {
+                      {onPostReport && <Button size="sm" kind="primary" disabled={!heldText.trim() || !!discard} onClick={() => {
                         const text = heldInput.current?.value;
-                        if (heldReview && !composingHeld.current && text?.trim()) onPostReport(task, text, heldReview);
+                        if (sheet.open && !currentDiscard.current && heldReview && !composingHeld.current && text?.trim()) onPostReport(task, text, heldReview);
                       }}>Post report</Button>}
-                      {onDeclineWork && heldReview && <Button size="sm" onClick={() => onDeclineWork(task, heldReview)}>Turn down</Button>}
+                      {onDeclineWork && heldReview && <Button size="sm" disabled={!!discard} onClick={() => { if (sheet.open && !currentDiscard.current) onDeclineWork(task, heldReview); }}>Turn down</Button>}
                     </div>
                   </>
                 )}

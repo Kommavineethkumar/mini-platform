@@ -18,7 +18,7 @@ export function ReviewNotes({ notes, sendDisabled, running, onEdit, onRemove, on
   onClearSent(): void;
   onClearUnsent(): void;
 }): JSX.Element | null {
-  type Edit = { id: string; text: string; token: symbol; composing?: boolean };
+  type Edit = { id: string; text: string; original: string; token: symbol; composing?: boolean };
   const [editing, paintEditing] = useState<Edit | null>(null);
   const activeEdit = useRef<Edit | null>(null);
   const setEditing = (next: Edit | null) => { activeEdit.current = next; paintEditing(next); };
@@ -33,6 +33,12 @@ export function ReviewNotes({ notes, sendDisabled, running, onEdit, onRemove, on
   const paths = [...new Set(notes.map((n) => n.path))];
   const pendingEdit = (edit: Edit | null) => edit && notes.find(n => n.id === edit.id && n.sentAt === undefined);
   const editingPath = pendingEdit(editing)?.path;
+  const hasDraft = (edit: Edit | null) => !!edit && (edit.composing || edit.text !== edit.original) && notes.some(n => n.id === edit.id);
+  const openEdit = (note: ReviewNote) => {
+    if (activeEdit.current?.id === note.id || hasDraft(activeEdit.current)) return;
+    setEditing({ id: note.id, text: note.text, original: note.text, token: Symbol() });
+  };
+  const editLocked = hasDraft(editing);
   const send = (path?: string) => {
     const edit = pendingEdit(activeEdit.current);
     if (sendDisabled || (edit && (path === undefined || edit.path === path))) return;
@@ -63,7 +69,7 @@ export function ReviewNotes({ notes, sendDisabled, running, onEdit, onRemove, on
                       {n.sentAt !== undefined && <Pill kind="ok">Sent</Pill>}
                       {n.stale && <Pill kind="warn">Stale</Pill>}
                       <span style={{ flex: 1 }} />
-                      <IconButton icon="edit" size={12} label={`Edit comment on ${path} ${where}`} onClick={() => setEditing({ id: n.id, text: n.text, token: Symbol() })} />
+                      <IconButton icon="edit" size={12} label={`Edit comment on ${path} ${where}`} disabled={editLocked} onClick={() => openEdit(n)} />
                       <IconButton icon="trash" size={12} label={`Delete comment on ${path} ${where}`} onClick={() => { if (activeEdit.current?.id === n.id) setEditing(null); onRemove(n.id); }} />
                     </div>
                     <blockquote class="ag-note-quote">{n.excerpt}</blockquote>
@@ -93,6 +99,7 @@ export function ReviewNotes({ notes, sendDisabled, running, onEdit, onRemove, on
                             onEdit(n.id, text);
                           }}>Save</Button>
                         </div>
+                        {editLocked && <div class="muted" role="status">Save or cancel this edit before opening another comment.</div>}
                       </div>
                     )}
                   </li>

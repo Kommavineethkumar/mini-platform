@@ -6,7 +6,7 @@ import type { Controller } from "../src/ui/controller";
 import { K, sha256Hex } from "../src/core/store";
 import { expect, it, vi } from "vitest";
 import type { Conversation, Run } from "../src/core/types";
-import { answerChatScope, finalAnswer } from "../src/ui/ChatAnswerShare";
+import { answerChatScope, ChatAnswerShare, finalAnswer } from "../src/ui/ChatAnswerShare";
 
 const context = { account: "acct", org: "acct/org", workspace: "acct/ws", project: "acct/proj" };
 const chat = { id: "chat", items: [{ kind: "run", runId: "run" }] } as Conversation;
@@ -99,6 +99,53 @@ it("renders the normal chat run's action, rechecks the durable reply, and sends 
       params: { section: "shared", account: "acct", org: "org", workspace: context.workspace, project: context.project,
         answerSnapshot: `snap_${sha256Hex(`agent-answer-v1\0author\0${receiptKey}`)}` } });
     expect(writes()).toHaveLength(1);
+  } finally { render(null, root); root.remove(); }
+});
+
+it("does not confirm the earlier share for a changed answer with the same run ID", async () => {
+  const root = document.createElement("div");
+  document.body.append(root);
+  const newer: Run = { ...run, endedAt: 2, segments: [{ type: "text", text: "Updated fixture answer, not submitted" }] };
+  const original = {
+    account: "acct", org: "org", workspace: "ws", project: "proj", author: "author",
+    key: "1740000000000." + "a".repeat(32), contentSha256: sha256Hex("Final displayed answer."),
+  };
+  const marker = "answer-share/v1/" + sha256Hex(JSON.stringify([
+    original.account, original.org, original.workspace, original.project, original.author, run.id,
+  ]));
+  const requests = vi.fn(async (_account: string, method: string, path: string) => {
+    expect(method).toBe("GET");
+    if (path === "/me") return { projectAnswerSharing: 1, user: { id: original.author }, orgs: [{
+      id: "org", workspaces: [{ id: "ws", projects: [{ id: "proj", name: "Fixture project" }] }],
+    }] };
+    return { state: "shared", projectId: "proj", contentSha256: original.contentSha256,
+      snapshotId: `snap_${sha256Hex(`agent-answer-v1\0author\0${original.key}`)}` };
+  });
+  const kv = {
+    get: vi.fn(async (key: string, workspace: string) => {
+      expect(workspace).toBe(context.workspace);
+      return key === marker ? { attempt: original } : undefined;
+    }),
+    compareExchange: vi.fn(async () => true),
+  };
+  const openView = vi.fn();
+  const c = { mini: { context, portal: { request: requests }, kv, ui: { openView } },
+    state: { conv: chat, runs: { run: newer } } } as unknown as Controller;
+  const button = (label: string) => [...root.querySelectorAll("button")]
+    .find(b => b.getAttribute("aria-label") === label || b.textContent?.trim() === label);
+  try {
+    await act(() => render(<ChatAnswerShare c={c} run={newer} />, root));
+    await act(() => button("Share answer")?.click());
+    await vi.waitFor(() => expect(button("Check Portal")).toBeDefined());
+    expect(root.querySelector('[aria-label="Answer to share"]')?.textContent).toBe("Updated fixture answer, not submitted");
+    await act(() => button("Check Portal")?.click());
+    await vi.waitFor(() => expect(root.textContent).toContain("This saved share attempt belongs to a different version of the answer."));
+    expect(root.textContent).not.toContain("Your teammates can open it");
+    expect(button("Open in Portal")).toBeUndefined();
+    expect(button("Share this answer")).toBeUndefined();
+    expect(requests.mock.calls).toEqual([["acct", "GET", "/me"]]);
+    expect(kv.compareExchange).not.toHaveBeenCalled();
+    expect(openView).not.toHaveBeenCalled();
   } finally { render(null, root); root.remove(); }
 });
 

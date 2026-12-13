@@ -65,7 +65,7 @@ it("does not prepare a handoff step until its composed instruction is finished",
   expect(run).not.toHaveBeenCalled();
 });
 
-it("prepares one written step without dispatch, and checks a lost receipt before writing again", async () => {
+it.each(["confirmed", "lost"] as const)("does not resurrect a discarded saved handoff instruction after a %s cancellation reply", async cancellation => {
   let saved: { successorId: string; preparedAt: number; instruction: string; state: "prepared" } | null = null;
   const request = vi.fn(async (_account: string, method: string, path: string, body?: { instruction: string }) => {
     if (method === "GET") return { ...receipt, preparation: saved };
@@ -75,11 +75,13 @@ it("prepares one written step without dispatch, and checks a lost receipt before
     }
     if (path.endsWith("/cancel")) {
       saved = null;
+      if (cancellation === "lost") throw new Error("The cancellation response was lost");
       return { preparation: null, canceledSuccessorId: "successor" };
     }
     throw new Error("Unexpected write");
   });
-  const mini = { context, on: () => () => {}, portal: { request: request as never } };
+  const complete = vi.fn();
+  const mini = { context, on: () => () => {}, portal: { request: request as never }, model: { complete } };
   const push = async (label: string) => {
     const button = [...root.querySelectorAll("button")].find((b) => b.textContent === label);
     expect(button, label).toBeDefined();
@@ -92,7 +94,7 @@ it("prepares one written step without dispatch, and checks a lost receipt before
   const type = (text: string) => { input.value = text; input.dispatchEvent(new Event("input", { bubbles: true })); };
   await act(() => type("Earlier instruction."));
   const prepare = need([...root.querySelectorAll("button")].find((b) => b.textContent === "Prepare next step"), "prepare");
-  await act(() => { type("Summarize the approved notes."); prepare.click(); prepare.click(); });
+  await act(() => { type("  Summarize the approved notes.  "); prepare.click(); prepare.click(); });
   expect(request.mock.calls.find((call) => call[1] === "POST")?.[3]?.instruction).toBe("Summarize the approved notes.");
   await vi.waitFor(() => expect(root.textContent).toContain("Portal did not confirm"));
   expect(request.mock.calls.filter((c) => c[1] === "POST")).toHaveLength(1);
@@ -102,10 +104,50 @@ it("prepares one written step without dispatch, and checks a lost receipt before
   expect(root.textContent).toContain("Nothing has started.");
   expect(request.mock.calls.filter((c) => c[1] === "POST")).toHaveLength(1);
   await push("Discard preparation");
-  await vi.waitFor(() => expect(root.textContent).not.toContain("Prepared next step"));
+  if (cancellation === "lost") {
+    await vi.waitFor(() => expect(root.textContent).toContain("Portal did not confirm"));
+    const before = request.mock.calls.length;
+    await push("Check Portal");
+    expect(request.mock.calls.slice(before)).toEqual([["recipient", "GET", "/orgs/org/handoffs/accepted/continuation"]]);
+  }
+  const fresh = await vi.waitFor(() => need(root.querySelector("textarea"), "new step field"));
+  expect(fresh.value, "the explicitly discarded instruction must not return as an unsent draft").toBe("");
+  expect([...root.querySelectorAll("button")].find(button => button.textContent === "Prepare next step")?.disabled).toBe(true);
+  expect(complete).not.toHaveBeenCalled();
   expect(request.mock.calls.filter((c) => c[1] === "POST").map((c) => c[2])).toEqual([
     "/orgs/org/handoffs/accepted/continuation/prepare", "/orgs/org/handoffs/accepted/continuation/cancel",
   ]);
+});
+
+it("keeps a different private handoff draft when discarding a step saved in another view", async () => {
+  const other = { successorId: "other-view", preparedAt: 1, instruction: "Another view's prepared instruction.", state: "prepared" };
+  let saved: typeof other | null = null;
+  const request = vi.fn(async (_account: string, method: string, path: string, body?: { successorId?: string }) => {
+    if (method === "GET") return { ...receipt, preparation: saved };
+    if (path.endsWith("/prepare")) { saved = other; throw Error("Another view prepared a step."); }
+    if (path.endsWith("/cancel") && body?.successorId === other.successorId) {
+      saved = null;
+      return { preparation: null, canceledSuccessorId: other.successorId };
+    }
+    throw Error("Unexpected write");
+  });
+  const complete = vi.fn();
+  const mini = { context, on: () => () => {}, portal: { request }, model: { complete } };
+  const button = (label: string) => need([...root.querySelectorAll("button")].find(b => b.textContent === label), label);
+  await act(() => render(<HandoffPreview mini={mini as never} params={id} />, root));
+  const field = await vi.waitFor(() => need(root.querySelector("textarea"), "instruction"));
+  const mine = "My distinct unsent instruction.";
+  await act(() => { field.value = mine; field.dispatchEvent(new Event("input", { bubbles: true })); });
+  await act(async () => button("Prepare next step").click());
+  await vi.waitFor(() => expect(root.textContent).toContain("Portal did not confirm"));
+  await act(async () => button("Check Portal").click());
+  await vi.waitFor(() => expect(root.textContent).toContain(other.instruction));
+  await act(async () => button("Discard preparation").click());
+  await vi.waitFor(() => expect(root.querySelector("textarea")?.value).toBe(mine));
+  expect(request.mock.calls.map(([, method, path]) => [method, path.split("/").at(-1)])).toEqual([
+    ["GET", "continuation"], ["POST", "prepare"], ["GET", "continuation"], ["POST", "cancel"],
+  ]);
+  expect(complete).not.toHaveBeenCalled();
 });
 
 const preparation = { successorId: "successor", preparedAt: 1, instruction: "Draft one short paragraph.", state: "prepared" as const };

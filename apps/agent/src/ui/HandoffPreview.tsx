@@ -189,6 +189,8 @@ function HandoffView({ mini, params }: { mini: HandoffMini; params: PreviewRef |
     if (action === "prepare" ? composing.current || !text || !!data.preparation : data.preparation?.state !== "prepared") return;
     submittedReview.current = data;
     operating.current = true; setWorking(true);
+    // Discard the local mirror of this exact instruction, not a distinct private draft.
+    if (action === "cancel" && text === data.preparation?.instruction) setInstruction("");
     try {
       const ref = scopedRef(mini, params);
       const reply = await mini.portal.request<{ preparation: Preparation | null; canceledSuccessorId?: string }>(ref.account, "POST", `${path(ref)}/${action}`,

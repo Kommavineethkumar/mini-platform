@@ -260,6 +260,8 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
   const [presentationCanShare, setPresentationCanShare] = useState(false);
   const [pendingShare, setPendingShare] = useState<PendingWalkthroughShare>();
   const [pendingShareReady, setPendingShareReady] = useState(false);
+  const [pendingShareRead, setPendingShareRead] = useState<"failed" | "retrying">();
+  const retryPendingShareRead = useRef<() => void>();
   const [shareReview, setShareReview] = useState<SavedShareReview>();
   const [presentationGuests, setPresentationGuests] = useState<WalkthroughPerson[]>();
   const [presentationCanInvite, setPresentationCanInvite] = useState(false);
@@ -310,6 +312,23 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     if (!presenterBinding) return;
     const binding = presenterBinding;
+    let reading = false, failed = false;
+    const loadPendingShare = async () => {
+      if (!presentationCurrent(binding) || reading) return;
+      reading = true;
+      if (failed) setPendingShareRead("retrying");
+      failed = false;
+      try {
+        const entry = await walkthroughShareStore(mini.kv, binding).read();
+        if (presentationCurrent(binding)) {
+          setPendingShare(entry);
+          setPendingShareReady(true);
+          setPendingShareRead(undefined);
+        }
+      } catch {
+        if (presentationCurrent(binding)) { failed = true; setPendingShareRead("failed"); }
+      } finally { reading = false; }
+    };
     const off = mini.collab.onScope(() => {
       if (!sameWalkthroughBinding(binding, true)) {
         presentationScopeActive.current = false;
@@ -321,6 +340,7 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
         setPresentationCanShare(false);
         setPendingShare(undefined);
         setPendingShareReady(false);
+        setPendingShareRead(undefined);
         setShareReview(undefined);
         setPresentationGuests(undefined);
         setPresentationCanInvite(false);
@@ -336,15 +356,9 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
       (entry) => { if (presentationCurrent(binding)) setPresentation(entry); },
       () => { /* The saved reference could not be checked locally. */ },
     );
-    void walkthroughShareStore(mini.kv, binding).read().then(
-      (entry) => {
-        if (presentationCurrent(binding)) { setPendingShare(entry); setPendingShareReady(true); }
-      },
-      () => {
-        if (presentationCurrent(binding)) setPresentationNote("Mini could not read the saved share check. Sharing is unavailable.");
-      },
-    );
-    return () => { presentationScopeActive.current = false; presence.current = undefined; off(); };
+    retryPendingShareRead.current = () => { if (failed && !savedAction.current) void loadPendingShare(); };
+    void loadPendingShare();
+    return () => { presentationScopeActive.current = false; presence.current = undefined; retryPendingShareRead.current = undefined; off(); };
   }, [presenterBinding]);
   async function changeSavedPresence(action: "join" | "beat" | "leave") {
     if (savedAction.current || busy) return;
@@ -802,6 +816,11 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
           {canResume && <Button kind="primary" disabled={savedBusy || busy} onClick={() => void doSaved("resume")}>Resume paused</Button>}
           <Button disabled={savedBusy || busy} onClick={() => void doSaved("forget")}>Forget saved walkthrough</Button>
         </section>}
+        {pendingShareRead === "retrying" && <p role="status">Reading the saved share check…</p>}
+        {pendingShareRead === "failed" && <div>
+          <p role="alert">Mini could not read the saved share check from this device.</p>
+          <Button disabled={savedBusy || busy} onClick={() => retryPendingShareRead.current?.()}>Retry saved share check</Button>
+        </div>}
         {pendingShare && <section aria-label="Unconfirmed walkthrough share">
           <Button disabled={savedBusy || busy} onClick={() => void checkPendingShare()}>Check recorded share</Button>
         </section>}

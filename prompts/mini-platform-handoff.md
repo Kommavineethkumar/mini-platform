@@ -1017,6 +1017,8 @@ To include real host storage in the opt-in test, provide a provider-disabled fix
 
 **Permission change rehearsal:** A test-signed Browser update declares exactly one extra permission with its reason. Closing the review or explicitly declining keeps the installed package, prior grant decisions, and a synthetic local draft. A catalog block after review invalidates acceptance. On a fresh eligible review an explicit acceptance activates only the exact verified package and records only the new permission; rolling back restores the previous grant decisions without removing the draft. This is a test-only host review, not a product review screen, native permission prompt, or live release.
 
+**Joined reader rollout acceptance (pending):** The existing boundary rehearsal rolls back a separate test profile without Portal credentials; the invited reader proves packet access but keeps the original Browser bytes. Use the same disposable invited reader for both checks: open an exact saved packet revision from Portal Shared, record its hash and the installed Browser and Host fingerprints, install one exact test-signed Browser offer, and reopen that same revision from Shared. Roll back explicitly and recheck both the original installed Browser checksum and the packet hash. Verify the reader stays in the same account and workspace without signing in again, the Host build stays unchanged, no packet is republished, and a newer unsigned Portal mirror still cannot replace Browser. This is an acceptance gap, not a passed rehearsal or a native test.
+
 ## Prompt 102: Recover an unconfirmed Agent playbook publication
 
 **Why now:** A finished Agent run is saved locally before its reviewed method is shared with Portal (Prompt 83). When Portal stores the exact revision but its reply is lost, the author used to see the Share action again. Closing the capture view also loses that context; opening Playbooks lists the local method but only offers to use it. Prompt 91 has retirement recovery, not publication recovery.
@@ -18428,3 +18430,227 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep the last saved status visible but label the new check as unconfirmed when it fails. Retry the same review once per deliberate press, update only when a check succeeds, and ignore replies after leaving the review.
 
 **Verification:** A rendered regression reproduced the swallowed failure. Two targeted UI and four status tests plus Portal TypeScript passed. One neighboring unread-thread assertion also fails on unchanged source; no live review or external service was contacted.
+
+## Prompt 2155: Keep new bookmark and folder names when an older inline rename finishes
+
+**Status:** Verified on main (2b350f5cb). Not deployed.
+
+**Prompt:** Compare the current stored name with the one originally displayed. If the title has since changed, keep it and tell the user why, without writing or offering a misleading Undo. Ordinary rename and untouched blur should still behave normally.
+
+**Verification:** Two rendered cases reproduced old editors overwriting newer bookmark and folder names. All 77 focused tests and Browser TypeScript passed; synthetic storage only, no native or live writes.
+
+## Prompt 2156: Preserve unsaved Agent Review Notes when another Edit is pressed
+
+**Status:** Verified on main (f5f591997). Not deployed.
+
+**Prompt:** Do not replace a dirty or composing review comment draft when the same or another Edit is clicked. Keep exact private wording and let Save or Cancel return to normal navigation. No automatic send.
+
+**Verification:** Both same-comment and different-comment rendered cases failed before the patch. All 50 related tests and scoped Agent TypeScript passed after reproof on current upstream with the latest SDK; no live action.
+
+## Prompt 2157: Keep Canvas Workshop ideas private if voting closes during a reveal
+
+**Status:** Verified on main (6ea8c31d1). Not deployed.
+
+**Prompt:** Before any fresh idea dispatch, check that the same author’s writable room and session are still voting. A slow device read must not leak another idea into the closed vote. Leave already-numbered receipt handling alone.
+
+**Verification:** The two-teammate rendered test held the local read until voting closed. The old code shared one private idea; the fix shared none and kept the local copy. When voting remained open it shared once. Thirty-six focused tests and Canvas TypeScript passed.
+
+## Prompt 2158: Stop a canceled Portal Team Bot form from saving
+
+**Status:** Verified on main (d547484f0). Not deployed.
+
+**Prompt:** Retire Save and Publish immediately when the form closes or Cancel is pressed, including a detached click before repaint. A valid fresh double-click makes one request; preserve readback for an already-started save.
+
+**Verification:** Rendered red sent one PATCH after Cancel. Afterward Cancel sent none and a valid double-click sent exactly one. All eight Team Bots tests and Portal TypeScript passed; no real Bot change.
+
+## Prompt 2159: Distinguish an unconfirmed Browser tab reopen from empty history
+
+**Status:** Verified on main (9f97c2cbd). Not deployed.
+
+**Prompt:** If storage cannot read or update closed-tab history, say the reopen could not be confirmed and ask the user to check open tabs before trying again. Reserve No closed tabs for a confirmed empty list. Preserve exact Sidebar and Undo behavior.
+
+**Verification:** Both rendered read and write failures previously claimed history was empty. An explicit fresh retry recovered the exact tab once, without duplicating it. All 47 focused tests and full Browser TypeScript passed.
+
+## Prompt 2160: Report unreadable saved web values instead of claiming none remain
+
+**Status:** Verified on main (7c0443346). Not deployed.
+
+**Prompt:** In Agent Memory’s saved web values list, distinguish an unreadable list from a confirmed empty list even after Forget. Offer one read-only retry in the original workspace without repeating deletion. A stale button after switching workspaces does nothing.
+
+**Verification:** Three rendered failures reproduced. All 42 focused Stain tests and Agent TypeScript passed; no real saved records or model calls.
+
+## Prompt 2161: Dismiss stale Portal partner-draft discard reviews when switching organizations
+
+**Status:** Verified on main (94ed77f17). Not deployed.
+
+**Prompt:** If the account stays the same but its organization changes, dismiss the old private draft’s discard dialog. A stale confirm must not write; only a fresh review can discard the exact current draft.
+
+**Verification:** Two focused rendered tests and Portal TypeScript passed. The broad suite still had the same 14 previous failures; no hosted Portal requests.
+
+## Prompt 2162: Count every rapid Browser page zoom step
+
+**Status:** Verified on main (e4c929622). Not deployed.
+
+**Prompt:** Use current tab state rather than the last rendered value for More menu, keyboard and hosted toolbar zoom. Verify the exact tab and URL still match. Preserve bounds, reset and storage behavior.
+
+**Verification:** Three rendered controls dropped the second action before the fix. All 53 focused tests and full Browser TypeScript passed, including rapid and mixed steps; native zoom was not exercised.
+
+## Prompt 2163: Retire outdated Agent Replay disk comparisons in the same chat
+
+**Status:** Verified on main (7032495d2). Not deployed.
+
+**Prompt:** If a newer checkpoint or active branch arrives, hide previous completed or pending disk comparisons and offer a fresh exact Read the file now. Coalesce rapid presses; don't reread or write automatically.
+
+**Verification:** Two rendered regressions and the exact controller entry point passed with a fake filesystem. Twenty-three focused tests and scoped Agent TypeScript passed; no real disk or model was touched.
+
+## Prompt 2164: Retry a private Canvas comment or reply draft that couldn’t be read
+
+**Status:** Verified on main (e03cb2f9c). Not deployed.
+
+**Prompt:** When the shared room is healthy but this device cannot read the saved draft, offer a read-only retry for that exact comment or reply. Keep other local drafts untouched, teammate feedback visible, and never resend or write as part of Retry.
+
+**Verification:** Both rendered failure cases reproduced. Two rapid clicks produced one exact read, restored the draft, and made no local writes or shared posts. Forty-nine focused tests and Canvas TypeScript passed.
+
+## Prompt 2165: Read the current exact Portal partner draft on deliberate open
+
+**Status:** Verified on main (6a429535d). Not deployed.
+
+**Prompt:** An explicit Open draft must reread the original request instead of relying on a cached wrong-recipient response. Keep exact request, private state and recipient checks in place. Do not submit or send anything.
+
+**Verification:** The unchanged isolated rendered regression failed before the fix and passed afterward, with Portal TypeScript green. This does not claim the whole partner-work-orders suite passes.
+
+## Prompt 2166: Keep newer Browser focus when a delayed Find result arrives
+
+**Status:** Verified on main (615b9a7a1). Not deployed.
+
+**Prompt:** Update the match count without stealing focus from the Address bar or another Browser control. Preserve Find focus restoration when the page itself took it. This is a rendered Browser fix, separate from native URL-bar click-away.
+
+**Verification:** The held result previously took the Address field’s focus. Both the newer-focus and page fallback cases now pass, with all 47 focused tests and Browser TypeScript. Native testing was not performed.
+
+## Prompt 2167: Read the current Portal withdrawal receipt after a lost reply
+
+**Status:** Verified on main (3b29cc0a4). Not deployed.
+
+**Prompt:** An explicit check after an unconfirmed withdrawal must reread the current exact proposal, not the pre-write preview. Keep request, revision, digest and recipient checks; never send another withdrawal as part of checking.
+
+**Verification:** The unchanged isolated regression failed before and passed after the fix with exactly one withdrawal POST and two exact reads. Full Portal TypeScript passed. Broader partner workflow testing remains separate.
+
+## Prompt 2168: Retire Canvas Presentation when the same shared board is replaced
+
+**Status:** Verified on main (0c2cb0d2c). Not deployed.
+
+**Prompt:** On a confirmed replacement generation, end the old own or followed slideshow without replaying its selection or sending board edits. A fresh deliberate Presentation can start on the replacement board.
+
+**Verification:** Two-teammate synthetic test reproduced old controls surviving a replacement. After the fix a fresh presentation started from slide one and reached the teammate, with zero board writes. Twenty-three focused tests and Canvas TypeScript passed.
+
+## Prompt 2169: Confirm only the reviewed Agent answer
+
+**Status:** Verified on main (f344f99f0). Not deployed.
+
+**Prompt:** Match the saved share attempt to the displayed answer’s digest before recovering a receipt. If the answer was revised under the same run ID, keep the original attempt intact and do not offer the old snapshot or resend.
+
+**Verification:** 15 offline rendered/journal tests and Agent TypeScript passed. Revised text produced no old receipt reads or writes; matching text still recovers. Live Portal opt-in skipped.
+
+## Prompt 2170: Recover the saved Portal counteroffer decision
+
+**Status:** Verified on main (4629fd14c). Not deployed.
+
+**Prompt:** After a lost reply, check the exact counteroffer decision against fresh Portal data, retaining the digest, revision and choice checks and never resubmitting.
+
+**Verification:** Focused rendered counteroffer regression failed before and passed after; Portal TypeScript passed. Broader partner suite not yet green.
+
+## Prompt 2171: Retry reading a private Team Board bot report
+
+**Status:** Verified on main (443a08b20). Not deployed.
+
+**Prompt:** On the personal Task Sheet, show when the held report could not load, and allow one current-sheet read retry without posting, declining, or rerunning the report.
+
+**Verification:** 27 scoped tests and Team Board TypeScript passed; one live opt-in skipped. Retry clicked twice produced one read and no disposition.
+
+## Prompt 2172: Choose the Browser profile reached by quick keyboard navigation
+
+**Status:** Verified on main (bd391426e). Not deployed.
+
+**Prompt:** Track the keyboard cursor immediately by profile identity so Enter confirms the intended project when two Down presses precede a repaint. Keep held-key, IME, and removed-profile protections.
+
+**Verification:** 61 offline Browser tests and full Browser TypeScript passed, including rendered rapid navigation. Native app not exercised.
+
+## Prompt 2173: Check the exact revised Portal result decision
+
+**Status:** Verified on main (996414a90). Not deployed.
+
+**Prompt:** Fetch a fresh read-only decision for the original and replacement digests on each explicit Check. Never treat a mismatched revision or a result arriving after account switch as approval.
+
+**Verification:** Focused P127 regression failed before and passed after; four exact fixture GETs and zero writes. Portal TypeScript passed; broad suite and deployed Portal remain unverified.
+
+## Prompt 2174: Retire pending Agent Apply when Canvas replaces a board
+
+**Status:** Verified on main (b4b5b5d27). Not deployed.
+
+**Prompt:** Fence each Liveboard Apply to the board generation it began on. A replacement ends the continuation without claiming an already-issued write was canceled. A new explicit Apply can proceed on the replacement and preserve the teammate edit.
+
+**Verification:** 72 synthetic Liveboard tests and Canvas TypeScript passed. Actual rendered same-handle replacement reproduced the stale write before the fix; fresh Apply passed. No real models, native app, or deployment.
+
+## Prompt 2175: Recover an Agent progress share interrupted before dispatch
+
+**Status:** Verified on main (db0d94fce). Not deployed.
+
+**Prompt:** When the local reservation reply disappears before any Host request, clear only the exact marker for this still-running attempt and original scope. Require a fresh explicit recipient review. Preserve other and already-dispatched attempts.
+
+**Verification:** 12 selected offline tests and Agent TypeScript passed. Red retained the marker; green made no share call until a fresh review. Changed scope and replacement markers stayed untouched.
+
+## Prompt 2176: Recover the publication receipt for an exact replacement result
+
+**Status:** Verified on main (1fda1edf8). Not deployed.
+
+**Prompt:** When the Portal publication reply is missing, explicitly check the original and replacement identifiers against the latest saved result instead of a cached pre-publication read. Do not resubmit or confirm a different digest.
+
+**Verification:** Existing focused P126 rendered regression failed before and passed after; Portal TypeScript passed. Broader partner coverage and live Portal not verified.
+
+## Prompt 2177: Distinguish queued Browser walkthrough pages from confirmed shares
+
+**Status:** Verified on main (fbdd4f715). Not deployed.
+
+**Prompt:** On the live presenter bar, show when Portal has only queued the page or highlight. Keep the confirmed Shared feedback for acknowledged writes. Do not retry automatically.
+
+**Verification:** 70 offline Walkthrough tests and Browser TypeScript passed, with two opt-ins skipped. Rendered test verifies immediate feedback only, not later Portal delivery or native.
+
+## Prompt 2178: Open a counteroffer review from the current Portal terms
+
+**Status:** Verified on main (9b1989697). Not deployed.
+
+**Prompt:** Read the exact counteroffer afresh when the sender explicitly opens Review. A previously absent offer must not hide newer terms; late replies after switching accounts must not permit an old decision.
+
+**Verification:** Existing rendered test failed before and passed after; Portal TypeScript passed. Separate broad baseline was 5 of 19; addressed focused cases are not proof of broad success.
+
+## Prompt 2179: Keep edits to a private Team Board bot report until explicit discard
+
+**Status:** Verified on main (bc408c077). Not deployed.
+
+**Prompt:** Treat unsent private report edits as a draft when closing a task or following another. Offer Keep editing or Discard, and block stale Post or Turn down while confirmation is up.
+
+**Verification:** 28 offline Task Sheet tests and Team Board TypeScript passed, one opt-in skipped. The rendered regression preserved the draft on Keep editing and performed no post or decline.
+
+## Prompt 2180: Retry Reader’s local pending-reply check
+
+**Status:** Verified on main (13c04f206). Not deployed.
+
+**Prompt:** When a device read fails, offer a scoped read-only retry instead of leaving the reply box stuck until reopen. While pending state is unknown, keep the reply locked and coalesce repeat clicks.
+
+**Verification:** 48 rendered Review Panel tests and Reader TypeScript passed; two opt-ins skipped. Retry made no Portal requests or storage writes.
+
+## Prompt 2181: Do not bring back a discarded Agent handoff instruction
+
+**Status:** Verified on main (59abc0bd8). Not deployed.
+
+**Prompt:** When the recipient discards the exact saved preparation recovered from a lost reply, retire only the matching local instruction. Preserve unrelated unsent text, and use a read-only check when the discard acknowledgement is missing.
+
+**Verification:** 90 offline handoff, graph, and context tests and Agent TypeScript passed; one opt-in skipped. Both lost/confirmed discard now keep the explicitly discarded text from returning.
+
+## Prompt 2182: Retry a Browser presenter’s saved share check without reopening
+
+**Status:** Verified on main (b66af3fab). Not deployed.
+
+**Prompt:** After a local read failure, retry only the saved share record in its original workspace. Re-enable the exact Check recorded share action after a matching read; ignore late old-project results.
+
+**Verification:** 72 offline Browser tests and full Browser TypeScript passed; two opt-ins skipped. Retry itself touches only local storage read; the deliberate next Check uses its exact receipt GET.

@@ -1987,6 +1987,59 @@ describe("Comments on frames", () => {
     expect(notes.entries()).toHaveLength(1);
   });
 
+  it.each(["frame", "reply"] as const)("retries only the saved %s draft after its local read fails", async (kind) => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    const thread = noteId("t") as ThreadId;
+    await notes.update(thread, newThread("asha1:1", ASHA, "Confirmed teammate feedback", 1));
+    const self = teamScope("member");
+    const local = fakeKv();
+    const keyFor = (parts: string[]) => `canvas-feedback-draft:${JSON.stringify([self.key, "usr_me", FEEDBACK_ROOM, ...parts])}`;
+    const target = keyFor(kind === "reply" ? [thread, "reply"] : ["asha1:1"]);
+    const neighbor = keyFor(["asha1:2"]);
+    await local.set(target, { text: "Recover my exact private review" });
+    await local.set(neighbor, { text: "Keep the other frame draft" });
+    const get = local.get.bind(local);
+    let first = true;
+    let finish = () => {};
+    const pending = new Promise<void>(resolve => { finish = resolve; });
+    const reads = vi.spyOn(local, "get").mockImplementation(async name => {
+      if (name === target) {
+        if (first) { first = false; throw new Error("Fixture private draft read failed"); }
+        await pending;
+      }
+      return get(name);
+    });
+    const writes = vi.spyOn(local, "compareExchange");
+    mocks.kv = local;
+    await mount(self);
+    await pickFrame(1);
+    await click(commentButton());
+    await waitFor(() => expect(shownThreads()[0]?.textContent).toContain("Confirmed teammate feedback"));
+    if (kind === "reply") await openReply();
+    const label = kind === "reply" ? "Reply to Asha" : "Comment on Frame 1";
+    await waitFor(() => expect(host.querySelector(".feedback")?.textContent).toContain("This device could not read your saved draft."));
+    expect(field(label)?.readOnly).toBe(true);
+    const retry = button("Retry reading saved draft");
+    expect(retry, "private draft failure must offer a scoped read-only retry").toBeTruthy();
+    expect(host.querySelector(".feedback")?.textContent).not.toContain("Reading your local draft…");
+    const before = net.room(FEEDBACK_ROOM).log.length;
+    const readCount = reads.mock.calls.length;
+    await act(() => { retry?.click(); retry?.click(); });
+    expect(reads.mock.calls.slice(readCount).map(([name]) => name)).toEqual([target]);
+    expect(field(label)?.readOnly).toBe(true);
+    await act(() => { finish(); });
+    await waitFor(() => expect(field(label)?.value).toBe("Recover my exact private review"));
+    expect(field(label)?.readOnly).toBe(false);
+    expect(button("Retry reading saved draft")).toBeNull();
+    expect(shownThreads()[0]?.textContent).toContain("Confirmed teammate feedback");
+    expect(writes).not.toHaveBeenCalled();
+    expect(reads.mock.calls.some(([name]) => name === neighbor)).toBe(false);
+    expect(local.store.get(neighbor)).toEqual({ text: "Keep the other frame draft" });
+    expect(net.room(FEEDBACK_ROOM).log).toHaveLength(before);
+  });
+
   it("does not read more private removed-frame drafts after hiding the list", async () => {
     const local = fakeKv();
     const self = teamScope("member");

@@ -1417,6 +1417,57 @@ describe("a facilitated workshop", () => {
     expect(board.tasks).toEqual([]);
   });
 
+  it.each(["open", "closed"] as const)("checks that voting is %s again after the already-started private idea read", async (voting) => {
+    const net = relay();
+    const { a, b, board } = await startWorkshop(net);
+    const early = "Already shared voting option";
+    const privateIdea = "Another teammate's draft still on their device";
+    const session = must(sessionIn(net), "session");
+    const key = draftKey(session.id, b.room.scope.key, ben.id);
+    await a.addIdea(early);
+    await b.addIdea(privateIdea);
+    await vi.waitFor(() => expect(b.kv.store.get(key)).toMatchObject([{ text: privateIdea }]));
+
+    const get = b.kv.get.bind(b.kv);
+    let read = false;
+    let release = () => {};
+    const blocked = new Promise<void>(resolve => { release = resolve; });
+    vi.spyOn(b.kv, "get").mockImplementation(async name => {
+      if (name === key && !read) { read = true; await blocked; }
+      return get(name);
+    });
+    const updates = vi.spyOn(b.room, "update");
+    await a.click("Open review and vote");
+    await vi.waitFor(() => {
+      expect(read).toBe(true);
+      expect(a.ideas()).toEqual([early]);
+    });
+    expect(updates).not.toHaveBeenCalled();
+
+    if (voting === "closed") {
+      await a.click("Close voting");
+      await vi.waitFor(() => expect(readSession(b.room.entries())?.stage).toBe("decide"));
+      expect(sessionIn(net)?.results?.map(row => row.text)).toEqual([early]);
+    }
+    const writes = net.room(WORKSHOP_ROOM).log.length;
+    await act(() => { release(); });
+    await tick();
+    if (voting === "closed") {
+      expect(updates, "no private idea should be dispatched after the facilitator closes the vote").not.toHaveBeenCalled();
+      expect(net.room(WORKSHOP_ROOM).log).toHaveLength(writes);
+      expect(ideasIn(net)).toEqual([early]);
+      expect(a.text()).not.toContain(privateIdea);
+      expect(b.kv.store.get(key)).toMatchObject([{ text: privateIdea }]);
+      expect(b.host.querySelector<HTMLTextAreaElement>('[aria-label="Your unshared ideas"] textarea')?.value).toBe(privateIdea);
+    } else {
+      await vi.waitFor(() => expect(ideasIn(net)).toEqual([early, privateIdea]));
+      expect(updates).toHaveBeenCalledTimes(1);
+      expect(net.room(WORKSHOP_ROOM).log).toHaveLength(writes + 1);
+      await vi.waitFor(() => expect(b.kv.store.has(key)).toBe(false));
+    }
+    expect(board.tasks).toEqual([]);
+  });
+
   it("shares a teammate's drafts once after a reconnect across the stage change, and lets a late joiner vote", async () => {
     const net = relay();
     const { a, b } = await startWorkshop(net);

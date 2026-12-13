@@ -23,19 +23,22 @@ const ICON: Record<Identity["kind"], string> = { personal: "user", project: "fol
 export function ProfilePicker({ onChose }: { onChose: (id: Identity) => void }) {
   const choices = pickerChoices(profiles.value);
   const [highlighted, setHighlighted] = useState(() => choices.find((c) => sameIdentity(c, newTabIdentity.value)) ?? PERSONAL);
+  const cursor = useRef(highlighted);
   const index = choices.findIndex((c) => sameIdentity(c, highlighted));
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => { ref.current?.focus(); }, []);
   const onKey = (e: KeyboardEvent) => {
     if (e.isComposing || e.keyCode === 229) return;
-    const start = index < 0 && e.key === "ArrowUp" ? 0 : index;
+    const currentIndex = choices.findIndex((c) => sameIdentity(c, cursor.current));
+    const start = currentIndex < 0 && e.key === "ArrowUp" ? 0 : currentIndex;
     const r = pickerKey({ index: start, open: true }, e.key, choices.length);
     if (!r.handled) return;
     e.preventDefault(); e.stopPropagation();
-    if ((e.repeat && r.chose !== undefined) || (index < 0 && (e.key === "Enter" || e.key === " "))) return;
+    if ((e.repeat && r.chose !== undefined) || (currentIndex < 0 && (e.key === "Enter" || e.key === " "))) return;
     if (e.key === "Escape") return;
     const next = choices[r.state.index];
     if (!next) return;
+    cursor.current = next;
     setHighlighted(next);
     if (r.chose !== undefined) onChose(next);
   };

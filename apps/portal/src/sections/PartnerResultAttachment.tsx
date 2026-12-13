@@ -240,7 +240,7 @@ function PartnerResultReplacement({ account, org, author, requestId, recipient, 
   }
   async function check() {
     setRevisionDecision(undefined);
-    const reply = await api.readPartnerReplacement(account, org, requestId, original.resultDigest);
+    const reply = await api.withFreshPortalReads(() => api.readPartnerReplacement(account, org, requestId, original.resultDigest));
     if (!active()) return;
     const current = receipt(reply, pending);
     if (pendingPublish) {
@@ -328,7 +328,7 @@ function PartnerResultReplacement({ account, org, author, requestId, recipient, 
     if (!expected.publishedAt || pendingPublish) return;
     setRevisionDecision(undefined);
     try {
-      const r = await api.readPartnerRevisionDecision(account, org, requestId, original.resultDigest, expected.resultDigest);
+      const r = await api.withFreshPortalReads(() => api.readPartnerRevisionDecision(account, org, requestId, original.resultDigest, expected.resultDigest));
       if (!active()) return;
       if (r?.requestId !== requestId || r.previousResultDigest !== original.resultDigest ||
           r.version !== 2 || r.resultDigest !== expected.resultDigest || !sameAgreement(r.agreement) ||

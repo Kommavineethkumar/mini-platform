@@ -58,7 +58,7 @@ export function AnswerShare({ answer, scope, portal, kv, current, verify, onOpen
     acting.current = true; setBusy(true); setError("");
     const id = view.current;
     try {
-      const result = check ? await review.journal.check(review.answer.runId) : await review.journal.submit(review.answer, verify);
+      const result = check ? await review.journal.check(review.answer) : await review.journal.submit(review.answer, verify);
       if (view.current !== id || !shown()) return;
       if (result.state === "stale") setError("The answer or project changed. Reopen the original review to check what Portal saved.");
       else if (check && result.state === "not-started") setError("Could not find the saved attempt. Nothing was sent again.");
@@ -81,12 +81,13 @@ export function AnswerShare({ answer, scope, portal, kv, current, verify, onOpen
       setError("Could not open Portal. The answer is still shared.");
     }
   };
-  const reviewable = !!review && state !== "shared" && state !== "unavailable";
+  const finished = state === "shared" || state === "unavailable" || state === "different-answer";
+  const reviewable = !!review && !finished;
   return <>
     <IconButton icon="send" label="Share answer" size={14} onClick={() => void begin()} />
     {open && shown() && <Dialog title="Share answer with the project" width={540} onClose={close}
       footer={<>
-        <Button disabled={busy} onClick={close}>{state === "shared" || state === "unavailable" ? "Close" : "Cancel"}</Button>
+        <Button disabled={busy} onClick={close}>{finished ? "Close" : "Cancel"}</Button>
         {state === "shared" && onOpen && <Button kind="primary" onClick={openInPortal}>Open in Portal</Button>}
         {reviewable && (review.pending
           ? <Button disabled={busy} onClick={() => void act(true)}>Check Portal</Button>
@@ -96,12 +97,13 @@ export function AnswerShare({ answer, scope, portal, kv, current, verify, onOpen
       {review && <>
         <p>Project: <strong>{review.organisation} / {review.project}</strong></p>
         <p>Portal account: <strong>{review.account}</strong></p>
-        <p>Only the answer below is shared. The chat, sources and tool activity are not attached.</p>
+        <p>Sharing includes only the answer below, not the chat, sources or tool activity.</p>
         <pre aria-label="Answer to share" style={{ whiteSpace: "pre-wrap", maxHeight: "18rem", overflow: "auto" }}>{review.answer.content}</pre>
       </>}
       {state === "unconfirmed" && <p role="status">Portal did not confirm the share. Check Portal; Mini will not send it again.</p>}
       {state === "shared" && <p role="status">Shared. Your teammates can open it under Shared snapshots.</p>}
       {state === "unavailable" && <p role="status">This answer is no longer available in Portal.</p>}
+      {state === "different-answer" && <p role="alert">This saved share attempt belongs to a different version of the answer. Mini did not send this version.</p>}
       {error && <p role="alert">{error}</p>}
     </Dialog>}
   </>;

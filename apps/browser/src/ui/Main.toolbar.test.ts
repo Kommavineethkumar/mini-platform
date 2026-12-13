@@ -39,6 +39,40 @@ afterEach(() => { render(null, root); root.remove(); spy.mockRestore(); document
 
 const call = async (name: string, args: unknown) => { let r: any; await act(async () => { r = await must(handlers.get(name))(args); await new Promise((x) => setTimeout(x, 30)); }); return r; };
 
+it.each(["More menu", "keyboard", "hosted toolbar"] as const)("counts rapid page-zoom steps from the %s", async (surface) => {
+  const { openTab } = await import("../tabActions");
+  const url = "https://zoom-steps.invalid/page";
+  let id = "";
+  await act(async () => { id = await openTab(url); });
+  const currentZoom = () => tabs.value.tabs.find(t => t.id === id)?.zoom ?? 1;
+  const shortcut = (key: string) => window.dispatchEvent(new KeyboardEvent("keydown", { key, ctrlKey: true, cancelable: true }));
+  let press: (kind: "in" | "out" | "reset") => void;
+  try {
+    if (surface === "More menu") {
+      await act(() => must(root.querySelector<HTMLButtonElement>('button[aria-label="More"]')).click());
+      press = (kind) => {
+        const label = kind === "reset" ? "Reset zoom" : `Zoom ${kind}`;
+        must(document.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)).click();
+      };
+    } else if (surface === "keyboard") {
+      press = (kind) => { shortcut(kind === "in" ? "+" : kind === "out" ? "-" : "0"); };
+    } else {
+      await call("toolbar.hosted", { on: true, tabs: false });
+      press = (kind) => { void must(handlers.get("toolbar.item"))({ id: `zoom:${kind}`, tabId: id }); };
+    }
+    await act(() => { press("in"); press("in"); });
+    expect(currentZoom()).toBe(1.2);
+    await act(() => { press("out"); press("out"); });
+    expect(currentZoom()).toBe(1);
+    await act(() => { press("in"); press("reset"); press("out"); });
+    expect(currentZoom()).toBe(0.9);
+  } finally {
+    await call("toolbar.hosted", { on: false, tabs: false });
+    const { zoomTab } = await import("../siteZoom");
+    await zoomTab(id, 1);
+  }
+});
+
 it("answers the band's commands", () => {
   for (const n of ["toolbar.hosted", "toolbar.item", "toolbar.suggest", "toolbar.commit"]) expect(handlers.has(n), n).toBe(true);
 });
@@ -305,6 +339,29 @@ it("ignores a late Find error and runs a new query once when Enter beats debounc
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 220)); });
   expect(findIn.mock.calls.map((args: unknown[]) => args[1])).toEqual(["old fixture", "new fixture"]);
   expect(root.querySelector(".find-count")?.textContent).toBe("1 of 2");
+});
+
+it.each(["address bar", "page body"] as const)("preserves deliberate focus and still paints a held Find result (%s)", async (where) => {
+  await call("toolbar.hosted", { on: false, tabs: false });
+  await call("toolbar.commit", { text: "https://find-focus.invalid/", row: null, alt: false, meta: false });
+  await call("toolbar.item", { id: "menu:find" });
+  const field = must(root.querySelector<HTMLInputElement>('input[aria-label="Find in page"]'));
+  const address = must(root.querySelector<HTMLInputElement>('input[aria-label="Address and search"]'));
+  findIn.mockClear();
+  let finish!: (value: { count: number; index: number }) => void;
+  findIn.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  await act(async () => {
+    field.focus();
+    field.value = "fixture passage";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  });
+  expect(findIn).toHaveBeenCalledTimes(1);
+  await act(() => { if (where === "address bar") address.focus(); else field.blur(); });
+  expect(document.activeElement).toBe(where === "address bar" ? address : document.body);
+  await act(async () => { finish({ count: 7, index: 1 }); });
+  expect(root.querySelector(".find-count")?.textContent).toBe("1 of 7");
+  expect(document.activeElement).toBe(where === "address bar" ? address : field);
 });
 
 it("closes Find when switching tabs and never carries the old search into the next tab", async () => {

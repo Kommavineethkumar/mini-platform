@@ -287,6 +287,8 @@ function Drafts(p: { isOpen(): boolean; storageKey: string; workspace: string; r
   const composingIdea = useRef(false);
   const editing = useRef(false);
   const live = useRef(true);
+  const revealRoom = useRef(p.room);
+  revealRoom.current = p.room;
   useLayoutEffect(() => () => { live.current = false; }, []);
   const [saving, setSaving] = useState(false);
 
@@ -306,7 +308,11 @@ function Drafts(p: { isOpen(): boolean; storageKey: string; workspace: string; r
   useEffect(() => {
     if (!kv || !drafts || (!drafts.length && checkedVote.current) || s.stage !== "vote" || p.readOnly || p.state.status !== "live" || stalled || running.current) return;
     running.current = true; checkedVote.current = true; setRevealing(true); setProblem(null);
-    revealDrafts(p.room, kv, storageKey, workspace, s, p.me)
+    revealDrafts(p.room, kv, storageKey, workspace, s, p.me, () => {
+      if (!live.current || !p.isOpen() || revealRoom.current !== p.room || p.room.status !== "live" || p.room.readOnly) return false;
+      const current = readSession(p.room.entries());
+      return current?.id === s.id && current.stage === "vote";
+    })
       .then((left) => setDrafts(left), (e) => {
         setStalled(true);
         setProblem(`Some drafts could not be shared yet: ${explain(e)}`);

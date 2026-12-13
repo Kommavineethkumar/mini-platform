@@ -1,17 +1,20 @@
 // Shift+Cmd+T in the Browser's own view (and the More menu's "Reopen closed tab", the same command): the tab closed last comes
 // back in front with its own id and what it was opened from (Kin), so its relatives find it again. A private tab is never kept.
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { Main } from "./Main";
-import { ready as init } from "../mini";
+import { mini, ready as init } from "../mini";
 import { boot, dispatch, tabs } from "../state";
 import { closeTab, closedCount, reopenClosedTab } from "../tabActions";
+
+import { KV } from "../core/types";
+import { toasts } from "../live";
 
 const wait = (ms = 80) => new Promise((r) => setTimeout(r, ms));
 const key = (init: KeyboardEventInit) => act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", init)); await wait(); });
 
-afterEach(() => { document.body.innerHTML = ""; });
+afterEach(() => { document.body.innerHTML = ""; toasts.value = []; });
 
 it("Cmd+W then Shift+Cmd+T brings the tab back in front with the same id and opener; the More menu does the same", async () => {
   await init(); await boot({ wipePrivate: false });
@@ -87,4 +90,41 @@ it("restores the original pin and remembered spot after closing a pinned tab whi
   expect(await closeTab(id)).toBe(true);
   await reopenClosedTab();
   expect(tabs.value.tabs.find(t => t.id === id)).toMatchObject({ url: away, pinned: true, home: { url: original, spot } });
+});
+
+it.each(["read", "write"] as const)("does not say recently closed tabs are empty after a failed %s", async (failure) => {
+  await init(); await boot({ wipePrivate: false });
+  const root = document.createElement("div"); document.body.appendChild(root);
+  const id = `t_reopen_failed_${failure}`;
+  const previous = [{ tabId: id, title: "Fixture outline", url: "https://outline.invalid/", closedAt: Date.now() }];
+  await mini.kv.set(KV.closed, previous);
+  const toast = () => root.querySelector(".quiet-toasts")?.textContent;
+  try {
+    await act(async () => { render(h(Main, {}), root); await wait(); });
+    const get = mini.kv.get.bind(mini.kv);
+    const set = mini.kv.set.bind(mini.kv);
+    const reader = vi.spyOn(mini.kv, "get").mockImplementation(async (key, ...rest) => {
+      if (failure === "read" && key === KV.closed) throw new Error("Fixture storage unavailable");
+      return get(key, ...rest);
+    });
+    const writer = vi.spyOn(mini.kv, "set").mockImplementation(async (key, value, ...rest) => {
+      if (failure === "write" && key === KV.closed) throw new Error("Fixture storage unavailable");
+      return set(key, value, ...rest);
+    });
+    try {
+      await key({ key: "T", shiftKey: true, ctrlKey: true });
+      await vi.waitFor(() => expect(toast()).toContain("Couldn’t confirm a closed tab reopened."));
+      expect(toast()).not.toContain("No closed tabs to reopen");
+      expect(tabs.value.tabs.some(t => t.id === id)).toBe(false);
+      expect(await get(KV.closed)).toEqual(previous);
+      if (failure === "read") expect(writer.mock.calls.some(([key]) => key === KV.closed)).toBe(false);
+    } finally { reader.mockRestore(); writer.mockRestore(); }
+
+    await key({ key: "T", shiftKey: true, ctrlKey: true });
+    await vi.waitFor(() => expect(toast()).toContain("Reopened Fixture outline"));
+    expect(tabs.value.tabs.filter(t => t.id === id)).toHaveLength(1);
+    await key({ key: "T", shiftKey: true, ctrlKey: true });
+    await vi.waitFor(() => expect(toast()).toContain("No closed tabs to reopen"));
+    expect(tabs.value.tabs.filter(t => t.id === id)).toHaveLength(1);
+  } finally { render(null, root); root.remove(); }
 });

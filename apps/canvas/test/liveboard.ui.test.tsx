@@ -212,6 +212,47 @@ describe("the live board in the app", () => {
     copy.close();
   });
 
+  it("retires a held Agent Apply when the same Canvas room gets a replacement generation", async () => {
+    const first = await invoke<ApplyOutput>(APPLY_ACTION, { doc: doc() });
+    expect(first.applied).toBe(true);
+    const asha = await hers();
+    const step = asha.entry()?.steps.b[0], original = step && asha.board.get(step);
+    if (!step || !original) throw new Error("the shared task is not ready");
+    await act(async () => { await asha.board.update(step, { ...original.value, text: "The teammate's own change" } as never); });
+    await tick();
+
+    const booksRelay = net.room(LIVEBOARD_ROOM);
+    const beforeBook = booksRelay.log.length;
+    const fn = mocks.handlers.get(APPLY_ACTION);
+    if (!fn) throw new Error("the apply handler is not registered");
+    booksRelay.pause();
+    const pending = Promise.resolve(fn({ doc: doc({ title: "Old plan must not reach the replacement" }) }));
+    try {
+      await vi.waitFor(() => expect(booksRelay.waiting).toBe(1));
+      await act(() => { net.replace(); });
+      await vi.waitFor(() => expect(el.textContent).toContain("This canvas was replaced"));
+      expect(asha.text(step)).toBe("The teammate's own change");
+    } finally { booksRelay.resume(); }
+    const boardWrites = net.log.length;
+    await act(async () => {
+      expect(await pending, "a pending Apply must not succeed on the replacement").toEqual({ applied: false });
+    });
+    expect(net.log).toHaveLength(boardWrites);
+    expect(asha.text(step)).toBe("The teammate's own change");
+    expect(asha.entry()?.title).toBe("Ship the report");
+    // The companion write was already sent before retirement. It can finish; this isn't a rollback.
+    expect(booksRelay.log).toHaveLength(beforeBook + 1);
+    expect(Object.values(asha.entry()?.edits ?? {}).map(record => record.edit.after)).toContain("The teammate's own change");
+
+    const fresh = await invoke<ApplyOutput>(APPLY_ACTION, { doc: doc({ title: "Fresh plan on the replacement" }) });
+    expect(fresh).toMatchObject({ applied: true, frame: first.frame });
+    expect(fresh.link).toContain("ws_1");
+    expect(asha.entry()?.title).toBe("Fresh plan on the replacement");
+    expect(asha.text(step)).toBe("The teammate's own change");
+    expect(net.log.length).toBeGreaterThan(boardWrites);
+    asha.board.close();
+  });
+
   it("refuses a doc for another workspace's board, and reads no frames for it", async () => {
     expect((await invoke<ApplyOutput>(APPLY_ACTION, { doc: doc({ task: "run_9" }) })).applied).toBe(true);
     const out = await invoke<ApplyOutput>(APPLY_ACTION, { doc: doc(), board: { ws: "ws_2" } });

@@ -56,6 +56,42 @@ async function press(label: string) {
 }
 
 describe("review panel", () => {
+  it("retries an unreadable pending-reply list locally without posting", async () => {
+    const {c, request} = client();
+    const kv = draftDevice();
+    const original = kv.get.bind(kv);
+    let reads = 0;
+    let done!: () => void;
+    const hold = new Promise<void>(resolve => { done = resolve; });
+    kv.get = async <T,>(key: string, workspace?: string) => {
+      if (key === "reader.pending-replies.v1:acct") {
+        expect(workspace).toBe("fixture-workspace");
+        if (++reads === 1) throw new Error("temporarily unreadable");
+        await hold;
+      }
+      return original<T>(key, workspace);
+    };
+    const writes = vi.spyOn(kv, "compareExchange");
+    const note: Note = { id:"note_1", revision:1, contentHash:"abc", body:"Original question", author:meta.createdBy, createdAt:1,
+      anchor:{ kind:"page", page:2, quote:null, prefix:null, suffix:null }, outdated:false,
+      onLatest:{ revision:2, state:"same_page", pages:[2] }, cites:{ revision:1, contentHash:"abc", page:2, quote:null, text:"Revision 1, page 2" },
+      reference:{ reviewId:"drv_1", revision:1, page:2 }, replies:[] };
+    await act(async () => render(<ReviewPanel {...base} client={c} draftKv={kv} draftWorkspace="fixture-workspace"
+      active={active({ view:{ ...view, replyReceipts:1, comments:[note] } })} selection={() => ""} />, host));
+    await vi.waitFor(() => expect(host.textContent).toContain("Reader couldn't check pending replies"));
+    expect(host.querySelector<HTMLInputElement>('[aria-label="Reply to Rahul"]')?.readOnly).toBe(true);
+    const retry = control("Retry pending replies");
+    expect(retry).toBeDefined();
+    await act(() => { retry?.click(); retry?.click(); });
+    expect(reads).toBe(2);
+    expect(host.querySelector<HTMLInputElement>('[aria-label="Reply to Rahul"]')?.readOnly).toBe(true);
+    await act(async () => { done(); await hold; });
+    await vi.waitFor(() => expect(host.querySelector<HTMLInputElement>('[aria-label="Reply to Rahul"]')?.readOnly).toBe(false));
+    expect(host.textContent).not.toContain("Reader couldn't check pending replies");
+    expect(request).not.toHaveBeenCalled();
+    expect(writes).not.toHaveBeenCalled();
+  });
+
   it("leaves Escape to the input method without closing the review or losing its comment", async () => {
     const { c, request } = client();
     const onClose = vi.fn();

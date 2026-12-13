@@ -46,8 +46,9 @@ function PrivateDrafts({ account, org, author }: { account: string; org: string;
   const [withdrawalReview, setWithdrawalReview] = useState<api.PartnerWithdrawalPreview>();
   const [withdrawalAttempt, setWithdrawalAttempt] = useState<api.PartnerWithdrawalPreview>();
   const alive = useRef(false);
+  const [discardScope] = useState(() => new AbortController());
   const locked = useRef(false);
-  useLayoutEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  useLayoutEffect(() => { alive.current = true; return () => { alive.current = false; discardScope.abort(); }; }, [discardScope]);
 
   async function refresh(before?: string) {
     setLoading(true);
@@ -161,7 +162,7 @@ function PrivateDrafts({ account, org, author }: { account: string; org: string;
   async function reviewCounter(id: string) {
     setCounterReview(undefined); setWithdrawalReview(undefined);
     try {
-      const v = exactCounter(await api.partnerCounterReview(account, org, id), id);
+      const v = exactCounter(await api.withFreshPortalReads(() => api.partnerCounterReview(account, org, id)), id);
       if (alive.current) setCounterReview(v);
     } catch (e) {
       if (!alive.current) return;
@@ -170,7 +171,7 @@ function PrivateDrafts({ account, org, author }: { account: string; org: string;
     }
   }
   async function checkCounterDecision(expected: CounterAttempt) {
-    const v = exactCounter(await api.partnerCounterReview(account, org, expected.requestId), expected.requestId);
+    const v = exactCounter(await api.withFreshPortalReads(() => api.partnerCounterReview(account, org, expected.requestId)), expected.requestId);
     if (!alive.current) return;
     if (v.withdrawal?.digest === expected.digest) {
       setCounterReview(v); setCounterAttempt(undefined);
@@ -239,7 +240,7 @@ function PrivateDrafts({ account, org, author }: { account: string; org: string;
     setHistory(v => v && { ...v, proposals: v.proposals.map(p => p.requestId === expected.requestId ? { ...p, withdrawal: actual } : p) });
   }
   async function checkWithdrawal(expected: api.PartnerWithdrawalPreview) {
-    const next = await api.previewPartnerWithdrawal(account, org, expected.requestId);
+    const next = await api.withFreshPortalReads(() => api.previewPartnerWithdrawal(account, org, expected.requestId));
     if (!alive.current) return;
     const v = exactWithdrawal(next, expected.requestId, expected.recipient);
     if (v.revision !== expected.revision || v.digest !== expected.digest || (v.withdrawal === null && !v.canWithdraw)) {
@@ -310,7 +311,7 @@ function PrivateDrafts({ account, org, author }: { account: string; org: string;
               <Button disabled={busy || !!pending || !!pendingSend} label={`Open draft for ${d.recipient}`} onClick={() => void act(async () => {
                 setOpened(undefined);
                 setSendPreview(undefined);
-                const v = await api.openPartnerWork(account, org, d.requestId);
+                const v = await api.withFreshPortalReads(() => api.openPartnerWork(account, org, d.requestId));
                 if (!alive.current) return;
                 if (v?.requestId !== d.requestId || v.state !== "privateDraft" || v.candidate?.recipient?.address !== d.recipient) {
                   throw new Error("Portal did not return the selected partner draft.");
@@ -341,7 +342,7 @@ function PrivateDrafts({ account, org, author }: { account: string; org: string;
               <Button kind="primary" disabled={busy || !!pending || !!pendingSend || sendPreview.blockers.length > 0} onClick={() => void act(() => confirmSend(sendPreview))}>Confirm and send proposal</Button>
             </Section>}
             <Button kind="danger" disabled={busy || !!pending || !!pendingSend} onClick={() => void act(async () => {
-              const ok = await confirmDialog({ title: "Discard this private draft?", body: "The saved terms will be removed. Nothing will be sent to the partner.", confirmLabel: "Discard draft" });
+              const ok = await confirmDialog({ title: "Discard this private draft?", body: "The saved terms will be removed. Nothing will be sent to the partner.", confirmLabel: "Discard draft", signal: discardScope.signal });
               if (!ok || !alive.current) return;
               const receipt = await api.discardPartnerWork(account, org, opened.requestId);
               if (!alive.current) return;

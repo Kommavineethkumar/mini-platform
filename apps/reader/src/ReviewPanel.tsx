@@ -110,6 +110,10 @@ function ReviewPane(p: ReviewPanelProps) {
 
   const [pendingReplies, setPendingReplies] = useState<PendingReply[]>([]);
   const [readyReplyStore, setReadyReplyStore] = useState<typeof replyStorage>(null);
+  const [failedReplyStore, setFailedReplyStore] = useState<typeof replyStorage>(null);
+  const failedReplyLoad = useRef<typeof replyStorage>(null);
+  const [replyReadAttempt, retryReplyRead] = useState(0);
+  const replyReadFailed = !!replyStorage && failedReplyStore === replyStorage && scopeCurrent();
   const replyReady = !!replyStorage && readyReplyStore === replyStorage;
   const keyedReplies = active?.view.replyReceipts === 1;
   const pendingReply = (id: string) => replyReady ? pendingReplies.find(r => r.reviewId === reviewId && r.commentId === id) : undefined;
@@ -120,11 +124,18 @@ function ReviewPane(p: ReviewPanelProps) {
   useEffect(() => {
     if (!replyStorage) return;
     let live = true;
+    failedReplyLoad.current = null;
+    setFailedReplyStore(null);
     void replyStorage.list().then(rows => {
       if (live && scopeCurrent()) { setPendingReplies(rows); setReadyReplyStore(replyStorage); }
-    }, () => { if (live && scopeCurrent()) setError("Reader couldn't check pending replies on this device."); });
+    }, () => {
+      if (live && scopeCurrent()) {
+        failedReplyLoad.current = replyStorage;
+        setFailedReplyStore(replyStorage);
+      }
+    });
     return () => { live = false; };
-  }, [replyStorage]);
+  }, [replyStorage, replyReadAttempt]);
   const [stored, setStored] = useState<Awaited<ReturnType<NonNullable<typeof storage>["list"]>>>([]);
   const [ready, setReady] = useState(false);
   useEffect(() => {
@@ -535,6 +546,15 @@ function ReviewPane(p: ReviewPanelProps) {
           </LinkButton>
         </p>)}
         {receiptNote?.key === key && !(pendingComment && confirmedCommentChecks.current.has(pendingComment.id)) && <p class="note-status" role="status">{receiptNote.message}</p>}
+        {replyReadFailed && active && <div>
+          <p class="err-line" role="alert">Reader couldn't check pending replies on this device.</p>
+          <LinkButton size="inline" disabled={busy} onClick={() => {
+            if (closed.current || !replyStorage || failedReplyLoad.current !== replyStorage || !scopeCurrent()) return;
+            failedReplyLoad.current = null;
+            setFailedReplyStore(null);
+            retryReplyRead(value => value + 1);
+          }}>Retry pending replies</LinkButton>
+        </div>}
         {visibleError && <p class="err-line" role="alert">{visibleError}</p>}
       </div>
     </aside>
