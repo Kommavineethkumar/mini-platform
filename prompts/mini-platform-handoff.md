@@ -21672,3 +21672,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Use the latest logical focused milestone for consecutive arrow events, even before the view repaints. Preserve one keyboard tab stop, Home and End, existing milestone details navigation and the current read.
 
 **Verification:** The new rendered test lost its second ArrowRight on baseline. All 12 Roadmap checks and scoped TypeScript passed. One existing fake read and no item-open call. No deployed or native check.
+
+## Prompt 2513: Keep an unsent Side Question when consulting the same chat
+
+**Status:** Verified on main (79dcaf5e041de016d1df7d4a25d3a7f1c1c2dc54). Not deployed.
+
+**Prompt:** Do not dismiss an idle Side Question draft when the person points into the exact owning transcript to reread or select text. Keep typing and unfinished composition intact, let the pointer event continue, and leave blank and other chat clicks, Escape, and running behavior unchanged.
+
+**Verification:** Two draft-loss cases failed on baseline. All 13 offline Side Question tests and Agent TypeScript passed. Zero Ask calls in new tests; no native or deployment proof.
