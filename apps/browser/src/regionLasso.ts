@@ -19,7 +19,7 @@ interface Base { tabId: string; url: string; bounds: Rect }
 export type RegionState =
   | ({ phase: "starting" } & Base)
   | ({ phase: "picking"; page: RegionPicture } & Base)
-  | ({ phase: "picked"; page: RegionPicture; rect: Rect; share: string; picture: RegionPicture; reading?: boolean; notice?: string } & Base);
+  | ({ phase: "picked"; page: RegionPicture; rect: Rect; share: string; picture: RegionPicture; reading?: boolean; asking?: boolean; notice?: string } & Base);
 
 export const regionLasso = signal<RegionState | null>(null);
 
@@ -124,14 +124,27 @@ export async function finishRegion(rect: Rect, d: RegionDeps = live): Promise<vo
 /** Ask the Agent about the picture: it arrives there as a draft for the person to finish and send. */
 export async function askAboutRegion(d: RegionDeps = live): Promise<void> {
   const cur = regionLasso.peek();
-  if (cur?.phase !== "picked") return;
-  regionLasso.value = null;
+  if (cur?.phase !== "picked" || cur.asking || cur.reading) return;
   const t = still(cur);
-  if (!t) { d.note("The page changed, so the picture was dropped."); return; }
+  if (!t) { regionLasso.value = null; d.note("The page changed, so the picture was dropped."); return; }
+  const asking = { ...cur, asking: true };
+  regionLasso.value = asking;
+  const finish = (keep: boolean) => {
+    if (regionLasso.peek() !== asking) return false;
+    const same = !!still(cur);
+    regionLasso.value = keep && same ? cur : null;
+    return same;
+  };
   try {
     const r = await d.ask(regionAsk({ url: t.url, title: t.title }, cur.picture, cur.share));
-    if (!r.ok && r.status === "error") d.fail(r.error?.message ? `Couldn't hand the picture to the Agent: ${r.error.message}` : "Couldn't hand the picture to the Agent.");
-  } catch (e) { d.fail(`Couldn't hand the picture to the Agent: ${(e as Error).message}`); }
+    // Approval can finish in Requests. Do not leave a competing retry for a still-pending intent.
+    if (r.ok || r.status === "pending") { finish(false); return; }
+    if (!finish(true) || r.status === "cancelled") return;
+    const reason = r.error?.message ?? "Couldn't hand the picture to the Agent.";
+    d.fail(`${reason} Your selection was kept.`);
+  } catch {
+    if (finish(true)) d.fail("Mini couldn’t confirm the Agent handoff. Your selection was kept. Check Agent before trying again.");
+  }
 }
 
 let copyingRegion = false;
@@ -139,7 +152,7 @@ let copyingRegion = false;
 /** Keep the exact cut available for retry until the clipboard confirms it. */
 export async function copyRegion(d: RegionDeps = live): Promise<void> {
   const cur = regionLasso.peek();
-  if (cur?.phase !== "picked" || copyingRegion) return;
+  if (cur?.phase !== "picked" || cur.asking || copyingRegion) return;
   if (!still(cur)) { regionLasso.value = null; return; }
   copyingRegion = true;
   try {
@@ -159,7 +172,7 @@ export async function copyRegion(d: RegionDeps = live): Promise<void> {
  */
 export async function saveRegionText(d: RegionDeps = live): Promise<void> {
   const cur = regionLasso.peek();
-  if (cur?.phase !== "picked" || cur.reading) return;
+  if (cur?.phase !== "picked" || cur.asking || cur.reading) return;
   const t = still(cur);
   if (!t) { regionLasso.value = null; d.note("The page changed, so the region was dropped."); return; }
   const reading = { ...cur, reading: true, notice: undefined };
