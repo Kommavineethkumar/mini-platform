@@ -18646,3 +18646,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When the recipient discards the exact saved preparation recovered from a lost reply, retire only the matching local instruction. Preserve unrelated unsent text, and use a read-only check when the discard acknowledgement is missing.
 
 **Verification:** 90 offline handoff, graph, and context tests and Agent TypeScript passed; one opt-in skipped. Both lost/confirmed discard now keep the explicitly discarded text from returning.
+
+## Prompt 2182: Retry a Browser presenter’s saved share check without reopening
+
+**Status:** Verified on main (b66af3fab). Not deployed.
+
+**Prompt:** After a local read failure, retry only the saved share record in its original workspace. Re-enable the exact Check recorded share action after a matching read; ignore late old-project results.
+
+**Verification:** 72 offline Browser tests and full Browser TypeScript passed; two opt-ins skipped. Retry itself touches only local storage read; the deliberate next Check uses its exact receipt GET.
