@@ -250,6 +250,98 @@ describe("task sheet comments", () => {
     expect(request.mock.calls.filter(c => c[0] === "POST")).toEqual([["POST", "/tasks/t1/comments", { body, via: undefined, parentId: first.id }]]);
   });
 
+  const sharedTask: Task = { ...task, projectId: "p1" };
+  const sharedData: BoardData = { ...data(), tasks: [sharedTask], people: [{ id: "p", name: "Priya", email: "", role: "member" }],
+    board: { ...data().board, orgId: "org_1", projectId: "p1", project: { id: "p1", name: "Release" } } };
+  const earlier: Comment = { id: "earlier", taskId: task.id, author: { id: "s", name: "Sam" }, via: null,
+    body: "Earlier launch note for @{p} and @{unknown-id}. " + "x".repeat(160), createdAt: 10 };
+  const later: Comment = { ...earlier, id: "later", body: "Same author's newer note", createdAt: 20 };
+  const input = () => root.querySelector<HTMLInputElement>('input[aria-label="Write a comment"]')!;
+  const replyStatus = () => [...root.querySelectorAll('[role="status"]')].find(e => e.textContent?.includes("Replying to a comment"));
+  const typeReply = () => {
+    const reply = [...root.querySelectorAll<HTMLButtonElement>(".cm button")].find(b => b.textContent?.trim() === "Reply")!;
+    reply.click();
+    input().value = "My unsent reply to the earlier note";
+    input().dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  const refresh = async () => {
+    invalidate(["tasks"]);
+    await act(async () => { await vi.advanceTimersByTimeAsync(TASK_REFRESH_MS * 2); });
+  };
+  const mountReply = (request: ReturnType<typeof vi.fn>) => {
+    const api = boardApi({ request: request as PortalClient["request"] }, { account: "acct", org: "org_1", workspace: "w1", project: "p1" });
+    return async (actor = "p") => {
+      await act(async () => { render(<TaskSheet task={sharedTask} data={sharedData} meId={actor} api={api} today="2026-12-03" agents={[]}
+        onClose={() => {}} onSaved={() => {}} onCommented={() => {}} onDeleted={() => {}} />, root); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    };
+  };
+
+  it("shows Sam's exact older parent beside Priya's unsent reply without another read or write", async () => {
+    let next = async (): Promise<{ comments: Comment[] }> => ({ comments: [earlier, later] });
+    const request = vi.fn(async (method: string, path: string) => {
+      if (method === "GET" && path.endsWith("/comments")) return next();
+      if (method === "POST" && path.endsWith("/comments")) return { comment: { ...earlier, id: "sent" } };
+      return { members: [] };
+    });
+    await mountReply(request)();
+    await act(typeReply);
+    const exact = () => {
+      expect(replyStatus()?.textContent).toContain("Sam · “Earlier launch note for @Priya and @teammate.");
+      expect(replyStatus()?.textContent).not.toContain("Same author's newer note");
+      expect(replyStatus()?.textContent).not.toContain("unknown-id");
+      expect(replyStatus()?.textContent).not.toContain("x".repeat(140));
+    };
+    exact();
+    expect(reads(request)).toBe(1);
+
+    let settle!: (value: { comments: Comment[] }) => void;
+    next = () => new Promise(resolve => { settle = resolve; });
+    await refresh();
+    expect(replyStatus()?.textContent).toContain("Parent context isn’t confirmed.");
+    expect(replyStatus()?.textContent).not.toContain("Earlier launch note");
+    await act(async () => { settle({ comments: [later, { ...later, id: "third" }, earlier] }); await vi.advanceTimersByTimeAsync(0); });
+    expect(root.querySelector(".cm .cm-body")?.textContent).toBe(later.body);
+    exact();
+
+    next = async () => { throw new Error("Could not confirm the current list"); };
+    await refresh();
+    expect(replyStatus()?.textContent).toContain("Parent context isn’t confirmed.");
+    expect(replyStatus()?.textContent).not.toContain("Earlier launch note");
+    for (const rows of [[later], [earlier, { ...earlier, body: "Duplicate" }], [{ ...earlier, taskId: "another-task" }]]) {
+      next = async () => ({ comments: rows });
+      await refresh();
+      expect(replyStatus()?.textContent).toContain("Parent context isn’t confirmed.");
+      expect(replyStatus()?.textContent).not.toContain("Earlier launch note");
+      expect(input().value).toBe("My unsent reply to the earlier note");
+    }
+    expect(reads(request)).toBe(6);
+    expect(request.mock.calls.filter(c => c[0] === "POST")).toEqual([]);
+    await act(() => root.querySelector<HTMLButtonElement>('button[aria-label="Post comment"]')!.click());
+    expect(request.mock.calls.filter(c => c[0] === "POST")).toEqual([
+      ["POST", "/tasks/t1/comments", { body: "My unsent reply to the earlier note", via: undefined, parentId: "earlier" }],
+    ]);
+  });
+
+  it("omits the parent excerpt when an in-flight read belongs to the previous actor", async () => {
+    let next = async (): Promise<{ comments: Comment[] }> => ({ comments: [earlier, later] });
+    const request = vi.fn(async (_method: string, path: string) => path.endsWith("/comments") ? next() : { members: [] });
+    const mount = mountReply(request);
+    await mount();
+    await act(typeReply);
+    expect(replyStatus()?.textContent).toContain("Earlier launch note");
+    let settle!: (value: { comments: Comment[] }) => void;
+    next = () => new Promise(resolve => { settle = resolve; });
+    await refresh();
+    await mount("another-actor");
+    await act(async () => { settle({ comments: [earlier, later] }); await vi.advanceTimersByTimeAsync(0); });
+    expect(replyStatus()?.textContent).toContain("Parent context isn’t confirmed.");
+    expect(replyStatus()?.textContent).not.toContain("Earlier launch note");
+    expect(input().value).toBe("My unsent reply to the earlier note");
+    expect(reads(request)).toBe(2);
+    expect(request.mock.calls.filter(c => c[0] === "POST")).toEqual([]);
+  });
+
   it("keeps a reply and its parent when closing during a pending post that is refused", async () => {
     const original: Comment = { id: "root", taskId: task.id, author: task.createdBy, via: null, body: "Teammate's comment", createdAt: 10 };
     const body = "Keep this reply if posting fails";

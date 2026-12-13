@@ -62,7 +62,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   const baseTask = base.current;
   const presence = useCollabRoom(presenceRoom);
   useEffect(() => () => presenceRoom?.setPresence({editing:null}), [presenceRoom]);
-  const account = mini.context?.account, workspace = mini.context?.workspace;
+  const { account, org, workspace, project } = mini.context ?? {};
   const sheet = useMemo(() => ({ open: true }), [account, workspace, task.id, task.projectId]);
   useLayoutEffect(() => { sheet.open = true; return () => { sheet.open = false; }; }, [sheet]);
   const retire = () => { if (!sheet.open) return; sheet.open = false; onClose(); };
@@ -207,6 +207,17 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   const [commentLoadError, setCommentLoadError] = useState<string | null>(null);
   const [postError, setPostError] = useState<string | null>(null);
   const [commentRefresh, setCommentRefresh] = useState(0);
+  // Only the ordinary, successful read for this exact mounted board can describe a reply parent.
+  const board = data.board;
+  const sharedCommentsHere = !board.personal && canEdit && !!account && !!org && !!workspace && !!meId &&
+    !!task.id && !!board.id && task.boardId === board.id && board.orgId === bare(org) &&
+    task.workspaceId === bare(workspace) && board.workspaceId === task.workspaceId &&
+    task.projectId === (bare(project) || null) && board.projectId === task.projectId;
+  const commentScope = useMemo(() => ({ api, account, org, workspace, project, taskId: task.id, exact: sharedCommentsHere }),
+    [api, account, org, workspace, project, meId, board.id, task.id, task.commentCount, commentRefresh, sharedCommentsHere]);
+  const currentCommentScope = useRef(commentScope);
+  currentCommentScope.current = commentScope;
+  const [commentReceipt, setCommentReceipt] = useState<{ scope: typeof commentScope; rows: Comment[] }>();
   const [replyTo, renderReplyTo] = useState<string | null>(null);
   const [text, renderText] = useState("");
   const commentDraft = useRef<{ text: string; parent: string | null }>({ text: "", parent: null });
@@ -259,6 +270,8 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
     const refresh = async () => {
       const request = ++latest;
       const confirmed = commentWrites.current;
+      const scope = currentCommentScope.current;
+      setCommentReceipt(undefined);
       const result = await api.comments(task.id).then(rows => ({ rows }), e => ({ error:explain(e) }));
       if (!live || request !== latest) return;
       if (confirmed !== commentWrites.current) {
@@ -272,6 +285,10 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
         }
         setComments(result.rows);
         setCommentLoadError(null);
+        const now = mini.context;
+        if (scope.exact && scope.api === api && scope.taskId === task.id && currentCommentScope.current === scope &&
+            now?.account === scope.account && now?.org === scope.org && now?.workspace === scope.workspace &&
+            now?.project === scope.project) setCommentReceipt({ scope, rows: result.rows });
         if (reactionsUnverified.size) {
           reactionsUnverified.clear();
           paintReactions(version => version + 1);
@@ -479,6 +496,13 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   };
 
   const people = data.people;
+  const parents = replyTo && comments && commentReceipt?.scope === commentScope && commentReceipt.rows === comments
+    ? comments.filter(row => row?.id === replyTo) : [];
+  const parent = parents.length === 1 && parents[0].taskId === task.id ? parents[0] : undefined;
+  const parentAuthor = parent?.from && parent.fromName ? parent.fromName : parent?.author?.name;
+  const parentChars = typeof parent?.body === "string" ? Array.from(parent.body.replace(/@\{([^}]+)\}/g,
+    (_, id) => `@${people.find(person => person.id === id)?.name ?? "teammate"}`).replace(/\s+/g, " ").trim()) : [];
+  const parentExcerpt = parentChars.length > 140 ? `${parentChars.slice(0, 140).join("")}…` : parentChars.join("");
   const knownIds = new Set(people.map((p) => p.id));
   const current = assigneeValue(task);
   const kind = assigneeKind(task);
@@ -716,7 +740,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
             <ErrorNote error={postError} />
             {canEdit && (
               <div><div class="cm-new">
-                <input class="inp" aria-label="Write a comment" placeholder="Write a comment" value={text} maxLength={4000} disabled={posting} readOnly={!!discard}
+                <input class="inp" aria-label="Write a comment" aria-describedby={replyTo ? "ts-reply-context" : undefined} placeholder="Write a comment" value={text} maxLength={4000} disabled={posting} readOnly={!!discard}
                   onInput={(e) => { if (!postingComment.current && !currentDiscard.current) setText(e.currentTarget.value); }}
                   onCompositionStart={() => composeComment(true)}
                   onCompositionEnd={e => { if (!postingComment.current) setText(e.currentTarget.value); composeComment(false); }}
@@ -726,7 +750,10 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
                     if (!e.repeat) void post();
                   }} />
                 <Button size="sm" icon="send" label="Post comment" onClick={() => void post()} disabled={!text.trim() || posting || unfinishedComment || !!discard} />
-              </div>{replyTo&&<p role="status">Replying to a comment <button class="btn ghost sm" disabled={posting || !!discard} onClick={() => { if (!postingComment.current && !currentDiscard.current) setReplyTo(null); }}>Cancel reply</button></p>}{!personal&&<label class="muted">Mention a teammate <select class="inp sm" aria-label="Mention teammate" value="" disabled={posting || !!discard} onChange={e => { const id = e.currentTarget.value; if (!postingComment.current && !currentDiscard.current && id) setText(`${commentDraft.current.text} @{${id}} `); }}><option value="">Choose a person…</option>{data.people.map(person=><option value={person.id}>{person.name}</option>)}</select></label>}</div>
+              </div>{replyTo && <p><span id="ts-reply-context" role="status">Replying to a comment{typeof parentAuthor === "string" && parentAuthor.trim() && parentExcerpt
+                ? ` by ${parentAuthor} · “${parentExcerpt}”` : ". Parent context isn’t confirmed."}</span>{" "}
+                <button class="btn ghost sm" disabled={posting || !!discard} onClick={() => { if (!postingComment.current && !currentDiscard.current) setReplyTo(null); }}>Cancel reply</button>
+              </p>}{!personal&&<label class="muted">Mention a teammate <select class="inp sm" aria-label="Mention teammate" value="" disabled={posting || !!discard} onChange={e => { const id = e.currentTarget.value; if (!postingComment.current && !currentDiscard.current && id) setText(`${commentDraft.current.text} @{${id}} `); }}><option value="">Choose a person…</option>{data.people.map(person=><option value={person.id}>{person.name}</option>)}</select></label>}</div>
             )}
           </div>
         </div>
