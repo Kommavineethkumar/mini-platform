@@ -1335,6 +1335,31 @@ describe("share a review to the selected project", () => {
     expect(request).not.toHaveBeenCalled();
   });
 
+  it.each([{}, {reviews:[{ id:"bad", title:"Unusable revision", latestRevision:"unknown" }]}])(
+    "does not offer PDF sharing from an unreadable review list: %j", async malformed => {
+      let checks = 0;
+      const request = vi.fn(async (_account:string, method:string, path:string) => {
+        if (method !== "GET") throw new Error("The review list retry must not save");
+        expect(path).toBe("/projects/alpha/document-reviews");
+        return ++checks === 1 ? malformed : {reviews:[]};
+      });
+      await mount(request as unknown as PortalApi["request"]);
+      const form = must(host.querySelector<HTMLFormElement>("form.share"));
+      const title = must(form.querySelector<HTMLInputElement>("#share-title"));
+      await type(title, "Title kept through retry");
+      await vi.waitFor(() => expect(host.textContent).toContain("Could not verify reviews in this project."));
+      expect(form.querySelector<HTMLButtonElement>('[type="submit"]')?.disabled).toBe(true);
+      expect(select("share-target").textContent).not.toContain("Unusable revision");
+      await submit(form);
+      expect(request.mock.calls.map(call => call[1])).toEqual(["GET"]);
+      const retry = must(control("Retry reviews"));
+      await act(() => { retry.click(); retry.click(); });
+      await vi.waitFor(() => expect(form.querySelector<HTMLButtonElement>('[type="submit"]')?.disabled).toBe(false));
+      expect(title.value).toBe("Title kept through retry");
+      expect(request.mock.calls.map(call => call[1])).toEqual(["GET","GET"]);
+    },
+  );
+
   it("retries the exact project after a failed review list before allowing publication", async () => {
     let checks = 0;
     const request = vi.fn(async (_account: string, method: string, path: string, _body?: unknown) => {

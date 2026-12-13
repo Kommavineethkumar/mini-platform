@@ -749,7 +749,13 @@ function Share(p: ReviewPanelProps & { local: NonNullable<ReviewPanelProps["loca
     if (!project) return;
     let current = true;
     void p.client.list(project).then(
-      ({ reviews }) => { if (current) setListing({ project, reviews }); },
+      result => {
+        if (!current) return;
+        const reviews = result?.reviews;
+        const usable = Array.isArray(reviews) && reviews.every(review => typeof review?.id === "string" && !!review.id
+          && typeof review.title === "string" && Number.isSafeInteger(review.latestRevision) && review.latestRevision > 0);
+        setListing({ project, reviews: usable ? reviews : null });
+      },
       () => { if (current) setListing({ project, reviews: null }); },
     );
     return () => { current = false; };
