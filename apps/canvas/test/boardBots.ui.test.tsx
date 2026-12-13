@@ -29,6 +29,7 @@ function fakeRoom(entries: { id: string; value: Note; seq: number }[]) {
   return {
     scope: { kind: "workspace", key: "ws", self: ME },
     status: "live", readOnly: false,
+    entries: () => [...entries],
     get: (id: string) => entries.find((e) => e.id === id),
     update: vi.fn(async () => ({ pending: false })),
     subscribe: () => () => {},
