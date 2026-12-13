@@ -96,6 +96,7 @@ function StepOutput({ store, outputRef, title, totalChars, onClose }: OutputView
   const [searchFailure, setSearchFailure] = useState<string | undefined>();
   const [active, setActive] = useState(0);
   const [focusLine, setFocusLine] = useState<number | undefined>();
+  const focusAfterJump = useRef<{ from: HTMLButtonElement; line: number; jump: number; revision: number }>();
   const alive = useRef(true);
   const gone = useRef(false);
   const loaded = useRef({ text: "", remaining: 0 });
@@ -186,12 +187,23 @@ function StepOutput({ store, outputRef, title, totalChars, onClose }: OutputView
   const currentFound = !currentSearchFailed && found?.query === currentQuery ? found : undefined;
 
   useLayoutEffect(() => {
-    body.current?.querySelector<HTMLElement>(currentFound ? '[aria-current="true"]' : ".out-focus")?.scrollIntoView?.({ block: "center" });
+    const target = body.current?.querySelector<HTMLElement>(currentFound ? '[aria-current="true"]' : ".out-focus");
+    target?.scrollIntoView?.({ block: "center" });
+    const handoff = focusAfterJump.current;
+    focusAfterJump.current = undefined;
+    if (!target || !handoff || currentFound || !alive.current || handoff.line !== focusLine ||
+      handoff.jump !== latestJump.current || handoff.revision !== queryRevision.current) return;
+    const { ownerDocument } = handoff.from;
+    // The result is removed when the search closes. Do not take focus back from another control.
+    if (ownerDocument.activeElement === handoff.from || (!handoff.from.isConnected && ownerDocument.activeElement === ownerDocument.body)) {
+      target.focus({ preventScroll: true });
+    }
   }, [active, focusLine, currentFound?.query]);
 
   /** Leave the search and show the output at one of its lines, reading further pages until that line is there. */
-  const jump = async (line: number, matchedQuery: string) => {
+  const jump = async (line: number, matchedQuery: string, button?: HTMLButtonElement) => {
     if (!alive.current || gone.current || composing.current || searchInput.current?.value.trim() !== matchedQuery) return;
+    const from = button?.ownerDocument.activeElement === button ? button : undefined;
     const revision = queryRevision.current;
     const jumpId = ++latestJump.current;
     const current = () => alive.current && !gone.current && latestJump.current === jumpId && queryRevision.current === revision;
@@ -206,6 +218,7 @@ function StepOutput({ store, outputRef, title, totalChars, onClose }: OutputView
       if (alive.current && latestJump.current === jumpId) setBusy(false);
     }
     if (!current()) return;
+    focusAfterJump.current = from && from.ownerDocument.activeElement === from ? { from, line, jump: jumpId, revision } : undefined;
     setQuery("");
     setFocusLine(line);
   };
@@ -262,7 +275,7 @@ function StepOutput({ store, outputRef, title, totalChars, onClose }: OutputView
           <div ref={body} class="out-matches" role="list" aria-label={`Lines matching ${currentFound.query}`}>
             {currentFound.total > currentFound.matches.length && currentFound.matches.length > 0 && <div class="muted" style={{ fontSize: "var(--fs-meta)", padding: "var(--sp-05) 0 var(--sp-15)" }}>Showing the first {currentFound.matches.length} of {num(currentFound.total)} matching lines.</div>}
             {currentFound.matches.map((m, i) => (
-              <button type="button" role="listitem" key={`${m.line}:${i}`} class="out-match" aria-current={i === active ? "true" : undefined} title={`Show line ${m.line} in the output`} onClick={() => void jump(m.line, currentFound.query)}>
+              <button type="button" role="listitem" key={`${m.line}:${i}`} class="out-match" aria-current={i === active ? "true" : undefined} title={`Show line ${m.line} in the output`} onClick={(e) => void jump(m.line, currentFound.query, e.currentTarget)}>
                 <span class="muted num n">{m.line}</span>
                 <span class="t">{highlight(m.text, currentFound.query)}</span>
               </button>
@@ -270,7 +283,7 @@ function StepOutput({ store, outputRef, title, totalChars, onClose }: OutputView
           </div>
         ) : (
           <div ref={body} class="out-body">
-            <pre class="out-text">{hit < 0 ? text : <>{lines.slice(0, hit).join("\n")}{hit > 0 ? "\n" : ""}<mark class="out-focus">{lines[hit]}</mark>{hit < lines.length - 1 ? "\n" : ""}{lines.slice(hit + 1).join("\n")}</>}</pre>
+            <pre class="out-text">{hit < 0 ? text : <>{lines.slice(0, hit).join("\n")}{hit > 0 ? "\n" : ""}<mark class="out-focus" tabIndex={-1}>{lines[hit]}</mark>{hit < lines.length - 1 ? "\n" : ""}{lines.slice(hit + 1).join("\n")}</>}</pre>
             {page && !pageReadFailed && page.remaining > 0 && (
               <AutoChunkSentinel enabled={!busy} root={body.current} rootMargin="360px 0px" onReach={loadMore} />
             )}
