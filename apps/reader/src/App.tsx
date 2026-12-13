@@ -129,7 +129,7 @@ export function App() {
   const [, refreshReviewContext] = useState(0);
   const pendingReview = useRef<symbol | null>(null);
   /** The last text the person selected in the document (typing a comment moves focus and drops the live selection). */
-  const [picked, setPicked] = useState("");
+  const [picked, setPicked] = useState<{ generation: number; page: number; text: string } | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLElement | null>(null);
   /** The page view's scroller, while it is mounted. */
@@ -507,7 +507,7 @@ export function App() {
     try {
       const [rev, view] = await Promise.all([fetchRevision(client, ref), client.view(ref.reviewId)]);
       if (!current()) return;
-      setPicked("");
+      setPicked(null);
       const opening = session.openBytes(rev.bytes, rev.meta.fileName, ref.page);
       generation = session.state.generation; // openBytes starts a new document synchronously.
       await opening;
@@ -533,7 +533,11 @@ export function App() {
         const sel = window.getSelection?.();
         const stage = scroller.current;
         if (!sel || !stage || !sel.anchorNode || !stage.contains(sel.anchorNode)) return; // focus moved elsewhere: keep the last pick
-        setPicked(String(sel).trim());
+        const owningPage = (node: Node | null) => (node instanceof Element ? node : node?.parentElement)?.closest<HTMLElement>(".page[data-page], .rpage[data-page]");
+        const anchor = owningPage(sel.anchorNode);
+        const page = Number(anchor?.dataset.page);
+        const text = String(sel).trim();
+        setPicked(text && page > 0 && anchor === owningPage(sel.focusNode) ? { generation: session.state.generation, page, text } : null);
       }, 120);
     };
     document.addEventListener("selectionchange", onSel);
@@ -957,7 +961,7 @@ export function App() {
           draftKv={mini.kv} draftWorkspace={mini.context?.workspace ?? undefined}
           isDraftScopeCurrent={(account, workspace) => mini.context?.account === account && mini.context?.workspace === workspace}
           local={ready && !activeReview ? { name: s.name, bytes: session.wholeBytes(), texts: pageTexts(model, s.pages), title: s.title, textReady } : null}
-          projects={projectChoices} selection={() => picked} onOpen={(r) => void openReview(r)} onGoto={gotoNote}
+          projects={projectChoices} selection={() => picked?.generation === s.generation && picked.page === s.page ? picked.text : ""} onOpen={(r) => void openReview(r)} onGoto={gotoNote}
           onChanged={(v) => (activeReview ? reviewChanged(v) : sharedNow(v))} onClose={() => { reviewVisit.current += 1; setReviewOpen(false); }} />
       )}
       {propertiesOpen && (

@@ -63,7 +63,9 @@ vi.mock("../src/session", async (load) => {
   }
   return { ...actual, ReaderSession: HeldReaderSession };
 });
-vi.mock("../src/view/PageScroller", () => ({ PageScroller: () => <div class="pages" /> }));
+vi.mock("../src/view/PageScroller", () => ({
+  PageScroller: () => <div class="pages"><p class="page" data-page="1">Confirm the date.</p></div>,
+}));
 vi.mock("../src/pdf", async (load) => {
   const actual = await load<typeof import("../src/pdf")>();
   const [{ pathToFileURL }, { resolve }, vendor] = await Promise.all([import("node:url"), import("node:path"), import("../vendor/pdfjs/pdf.min.mjs")]);
@@ -153,6 +155,38 @@ it("lands on a new workspace PDF's requested page when already in reading view",
     await vi.waitFor(() => expect(shared.scrollTop).toBe(1300 - READING_LINE), { timeout: 1500 });
   } finally { rect.mockRestore(); }
 }, 25_000);
+
+it("does not quote the previous page's selection in a new review comment", async () => {
+  const words = "Confirm the date.";
+  const bytes = synthPdf([{ lines: [words] }, { lines: [words] }]);
+  const revision: RevisionPages = {
+    ...second,
+    revision: { ...second.revision, bytes: bytes.byteLength, pages: 2, textPages: 2, sha256: createHash("sha256").update(bytes).digest("hex") },
+    pages: [1, 2].map(page => ({ page, text: words, hasText: true })),
+    pdf: Buffer.from(bytes).toString("base64"),
+  };
+  fx.request.mockImplementation(async (_account: string, method: string, path: string) => {
+    if (method !== "GET") throw new Error("Fixture only supports reads");
+    if (path === "/document-reviews/review") return { ...view, revisions: [first.revision, revision.revision] };
+    if (path.endsWith("/revisions/2?pdf=1")) return revision;
+    throw new Error(`Unexpected route ${path}`);
+  });
+  await act(async () => { render(<App />, host); });
+  await open(2);
+  await vi.waitFor(() => expect(host.querySelector(".note-form label")?.textContent).toBe("Comment on page 1"), { timeout: 8000 });
+  const text = host.querySelector(".pages .page")?.firstChild;
+  if (!text) throw new Error("Missing page 1 fixture text");
+  const selection = vi.spyOn(window, "getSelection").mockReturnValue({
+    anchorNode: text, focusNode: text, toString: () => words,
+  } as unknown as Selection);
+  try {
+    await act(() => { document.dispatchEvent(new Event("selectionchange")); });
+    await vi.waitFor(() => expect(host.querySelector(".note-form label")?.textContent).toBe("Comment on the selected passage"));
+    await act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "n", bubbles: true, cancelable: true })); });
+    expect(host.querySelector(".note-form label")?.textContent).toBe("Comment on page 2");
+    expect(host.querySelector(".note-form .note-quote")).toBeNull();
+  } finally { selection.mockRestore(); }
+});
 
 it("keeps the last requested revision open when the first download arrives late", async () => {
   const held = await mountWithSlowFirst();
