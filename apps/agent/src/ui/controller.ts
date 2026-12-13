@@ -95,6 +95,7 @@ import { botOwned, settledToast } from "./attention";
 import { sendReviewToEditor, toastOpenRun } from "./common";
 import { LIVE_POLL_MS, WAKE_DEBOUNCE_MS, needsLivePoll, nextPollDelay, viewVisible, type LiveInputs } from "./livesync";
 import { rewindTo } from "./rewind";
+import type { ChangeSet } from "../core/change-set";
 import type { ChangeSetActionResult, ChangeSetDeps } from "./changeSetActions";
 import type { Address, GitDiff, GitMerged, GitStatus } from "@mini/types";
 import { reviewRequest } from "./askBridge";
@@ -2167,7 +2168,11 @@ export class Controller {
   /** Take an item out of the reviewed run, or put it back. */
   toggleReviewItem(id: string, expected?: UiState["contextReview"]): Promise<void> { return this.reviewStep(undefined, (m, h) => m.toggleItem(h, id, expected)); }
   /** Review again against what a run would read now. */
-  refreshReview(expected?: UiState["contextReview"]): Promise<void> { return this.reviewStep(undefined, (m, h) => m.refreshReview(h, expected)); }
+  refreshReview(expected?: UiState["contextReview"]): Promise<void> {
+    const nav = this.navSeq, scope = this.goalWorkspaceScope();
+    const live = () => !this.disposed && nav === this.navSeq && scope === this.goalWorkspaceScope();
+    return this.reviewStep(undefined, (m, h) => m.refreshReview(h, expected, live));
+  }
   /** Launch the reviewed message; `omit` leaves out (and records) reviewed items that changed instead of blocking. */
   launchReview(onProblem?: ContextReview["onProblem"], expected?: UiState["contextReview"]): Promise<boolean> { return this.reviewStep(false, (m, h) => m.launchReview(h, onProblem, expected)); }
   /** Close the review and forget its saved draft. */
@@ -6163,9 +6168,9 @@ export class Controller {
     return this.changeSetAction((a, d) => a.proposeRunChangeSet(d, runId));
   }
 
-  /** Approve (write each file in turn; not atomic) or reject (write nothing) the run's change set. */
-  decideRunChangeSet(runId: string, decision: "approved" | "rejected") {
-    return this.changeSetAction((a, d) => a.decideRunChangeSet(d, runId, decision));
+  /** Approve or reject only the change set the person saw. Applying still writes one file at a time. */
+  decideRunChangeSet(runId: string, decision: "approved" | "rejected", reviewed: ChangeSet | undefined) {
+    return this.changeSetAction((a, d) => a.decideRunChangeSet(d, runId, decision, reviewed));
   }
 
   /** Put back what the run's change set wrote, unless any of those files changed since. */

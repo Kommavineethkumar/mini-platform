@@ -369,7 +369,17 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
   const pages = useMemo(() => (view === "all" ? gatheredPages(store, q) : []), [view, store, q]);
   const total = useMemo(() => Object.values(store).reduce((n, p) => n + p.items.length, 0), [store]);
   const elsewhere = Object.keys(store).some((k) => k !== here);
-  const copy = async (text: string, what: string) => { quietToast((await copyText(text)) ? `${what} copied` : "Couldn't copy. Select the text and copy it instead."); };
+  const copyScope = useMemo(() => Symbol(), [page.url, page.private, tab?.id, workspace]);
+  const activeCopyScope = useRef<symbol>();
+  useLayoutEffect(() => {
+    activeCopyScope.current = copyScope;
+    return () => { activeCopyScope.current = undefined; };
+  }, [copyScope]);
+  const copy = async (text: string, what: string) => {
+    const current = () => activeCopyScope.current === copyScope && workspace === mini.context?.workspace;
+    const ok = await copyText(text, current);
+    if (current()) quietToast(ok ? `${what} copied` : "Couldn't copy. Select the text and copy it instead.");
+  };
   const share = (text: string) => send("share.text", { title: page.title, text, url: page.url, sourceTitle: page.title, app: "Browser" });
   const visible = useRef(true);
   useLayoutEffect(() => () => { visible.current = false; }, []);

@@ -309,7 +309,7 @@ describe("playbook and change set actions load on first use", () => {
 
   it("writes nothing for a change set action asked of a view that closed while it loaded", async () => {
     const m = await make();
-    const pending = m.c.decideRunChangeSet("run_missing", "approved");
+    const pending = m.c.decideRunChangeSet("run_missing", "approved", undefined);
     const closed = m.c.dispose();
     await closed;
     expect(await pending).toEqual({ ok: false, error: "This Agent view has closed." });

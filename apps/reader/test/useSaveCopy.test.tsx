@@ -110,6 +110,19 @@ describe("useSaveCopy", () => {
     expect(save).toHaveBeenCalledExactlyOnceWith(BYTES, "replacement.pdf");
   });
 
+  it("does not cancel a new copy of the same PDF with an old Cancel control", async () => {
+    await run(() => out.start());
+    const cancelFirst = out.cancel;
+    await run(() => cancelFirst());
+    expect(calls[0].opts.signal?.aborted).toBe(true);
+    await run(() => out.start());
+    await run(cancelFirst);
+    expect(calls[1].opts.signal?.aborted).toBe(false);
+    expect(out.preparing).toBe(0);
+    await run(() => calls[1].resolve(BYTES));
+    expect(save).toHaveBeenCalledExactlyOnceWith(BYTES, "report.pdf");
+  });
+
   it("a failed read: the strip goes and the failure is reported, nothing is saved", async () => {
     await run(() => out.start());
     await run(() => calls[0].reject(new Error("host.fs read failed")));

@@ -1019,6 +1019,8 @@ To include real host storage in the opt-in test, provide a provider-disabled fix
 
 **Joined reader rollout acceptance (pending):** The existing boundary rehearsal rolls back a separate test profile without Portal credentials; the invited reader proves packet access but keeps the original Browser bytes. Use the same disposable invited reader for both checks: open an exact saved packet revision from Portal Shared, record its hash and the installed Browser and Host fingerprints, install one exact test-signed Browser offer, and reopen that same revision from Shared. Roll back explicitly and recheck both the original installed Browser checksum and the packet hash. Verify the reader stays in the same account and workspace without signing in again, the Host build stays unchanged, no packet is republished, and a newer unsigned Portal mirror still cannot replace Browser. This is an acceptance gap, not a passed rehearsal or a native test.
 
+**Required midpoint evidence:** Record three separate observations from the same reader: before update, while the candidate Browser digest is active, and after explicit rollback. At the middle point verify the currently installed digest before opening the original exact snapshot/revision and comparing its content hash; a post-rollback receipt containing the candidate digest is not sufficient. Use a similarly titled different revision as a negative control and verify no publication. Record the Host executable fingerprint independently from whether the serving process restarted. If the fixture only exposes private test-signed activation or an API read, report those honestly; they are not an ordinary product offer, rendered Shared workflow, or uninterrupted Host proof.
+
 ## Prompt 102: Recover an unconfirmed Agent playbook publication
 
 **Why now:** A finished Agent run is saved locally before its reviewed method is shared with Portal (Prompt 83). When Portal stores the exact revision but its reply is lost, the author used to see the Share action again. Closing the capture view also loses that context; opening Playbooks lists the local method but only offers to use it. Prompt 91 has retirement recovery, not publication recovery.
@@ -18662,3 +18664,193 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Show a scoped Retry after a failed device read of kept drafts. Keep the shared brief visible, coalesce retry clicks, and restore the exact draft privately without posting or reopening.
 
 **Verification:** 44 rendered Notes tests and strict TypeScript passed; four opt-ins skipped. Two synthetic teammates verified the private text stayed visible only to its author, with no shared operation.
+
+## Prompt 2184: Keep a teammate’s newer task update in Schedule
+
+**Status:** Verified on main (990a35e66). Not deployed.
+
+**Prompt:** Share request freshness across periodic overlay and chip refreshes so an older Team Board response cannot roll back task wording in Week or River. Continue applying independent Focus results and leave shared records alone.
+
+**Verification:** 88 scoped Schedule tests and full TypeScript passed. Three rendered races failed before the fix and pass now; zero shared writes. This is not the separate #2145 linked-review event.
+
+## Prompt 2185: Keep Team Board Inbox history usable after an earlier page fails
+
+**Status:** Verified on main (73d4db4d2). Not deployed.
+
+**Prompt:** Retain loaded messages, pause automatic paging after the failed read, and offer an explicit retry for the same page. Resume automatic paging only after a successful read.
+
+**Verification:** 25 offline Inbox tests and Team Board TypeScript passed. The rendered regression shows the inline failure, retries the same page, and preserves already visible history.
+
+## Prompt 2186: Restore keyboard focus after recovering a Browser packet check
+
+**Status:** Verified on main (cee2342e3). Not deployed.
+
+**Prompt:** If keyboard focus was on Retry before the saved check reloads, hand focus to the recovered action when the page would otherwise lose focus. Preserve focus the user moved elsewhere and don’t run the receipt check automatically.
+
+**Verification:** 61 offline Browser tests and full Browser TypeScript passed on the refreshed baseline. Focused red fell to body; no automatic check/send in either case. Native Browser address-bar focus is separate.
+
+## Prompt 2187: Retry Agent’s detailed checkpoint file review without closing it
+
+**Status:** Verified on main (1d1df7466). Not deployed.
+
+**Prompt:** Expose a read-only Retry for an incomplete file check. Retire the old restore plan and overwrite choice the moment a retry starts; writes still require a separate confirmation on the refreshed exact files.
+
+**Verification:** 75 offline Agent tests and scoped TypeScript passed. Rendered proof made no writes from stale Restore during retry; the fresh deliberate action restored only its two fixture files.
+
+## Prompt 2188: Compare the disk copy before recovering a full-disk save
+
+**Status:** Verified on main (bba54c769). Not deployed.
+
+**Prompt:** In the Files save recovery Lab, offer a read-only disk comparison after a full-disk error rather than inviting a retry with the old revision. Keep the draft open; only claim a checkpoint when it was found.
+
+**Verification:** 32 offline Files tests and strict TypeScript passed. Simulated partial-write fixture showed disk bytes versus intact draft with one read and no retry write. Lab off unchanged.
+
+## Prompt 2189: Show newly granted Portal workspace access after an unconfirmed request
+
+**Status:** Verified on main (23d796a9e). Not deployed.
+
+**Prompt:** If an explicit request status check no longer finds the exact offer, refresh current workspace membership. Show Open only for a role-bearing row; do not infer approval of a specific request or post another.
+
+**Verification:** Two rendered onboarding cases and Portal TypeScript passed. The new case checks exact workspace despite a same-name row, one original POST and one read each on repeated Check clicks.
+
+## Prompt 2190: Recover the author’s private Canvas reply from a now read-only thread
+
+**Status:** Verified on main (0da5d8c20). Not deployed.
+
+**Prompt:** When reopened as a viewer or after a teammate resolves the thread, make an explicit copy-only check available for that exact local reply. Do not enumerate other drafts or activate Send; hide the reply on loss of board access.
+
+**Verification:** 52 scoped Canvas tests and full TypeScript passed. Two synthetic teammate regressions prove exactly one local key read and no shared write; a stale control is retired after access removal.
+
+## Prompt 2191: Wait for the committed title before starting a Browser walkthrough
+
+**Status:** Verified on main (82586a675). Not deployed.
+
+**Prompt:** Prevent a Start click or Enter during unfinished text composition. Capture the exact committed title before creating the room, even before repaint; rapid deliberate clicks still open one room.
+
+**Verification:** 73 offline Browser tests and full TypeScript passed, two opt-ins skipped. Rendered Japanese composition fixture verified exact title and one room open, not native IME or real Portal.
+
+## Prompt 2192: Keep unsent Team Board Inbox drafts when switching conversations
+
+**Status:** Verified on remote main in signed commit `452c38ba4`. Not deployed.
+
+**Prompt:** Implement in-memory draft recovery for existing Inbox conversations. Key each draft by the active account, workspace and exact conversation, and retain body, optional mail subject and explicit mentions. Keep drafts off Portal, discard them at the scope boundary, and never let a late send acknowledgement clear a newer edit or another conversation’s draft. Do not broaden to new-conversation drafts or promise persistence across restart.
+
+**Acceptance:** In a rendered fixture, switch A → B → A and recover A’s exact unsent text/mentions while B stays independent. Verify a late A send cannot clear a newer A draft or B, switching accounts reveals neither, and deliberate send still uses the current conversation exactly once.
+
+**Verification:** Original source reproduced five rendered failures. All 31 Inbox tests and scoped TypeScript passed after the fix, including optional mail subject, addressed mentions, late success and refusal, and a different account reusing the same conversation ID. Drafts are private to the currently open Inbox session; no disk persistence, live messages, or automatic resend.
+
+## Prompt 2193: Recover a saved Agent context check before launching
+
+**Status:** Verified on main (b044120b4). Not deployed.
+
+**Prompt:** When an existing private review’s context cannot be verified, hide unchecked items and keep Launch disabled. Allow a read-only Retry of the original saved review, retaining exclusions; any changed source still requires a separate Review again.
+
+**Verification:** 64 offline Agent tests and scoped TypeScript passed. Two rendered scenarios prove one recheck on double click, no draft writes or launch, and a continued block after source changes.
+
+## Prompt 2194: Cancel only the Reader copy attempt shown on screen
+
+**Status:** Verified on main (6785cb09e). Not deployed.
+
+**Prompt:** Bind Cancel to the current download attempt, not just the PDF identity. An old Cancel control must not stop a newer copy of the same document.
+
+**Verification:** 34 offline Reader tests and strict TypeScript passed. The original Cancel stopped only its attempt, and the second mock copy saved exact bytes once despite a stale click.
+
+## Prompt 2195: Clear Browser Look Again marks and close Changes on separate Escape presses
+
+**Status:** Verified on main (021ae47f3). Not deployed.
+
+**Prompt:** Keep one layer per deliberate Escape. Do not clear marks while an input method is handling Escape, and consume key repeats without closing the panel after the marks vanish.
+
+**Verification:** 44 offline Browser tests and full TypeScript passed. Rendered tests proved held-key and composing Escape fail on the old baseline and behave separately now. No native keyboard exercise.
+
+## Prompt 2196: Retire the previous Portal member’s workspace request dialog
+
+**Status:** Verified on main (57fe10bf3). Not deployed.
+
+**Prompt:** Bind the member’s workspace view to its signed-in member ID and role as well as account and organization. On a member transition, dismiss the old confirmation and ignore obsolete clicks, without changing normal withdrawal.
+
+**Verification:** Two offline Portal workspace tests and full TypeScript passed. Same-connection member swap left no previous confirmation and stale click sent zero withdrawal requests.
+
+## Prompt 2197: Retire old Schedule task overlays when the project changes
+
+**Status:** Verified on main (2ea82a221). Not deployed.
+
+**Prompt:** Bind overlays and their links to the current account, organization, workspace, project, and room. Clear old rows on transition, reject late reads, and prevent an old link from opening a task under the new context.
+
+**Verification:** 102 offline Schedule tests and full TypeScript passed. Four rendered scope races failing before now pass; zero shared or private Schedule event writes. Not the separate #2145 event-link feature.
+
+## Prompt 2198: Stop following a Team Board teammate immediately
+
+**Status:** Verified on main (f8c0492d3). Not deployed.
+
+**Prompt:** Update the selected teammate synchronously so an already-queued presence event cannot take over the task after Stop following. An explicit refollow still opens their latest task.
+
+**Verification:** 41 offline collaboration tests and Team Board TypeScript passed, two opt-ins skipped. Rendered test reproduced an unexpected task switch and confirms no navigation after Stop.
+
+## Prompt 2199: Draft an assigned-task plan from the finished instruction and selected model
+
+**Status:** Verified on main (e5e94ea02). Not deployed.
+
+**Prompt:** Do not start admission while an input method is composing. On explicit Draft, bind the current completed instruction and current selected model/provider to the reviewed card before any asynchronous check.
+
+**Verification:** 41 offline Agent tests and scoped TypeScript passed. Two rendered regressions prove no early admission and the exact model with one synthetic text-only call, no tools, and no team send.
+
+## Prompt 2200: Show which required mini-app is blocking team onboarding
+
+**Status:** Read-only local Shell slice is on remote main in signed commit `b4af4f309`. Not deployed.
+
+**Prompt:** Add a read-only readiness check for all effective required apps in the explicitly opened team workspace. Compare each requirement with the installed app Mini would actually open; label matched, missing, disabled, version mismatched, and unverified separately. A failed or malformed template read must not look like zero requirements. Show relevant existing Library or settings actions without installing, enabling, changing grants, or trusting a Portal mirror as a first-party release. This complements #2083’s single-app launch receipt; it is not another launch or automatic repair.
+
+**Acceptance:** Source gap: onboarding currently lists only installed required flags. Verify a healthy app plus a second missing, disabled, or wrong-version app; only the exact target workspace may paint a held result after switching to a same-name workspace. Verify malformed/unreadable template vs genuine empty set, and that readiness makes zero Portal or install writes.
+
+**Verified slice:** Mocked HTTP and rendered onboarding distinguish missing from installed matches and unavailable data from true empty. Same-workspace member replacement and A-to-B-to-A workspace switches ignore old responses; Retry uses the exact two scoped reads and emits no Portal or install write. Scoped TypeScript passed; the broader candidate suite had 38 passing and one failure also reproduced on pristine, so it is not green. Library/settings repair links, remote readiness, and a live authenticated onboarding rehearsal remain open.
+
+**Repair-link boundary (pending):** The existing Library app settings route selects a bare app ID and falls back to an install outside the current workspace. Do not link a readiness result to that route. Add a read-only, exact account/organisation/workspace and package detail view that returns unavailable instead of falling back. For a missing app, navigate only to a uniquely identified catalog entry with source, version and digest where known; do not launch the installer. Verify a same-ID app in another workspace never appears as the repair target and no inspect action changes an install or grant.
+
+## Prompt 2201: Retire a canceled Browser walkthrough End immediately
+
+**Status:** Verified on main (d3c265f72). Not deployed.
+
+**Prompt:** When the presenter chooses Keep presentation active, invalidate that exact confirmation before repaint. Ignore an obsolete Confirm click but preserve a fresh, deliberate End for the original room.
+
+**Verification:** 74 offline Walkthrough tests and Browser TypeScript passed; two opt-ins skipped. The rendered race went from an unwanted fake End request to zero requests; fresh review ended once.
+
+## Prompt 2202: Add a Portal team bot to Agent only once per deliberate action
+
+**Status:** Verified on main (87367c41e). Not deployed.
+
+**Prompt:** Claim the Add action before paint, ignore competing clicks while it runs, and release the action on success or failure so a deliberate retry remains available.
+
+**Verification:** Nine offline Team Bots tests and full Portal TypeScript passed. Two immediate fixture clicks produced one request; after failure a deliberate click performed one new request. No real Agent/model run.
+
+## Prompt 2203: Apply an Agent file decision only to the proposal shown
+
+**Status:** Verified on main (00967866e). Not deployed.
+
+**Prompt:** Bind Approve and Don’t allow to the full displayed change set before any action. If another Agent pane rebuilt the proposal, even under the same run ID and timestamp, require a fresh review and leave the replacement untouched.
+
+**Verification:** 18 selected offline UI and Controller tests and scoped TypeScript passed. Two rendered regressions show stale decisions do not write or record a replacement action; fresh approval changes one mock file. Existing disk/Git fixture typechecked but not run.
+
+## Prompt 2204: Keep deferred Browser highlight copy in its original rail
+
+**Status:** Verified on main (3cf21e415). Not deployed.
+
+**Prompt:** If the first clipboard call refuses after closure or article change, do not perform a fallback write or show a late toast. Preserve copy in the current rail and do not claim to cancel a platform write already accepted.
+
+**Verification:** 76 offline Browser tests and full TypeScript passed, one opt-in skipped. Two stale rail red cases now have zero fallback calls; valid fixture copy still works. No actual clipboard or native app.
+
+## Prompt 2205: Refresh Portal Projects when one project replaces another
+
+**Status:** Verified on main (c3d79b949). Not deployed.
+
+**Prompt:** Track exact workspace and project IDs, not project counts, when reloading details and summaries. Fetch current rows when the roster changes so a newly listed card has its own description and progress.
+
+**Verification:** Three offline Portal project deep-link tests and TypeScript passed. Rendered replacement with unchanged count removed the former card and loaded the exact new description. No live Portal writes.
+
+## Prompt 2206: Keep Schedule from following an obsolete external meeting link
+
+**Status:** Verified on main (e39421d37). Not deployed.
+
+**Prompt:** Check the confirmed room entry, exact occurrence and link before opening from Up next or Agenda. Ignore stale clicks and middle-clicks after a teammate changes a link, skips an occurrence or the workspace changes. Fresh links keep ordinary browser behavior.
+
+**Verification:** 80 offline Schedule tests and TypeScript passed, including three rendered stale cases. No real navigation or room writes; native context-menu behavior not tested.

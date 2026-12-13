@@ -345,8 +345,14 @@ async function draftPlan(mini: AssignedPlanMini, request: ReturnType<typeof plan
 /** No Controller, tools, chat history or automatic task writes. Sharing needs a separate confirmation. */
 export function AssignedTaskPlan({ mini, params }: { mini: AssignedPlanMini; params: unknown }) {
   const [state, setState] = useState<{ card?: ReviewedCard; models?: TextModel[]; modelsState?: "loading" | "failed" | "ready"; error?: string }>({});
-  const [instruction, setInstruction] = useState("Draft a short plan for this task and how I can verify it.");
-  const [choice, setChoice] = useState("");
+  const [instruction, paintInstruction] = useState("Draft a short plan for this task and how I can verify it.");
+  const [choice, paintChoice] = useState("");
+  const input = useRef({ instruction, choice });
+  const setInstruction = (value: string) => { input.current.instruction = value; paintInstruction(value); };
+  const setChoice = (value: string) => { input.current.choice = value; paintChoice(value); };
+  const composing = useRef(false);
+  const [isComposing, paintComposing] = useState(false);
+  const setComposing = (value: boolean) => { composing.current = value; paintComposing(value); };
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState("");
   const [needsAssignmentCheck, setNeedsAssignmentCheck] = useState(false);
@@ -372,11 +378,11 @@ export function AssignedTaskPlan({ mini, params }: { mini: AssignedPlanMini; par
     const current = () => active && key(mini) === initialKey;
     valid.current = current;
     const hide = () => {
-      active = false; setInstruction(""); setResult(""); setNeedsAssignmentCheck(false); setHold(""); setChoice(""); setBusy(false); setState({ error: reopen }); setPending(undefined); setAdmittedId(undefined); setSavedPlan(undefined); setPreview(undefined); setSent(false); setSentRevision(undefined); setFeedback(undefined);
+      active = false; setComposing(false); setInstruction(""); setResult(""); setNeedsAssignmentCheck(false); setHold(""); setChoice(""); setBusy(false); setState({ error: reopen }); setPending(undefined); setAdmittedId(undefined); setSavedPlan(undefined); setPreview(undefined); setSent(false); setSentRevision(undefined); setFeedback(undefined);
     };
     const offContext = mini.on("context", () => { if (active && !current()) hide(); });
     const offParams = mini.onViewParams((_next, handoff) => { if (active && !handoff.initial) hide(); });
-    setState({}); setResult(""); setNeedsAssignmentCheck(false); setHold(""); setChoice(""); setPending(undefined); setAdmittedId(undefined); setSavedPlan(undefined); setPreview(undefined); setSent(false); setSentRevision(undefined); setFeedback(undefined);
+    setState({}); setComposing(false); setResult(""); setNeedsAssignmentCheck(false); setHold(""); setChoice(""); setPending(undefined); setAdmittedId(undefined); setSavedPlan(undefined); setPreview(undefined); setSent(false); setSentRevision(undefined); setFeedback(undefined);
     void (async () => {
       try {
         const ref = assignedRef(mini, params);
@@ -422,13 +428,15 @@ export function AssignedTaskPlan({ mini, params }: { mini: AssignedPlanMini; par
     return () => { active = false; offContext(); offParams(); };
   }, [mini, params]);
   async function start() {
-    const current = valid.current, card = state.card, model = choice === "" ? undefined : state.models?.[Number(choice)];
-    if (!current() || running.current || !model || !card || !instruction.trim() || instruction.trim().length > 4000
+    const current = valid.current, card = state.card;
+    const instructionText = input.current.instruction.trim(), selected = input.current.choice;
+    const model = selected === "" ? undefined : state.models?.[Number(selected)];
+    if (!current() || running.current || composing.current || !model || !card || !instructionText || instructionText.length > 4000
       || hold || result || pending) return;
     running.current = true; setBusy(true);
     try {
       const ref = assignedRef(mini, params);
-      const request = planRequest(card, instruction.trim(), model);
+      const request = planRequest(card, instructionText, model);
       const operationId = crypto.randomUUID();
       const record: PendingAdmission = { v: 1, operationId, intentDigest: await digest([operationId, request]) };
       await verify(mini, ref);
@@ -680,7 +688,12 @@ export function AssignedTaskPlan({ mini, params }: { mini: AssignedPlanMini; par
       <h2>{state.card.title}</h2>
       {state.card.notes && <p style={{ whiteSpace: "pre-wrap" }}>{state.card.notes}</p>}
       <p>Draft a plan with Agent. This does not use tools, update the card or send a result to teammates.</p>
-      <TextArea label="Your planning instructions" rows={4} value={instruction} onInput={setInstruction} disabled={busy || !!result} />
+      <div onCompositionStart={() => setComposing(true)} onCompositionEnd={e => {
+        if (e.target instanceof HTMLTextAreaElement) setInstruction(e.target.value);
+        setComposing(false);
+      }}>
+        <TextArea label="Your planning instructions" rows={4} value={instruction} onInput={setInstruction} disabled={busy || !!result} />
+      </div>
       {state.models?.length ? <Select label="Text model" value={choice} disabled={busy || !!result}
         options={[{ value: "", label: "Choose a model" }, ...state.models.map((m, i) => ({ value: String(i), label: `${m.name ?? m.id} (${m.provider})` }))]}
         onChange={setChoice} /> : state.modelsState === "loading" ? <p role="status">Loading text models…</p>
@@ -688,7 +701,7 @@ export function AssignedTaskPlan({ mini, params }: { mini: AssignedPlanMini; par
           <p role="alert">Mini could not load text models. Your assignment and instructions are still here.</p>
           <Button onClick={() => retryModels.current()}>Retry models</Button>
         </> : state.modelsState === "ready" ? <p role="status">No supported text model is available here.</p> : null}
-      <Button kind="primary" disabled={!choice || !instruction.trim() || instruction.trim().length > 4000 || busy || !!result || !!hold || !!pending} onClick={() => void start()}>Draft plan</Button>
+      <Button kind="primary" disabled={isComposing || !choice || !instruction.trim() || instruction.trim().length > 4000 || busy || !!result || !!hold || !!pending} onClick={() => void start()}>Draft plan</Button>
       {busy && <p role="status">Working on the current request…</p>}
       {hold && <p role="alert">{hold}</p>}
       {pending && !result && !pending.planSave && <Button disabled={busy} onClick={() => void checkStart()}>Check saved start</Button>}

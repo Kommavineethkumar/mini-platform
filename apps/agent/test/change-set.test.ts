@@ -9,7 +9,7 @@ import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { CLAIM_TIMEOUT_MS, decideChangeSet, proposeChangeSet, revertChangeSet, writesFromRun, type ChangeSetRecord } from "../src/core/change-set";
 import { AgentStore } from "../src/core/store";
-import { HELD_ELSEWHERE, decideRunChangeSet, interruptedChangeSet, proposeRunChangeSet, revertRunChangeSet, type ChangeSetDeps } from "../src/ui/changeSetActions";
+import { HELD_ELSEWHERE, decideRunChangeSet as decideReviewedChangeSet, interruptedChangeSet, proposeRunChangeSet, revertRunChangeSet, type ChangeSetDeps } from "../src/ui/changeSetActions";
 import { runTurn } from "../src/core/loop";
 import { sendChangeSetToEditor } from "../src/ui/common";
 import { FakePlatform, action, done, opts, text, tool } from "./fake";
@@ -230,6 +230,12 @@ describe("Agent change set on a disposable repo", () => {
 describe("Agent change set kept on the run record", () => {
   /** A window over the platform's store; a second call is a reopened window (new store object, nothing in memory). */
   const window = (h: ReturnType<typeof host>, owner = "w1", now = () => 7): ChangeSetDeps => ({ mini: (h.ctl as { mini: ChangeSetDeps["mini"] }).mini, store: new AgentStore(h.p.store), platform: h.p, busy: new Set(), owner, now });
+
+  // These tests model the current run record already rendered in each window.
+  async function decideRunChangeSet(d: ChangeSetDeps, runId: string, decision: "approved" | "rejected") {
+    const shown = (await d.store.getRun(runId))?.changeSet?.proposal;
+    return decideReviewedChangeSet(d, runId, decision, shown);
+  }
 
   async function dryRun(h: ReturnType<typeof host>) {
     h.p.script = [

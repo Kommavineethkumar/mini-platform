@@ -137,8 +137,8 @@ export function filesSaveFailureCard({ name, error, checkpoint }: FilesSaveFailu
       return card(`${name} is no longer a regular file, so Files cannot write to it.`,
         "Copy your edits, then paste them into a new file.", "copyText");
     case "full":
-      return card(`This computer's disk is full, so Mini stopped writing ${name} part way. The file on disk may now be incomplete.`,
-        "Free some space on this disk, then press Try again.", "retry");
+      return card(`The disk is full. Files could not finish saving ${name}, and the file on disk may now be incomplete.`,
+        "Compare with disk before deciding how to recover. Your draft stays open.", "compare");
     case "readonly":
       return card(`The operating system did not let Mini write to ${name}. The file or its folder may be read-only.`,
         "Save a copy under another name, or make the file writable and save again.", "copy");

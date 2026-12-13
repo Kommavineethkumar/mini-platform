@@ -28,7 +28,7 @@ function merge(b: unknown, m: unknown, t: unknown): unknown | null {
 /** One portal for every team room: numbers ops with its ifSeq and merge rules, and passes ops and presence on. */
 type Stored = { value?: unknown; seq: number; by: string; tomb?: true };
 /** Another room in the same workspace (the canvas's comments): its own entries, log and seq. */
-export interface OtherRoom { log: WireOp[]; entries: Map<string, Stored>; driver: (ctx: CollabDriverContext) => CollabDriver; pause(): void; resume(): void; refuseAfter(n: number): void; hold(user: string): void; release(user: string): void; status(status: "live" | "offline"): void; readonly waiting: number }
+export interface OtherRoom { log: WireOp[]; entries: Map<string, Stored>; driver: (ctx: CollabDriverContext) => CollabDriver; pause(): void; resume(): void; refuseAfter(n: number): void; hold(user: string): void; release(user: string): void; status(status: "live" | "offline" | "access-removed"): void; readonly waiting: number }
 export function relay(name = "canvas") {
   let generation = 0, head = 0, paused = false, allowed = Infinity;
   const rooms = new Map<string, OtherRoom>();
@@ -46,7 +46,7 @@ export function relay(name = "canvas") {
     /** Hold back what reaches `user` (a slow connection) until `release`. */
     hold(user: string) { for (const m of members) if (m.user === user) m.held = []; },
     release(user: string) { for (const m of members) if (m.user === user && m.held) { const q = m.held; m.held = null; q.forEach(m.deliver); } },
-    status(status: "live" | "offline") { for (const m of members) m.deliver({ k: "status", status }); },
+    status(status: "live" | "offline" | "access-removed") { for (const m of members) m.deliver({ k: "status", status }); },
     /** `user` leaves the room: everyone else hears their goodbye, as the portal sends one. */
     leave(user: string) { for (const m of [...members]) if (m.user === user) { members.delete(m); for (const x of members) x.deliver({ k: "bye", session: m.session } as CollabDriverEvent); } },
     /** Requests wait at the portal's door: `step` lets the oldest one in, `resume` all of them. */

@@ -5,8 +5,9 @@
 import type { Mini } from "@mini/sdk";
 import {
   CLAIM_HEARTBEAT_MS, MAX_CHANGE_SET_TEXT, changeSetClaim, changeSetText, decideChangeSet, proposeChangeSet, revertChangeSet,
-  writesFromRun, type RunChangeSet,
+  writesFromRun, type ChangeSet, type RunChangeSet,
 } from "../core/change-set";
+import { stableStringify } from "../core/stall";
 import { K, unsupportedAtomic, type AgentStore } from "../core/store";
 import type { AgentPlatform, Run, RunContext } from "../core/types";
 import { sendChangeSetToEditor } from "./common";
@@ -220,9 +221,13 @@ async function guarded(
  * wrote) or reject (write nothing). Allowed again after an interrupted apply: each file is checked against what the
  * proposal saw, so a file the earlier attempt already wrote is reported as a conflict and left alone, not written twice.
  */
-export async function decideRunChangeSet(d: ChangeSetDeps, runId: string, decision: "approved" | "rejected"): Promise<ChangeSetActionResult> {
+export async function decideRunChangeSet(d: ChangeSetDeps, runId: string, decision: "approved" | "rejected", reviewed: ChangeSet | undefined): Promise<ChangeSetActionResult> {
+  const shown = reviewed && stableStringify(reviewed);
+  // The same run id (even the same proposal timestamp) can carry a rebuilt diff from another window.
+  // Compare inside the claim so a rebuild that wins its CAS cannot inherit the old decision.
   const check = (run: Run) => !run.changeSet ? "There is no change set to decide; review it first."
-    : run.changeSet.record ? "This change set was already decided." : undefined;
+    : run.changeSet.record ? "This change set was already decided."
+    : !shown || stableStringify(run.changeSet.proposal) !== shown ? "The change set changed. Review the current files before deciding." : undefined;
   return guarded(d, runId, check, (cs, ctx) =>
     decideChangeSet(d.platform, cs.proposal, decision, { ctx, now: d.now }), decision === "approved");
 }

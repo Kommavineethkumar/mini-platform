@@ -226,7 +226,10 @@ function leave() {
 // ---------------------------------------------------------------- start / join dialog
 
 export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
-  const [title, setTitle] = useState(() => activeTab.value?.title ?? "");
+  const [title, paintTitle] = useState(() => activeTab.value?.title ?? "");
+  const latestTitle = useRef(title);
+  const composingTitle = useRef(false);
+  const setTitle = (value: string) => { latestTitle.current = value; paintTitle(value); };
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -256,7 +259,12 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
   const presence = useRef<Presence>();
   const [presenceShown, setPresenceShown] = useState(false);
   const clearPresence = () => { presence.current = undefined; setPresenceShown(false); };
-  const [reviewEnd, setReviewEnd] = useState(false);
+  const [reviewEnd, paintReviewEnd] = useState<symbol>();
+  const activeEndReview = useRef<symbol>();
+  const setReviewEnd = (open: boolean) => {
+    activeEndReview.current = open ? Symbol() : undefined;
+    paintReviewEnd(activeEndReview.current);
+  };
   const [presentationCanShare, setPresentationCanShare] = useState(false);
   const [pendingShare, setPendingShare] = useState<PendingWalkthroughShare>();
   const [pendingShareReady, setPendingShareReady] = useState(false);
@@ -511,7 +519,7 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
   async function doPresentation(action: "check" | "forget" | "end" | "share" | "remove-guest" | "invite-guest") {
     const binding = presenterBinding, exact = presentation, reviewed = presentationFence, page = shareReview, guest = guestReview;
     if (!binding || !exact || !presentationCurrent(binding) || savedAction.current || busy ||
-        (action === "end" && (!reviewEnd || !reviewed)) ||
+        (action === "end" && (!reviewEnd || reviewEnd !== activeEndReview.current || !reviewed)) ||
         (action === "share" && (!page || !reviewed || !presentationCanShare || !pendingShareReady || pendingShare)) ||
         (action === "remove-guest" && (guest?.mode !== "remove" || !reviewed || !manageGuests || !presentationCanRemove)) ||
         (action === "invite-guest" && (guest?.mode !== "invite" || !reviewed || !manageGuests || !presentationCanInvite))) return;
@@ -745,7 +753,8 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
   }
 
   async function start() {
-    if (!canConnect() || busy || savedAction.current) return;
+    if (!canConnect() || busy || savedAction.current || composingTitle.current) return;
+    const titleToStart = latestTitle.current;
     savedAction.current = true;
     clearPresence();
     setBusy(true); setError(null);
@@ -754,9 +763,9 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
       const name = newWalkthroughRoomName();
       room = await openWalkthroughRoom(mini.collab, name);
       if (!canConnect()) { room.close(); return; }
-      const presenter = await present(room, title);
+      const presenter = await present(room, titleToStart);
       if (!canConnect()) { presenter.close(); return; }
-      setSession({ role: "presenter", context, room, presenter, code: inviteCode({ room: name, presenter: presenter.self.id }), title: title.trim() || "Walkthrough" });
+      setSession({ role: "presenter", context, room, presenter, code: inviteCode({ room: name, presenter: presenter.self.id }), title: titleToStart.trim() || "Walkthrough" });
       dismiss();
     } catch (e) {
       room?.close();
@@ -799,7 +808,10 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
       footer={<Button onClick={dismiss}>Cancel</Button>}>
       <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}>
         <section aria-label="Start a walkthrough" style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-end" }}>
-          <div style={{ flex: 1 }}><Field label="Start a walkthrough" value={title} onInput={setTitle} placeholder="Walkthrough title" disabled={busy || savedBusy} onEnter={() => void start()} /></div>
+          <div style={{ flex: 1 }}><Field label="Start a walkthrough" value={title} onInput={setTitle}
+            onCompositionStart={() => { composingTitle.current = true; }}
+            onCompositionEnd={(value) => { setTitle(value); composingTitle.current = false; }}
+            placeholder="Walkthrough title" disabled={busy || savedBusy} onEnter={() => void start()} /></div>
           <Button kind="primary" disabled={busy || savedBusy} onClick={() => void start()}>Start</Button>
         </section>
         <section aria-label="Join a walkthrough" style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-end" }}>

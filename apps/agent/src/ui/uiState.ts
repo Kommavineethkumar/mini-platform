@@ -278,6 +278,8 @@ export interface ContextReviewState {
   removed: string[];
   /** Set when a saved draft was reopened: how each item stands now. Launch waits for a clean one. */
   recheck?: import("../core/context-preview").DraftRecheck;
+  /** The saved draft was read but its current context could not be checked. */
+  savedCheckFailed?: boolean;
   /** Why the review was opened again (a blocked launch), or why it cannot launch yet. */
   notice?: string;
   error?: string;

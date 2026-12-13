@@ -68,7 +68,7 @@ function captureSource(url: string): string {
 function useCapturePreviews(review: UiState["contextReview"]) {
   const [result, show] = useState<{ review: NonNullable<typeof review>; captures: Map<string, CapturePreview> }>();
   useEffect(() => {
-    if (!review || (review.recheck && (review.recheck.scopeChanged || review.recheck.destinationChanged))) return;
+    if (!review || review.savedCheckFailed || (review.recheck && (review.recheck.scopeChanged || review.recheck.destinationChanged))) return;
     let active = true;
     const revisions = new Map(review.preview.items.map(item => [item.id, item.revision]));
     const captures = review.attachments.map(async (a, i) => {
@@ -135,11 +135,22 @@ export function ContextReviewPanel({ c, s, onLaunched }: { c: Controller; s: UiS
   const unconfirmed = useRef(new WeakSet<NonNullable<UiState["contextReview"]>>());
   const [, repaint] = useState(0);
   const [sending, setSending] = useState<UiState["contextReview"]>();
+  const retrying = useRef<UiState["contextReview"]>();
+  const [checking, setChecking] = useState<UiState["contextReview"]>();
   if (!r) return null;
+  const retry = async () => {
+    if (retrying.current === r) return;
+    retrying.current = r;
+    setChecking(r);
+    try { await c.refreshReview(r); }
+    finally {
+      if (retrying.current === r) { retrying.current = undefined; setChecking(undefined); }
+    }
+  };
   const launching = sending === r;
   const uncertain = unconfirmed.current.has(r);
   const launch = async () => {
-    if (pending.current === r || unconfirmed.current.has(r)) return;
+    if (r.error || pending.current === r || unconfirmed.current.has(r)) return;
     pending.current = r;
     setSending(r);
     let sent = false;
@@ -159,22 +170,22 @@ export function ContextReviewPanel({ c, s, onLaunched }: { c: Controller; s: UiS
     <section id={REVIEW_REGION_ID} tabIndex={-1} role="region" aria-label="Context review: what this run will read" class="ag-context-review"
       style={{ border: "1px solid var(--line)", borderRadius: "var(--r-xl)", padding: "var(--sp-25) var(--sp-3)", margin: "0 0 var(--sp-2)", background: "var(--raised)" }}>
       <header style={{ display: "flex", gap: "var(--sp-2)", alignItems: "baseline", flexWrap: "wrap" }}>
-        <strong>What this run will read</strong>
-        <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>
+        <strong>{r.savedCheckFailed ? "Saved context review" : "What this run will read"}</strong>
+        {!r.savedCheckFailed && <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>
           {kept} of {rows.length} item{rows.length === 1 ? "" : "s"}{sum.tokens !== undefined && kept > 0 ? <> · <span title={TOKEN_NOTE}>{tokenText(sum.tokens)}</span></> : ""}{sum.bytes > 0 ? ` · ${sizeText(sum.bytes)}` : ""} · from {where(r.preview.scope)} · to {destinationText(r.preview.destination)}
-        </span>
+        </span>}
       </header>
       {r.notice && <p role="status" style={{ margin: "var(--sp-15) 0" }}>{r.notice}</p>}
       {r.recheck?.scopeChanged && <p role="status" style={{ margin: "var(--sp-15) 0" }}>This chat is now in a different project than when you reviewed it. Review it again.</p>}
       {r.recheck?.destinationChanged && <p role="status" style={{ margin: "var(--sp-15) 0" }}>The model or provider changed since you reviewed it.</p>}
       <ErrorNote error={r.error} />
-      {rows.length === 0
+      {!r.savedCheckFailed && (rows.length === 0
         ? <p class="muted" style={{ margin: "var(--sp-15) 0" }}>This run reads nothing beyond your message.</p>
         : <ul aria-label="Items" style={{ listStyle: "none", margin: 0, padding: 0 }}>
             {rows.map((x) => <ItemRow key={x.item.id} toggle={(id) => void c.toggleReviewItem(id, r)} item={x.item} disabled={launching || uncertain} removed={x.removed} state={x.state} capture={captures?.get(x.item.id)} />)}
-          </ul>}
-      {sum.removed > 0 && <p class="muted" style={{ margin: "var(--sp-15) 0 0", fontSize: "var(--fs-sm)" }}>Removed items are not sent. Saved memory, notes and files are unchanged.</p>}
-      {r.preview.denied.length > 0 && (
+          </ul>)}
+      {!r.savedCheckFailed && sum.removed > 0 && <p class="muted" style={{ margin: "var(--sp-15) 0 0", fontSize: "var(--fs-sm)" }}>Removed items are not sent. Saved memory, notes and files are unchanged.</p>}
+      {!r.savedCheckFailed && r.preview.denied.length > 0 && (
         <div style={{ marginTop: "var(--sp-15)" }}>
           <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Refused by the host, so the run cannot read them:</div>
           <ul aria-label="Refused items" style={{ margin: "var(--sp-05) 0 0", paddingLeft: 18 }}>
@@ -182,11 +193,14 @@ export function ContextReviewPanel({ c, s, onLaunched }: { c: Controller; s: UiS
           </ul>
         </div>
       )}
+      {checking === r && <p role="status">Checking saved context…</p>}
       {launching && <p role="status">Sending this reviewed run…</p>}
       {uncertain && <p role="alert">Mini could not confirm whether this run started. Please check the chat before trying again.</p>}
       <footer style={{ display: "flex", gap: "var(--sp-2)", marginTop: "var(--sp-2)", flexWrap: "wrap" }}>
-        <Button size="sm" kind="primary" disabled={stale || launching || uncertain} title={stale ? "Things changed since the review. Review again first." : undefined} onClick={() => void launch()}>Launch</Button>
-        {stale && <Button size="sm" disabled={launching || uncertain} onClick={() => void c.refreshReview(r)}>Review again</Button>}
+        <Button size="sm" kind="primary" disabled={!!r.error || stale || launching || uncertain} title={stale ? "Things changed since the review. Review again first." : undefined} onClick={() => void launch()}>Launch</Button>
+        {r.savedCheckFailed
+          ? <Button size="sm" disabled={checking === r} onClick={() => void retry()}>Retry saved context check</Button>
+          : stale && <Button size="sm" disabled={launching || uncertain} onClick={() => void c.refreshReview(r)}>Review again</Button>}
         <Button size="sm" kind="ghost" onClick={() => void c.discardReview(r)}>Cancel review</Button>
       </footer>
     </section>

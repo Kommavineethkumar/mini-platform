@@ -5,12 +5,12 @@ import { expect, it, vi } from "vitest";
 import { Projects } from "./sections/Projects";
 import type { ProjectRow } from "./projects";
 
-const { selected, projectDetails } = vi.hoisted(() => ({ selected: { project: "payments" }, projectDetails: vi.fn().mockResolvedValue([]) }));
+const { selected, projectDetails } = vi.hoisted(() => ({ selected: { project: "payments", otherProject: { id: "search", name: "Search" } }, projectDetails: vi.fn().mockResolvedValue([]) }));
 vi.mock("./session", () => ({
   useSession: () => ({
     account: "fixture", role: "owner", isAdmin: true, nav: { params: { project: selected.project } },
     me: { user: { id: "reviewer" } }, org: { id: "org", workspaces: [{ id: "team", name: "Team", role: "admin",
-      projects: [{ id: "payments", name: "Payments" }, { id: "search", name: "Search" }] }] },
+      projects: [{ id: "payments", name: "Payments" }, selected.otherProject] }] },
   }),
 }));
 vi.mock("./portal", async original => ({ ...await original<typeof import("./portal")>(),
@@ -56,6 +56,27 @@ it("retries missing project details without hiding the known project", async () 
     expect(root.textContent).not.toContain("Some project details couldn’t be loaded.");
     expect(projectDetails.mock.calls).toEqual([["team"], ["team"]]);
   } finally {
+    await act(() => render(null, root));
+    root.remove();
+    projectDetails.mockReset().mockResolvedValue([]);
+  }
+});
+
+it("reloads details when an organisation replaces one project without changing the project count", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  projectDetails.mockReset().mockResolvedValueOnce([{ id: "search", name: "Search", description: "Old search details" }])
+    .mockResolvedValue([{ id: "launch", name: "Launch", description: "Current launch details" }]);
+  const show = () => act(() => render(h(Projects, {}), root));
+  try {
+    await show();
+    await vi.waitFor(() => expect(root.textContent).toContain("Old search details"));
+    selected.otherProject = { id: "launch", name: "Launch" };
+    await show();
+    expect(root.querySelector('[aria-label="Search"]')).toBeNull();
+    await vi.waitFor(() => expect(root.textContent).toContain("Current launch details"));
+    expect(projectDetails.mock.calls).toEqual([["team"], ["team"]]);
+  } finally {
+    selected.otherProject = { id: "search", name: "Search" };
     await act(() => render(null, root));
     root.remove();
     projectDetails.mockReset().mockResolvedValue([]);

@@ -211,6 +211,35 @@ describe("presenter", () => {
     await flush(); if (walkthroughOn()) await rerender();
   }
 
+  it("does not start a presentation with an unfinished title and uses the committed title before repaint", async () => {
+    await open();
+    const label = need([...root.querySelectorAll("label")].find(el => el.textContent === "Start a walkthrough"), "title label");
+    const field = need(root.querySelector<HTMLInputElement>(`#${CSS.escape(label.htmlFor)}`), "title field");
+    const send = () => press("Start");
+    await act(async () => {
+      field.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+      field.value = "あん";
+      field.dispatchEvent(new InputEvent("input", { bubbles: true, isComposing: true }));
+      field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, isComposing: true }));
+      send();
+    });
+    expect(openRoom).not.toHaveBeenCalled();
+    expect(presentRoom).not.toHaveBeenCalled();
+    expect(walkthroughOn()).toBe(false);
+    await act(async () => {
+      field.value = "案内の確認";
+      field.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: field.value }));
+      field.dispatchEvent(new InputEvent("input", { bubbles: true }));
+      send();
+      send();
+    });
+    await flush();
+    await rerender();
+    expect(openRoom).toHaveBeenCalledTimes(1);
+    expect(presentRoom).toHaveBeenCalledExactlyOnceWith(room, "案内の確認");
+    expect(root.textContent).toContain("Presenting 案内の確認");
+  });
+
   it("checks the original presenter's saved walkthrough without opening it or publishing anything", async () => {
     const scope = mini.collab.scope();
     fixtureScope = { ...scope, self: presenter.self };
@@ -372,6 +401,39 @@ describe("presenter", () => {
     expect(savedWalkthroughs.size).toBe(1);
     await changeContext({ ...originalContext, project: "elsewhere" });
     expect(walkthroughOn()).toBe(false);
+  });
+
+  it("retires a saved walkthrough End confirmation as soon as Keep presentation active is pressed", async () => {
+    const owner = JSON.stringify(["acct-a", "org-a", "ws-a", "project-a", "u-me"]);
+    const key = `browser.walkthrough.presenter.v1.${createHash("sha256").update(owner).digest("hex")}`;
+    savedWalkthroughs.set(key, { v: 1, owner, room: "walkthrough-abc", presenter: "u-me", started: 12, savedAt: Date.now() });
+    const meta = { by: "u-me", seq: 1, value: { title: "Fixture walkthrough", started: 12 } };
+    const snapshot = (ended?: number) => ({ v: 1, room: "walkthrough-abc", head: ended ? 4 : 3,
+      walkthroughEpoch: 42, restoreEpoch: 42, capabilities: { canWrite: true }, entries: {
+        meta: ended ? { ...meta, seq: 4, value: { ...meta.value, ended } } : meta,
+      } });
+    await open();
+    await vi.waitFor(() => expect(button("Check saved presentation")).toBeDefined());
+    checkWalkthrough.mockResolvedValue(snapshot());
+    await act(async () => { press("Check saved presentation"); });
+    await vi.waitFor(() => expect(button("Review ending presentation")).toBeDefined());
+    await act(() => { press("Review ending presentation"); });
+    const oldConfirm = need(button("Confirm end presentation"), "old End confirmation");
+    const before = checkWalkthrough.mock.calls.length;
+    await act(() => { press("Keep presentation active"); oldConfirm.click(); });
+    await flush();
+    expect(checkWalkthrough.mock.calls.slice(before)).toEqual([]);
+    expect(button("Confirm end presentation")).toBeUndefined();
+
+    checkWalkthrough.mockResolvedValueOnce(snapshot()).mockResolvedValueOnce({ ok: true }).mockResolvedValueOnce(snapshot(58));
+    await act(() => { press("Review ending presentation"); });
+    await act(async () => { press("Confirm end presentation"); });
+    await vi.waitFor(() => expect(root.textContent).toContain("Your saved presentation has ended."));
+    expect(checkWalkthrough.mock.calls.filter(([method]) => method === "POST")).toEqual([[
+      "POST", "/api/v1/collab/project/project-a/walkthrough-abc/walkthrough-end?account=acct-a&org=org-a",
+      { expectedEpoch: 42, expectedHead: 3, started: 12 },
+    ]]);
+    expect(openRoom).not.toHaveBeenCalled();
   });
 
   it("requires a fresh deliberate confirmation to end the exact saved presentation and reads back a lost reply", async () => {

@@ -60,7 +60,7 @@ describe("a failed save in Files", () => {
     expect(apiMocks.checkpoints).not.toHaveBeenCalledWith("README.md");
   });
 
-  it("with the lab on, a full disk is the three-part card, names the checkpoint it found, and tries again only on a press", async () => {
+  it("with the lab on, a full disk is the three-part card, names the checkpoint and compares the possibly incomplete copy without resaving", async () => {
     act(() => premended.setPremended(true));
     apiMocks.checkpoints.mockResolvedValue({ checkpoints: [{ id: "cp_1", path: "README.md", hash: contentHash("# Welcome"), contentKey: "k", size: 9, createdAt: 1, label: "Before write" }] });
     apiMocks.write.mockRejectedValueOnce(coded("internal", "No space left on device (os error 28)"));
@@ -69,14 +69,17 @@ describe("a failed save in Files", () => {
     expect(card()?.textContent).toContain("Files could not save README.md");
     expect(fact(1)).toContain("may now be incomplete");
     expect(fact(2)).toBe("Your edits are still open here. Files has a checkpoint of README.md as you opened it, under Checkpoints.");
-    expect(fact(3)).toBe("Free some space on this disk, then press Try again.");
+    expect(fact(3)).toBe("Compare with disk before deciding how to recover. Your draft stays open.");
     expect(root.querySelector(".preview-column .error-note")).toBeNull();
     expect(apiMocks.write).toHaveBeenCalledTimes(1);
-    apiMocks.write.mockResolvedValueOnce({ path: "README.md", bytes: 6, revision: contentHash("# Mine") });
-    await press("Try again");
-    expect(apiMocks.write).toHaveBeenCalledTimes(2);
-    expect(apiMocks.write).toHaveBeenLastCalledWith("README.md", "# Mine", contentHash("# Welcome"));
-    expect(card()).toBeNull();
+    expect(button("Try again")).toBeNull();
+    const readCount = apiMocks.read.mock.calls.length;
+    apiMocks.read.mockResolvedValueOnce({ preview: { kind:"markdown", content:"# Pa", size:4 }, revision:contentHash("# Pa") });
+    await press("Compare with disk");
+    expect(apiMocks.read).toHaveBeenCalledTimes(readCount + 1);
+    expect(root.querySelector('[aria-label="Disk comparison"]')?.textContent).toContain("+# Pa");
+    expect(apiMocks.write).toHaveBeenCalledExactlyOnceWith("README.md", "# Mine", contentHash("# Welcome"));
+    expect(root.querySelector("textarea")?.value).toBe("# Mine");
   });
 
   it("does not inspect another workspace after a Files save failure", async () => {

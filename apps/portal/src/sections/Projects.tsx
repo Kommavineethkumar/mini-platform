@@ -1,7 +1,7 @@
 // Project hub: every project the person can see, with progress, overdue work and their own share, and a way into the
 // Team board. Counts come from the server's project summaries (`GET /workspaces/{ws}/projects/summary`) when the portal
 // has them, otherwise from one `GET /orgs/{o}/tasks` and one pass over it (projects.ts). Cards or a roadmap.
-import { useMemo, useState } from "preact/hooks";
+import { useMemo, useRef, useState } from "preact/hooks";
 import { Button, Pill, Segmented, Select, SegBar, Stat } from "@mini/kit";
 import * as api from "../portal";
 import { mini, plainError } from "../host";
@@ -44,19 +44,27 @@ function ScopedProjects({ session: s }: { session: Session }) {
   const org = bare(s.org.id);
   const today = isoDay();
   const [importing, setImporting] = useState(false);
-  const wsKey = s.org.workspaces.map((w) => `${w.id}:${w.projects.length}`).join("|");
+  const wsKey = JSON.stringify(s.org.workspaces.map(w => [w.id, w.projects.map(p => p.id).sort()]));
+  const detailsRoster = useRef(wsKey);
+  const summariesRoster = useRef(wsKey);
   const tasks = useResource(() => api.orgTasks(org), [org], false, ["tasks"]);
   // Extra project fields (description, status, target date, lead) when the portal sends them; a failure only loses those.
   // It declares no `live` scope, so it reloads on every flush: project create, delete, import and access changes never
   // reach the host (crates/mini-portal/src/events.rs), and only a flush of some other kind brings them in.
   const extra = useResource(async () => {
-    const lists = await Promise.all(s.org.workspaces.map(w => api.projects(bare(w.id)).catch(() => null)));
+    const changed = detailsRoster.current !== wsKey;
+    detailsRoster.current = wsKey;
+    const read = () => Promise.all(s.org.workspaces.map(w => api.projects(bare(w.id)).catch(() => null)));
+    const lists = await (changed ? api.withFreshPortalReads(read) : read());
     const available = lists.filter((list): list is Project[] => list !== null);
     return { rows: new Map(available.flat().map(p => [bare(p.id), p])), partial: available.length !== lists.length };
   }, [org, wsKey]);
   // Server rollups (migration 9). `undefined` from a portal without the route: the tasks are rolled up here instead.
   const summaries = useResource(async () => {
-    const lists = await Promise.all(s.org.workspaces.map((w) => api.projectSummaries(bare(w.id)).catch(() => null)));
+    const changed = summariesRoster.current !== wsKey;
+    summariesRoster.current = wsKey;
+    const read = () => Promise.all(s.org.workspaces.map((w) => api.projectSummaries(bare(w.id)).catch(() => null)));
+    const lists = await (changed ? api.withFreshPortalReads(read) : read());
     const got = lists.filter((l): l is ProjectSummary[] => l !== null);
     return got.length ? summaryMap(got.flat()) : undefined;
   }, [org, wsKey], false, ["tasks", "tree"]);

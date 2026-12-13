@@ -7,8 +7,11 @@ import type { Controller, RestoreFilesResult } from "./controller";
 const REWIND_OP: Record<string, [string, "agent" | "warn" | "neutral"]> = { restore: ["Restore", "agent"], delete: ["Remove", "warn"], skip: ["Skip", "neutral"] };
 
 /** What rewinding a run's files would do, checked without changing anything, and the button that does it. */
-function RewindPanel({ c, cp, locked, active }: { c: Controller; cp: RunCheckpoint; locked: boolean; active(): boolean }) {
-  const [plan, setPlan] = useState<RestoreFilesResult | undefined>(undefined);
+function RewindPanel({ c, cp, locked, active }: { c: Controller; cp: RunCheckpoint; locked: boolean; active(writing?: boolean): boolean }) {
+  type FileCheck = { status: "checking" } | { status: "done"; plan: RestoreFilesResult } | { status: "failed"; message: string };
+  const [check, paintCheck] = useState<FileCheck>({ status: "checking" });
+  const currentCheck = useRef<FileCheck>();
+  const setCheck = (value: FileCheck) => { currentCheck.current = value; paintCheck(value); };
   const [force, setForce] = useState(false);
   const overwrite = useRef(false);
   const flight = useRef(false);
@@ -17,12 +20,30 @@ function RewindPanel({ c, cp, locked, active }: { c: Controller; cp: RunCheckpoi
   // Named as the receipt names them: "1 note was changed after this run", "Put back 2 notes."
   const words = useMemo(() => receiptWords(cp.files, runReceipt(cp.files).files), [cp.files]);
   const thing = (m: number) => (words.since === "Anything" ? `item${m === 1 ? "" : "s"}` : words.noun(m));
-  useEffect(() => {
-    let live = true;
-    void c.restoreCheckpointFiles(cp.id, { dryRun: true }).then((r) => { if (live) setPlan(r); });
-    return () => { live = false; };
-  }, [cp.id]);
+  const checkFiles = async () => {
+    if (!active() || flight.current || currentCheck.current?.status === "checking") return;
+    const checking = { status: "checking" } as const;
+    setCheck(checking);
+    overwrite.current = false;
+    setForce(false);
+    setNote("");
+    const current = () => currentCheck.current === checking && active();
+    try {
+      const result = await c.restoreCheckpointFiles(cp.id, { dryRun: true });
+      if (current()) setCheck({ status: "done", plan: result });
+    } catch (e) {
+      if (current()) setCheck({ status: "failed", message: (e instanceof Error ? e.message : String(e)) || "Could not check the files." });
+    }
+  };
+  useLayoutEffect(() => {
+    void checkFiles();
+    return () => { currentCheck.current = undefined; };
+  }, [c, cp.id]);
+  const plan = check.status === "done" ? check.plan : undefined;
   const steps = plan?.steps ?? [];
+  const checkError = check.status === "failed" ? check.message : plan?.errors.length
+    ? steps.length ? "Some files could not be checked. Unchecked files will be left alone." : plan.errors.join(" ")
+    : "";
   const changed = (plan?.conflicts ?? []).filter((x) => x.reason === "modified_since_run");
   const other = (plan?.conflicts ?? []).length - changed.length;
   const reviewed = plan?.reviewedFiles ?? [];
@@ -32,7 +53,7 @@ function RewindPanel({ c, cp, locked, active }: { c: Controller; cp: RunCheckpoi
     const confirmed = overwrite.current ? reviewed : [];
     // A skipped entry can become readable or look unchanged later; that does not add it to this review.
     const targets = [...safe, ...confirmed].map(({ path, action }) => ({ path, action }));
-    if (!active() || !plan || locked || !targets.length || flight.current) return;
+    if (!active(true) || check !== currentCheck.current || !plan || locked || !targets.length || flight.current) return;
     flight.current = true;
     setBusy(true);
     try {
@@ -47,7 +68,12 @@ function RewindPanel({ c, cp, locked, active }: { c: Controller; cp: RunCheckpoi
   return (
     <div class="ag-rewind">
       <div><b>Rewind files</b> <span class="muted">to before “{cp.label}”</span></div>
-      {!plan ? <div class="muted" role="status">Checking the files…</div> : plan.errors.length > 0 && !steps.length ? <div role="alert" style={{ color: "var(--danger-ink)" }}>{plan.errors.join(" ")}</div> : (
+      {check.status === "checking" && <div class="muted" role="status">Checking the files…</div>}
+      {checkError && <>
+        <div role="alert" style={{ color: "var(--danger-ink)" }}>{checkError}</div>
+        <Button size="sm" disabled={busy} onClick={() => { if (currentCheck.current === check) void checkFiles(); }}>Retry file check</Button>
+      </>}
+      {plan && steps.length > 0 && (
         <>
           <ul aria-label="What rewinding would do">
             {steps.map((st) => {
@@ -61,7 +87,10 @@ function RewindPanel({ c, cp, locked, active }: { c: Controller; cp: RunCheckpoi
               <span>{changed.length} {thing(changed.length)} {changed.length === 1 ? "was" : "were"} changed after this run and {changed.length === 1 ? "is" : "are"} left alone, so that work is not lost.</span>
             </div>
           )}
-          {reviewed.length > 0 && <Checkbox checked={force} onChange={(on) => { overwrite.current = on; setForce(on); }} label={`Overwrite the ${thing(2)} changed since`} />}
+          {reviewed.length > 0 && <Checkbox checked={force} onChange={(on) => {
+            if (currentCheck.current !== check) return;
+            overwrite.current = on; setForce(on);
+          }} label={`Overwrite the ${thing(2)} changed since`} />}
           {other > 0 && <div class="muted">{other} {thing(other)} cannot be put back here.</div>}
         </>
       )}
@@ -128,8 +157,9 @@ export function receiptWords(files: readonly FileSnapshot[], n: number): { these
  * back as the receipt names it ("this note"); Review shows the plan item by item first. Things edited since are left alone.
  */
 export function Rewind({ c, cp, locked }: { c: Controller; cp: RunCheckpoint; locked: boolean }) {
-  const [at, setAt] = useState<{ x: number; y: number; id: string; controller: Controller } | null>(null);
+  const [at, setAt] = useState<{ x: number; y: number; id: string; controller: Controller; key: number } | null>(null);
   const openAt = useRef<typeof at>(null);
+  const openNumber = useRef(0);
   const closeReview = () => { openAt.current = null; setAt(null); };
   const [review, setReview] = useState<{ id: string; controller: Controller } | null>(null);
   const consent = useRef<typeof review>(null);
@@ -238,14 +268,15 @@ export function Rewind({ c, cp, locked }: { c: Controller; cp: RunCheckpoint; lo
             onClick={(e: MouseEvent) => {
               if (openAt.current) { closeReview(); return; }
               const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-              const next = { x: r.left, y: r.bottom + 4, id: cp.id, controller: c };
+              const next = { x: r.left, y: r.bottom + 4, id: cp.id, controller: c, key: ++openNumber.current };
               openAt.current = next; setAt(next);
             }}>Review</LinkButton>
         </>
       )}
       {note && <span class="muted" role="status">{note}</span>}
       {at && at.id === cp.id && at.controller === c && !undone && <Popover x={at.x} y={at.y} width={360} label="Rewind files" onClose={closeReview}>
-        <RewindPanel c={c} cp={cp} locked={locked} active={() => openAt.current === at && !active.current.locked} />
+        <RewindPanel key={at.key} c={c} cp={cp} locked={locked}
+          active={(writing = false) => openAt.current === at && (!writing || !active.current.locked)} />
       </Popover>}
     </div>
   );

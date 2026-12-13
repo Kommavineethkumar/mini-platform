@@ -116,6 +116,31 @@ describe("Show what it said before", () => {
     for (const r of runs) expect((r.passages ?? []).join(" ")).not.toContain("Bravo");
   });
 
+  it.each(["held Escape", "composing Escape"] as const)("keeps the Changes panel open through %s", async (kind) => {
+    await rewritten();
+    await click(must(root.querySelector<HTMLButtonElement>("button.la-chip")));
+    const panel = must(root.querySelector<HTMLElement>(".la-panel"));
+    await click(must(button("Show in page", panel)));
+    const press = async (target: HTMLElement, init: KeyboardEventInit) => {
+      const event = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, ...init });
+      await act(() => { target.dispatchEvent(event); });
+      await settle();
+      return event.defaultPrevented;
+    };
+    const marks = must(steps());
+    if (kind === "composing Escape") {
+      expect(await press(marks, { isComposing: true })).toBe(false);
+      expect(steps()).toBe(marks);
+    }
+    await press(marks, {});
+    expect(steps()).toBeNull();
+    expect(panel.isConnected).toBe(true);
+    expect(await press(panel, { repeat: true })).toBe(true);
+    expect(panel.isConnected).toBe(true);
+    await press(panel, {});
+    expect(panel.isConnected).toBe(false);
+  });
+
   it("says what a rewritten paragraph said, under the address bar, and counts that as seeing it", async () => {
     await rewritten();
     await showMarks();

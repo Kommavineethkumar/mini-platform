@@ -460,6 +460,141 @@ it("does not open a late direct-message reply over a conversation selected after
   } finally { finish(); held.mockRestore(); }
 });
 
+it("restores existing conversation drafts when the reader switches back", async () => {
+  seedTeam();
+  await mount(TEAM);
+  const field = () => need(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]'));
+  await click(need(rows()[0]));
+  await type(field(), "Design only");
+  await click(need(rows()[1]));
+  expect(field().value).toBe("");
+  await type(field(), "Private direct reply");
+  await click(need(rows()[0]));
+  expect(field().value).toBe("Design only");
+  await click(need(rows()[1]));
+  expect(field().value).toBe("Private direct reply");
+  expect(fake.sent).toEqual([]);
+});
+
+it("restores a mail subject and an addressed mention only to the original conversation", async () => {
+  seedTeam();
+  await mount(TEAM);
+  const field = () => need(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]'));
+  const subject = () => need(host.querySelector<HTMLInputElement>('input[aria-label="Subject"]'));
+  await click(need(rows()[2]));
+  await type(field(), "Release details");
+  await type(subject(), "Private mail subject");
+  await click(need(rows()[0]));
+  await type(field(), "@Pri");
+  await key(field(), "Enter");
+  await flush();
+  const selected = field().value;
+  expect(selected).toContain("@Priya Raman");
+  await click(need(rows()[1]));
+  await type(field(), selected);
+  await click(btn("Send"));
+  expect(fake.sent).toContainEqual({ conversation: "c2", body: selected.trim() });
+  await click(need(rows().find(row => row.textContent?.includes("# design"))));
+  expect(field().value).toBe(selected);
+  await click(btn("Send"));
+  expect(fake.sent).toContainEqual({ conversation: "c1", body: "@{user:usr_priya}" });
+  await click(need(rows().find(row => row.textContent?.includes("Launch"))));
+  expect(field().value).toBe("Release details");
+  expect(subject().value).toBe("Private mail subject");
+});
+
+it.each(["success", "refusal", "unchanged success"] as const)("fences a late existing Inbox send: %s", async outcome => {
+  seedTeam();
+  const open = sdk.mini.messages.open;
+  let finish!: () => void;
+  const spy = vi.spyOn(sdk.mini.messages, "open").mockImplementation(id => {
+    const h = open(id);
+    return { ...h, send: async message => {
+      await new Promise<void>(resolve => { finish = resolve; });
+      if (outcome === "refusal") throw Error("Original send was refused");
+      return h.send(message);
+    } };
+  });
+  sdk.mini.ui.toast.mockClear();
+  try {
+    await mount(TEAM);
+    const field = () => need(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]'));
+    await click(need(rows()[0]));
+    await type(field(), "A outgoing content");
+    await click(btn("Send"));
+    await click(need(rows()[1]));
+    await type(field(), "B never touched");
+    if (outcome === "success") {
+      await click(need(rows()[0]));
+      expect(btn("Send")?.disabled).toBe(true);
+      await type(field(), "A newer content");
+      await click(need(rows()[1]));
+    }
+    await act(async () => finish());
+    await flush();
+    expect(field().value).toBe("B never touched");
+    expect(sdk.mini.ui.toast).not.toHaveBeenCalledWith("Original send was refused");
+    await click(need(rows().find(row => row.textContent?.includes("# design"))));
+    expect(field().value).toBe(outcome === "success" ? "A newer content" : outcome === "refusal" ? "A outgoing content" : "");
+    expect(fake.sent).toHaveLength(outcome === "refusal" ? 0 : 1);
+  } finally { spy.mockRestore(); }
+});
+
+it("retires old thread drafts before a different account with identical conversation IDs is confirmed", async () => {
+  seedTeam();
+  const me = vi.spyOn(sdk.mini.messages, "me");
+  try {
+    await mount(TEAM);
+    const field = () => need(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]'));
+    await click(need(rows()[0]));
+    await type(field(), "Old account private words");
+    let next!: (identity: typeof fake.identity) => void;
+    me.mockImplementationOnce(() => new Promise(resolve => { next = resolve; }));
+    await mount({ account: "acct2", workspace: "acct2/ws1", org: "org1" });
+    expect(host.querySelector('textarea[aria-label="Message"]')).toBeNull();
+    expect(host.textContent).not.toContain("Old account private words");
+    await act(async () => next({ ...fake.identity, account: "acct2" }));
+    await flush();
+    await click(need(rows()[0]));
+    expect(field().value).toBe("");
+    expect(fake.sent).toEqual([]);
+  } finally { me.mockRestore(); }
+});
+
+it("stops automatic paging after an earlier message read fails and offers an exact retry", async () => {
+  seedTeam();
+  const cid = "c1";
+  const pages = Array.from({ length: 95 }, (_, n) => msg(cid, n + 1, PRIYA, `Fixture message ${n + 1}`));
+  fake.hist[cid] = pages;
+  const open = sdk.mini.messages.open;
+  const earlier = vi.fn();
+  const spy = vi.spyOn(sdk.mini.messages, "open").mockImplementation(id => {
+    const h = open(id);
+    return { ...h, history: async (since, limit) => {
+      if (id === cid && since !== undefined && (limit ?? 0) > 1) {
+        earlier(since, limit);
+        if (earlier.mock.calls.length === 1) throw new Error("Could not reach message history");
+      }
+      return h.history(since, limit);
+    } };
+  });
+  try {
+    await mount(TEAM);
+    await click(need(rows()[0]));
+    expect(host.querySelector("[data-auto-chunk-sentinel]")).not.toBeNull();
+    await click(btn("Show earlier messages"));
+    expect(host.textContent).toContain("Could not reach message history");
+    expect(host.querySelector("[data-auto-chunk-sentinel]")).toBeNull();
+    expect(host.querySelectorAll(".tb-in-item")).toHaveLength(50);
+    await click(btn("Retry earlier messages"));
+    expect(earlier.mock.calls).toHaveLength(2);
+    expect(earlier.mock.calls[0]).toEqual(earlier.mock.calls[1]);
+    expect(host.querySelectorAll(".tb-in-item")).toHaveLength(95);
+    expect(host.textContent).not.toContain("Could not reach message history");
+    expect(fake.sent).toEqual([]);
+  } finally { spy.mockRestore(); }
+});
+
 it("keeps the next earlier Inbox page after repeated clicks on a pending page", async () => {
   seedTeam();
   const cid = "c1";

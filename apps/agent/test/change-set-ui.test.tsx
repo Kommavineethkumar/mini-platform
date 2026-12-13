@@ -3,7 +3,10 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { RunChangeSet } from "../src/core/change-set";
+import type { ChangeSet, RunChangeSet } from "../src/core/change-set";
+import { AgentStore } from "../src/core/store";
+import { decideRunChangeSet, proposeRunChangeSet, type ChangeSetActionResult, type ChangeSetDeps } from "../src/ui/changeSetActions";
+import { FakePlatform } from "./fake";
 import type { Run } from "../src/core/types";
 import { ChangeSetCard } from "../src/ui/ChangeSetCard";
 import { changeCell, changeSetSummary } from "../src/ui/changeSetRows";
@@ -36,7 +39,7 @@ describe("ChangeSetCard", () => {
     expect([...root.querySelectorAll("table[aria-label='Write set'] code")].map((e) => e.textContent)).toEqual(["src/greet.ts", "README.md", "docs/USAGE.md"]);
     const approve = [...root.querySelectorAll("button")].find((b) => b.textContent?.includes("Approve"))!;
     act(() => approve.click());
-    expect(c.decideRunChangeSet).toHaveBeenCalledWith("r1", "approved");
+    expect(c.decideRunChangeSet).toHaveBeenCalledWith("r1", "approved", proposal);
   });
 
   it("takes only the first decision when both review buttons are clicked before paint", async () => {
@@ -50,7 +53,71 @@ describe("ChangeSetCard", () => {
       button("Don’t allow").click();
       button("Approve and write").click();
     });
-    expect(c.decideRunChangeSet.mock.calls).toEqual([["r1", "rejected"]]);
+    expect(c.decideRunChangeSet.mock.calls).toEqual([["r1", "rejected", proposal]]);
+  });
+
+  it.each(["Approve and write", "Don’t allow"] as const)("does not let %s decide a rebuilt change set from another pane", async action => {
+    let disk = "Original fixture notes.\n";
+    const writes: string[] = [];
+    const file = "notes.txt", extra = "Append the verified conclusion.\n";
+    const p = new FakePlatform({
+      invoke: (id, input) => {
+        const args = input as { path: string; content?: string };
+        if (args.path !== file) throw Error("Not the fixture file");
+        if (id === "editor.read.v1") return { status: "ok", output: { content: disk }, invocation: "read" };
+        if (id === "editor.write.v1" && typeof args.content === "string") {
+          writes.push(args.content); disk = args.content;
+          return { status: "ok", output: {}, invocation: "write" };
+        }
+        if (id === "editor.open.v1") return { status: "ok", output: { opened: true, review: "shown" }, invocation: "preview" };
+        throw Error("Unexpected fixture action");
+      },
+    });
+    const mini = { invoke: (id: string, args: unknown) => p.invokeImpl(id, args, 0) } as ChangeSetDeps["mini"];
+    const deps = (owner: string): ChangeSetDeps => ({ mini, store: new AgentStore(p.store), platform: p, busy: new Set(), owner, now: () => 50 });
+    const w1 = deps("first"), w2 = deps("other");
+    await w1.store.saveConversation({ id: "c1", title: "Fixture", createdAt: 1, updatedAt: 1, items: [], history: [] });
+    await w1.store.saveRun({
+      id: "r1", conversationId: "c1", title: "Fixture", prompt: "Append a note", status: "done", dryRun: true,
+      mode: "ask", research: false, maxSteps: 1, startedAt: 1, endedAt: 2, grantsUsed: [], tokens: {inputTokens: 0, outputTokens: 0},
+      sources: [], origin: "ui", segments: [], steps: [{
+        id: "w", kind: "tool", title: "Append note", status: "ok", simulated: true, action: "editor.write.v1", startedAt: 1,
+        input: { path: file, content: extra, append: true },
+      }],
+    });
+    const prior = await proposeRunChangeSet(w1, "r1");
+    if (!prior.ok || !prior.run.changeSet) throw Error("No earlier preview");
+    let completed: ChangeSetActionResult | undefined;
+    const c = ctl();
+    const bridge = vi.fn(async (id: string, choice: "approved" | "rejected", shown?: ChangeSet) => {
+      return completed = await decideRunChangeSet(w1, id, choice, shown);
+    });
+    Object.assign(c, { decideRunChangeSet: bridge });
+    show(prior.run.changeSet, c);
+    const button = (label: string) => {
+      const found = [...root.querySelectorAll("button")].find(b => b.textContent === label);
+      if (!found) throw Error("Missing " + label);
+      return found;
+    };
+    const previousChoice = button(action);
+    disk = "A teammate edited the file.\n";
+    const renewed = await proposeRunChangeSet(w2, "r1");
+    if (!renewed.ok || !renewed.run.changeSet) throw Error("No rebuilt preview");
+    expect(renewed.run.changeSet.proposal).toMatchObject({
+      id: prior.run.changeSet.proposal.id, createdAt: prior.run.changeSet.proposal.createdAt,
+    });
+    expect(renewed.run.changeSet.proposal.files[0]?.after).not.toBe(prior.run.changeSet.proposal.files[0]?.after);
+    await act(() => previousChoice.click());
+    await vi.waitFor(() => expect(completed).toBeDefined());
+    expect(writes, "approving the earlier view must not write its replacement").toEqual([]);
+    const beforeRefresh = (await w1.store.getRun("r1"))?.changeSet;
+    expect(beforeRefresh?.record, "the rebuilt review must remain undecided").toBeUndefined();
+    expect(beforeRefresh?.applyingSince).toBeUndefined();
+    expect(root.textContent).toContain("The change set changed. Review the current files before deciding.");
+    show(renewed.run.changeSet, c);
+    await act(() => button("Approve and write").click());
+    await vi.waitFor(() => expect(writes).toEqual(["A teammate edited the file.\n" + extra]));
+    await vi.waitFor(async () => expect((await w1.store.getRun("r1"))?.changeSet?.record?.status).toBe("applied"));
   });
 
   it("shows each file's outcome after a partial failure", () => {
@@ -118,7 +185,7 @@ describe("ChangeSetCard", () => {
     const deny = [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Don’t allow");
     expect(deny).toBeDefined();
     act(() => deny?.click());
-    expect(c.decideRunChangeSet).toHaveBeenCalledWith("r1", "rejected");
+    expect(c.decideRunChangeSet).toHaveBeenCalledWith("r1", "rejected", proposal);
   });
 });
 

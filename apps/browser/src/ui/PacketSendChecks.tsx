@@ -18,6 +18,10 @@ export function PacketSendChecks({ onClose }: { onClose?: () => void }) {
   const close = useRef<HTMLButtonElement>(null);
   const retryCheck = useRef<HTMLButtonElement>(null);
   const confirmed = useRef<HTMLParagraphElement>(null);
+  const retryDiscovery = useRef<HTMLButtonElement>(null);
+  const preparationCheck = useRef<HTMLButtonElement>(null);
+  const noSavedCheck = useRef<HTMLParagraphElement>(null);
+  const focusDiscovery = useRef(false);
   const focusClose = useRef(false);
   const focusRetry = useRef(false);
   const [pending, setPending] = useState<OwnedPacketCheck>();
@@ -25,7 +29,7 @@ export function PacketSendChecks({ onClose }: { onClose?: () => void }) {
   const [prepared, setPrepared] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
-  const retry = useRef<() => void>();
+  const retry = useRef<(trigger?: EventTarget | null) => void>();
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
   const [revision, setRevision] = useState<number>();
@@ -53,6 +57,14 @@ export function PacketSendChecks({ onClose }: { onClose?: () => void }) {
   }, [busy, revision, closed]);
 
   useEffect(() => {
+    if (loading || !focusDiscovery.current) return;
+    focusDiscovery.current = false;
+    if (current() && document.activeElement === document.body) {
+      (retryDiscovery.current ?? retryCheck.current ?? preparationCheck.current ?? close.current ?? noSavedCheck.current)?.focus();
+    }
+  }, [loading, loadFailed, pending, preparation]);
+
+  useEffect(() => {
     live.current = true;
     const off = mini.on("context", () => {
       if (current()) return;
@@ -62,10 +74,11 @@ export function PacketSendChecks({ onClose }: { onClose?: () => void }) {
     });
     const { account, workspace, org } = context;
     let reading = false;
-    const load = async () => {
+    const load = async (trigger?: EventTarget | null) => {
       if (!current() || reading) return;
       if (!account || !workspace) { setLoading(false); return; }
       reading = true;
+      focusDiscovery.current = !!trigger && document.activeElement === trigger;
       setLoading(true); setLoadFailed(false); setStatus("");
       const scope = { account, workspace, project, org };
       try {
@@ -133,7 +146,7 @@ export function PacketSendChecks({ onClose }: { onClose?: () => void }) {
     setReviewClosure(false);
     onClose?.();
   };
-  const actions = preparation ? <Button kind="primary" disabled={busy} onClick={() => void checkPreparation()}>Check preparation</Button> : pending && <>
+  const actions = preparation ? <button ref={preparationCheck} type="button" class="btn primary" disabled={busy} onClick={() => void checkPreparation()}>Check preparation</button> : pending && <>
     <button ref={retryCheck} type="button" class="btn primary" disabled={busy} onClick={e => void check(e.currentTarget, "check")}>Check packet send</button>
     {pending.canClose && !mustCheck && (reviewClosure ? <>
       <Button disabled={busy} onClick={() => setReviewClosure(false)}>Keep send check</Button>
@@ -143,14 +156,14 @@ export function PacketSendChecks({ onClose }: { onClose?: () => void }) {
   const content = <>
     <p>Check a saved packet send or preparation from this {project ? "project" : "workspace"} without opening the composer or sending it again.</p>
     {loading && <p role="status">Looking for a saved packet check…</p>}
-    {!loading && !status && !pending && !preparation && revision === undefined && !closed && <p>No saved packet send to check here.</p>}
+    {!loading && !status && !pending && !preparation && revision === undefined && !closed && <p ref={noSavedCheck} tabIndex={-1}>No saved packet send to check here.</p>}
     {preparation && <p>{!prepared && "A saved packet preparation needs a check. "}To review the private draft, reopen the packet composer in its original project.</p>}
     {prepared && <p role="status">Portal confirmed the preparation. Nothing was sent.</p>}
     {revision !== undefined && <p ref={confirmed} tabIndex={-1} role="status">Portal confirmed packet revision {revision}. Nothing was sent again.</p>}
     {closed && <p ref={confirmed} tabIndex={-1} role="status">Portal closed this send without publishing it. Your saved draft was kept.</p>}
     {reviewClosure && <p role="status">Portal can close only this send, and only after its confirmation window ends. An already published packet stays shared. Your private draft stays on this device.</p>}
     {status && <p role="status">{status}</p>}
-    {loadFailed && <Button size="sm" onClick={() => retry.current?.()}>Retry packet send checks</Button>}
+    {loadFailed && <button ref={retryDiscovery} type="button" class="btn sm" onClick={e => retry.current?.(e.currentTarget)}>Retry packet send checks</button>}
   </>;
   if (!onClose) return <section aria-label="Browser packet send checks" style={{ padding: "var(--sp-4)", overflow: "auto" }}>
     <h1>Browser packet send checks</h1>

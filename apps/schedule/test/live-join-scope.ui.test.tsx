@@ -193,3 +193,71 @@ it.each(["rescheduled", "skipped"] as const)("refuses a stale Join button for a 
     root.remove();
   }
 });
+
+it.each([
+  { change: "replaced link", surface: "Up next", activation: "click" },
+  { change: "skipped occurrence", surface: "Agenda", activation: "auxclick" },
+  { change: "switched workspace", surface: "Up next", activation: "click" },
+] as const)("does not follow an old external Join link from $surface after a $change", async ({ change, surface, activation }) => {
+  fx.workspace = "team:first"; fx.request.mockReset(); fx.openView.mockReset(); fx.room.mockReset();
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(2024, 1, 5, 9, 30));
+  const now = Date.now();
+  const oldHref = "https://example.test/previous-meeting";
+  const nextHref = "https://example.test/current-meeting";
+  const event: CollabEntry<ScheduleEvent> = {
+    id: "meeting", seq: 1, by: "author", at: now,
+    value: { title: "Team meeting", kind: "meeting", start: now - 30000, end: now + 600000, host: { id: "author", name: "Author" }, attendees: [],
+      link: oldHref, ...(change === "skipped occurrence" ? { repeat: "daily" as const } : {}) },
+  };
+  let original = event;
+  const revised = { ...event, seq: 2, value: { ...event.value, link: nextHref } };
+  const write = vi.fn();
+  fx.room.mockImplementation(async (name: string) => ({
+    scope: { key: fx.workspace, kind: name === PRIVATE_ROOM ? "personal" : "workspace", label: { workspace: fx.workspace } },
+    status: "connected", close() {}, update: write, remove: write,
+    get entries() { return name === PRIVATE_ROOM ? [] : [fx.workspace === "team:first" ? original : revised]; },
+    get(id: string) { return this.entries.find((item: CollabEntry<ScheduleEvent>) => item.id === id); },
+  }));
+  const root = document.body.appendChild(document.createElement("div"));
+  const selector = surface === "Agenda" ? ".agenda .row a.join" : ".next a.join";
+  const joinLink = () => root.querySelector<HTMLAnchorElement>(selector);
+  const wouldFollow = async (link: HTMLAnchorElement) => {
+    let allowed: boolean | undefined;
+    // Observe the application handler first, then prevent every real navigation from the synthetic event.
+    root.addEventListener(activation, e => { allowed = !e.defaultPrevented; e.preventDefault(); }, { once: true });
+    await act(() => { link.dispatchEvent(new MouseEvent(activation, { bubbles: true, cancelable: true, button: activation === "auxclick" ? 1 : 0 })); });
+    return allowed;
+  };
+  try {
+    await act(() => render(<App />, root));
+    if (surface === "Agenda") {
+      const agenda = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Agenda");
+      await vi.waitFor(() => expect(agenda()).toBeTruthy());
+      await act(() => agenda()?.click());
+    }
+    await vi.waitFor(() => expect(joinLink()?.href).toBe(oldHref));
+    const old = joinLink()!;
+    if (change === "switched workspace") fx.workspace = "team:next";
+    else original = change === "skipped occurrence"
+      ? { ...event, seq: 2, value: { ...event.value, skipped: [dayKey(event.value.start)] } }
+      : revised;
+    expect(await wouldFollow(old), "the outdated external link must be blocked before navigation").toBe(false);
+    await vi.waitFor(() => expect(root.textContent).toContain("This event changed. Review it before joining."));
+
+    if (change === "switched workspace") {
+      await act(() => fx.listener?.({ key: fx.workspace, kind: "workspace" }));
+    } else {
+      original = { ...revised, seq: 3 };
+      await act(() => render(<App />, root));
+    }
+    await vi.waitFor(() => expect(joinLink()?.href).toBe(nextHref));
+    expect(await wouldFollow(joinLink()!)).toBe(true);
+    expect(fx.openView).not.toHaveBeenCalled();
+    expect(write).not.toHaveBeenCalled();
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+    vi.useRealTimers();
+  }
+});

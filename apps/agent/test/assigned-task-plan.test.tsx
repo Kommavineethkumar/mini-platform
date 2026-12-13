@@ -107,6 +107,70 @@ it("ignores a late model retry after the workspace changes", async () => {
   expect(f.complete).not.toHaveBeenCalled();
 });
 
+it.each(["finished composition", "latest model"] as const)("drafts the assigned plan using its exact reviewed inputs: %s", async scenario => {
+  const portal = vi.fn(async (_account: string, method: string, path: string, body?: { operationId?: string; intentDigest?: string }) => {
+    if (path.endsWith("/preflight")) return { verified: true };
+    if (method === "POST" && path.endsWith("/admissions")) return { newAdmission: true, admission: {
+      id: "admitted", taskId: seed.taskId, assigneeId: seed.assigneeId, reviewedRevision: seed.reviewedRevision,
+      operationId: body?.operationId, intentDigest: body?.intentDigest,
+    } };
+    if (method !== "GET") throw Error("Unexpected fixture write");
+    return { reviewedRevision: seed.reviewedRevision, task: { id: seed.taskId, orgId: seed.orgId, workspaceId: seed.workspaceId,
+      projectId: seed.projectId, boardId: seed.boardId, assignee: "user:alice", title: "Reviewed task", notes: "Reviewed task notes" } };
+  });
+  const f = fixture(seed, portal);
+  vi.mocked(f.mini.model.catalog).mockResolvedValue({ textOnlyOnce: true, providers: [], models: [
+    { provider: "first-provider", kind: "openai_compatible", id: "first-model" },
+    { provider: "second-provider", kind: "openai_compatible", id: "second-model" },
+  ] });
+  const complete = vi.spyOn(f.mini.model, "complete");
+  await mount(f.mini, seed);
+  await waitText("second-model (second-provider)");
+  await choose();
+  await instructions("Earlier instructions that must not be used.");
+  const draft = () => need([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Draft plan"), "Draft plan");
+  const field = need(root.querySelector("textarea"), "planning instructions");
+  const input = (value: string) => { field.value = value; field.dispatchEvent(new Event("input", { bubbles: true })); };
+  const admitted = () => portal.mock.calls.filter(([, method, path]) => method === "POST" && path.endsWith("/admissions"));
+  const final = "確認済みの手順をまとめる";
+  if (scenario === "finished composition") {
+    const oldDraft = draft();
+    await act(() => {
+      field.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+      input("確認中");
+      oldDraft.click();
+    });
+    expect(root.textContent, "composition must not begin the plan").not.toContain("Working on the current request");
+    expect(admitted()).toEqual([]);
+    expect(f.journal.size).toBe(0);
+    expect(complete).not.toHaveBeenCalled();
+    expect(draft().disabled).toBe(true);
+    await act(() => { field.value = final; field.dispatchEvent(new Event("compositionend", { bubbles: true })); });
+    await act(() => { draft().click(); draft().click(); });
+  } else {
+    const choice = need(root.querySelector("select"), "model select");
+    await act(() => {
+      choice.value = "1";
+      choice.dispatchEvent(new Event("change", { bubbles: true }));
+      input(final);
+      draft().click(); draft().click();
+    });
+  }
+  await waitText("Verified fixture plan");
+  expect(admitted()).toHaveLength(1);
+  expect(complete).toHaveBeenCalledTimes(1);
+  const call = need(complete.mock.calls[0]?.[0], "reviewed fixture model request");
+  expect(call).toMatchObject({ textOnly: true, tools: [],
+    provider: scenario === "latest model" ? "second-provider" : "first-provider",
+    model: scenario === "latest model" ? "second-model" : "first-model" });
+  expect(JSON.parse(String(call.messages[0]?.content))).toEqual({
+    instruction: final, card: { title: "Reviewed task", notes: "Reviewed task notes" },
+  });
+  const recorded = need(admitted()[0]?.[3], "admission binding");
+  expect(recorded.intentDigest).toBe(createHash("sha256").update(JSON.stringify([recorded.operationId, call])).digest("hex"));
+  expect(portal.mock.calls.filter(([, , path]) => /\/(result|review)$/.test(path))).toEqual([]);
+});
+
 it("retries private revision records without saving or publishing", async () => {
   const source = { account: seed.account, hostWorkspace: seed.hostWorkspace, projectId: null, ownerId: "alice",
     taskId: "task", admissionId: "admission", originalResultId: "result", planDigest: "b".repeat(64),

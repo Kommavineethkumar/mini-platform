@@ -98,8 +98,9 @@ export function FeedbackPanel(p: FeedbackProps) {
   const reviewedDrafts = draftAction.current;
   const closed = useRef(false);
   useLayoutEffect(() => () => { closed.current = true; }, []);
-  const canSend = () => !closed.current && liveWritable.current &&
-    (room?.status === "live" || room?.status === "offline") && !room.readOnly && liveRoom.current === room && liveFocus.current === focus && liveAuthor.current === me.id;
+  const canReadCurrent = () => !closed.current && (room?.status === "live" || room?.status === "offline") &&
+    liveRoom.current === room && liveFocus.current === focus && liveAuthor.current === me.id;
+  const canSend = () => canReadCurrent() && liveWritable.current && !!room && !room.readOnly;
   const [removalDrafts, setRemovalDrafts] = useState<{ scope: string; room: FeedbackRoom; offset: number; page?: RemovedFrameDrafts; failedOffset?: number }>();
   const removal = removalDrafts?.scope === scope && removalDrafts?.room === room ? removalDrafts : undefined;
   useEffect(() => () => { request.current++; }, [scope, room]);
@@ -235,6 +236,7 @@ export function FeedbackPanel(p: FeedbackProps) {
                 {...(tags ? { tags } : {})} {...(p.tagBots?.status.get(v.id)?.length ? { tagStatus: p.tagBots.status.get(v.id) } : {})}
                 {...(p.pinnedName && v.value.shape ? { pinned: p.pinnedName(v.value.shape) } : {})}
                 resolutionReady={state.status === "live" && revisions.get(v.id)?.pending !== true && Number.isSafeInteger(revisions.get(v.id)?.seq)}
+                canCheckReply={canReadCurrent}
                 canSend={() => canSend() && replying?.thread === v.id && liveReply.current === replying}
                 onReplying={(on) => { if (on || liveReply.current === replying) setReplying(on ? v.id : null); }}
                 onReply={(t) => replying?.thread === v.id && liveReply.current === replying ? addReply(v.id, t) : Promise.resolve(false)}
@@ -284,6 +286,7 @@ function SavedFeedbackComposer(p: {
   storageKey: string; storage: { kv: Kv; workspace: string }; room: FeedbackRoom; target: DraftTarget; me: Author;
   canSend(): boolean; frameExists?(id: ShapeId): boolean;
   inputRef?: { current: HTMLTextAreaElement | null }; label: string; onCancel?(): void; visible?: boolean; copyLabel?: string | undefined;
+  checkingCopy?: boolean;
   tags?: readonly BoardBot[];
 }) {
   const d = useFeedbackDraft(p.storage.kv, p.storage.workspace, p.storageKey);
@@ -322,14 +325,14 @@ function SavedFeedbackComposer(p: {
     return () => { unsubscribe(); stop(); };
   }, [d.sending, d.confirmed, d.text, p.room, targetId, kind, p.me.id]);
   // The reply form can close without unsubscribing from delivery for the still-mounted thread.
-  if (p.visible === false || (p.copyLabel && !d.readFailed && (!d.ready || !d.text))) return null;
+  if (p.visible === false || (p.copyLabel && !p.checkingCopy && !d.readFailed && (!d.ready || !d.text))) return null;
   return <>
     {d.readFailed ? <>
       <ErrorNote error="This device could not read your saved draft." />
       <Button size="sm" kind="ghost" onClick={d.retryRead}>Retry reading saved draft</Button>
     </> : d.problem && <ErrorNote error={d.problem} />}
     {p.copyLabel
-      ? d.ready && <div class="chat-compose">
+      ? d.ready && !!d.text && <div class="chat-compose">
           <label class="chat-input">{p.copyLabel}<textarea class="inp" rows={2} value={d.text} readOnly /></label>
           {p.onCancel && <Button size="sm" kind="ghost" onClick={p.onCancel}>Close reply</Button>}
         </div>
@@ -376,7 +379,7 @@ function SavedFeedbackComposer(p: {
         : "Delivery not confirmed. Mini won't send this comment again from the draft."
       : !d.ready ? (d.readFailed ? "" : "Reading your local draft…") : d.saving ? "Saving on this device…"
         : d.refused ? "Portal refused this submission. Your draft is kept on this device and won't be retried automatically."
-          : d.text && !d.problem ? "Draft saved on this device only." : ""}</p>
+          : d.text && !d.problem ? "Draft saved on this device only." : p.checkingCopy && !d.text ? "No saved reply on this device." : ""}</p>
   </>;
 }
 
@@ -385,15 +388,18 @@ function ThreadItem(p: {
   localReply?: { room: FeedbackRoom; storage: { kv: Kv; workspace: string } };
   resolutionPending: boolean; resolutionReady: boolean;
   tags?: readonly BoardBot[]; tagStatus?: readonly TagStatus[]; pinned?: string | null;
-  canSend(): boolean; onReplying(on: boolean): void; onReply(text: string): Promise<boolean>; onResolve(done: boolean): Promise<void>; onShow(source: EventTarget | null): void;
+  canCheckReply(): boolean; canSend(): boolean; onReplying(on: boolean): void; onReply(text: string): Promise<boolean>; onResolve(done: boolean): Promise<void>; onShow(source: EventTarget | null): void;
 }) {
   const { view: v } = p;
   const [draft, setDraft] = useState("");
   const draftEdit = useRef(0);
   const localKey = p.localReply && feedbackDraftKey(p.localReply.room, p.me.id, v.id, "reply");
   const editorKey = localKey && p.localReply && JSON.stringify([p.localReply.storage.workspace, localKey]);
-  const showReply = !p.readOnly && p.replying && !v.value.resolved;
-  const showSavedReply = !!editorKey && p.replying && !showReply;
+  const [checked, setChecked] = useState<{ room: FeedbackRoom; key: string }>();
+  const checkingCopy = !!checked && checked.room === p.localReply?.room && checked.key === editorKey;
+  const offerCheck = !!editorKey && (checkingCopy || (!p.replying && (p.readOnly || !!v.value.resolved)));
+  const showReply = !checkingCopy && !p.readOnly && p.replying && !v.value.resolved;
+  const showSavedReply = !!editorKey && (checkingCopy || (p.replying && !showReply));
   const [openedKey, setOpenedKey] = useState<string>();
   useEffect(() => { if (showReply && editorKey) setOpenedKey(editorKey); }, [showReply, editorKey]);
   const name = (a: Author) => (a.id === p.me.id ? "You" : a.name || "Someone");
@@ -423,17 +429,22 @@ function ThreadItem(p: {
       {p.tagStatus?.map((s) => <p key={s.key} class="fb-tagstatus" role="status" data-kind={s.kind}>{statusLine(s)}</p>)}
       {p.resolutionPending ? <p class="fb-resolved" role="status">Waiting for Canvas to confirm this thread.</p>
         : v.value.resolved && <p class="fb-resolved"><Pill kind="ok" icon="check">Resolved by {name(v.value.resolved.by)}</Pill></p>}
-      {!p.readOnly && (
+      {(!p.readOnly || offerCheck) && (
         <div class="fb-actions">
-          {!v.value.resolved && !p.replying && <Button size="sm" kind="ghost" class="flush" onClick={() => p.onReplying(true)}>Reply</Button>}
-          <Button size="sm" kind="ghost" disabled={!p.resolutionReady || p.resolutionPending} onClick={() => void p.onResolve(!v.value.resolved)}>{v.value.resolved ? "Reopen" : "Resolve"}</Button>
+          {!p.readOnly && !v.value.resolved && !p.replying && !checkingCopy && <Button size="sm" kind="ghost" class="flush" onClick={() => p.onReplying(true)}>Reply</Button>}
+          {!p.readOnly && <Button size="sm" kind="ghost" disabled={!p.resolutionReady || p.resolutionPending} onClick={() => void p.onResolve(!v.value.resolved)}>{v.value.resolved ? "Reopen" : "Resolve"}</Button>}
+          {offerCheck && <Button size="sm" kind="ghost" class="flush" aria-expanded={checkingCopy} onClick={() => {
+            if (checkingCopy) setChecked(undefined);
+            else if (p.canCheckReply() && editorKey && p.localReply) setChecked({ room: p.localReply.room, key: editorKey });
+          }}>{checkingCopy ? "Hide saved reply" : "Check saved reply"}</Button>}
         </div>
       )}
       {editorKey && localKey && p.localReply
         ? (showReply || showSavedReply || openedKey === editorKey) && <SavedFeedbackComposer key={editorKey} storageKey={localKey}
             storage={p.localReply.storage} room={p.localReply.room} target={{ kind: "reply", id: v.id }} me={p.me} canSend={p.canSend} {...(p.tags ? { tags: p.tags } : {})}
             visible={showReply || showSavedReply} label={`Reply to ${name(v.value.author)}`}
-            copyLabel={showSavedReply ? `Saved reply to ${name(v.value.author)}` : undefined} onCancel={() => p.onReplying(false)} />
+            copyLabel={showSavedReply ? `Saved reply to ${name(v.value.author)}` : undefined} checkingCopy={checkingCopy}
+            {...(!checkingCopy ? { onCancel: () => p.onReplying(false) } : {})} />
         : showReply && <Composer {...(p.tags ? { tags: p.tags } : {})} label={`Reply to ${name(v.value.author)}`} draft={draft}
             setDraft={text => { draftEdit.current++; setDraft(text); }} submit="Reply" autoFocus
             onCancel={() => p.onReplying(false)} onSubmit={async (t) => {
