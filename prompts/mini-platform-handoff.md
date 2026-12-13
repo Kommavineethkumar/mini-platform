@@ -20225,9 +20225,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2363: Review a retained Canvas Workshop outcome without leaving the active round
 
-**Status:** Proposed. Not implemented.
+**Status:** Retained shared outcome disclosure verified on main (8fb4b2bc383832187c35c3691aaf63e904653e2a). Not deployed.
 
 **Prompt:** Add an explicit read-only Earlier outcomes still in this workshop room disclosure to an active shared Workshop. Read only the already-open live, authorized workshop room. Include only confirmed numbered nonpending published outcomes still present in their exact facilitator-owned row, distinct from the active round. Open one exact selected facilitator row, session and sequence at a time; recheck current room instance and replacement generation, signed-in actor, account, org, workspace and project plus the original row. If it is replaced, removed, unreadable or offline, retire the view instead of substituting a same-title outcome or showing cached details. Show only the decision summary and follow-ups as published, never personal ballots, drafts, current task data, extra reads, writes or new storage. This is not full history; a facilitator can overwrite an earlier row by starting again.
+
+**Verification:** 86 focused Workshop tests passed, five opt-in cases skipped, and full Canvas TypeScript passed. The synthetic two-person flow reads one exact prior outcome while a same-title round and unsent draft stay intact. Replaced, pending or unavailable rows do not expose stale details; the disclosure performs no additional reads or writes and is not full history. Native and live remain unverified.
 
 **Acceptance:** A publishes a result. B starts a same-title round and types an unsent idea, then opens A’s exact retained decision in place. B’s active round and editor text are unchanged and there are no viewing writes or room opens. After B publishes, A starts another round that replaces A’s own published row; an old selected result cannot reappear or change to the new same-title row. Pending, replaced-room, refusal and scope-loss fixtures never expose stale details. Only deliberate workshop operations incur writes. No installed proof is implied.
 
