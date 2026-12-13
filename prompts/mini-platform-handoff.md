@@ -21816,3 +21816,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If the current organization filter is missing from the settled list of available scopes, label it generically as unavailable. Keep the current query and scope selection rather than widening results. Let the person deliberately choose another scope. Don’t change catalog reads, available offers, or actions.
 
 **Verification:** Both Apps and Updates regression cases failed on baseline and passed after the fix. Shell TypeScript passed. The broader run had 60 passes and the same pre-existing Calendar fixture failure on both versions; it is not claimed green.
+
+## Prompt 2531: Distinguish lost Canvas presentation contact from an explicit stop
+
+**Status:** Verified on main (4479dcf670b0c15a9c71aba39de045dc1e00a6ab). Not deployed.
+
+**Prompt:** If the exact presenter session disappears, say contact was lost. If it remains present and stops showing, keep the ordinary stopped message. Don’t change how following ends, focus, the viewport, or board data.
+
+**Verification:** The offline two-person fixture reproduced the misleading message. All 65 related tests and Canvas TypeScript passed, including the explicit-stop control. No actual presentation, native, or deployment proof.
