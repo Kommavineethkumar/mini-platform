@@ -735,6 +735,67 @@ describe("5 · Questions answered inline; requests reviewed over the pane", () =
     expect(root.querySelector(".ask-choice")).toBeNull();
   });
 
+  it.each(["Send", "Tuesday"] as const)("waits for finished inline answer text before %s", async action => {
+    const shell = shellWindow();
+    const { c } = await setup();
+    await act(() => render(<RunBody run={asking({ prompt: "Which day works?", choices, allowText: true })} c={c} />, root));
+    const input = need(byLabel<HTMLInputElement>("Or write an answer"), "answer field");
+    await type(input, "Old wording");
+    const press = () => {
+      if (action === "Send") input.form?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      else need(root.querySelector<HTMLButtonElement>(".ask-choice"), "Tuesday choice").click();
+    };
+    await act(() => {
+      input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+      input.value = "kakunin";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      press();
+    });
+    expect(sent(shell)).toEqual([]);
+    await act(() => {
+      input.value = "確認";
+      input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "確認" }));
+      if (action === "Send") press();
+    });
+    if (action === "Tuesday") await act(() => { press(); });
+    expect(sent(shell)).toEqual([expect.objectContaining({
+      requestId: "req_1", decision: "answer", text: "確認", ...(action === "Tuesday" ? { choiceId: "tue" } : {}),
+    })]);
+    await act(async () => { reply(shell, sent(shell)[0].id, true); });
+  });
+
+  it("waits for finished inline answer text and uses current picks in a grouped question", async () => {
+    const shell = shellWindow();
+    const { c } = await setup();
+    const grouped = asking({ prompt: "Plan the review", allowText: true, questions: [
+      { id: "day", prompt: "Pick a day", choices },
+      { id: "detail", prompt: "What note should we include?", allowText: true },
+    ] });
+    await act(() => render(<RunBody run={grouped} c={c} />, root));
+    const input = need(byLabel<HTMLInputElement>("Your answer: What note should we include?"), "detail answer");
+    const [tuesday, wednesday] = [...root.querySelectorAll<HTMLButtonElement>('[role="radio"]')];
+    const submit = () => input.form?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await act(() => { tuesday!.click(); });
+    await type(input, "Old wording");
+    await act(() => {
+      input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+      input.value = "kakunin";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      submit();
+    });
+    expect(sent(shell)).toEqual([]);
+    await act(() => {
+      wednesday!.click();
+      input.value = "確認";
+      input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "確認" }));
+      submit();
+    });
+    expect(sent(shell)).toEqual([expect.objectContaining({ requestId: "req_1", decision: "answer",
+      text: "1. Pick a day: Wednesday\n2. What note should we include?: 確認",
+    })]);
+    await act(async () => { reply(shell, sent(shell)[0].id, true); });
+  });
+
   it("locks a question reply before paint and allows an explicit retry after refusal", async () => {
     const shell = shellWindow();
     const { c } = await setup();

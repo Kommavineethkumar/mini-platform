@@ -576,6 +576,53 @@ describe("the blocked-move gate", () => {
     expect(must(host.querySelector(".tb-undo"), "host.querySelector(\".tb-undo\")").textContent).toContain("Moved to Doing");
   });
 
+  it("does not undo over a teammate move that the Board has already shown", async () => {
+    await mount();
+    await key("ArrowRight", must(host.querySelector('[data-task="a4"]'), "Loose task"), { altKey: true });
+    await flush();
+    expect(sent("POST", /^tasks\/a4\/move$/)).toHaveLength(1);
+    expect(host.querySelector(".tb-undo")).not.toBeNull();
+    must(tasks.find(t => t.id === "a4"), "fixture task").column = "review";
+    await click(byLabel("Refresh board", host));
+    expect(host.querySelector('.tb-cols .col:nth-child(3) [data-task="a4"]')).not.toBeNull();
+    await click(host.querySelector(".tb-undo-btn"));
+    expect(sent("POST", /^tasks\/a4\/move$/)).toHaveLength(1);
+    expect(host.querySelector('.tb-cols .col:nth-child(3) [data-task="a4"]')).not.toBeNull();
+    expect(host.querySelector(".tb-undo")).toBeNull();
+  });
+
+  it("undoes a still-current move only once on rapid repeated activation", async () => {
+    await mount();
+    await key("ArrowRight", must(host.querySelector('[data-task="a4"]'), "Loose task"), { altKey: true });
+    await flush();
+    const undo = must(host.querySelector<HTMLButtonElement>(".tb-undo-btn"), "Undo move");
+    await act(async () => { undo.click(); undo.click(); });
+    await flush();
+    const moves = sent("POST", /^tasks\/a4\/move$/);
+    expect(moves.map(move => move.body.column)).toEqual(["doing", "todo"]);
+    expect(host.querySelector('.tb-cols .col:nth-child(1) [data-task="a4"]')).not.toBeNull();
+  });
+
+  it("requires fresh review when a blocked task changes columns before Move anyway", async () => {
+    await mount();
+    await key("ArrowRight", must(host.querySelector('[data-task="b1"]'), "blocked task"), { altKey: true });
+    await flush();
+    expect(dialog()?.textContent).toContain("Move a blocked task?");
+    expect(sent("POST", /^tasks\/b1\/move$/)).toHaveLength(0);
+
+    must(tasks.find(t => t.id === "b1"), "fixture task").column = "review";
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 1000);
+    try { await act(async () => { window.dispatchEvent(new Event("focus")); }); }
+    finally { clock.mockRestore(); }
+    await flush();
+    expect(host.querySelector('.tb-cols .col:nth-child(3) [data-task="b1"]')).not.toBeNull();
+    await click(button("Move anyway", must(dialog(), "original blocked confirmation")));
+    expect(sent("POST", /^tasks\/b1\/move$/)).toHaveLength(0);
+    expect(host.querySelector('.tb-cols .col:nth-child(3) [data-task="b1"]')).not.toBeNull();
+    expect(sdk.mini.ui.toast).toHaveBeenCalledWith("The task changed columns. Review its current status before moving it.");
+    expect(dialog()).toBeNull();
+  });
+
   it("asks from the table's status select too", async () => {
     await mount();
     await key("v");
@@ -709,6 +756,26 @@ describe("the timeline view", () => {
     expect(tabs).toEqual(["Board", "Table", "Timeline"]);
     await key("v");
     expect(host.querySelector(".tb-cols")).toBeTruthy();
+  });
+
+  it("keeps a view picked before delayed preferences finish loading", async () => {
+    const read = sdk.mini.kv.get.getMockImplementation();
+    if (!read) throw new Error("Expected preference store fixture");
+    const saved = { view: "timeline", sort: { key: "title", dir: "desc" } };
+    let release = () => {};
+    const pending = new Promise(resolve => { release = () => resolve(saved); });
+    sdk.mini.kv.get.mockImplementation(async key => key === "teamboard.view.prj_1" ? pending : read(key));
+    try {
+      await mount();
+      await click(button("Table", byLabel("View", host)));
+      expect(host.querySelector("table.tv")).not.toBeNull();
+      expect(sdk.mini.kv.set).not.toHaveBeenCalledWith("teamboard.view.prj_1", expect.anything(), expect.anything());
+      await act(async () => { release(); });
+      await flush();
+      expect(host.querySelector("table.tv")).not.toBeNull();
+      expect(host.querySelector('th[aria-sort="descending"]')?.textContent).toContain("Title");
+      expect(sdk.mini.kv.set).toHaveBeenCalledExactlyOnceWith("teamboard.view.prj_1", { ...saved, view: "table" }, "acct/ws_1");
+    } finally { release(); sdk.mini.kv.get.mockImplementation(read); }
   });
 
   it("comes back as the timeline next time", async () => {

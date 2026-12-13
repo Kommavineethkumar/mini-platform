@@ -24,6 +24,7 @@ export interface HistoryModeProps {
   /** The history room is still opening, could not be opened, or is there. */
   state: "loading" | "ready" | "problem";
   problem?: string | null;
+  onRetry?: () => void;
   /** The live board, to tell whether a moment differs from it. */
   live: Doc;
   /** View-only access: playing back is allowed, restoring and copying are not. */
@@ -46,7 +47,7 @@ const people = (by: readonly string[]): string => (by.length === 0 ? "" : by.len
 /** What a moment is called, to the eye and to a screen reader. */
 export const momentLabel = (m: MomentInfo): string => [when(m.at), people(m.by), m.note === "before-restore" ? "before a restore" : ""].filter(Boolean).join(" · ");
 
-export function HistoryMode({ timeline, state, problem, live, readOnly, paused, viewport, zoom, playMs = PLAY_MS, onRestore, onCopy, onExit }: HistoryModeProps) {
+export function HistoryMode({ timeline, state, problem, onRetry, live, readOnly, paused, viewport, zoom, playMs = PLAY_MS, onRestore, onCopy, onExit }: HistoryModeProps) {
   const moments = timeline.moments;
   // Where the view stands is a moment, not a position: the timeline thins and grows underneath it.
   const [at, setAt] = useState<MomentId | null>(null);
@@ -199,6 +200,7 @@ export function HistoryMode({ timeline, state, problem, live, readOnly, paused, 
           {moment ? `${position} · ${label} · ${changes}` : ""}
         </span>
         <span class="grow" />
+        {state === "problem" && onRetry && <Button size="sm" onClick={onRetry}>Retry opening history</Button>}
         {moment && <Button size="sm" kind="ghost" onClick={fit}>Fit</Button>}
         {moment && (
           <Button size="sm" kind="ghost" icon="copy" disabled={readOnly || chosen.length === 0} title={cannot ?? (chosen.length ? undefined : "Click shapes to pick what to copy.")} onClick={() => onCopy(moment.id, chosen)}>
@@ -223,7 +225,7 @@ export function HistoryMode({ timeline, state, problem, live, readOnly, paused, 
         <canvas ref={canvas} aria-label={moment ? `The board at ${label}: ${doc.size} ${doc.size === 1 ? "shape" : "shapes"}${chosen.length ? `, ${chosen.length} picked` : ""}` : "No moment to show"}
           onWheel={onWheel} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerLeave={() => { drag.current = null; }} />
         {!moment && (
-          <p class="canvas-history-empty">
+          <p class="canvas-history-empty" role="status">
             {state === "loading" ? "Opening this board's history…"
               : state === "problem" ? problem ?? "This board's history could not be opened."
               : "No history yet. Mini records the board every so often while people change it."}

@@ -29,7 +29,7 @@ const tc = (id: string, label: string, rest: Omit<BotTestCase, "id" | "label">):
 export const BOT_ARCHETYPES: readonly BotPackBotSpec[] = [
   {
     slug: "morning-briefing",
-    title: "Morning Briefing",
+    title: "Morning briefing",
     role: "Morning briefer",
     identity: {
       tagline: "What is due, what changed and what needs a decision",
@@ -56,7 +56,7 @@ export const BOT_ARCHETYPES: readonly BotPackBotSpec[] = [
   },
   {
     slug: "pr-diff-reviewer",
-    title: "PR & Diff Reviewer",
+    title: "PR and diff reviewer",
     role: "Code reviewer",
     identity: {
       tagline: "Reviews a pull request or a diff and gives a verdict",
@@ -88,7 +88,7 @@ export const BOT_ARCHETYPES: readonly BotPackBotSpec[] = [
   },
   {
     slug: "board-inbox-triage",
-    title: "Board & Inbox Triage",
+    title: "Board and inbox triage",
     role: "Triager",
     identity: {
       tagline: "Labels, ranks and routes new board items and mail",
@@ -115,7 +115,7 @@ export const BOT_ARCHETYPES: readonly BotPackBotSpec[] = [
   },
   {
     slug: "ci-build-watchdog",
-    title: "CI & Build Watchdog",
+    title: "CI and build watchdog",
     role: "Build watchdog",
     identity: {
       tagline: "Finds the failing step and the likely cause of a broken build",
@@ -143,7 +143,7 @@ export const BOT_ARCHETYPES: readonly BotPackBotSpec[] = [
   },
   {
     slug: "research-scout",
-    title: "Research Scout",
+    title: "Research scout",
     role: "Research scout",
     identity: {
       tagline: "Finds what is new on the topics you follow",
@@ -168,7 +168,7 @@ export const BOT_ARCHETYPES: readonly BotPackBotSpec[] = [
   },
   {
     slug: "release-notes-drafter",
-    title: "Release Notes Drafter",
+    title: "Release notes drafter",
     role: "Release notes writer",
     identity: {
       tagline: "Drafts release notes from what was merged",
@@ -195,7 +195,7 @@ export const BOT_ARCHETYPES: readonly BotPackBotSpec[] = [
   },
   {
     slug: "incident-responder",
-    title: "Incident Responder",
+    title: "Incident responder",
     role: "Incident commander's aide",
     identity: {
       tagline: "Sizes up an alert and proposes the next three actions",
@@ -223,7 +223,7 @@ export const BOT_ARCHETYPES: readonly BotPackBotSpec[] = [
   },
   {
     slug: "standup-checkin-prep",
-    title: "Standup & Check-in Prep",
+    title: "Standup and check-in prep",
     role: "Standup prep",
     identity: {
       tagline: "Prepares your standup from your tasks, commits and notes",

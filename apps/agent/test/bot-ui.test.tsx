@@ -5,7 +5,7 @@ import { expect, it } from "vitest";
 import { Chat } from "../src/ui/Chat";
 import { parseLaunch } from "../src/core/launch";
 import { Controller } from "../src/ui/controller";
-import { BOT_TEMPLATES } from "../src/ui/bots/draft";
+import { templateChoices } from "../src/ui/bots/draft";
 
 it("creates and chats with a bot through the rendered interface", async () => {
   const data = new Map<string, unknown>();
@@ -35,7 +35,7 @@ it("creates and chats with a bot through the rendered interface", async () => {
   // Making a bot is a guided flow in a modal kit sheet, starting from a template, not a cramped form in the chat list.
   const sheet = root.querySelector<HTMLElement>(".mini-sheet")!;
   expect(sheet.getAttribute("role")).toBe("dialog");
-  expect(sheet.querySelectorAll('[role="radiogroup"] [role="radio"]')).toHaveLength(BOT_TEMPLATES.length);
+  expect(sheet.querySelectorAll('[role="radiogroup"] [role="radio"]')).toHaveLength(templateChoices().length);
   expect(root.querySelector(".ag-list .bot-create, .ag-list form")).toBeNull();
   await act(() => { [...sheet.querySelectorAll<HTMLButtonElement>('[role="tablist"][aria-label="Steps"] [role="tab"]')].find((b) => b.textContent?.trim() === "Identity")!.click(); });
   const name = root.querySelector<HTMLInputElement>('[aria-label="Bot name"]')!;

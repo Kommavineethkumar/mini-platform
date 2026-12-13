@@ -923,3 +923,25 @@ it.skipIf(!process.env.MINI_P131_GATEWAY)(`recovers a lost committed Gateway ${p
   expect(await saved()).toBeUndefined();
   expect(writes).toHaveLength(1);
 }, 30_000);
+
+it("does not present another run's Gateway usage as the requested comparison", async () => {
+  const original = need(fx.request.getMockImplementation(), "Gateway mock");
+  const path = "/orgs/org-1/gateway/reconcile";
+  let comparisons = 0;
+  fx.request.mockImplementation(async (account, method, url, body) => {
+    if (url !== path) return original(account, method, url, body);
+    if (++comparisons === 1) return { runId: "another-run", verdict: "match", explain: "Unrelated fixture comparison" };
+    return { runId: body.runId, verdict: "match", explain: "Exact fixture comparison" };
+  });
+  await mount();
+  const id = need(root.querySelector<HTMLInputElement>('input[aria-label="Run id"]'), "Run id");
+  const compare = () => need([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Compare"), "Compare");
+  await act(() => { id.value = "requested-run"; id.dispatchEvent(new Event("input", { bubbles: true })); });
+  await act(async () => { compare().click(); });
+  await vi.waitFor(() => expect(compare().disabled).toBe(false));
+  expect(root.textContent).not.toContain("Unrelated fixture comparison");
+  expect(root.textContent).toContain("Portal returned a comparison for a different run");
+  await act(async () => { compare().click(); });
+  await vi.waitFor(() => expect(root.textContent).toContain("Exact fixture comparison"));
+  expect(fx.request.mock.calls.filter(([, , url]) => url === path).map(x => x[3]?.runId)).toEqual(["requested-run", "requested-run"]);
+});

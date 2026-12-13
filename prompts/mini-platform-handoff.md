@@ -17238,3 +17238,357 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Resume the saved position for ordinary open. Explicit valid page selection still wins and invalid pages retain their existing handling.
 
 **Verification:** ee08701e2; reproduced jumping to page 1 instead of saved page 7, then 119 focused tests, full Reader TypeScript and lint delta passed. No native or real PDF test.
+
+## Prompt 2007: Agent Tasks distinguishes an unavailable shared queue from an empty one
+
+**Status:** Verified on main (45a0d206b). Not deployed.
+
+**Prompt:** Keep last confirmed waiting entries and local Runs visible, label the shared count unavailable, and provide read-only Retry.
+
+**Verification:** 45a0d206b; reproduced false zero and missing waiting row, then 51 synthetic tests and full Agent TypeScript passed. No real queue writes.
+
+## Prompt 2008: Browser packet notes survive temporarily unchecking a page
+
+**Status:** Verified on main (274a7816c). Not deployed.
+
+**Prompt:** Keep the note available inside the same review if the page and excerpt still match. Do not include notes for unchecked pages or reuse a note for changed content.
+
+**Verification:** 274a7816c; reproduced note loss, 47 focused tests passed, and full Browser TypeScript re-passed with the upstream Agent/Shell dependency change. No live actions.
+
+## Prompt 2009: Portal closes the old Agent tools menu when switching workspace
+
+**Status:** Verified on main (7470e0f67). Not deployed.
+
+**Prompt:** Bind the open menu to its original workspace. Switching by keyboard or click closes the menu; only deliberately reopening targets the new workspace.
+
+**Verification:** 7470e0f67; reproduced the retargeted menu, 34 mock tests and scoped strict Portal TypeScript passed. No live agent operations.
+
+## Prompt 2010: Reader Reflow Find distinguishes shown results from total matches
+
+**Status:** Verified on main (f224b265a). Not deployed.
+
+**Prompt:** When Results caps navigation at 200, label the navigable count as shown while keeping the full hit count in the sidebar.
+
+**Verification:** f224b265a; reproduced the misleading denominator, 68 focused tests and Reader TypeScript passed again on the updated shared Kit. No real document or native run.
+
+## Prompt 2011: Agent Changes sends only saved review note wording
+
+**Status:** Verified on main (14037e6f7). Not deployed.
+
+**Prompt:** Block the global Send and affected file's Send while its review note is open for edit. Other files can still send; Save then Send pins the updated wording.
+
+**Verification:** 14037e6f7; both stale sends reproduced, then 47 mock tests and full Agent TypeScript passed against the latest upstream UI. No live Agent or file writes.
+
+## Prompt 2012: Browser History restores focus after cancelling Forget
+
+**Status:** Verified on main (2ad6a19e1). Not deployed.
+
+**Prompt:** When Cancel or Escape closes the kept-text confirmation, restore keyboard focus to that same row’s Forget button only if focus was not deliberately moved elsewhere.
+
+**Verification:** 2ad6a19e1; two expected failures reproduced, then seven focused rendered tests and full Browser TypeScript passed. No native or live History test.
+
+## Prompt 2013: Portal Agent runs reports unavailable blocked decisions
+
+**Status:** Verified on main (62634d82e). Not deployed.
+
+**Prompt:** Keep the run list visible, warn that blocked decisions could not be checked, and retry only that read. Older Portals without the optional route remain quiet.
+
+**Verification:** 62634d82e; intended missing-warning failure, seven mock tests and exact scoped Portal TypeScript passed. No live actions.
+
+## Prompt 2014: Reader shares selection with the correct PDF page and chapter
+
+**Status:** Verified on main (8d1131ba6). Not deployed.
+
+**Prompt:** After text preparation, pair the actual selection with its current page, label, chapter, and text even if the user switched pages while waiting.
+
+**Verification:** 8d1131ba6; reproduced the old page paired with new selection, then 39 focused tests, Reader TypeScript and lint delta passed. No live Agent request.
+
+## Prompt 2015: Team Board resolves milestone edit conflicts without losing the draft
+
+**Status:** Proposed. Not implemented.
+
+**Prerequisite:** Portal currently records a wall-clock timestamp on milestone saves but does not compare the reviewed version before updating. Add a server-enforced comparison and a typed stale-version response before enabling the review flow for shared milestones. Keep the review flow off on older Portals that cannot enforce it. Use the existing keyboard-friendly task conflict dialog as the UI precedent; choosing only the latest values should be a no-op.
+
+**Prompt:** When a teammate changes a field you’re editing, show the original, your draft, and the latest value. Let the user choose what to keep for each conflicting field while retaining nonconflicting edits. Apply only after an explicit Save; use a version-checked write so a newer change returns to review rather than being overwritten.
+
+**Acceptance checks:** With two synthetic users, cover disjoint edits, same-field conflicts, a second remote edit during review, Cancel retaining the draft, keyboard-only resolution, and permission loss blocking Save. Verify exact resulting fields and that opening review or making choices issues no write.
+
+## Prompt 2016: Agent Inspector can retry unreadable subagent steps
+
+**Status:** Verified on main (59d76f8e5). Not deployed.
+
+**Prompt:** Show a read-only retry rather than spinning indefinitely when a selected subagent's details cannot be read. Retry only that run and never change selection or start or stop a run.
+
+**Verification:** 59d76f8e5; two intended regressions, 94 mock tests and full Agent TypeScript passed. No live runs.
+
+## Prompt 2017: Browser sends one Stop request while an Agent tab is releasing
+
+**Status:** Verified on main (e7a38ec55). Not deployed.
+
+**Prompt:** Ignore additional Stop presses for the same tab while the original request is pending. Preserve the existing confirmation or failure outcome.
+
+**Verification:** e7a38ec55; reproduced two mock calls, then 13 focused tests and full Browser TypeScript passed. No real Agent run.
+
+## Prompt 2018: Portal Roadmap still reads later projects after mixed errors
+
+**Status:** Verified on main (c8a6048e6). Not deployed.
+
+**Prompt:** Use the legacy no-milestones shortcut only when every first-batch probe says the route is missing. Continue after mixed failures and visibly mark partial results.
+
+**Verification:** c8a6048e6; reproduced a skipped seventh project, then 10 focused mocks and strict Portal TypeScript passed. No live writes.
+
+## Prompt 2019: Reader reports failed PDF text extraction accurately
+
+**Status:** Verified on main (8e439810d). Not deployed.
+
+**Prompt:** Distinguish an extraction failure from work in progress or a scanned file. Tell the agent that Page view remains usable instead of giving a misleading state.
+
+**Verification:** 8e439810d; reproduced the wrong pending state, then 40 scoped tests and Reader TypeScript passed, with no new lint diagnostics. No live PDF or native run.
+
+## Prompt 2020: Team Board retains a view chosen during preference loading
+
+**Status:** Verified on main (2fa19b947). Not deployed.
+
+**Prompt:** Keep the view the user explicitly chose while saved preferences were loading. Restore other untouched preferences and save the resulting view once under the original workspace and project.
+
+**Verification:** 2fa19b947; reproduced late saved Timeline replacing the chosen Table, then eight focused tests and strict Team Board TypeScript passed. No live Portal.
+
+## Prompt 2021: Agent Questions waits for finished text and the latest choices
+
+**Status:** Verified on main (a496f3b12). Not deployed.
+
+**Prompt:** Do not send an inline or grouped answer while text composition is active. On a deliberate Send use the completed text and current choice, even if the screen has not repainted.
+
+**Verification:** a496f3b12; reproduced three stale answers, then 11 focused question tests, 35 child-request tests and full Agent TypeScript passed. No real requests.
+
+## Prompt 2022: Browser retires extension alternatives after navigation
+
+**Status:** Verified on main (12b1914dc). Not deployed.
+
+**Prompt:** Require the current tab to still show the same extension listing before acting on its alternative suggestion. Leave current suggestions and Labs behavior intact.
+
+**Verification:** 12b1914dc; reproduced the stale mock open, then 16 focused rendered tests and full Browser TypeScript passed. No live site or installation.
+
+## Prompt 2023: Portal Project sheet falls back to Overview when Access disappears
+
+**Status:** Verified on main (871f4beb5). Not deployed.
+
+**Prompt:** If the current local project view loses its existing Access-tab eligibility, unmount the panel and select Overview. Keep initial hidden selections unmounted; do not change the server access contract.
+
+**Verification:** 871f4beb5; reproduced the stale displayed panel after a local role change, 13 focused mock tests passed and strict Portal TypeScript passed. One opt-in skipped; no access API calls.
+
+## Prompt 2024: Canvas presentation Show honors the intended checkbox value
+
+**Status:** Verified on main (dad3a1e81). Not deployed.
+
+**Prompt:** Apply the checked value to the latest document rather than toggling it. If a teammate already made the same edit, do not change it again.
+
+**Verification:** dad3a1e81; reproduced both inverse writes and verified no duplicate on matching edits; 81 synthetic tests and Canvas TypeScript passed. No live Portal.
+
+## Prompt 2025: Browser lasso moves focus into its ready action dialog
+
+**Status:** Verified on main (44de0d2b3). Not deployed.
+
+**Prompt:** When the selection is ready, focus the dialog if the picker still owns focus. Do not move focus away from a control the user already selected.
+
+**Verification:** 44de0d2b3; reproduced focus staying on the underlying picker, then seven rendered tests and full Browser TypeScript passed. No native crop or clipboard.
+
+## Prompt 2026: Portal Floor Tray ignores previews for teams removed from the plan
+
+**Status:** Verified on main (bd8b0fcd5). Not deployed.
+
+**Prompt:** If a preview returns after its team leaves the available plan, discard the stale result and keep the current team picker selected.
+
+**Verification:** bd8b0fcd5; reproduced the obsolete counted preview, then 11 mock tests and exact strict Portal TypeScript passed. No policy changes or live calls.
+
+## Prompt 2027: Team Board Undo respects a newer visible task move
+
+**Status:** Verified on main (761eb8c2d). Not deployed.
+
+**Prompt:** Consume the reversal once, refuse expired or stale Undo after a known column change, and leave unseen or same-column conflicts to a future server-side guard.
+
+**Verification:** 761eb8c2d; reproduced stale and duplicate reversal requests, then 11 focused tests and strict Team Board TypeScript passed. No live writes.
+
+## Prompt 2028: Reader page Retry restores links after temporary annotation failure
+
+**Status:** Verified on main (606f661c9). Not deployed.
+
+**Prompt:** Retry failed annotation extraction on deliberate page Retry without automatically retrying or refetching successful empty results.
+
+**Verification:** 606f661c9; reproduced the missing annotation retry, then 171 focused tests, full Reader TypeScript and unchanged lint diagnostics. No live PDF.
+
+## Prompt 2029: Canvas followers can tell when the presenter has no slide
+
+**Status:** Verified on main (f3afc6502). Not deployed.
+
+**Prompt:** Keep following a live presenter without calling the previously viewed slide current. Announce that no slide is showing, then follow their next slide normally.
+
+**Verification:** f3afc6502; reproduced the stale title and count, then 82 focused tests and Canvas TypeScript passed, including a synthetic two-member session. No live Portal.
+
+## Prompt 2030: Browser ignores late UI callbacks from dismissed saved-login panels
+
+**Status:** Verified on main (d2fb79afd). Not deployed.
+
+**Prompt:** Do not close a newer panel or show the older panel’s success toast after a dismissed panel finishes. Existing sign-in notification and current panel behavior stay intact.
+
+**Verification:** d2fb79afd; reproduced a second close from old callback, then seven mock tests and full Browser TypeScript passed. No actual login.
+
+## Prompt 2031: Portal Project Check-ins wait for completed input
+
+**Status:** Verified on main (d2cd9a135). Not deployed.
+
+**Prompt:** Do not post while the title or body is being composed. A deliberate Post after completion sends only the final text.
+
+**Verification:** d2cd9a135; reproduced premature mock posts from both fields, then 15 focused tests and strict scoped Portal TypeScript passed; one opt-in skipped. No real posts.
+
+## Prompt 2032: Reader review links distinguish unique highlights from ambiguous quotes
+
+**Status:** Verified on main (e22811917). Not deployed.
+
+**Prompt:** Only claim an exact review highlight for a unique match within a single text block. Use the reviewed page text for repeated or cross-block quotes.
+
+**Verification:** e22811917; reproduced two false exact highlights, then 23 focused tests and full Reader TypeScript passed with no new lint diagnostics. No live document or Portal.
+
+## Prompt 2033: Team Board retires a stale Move anyway confirmation
+
+**Status:** Verified on main (565e296d4). Not deployed.
+
+**Prompt:** If the board already shows that a teammate moved the task to another column, close the earlier confirmation and ask the user to review the current state. Do not send the old move.
+
+**Verification:** 565e296d4; reproduced a stale mock force Move, then 12 focused tests and strict Team Board TypeScript passed. This guards observed changes, not server-side concurrent writes; no live Portal.
+
+## Prompt 2034: Agent Research report Copy retires an obsolete fallback
+
+**Status:** Verified on main (3655eb087). Not deployed.
+
+**Prompt:** Do not run a slower older report's clipboard fallback after another report is copied or the old report closes. This does not cancel a clipboard request already issued.
+
+**Verification:** 3655eb087; both obsolete fallbacks reproduced, then 30 mock tests and Agent TypeScript passed. No real clipboard or provider calls.
+
+## Prompt 2035: Browser Pin this place rechecks the page after loading
+
+**Status:** Verified on main (0ac0b706e). Not deployed.
+
+**Prompt:** Before pinning, confirm the original document is still open once the Pin action has loaded. Do not use old coordinates on a replacement page.
+
+**Verification:** 0ac0b706e; reproduced one stale mock pin, then 13 focused tests and full Browser TypeScript passed. No live pins.
+
+## Prompt 2036: Portal Overview keeps catalog reviews available when Agent approvals fail
+
+**Status:** Verified on main (16fcd6403). Not deployed.
+
+**Prompt:** Show independently loaded catalog review links, retain Agent retry, and keep the combined count Unknown until both sources can be read.
+
+**Verification:** 16fcd6403; reproduced the hidden catalog link, then two focused mocks and strict scoped Portal TypeScript passed. No real requests.
+
+## Prompt 2037: Reader restores accurate PDF page dimensions after a failed initial lookup
+
+**Status:** Verified on main (e18351698). Not deployed.
+
+**Prompt:** When the draw succeeds after a sizing lookup failed, use the actual unrotated dimensions instead of keeping the guessed page layout.
+
+**Verification:** e18351698; reproduced missing geometry report, then 101 focused layout tests, Reader TypeScript and lint delta passed. No real PDF or native test.
+
+## Prompt 2038: Team Board comment retry clears only its own failure
+
+**Status:** Verified on main (e9b580b9c). Not deployed.
+
+**Prompt:** Keep the draft on a refused post, show the error on the composer, and clear it on a successful explicit retry without hiding unrelated task errors.
+
+**Verification:** e9b580b9c; reproduced a retained failure banner after success, then 22 focused tests and strict TypeScript passed. One live opt-in skipped.
+
+## Prompt 2039: Agent retries a failed current-project preview without moving the draft
+
+**Status:** Verified on main (4d5107319). Not deployed.
+
+**Prompt:** Offer Check project again for a failed preview only, preserve the draft and attachments, and require a separate confirmation to use the displayed project.
+
+**Verification:** 4d5107319; reproduced the missing retry, then 12 focused tests and full Agent TypeScript passed. One live Portal opt-in skipped.
+
+## Prompt 2040: Browser Forget confirms only actual saved-text removal
+
+**Status:** Verified on main (e12e48f61). Not deployed.
+
+**Prompt:** Recheck tab eligibility before Forget and show success only if the saved text was actually removed.
+
+**Verification:** e12e48f61; both false successes reproduced, then 15 mock tests and full Browser TypeScript passed. No real history or cache changed.
+
+## Prompt 2041: Portal People hides old results while the current search loads
+
+**Status:** Verified on main (00384cea9). Not deployed.
+
+**Prompt:** Bind the displayed rows and count to the current account, organisation and filters. Use a loading state, not old matches or a false empty result.
+
+**Verification:** 00384cea9; reproduced obsolete matches after typing a new query, then 11 focused mocks and strict Portal TypeScript passed. No real searches.
+
+## Prompt 2042: Reader shows the PDF’s authored page labels
+
+**Status:** Verified on main (d736c28fd). Not deployed.
+
+**Prompt:** Use authored labels in thumbnails, Page view and Find when available, but keep actual navigation tied to the physical page index. Fall back to numbers while metadata is unavailable.
+
+**Verification:** d736c28fd; reproduced Page 2 instead of Page ii; 74 focused tests and full Reader TypeScript passed. No real PDF or native run.
+
+## Prompt 2043: Team Board asks before discarding an unsent goal proposal
+
+**Status:** Verified on main (9b3598db9). Not deployed.
+
+**Prompt:** Keep the reviewed goal draft when the user chooses Keep editing. Close only after Discard and block Record from the old controls while the confirmation is open.
+
+**Verification:** 9b3598db9; reproduced immediate draft loss, then all 23 focused Portfolio tests and strict Team Board TypeScript passed. No real goal action.
+
+## Prompt 2044: Canvas Board History can retry a temporary room failure
+
+**Status:** Verified on main (50ea881d6). Not deployed.
+
+**Prompt:** Offer an explicit retry for the failed current history room. Coalesce duplicate requests, restore playback when that board’s history returns, and issue no board edit or restore on retry.
+
+**Verification:** 50ea881d6; reproduced a history error stuck across close and reopen, then 30 focused rendered tests including two synthetic collaborators and full Canvas TypeScript passed. No live Portal.
+
+## Prompt 2045: Browser restores keyboard focus to packet recovery after unconfirmed close
+
+**Status:** Verified on main (eca5f2147). Not deployed.
+
+**Prompt:** If the focused confirmation disappears and no other control took focus, move it to Check packet send. Leave deliberate focus elsewhere alone.
+
+**Verification:** eca5f2147; reproduced lost focus, then two focused recovery mocks and full Browser TypeScript passed. No real Portal calls.
+
+## Prompt 2046: Portal Audit does not export stale rows while refreshing
+
+**Status:** Verified on main (b0ea1ab61). Not deployed.
+
+**Prompt:** Retire the old export action synchronously when Refresh or Try again starts. A fresh deliberate Export is available after the current rows return.
+
+**Verification:** b0ea1ab61; reproduced a stale same-frame mock Export, then five focused mocks and strict Portal TypeScript passed. No actual logs or exports.
+
+## Prompt 2047: Agent side-panel saved replies can retry an unavailable read
+
+**Status:** Verified on main (dcd259dd0). Not deployed.
+
+**Prompt:** Replace the indefinite placeholder with a per-reply read-only retry. Keep readable siblings visible, coalesce repeated Retry, and never restart a run or tool.
+
+**Verification:** dcd259dd0; reproduced the stuck placeholder, then 31 rendered tests and full Agent TypeScript passed. Fake local storage only.
+
+## Prompt 2048: Browser late Show Changes error preserves the user’s keyboard focus
+
+**Status:** Verified on main (28cef5188). Not deployed.
+
+**Prompt:** Recover focus only if it is still on the document body and the original tab remains active. Continue to show the failure without moving focus away from a newer control.
+
+**Verification:** 28cef5188; reproduced stolen focus, then 14 focused tests and full Browser TypeScript passed on the latest inputs. No real site or native test.
+
+## Prompt 2049: Portal Gateway compares only the requested Agent run
+
+**Status:** Verified on main (3cc20a263). Not deployed.
+
+**Prompt:** Reject a result for a different run, explain the mismatch and allow an explicit retry. Only show a comparison and success notice if the returned run matches.
+
+**Verification:** 3cc20a263; reproduced a wrong-run display, then 20 mock tests and strict Portal TypeScript passed. Two live opt-ins skipped; no provider or usage requests.
+
+## Prompt 2050: Team Board shortcuts stay inactive during completion review
+
+**Status:** Verified on main (1b7eba61e). Not deployed.
+
+**Prompt:** While the completion review is open, do not move focus to background cards or switch Board views. Restore ordinary shortcuts after the dialog closes.
+
+**Verification:** 1b7eba61e; reproduced a background focus move, then four focused tests and strict Team Board TypeScript passed. No task writes.

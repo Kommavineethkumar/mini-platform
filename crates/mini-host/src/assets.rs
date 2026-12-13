@@ -4,7 +4,7 @@ use crate::bundled::{bundled, ShellFileRef};
 use crate::relay::gateway::Relayed;
 use crate::state::{HostState, S};
 use axum::body::{Body, Bytes};
-use axum::extract::{Path, State};
+use axum::extract::{Path, RawQuery, State};
 use axum::http::{header, HeaderMap, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use axum::Extension;
@@ -199,6 +199,10 @@ struct SharedKitCss {
     plain: Bytes,
     gz: Option<Bytes>,
     etag: String,
+    /// 16 hex digits of the bytes' SHA-256. `{SHARED_KIT_CSS}?v={version}` is the stylesheet's versioned address.
+    version: String,
+    /// [`HTML_PRELOAD_LINK`] with the stylesheet at its versioned address, for a page whose link is stamped.
+    preload: String,
 }
 
 /// [`KIT_BASE_CSS`] as one minified file with pre-compressed gzip bytes, its `./fonts/` URLs pointed at the shared
@@ -208,24 +212,41 @@ fn shared_kit_css() -> &'static SharedKitCss {
     CSS.get_or_init(|| {
         let joined = KIT_BASE_CSS.join("\n").replace("url(\"./fonts/", &format!("url(\"{SHARED_FONTS}"));
         let minified = minify_css(&joined);
-        let etag = format!("\"{}\"", &crate::state::sha256_hex(minified.as_bytes())[..16]);
+        let version = crate::state::sha256_hex(minified.as_bytes())[..16].to_owned();
+        let etag = format!("\"{version}\"");
+        let preload = HTML_PRELOAD_LINK.replacen(SHARED_KIT_CSS, &format!("{SHARED_KIT_CSS}?v={version}"), 1);
         let gz = {
             let mut enc = GzEncoder::new(Vec::with_capacity(minified.len() / 5), Compression::best());
             enc.write_all(minified.as_bytes()).ok().and_then(|()| enc.finish().ok()).map(Bytes::from)
         };
-        SharedKitCss { plain: Bytes::from(minified), gz, etag }
+        SharedKitCss { plain: Bytes::from(minified), gz, etag, version, preload }
     })
+}
+
+/// The stylesheet link as `@mini/kit`'s Vite plugin and the shell's build write it into a page.
+const KIT_LINK: &str = "href=\"/shared/v1/kit.css\"";
+
+/// `html` with its stylesheet link at the versioned address, or `None` for a page without the link. Only for a
+/// page a browser cannot keep past this build: one it asks for again each time, or one at an address this process
+/// made up. A kept page would go on naming this build's stylesheet, which a browser keeps without asking.
+fn stamp_kit_link(html: &[u8]) -> Option<String> {
+    let html = std::str::from_utf8(html).ok()?;
+    let versioned = format!("href=\"{SHARED_KIT_CSS}?v={}\"", shared_kit_css().version);
+    html.contains(KIT_LINK).then(|| html.replace(KIT_LINK, &versioned))
 }
 
 /// The shared stylesheet's answer. Like the fonts it is the same public bytes on every Mini and readable by any page,
 /// the sandboxed app frames included. Pre-compressed once at startup, so gzip delivery costs zero runtime CPU.
-/// Its address carries no version, so a browser asks before every use (`no-cache`) and gets an empty 304 while the
-/// bytes are unchanged: a kept copy with a lifetime would style a new Mini's pages with the last Mini's rules.
-fn shared_kit_css_response(headers: &HeaderMap) -> Response {
+/// Asked for by its versioned address (`?v=` and [`SharedKitCss::version`]) it is kept for good: that address names
+/// these bytes. Any other address carries no version or another build's, so a browser asks before every use
+/// (`no-cache`) and gets an empty 304 while the bytes are unchanged: a kept copy with a lifetime would style a new
+/// Mini's pages with the last Mini's rules.
+fn shared_kit_css_response(headers: &HeaderMap, query: Option<&str>) -> Response {
     let kit = shared_kit_css();
+    let versioned = query.and_then(|query| query.strip_prefix("v=")) == Some(kit.version.as_str());
     let response = Response::builder()
         .header(header::ETAG, &kit.etag)
-        .header(header::CACHE_CONTROL, "no-cache")
+        .header(header::CACHE_CONTROL, if versioned { "public, max-age=31536000, immutable" } else { "no-cache" })
         .header(header::VARY, "accept-encoding")
         .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*");
     if etag_matches(headers, &kit.etag) {
@@ -248,9 +269,9 @@ fn shared_kit_css_response(headers: &HeaderMap) -> Response {
 /// The answer for `path` when it is exactly a shared kit file's: a shared font or [`SHARED_KIT_CSS`]. The Relay
 /// gateway and a remote window's endpoint give it to a sandboxed app frame, whose request carries neither a session
 /// nor a token.
-pub(crate) fn shared_asset_at(path: &str, headers: &HeaderMap) -> Option<Response> {
+pub(crate) fn shared_asset_at(path: &str, query: Option<&str>, headers: &HeaderMap) -> Option<Response> {
     if path == SHARED_KIT_CSS {
-        return Some(shared_kit_css_response(headers));
+        return Some(shared_kit_css_response(headers, query));
     }
     path.strip_prefix(SHARED_FONTS).and_then(shared_font_bytes).map(shared_font_response)
 }
@@ -261,8 +282,8 @@ pub async fn shared_font(Path(name): Path<String>) -> Response {
 }
 
 /// `GET /shared/v1/kit.css`: the kit's base stylesheets, shared by every app instead of copied into each bundle.
-pub async fn shared_kit_stylesheet(headers: HeaderMap) -> Response {
-    shared_kit_css_response(&headers)
+pub async fn shared_kit_stylesheet(RawQuery(query): RawQuery, headers: HeaderMap) -> Response {
+    shared_kit_css_response(&headers, query.as_deref())
 }
 
 /// The second segment of an app file's path, `/apps/{id}/{selector}/...`, that Mini emits for `app`: `version~sha256`,
@@ -406,9 +427,38 @@ fn shell_cache(name: &str) -> &'static str {
     }
 }
 
-/// The embedded shell file for `rel`, or for a route (see [`is_route`]) index.html.
+/// The embedded shell file for `rel`, or for a route (see [`is_route`]) index.html. index.html is the one sent
+/// ([`stamped_index`]), not the build's own.
 fn shell_entry(rel: &str) -> Option<ShellFileRef> {
-    shell_file_at(rel).or_else(|| if is_route(rel) { shell_file_at("index.html") } else { None })
+    let file = shell_file_at(rel).or_else(|| if is_route(rel) { shell_file_at("index.html") } else { None })?;
+    Some(if file.path == "index.html" { stamped_index(file) } else { file })
+}
+
+/// The embedded index.html (`file`) with its stylesheet link at the versioned address ([`stamp_kit_link`]): it is
+/// asked for again each time (see [`shell_cache`]). Built once. Its validator is of the stamped bytes, so a build
+/// with the same shell and another stylesheet answers no `304` for the page that names the old one.
+fn stamped_index(file: ShellFileRef) -> ShellFileRef {
+    struct Stamped {
+        etag: String,
+        len: usize,
+        stored: Bytes,
+        plain: OnceLock<Option<Box<[u8]>>>,
+    }
+    static INDEX: OnceLock<Option<Stamped>> = OnceLock::new();
+    let stamped = INDEX.get_or_init(|| {
+        let html = stamp_kit_link(file.plain()?)?.into_bytes();
+        let etag = format!("\"{}\"", &crate::state::sha256_hex(&html)[..16]);
+        let len = html.len();
+        Some(if file.gzip {
+            Stamped { etag, len, stored: gzip_bytes(&html)?, plain: OnceLock::from(Some(html.into_boxed_slice())) }
+        } else {
+            Stamped { etag, len, stored: Bytes::from(html), plain: OnceLock::new() }
+        })
+    });
+    match stamped {
+        Some(stamped) => ShellFileRef { etag: &stamped.etag, len: stamped.len, stored: &stamped.stored, plain: &stamped.plain, ..file },
+        None => file,
+    }
 }
 
 /// The shell file `name` with its headers, uncompressed.
@@ -427,7 +477,7 @@ fn shell_file(bytes: &'static [u8], name: &str) -> Response {
 /// pages load the shared fonts ([`SHARED_FONTS`]) from the same origin, so it answers those too.
 pub(crate) fn embedded(path: &str) -> Option<Response> {
     if path.starts_with("/shared/v1/") {
-        return shared_asset_at(path, &HeaderMap::new());
+        return shared_asset_at(path, None, &HeaderMap::new());
     }
     let rel = shell_rel(path)?.to_string_lossy().replace('\\', "/");
     if let Some(response) = notice_response(&rel) {
@@ -572,7 +622,7 @@ pub async fn app_asset(
         response.headers_mut().insert("cache-control", axum::http::HeaderValue::from_static("no-store"));
         return response;
     }
-    serve_app_file(&s, &headers, &id, &selector, &path, None, relayed.is_some()).await
+    serve_app_file(&s, &headers, &id, &selector, &path, None, relayed).await
 }
 
 /// `GET /_grant/{grant}/apps/{id}/{selector}/{*path}`: an app's file under a live grant that covers
@@ -598,7 +648,7 @@ pub async fn granted_app_asset(
     if !live {
         return (StatusCode::FORBIDDEN, crate::auth::NOT_OWN_PAGE).into_response();
     }
-    serve_app_file(&s, &headers, &id, &selector, &path, Some(&grant), false).await
+    serve_app_file(&s, &headers, &id, &selector, &path, Some(&grant), None).await
 }
 
 /// What serving a package's files needs: its canonical root, its CSP (with [`OWN_PATH`] for the package path), its
@@ -664,7 +714,38 @@ async fn gzip_maybe_offload(bytes: Bytes) -> Option<Bytes> {
 /// An installed app's file with the app CSP, once every refusal has been made. `grant` is the grant path it is served
 /// under, if any: the CSP names that path as the package's own. A `304` is answered only for a file that exists and
 /// would have been served.
-async fn serve_app_file(s: &S, headers: &HeaderMap, id: &str, selector: &str, path: &str, grant: Option<&str>, is_relayed: bool) -> Response {
+/// An app's page with its stylesheet link at the versioned address ([`stamp_kit_link`]), compressed if `want_gz`.
+/// `None` for a page without the link.
+async fn stamped_page(bytes: &[u8], want_gz: bool) -> Option<(Bytes, Option<Bytes>)> {
+    let html = Bytes::from(stamp_kit_link(bytes)?);
+    let gz = if want_gz && html.len() >= 1024 { gzip_maybe_offload(html.clone()).await } else { None };
+    Some((html, gz))
+}
+
+/// The validator an app's file is sent with. A stamped page ([`stamped_page`]) carries the stylesheet's version in
+/// its validator too, since its bytes do.
+fn sent_etag(etag: &str, page: bool) -> std::borrow::Cow<'_, str> {
+    if page {
+        format!("{}-{}\"", etag.trim_end_matches('"'), shared_kit_css().version).into()
+    } else {
+        etag.into()
+    }
+}
+
+/// The preload header of an app's page: the stylesheet at the address the page links, versioned for a stamped one.
+fn preload_link(page: bool) -> &'static str {
+    if page {
+        &shared_kit_css().preload
+    } else {
+        HTML_PRELOAD_LINK
+    }
+}
+
+async fn serve_app_file(s: &S, headers: &HeaderMap, id: &str, selector: &str, path: &str, grant: Option<&str>, relayed: Option<Relayed>) -> Response {
+    let is_relayed = relayed.is_some();
+    // A page is stamped under a grant, an address this process made up, so a kept page never outlives this build's
+    // stylesheet. A paired Mini's link keeps the page and serves it itself, whatever build this one is by then.
+    let stamp = !relayed.is_some_and(|relayed| relayed.link_read);
     let mut rel = path.to_owned();
     if rel.is_empty() || rel.ends_with('/') {
         rel.push_str("index.html");
@@ -691,11 +772,13 @@ async fn serve_app_file(s: &S, headers: &HeaderMap, id: &str, selector: &str, pa
     if let Some(ref key) = file_key {
         let hit = s.caches.app_files.read().ok().filter(|g| g.rev == rev).and_then(|g| g.entries.get(key).cloned());
         if let Some(mut entry) = hit {
-            if etag_matches(headers, &entry.etag) {
+            let page = stamp && entry.ctype.starts_with("text/html");
+            let etag = sent_etag(&entry.etag, page);
+            if etag_matches(headers, &etag) {
                 return built(
                     Response::builder()
                         .status(StatusCode::NOT_MODIFIED)
-                        .header("etag", entry.etag.as_ref())
+                        .header("etag", etag.as_ref())
                         .header("cache-control", cache)
                         .header("vary", "accept-encoding")
                         .header("access-control-allow-origin", "*")
@@ -703,7 +786,10 @@ async fn serve_app_file(s: &S, headers: &HeaderMap, id: &str, selector: &str, pa
                 );
             }
             let want_gz = is_relayed && accepts_gzip(headers) && is_compressible(&entry.ctype);
-            if want_gz && entry.gz.is_none() && entry.bytes.len() >= 1024 {
+            let stamped = if page { stamped_page(&entry.bytes, want_gz).await } else { None };
+            if let Some((html, gz)) = stamped {
+                (entry.bytes, entry.gz) = (html, gz);
+            } else if want_gz && entry.gz.is_none() && entry.bytes.len() >= 1024 {
                 if let Some(gz) = gzip_maybe_offload(entry.bytes.clone()).await {
                     entry.gz = Some(gz.clone());
                     if let Ok(mut g) = s.caches.app_files.write() {
@@ -723,9 +809,9 @@ async fn serve_app_file(s: &S, headers: &HeaderMap, id: &str, selector: &str, pa
                 .header("x-content-type-options", "nosniff")
                 .header("cache-control", cache)
                 .header("vary", "accept-encoding")
-                .header("etag", entry.etag.as_ref());
+                .header("etag", etag.as_ref());
             if entry.ctype.starts_with("text/html") {
-                b = b.header(header::LINK, HTML_PRELOAD_LINK);
+                b = b.header(header::LINK, preload_link(page));
             }
             let body = if want_gz {
                 if let Some(gz) = entry.gz {
@@ -759,12 +845,14 @@ async fn serve_app_file(s: &S, headers: &HeaderMap, id: &str, selector: &str, pa
         let file = crate::state::sha256_hex(rel.as_bytes());
         format!("\"{package}-{}\"", file.get(..8).unwrap_or(&file))
     });
-    if let Some(ref e) = etag {
+    let page = stamp && ctype.starts_with("text/html");
+    let sent = etag.as_deref().map(|etag| sent_etag(etag, page));
+    if let Some(ref e) = sent {
         if etag_matches(headers, e) {
             return built(
                 Response::builder()
                     .status(StatusCode::NOT_MODIFIED)
-                    .header("etag", e)
+                    .header("etag", e.as_ref())
                     .header("cache-control", cache)
                     .header("vary", "accept-encoding")
                     .header("access-control-allow-origin", "*")
@@ -774,7 +862,9 @@ async fn serve_app_file(s: &S, headers: &HeaderMap, id: &str, selector: &str, pa
     }
     let Ok(raw_vec) = tokio::fs::read(&canon).await else { return not_found() };
     let bytes = Bytes::from(raw_vec);
-    let gz = if want_gz && bytes.len() >= 1024 {
+    let stamped = if page { stamped_page(&bytes, want_gz).await } else { None };
+    // The file is kept as it is on disk, for either kind of reader: a stamped page compresses its own bytes.
+    let gz = if want_gz && stamped.is_none() && bytes.len() >= 1024 {
         gzip_maybe_offload(bytes.clone()).await
     } else {
         None
@@ -796,6 +886,7 @@ async fn serve_app_file(s: &S, headers: &HeaderMap, id: &str, selector: &str, pa
             }
         }
     }
+    let (bytes, gz) = stamped.unwrap_or((bytes, gz));
     let own = match grant {
         Some(grant) => format!("{}{grant}/apps/{id}/{selector}/", crate::grants::GRANT_PREFIX),
         None => format!("/apps/{id}/{selector}/"),
@@ -809,10 +900,10 @@ async fn serve_app_file(s: &S, headers: &HeaderMap, id: &str, selector: &str, pa
         .header("cache-control", cache)
         .header("vary", "accept-encoding");
     if ctype.starts_with("text/html") {
-        b = b.header(header::LINK, HTML_PRELOAD_LINK);
+        b = b.header(header::LINK, preload_link(page));
     }
-    if let Some(ref e) = etag {
-        b = b.header("etag", e);
+    if let Some(ref e) = sent {
+        b = b.header("etag", e.as_ref());
     }
     let body = match gz {
         Some(gz) => {
@@ -1000,19 +1091,85 @@ mod tests {
         assert_eq!(body.as_ref(), css.as_bytes());
         let mut headers = HeaderMap::new();
         headers.insert(header::IF_NONE_MATCH, header::HeaderValue::from_static("\"old\""));
-        let updated = shared_asset_at(SHARED_KIT_CSS, &headers).unwrap();
+        let updated = shared_asset_at(SHARED_KIT_CSS, None, &headers).unwrap();
         assert_eq!(updated.status(), StatusCode::OK);
         assert_eq!(updated.headers()[header::ETAG], etag);
         headers.insert(header::IF_NONE_MATCH, etag.clone());
-        let routed = shared_kit_stylesheet(headers.clone()).await;
+        let routed = shared_kit_stylesheet(RawQuery(None), headers.clone()).await;
         assert_eq!(routed.status(), StatusCode::NOT_MODIFIED);
         assert_eq!(routed.headers()[header::ETAG], etag);
         assert_eq!(routed.headers()[header::CACHE_CONTROL], "no-cache");
         assert_eq!(routed.headers()["access-control-allow-origin"], "*");
         assert!(axum::body::to_bytes(routed.into_body(), usize::MAX).await.unwrap().is_empty());
         for bad in ["/shared/v1/other.css", "/shared/v1/kit.css/", "/shared/v1/"] {
-            assert!(shared_asset_at(bad, &headers).is_none(), "{bad}");
+            assert!(shared_asset_at(bad, None, &headers).is_none(), "{bad}");
         }
+    }
+
+    /// The versioned address names the stylesheet's bytes, so it alone may be kept without asking. Any other query
+    /// is another build's page asking: it gets this build's stylesheet, to be asked for again.
+    #[tokio::test]
+    async fn only_the_versioned_stylesheet_address_is_kept_without_asking() {
+        const KEPT: &str = "public, max-age=31536000, immutable";
+        let kit = shared_kit_css();
+        let versioned = format!("v={}", kit.version);
+        let cache = |query: Option<&str>| shared_kit_css_response(&HeaderMap::new(), query).headers()[header::CACHE_CONTROL].clone();
+        assert_eq!(cache(Some(&versioned)), KEPT);
+        for other in [None, Some(""), Some("v="), Some("v=0000000000000000"), Some(kit.version.as_str()), Some(&format!("{versioned}&x=1"))] {
+            assert_eq!(cache(other), "no-cache", "{other:?}");
+        }
+        let routed = shared_kit_stylesheet(RawQuery(Some(versioned.clone())), HeaderMap::new()).await;
+        assert_eq!(routed.headers()[header::CACHE_CONTROL], KEPT);
+        assert_eq!(routed.headers()[header::ETAG], kit.etag);
+        assert_eq!(axum::body::to_bytes(routed.into_body(), usize::MAX).await.unwrap(), kit.plain);
+        let named = shared_asset_at(SHARED_KIT_CSS, Some(&versioned), &HeaderMap::new()).unwrap();
+        assert_eq!(named.headers()[header::CACHE_CONTROL], KEPT);
+        let mut headers = HeaderMap::new();
+        headers.insert(header::IF_NONE_MATCH, header::HeaderValue::from_str(&kit.etag).unwrap());
+        let unchanged = shared_kit_css_response(&headers, Some(&versioned));
+        assert_eq!(unchanged.status(), StatusCode::NOT_MODIFIED);
+        assert_eq!(unchanged.headers()[header::CACHE_CONTROL], KEPT);
+    }
+
+    /// The link is stamped as either build writes it, and the preload header names the same address, so the
+    /// stylesheet is fetched once. A page without the link is left as it is.
+    #[test]
+    fn stamping_points_the_stylesheet_link_at_the_versioned_address() {
+        let kit = shared_kit_css();
+        let versioned = format!("{SHARED_KIT_CSS}?v={}", kit.version);
+        assert_eq!(kit.version.len(), 16);
+        for link in ["<link rel=\"stylesheet\" href=\"/shared/v1/kit.css\" />", "<link rel=\"stylesheet\" href=\"/shared/v1/kit.css\">"] {
+            assert!(link.contains(KIT_LINK));
+            let stamped = stamp_kit_link(format!("<head>{link}</head>").as_bytes()).unwrap();
+            assert_eq!(stamped, format!("<head>{}</head>", link.replace(SHARED_KIT_CSS, &versioned)));
+        }
+        assert!(stamp_kit_link(b"<head><link rel=\"stylesheet\" href=\"./kit.css\"></head>").is_none());
+        assert!(stamp_kit_link(&[0xff]).is_none());
+        assert!(HTML_PRELOAD_LINK.starts_with(&format!("<{SHARED_KIT_CSS}>;")));
+        assert_eq!(kit.preload, HTML_PRELOAD_LINK.replace(&format!("<{SHARED_KIT_CSS}>"), &format!("<{versioned}>")));
+    }
+
+    /// The shell's page names the versioned stylesheet on every route, and its validator is of the bytes sent: a
+    /// build with the same shell and another stylesheet answers no `304` for the page that names the old one.
+    #[test]
+    fn the_shell_page_names_the_versioned_stylesheet() {
+        let built = shell_file_at("index.html").unwrap();
+        let page = shell_entry("index.html").unwrap();
+        let html = std::str::from_utf8(page.plain().unwrap()).unwrap();
+        assert!(html.contains(&format!("href=\"{SHARED_KIT_CSS}?v={}\"", shared_kit_css().version)), "{html}");
+        assert!(!html.contains(KIT_LINK));
+        assert_eq!(page.len, html.len());
+        assert_eq!(page.etag, format!("\"{}\"", &crate::state::sha256_hex(html.as_bytes())[..16]));
+        assert_ne!(page.etag, built.etag);
+        assert_eq!(page.gzip, built.gzip);
+        if page.gzip {
+            assert_eq!(gunzip(page.stored, page.len).as_deref(), Some(html.as_bytes()));
+        }
+        let route = shell_entry("settings/look").unwrap();
+        assert_eq!((route.path, route.etag), ("index.html", page.etag));
+        // Every other file is the build's own.
+        let other = all_shell_files().into_iter().find(|file| file.path != "index.html").unwrap();
+        assert_eq!(shell_entry(other.path).unwrap().etag, other.etag);
     }
 
     /// Minifying drops comments and spare whitespace only: a nested block keeps both of its closing braces, and
@@ -1154,5 +1311,50 @@ mod tests {
         let granted = Some(Relayed { asset_grant: true, link_read: false });
         assert_eq!(ask("main.js", &[("host", "relay.test")], granted).await.status(), StatusCode::NOT_MODIFIED);
         assert_eq!(ask("missing.js", &[("host", "relay.test")], granted).await.status(), StatusCode::NOT_FOUND);
+    }
+
+    /// An app's page served under a grant, an address this process made up, names the versioned stylesheet in its
+    /// link and in its preload header. The same page read by a paired Mini's link keeps the plain link: that Mini
+    /// keeps the page and serves it itself, whatever build this one is by then. Neither answer is kept for the other.
+    #[tokio::test]
+    async fn an_app_page_names_the_versioned_stylesheet_only_under_a_grant() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = crate::HostBuilder::new(dir.path()).memory_keystore().build().unwrap().state;
+        s.set_port(7410);
+        let package = tempfile::tempdir().unwrap();
+        let page = "<!doctype html><head><link rel=\"stylesheet\" href=\"/shared/v1/kit.css\"></head>";
+        std::fs::write(package.path().join("index.html"), page).unwrap();
+        let root = std::fs::canonicalize(package.path()).unwrap();
+        let sha = "ab".repeat(32);
+        let selector = format!("1.0.0~{sha}");
+        {
+            let mut cache = s.caches.app_assets.write().unwrap();
+            cache.0 = s.store.app_revision();
+            cache.1.insert(("dev.test.notes".into(), selector.clone()), (root, format!("default-src {OWN_PATH}"), sha.clone(), false));
+        }
+        let path: &'static str = Box::leak(format!("/apps/dev.test.notes/{selector}/index.html").into_boxed_str());
+        let ask = |relayed: Relayed| {
+            let (s, selector) = (s.clone(), selector.clone());
+            async move {
+                let mut headers = HeaderMap::new();
+                headers.append("host", axum::http::HeaderValue::from_static("relay.test"));
+                let parts = ("dev.test.notes".to_owned(), selector, "index.html".to_owned());
+                let response = app_asset(State(s), Uri::from_static(path), Path(parts), headers, Some(Extension(relayed))).await;
+                assert_eq!(response.status(), StatusCode::OK);
+                let link = response.headers()[header::LINK].to_str().unwrap().to_owned();
+                let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+                (String::from_utf8(body.to_vec()).unwrap(), link)
+            }
+        };
+        let versioned = format!("{SHARED_KIT_CSS}?v={}", shared_kit_css().version);
+        // Twice each, in turn: the second answers come after the first ones could have been kept.
+        for round in 0..2 {
+            let (body, link) = ask(Relayed { asset_grant: true, link_read: false }).await;
+            assert_eq!(body, page.replace(SHARED_KIT_CSS, &versioned), "{round}");
+            assert!(link.starts_with(&format!("<{versioned}>;")), "{round}: {link}");
+            let (body, link) = ask(Relayed { asset_grant: false, link_read: true }).await;
+            assert_eq!(body, page, "{round}");
+            assert!(link.starts_with(&format!("<{SHARED_KIT_CSS}>;")), "{round}: {link}");
+        }
     }
 }

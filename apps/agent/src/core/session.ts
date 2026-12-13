@@ -392,7 +392,7 @@ export class AgentSession {
       this.set({ waiting: false });
       let saved = false;
       try {
-        const result = await (resumeMod ?? await loadResume()).resumeRun(this.p, runId, { options: { control: ctl }, signal, onRun: (run, conv) => {
+        const result = await (resumeMod ?? await loadResume()).resumeRun(this.p, runId, { options: { control: ctl, ownerView: this.options().ownerView }, signal, onRun: (run, conv) => {
           this.runningInteractionMode = run.interactionMode ?? "act";
           this.set({ runId: run.id, conversationId: conv.id });
         } });

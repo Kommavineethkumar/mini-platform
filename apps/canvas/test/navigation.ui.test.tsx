@@ -30,7 +30,7 @@ vi.mock("@mini/sdk", async (actual) => {
 import { createCollabRoom, type CollabHost, type CollabRoomOptions, type MiniCollab } from "@mini/sdk";
 import { App } from "../src/App";
 import type { CanvasRoom } from "../src/collab";
-import { validShape, type BoxShape, type Shape } from "../src/model";
+import { buildTree, transact, validShape, type BoxShape, type Doc, type DocOp, type Shape } from "../src/model";
 
 const copy = <V,>(v: V): V => JSON.parse(JSON.stringify(v));
 function fakeKv() {
@@ -83,7 +83,7 @@ beforeEach(async () => {
 });
 afterEach(() => { render(null, el); handlers.clear(); });
 
-import { RECENTS_KEY } from "../src/navigation";
+import { RECENTS_KEY, useNavigation, type NavigationHost } from "../src/navigation";
 import { LINK_ELSEWHERE, LINK_GONE, LINK_HELD, LINK_MAX_TARGETS, LINK_NO_BOARD, encodeLink, linkParams, linkTooMany } from "../src/links";
 import { PresentMode } from "../src/PresentMode";
 import type { ShapeId } from "../src/model";
@@ -233,6 +233,42 @@ describe("presenting", () => {
     expect(root().hasAttribute("data-presenting")).toBe(false);
     expect(zoom()).toBe("100%");
     expect(await ids()).toEqual([F1, F2, R]);
+  });
+
+  it.each([false, true])("preserves a teammate’s same presentation checkbox change before repaint (started skipped: %s)", async initiallySkipped => {
+    let doc: Doc = new Map([
+      [F1, shape({ kind: "frame", parent: { id: "root", pos: "a" }, skip: initiallySkipped })],
+      [F2, shape({ kind: "frame", parent: { id: "root", pos: "b" } })],
+    ]);
+    const commit = vi.fn((ops: DocOp[]) => { doc = transact(doc, ops).doc; return true; });
+    const noop = () => {};
+    const navHost: NavigationHost = {
+      ready: true, readOnly: false, selection: [], layout: () => ({ doc, tree: buildTree(doc), bounds: () => undefined }),
+      stage: () => null, viewport: () => ({ x: 0, y: 0, zoom: 1 }), setViewport: noop, setSelection: noop, commit, zoom: { min: .1, max: 4 },
+      board: null, place: () => null, boardOnDevice: async () => false, openBoard: noop, settle: noop, frameName: (id) => id === F1 ? "One" : "Two",
+      toast: noop, say: noop, tools: [], setTool: noop, travel: noop, canUndo: false, canRedo: false,
+      removeSelection: noop, duplicateSelection: noop, reorderSelection: noop, zoomBy: noop, fit: noop, panels: [],
+    };
+    const View = () => { const nav = useNavigation(navHost); return <>{nav.toolbar}{nav.overlay}</>; };
+    await act(() => render(<View />, el));
+    await act(() => { need(button("Present frames as slides"), "present button").click(); });
+    await act(() => { need(button("Slides"), "slides button").click(); });
+    const box = () => need(el.querySelector<HTMLInputElement>('input[aria-label="Show One"]'), "first slide visibility");
+    const skipped = () => (doc.get(F1) as BoxShape).skip === true;
+    expect(box().checked).toBe(!initiallySkipped);
+
+    // The board store saw a peer's edit but the checkbox still shows what the person is clicking.
+    doc = transact(doc, [{ op: "update", id: F1, patch: { skip: !initiallySkipped } }]).doc;
+    expect(box().checked).toBe(!initiallySkipped);
+    await act(() => { box().click(); });
+    expect(commit).not.toHaveBeenCalled();
+    expect(skipped()).toBe(!initiallySkipped);
+
+    await act(() => render(<View />, el));
+    expect(box().checked).toBe(initiallySkipped);
+    await act(() => { box().click(); });
+    expect(commit).toHaveBeenCalledExactlyOnceWith([{ op: "update", id: F1, patch: { skip: initiallySkipped } }]);
+    expect(skipped()).toBe(initiallySkipped);
   });
 
   it("keeps a skipped frame on the board: for the next show and after a reload, until it is turned back on", async () => {

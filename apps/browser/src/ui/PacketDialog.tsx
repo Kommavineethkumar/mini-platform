@@ -65,6 +65,7 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
   const [excerpts, setExcerpts] = useState(true);
   const [picked, setPicked] = useState<PickedPage[]>([]);
   const [notes, setNotes] = useState<Record<string, string>>({});
+  const omittedNotes = useRef(new Map<string, { excerpt?: string; note: string }>());
   const [sent, setSaved] = useState<Saved | null>(null);
   const [checking, setPending] = useState<PacketAddress | null>(null);
   const [journalReady, setJournalReady] = useState(false);
@@ -335,6 +336,7 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
     }
     const restored = found.map(({ page, note }) => ({ page: pinPage(page), note }));
     setTitle(savedDraft.title); setExcerpts(false);
+    omittedNotes.current.clear();
     setPicked(restored.map(r => r.page)); setNotes(Object.fromEntries(restored.map(r => [pageKey(r.page), r.note])));
     setDraftStatus({ key: draftKey, message: "Private draft restored without excerpts. Review it before sending." });
   }
@@ -368,6 +370,7 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
   const isPicked = (row: PickedPage) => picked.some(page => pageKey(page) === pageKey(row));
   const removePage = (row: PickedPage) => {
     const key = pageKey(row);
+    omittedNotes.current.delete(key);
     setPicked(previous => previous.filter(page => pageKey(page) !== key));
     setNotes(previous => {
       const { [key]: _removed, ...rest } = previous;
@@ -375,8 +378,18 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
     });
   };
   const choosePage = (row: Row, checked: boolean) => {
-    if (!checked) { removePage(row); return; }
     const key = pageKey(row);
+    if (!checked) {
+      const old = picked.find(page => pageKey(page) === key);
+      const note = notes[key];
+      removePage(row);
+      // A temporarily unchecked page is not sent or saved with the draft. Keep its edited note only in this review.
+      if (old && note !== undefined) omittedNotes.current.set(key, { excerpt: old.excerpt, note });
+      return;
+    }
+    const omitted = omittedNotes.current.get(key);
+    omittedNotes.current.delete(key);
+    if (omitted && omitted.excerpt === row.excerpt) setNotes(previous => ({ ...previous, [key]: omitted.note }));
     setPicked(previous => previous.some(page => pageKey(page) === key) ? previous : [...previous, pinPage(row)]);
   };
 

@@ -3,7 +3,7 @@
 // "Save to Notes" sheet with the report and its sources, citing this chat: notesFromChat.ts). Shown in place of the source
 // chips for such a run only.
 import { Button, Icon, Pill } from "@mini/kit";
-import { useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Run } from "../core/types";
 import type { Controller } from "./controller";
 import { toastError } from "./common";
@@ -13,6 +13,9 @@ import { citedSources, reportText } from "./researchCite";
 
 type ReportProps = { run: Run; reply: string; c: Controller };
 
+// Several reports can be visible in one chat. Only the latest copy may fall back to writing the clipboard.
+let reportCopy = 0;
+
 export function ResearchReport(props: ReportProps) {
   return <ReportView key={props.run.id} {...props} />;
 }
@@ -20,6 +23,8 @@ export function ResearchReport(props: ReportProps) {
 function ReportView({ run, reply, c }: ReportProps) {
   const sources = citedSources(run.sources);
   const [open, setOpen] = useState(false);
+  const alive = useRef(true);
+  useLayoutEffect(() => () => { alive.current = false; }, []);
   const text = reportText(reply, sources);
   const shown = open ? sources : sources.slice(0, 5);
   // The sheet keeps the whole report, or the part of the answer the person selected before pressing; the chat is cited.
@@ -29,7 +34,12 @@ function ReportView({ run, reply, c }: ReportProps) {
     if (!openSaveToNotes(c, { id: run.conversationId, title: chat?.title ?? run.title }, text, picked)) toastError(c, "Notes could not be opened from here.");
   };
   const copy = async () => {
-    if (await copyText(text)) {
+    if (!alive.current) return;
+    const attempt = ++reportCopy;
+    const current = () => alive.current && attempt === reportCopy;
+    const ok = await copyText(text, current).catch(() => false);
+    if (!current()) return;
+    if (ok) {
       try { c.mini.ui.toast("Copied the report with its sources"); } catch { /* outside the shell */ }
     } else toastError(c, "The report could not be copied.");
   };

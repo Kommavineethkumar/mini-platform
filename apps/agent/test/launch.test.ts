@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { openInEditor } from "../src/ui/common";
-import { DRAFT_ONLY, MAX_ATTACHMENT_TEXT, MAX_ATTACHMENTS, MAX_PREFILL, hasLaunch, mergeAttachments, parseLaunch } from "../src/core/launch";
+import { DRAFT_ONLY, MAX_ATTACHMENT_TEXT, MAX_ATTACHMENTS, MAX_PREFILL, agentsLaunchParams, hasLaunch, mergeAttachments, parseAgentsLaunch, parseLaunch } from "../src/core/launch";
 
 describe("parseLaunch", () => {
   it("reads the Browser hand-off (B4): prompt prefills, page becomes a page attachment with its URL and title", () => {
@@ -116,5 +116,30 @@ describe("a hand-off from Tide", () => {
     const line = "I missed your request (git push to harbour/api) before it expired, so it was not allowed. If it is still needed, ask me again.";
     expect(parseLaunch({ conversationId: "c_1", prefill: line, source: "tide", send: true })).toMatchObject({ prefill: line, send: false, source: "tide" });
     expect(DRAFT_ONLY.has("tide")).toBe(true);
+  });
+});
+
+describe("parseAgentsLaunch", () => {
+  it("reads the Agents hand-off: the list, a run's list, or one sub-agent of a run", () => {
+    expect(parseAgentsLaunch({ conversationId: "c_1", agents: "1" })).toEqual({});
+    expect(parseAgentsLaunch({ conversationId: "c_1", agents: "1", agentRun: "run_1" })).toEqual({ runId: "run_1" });
+    expect(parseAgentsLaunch({ conversationId: "c_1", agents: "1", agentRun: "run_1", agentId: "st_1:child_2" })).toEqual({ runId: "run_1", id: "st_1:child_2" });
+  });
+
+  it("is nothing when not asked for, and drops the whole hand-off when any of it is malformed", () => {
+    for (const params of [undefined, null, "agents", [], {}, { conversationId: "c_1" }, { agents: true }, { agents: 1 }, { agents: "yes" }, { agentRun: "run_1", agentId: "st_1" }]) expect(parseAgentsLaunch(params)).toBeUndefined();
+    const bad = [{ agentRun: "" }, { agentRun: 7 }, { agentRun: { runId: "run_1" } }, { agentRun: "run 1" }, { agentRun: "run\n1" }, { agentRun: "r".repeat(201) }, { agentId: "st_1" }, { agentRun: "run_1", agentId: "" }, { agentRun: "run_1", agentId: ["st_1"] }, { agentRun: "run_1", agentId: "s".repeat(201) }];
+    for (const more of bad) expect(parseAgentsLaunch({ agents: "1", ...more })).toBeUndefined();
+  });
+
+  it("agentsLaunchParams writes flat strings that read back the same", () => {
+    expect(agentsLaunchParams("c_1")).toEqual({ conversationId: "c_1", agents: "1" });
+    expect(agentsLaunchParams("c_1", "run_1")).toEqual({ conversationId: "c_1", agents: "1", agentRun: "run_1" });
+    expect(agentsLaunchParams("c_1", "run_1", "st_1")).toEqual({ conversationId: "c_1", agents: "1", agentRun: "run_1", agentId: "st_1" });
+    // A sub-agent is only named within a run.
+    expect(agentsLaunchParams("c_1", undefined, "st_1")).toEqual({ conversationId: "c_1", agents: "1" });
+    expect(parseAgentsLaunch(agentsLaunchParams("c_1", "run_1", "st_1"))).toEqual({ runId: "run_1", id: "st_1" });
+    // A launch with only these params carries nothing to put in the composer.
+    expect(hasLaunch(parseLaunch(agentsLaunchParams("c_1", "run_1")))).toBe(false);
   });
 });

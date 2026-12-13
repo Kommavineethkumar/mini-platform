@@ -30,7 +30,12 @@ function Layer() {
   const drag = useRef<{ pointer: number; from: Point }>();
   const [to, setTo] = useState<Point | null>(null);
   const root = useRef<HTMLDivElement>(null);
-  useEffect(() => { root.current?.focus(); }, []);
+  const card = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (regionLasso.peek()?.phase !== "picked") root.current?.focus(); }, []);
+  useLayoutEffect(() => {
+    const active = document.activeElement;
+    if (st?.phase === "picked" && (active === root.current || active === document.body)) card.current?.focus();
+  }, [st?.phase]);
   if (!st || st.phase === "starting") return null;
   const b = st.bounds;
   const from = drag.current?.from;
@@ -63,7 +68,7 @@ function Layer() {
       {st.phase === "picking" && <span class="region-tip chip">{REGION_TIP}</span>}
       {drawn && <div class={`region-rect${st.phase === "picked" ? " picked" : ""}`} style={{ left: drawn.x - b.x, top: drawn.y - b.y, width: drawn.w, height: drawn.h }} />}
       {st.phase === "picked" && (
-        <div class="region-card" role="dialog" aria-label="Region selected" onPointerDown={(e) => e.stopPropagation()}
+        <div ref={card} class="region-card" role="dialog" aria-label="Region selected" tabIndex={-1} onPointerDown={(e) => e.stopPropagation()}
           style={{ left: Math.max(8, Math.min(st.rect.x - b.x, b.w - 300)), top: Math.max(8, Math.min(st.rect.y - b.y + st.rect.h + 8, b.h - 176)) }}>
           <h4 class="region-title">Region selected <span class="muted">· {st.share} of the page</span></h4>
           <div class="region-acts">

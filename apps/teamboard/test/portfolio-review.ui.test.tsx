@@ -135,6 +135,18 @@ it("previews the latest goal and selected work orders before repaint", async () 
     if (!close || !oldRecord) throw new Error("Missing open goal review controls");
     fx.saveCheck.mockClear();
     await act(async () => { close.click(); oldRecord.click(); });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(document.querySelector('[role="status"]')?.textContent).toContain("Discard your unsent goal proposal?");
+    const keep = find("Keep editing");
+    if (!keep) throw new Error("Missing keep-draft action");
+    await act(() => keep.click());
+    expect(document.querySelector("h4")?.textContent).toBe("Latest goal");
+    const closeAgain = find("Close");
+    if (!closeAgain) throw new Error("Missing reopened proposal close action");
+    await act(() => closeAgain.click());
+    const discard = find("Discard proposal");
+    if (!discard) throw new Error("Missing discard action");
+    await act(() => discard.click());
     expect(onClose).toHaveBeenCalledOnce();
     expect(fx.saveCheck).not.toHaveBeenCalled();
     expect(fx.request.mock.calls.filter(call => call[1] === "POST")).toEqual(writes);

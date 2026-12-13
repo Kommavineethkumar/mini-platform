@@ -6,6 +6,7 @@ import type { ActionInfo, BotHandoffRule, BotIdentity, BotPersonaPreset, BotTrig
 import type { BotRuntimeState } from "../core/bot-engine";
 import type { ClaimReconcile, ReconcileLogEntry } from "../core/store";
 import { handedGoing } from "./bots/startedWork";
+import { childRequest, shownRunStatus } from "./childRequests";
 import { botStateLine, type BotStandingWhy } from "../core/bot-standing-words";
 import type { UiState } from "./uiState";
 
@@ -163,6 +164,13 @@ function waitingRun(run: StandingRun): BotStanding {
   return { state: "needs-you", why };
 }
 
+/** A going run that waits only on a sub-agent held on the person needs you, for what the sub-agent waits on. */
+function heldOnChild(s: BotActivityView, run: Run | undefined, now: number): BotStanding | undefined {
+  if (!run || shownRunStatus(s, run, now) !== "waiting") return undefined;
+  const step = childRequest(s, run, now)?.step;
+  return { state: "needs-you", why: step?.virtual === "ask" || step?.ask ? "answer" : "approval" };
+}
+
 /**
  * What a bot is doing right now, and why. What is happening comes before what happened: a run that waits on the person
  * (an approval, a question, a budget, or held by them) needs you; a run that is going is thinking or working; then
@@ -176,10 +184,12 @@ export function botStanding(s: BotActivityView, conv: BotActivitySource, now = D
   if (sess?.running) {
     const run = s.runs[sess.runId ?? ""];
     if (run?.status === "waiting" || run?.pause || run?.paused) return waitingRun(run);
-    if (!sess.waiting) return goingRun(run);
+    if (!sess.waiting) return heldOnChild(s, run, now) ?? goingRun(run);
   } else if (conv.lastStatus === "running") {
     const run = s.runs[conv.lastRunId ?? ""];
     if (run?.status === "waiting") return waitingRun(run);
+    const held = heldOnChild(s, run, now);
+    if (held) return held;
     return run?.status === "running" ? goingRun(run) : { state: "working", why: "working" };
   } else if (conv.lastStatus === "waiting") return { state: "needs-you", why: "needs-you" };
   if (conv.botHealth?.circuitOpen) return { state: "trouble", why: "circuit" };
@@ -385,7 +395,7 @@ export interface BotBlueprint {
 
 export const BLUEPRINTS: readonly BotBlueprint[] = [
   {
-    id: "morning", name: "Morning Briefing", title: "Morning Briefing", icon: "cal", mode: "read", scopes: ["notes.*", "teamboard.*"],
+    id: "morning", name: "Morning briefing", title: "Morning briefing", icon: "cal", mode: "read", scopes: ["notes.*", "teamboard.*"],
     blurb: "Summarizes Tasks, Notes and Team Board updates.",
     role: "Daily briefing writer",
     instructions: "Each morning, read what changed since the last briefing in my tasks, notes and the Team Board. Write a short briefing: what is due today, what changed, what needs me. Lead with anything urgent. If nothing changed, say so in one line.",
@@ -397,7 +407,7 @@ export const BLUEPRINTS: readonly BotBlueprint[] = [
     },
   },
   {
-    id: "triage", name: "Board Triage", title: "Board Triage", icon: "kanban", mode: "ask", scopes: ["teamboard.*"],
+    id: "triage", name: "Board triage", title: "Board triage", icon: "kanban", mode: "ask", scopes: ["teamboard.*"],
     blurb: "Reviews unassigned Team Board cards and suggests priorities.",
     role: "Team Board triager",
     instructions: "Review Team Board cards that have no owner or no priority. For each, suggest an owner and a priority with a one-line reason. Ask before changing any card. Group the suggestions by urgency.",
@@ -409,7 +419,7 @@ export const BLUEPRINTS: readonly BotBlueprint[] = [
     },
   },
   {
-    id: "watcher", name: "Repo & Build Watcher", title: "Repo & Build Watcher", icon: "term", mode: "read", scopes: ["files.*"],
+    id: "watcher", name: "Repo and build watcher", title: "Repo and build watcher", icon: "term", mode: "read", scopes: ["files.*"],
     blurb: "Checks workspace changes, terminal output and MCP status.",
     role: "Workspace watcher",
     instructions: "Check what changed in the workspace files, the last terminal output and the status of connected MCP servers. Report failures, new errors and anything that stopped working, with where to look. Stay quiet when everything is fine.",
@@ -421,7 +431,7 @@ export const BLUEPRINTS: readonly BotBlueprint[] = [
     },
   },
   {
-    id: "research", name: "Research Digest", title: "Research Digest", icon: "book", mode: "read", scopes: ["browser.*", "notes.*"],
+    id: "research", name: "Research digest", title: "Research digest", icon: "book", mode: "read", scopes: ["browser.*", "notes.*"],
     blurb: "Tracks topics and writes structured briefs.",
     role: "Research analyst",
     instructions: "Track the topics I give you. For each, find what is new, read the sources and write a structured brief: summary, key points, sources with links, open questions. Keep briefs in my notes and say what changed since the last one.",
@@ -433,7 +443,7 @@ export const BLUEPRINTS: readonly BotBlueprint[] = [
     },
   },
   {
-    id: "custom", name: "", title: "Custom Bot", icon: "agent", mode: "ask", scopes: [],
+    id: "custom", name: "", title: "Custom bot", icon: "agent", mode: "ask", scopes: [],
     blurb: "Start from scratch: your name, role and instructions.",
     role: "Assistant",
     instructions: "",
@@ -443,7 +453,7 @@ export const BLUEPRINTS: readonly BotBlueprint[] = [
 /** The blueprints Bot Studio v2 adds. Kept apart from `BLUEPRINTS`, whose five the older sheet lists. */
 export const EXTRA_BLUEPRINTS: readonly BotBlueprint[] = [
   {
-    id: "reviewer", name: "Code Reviewer", title: "Code Reviewer", icon: "edit", mode: "read", scopes: ["files.*", "editor.*"], persona: "skeptical",
+    id: "reviewer", name: "Code reviewer", title: "Code reviewer", icon: "edit", mode: "read", scopes: ["files.*", "editor.*"], persona: "skeptical",
     blurb: "Reviews changed files for bugs, risks and missing tests.",
     role: "Code reviewer",
     instructions: "Review the files that changed since your last review. For each finding, say the file and line, how serious it is, why it matters and how to fix it. Lead with bugs and security problems, then risks, then suggestions. Never change a file. If nothing needs attention, say so in one line.",
@@ -455,7 +465,7 @@ export const EXTRA_BLUEPRINTS: readonly BotBlueprint[] = [
     },
   },
   {
-    id: "watchdog", name: "PR & Test Watchdog", title: "PR & Test Watchdog", icon: "term", mode: "read", scopes: ["files.*", "terminal.*"], persona: "concise",
+    id: "watchdog", name: "PR and test watchdog", title: "PR and test watchdog", icon: "term", mode: "read", scopes: ["files.*", "terminal.*"], persona: "concise",
     blurb: "Watches test runs and open changes; reports what broke and where.",
     role: "Test and change watchdog",
     instructions: "Check the latest test and build output in the terminal and the files that changed since your last check. Report each new failure with the test or command, the error and the change most likely behind it. Never change a file or run a command that changes anything. Stay quiet when everything passes.",
@@ -467,7 +477,7 @@ export const EXTRA_BLUEPRINTS: readonly BotBlueprint[] = [
     },
   },
   {
-    id: "docs", name: "Docs Maintainer", title: "Docs Maintainer", icon: "note", mode: "ask", scopes: ["files.*", "notes.*"], persona: "thorough",
+    id: "docs", name: "Docs maintainer", title: "Docs maintainer", icon: "note", mode: "ask", scopes: ["files.*", "notes.*"], persona: "thorough",
     blurb: "Keeps docs and notes in step with what changed.",
     role: "Documentation maintainer",
     instructions: "Compare the docs and notes with the files that changed since your last pass. List what is out of date, missing or wrong, and propose the exact edit for each. Ask before changing any file or note. Keep the wording and structure the docs already use.",

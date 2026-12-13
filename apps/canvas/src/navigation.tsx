@@ -362,7 +362,11 @@ export function useNavigation(host: NavigationHost): Navigation {
     <>
       {show && (
         <PresentMode order={order} skipped={slidesSkipped(doc, order)} name={name} from={show.from} onExit={leave}
-          onSkip={host.readOnly ? undefined : (id) => { live.current.commit(toggleSkip(live.current.layout().doc, id)); }}
+          onSkip={host.readOnly ? undefined : (id, skip) => {
+            const h = live.current, { doc, tree } = h.layout();
+            if (h.readOnly || !slideOrder(doc, tree).includes(id) || slidesSkipped(doc, [id]).has(id) === skip) return;
+            h.commit(toggleSkip(doc, id));
+          }}
           onSlide={(s) => { slide.current = s; setSlideTick((n) => n + 1); live.current.present?.(s); }} />
       )}
       {followed && !show && (

@@ -150,6 +150,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   useEffect(() => { if (!canEdit) setReviewDraft(undefined); }, [canEdit]);
   const [comments, setComments] = useState<Comment[] | null>(null);
   const [commentLoadError, setCommentLoadError] = useState<string | null>(null);
+  const [postError, setPostError] = useState<string | null>(null);
   const [commentRefresh, setCommentRefresh] = useState(0);
   const [replyTo, renderReplyTo] = useState<string | null>(null);
   const [text, renderText] = useState("");
@@ -343,6 +344,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
     if (!sheet.open || !canEdit || !body || postingComment.current || composingComment.current || currentDiscard.current) return;
     postingComment.current = true;
     setPosting(true);
+    setPostError(null);
     try {
       const c = await api.addComment(task.id, body, undefined, parent ?? undefined);
       if (!sheet.open) return;
@@ -351,7 +353,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
       setComments((cur) => cur?.some(row => row.id === c.id) ? cur : [...(cur ?? []), c]);
       setText(""); setReplyTo(null); onCommented(task.id);
       requestAnimationFrame(() => listEnd.current?.scrollIntoView({ block: "nearest" }));
-    } catch (e) { if (sheet.open) setError(explain(e)); }
+    } catch (e) { if (sheet.open) setPostError(explain(e)); }
     finally { postingComment.current = false; if (sheet.open) setPosting(false); }
   };
 
@@ -595,6 +597,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
               </div>
             ))}
             <div ref={listEnd} />
+            <ErrorNote error={postError} />
             {canEdit && (
               <div><div class="cm-new">
                 <input class="inp" aria-label="Write a comment" placeholder="Write a comment" value={text} maxLength={4000} disabled={posting} readOnly={!!discard}

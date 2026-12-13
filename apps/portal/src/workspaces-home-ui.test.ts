@@ -490,6 +490,26 @@ it("keeps Edit team in front and every other workspace action one menu away", as
   await vi.waitFor(() => expect(document.body.querySelector('[role="dialog"]')).not.toBeNull());
 });
 
+
+it("closes the old Agent tools menu when switching to another workspace", async () => {
+  state.role = "admin";
+  state.workspaces = [ws("product", "Product", "admin"), ws("platform", "Platform", "admin")];
+  await act(() => render(h(Harness, { edit: true }), root));
+  await findText("Edit team");
+  await click("Agent tools");
+  const menu = () => document.body.querySelector('[role="menu"]');
+  await vi.waitFor(() => expect(menu()?.getAttribute("aria-label")).toBe("Agent tools for Product"));
+  const platform = [...root.querySelectorAll("button.portal-cardbtn")].find(b => b.textContent?.startsWith("Platform"));
+  if (!(platform instanceof HTMLButtonElement)) throw new Error("Missing Platform workspace");
+  // Enter/Space activates the workspace button without a pointer-down outside the popover.
+  await act(() => { platform.click(); });
+  expect(platform.getAttribute("aria-current")).toBe("true");
+  expect(menu()).toBeNull();
+  await click("Agent tools");
+  await vi.waitFor(() => expect(menu()?.getAttribute("aria-label")).toBe("Agent tools for Platform"));
+  expect(state.requests.every(request => request.startsWith("GET "))).toBe(true);
+});
+
 it.each(["withdrawn", "approved", "denied"] as const)("checks an unconfirmed withdrawal without sending it again (%s)", async terminal => {
   state.workspaces = [ws("product", "Product", "member")];
   state.offer = true; state.asked = true;

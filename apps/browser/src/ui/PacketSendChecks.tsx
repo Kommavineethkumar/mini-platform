@@ -16,8 +16,10 @@ export function PacketSendChecks({ onClose }: { onClose?: () => void }) {
   const live = useRef(true), checking = useRef(false);
   const dismissible = useRef(true);
   const close = useRef<HTMLButtonElement>(null);
+  const retryCheck = useRef<HTMLButtonElement>(null);
   const confirmed = useRef<HTMLParagraphElement>(null);
   const focusClose = useRef(false);
+  const focusRetry = useRef(false);
   const [pending, setPending] = useState<OwnedPacketCheck>();
   const [preparation, setPreparation] = useState<DraftPreparation>();
   const [prepared, setPrepared] = useState(false);
@@ -39,7 +41,13 @@ export function PacketSendChecks({ onClose }: { onClose?: () => void }) {
     && context.workspace === mini.context?.workspace && context.project === mini.context?.project;
 
   useEffect(() => {
-    if (!focusClose.current || busy || (revision === undefined && !closed)) return;
+    if (busy) return;
+    if (focusRetry.current) {
+      focusRetry.current = false;
+      if (document.activeElement === document.body) retryCheck.current?.focus();
+      return;
+    }
+    if (!focusClose.current || (revision === undefined && !closed)) return;
     focusClose.current = false;
     (close.current ?? confirmed.current)?.focus();
   }, [busy, revision, closed]);
@@ -93,6 +101,7 @@ export function PacketSendChecks({ onClose }: { onClose?: () => void }) {
       if (current()) {
         const absent = (error as { status?: number } | null)?.status === 404;
         if (action === "close") {
+          focusRetry.current = focused;
           setMustCheck(true);
           setStatus("Portal didn’t confirm closure. Check the saved send before trying to close it again. Nothing was sent again.");
         } else {
@@ -125,7 +134,7 @@ export function PacketSendChecks({ onClose }: { onClose?: () => void }) {
     onClose?.();
   };
   const actions = preparation ? <Button kind="primary" disabled={busy} onClick={() => void checkPreparation()}>Check preparation</Button> : pending && <>
-    <Button kind="primary" disabled={busy} onClick={e => void check(e.currentTarget, "check")}>Check packet send</Button>
+    <button ref={retryCheck} type="button" class="btn primary" disabled={busy} onClick={e => void check(e.currentTarget, "check")}>Check packet send</button>
     {pending.canClose && !mustCheck && (reviewClosure ? <>
       <Button disabled={busy} onClick={() => setReviewClosure(false)}>Keep send check</Button>
       <Button disabled={busy} onClick={e => void check(e.currentTarget, "close", reviewClosure)}>Confirm closing send</Button>

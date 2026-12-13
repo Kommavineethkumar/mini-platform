@@ -2,6 +2,7 @@
 // Stream with its companions in a real DOM: the rail lists them with what each is doing and Manage, Add a companion makes a
 // Read mode bot through the Agent's own action, a post wakes them, and their replies show under the entry (summary in bold,
 // the text folded past a few lines). Nothing of it runs while the lab is off.
+import { botLook } from "@mini/kit";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -194,6 +195,28 @@ describe("stream companions", () => {
     await settle();
     expect(calls.some((c) => c.action === "agent.bot.work.v1")).toBe(true);
     expect(root.querySelector("section.st-companions")).not.toBeNull();
+  });
+
+  it("draws a companion as the Agent draws a bot: its orb, its chosen glyph kept, and a gone one's orb from its id", async () => {
+    const glyphed: Conversation = { ...scout, id: "bot_glyph", title: "Owl", botIdentity: { look: { glyph: "🦉" } } };
+    const { mini } = stub({ bots: [scout, glyphed], replies: [reply(), reply({ botId: "bot_gone", botName: "Ghost", runId: "run_2" })] });
+    await act(() => { render(<StreamWithCompanions mini={mini} now={now} />, root); });
+    await settle();
+    const faces = [...companionsSection().querySelectorAll<HTMLElement>(".mini-bot")];
+    expect(faces).toHaveLength(2);
+    const [plain, owl] = faces;
+    expect(plain?.className).toBe("mini-bot ag-orb");
+    expect(plain?.hasAttribute("data-solid")).toBe(true); // 20px: the small orb
+    expect(plain?.style.getPropertyValue("--b1x")).not.toBe("");
+    expect(plain?.textContent ?? "").toBe("");
+    expect(owl?.hasAttribute("data-solid")).toBe(false);
+    expect(owl?.textContent).toContain("🦉");
+    const replies = [...root.querySelectorAll<HTMLElement>(".st-reply")];
+    const gone = need(replies.find((r) => r.querySelector(".st-reply-who")?.textContent === "Ghost"));
+    const face = need(gone.querySelector<HTMLElement>(".mini-bot"));
+    expect(face.className).toBe("mini-bot ag-orb");
+    expect(face.style.getPropertyValue("--bot-h")).toBe(String(botLook("bot_gone").hue));
+    expect(face.textContent ?? "").toBe("");
   });
 
   it("drops the companions and stops reading and waking when the lab is turned off while it is open", async () => {

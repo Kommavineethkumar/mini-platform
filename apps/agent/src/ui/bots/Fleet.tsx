@@ -6,6 +6,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { BOT_ARCHETYPES } from "../../core/bot-pack";
 import type { BotPackV2 } from "../../core/types";
 import { type BotTone, TILE_WORDS, botHealth, failedRunsWait, failuresInARow, runtimeStanding, scopeLabel, whenText } from "../bot";
+import { BotLookFace } from "../BotFace";
 import type { Controller, UiState } from "../controller";
 import { copyText } from "../copy";
 import { BotImportError, MAX_PACK_BYTES, applyBotImport, downloadPack, errText, exportBots, loadFleet, packFileName, previewBotImport, type BotImportResult, type BotRuntimeState, type FleetBot } from "./actions";
@@ -217,6 +218,17 @@ export function PackImport({ c, onImported }: { c: Controller; onImported?: (ids
   );
 }
 
+/**
+ * A bot's face in its fleet row: its own look (its id when it was given none), its picture when this view has read it,
+ * in the state its record says it is in. Beside the bot's name and its state chip it is decoration: the chip says the
+ * state in words, and the tone dot keeps saying it in colour.
+ */
+export function FleetFace({ s, b }: { s: Pick<UiState, "botPictures">; b: BotRuntimeState }) {
+  const src = b.look?.picture ? s.botPictures?.[b.id]?.src : undefined;
+  // The shared face (BotFace.tsx): the same orb the chat list draws for this bot.
+  return <BotLookFace look={{ seed: b.look?.seed || b.id, ...(b.look?.hue !== undefined ? { hue: b.look.hue } : {}), ...(b.look?.glyph ? { glyph: b.look.glyph } : {}), ...(src ? { src } : {}) }} state={runtimeStanding(b).state} size="sm" />;
+}
+
 /** The fleet at a glance. `onStart` opens the create flow on a template: a ready-made bot is made there, not on a click here. */
 export function FleetHome({ c, s, onSelect, onStart }: { c: Controller; s: UiState; onSelect: (id: string) => void; onStart: (template: string) => void }) {
   const [fleet, setFleet] = useState<FleetBot[] | undefined>();
@@ -263,6 +275,7 @@ export function FleetHome({ c, s, onSelect, onStart }: { c: Controller; s: UiSta
                   <li key={b.id}>
                     <button type="button" class="bsx-fleet-row" data-bot={b.id} data-circuit={b.circuitState} data-group={group} onClick={() => onSelect(b.id)}>
                       <span class={`bs-dot ${t.tone}`} aria-hidden="true" />
+                      <FleetFace s={s} b={b} />
                       <span class="bd-text"><span class="bd-t">{b.title}</span><span class="bd-s">{fleetSubline(b)}</span></span>
                       <Chip tone={t.tone || "neutral"}>{t.label}</Chip>
                       <span class="bsx-fleet-next" data-next={next ?? ""}><span class="visually-hidden">Next run: </span>{fleetNextRun(next, now)}</span>

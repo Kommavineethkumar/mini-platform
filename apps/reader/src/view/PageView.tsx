@@ -34,7 +34,7 @@ export interface PageViewProps {
 }
 
 /** A page's links for one document generation; `page` is null when its annotations could not be read (no links). */
-interface Links { doc: PdfDocument; gen: number; page: PdfPage | null; links: PageLink[] }
+interface Links { doc: PdfDocument; gen: number; attempt: number; page: PdfPage | null; links: PageLink[] }
 
 /** The drawn text layer of one document generation: the items it was built from and its span for each. */
 interface TextItems { doc: PdfDocument; gen: number; items: PageItems; divs: readonly HTMLElement[] }
@@ -135,28 +135,35 @@ export function PageView({ doc, box, rotation, live, label, queue, gen, priority
   const shownMarks = live && !failed && drawn ? marks : NO_MARKS;
 
   // The page's size at scale 1 (its own /Rotate applied, the person's rotation not), whether or not it is drawn.
+  const sized = useRef<{ doc: PdfDocument; gen: number; page: number } | null>(null);
+  const reportSize = (page: PdfPage) => {
+    const old = sized.current;
+    if (old?.doc === doc && old.gen === gen && old.page === n) return;
+    const v = page.getViewport({ scale: 1 });
+    sized.current = { doc, gen, page: n };
+    onSizeRef.current(n, { w: v.width, h: v.height });
+  };
   useEffect(() => {
     let stale = false;
-    doc.getPage(n).then((page) => {
-      if (stale) return;
-      const v = page.getViewport({ scale: 1 });
-      onSizeRef.current(n, { w: v.width, h: v.height });
-    }, () => { /* the render job reports a page that cannot be read */ });
+    void doc.getPage(n).then((page) => {
+      if (!stale) reportSize(page);
+    }).catch(() => { /* the render job can still learn the dimensions when the page becomes readable */ });
     return () => { stale = true; };
   }, [doc, n, gen]);
 
   // The page's links, read once per document generation while live and only when someone follows them. A result that
-  // lands after the page leaves, stops being live or changes generation is dropped; one that cannot be read is no links.
-  const haveLinks = linksNow !== null;
+  // lands after the page leaves, stops being live or changes generation is dropped. Retry a failed annotation read only
+  // when the person explicitly retries the page; a successful read (including an empty one) stays cached.
+  const haveLinks = linksNow !== null && (linksNow.page !== null || linksNow.attempt === attempt);
   useEffect(() => {
     if (!wantsLinks || !live || haveLinks) return;
     let stale = false;
-    const keep = (page: PdfPage | null, list: PageLink[]) => { if (!stale) setLinks({ doc, gen, page, links: list }); };
+    const keep = (page: PdfPage | null, list: PageLink[]) => { if (!stale) setLinks({ doc, gen, attempt, page, links: list }); };
     doc.getPage(n)
       .then(async (page) => keep(page, linksOf(await page.getAnnotations())))
       .catch(() => keep(null, []));
     return () => { stale = true; };
-  }, [doc, n, gen, live, wantsLinks, haveLinks]);
+  }, [doc, n, gen, live, wantsLinks, haveLinks, attempt]);
 
   // Draw while live; a new scale, rotation, document generation or retry cancels the old job and asks again.
   useEffect(() => {
@@ -199,6 +206,8 @@ export function PageView({ doc, box, rotation, live, label, queue, gen, priority
         let pictured = false;
         try {
           const page = await doc.getPage(n);
+          if (cancelled) return;
+          reportSize(page);
           if (cancelled) return;
           const viewport = page.getViewport({ scale, rotation: (page.rotate + rotation) % 360 });
           const out = outputScale(viewport.width, viewport.height, window.devicePixelRatio || 1);

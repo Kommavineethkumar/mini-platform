@@ -30,6 +30,7 @@ const session = {
   badges: { approvals: 0, catalog: 0, devices: 0, members: 0, invited: 0 }, go: () => {},
 } as never;
 
+vi.mock("./sections/ProjectAccess", () => ({ ProjectAccess: () => h("section", { "aria-label": "Fixture access editor" }) }));
 const { Projects } = await import("./sections/Projects");
 const { ConfirmHost } = await import("./kitx");
 const { ProjectSheet } = await import("./sections/ProjectSheet");
@@ -413,4 +414,60 @@ it("keeps a check-in draft from being resent before checking after an unconfirme
   expect(dialog().textContent).toContain("That doesn't prove this post wasn't recorded");
   expect(button("Post again")?.disabled).toBe(false);
   expect(spy.postCheckIn).toHaveBeenCalledTimes(1);
+});
+
+it("keeps the selected project tab consistent when Access is unavailable", async () => {
+  const workspaces: MeWorkspace[] = [{ id: "ws_1", name: "Engineering", role: "admin",
+    projects: [{ id: "p1", name: "Payments", role: "manager" }] }];
+  const row = rollupProjects({ workspaces, tasks: [], meId: "u1", today: "2026-12-08", orgAdmin: true })[0];
+  if (!row) throw new Error("Missing project");
+  const show = (manages: boolean, initialTab?: string) => act(() => render(h(ProjectSheet, {
+    row: { ...row, manages }, initialTab, tasks: [], today: "2026-12-08", onClose: () => {}, onChanged: async () => {},
+  }), root));
+  const access = () => root.querySelector('[aria-label="Fixture access editor"]');
+  const overview = () => [...root.querySelectorAll('[role="tab"]')].find(b => b.textContent?.trim() === "Overview");
+  await show(false, "access");
+  expect(access()).toBeNull();
+  await show(true);
+  const tab = [...root.querySelectorAll('[role="tab"]')].find(b => b.textContent?.trim() === "Access");
+  if (!(tab instanceof HTMLButtonElement)) throw new Error("Missing Access tab");
+  await act(() => { tab.click(); });
+  expect(access()).not.toBeNull();
+  await show(false);
+  expect(access()).toBeNull();
+  expect(overview()?.getAttribute("aria-selected")).toBe("true");
+});
+
+it.each(["title", "body"] as const)("posts only the final composed check-in %s", async field => {
+  const row = rollupProjects({ workspaces: [{ id: "eng", name: "Engineering", role: "admin",
+    projects: [{ id: "p1", name: "Release", role: "manager" }] }], tasks: [], meId: "u1", today: "2026-12-08", orgAdmin: true })[0];
+  if (!row) throw new Error("Missing project");
+  spy.postCheckIn.mockReset().mockResolvedValue(undefined);
+  await act(() => render(h(ProjectSheet, { row, initialTab: "updates", tasks: [], today: "2026-12-08",
+    onClose: () => {}, onChanged: async () => {} }), root));
+  await advance(0);
+  const first = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Post the first check-in");
+  if (!first) throw new Error("Missing check-in opener");
+  await act(() => { first.click(); });
+  const dialog = [...root.querySelectorAll('[role="dialog"]')].at(-1);
+  const target = dialog?.querySelector<HTMLInputElement | HTMLTextAreaElement>(field === "title" ? 'input[placeholder^="Optional"]' : "textarea");
+  const body = dialog?.querySelector("textarea");
+  const post = dialog?.querySelector<HTMLButtonElement>("button.primary");
+  if (!target || !body || !post) throw new Error("Missing check-in controls");
+  await act(() => {
+    body.value = "Initial progress";
+    body.dispatchEvent(new Event("input", { bubbles: true }));
+    target.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    target.value = "sekkei";
+    target.dispatchEvent(new Event("input", { bubbles: true }));
+    post.click();
+  });
+  expect(spy.postCheckIn).not.toHaveBeenCalled();
+  expect(post.disabled).toBe(true);
+  await act(() => {
+    target.value = "設計を完了";
+    target.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+  });
+  await act(async () => { post.click(); post.click(); });
+  expect(spy.postCheckIn).toHaveBeenCalledExactlyOnceWith("p1", expect.objectContaining({ [field]: "設計を完了" }));
 });

@@ -62,7 +62,15 @@ export function People() {
   const [role, setRole] = useState("");
   const dq = useDebounced(q);
   // Both lists follow member and workspace changes live (the Portal announces them to whoever may read the list).
-  const res = useResource(() => api.members(org, { q: dq, role }), [org, dq, role], false, ["members", "tree"]);
+  const filterKey = JSON.stringify([s.account, org, dq, role]);
+  const memberRead = useResource(async () => ({ filterKey, rows: await api.members(org, { q: dq, role }) }), [filterKey], false, ["members", "tree"]);
+  const settling = q !== dq;
+  const res = {
+    ...memberRead,
+    data: !settling && memberRead.data?.filterKey === filterKey ? memberRead.data.rows : undefined,
+    error: settling ? null : memberRead.error,
+    set: (rows: Member[]) => memberRead.set({ filterKey, rows }),
+  };
   // The directory carries titles, managers and teams (`null` from a portal without it); a guest gets names only.
   const dir = useResource(() => (guest ? Promise.resolve(null) : api.people(org)), [org, guest], false, ["members", "tree"]);
   const [openId, setOpenId] = useState<string | null>(null);

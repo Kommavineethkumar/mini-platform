@@ -124,6 +124,8 @@ describe("forgetting a page from its History row", () => {
 
     await click(button("Cancel"));
     expect(asked()).toBeNull();
+    await settle();
+    expect(document.activeElement).toBe(forgetButton("Harbour story"));
     expect(await L.snapshots().read(STORY)).toBeDefined();
 
     await click(must(forgetButton("Harbour story"), "forget button"));
@@ -145,6 +147,8 @@ describe("forgetting a page from its History row", () => {
     await click(must(forgetButton("Harbour story"), "forget button"));
     await act(async () => { button("Cancel").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
     expect(asked()).toBeNull();
+    await settle();
+    expect(document.activeElement).toBe(forgetButton("Harbour story"));
     expect(await L.snapshots().read(STORY)).toBeDefined();
   });
 

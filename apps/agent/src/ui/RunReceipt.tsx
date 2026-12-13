@@ -1,6 +1,6 @@
-import { Button, Checkbox, Icon, Pill, Popover } from "@mini/kit";
+import { Button, Checkbox, Icon, LinkButton, Pill, Popover } from "@mini/kit";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import type { RunCheckpoint } from "../core/types";
+import type { FileSnapshot, RunCheckpoint } from "../core/types";
 import { runReceipt } from "../core/rewind-files";
 import type { Controller, RestoreFilesResult } from "./controller";
 
@@ -14,6 +14,9 @@ function RewindPanel({ c, cp, locked, active }: { c: Controller; cp: RunCheckpoi
   const flight = useRef(false);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
+  // Named as the receipt names them: "1 note was changed after this run", "Put back 2 notes."
+  const words = useMemo(() => receiptWords(cp.files, runReceipt(cp.files).files), [cp.files]);
+  const thing = (m: number) => (words.since === "Anything" ? `item${m === 1 ? "" : "s"}` : words.noun(m));
   useEffect(() => {
     let live = true;
     void c.restoreCheckpointFiles(cp.id, { dryRun: true }).then((r) => { if (live) setPlan(r); });
@@ -34,7 +37,7 @@ function RewindPanel({ c, cp, locked, active }: { c: Controller; cp: RunCheckpoi
     setBusy(true);
     try {
       const r = await c.restoreCheckpointFiles(cp.id, { targets, ...(confirmed.length ? { reviewed: confirmed } : {}) });
-      setNote(undoNote(r));
+      setNote(undoNote(r, 0, words.noun));
     } catch (e) {
       setNote(e instanceof Error ? e.message : String(e));
     }
@@ -55,11 +58,11 @@ function RewindPanel({ c, cp, locked, active }: { c: Controller; cp: RunCheckpoi
           {changed.length > 0 && (
             <div class="ag-rewind-conflict" role="alert">
               <Icon name="warn" size={13} />
-              <span>{changed.length} file{changed.length === 1 ? " was" : "s were"} changed after this run and {changed.length === 1 ? "is" : "are"} left alone, so that work is not lost.</span>
+              <span>{changed.length} {thing(changed.length)} {changed.length === 1 ? "was" : "were"} changed after this run and {changed.length === 1 ? "is" : "are"} left alone, so that work is not lost.</span>
             </div>
           )}
-          {reviewed.length > 0 && <Checkbox checked={force} onChange={(on) => { overwrite.current = on; setForce(on); }} label="Overwrite the files changed since" />}
-          {other > 0 && <div class="muted">{other} file{other === 1 ? "" : "s"} cannot be put back here.</div>}
+          {reviewed.length > 0 && <Checkbox checked={force} onChange={(on) => { overwrite.current = on; setForce(on); }} label={`Overwrite the ${thing(2)} changed since`} />}
+          {other > 0 && <div class="muted">{other} {thing(other)} cannot be put back here.</div>}
         </>
       )}
       {note && <div role="status">{note}</div>}
@@ -72,16 +75,57 @@ function RewindPanel({ c, cp, locked, active }: { c: Controller; cp: RunCheckpoi
 }
 
 /** The one-line outcome of an undo: what was put back and what was left alone because it changed since. */
-const undoNote = (r: RestoreFilesResult, alreadyLeft = 0): string => {
+const undoNote = (r: RestoreFilesResult, alreadyLeft = 0, noun: (m: number) => string = (m) => `file${m === 1 ? "" : "s"}`): string => {
   const left = alreadyLeft + (r.conflicts ?? []).length;
-  const put = r.restored ? `Put back ${r.restored} file${r.restored === 1 ? "" : "s"}.` : "Nothing needed putting back.";
+  const put = r.restored ? `Put back ${r.restored} ${noun(r.restored)}.` : "Nothing needed putting back.";
   const kept = left ? ` ${left} changed since and ${left === 1 ? "was" : "were"} left alone.` : "";
   return [r.errors.length ? `${put} ${r.errors.join(" ")}` : put + kept, r.recordWarning].filter(Boolean).join(" ");
 };
 
 /**
- * Under a run that changed files: a receipt of what it did ("3 files +12 −4") with Undo, which asks once, naming how
- * many files it will put back, and Review, which shows the file-by-file plan first. Files edited since are left alone.
+ * What a checkpoint's snapshots changed, by kind, for the receipt's words: a path is a file, a Notes record a note, anything
+ * else an item. Each thing counted once, as `runReceipt` groups them. "1 note", "2 files", "1 file and 1 note".
+ */
+export function receiptWhat(files: readonly FileSnapshot[]): string {
+  const parts = receiptKinds(files).map(([k, m]) => `${m} ${k}${m === 1 ? "" : "s"}`);
+  return parts.length < 2 ? parts.join("") || "0 files" : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
+}
+
+type ReceiptKind = "file" | "note" | "item";
+
+/** How many of each kind of thing a checkpoint's snapshots changed, in receipt order, kinds with none left out. */
+function receiptKinds(files: readonly FileSnapshot[]): (readonly [ReceiptKind, number])[] {
+  const kinds = new Map<string, ReceiptKind>();
+  for (const f of files) {
+    if (!f.id && !f.path) continue;
+    kinds.set(`${f.app}\u0000${f.id ?? ""}\u0000${f.path ?? ""}`, f.path ? "file" : /^notes\./.test(f.action) ? "note" : "item");
+  }
+  const all = [...kinds.values()];
+  return (["file", "note", "item"] as const).map((k) => [k, all.filter((x) => x === k).length] as const).filter(([, m]) => m > 0);
+}
+
+/**
+ * The words Undo's question and labels use for what a run changed, named as `receiptWhat` names them: "this note",
+ * "these 2 files", "the 1 file and 1 note"; `counted(n)` is "1 note", "2 files", or for a mix "3 (1 file and 2 notes)";
+ * `noun(m)` names a count of them alone ("notes", or "changes" for a mix); `since` is what "edited since" is said of ("Notes", "Files", or "Anything" for a mix).
+ */
+export function receiptWords(files: readonly FileSnapshot[], n: number): { these: string; counted: (m: number) => string; noun: (m: number) => string; since: string } {
+  const kinds = receiptKinds(files);
+  const one: ReceiptKind | undefined = kinds.length === 1 ? kinds[0]?.[0] : kinds.length === 0 ? "file" : undefined;
+  if (!one) return { these: `the ${receiptWhat(files)}`, counted: () => `${n} (${receiptWhat(files)})`, noun: (m) => `change${m === 1 ? "" : "s"}`, since: "Anything" };
+  const noun = (m: number) => `${one}${m === 1 ? "" : "s"}`;
+  return {
+    these: n === 1 ? `this ${one}` : `these ${n} ${noun(n)}`,
+    counted: (m) => `${m} ${noun(m)}`,
+    noun,
+    since: `${one.charAt(0).toUpperCase()}${one.slice(1)}s`,
+  };
+}
+
+/**
+ * Under a run that changed files or notes: a receipt of what it did ("1 note · Undo · Review", "3 files +12 −4 · Undo ·
+ * Review"), set as the run footer is (muted meta text, quiet links, middle dots). Undo asks once, naming what it will put
+ * back as the receipt names it ("this note"); Review shows the plan item by item first. Things edited since are left alone.
  */
 export function Rewind({ c, cp, locked }: { c: Controller; cp: RunCheckpoint; locked: boolean }) {
   const [at, setAt] = useState<{ x: number; y: number; id: string; controller: Controller } | null>(null);
@@ -120,6 +164,8 @@ export function Rewind({ c, cp, locked }: { c: Controller; cp: RunCheckpoint; lo
   const row = useRef<HTMLDivElement>(null);
   const receipt = useMemo(() => runReceipt(cp.files), [cp.files]);
   const n = receipt.files;
+  const what = useMemo(() => receiptWhat(cp.files), [cp.files]);
+  const words = useMemo(() => receiptWords(cp.files, n), [cp.files, n]);
   useEffect(() => {
     if (!armed || !review) return;
     confirmation.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
@@ -152,7 +198,7 @@ export function Rewind({ c, cp, locked }: { c: Controller; cp: RunCheckpoint; lo
     setBusy(true);
     try {
       const r = await c.restoreCheckpointFiles(cp.id, { targets });
-      setNote(undoNote(r, checked.conflicts?.length ?? 0));
+      setNote(undoNote(r, checked.conflicts?.length ?? 0, words.noun));
       if (r.restored && !r.errors.length) setUndone(true);
     } catch (e) { setNote(e instanceof Error ? e.message : String(e)); }
     restoring.current = false;
@@ -162,14 +208,14 @@ export function Rewind({ c, cp, locked }: { c: Controller; cp: RunCheckpoint; lo
   const doable = (plan?.steps ?? []).filter((x) => x.op !== "skip").length;
   const edited = (plan?.conflicts ?? []).filter((x) => x.reason === "modified_since_run").length;
   const question = !plan || plan.errors.length > 0
-    ? `Put ${n === 1 ? "this file" : `these ${n} files`} back to before this turn? Files edited since are left alone.`
+    ? `Put ${words.these} back to before this turn? ${words.since} edited since ${words.since === "Anything" ? "is" : "are"} left alone.`
     : edited
-      ? `Put back ${doable} of ${n} file${n === 1 ? "" : "s"}? ${edited} edited since ${edited === 1 ? "is" : "are"} left alone.`
-      : `Put ${n === 1 ? "this file" : `these ${n} files`} back to before this turn?`;
+      ? `Put back ${doable} of ${words.counted(n)}? ${edited} edited since ${edited === 1 ? "is" : "are"} left alone.`
+      : `Put ${words.these} back to before this turn?`;
   return (
     <div class="ag-rewind-row" ref={row}>
       <span class="ag-receipt">
-        {n} file{n === 1 ? "" : "s"}
+        {what}
         {receipt.lines && <> <span class="add">+{receipt.lines.added}</span> <span class="del">−{receipt.lines.removed}</span></>}
       </span>
       {undone ? null : armed ? (
@@ -181,18 +227,20 @@ export function Rewind({ c, cp, locked }: { c: Controller; cp: RunCheckpoint; lo
         </span>
       ) : (
         <>
-          <Button size="sm" kind="ghost" icon="history" disabled={busy || locked} label={`Undo this turn's changes to ${n} file${n === 1 ? "" : "s"}: ${cp.label}`} onClick={() => {
+          <span class="ag-receipt-dot" aria-hidden="true">·</span>
+          <LinkButton tone="muted" class="ag-receipt-act" disabled={busy || locked} label={`Undo this turn's changes to ${what}: ${cp.label}`} onClick={() => {
             if (active.current.locked || active.current.id !== cp.id || active.current.controller !== c || consent.current || restoring.current) return;
             const next = { id: cp.id, controller: c };
             consent.current = next; setNote(""); closeReview(); setReview(next);
-          }}>Undo</Button>
-          <Button size="sm" kind="ghost" haspopup="dialog" label={`Review what undoing would do: ${cp.label}`}
-            onClick={(e) => {
+          }}>Undo</LinkButton>
+          <span class="ag-receipt-dot" aria-hidden="true">·</span>
+          <LinkButton tone="muted" class="ag-receipt-act" haspopup="dialog" label={`Review what undoing would do: ${cp.label}`}
+            onClick={(e: MouseEvent) => {
               if (openAt.current) { closeReview(); return; }
               const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
               const next = { x: r.left, y: r.bottom + 4, id: cp.id, controller: c };
               openAt.current = next; setAt(next);
-            }}>Review</Button>
+            }}>Review</LinkButton>
         </>
       )}
       {note && <span class="muted" role="status">{note}</span>}

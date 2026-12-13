@@ -144,6 +144,11 @@ export function DraftRuleTray({ floor, result, onResult, evaluate = portalTeamDr
     try {
       const out = acceptDryRun(await evaluate(ruleOf(r), team), team);
       if (!live.current || n !== seq.current) return;
+      if (!latest.current.teams.some((entry) => entry.id === team.id)) {
+        onResult(null);
+        setStatus("That team is no longer on the plan. Choose a current team to try again.");
+        return;
+      }
       setTeamId(team.id);
       onResult(out);
       setStatus(out ? `Dry-ran “${trayRuleShort(r)}” on ${team.name}. Nothing was saved, published or applied.` : "The dry run gave no answer Portal could use. Nothing was saved, published or applied.");

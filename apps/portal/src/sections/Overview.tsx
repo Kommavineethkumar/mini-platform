@@ -77,6 +77,7 @@ function OverviewNumbers() {
 
   const week = (ov.data?.activity ?? []).slice(-7).reduce((a, b) => a + b, 0);
   const known = !agent.error && !listings.error && !agent.loading && !listings.loading && agent.data !== undefined && listings.data !== undefined;
+  const catalogWaiting = !listings.loading && !listings.error ? listings.data?.length ?? 0 : 0;
   const waitingTotal = known ? agent.data!.length + listings.data!.length : agent.error || listings.error ? "Unknown" : "…";
   const waitRow = known ? waitingRow(agent.data!, listings.data!, Date.now()) : null;
   const hRow = s.isOperator && health.data ? healthRow(health.data) : null;
@@ -92,7 +93,7 @@ function OverviewNumbers() {
               <div style={{ marginTop: "var(--sp-25)" }}><SegBar parts={[[Math.max(0, d.devices - d.devicesWaiting), "var(--ok)"], [d.devicesWaiting, "var(--agent)"]]} height={5} /></div>
             </StatCard>
             <StatCard label="Activity this week"><Stat size={20} n={week} label="audit events this week" /></StatCard>
-            <StatCard label="Approvals waiting" onClick={() => s.go("approvals")}><Stat size={20} n={waitingTotal} label={`approvals waiting${listings.data?.length ? ` · ${listings.data.length} in catalog` : ""}`} /></StatCard>
+            <StatCard label="Approvals waiting" onClick={() => s.go("approvals")}><Stat size={20} n={waitingTotal} label={`approvals waiting${catalogWaiting ? ` · ${catalogWaiting} in catalog` : ""}`} /></StatCard>
             <StatCard label="Catalog" onClick={() => s.go("catalog")}>
               <Stat size={20} n={d.listings.approved ?? 0} label={`approved listings · ${d.listings.pending ?? 0} pending`} />
             </StatCard>
@@ -160,14 +161,14 @@ function OverviewNumbers() {
                       <RiskPill risk={r.risk} />
                     </button>
                   ))}
-                  {(listings.data?.length ?? 0) > 0 && (
-                    <button type="button" onClick={() => s.go("catalog", { tab: "review" })} style={{ all: "unset", cursor: "pointer", display: "flex", alignItems: "center", gap: "var(--sp-25)", padding: "var(--sp-25) 0", borderTop: "1px solid var(--hair)" }}>
-                      <span style={{ flex: 1, fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>{plural(listings.data!.length, "catalog request")}</span><Pill kind="progress">Catalog</Pill>
-                    </button>
-                  )}
                 </div>
               )}
             </Async>
+            {catalogWaiting > 0 && (
+              <button type="button" onClick={() => s.go("catalog", { tab: "review" })} style={{ all: "unset", cursor: "pointer", display: "flex", alignItems: "center", gap: "var(--sp-25)", padding: "var(--sp-25) 0", borderTop: "1px solid var(--hair)" }}>
+                <span style={{ flex: 1, fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>{plural(catalogWaiting, "catalog request")}</span><Pill kind="progress">Catalog</Pill>
+              </button>
+            )}
           </Section>
 
           <Section title="Catalog by status">

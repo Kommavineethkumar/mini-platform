@@ -119,3 +119,27 @@ it("applies a new audit link while already in the current organisation’s log",
     expect.objectContaining({ action: "device.denied", target: "current-device", since: undefined })));
   expect(fixture.list).toHaveBeenCalledTimes(2);
 });
+
+it("does not export retained audit rows after Refresh is activated before repaint", async () => {
+  fixture.account = "first";
+  const event = (name: string) => ({ id: name, action: name, at: Date.now(), actorKind: "system", targetKind: "fixture", targetId: name });
+  let finish = () => {};
+  fixture.list.mockResolvedValueOnce([event("fixture.before.refresh")])
+    .mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve([event("fixture.after.refresh")]); }));
+  fixture.export.mockResolvedValue(null);
+  fixture.download.mockReturnValue(true);
+  try {
+    await paint();
+    await vi.waitFor(() => expect(button("Export CSV")?.disabled).toBe(false));
+    const oldExport = button("Export CSV");
+    await act(async () => { button("Refresh").click(); oldExport.click(); });
+    expect(fixture.export).not.toHaveBeenCalled();
+    expect(fixture.download).not.toHaveBeenCalled();
+    await act(async () => { finish(); });
+    await vi.waitFor(() => expect(button("Export CSV")?.disabled).toBe(false));
+    await act(async () => { button("Export CSV").click(); });
+    expect(fixture.download).toHaveBeenCalledTimes(1);
+    expect(fixture.download.mock.calls[0]?.[1]).toContain("fixture.after.refresh");
+    expect(fixture.download.mock.calls[0]?.[1]).not.toContain("fixture.before.refresh");
+  } finally { finish(); }
+});

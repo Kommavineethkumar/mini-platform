@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { conversion, readRoom, type Coords } from "../src/collab";
-import type { BoxShape as Shape } from "../src/model";
+import { conversion, matchesShape, readRoom, type Coords } from "../src/collab";
+import type { BoxShape as Shape, Connector } from "../src/model";
 
 const shape = (o: Partial<Shape> = {}): Shape => ({ kind: "rect", parent: { id: "root", pos: "V" }, x: 0, y: 0, w: 10, h: 10, rot: 0, fill: "accent", stroke: "accent", ...o });
 /** A room's entries as [id, value, seq], and its marker. */
@@ -53,5 +53,16 @@ describe("coordinates the first Canvas wrote", () => {
     expect(readRoom(mine).doc.get("c:9")).toMatchObject({ x: 5, y: 5 });
     expect(conversion(mine)[0]).toEqual({ op: "arr", key: "coords", value: { relativeAfter: 3 } });
     expect(conversion(room([]))).toEqual([{ op: "arr", key: "coords", value: { relativeAfter: 0 } }]);
+  });
+});
+
+describe("matchesShape", () => {
+  const line = (): Connector => ({ kind: "connector", parent: { id: "root", pos: "a" }, from: { shape: "s:1", side: "right" }, to: { shape: "s:2", side: "left" },
+    route: "elbow", stroke: "accent", fromHead: "none", toHead: "arrow" } as Connector);
+  it("treats a connector the room handed back as a fresh copy as the same shape", () => {
+    expect(matchesShape(line(), line())).toBe(true);
+  });
+  it("still sees a moved end", () => {
+    expect(matchesShape(line(), { ...line(), to: { shape: "s:3", side: "left" } } as Connector)).toBe(false);
   });
 });

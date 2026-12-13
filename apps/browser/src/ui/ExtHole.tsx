@@ -10,7 +10,7 @@ import type { Settings, Tab } from "../core/types";
 import { emptyHole, fillHole, holeFor, readHole, type HoleRead } from "../extHole";
 import { quietToast } from "../live";
 import { mini } from "../mini";
-import { settings } from "../state";
+import { settings, tabs } from "../state";
 
 type HoleTab = Pick<Tab, "id" | "url" | "title" | "agent" | "control">;
 
@@ -76,9 +76,14 @@ export function HolePanel({ tab, run, onMenu, onBookmarks, onDone }: HolePanelPr
   const { listing, match } = hole;
   const offers = match.refused || !match.kind ? [] : match.kind.offers.slice(0, 2);
 
+  const currentListing = () => {
+    const current = tabs.peek().tabs.find(item => item.id === tab.id);
+    return current?.url === tab.url && holeFor(current) === hole;
+  };
   const use = (o: Offer) => {
+    if (!currentListing()) return;
     const t = o.target;
-    if (t.kind === "lab" && !labIsOn(t.lab, s)) {
+    if (t.kind === "lab" && !labIsOn(t.lab, settings.peek())) {
       onDone();
       open({ app: "core", view: "settings", params: { section: "labs", row: `lab-${t.lab.id}` } }, "Settings couldn't be opened from here.");
       return;
@@ -114,7 +119,7 @@ export function HolePanel({ tab, run, onMenu, onBookmarks, onDone }: HolePanelPr
             {off && o.target.kind === "lab" && <span class="xh-alt-s xh-off">{o.target.lab.name} is a Labs idea, and it is off. Turn it on in Settings › Labs if you want it.</span>}
             <div class="xh-row">
               {filled
-                ? <><Chip tone="ok" size="sm">{o.name} fills the hole</Chip><Button size="sm" kind="ghost" onClick={() => emptyHole(tab.id)}>Take it out</Button></>
+                ? <><Chip tone="ok" size="sm">{o.name} fills the hole</Chip><Button size="sm" kind="ghost" onClick={() => { if (currentListing()) emptyHole(tab.id); }}>Take it out</Button></>
                 : <Button size="sm" kind={i === 0 ? "primary" : ""} onClick={() => use(o)}>{off ? "Open Settings › Labs" : "Use this"}</Button>}
             </div>
           </div>

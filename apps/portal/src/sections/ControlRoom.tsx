@@ -7,7 +7,6 @@ import { Async, EmptyState, Note, Page, PageHead, confirmDialog, run, useResourc
 import { useSession } from "../session";
 import { bare } from "../util";
 import { blockedDecisions } from "../escalationApi";
-import type { EscDecision } from "../escalation";
 import { blockedElsewhere, blockedOrderIds, decisionsByOrder, runNeeds, runWorkspace } from "../controlRoomRuns";
 import { BlockedEscalation } from "./BlockedEscalation";
 import { openBoard } from "./Projects";
@@ -24,7 +23,7 @@ export function ControlRoom() {
   const org = bare(s.org.id);
   const res = useResource(() => api.controlRoom(org), [org]);
   // Blocked decisions (PTL-20) of the caller's teams. An older portal without the escalation route only loses the Blocked pills.
-  const esc = useResource(() => blockedDecisions(s.account, org).catch((): EscDecision[] => []), [s.account, org], false, ["tasks"]);
+  const esc = useResource(() => api.orMissing(blockedDecisions(s.account, org)), [s.account, org], false, ["tasks"]);
   const [sel, setSel] = useState<string | null>(null);
   const selected = useRef<string | null>(null);
   const select = (id: string) => { selected.current = id; setSel(id); };
@@ -41,6 +40,10 @@ export function ControlRoom() {
   return (
     <Page>
       <PageHead title="Agent runs" sub="Shared Agent runs you may see. Pause new work for one work order, review what is running, then resume." />
+      {esc.error && <div role="alert"><Note icon="warn" tone="warn">
+        Could not check blocked decisions. The list of blocked work may be incomplete.{" "}
+        <Button size="sm" disabled={esc.loading} onClick={() => void esc.reload()}>Retry blocked decisions</Button>
+      </Note></div>}
       {elsewhere.length > 0 && (
         <Note icon="warn" tone="warn">
           {elsewhere.length === 1 ? "1 blocked job is" : `${elsewhere.length} blocked jobs are`} not on this list. Who it was escalated to and their acknowledgement are in Approvals.{" "}

@@ -52,7 +52,7 @@ function KeptPage({ tab, url, now = Date.now, onDone }: PageProps & { url: strin
 
   const stillAsked = (a: Asked): boolean => {
     const t = tabs.peek().tabs.find((x) => x.id === tab.id);
-    return !!t && lookAgainOn.peek() && normalisePageUrl(t.url) === a.url && (t.profile ?? "") === a.profile;
+    return !!t && !t.private && !t.agent && lookAgainOn.peek() && normalisePageUrl(t.url) === a.url && (t.profile ?? "") === a.profile;
   };
   const forget = async () => {
     const a = asked;
@@ -61,8 +61,8 @@ function KeptPage({ tab, url, now = Date.now, onDone }: PageProps & { url: strin
     working.current = true;
     setBusy(true);
     try {
-      await forgetKeptPage(tab.id);
-      if (mounted.current) { setNote("done"); setFacts(null); }
+      const forgotten = await forgetKeptPage(tab.id);
+      if (mounted.current) { setNote(forgotten ? "done" : ""); setFacts(null); }
     } catch {
       if (mounted.current) setNote("problem");
     } finally {

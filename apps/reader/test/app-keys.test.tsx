@@ -630,6 +630,31 @@ it("does not show or step through the previous Find results while newer text deb
   } finally { search.mockRestore(); }
 });
 
+it("uses PDF page labels in the Pages panel without changing the physical jump target", async () => {
+  const model = buildModel([1, 2].map(pageNumber => ({
+    pageNumber, label: pageNumber === 1 ? "i" : "ii", width: 612, height: 792, items: [],
+  })));
+  const previousState = session().state;
+  try {
+    await act(() => {
+      session().state = { ...session().state, model, pages: 2 };
+      session().goto(1);
+      key("s");
+    });
+    const pagesTab = [...host.querySelectorAll<HTMLButtonElement>('.side [role="tab"]')].find((tab) => tab.textContent === "Pages");
+    if (!pagesTab) throw new Error("Missing Pages tab");
+    await act(() => { pagesTab.click(); });
+    const options = [...host.querySelectorAll<HTMLElement>('.thumbs [role="option"]')];
+    expect(options.map((option) => option.getAttribute("aria-label"))).toEqual(["Page i", "Page ii"]);
+    const second = options[1];
+    if (!second) throw new Error("Missing second thumbnail");
+    await act(() => { second.click(); });
+    expect(session().state.page).toBe(2);
+  } finally {
+    session().state = previousState;
+  }
+});
+
 it("steps through every quick Reader Find action in reflow", async () => {
   const model = buildModel([1, 2, 3].map(pageNumber => ({ pageNumber, width: 612, height: 792, items: [
     { str: "Distinct fixture passage", width: 180, transform: [12, 0, 0, 12, 20, 700] },
@@ -657,6 +682,37 @@ it("steps through every quick Reader Find action in reflow", async () => {
   expect(session().state.page).toBe(3);
   await act(() => { step(true); step(true); });
   expect(count()).toBe("1 of 3");
+  expect(session().state.page).toBe(1);
+});
+
+it("discloses the limit when Reader Find can only step through the first matches in reflow", async () => {
+  const model = buildModel(Array.from({ length: 201 }, (_, i) => ({
+    pageNumber: i + 1, width: 612, height: 792, items: [
+      { str: "Distinct fixture passage", width: 180, transform: [12, 0, 0, 12, 20, 700] },
+    ],
+  })));
+  await act(() => {
+    session().state = { ...session().state, model };
+    session().goto(1);
+    key("r");
+    key("f", { ctrlKey: true });
+  });
+  const field = host.querySelector<HTMLInputElement>('input[aria-label="Find in PDF"]');
+  if (!field) throw new Error("Missing Find field");
+  await act(() => {
+    field.value = "fixture";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const count = () => host.querySelector(".findbar .count")?.textContent;
+  await vi.waitFor(() => expect(count()).toBe("1 of 200 shown"));
+  const step = (shiftKey: boolean) => field.dispatchEvent(new KeyboardEvent("keydown", {
+    key: "Enter", bubbles: true, cancelable: true, shiftKey,
+  }));
+  await act(() => { step(true); });
+  expect(count()).toBe("200 of 200 shown");
+  expect(session().state.page).toBe(200);
+  await act(() => { step(false); });
+  expect(count()).toBe("1 of 200 shown");
   expect(session().state.page).toBe(1);
 });
 

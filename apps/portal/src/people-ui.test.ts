@@ -8,9 +8,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Session } from "./session";
 import type { Person } from "./types";
 
-const calls = vi.hoisted(() => ({ patch: [] as unknown[], fail: null as null | Error, staffing: [] as unknown[], oldPortal: false }));
+const calls = vi.hoisted(() => ({ patch: [] as unknown[], fail: null as null | Error, staffing: [] as unknown[], oldPortal: false, members: vi.fn() }));
 vi.mock("./portal", async (orig) => ({
   ...(await orig<typeof import("./portal")>()),
+  members: calls.members,
+  people: async () => [],
   patchMember: async (_o: string, user: string, body: unknown) => {
     calls.patch.push({ user, body });
     if (calls.fail) throw calls.fail;
@@ -225,4 +227,34 @@ describe("staffing", () => {
     choose(root.querySelector(`select[aria-label="Cal's role"]`) as HTMLSelectElement, "manager");
     await vi.waitFor(() => expect(calls.staffing.at(-1)).toEqual(["put", "project", "prj1", [{ userId: "bea", role: "admin" }, { userId: "cal", role: "manager" }]]));
   });
+});
+
+it("does not present previous People list matches under a changed search", async () => {
+  const { SessionProvider } = await import("./session");
+  const { People } = await import("./sections/People");
+  const session = {
+    account: "acct", role: "member", isAdmin: false, org: { id: "acct/org1", name: "Acme", role: "member", workspaces: [] },
+    me: { user: { id: "me", name: "Me", email: "me@acme.test" }, orgs: [] }, people: [],
+    nav: { section: "people", params: {} }, nameOf: (id: string) => id,
+  } as unknown as Session;
+  let finishBeta = () => {};
+  calls.members.mockReset().mockImplementation(async (_org: string, filter: { q: string }) =>
+    filter.q ? new Promise(resolve => { finishBeta = () => resolve([{ userId: "bea", name: "Bea", email: "bea@acme.test", role: "member", status: "active", joinedAt: 1 }]); })
+      : [{ userId: "amy", name: "Amy", email: "amy@acme.test", role: "member", status: "active", joinedAt: 1 }]);
+  try {
+    await act(() => render(h(SessionProvider, { session }, h(People, {})), root));
+    await vi.waitFor(() => expect(root.textContent).toContain("Amy"));
+    const search = root.querySelector<HTMLInputElement>('input[type="search"]');
+    if (!search) throw new Error("Missing People search");
+    await act(() => { search.value = "Bea"; search.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(root.textContent).not.toContain("Amy");
+    await vi.waitFor(() => expect(calls.members).toHaveBeenCalledWith("org1", { q: "Bea", role: "" }));
+    expect(root.textContent).not.toContain("Nobody matches");
+    expect(root.textContent).not.toContain("Amy");
+    await act(async () => { finishBeta(); });
+    await vi.waitFor(() => expect(root.textContent).toContain("Bea"));
+  } finally {
+    await act(async () => { finishBeta(); render(null, root); });
+    calls.members.mockReset();
+  }
 });

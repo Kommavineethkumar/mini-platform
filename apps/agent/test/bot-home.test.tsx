@@ -3,12 +3,13 @@
 // bot is and offers to make one, blank or from a template; with some it shows one card per bot (the avatar in the
 // bot's state, its name, its line, what it is doing and the last thing it said), in the roster's order, and a card
 // opens that bot's chat.
+import { botLook } from "@mini/kit";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BotTrigger } from "../src/core/types";
 import { Chat } from "../src/ui/Chat";
-import { BOT_TEMPLATES } from "../src/ui/bots/draft";
+import { BOT_TEMPLATES, templateChoices, templateSeed } from "../src/ui/bots/draft";
 import { Controller } from "../src/ui/controller";
 
 function stub() {
@@ -63,7 +64,7 @@ const button = (name: string) => all<HTMLButtonElement>(".bots-home button").fin
 const bots = () => one<HTMLButtonElement>('header button[aria-label="Bots"]');
 const names = () => all(".bots-card .bots-card-name").map((n) => n.textContent?.trim());
 
-const TEMPLATES = BOT_TEMPLATES.filter((t) => t.kind !== "blank");
+const TEMPLATES = templateChoices().filter((t) => t.kind !== "blank");
 const DAILY: BotTrigger = { id: "t1", kind: "schedule", label: "Morning", enabled: true, scheduleHint: "Weekdays at 09:00" } as BotTrigger;
 
 /** A controller with the whole chat drawn, and no bot yet. */
@@ -102,6 +103,30 @@ describe("the Bots page with no bot yet", () => {
     expect(says.split(". ")).toHaveLength(1);
     expect(button("New bot")).toBeDefined();
     expect(all(".bots-template b").map((b) => b.textContent)).toEqual(TEMPLATES.map((t) => t.title));
+    // A blueprint and an archetype share the name Morning briefing: it is listed once.
+    const names = all(".bots-template b").map((b) => b.textContent?.trim().toLowerCase());
+    expect(names.filter((n) => n === "morning briefing")).toHaveLength(1);
+    expect(new Set(names).size).toBe(names.length);
+    // A blueprint and the archetype of the same job are one choice too: the blueprint is listed, not both side by side.
+    expect(names).toEqual(expect.arrayContaining(["board triage", "repo and build watcher", "code reviewer", "research digest"]));
+    for (const twin of ["board and inbox triage", "ci and build watchdog", "pr and diff reviewer", "research scout"]) expect(names).not.toContain(twin);
+  });
+
+  it("draws each template as the bot it makes: the orb drawn from the template's own seed, with no letter and no text", async () => {
+    await start();
+    await click(bots());
+    const rows = all(".bots-template");
+    expect(rows).toHaveLength(TEMPLATES.length);
+    rows.forEach((row, i) => {
+      const face = row.querySelector<HTMLElement>(".mini-bot");
+      const t = TEMPLATES[i];
+      expect(face?.className).toBe("mini-bot ag-orb");
+      expect(face?.hasAttribute("data-plain")).toBe(false); // md: the kit's full orb
+      expect(face?.style.getPropertyValue("--bot-h")).toBe(String(botLook(templateSeed(t?.id ?? "")).hue));
+      expect(face?.querySelector(".mini-bot-glyph")).toBeNull();
+      expect(face?.textContent ?? "").toBe("");
+      expect(row.querySelector("b")?.textContent).toBe(t?.title);
+    });
   });
 
   it("opens the create flow blank from New bot", async () => {
@@ -117,8 +142,12 @@ describe("the Bots page with no bot yet", () => {
     await click(bots());
     const pick = TEMPLATES[1];
     if (!pick) throw new Error("no template");
+    const row = one(`.bots-template[data-template="${pick.id}"] .mini-bot`)?.style.getPropertyValue("--bot-h");
     await click(one(`.bots-template[data-template="${pick.id}"]`));
     expect(sheet("New bot")?.querySelector('[role="radio"][aria-checked="true"]')?.getAttribute("data-template")).toBe(pick.id);
+    // the bot it makes wears the face its row showed
+    expect(row).toBeTruthy();
+    expect(sheet("New bot")?.querySelector<HTMLElement>('[aria-label="Preview"] .bot-welcome .mini-bot')?.style.getPropertyValue("--bot-h")).toBe(row);
   });
 
   it("shows the bot that was just made in its own chat, and lists it on the page afterwards", async () => {
@@ -154,6 +183,10 @@ describe("the Bots page with bots", () => {
     expect(names()).toEqual(expect.arrayContaining(["Scout", "Relay"]));
     const card = all(".bots-card").find((x) => x.querySelector(".bots-card-name")?.textContent === "Scout");
     expect(card?.querySelector(".mini-bot")?.getAttribute("data-state")).toBe("idle");
+    // The bot's own orb (40px: the kit's full orb from its seed), not a lettered disc.
+    expect(card?.querySelector(".mini-bot")?.className).toBe("mini-bot ag-orb");
+    expect(card?.querySelector(".mini-bot")?.hasAttribute("data-plain")).toBe(false);
+    expect(card?.querySelector<HTMLElement>(".mini-bot")?.style.getPropertyValue("--bot-h")).toBe(String(botLook(scout).hue));
     expect(card?.querySelector(".bots-card-byline")?.textContent).toBe("Finds things out");
     expect(card?.querySelector(".bots-card-status")?.textContent).toBe("No runs yet");
     expect(card?.querySelector(".bots-card-said")?.textContent).toBe("Two releases shipped today.");

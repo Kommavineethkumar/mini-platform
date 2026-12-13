@@ -27,8 +27,8 @@ import { POLL_LIVE_MS, POLL_PLAIN_MS, useLiveSync } from "./live";
 import { QUICK_FILTERS, applyQuick, blockedByServer, openBlockers, quickCounts, searchTasks, toggleQuick } from "./triage";
 import type { Quick } from "./triage";
 import { DEFAULT_PREFS, nextSort, nextView, parsePrefs, prefsKey } from "./table";
-import type { Sort, ViewMode } from "./table";
-import { UNDO_MS, moveAnnouncement, planUndo, undoAnnouncement, undoMessage } from "./undo";
+import type { Sort, ViewMode, ViewPrefs } from "./table";
+import { UNDO_MS, moveAnnouncement, planUndo, undoAnnouncement, undoLive, undoMessage } from "./undo";
 import type { UndoMove } from "./undo";
 import { keyIntent, stepIndex } from "./keys";
 import { BlockedMoveDialog } from "./Blocked";
@@ -212,14 +212,16 @@ export function Board({ ctx }: { ctx: Ctx }) {
     return () => ro.disconnect();
   }, [view, data, colsCue]);
   const [sort, setSort] = useState<Sort | null>(DEFAULT_PREFS.sort);
-  const [undo, setUndo] = useState<UndoMove | null>(null);
+  const [undo, paintUndo] = useState<UndoMove | null>(null);
+  const activeUndo = useRef<UndoMove | null>(null);
+  const setUndo = (next: UndoMove | null) => { activeUndo.current = next; paintUndo(next); };
   const [helpOpen, setHelpOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [milestones, setMilestones] = useState<Milestone[]>([]);
   const [msFilter, setMsFilter] = useState("");
   const [msManager, setMsManager] = useState<{ focus: string | "new" | null } | null>(null);
   // a blocked move waiting on the reader; `refused` once the portal turned down "move anyway" (the reader cannot force)
-  const [held, setHeld] = useState<{ id: string; column: string; at: number | undefined; blockers: BlockedBy[]; refused?: boolean } | null>(null);
+  const [held, setHeld] = useState<{ id: string; fromColumn: string; column: string; at: number | undefined; blockers: BlockedBy[]; refused?: boolean } | null>(null);
   type CompletionRequest = { api: typeof api; id: string; column: string; at: number | undefined; record: boolean; force: boolean; workflowRevision: string };
   type CompletionReview = { task: string; workflow: string; view: ReviewedTaskView; authorized?: boolean };
   type CompletionPreview = { request: CompletionRequest } & (
@@ -370,13 +372,22 @@ export function Board({ ctx }: { ctx: Ctx }) {
 
   // the view and sort are remembered for this workspace or project
   const prefs = useMemo(() => viewStore(ctx.workspace), [ctx.workspace]);
-  const prefsLoaded = useRef(false);
+  const prefKey = prefsKey(ctx);
+  const prefsRead = useMemo(() => ({ pending: {} as Partial<ViewPrefs> | undefined }), [prefs, prefKey]);
+  const savePrefs = (value: ViewPrefs) => { void prefs.set(prefKey, value).catch(() => {}); };
   useEffect(() => {
     let off = false;
-    prefs.get(prefsKey(ctx)).then((raw) => { if (!off) { const p = parsePrefs(raw); setView(p.view); setSort(p.sort); } }).catch(() => {}).finally(() => { prefsLoaded.current = true; });
+    prefs.get(prefKey).then((raw) => {
+      if (off) return;
+      const pending = prefsRead.pending;
+      const resolved = { ...parsePrefs(raw), ...pending };
+      prefsRead.pending = undefined;
+      setView(resolved.view); setSort(resolved.sort);
+      // A click made while storage was loading wins for just that preference.
+      if (pending && Object.keys(pending).length) savePrefs(resolved);
+    }).catch(() => { if (!off) prefsRead.pending = undefined; });
     return () => { off = true; };
-  }, [prefs, ctx.project]);
-  const savePrefs = (v: ViewMode, s: Sort | null) => { if (prefsLoaded.current) void prefs.set(prefsKey(ctx), { view: v, sort: s }).catch(() => {}); };
+  }, [prefs, prefKey, prefsRead]);
   const keepPendingAdd = () => {
     if (!quickAddFlight.current) return false;
     say("Wait for the task creation to finish before switching.");
@@ -385,9 +396,16 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const startAdding = (column: string) => { if (!keepPendingAdd()) setAdding(column); };
   const chooseView = (v: ViewMode) => {
     if (v === view || keepPendingAdd()) return;
-    setView(v); savePrefs(v, sort);
+    setView(v);
+    if (prefsRead.pending) prefsRead.pending.view = v;
+    else savePrefs({ view: v, sort });
   };
-  const chooseSort = (key: string) => { const s = nextSort(sort, key); setSort(s); savePrefs(view, s); };
+  const chooseSort = (key: string) => {
+    const s = nextSort(sort, key);
+    setSort(s);
+    if (prefsRead.pending) prefsRead.pending.sort = s;
+    else savePrefs({ view, sort: s });
+  };
 
   // A task named in view params opens after its board loads.
   const initialTask = taskParam(mini.view.params);
@@ -723,7 +741,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       return;
     }
     // a blocked task leaving the first column: ask before starting it anyway (the portal would answer 409)
-    if (!force && leavesFirstColumnBlocked(cur, columns, column)) { setHeld({ id, column, at, blockers: openBlockers(cur) }); return; }
+    if (!force && leavesFirstColumnBlocked(cur, columns, column)) { setHeld({ id, fromColumn: cur.column, column, at, blockers: openBlockers(cur) }); return; }
     const plan = record ? planUndo(tasks, columns, id, column, at, Date.now()) : null;
     const before = tasks;
     const place = () => {
@@ -778,7 +796,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
             setData((d) => (d ? { ...d, tasks: before } : d));
             setMilestones((ms) => adjustProgress(ms, { milestoneId: cur.milestoneId, column }, cur.column, doneColumn));
           }
-          setHeld({ id, column, at, blockers: gate.blockers, refused: force });
+          setHeld({ id, fromColumn: cur.column, column, at, blockers: gate.blockers, refused: force });
         } else {
           const reason = typeof e === "object" && e !== null && "detail" in e
             && typeof e.detail === "object" && e.detail !== null && "reason" in e.detail ? e.detail.reason : undefined;
@@ -806,15 +824,21 @@ export function Board({ ctx }: { ctx: Ctx }) {
   };
   const undoMove = () => {
     const u = undo;
-    if (!u) return;
+    if (!u || activeUndo.current !== u) return;
     setUndo(null);
+    if (!undoLive(u, Date.now())) return;
+    // A refresh already showed that the task has left the column this move put it in.
+    if (tasks.find((t) => t.id === u.id)?.column !== u.toColumn) {
+      mini.ui.toast("This task has moved again. The earlier move was not undone.");
+      return;
+    }
     say(undoAnnouncement(u));
     void applyMove(u.id, u.fromColumn, u.fromIndex, false);
   };
   // the undo bar goes by itself after eight seconds
   useEffect(() => {
     if (!undo) return;
-    const t = window.setTimeout(() => setUndo(null), Math.max(0, undo.expires - Date.now()));
+    const t = window.setTimeout(() => { if (activeUndo.current === undo) setUndo(null); }, Math.max(0, undo.expires - Date.now()));
     return () => window.clearTimeout(t);
   }, [undo]);
 
@@ -896,7 +920,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
 
   // ---- keyboard: single keys while you are not typing (`keyIntent`), j and k through the tasks on screen
   const kb = useRef({ canWrite: false, canUndo: false, blocked: false, view: "board" as ViewMode });
-  kb.current = { canWrite: can.write, canUndo: !!undo, blocked: !!openId || settingsOpen || helpOpen || shareOpen || !!msManager || !!held, view };
+  kb.current = { canWrite: can.write, canUndo: !!undo, blocked: !!openId || settingsOpen || helpOpen || shareOpen || !!msManager || !!held || completion?.request.api === api, view };
   const act = useRef<(i: string) => void>(() => {});
   act.current = (intent) => {
     if (intent === "search") { searchRef.current?.focus(); searchRef.current?.select(); }
@@ -1255,7 +1279,14 @@ export function Board({ ctx }: { ctx: Ctx }) {
       {held && (
         <BlockedMoveDialog title={tasks.find((t) => t.id === held.id)?.title ?? "This task"} columnName={columns.find((c) => c.id === held.column)?.name ?? held.column} blockers={held.blockers}
           onCancel={() => setHeld(null)}
-          onConfirm={canForce(can) && !held.refused ? () => { const h = held; setHeld(null); void applyMove(h.id, h.column, h.at, true, true); } : undefined} />
+          onConfirm={canForce(can) && !held.refused ? () => {
+            setHeld(null);
+            if (tasks.find((t) => t.id === held.id)?.column !== held.fromColumn) {
+              mini.ui.toast("The task changed columns. Review its current status before moving it.");
+              return;
+            }
+            void applyMove(held.id, held.column, held.at, true, true);
+          } : undefined} />
       )}
       {helpOpen && <ShortcutsDialog canWrite={can.write} onClose={() => setHelpOpen(false)} />}
       {data && shareOpen && !personal && (

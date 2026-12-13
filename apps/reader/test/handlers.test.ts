@@ -55,6 +55,26 @@ describe("agent actions on a real PDF", async () => {
     expect(r.pageText).toContain("Structured Reflow Fixture");
   });
 
+  it("pairs the live selection with its current page after waiting for Reader text", async () => {
+    const first = structured.pages[0];
+    if (!first) throw new Error("Expected a fixture page");
+    const second = { ...first, pageNumber: 2, label: "ii", text: "The selected passage belongs here." };
+    const twoPages = { ...structured, pages: [first, second] };
+    const { h, session, state, ui } = fake(twoPages);
+    session.ensureModel = async () => {
+      await Promise.resolve();
+      session.state = { ...state, page: 2, outline: [
+        { page: 1, level: 1, title: "First chapter", source: "pdf" },
+        { page: 2, level: 1, title: "Second chapter", source: "pdf" },
+      ] };
+      return twoPages;
+    };
+    ui.selectionText = () => "selected passage";
+    expect(await h["reader.selection.v1"]({})).toMatchObject({
+      page: 2, label: "ii", chapter: "Second chapter", selection: "selected passage", pageText: second.text,
+    });
+  });
+
   it("reader.info.v1 and reader.outline.v1 describe the document", async () => {
     const { h } = fake(structured);
     const info = await h["reader.info.v1"]({});
@@ -134,6 +154,17 @@ describe("agent actions on a real PDF", async () => {
     await expect(h["reader.text.v1"]({})).rejects.toThrow(/no selectable text/);
     const info = await h["reader.info.v1"]({});
     expect(info).toMatchObject({ hasText: false, textlessReason: "scanned-or-image-only" });
+  });
+
+  it("distinguishes failed Reader text preparation from a scanned PDF in Agent actions", async () => {
+    const { h, session, state } = fake(null, { textless: false });
+    session.ensureModel = async () => {
+      await Promise.resolve();
+      session.state = { ...state, textFailed: true, textless: true };
+      return null;
+    };
+    await expect(h["reader.info.v1"]({})).resolves.toMatchObject({ hasText: false, textlessReason: "extraction-failed" });
+    await expect(h["reader.search.v1"]({ query: "passage" })).rejects.toThrow(/couldn't prepare the text.*Page view/);
   });
 
   it("reports password and error states in words an agent can act on", async () => {

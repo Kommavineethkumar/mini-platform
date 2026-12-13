@@ -12,8 +12,8 @@ export interface PresentModeProps {
   order: readonly ShapeId[];
   /** The frames of `order` the board says to pass over (`slidesSkipped`). */
   skipped: ReadonlySet<ShapeId>;
-  /** Skip the frame, or show it again: a change to the board. Absent when this person cannot edit it. */
-  onSkip?: ((id: ShapeId) => void) | undefined;
+  /** Set whether to skip this frame: a change to the board. Absent when this person cannot edit it. */
+  onSkip?: ((id: ShapeId, skip: boolean) => void) | undefined;
   name: (id: ShapeId) => string;
   /** Where to begin, when that frame is in the deck. */
   from?: ShapeId | null;
@@ -109,26 +109,27 @@ export function PresentMode({ order, skipped, onSkip, name, from = null, follow,
     } catch { /* refused */ }
   };
 
-  // A follower with nothing to show yet, or on a frame this board's deck does not count, has no "2 of 5".
-  const count = follow && (here.slide === null || !slides.includes(here.slide)) ? "" : slideCount(slides, here);
-  const title = here.slide ? name(here.slide) : "";
+  // The follower holds the viewport even when the presenter has no slide. That frame is not the current slide.
+  const noSlide = follow?.state.slide === null;
+  const count = follow && (noSlide || here.slide === null || !slides.includes(here.slide)) ? "" : slideCount(slides, here);
+  const title = !noSlide && here.slide ? name(here.slide) : "";
   const empty = follow
     ? (follow.state.slide === null ? `${follow.name} has no slide to show.` : `Waiting for the frame ${follow.name} is showing to arrive on this board.`)
     : order.length ? "Every frame is skipped. Turn one back on to show it." : "This board has no top-level frames to present.";
   const waiting = follow?.state.slide != null && here.slide !== follow.state.slide;
-  const said = waiting && title ? `${empty} Still showing ${title}.`
+  const said = noSlide ? empty : waiting && title ? `${empty} Still showing ${title}.`
     : here.slide ? [count && `Slide ${count}`, title].filter(Boolean).join(": ") : follow ? empty : count;
   return (
     <section ref={root} class="canvas-present" aria-label="Presentation" tabIndex={-1} data-mini-region="presentation" data-mini-region-label="Presentation" data-following={follow ? "" : undefined}>
       {/* The layer over the stage: a press goes on, and nothing reaches the tools. Out of the tab order and hidden from
           assistive technology, which have the Next button below; the press leaves focus where it was. */}
       <button type="button" class="canvas-present-stage" tabIndex={-1} aria-hidden="true" onMouseDown={(e) => e.preventDefault()} onClick={() => go(1)} />
-      {(here.slide === null || waiting) && <p class="canvas-present-empty">{empty}</p>}
+      {(noSlide || here.slide === null || waiting) && <p class="canvas-present-empty">{empty}</p>}
       {follow ? (
         <div class="canvas-present-bar" role="toolbar" aria-label="Presentation controls">
           <span class="canvas-present-title">Following {follow.name}</span>
           {count && <span class="canvas-present-count num" aria-hidden="true">{count}</span>}
-          <span class="canvas-present-title">{title}</span>
+          {title && <span class="canvas-present-title">{title}</span>}
           {fullscreenOffered && <IconButton icon="window" label={full ? "Leave full screen" : "Full screen"} pressed={full} onClick={toggleFull} />}
           <Button size="sm" kind="ghost" onClick={onExit}>Stop following</Button>
         </div>
@@ -140,7 +141,7 @@ export function PresentMode({ order, skipped, onSkip, name, from = null, follow,
             return (
               <li key={id} data-current={id === here.slide ? "" : undefined}>
                 <label>
-                  <input type="checkbox" checked={on} disabled={!onSkip} aria-label={`Show ${name(id)}`} aria-describedby={onSkip ? undefined : "canvas-present-fixed"} onChange={() => onSkip?.(id)} />
+                  <input type="checkbox" checked={on} disabled={!onSkip} aria-label={`Show ${name(id)}`} aria-describedby={onSkip ? undefined : "canvas-present-fixed"} onChange={(e) => onSkip?.(id, !e.currentTarget.checked)} />
                   <span>{name(id)}</span>
                 </label>
                 {!on && <span class="canvas-present-skipped">Skipped</span>}

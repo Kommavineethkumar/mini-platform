@@ -198,6 +198,34 @@ describe("sending the queue from the Changes pane", () => {
     expect(status()).toBe("1 pending comments · 1 sent");
   });
 
+  it.each(["all comments", "this file"] as const)("does not pin the old words when editing and immediately sending %s", async scope => {
+    reviewNoteQueues.update(key, () => queue({ text: "Old wording" }, { path: "b.ts", text: "Send this other file" }));
+    const p = pane();
+    await open(p);
+    const edit = byLabel("Edit comment on src/a.ts line 2");
+    const stale = scope === "all comments" ? byText("Send 2 comments to agent") : byLabel("Send 1 comments on src/a.ts to agent");
+    if (!edit || !stale) throw new Error("Expected Edit and Send in Changes");
+    await act(() => { edit.click(); stale.click(); });
+    await settled();
+    expect(p.pinContext).not.toHaveBeenCalled();
+    await type("Edit comment", "Updated wording");
+    expect((byText("Send 2 comments to agent") as HTMLButtonElement).disabled).toBe(true);
+    expect((byLabel("Send 1 comments on src/a.ts to agent") as HTMLButtonElement).disabled).toBe(true);
+    expect(root.textContent).toContain("Save or cancel your edit before sending that comment.");
+
+    await click(byLabel("Send 1 comments on b.ts to agent"));
+    await settled();
+    expect(p.pinContext.mock.calls.map(([pin]) => pin.content)).toEqual([expect.stringContaining("Send this other file")]);
+    expect((byLabel("Edit comment") as HTMLTextAreaElement).value).toBe("Updated wording");
+    await click(byText("Save"));
+    await click(byText("Send 1 comments to agent"));
+    await settled();
+    expect(p.pinContext.mock.calls).toHaveLength(2);
+    const delivered = p.pinContext.mock.calls[1]?.[0].content;
+    expect(delivered).toContain("Updated wording");
+    expect(delivered).not.toContain("Old wording");
+  });
+
   it("splits a long queue into numbered pins and marks all of it sent", async () => {
     reviewNoteQueues.update(key, () => queue(...Array.from({ length: 20 }, (_, i) => ({ line: i + 1, text: `${i} ${"w".repeat(300)}` }))));
     const p = pane();

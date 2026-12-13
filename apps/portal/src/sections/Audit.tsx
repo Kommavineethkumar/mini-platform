@@ -52,6 +52,10 @@ function ScopedAudit({ session: s, linked }: { session: ReturnType<typeof useSes
   const settling = action !== dAction || target !== dTarget;
   const res = {
     ...audit,
+    reload: () => {
+      filterRevision.current++;
+      return audit.reload();
+    },
     data: !settling && audit.data?.queryKey === queryKey ? audit.data.rows : undefined,
     error: settling ? null : audit.error,
     set: (value: AuditRow[]) => audit.set({ queryKey, rows: value }),

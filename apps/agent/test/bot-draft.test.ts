@@ -5,7 +5,7 @@ import { BOT_ARCHETYPES } from "../src/core/bot-pack";
 import { BOT_LIMITS } from "../src/core/bot-limits";
 import { ALL_BLUEPRINTS } from "../src/ui/bot";
 import type { Conversation } from "../src/core/types";
-import { BLANK_TEMPLATE, BOT_TEMPLATES, DRAFT_BOT_ID, archetypeSpec, draftBot, draftCreate, draftProblem, editDraft, editIdentity, fillDraft, freeTitle, identityProblem, newDraft, pickTemplate, profileBot, profileDraft, profileSave, sameIdentity, templateById } from "../src/ui/bots/draft";
+import { BLANK_TEMPLATE, BOT_TEMPLATES, DRAFT_BOT_ID, archetypeSpec, draftBot, draftCreate, draftProblem, editDraft, editIdentity, fillDraft, freeTitle, identityProblem, newDraft, pickTemplate, profileBot, profileDraft, profileSave, sameIdentity, templateById, TEMPLATE_PAIRS, archetypeTemplate, choiceKey, templateChoices, templateKey, templateSeed } from "../src/ui/bots/draft";
 
 const fresh = () => newDraft("seed1");
 
@@ -38,6 +38,57 @@ describe("templates", () => {
   it("falls back to blank for an id it does not know", () => {
     expect(templateById("nope").id).toBe(BLANK_TEMPLATE);
   });
+
+  it("lists each name once to choose from: the first of a name keeps its place, unless the draft is on a later one", () => {
+    const keys = templateChoices().map(templateKey);
+    expect(new Set(keys).size).toBe(keys.length);
+    expect(new Set(BOT_TEMPLATES.map(choiceKey))).toEqual(new Set(keys));
+    // Morning briefing is a blueprint and an archetype: listed once, as the blueprint, where the blueprint is.
+    const at = templateChoices().findIndex((t) => templateKey(t) === "morning briefing");
+    expect(templateChoices()[at]?.id).toBe("morning");
+    const on = templateChoices("archetype:morning-briefing");
+    expect(on[at]?.id).toBe("archetype:morning-briefing");
+    expect(on).toHaveLength(templateChoices().length);
+    expect(templateById("archetype:morning-briefing").kind).toBe("archetype");
+  });
+
+  it("lists a blueprint and the archetype of the same job as one choice, the blueprint, unless the draft is on the archetype", () => {
+    expect(TEMPLATE_PAIRS.map(([b, a]) => [b, a])).toEqual([
+      ["triage", "archetype:board-inbox-triage"],
+      ["watcher", "archetype:ci-build-watchdog"],
+      ["reviewer", "archetype:pr-diff-reviewer"],
+      ["research", "archetype:research-scout"],
+    ]);
+    const ids = templateChoices().map((t) => t.id);
+    for (const [blueprint, archetype] of TEMPLATE_PAIRS) {
+      // Both ids are real templates, of their own kinds, and still resolve.
+      expect(templateById(blueprint)).toMatchObject({ id: blueprint, kind: "blueprint" });
+      expect(templateById(archetype)).toMatchObject({ id: archetype, kind: "archetype" });
+      expect(ids).toContain(blueprint);
+      expect(ids).not.toContain(archetype);
+      // Opened on the archetype, the archetype takes the blueprint's slot and the blueprint is not listed beside it.
+      const on = templateChoices(archetype).map((t) => t.id);
+      expect(on.indexOf(archetype)).toBe(ids.indexOf(blueprint));
+      expect(on).not.toContain(blueprint);
+      expect(on).toHaveLength(ids.length);
+    }
+    // The near-duplicate names are gone from the list; archetypes of their own job still stand.
+    const titles = templateChoices().map((t) => t.title);
+    for (const gone of ["Board and inbox triage", "CI and build watchdog", "PR and diff reviewer", "Research scout"]) expect(titles).not.toContain(gone);
+    for (const kept of ["Release notes drafter", "Incident responder", "Standup and check-in prep"]) expect(titles).toContain(kept);
+    // Every archetype is still a template, reachable by id.
+    expect(BOT_ARCHETYPES.every((a) => templateById(archetypeTemplate(a.slug)).kind === "archetype")).toBe(true);
+  });
+
+  it("names every template in sentence case, acronyms kept", () => {
+    const titles = BOT_TEMPLATES.map((t) => t.title);
+    expect(titles).toEqual(expect.arrayContaining(["Morning briefing", "Board triage", "Repo and build watcher", "Research digest", "Code reviewer", "PR and test watchdog", "Docs maintainer", "PR and diff reviewer", "CI and build watchdog"]));
+    for (const t of titles) {
+      expect(t).not.toContain("&");
+      // After the first word, only acronyms (all capitals) keep a capital.
+      for (const w of t.split(" ").slice(1)) expect(w === w.toLowerCase() || w === w.toUpperCase()).toBe(true);
+    }
+  });
 });
 
 describe("a draft", () => {
@@ -52,7 +103,7 @@ describe("a draft", () => {
     expect(d).toMatchObject({ template: "reviewer", name: b?.name, role: b?.role, instructions: b?.instructions, mode: b?.mode, scopes: b?.scopes, persona: "skeptical" });
     expect(d.tagline).toBe(b?.identity?.tagline ?? "");
     expect(d.starters).toEqual(b?.identity?.starters ?? []);
-    expect(d.seed).toBe("seed1");
+    expect(d.seed).toBe(templateSeed("reviewer"));
   });
 
   it("keeps what the person typed when the template changes, and lets the rest follow", () => {
@@ -71,7 +122,7 @@ describe("a draft", () => {
   });
 
   it("does not call a field edited when it is set to what it already was", () => {
-    const d = editDraft(pickTemplate(fresh(), "reviewer"), { name: "Code Reviewer" });
+    const d = editDraft(pickTemplate(fresh(), "reviewer"), { name: "Code reviewer" });
     expect(d.edited).toEqual([]);
   });
 
@@ -89,6 +140,49 @@ describe("a draft", () => {
     expect(out.draft.name).toBe("Scout");
     expect(out.kept).toEqual([]);
     expect(out.draft.edited).toEqual([]);
+  });
+});
+
+describe("a draft's face", () => {
+  it("is the template's own face, the one its row showed, until the person chooses one", () => {
+    const d = pickTemplate(fresh(), "reviewer");
+    expect(d.seed).toBe(templateSeed("reviewer"));
+    expect(d.hue).toBeUndefined();
+    expect(draftCreate(d).extras.identity?.look).toEqual({ seed: templateSeed("reviewer") });
+    expect(draftBot(d).botIdentity?.look).toEqual({ seed: templateSeed("reviewer") });
+    // another template follows; blank goes back to the draft's own random face
+    expect(pickTemplate(d, "morning").seed).toBe(templateSeed("morning"));
+    expect(pickTemplate(d, BLANK_TEMPLATE).seed).toBe("seed1");
+    expect(fresh().seed).toBe("seed1");
+  });
+
+  it("follows an archetype template too", () => {
+    const id = BOT_TEMPLATES.find((t) => t.kind === "archetype")?.id ?? "";
+    const d = editDraft(pickTemplate(fresh(), id), { name: "Morning" });
+    expect(archetypeSpec(d)?.identity?.look).toEqual({ seed: templateSeed(id) });
+  });
+
+  it("is the person's once they shuffle it, colour it, mark it or give it a picture, whatever template comes next", () => {
+    const base = pickTemplate(fresh(), "reviewer");
+    const shuffled = pickTemplate(editDraft(base, { seed: "mine", hue: undefined }), "morning");
+    expect(shuffled.seed).toBe("mine");
+    const hued = pickTemplate(editDraft(base, { hue: 12 }), "morning");
+    expect(hued).toMatchObject({ seed: templateSeed("reviewer"), hue: 12 });
+    expect(draftCreate(hued).extras.identity?.look).toEqual({ seed: templateSeed("reviewer"), hue: 12 });
+    const marked = pickTemplate(pickTemplate(editDraft(base, { glyph: "H" }), "morning"), BLANK_TEMPLATE);
+    expect(marked).toMatchObject({ seed: templateSeed("reviewer"), glyph: "H" });
+    const pictured = pickTemplate(editDraft(base, { picture: true }), "morning");
+    expect(pictured.seed).toBe(templateSeed("reviewer"));
+    // setting the face to what it already is chooses nothing
+    expect(pickTemplate(editDraft(base, { glyph: "" }), "morning").seed).toBe(templateSeed("morning"));
+    // a blank draft the person shuffled keeps its face on a template too
+    expect(pickTemplate(editDraft(fresh(), { seed: "mine" }), "reviewer").seed).toBe("mine");
+  });
+
+  it("keeps nothing but the look itself on the bot", () => {
+    const x = draftCreate(editDraft(pickTemplate(fresh(), "reviewer"), { hue: 3 }));
+    expect(Object.keys(x.extras.identity?.look ?? {}).sort()).toEqual(["hue", "seed"]);
+    expect(JSON.stringify(x)).not.toMatch(/ownSeed|lookSet/);
   });
 });
 
@@ -137,7 +231,7 @@ describe("draftCreate", () => {
     expect(out.name).toBe("Hawk");
     expect(out.role).toBe("Code reviewer");
     expect(out.extras).toMatchObject({ mode: "read", model: "m1", fallbackModel: "m2", scopes: ["files.*", "editor.*"], persona: "skeptical" });
-    expect(out.extras.identity).toMatchObject({ greeting: "Hi.", look: { seed: "seed1" } });
+    expect(out.extras.identity).toMatchObject({ greeting: "Hi.", look: { seed: templateSeed("reviewer") } });
     // the picture is written after the bot exists, never claimed before
     expect(out.extras.identity?.look?.picture).toBeUndefined();
   });
@@ -152,6 +246,16 @@ describe("draftCreate", () => {
   });
 });
 
+describe("a draft's preview face", () => {
+  it("wears its template's look while the name is typed, and the person's own once they choose one", () => {
+    const d = pickTemplate(fresh(), "reviewer");
+    expect(draftBot(editDraft(d, { name: "Hawk" }))).toMatchObject({ title: "Hawk", botIdentity: { look: { seed: templateSeed("reviewer") } } });
+    expect(draftBot(editDraft(d, { name: "" })).botIdentity?.look?.seed).toBe(templateSeed("reviewer"));
+    expect(draftBot(editDraft(d, { seed: "mine" })).botIdentity?.look?.seed).toBe("mine");
+    expect(draftBot(editDraft(d, { name: "Hawk" }))).not.toHaveProperty("faceTitle");
+  });
+});
+
 describe("archetypeSpec", () => {
   it("is the archetype with the draft laid over it, its triggers and tests kept", () => {
     const d = editDraft(pickTemplate(fresh(), "archetype:morning-briefing"), { name: "Dawn", tagline: "Up early" });
@@ -159,7 +263,7 @@ describe("archetypeSpec", () => {
     const base = BOT_ARCHETYPES.find((a) => a.slug === "morning-briefing");
     expect(spec?.title).toBe("Dawn");
     expect(spec?.identity?.tagline).toBe("Up early");
-    expect(spec?.identity?.look).toEqual({ seed: "seed1" });
+    expect(spec?.identity?.look).toEqual({ seed: templateSeed("archetype:morning-briefing") });
     expect(spec?.triggers).toEqual(base?.triggers);
     expect(spec?.testCases).toEqual(base?.testCases);
     expect(spec?.instructions).toBe(base?.instructions);

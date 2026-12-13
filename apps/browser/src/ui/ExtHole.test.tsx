@@ -87,6 +87,18 @@ describe("the panel", () => {
     expect(onDone).toHaveBeenCalled();
   });
 
+  it("does not open an alternative from a listing the tab has left", async () => {
+    await panel(answer("Bitwarden Password Manager", "Secures all your passwords."));
+    const stale = must(button("Use this"));
+    await act(() => {
+      tabs.value = { tabs: [{ ...tab, url: "https://different.fixture.invalid/new-page" }] };
+      stale.click();
+    });
+    expect(openView).not.toHaveBeenCalled();
+    expect(onDone).not.toHaveBeenCalled();
+    expect(holeFor(tab)?.filled).toBeUndefined();
+  });
+
   it("a Labs idea that is off: says so and opens Settings › Labs, never turning it on", async () => {
     await panel(answer("uBlock Origin", "Finally, an efficient blocker."));
     expect(text()).toContain("X-ray is a Labs idea, and it is off");

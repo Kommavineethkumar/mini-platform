@@ -325,6 +325,25 @@ it("does not post a stale preview; the user must review and send the refreshed l
   expect(packet.entries[0]).not.toHaveProperty("excerpt");
 });
 
+it.each([false, true])("keeps a temporarily excluded note only for the same excerpt (changed: %s)", async (changed) => {
+  const field = () => need(root.querySelector<HTMLInputElement>('input[aria-label="Note for Fixture A"]'), "page note");
+  const pick = () => need(root.querySelector<HTMLInputElement>('fieldset[aria-label="Pages to include"] input[type="checkbox"]'), "page checkbox");
+  await act(() => {
+    field().value = "My in-progress note";
+    field().dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(() => pick().click());
+  expect(pick().checked).toBe(false);
+  expect(preview()?.textContent ?? "").not.toContain("My in-progress note");
+  if (changed) await act(() => {
+    excerpt = "Replacement text from the same address";
+    render(h(PacketDialog, { excerptOf: () => excerpt, onClose: () => {} }), root);
+  });
+  await act(() => pick().click());
+  expect(field().value).toBe(changed ? "" : "My in-progress note");
+  expect(posts()).toHaveLength(0);
+});
+
 it("keeps a note on the page the author picked when the same tab navigates", async () => {
   const original = tabs.value;
   const group = () => document.querySelector('[aria-label="Pages to include"]');
@@ -1181,8 +1200,10 @@ it("P121 reviews closure, recovers a lost reply by reading, and keeps the newer 
   await openCheck();
   await click("Review closing send");
   failAction(new Error("Portal closed the send but its reply was lost."));
+  control("Confirm closing send").focus();
   await click("Confirm closing send");
   await vi.waitFor(() => expect(root.textContent).toContain("Check the saved send before trying to close it again."));
+  expect(document.activeElement).toBe(control("Check packet send"));
   expect(root.textContent).not.toContain("Review closing send");
   expect(posts()).toEqual([["fixture", "POST", `/projects/p-1/research-packets/${address.packetId}/submissions/${address.submissionId}/close`, { baseRevision: 0 }]]);
   expect(await readPacketDraft(client.kv, scope)).toEqual(newer);

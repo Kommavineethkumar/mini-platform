@@ -45,6 +45,8 @@ function ProjectView({ row, tasks, today, initialTab, onClose, onChanged }: Proj
   const [editing, setEditing] = useState(false);
   const [exporting, setExporting] = useState(false);
   useEffect(() => { const t = tabFrom(initialTab); if (t) setTab(t); }, [initialTab, row.key]);
+  const visibleTab = tab === "access" && !row.manages ? "overview" : tab;
+  useEffect(() => { if (visibleTab !== tab) setTab(visibleTab); }, [tab, visibleTab]);
 
   return (
     <Sheet title={row.name} sub={`${row.kind === "workspace" ? "Workspace board" : row.workspaceName} · ${row.roleLabel}`} width={520} onClose={onClose}
@@ -62,12 +64,12 @@ function ProjectView({ row, tasks, today, initialTab, onClose, onChanged }: Proj
         </>}
         {row.status && <Pill kind={STATUS_KIND[row.status]}>{STATUS_LABEL[row.status]}</Pill>}
       </div>
-      {isProject && <Tabs<Tab> label="Project" value={tab} onChange={setTab} items={[{ value: "home", label: "Home" }, { value: "overview", label: "Overview" }, { value: "updates", label: "Check-ins" }, { value: "milestones", label: <>Milestones{row.milestonesOpen > 0 && <span class="num muted"> {row.milestonesOpen}</span>}</> }, { value: "search", label: "Search" }, ...(row.manages ? [{ value: "access" as const, label: "Access" }] : [])]} />}
-      {!isProject || tab === "overview" ? <Overview row={row} tasks={tasks} today={today} />
-        : tab === "home" ? <ProjectHome row={row} tasks={tasks} today={today} />
-        : tab === "search" ? <ProjectSearch projectId={row.projectId!} projectName={row.name} />
-        : tab === "updates" ? <CheckIns row={row} onChanged={onChanged} />
-        : tab === "access" && row.projectId ? <ProjectAccess projectId={row.projectId} onChanged={onChanged} />
+      {isProject && <Tabs<Tab> label="Project" value={visibleTab} onChange={setTab} items={[{ value: "home", label: "Home" }, { value: "overview", label: "Overview" }, { value: "updates", label: "Check-ins" }, { value: "milestones", label: <>Milestones{row.milestonesOpen > 0 && <span class="num muted"> {row.milestonesOpen}</span>}</> }, { value: "search", label: "Search" }, ...(row.manages ? [{ value: "access" as const, label: "Access" }] : [])]} />}
+      {!isProject || visibleTab === "overview" ? <Overview row={row} tasks={tasks} today={today} />
+        : visibleTab === "home" ? <ProjectHome row={row} tasks={tasks} today={today} />
+        : visibleTab === "search" ? <ProjectSearch projectId={row.projectId!} projectName={row.name} />
+        : visibleTab === "updates" ? <CheckIns row={row} onChanged={onChanged} />
+        : visibleTab === "access" && row.projectId ? <ProjectAccess projectId={row.projectId} onChanged={onChanged} />
         : <Milestones row={row} today={today} onChanged={onChanged} />}
       {editing && <EditProject row={row} onClose={() => setEditing(false)} onSaved={onChanged} />}
       {exporting && row.projectId && <ExportProjectDialog projectId={row.projectId} onClose={() => setExporting(false)} />}
@@ -270,6 +272,16 @@ function CheckInDialog({ row, onClose, onPosted }: { row: ProjectRow; onClose: (
   const [busy, wrap] = useBusy();
   const [confirmation, setConfirmation] = useState<{ recent?: ProjectUpdate[]; error?: boolean } | null>(null);
   const posting = useRef(false);
+  const composition = useRef<"title" | "body">();
+  const [unfinished, setUnfinished] = useState(false);
+  const startText = (field: "title" | "body") => { composition.current = field; setUnfinished(true); };
+  const finishText = (field: "title" | "body", text: string) => {
+    if (composition.current !== field) return;
+    edit({ [field]: text });
+    if (field === "body") setSecret(false);
+    composition.current = undefined;
+    setUnfinished(false);
+  };
   const active = useRef(true);
   useLayoutEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
   const errors = updateErrors({ health, title, body });
@@ -290,7 +302,7 @@ function CheckInDialog({ row, onClose, onPosted }: { row: ProjectRow; onClose: (
     } finally { posting.current = false; }
   };
   const post = async () => {
-    if (posting.current || (confirmation && !confirmation.recent)) return;
+    if (!active.current || posting.current || composition.current || (confirmation && !confirmation.recent)) return;
     setShow(true);
     setSecret(false);
     const finished = latestDraft.current;
@@ -318,7 +330,7 @@ function CheckInDialog({ row, onClose, onPosted }: { row: ProjectRow; onClose: (
 
   return (
     <Dialog title={`Check in on ${row.name}`} sub="Everyone in the project sees it. It sets the project's health unless a manager set it directly." width={540} onClose={dismiss}
-      footer={<><Button disabled={busy} onClick={dismiss}>Cancel</Button><Button kind="primary" disabled={busy || (!!confirmation && !confirmation.recent)} onClick={() => void post()}>{confirmation?.recent ? "Post again" : busy && !confirmation ? "Posting…" : "Post check-in"}</Button></>}>
+      footer={<><Button disabled={busy} onClick={dismiss}>Cancel</Button><Button kind="primary" disabled={busy || unfinished || (!!confirmation && !confirmation.recent)} onClick={() => void post()}>{confirmation?.recent ? "Post again" : busy && !confirmation ? "Posting…" : "Post check-in"}</Button></>}>
       {confirmation && <div class="portal-fieldset">
         <p role="status">Portal did not confirm this check-in. Your draft is still here. Check recent posts before trying again.</p>
         <Button disabled={busy} onClick={() => void checkRecent()}>{busy ? "Checking…" : "Check recent posts"}</Button>
@@ -339,8 +351,9 @@ function CheckInDialog({ row, onClose, onPosted }: { row: ProjectRow; onClose: (
           ))}
         </div>
       </fieldset>
-      <Field label="Title" disabled={busy} value={title} onInput={title => edit({ title })} placeholder="Optional, for example Beta shipped" error={show ? errors.title : undefined} />
-      <div>
+      <Field label="Title" disabled={busy} value={title} onInput={title => edit({ title })} onCompositionStart={() => startText("title")} onCompositionEnd={text => finishText("title", text)} placeholder="Optional, for example Beta shipped" error={show ? errors.title : undefined} />
+      <div onCompositionStart={event => { if (event.target instanceof HTMLTextAreaElement) startText("body"); }}
+        onCompositionEnd={event => { if (event.target instanceof HTMLTextAreaElement) finishText("body", event.target.value); }}>
         <TextArea label="Update" disabled={busy} rows={7} value={body} onInput={(v) => { edit({ body: v }); setSecret(false); }} placeholder={"What moved this week\nWhat is next\nWhat is in the way"} />
         <div class="hint" style={{ display: "flex", gap: "var(--sp-2)" }}>
           {secret ? <span role="alert" style={{ color: "var(--danger-ink)" }}>This looks like it contains a password, token or key. Remove it, then post again.</span>

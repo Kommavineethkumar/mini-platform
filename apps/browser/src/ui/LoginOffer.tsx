@@ -1,7 +1,7 @@
 // Flow BRW-31, autofill a login from the Vault: the offer beside the address while a sign-in field has focus (loginOffer.ts), and the
 // list it opens. The list asks the Vault for this site's saved logins only when it opens (the Vault asks the person per use), and a
 // pick fills the page through the Vault (`vault.fill`): the login goes into the page, never into the Browser or to the model.
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Chip, MenuItem } from "@mini/kit";
 import type { MiniApiError } from "@mini/sdk";
 import { LOGIN_FILLED, LOGIN_OFFER_LABEL, loginOfferTitle, type LoginOffer } from "../core/loginOffer";
@@ -20,10 +20,18 @@ export function LoginOfferChip({ offer, active, onOpen }: { offer: LoginOffer; a
 
 type Login = { id: string; title: string; username?: string };
 
-export function LoginOfferPanel({ offer, x, y, onClose }: { offer: LoginOffer; x: number; y: number; onClose(): void }) {
+type LoginOfferProps = { offer: LoginOffer; x: number; y: number; onClose(): void };
+
+export function LoginOfferPanel(props: LoginOfferProps) {
+  return <LoginOfferReview key={JSON.stringify([props.offer.tabId, props.offer.url])} {...props} />;
+}
+
+function LoginOfferReview({ offer, x, y, onClose }: LoginOfferProps) {
   const [logins, setLogins] = useState<Login[] | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const pending = useRef(false);
+  const active = useRef(true);
+  useLayoutEffect(() => () => { active.current = false; }, []);
   const [filling, setFilling] = useState(false);
   // The list covers the page; keep the offer as it was until the list closes.
   useEffect(() => holdLoginOffer(), []);
@@ -38,20 +46,32 @@ export function LoginOfferPanel({ offer, x, y, onClose }: { offer: LoginOffer; x
     });
     return () => { live = false; };
   }, [offer.host]);
+  const close = () => {
+    if (!active.current) return;
+    active.current = false;
+    onClose();
+  };
   const fill = async (id: string) => {
-    if (pending.current) return;
+    if (!active.current || pending.current) return;
     const wv = pages.peek()[offer.tabId]?.wvId;
     if (!wv) { setMsg("This page closed before it could be filled."); return; }
     pending.current = true;
     setFilling(true);
     setMsg(null);
-    try { await mini.vault.fill({ webviewId: wv, itemId: id }); signedInThrough(offer.tabId, offer.host); mini.ui.toast(LOGIN_FILLED); onClose(); }
-    catch (e) { setMsg((e as Error).message); }
-    finally { pending.current = false; setFilling(false); }
+    try {
+      await mini.vault.fill({ webviewId: wv, itemId: id });
+      signedInThrough(offer.tabId, offer.host);
+      if (active.current) { mini.ui.toast(LOGIN_FILLED); close(); }
+    } catch (e) {
+      if (active.current) setMsg((e as Error).message);
+    } finally {
+      pending.current = false;
+      if (active.current) setFilling(false);
+    }
   };
-  const notNow = () => { onClose(); dismissLoginOffer(); };
+  const notNow = () => { if (active.current) { close(); dismissLoginOffer(); } };
   return (
-    <Popup label="Saved logins" x={x} y={y} width={300} onClose={onClose}>
+    <Popup label="Saved logins" x={x} y={y} width={300} onClose={close}>
       <div class="sec-title">Saved logins for {offer.host}</div>
       {logins === null && <div class="muted login-offer-note">Looking in Vault…</div>}
       {logins?.length === 0 && !msg && <div class="muted login-offer-note">No saved login for {offer.host}.</div>}

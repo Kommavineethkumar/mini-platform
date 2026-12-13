@@ -144,7 +144,12 @@ function problemText(m: PageMarks): string {
 /** Mark the changes, then put focus on the controls (or back on the button when nothing could be marked). */
 function startMarks(tabId: string, where: "panel" | "chip") {
   focusLater(where, () => showOf(where));
-  void showMarks(tabId).then((ok) => { if (!ok) setTimeout(() => (showOf(where) ?? chipOf())?.focus(), 0); });
+  void showMarks(tabId).then((ok) => {
+    if (!ok) setTimeout(() => {
+      // The failed run may remove the marks controls; only restore focus if that left it nowhere.
+      if (tabs.peek().activeId === tabId && document.activeElement === document.body) (showOf(where) ?? chipOf())?.focus();
+    }, 0);
+  });
 }
 
 /** Take the marks off, and put focus somewhere that is still there. */

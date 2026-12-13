@@ -116,6 +116,30 @@ describe("Agent runs", () => {
     expect(fx.openView.mock.calls[0]?.[0]).toMatchObject({ app: "dev.mini.teamboard", params: { workspace: "ws-fin", task: "t-1" } });
   });
 
+
+  it("retries unavailable blocked decisions without losing the readable run list", async () => {
+    let checks = 0;
+    fx.request.mockImplementation(async (_account: string, method: string, path: string) => {
+      if (method === "GET" && path === "/orgs/org-1/control-room") return { orders: [order("order-a", "Export ledger", [run()])] };
+      if (method === "GET" && path === "/orgs/org-1/blocked-decisions") {
+        if (++checks === 1) throw { status: 503, code: "unavailable", message: "Temporarily unavailable" };
+        return { decisions };
+      }
+      throw new Error(`Unexpected fixture request: ${method} ${path}`);
+    });
+    await act(async () => { render(h("div", null, h(ControlRoom, null), h(ToastHost, null)), root); });
+    await vi.waitFor(() => expect(root.textContent).toContain("Export ledger"));
+    await vi.waitFor(() => expect(root.textContent).toContain("Could not check blocked decisions"));
+    await act(async () => { button("Retry blocked decisions").click(); });
+    await vi.waitFor(() => expect(root.textContent).toContain("1 blocked job is not on this list"));
+    expect(root.textContent).not.toContain("Could not check blocked decisions");
+    expect(fx.request.mock.calls.map(([, method, path]) => [method, path])).toEqual([
+      ["GET", "/orgs/org-1/control-room"],
+      ["GET", "/orgs/org-1/blocked-decisions"],
+      ["GET", "/orgs/org-1/blocked-decisions"],
+    ]);
+  });
+
   it("keeps the run desk when the portal has no escalation route", async () => {
     decisions = [];
     fx.request.mockImplementation(async (_account: string, method: string, path: string) => {
@@ -125,6 +149,7 @@ describe("Agent runs", () => {
     await act(async () => { render(h("div", null, h(ControlRoom, null), h(ToastHost, null)), root); });
     await vi.waitFor(() => expect(root.textContent).toContain("Export ledger"));
     expect(root.textContent).not.toContain("Blocked");
+    expect(root.textContent).not.toContain("Could not check blocked decisions");
     expect(root.textContent).not.toContain("not on this list");
   });
 });

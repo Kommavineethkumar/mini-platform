@@ -85,6 +85,50 @@ const BLANK = BOT_TEMPLATES[0] as BotTemplate;
 
 export const templateById = (id: string): BotTemplate => BOT_TEMPLATES.find((t) => t.id === id) ?? BLANK;
 
+/** What makes two templates the same choice to a person: the name they are listed under (case and spacing aside). */
+export const templateKey = (t: Pick<BotTemplate, "title">): string => t.title.trim().replace(/\s+/g, " ").toLowerCase();
+
+/**
+ * Blueprints and archetypes that are the same job under two names (settings to start from, and the ready-to-run bot with
+ * triggers and tests): listed side by side they read as near-duplicates, so each pair is one choice. Blueprint id first,
+ * archetype template id second. Both stay reachable by id (`templateById`); the Fleet's ready-made list still offers
+ * every archetype.
+ */
+export const TEMPLATE_PAIRS: readonly (readonly [blueprint: string, archetype: string])[] = [
+  ["triage", archetypeTemplate("board-inbox-triage")],
+  ["watcher", archetypeTemplate("ci-build-watchdog")],
+  ["reviewer", archetypeTemplate("pr-diff-reviewer")],
+  ["research", archetypeTemplate("research-scout")],
+];
+
+/** The choice a template is listed as: its name, or for the archetype of a pair, its blueprint's name. */
+export function choiceKey(t: Pick<BotTemplate, "id" | "title">): string {
+  const pair = TEMPLATE_PAIRS.find(([, archetype]) => archetype === t.id);
+  const blueprint = pair ? BOT_TEMPLATES.find((x) => x.id === pair[0]) : undefined;
+  return templateKey(blueprint ?? t);
+}
+
+/**
+ * The templates as a list to choose from: each choice once. A blueprint and an archetype can share a name ("Morning
+ * briefing" is both) or be one job under two names (`TEMPLATE_PAIRS`), and listing both read as the same template twice.
+ * The first of a choice (the blueprint) keeps its place, unless `current` (the template a draft is on) is a later one of
+ * that choice: then that one stands in its place, so the choice the draft is on is always listed. Every template is
+ * still reachable by id (`templateById`).
+ */
+export function templateChoices(current?: string): BotTemplate[] {
+  const chosen = current ? BOT_TEMPLATES.find((t) => t.id === current) : undefined;
+  const chosenKey = chosen ? choiceKey(chosen) : undefined;
+  const seen = new Set<string>();
+  const out: BotTemplate[] = [];
+  for (const t of BOT_TEMPLATES) {
+    const key = choiceKey(t);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(chosen && chosenKey === key ? chosen : t);
+  }
+  return out;
+}
+
 /** What an avatar shown for a template is drawn from: its own, the same every time. */
 export const templateSeed = (id: string): string => `tpl:${id}`;
 
@@ -92,12 +136,16 @@ export interface BotDraft extends TemplateValues {
   template: string;
   /** A short paragraph for its profile. No template writes one. */
   about: string;
-  /** What the avatar is drawn from; "Shuffle" writes a new one. */
+  /** What the avatar is drawn from; "Shuffle" writes a new one. Until the person chooses a look, a template's own. */
   seed: string;
   hue?: number;
   glyph: string;
   /** A picture was chosen (it is kept beside the draft, and written once the bot exists). */
   picture: boolean;
+  /** The draft's own random seed: what the face is drawn from on Blank while the person has not chosen a look. */
+  ownSeed: string;
+  /** The person chose the face (shuffled it, set its colour or mark, or a picture); a template change leaves it alone. */
+  lookSet: boolean;
   model: string;
   triageModel: string;
   fallbackModel: string;
@@ -106,7 +154,7 @@ export interface BotDraft extends TemplateValues {
 }
 
 export type DraftField = keyof TemplateValues;
-export type DraftPatch = Partial<Omit<BotDraft, "template" | "edited" | "hue">> & { hue?: number | undefined };
+export type DraftPatch = Partial<Omit<BotDraft, "template" | "edited" | "hue" | "ownSeed" | "lookSet">> & { hue?: number | undefined };
 
 /**
  * The part of a bot a person meets: its name, its lines, its first words and its face. A new bot's draft has one, and
@@ -116,18 +164,23 @@ export type IdentityDraft = Pick<BotDraft, "name" | "tagline" | "about" | "greet
 export type IdentityPatch = Partial<Omit<IdentityDraft, "hue">> & { hue?: number | undefined };
 
 const TEMPLATE_FIELDS = ["name", "tagline", "role", "instructions", "persona", "mode", "scopes", "greeting", "starters"] as const satisfies readonly DraftField[];
+const LOOK_FIELDS = ["seed", "hue", "glyph", "picture"] as const satisfies readonly (keyof BotDraft)[];
 const same = (a: unknown, b: unknown) => (Array.isArray(a) && Array.isArray(b) ? a.length === b.length && a.every((x, i) => x === b[i]) : a === b);
 const copy = <T,>(v: T): T => (Array.isArray(v) ? ([...v] as T) : v);
 const put = <K extends DraftField>(to: BotDraft, key: K, value: BotDraft[K]) => { to[key] = copy(value); };
 
 export function newDraft(seed: string): BotDraft {
-  return { template: BLANK.id, about: "", seed, glyph: "", picture: false, model: "", triageModel: "", fallbackModel: "", edited: [], ...BLANK.values, scopes: [...BLANK.values.scopes], starters: [...BLANK.values.starters] };
+  return { template: BLANK.id, about: "", seed, ownSeed: seed, lookSet: false, glyph: "", picture: false, model: "", triageModel: "", fallbackModel: "", edited: [], ...BLANK.values, scopes: [...BLANK.values.scopes], starters: [...BLANK.values.starters] };
 }
 
-/** Start from another template: what the person typed stays, the rest follows the template. */
+/**
+ * Start from another template: what the person typed stays, the rest follows the template. A face the person has not
+ * chosen becomes the template's own, the one its row showed (Blank's is the draft's own random one).
+ */
 export function pickTemplate(d: BotDraft, id: string): BotDraft {
   const t = templateById(id);
   const next: BotDraft = { ...d, template: t.id };
+  if (!d.lookSet) next.seed = t.kind === "blank" ? d.ownSeed : templateSeed(t.id);
   for (const k of TEMPLATE_FIELDS) if (!d.edited.includes(k)) put(next, k, t.values[k]);
   return next;
 }
@@ -139,6 +192,7 @@ export function editDraft(d: BotDraft, patch: DraftPatch): BotDraft {
   const edited = [...d.edited];
   for (const k of TEMPLATE_FIELDS) if (k in patch && !same(patch[k], d[k]) && !edited.includes(k)) edited.push(k);
   next.edited = edited;
+  if (LOOK_FIELDS.some((k) => k in patch && patch[k] !== d[k])) next.lookSet = true;
   return next;
 }
 
@@ -231,7 +285,7 @@ export function profileSave(d: IdentityDraft): { name: string; identity: BotIden
   return { name: d.name.trim(), identity: identityOf(d, false) };
 }
 
-/** The draft as the bot its chat will show, before it exists. */
+/** The draft as the bot its chat will show, before it exists. Its face is the draft's look: the template's until the person chooses one. */
 export function draftBot(d: BotDraft): Conversation {
   return {
     id: DRAFT_BOT_ID, bot: true, title: d.name.trim(), titleSet: true, createdAt: 0, updatedAt: 0, items: [], history: [],
