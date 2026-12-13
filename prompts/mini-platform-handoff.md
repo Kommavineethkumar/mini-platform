@@ -19304,3 +19304,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Offer explicit read-only Retry after a temporary opening failure. Keep it tied to the exact board and participant scope, and retire old actions when the panel closes.
 
 **Verification:** A stale Retry after Close starts no reads; two current clicks start one and recover the teammate’s Workshop without writes. Two rendered integration checks and 74 Workshop tests passed with Canvas TypeScript; five Workshop opt-ins skipped.
+
+## Prompt 2262: Keep the last confirmed Agent task-graph records during a failed recheck
+
+**Status:** Verified on main (119ed12b7). Not deployed.
+
+**Prompt:** Show previously verified worker records while checking again and label them if a retry fails. Retire previous controls and clear records on an exact project or workspace switch. Leave the plan locked.
+
+**Verification:** A failed recheck keeps older evidence visibly labeled; a successful one replaces it. Old controls after scope change send no reads and late replies do not repaint. 20 offline tests and Agent TypeScript passed; no model or worker restart.
