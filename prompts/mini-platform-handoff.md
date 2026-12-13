@@ -17672,3 +17672,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Start saving any pending changes at the frame or document lifecycle event, without waiting for the debounce or repeating it afterward.
 
 **Verification:** 6d8f98093; reproduced no save when discarded, then 49 focused tests and Reader TypeScript passed. This verifies the save request, not a native Host acknowledgement.
+
+## Prompt 2061: Team Board field type can be selected with arrow keys
+
+**Status:** Verified on main (43a1f0bda). Not deployed.
+
+**Prompt:** Move focus and selection through field types with the arrow keys, keeping only the selected type in the Tab sequence. Changing selection alone does not save settings.
+
+**Verification:** 43a1f0bda; reproduced blocked focus navigation, then 14 focused tests and strict TypeScript passed. No native screen-reader or live save.
