@@ -504,3 +504,76 @@ if (process.env.MINI_P58_PORTAL) it("recovers proposal, approval and reviewed se
   expect(root.textContent).not.toContain("Joint reserved $0.05");
   expect(settlements).toHaveLength(2);
 }, 45_000);
+
+it("retries only a failed workspace roster and keeps the open proposal draft", async () => {
+  let finish!: (value: unknown) => void;
+  let reads = 0;
+  const held = new Promise(resolve => { finish = resolve; });
+  const rosterPath = "/orgs/roster-org/workspaces";
+  const roster = { workspaces: [{ id: "first", name: "First team" }, { id: "second", name: "Second team" }] };
+  fx.request.mockImplementation(async (account, method, path) => {
+    expect([account, method]).toEqual(["roster-requester", "GET"]);
+    if (path === "/orgs/roster-org/joint-runs") return { jointRuns: [] };
+    if (path === rosterPath) {
+      if (++reads === 1) throw { status: 503, message: "Fixture roster read unavailable" };
+      return held;
+    }
+    throw new Error("Unexpected request during roster recovery");
+  });
+  try {
+    await show("roster-requester", "roster-org");
+    await click("Propose who pays");
+    await type("Model (for the estimate)", "Fixture model note");
+    await vi.waitFor(() => expect(button("Retry workspaces")?.disabled).toBe(false));
+    expect(field<HTMLSelectElement>("Requesting workspace")?.disabled).toBe(true);
+    expect(field<HTMLSelectElement>("Who pays (the sponsor)")?.disabled).toBe(true);
+    expect(button("Propose")?.disabled).toBe(true);
+    const retry = need(button("Retry workspaces"), "roster retry");
+    await act(async () => { retry.click(); retry.click(); });
+    expect(reads).toBe(2);
+    expect(root.textContent).toContain("Checking workspaces");
+    await act(async () => { finish(roster); });
+    await vi.waitFor(() => expect(field<HTMLSelectElement>("Requesting workspace")?.disabled).toBe(false));
+    expect(field<HTMLInputElement>("Model (for the estimate)")?.value).toBe("Fixture model note");
+    expect(button("Propose")?.disabled).toBe(true);
+    await act(async () => { retry.click(); });
+    expect(reads).toBe(2);
+    expect(fx.request.mock.calls.map(([, method, path]) => [method, path]).sort()).toEqual([
+      ["GET", "/orgs/roster-org/joint-runs"], ["GET", rosterPath], ["GET", rosterPath],
+    ].sort());
+    expect(fx.saved.size).toBe(0);
+  } finally { finish(roster); }
+});
+
+it("retires a held roster retry when the proposal account and organisation change", async () => {
+  let finish!: (value: unknown) => void;
+  let reads = 0;
+  const held = new Promise(resolve => { finish = resolve; });
+  const old = { workspaces: [{ id: "old-team", name: "Previous team" }] };
+  fx.request.mockImplementation(async (account, method, path) => {
+    expect(method).toBe("GET");
+    if (path.endsWith("/joint-runs")) return { jointRuns: [] };
+    if (path === "/orgs/old-roster/workspaces" && account === "old-account") {
+      if (++reads === 1) throw { status: 503, message: "Fixture roster read unavailable" };
+      return held;
+    }
+    if (path === "/orgs/new-roster/workspaces" && account === "new-account") return { workspaces: [] };
+    throw new Error("Unexpected request during roster recovery");
+  });
+  try {
+    await show("old-account", "old-roster", "old-person");
+    await click("Propose who pays");
+    const retry = await vi.waitFor(() => need(button("Retry workspaces"), "roster retry"));
+    await act(async () => { retry.click(); });
+    await vi.waitFor(() => expect(reads).toBe(2));
+    await show("new-account", "new-roster", "new-person");
+    await act(async () => { retry.click(); finish(old); });
+    await click("Propose who pays");
+    await vi.waitFor(() => expect(root.textContent).toContain("There are no workspaces to choose"));
+    expect(root.textContent).not.toContain("Previous team");
+    expect(button("Propose")?.disabled).toBe(true);
+    expect(reads).toBe(2);
+    expect(fx.saved.size).toBe(0);
+    expect(fx.request.mock.calls.every(([, method]) => method === "GET")).toBe(true);
+  } finally { finish(old); }
+});

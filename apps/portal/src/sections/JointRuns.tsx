@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Card, Field, Pill, Select } from "@mini/kit";
 import * as api from "../portal";
-import { Async, EmptyState, Note, Page, PageHead, run, useBusy, useResource } from "../kitx";
+import { Async, EmptyState, Note, Page, PageHead, run, useBusy, useResource, type Resource } from "../kitx";
 import { useSession } from "../session";
 import { bare, fmtTime } from "../util";
 import { formatUsd } from "../gateway";
@@ -39,7 +39,7 @@ function JointRunsView({ account, person, org }: { account: string; person: stri
         {proposal.canRetryLoad && <Button size="sm" onClick={proposal.retryLoad}>Retry saved proposal check</Button>}
       </div>}
       {proposal.receipt && <p role="status">Proposal recorded for {proposal.receipt.workOrder.id} · ceiling {money(proposal.receipt.ceilingMicros)}.</p>}
-      {starting && <Propose account={account} workspaces={wsRes.data ?? []} canSend={proposal.ready && !proposal.pending && !proposal.busy}
+      {starting && <Propose account={account} roster={wsRes} canSend={proposal.ready && !proposal.pending && !proposal.busy}
         busy={proposal.busy} awaitingReceipt={!!proposal.pending}
         onSubmit={async body => { if (await proposal.send(body)) { setStarting(false); void res.reload(); } }} onCancel={() => setStarting(false)} />}
       <Async res={res} rows={3} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="layers" title="No joint runs" sub="Only the teams involved in a run see it." />}>
@@ -49,8 +49,8 @@ function JointRunsView({ account, person, org }: { account: string; person: stri
   );
 }
 
-function Propose({ account, workspaces, canSend, busy, awaitingReceipt, onSubmit, onCancel }: {
-  account: string; workspaces: Workspace[]; canSend: boolean; busy: boolean; awaitingReceipt: boolean; onSubmit: (body: ReturnType<typeof proposeBody>) => Promise<void>; onCancel: () => void;
+function Propose({ account, roster, canSend, busy, awaitingReceipt, onSubmit, onCancel }: {
+  account: string; roster: Resource<Workspace[]>; canSend: boolean; busy: boolean; awaitingReceipt: boolean; onSubmit: (body: ReturnType<typeof proposeBody>) => Promise<void>; onCancel: () => void;
 }) {
   const [d, setD] = useState<ProposeDraft>(blankPropose());
   const [requesting, setRequesting] = useState("");
@@ -65,6 +65,17 @@ function Propose({ account, workspaces, canSend, busy, awaitingReceipt, onSubmit
     onCancel();
   };
   const locked = busy || awaitingReceipt;
+  const checkingRoster = useRef(false);
+  const rosterError = useRef(roster.error);
+  rosterError.current = roster.error;
+  const rosterKnown = !roster.loading && !roster.error && roster.data !== undefined;
+  const workspaces = rosterKnown ? roster.data ?? [] : [];
+  const retryRoster = async () => {
+    if (closed.current || api.getAccount() !== account || locked || checkingRoster.current || roster.loading ||
+        !roster.error || rosterError.current !== roster.error) return;
+    checkingRoster.current = true;
+    try { await roster.reload(); } finally { checkingRoster.current = false; }
+  };
   const orderRes = useResource(async () => ({
     requesting, sent: (await api.workOrderHistory.list(account, requesting)).sent,
   }), [account, requesting], !requesting);
@@ -94,8 +105,13 @@ function Propose({ account, workspaces, canSend, busy, awaitingReceipt, onSubmit
   };
   return (
     <Card>
+      {roster.loading && <p role="status">Checking workspaces…</p>}
+      {roster.error && <p role="alert">Couldn’t load workspaces for this proposal.{" "}
+        <Button size="sm" disabled={locked} onClick={() => void retryRoster()}>Retry workspaces</Button>
+      </p>}
+      {rosterKnown && !workspaces.length && <p>There are no workspaces to choose for this proposal.</p>}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: "var(--sp-35)" }}>
-        <Select label="Requesting workspace" disabled={locked} value={requesting} options={options} onChange={value => {
+        <Select label="Requesting workspace" disabled={locked || !rosterKnown || !workspaces.length} value={requesting} options={options} onChange={value => {
           currentRequester.current = value;
           setRequesting(value); set("workOrderId")("");
         }} />
@@ -103,7 +119,7 @@ function Propose({ account, workspaces, canSend, busy, awaitingReceipt, onSubmit
           options={[{ value: "", label: orderRes.loading ? "Loading accepted work orders…" : "Choose the exact work order…" },
             ...orders.map(order => ({ value: order.id, label: `${order.objective} · ${order.to.name} (${order.id})` }))]}
           onChange={set("workOrderId")} />
-        <Select label="Who pays (the sponsor)" disabled={locked} value={d.sponsorId} options={options} onChange={set("sponsorId")} />
+        <Select label="Who pays (the sponsor)" disabled={locked || !rosterKnown || !workspaces.length} value={d.sponsorId} options={options} onChange={set("sponsorId")} />
         <Field label="Cost ceiling (USD)" disabled={locked} value={d.ceilingUsd} onInput={set("ceilingUsd")} error={err("ceiling")} />
         <Field label="Model (for the estimate)" disabled={locked} mono value={d.model} onInput={set("model")} />
         <Field label="Expected input tokens" disabled={locked} value={d.inputTokens} onInput={set("inputTokens")} error={err("inputTokens")} />
