@@ -39,6 +39,38 @@ beforeEach(() => {
 });
 afterEach(() => { render(null, root); root.remove(); });
 
+it("moves focus through this pane's tabs without activating them, and leaves modified arrows alone", async () => {
+  tabs.value = { tabs: [tab("a"), tab("elsewhere"), tab("b")], groups: [] };
+  activeTab.value = tabs.value.tabs[0];
+  owners.value = { elsewhere: { instance: "other-pane", at: Date.now() } };
+  await show();
+  const a = chip("a"), b = chip("b");
+  const press = (key: string, extra: KeyboardEventInit = {}) => {
+    const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...extra });
+    document.activeElement?.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  a.focus();
+  expect(press("ArrowRight", { altKey: true })).toBe(false);
+  expect(press("ArrowRight", { isComposing: true })).toBe(false);
+  expect(document.activeElement).toBe(a);
+  expect(press("ArrowRight")).toBe(true);
+  expect(document.activeElement).toBe(b);
+  expect(press("ArrowRight")).toBe(true);
+  expect(document.activeElement).toBe(a);
+  expect(press("End")).toBe(true);
+  expect(document.activeElement).toBe(b);
+  expect(press("Home")).toBe(true);
+  expect(document.activeElement).toBe(a);
+  expect(press("ArrowLeft")).toBe(true);
+  expect(document.activeElement).toBe(b);
+  expect(activate).not.toHaveBeenCalled();
+  expect(a.getAttribute("aria-selected")).toBe("true");
+  expect(b.getAttribute("aria-selected")).toBe("false");
+  expect(press("Enter")).toBe(true);
+  expect(activate).toHaveBeenCalledExactlyOnceWith("b");
+});
+
 describe("TabStrip keyboard activation", () => {
   it.each(["Enter", " "])("keeps the %j shortcut from reactivating a tab while held", async (key) => {
     tabs.value = { tabs: [tab("a")], groups: [] };
