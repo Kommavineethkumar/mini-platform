@@ -50,8 +50,10 @@ function ScopedDevices({ s }: { s: ReturnType<typeof useSession> }) {
       if (!scope.signal.aborted) setPending([...pendingDevices.current]);
     }
   };
-  const approve = (d: Device) => withDeviceAction(d, () =>
-    run({ done: `${d.name} approved`, signal: scope.signal }, () => api.approveDevice(org, d.id), refresh));
+  const approve = (d: Device) => {
+    if (d.status !== "pending") return;
+    return withDeviceAction(d, () => run({ done: `${d.name} approved`, signal: scope.signal }, () => api.approveDevice(org, d.id), refresh));
+  };
   const revoke = async (d: Device) => {
     if (!canAct() || pendingDevices.current.has(d.id)) return;
     const deny = d.status === "pending";
@@ -81,7 +83,7 @@ function ScopedDevices({ s }: { s: ReturnType<typeof useSession> }) {
                 { key: "s", title: "Status", width: 120, render: (d) => <StatusPill status={d.status} /> },
                 { key: "seen", title: "Seen", width: 100, render: (d) => <span class="muted">{d.lastSeenAt ? ago(d.lastSeenAt) : "Never"}</span> },
                 ...(seesAudit ? [{ key: "audit", title: "", width: 100, align: "right" as const, render: auditLink }] : []),
-                ...(manage ? [{ key: "a", title: "", width: 150, align: "right" as const, render: (d: Device) => d.status === "pending" ? <span style={{ display: "inline-flex", gap: "var(--sp-15)" }}><Button size="sm" kind="danger" disabled={pending.includes(d.id)} onClick={() => revoke(d)}>Deny</Button><Button size="sm" kind="primary" disabled={pending.includes(d.id)} onClick={() => approve(d)}>Approve</Button></span> : d.status === "approved" ? <Button size="sm" disabled={pending.includes(d.id)} onClick={() => revoke(d)}>Revoke</Button> : <Button size="sm" disabled={pending.includes(d.id)} onClick={() => approve(d)}>Approve again</Button> }] : []),
+                ...(manage ? [{ key: "a", title: "", width: 150, align: "right" as const, render: (d: Device) => d.status === "pending" ? <span style={{ display: "inline-flex", gap: "var(--sp-15)" }}><Button size="sm" kind="danger" disabled={pending.includes(d.id)} onClick={() => revoke(d)}>Deny</Button><Button size="sm" kind="primary" disabled={pending.includes(d.id)} onClick={() => approve(d)}>Approve</Button></span> : d.status === "approved" ? <Button size="sm" disabled={pending.includes(d.id)} onClick={() => revoke(d)}>Revoke</Button> : d.status === "revoked" ? <span class="muted">Ask them to sign in again in Mini.</span> : null }] : []),
               ]} />
             )}
           </Async>
