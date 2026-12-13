@@ -21089,8 +21089,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2449: Reopen a Portal assigned-plan preview without waiting on its closed request
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (3cfce1f53). Not deployed.
 
 **Prompt:** Let a deliberate Close then Open of the same assigned-plan Inbox notice start its own fresh authorized read. Keep exact notice, task, participant, workspace and project checks. Coalesce opens only within the still-active attempt, ignore the retired response, and neither mark the notice read nor submit a decision.
+
+**Verification:** Eighteen focused Portal fixtures passed (one opt-in skipped), including exact fresh preview read, no stale overwrite or duplicate request in a visit, and unchanged unread state. Portal type checking passed. No live Portal or native client.
 
 **Acceptance:** Hold the first fetch in a rendered fixture, close and reopen the same notice, and show its revised mock text from a new exact authorized GET before the old fetch resolves. Verify repeated Open within either attempt issues no duplicate GET, the old response cannot replace the panel, and unread state stays unchanged.
