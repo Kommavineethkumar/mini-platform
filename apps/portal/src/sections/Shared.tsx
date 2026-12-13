@@ -223,7 +223,12 @@ export function SnapshotSheet({ id, onOpen, onClose, onDelete }: { id: string; o
               ...(snap.size ? [["Size", <span class="num">{fmtBytes(snap.size)}</span>] as [string, any]] : []),
             ]} />
             <Note icon="eye">A read-only copy of what was shared. Changes to the original do not show here.</Note>
-            <SnapshotBody view={viewOfSnapshot(snap.body)} reviews={reviews.data} />
+            {packet && snap.projectId && reviews.loading && <p role="status">Checking teammate reviews…</p>}
+            {packet && snap.projectId && reviews.error && <div role="alert">
+              Could not load teammate reviews. <Button size="sm" onClick={reviews.reload}>Retry teammate reviews</Button>
+            </div>}
+            <SnapshotBody view={viewOfSnapshot(snap.body)} reviews={reviews.error ? undefined : reviews.data}
+              reviewsUnavailable={!!snap.projectId && (reviews.loading || !!reviews.error)} />
             {packet && snap.projectId && snap.packetLineage && snap.packetCorrectionVersion === 1 &&
               <PacketCorrections key={JSON.stringify([s.account,s.org.id,s.me.user.id,snap.projectId,snap.id])}
                 account={s.account} person={s.me.user.id} author={snap.authorId}
@@ -240,7 +245,7 @@ export function SnapshotSheet({ id, onOpen, onClose, onDelete }: { id: string; o
   );
 }
 
-export function SnapshotBody({ view, reviews }: { view: SnapshotView; reviews?: Map<number, ReviewView[]> }) {
+export function SnapshotBody({ view, reviews, reviewsUnavailable }: { view: SnapshotView; reviews?: Map<number, ReviewView[]>; reviewsUnavailable?: boolean }) {
   switch (view.kind) {
     case "text": return <p class="portal-prose">{view.text}</p>;
     case "board": return (
@@ -278,7 +283,7 @@ export function SnapshotBody({ view, reviews }: { view: SnapshotView; reviews?: 
               <div class="muted ell" style={{ fontSize: 11.5 }}>{e.url}</div>
               {e.note && <div style={{ marginTop: "var(--sp-05)" }}>{e.note}</div>}
               {e.excerpt && <blockquote class="muted" style={{ margin: "var(--sp-1) 0 0", fontSize: 12.5 }}>{e.excerpt}</blockquote>}
-              <EvidenceLine entry={e} reviews={reviews?.get(i) ?? []} />
+              <EvidenceLine entry={e} reviews={reviews?.get(i) ?? []} reviewsUnavailable={reviewsUnavailable} />
             </li>
           ))}
         </ol>
@@ -292,7 +297,7 @@ const STATUS_PILL = { unreviewed: ["neutral", "Not reviewed"], verified: ["ok", 
 const CHECK_TEXT = { unchanged: "page still matches", changed: "page looks different", unavailable: "page could not be opened", unchecked: "not compared" } as const;
 
 /** What kind of evidence an entry is, when it was captured, and who has verified or disputed it. The citation above is never edited by a review. */
-function EvidenceLine({ entry, reviews }: { entry: PacketView; reviews: ReviewView[] }) {
+function EvidenceLine({ entry, reviews, reviewsUnavailable }: { entry: PacketView; reviews: ReviewView[]; reviewsUnavailable?: boolean }) {
   if (!entry.evidence && !reviews.length) return null;
   const status = entryStatus(reviews);
   const [tone, label] = STATUS_PILL[status];
@@ -300,7 +305,7 @@ function EvidenceLine({ entry, reviews }: { entry: PacketView; reviews: ReviewVi
     <div style={{ marginTop: "var(--sp-1)", display: "flex", flexDirection: "column", gap: "var(--sp-05)", fontSize: "var(--fs-sm)" }}>
       <div style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center", flexWrap: "wrap" }}>
         {entry.evidence && <Pill kind="neutral">{EVIDENCE_LABEL[entry.evidence]}{entry.by ? ` · ${entry.by}` : ""}</Pill>}
-        <Pill kind={tone}>{label}</Pill>
+        {!reviewsUnavailable && <Pill kind={tone}>{label}</Pill>}
         {entry.capturedAt && <span class="muted">Captured {fmtTime(entry.capturedAt)}</span>}
       </div>
       {reviews.length > 0 && (
