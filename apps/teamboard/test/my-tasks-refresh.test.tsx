@@ -71,15 +71,17 @@ it("can recover when a background refresh fails before the first task list loads
   expect(fixture.sidebar.mock.calls.map(([rows]) => rows[0].title)).toEqual(["Recovered task list"]);
 });
 
-it("labels previously loaded tasks as last confirmed on a failed background refresh", async () => {
-  fixture.read.mockResolvedValueOnce(tasks("Last confirmed task"))
-    .mockRejectedValueOnce(new Error("Could not refresh assigned tasks"))
-    .mockResolvedValueOnce(tasks("Current task"));
+it.each([false,true])("labels previously loaded tasks as last confirmed on an unsuccessful refresh (incomplete list: %s)", async incomplete => {
+  const message = incomplete ? "Team Board received an incomplete assigned-task list." : "Could not refresh assigned tasks";
+  fixture.read.mockResolvedValueOnce(tasks("Last confirmed task"));
+  if (incomplete) fixture.read.mockResolvedValueOnce(undefined);
+  else fixture.read.mockRejectedValueOnce(new Error(message));
+  fixture.read.mockResolvedValueOnce(tasks("Current task"));
   await renderPanel("a");
   await vi.waitFor(() => expect(listText()).toBe("Last confirmed task"));
   await act(() => { window.dispatchEvent(new Event("focus")); });
   await vi.waitFor(() => expect(root.textContent).toContain("Showing your last confirmed tasks."));
-  expect(root.textContent).toContain("Could not refresh assigned tasks");
+  expect(root.textContent).toContain(message);
   expect(listText()).toBe("Last confirmed task");
   expect(fixture.sidebar).toHaveBeenCalledTimes(1);
   const retry = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Try again")!;

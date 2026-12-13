@@ -39,6 +39,7 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
     try {
       const list = await api.orgTasks({ assignee: "me" });
       if (!current()) return;
+      if (!Array.isArray(list)) throw new Error("Team Board received an incomplete assigned-task list.");
       setTasks(list);
       setError(null);
       void publishSidebar(list, ctx);
