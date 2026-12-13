@@ -71,6 +71,47 @@ describe("WorktreeDoneCard", () => {
     expect(root.querySelector(".ag-wt-done")).toBeNull();
   });
 
+  it("distinguishes an unreadable change summary from no changes and retries only the exact read", async () => {
+    const c = ctl({ diffFiles: [dfile("src/login.ts")] });
+    c.gitChanges.mockRejectedValueOnce(new Error("offline"));
+    await show(c);
+    expect(root.querySelector('[role="status"]')?.textContent).toBe("Could not read the worktree changes.");
+    expect(root.querySelector('[aria-label="Changed files"]')).toBeNull();
+    expect([...root.querySelectorAll("button")].map((b) => b.textContent?.trim())).toEqual(["Retry changes"]);
+    await act(async () => {
+      const retry = button("Retry changes");
+      retry.click();
+      retry.click();
+    });
+    expect(c.gitChanges.mock.calls).toEqual([
+      ["base", { repo: WT.path, base: "abc123" }],
+      ["base", { repo: WT.path, base: "abc123" }],
+    ]);
+    expect(root.querySelector('[aria-label="Changed files"]')?.textContent).toBe("src/login.ts");
+    expect(c.gitCreatePR).not.toHaveBeenCalled();
+    expect(c.removeWorktree).not.toHaveBeenCalled();
+    expect(c.toggleInspector).not.toHaveBeenCalled();
+  });
+
+  it("ignores a retry outcome after switching worktrees", async () => {
+    const c = ctl({ diffFiles: [dfile("src/old.ts")] });
+    let finish!: () => void;
+    const original = c.gitChanges.getMockImplementation()!;
+    c.gitChanges.mockRejectedValueOnce(new Error("offline")).mockImplementationOnce(() =>
+      new Promise((resolve) => { finish = () => { void original().then(resolve); }; }),
+    );
+    await show(c);
+    await act(() => button("Retry changes").click());
+    expect(button("Checking changes…").disabled).toBe(true);
+    const next = { ...conv, worktree: { ...WT, path: "/repo/.mini/worktrees/next", branch: "mini/next" } };
+    const replacement = ctl({ diffFiles: [dfile("src/current.ts")] });
+    await act(() => render(<WorktreeDoneCard c={replacement as never} conv={next} run={run} running={false} />, root));
+    await act(async () => finish());
+    expect(root.querySelector('[aria-label="Changed files"]')?.textContent).toBe("src/current.ts");
+    expect(c.gitChanges).toHaveBeenCalledTimes(2);
+    expect(replacement.gitChanges).toHaveBeenCalledExactlyOnceWith("base", { repo: next.worktree.path, base: "abc123" });
+  });
+
   it("counts the files past the first few", async () => {
     await show(ctl({ diffFiles: Array.from({ length: DONE_FILES_SHOWN + 3 }, (_, i) => dfile(`f${i}.ts`)) }));
     const items = [...root.querySelectorAll('[aria-label="Changed files"] li')];

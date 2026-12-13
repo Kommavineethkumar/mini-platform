@@ -51,13 +51,16 @@ export interface WorktreeDoneCardProps {
 export function WorktreeDoneCard(props: WorktreeDoneCardProps) {
   const wt = props.conv.worktree;
   if (!wt) return null;
-  const identity = JSON.stringify([props.conv.id, props.run.id, wt.repo, wt.path, wt.branch, wt.base, wt.baseCommit, wt.createdAt]);
+  const identity = JSON.stringify([props.conv.id, props.run.id, props.run.status, wt.repo, wt.path, wt.branch, wt.base, wt.baseCommit, wt.createdAt]);
   return <WorktreeDoneReview key={identity} {...props} wt={wt} />;
 }
 
 function WorktreeDoneReview({ c, conv, run, running, wt }: WorktreeDoneCardProps & { wt: WorktreeInfo }) {
   const base = wt.baseCommit ?? wt.base;
   const [done, setDone] = useState<WorktreeDone | null>(null);
+  const [readFailed, setReadFailed] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const reading = useRef(false);
   const [note, setNote] = useState("");
   const [prUrl, setPrUrl] = useState("");
   const [busy, setBusy] = useState(false);
@@ -73,21 +76,35 @@ function WorktreeDoneReview({ c, conv, run, running, wt }: WorktreeDoneCardProps
   useLayoutEffect(() => () => { mounted.current = false; activeRemoval.current = null; }, []);
 
   // Commits since the base and edits not committed: a diff against the base (when there is one) and the status.
-  const read = async () => {
-    const r = await c.gitChanges(base ? "base" : "unstaged", { repo: wt.path, base });
-    return worktreeDone(r.status, base ? r.diff : null);
-  };
   const load = async () => {
-    const next = await read().catch(() => null);
-    if (mounted.current) setDone(next);
+    if (!mounted.current || reading.current) return;
+    reading.current = true;
+    setChecking(true);
+    try {
+      const r = await c.gitChanges(base ? "base" : "unstaged", { repo: wt.path, base });
+      if (!mounted.current) return;
+      setDone(worktreeDone(r.status, base ? r.diff : null));
+      setReadFailed(false);
+    } catch {
+      if (!mounted.current) return;
+      setDone(null);
+      setReadFailed(true);
+    } finally {
+      reading.current = false;
+      if (mounted.current) setChecking(false);
+    }
   };
-  useEffect(() => {
-    let alive = true;
-    setDone(null);
-    read().then((next) => { if (alive) setDone(next); }, () => { if (alive) setDone(null); });
-    return () => { alive = false; };
-  }, [run.id, run.status, wt.path, base]);
+  // The parent keys this review to the exact chat, run and worktree.
+  useEffect(() => { void load(); }, []);
 
+  if (readFailed) return (
+    <section class="ag-wt-done" aria-label="Worktree changes">
+      <div class="muted" role="status">{checking ? "Checking worktree changes…" : "Could not read the worktree changes."}</div>
+      <div class="ag-wt-done-acts">
+        <Button size="sm" disabled={checking} onClick={() => void load()}>{checking ? "Checking changes…" : "Retry changes"}</Button>
+      </div>
+    </section>
+  );
   if (!done?.files.length) return null;
 
   const act = async (fn: () => Promise<unknown>) => {
