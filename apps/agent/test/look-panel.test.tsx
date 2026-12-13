@@ -82,6 +82,32 @@ describe("a column edge", () => {
     expect(saved.at(-1)).toEqual({ lookListWidth: LOOK_COLUMNS.list.default });
   });
 
+  it("accumulates arrow presses before repaint without resizing the other column", async () => {
+    await act(() => { render(<><ColumnResizer mini={mini} col="list" /><ColumnResizer mini={mini} col="inspector" /></>, root); });
+    const list = root.querySelector<HTMLElement>('[aria-label="Resize chat list"]')!;
+    const inspector = root.querySelector<HTMLElement>('[aria-label="Resize inspector"]')!;
+    const arrow = (edge: HTMLElement, key: string, repeat = false) =>
+      edge.dispatchEvent(new KeyboardEvent("keydown", { key, repeat, bubbles: true, cancelable: true }));
+    await act(() => {
+      arrow(list, "ArrowRight");
+      arrow(list, "ArrowRight", true);
+      arrow(inspector, "ArrowLeft");
+      arrow(list, "ArrowRight", true);
+    });
+    const listBase = LOOK_COLUMNS.list.default;
+    const inspectorBase = LOOK_COLUMNS.inspector.default;
+    expect(saved).toEqual([
+      { lookListWidth: listBase + 16 },
+      { lookListWidth: listBase + 32 },
+      { lookInspectorWidth: inspectorBase + 16 },
+      { lookListWidth: listBase + 48 },
+    ]);
+    expect(list.getAttribute("aria-valuenow")).toBe(String(listBase + 48));
+    expect(inspector.getAttribute("aria-valuenow")).toBe(String(inspectorBase + 16));
+    expect(html.style.getPropertyValue("--ag-list-w")).toBe(`${listBase + 48}px`);
+    expect(html.style.getPropertyValue("--ag-insp-w")).toBe(`${inspectorBase + 16}px`);
+  });
+
   it("opens Mini's Appearance settings for the theme, and offers nothing where the host has no views", async () => {
     const opened: unknown[] = [];
     let closed = 0;

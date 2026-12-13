@@ -40,6 +40,7 @@ impl ChildContainer {
                 let _: () = msg_send![&*layer, setMasksToBounds: true];
             }
         }
+        container.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable);
         container.setIdentifier(Some(identifier));
         container.setHidden(!shown);
         parent.addSubview(&container);
@@ -68,20 +69,23 @@ impl ChildContainer {
         objc2_quartz_core::CATransaction::commit();
     }
 
-    /// Remove any held GPU sidebar slide animation on this container's CALayer.
+    /// Remove any held GPU sidebar slide animations on this container's CALayer.
     #[allow(dead_code)]
     fn clear_slide_layer(&self) {
         unsafe {
             let layer: Option<Retained<AnyObject>> = msg_send![&*self.view, layer];
             if let Some(layer) = layer {
-                let key = NSString::from_str("mini.sidebar.slide");
-                let _: () = msg_send![&*layer, removeAnimationForKey: &*key];
+                for key_str in ["mini.sidebar.slide", "mini.sidebar.slide.pos", "mini.sidebar.slide.bx", "mini.sidebar.slide.bw"] {
+                    let key = NSString::from_str(key_str);
+                    let _: () = msg_send![&*layer, removeAnimationForKey: &*key];
+                }
             }
         }
     }
 
-    /// Animate this page's CALayer horizontally (`transform.translation.x`) purely on the GPU
-    /// compositor without resizing the WKWebView during the transition.
+    /// Animate this page's CALayer evenly around its center (`position.x`, `bounds.origin.x`,
+    /// `bounds.size.width`) purely on the GPU compositor without resizing the WKWebView during
+    /// the transition. `from_dx`/`to_dx` are the left-edge sidebar inset deltas (`>= 0`).
     #[allow(dead_code)]
     pub fn animate_slide_x(&self, from_dx: f64, to_dx: f64, duration_ms: f64, hold: bool) {
         use objc2::runtime::AnyClass;
@@ -92,29 +96,45 @@ impl ChildContainer {
             let Some(anim_cls) = AnyClass::get(c"CABasicAnimation") else { return };
             let Some(num_cls) = AnyClass::get(c"NSNumber") else { return };
 
-            let key_path = NSString::from_str("transform.translation.x");
-            let anim: Option<Retained<AnyObject>> = msg_send![anim_cls, animationWithKeyPath: &*key_path];
-            let Some(anim) = anim else { return };
+            let bounds: NSRect = msg_send![&*layer, bounds];
+            let pos: NSPoint = msg_send![&*layer, position];
+            let anchor: NSPoint = msg_send![&*layer, anchorPoint];
+            let bw = bounds.size.width;
+            if bw <= 2.0 { return; }
 
-            let from_val: Retained<AnyObject> = msg_send![num_cls, numberWithDouble: from_dx];
-            let to_val: Retained<AnyObject> = msg_send![num_cls, numberWithDouble: to_dx];
-            let _: () = msg_send![&*anim, setFromValue: &*from_val];
-            let _: () = msg_send![&*anim, setToValue: &*to_val];
-            let _: () = msg_send![&*anim, setDuration: (duration_ms / 1000.0).max(0.001)];
-
+            let max_d = (bw - 1.0).max(0.0);
+            let from_d = from_dx.clamp(0.0, max_d);
+            let to_d = to_dx.clamp(0.0, max_d);
+            let dur = (duration_ms / 1000.0).max(0.001);
             // Exact match with CSS SLIDE_EASING = cubic-bezier(.2, .9, .2, 1).
             let timing = objc2_quartz_core::CAMediaTimingFunction::functionWithControlPoints(0.2, 0.9, 0.2, 1.0);
-            let _: () = msg_send![&*anim, setTimingFunction: &*timing];
-            if hold {
-                let forwards = NSString::from_str("forwards");
-                let _: () = msg_send![&*anim, setFillMode: &*forwards];
-                let _: () = msg_send![&*anim, setRemovedOnCompletion: false];
-            } else {
-                let _: () = msg_send![&*anim, setRemovedOnCompletion: true];
-            }
+            let forwards = NSString::from_str("forwards");
 
-            let anim_key = NSString::from_str("mini.sidebar.slide");
-            let _: () = msg_send![&*layer, addAnimation: &*anim, forKey: &*anim_key];
+            let add_prop = |key_path_str: &str, anim_key_str: &str, from_v: f64, to_v: f64| {
+                let key_path = NSString::from_str(key_path_str);
+                let anim: Option<Retained<AnyObject>> = msg_send![anim_cls, animationWithKeyPath: &*key_path];
+                let Some(anim) = anim else { return };
+                let fv: Retained<AnyObject> = msg_send![num_cls, numberWithDouble: from_v];
+                let tv: Retained<AnyObject> = msg_send![num_cls, numberWithDouble: to_v];
+                let _: () = msg_send![&*anim, setFromValue: &*fv];
+                let _: () = msg_send![&*anim, setToValue: &*tv];
+                let _: () = msg_send![&*anim, setDuration: dur];
+                let _: () = msg_send![&*anim, setTimingFunction: &*timing];
+                if hold {
+                    let _: () = msg_send![&*anim, setFillMode: &*forwards];
+                    let _: () = msg_send![&*anim, setRemovedOnCompletion: false];
+                } else {
+                    let _: () = msg_send![&*anim, setRemovedOnCompletion: true];
+                }
+                let anim_key = NSString::from_str(anim_key_str);
+                let _: () = msg_send![&*layer, addAnimation: &*anim, forKey: &*anim_key];
+            };
+
+            objc2_quartz_core::CATransaction::begin();
+            add_prop("position.x", "mini.sidebar.slide.pos", pos.x + (1.0 - anchor.x) * from_d, pos.x + (1.0 - anchor.x) * to_d);
+            add_prop("bounds.origin.x", "mini.sidebar.slide.bx", bounds.origin.x + 0.5 * from_d, bounds.origin.x + 0.5 * to_d);
+            add_prop("bounds.size.width", "mini.sidebar.slide.bw", (bw - from_d).max(1.0), (bw - to_d).max(1.0));
+            objc2_quartz_core::CATransaction::commit();
         }
     }
 

@@ -6,10 +6,10 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { clearPortalGetCache, setAccount } from "./portal";
 import { Catalog } from "./sections/Catalog";
 
-const fx = vi.hoisted(() => ({ request: vi.fn(), tab: "rollouts", older: false, org: "org-1", account: "fixture", contextListeners: new Set<() => void>(), workspace: undefined as string | undefined, kv: new Map<string, unknown>() }));
+const fx = vi.hoisted(() => ({ request: vi.fn(), tab: "rollouts", older: false, org: "org-1", account: "fixture", contextListeners: new Set<() => void>(), workspace: undefined as string | undefined, kv: new Map<string, unknown>(), readKv: vi.fn<(key: string) => unknown>() }));
 vi.mock("./session", () => ({ useSession: () => ({ account: fx.account, org: { id: fx.org }, role: "approver", isAdmin: false, nav: { params: { tab: fx.tab } } }) }));
 vi.mock("@mini/sdk", async (orig) => ({ ...(await orig<typeof import("@mini/sdk")>()), mini: { get context() { return { workspace: fx.workspace }; }, kv: {
-  get: async (key: string) => fx.kv.get(key),
+  get: async (key: string) => fx.readKv(key),
   compareExchange: async (key: string, before: unknown, after: unknown) => {
     if (JSON.stringify(fx.kv.get(key)) !== JSON.stringify(before)) return false;
     if (after === undefined) fx.kv.delete(key); else fx.kv.set(key, after);
@@ -26,7 +26,7 @@ let ready: boolean, stage: "pilot" | "paused" | "stopped", refuse: boolean;
 beforeEach(() => {
   clearPortalGetCache();
   setAccount("fixture"); fx.account = "fixture";
-  fx.workspace = undefined; fx.kv.clear();
+  fx.workspace = undefined; fx.kv.clear(); fx.readKv.mockReset().mockImplementation(key => fx.kv.get(key));
   refreshFailed = false;
   fx.tab = "rollouts"; fx.older = false; fx.org = "org-1"; ready = false; stage = "pilot"; refuse = false;
   fx.request.mockReset().mockImplementation(async (_account: string, method: string, url: string) => {
@@ -1029,3 +1029,27 @@ it.skipIf(!process.env.MINI_P189_PORTAL)("pauses and resumes an exact pilot thro
     expect(posts()).toHaveLength(2);
   } finally { release(); }
 }, 12000);
+
+it("retries the private promotion check without promoting or enabling a new review", async () => {
+  fx.workspace = "acct/eng";
+  const expectedReview = "b".repeat(64);
+  const saved = { rolloutId: "fixture", expectedReview, toVersion: "2.0.0" };
+  fx.readKv.mockImplementationOnce(() => { throw new Error("Temporary fixture storage failure"); }).mockReturnValueOnce(saved);
+  fx.request.mockImplementation(async (_account, method, target) => {
+    expect(method).toBe("GET");
+    if (target !== path) return { listings: [] };
+    return { rollouts: [{ id: "fixture", orgId: "org-1", subject: { id: "fixture.canvas" }, toVersion: "2.0.0",
+      stage: "pilot", promotionReceiptSupported: true, readyToPromote: true, promotionReview: expectedReview, pilots: [] }] };
+  });
+  await mount();
+  await vi.waitFor(() => expect(root.textContent).toContain("Mini could not open the private promotion check"));
+  expect(button("Review promotion…").disabled).toBe(true);
+  const retry = button("Retry saved promotion check");
+  const portalCalls = fx.request.mock.calls.length;
+  await act(() => { retry.click(); retry.click(); });
+  await vi.waitFor(() => expect(root.textContent).toContain("Promotion to 2.0.0 is awaiting confirmation"));
+  expect(button("Review promotion…").disabled).toBe(true);
+  expect(fx.readKv).toHaveBeenCalledTimes(2);
+  expect(fx.readKv.mock.calls[1]).toEqual(fx.readKv.mock.calls[0]);
+  expect(fx.request.mock.calls).toHaveLength(portalCalls);
+});

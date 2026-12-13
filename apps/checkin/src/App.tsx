@@ -52,6 +52,7 @@ export function App() {
   const writingSigns = useRef(false);
   const [gatesLoaded, setGatesLoaded] = useState(false), [signsLoaded, setSignsLoaded] = useState(false);
   const [gathered, setGathered] = useState<Gathered | null>(null), [picked, paintPicked] = useState<Set<string>>(new Set()), [moved, paintMoved] = useState<Record<string, Bucket>>({});
+  const sourceChoices = useRef(new Map<string, { title: string; picked: boolean; bucket?: Bucket }>());
   const currentMoved = useRef(moved);
   const healthTouched = useRef(false);
   const setMoved = (next: Record<string, Bucket>) => { currentMoved.current = next; paintMoved(next); };
@@ -59,6 +60,17 @@ export function App() {
   const setPicked = (next: Set<string> | ((current: Set<string>) => Set<string>)) => {
     currentPicked.current = typeof next === "function" ? next(currentPicked.current) : next;
     paintPicked(currentPicked.current);
+  };
+  const chooseSource = (item: Candidate, next: boolean) => {
+    if (activeContext.current !== ctx) return;
+    const previous = sourceChoices.current.get(item.key);
+    sourceChoices.current.set(item.key, { title: item.title, picked: next, ...(previous?.title === item.title ? { bucket: previous.bucket } : {}) });
+    setPicked(p => { const nx = new Set(p); if (next) nx.add(item.key); else nx.delete(item.key); return nx; });
+  };
+  const moveSource = (item: Candidate, bucket: Bucket) => {
+    if (activeContext.current !== ctx || !currentPicked.current.has(item.key)) return;
+    sourceChoices.current.set(item.key, { title: item.title, picked: true, bucket });
+    setMoved({ ...currentMoved.current, [item.key]: bucket });
   };
   const [, paintMilestoneDrafts] = useState(0);
   const milestoneDrafts = useRef(new Map<string, { text: string; pending?: Milestone }>());
@@ -110,14 +122,19 @@ export function App() {
     if (mode === "check") { setError(null); return; }
     if (mode === "checkins") {
       const writes = feedWrites.current;
-      const current = () => generation.current === seq && feedWrites.current === writes;
+      const current = () => activeContext.current === ctx && generation.current === seq && feedWrites.current === writes;
       try {
         const u = await updates(client, ctx);
         if (!current()) return;
         setFeed(u);
         setFeedError(null);
         // Opening the project's updates here counts as seeing them (Prompt 34); the portal ignores the author's own.
-        if (!personal(ctx) && ctx.project) for (const x of u) if (!seenSent.current.has(x.id)) { seenSent.current.add(x.id); void client.request("POST", `project-updates/${encodeURIComponent(x.id)}/seen`, {}).catch(() => seenSent.current.delete(x.id)); }
+        if (!personal(ctx) && ctx.project) for (const x of u) {
+          const receipt = JSON.stringify([ctx.account, ctx.org, ctx.workspace, ctx.project, x.id]);
+          if (seenSent.current.has(receipt)) continue;
+          seenSent.current.add(receipt);
+          void client.request("POST", `project-updates/${encodeURIComponent(x.id)}/seen`, {}).catch(() => seenSent.current.delete(receipt));
+        }
       } catch (e) {
         if (current()) setFeedError(explain(e));
       }
@@ -163,6 +180,7 @@ export function App() {
         && next.workspace === previous.workspace && next.project === previous.project) return;
       activeContext.current = next;
       signoffDrafts.current.clear();
+      sourceChoices.current.clear();
       contextRevision.current++;
       generation.current++;
       setFeed(null);
@@ -344,9 +362,17 @@ export function App() {
     return run(async () => {
       const sources = await gather(client, ctx);
       if (scope !== contextRevision.current) return;
+      const selected = new Set<string>();
+      const buckets: Record<string, Bucket> = {};
+      for (const item of sources.items) {
+        const choice = sourceChoices.current.get(item.key);
+        // A renamed item is not the same text the person opted into or moved.
+        if (choice ? choice.title === item.title && choice.picked : selectedByDefault(item)) selected.add(item.key);
+        if (choice?.title === item.title && choice.bucket) buckets[item.key] = choice.bucket;
+      }
       setGathered(sources);
-      setPicked(new Set(sources.items.filter(selectedByDefault).map(i => i.key)));
-      setMoved({});
+      setPicked(selected);
+      setMoved(buckets);
     });
   };
   const shell = inShell();
@@ -369,8 +395,8 @@ export function App() {
         {(Object.keys(sourceLabel) as SourceId[]).map(id => { const items = gathered.items.filter((i: Candidate) => i.source === id), n = items.filter(i => picked.has(i.key)).length; return <div role="group" aria-label={`${sourceLabel[id]}, ${items.length} ${items.length === 1 ? "item" : "items"}, ${n} selected`} class="stack" key={id}>
           <h3>{sourceLabel[id]} <span class="muted">({items.length})</span></h3>
           {gathered.state[id] === "unavailable" ? <p role="status" class="muted">{sourceLabel[id]} is unavailable right now.</p> : items.length ? items.map((i: Candidate) => <div class="entry-head" key={i.key}>
-            <Checkbox checked={picked.has(i.key)} label={i.title} sub={i.detail} onChange={v => setPicked(p => { const nx = new Set(p); if (v) nx.add(i.key); else nx.delete(i.key); return nx; })} />
-            {picked.has(i.key) ? <Select<Bucket> ariaLabel={`Move ${i.title} to`} value={moved[i.key] ?? i.bucket} onChange={v => setMoved({ ...currentMoved.current, [i.key]: v })} options={[{ value: "done", label: "Done" }, { value: "today", label: "Today" }, { value: "blockers", label: "Blockers" }]} /> : null}
+            <Checkbox checked={picked.has(i.key)} label={i.title} sub={i.detail} onChange={v => chooseSource(i, v)} />
+            {picked.has(i.key) ? <Select<Bucket> ariaLabel={`Move ${i.title} to`} value={moved[i.key] ?? i.bucket} onChange={v => moveSource(i, v)} options={[{ value: "done", label: "Done" }, { value: "today", label: "Today" }, { value: "blockers", label: "Blockers" }]} /> : null}
           </div>) : <p class="muted">Nothing to include.</p>}
         </div>; })}
         <div class="actions"><Button disabled={picked.size === 0} onClick={() => { const chosen = gathered.items.filter((i: Candidate) => currentPicked.current.has(i.key)).map((i: Candidate) => ({ ...i, bucket: currentMoved.current[i.key] ?? i.bucket })); if (!chosen.length) return; draftRevision.current++; const d = composeDraft(chosen); setForm(f => ({ ...f, ...mergeDraft(f, d) })); if (!healthTouched.current) setHealth(d.suggestedHealth); setNotice("Selected items added to your draft."); }}>Build draft from selection</Button></div>
@@ -444,11 +470,11 @@ export function App() {
               try {
                 const activeIdentity = await getScope();
                 if (!isCurrent()) return;
-                if (activeIdentity?.author !== identity.author) {
-                  if (revision === draftRevision.current) setForm(empty);
-                  throw new Error("The signed-in person changed.");
-                }
+                if (activeIdentity?.author !== identity.author) throw new Error("The signed-in person changed.");
               } catch (e) {
+                // The post was already recorded. Clear only that unchanged draft, but don't
+                // show its contents or publish a snapshot when the reader cannot be verified.
+                if (isCurrent() && revision === draftRevision.current) setForm(empty);
                 throw new Error(`Check-in posted, but the snapshot was not shared. ${explain(e)}`);
               }
             }

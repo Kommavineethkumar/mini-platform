@@ -271,9 +271,12 @@ function RepoPanel({ org, status, now, onChanged, onReset }: { org: string; stat
   useEffect(() => { setForm(repoForm(stored)); }, [storedKey]);
   const set = <K extends keyof RepoForm>(k: K, v: RepoForm[K]) => setForm((f) => ({ ...f, [k]: v }));
 
+  const acting = useRef(false);
   const act = async (fn: () => Promise<unknown>, done: string) => {
+    if (acting.current) return false;
+    acting.current = true;
     setBusy(true);
-    try { return await run({ done }, fn, onChanged); } finally { setBusy(false); }
+    try { return await run({ done }, fn, onChanged); } finally { acting.current = false; setBusy(false); }
   };
   const save = async () => {
     const otherRepo = stored !== null && stored.url !== form.url.trim();

@@ -955,6 +955,24 @@ describe("Checkpoints rewind", () => {
     expect(sdkMocks.send).toHaveBeenCalledWith({ intent: "open.file", data: { path: "${workspace}/papers/a.pdf", mime: "application/pdf" } });
     expect(sdkMocks.toast).not.toHaveBeenCalled();
   });
+  it.each([
+    ["pending", "Opening this PDF needs approval in Requests."],
+    ["denied", "The request to open this PDF was declined."],
+    ["cancelled", null],
+  ])("keeps a Files PDF open and reports the Reader handoff outcome: %s", async (status, message) => {
+    sdkMocks.toast.mockClear();
+    sdkMocks.send.mockClear().mockResolvedValueOnce({ok:false, handler:"dev.mini.reader", status});
+    apiMocks.read.mockResolvedValueOnce({preview:{kind:"pdf", summary:"PDF document", size:1}});
+    await mount();
+    const open = [...host.querySelectorAll("button")].find(b => b.textContent?.includes("Open in Reader"));
+    if (!open) throw new Error("Missing Open in Reader");
+    await act(async () => { open.click(); for (let i = 0; i < 6; i++) await Promise.resolve(); });
+    expect(sdkMocks.send).toHaveBeenCalledTimes(1);
+    expect(host.querySelector('[aria-label="PDF document"]')).not.toBeNull();
+    if (message) await vi.waitFor(() => expect(sdkMocks.toast).toHaveBeenCalledExactlyOnceWith(message));
+    else expect(sdkMocks.toast).not.toHaveBeenCalled();
+  });
+
   it("tells the person to install Reader when nothing handles open.file or open.pdf", async () => {
     sdkMocks.toast.mockClear();
     sdkMocks.send.mockClear();
@@ -1263,23 +1281,24 @@ it.each([{}, { items: [{ id: "later.md" }, { id: 42 }] }])("offers read-only Rec
   expect(host.textContent).not.toContain("No recent files in this folder");
   expect(names()).toEqual([]);
   const opened = apiMocks.read.mock.calls.length;
-  apiMocks.recent.mockResolvedValueOnce({ kind: "empty", empty: { text: "Open a workspace file and it will appear here." } } as Awaited<ReturnType<typeof apiMocks.recent>>);
+  apiMocks.recent.mockResolvedValueOnce({ kind: "empty", empty: { text: "Open a workspace file and it will appear here." } } as unknown as Awaited<ReturnType<typeof apiMocks.recent>>);
   await act(() => controls("Retry recent files")?.click());
   await vi.waitFor(() => expect(host.textContent).toContain("No recent files in this folder"));
   expect(host.textContent).not.toContain("Saved recent files could not be loaded");
   expect(apiMocks.read.mock.calls).toHaveLength(opened);
 });
 
-it("does not add a failed open to Recent until the preview retries successfully", async () => {
+it.each([false, true])("does not add a failed open to Recent until the preview retries successfully (missing preview: %s)", async (missingPreview) => {
   const files = ["README.md", "later.md"].map(path => ({ path, name: path, kind: "file", size: 1, mtime: 1, hidden: false, blocked: false }));
   apiMocks.list.mockResolvedValueOnce({ path: "", entries: files });
   await mount();
   const names = () => [...host.querySelectorAll(".file-row .file-name")].map(node => node.textContent);
   const row = [...host.querySelectorAll<HTMLButtonElement>('[role="option"]')].find(button => button.textContent?.includes("later.md"));
   if (!row) throw new Error("missing later.md");
-  apiMocks.read.mockRejectedValueOnce(new Error("Synthetic preview read failed"));
+  if (missingPreview) apiMocks.read.mockResolvedValueOnce({} as Awaited<ReturnType<typeof apiMocks.read>>);
+  else apiMocks.read.mockRejectedValueOnce(new Error("Synthetic preview read failed"));
   await act(async () => { row.click(); });
-  await vi.waitFor(() => expect(host.textContent).toContain("Synthetic preview read failed"));
+  await vi.waitFor(() => expect(host.textContent).toContain(missingPreview ? "The file read did not include a preview." : "Synthetic preview read failed"));
   const clickLabel = async (label: string) => {
     const button = [...host.querySelectorAll("button")].find(e => e.textContent?.trim() === label);
     if (!button) throw new Error(`missing ${label}`);

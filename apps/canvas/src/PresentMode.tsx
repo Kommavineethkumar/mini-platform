@@ -48,8 +48,8 @@ export function PresentMode({ order, skipped, onSkip, name, from = null, follow,
   const stood: PresentState = state.slide !== null && order.includes(state.slide) ? state : { slide: null, index: 0 };
   const here = follow ? followSlide(order, slides, follow.state, stood) : slideAt(slides, state);
   const led = !!follow;
-  const live = useRef({ slides, here, onExit, led });
-  live.current = { slides, here, onExit, led };
+  const live = useRef({ slides, onExit, led });
+  live.current = { slides, onExit, led };
 
   // The deck changed under the show (a teammate deleted or moved a frame, or one was skipped): stand where it says.
   useEffect(() => { if (here.slide !== state.slide || here.index !== state.index) setState(here); }, [here.slide, here.index, state.slide, state.index]);
@@ -58,7 +58,10 @@ export function PresentMode({ order, skipped, onSkip, name, from = null, follow,
   useEffect(() => { report.current({ slide: here.slide, index: here.index }); }, [here.slide, here.index]);
 
   // A follower is led: Next, Back and the rest do nothing until they stop following.
-  const go = (by: number) => { if (!live.current.led) setState(stepSlide(live.current.slides, live.current.here, by)); };
+  const go = (by: number) => {
+    const { led, slides } = live.current;
+    if (!led) setState(state => stepSlide(slides, state, by));
+  };
   const jump = (index: number) => { if (!live.current.led) setState(slideAt(live.current.slides, { slide: null, index })); };
 
   useEffect(() => { root.current?.focus({ preventScroll: true }); }, []);

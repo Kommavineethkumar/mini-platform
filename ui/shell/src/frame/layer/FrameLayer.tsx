@@ -18,7 +18,7 @@ import { occluded } from "../../state/occlusion";
 import { lockedPanes } from "../../state/paneLocks";
 import { focusDimActive, focusDimmed, focusLit, focusOnePane, paneDimmed } from "../../state/focusDimSignals";
 import { registerStageFocus } from "../../state/stageMode";
-import { appById, dragging, focused, isRuntimeWindow, layout, maxPanes, popFrameHandoff, sidebarMode, sidebarSheet, sidebarWidth, soloPane, winW } from "../../state/store";
+import { appById, dragging, focused, isRuntimeWindow, layout, maxPanes, popFrameHandoff, sidebarMode, sidebarSheet, sidebarToggleStyle, sidebarWidth, soloPane, winW } from "../../state/store";
 import { AppFrame } from "../AppFrame";
 import type { Rect } from "../rect";
 import { clearSeams, clipTo, fallbackSize, frameRadius, hasArea, hostTransform, onSheet, overlaps, placeIn, sameGeom, zFor, type Lift, type Stack } from "./geometry";
@@ -240,13 +240,16 @@ function startLayer(layerEl: HTMLDivElement): () => void {
     }
   };
 
-  const place = () => {
+  const place = (force = false) => {
     if (disposed) return;
     raf = 0;
+    const shellEl = getShell();
+    // While sidebarSlide.ts drives the glide via syncFrameLayerNow(true), skip background ResizeObserver
+    // and followUntil rAFs so frames never get placed twice out-of-phase in the same vsync.
+    if (!force && shellEl?.classList.contains("sb-sliding")) return;
     // Phase 1: Batch all DOM reads (getBoundingClientRect / offset*) before any style write
     // so multi-pane frames never trigger N× forced synchronous layouts per animation frame.
     const layer = layerEl.getBoundingClientRect();
-    const shellEl = getShell();
     const mainEl = getMain();
     const drag = dragging.peek();
     const isOccluded = occluded.peek();
@@ -418,7 +421,7 @@ function startLayer(layerEl: HTMLDivElement): () => void {
     const busy = drag !== null || (!!shellEl && (shellEl.classList.contains("is-resizing") || shellEl.classList.contains("is-dragging")));
     if (toNotify.length > 0) steadyFrames = 0;
     else steadyFrames++;
-    if (busy || (performance.now() < followUntil && steadyFrames < 6)) raf = requestAnimationFrame(place);
+    if (busy || (performance.now() < followUntil && steadyFrames < 6)) raf = requestAnimationFrame(() => place());
   };
 
   let steadyFrames = 0;
@@ -434,12 +437,12 @@ function startLayer(layerEl: HTMLDivElement): () => void {
       sh.classList.remove("sb-anim");
     }
   };
-  setFramePlacer(() => { if (raf) cancelAnimationFrame(raf); place(); });
+  setFramePlacer((force) => { if (raf) { cancelAnimationFrame(raf); raf = 0; } place(force); });
   requestPlace = (followMs = 0) => {
     if (disposed) return;
     steadyFrames = 0;
     if (followMs) followUntil = Math.max(followUntil, performance.now() + followMs);
-    if (!raf) raf = requestAnimationFrame(place);
+    if (!raf) raf = requestAnimationFrame(() => place());
   };
   requestSyncPlace = () => {
     if (disposed || syncPlaceQueued) return;
@@ -457,8 +460,23 @@ function startLayer(layerEl: HTMLDivElement): () => void {
 
   const stops = [
     effect(() => { mountedFrames.value; if (!synced) { synced = true; queueMicrotask(() => sync(true)); } }),
-    // Anything that moves slots without resizing them: layout swaps, sidebar width / mode / sheet, breakpoints.
-    effect(() => { layout.value; soloPane.value; sidebarMode.value; sidebarSheet.value; maxPanes.value; radiusGen++; requestPlace(260); }),
+    // Anything that moves slots without resizing them: layout swaps, sidebar width / mode, breakpoints.
+    effect(() => { layout.value; soloPane.value; sidebarMode.value; maxPanes.value; radiusGen++; requestPlace(260); }),
+    effect(() => {
+      sidebarSheet.value;
+      if (sidebarToggleStyle.peek() === "overlay" && sidebarMode.peek() === "hidden") {
+        let hasSheetSlot = false;
+        for (const list of slots.values()) {
+          for (let i = 0; i < list.length; i++) {
+            if (list[i]!.closest(".sidebar.sheet")) { hasSheetSlot = true; break; }
+          }
+          if (hasSheetSlot) break;
+        }
+        if (!hasSheetSlot) return;
+      }
+      radiusGen++;
+      requestPlace(260);
+    }),
     effect(() => { sidebarWidth.value; winW.value; requestPlace(260); }),
     effect(() => { if (dragging.value !== null) requestPlace(0); else requestPlace(200); }),
     effect(() => { occluded.value; requestPlace(160); }),
@@ -491,7 +509,7 @@ function startLayer(layerEl: HTMLDivElement): () => void {
     // Follow the sidebar through its full glide, including the last few small steps.
     if (t.closest(".fl-slot") || hasSlotInside(t)) requestPlace(isMain ? 280 : 200);
   };
-  const onResize = () => { radiusGen++; requestPlace(160); };
+  const onResize = () => { radiusGen++; if (raf) { cancelAnimationFrame(raf); raf = 0; } place(true); requestPlace(100); };
   const onScroll = (e: Event) => {
     const t = e.target;
     if (t instanceof Element && !t.classList.contains("panes") && !hasSlotInside(t)) return;

@@ -57,7 +57,11 @@ export function AboutPanel() {
   const [loading, setLoading] = useState(false);
   const [draft, setDraft] = useState("");
   const draftEdit = useRef(0);
+  const draftNow = useRef("");
+  const composingJot = useRef(false);
+  const [jotComposing, setJotComposing] = useState(false);
   const [saving, setSaving] = useState(false);
+  const saveInFlight = useRef(false);
   const [said, setSaid] = useState("");
   const [jotError, setJotError] = useState<string | null>(null);
   const subjectRef = useRef(subject);
@@ -142,22 +146,30 @@ export function AboutPanel() {
     return () => el.removeEventListener("keydown", onRowKey);
   }, [!subject]);
 
+  const editDraft = (value: string) => {
+    draftNow.current = value;
+    draftEdit.current++;
+    setDraft(value);
+    if (said) setSaid("");
+  };
   const save = async () => {
     const s = subjectRef.current;
-    const text = draft.trim();
-    if (!s || s !== subject || !text || saving) return;
+    const text = draftNow.current.trim();
+    if (!s || s !== subject || !text || saveInFlight.current || composingJot.current) return;
     const workspace = mini.context?.workspace, submittedEdit = draftEdit.current;
     const current = () => s === subjectRef.current && workspace === mini.context?.workspace;
+    saveInFlight.current = true;
     setSaving(true); setSaid(""); setJotError(null);
     try {
       await createJot(jotInput(s, text), workspace);
       if (!current()) return;
-      if (draftEdit.current === submittedEdit) { setDraft(""); setSaid(jotSaved(s)); }
+      if (draftEdit.current === submittedEdit) { draftNow.current = ""; setDraft(""); setSaid(jotSaved(s)); }
       else setSaid("Earlier note saved. Your newer text is still here.");
       void load();
     } catch (e) {
       if (current()) setJotError(explain(e));
     } finally {
+      saveInFlight.current = false;
       setSaving(false);
     }
   };
@@ -209,12 +221,23 @@ export function AboutPanel() {
         {(sections || error) && <KeptGroups groups={others} hostUrl={hostUrl()} onOpen={openKept} />}
       </div>
       <form class="about-foot" onSubmit={(e) => { e.preventDefault(); void save(); }}
-        onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void save(); } }}>
-        <TextArea label="Jot a note about this" value={draft} onInput={(v) => { draftEdit.current++; setDraft(v); if (said) setSaid(""); }} rows={2} maxLength={JOT_MAX} />
+        onCompositionStart={() => { composingJot.current = true; setJotComposing(true); }}
+        onCompositionEnd={(e) => {
+          if (e.target instanceof HTMLTextAreaElement) editDraft(e.target.value);
+          composingJot.current = false;
+          setJotComposing(false);
+        }}
+        onKeyDown={(e) => {
+          if (e.key !== "Enter" || !(e.metaKey || e.ctrlKey) || e.repeat
+              || e.isComposing || e.keyCode === 229 || composingJot.current) return;
+          e.preventDefault();
+          void save();
+        }}>
+        <TextArea label="Jot a note about this" value={draft} onInput={editDraft} rows={2} maxLength={JOT_MAX} />
         <ErrorNote error={jotError} />
         <div class="about-acts">
           <span class="said" role="status">{said}</span>
-          <BusyButton kind="primary" size="sm" type="submit" busy={saving} busyLabel="Saving…" disabled={!draft.trim()}>Save</BusyButton>
+          <BusyButton kind="primary" size="sm" type="submit" busy={saving} busyLabel="Saving…" disabled={jotComposing || !draft.trim()}>Save</BusyButton>
         </div>
       </form>
     </div>

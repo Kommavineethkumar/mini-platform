@@ -402,7 +402,8 @@ export function BoardView(p: BoardViewProps): JSX.Element {
           <reviewMod.ReviewPanel doc={store.current.doc} selection={selection} readOnly={readOnly} onWrite={(ops) => commit(ops)}
             frame={reviewFrame} frameName={frameName} me={me}
             threads={onlySelected !== undefined ? threadsAt(views, onlySelected, shapeExists) : []}
-            comments={{ room: feedback.room, status: fs.status, error: feedback.error, readOnly: fs.readOnly, full: fs.entries.length >= COLLAB_LIMITS.roomEntries }}
+            comments={{ room: feedback.room, status: fs.status, error: feedback.error, readOnly: fs.readOnly, full: fs.entries.length >= COLLAB_LIMITS.roomEntries,
+              onRetryOpen: unavailable ? undefined : feedback.retry }}
             onOpenComments={(frame, trigger) => {
               const active = stageRef.current?.ownerDocument.activeElement;
               inspectReply.current = { room, frame, source: active === trigger ? trigger : null, composeRequest };

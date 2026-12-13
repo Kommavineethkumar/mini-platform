@@ -383,17 +383,24 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
       return { ...toWindowRect(el.getBoundingClientRect(), z), radius: el.parentElement ? bottomRadius(getComputedStyle(el.parentElement), z) : 0 };
     };
     let activePageInset: PageInset | null = null;
+    let lastPredictedAt = 0;
+    let lastRectAt = 0;
     const pushRect = (placed?: PlacedInfo) => {
       raf = 0;
       if (!rectOn) return;
       const r = measure(placed);
       if (r && !(sameRect(r, lastRect) && r.radius === lastRect?.radius)) {
         lastRect = r;
+        const now = performance.now();
+        lastRectAt = now;
         // 0-hop native bounds prediction: move/resize the native WKWebView synchronously on the exact same
         // tick as FrameLayer.place(), eliminating the 2x cross-frame postMessage round-trip (8-20ms lag).
+        let predicted = false;
         if (activePageInset && isDesktop() && !live.current.hidden) {
           const pred = predictPageBounds(r, activePageInset);
           if (pred) {
+            predicted = true;
+            lastPredictedAt = now;
             postDesktop({
               type: "webview.bounds",
               id: activePageInset.pageId,
@@ -403,7 +410,11 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             });
           }
         }
-        post(reg.ctx, { type: "rect", ...r });
+        // During a live sidebar glide where 0-hop native bounds is already driving the WKWebView,
+        // skip redundant cross-frame postMessage churn; the final post-glide sync sends one clean rect.
+        if (!(predicted && document.querySelector(".shell.sb-sliding"))) {
+          post(reg.ctx, { type: "rect", ...r });
+        }
       }
       if (!layered && (performance.now() < followUntil || dragging.value !== null || document.querySelector(".shell.is-resizing, .shell.is-dragging"))) raf = requestAnimationFrame(() => pushRect());
     };
@@ -607,7 +618,24 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           break;
         }
         case "webview.bounds": {
-          if (lastRect) activePageInset = computePageInset(msg.pageId, msg.bounds, lastRect);
+          const now = performance.now();
+          // While 0-hop prediction is actively driving this page's bounds during a sidebar/pane/window resize,
+          // ignore stale echoes from the iframe (whose internal container layout can lag 1 frame behind) so
+          // the native WKWebView never flickers backwards or poisons `activePageInset.right` (white strip on expand).
+          if (activePageInset && activePageInset.pageId === msg.pageId && now - lastPredictedAt < 80) {
+            break;
+          }
+          if (lastRect && now - lastRectAt >= 120) {
+            const candidate = computePageInset(msg.pageId, msg.bounds, lastRect);
+            if (candidate.left + candidate.right < lastRect.w * 0.5 && candidate.top + candidate.bottom < lastRect.h * 0.5) {
+              activePageInset = candidate;
+            }
+          } else if (lastRect && !activePageInset) {
+            const candidate = computePageInset(msg.pageId, msg.bounds, lastRect);
+            if (candidate.left <= 4 && candidate.right <= 4 && candidate.top + candidate.bottom < lastRect.h * 0.5) {
+              activePageInset = candidate;
+            }
+          }
           // Direct desktop IPC fast-path: skips HTTP fetch round-trip during sidebar/split transitions.
           if (isDesktop() && !hid) {
             postDesktop({
@@ -622,6 +650,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
         }
         case "webview.bounds.clear":
           activePageInset = null;
+          lastPredictedAt = 0;
           break;
         case "widgets.suggest": { // AK10: an app suggests one of its widgets; the shell decides, the person adds
           const r = suggestFromApp(a.id, msg);

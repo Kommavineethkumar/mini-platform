@@ -2,7 +2,7 @@
 // column. Both write the app's `look*` settings (ui/look.ts), so Settings and this panel always agree.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { DEFAULT_LOOK, LOOK_ACCENTS, LOOK_BACKDROPS, LOOK_COLUMNS, LOOK_DENSITIES, LOOK_DICTATION, LOOK_MESSAGES, LOOK_SIDES, LOOK_STEPS, LOOK_WIDTHS, type Look, type LookColumn, clampColumn } from "../core/look";
-import { type LookMini, defaultLookPatch, openThemeSettings, previewColumn, saveLook, useLook } from "./look";
+import { type LookMini, defaultLookPatch, lookColumnWidth, openThemeSettings, previewColumn, saveLook, useLook } from "./look";
 
 type Choice = Exclude<keyof Look, "listWidth" | "inspectorWidth">;
 const CHOICES: { field: Choice; key: string; title: string; options: readonly string[] }[] = [
@@ -96,7 +96,8 @@ export function ColumnResizer({ mini, col }: { mini: LookMini; col: LookColumn }
       onPointerUp={(e) => end(e, true)} onPointerCancel={(e) => end(e, false)}
       onDblClick={() => save(spec.default)}
       onKeyDown={(e) => {
-        const to = e.key === "ArrowRight" ? width + STEP * dir : e.key === "ArrowLeft" ? width - STEP * dir : e.key === "Home" ? spec.min : e.key === "End" ? spec.max : null;
+        const latest = lookColumnWidth(col);
+        const to = e.key === "ArrowRight" ? latest + STEP * dir : e.key === "ArrowLeft" ? latest - STEP * dir : e.key === "Home" ? spec.min : e.key === "End" ? spec.max : null;
         if (to === null) return;
         e.preventDefault();
         save(to);

@@ -553,12 +553,23 @@ export function restoreHistory(back: HistoryEntry[], workspace = mini.context?.w
 
 // ---------------------------------------------------------------- bookmarks
 
+export const bookmarksRead = signal<{ workspace: string | undefined; kind: "loading" | "unavailable" }>();
+
 export function loadBookmarks() {
   const workspace = mini.context?.workspace;
+  const pending = { workspace, kind: "loading" as const };
+  bookmarksRead.value = pending;
   return enqueue(async () => {
-    if (mini.context?.workspace !== workspace) return;
-    const raw = await mini.kv.get<unknown>(KV.bookmarks, workspace);
-    if (mini.context?.workspace === workspace) bookmarks.value = readBookmarks(raw);
+    try {
+      if (mini.context?.workspace !== workspace) return;
+      const raw = await mini.kv.get<unknown>(KV.bookmarks, workspace);
+      if (mini.context?.workspace === workspace) bookmarks.value = readBookmarks(raw);
+    } catch (error) {
+      if (bookmarksRead.peek() === pending && mini.context?.workspace === workspace) bookmarksRead.value = { workspace, kind: "unavailable" };
+      throw error;
+    } finally {
+      if (bookmarksRead.peek() === pending) bookmarksRead.value = undefined;
+    }
   });
 }
 

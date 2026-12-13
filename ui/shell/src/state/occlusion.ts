@@ -202,6 +202,8 @@ export function measureOverlays(root: ParentNode, active: Element | null, schedu
   const rects: OverlayBox[] = [];
   let focused = false;
   for (const el of root.querySelectorAll<HTMLElement>(OVERLAY_BOX_SELECTOR)) {
+    const parent = el.parentElement;
+    if (parent?.classList.contains("sb-overlay-host") && !parent.classList.contains("open")) continue;
     const b = el.getBoundingClientRect();
     if (!(b.width > 0 && b.height > 0)) continue;
     // A transform moves the native hit region without a DOM mutation. Only track finite surface animations.

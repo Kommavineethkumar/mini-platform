@@ -132,3 +132,34 @@ it("does not shift a teammate's new due date using a drag begun from the prior d
     root.remove();
   }
 });
+
+it("uses the release coordinate when the final timeline drag move has not been delivered", async () => {
+  const today = "2026-12-09";
+  const task: Task = { id: "task", title: "Launch", due: today, boardId: "fixture", workspaceId: "fixture", projectId: null,
+    column: "todo", notes: "", order: 0, assignee: null, assigneeLabel: null, labels: [], fields: {},
+    createdBy: { id: "fixture", name: "Fixture" }, via: null, createdAt: 1, updatedAt: 1, commentCount: 0 };
+  const onReschedule = vi.fn(), onOpen = vi.fn();
+  const root = document.body.appendChild(document.createElement("div"));
+  try {
+    await act(() => render(h(TimelineView, { today, tasks: [task], selected: null, narrow: false,
+      milestones: [], columns: [{ id: "todo", name: "To Do" }], onReschedule, onOpen, onOpenMilestone() {} }), root));
+    const pill = root.querySelector<HTMLButtonElement>('[data-task="task"]');
+    const grid = root.querySelector<HTMLElement>(".tl-grid");
+    if (!pill?.parentElement || !grid) throw new Error("Expected the timeline task");
+    pill.parentElement.getBoundingClientRect = () => new DOMRect(0, 0, Number(grid.style.getPropertyValue("--days")) * 20, 100);
+    const fire = (type: string, clientX: number) =>
+      pill.dispatchEvent(new PointerEvent(type, { pointerId: 1, button: 0, clientX, bubbles: true }));
+    await act(() => {
+      fire("pointerdown", 0); fire("pointermove", 20); fire("pointerup", 40);
+      pill.click();
+    });
+    expect(onReschedule).toHaveBeenCalledExactlyOnceWith(task, "2026-12-11");
+    expect(onOpen).not.toHaveBeenCalled();
+    await act(() => { fire("pointerdown", 40); fire("pointerup", 41); pill.click(); });
+    expect(onReschedule).toHaveBeenCalledTimes(1);
+    expect(onOpen).toHaveBeenCalledExactlyOnceWith(task);
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});

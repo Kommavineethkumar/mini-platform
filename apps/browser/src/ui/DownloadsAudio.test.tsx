@@ -4,7 +4,7 @@ import { guardedHostFixture } from "../../../../tools/e2e/guarded-host-fixture";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import type { Download } from "../core/downloads";
+import { MAX_DOWNLOADS, type Download } from "../core/downloads";
 
 const must = <T,>(v: T | undefined | null, what = "value"): T => {
   if (v === undefined || v === null) throw new Error(`missing ${what}`);
@@ -51,6 +51,34 @@ it("retries unreadable saved downloads without calling the list empty", async ()
   await vi.waitFor(() => expect(document.body.textContent).toContain(saved.name));
   expect(read).toHaveBeenCalledTimes(2);
   expect(live.downloads.value).toMatchObject([{ id: saved.id }]);
+});
+
+it("keeps the oldest active transfer cancellable beyond the Downloads history limit", async () => {
+  const saved = { id: "older-finished", name: "Previously finished fixture", state: "completed", url: "", startedAt: 1 };
+  storage.set("browser.downloads", [saved]);
+  const read = vi.spyOn(mini.kv, "get");
+  const cancel = vi.spyOn(wv, "cancelDownload").mockResolvedValue({ ok: true });
+  const oldest = "Transfer fixture 0";
+  await act(() => {
+    for (let i = 0; i <= MAX_DOWNLOADS; i++) live.noteDownload({
+      downloadId: `overflow-fixture-${i}`, state: "started", suggestedFilename: `Transfer fixture ${i}`,
+    }, { now: i + 2, wvId: "overflow-fixture-page" });
+  });
+  const list = () => live.downloads.peek().filter(row => row.state === "started");
+  const popup = () => render(<DownloadsPopover x={0} y={0} onClose={() => {}} />, root);
+  const rowOfOldest = () => [...document.body.querySelectorAll(".dl-row")].find(row => row.querySelector(".dl-name")?.textContent === oldest);
+  for (let view = 1; view <= 2; view++) {
+    if (view > 1) await act(() => render(null, root));
+    await act(popup);
+    await vi.waitFor(() => expect(read.mock.calls.filter(([key]) => key === "browser.downloads")).toHaveLength(view));
+    expect(rowOfOldest()?.textContent ?? "", "oldest transfer should remain visible in Downloads").toContain("Downloading");
+    expect(list()).toHaveLength(MAX_DOWNLOADS + 1);
+  }
+  const button = must([...must(rowOfOldest()).querySelectorAll("button")].find(button => button.textContent?.trim() === "Cancel"));
+  await act(async () => { button.click(); });
+  await vi.waitFor(() => expect(rowOfOldest()?.textContent).toContain("Cancelled"));
+  expect(cancel).toHaveBeenCalledExactlyOnceWith("overflow-fixture-page", "overflow-fixture-0");
+  expect(list()).toHaveLength(MAX_DOWNLOADS);
 });
 
 it("does not remove a newly finished download from an old in-progress row", async () => {

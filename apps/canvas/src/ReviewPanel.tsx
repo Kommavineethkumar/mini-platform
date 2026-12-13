@@ -32,7 +32,7 @@ export interface ReviewPanelProps {
   frameName(id: ShapeId): string;
   /** The threads whose marker is on the one selected shape. */
   threads: readonly ThreadView[];
-  comments: { room: FeedbackRoom | null; readOnly: boolean; full: boolean; status?: FeedbackRoom["status"]; error?: string | null };
+  comments: { room: FeedbackRoom | null; readOnly: boolean; full: boolean; status?: FeedbackRoom["status"]; error?: string | null; onRetryOpen?: (() => void) | undefined };
   me: Author;
   onOpenComments(frame: ShapeId, source: EventTarget | null): void;
   onClose(): void;
@@ -369,9 +369,15 @@ function PinnedComments(p: ReviewPanelProps & {
   const box = useRef<HTMLTextAreaElement>(null);
   const composing = useRef(false);
   useLayoutEffect(() => { composing.current = false; }, [p.drafts]);
-  const { room, status, error } = p.comments;
-  if (error || status === "access-removed" || status === "closed") {
-    return <Section title="Comments here"><ErrorNote error={error ?? "Comments are no longer available here."} /></Section>;
+  const { room, status, error, onRetryOpen } = p.comments;
+  const accessEnded = status === "access-removed" || status === "closed";
+  if (error || accessEnded) {
+    return <Section title="Comments here">
+      <ErrorNote error={error ?? "Comments are no longer available here."} />
+      {error && !accessEnded && onRetryOpen && <Button type="button" size="sm" kind="ghost" onClick={() => {
+        if (p.isOpen()) onRetryOpen();
+      }}>Retry opening comments</Button>}
+    </Section>;
   }
   if (status === "loading") {
     return <Section title="Comments here"><p class="chat-note" role="status"><Spinner /> Loading comments…</p></Section>;

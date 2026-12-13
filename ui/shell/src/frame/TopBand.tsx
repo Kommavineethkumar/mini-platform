@@ -303,6 +303,7 @@ export function TopBand() {
     let lastRight = -1;
     let lastRoom = -1;
     const write = (entries?: ResizeObserverEntry[]) => {
+      if (band?.parentElement?.classList.contains("sb-anim")) return;
       const checkRight = !entries || entries.some((e) => e.target === el);
       if (checkRight) {
         const rw = Math.round(el.getBoundingClientRect().width);

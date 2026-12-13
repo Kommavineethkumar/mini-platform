@@ -82,7 +82,7 @@ import { shellKeyOf, type ShellKey } from "@mini/types/shellKeys";
 import { Panes, isInteracting, arrange } from "./Panes";
 import { FrameLayer } from "./layer/FrameLayer";
 import { sidebarWidthPx, useSidebarWidthVar } from "./sidebar/widthVar";
-import { useSidebarSlide } from "./sidebarSlide";
+import { sidebarGlidingOut, useSidebarSlide } from "./sidebarSlide";
 import { Sidebar } from "./Sidebar";
 import { frameDef } from "./frames/registry";
 import { trafficLights, trafficRoom } from "./frames/actions";
@@ -441,7 +441,7 @@ export function Frame() {
       <a class="skip" href="#main" onClick={(e) => { e.preventDefault(); const id = focused.value?.id; giveFocus((id ? document.querySelector<HTMLElement>(`iframe[data-item="${CSS.escape(id)}"]`) : null) ?? frontPane()); }}>Skip to content</a>
       {def ? <><def.Chrome /><FrameInbox /></> : (
         <>
-          {mode !== "hidden" && <Sidebar onPeekEnter={startPeek} onPeekCancel={cancelPeek} onPeekLeave={leavePeek} />}
+          {(mode !== "hidden" || sidebarGlidingOut.value) && <Sidebar onPeekEnter={startPeek} onPeekCancel={cancelPeek} onPeekLeave={leavePeek} />}
           {mode === "hidden" && lm === "shell" && sidebarHidden.value && edgeRevealOn.value && <div class="sb-edge" data-edge={currentPeekEdge()} aria-hidden="true" onMouseEnter={startPeek} onMouseLeave={leavePeek} onMouseDown={pressEdge} />}
           <TopBand />
         </>
@@ -473,6 +473,16 @@ const MemoSheetSidebar = memo(function MemoSheetSidebar({ onPeekEnter, onPeekLea
 });
 function OverlaySidebarHost({ onPeekEnter, onPeekLeave, onPeekBlur }: { onPeekEnter: () => void; onPeekLeave: (e: MouseEvent, menuFocused?: boolean) => void; onPeekBlur: (e: FocusEvent) => void }) {
   const open = sidebarSheet.value;
+  // Keep macOS lifted occlusion alive through the full 190ms close slide so the sheet doesn't vanish mid-glide.
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (open) { wasOpen.current = true; return; }
+    if (!wasOpen.current) return;
+    wasOpen.current = false;
+    const release = occlude("sidebar-sheet");
+    const t = setTimeout(release, 220);
+    return () => { clearTimeout(t); release(); };
+  }, [open]);
   return (
     <>
       {open && <SidebarScrim clear />}

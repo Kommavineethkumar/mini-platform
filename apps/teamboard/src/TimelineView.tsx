@@ -120,6 +120,7 @@ function Grid({ tl, alsoOn, group, milestones, tasks, doneColumn, today, selecte
   type Drag = { id: string; due: string; pointerId: number; x: number; dayPx: number; days: number; moved: boolean };
   const [drag, setDrag] = useState<Drag | null>(null);
   const liveDrag = useRef<Drag | null>(null);
+  const releasedDrag = useRef<Drag | null>(null);
   const updateDrag = (next: Drag | null) => {
     liveDrag.current = next;
     setDrag(next);
@@ -129,6 +130,7 @@ function Grid({ tl, alsoOn, group, milestones, tasks, doneColumn, today, selecte
     if (liveDrag.current || !onReschedule || !due || !isDay(due) || e.button !== 0) return;
     const track = (e.currentTarget as HTMLElement).parentElement;
     const dayPx = track ? track.getBoundingClientRect().width / Math.max(1, tl.days) : 0;
+    releasedDrag.current = null;
     (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
     updateDrag({ id: t.id, due, pointerId: e.pointerId, x: e.clientX, dayPx, days: 0, moved: false });
   };
@@ -141,11 +143,18 @@ function Grid({ tl, alsoOn, group, milestones, tasks, doneColumn, today, selecte
     const held = liveDrag.current;
     if (!held || held.pointerId !== e.pointerId || held.id !== t.id) return;
     if (!commit) { updateDrag(null); return; }
+    const dx = e.clientX - held.x;
+    const release = { ...held, days: dragDays(dx, held.dayPx), moved: held.moved || Math.abs(dx) > 3 };
     liveDrag.current = null;
+    releasedDrag.current = release;
+    setDrag(release);
     // Do not apply a gesture that was based on the day a teammate just moved.
-    if (held.days !== 0 && t.due === held.due) onReschedule?.(t, addDays(held.due, held.days));
+    if (release.days !== 0 && t.due === release.due) onReschedule?.(t, addDays(release.due, release.days));
     // Keep the visual drag through the click that ends it, without clearing a newer drag.
-    window.setTimeout(() => setDrag(current => current === held ? null : current), 0);
+    window.setTimeout(() => {
+      if (releasedDrag.current === release) releasedDrag.current = null;
+      setDrag(current => current === release ? null : current);
+    }, 0);
   };
   // The schedule scrolls sideways; the edge that hides more days fades (CSS), as the board's columns do.
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -212,7 +221,10 @@ function Grid({ tl, alsoOn, group, milestones, tasks, doneColumn, today, selecte
                       aria-label={said}
                       onPointerDown={(e) => down(e, it.task)} onPointerMove={(e) => move(e, it.task)} onPointerUp={(e) => finish(e, it.task, true)} onPointerCancel={(e) => finish(e, it.task, false)}
                       onLostPointerCapture={(e) => finish(e, it.task, false)}
-                      onClick={() => { if (!ownedDrag?.moved) onOpen(it.task); }}>
+                      onClick={() => {
+                        const gesture = liveDrag.current ?? releasedDrag.current;
+                        if (gesture?.id !== it.task.id || !gesture.moved) onOpen(it.task);
+                      }}>
                       {also && <Icon name="link" size={11} />}<span class="ell">{it.task.title}</span>
                     </button>
                   );

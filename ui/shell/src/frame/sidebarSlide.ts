@@ -1,25 +1,26 @@
-// Zero-reflow GPU FLIP slide controller for sidebar toggle/collapse (Cmd+S / Cmd+\).
+// Synchronized 0-hop live glide controller for sidebar toggle/collapse (Cmd+S / Cmd+\).
 //
-// Why this exists: animating `left` or `width` forces layout reflows in the shell, every app
-// iframe, and every native WKWebView 60–120 times per second, causing severe jitter on real web
-// pages. Instead, we animate ONLY GPU `transform: translate3d(...)` on the compositor thread and
-// coordinate a single native CoreAnimation `CABasicAnimation` (`webview.slide`) on macOS:
-//
-//  * Collapse (wider stage, e.g. 252 → 0): commit the final wide layout ONCE on frame 0 (so the
-//    right side is already filled with the real page), invert with `translate3d(+Δ, 0, 0)`, and
-//    slide purely on the GPU to `0`. Zero reflows during motion.
-//  * Expand (narrower stage, e.g. 0 → 252): hold the wide stage layout (`.sb-hold`) while sliding
-//    both the sidebar (`-Δ → 0`) and stage/webviews (`0 → +Δ`) purely on the GPU (clipped cleanly
-//    at the window's right edge), then commit the final narrower width ONCE when the slide lands.
+// Why this exists:
+//  * Animating CSS `left`/`width` with a separate `CABasicAnimation` or `clip-path` causes flicker on
+//    out-of-process `WKWebView`s (blank left edge while WebContent paints a new width, or right-edge
+//    content clipped out of view then snapping back when the animation ends).
+//  * Instead, we interpolate `--sbw` smoothly over 160ms in a single `requestAnimationFrame` loop,
+//    gliding the sidebar rigidly via `translate3d(w - fullW, 0, 0)` while calling `syncFrameLayerNow()`
+//    each frame. With 0-hop `predictPageBounds()` (35ns) -> direct `webview.bounds` IPC -> macOS
+//    `CATransaction::setDisableActions(true)`, the sidebar, shell chrome, iframes, and native WKWebViews
+//    move in 1:1 pixel lockstep with zero blank left edge, zero right-edge overflow, and zero end flicker.
+import { signal } from "@preact/signals";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import type { RefObject } from "preact";
-import { isDesktop, postDesktop } from "../state/occlusion";
 import { sidebarToggleStyle, type SidebarMode } from "../state/store";
 import { syncFrameLayerNow } from "./layer/placeNow";
 
-export const SLIDE_DURATION_MS = 190;
+export const SLIDE_DURATION_MS = 180;
 export const SLIDE_EASING = "cubic-bezier(.2, .9, .2, 1)";
 const RAIL_W = 68;
+
+/** True while a Collapse slide is gliding the docked sidebar off-screen so Frame keeps it mounted. */
+export const sidebarGlidingOut = signal(false);
 
 function reducedMotion(): boolean {
   if (typeof document === "undefined") return true;
@@ -33,15 +34,17 @@ function widthFor(mode: SidebarMode, fullW: number): number {
   return mode === "full" ? fullW : mode === "rail" ? RAIL_W : 0;
 }
 
-function parseTranslate(t: string): { x: number; y: number } {
-  // Matches `translate(123px, 48px)` written by FrameLayer.
-  const m = /translate\(\s*([-\d.]+)px\s*,\s*([-\d.]+)px\s*\)/.exec(t);
-  return m ? { x: Number(m[1]) || 0, y: Number(m[2]) || 0 } : { x: 0, y: 0 };
+/** Smooth S-curve (easeInOutCubic): gentle acceleration on frame 1 (no 68px frame-1 jerk) and soft landing. */
+export function easeSidebarGlide(t: number): number {
+  const clamped = t <= 0 ? 0 : t >= 1 ? 1 : t;
+  return clamped < 0.5
+    ? 4 * clamped * clamped * clamped
+    : 1 - Math.pow(-2 * clamped + 2, 3) / 2;
 }
 
 /**
- * Pure helper computing the FLIP slide plan for a sidebar mode change.
- * Returns null when no GPU slide should run (same width, live drag, or reduced motion).
+ * Pure helper computing the slide plan for a sidebar mode change.
+ * Returns null when no glide should run (same width, live drag, or reduced motion).
  */
 export function planSidebarSlide(fromW: number, toW: number, liveDrag: boolean, reduced: boolean): {
   kind: "collapse" | "expand";
@@ -54,8 +57,8 @@ export function planSidebarSlide(fromW: number, toW: number, liveDrag: boolean, 
 }
 
 /**
- * Hook mounted once in `<Frame />`: intercepts `sidebarMode` changes and drives a 100% GPU
- * compositor-only `translate3d` slide with zero layout reflows during the 190ms motion.
+ * Hook mounted once in `<Frame />`: intercepts `sidebarMode` changes in `"slide"` mode and drives a
+ * 180ms synchronized 0-hop `--sbw` glide with zero blank edges, zero topband jump, and zero duplicate rAF wobble.
  */
 export function useSidebarSlide(
   shellRef: RefObject<HTMLDivElement>,
@@ -74,9 +77,8 @@ export function useSidebarSlide(
     prevRef.current = { mode, w: curW };
 
     if (!enabled || !el || !prev || prev.mode === mode) return;
-    if (typeof el.animate !== "function") return;
 
-    // Cancel any in-flight slide cleanly before starting a new one (handles rapid Cmd+S double-taps).
+    // Cancel any in-flight glide cleanly before starting a new one (handles rapid Cmd+S double-taps).
     if (activeRef.current) {
       activeRef.current.cancel();
       activeRef.current = null;
@@ -89,91 +91,70 @@ export function useSidebarSlide(
     }
 
     const plan = planSidebarSlide(prev.w, curW, liveDrag, reducedMotion());
-    if (!plan) return;
+    if (!plan) {
+      syncFrameLayerNow();
+      return;
+    }
 
-    const { kind, delta } = plan;
-    const anims: Animation[] = [];
-    const main = el.querySelector<HTMLElement>(":scope > .main");
-    const sidebar = el.querySelector<HTMLElement>(":scope > .sidebar:not(.sheet)");
-    const hosts = [...el.querySelectorAll<HTMLElement>(":scope > .frame-layer > .fl-host:not([data-hidden])")];
-    const opts: KeyframeAnimationOptions = { duration: SLIDE_DURATION_MS, easing: SLIDE_EASING };
+    const fromW = prev.w;
+    const toW = curW;
+    const fullW = Math.max(fullWidth, fromW, toW);
+    const isHiding = toW === 0;
+    const dpr = typeof window !== "undefined" && window.devicePixelRatio > 0 ? window.devicePixelRatio : 1;
+    let raf = 0;
+    let finished = false;
+    let startAt = 0;
+    let lastW = -1;
 
-    const safeAnim = (target: Element | null, keyframes: Keyframe[], o: KeyframeAnimationOptions) => {
-      if (!target || typeof target.animate !== "function") return null;
-      try {
-        const a = target.animate(keyframes, o);
-        a.finished?.catch(() => {});
-        anims.push(a);
-        return a;
-      } catch {
-        return null;
+    if (isHiding) sidebarGlidingOut.value = true;
+    el.style.setProperty("--sb-full-w", `${fullW}px`);
+    el.classList.add("sb-anim", "sb-live", "sb-sliding");
+    let cachedSb = el.querySelector<HTMLElement>(":scope > .sidebar:not(.sheet)");
+
+    const applyWidth = (w: number) => {
+      if (w === lastW) return;
+      lastW = w;
+      el.style.setProperty("--sbw", `${w}px`);
+      if (!cachedSb?.isConnected) cachedSb = el.querySelector<HTMLElement>(":scope > .sidebar:not(.sheet)");
+      if (cachedSb) {
+        cachedSb.style.transform = w < fullW ? `translate3d(${w - fullW}px, 0, 0)` : "";
       }
+      // Drive FrameLayer + 0-hop native webview.bounds exactly once per vsync.
+      syncFrameLayerNow(true);
     };
 
-    let finished = false;
-    const cleanup = () => {
+    const finish = () => {
       if (finished) return;
       finished = true;
-      for (const a of anims) { try { a.cancel(); } catch { /* empty */ } }
-      el.classList.remove("sb-anim", "sb-hold");
-      el.style.removeProperty("--sb-hold-left");
-      el.style.removeProperty("--sb-hold-card-left");
-      el.style.removeProperty("--sb-hold-top-left");
+      if (raf) { cancelAnimationFrame(raf); raf = 0; }
+      if (cachedSb?.isConnected) cachedSb.style.transform = "";
+      el.style.setProperty("--sbw", `${toW}px`);
+      el.style.removeProperty("--sb-full-w");
+      el.classList.remove("sb-anim", "sb-live", "sb-sliding");
+      if (sidebarGlidingOut.peek()) sidebarGlidingOut.value = false;
       activeRef.current = null;
+      syncFrameLayerNow(true);
     };
 
-    // Hold the pre-transition page width during the entire 190ms GPU slide in BOTH directions so
-    // HTML elements in the middle and right side of the page NEVER re-layout mid-slide.
-    // On Collapse, `.shell::before` already takes its full-width canvas so the right edge reveals
-    // matching `var(--ground)` cleanly while the rigid page glides left; then width commits ONCE on finish.
-    const holdMain = prev.w === 0 ? "var(--card-gap)" : `${prev.w}px`;
-    const holdCard = kind === "expand"
-      ? (prev.w === 0 ? "calc(var(--safe-left) + var(--card-gap))" : `calc(${prev.w}px + var(--safe-left))`)
-      : (curW === 0 ? "calc(var(--safe-left) + var(--card-gap))" : `calc(${curW}px + var(--safe-left))`);
-    const holdTop = `${curW}px`;
-    el.style.setProperty("--sb-hold-left", holdMain);
-    el.style.setProperty("--sb-hold-card-left", holdCard);
-    el.style.setProperty("--sb-hold-top-left", holdTop);
-    el.classList.add("sb-anim", "sb-hold");
+    // Frame 0: lock at starting width so there is zero 1-frame jump before the first rAF tick.
+    applyWidth(fromW);
 
-    // Sync FrameLayer at the held width so hosts stay locked to their pre-slide size.
-    syncFrameLayerNow();
-
-    const toX = kind === "collapse" ? -delta : delta;
-    if (isDesktop()) {
-      postDesktop({ type: "webview.slide", fromX: 0, toX, durationMs: SLIDE_DURATION_MS, hold: true });
-    }
-
-    const holdOpts: KeyframeAnimationOptions = { ...opts, fill: "forwards" };
-    const stageKf = [{ transform: "translate3d(0px, 0, 0)" }, { transform: `translate3d(${toX}px, 0, 0)` }];
-    const lead = safeAnim(main, stageKf, holdOpts);
-    if (kind === "expand") {
-      safeAnim(el, stageKf, { ...holdOpts, pseudoElement: "::before" });
-      safeAnim(sidebar, [{ transform: `translate3d(-${delta}px, 0, 0)` }, { transform: "translate3d(0px, 0, 0)" }], opts);
-    }
-    for (const h of hosts) {
-      const { x, y } = parseTranslate(h.style.transform);
-      safeAnim(h, [
-        { transform: `translate3d(${x}px, ${y}px, 0)` },
-        { transform: `translate3d(${x + toX}px, ${y}px, 0)` },
-      ], holdOpts);
-    }
-
-    const commitFinal = () => {
+    const step = (now: number) => {
       if (finished) return;
-      cleanup();
-      // Commit the final layout width ONCE (1 clean reflow total, zero mid-slide jitter).
-      syncFrameLayerNow();
+      if (!startAt) startAt = now;
+      const t = (now - startAt) / SLIDE_DURATION_MS;
+      if (t >= 1) {
+        finish();
+        return;
+      }
+      const raw = fromW + (toW - fromW) * easeSidebarGlide(t);
+      const snapped = Math.round(raw * dpr) / dpr;
+      applyWidth(snapped);
+      raf = requestAnimationFrame(step);
     };
-    const timer = setTimeout(commitFinal, SLIDE_DURATION_MS + 40);
-    if (lead) lead.onfinish = () => { clearTimeout(timer); commitFinal(); };
-    activeRef.current = {
-      cancel: () => {
-        clearTimeout(timer);
-        cleanup();
-        syncFrameLayerNow();
-      },
-    };
+
+    raf = requestAnimationFrame(step);
+    activeRef.current = { cancel: finish };
   }, [mode, enabled]);
 
   // Clean up on unmount.

@@ -949,6 +949,71 @@ it("does not move a bookmark into a folder another view already deleted", async 
   expect(q('[role="alert"]')).toBeNull();
 });
 
+it.each([false, true])("retries an unavailable saved Bookmarks list without hiding cached rows (%s)", async cached => {
+  const key = "browser.bookmarks";
+  const earlier = { id: "cached-fixture", url: "https://cached-bookmark.fixture.invalid/", title: "Cached fixture bookmark", folder: null, addedAt: 1 };
+  const recovered = { id: "saved-fixture", url: "https://saved-bookmark.fixture.invalid/", title: "Recovered fixture bookmark", folder: null, addedAt: 2 };
+  const saved = { folders: [], items: [earlier, recovered] };
+  S.bookmarks.value = { folders: [], items: cached ? [earlier] : [] };
+  store.set(key, saved);
+  let refuse!: (error: Error) => void;
+  let finish!: (value: typeof saved) => void;
+  const first = new Promise<never>((_, reject) => { refuse = reject; });
+  const retry = new Promise<typeof saved>(resolve => { finish = resolve; });
+  let reads = 0;
+  const read = vi.spyOn(mini.kv, "get").mockImplementation(async <T,>(name: string) => {
+    if (name !== key) return store.get(name) as T;
+    return await (++reads === 1 ? first : retry) as T;
+  });
+  const write = vi.spyOn(mini.kv, "set");
+  try {
+    await act(() => { void S.loadBookmarks().catch(() => {}); render(<P.BookmarksPage onOpen={onOpen} />, root); });
+    const whileLoading = root.textContent;
+    await act(async () => { refuse(new Error("Fixture storage read unavailable")); });
+    await vi.waitFor(() => expect(q('[role="alert"]')?.textContent ?? "", root.textContent).toContain("Couldn’t load saved bookmarks"));
+    expect(whileLoading).toContain("Loading saved bookmarks");
+    expect(root.textContent).not.toContain("No bookmarks here");
+    if (cached) expect(root.textContent).toContain(earlier.title);
+    const button = must(btn("Retry bookmarks"));
+    await act(() => { button.click(); button.click(); });
+    expect(read.mock.calls.filter(([name]) => name === key)).toHaveLength(2);
+    await act(async () => { finish(saved); });
+    await vi.waitFor(() => expect(root.textContent).toContain(recovered.title));
+    expect(root.textContent).toContain(earlier.title);
+    expect(q('[role="alert"]')).toBeNull();
+    expect(write).not.toHaveBeenCalled();
+    expect(store.get(key)).toEqual(saved);
+  } finally {
+    if (reads === 1) refuse(new Error("Fixture storage read unavailable"));
+    finish(saved);
+    read.mockRestore();
+    write.mockRestore();
+    S.bookmarks.value = emptyBookmarks();
+  }
+});
+
+it.each([201, 401, "newer focus"] as const)("keeps keyboard orientation when revealing more bookmarks (%s)", async count => {
+  const total = typeof count === "number" ? count : 201;
+  const items = Array.from({ length: total }, (_, i) => ({
+    id: `fixture-bookmark-${i}`, title: `Fixture bookmark ${i}`, url: `https://more-bookmarks.fixture.invalid/${i}`, folder: null, addedAt: i,
+  }));
+  S.bookmarks.value = { folders: [], items };
+  await act(() => { render(<P.BookmarksPage onOpen={onOpen} />, root); });
+  const show = must(btn(`Show more (${total - 200} remaining)`), "initial Show more");
+  expect(btn("Fixture bookmark 200more-bookmarks.fixture.invalid")).toBeUndefined();
+  const search = must(q<HTMLInputElement>('input[placeholder="Search bookmarks"]'));
+  show.focus();
+  expect(document.activeElement).toBe(show);
+  await act(() => {
+    show.click();
+    if (count === "newer focus") search.focus();
+  });
+  const newlyVisible = must([...root.querySelectorAll<HTMLButtonElement>(".hist-row .lnk")].find(button => button.querySelector(".ti")?.textContent === "Fixture bookmark 200"));
+  expect(document.activeElement).toBe(count === "newer focus" ? search : newlyVisible);
+  expect(root.querySelectorAll(".hist-row")).toHaveLength(Math.min(total, 400));
+  expect(onOpen).not.toHaveBeenCalled();
+});
+
 describe("BRW-17: rename and search in the Bookmarks manager", () => {
   const key = "browser.bookmarks";
   const saved = () => store.get(key) as { items: { title: string }[]; folders: { name: string }[] };
@@ -1161,6 +1226,28 @@ describe("BRW-17: rename and search in the Bookmarks manager", () => {
     await typeIn(search, "nothing like it");
     expect(root.textContent).toContain("No matching bookmarks");
   });
+});
+
+it.each([
+  ["Cafe\u0301 catalogue", "CAFÉ"],
+  ["Café catalogue", "CAFE\u0301"],
+] as const)("finds canonically equivalent text in Browser History (%s)", async (title, query) => {
+  const now = Date.now();
+  const original = [
+    { url: "https://accented-history.fixture.invalid/", title, visitedAt: now - 1, by: "you" as const },
+    { url: "https://plain-history.fixture.invalid/", title: "Cafe unaccented", visitedAt: now, by: "you" as const },
+  ];
+  S.history.value = original;
+  S.hostHistory.value = [];
+  try {
+    await act(() => { render(<P.HistoryPage onOpen={onOpen} />, root); });
+    expect(root.textContent).toContain(title);
+    const search = must(q<HTMLInputElement>('input[placeholder="Search history"]'));
+    await act(() => { search.value = query; search.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(root.textContent).toContain(title);
+    expect(root.textContent).not.toContain("Cafe unaccented");
+    expect(S.history.value).toEqual(original);
+  } finally { S.history.value = []; }
 });
 
 it.each([false, true])("distinguishes an unavailable History read from an empty list (cached visits: %s)", async (cached) => {

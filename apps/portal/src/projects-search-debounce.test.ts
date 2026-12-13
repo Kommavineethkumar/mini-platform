@@ -4,7 +4,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-const spy = vi.hoisted(() => ({ filterRows: vi.fn(), orgTasks: vi.fn(async () => []), postCheckIn:vi.fn(), getUpdates:vi.fn(async ():Promise<unknown[]> => []), getMilestones:vi.fn(async ():Promise<unknown[]> => []), deleteUpdate:vi.fn(), deleteMilestone:vi.fn(), patchProject:vi.fn(), createMilestone:vi.fn() }));
+const spy = vi.hoisted(() => ({ filterRows: vi.fn(), orgTasks: vi.fn(async () => []), postCheckIn:vi.fn(), getUpdates:vi.fn(async ():Promise<unknown[]> => []), getMilestones:vi.fn(async ():Promise<unknown[]> => []), deleteUpdate:vi.fn(), deleteMilestone:vi.fn(), patchProject:vi.fn(), createMilestone:vi.fn(), patchMilestone:vi.fn() }));
 vi.mock("./projects", async (orig) => {
   const real = await orig<typeof import("./projects")>();
   spy.filterRows.mockImplementation(real.filterRows);
@@ -14,7 +14,7 @@ vi.mock("./portal", async (orig) => ({
   ...(await orig<typeof import("./portal")>()),
   orgTasks: spy.orgTasks, projects: async () => [], projectSummaries: async () => null,
   projectUpdates:spy.getUpdates, postProjectUpdate:spy.postCheckIn, deleteProjectUpdate:spy.deleteUpdate,
-  milestones:spy.getMilestones, deleteMilestone:spy.deleteMilestone, patchProject:spy.patchProject, createMilestone:spy.createMilestone,
+  milestones:spy.getMilestones, deleteMilestone:spy.deleteMilestone, patchProject:spy.patchProject, createMilestone:spy.createMilestone, patchMilestone:spy.patchMilestone,
 }));
 vi.mock("./session", async (orig) => ({
   ...(await orig<typeof import("./session")>()),
@@ -498,4 +498,21 @@ it("adds a milestone only after its name finishes composing", async () => {
     add.click();
   });
   expect(spy.createMilestone).toHaveBeenCalledExactlyOnceWith("p1", { title: "設計完了" });
+});
+
+it("closes a milestone once per deliberate action despite rapid repeat clicks", async () => {
+  const workspace = (session as { org: { workspaces: MeWorkspace[] } }).org.workspaces;
+  const row = rollupProjects({ workspaces: workspace, meId: "u1", tasks: [], today: "2026-12-08", orgAdmin: true }).find(r => r.projectId === "p1");
+  if (!row) throw new Error("Missing project fixture");
+  const milestone = { id: "checkpoint", title: "Design review", status: "open", totalTasks: 0, doneTasks: 0 };
+  spy.getMilestones.mockResolvedValueOnce([milestone]).mockResolvedValueOnce([{ ...milestone, status: "closed" }]).mockResolvedValueOnce([milestone]);
+  spy.patchMilestone.mockResolvedValue(undefined);
+  await act(() => render(h(ProjectSheet, { row, initialTab: "milestones", tasks: [], today: "2026-12-08", onClose: () => {}, onChanged: async () => {} }), root));
+  const action = (label: string) => [...root.querySelectorAll<HTMLButtonElement>('ul[aria-label="Milestones for Payments"] button')].find(b => b.textContent?.trim() === label);
+  await vi.waitFor(() => expect(action("Close")?.disabled).toBe(false));
+  await act(() => { action("Close")?.click(); action("Close")?.click(); });
+  expect(spy.patchMilestone).toHaveBeenCalledExactlyOnceWith("checkpoint", { status: "closed" });
+  await vi.waitFor(() => expect(action("Reopen")?.disabled).toBe(false));
+  await act(() => action("Reopen")?.click());
+  expect(spy.patchMilestone.mock.calls).toEqual([["checkpoint", { status: "closed" }], ["checkpoint", { status: "open" }]]);
 });

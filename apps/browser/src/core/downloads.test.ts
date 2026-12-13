@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { applyDownload, MAX_DOWNLOADS, canOpenInReader, downloadOpenData, statusLine, type Download } from "./downloads";
+import { applyDownload, MAX_DOWNLOADS, canOpenInReader, downloadOpenData, statusLine, storable, type Download } from "./downloads";
 
 it("updates one Chromium download through progress and completion with its PDF filename", () => {
   let list: Download[] = [];
@@ -67,13 +67,18 @@ it("keeps an older active download visible and controllable when newer downloads
   ]);
 });
 
-it("still returns a newly reported completion first when the bounded list only had running rows", () => {
+it("keeps a newly reported completion and every running transfer while bounding saved history", () => {
   const list: Download[] = Array.from({ length: MAX_DOWNLOADS }, (_, i) => ({
     id: `active-${i}`, name: `active-${i}`, url: "", startedAt: 1, state: "started",
   }));
   const next = applyDownload(list, { downloadId: "new-completion", state: "completed" }, { now: 2, id: () => "new-row" });
-  expect(next).toHaveLength(MAX_DOWNLOADS);
+  expect(next).toHaveLength(MAX_DOWNLOADS + 1);
   expect(next[0]).toMatchObject({ id: "new-row", state: "completed" });
+  expect(next.filter(row => row.state === "started")).toEqual(list);
+  const saved = storable(next);
+  expect(saved).toHaveLength(MAX_DOWNLOADS);
+  expect(saved[0]).toMatchObject({ id: "new-row", state: "completed" });
+  expect(saved.some(row => row.state === "started")).toBe(false);
 });
 
 it("matches a WebKit completion to its page when two pages chose the same destination", () => {

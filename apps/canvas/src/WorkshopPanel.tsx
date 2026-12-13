@@ -65,7 +65,12 @@ function WorkshopPane(p: WorkshopProps) {
   const [busy, setBusy] = useState(false);
   const [startDraft, setStartDraft] = useState("");
   const starting = useRef(false);
-  const [waitingForStart, setWaitingForStart] = useState(false);
+  const [submittingStart, setSubmittingStart] = useState(false);
+  const [queuedStart, setQueuedStart] = useState<{ room: WorkshopRoom; id: string; title: string }>();
+  // A queued SDK start can outlive the submit promise, or be seen when another pane opens the room.
+  const pendingSession = session?.stage === "collect" &&
+    state.entries.some(e => e.id === sessionId(session.facilitator.id) && "pending" in e && e.pending);
+  const waitingForStart = submittingStart || queuedStart?.room === room || pendingSession;
 
   const closed = useRef(false);
   const isOpen = () => !closed.current && visibleNow.current && (room?.status === "live" || room?.status === "offline") && room.capabilities.canRead;
@@ -73,14 +78,26 @@ function WorkshopPane(p: WorkshopProps) {
     closed.current = true;
     p.onClose();
   };
+  useEffect(() => {
+    if (!queuedStart) return;
+    if (queuedStart.room !== room) { setQueuedStart(undefined); return; }
+    if (!isOpen()) return;
+    const receipt = room.get(sessionId(me.id));
+    const exact = receipt && ownSession(receipt)?.id === queuedStart.id;
+    if (exact && receipt.pending) return;
+    setQueuedStart(undefined);
+    if (exact) setStartDraft(title => title === queuedStart.title ? "" : title);
+    else setProblem("Mini could not confirm the workshop start. Check the workshop before trying again.");
+  }, [queuedStart, room, me.id, state.entries, state.status]);
+
   const savingSession = useRef(false);
   /** Write my own workshop entry: a refusal is said, never swallowed. */
-  const save = async (next: Session, what: string): Promise<boolean> => {
-    if (!room || !isOpen() || room.status !== "live" || savingSession.current) return false;
+  const save = async (next: Session, what: string) => {
+    if (!room || !isOpen() || room.status !== "live" || savingSession.current) return;
     savingSession.current = true;
     setProblem(null); setBusy(true);
-    try { await room.update(sessionId(me.id), next); return true; }
-    catch (e) { setProblem(isCollabPermissionError(e) ? `Your role on this board is view-only, so you cannot ${what}.` : `Could not ${what}: ${explain(e)}`); return false; }
+    try { return await room.update(sessionId(me.id), next); }
+    catch (e) { setProblem(isCollabPermissionError(e) ? `Your role on this board is view-only, so you cannot ${what}.` : `Could not ${what}: ${explain(e)}`); }
     finally { savingSession.current = false; setBusy(false); }
   };
   const start = async (title: string) => {
@@ -89,12 +106,12 @@ function WorkshopPane(p: WorkshopProps) {
     if (current?.id !== session?.id || current?.stage !== session?.stage) return;
     const draft = newSession(newId(), title, me, Date.now());
     starting.current = true;
-    setWaitingForStart(true);
+    setSubmittingStart(true);
     try {
-      if (await save(draft, "start a workshop")) {
-        setStartDraft(d => d === title ? "" : d);
-      }
-    } finally { starting.current = false; setWaitingForStart(false); }
+      const saved = await save(draft, "start a workshop");
+      if (saved?.pending) setQueuedStart({ room, id: draft.id, title });
+      else if (saved) setStartDraft(d => d === title ? "" : d);
+    } finally { starting.current = false; setSubmittingStart(false); }
   };
   const startForm = {
     allowed: starter && !readOnly, busy, connected: state.status === "live",

@@ -190,6 +190,35 @@ describe("the River in Schedule", () => {
     return { promise, resolve };
   };
 
+  it.each(["Week", "River"])("retries only the unavailable Tasks due source in %s", async view => {
+    mock.installed.push({ id: "dev.mini.focus" });
+    const held = holdTaskRead();
+    const readTasks = vi.fn().mockRejectedValueOnce(new Error("Team Board did not answer")).mockReturnValueOnce(held.promise);
+    const focus = { digests: [{ id: "f1", title: "Confirmed Focus notes", startedAt: new Date(at(8)).toISOString() }] };
+    mock.call.mockImplementation(async (action: string) => action === "teamboard.tasks.list.v1"
+      ? readTasks() : action === "focus.digest.list.v1" ? focus : {});
+    try {
+      await act(async () => render(<App />, root));
+      await vi.waitFor(() => expect(root.textContent).toContain("Tasks due · unavailable"));
+      await act(() => need(button(view), view).click());
+      if (view === "Week") expect(root.textContent).toContain("Confirmed Focus notes");
+      const retry = button("Retry Tasks due");
+      expect(retry, "the failed read needs a direct retry without changing the shown sources").toBeTruthy();
+      await act(() => { retry?.click(); retry?.click(); });
+      expect(readTasks).toHaveBeenCalledTimes(2);
+      expect(button("Retry Tasks due")).toBeUndefined();
+      expect(root.textContent).toContain("Checking Tasks due");
+      expect(mock.call.mock.calls.filter(([action]) => action === "focus.digest.list.v1")).toHaveLength(1);
+      expect(mock.cap.mock.calls.filter(([, op]) => op === "set")).toHaveLength(0);
+      await act(async () => { held.resolve(dueTask("recovered", "Current teammate task")); });
+      await vi.waitFor(() => expect(root.textContent).toContain("Current teammate task"));
+      expect(root.textContent).not.toContain("Checking Tasks due");
+      if (view === "Week") expect(root.textContent).toContain("Confirmed Focus notes");
+      expect(mock.openView).not.toHaveBeenCalled();
+      for (const write of [sharedUpdate, sharedRemove, mineUpdate, mineRemove]) expect(write).not.toHaveBeenCalled();
+    } finally { held.resolve(dueTask("recovered", "Current teammate task")); }
+  });
+
   it.each(["Week", "River"])("does not revive hidden Tasks due while reloading in %s", async view => {
     const previous = "Task completed while hidden";
     const current = "New task due today";

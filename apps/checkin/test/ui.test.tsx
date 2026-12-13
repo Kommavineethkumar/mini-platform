@@ -1007,3 +1007,34 @@ it("adds a local release milestone only after its title is fully composed", asyn
   await vi.waitFor(() => expect(mocks.store.get(localMilestoneKey)).toEqual([expect.objectContaining({ title: "設計レビュー" })]));
   expect(mocks.afterMilestoneSet).toHaveBeenCalledOnce();
 });
+
+it("confirms that each signed-in reader sees an update without replaying a neighboring receipt", async () => {
+  const first = { account: "reader-a", org: "org", workspace: "room", project: "release" };
+  const second = { ...first, account: "reader-b" };
+  let loseFirst!: (reason: Error) => void;
+  const firstReply = new Promise((_resolve, reject) => { loseFirst = reject; });
+  mocks.portalRequest.mockImplementation(async (account, method, path) => {
+    if (method === "GET" && path === "projects/release/updates") {
+      return { updates: [{ id: "shared-update", body: "Shared release update", createdAt: 100, health: "on_track", author: { name: "Owner" } }] };
+    }
+    if (method === "POST" && path === "project-updates/shared-update/seen") return account === first.account ? firstReply : {};
+    throw new Error("Unexpected fixture call");
+  });
+  const seen = () => mocks.portalRequest.mock.calls.filter(([, method]) => method === "POST");
+  try {
+    await act(() => render(<App />, host));
+    await act(() => { listeners.get("context")?.(first); });
+    await vi.waitFor(() => expect(seen()).toEqual([[first.account, "POST", "project-updates/shared-update/seen", {}]]));
+    await act(() => { listeners.get("context")?.(second); });
+    await vi.waitFor(() => expect(seen()).toEqual([
+      [first.account, "POST", "project-updates/shared-update/seen", {}],
+      [second.account, "POST", "project-updates/shared-update/seen", {}],
+    ]));
+    await act(async () => { loseFirst(new Error("Prior receipt unavailable")); await firstReply.catch(() => {}); });
+    const before = mocks.portalRequest.mock.calls.filter(([, method]) => method === "GET").length;
+    await act(() => { listeners.get("portal.invalidate")?.({}); });
+    await vi.waitFor(() => expect(mocks.portalRequest.mock.calls.filter(([, method]) => method === "GET")).toHaveLength(before + 1));
+    expect(seen()).toHaveLength(2);
+    expect(host.textContent).toContain("Shared release update");
+  } finally { loseFirst(new Error("End fixture")); }
+});

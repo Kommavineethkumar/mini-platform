@@ -308,6 +308,7 @@ export function App() {
     try {
       const value = await api.read(file);
       if (request !== previewRequest.current || workspace !== mini.context?.workspace) return;
+      if (!value?.preview) throw new Error("The file read did not include a preview.");
       openedWorkspace.current = workspace;
       setRecent((paths) => [file, ...paths.filter((p) => p !== file)].slice(0, 50));
       setPreview(value.preview); setOpenedRevision(value.revision); setDraft(rawText(value.preview) ?? "");
@@ -1029,7 +1030,10 @@ export function App() {
       const outcome = await handOffPdf((req) => current()
         ? mini.intents.send(req).catch(() => null)
         : Promise.resolve({ ok: false, handler: null, status: "cancelled" }), `${WORKSPACE}/${file}`);
-      if (outcome === "unavailable" && current()) mini.ui.toast("Install Reader to read PDFs in Mini");
+      if (!current()) return;
+      if (outcome === "unavailable") mini.ui.toast("Install Reader to read PDFs in Mini");
+      else if (outcome === "pending") mini.ui.toast("Opening this PDF needs approval in Requests.");
+      else if (outcome === "denied") mini.ui.toast("The request to open this PDF was declined.");
     } finally {
       readerFlights.current.delete(key);
       setReaderOpening(new Set(readerFlights.current));

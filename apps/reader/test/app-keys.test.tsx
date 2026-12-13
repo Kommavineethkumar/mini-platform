@@ -112,6 +112,32 @@ beforeEach(async () => {
 });
 afterEach(async () => { await act(async () => { render(null, host); }); });
 
+it.each([false, true])("submits the actual PDF password field without waiting for repaint (input event: %s)", async inputEvent => {
+  const reader = session();
+  const before = reader.state;
+  const submit = vi.spyOn(reader, "submitPassword").mockResolvedValue(reader.state);
+  try {
+    await act(() => {
+      reader.state = {...reader.state, status:"password"};
+      reader.observe(149);
+    });
+    const password = host.querySelector<HTMLInputElement>('input[aria-label="PDF password"]')!;
+    expect(password).toBeTruthy();
+    await act(() => {
+      password.value = "synthetic typed PDF passphrase";
+      if (inputEvent) password.dispatchEvent(new Event("input", {bubbles:true}));
+      password.form!.dispatchEvent(new Event("submit", {bubbles:true, cancelable:true}));
+    });
+    expect(submit).toHaveBeenCalledExactlyOnceWith("synthetic typed PDF passphrase");
+  } finally {
+    submit.mockRestore();
+    await act(() => {
+      reader.state = before;
+      reader.observe(149);
+    });
+  }
+});
+
 it("flushes reading progress when the Shell parks the view or the document hides", async () => {
   const flush = vi.spyOn(session(), "flushSave");
   const hidden = vi.spyOn(document, "hidden", "get");

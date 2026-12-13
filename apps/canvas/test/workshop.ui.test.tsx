@@ -48,10 +48,12 @@ interface Relay {
   room(name: string): Relay;
   pause(): void; step(): void; resume(): void; readonly waiting: number;
   refuseAfter(n: number): void; hold(user: string): void; release(user: string): void; status(status: "live" | "offline"): void;
+  queueNext(): void; flushQueued(): Promise<void>;
   driver(ctx: CollabDriverContext): CollabDriver;
 }
 function relay(name = "canvas"): Relay {
   let head = 0, paused = false, allowed = Infinity;
+  let queued = false, flush: (() => Promise<void>) | undefined;
   const rooms = new Map<string, Relay>();
   const other = (room: string): Relay => { let r = rooms.get(room); if (!r) rooms.set(room, (r = relay(room))); return r; };
   const entries = new Map<string, Stored>();
@@ -74,19 +76,29 @@ function relay(name = "canvas"): Relay {
     get waiting() { return waiting.length; },
     /** Let `n` more requests in, then refuse every later one whole, as the portal refuses invalid ops. */
     refuseAfter(n: number) { allowed = n; },
+    queueNext() { queued = true; },
+    async flushQueued() { const run = must(flush, "queued fixture write"); flush = undefined; await run(); },
     driver: (ctx: CollabDriverContext): CollabDriver => {
       if (ctx.room !== name) return other(ctx.room).driver(ctx);
       const listeners = new Set<(m: CollabDriverEvent) => void>();
       const me = { user: ctx.scope.self?.id ?? "", deliver: (m: CollabDriverEvent) => [...listeners].forEach((cb) => cb(copy(m))), held: null as CollabDriverEvent[] | null };
       members.add(me);
       const others = (m: CollabDriverEvent) => { for (const x of members) if (x !== me) (x.held ? x.held.push(m) : x.deliver(m)); };
-      return {
+      const driver: CollabDriver = {
         async load() {
           const doc = Object.fromEntries([...entries].map(([id, e]): [string, CollabDocEntry<unknown>] => [id, e.tomb ? { tomb: true, seq: e.seq, by: e.by, at: 1 } : { value: copy(e.value), seq: e.seq, by: e.by, at: 1 }]));
           const arr = Object.fromEntries([...arrangement].map(([k, a]): [string, CollabDocArrangement<unknown>] => [k, a.tomb ? { tomb: true, seq: a.seq, by: a.by } : { value: copy(a.value), seq: a.seq, by: a.by }]));
           return { doc: { v: 1, room: ctx.room, head, entries: doc, arrangement: arr }, head };
         },
         async send(ops) {
+          if (queued) {
+            queued = false;
+            flush = async () => {
+              const result = await driver.send(ops).catch(() => ({ head, applied: [], rejected: [{ i: 0, code: "conflict" }] }));
+              for (const listener of listeners) listener({ k: "flushed", ops, result });
+            };
+            return { head, applied: [], rejected: [], queued: true };
+          }
           if (paused) await new Promise<void>((go) => waiting.push(go));
           if (allowed-- <= 0) throw new MiniApiError("invalid_input", "The portal refused these ops.", 400);
           const applied: { i: number; seq: number; value?: unknown }[] = [], rejected: { i: number; code: string; current?: unknown }[] = [], numbered: WireOp[] = [];
@@ -118,6 +130,7 @@ function relay(name = "canvas"): Relay {
         listen(cb) { listeners.add(cb); return () => { listeners.delete(cb); }; },
         close() { members.delete(me); },
       };
+      return driver;
     },
   };
   return net;
@@ -2292,6 +2305,48 @@ it("keeps a private workshop title when the optimistic start is refused", async 
     expect(sessionIn(net)?.title).toBe(title);
     expect(workshop.log).toHaveLength(1);
   } finally { workshop.resume(); }
+});
+
+it.each(["confirmed", "refused"] as const)("does not show workshop tools for a queued start before the result is %s", async result => {
+  const net = relay();
+  const a = await join(net, "admin", asha);
+  const b = await join(net, "member", ben);
+  const workshop = net.room(WORKSHOP_ROOM);
+  const title = "One reviewed design workshop";
+  await a.type(".wk-form input", title);
+  const oldStart = must(a.button("Start workshop"));
+  workshop.queueNext();
+  await a.click("Start workshop");
+
+  const id = sessionId(asha.id);
+  await vi.waitFor(() => expect(a.room.get(id)?.pending).toBe(true));
+  expect(a.host.querySelector(".wk-title"), "Queue admission is not a shared workshop").toBeNull();
+  expect(a.text()).toContain("Waiting for Portal to confirm the workshop");
+  expect(a.host.querySelector('textarea[placeholder="One idea, in a sentence"]')).toBeNull();
+  expect(b.text()).not.toContain(title);
+  expect(workshop.log).toHaveLength(0);
+  await act(() => oldStart.click());
+  expect(workshop.log).toHaveLength(0);
+
+  // An already open second pane on this device must not treat the queued room overlay as a confirmed session either.
+  const other = await mountWorkshop(a.room, a.kv, asha);
+  expect(other.host.querySelector(".wk-title")).toBeNull();
+  expect(other.text()).toContain("Waiting for Portal to confirm the workshop");
+  if (result === "refused") workshop.refuseAfter(0);
+  await act(() => workshop.flushQueued());
+
+  if (result === "refused") {
+    await vi.waitFor(() => expect(a.host.querySelector<HTMLInputElement>(".wk-form input")?.value).toBe(title));
+    expect(a.text()).toContain("Mini could not confirm the workshop start");
+    expect(b.text()).not.toContain(title);
+    expect(workshop.log).toHaveLength(0);
+    workshop.refuseAfter(Infinity);
+    await a.click("Start workshop");
+  }
+  await vi.waitFor(() => expect(a.host.querySelector(".wk-title")?.textContent).toBe(title));
+  await vi.waitFor(() => expect(b.host.querySelector(".wk-title")?.textContent).toBe(title));
+  expect(a.room.get(id)?.pending).toBeUndefined();
+  expect(workshop.log).toHaveLength(1);
 });
 
 it("does not carry a pending workshop start or its refusal to another workspace", async () => {

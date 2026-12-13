@@ -63,6 +63,7 @@ export function ReplayKept({ c, conv }: { c: KeptSource; conv: Conversation }) {
   const [kept, setKept] = useState<KeptCopies | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [readError, setReadError] = useState("");
   const [ask, setAsk] = useState<Ask | undefined>(undefined);
   const [done, setDone] = useState<Done | undefined>(() => {
     const d = c.replayLetGoHeld?.(conv);
@@ -80,8 +81,8 @@ export function ReplayKept({ c, conv }: { c: KeptSource; conv: Conversation }) {
     const n = ++seq.current;
     setBusy(true);
     c.replayKept(conv).then(
-      (k) => { if (n === seq.current) { setKept(k); setError(""); setBusy(false); } },
-      (e: unknown) => { if (n === seq.current) { setError(`Mini could not read what this chat keeps: ${errText(e)}`); setBusy(false); } },
+      (k) => { if (n === seq.current) { setKept(k); setReadError(""); setBusy(false); } },
+      (e: unknown) => { if (n === seq.current) { setReadError(`Mini could not read what this chat keeps: ${errText(e)}`); setBusy(false); } },
     );
   }, [open, conv.id, conv.checkpoints]);
 
@@ -268,7 +269,7 @@ export function ReplayKept({ c, conv }: { c: KeptSource; conv: Conversation }) {
         </Button>
       </div>
       <span class="muted">Copies of each file from before and after a run's changes, so a rewind can put them back.</span>
-      {error && <div role="alert" style={{ color: "var(--danger-ink)" }}>{error}</div>}
+      {(error || readError) && <div role="alert" style={{ color: "var(--danger-ink)" }}>{error || readError}</div>}
       <div role="status">
         {done?.at === "done" || done?.at === "undoing"
           ? `Let go of ${plural(done.done.copies, "copy", "copies")} ${whatOf(done.done)}, about ${sizeText(done.done.bytes)} freed. Undo keeps them again ${until}.`

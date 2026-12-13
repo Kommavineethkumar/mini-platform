@@ -331,3 +331,34 @@ it.each([false, true])("checks the publishing identity before sharing a Check-in
   }
   expect(state.store.size).toBe(0);
 });
+
+it.each([false, true])("does not leave a confirmed check-in queued as a draft when the optional snapshot identity read fails (new draft: %s)", async newer => {
+  transport();
+  const original = state.request.getMockImplementation();
+  if (!original) throw new Error("Missing receipt transport");
+  let finishing = false;
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  state.request.mockImplementation(async (...args) => {
+    const [, method, path] = args;
+    if (method === "GET" && path === "me" && finishing) throw new Error("Could not recheck this signed-in person");
+    const result = await original(...args);
+    if (method === "POST" && path.includes("/check-in-operations/")) await held;
+    return result;
+  });
+  try {
+    await mount();
+    await draft("The original check-in was saved");
+    await act(() => root.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click());
+    await click("Post check-in");
+    await vi.waitFor(() => expect(writes()).toHaveLength(1));
+    if (newer) await draft("Keep the next check-in");
+    finishing = true;
+    await act(() => release());
+    await vi.waitFor(() => expect(root.textContent).toContain("Check-in posted, but the snapshot was not shared."));
+    expect(field().value).toBe(newer ? "Keep the next check-in" : "");
+    expect(root.querySelector("article")).toBeNull();
+    expect(state.store.size).toBe(0);
+    expect(writes()).toHaveLength(1);
+  } finally { release(); }
+});

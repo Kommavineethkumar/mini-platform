@@ -93,6 +93,26 @@ pub fn close_to(a: Bounds, b: Bounds, tol: f64) -> bool {
     (a.x - b.x).abs() <= tol && (a.y - b.y).abs() <= tol && ((a.x + a.w) - (b.x + b.w)).abs() <= tol && ((a.y + a.h) - (b.y + b.h)).abs() <= tol
 }
 
+/// Predict a native page's new CSS bounds on Frame 0 of a window resize/maximize (`dw_css`, `dh_css`),
+/// before the shell's JS `window.onresize` arrives. Scales single-pane and multi-pane split layouts
+/// proportionally across `[stage_min_x, stage_min_x + stage_w]` so pages move in 1:1 lockstep with
+/// `NSWindow` with zero 1–2 frame lag.
+pub fn predict_resize_bounds(b: Bounds, stage_min_x: f64, stage_w: f64, dw_css: f64, dh_css: f64) -> Bounds {
+    if !(b.w.is_finite() && b.h.is_finite() && dw_css.is_finite() && dh_css.is_finite()) {
+        return b;
+    }
+    let (x, w) = if stage_w > 10.0 && (b.w - stage_w).abs() > 1.0 {
+        // Multi-pane split layout: scale x offset and width proportionally with the stage width.
+        let new_stage_w = (stage_w + dw_css).max(10.0);
+        let scale_x = new_stage_w / stage_w;
+        (stage_min_x + (b.x - stage_min_x) * scale_x, (b.w * scale_x).max(2.0))
+    } else {
+        // Single-pane (full stage width): left edge stays pinned to sidebar, width tracks window 1:1.
+        (b.x, (b.w + dw_css).max(2.0))
+    };
+    Bounds { x, y: b.y, w, h: (b.h + dh_css).max(2.0) }
+}
+
 /// Where the traffic lights go (macOS): `(x, y)` origins in the title bar view for buttons of height
 /// `button_h`, centred `centre_from_top` below the window's top, `x0` from the left and `spacing` apart,
 /// inside a title bar container that is `container_h` tall (non-flipped coordinates).
@@ -186,5 +206,19 @@ mod tests {
     fn closeness() {
         assert!(close_to(b(0.0, 0.0, 10.0, 10.0), b(0.6, -0.4, 10.0, 10.9), 1.0));
         assert!(!close_to(b(0.0, 0.0, 10.0, 10.0), b(0.0, 0.0, 12.0, 10.0), 1.0));
+    }
+
+    #[test]
+    fn predicts_window_resize_and_maximize_bounds() {
+        // Single-pane maximize: window grows +600w, +300h; left edge stays pinned at sidebar 252.
+        let p = b(252.0, 48.0, 645.0, 649.0);
+        assert_eq!(predict_resize_bounds(p, 252.0, 645.0, 600.0, 300.0), b(252.0, 48.0, 1245.0, 949.0));
+        // Single-pane shrink: clamped safely above 2.0.
+        assert_eq!(predict_resize_bounds(p, 252.0, 645.0, -700.0, -700.0), b(252.0, 48.0, 2.0, 2.0));
+        // 2-pane 50/50 split [252..752] and [752..1252] (stage_w = 1000) growing by +200w, +100h:
+        let left = b(252.0, 48.0, 500.0, 600.0);
+        let right = b(752.0, 48.0, 500.0, 600.0);
+        assert_eq!(predict_resize_bounds(left, 252.0, 1000.0, 200.0, 100.0), b(252.0, 48.0, 600.0, 700.0));
+        assert_eq!(predict_resize_bounds(right, 252.0, 1000.0, 200.0, 100.0), b(852.0, 48.0, 600.0, 700.0));
     }
 }

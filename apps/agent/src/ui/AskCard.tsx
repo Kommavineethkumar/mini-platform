@@ -2,7 +2,7 @@
 // (reviewed in the shell's dialog over this pane, without losing your place). The shell does the answering: see askBridge.
 import { ApprovalCard, Button, Icon, LinkButton, Pill, Spinner, type ApprovalCell, type ApprovalKind, type ApprovalRisk, type ApprovalUndoState } from "@mini/kit";
 import type { JSX } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useRef, useState } from "preact/hooks";
 import type { AskQuestionPart, RiskClass, Step } from "../core/types";
 import { ANSWER_TEXT_MAX, answerQuestion, inShell, reviewRequest, type QuestionReply } from "./askBridge";
 import { openRequests, reviewFor, sendReviewToEditor, type ReviewSent } from "./common";
@@ -340,7 +340,7 @@ function QuestionPart({ q, n, total, picks, texts, busy, onPick, onText, onCompo
 }) {
   const choices = partChoices(q);
   const multi = partAllowsMultiple(q, choices);
-  const labelId = `askq-${q.id}`;
+  const labelId = useId();
   // Radios are one tab stop: the arrows move through them (and pick), as in a native group.
   const arrows = (e: KeyboardEvent) => {
     if (multi) return;

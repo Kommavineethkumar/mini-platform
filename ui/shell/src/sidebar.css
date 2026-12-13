@@ -273,8 +273,9 @@
 .sb-grip[data-detent]::before { opacity: 1; transform: none; }
 .sb-grip[data-release="hide"]::after { background: var(--sb-label3); }
 .sb-grip[data-release="hide"]::before { opacity: 0; }
-/* During a drag the edge tracks the pointer (.sb-live); sidebar toggle/collapse runs as a zero-reflow GPU transform in sidebarSlide.ts. */
+/* During a drag or synchronized glide the edge tracks 1:1 (.sb-live / .sb-anim). */
 .shell.sb-live .sidebar, .shell.sb-live .topband, .shell.sb-live .main { transition: none; }
+.shell.sb-anim > .sidebar:not(.sheet) { width: calc(var(--sb-full-w, var(--sbw)) + var(--safe-left)); }
 .shell.sb-live .sidebar { box-shadow: var(--canvas-recess, inset -1px 0 0 var(--sb-sep)); }
 :root[data-motion="reduced"] .sb-grip::before, :root[data-motion="reduced"] .sb-grip::after { transition: none; transform: none; }
 @media (prefers-reduced-motion: reduce) {
@@ -302,6 +303,9 @@
 .sb-overlay-host { position: fixed; inset: 0; pointer-events: none; z-index: 45; }
 .sb-overlay-host > .sidebar.sheet {
   animation: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  contain: layout style paint;
   will-change: transform;
   transform: translate3d(-276px, 0, 0);
   opacity: 0;

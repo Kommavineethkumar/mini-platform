@@ -4,7 +4,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { Frame } from "./Frame";
 import { toggleSidebar } from "./TopBand";
-import { planSidebarSlide, SLIDE_DURATION_MS } from "./sidebarSlide";
+import { easeSidebarGlide, planSidebarSlide, sidebarGlidingOut, SLIDE_DURATION_MS } from "./sidebarSlide";
 import { hideSidebarOnCollapse, sidebarCollapsed, sidebarHidden, sidebarMode, sidebarSheet, sidebarToggleStyle, sidebarWidth, winW } from "../state/store";
 
 vi.mock("./sidebar/commands", () => ({ sidebarCommand: vi.fn() }));
@@ -24,25 +24,40 @@ describe("planSidebarSlide", () => {
     expect(planSidebarSlide(252, 0, true, false)).toBeNull();
     expect(planSidebarSlide(252, 0, false, true)).toBeNull();
   });
+
+  it("eases smoothly from 0 to 1 with symmetric easeInOutCubic S-curve", () => {
+    expect(easeSidebarGlide(0)).toBe(0);
+    expect(easeSidebarGlide(0.25)).toBeCloseTo(0.0625, 5);
+    expect(easeSidebarGlide(0.5)).toBeCloseTo(0.5, 5);
+    expect(easeSidebarGlide(0.75)).toBeCloseTo(0.9375, 5);
+    expect(easeSidebarGlide(1)).toBe(1);
+  });
 });
 
-describe("useSidebarSlide GPU FLIP choreography", () => {
+describe("useSidebarSlide synchronized 0-hop live glide", () => {
   let root: HTMLElement;
-  let ipcMessages: Record<string, unknown>[];
-  let animCalls: { el: Element; keyframes: Keyframe[]; options: KeyframeAnimationOptions; anim: { cancel: ReturnType<typeof vi.fn>; onfinish: (() => void) | null } }[];
+  let rafQueue: { id: number; cb: FrameRequestCallback }[];
+  let nextRafId: number;
+
+  const flushRaf = (now: number) => {
+    const batch = rafQueue.splice(0, rafQueue.length);
+    for (const item of batch) item.cb(now);
+  };
 
   beforeEach(() => {
-    ipcMessages = [];
-    animCalls = [];
+    rafQueue = [];
+    nextRafId = 1;
     vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
     vi.stubGlobal("__MINI__", { desktop: true, platform: "macos" });
-    (window as unknown as Record<string, unknown>).ipc = { postMessage: (s: string) => { ipcMessages.push(JSON.parse(s)); } };
-    document.documentElement.setAttribute("data-motion", "full");
-    Element.prototype.animate = vi.fn(function (this: Element, keyframes: Keyframe[] | PropertyIndexedKeyframes | null, options?: number | KeyframeAnimationOptions) {
-      const anim = { cancel: vi.fn(), onfinish: null as (() => void) | null };
-      animCalls.push({ el: this, keyframes: (keyframes as Keyframe[]) ?? [], options: (options as KeyframeAnimationOptions) ?? {}, anim });
-      return anim as unknown as Animation;
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+      const id = nextRafId++;
+      rafQueue.push({ id, cb });
+      return id;
     });
+    vi.stubGlobal("cancelAnimationFrame", (id: number) => {
+      rafQueue = rafQueue.filter((item) => item.id !== id);
+    });
+    document.documentElement.setAttribute("data-motion", "full");
     winW.value = 1440;
     sidebarWidth.value = 252;
     hideSidebarOnCollapse.value = true;
@@ -50,11 +65,11 @@ describe("useSidebarSlide GPU FLIP choreography", () => {
     sidebarCollapsed.value = false;
     sidebarHidden.value = false;
     sidebarSheet.value = false;
+    sidebarGlidingOut.value = false;
     root = document.createElement("div");
     document.body.appendChild(root);
     act(() => render(h(Frame, {}), root));
-    ipcMessages.length = 0;
-    animCalls.length = 0;
+    rafQueue.length = 0;
   });
 
   afterEach(() => {
@@ -62,19 +77,18 @@ describe("useSidebarSlide GPU FLIP choreography", () => {
     root.remove();
     sidebarToggleStyle.value = "instant";
     sidebarSheet.value = false;
+    sidebarGlidingOut.value = false;
     document.documentElement.removeAttribute("data-motion");
-    delete (Element.prototype as unknown as { animate?: unknown }).animate;
-    delete (window as unknown as Record<string, unknown>).ipc;
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
 
-  it("instant mode snaps in 1 frame with zero stage animations and zero webview.slide IPC", () => {
+  it("instant mode snaps in 1 frame with zero rAF glide frames", () => {
     sidebarToggleStyle.value = "instant";
     act(() => toggleSidebar());
     expect(sidebarMode.value).toBe("hidden");
-    expect(animCalls.length).toBe(0);
-    expect(ipcMessages.filter((m) => m.type === "webview.slide")).toEqual([]);
+    expect(sidebarGlidingOut.value).toBe(false);
+    expect(root.querySelector(".shell")!.classList.contains("sb-anim")).toBe(false);
   });
 
   it("overlay mode keeps the page hidden/full-width and toggles the floating glass sheet without resizing", () => {
@@ -95,53 +109,59 @@ describe("useSidebarSlide GPU FLIP choreography", () => {
     expect(sidebarSheet.value).toBe(false);
   });
 
-  it("collapse (252 -> 0) holds width during rigid GPU translate3d(0 -> -252) + 1 native webview.slide and commits wide width once on finish", () => {
+  it("collapse (252 -> 0) keeps sidebar mounted during 160ms live --sbw glide and unmounts cleanly on finish", () => {
     act(() => toggleSidebar());
     expect(sidebarMode.value).toBe("hidden");
     const shell = root.querySelector<HTMLElement>(".shell")!;
     expect(shell.classList.contains("sb-anim")).toBe(true);
-    expect(shell.classList.contains("sb-hold")).toBe(true);
+    expect(shell.classList.contains("sb-live")).toBe(true);
+    expect(sidebarGlidingOut.value).toBe(true);
+    expect(shell.style.getPropertyValue("--sbw")).toBe("252px");
+    // Sidebar stays mounted while gliding off-screen so the left edge never goes blank.
+    expect(root.querySelector(".sidebar:not(.sheet)")).not.toBeNull();
 
-    const slides = ipcMessages.filter((m) => m.type === "webview.slide");
-    expect(slides).toEqual([{ type: "webview.slide", fromX: 0, toX: -252, durationMs: SLIDE_DURATION_MS, hold: true }]);
+    // Mid-glide (t = 80ms / 160ms = 0.5 -> ease = 0.875 -> w = 32px)
+    act(() => flushRaf(1000));
+    act(() => flushRaf(1000 + SLIDE_DURATION_MS / 2));
+    const midW = Number.parseInt(shell.style.getPropertyValue("--sbw"), 10);
+    expect(midW).toBeGreaterThan(0);
+    expect(midW).toBeLessThan(252);
 
-    const mainAnim = animCalls.find((c) => c.el.classList.contains("main"));
-    expect(mainAnim).toBeTruthy();
-    expect(mainAnim!.keyframes).toEqual([{ transform: "translate3d(0px, 0, 0)" }, { transform: "translate3d(-252px, 0, 0)" }]);
-    // Topband itself is not translated so middle island and right-hand controls stay anchored.
-    expect(animCalls.find((c) => c.el.classList.contains("topband"))).toBeUndefined();
-
-    // Finishing the animation clears .sb-anim and .sb-hold cleanly.
-    mainAnim!.anim.onfinish?.();
+    // Finish (t >= 160ms)
+    act(() => flushRaf(1000 + SLIDE_DURATION_MS + 10));
+    expect(shell.style.getPropertyValue("--sbw")).toBe("0px");
     expect(shell.classList.contains("sb-anim")).toBe(false);
-    expect(shell.classList.contains("sb-hold")).toBe(false);
+    expect(shell.classList.contains("sb-live")).toBe(false);
+    expect(sidebarGlidingOut.value).toBe(false);
+    expect(root.querySelector(".sidebar:not(.sheet)")).toBeNull();
   });
 
-  it("expand (0 -> 252) holds wide stage (.sb-hold) during GPU slide and commits narrow width once on finish", () => {
-    // First collapse to hidden and finish
+  it("expand (0 -> 252) glides --sbw and sidebar smoothly from 0 to 252 without overflowing right edge", () => {
+    // First collapse and finish
     act(() => toggleSidebar());
-    animCalls.find((c) => c.el.classList.contains("main"))?.anim.onfinish?.();
-    ipcMessages.length = 0;
-    animCalls.length = 0;
+    act(() => flushRaf(1000));
+    act(() => flushRaf(1000 + SLIDE_DURATION_MS + 10));
+    expect(sidebarMode.value).toBe("hidden");
 
     // Now expand back to full
     act(() => toggleSidebar());
     expect(sidebarMode.value).toBe("full");
     const shell = root.querySelector<HTMLElement>(".shell")!;
     expect(shell.classList.contains("sb-anim")).toBe(true);
-    expect(shell.classList.contains("sb-hold")).toBe(true);
+    expect(shell.classList.contains("sb-live")).toBe(true);
+    expect(shell.style.getPropertyValue("--sbw")).toBe("0px");
 
-    const slides = ipcMessages.filter((m) => m.type === "webview.slide");
-    expect(slides).toEqual([{ type: "webview.slide", fromX: 0, toX: 252, durationMs: SLIDE_DURATION_MS, hold: true }]);
+    // Mid-glide
+    act(() => flushRaf(2000));
+    act(() => flushRaf(2000 + SLIDE_DURATION_MS / 2));
+    const midW = Number.parseInt(shell.style.getPropertyValue("--sbw"), 10);
+    expect(midW).toBeGreaterThan(0);
+    expect(midW).toBeLessThan(252);
 
-    const mainAnim = animCalls.find((c) => c.el.classList.contains("main"));
-    const sbAnim = animCalls.find((c) => c.el.classList.contains("sidebar"));
-    expect(mainAnim!.keyframes).toEqual([{ transform: "translate3d(0px, 0, 0)" }, { transform: "translate3d(252px, 0, 0)" }]);
-    expect(sbAnim!.keyframes).toEqual([{ transform: "translate3d(-252px, 0, 0)" }, { transform: "translate3d(0px, 0, 0)" }]);
-
-    // On finish, .sb-hold is released so narrow layout commits ONCE.
-    mainAnim!.anim.onfinish?.();
-    expect(shell.classList.contains("sb-hold")).toBe(false);
+    // Finish
+    act(() => flushRaf(2000 + SLIDE_DURATION_MS + 10));
+    expect(shell.style.getPropertyValue("--sbw")).toBe("252px");
     expect(shell.classList.contains("sb-anim")).toBe(false);
+    expect(shell.classList.contains("sb-live")).toBe(false);
   });
 });

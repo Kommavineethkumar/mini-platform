@@ -32,6 +32,8 @@ button { -webkit-tap-highlight-color: transparent; }
 .tb-lead { display: contents; }
 /* Only macOS draws traffic lights over the window (Windows and Linux keep their native title bar). */
 .shell.traffic.rail .topband, .shell.traffic.nosb .topband { padding-left: 80px; }
+/* During a sidebar glide, ramp traffic-light clearance smoothly as --sbw crosses 80px instead of jumping 80px on frame 0. */
+.shell.traffic.sb-anim .topband { padding-left: max(var(--sp-15), calc(80px - var(--sbw))); }
 /* With no sidebar the card's rounded top-left corner is at the band's left edge: the first control stays clear of it. */
 .shell.nosb:not(.traffic) .topband { padding-left: var(--sp-25); }
 .tb-title { min-width: 0; max-width: 300px; margin-left: var(--sp-1); }
@@ -139,10 +141,6 @@ button { -webkit-tap-highlight-color: transparent; }
     linear-gradient(var(--card-strip, var(--ground)), var(--card-strip, var(--ground))) 0 0 / 100% calc(var(--band-h) - var(--card-gap)) no-repeat,
     var(--ground); }
 .shell.nosb::before { left: calc(var(--safe-left) + var(--card-gap)); }
-/* Zero-reflow GPU sidebar expand (frame/sidebarSlide.ts): hold wide stage geometry during the 190ms GPU transform slide, then commit once. */
-.shell.sb-hold .main { left: var(--sb-hold-left); }
-.shell.sb-hold::before { left: var(--sb-hold-card-left); }
-.shell.sb-hold .topband { left: var(--sb-hold-top-left); }
 /* The panes stay in the DOM in id order (a swap or move changes only their grid placement, so no node is moved: a moved node would
    restart the settle animation, drop focus and reset scroll). Where the engine supports it, Tab and the reading order follow the
    grid as drawn instead: left to right, the dock last, the resize grips between the panes they divide. WebKit does not have
@@ -210,7 +208,8 @@ button { -webkit-tap-highlight-color: transparent; }
 .shell.is-resizing .panes { transition: none !important; }
 .shell.sb-live .panes, .shell.sb-anim .panes, .shell.win-resizing .panes { transition: none !important; }
 .shell.sb-anim iframe { pointer-events: none; }
-.shell.sb-anim .topband, .shell.sb-anim .main, .shell.sb-anim::before, .shell.sb-anim .sidebar:not(.sheet) { will-change: transform; }
+.shell.sb-anim .main, .shell.sb-anim::before, .shell.sb-anim .fl-host { will-change: transform, clip-path; }
+.shell.sb-anim .sidebar:not(.sheet) { will-change: transform; }
 .shell.win-resizing .sidebar, .shell.win-resizing .topband, .shell.win-resizing .main, .shell.win-resizing::before { transition: none !important; }
 :root[data-motion="reduced"] .shell .panes { transition: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .shell .panes { transition: none; } }
@@ -513,6 +512,9 @@ body { overscroll-behavior: none; }
 .topband { top: var(--safe-top); right: calc(var(--safe-right) + var(--card-gap)); left: calc(var(--sbw) + var(--safe-left)); }
 .main { top: calc(var(--band-h) + var(--safe-top)); left: calc(var(--sbw) + var(--safe-left)); right: calc(var(--safe-right) + var(--card-gap)); bottom: calc(var(--safe-bottom) + var(--card-gap)); }
 .shell.nosb .main { left: calc(var(--safe-left) + var(--card-gap)); }
+/* Synchronized 0-hop sidebar glide (frame/sidebarSlide.ts): placed after .shell.nosb .main so
+   topband, page card (::before), and page content (.main) move collectively at the exact same rate. */
+.shell.sb-anim > .topband, .shell.sb-anim > .main, .shell.sb-anim::before { left: calc(var(--safe-left) + max(var(--card-gap), var(--sbw))); }
 /* In a phone-width window the centred island (142px with its Voice half) leaves 4px short of the right group and sits over the view's "More actions" button;
    Edit layout (also in the palette) steps aside until it is on, which is the one state that must keep its way out. */
 @media (max-width: 430px) {

@@ -322,6 +322,30 @@ export function App() {
 
   const offered = gathered ? OVERLAY_SOURCES.filter((s) => gathered.state[s] !== "missing") : [];
 
+  const readSource = (s: (typeof OVERLAY_SOURCES)[number], started: number) => {
+    const single: Shown = { board: false, focus: false, capital: false, [s]: true };
+    void gatherOverlays({ invoke: overlayClient.invoke }, single).then((g) => {
+      setGathered((prev) => {
+        if (!ownsOverlayRoom() || overlayReads.current[s] !== started || !shownRef.current[s]) return prev;
+        if (!prev) return g;
+        return {
+          items: [...prev.items.filter((i) => i.source !== s), ...g.items.filter((i) => i.source === s)],
+          state: { ...prev.state, [s]: g.state[s] },
+        };
+      });
+    });
+  };
+
+  const reviewedTaskRead = overlayReads.current.board;
+  const unavailableTasks = shownSources.board && gathered?.state.board === "unavailable";
+  const checkingTasks = shownSources.board && gathered?.state.board === "off";
+  const retryTasks = () => {
+    if (!unavailableTasks || !ownsOverlayRoom() || !shownRef.current.board || overlayReads.current.board !== reviewedTaskRead) return;
+    const started = ++overlayReads.current.board;
+    setGathered(prev => ownsOverlayRoom() && prev ? { ...prev, state: { ...prev.state, board: "off" } } : prev);
+    readSource("board", started);
+  };
+
   const toggleSource = (s: (typeof OVERLAY_SOURCES)[number]) => {
     if (!ownsOverlayRoom()) return;
     const enabling = !shownSources[s];
@@ -337,17 +361,7 @@ export function App() {
       } : prev));
       return;
     }
-    const single: Shown = { board: false, focus: false, capital: false, [s]: true };
-    void gatherOverlays({ invoke: overlayClient.invoke }, single).then((g) => {
-      setGathered((prev) => {
-        if (!ownsOverlayRoom() || overlayReads.current[s] !== started || !shownRef.current[s]) return prev;
-        if (!prev) return g;
-        return {
-          items: [...prev.items.filter((i) => i.source !== s), ...g.items.filter((i) => i.source === s)],
-          state: { ...prev.state, [s]: g.state[s] },
-        };
-      });
-    });
+    readSource(s, started);
   };
 
   // Another version of the app may have written something this one cannot read: it is left alone, not shown.
@@ -509,7 +523,8 @@ export function App() {
     if (which === "one" && (s.value.repeat ?? "none") !== "none") {
       const skipped = skipDay(s.value, day);
       if (!skipped) throw new Error("Too many days were deleted one at a time. Delete all of them instead.");
-      await source.update(s.id, skipped, { ifSeq: seq });
+      const saved = await source.update(s.id, skipped, { ifSeq: seq });
+      if (saved?.pending) throw new Error("This date’s deletion is queued for syncing and has not been confirmed. Closing the editor does not cancel it.");
       return;
     }
     await source.remove(s.id, { ifSeq: seq });
@@ -697,6 +712,8 @@ export function App() {
             </button>
           );
         })}
+        {unavailableTasks && <Button size="sm" kind="ghost" onClick={retryTasks}>Retry Tasks due</Button>}
+        {checkingTasks && <span role="status">Checking Tasks due…</span>}
       </div>}
 
       {privateRecovery === "loading"
