@@ -60,7 +60,8 @@ export function ProfileTab({ c, s, conv, onDirty }: { c: Controller; s: UiState;
       await c.saveBotProfile(conv.id, name, identity);
       if (picture) await c.setBotPicture(conv.id, picture.file);
       else if (was.picture && !next.picture) await c.clearBotPicture(conv.id);
-      setPicture(undefined);
+      // This save can finish after the author has picked a different picture.
+      setPicture((current) => current === picture ? undefined : current);
     });
   };
 
