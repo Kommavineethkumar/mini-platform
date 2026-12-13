@@ -20946,3 +20946,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Verification:** A two-client fixture reproduced the missing comparison for a teammate’s blank version and confirmed choosing it adopts empty text without another write. Deletion still shows its distinct choice. 69 scoped offline tests and Notes typechecking passed; no live Portal.
 
 **Acceptance:** With two synthetic teammates, edit one note locally without saving, then clear it on the other device without deleting. Show an explicitly empty teammate version and the local text; Keep theirs adopts empty text without a new shared operation. Separate deletion and nonempty controls retain existing behavior.
+
+## Prompt 2435: Close one Browser tab per deliberate Ctrl or Cmd plus W press
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** In Browser’s document keyboard handler, consume the existing Ctrl/Cmd+W chord but do not dispatch another close for an auto-repeat. Keep deliberate press behavior, existing menus, privacy, undo and host/native handlers unchanged.
+
+**Acceptance:** Render two synthetic private tabs and a regular sentinel. A fresh press closes the selected first tab, a repeated keydown is prevented and leaves the second selected tab alive, and a second deliberate press closes it. Confirm the existing absence of private Undo. Synthetic DOM only.
