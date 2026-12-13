@@ -21236,3 +21236,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Verification:** Seventy-seven offline Brief tests and Notes TypeScript passed, four opt-ins skipped. Both already-offline and disconnect-during-private-read paths retain the local draft without any shared write. Reconnect alone is inert; one deliberate live recovery sends once. A disconnect after dispatch remains separate.
 
 **Acceptance:** Use two fake Notes clients: create exact kept text, take one room offline, verify no shared operation, preserved private draft, and no teammate change. Reconnect without a write, then use one fresh deliberate live attempt and confirm one shared change and cleanup. Run Notes type checking.
+
+## Prompt 2464: Keep composing in Files when another Mini file link arrives
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Before the ordinary Shell file-link handler acts on a different target, detect unfinished IME composition in the current Files editor. Leave the same editor open, ask for a fresh open after typing, and do no target reads, navigation or checkpoint work. Do not queue the link. Preserve existing dirty discard and clean open behavior.
+
+**Acceptance:** Start composition before final input in a fake Files textarea. Send a Mini link to a different exact path with checkpoint intent, verify same editor and no new list/read/checkpoint/write. Finish typing, then explicitly open again to trigger normal discard review. Cover normal clean links and run Files type checking.
