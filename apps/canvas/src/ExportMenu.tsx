@@ -58,11 +58,16 @@ function BoardExportMenu({ room, doc, selection, palette, say, onCopyMermaid }: 
   const [at, setAt] = useState<{ x: number; y: number; id: symbol } | null>(null);
   const openReview = useRef<symbol>();
   const present = useRef(true);
+  const generation = useRef(0);
   useLayoutEffect(() => () => { openReview.current = undefined; present.current = false; }, []);
-  useLayoutEffect(() => room?.subscribe("replaced", () => {
-    openReview.current = undefined;
-    setAt(null);
-  }), [room]);
+  useLayoutEffect(() => {
+    const stop = room?.subscribe("replaced", () => {
+      generation.current++;
+      openReview.current = undefined;
+      setAt(null);
+    });
+    return () => { generation.current++; stop?.(); };
+  }, [room]);
   const [picked, showPicked] = useState<ReviewedScope>({ kind: "board", frame: null, ids: [] });
   const latestPick = useRef(picked);
   const setPicked = (kind: ScopeKind, frame: ShapeId | null = null, ids: readonly ShapeId[] = []) => {
@@ -119,9 +124,11 @@ function BoardExportMenu({ room, doc, selection, palette, say, onCopyMermaid }: 
     if (!scope) { say(SAID[what].empty, false); return; }
     const named = scope.kind === "frame" ? textOf(d.get(scope.id)) || FRAME_LABEL.fallback : scope.kind;
     const opts = { palette: pal, background: !latestBackground.current };
-    const done = what === "png" ? downloadPng(d, scope, opts, exportName(named, "png"), () => present.current)
+    const reviewed = generation.current;
+    const current = () => present.current && reviewed === generation.current;
+    const done = what === "png" ? downloadPng(d, scope, opts, exportName(named, "png"), current)
       : what === "svg" ? downloadSvg(d, scope, opts, exportName(named, "svg")) : copyPng(d, scope, opts);
-    void Promise.resolve(done).then((result) => { if (present.current) say(SAID[what][result], result === "ok"); });
+    void Promise.resolve(done).then((result) => { if (current()) say(SAID[what][result], result === "ok"); });
   };
 
   const copyMermaid = () => {

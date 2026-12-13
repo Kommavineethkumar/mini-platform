@@ -17345,13 +17345,15 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2015: Team Board resolves milestone edit conflicts without losing the draft
 
-**Status:** Proposed. Not implemented.
+**Status:** Read-only comparison verified on main (40828bafb). Server-checked resolution remains open. Not deployed.
 
 **Prerequisite:** Portal currently records a wall-clock timestamp on milestone saves but does not compare the reviewed version before updating. Add a server-enforced comparison and a typed stale-version response before enabling the review flow for shared milestones. Keep the review flow off on older Portals that cannot enforce it. Use the existing keyboard-friendly task conflict dialog as the UI precedent; choosing only the latest values should be a no-op.
 
 **Prompt:** When a teammate changes a field you’re editing, show the original, your draft, and the latest value. Let the user choose what to keep for each conflicting field while retaining nonconflicting edits. Apply only after an explicit Save; use a version-checked write so a newer change returns to review rather than being overwritten.
 
 **Acceptance checks:** With two synthetic users, cover disjoint edits, same-field conflicts, a second remote edit during review, Cancel retaining the draft, keyboard-only resolution, and permission loss blocking Save. Verify exact resulting fields and that opening review or making choices issues no write.
+
+**Verified slice:** After a same-field edit is refused, the existing milestone editor shows Original, Your draft, and Last seen on board. It preserves the draft and does not write or reread anything. 153 focused tests and Team Board TypeScript passed. The compare-and-save workflow below was not enabled.
 
 ## Prompt 2016: Agent Inspector can retry unreadable subagent steps
 
@@ -19775,10 +19777,62 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 **Acceptance:** Use one checksum-pinned package, an existing synthetic teammate, and a fresh ordinary member who joins by the normal generated invitation. Both use installed Mini. With the invitee already viewing the correct workspace channel, the existing teammate sends one uniquely marked test message. Verify that it appears once with the exact author and channel without refresh. Record package and Portal fingerprints, display backend, and whether the live stream or polling delivered the message; polling is not stream proof. A same-name channel elsewhere receives nothing. Keep the rehearsal disposable and record any blocker rather than claiming coverage from the dev Shell.
 
+**Live-stream proof:** Before the teammate sends, record that the invitee stream is connected and its initial baseline is established. Correlate the rendered row with the exact invitee organization event and conversation. An event-triggered history GET still counts as push; elapsed time alone does not distinguish push from polling. A send before the initial baseline is a separate timing case and remains unproven by this rehearsal.
+
 ## Prompt 2314: Show missing required kit views before creating a workspace
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (572092454). Not deployed.
 
 **Prompt:** Validate the exact views required by a published kit against the currently enabled mini-app manifests before creating anything. Workspace Kit planning checks installed app IDs (`ui/shell/src/state/workspaceKit.ts`) and its layout planner can skip unavailable views; `ui/shell/src/state/kitActions.ts` then records the reduced layout as adopted. Name the missing view in the preview without implying the whole app is missing. Keep the existing optional-app decline path and do not install or upgrade automatically. P26 covers missing apps and an older Host; #2307 covers Portfolio review on mixed builds, not kit application.
 
 **Acceptance:** Extend the existing rendered KitDialogs fixture with a synthetic kit whose required Team Board app supplies main plus Portfolio. With Board enabled but only main available, describe the unavailable view and keep Create disabled; assert zero workspace creations, layout writes, switches, or adoption records. Restore the compatible fixture, reopen, and explicitly Create once: verify both exact views saved and one adoption record. The existing optional-app behavior stays unchanged; no actual installation, Portal mutation, or model call.
+
+**Verification:** 53 focused Kit tests passed at the refreshed Shell baseline, plus Shell TypeScript. Required Portfolio, wrong placement, insufficient width, and stale adoption were covered. The compatible fixture saves both exact views; no native or live Portal rehearsal.
+
+## Prompt 2315: Check exact Recipe actions before a manual run starts
+
+**Status:** Verified on main (bb26ce3b4). Not deployed.
+
+**Prompt:** In Recipe detail, validate the exact action IDs the recipe is about to use against the current enabled apps before starting a manual run. Today Recipe detail treats an app as connected if any action is registered (`apps/recipes/src/ui/Detail.tsx`), while the worker can finish an earlier step before noticing a later action is unavailable. Reuse the existing read-only planning semantics from `apps/recipes/src/barPreview.ts` where they fit manual runs. Preserve input and explicit approvals. Distinguish a confirmed missing action from a lookup that could not be verified. Do not change schedules, worker behavior, allowlists, or approval behavior in this slice.
+
+**Acceptance:** Extend the rendered manual-run fixture with a local two-step recipe, Create note then Update note. Use a Notes fixture that lists Create but not Update; the Run attempt identifies Update note and makes zero run calls. A refused read leaves input untouched and says verification failed, not that Notes is missing. Restore the exact action and verify one deliberate Run with the original inputs, respecting the existing confirmation. No automatic update, execution retry, or production data.
+
+**Verification:** 55 focused tests and scoped Recipes TypeScript passed. Missing actions, unreadable action lists, and attempts abandoned after input or workspace change never call Run. One deliberate retry uses the saved inputs with the existing confirmation. No actual Recipe actions or scheduled runs were executed.
+
+## Prompt 2316: Let a teammate return an accepted Agent handoff before starting it
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Add an explicit Return action for the assigned teammate when they accepted an Agent plan but haven't prepared or started its continuation. Record the return on the existing Portal handoff and let the original sender reopen that exact saved plan for local review. Preserve the acceptance history. Do not run anything, reoffer the plan automatically, or treat an unknown start outcome as not started.
+
+**Acceptance:** On two disposable teammate sessions, Alice offers a parked plan and Bob accepts then explicitly returns it. Reopening after restart shows one durable return and keeps acceptance history; a repeat click does not create another transition. Alice gets the exact local plan back in review, with no automatic run or reoffer. Cover prepared, confirmed-started, and unknown-start cases as no-return controls. Use existing Portal and Agent fixtures without provider calls.
+
+## Prompt 2317: Prove a teammate can resume shared work after a desktop update
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Add a native continuity rehearsal for an ordinary Portal teammate updating Mini on a disposable visible Ubuntu desktop. Use a documented compatible, checksum-pinned pair of Mini desktop builds and unchanged Portal and Team Board builds. On the old Mini, sign in, open a shared task, then quit normally. Update only that client through the supported Debian package path and launch Mini from the app menu using the same OS account and profile. Reopen the exact shared task without enrolling, reconnecting or approving permissions again.
+
+**Acceptance:** Record both Mini package checksums, verified client versions, Team Board and Portal build IDs, and browser/display surface. The original teammate reopens the same account/workspace/task and posts one uniquely identifiable comment; a teammate on the unchanged client sees it once on that exact task, with the same author, and a similarly named decoy remains unchanged. This tests continuity, not push delivery, rollback or new enrollment. If no compatible candidate pair or visible isolated desktop is available, mark it unverified rather than substituting a headless restart.
+
+**Preflight:** Keep the unchanged teammate on a separate installed OS or VM that can relaunch the old client. Two local user profiles on one Ubuntu install share the system-wide Debian package. Verify the checksum of the active Team Board package before and after the desktop update; startup can refresh bundled app bytes without a version bump. If the checksum changes, report a combined desktop-and-app upgrade, not desktop-only continuity.
+
+## Prompt 2318: Show which onboarding templates require this exact release
+
+**Status:** Verified on main (c98a2facb). Not deployed.
+
+**Prompt:** In Catalog, let an authorized admin check saved onboarding requirements for an approved organization listing. Read the selected organization’s existing template list and show only saved items explicitly marked required that match both the package ID and pinned version. Label these as saved requirements, not proof a teammate will lose access: alternate offers, overrides, and unpinned items can change actual availability. Use the existing read permission; do not change grants, templates, releases or Block behavior.
+
+**Acceptance:** Use synthetic templates for required 1.0, optional 1.0, required 1.1, unpinned, and another organization. Only the same-org exact required pin is listed. An unreadable or incomplete response shows Unknown, distinct from an empty valid result; a late reply cannot replace another listing’s preview. No writes are made and Block remains available without running the preview.
+
+**Verification:** 42 focused rendered tests and full Portal TypeScript passed. Exact required pins, confirmed empty, unchecked responses, and stale listing replies were covered with synthetic data. No live template reads, Block actions, or installations were performed.
+
+## Prompt 2319: Show a teammate how Agent answered their Canvas suggestion
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** After a shared Canvas run ends, let the original contributor reopen the same frame and read Agent's decision on their exact suggestion. Store only a bounded outcome tied to the board generation, run, frame, suggestion and contributor, and only when Canvas confirms that decision was applied to the matching pending suggestion. Keep it available only to that contributor while they can still access the frame; do not put suggestion text, decline reasons or Agent transcript in the record. Say Agent chose to follow or Declined, never that work was completed. Delivery-only and legacy outcomes stay unconfirmed.
+
+**Acceptance:** Use two invited teammates and scripted normal suggestions on a disposable board. One followed and one declined suggestion survive closing and reopening the completed frame; a delivery-only suggestion remains unconfirmed. Duplicate acknowledgements create no duplicate record. A different contributor, replaced frame, or inaccessible room cannot see that result. Reopening makes no writes or requests to run, replay, or resume Agent.
+
+**First proof:** Use the contributor-only Portal Workshop receipt pattern: authenticate the current contributor, recheck access to the exact frame, and keep outcomes separate from shared Canvas snapshots and updates. Prove just the authenticated, read-only lookup with seeded outcomes before building the Canvas UI. Do not substitute client-side filtering or one Host's local storage. In a separate test, prove that only a confirmed decision on a matching pending suggestion creates an outcome; a queued or delivered message does not.

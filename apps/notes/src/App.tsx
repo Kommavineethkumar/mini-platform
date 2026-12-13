@@ -634,9 +634,10 @@ export function App() {
     finally { starters.delete(request); }
   };
   const focusSearch = () => { const f = rootRef.current?.querySelector<HTMLInputElement>(".list-head input"); f?.focus(); f?.select(); };
-  const back = async () => { const ws = workspace.current; const nav = ++navigation.current; if (!await flush() || nav !== navigation.current || ws !== workspace.current || ws !== mini.context?.workspace) return false; setSel({ kind: "none" }); selRef.current = { kind: "none" }; return true; };
+  const backIf = async (stillRequested?: () => boolean) => { const ws = workspace.current; const nav = ++navigation.current; if (!await flush() || stillRequested?.() === false || nav !== navigation.current || ws !== workspace.current || ws !== mini.context?.workspace) return false; setSel({ kind: "none" }); selRef.current = { kind: "none" }; return true; };
 
   // Top-bar actions (AK17): "New note" and "Search" in the strip run these through the UI-handled actions below.
+  const back = () => backIf();
   const acts = useRef({ startNew, back, focusSearch, select, openTrashed: async (_n: NoteView) => {}, openTrash: async () => {}, undoDelete: async () => {} });
   useEffect(() => {
     const offNew = mini.handle("notes.new.v1", async () => ({ started: await acts.current.startNew() }));
@@ -906,9 +907,12 @@ export function App() {
   const keptEntry = findKept(groups, shelf.key);
   const railCurrent = keptEntry ? keptEntry.id : kind ? `kind:${kind}` : "all";
   const offersApps = groups.some((g) => g.id.startsWith("app:"));
+  const railChoice = useRef(0);
   const pickEntry = async (e: RailEntry) => {
+    const choice = ++railChoice.current;
+    const current = () => choice === railChoice.current;
     if (e.kind === "notes") { shelf.leave(); setViewScope("notes"); setKind(e.filter); return; }
-    if (selRef.current.kind !== "none" && !await back()) return;
+    if (selRef.current.kind !== "none" && (!await backIf(current) || !current())) return;
     setViewScope("notes");
     shelf.open(e.key);
   };

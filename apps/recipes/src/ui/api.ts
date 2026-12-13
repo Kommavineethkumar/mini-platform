@@ -73,8 +73,12 @@ export const api = {
   runNow: (id: string) => recipes.call("recipes.routine.run.v1", { id, wait: true }) as Promise<{ started: boolean; skipped?: boolean; reason?: string; record?: RunRecord }>,
 
   /** Installed actions (all apps visible here), to know which apps are connected and each action's side effect. */
-  actions: async (): Promise<ActionInfo[]> => {
+  actions: async ({ verified = false }: { verified?: boolean } = {}): Promise<ActionInfo[]> => {
     const r = await mini.cap<{ actions?: ActionInfo[] }>("actions.invoke", "list", {});
+    if (verified && (!Array.isArray(r?.actions) || !r.actions.every((a) =>
+      typeof a?.id === "string" && a.id.length > 0 && ["none", "local", "external", "destructive"].includes(a.sideEffect)))) {
+      throw new Error("Recipe action list was not verified.");
+    }
     return r?.actions ?? [];
   },
 

@@ -282,6 +282,8 @@ async function mountWorkshop<K extends CollabHost["kv"]>(room: WorkshopRoom, kv:
 
 const sessionIn = (net: Relay) => readSession([...net.room(WORKSHOP_ROOM).entries].filter(([, e]) => !e.tomb)
   .map(([id, e]) => ({ id, value: e.value, by: e.by, at: 0, seq: e.seq })));
+const numberedIdea = (room: WorkshopRoom, text: string) =>
+  room.entries().some(e => !e.pending && e.seq > 0 && e.value.kind === "idea" && e.value.text === text);
 const ideasIn = (net: Relay) => [...net.room(WORKSHOP_ROOM).entries.entries()].filter(([id, e]) => id.startsWith("i:") && !e.tomb).map(([, e]) => (e.value as any).text).sort();
 
 async function startWorkshop(net: Relay, board = fakeBoard()) {
@@ -315,6 +317,43 @@ it("sends one voting transition while review is opening", async () => {
   }
   await vi.waitFor(() => expect(b.ideas()).toEqual(["A teammate's private idea"]));
   expect(sessionIn(net)?.stage).toBe("vote");
+});
+
+it.each(["confirmed", "refused"] as const)("keeps the facilitator's draft private until the queued vote opening is %s", async outcome => {
+  const net = relay();
+  const { a, b } = await startWorkshop(net);
+  const title = "Facilitator idea, only on this device";
+  const other = "Teammate idea, only on their device";
+  await a.addIdea(title);
+  await b.addIdea(other);
+  const workshop = net.room(WORKSHOP_ROOM);
+  const session = must(sessionIn(net), "confirmed collecting workshop");
+  const local = draftKey(session.id, a.room.scope.key, asha.id);
+  const update = vi.spyOn(a.room, "update");
+  workshop.queueNext();
+  await a.click("Open review and vote");
+  await vi.waitFor(() => expect(a.room.get(sessionId(asha.id))?.pending).toBe(true));
+  await tick();
+  expect(sessionIn(net)?.stage).toBe("collect");
+  expect(update.mock.calls.filter(([id]) => id.startsWith("i:")), "an optimistic stage cannot release a private facilitator draft").toHaveLength(0);
+  expect(ideasIn(net)).toEqual([]);
+  expect(b.ideas()).toEqual([]);
+  expect(await a.kv.get(local)).toMatchObject([{ text: title }]);
+
+  if (outcome === "refused") workshop.refuseAfter(0);
+  await act(() => workshop.flushQueued());
+  if (outcome === "refused") {
+    await vi.waitFor(() => expect(a.button("Open review and vote")?.disabled).toBe(false));
+    expect(sessionIn(net)?.stage).toBe("collect");
+    expect(ideasIn(net)).toEqual([]);
+    expect(await a.kv.get(local)).toMatchObject([{ text: title }]);
+    workshop.refuseAfter(Infinity);
+    await a.click("Open review and vote");
+  }
+  await vi.waitFor(() => expect(ideasIn(net)).toEqual([title, other].sort()));
+  await vi.waitFor(() => expect(b.ideas().sort()).toEqual([title, other].sort()));
+  expect(sessionIn(net)?.stage).toBe("vote");
+  expect(update.mock.calls.filter(([id]) => id.startsWith("i:"))).toHaveLength(1);
 });
 
 it.each(["same", "new"] as const)("keeps a delayed ballot refusal on the workshop it belongs to (%s round)", async round => {
@@ -447,6 +486,7 @@ it("recovers only the author's private drafts after the facilitator starts anoth
   await a.addIdea("Facilitator's shared option");
   await a.click("Open review and vote");
   await vi.waitFor(() => expect(a.ideas()).toEqual(["Facilitator's shared option"]));
+  await vi.waitFor(() => expect(numberedIdea(a.room, "Facilitator's shared option")).toBe(true));
   await a.click("Close voting");
   await a.type('input[aria-label="Follow-up 1 title"]', "Write the shared checklist");
   await a.choose('select[aria-label="Follow-up 1 owner"]', asha.id);
@@ -1519,6 +1559,7 @@ describe("a facilitated workshop", () => {
     expect(updates).not.toHaveBeenCalled();
 
     if (voting === "closed") {
+      await vi.waitFor(() => expect(numberedIdea(a.room, early)).toBe(true));
       await a.click("Close voting");
       await vi.waitFor(() => expect(readSession(b.room.entries())?.stage).toBe("decide"));
       expect(sessionIn(net)?.results?.map(row => row.text)).toEqual([early]);
@@ -2159,6 +2200,7 @@ it("refuses a stale facilitator pane reopening voting after a newer stage", asyn
   try {
     await a.click("Open review and vote");
     await vi.waitFor(() => expect(a.ideas()).toContain("Keep release notes"));
+    await vi.waitFor(() => expect(numberedIdea(a.room, "Keep release notes")).toBe(true));
     await a.click("Close voting");
     await vi.waitFor(() => expect(sessionIn(net)?.stage).toBe("decide"));
     const saved = sessionIn(net);

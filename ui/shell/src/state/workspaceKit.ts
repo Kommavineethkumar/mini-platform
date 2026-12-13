@@ -6,7 +6,8 @@
 // A kit never carries one person's sessions, view params, local paths or secrets: `exportKit` rebuilds the payload from
 // a fixed whitelist of fields (the Portal re-checks the same shape and refuses the rest), and the recipient's apply
 // only ever creates a fresh workspace or, after they accept a shown diff, replaces one workspace's layout.
-import { CORE, type Mode, type ShellLayout } from "./layout";
+import type { Manifest, Slot } from "@mini/types";
+import { columnSlots, CORE, dockOf, sidePanelOf, type Mode, type ShellLayout } from "./layout";
 import { BROWSER_APP, cleanName, planRecipe, type BundleEnv, type SavedLayout, type SavedPane } from "./savedLayouts";
 
 export interface KitApp { appId: string; required?: boolean }
@@ -148,8 +149,8 @@ export interface KitDeclined { apps?: readonly string[]; links?: readonly string
 export interface KitEnv extends BundleEnv {
   /** This host's version (`GET /status`). */
   hostVersion: string;
-  /** The app is installed and enabled here. */
-  installed: (appId: string) => boolean;
+  /** The manifest of the installed, enabled copy that runs here. */
+  installed: (appId: string) => Pick<Manifest, "name" | "views"> | undefined;
 }
 export interface KitPlan {
   workspace: string;
@@ -188,6 +189,30 @@ export function kitAsRecipe(kit: KitBody, id: string, name: string, leave: Reado
   };
 }
 
+function requiredViewProblems(kit: KitLayout, required: ReadonlySet<string>, layout: ShellLayout, env: KitEnv): string[] {
+  const problems = new Set<string>();
+  const panes = columnSlots(layout);
+  const check = (wanted: { appId?: string; viewId?: string } | null, placed: { appId: string; viewId: string } | null | undefined, slot: Slot) => {
+    if (!wanted?.appId || !required.has(wanted.appId)) return;
+    const app = env.installed(wanted.appId);
+    if (!app) return; // The missing app is already listed, rather than listing all its views.
+    const view = app.views.find((v) => v.id === wanted.viewId);
+    if (!view?.slots.includes(slot)) {
+      const id = wanted.viewId ?? "";
+      const name = view?.title || (/^[a-z]+(?:-[a-z]+)*$/.test(id) ? id.replace(/(^|-)([a-z])/g, (_, sep, c: string) => (sep ? " " : "") + c.toUpperCase()) : "");
+      problems.add(`This kit needs ${name || "a view"} from ${app.name}, but your installed copy can’t open it here.`);
+    } else if (placed?.appId !== wanted.appId || placed.viewId !== wanted.viewId) {
+      problems.add(slot === "pane" && kit.mode > env.maxCols
+        ? "This window cannot fit all the views this kit needs. Try a wider window."
+        : "This kit’s layout cannot place all its required views. Ask the kit publisher for an updated kit.");
+    }
+  };
+  for (const pane of kit.panes) check(pane, panes[pane.col], "pane");
+  check(kit.dock, dockOf(layout), "dock");
+  check(kit.sidePanel, sidePanelOf(layout), "sidebar-panel");
+  return [...problems];
+}
+
 /** Plan applying `kit` to a fresh workspace called `workspace`. Pure: nothing is created or installed. */
 export function planKit(kit: KitBody, input: { workspace: string; declined?: KitDeclined }, env: KitEnv): KitPlan {
   const problems: string[] = [];
@@ -214,6 +239,7 @@ export function planKit(kit: KitBody, input: { workspace: string; declined?: Kit
   const url = first && probe.apps.includes(BROWSER_APP) ? first : null;
   const rp = url ? planRecipe(recipe, { workspace: workspace || "Kit", url }, env) : probe;
   // The recipe plan's own complaint about "none of the apps installed" is covered by the missing-app messages above.
+  problems.push(...requiredViewProblems(kit.layout, required, rp.layout, env));
   for (const p of rp.problems) if (!problems.includes(p) && p !== "Give the new workspace a name.") problems.push(p);
 
   const declinedInstructions = !!input.declined?.instructions;

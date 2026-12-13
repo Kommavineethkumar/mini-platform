@@ -139,8 +139,9 @@ export function WeekGrid({ days, entries, overlays, now, hour12, readOnly, draft
         const from = g.live ? g.from : Math.min(g.anchor, DAY_MINUTES - 60);
         const to = g.live ? Math.max(g.to, g.from + STEP) : from + 60;
         onCreate({ start: atMinute(g.day, from), end: atMinute(g.day, Math.min(to, DAY_MINUTES)) });
-      } else if (!g.live) onOpen(g.id);
-      else if (g.value.start !== g.base.start || g.value.end !== g.base.end) {
+      } else if (!g.live) {
+        if (g.kind === "move") onOpen(g.id);
+      } else if (g.value.start !== g.base.start || g.value.end !== g.base.end) {
         // A collaborator may change the time or remove edit access while the pointer is held.
         const current = latestEntries.current.find(entry => entry.id === g.id);
         if (current && !current.readOnly && current.value.start === g.base.start && current.value.end === g.base.end) {
@@ -148,7 +149,12 @@ export function WeekGrid({ days, entries, overlays, now, hour12, readOnly, draft
         }
       }
     };
-    const up = (e: PointerEvent) => { if (live.current?.pointerId === e.pointerId) finish(true); };
+    const up = (e: PointerEvent) => {
+      if (live.current?.pointerId !== e.pointerId) return;
+      // The last preview may have been drawn in a different slot from where the pointer landed.
+      move(e);
+      finish(true);
+    };
     const cancel = (e: PointerEvent) => { if (live.current?.pointerId === e.pointerId) finish(false); };
     const key = (e: KeyboardEvent) => { if (e.key === "Escape") finish(false); };
     window.addEventListener("pointermove", move);
@@ -261,7 +267,7 @@ export function WeekGrid({ days, entries, overlays, now, hour12, readOnly, draft
               if (e.button !== 0) return;
               e.stopPropagation();
               const box = columns.current?.getBoundingClientRect() ?? null;
-              begin({ kind: "resize", pointerId: e.pointerId, id: occ.id, base: v, x: e.clientX, y: e.clientY, live: true, value: v }, box);
+              begin({ kind: "resize", pointerId: e.pointerId, id: occ.id, base: v, x: e.clientX, y: e.clientY, live: false, value: v }, box);
             }}
           />
         )}

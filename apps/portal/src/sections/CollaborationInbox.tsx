@@ -13,7 +13,7 @@ import {
 } from "@mini/kit";
 import type { CollabRoom } from "@mini/sdk";
 import { notificationWords, type OrgNotification } from "@mini/types";
-import { isAssignedPlanNotice, notifications, openAssignedPlanNotice, readNotification, refreshExternalReview, type AssignedPlanNotice } from "../portal";
+import { isAssignedPlanNotice, notifications, openAssignedPlanNotice, readNotification, refreshExternalReview, withFreshPortalReads, type AssignedPlanNotice } from "../portal";
 import { externalReviewWords } from "../externalReview";
 import { useLive, useSession, type Session } from "../session";
 import { bare } from "../util";
@@ -193,7 +193,7 @@ function InboxRows({ s, org, rows, extra }: { s: Session; org: string; rows: Res
       <BlockedEscalation org={org} routedToMe hideEmpty onCount={setDeciding} />
       {readError && <p role="alert">{readError}</p>}
       {(!loaded || rows.error) && <Async res={rows} rows={3}>{() => null}</Async>}
-      {loaded && merged.items.length === 0 && deciding === 0 && <NeedsEmpty />}
+      {loaded && !rows.loading && !rows.error && merged.items.length === 0 && deciding === 0 && <NeedsEmpty />}
       {chips.length > 0 && (
         <ChipGroup label="Show" class="pt-inbox-filters">
           {chips.map((f) => <Chip key={f} pressed={shown === f} count={counts[f] || undefined} onClick={() => setFilter(f)}>{NEED_FILTER_LABEL[f]}</Chip>)}
@@ -228,7 +228,7 @@ function AssignedPlanPreview({ account, person, org, row }: {
     request.current = expected;
     setView({kind:"loading"});
     try {
-      const text = await openAssignedPlanNotice(account,org,person,row);
+      const text = await withFreshPortalReads(() => openAssignedPlanNotice(account,org,person,row));
       if (request.current === expected) setView({kind:"feedback",text});
     } catch {
       if (request.current === expected) setView({kind:"error"});

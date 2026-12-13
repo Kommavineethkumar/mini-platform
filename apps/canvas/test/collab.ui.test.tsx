@@ -38,7 +38,7 @@ vi.mock("@mini/types", async (actual) => {
   const real = await actual<typeof import("@mini/types")>();
   return { ...real, COLLAB_LIMITS: { ...real.COLLAB_LIMITS, roomEntries: 10 } };
 });
-import { MiniApiError, createCollabRoom, makeMessages, type CollabHost, type MiniCollab, type MiniMessages } from "@mini/sdk";
+import { MiniApiError, createCollabRoom, makeMessages, mini, type CollabHost, type MiniCollab, type MiniMessages } from "@mini/sdk";
 import type { Message, MiniEvent } from "@mini/types";
 import { App } from "../src/App";
 import { openCanvasChannel } from "../src/chat";
@@ -135,6 +135,40 @@ describe("Canvas in a team workspace", () => {
     await waitFor(() => expect(button("Undo")?.disabled).toBe(true));
     expect(canvas().getAttribute("aria-label")).toBe("Canvas with 1 shape");
     expect(net.log.length).toBe(count);
+  });
+
+  it("leaves Space for a focused Layers button and still pans on the Canvas", async () => {
+    const asha = await teammate();
+    await asha.batch([
+      { op: "set", id: "asha1:1", value: rect({ parent: { id: "root", pos: "A" } }), ifSeq: 0 },
+      { op: "set", id: "asha1:2", value: rect({ kind: "ellipse", parent: { id: "root", pos: "B" }, x: 200 }), ifSeq: 0 },
+    ]);
+    await mount(teamScope("member"));
+    await click(button("Layers"));
+    const layer = must(host.querySelector<HTMLButtonElement>('.layers [data-layer-id="asha1:2"]'), "exact ellipse layer");
+    const writes = net.log.length;
+    const space = (type = "keydown") => new KeyboardEvent(type, { key: " ", code: "Space", bubbles: true, cancelable: true });
+    layer.focus();
+    const activate = space();
+    await act(() => { layer.dispatchEvent(activate); layer.dispatchEvent(space("keyup")); });
+    expect(activate.defaultPrevented, "the board must leave the layer button's native Space activation alone").toBe(false);
+    // Happy DOM does not synthesize the browser's Space-to-click action; exercise the same button handler separately.
+    await click(layer);
+    expect(document.activeElement).toBe(layer);
+    expect(layer.getAttribute("aria-pressed")).toBe("true");
+    expect(host.querySelectorAll('.layers [aria-pressed="true"]')).toHaveLength(1);
+    expect(net.log).toHaveLength(writes);
+
+    await click(button("Rectangle"));
+    canvas().focus();
+    const pan = space();
+    await act(() => { canvas().dispatchEvent(pan); });
+    expect(pan.defaultPrevented).toBe(true);
+    await drag([400, 280], [480, 360]);
+    expect(net.log, "a Space-drag must pan, not draw a shared shape").toHaveLength(writes);
+    await act(() => { canvas().dispatchEvent(space("keyup")); });
+    await drag([400, 280], [480, 360]);
+    await waitFor(() => expect(net.log).toHaveLength(writes + 1));
   });
 
   it("keeps Layers keyboard focus usable when a teammate removes the focused shape", async () => {
@@ -4008,6 +4042,48 @@ it("retires a reviewed export when the shared board is replaced under the same h
   const blob = must(file.mock.calls[0]?.[0], "synthetic export") as Blob;
   const svg = new DOMParser().parseFromString(await blob.text(), "image/svg+xml");
   expect([...svg.querySelectorAll("tspan")].map(span => span.textContent).join(" ")).toBe("Recovered fixture caption");
+  expect(net.log).toHaveLength(writes);
+});
+
+it("does not hand old PNG bytes to the browser after a shared board is replaced", async () => {
+  const asha = await teammate();
+  const id = "asha1:1";
+  await asha.update(id, rect({ kind: "text", text: "Original fixture caption" }));
+  await mount(teamScope("member"));
+  const toast = vi.mocked(mini.ui.toast);
+  toast.mockClear();
+  const encoded: BlobCallback[] = [];
+  vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation(cb => { encoded.push(cb); });
+  const file = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:test/canvas");
+  vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+  const download = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  const start = async () => {
+    await click(button("Export"));
+    const png = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(item => item.textContent?.trim() === "Download PNG");
+    await click(must(png, "PNG download action"));
+  };
+  await start();
+  expect(encoded).toHaveLength(1);
+  expect(download).not.toHaveBeenCalled();
+
+  await asha.update(id, rect({ kind: "text", text: "Recovered fixture caption" }));
+  net.replace();
+  await waitFor(() => expect(host.textContent).toContain("This canvas was replaced"));
+  const writes = net.log.length;
+  const oldImage = new Blob(["old synthetic PNG"], { type: "image/png" });
+  await act(async () => { encoded[0]?.(oldImage); });
+  expect(file, "an obsolete encode must not hand bytes to the browser").not.toHaveBeenCalled();
+  expect(download).not.toHaveBeenCalled();
+  expect(toast).not.toHaveBeenCalledWith("PNG downloaded.");
+  expect(host.textContent).not.toContain("Could not make the PNG here.");
+
+  await start();
+  expect(encoded).toHaveLength(2);
+  const freshImage = new Blob(["fresh synthetic PNG"], { type: "image/png" });
+  await act(async () => { encoded[1]?.(freshImage); });
+  expect(file).toHaveBeenCalledExactlyOnceWith(freshImage);
+  expect(download).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(toast).toHaveBeenCalledWith("PNG downloaded."));
   expect(net.log).toHaveLength(writes);
 });
 

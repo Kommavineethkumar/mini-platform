@@ -10,7 +10,7 @@ import { contentHash } from "../src/core";
 const apiMocks = vi.hoisted(() => ({
   list: vi.fn(async () => ({ path: "", entries: [{ path: "README.md", name: "README.md", kind: "file", size: 9, mtime: 1, hidden: false, blocked: false }] })),
   recent: vi.fn(async () => ({ items: [] })), bookmarks: vi.fn(async () => ({ bookmarks: [] })),
-  read: vi.fn(async (): Promise<{ preview: Record<string, unknown>; revision?: string }> => ({ preview: { kind: "markdown", content: "# Welcome", outline: ["Welcome"], size: 9 }, revision: contentHash("# Welcome") })),
+  read: vi.fn(async (): Promise<{ path?: string; preview: Record<string, unknown>; revision?: string }> => ({ path: "README.md", preview: { kind: "markdown", content: "# Welcome", outline: ["Welcome"], size: 9 }, revision: contentHash("# Welcome") })),
   checkpoints: vi.fn(async (_path?: string) => ({ checkpoints: [] as unknown[] })), search: vi.fn(async () => ({ results: [] })),
   diff: vi.fn(), restore: vi.fn(), createCheckpoint: vi.fn(async () => ({})),
   write: vi.fn(),
@@ -74,12 +74,29 @@ describe("a failed save in Files", () => {
     expect(apiMocks.write).toHaveBeenCalledTimes(1);
     expect(button("Try again")).toBeNull();
     const readCount = apiMocks.read.mock.calls.length;
-    apiMocks.read.mockResolvedValueOnce({ preview: { kind:"markdown", content:"# Pa", size:4 }, revision:contentHash("# Pa") });
+    apiMocks.read.mockResolvedValueOnce({ path: "README.md", preview: { kind:"markdown", content:"# Pa", size:4 }, revision:contentHash("# Pa") });
     await press("Compare with disk");
     expect(apiMocks.read).toHaveBeenCalledTimes(readCount + 1);
     expect(root.querySelector('[aria-label="Disk comparison"]')?.textContent).toContain("+# Pa");
     expect(apiMocks.write).toHaveBeenCalledExactlyOnceWith("README.md", "# Mine", contentHash("# Welcome"));
     expect(root.querySelector("textarea")?.value).toBe("# Mine");
+  });
+
+  it("does not compare another file after a save failure", async () => {
+    act(() => premended.setPremended(true));
+    apiMocks.write.mockRejectedValueOnce(coded("internal", "No space left on device (os error 28)"));
+    await editAndSave();
+    apiMocks.read.mockResolvedValueOnce({ path: "Elsewhere.md", preview: { kind: "markdown", content: "# Other file", size: 12 }, revision: contentHash("# Other file") });
+    await press("Compare with disk");
+    const comparison = () => root.querySelector('[aria-label="Disk comparison"]')?.textContent;
+    expect(comparison()).toContain("Files could not verify this disk comparison.");
+    expect(comparison()).not.toContain("Other file");
+    await press("Close comparison");
+    apiMocks.read.mockResolvedValueOnce({ path: "README.md", preview: { kind: "markdown", content: "# Current disk", size: 14 }, revision: contentHash("# Current disk") });
+    await press("Compare with disk");
+    expect(comparison()).toContain("+# Current disk");
+    expect(root.querySelector("textarea")?.value).toBe("# Mine");
+    expect(apiMocks.write).toHaveBeenCalledTimes(1);
   });
 
   it("does not inspect another workspace after a Files save failure", async () => {

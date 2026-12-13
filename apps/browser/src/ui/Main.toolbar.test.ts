@@ -214,6 +214,39 @@ it.each(["menu:newTab", "menu:newPrivate"] as const)("does not carry a Start sea
   expect(root.querySelector('[role="radiogroup"][aria-label="Search with"]')).toBeNull();
 });
 
+it.each(["another tab selected", "same tab already left Start"] as const)("ignores a submit from the outgoing Start page (%s)", async (change) => {
+  const { openTab } = await import("../tabActions");
+  let source = "", other = "";
+  await act(async () => {
+    source = await openTab("mini://newtab");
+    other = await openTab("mini://newtab", { activate: false });
+  });
+  const start = () => must(root.querySelector<HTMLFormElement>("form.start-search"));
+  const prepare = (form: HTMLFormElement, address: string) => {
+    const field = must(form.querySelector<HTMLInputElement>("input"));
+    field.value = address;
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  const submit = (form: HTMLFormElement) => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  const urlOf = (id: string) => tabs.peek().tabs.find(tab => tab.id === id)?.url;
+  const outgoing = start();
+  await act(() => { prepare(outgoing, "mini://bookmarks"); });
+  await act(() => {
+    const before = tabs.peek();
+    tabs.value = change === "another tab selected"
+      ? { ...before, activeId: other }
+      : { ...before, tabs: before.tabs.map(tab => tab.id === source ? { ...tab, url: "mini://history" } : tab) };
+    submit(outgoing);
+  });
+  expect(urlOf(source)).toBe(change === "another tab selected" ? "mini://newtab" : "mini://history");
+  expect(urlOf(other)).toBe("mini://newtab");
+
+  if (change === "same tab already left Start") await act(() => { tabs.value = { ...tabs.peek(), activeId: other }; });
+  const fresh = start();
+  await act(() => { prepare(fresh, "mini://bookmarks"); submit(fresh); });
+  expect(urlOf(other)).toBe("mini://bookmarks");
+});
+
 it.each(["untouched", "edited", "other pane"])("checks an %s background blank before Cmd+T", async kind => {
   const { activate, openTab } = await import("../tabActions");
   const { owners } = await import("../pages");

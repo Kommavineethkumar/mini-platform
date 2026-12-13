@@ -123,7 +123,18 @@ function RunMenu({ c, r, pausing, onOpenChat }: { c: Controller; r: RunSummary; 
 
 const RUN_MENU_WIDTH = 300;
 
-function RunRow({ c, r, onOpenChat }: { c: Controller; r: RunSummary; onOpenChat: () => void }) {
+type TaskChatTarget = Pick<RunSummary, "id" | "conversationId">;
+type TaskChatStatus = "opening" | "failed";
+const sameTaskChat = (a: TaskChatTarget | undefined, b: TaskChatTarget) => a?.id === b.id && a.conversationId === b.conversationId;
+
+function taskChatScope(c: Controller) {
+  const view = c.mini.context;
+  return JSON.stringify([view?.account, view?.org, view?.workspace, view?.project]);
+}
+
+function RunRow({ c, r, onOpenChat, openTaskChat, chatStatus }: {
+  c: Controller; r: RunSummary; onOpenChat: () => void; openTaskChat: (r: RunSummary) => void; chatStatus?: TaskChatStatus;
+}) {
   const going = live(r);
   const pending = useRef(false);
   const [recovery, setRecovery] = useState<"resume" | "discard">();
@@ -141,17 +152,14 @@ function RunRow({ c, r, onOpenChat }: { c: Controller; r: RunSummary; onOpenChat
   };
   const pausing = going && !r.paused && c.state.tasks.pausing.includes(r.id);
   const bot = c.state.convs?.find((x) => x.id === r.conversationId && x.bot);
-  const open = async () => {
-    await c.open(r.conversationId);
-    onOpenChat();
-  };
+  const open = () => openTaskChat(r);
   return (
     <div class="trow" style={{ flexWrap: "wrap", rowGap: "var(--sp-15)" }}>
       <div style={{ flex: "1 1 180px", minWidth: 0 }}>
         <div class="t" title={r.title}>{r.title}</div>
         {(bot || (r.interactionMode && r.interactionMode !== "act") || r.dryRun || r.triggerSource) && (
           <div class="chips" style={{ margin: "var(--sp-05) 0", alignItems: "center" }}>
-            {bot && <LinkButton label={`Open bot ${bot.title}`} onClick={() => void open()}>{bot.title}</LinkButton>}
+            {bot && <LinkButton label={`Open bot ${bot.title}`} disabled={chatStatus === "opening"} onClick={open}>{bot.title}</LinkButton>}
             {r.interactionMode && r.interactionMode !== "act" && <Pill kind="agent">{r.interactionMode === "plan" ? "Plan" : "Review"}</Pill>}
             {r.dryRun && <Pill kind="warn">Dry run</Pill>}
             {r.triggerSource && <Pill kind="neutral" icon="zap">{r.triggerSource}</Pill>}
@@ -162,6 +170,7 @@ function RunRow({ c, r, onOpenChat }: { c: Controller; r: RunSummary; onOpenChat
           {r.origin === "worker" ? " · started by another app" : ""}
         </div>
         {r.status === "error" && r.error && <div class="s" style={{ color: "var(--danger-ink)", overflowWrap: "anywhere" }}>{r.error}</div>}
+        {chatStatus === "failed" && <div class="s" role="alert">Could not open this run’s chat. Try again.</div>}
       </div>
       {r.paused ? <Pill kind="neutral" icon="pause">{r.takenOver ? "Taken over" : "Paused"}</Pill> : pausing ? <Pill kind="neutral" icon="clock">{r.takenOver ? "Taking over…" : "Pausing…"}</Pill> : <StatusPill status={r.status} />}
       <div class="acts" style={{ flexWrap: "wrap" }}>
@@ -171,7 +180,7 @@ function RunRow({ c, r, onOpenChat }: { c: Controller; r: RunSummary; onOpenChat
         </>}
         {going && <RunMenu c={c} r={r} pausing={pausing} onOpenChat={onOpenChat} />}
         {going && <Button size="sm" icon="stop" label={`Stop ${r.title}`} onClick={() => void c.requestStop(r.id)}>Stop</Button>}
-        {!going && <Button size="sm" kind="ghost" onClick={() => void open()}>Open chat</Button>}
+        {!going && <Button size="sm" kind="ghost" disabled={chatStatus === "opening"} onClick={open}>{chatStatus === "opening" ? "Opening chat…" : "Open chat"}</Button>}
         <Button size="sm" kind="ghost" title="Open this run in a pane" onClick={() => openRunInPane(c, r.id, r.title)}>Trace</Button>
       </div>
     </div>
@@ -180,6 +189,33 @@ function RunRow({ c, r, onOpenChat }: { c: Controller; r: RunSummary; onOpenChat
 
 export function Tasks({ c, onOpenChat }: { c: Controller; onOpenChat: () => void }) {
   const s = useCtl(c);
+  const scope = taskChatScope(c);
+  const navigation = useMemo(() => ({ active: false, target: undefined as TaskChatTarget | undefined }), [c, scope]);
+  const [chatOpen, setChatOpen] = useState<{ owner: typeof navigation; target: TaskChatTarget; status: TaskChatStatus }>();
+  useLayoutEffect(() => {
+    navigation.active = true;
+    return () => { navigation.active = false; };
+  }, [navigation]);
+  const openTaskChat = async (r: RunSummary) => {
+    const target = { id: r.id, conversationId: r.conversationId };
+    const onPage = () => navigation.active && taskChatScope(c) === scope;
+    const hasRow = () => c.state.tasks.runs.some((row) => sameTaskChat(row, target));
+    if (!onPage() || !hasRow() || sameTaskChat(navigation.target, target)) return;
+    navigation.target = target;
+    setChatOpen({ owner: navigation, target, status: "opening" });
+    // The controller checks this before replacing the selected chat, not just before navigating the page.
+    const current = () => onPage() && navigation.target === target && hasRow();
+    let opened = false;
+    try { opened = await c.open(target.conversationId, current); } catch { /* The chat could not be read. */ }
+    if (navigation.target !== target) return;
+    const wanted = current();
+    navigation.target = undefined;
+    if (!onPage()) return;
+    setChatOpen(wanted && !opened ? { owner: navigation, target, status: "failed" } : undefined);
+    if (wanted && opened) onOpenChat();
+  };
+  const runRow = (r: RunSummary) => <RunRow key={r.id} c={c} r={r} onOpenChat={onOpenChat} openTaskChat={(row) => void openTaskChat(row)}
+    chatStatus={chatOpen?.owner === navigation && sameTaskChat(chatOpen.target, r) ? chatOpen.status : undefined} />;
   // Undo belongs to the Tasks page that removed the message, even when its receipt arrives after that page closes.
   const removals = useMemo(() => ({ active: false, started: new Set<string>(), pending: new Set<string>() }), [c]);
   useLayoutEffect(() => {
@@ -240,7 +276,7 @@ export function Tasks({ c, onOpenChat }: { c: Controller; onOpenChat: () => void
           <>
             <Group title="In progress" label="tasks-in-progress" sub={`up to ${limit} at once`}>
               {going.length === 0 && shownQueued.length === 0 && <Empty icon="agent" title="Nothing is running" sub="Start a task in a chat; several can run side by side, each in its own tabs." />}
-              {going.map((r) => <RunRow key={r.id} c={c} r={r} onOpenChat={onOpenChat} />)}
+              {going.map(runRow)}
             </Group>
             {(shownQueued.length > 0 || removed.length > 0) && (
               <Group title="Queued for a slot" label="tasks-queued" sub={`${running} of ${limit} slots in use`}>
@@ -250,13 +286,13 @@ export function Tasks({ c, onOpenChat }: { c: Controller; onOpenChat: () => void
             )}
             {interrupted.length > 0 && (
               <Group title="Needs attention" label="tasks-needs-attention" sub="Interrupted runs you can resume or discard">
-                {interrupted.map((r) => <RunRow key={r.id} c={c} r={r} onOpenChat={onOpenChat} />)}
+                {interrupted.map(runRow)}
               </Group>
             )}
             <Usage s={s} />
             {recent.length > 0 && (
               <Group title="Recent" label="tasks-recent">
-                {recent.map((r) => <RunRow key={r.id} c={c} r={r} onOpenChat={onOpenChat} />)}
+                {recent.map(runRow)}
               </Group>
             )}
           </>

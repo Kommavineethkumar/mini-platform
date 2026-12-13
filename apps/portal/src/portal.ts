@@ -17,6 +17,7 @@ import { isAccessRemoved } from "./projectaccess";
 import { normList, normOpened, normPreview, normRecord } from "./partnerShare";
 import { activityDays, bare } from "./util";
 import { impactApi } from "./policyImpact";
+import { savedRequiredTemplates } from "./templatepreview";
 import type { LinkData, LinkListing } from "./portfolioLinks";
 import { cleanQuery, normSearch, type ProjectSearch } from "./projectsearch";
 import { entryUrlPath, normEntry, normHits, normStamp, normStatus, normTree, type Entry, type RepoStatus, type SearchHit, type Stamp, type Tree } from "./knowledge";
@@ -1296,6 +1297,11 @@ export function normTemplate(r: any): Template {
 export async function templates(o: string): Promise<Template[]> {
   return asList(await req("GET", `/orgs/${enc(o)}/templates`), "templates").map(normTemplate);
 }
+/** This deliberate check must not reuse a cached or already pending template read. */
+export async function requiredTemplatesForListing(targetAccount: string, org: string, packageId: string, version: string) {
+  const raw = await mini.portal.request<unknown>(targetAccount, "GET", `/orgs/${enc(org)}/templates`, undefined);
+  return savedRequiredTemplates(raw, org, packageId, version);
+}
 export const createTemplate = (o: string, body: { scopeKind: string; scopeId: string; name: string; items: TemplateItem[] }) => req("POST", `/orgs/${enc(o)}/templates`, body);
 export type TemplateCreationScope = {
   account: string;
@@ -1990,7 +1996,14 @@ export const revokePartnerShare = async (o: string, id: string) => {
 export const openPartnerShare = async (reference: string) => normOpened(await req("POST", "/me/partner-shares/open", { reference }));
 
 /** Mentions and assignments (docs/PORTAL_API.md § Team board). */
-export const notifications = (accountId: string, org: string) => req<{ notifications: OrgNotification[] }>("GET", `/orgs/${enc(org)}/notifications`, undefined, accountId).then((r) => r.notifications);
+// Inbox refreshes must not join a list request that started before the live signal.
+export async function notifications(accountId: string, org: string): Promise<OrgNotification[]> {
+  if (!accountId) throw toPortalError({ code: "not_found", message: "No portal account is active." });
+  try {
+    const result = await mini.portal.request<{ notifications: OrgNotification[] }>(accountId, "GET", `/orgs/${enc(org)}/notifications`, undefined);
+    return result.notifications;
+  } catch (e) { throw toPortalError(e); }
+}
 export const readNotification = (accountId: string, org: string, id: string) => req("POST", `/orgs/${enc(org)}/notifications/${enc(id)}/read`, {}, accountId);
 export type AssignedPlanNotice = Extract<OrgNotification,{
   kind:"assigned_plan_changes" | "assigned_plan_revision_ready" | "assigned_plan_revision_decided" |

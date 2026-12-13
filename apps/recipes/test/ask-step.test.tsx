@@ -17,6 +17,15 @@ const RECIPE: Recipe = {
   steps: [{ action: "notes.tidy.v1", label: "Tidy the list", input: { list: "Groceries" }, ask: true }, { action: "notes.create.v1", label: "Create a note", input: {} }],
   apps: [], actions: ["notes.tidy.v1", "notes.create.v1"], mode: "ask",
 };
+const NOTES = "dev.mini.notes";
+const noteAction = (id: string, title: string) => ({ id, title, appId: NOTES, sideEffect: "local" as const });
+const CREATE = noteAction("notes.create.v1", "Create note");
+const UPDATE = noteAction("notes.update.v1", "Update note");
+const TWO_STEP: Recipe = {
+  ...RECIPE, id: "draft-note", apps: [NOTES], actions: [CREATE.id, UPDATE.id],
+  inputs: [{ name: "title", label: "Note title", type: "text", required: true, default: "Release checklist" }],
+  steps: [{ action: CREATE.id, label: CREATE.title, ask: true }, { action: UPDATE.id, label: UPDATE.title }],
+};
 const sidebarData = vi.hoisted(() => ({ recipes: [] as Recipe[] }));
 vi.mock("../src/ui/parts", async load => ({
   ...await load<object>(),
@@ -29,6 +38,7 @@ const OUT: RunOutput = { id: "run1", recipeId: "tidy", at: 0, durationMs: 0, via
 let root: HTMLElement;
 let oldUi: PropertyDescriptor | undefined;
 beforeEach(() => {
+  vi.spyOn(mini, "cap").mockResolvedValue({ actions: [noteAction("notes.tidy.v1", "Tidy the list"), CREATE] });
   oldUi = Object.getOwnPropertyDescriptor(mini, "ui");
   Object.defineProperty(mini, "ui", { configurable: true, value: { setTitle() {}, toast() {} } });
   root = document.createElement("div");
@@ -42,6 +52,114 @@ afterEach(async () => {
 });
 const byText = (t: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === t);
 
+const showNoteRecipe = (recipe = TWO_STEP) => act(() => render(
+  <Detail recipe={recipe} installed={new Set([NOTES])} onClose={() => {}} onEdit={() => {}} onRoutine={() => {}} />, root,
+));
+const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+const press = async (label: string) => act(async () => {
+  const control = byText(label);
+  if (!control) throw new Error("Missing " + label);
+  control.click();
+  await settle();
+});
+
+it("checks the exact required Notes action before any recipe step starts and asks again on retry", async () => {
+  const run = vi.spyOn(api, "run").mockResolvedValue(OUT);
+  const inventory = vi.mocked(mini.cap).mockResolvedValueOnce({ actions: [CREATE, noteAction("notes.update.v2", UPDATE.title)] })
+    .mockResolvedValue({ actions: [CREATE, UPDATE] });
+  await showNoteRecipe();
+  expect(root.textContent).toContain("Connected");
+  await press("Run");
+  expect(inventory).not.toHaveBeenCalled();
+  expect(run).not.toHaveBeenCalled();
+  await press("Run it too");
+  expect(run).not.toHaveBeenCalled();
+  expect(inventory).toHaveBeenCalledExactlyOnceWith("actions.invoke", "list", {});
+  expect(root.querySelector('[role="alert"]')?.textContent).toContain("“Update note” isn’t available");
+  expect(root.querySelector<HTMLInputElement>("input")?.value).toBe("Release checklist");
+
+  await press("Run");
+  expect(run).not.toHaveBeenCalled();
+  await press("Run it too");
+  expect(run).toHaveBeenCalledExactlyOnceWith("draft-note", { title: "Release checklist" }, false, [0]);
+});
+
+it("keeps inputs and reports an unverified action list instead of inventing a missing app", async () => {
+  const run = vi.spyOn(api, "run").mockResolvedValue(OUT);
+  const inventory = vi.mocked(mini.cap).mockRejectedValueOnce(new Error("Fixture read refused"))
+    .mockResolvedValueOnce({})
+    .mockResolvedValueOnce({ actions: [] })
+    .mockResolvedValue({ actions: [CREATE, UPDATE] });
+  await showNoteRecipe({ ...TWO_STEP, steps: TWO_STEP.steps.map(({ ask: _ask, ...step }) => step) });
+  for (let i = 0; i < 2; i++) {
+    await press("Run");
+    expect(run).not.toHaveBeenCalled();
+    const error = root.querySelector('[role="alert"]')?.textContent;
+    expect(error).toContain("Couldn’t check this recipe’s steps");
+    expect(error).not.toContain("isn’t available");
+    expect(root.querySelector<HTMLInputElement>("input")?.value).toBe("Release checklist");
+  }
+  expect(inventory).toHaveBeenCalledTimes(2);
+  await press("Run");
+  expect(run).not.toHaveBeenCalled();
+  expect(root.querySelector('[role="alert"]')?.textContent).toContain("“Create note” isn’t available");
+  await press("Run");
+  expect(run).toHaveBeenCalledExactlyOnceWith("draft-note", { title: "Release checklist" }, false);
+});
+
+it("does not consume a late action check after the recipe input changes", async () => {
+  const run = vi.spyOn(api, "run").mockResolvedValue(OUT);
+  let finish!: (value: { actions: typeof CREATE[] }) => void;
+  const held = new Promise<{ actions: typeof CREATE[] }>((resolve) => { finish = resolve; });
+  const inventory = vi.mocked(mini.cap).mockReturnValueOnce(held).mockResolvedValue({ actions: [CREATE, UPDATE] });
+  await showNoteRecipe({ ...TWO_STEP, steps: TWO_STEP.steps.map(({ ask: _ask, ...step }) => step) });
+  const field = root.querySelector<HTMLInputElement>("input")!;
+  const control = byText("Run")!;
+  await act(() => { control.click(); control.click(); });
+  expect(run).not.toHaveBeenCalled();
+  expect(inventory).toHaveBeenCalledTimes(1);
+  await act(async () => {
+    field.value = "New checklist";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    finish({ actions: [CREATE, UPDATE] });
+    await held;
+    await settle();
+  });
+  expect(run).not.toHaveBeenCalled();
+  expect(field.value).toBe("New checklist");
+  await press("Run");
+  expect(run).toHaveBeenCalledExactlyOnceWith("draft-note", { title: "New checklist" }, false);
+});
+
+it("retires a held action check even when the workspace changes away and back", async () => {
+  let onContext: (() => void) | undefined;
+  vi.spyOn(mini, "on").mockImplementation((event, receive) => {
+    if (event === "context") onContext = receive as () => void;
+    return () => { onContext = undefined; };
+  });
+  let finish!: (value: { actions: typeof CREATE[] }) => void;
+  const held = new Promise<{ actions: typeof CREATE[] }>((resolve) => { finish = resolve; });
+  vi.mocked(mini.cap).mockReturnValueOnce(held).mockResolvedValue({ actions: [CREATE, UPDATE] });
+  const run = vi.spyOn(api, "run").mockResolvedValue(OUT);
+  await showNoteRecipe();
+  await press("Run");
+  await press("Run it too");
+  expect(run).not.toHaveBeenCalled();
+  await act(async () => {
+    expect(onContext).toBeTypeOf("function");
+    onContext?.();
+    onContext?.();
+    finish({ actions: [CREATE, UPDATE] });
+    await held;
+    await settle();
+  });
+  expect(run).not.toHaveBeenCalled();
+  expect(byText("Run it too")).toBeUndefined();
+  await press("Run");
+  await press("Run it too");
+  expect(run).toHaveBeenCalledExactlyOnceWith("draft-note", { title: "Release checklist" }, false, [0]);
+});
+
 it("Run asks about the step first; only a yes here confirms it, and Run without it skips it", async () => {
   const run = vi.spyOn(api, "run").mockResolvedValue(OUT);
   await act(() => render(<Detail recipe={RECIPE} installed={new Set()} onClose={() => {}} onEdit={() => {}} onRoutine={() => {}} />, root));
@@ -50,13 +168,13 @@ it("Run asks about the step first; only a yes here confirms it, and Run without 
   expect(run).not.toHaveBeenCalled();
   expect(document.body.textContent).toContain("This step asks you first");
   expect(document.body.textContent).toContain("Step 1: Tidy the list");
-  await act(async () => { byText("Run it too")?.click(); });
+  await press("Run it too");
   expect(run).toHaveBeenLastCalledWith("tidy", {}, false, [0]);
   expect(document.body.textContent).not.toContain("This step asks you first");
   // It asks again on the next run.
   await act(async () => { byText("Run")?.click(); });
   expect(run).toHaveBeenCalledTimes(1);
-  await act(async () => { byText("Run without it")?.click(); });
+  await press("Run without it");
   expect(run).toHaveBeenLastCalledWith("tidy", {}, false);
   await act(async () => { byText("Run")?.click(); });
   await act(async () => { byText("Cancel")?.click(); });
@@ -76,7 +194,7 @@ it.each(["Run it too", "Run without it"])("blocks an old %s after cancelling the
   expect(run).not.toHaveBeenCalled();
 
   await act(() => click("Run"));
-  await act(() => { click(choice); click(choice); });
+  await act(async () => { click(choice); click(choice); await settle(); });
   if (choice === "Run it too") expect(run).toHaveBeenCalledExactlyOnceWith("tidy", {}, false, [0]);
   else expect(run).toHaveBeenCalledExactlyOnceWith("tidy", {}, false);
 });
@@ -85,7 +203,7 @@ it("a recipe with no such step runs on the first press, as before", async () => 
   const run = vi.spyOn(api, "run").mockResolvedValue(OUT);
   const plain = { ...RECIPE, steps: RECIPE.steps.map(({ ask: _a, ...s }) => s) };
   await act(() => render(<Detail recipe={plain} installed={new Set()} onClose={() => {}} onEdit={() => {}} onRoutine={() => {}} />, root));
-  await act(async () => { byText("Run")?.click(); });
+  await press("Run");
   expect(run).toHaveBeenLastCalledWith("tidy", {}, false);
 });
 
@@ -198,7 +316,7 @@ it.each(["Run it too", "Run without it"])("requires fresh review when the input 
   expect(root.textContent).toContain("The recipe or its run settings changed. Review the run again.");
   expect(byText(choice)).toBeUndefined();
   await act(() => byText("Run")?.click());
-  await act(() => byText(choice)?.click());
+  await press(choice);
   if (choice === "Run it too") expect(run).toHaveBeenCalledExactlyOnceWith("tidy", { list: "Release checklist" }, false, [0]);
   else expect(run).toHaveBeenCalledExactlyOnceWith("tidy", { list: "Release checklist" }, false);
 });

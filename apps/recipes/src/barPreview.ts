@@ -112,7 +112,7 @@ function inputProblem(recipe: Recipe, given: Readonly<Record<string, string>>): 
  * Each step's fate, in the worker's order (worker.ts `runSteps`): the recipe's and the routine's lists of actions, an app
  * that is not installed (the run stops there), the recipe's mode, then a step that asks first (never said yes to from here).
  */
-export function planSteps(recipe: Recipe, allow: readonly string[], actions: RecipesDryContext["actions"]): DryStep[] {
+export function planSteps(recipe: Recipe, allow: readonly string[], actions: RecipesDryContext["actions"], inventoryKnown = actions.length > 0): DryStep[] {
   const sides = new Map(actions.map((a) => [a.id, a.sideEffect] as const));
   const out: DryStep[] = [];
   let stopped = false;
@@ -126,7 +126,7 @@ export function planSteps(recipe: Recipe, allow: readonly string[], actions: Rec
     }
     const side = OWN_SIDE[step.action] ?? sides.get(step.action);
     if (!side) {
-      if (!actions.length) { out.push({ name, fate: "unknown", why: "Recipes hasn't listed the installed apps yet, so it can't tell" }); continue; }
+      if (!inventoryKnown) { out.push({ name, fate: "unknown", why: "Recipes hasn't listed the installed apps yet, so it can't tell" }); continue; }
       out.push({ name, fate: "missing", why: "no installed app provides it, so the run would stop here" });
       stopped = true;
       continue;

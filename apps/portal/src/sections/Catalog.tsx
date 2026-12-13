@@ -9,7 +9,7 @@ import { bare, fmtDate, plural } from "../util";
 import { scopeLabel, usePackageNames } from "./common";
 import { StagedRollouts } from "./StagedRollouts";
 import { CapabilitiesCard, ScanCard } from "./ListingFacts";
-import { templatePreview, templateSummary } from "../templatepreview";
+import { templatePreview, templateSummary, type SavedRequiredTemplate } from "../templatepreview";
 import { templateCreationJournal } from "../templateCreationJournal";
 import { importSummary, originLine, type BundleStatus } from "../catalogbundle";
 import type { Listing, Template, TemplateItem } from "../types";
@@ -137,7 +137,7 @@ function useCatalogMutation(account: string, refresh: () => unknown) {
       if (!scope.signal.aborted) setBusy(false);
     }
   };
-  return { busy, mutate, retire, editingLocked: () => !!inFlight.current };
+  return { busy, mutate, retire, editingLocked: () => !!inFlight.current, isCurrent: () => !retired.current && api.getAccount() === account };
 }
 
 type ReviewSheetProps = { listing: Listing; onClose: () => void; onDecided: () => unknown };
@@ -146,8 +146,8 @@ export function ReviewSheet(props: ReviewSheetProps) {
   const s = useSession();
   const account = api.getAccount();
   const l = props.listing;
-  return <ScopedReviewSheet key={JSON.stringify([account, s.role, s.isOperator, l.id, l.packageId, l.version, l.status, l.versionBlockedAt])}
-    {...props} account={account} />;
+  return <ScopedReviewSheet key={JSON.stringify([account, s.account, bare(s.me?.user.id), bare(s.org.id), s.role, s.isAdmin, s.isOperator,
+    l.id, l.orgId, l.scopeKind, l.scopeId, l.packageId, l.version, l.sha256, l.status, l.versionBlockedAt])} {...props} account={account} />;
 }
 
 function ScopedReviewSheet({ listing, onClose, onDecided, account }: ReviewSheetProps & { account: string }) {
@@ -163,7 +163,33 @@ function ScopedReviewSheet({ listing, onClose, onDecided, account }: ReviewSheet
   const chooseAvailability = (value: string) => {
     if (value === "available" || value === "required") { currentAvailability.current = value; setAvailability(value); }
   };
-  const { busy, mutate, retire } = useCatalogMutation(account, onDecided);
+  const { busy, mutate, retire, isCurrent } = useCatalogMutation(account, onDecided);
+  const [requiredTemplates, setRequiredTemplates] = useState<{ kind: "idle" | "checking" | "unknown" } | {
+    kind: "checked"; rows: SavedRequiredTemplate[];
+  }>({ kind: "idle" });
+  const readingTemplates = useRef(false);
+  const org = bare(s.org.id);
+  const canCheckTemplates = s.isAdmin && !!account && account === s.account && !!org &&
+    listing.scopeKind === "org" && listing.orgId === org && listing.scopeId === org &&
+    listing.status === "approved" && !listing.versionBlockedAt;
+  const checkTemplates = async () => {
+    if (!canCheckTemplates || readingTemplates.current || !isCurrent()) return;
+    readingTemplates.current = true;
+    setRequiredTemplates({ kind: "checking" });
+    try {
+      const rows = await api.requiredTemplatesForListing(account, org, listing.packageId, listing.version);
+      if (isCurrent()) setRequiredTemplates({ kind: "checked", rows });
+    } catch {
+      if (isCurrent()) setRequiredTemplates({ kind: "unknown" });
+    } finally {
+      readingTemplates.current = false;
+    }
+  };
+  const templateScope = (t: SavedRequiredTemplate) => {
+    const label = scopeLabel(s, t.scopeKind, t.scopeId);
+    const w = t.scopeKind === "workspace" ? s.org.workspaces.find(w => bare(w.id) === t.scopeId) : undefined;
+    return w?.slug && s.org.workspaces.some(other => other.id !== w.id && other.name === w.name) ? `${label} (${w.slug})` : label;
+  };
   const pending = listing.status === "pending";
   const name = listing.name ?? listing.packageId;
   const canRequire = listing.scopeKind === "org" || listing.scopeKind === "workspace";
@@ -176,8 +202,8 @@ function ScopedReviewSheet({ listing, onClose, onDecided, account }: ReviewSheet
       decision, note: currentNote.current.trim() || undefined, availability: decision === "approve" && canRequire ? currentAvailability.current : undefined,
     };
     return mutate(`${name} ${label}`, () => api.decideListing(listing.id, reviewed), decision === "block" ? {
-      title: `Block ${name} ${listing.version}?`,
-      body: "A blocked version is blocked everywhere it is listed in this portal, and cannot be installed until someone approves it again.",
+      title: `Block this listing for ${name} ${listing.version}?`,
+      body: `This blocks only the listing for ${scopeName}. Other listings of this version are unchanged.`,
       confirmLabel: "Block",
     } : undefined);
   };
@@ -210,6 +236,21 @@ function ScopedReviewSheet({ listing, onClose, onDecided, account }: ReviewSheet
 
       <ScanCard listing={listing} />
       <CapabilitiesCard listing={listing} />
+      {canCheckTemplates && <Section title="Onboarding templates">
+        <Button size="sm" kind="ghost" onClick={checkTemplates} disabled={requiredTemplates.kind === "checking"}>
+          {requiredTemplates.kind === "checked" || requiredTemplates.kind === "unknown" ? "Check again" : "Check required templates"}
+        </Button>
+        <div aria-live="polite">
+          {requiredTemplates.kind === "checking" && <div class="muted">Checking saved requirements…</div>}
+          {requiredTemplates.kind === "unknown" && <div class="muted">Could not check saved requirements.</div>}
+          {requiredTemplates.kind === "checked" && <>
+            {requiredTemplates.rows.length > 0 ? <ul class="portal-list" aria-label="Saved requirements">
+              {requiredTemplates.rows.map(t => <li key={t.id}><ListRow icon="box" title={t.name} sub={templateScope(t)} /></li>)}
+            </ul> : <div class="muted">No saved templates require this exact version.</div>}
+            <div class="muted">This does not check templates without a fixed version or what members can install.</div>
+          </>}
+        </div>
+      </Section>}
 
       {pending && canRequire && <Select label="Make it" disabled={busy} value={availability} options={[{ value: "available", label: "Suggested (members choose)" }, { value: "required", label: "Required (installed for everyone it covers)" }]} onChange={chooseAvailability} />}
       {!pending && <div class="muted" style={{ fontSize: 12.5 }}>Members get it as: {listing.availability === "required" ? "required (installed for everyone it covers)" : "suggested (members choose)"}.</div>}

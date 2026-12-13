@@ -43,20 +43,28 @@ export async function board(client: Client, c: Context, mine = false): Promise<{
     return { tasks: r.tasks, doneColumn: r.board.columns.at(-1)?.id ?? "done" };
   }
   const r = await client.request<{ board: { columns: { id: string }[] }; tasks: Task[] }>("GET", `${base(c)}/board${mine ? "?assignee=me" : ""}`);
+  if (!Array.isArray(r?.board?.columns) || !r.board.columns.every(column => typeof column?.id === "string")
+      || !Array.isArray(r.tasks) || !r.tasks.every(task => task && typeof task.id === "string"
+        && typeof task.title === "string" && typeof (task.columnId ?? task.column) === "string")) {
+    throw new Error("Portal returned an incomplete task board.");
+  }
   return { tasks: r.tasks, doneColumn: r.board.columns.at(-1)?.id ?? "done" };
 }
 export async function makeDraft(client: Client, c: Context): Promise<Draft> { const b = await board(client, c, true); return draft(b.tasks, b.doneColumn); }
 const healthValues: Health[] = ["on_track", "at_risk", "off_track"];
-function checkedHistory(value: unknown): Update[] {
+function checkedHistory(value: unknown, message = "The saved check-in history is invalid. Nothing was changed."): Update[] {
   if (!Array.isArray(value) || !value.every(item => item && typeof item.id === "string" && typeof item.body === "string"
     && Number.isFinite(item.createdAt) && healthValues.includes(item.health)
     && (item.title == null || typeof item.title === "string") && (item.author == null || typeof item.author.name === "string"))) {
-    throw new Error("The saved check-in history is invalid. Nothing was changed.");
+    throw new Error(message);
   }
   return value;
 }
 export async function updates(client: Client, c: Context): Promise<Update[]> {
-  if (!personal(c) && c.project) return (await client.request<{ updates: Update[] }>("GET", `${base(c)}/updates`)).updates;
+  if (!personal(c) && c.project) {
+    const reply = await client.request<{ updates: Update[] }>("GET", `${base(c)}/updates`);
+    return checkedHistory(reply?.updates, "Portal returned an incomplete check-in list.");
+  }
   return checkedHistory((await client.get(key(c, "updates"))) ?? []);
 }
 export async function post(client: Client, c: Context, d: { done: string; next: string; blockers: string; health: Health }): Promise<Update> {

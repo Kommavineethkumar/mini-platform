@@ -53,6 +53,33 @@ it.each(["cancel", "delete", "save"] as const)("keeps the intended milestone ope
   }
 });
 
+it.each(["missing", "different", "exact"] as const)("checks the milestone edit reply (%s) before leaving the draft", async outcome => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const milestone: Milestone = { id: "one", title: "Old title", dueDate: null, status: "open" };
+  const edited = { ...milestone, title: "Edited title" };
+  const request = vi.fn(async () => outcome === "missing" ? {} : { milestone: outcome === "exact" ? edited : { ...edited, id: "two" } });
+  const api = boardApi({ request } as Parameters<typeof boardApi>[0], { account: "acct", workspace: "work", project: "proj" });
+  const changed = vi.fn();
+  try {
+    await act(() => render(<MilestoneManager milestones={[milestone]} tasks={[]} doneColumn={undefined} api={api}
+      canWrite focus="one" onClose={() => {}} onChanged={changed} onOpenTask={() => {}} />, root));
+    const title = must(root.querySelector<HTMLInputElement>("#ms-title"));
+    await act(() => { title.value = edited.title; title.dispatchEvent(new Event("input", { bubbles: true })); });
+    const save = must([...root.querySelectorAll("button")].find(button => button.textContent?.trim() === "Save"));
+    await act(async () => { save.click(); save.click(); });
+    expect(request).toHaveBeenCalledExactlyOnceWith("PATCH", "/milestones/one", { title: edited.title });
+    if (outcome === "exact") expect(changed).toHaveBeenCalledTimes(1);
+    else {
+      await vi.waitFor(() => expect(root.textContent).toContain("Check the milestone before saving again."));
+      expect(root.querySelector<HTMLInputElement>("#ms-title")?.value).toBe(edited.title);
+      expect(changed).not.toHaveBeenCalled();
+    }
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
 it("saves the current milestone fields together even before repaint", async () => {
   const root = document.body.appendChild(document.createElement("div"));
   const milestone: Milestone = { id: "one", title: "Early title", description: "Early notes", dueDate: "2040-04-05", status: "open" };
@@ -167,9 +194,57 @@ it("keeps the milestone draft when a teammate already changed the same field", a
     expect(title.value).toBe("My draft");
     expect(notes.value).toBe("My new notes");
     expect(root.textContent).toContain("Milestone changed since you opened it: title.");
+    const values = () => [...must(root.querySelector('[aria-label="Compare title"]'), "the title comparison").querySelectorAll("dt, dd")]
+      .map(cell => cell.textContent);
+    expect(values()).toEqual(["Original", "Original title", "Your draft", "My draft", "Last seen on board", "Teammate’s title"]);
+    expect(root.querySelector('[aria-label="Compare description"]')).toBeNull();
+
+    latest = { ...latest, title: "Teammate's second title" };
+    await show();
+    expect(values()).toEqual(["Original", "Original title", "Your draft", "My draft", "Last seen on board", "Teammate's second title"]);
+    expect(notes.value).toBe("My new notes");
+    expect(save).not.toHaveBeenCalled();
     await act(() => { edit(title, "Original title"); submit(); });
     expect(save).toHaveBeenCalledExactlyOnceWith("one", { description: "My new notes" });
-    expect(latest.title).toBe("Teammate’s title");
+    expect(latest.title).toBe("Teammate's second title");
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it("compares only conflicting fields, with a cleared target date, and does not expose old comparison controls after access changes", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  let latest: Milestone = { id: "one", title: "Start", description: "Original description", dueDate: "2040-04-05", status: "open" };
+  let canWrite = true;
+  const request = vi.fn();
+  const api = boardApi({ request }, { account: "acct", workspace: "work", project: "proj" });
+  const show = () => act(() => render(<MilestoneManager milestones={[latest]} tasks={[]} doneColumn={undefined} api={api} canWrite={canWrite} focus="one"
+    onClose={() => {}} onChanged={() => {}} onOpenTask={() => {}} />, root));
+  const button = (name: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === name);
+  const values = (field: string) => [...must(root.querySelector(`[aria-label="Compare ${field}"]`), `the ${field} comparison`).querySelectorAll("dt, dd")]
+    .map(cell => cell.textContent);
+  try {
+    await show();
+    const notes = must(root.querySelector<HTMLTextAreaElement>("#ms-desc"));
+    await act(() => {
+      notes.value = "My notes\nSecond line"; notes.dispatchEvent(new Event("input", { bubbles: true }));
+      must(button("Clear")).click();
+    });
+    latest = { ...latest, title: "Teammate’s unedited title", description: "Teammate’s notes", dueDate: "2040-04-12" };
+    await show();
+    expect(root.querySelector('[aria-label="Conflicting milestone fields"]')).toBeNull();
+    await act(() => must(button("Save")).click());
+    expect(values("target date")).toEqual(["Original", "2040-04-05", "Your draft", "No target date", "Last seen on board", "2040-04-12"]);
+    expect(values("description")).toEqual(["Original", "Original description", "Your draft", "My notes\nSecond line", "Last seen on board", "Teammate’s notes"]);
+    expect(root.querySelector('[aria-label="Compare title"]')).toBeNull();
+    expect(request).not.toHaveBeenCalled();
+    canWrite = false;
+    await show();
+    expect(root.querySelector('[aria-label="Conflicting milestone fields"]')).toBeNull();
+    expect(notes.value).toBe("My notes\nSecond line");
+    expect(button("Save")).toBeUndefined();
+    expect(request).not.toHaveBeenCalled();
   } finally {
     await act(() => render(null, root));
     root.remove();

@@ -142,13 +142,15 @@ export interface WorktreeSeedPlan {
   share: string[];
   copy: string[];
   setup?: { script: string; hash: string; trusted: boolean };
-  /** Set when the file exists but cannot be used; nothing from it is applied. */
+  /** Set when the preview cannot be used; nothing from it is applied. */
   problem?: string;
   /**
    * Set when the person took back the Agent's access to the folder (`ui/accessTaken.ts`): the file was not read, so nothing
    * from it is applied, and the dialog shows one line with Open in Library in its place.
    */
   taken?: true;
+  /** A temporary read failure, not a missing, inaccessible, or invalid configuration. */
+  retryableRead?: true;
 }
 
 /** What a person chose in the dialog: the lists as shown, and the hash of the script they approved (absent: do not run it). */

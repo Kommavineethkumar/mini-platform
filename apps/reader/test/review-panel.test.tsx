@@ -1363,6 +1363,31 @@ describe("share a review to the selected project", () => {
     },
   );
 
+  it.each([
+    ["new", "beta", "created", 1, false],
+    ["new", "alpha", "created", 1, true],
+    ["review_alpha", "alpha", "other_review", 3, false],
+    ["review_alpha", "alpha", "review_alpha", 2, false],
+    ["review_alpha", "alpha", "review_alpha", 3, true],
+  ] as const)("checks an exact share receipt: %s %s %s revision %s (confirmed: %s)",
+    async (target, projectId, id, latestRevision, confirmed) => {
+      const receipt = { ...view, review:{ ...view.review, projectId, id, latestRevision } };
+      const request = vi.fn(async (_account: string, method: string) => method === "POST" ? receipt : list("alpha"));
+      base.onChanged.mockClear();
+      await mount(request as unknown as PortalApi["request"]);
+      await vi.waitFor(() => expect(select("share-target").textContent).toContain("alpha existing review"));
+      if (target !== "new") await choose("share-target", target);
+      const form = must(host.querySelector<HTMLFormElement>("form.share"));
+      await submit(form);
+      expect(request.mock.calls.map(call => call[1])).toEqual(["GET", "POST"]);
+      if (confirmed) expect(base.onChanged).toHaveBeenCalledExactlyOnceWith(receipt);
+      else {
+        expect(host.textContent).toContain("Check the selected project in Portal before trying again.");
+        expect(base.onChanged).not.toHaveBeenCalled();
+        expect(select("share-target").value).toBe(target);
+      }
+    });
+
   it("retries the exact project after a failed review list before allowing publication", async () => {
     let checks = 0;
     const request = vi.fn(async (_account: string, method: string, path: string, _body?: unknown) => {

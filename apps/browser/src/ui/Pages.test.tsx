@@ -1165,19 +1165,63 @@ describe("BRW-17: rename and search in the Bookmarks manager", () => {
     expect(field.isConnected).toBe(false);
   });
 
-  it("Escape leaves the name as it was and writes nothing", async () => {
+  it.each([
+    { kind: "bookmark", name: "Team docs" },
+    { kind: "folder", name: "Travel" },
+  ])("Escape cancels the $kind draft and focuses the exact Rename button", async ({ kind, name }) => {
     await seed();
+    const opener = must(byLabel(`Rename ${kind} ${name}`));
+    opener.focus();
+    await act(() => opener.click());
+    const field = must(q<HTMLInputElement>(`input[aria-label="New name for ${kind} ${name}"]`));
+    expect(document.activeElement).toBe(field);
+    const original = structuredClone(saved());
     const write = vi.spyOn(mini.kv, "set");
     try {
-      await act(() => must(byLabel("Rename bookmark Team docs"), "rename").click());
-      const field = must(q<HTMLInputElement>('input[aria-label="New name for bookmark Team docs"]'), "field");
       await typeIn(field, "Something else");
       await key_(field, "Escape");
       await flush();
-      expect(q('input[aria-label^="New name"]')).toBeNull();
+      expect(field.isConnected).toBe(false);
       expect(write).not.toHaveBeenCalled();
-      expect(btn("Team docsdocs.example")).toBeTruthy();
+      expect(saved()).toEqual(original);
+      expect(document.activeElement === opener).toBe(true);
     } finally { write.mockRestore(); }
+  });
+
+  it("leaves focus at the next control when leaving a bookmark rename", async () => {
+    await seed();
+    const opener = must(byLabel("Rename bookmark Team docs"));
+    await act(() => opener.click());
+    const field = must(q<HTMLInputElement>('input[aria-label="New name for bookmark Team docs"]'));
+    const next = must(q<HTMLSelectElement>('select[aria-label="Folder for Team docs"]'));
+    expect(document.activeElement).toBe(field);
+    await typeIn(field, "Team handbook");
+    const tab = new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true });
+    await act(() => {
+      field.dispatchEvent(tab);
+      next.focus();
+    });
+    expect(tab.defaultPrevented).toBe(false);
+    await vi.waitFor(() => expect(saved().items[1].title).toBe("Team handbook"));
+    expect(field.isConnected).toBe(false);
+    expect(document.activeElement).toBe(next);
+  });
+
+  it("leaves composing Escape to the input method before ordinary Escape returns focus", async () => {
+    await seed();
+    const opener = must(byLabel("Rename folder Travel"));
+    await act(() => opener.click());
+    const field = must(q<HTMLInputElement>('input[aria-label="New name for folder Travel"]'));
+    await act(() => { field.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })); });
+    await typeIn(field, "旅");
+    await key_(field, "Escape");
+    expect(field.isConnected).toBe(true);
+    expect(document.activeElement).toBe(field);
+    await act(() => { field.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true })); });
+    await key_(field, "Escape");
+    expect(field.isConnected).toBe(false);
+    expect(saved().folders[0].name).toBe("Travel");
+    expect(document.activeElement === opener).toBe(true);
   });
 
   it("renames a folder, and refuses a name another folder has", async () => {
@@ -1290,6 +1334,62 @@ it.each([false, true])("distinguishes an unavailable History read from an empty 
     S.history.value = [];
     S.hostHistory.value = [];
   }
+});
+
+describe("Clear history keyboard review", () => {
+  const row = { id: "keyboard-history", url: "https://history.fixture.invalid/", title: "Saved fixture visit", visitedAt: Date.now() - 2 * 86_400_000 };
+
+  it.each([
+    { stage: "open range picker", prefix: [], activate: "Clear history", target: "Everything" },
+    { stage: "open confirmation", prefix: ["Clear history"], activate: "Everything", target: "Cancel" },
+    { stage: "cancel range picker", prefix: ["Clear history"], activate: "Cancel", target: "Clear history" },
+    { stage: "cancel confirmation", prefix: ["Clear history", "Everything"], activate: "Cancel", target: "Clear history" },
+  ])("routes a focused control when you $stage without deleting history", async ({ prefix, activate, target }) => {
+    const request = vi.spyOn(mini, "request").mockImplementation(async <T,>(method: string, path: string) => {
+      if (method !== "GET" || !path.startsWith("/api/v1/history?")) throw new Error("Unexpected test write");
+      return { entries: [row] } as T;
+    });
+    const write = vi.spyOn(mini.kv, "set");
+    try {
+      await act(() => { render(<P.HistoryPage onOpen={onOpen} />, root); });
+      await vi.waitFor(() => expect(root.textContent).toContain(row.title));
+      for (const label of prefix) await act(() => must(btn(label), label).click());
+      const control = must(btn(activate), activate);
+      control.focus();
+      expect(document.activeElement === control).toBe(true);
+      await act(() => control.click());
+      const focused = must(btn(target), target);
+      expect(request.mock.calls.every(([method]) => method === "GET")).toBe(true);
+      expect(write).not.toHaveBeenCalled();
+      expect(root.textContent).toContain(row.title);
+      expect(document.activeElement === focused).toBe(true);
+      if (target === "Cancel") {
+        const note = must(focused.getAttribute("aria-describedby"), "review description");
+        expect(document.getElementById(note)?.textContent).toContain("1");
+      }
+    } finally { write.mockRestore(); request.mockRestore(); S.hostHistory.value = []; }
+  });
+
+  it("does not pull focus back after a deliberate move while replacing a History control", async () => {
+    const request = vi.spyOn(mini, "request").mockImplementation(async <T,>(method: string, path: string) => {
+      if (method !== "GET" || !path.startsWith("/api/v1/history?")) throw new Error("Unexpected test write");
+      return { entries: [row] } as T;
+    });
+    const write = vi.spyOn(mini.kv, "set");
+    try {
+      await act(() => { render(<P.HistoryPage onOpen={onOpen} />, root); });
+      await vi.waitFor(() => expect(root.textContent).toContain(row.title));
+      const search = must(q<HTMLInputElement>('input[placeholder="Search history"]'));
+      for (const label of ["Clear history", "Everything", "Cancel"]) {
+        const control = must(btn(label), label);
+        control.focus();
+        await act(() => { control.click(); search.focus(); });
+        expect(document.activeElement).toBe(search);
+      }
+      expect(request.mock.calls.every(([method]) => method === "GET")).toBe(true);
+      expect(write).not.toHaveBeenCalled();
+    } finally { write.mockRestore(); request.mockRestore(); S.hostHistory.value = []; }
+  });
 });
 
 it("keeps a History row’s saved page text until its deletion is confirmed", async () => {

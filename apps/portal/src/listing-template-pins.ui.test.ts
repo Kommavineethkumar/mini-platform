@@ -1,0 +1,176 @@
+// @vitest-environment happy-dom
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, expect, it, vi } from "vitest";
+import { setAccount } from "./portal";
+import { ReviewSheet } from "./sections/Catalog";
+import type { Listing } from "./types";
+
+const { world, request } = vi.hoisted(() => ({
+  world: { account: "acct_a", org: "org_a", actor: "u_a", admin: true },
+  request: vi.fn(),
+}));
+vi.mock("./host", async (original) => ({ ...(await original<typeof import("./host")>()), mini: { portal: { request } } }));
+vi.mock("./session", () => ({
+  useSession: () => ({
+    account: world.account, me: { user: { id: world.actor } }, isAdmin: world.admin,
+    role: world.admin ? "admin" : "approver", isOperator: false, nameOf: () => "Publisher",
+    org: { id: world.org, name: "Northstar", workspaces: [
+      { id: "w_design", name: "Design", slug: "product-design" },
+      { id: "w_studio", name: "Design", slug: "studio-design" },
+    ] },
+  }),
+}));
+
+const root = document.body.appendChild(document.createElement("div"));
+const close = vi.fn();
+const packageId = "com.fixture.release";
+const listing = (other: Partial<Listing> = {}): Listing => ({
+  id: "lst_app", packageId, version: "1.0.0", name: "Fixture App", scopeKind: "org",
+  orgId: world.org, scopeId: world.org, status: "approved", availability: "available",
+  requestedBy: "u_publisher", requestedAt: 1, ...other,
+});
+const template = (name: string, version: string | undefined, required: unknown = true,
+  scopeId = "org_a", orgId = "org_a") => ({
+  id: "tpl_" + name.replaceAll(" ", "_"), name, orgId, scopeId, scopeKind: scopeId === orgId ? "org" : "workspace",
+  items: [{ packageId, version, required }],
+});
+const paint = async (l: Listing = listing()) => {
+  setAccount(world.account);
+  await act(() => render(h(ReviewSheet, { listing: l, onDecided: () => {}, onClose: close }), root));
+};
+const findButton = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+const button = (label: string) => {
+  const el = findButton(label);
+  if (!el) throw new Error("Missing button: " + label);
+  return el;
+};
+const click = (label: string) => act(async () => {
+  button(label).click();
+  await new Promise(resolve => setTimeout(resolve, 0));
+});
+const saved = () => root.querySelector('[aria-label="Saved requirements"]');
+function hold() {
+  let release!: (value: unknown) => void;
+  const promise = new Promise<unknown>((resolve) => { release = resolve; });
+  return { promise, release };
+}
+afterEach(() => {
+  render(null, root);
+  Object.assign(world, { account: "acct_a", org: "org_a", actor: "u_a", admin: true });
+  setAccount("");
+  request.mockReset();
+  close.mockReset();
+});
+
+it("shows only exact saved requirements and never holds or changes Block", async () => {
+  const response = hold();
+  request.mockReturnValueOnce(response.promise);
+  await paint();
+  expect(request).not.toHaveBeenCalled();
+  await act(() => { const check = button("Check required templates"); check.click(); check.click(); });
+  expect(request).toHaveBeenCalledExactlyOnceWith("acct_a", "GET", "/orgs/org_a/templates", undefined);
+  expect(button("Block").disabled).toBe(false);
+  expect(root.textContent).toContain("Checking saved requirements");
+  await act(async () => { response.release({ templates: [
+    template("Org exact", "1.0.0"),
+    template("Design exact", "1.0.0", true, "w_design"),
+    template("Studio exact", "1.0.0", true, "w_studio"),
+    template("Optional exact", "1.0.0", false),
+    template("Newer required", "1.1.0"),
+    template("No fixed version", undefined),
+    { ...template("Different app", "1.0.0"), items: [{ packageId: "com.fixture.other", version: "1.0.0", required: true }] },
+  ] }); await response.promise; });
+  expect([...saved()!.querySelectorAll("li")].map(row => row.textContent)).toEqual([
+    expect.stringContaining("Org exact"),
+    expect.stringMatching(/Design exact.*product-design/),
+    expect.stringMatching(/Studio exact.*studio-design/),
+  ]);
+  expect(root.textContent).toContain("This does not check templates without a fixed version or what members can install.");
+  expect(button("Block").disabled).toBe(false);
+  expect(request).toHaveBeenCalledTimes(1);
+
+  request.mockResolvedValueOnce({ templates: [] });
+  await click("Check again");
+  expect(request.mock.calls).toEqual([
+    ["acct_a", "GET", "/orgs/org_a/templates", undefined],
+    ["acct_a", "GET", "/orgs/org_a/templates", undefined],
+  ]);
+  expect(root.textContent).toContain("No saved templates require this exact version.");
+  expect(saved()).toBeNull();
+});
+
+it.each([
+  ["wrong envelope", { rows: [] }],
+  ["wrong requirement type", { templates: [template("Untrusted requirement", "1.0.0", "false")] }],
+  ["wrong organization", { templates: [template("Unrelated org requirement", "1.0.0", true, "org_b", "org_b")] }],
+  ["wrong organization scope", { templates: [{ ...template("Unconfirmed scope", "1.0.0"), scopeKind: "org", scopeId: "org_b" }] }],
+])("does not turn a %s into either a match or an empty result", async (_label, body) => {
+  request.mockResolvedValueOnce(body);
+  await paint();
+  await click("Check required templates");
+  expect(root.textContent).toContain("Could not check saved requirements.");
+  expect(root.textContent).not.toContain("No saved templates");
+  expect(saved()).toBeNull();
+  expect(request).toHaveBeenCalledExactlyOnceWith("acct_a", "GET", "/orgs/org_a/templates", undefined);
+  expect(button("Block").disabled).toBe(false);
+});
+
+it("keeps a refused read unknown and retries only when asked", async () => {
+  request.mockRejectedValueOnce({ code: "forbidden", message: "Access denied" }).mockResolvedValueOnce({ templates: [] });
+  await paint();
+  await click("Check required templates");
+  expect(root.textContent).toContain("Could not check saved requirements.");
+  expect(request).toHaveBeenCalledTimes(1);
+  await click("Check again");
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(root.textContent).toContain("No saved templates require this exact version.");
+});
+
+it("offers no preview outside the approved organization listing of the current admin", async () => {
+  for (const outside of [
+    listing({ scopeKind: "workspace", scopeId: "w_design" }),
+    listing({ scopeKind: "public", scopeId: null, orgId: null }),
+    listing({ scopeId: "org_outside", orgId: "org_outside" }),
+    listing({ scopeId: "org_outside" }),
+    listing({ orgId: undefined }),
+    listing({ status: "pending" }),
+    listing({ versionBlockedAt: 1 }),
+  ]) {
+    await paint(outside);
+    expect(findButton("Check required templates")).toBeUndefined();
+  }
+  world.admin = false;
+  await paint();
+  expect(findButton("Check required templates")).toBeUndefined();
+  expect(request).not.toHaveBeenCalled();
+});
+
+it("drops an old response across account and organization A–B–A, even for the same listing ID", async () => {
+  const first = hold();
+  request.mockReturnValueOnce(first.promise).mockResolvedValueOnce({ templates: [template("Current requirement", "1.0.0")] });
+  await paint();
+  await click("Check required templates");
+  world.account = "acct_b"; world.org = "org_b"; world.actor = "u_b";
+  await paint();
+  world.account = "acct_a"; world.org = "org_a"; world.actor = "u_a";
+  await paint();
+  expect(saved()).toBeNull();
+  await click("Check required templates");
+  expect(saved()?.textContent).toContain("Current requirement");
+  await act(async () => { first.release({ templates: [template("Retired requirement", "1.0.0")] }); await first.promise; });
+  expect(root.textContent).not.toContain("Retired requirement");
+  expect(saved()?.textContent).toContain("Current requirement");
+  expect(request.mock.calls).toEqual([
+    ["acct_a", "GET", "/orgs/org_a/templates", undefined],
+    ["acct_a", "GET", "/orgs/org_a/templates", undefined],
+  ]);
+});
+
+it("retires the check at Close before another click can read", async () => {
+  await paint();
+  const check = button("Check required templates");
+  await act(() => { root.querySelector<HTMLButtonElement>('[aria-label="Close"]')!.click(); check.click(); });
+  expect(close).toHaveBeenCalledOnce();
+  expect(request).not.toHaveBeenCalled();
+});

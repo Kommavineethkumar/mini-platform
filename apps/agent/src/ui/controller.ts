@@ -16,6 +16,7 @@ import { refreshBg } from "../core/bg-tasks";
 import { activeHandoffScope } from "./handoffScope";
 import { SEAM_CHAT_GONE, SEAM_ITEM_GONE, seamItemOf, showSeamItem } from "./chatPlace";
 import type { ProjectDraftReview } from "./ProjectDraftChoice";
+import type { ReviewFixOutcome } from "./PlanReviewCards";
 import { playbookScopeKey, watchPlaybookScope } from "./playbookScope";
 import type { TaskGraph, GraphProgressObservation } from "../core/task-graph";
 import type { SavedProgress } from "./SavedAgentProgress";
@@ -27,7 +28,7 @@ const taskGraphs = () => import("../core/task-graph");
 // UI-side state for the Agent app: conversations, runs, the session (with its follow-up queue), composer options.
 // The state's types live in uiState.ts; the bot actions (Bot Studio, responsibilities, Save as recipe) in
 // controllerBots.ts; images, rewinding a turn and bot schedules have pure helpers of their own.
-import { indexedSearchKeys, type InitInfo, type Mini } from "@mini/sdk";
+import { indexedSearchKeys, isMiniError, type InitInfo, type Mini } from "@mini/sdk";
 import { clearSelection, readSelection, writeSelection } from "./restore";
 import { estimateTokens, shouldCompact } from "../core/compact";
 import { RunSlots, remoteSteers, type RemoteCommand } from "../core/control";
@@ -5869,11 +5870,16 @@ export class Controller {
   }
 
   /** Have the agent fix a review finding: act mode, and the finding's fix prompt as the message. */
-  async applyReviewFix(fixPrompt: string): Promise<void> {
+  async applyReviewFix(fixPrompt: string): Promise<ReviewFixOutcome> {
     const text = fixPrompt.trim();
-    if (!text) return;
+    if (!text) return "not-sent";
+    if (this.state.modelsLoaded && !this.state.models.length) {
+      this.set({ error: this.unavailableModelMessage() });
+      return "not-sent";
+    }
     this.set({ interactionMode: "act" });
-    await this.send(text, { literal: true });
+    // Other non-success outcomes do not prove dispatch never began.
+    return await this.send(text, { literal: true }) === true ? "accepted" : "unconfirmed";
   }
 
   // ---------------------------------------------------------------- Prompt 23: the chat's task graph
@@ -7645,11 +7651,13 @@ export class Controller {
    */
   async worktreeSeedPlan(): Promise<WorktreeSeedPlan | null> {
     if (!worktreeSeedOn(this.mini.settings) || !this.platform.readPath) return null;
+    const retryable = (error: unknown) => isMiniError(error) && (error.code === "network_error" || error.code === "timeout"
+      || (error.code === "internal" && [502, 503, 504].includes(error.status)));
     let top: string;
     try {
       top = (await this.git().worktrees({})).repo;
-    } catch {
-      return null;
+    } catch (error) {
+      return retryable(error) ? { share: [], copy: [], problem: "it could not be read", retryableRead: true } : null;
     }
     if (!top) return null;
     // Taken back on the map: the file is not asked for, and the dialog says so in its place. An answer to a read sent
@@ -7664,7 +7672,8 @@ export class Controller {
       raw = file.content;
     } catch (e) {
       if (this.folder.taken() || refusedAccess(e)) return taken;
-      return (e as { code?: string })?.code === "not_found" ? null : { share: [], copy: [], problem: "it could not be read" };
+      return (e as { code?: string })?.code === "not_found" ? null
+        : { share: [], copy: [], problem: "it could not be read", ...(retryable(e) ? { retryableRead: true } : {}) };
     }
     try {
       const config = parseWorktreeConfig(raw);

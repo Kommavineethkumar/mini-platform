@@ -7,19 +7,22 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Listing } from "./types";
 const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("missing value"); return v; };
 
-const world = vi.hoisted(() => ({ operator: true, confirm: true, fail: false, calls: [] as string[], decisions: [] as unknown[], holdReview: undefined as Promise<boolean> | undefined, holdDecision: undefined as Promise<unknown> | undefined }));
+const world = vi.hoisted(() => ({ operator: true, confirm: true, renderConfirmation: false, fail: false, calls: [] as string[], decisions: [] as unknown[], holdReview: undefined as Promise<boolean> | undefined, holdDecision: undefined as Promise<unknown> | undefined }));
 
 vi.mock("./session", () => ({
-  useSession: () => ({ isOperator: world.operator, nameOf: (id: string) => id }),
+  useSession: () => ({ isOperator: world.operator, org: { workspaces: [{ id: "design", name: "Design" }, { id: "support", name: "Support" }] }, nameOf: (id: string) => id }),
 }));
-vi.mock("./sections/common", async (orig) => ({
-  ...(await orig<typeof import("./sections/common")>()),
-  scopeLabel: () => "Acme",
-}));
-vi.mock("./kitx", async (orig) => ({
-  ...(await orig<typeof import("./kitx")>()),
-  confirmDialog: async (o: { title: string }) => { world.calls.push(`confirm ${o.title}`); return world.holdReview ?? world.confirm; },
-}));
+vi.mock("./sections/common", async (orig) => {
+  const actual = await orig<typeof import("./sections/common")>();
+  return { ...actual, scopeLabel: (...args: Parameters<typeof actual.scopeLabel>) => world.renderConfirmation ? actual.scopeLabel(...args) : "Acme" };
+});
+vi.mock("./kitx", async (orig) => {
+  const actual = await orig<typeof import("./kitx")>();
+  return { ...actual, confirmDialog: async (o: Parameters<typeof actual.confirmDialog>[0]) => {
+    world.calls.push(`confirm ${o.title}`);
+    return world.renderConfirmation ? actual.confirmDialog(o) : world.holdReview ?? world.confirm;
+  } };
+});
 vi.mock("./portal", async (orig) => ({
   ...(await orig<typeof import("./portal")>()),
   decideListing: async (id: string, body: { decision: string }) => { world.calls.push(`decide ${id} ${body.decision}`); world.decisions.push(body); return world.holdDecision; },
@@ -33,7 +36,7 @@ const listing = (o: Partial<Listing> = {}) => ({
 
 const root = document.createElement("div");
 document.body.appendChild(root);
-afterEach(() => { render(null, root); Object.assign(world, { operator: true, confirm: true, fail: false, calls: [], decisions: [], holdReview: undefined, holdDecision: undefined }); });
+afterEach(() => { render(null, root); Object.assign(world, { operator: true, confirm: true, renderConfirmation: false, fail: false, calls: [], decisions: [], holdReview: undefined, holdDecision: undefined }); });
 
 async function open(l: Listing) {
   const { ReviewSheet } = await import("./sections/Catalog");
@@ -177,4 +180,21 @@ describe("the listing sheet's wording (PTL-36)", () => {
     await open(listing({ versionBlockedAt: null, availability: "required" }));
     expect(document.body.textContent).toContain("Members get it as: required (installed for everyone it covers).");
   });
+});
+
+it("names the one scoped Catalog listing that Block will change", async () => {
+  world.renderConfirmation = true;
+  const { ReviewSheet } = await import("./sections/Catalog");
+  const { ConfirmHost } = await import("./kitx");
+  const selected = listing({ id: "lst_design", scopeKind: "workspace", scopeId: "design", versionBlockedAt: null });
+  await act(() => render(h("div", {}, h(ReviewSheet, { listing: selected, onClose: () => {}, onDecided: () => {} }), h(ConfirmHost, {})), root));
+  const block = (scope: ParentNode) => must([...scope.querySelectorAll("button")].find(b => b.textContent?.trim() === "Block"));
+  await click(block(root));
+  const confirmation = must([...document.body.querySelectorAll('[role="dialog"]')].find(d => d.textContent?.includes("Notes 1.2.0?")));
+  expect(confirmation.textContent).toContain("This blocks only the listing for Workspace · Design.");
+  expect(confirmation.textContent).toContain("Other listings of this version are unchanged.");
+  expect(confirmation.textContent).not.toContain("everywhere");
+  expect(world.decisions).toEqual([]);
+  await click(block(confirmation));
+  expect(world.calls).toEqual(["confirm Block this listing for Notes 1.2.0?", "decide lst_design block"]);
 });

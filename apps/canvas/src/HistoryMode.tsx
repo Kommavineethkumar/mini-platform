@@ -70,8 +70,11 @@ export function HistoryMode({ timeline, state, problem, onRetry, live, readOnly,
   const canvas = useRef<HTMLCanvasElement>(null);
   const drag = useRef<{ x: number; y: number; vp: Viewport; moved: boolean } | null>(null);
 
-  const found = at === null ? -1 : moments.findIndex((m) => m.id === at);
-  const index = found >= 0 ? found : moments.length - 1;
+  const indexOf = (id: MomentId | null) => {
+    const found = id === null ? -1 : moments.findIndex((m) => m.id === id);
+    return found >= 0 ? found : moments.length - 1;
+  };
+  const index = indexOf(at);
   const moment = moments[index];
   const reviewedMoment = !readOnly && confirming ? moments.find((m) => m.id === confirming.id) : undefined;
   useLayoutEffect(() => { if (confirming && !reviewedMoment) retireRestore(); }, [confirming, reviewedMoment]);
@@ -84,9 +87,14 @@ export function HistoryMode({ timeline, state, problem, onRetry, live, readOnly,
   const isLive = useMemo(() => { const d = diffDocs(doc, live); return !d.added.length && !d.changed.length && !d.removed.length; }, [doc, live]);
   const chosen = picked.filter((id) => doc.has(id));
 
-  const go = (i: number) => { const m = moments[Math.max(0, Math.min(moments.length - 1, i))]; if (m) setAt(m.id); };
-  const now = useRef({ index, count: moments.length, playing, go, exit });
-  now.current = { index, count: moments.length, playing, go, exit };
+  const go = (to: number | ((from: number) => number)) => setAt(id => {
+    const i = typeof to === "number" ? to : to(indexOf(id));
+    return moments[Math.max(0, Math.min(moments.length - 1, i))]?.id ?? id;
+  });
+  // A relative step starts at the last chosen moment, even if it has not been drawn yet.
+  const step = (by: number) => go(i => i + by);
+  const now = useRef({ index, count: moments.length, playing, go, step, exit });
+  now.current = { index, count: moments.length, playing, go, step, exit };
   const toggle = () => {
     const n = now.current;
     if (!n.playing && n.count > 1 && n.index >= n.count - 1) n.go(0);
@@ -126,8 +134,8 @@ export function HistoryMode({ timeline, state, problem, onRetry, live, readOnly,
       if (e.metaKey || e.ctrlKey || e.altKey) { if (!control) e.preventDefault(); return; }
       if (e.key === " " && !control) { e.preventDefault(); toggle(); return; }
       if (t?.tagName === "INPUT") return;
-      if (e.key === "ArrowLeft") { e.preventDefault(); setPlaying(false); n.go(n.index - 1); }
-      else if (e.key === "ArrowRight") { e.preventDefault(); setPlaying(false); n.go(n.index + 1); }
+      if (e.key === "ArrowLeft") { e.preventDefault(); setPlaying(false); n.step(-1); }
+      else if (e.key === "ArrowRight") { e.preventDefault(); setPlaying(false); n.step(1); }
       else if (e.key === "Home") { e.preventDefault(); setPlaying(false); n.go(0); }
       else if (e.key === "End") { e.preventDefault(); setPlaying(false); n.go(n.count - 1); }
     };
@@ -245,9 +253,9 @@ export function HistoryMode({ timeline, state, problem, onRetry, live, readOnly,
       </div>
       {moment && (
         <div class="canvas-history-bar">
-          <IconButton icon="left" label="Earlier moment" disabled={index <= 0} onClick={() => { setPlaying(false); go(index - 1); }} />
+          <IconButton icon="left" label="Earlier moment" disabled={index <= 0} onClick={() => { setPlaying(false); step(-1); }} />
           <IconButton icon={playing ? "pause" : "play"} label={playing ? "Pause" : "Play"} disabled={moments.length < 2} onClick={toggle} />
-          <IconButton icon="right" label="Later moment" disabled={index >= moments.length - 1} onClick={() => { setPlaying(false); go(index + 1); }} />
+          <IconButton icon="right" label="Later moment" disabled={index >= moments.length - 1} onClick={() => { setPlaying(false); step(1); }} />
           <input class="canvas-history-scrub" type="range" min={0} max={Math.max(0, moments.length - 1)} step={1} value={index} disabled={moments.length < 2}
             aria-label="Moment" aria-valuetext={`${position}, ${label}`}
             onInput={(e) => { setPlaying(false); go(Number((e.target as HTMLInputElement).value)); }} />

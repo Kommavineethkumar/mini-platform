@@ -54,9 +54,14 @@ export function useBoardKeys(host: KeyHost): void {
       const t = e.target as HTMLElement | null, a = acts.current;
       // A modal's controls must not let global board Undo/Redo silently edit the board behind it.
       if (t?.closest?.('[aria-modal="true"]') || t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
-      const onCanvas = !t || t === document.body || t === canvasRef.current || !!layersRef.current?.contains(t);
+      const onStage = !t || t === document.body || t === canvasRef.current;
+      const onCanvas = onStage || !!layersRef.current?.contains(t);
       const mod = e.metaKey || e.ctrlKey, k = e.key.toLowerCase();
-      if (e.key === " " && onCanvas) { spaceDown.current = true; e.preventDefault(); return; }
+      // Layers buttons own their native Space activation; only the drawing stage claims it for pan.
+      if (e.key === " ") {
+        if (onStage) { spaceDown.current = true; e.preventDefault(); }
+        return;
+      }
       if (e.key === "Escape") { if (mode.current.kind !== "idle") a.dispatch({ type: "cancel" }); else if (onCanvas) a.setSelection([]); return; }
       if (mode.current.kind !== "idle") return;
       if (mod && k === "z") { e.preventDefault(); a.travel(e.shiftKey ? "redo" : "undo"); return; }

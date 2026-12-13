@@ -389,3 +389,31 @@ it("shows the confirmed check-in even if retiring its private check temporarily 
   expect(writes()).toHaveLength(1);
   expect(field().value).toBe("Private next check-in");
 });
+
+it.each([false, true])("keeps the first confirmed check-in when cleanup fails, including an optional share: %s", async share => {
+  transport({ committed: true });
+  const original = state.request.getMockImplementation();
+  if (!original) throw new Error("Missing receipt transport");
+  state.request.mockImplementation((...args) => args[1] === "POST" && args[2].endsWith("/snapshots")
+    ? Promise.resolve({ id: "confirmed-snapshot" }) : original(...args));
+  await mount();
+  await draft("Confirmed on the first response");
+  state.refuseClear = true;
+  if (share) await act(() => root.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click());
+  await click("Post check-in");
+  await vi.waitFor(() => expect(root.textContent).toContain("Check-in posted."));
+  expect(root.querySelector("article")?.textContent).toContain("Confirmed on the first response");
+  expect(field().value).toBe("");
+  expect(state.store.size).toBe(1);
+  expect(button("Retry reviewed check-in")).toBeUndefined();
+  expect(button("Post check-in")?.disabled).toBe(true);
+  const count = share ? 2 : 1;
+  expect(writes()).toHaveLength(count);
+  if (share) expect(writes()[1]?.[2]).toBe("orgs/org1/snapshots");
+
+  state.refuseClear = false;
+  await click("Check saved check-in");
+  await vi.waitFor(() => expect(state.store.size).toBe(0));
+  expect(root.querySelectorAll("article")).toHaveLength(1);
+  expect(writes()).toHaveLength(count);
+});

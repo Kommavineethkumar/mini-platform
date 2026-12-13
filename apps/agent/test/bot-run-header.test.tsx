@@ -99,6 +99,59 @@ describe("the run page says who started the run", () => {
     expect(root.textContent).not.toContain("Asked by you");
   });
 
+  const retryTrigger = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry trigger details");
+  const namedTrigger = () => root.querySelector(".run-started")?.textContent;
+
+  it("shows a failed run trigger read and retries only the original trigger lookup", async () => {
+    const { c, id, mini } = await setup();
+    const conv = await c.store.getConversation(id);
+    await c.store.saveRun(run("run_1", id, { origin: "worker", triggerSource: "trigger:trg_1" }));
+    const lookup = vi.spyOn(c.store, "getConversation").mockRejectedValueOnce(new MiniApiError("network_error", "Fixture read failed")).mockResolvedValue(conv);
+    const stop = vi.spyOn(c, "requestStop");
+    const writes = vi.spyOn(mini.kv, "set");
+    const provider = vi.spyOn(mini, "capStream");
+    await act(() => render(<RunView c={c} runId="run_1" />, root));
+    await vi.waitFor(() => expect(namedTrigger()).toBe("Started by a trigger"));
+    await settle();
+    expect(retryTrigger(), "a failed lookup must be distinct from a removed trigger").toBeDefined();
+    expect(root.textContent).toContain("Could not read trigger details.");
+    const retry = retryTrigger();
+    await act(async () => { retry?.click(); retry?.click(); });
+    await vi.waitFor(() => expect(namedTrigger()).toBe("Started by its schedule “Daily digest”"));
+    expect(lookup.mock.calls).toEqual([[id], [id]]);
+    expect(root.textContent).not.toContain("Could not read trigger details");
+    expect(retryTrigger()).toBeUndefined();
+    expect(stop).not.toHaveBeenCalled();
+    expect(writes).not.toHaveBeenCalled();
+    expect(provider).not.toHaveBeenCalled();
+  });
+
+  it("keeps a run's known trigger origin when the named trigger is truly missing", async () => {
+    const { c, id } = await setup();
+    expect(await started(c, run("run_1", id, { origin: "worker", triggerSource: "trigger:removed" }))).toBe("Started by a trigger");
+    expect(retryTrigger()).toBeUndefined();
+    expect(root.textContent).not.toContain("Could not read trigger details");
+  });
+
+  it("does not show a run trigger read that was still pending when the workspace changed", async () => {
+    const { c, id, mini } = await setup();
+    const original = await c.store.getConversation(id);
+    if (!original) throw new Error("Missing bot fixture");
+    let finish!: (value: NonNullable<typeof original>) => void;
+    const pending = new Promise<NonNullable<typeof original>>((resolve) => { finish = resolve; });
+    const lookup = vi.spyOn(c.store, "getConversation").mockReturnValueOnce(pending).mockResolvedValue(original);
+    try {
+      expect(await started(c, run("run_1", id, { origin: "worker", triggerSource: "trigger:trg_1" }))).toBe("Started by a trigger");
+      expect(lookup.mock.calls).toEqual([[id]]);
+      await act(() => { mini.context.workspace = "other"; render(<RunView c={c} runId="run_1" />, root); });
+      await act(async () => { finish(original); await pending; });
+      await settle();
+      expect(root.textContent).not.toContain(TRIGGER.label);
+      expect(namedTrigger()).toBe("Started by a trigger");
+      expect(lookup.mock.calls).toEqual([[id]]);
+    } finally { finish(original); }
+  });
+
   it("names the bot that handed the work over", async () => {
     const { c, id, relay } = await setup();
     expect(await started(c, run("run_1", id, { origin: "worker", triggerSource: `handoff:${relay}` }))).toBe("Handed over by Relay");

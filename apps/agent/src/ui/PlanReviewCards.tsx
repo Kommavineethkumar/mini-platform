@@ -2,7 +2,7 @@
 // (findings by severity, each with a way to ask for the fix). The callbacks are optional: without them the cards only show.
 import { Button, Chip, ChipGroup, type ChipTone, Icon, Pill, StepsBar } from "@mini/kit";
 import { Fragment, type JSX } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Mode, PlanArtifact, PlanStep, ReviewFinding, ReviewReport } from "../core/types";
 
 type PillKind = "ok" | "agent" | "warn" | "danger" | "progress" | "neutral";
@@ -196,10 +196,13 @@ export function sortFindings(findings: ReviewFinding[]): ReviewFinding[] {
   return findings.map((f, i) => ({ f, i })).sort((a, b) => rank(a.f) - rank(b.f) || a.i - b.i).map((x) => x.f);
 }
 
+export type ReviewFixOutcome = "accepted" | "not-sent" | "unconfirmed";
+type ReviewFixStatus = ReviewFixOutcome | "pending";
+
 export interface ReviewCardProps {
   review: ReviewReport;
-  /** Ask the agent to fix a finding, with the finding's own prompt. */
-  onApplyFix?: (prompt: string) => void;
+  /** Ask about the finding's own prompt; "not-sent" must mean dispatch never began. */
+  onApplyFix?: (prompt: string) => ReviewFixOutcome | Promise<ReviewFixOutcome>;
   busy?: boolean;
 }
 
@@ -229,13 +232,27 @@ function chipKeys(this: HTMLElement, e: KeyboardEvent) {
 }
 
 export function ReviewCard({ review, onApplyFix, busy }: ReviewCardProps) {
-  const [asked, setAsked] = useState<string[]>([]);
-  const requested = useRef(new Set<string>());
-  const requestFix = (key: string, prompt?: string) => {
-    if (busy || !onApplyFix || !prompt || requested.current.has(key)) return;
-    requested.current.add(key);
-    setAsked([...requested.current]);
-    onApplyFix(prompt);
+  const [fixes, setFixes] = useState<ReadonlyMap<string, ReviewFixStatus>>(() => new Map());
+  const requested = useRef(new Map<string, ReviewFixStatus>());
+  const mounted = useRef(true);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  const mark = (key: string, status: ReviewFixStatus) => {
+    requested.current.set(key, status);
+    setFixes(new Map(requested.current));
+  };
+  const requestFix = async (key: string, prompt?: string) => {
+    const prior = requested.current.get(key);
+    if (!mounted.current || busy || !onApplyFix || !prompt || (prior && prior !== "not-sent")) return;
+    mark(key, "pending");
+    let outcome: ReviewFixOutcome = "unconfirmed";
+    try {
+      const result = await onApplyFix(prompt);
+      if (result === "accepted" || result === "not-sent") outcome = result;
+    } catch { /* No confirmation: the request must not be offered for replay. */ }
+    if (mounted.current) mark(key, outcome);
   };
   const findings = sortFindings(review.findings ?? []);
   const v = VERDICT[review.verdict] ?? VERDICT.comment;
@@ -291,7 +308,9 @@ export function ReviewCard({ review, onApplyFix, busy }: ReviewCardProps) {
           {shown.map((f) => {
             const sev = SEVERITY[f.severity] ?? SEVERITY.suggestion;
             const key = f.id ?? String(findings.indexOf(f));
-            const was = asked.includes(key);
+            const requestKey = JSON.stringify([key, f.fixPrompt]);
+            const status = fixes.get(requestKey);
+            const locked = !!status && status !== "not-sent";
             return (
               <li key={key} class={`review-finding ${f.severity}`} style={{ border: "1px solid var(--hair)", borderRadius: "var(--r-md)", padding: "var(--sp-2) var(--sp-25)", display: "flex", flexDirection: "column", gap: 5, minWidth: 0 }}>
                 <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-15)", minWidth: 0 }}>
@@ -302,7 +321,12 @@ export function ReviewCard({ review, onApplyFix, busy }: ReviewCardProps) {
                 {f.body && <div style={{ fontSize: "var(--fs-sm)", lineHeight: 1.5, color: "var(--muted)", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{f.body}</div>}
                 {f.fixPrompt && onApplyFix && (
                   <div>
-                    <Button size="sm" icon="wand" disabled={busy || was} label={was ? undefined : `Ask for the fix: ${f.title}`} onClick={() => requestFix(key, f.fixPrompt)}>{was ? "Asked for the fix" : "Ask for the fix"}</Button>
+                    <Button size="sm" icon="wand" disabled={busy || locked} label={locked ? undefined : `Ask for the fix: ${f.title}`} onClick={() => void requestFix(requestKey, f.fixPrompt)}>
+                      {status === "pending" ? "Requesting the fix…" : status === "accepted" ? "Asked for the fix"
+                        : status === "unconfirmed" ? "Fix request unconfirmed" : "Ask for the fix"}
+                    </Button>
+                    {status === "not-sent" && <div role="status" style={meta}>The fix request was not sent. You can try again.</div>}
+                    {status === "unconfirmed" && <div role="status" style={meta}>Could not confirm the fix request. Check this chat before sending another request.</div>}
                   </div>
                 )}
               </li>

@@ -84,6 +84,21 @@ describe("the list header across Trash", () => {
     expect(host.textContent).not.toContain("Fixture Trash Restore refused");
   });
 
+  it.each([IDEA, { ...PLAN, text: undefined }])("keeps a note in Trash after an unconfirmed restore: %j", async (receipt) => {
+    sdk.params = { trash: true };
+    library = [IDEA];
+    apiMocks.trash.mockResolvedValue([{ ...PLAN, trashedAt: 6000 }]);
+    apiMocks.restore.mockResolvedValueOnce(receipt);
+    const button = () => [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Restore");
+    await mount();
+    await click([...host.querySelectorAll("button")].find(b => b.textContent?.includes("Plan")));
+    await click(button());
+    expect(apiMocks.restore).toHaveBeenCalledExactlyOnceWith("n_1", "local:ws_1");
+    expect(host.textContent).toContain("Check Notes and Trash before trying again.");
+    expect(button()).toBeTruthy();
+    expect(host.querySelector("textarea")).toBeNull();
+  });
+
   it("keeps keyboard focus on the header button when leaving Trash", async () => {
     sdk.params = { trash: true };
     await mount();

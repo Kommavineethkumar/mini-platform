@@ -36,7 +36,7 @@ import { StepCallLine } from "./copyCall";
 import { imageFromOutput } from "./images";
 import { Markdown } from "./markdown";
 import { AgentSaid, Noticed } from "./Noticed";
-import { PlanCard, ReviewCard } from "./PlanReviewCards";
+import { PlanCard, ReviewCard, type ReviewFixOutcome } from "./PlanReviewCards";
 import { exploreCounts, familySummary, groupSegments, groupSteps, stepFamily, stepsSpan, truncationLabel, type StepGroup } from "./run/model";
 import { LiveDur, RunClock, isLiveRun } from "./run/RunClock";
 import { useFlowedText } from "./flow";
@@ -921,7 +921,7 @@ export interface RunHooks {
   shareAnswer?: boolean;
   onApprovePlan?: (run: Run, mode?: Mode) => boolean | Promise<boolean>;
   onRevisePlan?: (run: Run, feedback: string) => boolean | Promise<boolean>;
-  onApplyFix?: (run: Run, prompt: string) => void;
+  onApplyFix?: (run: Run, prompt: string) => ReviewFixOutcome | Promise<ReviewFixOutcome>;
   /** The ⋯ menu under a finished run (Copy, Fork from here), given the run and its reply as text. */
   menu?: (run: Run, reply: string) => ComponentChildren;
 }

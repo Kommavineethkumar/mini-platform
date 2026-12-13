@@ -422,6 +422,58 @@ describe("4 · Queue tray, and plan and review cards", () => {
     expect(c.state.conv?.id).toBe("conv_2");
   });
 
+  const wording = {
+    summary: "One copy edit.", verdict: "changes_requested" as const, createdAt: 1,
+    findings: [{ id: "wording", severity: "suggestion" as const, title: "Clarify the label", body: "Use plain wording.",
+      fixPrompt: "Change the sample button label to Save draft." }],
+  };
+  const askWording = () => byLabel<HTMLButtonElement>("Ask for the fix: Clarify the label", root);
+
+  it("Review wording fix stays retryable if the request definitely did not send", async () => {
+    const { c, mini } = await setup();
+    await seed(c, chat({ interactionMode: "review" }), [run("r1", { review: wording, interactionMode: "review" })]);
+    const available = c.state.models;
+    const starts = vi.spyOn(mini, "capStream");
+    const send = vi.spyOn(c, "send");
+    await act(() => c.set({ modelsLoaded: true, models: [] }));
+    await show(c);
+    await click(askWording());
+    await settle();
+    expect(btn("Asked for the fix", root)).toBeUndefined();
+    expect(askWording()?.disabled).toBe(false);
+    expect(root.textContent).toContain("The fix request was not sent.");
+    expect(send).not.toHaveBeenCalled();
+    expect(c.state.interactionMode).toBe("review");
+
+    send.mockResolvedValue(true);
+    await act(() => c.set({ models: available }));
+    const retry = askWording();
+    await act(async () => { retry?.click(); retry?.click(); });
+    await vi.waitFor(() => expect(btn("Asked for the fix", root)).toBeTruthy());
+    expect(send.mock.calls).toEqual([["Change the sample button label to Save draft.", { literal: true }]]);
+    expect(starts).not.toHaveBeenCalled();
+  });
+
+  it.each(["absent acknowledgement", "rejected response"] as const)("Review wording fix does not replay an unconfirmed %s", async failure => {
+    const { c, mini } = await setup();
+    await seed(c, chat({ interactionMode: "review" }), [run("r1", { review: wording, interactionMode: "review" })]);
+    const starts = vi.spyOn(mini, "capStream");
+    const send = vi.spyOn(c, "send");
+    if (failure === "rejected response") send.mockRejectedValue(new Error("Fixture reply unavailable"));
+    else send.mockResolvedValue(undefined);
+    await show(c);
+    const first = askWording();
+    assert(first, "Missing copy-edit action");
+    await act(async () => { first.click(); first.click(); });
+    await settle();
+    expect(btn("Asked for the fix", root)).toBeUndefined();
+    expect(root.textContent).toContain("Could not confirm the fix request.");
+    expect(btn("Fix request unconfirmed", root)?.disabled).toBe(true);
+    expect(askWording()).toBeNull();
+    expect(send.mock.calls).toEqual([["Change the sample button label to Save draft.", { literal: true }]]);
+    expect(starts).not.toHaveBeenCalled();
+  });
+
   it("Ask for the fix sends the finding's own prompt, in Act", async () => {
     const { c } = await setup();
     await seed(c, chat(), [run("r1", { review, interactionMode: "review" })]);

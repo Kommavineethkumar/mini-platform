@@ -280,6 +280,31 @@ describe("opening the history view", () => {
 });
 
 describe("scrubbing", () => {
+  it.each(["Right then Later", "End then Left"] as const)("uses every rapid History action: %s", async (sequence) => {
+    await seed(THREE, [ONE, TWO, THREE]);
+    await mount();
+    await click("Board history");
+    const mixed = sequence === "Right then Later";
+    await scrub(mixed ? 0 : 1);
+    expect(status()).toContain(`Moment ${mixed ? 1 : 2} of 3`);
+    const pane = need(view(), "history pane");
+    const advance = need(button("Later moment"), "later moment");
+    const cas = vi.spyOn(kv, "compareExchange");
+    const set = vi.spyOn(kv, "set");
+    const drop = vi.spyOn(kv, "delete");
+    const press = (key: string) => pane.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    await act(async () => {
+      if (mixed) { press("ArrowRight"); advance.click(); }
+      else { press("End"); press("ArrowLeft"); }
+    });
+    const expected = mixed ? 3 : 2;
+    const scrubber = need(pane.querySelector<HTMLInputElement>('input[type="range"]'), "history scrubber");
+    expect(status()).toContain(`Moment ${expected} of 3`);
+    expect(scrubber.getAttribute("aria-valuetext")).toContain(`Moment ${expected} of 3`);
+    expect(pastCanvas().getAttribute("aria-label")).toContain(`${expected} shapes`);
+    expect({ cas: cas.mock.calls, set: set.mock.calls, drop: drop.mock.calls }).toEqual({ cas: [], set: [], drop: [] });
+  });
+
   it("the scrubber and the arrow keys move between moments, each drawn as the board was", async () => {
     await seed(THREE, [ONE, TWO, THREE]);
     await mount();
@@ -406,6 +431,19 @@ describe("the view by itself", () => {
       expect(button("Restore")).toBeNull();
       expect(onRestore).not.toHaveBeenCalled();
     }
+  });
+
+  it("keeps the reviewed moment selected when the timeline gains another", async () => {
+    const onRestore = vi.fn(), onCopy = vi.fn();
+    await show({ timeline: timelineOf([ONE, TWO]), onRestore, onCopy });
+    await scrub(0);
+    await show({ timeline: timelineOf([ONE, TWO, THREE]), onRestore, onCopy });
+    expect(status()).toContain("Moment 1 of 3");
+    expect(pastCanvas().getAttribute("aria-label")).toContain("1 shape");
+    await key("ArrowRight");
+    expect(status()).toContain("Moment 2 of 3");
+    expect(onRestore).not.toHaveBeenCalled();
+    expect(onCopy).not.toHaveBeenCalled();
   });
 
   it("plays from the first moment when started at the last, and stops by itself at the newest", async () => {

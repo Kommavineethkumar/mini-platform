@@ -466,7 +466,11 @@ export function App() {
                 const savedReceipt = await postReceipt(client, identity, operation, payload);
                 if (savedReceipt.state !== "recorded") throw new Error("Portal did not confirm the reviewed check-in.");
                 u = savedReceipt.update;
-                if (await journal.clear(saved) && isCurrent()) setHeldCheckin(null);
+                if (!isCurrent()) return;
+                // The private marker is cleanup, not part of Portal's confirmed post.
+                setHeldCheckin({ scope: identity, entry: saved, confirmed: true });
+                const cleared = await journal.clear(saved).catch(() => false);
+                if (cleared && isCurrent()) setHeldCheckin(null);
               }
             }
             if (shareSnapshot && identity && isCurrent()) {

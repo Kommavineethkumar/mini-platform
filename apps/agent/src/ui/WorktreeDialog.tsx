@@ -10,7 +10,16 @@ import { WORKTREE_CONFIG_PATH, type WorktreeSeedPlan } from "../core/worktree-co
 import { TAKEN_LINE } from "./accessTaken";
 import type { Controller } from "./controller";
 
-export function WorktreeDialog({ c, onClose }: { c: Pick<Controller, "gitBranches" | "newWorktreeThread"> & Partial<Pick<Controller, "worktreeSeedPlan" | "watchFolder" | "openFolderLibrary">>; onClose(): void }) {
+type WorktreeSource = Pick<Controller, "gitBranches" | "newWorktreeThread">
+  & Partial<Pick<Controller, "worktreeSeedPlan" | "mini" | "watchFolder" | "openFolderLibrary">>;
+type SeedPreview = { owner: WorktreeSource; scope: string; plan?: WorktreeSeedPlan; checking?: true; retry?: () => void };
+
+function seedPreviewScope(c: WorktreeSource) {
+  const context = c.mini?.context;
+  return JSON.stringify([context?.account, context?.org, context?.workspace, context?.project]);
+}
+
+export function WorktreeDialog({ c, onClose }: { c: WorktreeSource; onClose(): void }) {
   const [{ title, branch, base }, setDraft] = useState({ title: "", branch: "", base: "" });
   const draft = useRef({ title: "", branch: "", base: "" });
   const edit = (field: keyof typeof draft.current, value: string) => {
@@ -33,32 +42,48 @@ export function WorktreeDialog({ c, onClose }: { c: Pick<Controller, "gitBranche
     })();
     return () => { here = false; };
   }, [c, branchAttempt]);
-  // What `.mini/worktree.json` asks for, when the lab is on and the repository has the file. `run` is the person's
-  // answer to "run the script": ticked from the start only for a script they have approved before.
-  const [plan, setPlan] = useState<WorktreeSeedPlan | null>(null);
-  const seedPlan = useRef<WorktreeSeedPlan | null>(null);
-  const [run, setRun] = useState(false);
-  const runSetup = useRef(false);
-  const chooseRun = (on: boolean) => { runSetup.current = on; setRun(on); };
-  // Bumped when the folder is taken back or put back: the plan is asked for again (taken, the controller asks the host nothing).
-  const [folderWord, heardFolder] = useState(0);
-  useEffect(() => c.watchFolder?.(() => heardFolder((n) => n + 1)), [c]);
-  useEffect(() => {
-    let active = true;
-    void c.worktreeSeedPlan?.().then((found) => {
-      if (!active || (!found && !seedPlan.current)) return;
-      seedPlan.current = found;
-      setPlan(found);
-      chooseRun(!!found?.setup?.trusted);
-    }).catch(() => {});
-    return () => { active = false; };
-  }, [c, folderWord]);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const making = useRef(false);
   const composing = useRef(false);
   const active = useRef(true);
   useLayoutEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
+  // A retry reads only the preview. It never opts the person into running setup, even for an already trusted command.
+  const scope = seedPreviewScope(c);
+  const [preview, paintPreview] = useState<SeedPreview>();
+  const seedPreview = useRef<SeedPreview>();
+  const setPreview = (next: SeedPreview) => { seedPreview.current = next; paintPreview(next); };
+  const shownPreview = preview?.owner === c && preview.scope === scope ? preview : undefined;
+  const plan = shownPreview?.plan;
+  const [run, setRun] = useState(false);
+  const runSetup = useRef(false);
+  const chooseRun = (on: boolean) => { runSetup.current = on; setRun(on); };
+  // Bumped when the folder is taken back or put back: the preview is read again (taken, the controller asks the host nothing).
+  const [folderWord, heardFolder] = useState(0);
+  useEffect(() => c.watchFolder?.(() => heardFolder((n) => n + 1)), [c]);
+  useEffect(() => {
+    let here = true;
+    const target = { owner: c, scope };
+    const current = () => here && active.current && seedPreviewScope(c) === scope;
+    const read = async (retrying = false) => {
+      if (!c.worktreeSeedPlan || !current()) return;
+      setPreview(retrying ? { ...target, checking: true } : target);
+      chooseRun(false);
+      try {
+        const found = await c.worktreeSeedPlan();
+        if (!current()) return;
+        chooseRun(!retrying && !!found?.setup?.trusted);
+        setPreview(found ? { ...target, plan: found, ...(found.retryableRead ? { retry } : {}) } : target);
+      } catch {
+        if (current()) setPreview(target);
+      }
+    };
+    const retry = () => {
+      if (current() && !making.current && seedPreview.current?.retry === retry) void read(true);
+    };
+    void read();
+    return () => { here = false; };
+  }, [c, scope, folderWord]);
   const shown = branch || (title.trim() ? `${WORKTREE_PREFIX}${branchSlug(title)}` : "");
   const bad = !!branch.trim() && !validBranch(branch.trim());
   const close = () => {
@@ -68,12 +93,14 @@ export function WorktreeDialog({ c, onClose }: { c: Pick<Controller, "gitBranche
   };
   const dismiss = () => { if (!making.current) close(); };
   const go = async () => {
-    if (!active.current || making.current || composing.current) return;
+    if (!active.current || making.current || composing.current || seedPreviewScope(c) !== scope) return;
+    const current = seedPreview.current?.owner === c && seedPreview.current.scope === scope ? seedPreview.current : undefined;
+    if (current?.checking) return;
     const title = draft.current.title.trim();
     const branch = draft.current.branch.trim();
     const base = draft.current.base.trim();
     if (branch && !validBranch(branch)) return;
-    const asked = seedPlan.current;
+    const asked = current?.plan;
     const seed = asked && !asked.problem && !asked.taken
       ? { share: asked.share, copy: asked.copy, ...(asked.setup && runSetup.current ? { setupHash: asked.setup.hash } : {}) }
       : undefined;
@@ -94,7 +121,7 @@ export function WorktreeDialog({ c, onClose }: { c: Pick<Controller, "gitBranche
   return (
     <Dialog title="New worktree thread" sub="The chat gets its own branch and folder (a git worktree under .mini/worktrees), so its changes stay apart until you commit or merge them." width={480}
       onClose={dismiss}
-      footer={<><span style={{ flex: 1 }} /><Button disabled={busy} onClick={dismiss}>Cancel</Button><Button kind="primary" disabled={busy || bad} onClick={() => void go()}>{busy ? "Making…" : "Make thread"}</Button></>}>
+      footer={<><span style={{ flex: 1 }} /><Button disabled={busy} onClick={dismiss}>Cancel</Button><Button kind="primary" disabled={busy || bad || shownPreview?.checking} onClick={() => void go()}>{busy ? "Making…" : "Make thread"}</Button></>}>
       <form class="ag-wt-form" onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }}
         onSubmit={(e) => { e.preventDefault(); void go(); }}>
         <label><span>What is it for?</span><input class="inp" disabled={busy} autoFocus value={title} placeholder="Fix the login redirect" onInput={(e) => edit("title", e.currentTarget.value)} /></label>
@@ -109,6 +136,7 @@ export function WorktreeDialog({ c, onClose }: { c: Pick<Controller, "gitBranche
           }}>Retry branch list</Button>
         </div>}
         <label><span>Start from</span><input class="inp" disabled={busy} value={base} placeholder="The current branch" spellcheck={false} onInput={(e) => edit("base", e.currentTarget.value)} /></label>
+        {shownPreview?.checking && <div role="status">Checking worktree setup preview…</div>}
         {plan && (
           <section class="ag-wt-seed" aria-label={`From ${WORKTREE_CONFIG_PATH}`}>
             <strong>From {WORKTREE_CONFIG_PATH}</strong>
@@ -116,7 +144,10 @@ export function WorktreeDialog({ c, onClose }: { c: Pick<Controller, "gitBranche
               <span role="status">{TAKEN_LINE}</span>{" "}
               {c.openFolderLibrary && <Button type="button" size="sm" onClick={() => c.openFolderLibrary?.()}>Open in Library</Button>}
             </div>}
-            {plan.problem && <div role="status">This file could not be used: {plan.problem}. The thread is made without it.</div>}
+            {plan.problem && <div role="status">{shownPreview?.retry
+              ? "Could not read the worktree setup preview. The thread can still be made without it."
+              : `This file could not be used: ${plan.problem}. The thread is made without it.`}</div>}
+            {shownPreview?.retry && !plan.taken && <Button type="button" size="sm" disabled={busy} onClick={shownPreview.retry}>Retry setup preview</Button>}
             {plan.share.length > 0 && <div style={{ overflowWrap: "anywhere" }}>Link from the main checkout: {plan.share.join(", ")}</div>}
             {plan.copy.length > 0 && <div style={{ overflowWrap: "anywhere" }}>Copy: {plan.copy.join(", ")}</div>}
             {plan.setup && <>
@@ -129,7 +160,7 @@ export function WorktreeDialog({ c, onClose }: { c: Pick<Controller, "gitBranche
           </section>
         )}
         {problem && <div role="alert">{problem}</div>}
-        <button type="submit" disabled={busy || bad} hidden />
+        <button type="submit" disabled={busy || bad || shownPreview?.checking} hidden />
       </form>
     </Dialog>
   );

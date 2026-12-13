@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { OrgNotification } from "@mini/types";
 import { CollaborationInbox } from "./sections/CollaborationInbox";
 import { SessionProvider, type Session } from "./session";
-import { setAccount } from "./portal";
+import { clearPortalGetCache, setAccount } from "./portal";
 import { publishLive } from "./live";
 
 function need<T>(v: T | null | undefined, what: string): T {
@@ -61,6 +61,7 @@ const mount = async (account: string, org: string, ambient = account, viewer = a
 };
 
 beforeEach(() => {
+  clearPortalGetCache();
   world.request.mockReset();
   world.openBoard.mockClear();
   go.mockClear();
@@ -456,4 +457,21 @@ it.each(["preview","decision"] as const)("opens only the version 3 %s matching t
   expect(root.querySelector('[aria-label="Unread"]')).not.toBeNull();
   expect(world.request.mock.calls.filter(([,method]) => method !== "GET")).toEqual([]);
   expect(world.openBoard).not.toHaveBeenCalled();
+});
+
+it("does not say the teammate is caught up when refreshing an empty inbox fails", async () => {
+  const account = "empty-refresh", org = "empty-refresh-team";
+  world.request.mockResolvedValueOnce({ notifications: [] })
+    .mockRejectedValueOnce(new Error("Fixture inbox refresh failed"))
+    .mockResolvedValueOnce({ notifications: [row("New teammate message")] });
+  await mount(account, org);
+  expect(root.textContent).toContain("caught up");
+  await act(async () => { publishLive(new Set(["tasks"])); });
+  await vi.waitFor(() => expect(root.textContent).toContain("Fixture inbox refresh failed"));
+  expect(root.textContent).not.toContain("caught up");
+  const retry = need([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Try again"), "inbox retry");
+  await act(() => retry.click());
+  await vi.waitFor(() => expect(root.textContent).toContain("New teammate message"));
+  expect(root.textContent).not.toContain("Fixture inbox refresh failed");
+  expect(world.request.mock.calls).toEqual(Array.from({ length: 3 }, () => [account, "GET", "/orgs/empty-refresh-team/notifications", undefined]));
 });
