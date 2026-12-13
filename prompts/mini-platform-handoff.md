@@ -19014,3 +19014,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Ignore older feed responses after recording a new check-in or recovering its receipt. Do not resend or add a background read.
 
 **Verification:** A held empty refresh can no longer remove the newly confirmed check-in. Exactly one post, 38 rendered tests and Check-ins TypeScript passed.
+
+## Prompt 2227: Reject stale Browser engine switches
+
+**Status:** Verified on main (13d30dc0c). Not deployed.
+
+**Prompt:** Bind per-tab Engine options to the rendered tab, URL, privacy state, and live Agent control. If the tab changed, ask the user to reopen options instead of sending the switch.
+
+**Verification:** Synthetic page-change and Agent-takeover cases send zero engine requests; unchanged tab still sends one. 101 focused Browser tests and TypeScript passed; no native engine switch.
