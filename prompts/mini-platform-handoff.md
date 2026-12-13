@@ -19955,8 +19955,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2333: Turn a manual Recipes check into a reviewed Team Board update
 
-**Status:** Proposed. Not implemented.
+**Status:** Local Recipes preview and explicit Copy verified on main (174e13f17). Exact Team Board post and teammate readback still open. Not deployed.
 
 **Prompt:** For a foreground check started by the person in the current project, add a local Prepare Board update action bound to that exact saved run and scope. Preview only the known local outcome, completion time, and a brief note the person writes. Don’t present incomplete, stopped, or Agent-handoff work as completed. Never include raw output, prompts, paths, errors, or internal IDs. Copy is explicit; ordinary same-project Open Team Board is navigation only, with no draft payload or direct posting. The person chooses the exact task, reviews the pasted note, and uses the existing Post control. Do not rerun the recipe or change task state, permissions, or schedules.
 
 **Acceptance:** With synthetic data, prepare an update from a manual partial run containing private-looking fixture markers. Cancel or switch project before copying and verify nothing is copied or posted. After deliberate Copy, confirm the exact text contains only the permitted fields. Navigation alone must not change the Board draft or task. With two test teammates and similarly named tasks, deliberately post once to the exact task and confirm the intended teammate sees one update there. A lost reply remains unconfirmed, with no automatic resend.
+
+**Verified slice:** A current foreground manual check can prepare a local summary containing only the known outcome, UTC start time, and an optional author note. Scope changes retire it. Copy was tested with a synthetic clipboard; nothing opens or posts to Team Board. All 359 Recipes tests and Recipes TypeScript passed. The separate two-teammate task comment rehearsal is not covered.
