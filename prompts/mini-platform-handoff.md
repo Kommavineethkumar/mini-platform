@@ -21576,3 +21576,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** After a confirmed Last hour or Today clear, name the cleared range rather than treating the preview count as an exact deletion total. Keep the pre-clear review count and existing clear, refusal, Undo, and Look Again behavior unchanged.
 
 **Verification:** Two rendered cases reproduced the preview count in the success receipt. All 165 offline Browser checks and full Browser TypeScript passed; the exact mock request was unchanged. No actual history was deleted.
+
+## Prompt 2501: Stage only the latest finished JSON from Portal settings
+
+**Status:** Verified on main (a2e493d0af9f5fecc29ac53905766c58deb4ffec). Not deployed.
+
+**Prompt:** When Use this code is invoked, validate the current local text even before repaint. Keep invalid text and its validation error in the editor. Do not apply unfinished text composition or change Save, Reset, validation, or permissions.
+
+**Verification:** Two offline rendered regressions reproduced staging the previous or provisional text. All 19 applicable App Settings tests and scoped Portal TypeScript passed; one opt-in skipped. The new tests made no settings writes.
