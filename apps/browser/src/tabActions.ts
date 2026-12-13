@@ -307,8 +307,11 @@ export async function copyAndToast(text: string, done: string, failed: string, c
 }
 
 
+// Split and pop-out are deliberate moves; passive and Shell layout hand-offs do not ask for this feedback.
+const explicitMoveParams = (id: string) => ({ tabId: id, adoptFrom: viewInstance(), moveTab: true, reportMissingMove: true });
+
 export async function splitTab(id: string) {
-  openBrowserView({ view: "main", slot: "pane", newInstance: true, params: { tabId: id, adoptFrom: viewInstance(), moveTab: true } });
+  openBrowserView({ view: "main", slot: "pane", newInstance: true, params: explicitMoveParams(id) });
   const current = tabs.peek().tabs.find(t => t.id === id);
   if (!current || tabs.peek().activeId !== id) return;
   const other = replacementTab(id);
@@ -316,5 +319,5 @@ export async function splitTab(id: string) {
   else await newTab({ private: current.private });
 }
 export function windowTab(id: string) {
-  openBrowserView({ view: "main", slot: "window", newInstance: true, params: { tabId: id, adoptFrom: viewInstance(), moveTab: true } });
+  openBrowserView({ view: "main", slot: "window", newInstance: true, params: explicitMoveParams(id) });
 }

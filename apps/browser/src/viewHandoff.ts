@@ -136,6 +136,9 @@ async function applyViewParams(params: Record<string, unknown>, opts: HandoffMet
     : tabs.value.tabs.find((t) => t.url === params.url && !t.snoozedUntil && !t.private && !t.agent
       && (profile === undefined || (t.profile ?? null) === profile));
   if (!tab) {
+    if (!opts.resume && params.moveTab === true && params.reportMissingMove === true && typeof params.tabId === "string" && params.tabId) {
+      throw new Error("That tab is no longer available to move.");
+    }
     if (!opts.resume && typeof params.tabId !== "string" && typeof params.url === "string" && isWebUrl(params.url)) {
       if (profile === undefined) await openTab(params.url);
       else await openTab(params.url, { profile });

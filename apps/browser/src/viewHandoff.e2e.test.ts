@@ -182,6 +182,24 @@ beforeEach(() => {
   own("a", "main"); own("b", "main"); own("c", "main");
 });
 
+it("does not tell the shell a missing explicit pop-out tab was moved", async () => {
+  const before = tabs.peek();
+  const url = "https://same-address.fixture.invalid/";
+  const other = { id: "b", url };
+  const w = popWindow({ tabId: "a", url, moveTab: true, reportMissingMove: true, adoptFrom: "main" });
+  tabs.value = { tabs: [other] }; // The original tab closed before the destination document read the list.
+  const beforeOwners = owners.peek();
+  try {
+    await w.load();
+    expect(w.inits[0]).toMatchObject({ resume: false, handoff: expect.any(String) });
+    expect(w.h.stateApplied).toBe(false);
+    expect(kv.has("browser.handoffs." + ME)).toBe(false);
+    expect(takePage).not.toHaveBeenCalled();
+    expect(tabs.peek().tabs).toEqual([other]);
+    expect(owners.peek()).toEqual(beforeOwners);
+  } finally { tabs.value = before; }
+});
+
 it("asynchronous application: a document that dies before its cold move finished does not lose it", async () => {
   const w = popWindow({ tabId: "a", moveTab: true, adoptFrom: "main" });
   hang = true;
