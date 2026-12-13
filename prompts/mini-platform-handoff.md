@@ -19035,6 +19035,8 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 **Implementation boundary:** First add an admin-only read-only check for a pinned, non-bundled release and an exact org or workspace target. Use standard org membership and only the intended workspace grant; exclude personal listings and publisher, reviewer, or admin exceptions. Reuse the pure rollout rule for that target; do not call download authorization, which records an audit event. Report whether the target offers the release, not whether a particular person or device can install or launch it. Unpinned or bundled resolution and recipient-specific eligibility remain Unknown. Do not silently pin legacy rows.
 
+**Exact pinned release regression:** Effective templates currently keep the version pin but infer availability from the newest Catalog card for that package. Keep the 1.1 card visible in both fixtures: the required 1.0 must be reported available with its own digest when approved and offered, and unavailable without a digest when withdrawn. Match the exact pinned version at preview and revalidation; never borrow 1.1 availability or its digest. Ordinary unpinned drafts remain Unknown.
+
 **Publish follow-up:** Reuse the check in versioned reviewed create/update transactions before writing; preserve already-recorded create receipts. Seed tests with ordinary-member template visibility, private catalog listings, pilot/nonpilot rollout and paused phases, and stale reviewed writes. A separate actual-member test can confirm the target preview with synthetic accounts; no live impersonation, grants, downloads, or installs.
 
 ## Prompt 2229: Export only the currently reviewed Portal project preview
