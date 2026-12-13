@@ -18296,3 +18296,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep unfinished input-method text local. Neither clicking Ask nor using its shortcut while composing should hand off the partial note. Require a fresh action after the person finishes typing.
 
 **Verification:** The rendered regression reached the mock early before the fix. Afterward it handed off the exact finished Japanese note once when explicitly asked. All 118 focused tests and full Browser TypeScript passed; no real Agent or native input.
+
+## Prompt 2139: Confirm Agent Save as recipe only on a matching Recipes receipt
+
+**Status:** Verified on main (17716dddd). Not deployed.
+
+**Prompt:** Require Recipes to confirm the same recipe ID, prompt and mode before acknowledging success or linking a specific recipe. If the reply cannot confirm the save, point to the Recipes list without starting another save or creating a fallback copy.
+
+**Verification:** Four missing or mismatched cases reproduced and now pass. Twenty-one targeted tests and Agent TypeScript passed. An unrelated held-draft lease assertion remains unchanged in the broader suite; no real Recipes action or model call.
