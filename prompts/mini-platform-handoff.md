@@ -18040,3 +18040,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep the saved-login offer open, allow an explicit read-only retry once at a time, and preserve the existing permission refusal behavior. Retry must not fill the page.
 
 **Verification:** One rendered failure reproduced on baseline. 22 focused tests and full Browser TypeScript passed with a fixture vault only. No credentials or live sites used.
+
+## Prompt 2107: Offer retry when Agent Bot Studio cannot load Wake-ups
+
+**Status:** Verified on main (eda46b104). Not deployed.
+
+**Prompt:** A first failed Wake-ups read should show an error and a read-only retry rather than hiding the card. A successful retry clears the error and must not cancel or schedule anything.
+
+**Verification:** Rendered baseline lacked an alert. 20 focused tests and full Agent TypeScript passed. Synthetic schedules only.
