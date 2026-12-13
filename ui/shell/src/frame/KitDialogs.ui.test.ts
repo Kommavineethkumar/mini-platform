@@ -6,6 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render, type VNode } from "preact";
 
+const saveLayout = vi.hoisted(() => vi.fn());
 const host = vi.hoisted(() => ({
   created: [] as { id: string; name: string }[],
   layouts: new Map<string, unknown>(),
@@ -54,16 +55,16 @@ vi.mock("../api/client", async (importOriginal) => {
     ...real,
     api: new Proxy(real.api, {
       get: (t, k) => k === "createLocalWorkspace" ? async (name: string) => { const w = { id: `local:ws_${host.created.length + 1}`, name }; host.created.push(w); return w; }
-        : k === "portal" ? portal : k === "saveLayout" ? vi.fn(async () => ({})) : Reflect.get(t, k),
+        : k === "portal" ? portal : k === "saveLayout" ? saveLayout : Reflect.get(t, k),
     }),
   };
 });
 
 import { BROWSER_APP, captureLayout } from "../state/savedLayouts";
-import { adoptionOf, kitAdoptions, publishKit, applyKit, fetchKit } from "../state/kitActions";
+import { adoptionOf, kitAdoptions, KIT_ADOPTIONS_KEY, publishKit, applyKit, fetchKit } from "../state/kitActions";
 import { kitBrowseOpen, kitPublishOpen, kitUpdateFor } from "../state/kitUi";
 import { KitBrowseDialog, KitPublishDialog, KitUpdateDialog, KIT_NEVER_CARRIES } from "./KitDialogs";
-import { apps, contexts, layout, status, toasts, winW } from "../state/store";
+import { apps, contexts, flushSave, layout, status, toasts, winW } from "../state/store";
 import type { ViewItem } from "../state/layout";
 
 const T = { account: "acct_1", org: "acme" };
@@ -144,6 +145,7 @@ beforeEach(() => {
   document.body.appendChild(root);
   host.created.length = 0; host.layouts.clear(); host.switched.length = 0; host.kits.clear(); host.posts.length = 0; host.reads.length = 0; host.hold = null;
   localStorage.clear(); kitAdoptions.value = {}; toasts.value = [];
+  saveLayout.mockReset().mockImplementation(async (ws: string, saved: unknown) => { host.layouts.set(ws, structuredClone(saved)); });
   kitPublishOpen.value = false; kitBrowseOpen.value = false; kitUpdateFor.value = null;
   install(ALL); winW.value = 1400; status.value = { version: "1.4.0" } as never;
   tree("admin");
@@ -374,6 +376,49 @@ describe("update dialog", () => {
     expect(adoptionOf(ws)?.version).toBe(2);
     expect(layout.value).not.toBe(before);
     expect(kitUpdateFor.value).toBe(null);
+  });
+
+  it.each(["layout write", "adoption pointer"] as const)("does not confirm a save when the active kit %s fails", async (failure) => {
+    const ws = await adoptV1();
+    await publishV2();
+    await mount(h(KitUpdateDialog, { workspace: ws }));
+    const originalLayout = layout.value;
+    const savedLayout = host.layouts.get(ws);
+    const savedVersion = () => JSON.parse(localStorage.getItem(KIT_ADOPTIONS_KEY) ?? "{}")[ws]?.version;
+    expect(savedVersion()).toBe(1);
+
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const setItem = localStorage.setItem;
+    if (failure === "adoption pointer") Object.defineProperty(localStorage, "setItem", {
+      configurable: true,
+      value: (key: string, value: string) => {
+        if (key === KIT_ADOPTIONS_KEY) throw new Error("Storage is full");
+        setItem(key, value);
+      },
+    });
+    if (failure === "layout write") saveLayout.mockRejectedValueOnce(new Error("Write rejected"));
+    try {
+      await click("Adopt version 2");
+      expect(layout.value).not.toBe(originalLayout);
+      expect(adoptionOf(ws)?.version).toBe(2);
+      expect(saveLayout).not.toHaveBeenCalled();
+      expect(toasts.value.map(t => t.text)).toContain("Applied version 2 of “review” in this window. Saving hasn’t been confirmed.");
+      expect(toasts.value.map(t => t.text)).not.toContain("Updated to version 2 of “review”.");
+
+      flushSave();
+      await settle();
+      expect(saveLayout).toHaveBeenCalledExactlyOnceWith(ws, expect.any(Object));
+      if (failure === "layout write") {
+        expect(host.layouts.get(ws)).toBe(savedLayout);
+        expect(savedVersion()).toBe(2);
+      } else {
+        expect(host.layouts.get(ws)).not.toEqual(savedLayout);
+        expect(savedVersion()).toBe(1);
+      }
+    } finally {
+      if (failure === "adoption pointer") Object.defineProperty(localStorage, "setItem", { configurable: true, value: setItem });
+      warn.mockRestore();
+    }
   });
 
   it("refuses a superseded preview and only applies after the member reviews the new version", async () => {

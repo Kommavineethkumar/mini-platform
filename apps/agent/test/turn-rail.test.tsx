@@ -57,6 +57,30 @@ describe("TurnRail", () => {
     expect(width(2)).toBe("11px");
   });
 
+  it("keeps the hovered message as newer messages shift the window", async () => {
+    await show(chat(TURN_RAIL_MAX));
+    const pointed = el(dash(8).closest("li"));
+    await act(() => { pointed.dispatchEvent(new Event("pointerenter")); });
+    expect(root.querySelector(".ag-turnrail-text")?.textContent).toBe("Question 9");
+    await show(chat(TURN_RAIL_MAX + 1));
+    expect(dash(7).closest("li")).toBe(pointed);
+    expect(root.querySelector(".ag-turnrail-text")?.textContent).toBe("Question 9");
+    expect(width(7)).toBe("26px");
+    expect(width(8)).toBe("20px");
+  });
+
+  it("retires hover when that message leaves and does not revive it on return", async () => {
+    await show(chat(TURN_RAIL_MAX));
+    await act(() => { el(dash(0).closest("li")).dispatchEvent(new Event("pointerenter")); });
+    expect(root.querySelector(".ag-turnrail-text")?.textContent).toBe("Question 1");
+    await show(chat(TURN_RAIL_MAX + 1));
+    expect(root.querySelector(".ag-turnrail-pop")).toBeNull();
+    await show(chat(TURN_RAIL_MAX));
+    expect(root.querySelector(".ag-turnrail-pop")).toBeNull();
+    await act(() => { el(dash(0).closest("li")).dispatchEvent(new Event("pointerenter")); });
+    expect(root.querySelector(".ag-turnrail-text")?.textContent).toBe("Question 1");
+  });
+
   it("does not keep the preview open after a mouse click once the pointer leaves", async () => {
     await show(chat(6));
     const li = el(dash(2).closest("li"));

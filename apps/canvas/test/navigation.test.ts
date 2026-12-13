@@ -386,3 +386,29 @@ it("keeps the keyboard-highlighted command when a teammate adds an earlier row",
     el.remove();
   }
 });
+
+it.each(["Enter", " "])("activates a focused command row only for a deliberate %j press", async (key) => {
+  const action = cmd("alpha", "Alpha");
+  const onRun = vi.fn();
+  const el = document.body.appendChild(document.createElement("div"));
+  try {
+    await act(() => { render(h(CommandMenu<CommandContext>, { commands: [action], recents: [], onRun, onClose: () => {} }), el); });
+    const row = need(el.querySelector<HTMLElement>('[role="option"]'));
+    row.focus();
+    expect(document.activeElement).toBe(row);
+    const press = async (options: KeyboardEventInit) => {
+      const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...options });
+      await act(() => { row.dispatchEvent(event); });
+      return event.defaultPrevented;
+    };
+    expect(await press({ isComposing: true })).toBe(false);
+    expect(await press({ keyCode: 229 })).toBe(false);
+    expect(await press({ repeat: true })).toBe(true);
+    expect(onRun).not.toHaveBeenCalled();
+    expect(await press({})).toBe(true);
+    expect(onRun).toHaveBeenCalledExactlyOnceWith(action);
+  } finally {
+    render(null, el);
+    el.remove();
+  }
+});

@@ -3472,6 +3472,98 @@ describe("Comments on frames", () => {
     expect(final[0]?.value).toMatchObject(mode === "reply" ? { kind:"reply", thread:target } : { kind:"thread", frame:"asha1:1" });
   });
 
+  it("groups observed numbered feedback by frame without disturbing an ordinary unsent reply", async () => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    const second = noteId("t");
+    await notes.update(noteId("t"), newThread("asha1:1", ASHA, "Check line spacing", 1));
+    await notes.update(noteId("t"), newThread("asha1:1", ASHA, "Check the heading", 2));
+    await notes.update(second, newThread("asha1:2", ASHA, "Check the summary", 3));
+    await notes.update(noteId("t"), newThread("asha1:3", ASHA, "Review of a removed frame", 4));
+    const c = await mount(teamScope("member"));
+    await click(button("Comments"));
+    await openReply();
+    const editor = must(field("Reply to Asha"), "ordinary reply draft");
+    await act(() => { editor.value = "A private draft"; editor.dispatchEvent(new Event("input", { bubbles: true })); });
+    const writes = () => [net.log.length, net.room(FEEDBACK_ROOM).log.length];
+    const before = writes();
+    const opens = vi.spyOn(c.collab, "room");
+    const queue = () => host.querySelector('[aria-label="Review queue"]');
+    const groups = () => [...(queue()?.querySelectorAll('li') ?? [])].map(li => li.textContent);
+    await click(button("Review queue"));
+    expect(groups()).toEqual(["Frame 1: 2 open threads", "Frame 2: 1 open thread"]);
+    expect(queue()?.textContent).toContain("1 open thread on frames that aren’t available.");
+    expect(canvas().getAttribute("aria-label")).not.toContain("selected");
+    expect(field("Reply to Asha")).toBe(editor);
+    expect(editor.value).toBe("A private draft");
+    expect(writes()).toEqual(before);
+    expect(opens).not.toHaveBeenCalled();
+
+    await notes.patch(second, resolution(ASHA, 5), must(notes.get(second)).value);
+    await waitFor(() => expect(groups()).toEqual(["Frame 1: 2 open threads"]));
+    await notes.patch(second, resolution(null, 6), must(notes.get(second)).value);
+    await waitFor(() => expect(groups()).toEqual(["Frame 1: 2 open threads", "Frame 2: 1 open thread"]));
+    await click(button("Hide review queue"));
+    expect(field("Reply to Asha")).toBe(editor);
+    expect(editor.value).toBe("A private draft");
+    expect(writes()).toEqual([before[0], before[1]! + 2]);
+    expect(opens).not.toHaveBeenCalled();
+  });
+
+  it("separates a pending Canvas resolution from observed open feedback until its receipt", async () => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    const thread = noteId("t");
+    await notes.update(thread, newThread("asha1:2", ASHA, "Review dimensions", 1));
+    await mount(teamScope("member"));
+    await click(button("Comments"));
+    const queue = () => host.querySelector('[aria-label="Review queue"]');
+    await click(button("Review queue"));
+    expect(queue()?.textContent).toContain("Frame 2: 1 open thread");
+    const feedback = net.room(FEEDBACK_ROOM);
+    const before = feedback.log.length;
+    feedback.pause();
+    try {
+      await click(button("Resolve"));
+      await waitFor(() => expect(queue()?.textContent).toContain("1 thread awaiting confirmation."));
+      expect(queue()?.textContent).not.toContain("No confirmed open threads");
+      expect(feedback.log).toHaveLength(before);
+    } finally { feedback.resume(); }
+    await waitFor(() => expect(queue()?.textContent).toContain("No confirmed open threads in this view."));
+    expect(queue()?.textContent).not.toContain("awaiting confirmation");
+    expect(feedback.log).toHaveLength(before + 1);
+  });
+
+  it("retires an open Canvas review summary when a room is offline, replaced, or refused", async () => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    await notes.update(noteId("t"), newThread("asha1:2", ASHA, "Check the summary", 1));
+    await mount(teamScope("viewer"));
+    await click(button("Comments"));
+    const queue = () => host.querySelector('[aria-label="Review queue"]');
+    const expand = async () => {
+      await waitFor(() => expect(button("Review queue")).not.toBeNull());
+      await click(button("Review queue"));
+      expect(queue()?.textContent).toContain("Frame 2: 1 open thread");
+    };
+    const writes = [net.log.length, net.room(FEEDBACK_ROOM).log.length];
+    await expand();
+    await act(() => net.status("offline"));
+    await waitFor(() => expect(queue()).toBeNull());
+    await act(() => net.status("live"));
+    await expand();
+    await act(() => net.replace());
+    await waitFor(() => expect(queue()?.textContent).toBe("Review queue"));
+    await expand();
+    await act(() => net.room(FEEDBACK_ROOM).status("access-removed"));
+    await waitFor(() => expect(queue()).toBeNull());
+    expect(host.querySelector(".feedback")?.textContent).not.toContain("Check the summary");
+    expect([net.log.length, net.room(FEEDBACK_ROOM).log.length]).toEqual(writes);
+  });
+
   it("a comment left on a frame reaches a teammate on exactly that frame, and their reply and resolution show up live", async () => {
     const asha = await teammate();
     await twoFrames(asha);

@@ -2,6 +2,7 @@
 // labs' strips, History, the text (write / split / preview), backlinks and the status bar. It holds no state of its own:
 // App.tsx owns the note, the save queue and the refs, and hands them down as `NoteEditorProps`.
 import { mini } from "@mini/sdk";
+import type { ComponentChildren } from "preact";
 import { api } from "../api";
 import { RewindLookPanel } from "../RewindLookPanel";
 import type { RewindLook } from "../rewindLook";
@@ -47,7 +48,7 @@ export interface NoteEditorProps {
   peerEditing: { name: string } | undefined;
   togglePin: () => Promise<void>; changeKind: (kind: NoteKind) => Promise<void>; deleting: string | null; onDelete: () => void; onShareBrief: () => void; copy: () => Promise<boolean>;
   surface: Surface; baton: Baton; history: NoteHistory;
-  actionItems: unknown[]; handOff: () => void;
+  actionItems: unknown[]; handOff: () => void; taskTitleCopy?: ComponentChildren;
   conflict: NoteConflict | null; conflictErr: string | null; settle: (choice: Choice, reviewed: NoteConflict) => Promise<void>;
   /** The open note is being deleted: its text is not to be changed meanwhile. */
   locked: boolean;
@@ -67,7 +68,7 @@ export function NoteEditor({
   refs: { selRef, taRef, previewRef, readOnlyRef, deletingRef, workspace, pending, timer },
   sel, compact, shell, inTrash, readOnly, team, personalCopy, notes, room, ctx, error, setError, trashed, purging, restoreNote, setConfirmPurge,
   back, startNew, startFrom, startKind, focusSearch, current, draft, draftTitle, previewDraft, mode, setMode, peerEditing, togglePin, changeKind, deleting, onDelete, onShareBrief, copy,
-  surface, baton, history, actionItems, handOff, conflict, conflictErr, settle, locked, composition, quoteCaret, onInput, setDraft, setFocused, flush,
+  surface, baton, history, actionItems, handOff, taskTitleCopy, conflict, conflictErr, settle, locked, composition, quoteCaret, onInput, setDraft, setFocused, flush,
   toggleTask, followLink, pickTag, hasNote, openWebLink, openLinkInWrite, rewindLook, onHideRewind, stainHere, stainMarks, backlinks, openNote, failCard, announce, save, saveErr, checkSavedNote, wordsCount,
 }: NoteEditorProps) {
   const { historyOpen, previewing, toggleHistory } = history;
@@ -139,6 +140,7 @@ export function NoteEditor({
               <Button size="sm" onClick={() => mini.ui.openView({ app: "dev.mini.teamboard", view: "main" })}>Open board</Button>
             </div>
           )}
+          {taskTitleCopy}
           <HistoryPanel history={history} workspace={workspace} />
           {!previewing && current && runKind && (
             <RunBlock key={`${workspace.current}:${current.id}`} kind={runKind} noteId={current.id} text={draft} shared={team} />

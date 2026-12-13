@@ -513,6 +513,35 @@ describe("the River in Schedule", () => {
     expect(button("River")).toBeUndefined();
   });
 
+  it("takes River event search to Agenda without hiding busy time", async () => {
+    await act(async () => render(<App />, root));
+    await vi.waitFor(() => expect(button("River")).toBeTruthy());
+    const input = () => root.querySelector<HTMLInputElement>('input[aria-label="Search events"]');
+    const search = (value: string) => act(() => {
+      const field = need(input(), "Search events field");
+      field.value = value;
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await search("Design review");
+    await act(() => need(button("River"), "River").click());
+    expect(root.querySelector(".river-view")?.textContent).toContain("1:1 with Ama and Design review overlap for 30 minutes");
+    expect(input()).toBeNull();
+    const find = need(button("Search in Agenda"), "Search in Agenda");
+    find.focus();
+    await act(() => { find.click(); });
+
+    const agenda = need(root.querySelector('[aria-label="Agenda"]'), "Agenda");
+    expect(document.activeElement).toBe(input());
+    expect(input()?.value).toBe("Design review");
+    expect(agenda.textContent).toContain("Design review");
+    expect(agenda.textContent).not.toContain("1:1 with Ama");
+    await search("1:1 with Ama");
+    expect(agenda.textContent).toContain("1:1 with Ama");
+    expect(agenda.textContent).not.toContain("Design review");
+    expect(sharedUpdate).not.toHaveBeenCalled();
+    expect(mineUpdate).not.toHaveBeenCalled();
+  });
+
   it("labels free time, shows the overlap, and plans a task as an Only me block that can be undone", async () => {
     await act(async () => render(<App />, root));
     await vi.waitFor(() => expect(button("River")).toBeTruthy());

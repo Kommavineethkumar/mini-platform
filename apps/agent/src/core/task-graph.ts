@@ -48,6 +48,8 @@ export type NodeStatus =
   /** Will not run: a review it depends on was rejected. */
   | "skipped";
 
+type RetriedReadStatus = Extract<NodeStatus, "error" | "stopped" | "interrupted">;
+
 export interface GraphNode {
   id: string;
   title: string;
@@ -57,6 +59,8 @@ export interface GraphNode {
   dependsOn: string[];
   status: NodeStatus;
   attempts: number;
+  /** Recorded plan states of manually retried reads, in attempt order. Null means no saved state. */
+  priorReadOutcomes?: (RetriedReadStatus | null)[];
   /** The node's latest Prompt 12 child job on the owner run (`Run.childJobs`). */
   childJobId?: string;
   /** The node's latest durable run. */
@@ -371,11 +375,27 @@ export function canRetryNode(node: GraphNode): boolean {
   return !uncertainApply(node) && RETRYABLE.includes(node.status);
 }
 
+function isRetriedReadStatus(status: unknown): status is RetriedReadStatus {
+  return RETRYABLE.some(candidate => candidate === status);
+}
+
+/** A pending retry still counts the previous attempt; the next reservation increments the count. */
+export function earlierReadOutcomes(n: GraphNode): (RetriedReadStatus | null)[] {
+  if (n.kind !== "read" || !Number.isInteger(n.attempts)) return [];
+  const count = Math.min(MAX_NODE_ATTEMPTS - 1, n.attempts - (n.status === "pending" ? 0 : 1));
+  if (count <= 0) return [];
+  const saved = Array.isArray(n.priorReadOutcomes) ? n.priorReadOutcomes : [];
+  return Array.from({ length: count }, (_, i) => isRetriedReadStatus(saved[i]) ? saved[i] : null);
+}
+
 export function retryNode(graph: TaskGraph, id: string): void {
   const n = nodeOf(graph, id);
   if (uncertainApply(n)) throw new Error("This apply step’s outcome is unknown. Check the workspace before planning any new work.");
   if (!canRetryNode(n)) throw new Error(`${n.title} is ${statusWord(n.status)}; only a failed, stopped or interrupted step can be retried.`);
   if (n.attempts >= MAX_NODE_ATTEMPTS) throw new Error(`${n.title} has been tried ${n.attempts} times already.`);
+  if (n.kind === "read" && n.attempts > 0 && Number.isInteger(n.attempts) && isRetriedReadStatus(n.status)) {
+    n.priorReadOutcomes = [...earlierReadOutcomes(n), n.status];
+  }
   n.status = "pending";
   delete n.error;
   delete n.endedAt;

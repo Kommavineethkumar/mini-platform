@@ -140,6 +140,29 @@ describe("ImportPreviewDialog", () => {
     expect(onImport.mock.calls[0]?.[0].items.map((x: { title: string }) => x.title)).toEqual(["GitHub", "Bread", "Loose"]);
   });
 
+  it("shows which checked parent folders contain excluded bookmarks", async () => {
+    const row = (name: string) => box(name).closest("label")?.textContent;
+    await untick("Deep");
+    expect(box("Work").checked).toBe(true);
+    expect(row("Work")).toBe("Work 1 of 3 selected");
+    expect(row("Bookmarks bar")).toBe("Bookmarks bar 2 of 4 selected");
+    expect(row("Recipes")).toBe("Recipes 1");
+    expect(root.querySelector(".imp-choice")?.textContent).toBe("Imports 4 bookmarks");
+
+    await untick("Work");
+    expect(row("Bookmarks bar")).toBe("Bookmarks bar 1 of 4 selected");
+    expect(box("Deep").disabled).toBe(true);
+    await untick("Work");
+    expect(row("Work")).toBe("Work 1 of 3 selected");
+    expect(box("Deep").checked).toBe(false);
+
+    await untick("Deep");
+    expect(row("Work")).toBe("Work 3");
+    expect(row("Bookmarks bar")).toBe("Bookmarks bar 4");
+    expect(root.querySelector(".imp-choice")?.textContent).toBe("Imports 6 bookmarks");
+    expect(onImport).not.toHaveBeenCalled();
+  });
+
   it("uses the exact included folders even when Import is pressed before the checkbox repaints", async () => {
     await act(() => { box("Work").click(); button("Import").click(); });
     expect(onImport).toHaveBeenCalledTimes(1);

@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 import { ConfirmHost, ToastHost } from "./kitx";
-import { setAccount } from "./portal";
+import { clearPortalGetCache, setAccount } from "./portal";
 import { Devices } from "./sections/Devices";
 
 const { request, refreshBadges, scope } = vi.hoisted(() => ({ request: vi.fn(), refreshBadges: vi.fn(async () => {}), scope: { account: "fixture", org: "org", user: "admin" } }));
@@ -11,6 +11,8 @@ vi.mock("./session", () => ({ useSession: () => ({
   account: scope.account, me: { user: { id: scope.user } }, org: { id: scope.org, name: "Fixture Portal" }, role: "admin", refreshBadges, nameOf: () => "Teammate",
 }) }));
 vi.mock("./host", async original => ({ ...await original<typeof import("./host")>(), mini: { portal: { request } } }));
+
+beforeEach(() => clearPortalGetCache());
 
 it("approves a Portal device once across the table and waiting card", async () => {
   const root = document.body.appendChild(document.createElement("div"));
@@ -126,9 +128,9 @@ it("does not approve or deny a device again while the denial is pending", async 
     expect(buttons("Deny")[0].disabled).toBe(true);
     expect(buttons("Deny device")).toHaveLength(0);
     await act(async () => { release(); await held; });
-    await vi.waitFor(() => expect(buttons("Approve again").length).toBe(1));
-    await click("Approve again");
-    expect(posts()).toEqual(["/orgs/org/devices/waiting/revoke", "/orgs/org/devices/waiting/approve"]);
+    await vi.waitFor(() => expect(root.textContent).toContain("Ask them to sign in again in Mini."));
+    expect(buttons("Approve again")).toHaveLength(0);
+    expect(posts()).toEqual(["/orgs/org/devices/waiting/revoke"]);
   } finally {
     release();
     // Retire a confirmation that would otherwise outlive the fixture on the old implementation.
@@ -266,6 +268,41 @@ it("distinguishes an unavailable device approval queue from a confirmed empty qu
     ]);
   } finally {
     release();
+    await act(() => render(null, root));
+    root.remove();
+    setAccount("");
+    request.mockReset();
+  }
+});
+
+it("guides reconnecting a revoked device and only approves the new same-name pending request", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const row = { name: "Fixture laptop", ownerName: "Teammate", userId: "member", os: "macOS", miniVersion: "1" };
+  const old = { ...row, id: "old-device", status: "revoked" };
+  const next = { ...row, id: "new-device", status: "pending" };
+  request.mockReset().mockImplementation(async (_account, method, path) => {
+    if (method === "GET") return { devices: [old, next] };
+    if (path !== "/orgs/org/devices/new-device/approve") throw new Error("Only the new pending request can be approved.");
+    next.status = "approved";
+    return { device: next };
+  });
+  const buttons = (text: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].filter(b => b.textContent?.trim() === text);
+  const posts = () => request.mock.calls.filter(([, method]) => method === "POST");
+  setAccount("fixture");
+  try {
+    await act(() => render(<Devices />, root));
+    await vi.waitFor(() => expect(root.textContent).toContain("Ask them to sign in again in Mini."));
+    expect(buttons("Approve again")).toHaveLength(0);
+    expect(buttons("Approve")).toHaveLength(2);
+    expect(posts()).toHaveLength(0);
+    const [table, waiting] = buttons("Approve");
+    await act(() => { table.click(); waiting.click(); });
+    await vi.waitFor(() => expect(root.textContent).toContain("No devices are waiting."));
+    expect(posts()).toEqual([["fixture", "POST", "/orgs/org/devices/new-device/approve", undefined]]);
+    expect(root.textContent).toContain("Ask them to sign in again in Mini.");
+    expect(buttons("Approve again")).toHaveLength(0);
+    expect(buttons("Revoke")).toHaveLength(1);
+  } finally {
     await act(() => render(null, root));
     root.remove();
     setAccount("");

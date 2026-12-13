@@ -121,6 +121,42 @@ it("does not remove a newly finished download from an old in-progress row", asyn
   expect(live.downloads.value).toHaveLength(0);
 });
 
+it.each(["next", "previous", "heading", "deliberate move"] as const)("keeps keyboard focus after removing a finished download: %s", async (destination) => {
+  const newer: Download = { id: "newer", state: "completed", name: "newer.pdf", url: "", startedAt: 2 };
+  const older: Download = { id: "older", state: "completed", name: "older.pdf", url: "", startedAt: 1 };
+  const target = destination === "previous" ? older : newer;
+  const adjacent = target === older ? newer : older;
+  storage.set("browser.downloads", destination === "heading" ? [target] : [newer, older]);
+  await act(async () => { render(<DownloadsPopover x={0} y={0} onClose={() => {}} />, root); });
+  const remove = (name: string) => must(document.querySelector<HTMLButtonElement>(`[aria-label="Remove ${name} from the list"]`));
+  await vi.waitFor(() => { expect(remove(target.name)).toBeTruthy(); });
+  const trigger = remove(target.name);
+  const neighbour = destination === "heading" ? null : must(remove(adjacent.name).closest(".dl-row"));
+  const outside = document.createElement("button");
+  root.append(outside);
+  try {
+    trigger.focus();
+    expect(document.activeElement).toBe(trigger);
+    await act(() => {
+      trigger.click();
+      if (destination === "deliberate move") outside.focus();
+    });
+    expect(live.downloads.peek().map(d => d.id)).toEqual(destination === "heading" ? [] : [adjacent.id]);
+    expect(trigger.isConnected).toBe(false);
+    const focus = document.activeElement;
+    if (destination === "heading") {
+      expect(focus?.matches(".dl-head span")).toBe(true);
+      expect(focus?.textContent).toBe("Downloads");
+    } else {
+      expect(focus).toBe(destination === "deliberate move" ? outside : neighbour);
+    }
+    expect(focus?.getAttribute("aria-label") ?? "").not.toContain("Remove ");
+    expect(cap).not.toHaveBeenCalled();
+  } finally {
+    outside.remove();
+  }
+});
+
 it("reports when removing a Browser download from saved history cannot be confirmed", async () => {
   live.downloads.value = [{ id: "remove-failure", state: "completed", name: "fixture.pdf", path: "/fixture/fixture.pdf", url: "", startedAt: 1 }];
   const save = vi.spyOn(mini.kv, "set").mockRejectedValueOnce(new Error("Fixture storage unavailable"));

@@ -225,6 +225,59 @@ describe("The ⋯ menu on a message and an answer", () => {
 });
 
 describe("The Fork confirm card", () => {
+  it("claims a message Fork confirmation once, even before its button is disabled", async () => {
+    const { c, sent } = await setup();
+    await seed(c, chat());
+    await show(c);
+    let finish!: (id: string) => void;
+    const held = new Promise<string>(resolve => { finish = resolve; });
+    const fork = vi.spyOn(c, "forkChat").mockReturnValue(held);
+    await click(root.querySelectorAll('[aria-label="More actions for this message"]')[0]);
+    await click(btn("Fork from hereNew chat with the history up to this message"));
+    const confirm = must(btn("Fork"));
+    await act(() => { confirm.click(); confirm.click(); });
+    await act(async () => { finish("fixture-fork"); await held; });
+    expect(fork).toHaveBeenCalledExactlyOnceWith("m1");
+    expect(document.querySelector('[role="dialog"][aria-label="Fork from here"]')).toBeNull();
+    expect(sent).toEqual([]);
+  });
+
+  it("retires the old message Fork before repaint when the person cancels", async () => {
+    const { c, sent } = await setup();
+    await seed(c, chat());
+    await show(c);
+    const fork = vi.spyOn(c, "forkChat").mockResolvedValue("fixture-fork");
+    await click(root.querySelectorAll('[aria-label="More actions for this message"]')[0]);
+    await click(btn("Fork from hereNew chat with the history up to this message"));
+    const confirm = must(btn("Fork"));
+    const cancel = must(btn("Cancel"));
+    await act(async () => { cancel.click(); confirm.click(); });
+    expect(fork).not.toHaveBeenCalled();
+    expect(document.querySelector('[role="dialog"][aria-label="Fork from here"]')).toBeNull();
+    expect(sent).toEqual([]);
+  });
+
+  it("does not close a replacement message Fork review when the former fork finishes", async () => {
+    const { c } = await setup();
+    await seed(c, chat());
+    await show(c);
+    let finish!: (id: string) => void;
+    const held = new Promise<string>(resolve => { finish = resolve; });
+    vi.spyOn(c, "forkChat").mockReturnValue(held);
+    const menu = root.querySelectorAll('[aria-label="More actions for this message"]')[0];
+    await click(menu);
+    await click(btn("Fork from hereNew chat with the history up to this message"));
+    await click(btn("Fork"));
+    await key("Escape");
+    await click(menu);
+    await click(btn("Fork from hereNew chat with the history up to this message"));
+    const replacement = document.querySelector('[role="dialog"][aria-label="Fork from here"]');
+    await act(async () => { finish("fixture-fork"); await held; });
+    expect(replacement).not.toBeNull();
+    expect(document.querySelector('[role="dialog"][aria-label="Fork from here"]')).toBe(replacement);
+    expect(btn("Fork", replacement!)).toBeDefined();
+  });
+
   it("says what the new chat keeps; Cancel forks nothing", async () => {
     const { c } = await setup();
     await seed(c, chat({ pinnedContext: [{ id: "p1" }] as never }));

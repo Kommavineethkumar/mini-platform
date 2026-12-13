@@ -31,6 +31,18 @@ export function ImportPreviewDialog(props: { file: string; imp: BookmarkImport; 
   const rows = useMemo(() => flattenImportTree(tree.folders), [tree]);
   const [unticked, setUnticked] = useState<ReadonlySet<string>>(new Set());
   const chosen = useMemo(() => selectImport(props.imp, unticked), [props.imp, unticked]);
+  // Row counts describe the folder selection before the import cap; the footer reports what will actually fit.
+  const includedByFolder = useMemo(() => {
+    const counts = new Map<string, number>();
+    const count = (folder: ImportFolderNode): number => {
+      if (unticked.has(folder.key)) return 0;
+      const included = folder.children.reduce((total, child) => total + count(child), folder.count);
+      counts.set(folder.key, included);
+      return included;
+    };
+    tree.folders.forEach(count);
+    return counts;
+  }, [tree, unticked]);
   const currentUnticked = useRef(unticked);
   const busy = useRef(false);
   const retired = useRef(false);
@@ -79,10 +91,13 @@ export function ImportPreviewDialog(props: { file: string; imp: BookmarkImport; 
       <ul class="imp-tree" aria-label="Folders in the file">
         {rows.map((r) => {
           const off = parentOff(r);
+          const included = includedByFolder.get(r.key);
+          const count = included !== undefined && included < r.total
+            ? `${included.toLocaleString()} of ${r.total.toLocaleString()} selected` : r.total.toLocaleString();
           return (
             <li key={r.key} style={{ paddingLeft: `calc(${r.depth} * var(--sp-4))` }}>
               <Checkbox checked={!off && !unticked.has(r.key)} disabled={off || working} onChange={(on) => toggle(r.key, on)}
-                label={<>{r.name} <span class="muted imp-count">{r.total.toLocaleString()}</span></>} />
+                label={<>{r.name} <span class="muted imp-count">{count}</span></>} />
             </li>
           );
         })}

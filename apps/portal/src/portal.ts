@@ -912,10 +912,34 @@ export async function orMissing<T>(p: Promise<T>): Promise<T | null> {
 
 // ---------------------------------------------------------------- human Agent handoffs
 
-export async function runHandoffs(targetAccount: string, org: string): Promise<HandoffInbox> {
-  const r = await req<HandoffInbox>("GET", `/orgs/${enc(org)}/handoffs`, undefined, targetAccount);
+/** Read scoped review data without reusing a Portal or Relay response from a previous viewer. */
+async function readPortalReviewFresh<T>(targetAccount: string, path: string, signal?: AbortSignal): Promise<T> {
+  if (!targetAccount) throw toPortalError({ code: "not_found", message: "No portal account is active." });
+  try {
+    return await mini.request<T>("GET", `/api/v1/portal/${enc(targetAccount)}${path}`, undefined, { cache: "no-store", ...(signal ? { signal } : {}) });
+  } catch (e) { throw toPortalError(e); }
+}
+
+export async function runHandoffs(targetAccount: string, org: string, reviewer: string): Promise<HandoffInbox> {
+  const r = await readPortalReviewFresh<HandoffInbox>(targetAccount, `/orgs/${enc(org)}/handoffs`);
   if (!Array.isArray(r?.received) || !Array.isArray(r?.sent)) throw new Error("Portal did not return the run handoffs.");
-  return { received: r.received.filter((h) => h.orgId === org), sent: r.sent.filter((h) => h.orgId === org) };
+  const actor = bare(reviewer);
+  const matches = (h: RunHandoff, side: "to" | "from") =>
+    h?.orgId === org && !!actor && typeof h[side]?.id === "string" && bare(h[side].id) === actor;
+  return { received: r.received.filter(h => matches(h, "to")), sent: r.sent.filter(h => matches(h, "from")) };
+}
+
+/** Two fresh, authorized reads for evidence in the current handoff review. HTTP no-store skips both SWR and Relay coalescing. */
+export async function readHandoffEvidence(targetAccount: string, offer: RunHandoff, snapshot: string, current: () => boolean): Promise<unknown> {
+  const unavailable = () => new Error("Shared evidence could not be confirmed.");
+  if (!targetAccount || !current()) throw unavailable();
+  const fresh = (await readPortalReviewFresh<{ handoff?: RunHandoff }>(targetAccount, `/orgs/${enc(offer.orgId)}/handoffs/${enc(offer.id)}`))?.handoff;
+  if (!current() || !fresh || fresh.id !== offer.id || fresh.orgId !== offer.orgId || fresh.projectId !== offer.projectId ||
+      fresh.version !== offer.version || fresh.status !== offer.status || fresh.from?.id !== offer.from.id || fresh.to?.id !== offer.to.id ||
+      !Array.isArray(fresh.evidence) || !fresh.evidence.some(e => e?.snapshotId === snapshot && e.accessible === true)) throw unavailable();
+  const result = await readPortalReviewFresh<{ snapshot?: { id?: string }; content?: unknown; readOnly?: boolean }>(targetAccount, `/snapshots/${enc(snapshot)}`);
+  if (!current() || result?.snapshot?.id !== snapshot || result.readOnly !== true || result.content === undefined) throw unavailable();
+  return result.content;
 }
 
 export async function decideRunHandoff(targetAccount: string, offer: RunHandoff, action: RunHandoffAction, choice?: string, continueStep?: string) {
@@ -1583,10 +1607,17 @@ export async function snapshots(o: string, f: { kind?: string; workspace?: strin
   return asList<unknown>(await req("GET", `/orgs/${enc(o)}/snapshots${qs({ kind: f.kind, workspace: f.workspace, project: f.project, mine: f.mine ? 1 : undefined, limit: f.limit, before: f.before })}`), "snapshots").map(snapshotMetaOf);
 }
 /** `GET /snapshots/{id}` answers `{ snapshot, content, readOnly }`: the body is the `content`. */
-export const snapshot = async (id: string, targetAccount?: string): Promise<Snapshot> => {
-  const r = await req<{ snapshot?: { packetLineage?: unknown; packetCorrectionVersion?: number }; content?: unknown; body?: unknown; packetLineage?: unknown; packetCorrectionVersion?: number } | undefined>("GET", `/snapshots/${enc(id)}`, undefined, targetAccount);
+type SnapshotResponse = { snapshot?: { packetLineage?: unknown; packetCorrectionVersion?: number }; content?: unknown; body?: unknown; packetLineage?: unknown; packetCorrectionVersion?: number };
+const asSnapshot = (r?: SnapshotResponse): Snapshot => {
   const meta = r?.snapshot ?? r;
   return { ...snapshotMetaOf(meta), body: r?.content ?? r?.body, packetLineage: packetLineageOf(meta?.packetLineage), packetCorrectionVersion: meta?.packetCorrectionVersion };
+};
+export const snapshot = async (id: string, targetAccount?: string): Promise<Snapshot> =>
+  asSnapshot(await req<SnapshotResponse>("GET", `/snapshots/${enc(id)}`, undefined, targetAccount));
+export const freshSnapshot = async (id: string, targetAccount: string, signal?: AbortSignal): Promise<Snapshot> => {
+  const result = asSnapshot(await readPortalReviewFresh<SnapshotResponse>(targetAccount, `/snapshots/${enc(id)}`, signal));
+  if (result.id !== id || result.body === undefined) throw new Error("Portal did not confirm the shared snapshot.");
+  return result;
 };
 export const packetHistory = async (targetAccount: string, project: string, packet: string, before?: number) =>
   packetHistoryOf(await req("GET", `/projects/${enc(bare(project))}/research-packets/${enc(packet)}${qs({ before })}`, undefined, targetAccount), packet, before);
@@ -1637,10 +1668,29 @@ export const packetCorrections = {
  * writes it), so reading them is the ordinary snapshot list the caller is already allowed to see: nobody gets to see a
  * review of a packet they cannot open. At most 50 notes are read, newest first.
  */
-export async function packetReviews(org: string, projectId: string, packetId: string, max = 50): Promise<Map<number, ReviewView[]>> {
-  const metas = await snapshots(org, { kind: "note", project: projectId, limit: max });
-  const bodies = await Promise.all(metas.map((m) => snapshot(m.id).then((s) => ({ id: m.id, authorId: m.authorId, authorName: m.authorName, createdAt: m.createdAt, body: s.body }), () => null)));
-  return reviewsByEntry(packetId, bodies.filter((b): b is NonNullable<typeof b> => !!b));
+export interface PacketReviewWindow { entries: Map<number, ReviewView[]>; coverage: "partial" | "unconfirmed" }
+export async function packetReviews(targetAccount: string, org: string, projectId: string, packetId: string, signal: AbortSignal): Promise<PacketReviewWindow> {
+  const max = 50;
+  const path = `/orgs/${enc(org)}/snapshots${qs({ kind: "note", project: projectId, limit: max })}`;
+  const result = await readPortalReviewFresh<{ snapshots?: unknown[] }>(targetAccount, path, signal);
+  if (!Array.isArray(result?.snapshots) || signal.aborted) throw new Error("Portal did not confirm the review list.");
+  const matchingScope = (m: SnapshotMeta) => m.kind === "note" && !!m.orgId && bare(m.orgId) === org &&
+    !!m.projectId && bare(m.projectId) === projectId;
+  const metas = result.snapshots.map(snapshotMetaOf).filter(m => matchingScope(m) && !!m.id && !!m.authorId);
+  const bounded = [...new Map(metas.map(m => [m.id, m])).values()].slice(0, max);
+  const bodies = await Promise.all(bounded.map(async (m) => {
+    try {
+      const note = await freshSnapshot(m.id, targetAccount, signal);
+      if (!matchingScope(note) || note.authorId !== m.authorId || note.body == null) return null;
+      return { id: m.id, authorId: note.authorId, authorName: note.authorName ?? m.authorName, createdAt: m.createdAt, body: note.body };
+    } catch { return null; }
+  }));
+  const observed = bodies.filter((body): body is NonNullable<typeof body> => !!body);
+  return {
+    entries: reviewsByEntry(packetId, observed),
+    // The existing snapshot list supplies no attestation that all authorized review notes were examined.
+    coverage: bounded.length >= max || observed.length < bounded.length ? "partial" : "unconfirmed",
+  };
 }
 /** Search this project (Prompt 24): its shared task titles, published notes and research packets only. `404` without access. */
 export const projectSearch = async (p: string, q: string): Promise<ProjectSearch> => normSearch(await req("GET", `/projects/${enc(bare(p))}/search${qs({ q: cleanQuery(q) })}`), p);

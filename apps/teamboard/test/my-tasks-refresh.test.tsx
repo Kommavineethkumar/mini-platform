@@ -91,6 +91,35 @@ it.each([false,true])("labels previously loaded tasks as last confirmed on an un
   expect(fixture.sidebar.mock.calls.map(([rows]) => rows[0].title)).toEqual(["Last confirmed task", "Current task"]);
 });
 
+it("distinguishes completed assignments from an empty confirmed list", async () => {
+  const completed = tasks("Finished rollout checklist").map(task => ({ ...task, done: true }));
+  fixture.read.mockResolvedValueOnce(completed)
+    .mockRejectedValueOnce(new Error("Could not refresh assigned tasks"))
+    .mockResolvedValueOnce([])
+    .mockResolvedValueOnce([...completed, ...tasks("New rollout checklist")]);
+  await renderPanel("a");
+  await vi.waitFor(() => expect(root.textContent).toContain("No open tasks assigned to you"));
+  expect(root.textContent).toContain("Your completed tasks aren't shown here.");
+  expect(root.textContent).not.toContain("Nothing assigned to you");
+  expect(root.querySelector(".mine")).toBeNull();
+
+  await refresh();
+  await vi.waitFor(() => expect(root.textContent).toContain("Showing your last confirmed tasks."));
+  expect(root.textContent).not.toContain("No open tasks assigned to you");
+
+  await refresh();
+  await vi.waitFor(() => expect(root.textContent).toContain("Nothing assigned to you"));
+  expect(root.textContent).not.toContain("Your completed tasks aren't shown here.");
+
+  await refresh();
+  await vi.waitFor(() => expect(listText()).toBe("New rollout checklist"));
+  expect([...root.querySelectorAll(".mine-title")].map(row => row.textContent)).toEqual(["New rollout checklist"]);
+  expect(root.textContent).not.toContain("Nothing assigned to you");
+  expect(root.textContent).not.toContain("No open tasks assigned to you");
+  expect(fixture.read).toHaveBeenCalledTimes(4);
+  expect(fixture.openView).not.toHaveBeenCalled();
+});
+
 it("opens each identical-title task on the exact workspace or project where it was assigned", async () => {
   const [task] = tasks("Release checklist");
   if (!task) throw new Error("Missing assignment fixture");

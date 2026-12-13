@@ -10,14 +10,14 @@ import { clearPortalGetCache, setAccount } from "./portal";
 import { comparePacketEntries } from "./packetComparison";
 import { packetOf } from "./collab";
 
-const fx = vi.hoisted(() => ({ navParams: {} as Record<string, string>, orgRole: "member", role: "member", request: vi.fn(), openView: vi.fn(), user: "reader", orgId: "org", account: "reader-account", active: new Set<(shown: boolean) => void>(), store: new Map<string, unknown>() }));
+const fx = vi.hoisted(() => ({ navParams: {} as Record<string, string>, orgRole: "member", role: "member", request: vi.fn(), fresh: vi.fn(), openView: vi.fn(), user: "reader", orgId: "org", account: "reader-account", active: new Set<(shown: boolean) => void>(), store: new Map<string, unknown>() }));
 vi.mock("./session", () => ({ useSession: () => ({
   nav: { params: fx.navParams }, account: fx.account, role: fx.role, me: { user: { id: fx.user } },
   org: { id: fx.orgId, role: fx.orgRole, workspaces: [{ id: "alpha", name: "Alpha workspace", projects: [] }, { id: "beta", name: "Beta workspace", projects: [] }] }, nameOf: () => "Author",
 }), useLive: () => {} }));
 vi.mock("@mini/sdk", async (orig) => ({
   ...(await orig<typeof import("@mini/sdk")>()),
-  mini: { context: { workspace:"scope-workspace" },
+  mini: { request: fx.fresh, context: { workspace:"scope-workspace" },
     kv: {
       get: async (key: string, workspace?: string) => workspace === "scope-workspace" ? fx.store.get(key) : undefined,
       compareExchange: async (key: string, before: unknown, next: unknown, workspace?: string) => {
@@ -36,7 +36,7 @@ const root = document.createElement("div");
 const packet = "stable-packet-fixture";
 const history = `/projects/project/research-packets/${packet}`;
 const snapshots = (rev: number) => ({
-  snapshot: { id: `snap_${rev}`, title: "Research", kind: "report", projectId: "project",
+  snapshot: { id: `snap_${rev}`, title: "Research", kind: "report", orgId: "org", projectId: "project",
     createdBy: { id: "author", name: "Author" }, packetLineage: { packetId: packet, revision: rev } },
   content: JSON.stringify({ type: "research-packet", title: "Research", entries: [{ title: "Source", url: "https://example.test", excerpt: `Exact excerpt number ${rev}` }], revision: rev }),
 });
@@ -49,6 +49,10 @@ beforeEach(() => {
   fx.orgRole = "member";
   unavailable = false; latestReadable = false; revokeRevisionOne = false; fx.user = "reader"; fx.orgId = "org"; fx.account = "reader-account"; fx.openView.mockClear();
   setAccount("reader-account"); fx.store.clear();
+  fx.fresh.mockReset().mockImplementation(async (method: string, path: string, body?: unknown) => {
+    const [, , , , account, ...route] = path.split("/");
+    return fx.request(decodeURIComponent(account), method, "/" + route.join("/"), body);
+  });
   fx.request.mockReset().mockImplementation(async (_account: string, method: string, path: string) => {
     if (method !== "GET") throw new Error("History must never write.");
     if (path === history) {
@@ -1104,9 +1108,9 @@ it("does not call a research source unreviewed when the teammate review list fai
     if (path === history) return { packetId: packet, revisions: [item(1, true)], nextBefore: null };
     if (path === reviewList) {
       if (++reads === 1) throw new Error("Temporary reviewer directory outage");
-      return { snapshots: [{ id: "teammate", title: "Review", kind: "note", createdBy: { id: "colleague", name: "Teammate" }, createdAt: 2 }] };
+      return { snapshots: [{ id: "teammate", title: "Review", kind: "note", orgId: "org", projectId: "project", createdBy: { id: "colleague", name: "Teammate" }, createdAt: 2 }] };
     }
-    if (path === "/snapshots/teammate") return { snapshot: { id: "teammate" }, content: {
+    if (path === "/snapshots/teammate") return { snapshot: { id: "teammate", kind: "note", orgId: "org", projectId: "project", createdBy: { id: "colleague", name: "Teammate" } }, content: {
       type: "evidence-review", packetId: "snap_1", entry: 0, url: "https://example.test", verdict: "verified", note: "Checked the exact quote.",
     } };
     throw new Error("Unknown fixture route");
@@ -1117,7 +1121,70 @@ it("does not call a research source unreviewed when the teammate review list fai
   expect(root.textContent).not.toContain("Not reviewed");
   await click("Retry teammate reviews");
   await waitText("Checked the exact quote.");
-  expect(root.textContent).toContain("Verified");
+  expect(root.textContent).not.toContain("Verified");
+  expect(root.textContent).toContain("Teammate verified");
+  expect(root.textContent).toContain("Review history may be incomplete");
   expect(root.textContent).toContain("Exact excerpt number 1");
   expect(fx.request.mock.calls.filter(([, method, path]) => method === "GET" && path === reviewList)).toHaveLength(2);
+});
+
+it("caps packet review bodies and ignores other project or non-note snapshots from the generic directory", async () => {
+  const reviewList = "/orgs/org/snapshots?kind=note&project=project&limit=50";
+  const rows = [
+    { id: "other-project", kind: "note", projectId: "other" },
+    { id: "another-report", kind: "report", projectId: "project" },
+    ...Array.from({ length: 51 }, (_, i) => ({ id: `note-${i}`, kind: "note", orgId: "org", projectId: "project", createdBy: { id: "colleague", name: "Teammate" }, createdAt: 100 - i })),
+  ];
+  fx.request.mockImplementation(async (_account, method, path) => {
+    expect(method).toBe("GET");
+    if (path === "/snapshots/snap_1") {
+      const found = snapshots(1), packet = JSON.parse(found.content);
+      packet.entries[0].kind = "quote";
+      return { ...found, content: JSON.stringify(packet) };
+    }
+    if (path === history) return { packetId: packet, revisions: [item(1, true)], nextBefore: null };
+    if (path === reviewList) return { snapshots: rows };
+    const id = path.split("/").pop();
+    if (id === "note-2") throw new Error("This note is not available.");
+    return { snapshot: rows.find(m => m.id === id), content: id === "note-0" ? {
+      type: "evidence-review", packetId: "snap_1", entry: 0, url: "https://example.test", verdict: "disputed", note: "Exact visible dispute.",
+    } : id === "note-1" ? {
+      type: "evidence-review", packetId: "snap_2", entry: 0, url: "https://example.test", verdict: "verified", note: "Wrong revision result.",
+    } : "Unrelated team note" };
+  });
+  await act(() => render(h(Viewer, { initial: "snap_1" }), root));
+  await waitText("Exact visible dispute.");
+  expect(root.textContent).toContain("Review history may be incomplete");
+  expect(root.textContent).not.toContain("Wrong revision result.");
+  expect(root.textContent).not.toMatch(/Not reviewed|Verified|Disputed/);
+  expect(fx.request.mock.calls.filter(([, , path]) => path.startsWith("/snapshots/note-"))).toHaveLength(50);
+  expect(fx.request.mock.calls.some(([, , path]) => ["/snapshots/other-project", "/snapshots/another-report", "/snapshots/note-50"].includes(path))).toBe(false);
+});
+
+it("does not retain a held note when the reviewer changes on the same Portal account", async () => {
+  const note = { id: "held-note", kind: "note", orgId: "org", projectId: "project", createdBy: { id: "colleague", name: "Teammate" }, createdAt: 2 };
+  let complete!: (value: unknown) => void;
+  fx.request.mockImplementation(async (_account, method, path) => {
+    expect(method).toBe("GET");
+    if (path === "/snapshots/snap_1") {
+      if (fx.user !== "reader") throw { code: "not_found", status: 404, message: "Gone." };
+      return snapshots(1);
+    }
+    if (path === history) return { packetId: packet, revisions: [item(1, true)], nextBefore: null };
+    if (path === "/orgs/org/snapshots?kind=note&project=project&limit=50") return { snapshots: [note] };
+    if (path === "/snapshots/held-note") return new Promise(resolve => { complete = resolve; });
+    throw new Error("Unexpected fixture route");
+  });
+  await act(() => render(h(Viewer, { initial: "snap_1" }), root));
+  await vi.waitFor(() => expect(complete).toBeDefined());
+  fx.user = "another-reader";
+  await act(() => render(h(Viewer, { initial: "snap_1" }), root));
+  await waitText("This snapshot is gone");
+  await act(async () => complete({ snapshot: note, content: {
+    type: "evidence-review", packetId: "snap_1", entry: 0, url: "https://example.test", verdict: "verified", note: "Do not reuse this note.",
+  } }));
+  expect(root.textContent).not.toContain("Do not reuse this note.");
+  expect(root.textContent).not.toContain("Exact excerpt number 1");
+  expect(fx.request.mock.calls.filter(([, , path]) => path === "/snapshots/snap_1")).toHaveLength(2);
+  expect(fx.fresh.mock.calls.find(([, path]) => path.endsWith("/snapshots/held-note"))?.[3]).toMatchObject({ cache: "no-store", signal: expect.objectContaining({ aborted: true }) });
 });

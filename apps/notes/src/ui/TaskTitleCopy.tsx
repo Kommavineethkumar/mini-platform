@@ -1,0 +1,91 @@
+import { Button } from "@mini/kit";
+import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import type { NotesRoom } from "../collab";
+import { extractActionItemLines } from "../core";
+
+export type TaskTitleSource = {
+  room: NotesRoom; id: string; seq: number; text: string; actor: string; scope: string;
+  generation: number; navigation: number;
+};
+type Item = ReturnType<typeof extractActionItemLines>[number];
+type Review = { source: TaskTitleSource; items: Item[] };
+
+const same = (a: TaskTitleSource | undefined, b: TaskTitleSource) =>
+  a?.room === b.room && a.id === b.id && a.seq === b.seq && a.text === b.text &&
+    a.actor === b.actor && a.scope === b.scope && a.generation === b.generation && a.navigation === b.navigation;
+const MAX_TITLE = 200; // Team Board's ordinary task title limit.
+const MAX_CHOICES = 50;
+
+/** A private review of one title only. It never opens Board, saves Notes, or creates a task. */
+export function TaskTitleCopy({ source, readSource }: { source?: TaskTitleSource; readSource(): TaskTitleSource | undefined }) {
+  const items = useMemo(() => extractActionItemLines(source?.text ?? "").filter(item => item.text.length <= MAX_TITLE), [source?.text]);
+  const [review, show] = useState<Review>();
+  const [line, setLine] = useState<number>();
+  const [working, setWorking] = useState(false);
+  const [status, setStatus] = useState<{ source: TaskTitleSource; text: string }>();
+  const active = useRef<Review>();
+  const chosen = useRef<number>();
+  const busy = useRef(false);
+  const mounted = useRef(false);
+  useLayoutEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const room = source?.room;
+
+  const retire = () => { active.current = undefined; chosen.current = undefined; show(undefined); setLine(undefined); };
+  useLayoutEffect(() => {
+    if (!room) return;
+    const invalidate = () => { retire(); setStatus(undefined); };
+    const off = [room.subscribe("replaced", invalidate), room.subscribe("access", invalidate),
+      room.subscribe("status", ({ status }) => { if (status !== "live") invalidate(); })];
+    return () => { active.current = undefined; for (const remove of off) remove(); };
+  }, [room]);
+
+  const current = (v: Review) => active.current === v && same(readSource(), v.source);
+  async function copy(v: Review, displayed: number | undefined) {
+    if (busy.current || chosen.current !== displayed || !current(v)) return;
+    const item = v.items.find(item => item.line === displayed);
+    if (!item) return;
+    busy.current = true; setWorking(true); setStatus(undefined);
+    try {
+      // No whole-note or delayed fallback: the reviewed title is the only value sent to the clipboard.
+      await navigator.clipboard.writeText(item.text);
+      if (current(v)) {
+        retire();
+        setStatus({ source: v.source, text: "Task title copied. No task was created. Paste it into a new Team Board task." });
+      }
+    } catch {
+      if (current(v)) setStatus({ source: v.source, text: "Could not copy the title. You can select the title shown here and copy it yourself." });
+    } finally {
+      busy.current = false;
+      if (mounted.current) setWorking(false);
+    }
+  }
+
+  if (!source || !items.length) return null;
+  const visible = review && active.current === review && same(source, review.source) ? review : undefined;
+  const selected = visible?.items.find(item => item.line === line);
+  return <section class="collaboration" aria-label="Team Board task title">
+    {!visible ? (
+      <Button size="sm" disabled={working} onClick={() => {
+        if (busy.current || !same(readSource(), source)) return;
+        const next = { source, items: items.slice(0, MAX_CHOICES) };
+        active.current = next; chosen.current = undefined; setLine(undefined); setStatus(undefined); show(next);
+      }}>Review task title</Button>
+    ) : <>
+      <p>From the saved note revision you’re viewing. Copy one title to paste into Team Board.</p>
+      {items.length > MAX_CHOICES && <p>Showing the first {MAX_CHOICES} titles that fit on Team Board.</p>}
+      <select aria-label="Unchecked item" style={{ maxWidth: "100%" }} value={line ?? ""} disabled={working} onChange={event => {
+        if (busy.current || !current(visible)) return;
+        const value = Number(event.currentTarget.value);
+        chosen.current = visible.items.some(item => item.line === value) ? value : undefined;
+        setLine(chosen.current);
+      }}>
+        <option value="">Choose an item</option>
+        {visible.items.map(item => <option key={item.line} value={item.line}>Line {item.line}: {item.text}</option>)}
+      </select>
+      {selected && <p>{selected.text}</p>}
+      <Button size="sm" disabled={!selected || working} onClick={() => void copy(visible, line)}>Copy task title</Button>
+      <Button size="sm" kind="ghost" onClick={() => { if (active.current === visible) retire(); }}>Close task title review</Button>
+    </>}
+    {status && same(source, status.source) && <p role="status">{status.text}</p>}
+  </section>;
+}

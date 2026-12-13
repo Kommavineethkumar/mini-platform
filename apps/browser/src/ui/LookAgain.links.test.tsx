@@ -261,6 +261,34 @@ describe("linked pages that changed", () => {
     expect(chip()).toBeNull();
   });
 
+  it.each([false, true])("keeps the linked-pages list usable after a focused entry is forgotten (focus moved: %s)", async (moved) => {
+    await history();
+    await front();
+    await show();
+    await click(must(chip()));
+    const [forgotten, survivor] = rows();
+    expect(document.activeElement).toBe(forgotten);
+    const elsewhere = document.createElement("button");
+    document.body.append(elsewhere);
+    scripts.length = 0;
+    try {
+      await act(async () => {
+        await L.snapshots().forgetPage(STORY);
+        if (moved) elsewhere.focus();
+      });
+      await settle();
+      expect(forgotten?.isConnected).toBe(false);
+      expect(rows()).toEqual([survivor]);
+      expect(document.activeElement).toBe(moved ? elsewhere : survivor);
+      expect(onOpen).not.toHaveBeenCalled();
+      expect(scripts).toEqual([]);
+      if (!moved) {
+        await key(must(survivor), "Enter");
+        expect(onOpen).toHaveBeenCalledExactlyOnceWith(FERN, "change");
+      }
+    } finally { elsewhere.remove(); }
+  });
+
   it("a page whose changes were looked at, or whose site went on the never-store list, leaves the list", async () => {
     await history();
     await front();

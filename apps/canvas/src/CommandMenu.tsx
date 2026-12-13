@@ -80,7 +80,12 @@ export function CommandMenu<C>({ commands, recents, onRun, onClose }: CommandMen
             class="canvas-cmd-row" data-first-other={grouped && i === firstOther ? "" : undefined}
             // The field keeps focus: a press on a row must not take it. Should a row be focused all the same, Enter and Space run it.
             onMouseDown={(e) => e.preventDefault()} onMouseMove={() => { if (i !== current) select(i); }} onClick={() => run(i)}
-            onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); run(i); } }}>
+            onKeyDown={(e) => {
+              if (e.isComposing || e.keyCode === 229 || (e.key !== "Enter" && e.key !== " ")) return;
+              e.preventDefault();
+              e.stopPropagation();
+              if (!e.repeat) run(i);
+            }}>
             <span class="canvas-cmd-label">{row.command.label}</span>
             {row.recent && <span class="canvas-cmd-recent">Recent</span>}
             {row.command.shortcut && <Kbd>{hintText(row.command.shortcut)}</Kbd>}

@@ -32,17 +32,20 @@ export function forkCardLines(p: ForkPreview): { lead: string; keeps: string[]; 
 }
 
 /** The confirm card for "Fork from here". */
-function ForkCard({ c, itemId, onClose }: { c: Controller; itemId: string; onClose: () => void }) {
+function ForkCard({ c, itemId, onClose, current }: { c: Controller; itemId: string; onClose: () => void; current: () => boolean }) {
   // Read when the card opens: the chat as it is now, not as it was when the thread last drew this message.
-  const [lines] = useState(() => {
+  const [{ chatId, lines }] = useState(() => {
     const conv = c.state.conv;
-    return conv ? forkCardLines(forkPreview(conv, itemId)) : { error: "This chat is no longer open." };
+    return { chatId: conv?.id, lines: conv ? forkCardLines(forkPreview(conv, itemId)) : { error: "This chat is no longer open." } };
   });
   const [busy, setBusy] = useState(false);
+  const claimed = useRef(false);
   const fork = async () => {
+    if (claimed.current || !current() || "error" in lines || c.state.conv?.id !== chatId) return;
+    claimed.current = true;
     setBusy(true);
     await c.forkChat(itemId);
-    onClose();
+    if (current()) onClose();
   };
   return (
     <div class="ag-fork-card">
@@ -78,11 +81,17 @@ export interface MessageMenuProps {
   notes?: { id: string; title: string };
 }
 
+type MessageOverlay = { anchor: HTMLElement; kind: "menu" | "fork"; picked?: string };
+
 /** The ⋯ button and its menu. Opening it changes nothing; only the card's Fork does, and that only copies. */
 export function MessageMenu({ c, itemId, text, what, forkBlocked, notes }: MessageMenuProps) {
-  const [open, setOpen] = useState<{ anchor: HTMLElement; kind: "menu" | "fork"; picked?: string } | null>(null);
+  const [open, paintOpen] = useState<MessageOverlay | null>(null);
+  const currentOpen = useRef<MessageOverlay | null>(null);
+  const setOpen = (next: MessageOverlay | null) => { currentOpen.current = next; paintOpen(next); };
   const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => () => { currentOpen.current = null; }, []);
   const close = () => {
+    if (currentOpen.current !== open) return;
     const back = open?.anchor;
     setOpen(null);
     if (back?.isConnected) back.focus({ preventScroll: true });
@@ -141,7 +150,7 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes }: Messa
               </button>
             </>
           ) : (
-            <ForkCard c={c} itemId={itemId} onClose={close} />
+            <ForkCard key={itemId} c={c} itemId={itemId} onClose={close} current={() => currentOpen.current === open} />
           )}
         </div>, document.body,
       )}

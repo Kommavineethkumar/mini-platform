@@ -1,11 +1,13 @@
 import { useState, useRef, useLayoutEffect } from "preact/hooks";
-import { Button, Pill, Section, Segmented, Select, TextArea } from "@mini/kit";
+import { Button, Pill, Section, Segmented, Select, Sheet, TextArea } from "@mini/kit";
 import * as api from "../portal";
 import { Async, EmptyState, Note, useNow, useResource } from "../kitx";
 import { useSession } from "../session";
 import { bare, fmtTime } from "../util";
 import { mini } from "../host";
 import { boardContext } from "../projects";
+import { SnapshotBody } from "./Shared";
+import { viewOfSnapshot } from "../collab";
 import { handoffStatus, type RunHandoff, type RunHandoffAction } from "../runHandoffs";
 
 export function RunHandoffs({ account, org }: { account: string; org: string }) {
@@ -50,7 +52,7 @@ function ScopedRunHandoffs({ account, org }: { account: string; org: string }) {
     // Keep the decision monotonic without copying evidence or permissions from the old receipt.
     return { ...row, version: receipt.version, status: receipt.status, choice: receipt.choice, continueStep: receipt.continueStep };
   };
-  const res = useResource(() => api.runHandoffs(account, org), [account, org]);
+  const res = useResource(() => api.runHandoffs(account, org, s.me.user.id), [account, org, s.me.user.id]);
   const refreshGeneration = useRef(0);
   const refreshPending = useRef(false);
   const reviewedGeneration = refreshGeneration.current;
@@ -103,7 +105,6 @@ function ScopedRunHandoffs({ account, org }: { account: string; org: string }) {
       {current && open && <Review key={`${open.selection}:${current.id}:${current.version}`} account={account} offer={current} now={now}
         refreshing={res.loading || !!behind} refresh={refresh} currentReview={currentReview} onExpired={setLastChecked}
         decisionPending={pendingDecisions.has(current.id)} onBeginDecision={beginDecision} onEndDecision={endDecision}
-        onEvidence={(snapshot) => s.go("shared", { snapshot })}
         onReceipt={(receipt) => {
           if (!inboxActive.current) return;
           const previous = receipts.current.get(receipt.id);
@@ -120,9 +121,9 @@ function ScopedRunHandoffs({ account, org }: { account: string; org: string }) {
   );
 }
 
-function Review({ account, offer, now, refreshing, refresh, currentReview, onExpired, onEvidence, onReceipt, decisionPending, onBeginDecision, onEndDecision }: {
+function Review({ account, offer, now, refreshing, refresh, currentReview, onExpired, onReceipt, decisionPending, onBeginDecision, onEndDecision }: {
   account: string; offer: RunHandoff; now: number; refreshing: boolean; refresh: () => Promise<void>; currentReview: () => boolean; onExpired: (at: number) => void;
-  onEvidence: (snapshot: string) => void; onReceipt: (offer: RunHandoff) => void;
+  onReceipt: (offer: RunHandoff) => void;
   decisionPending: boolean; onBeginDecision: (offer: RunHandoff) => boolean; onEndDecision: (id: string) => void;
 }) {
   const s = useSession();
@@ -136,6 +137,10 @@ function Review({ account, offer, now, refreshing, refresh, currentReview, onExp
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const deciding = useRef(false);
+  const evidenceRequest = useRef<object | null>(null);
+  const [evidence, setEvidence] = useState<{ state: "loading" | "unavailable" } | { state: "ready"; content: unknown } | null>(null);
+  const closeEvidence = () => { evidenceRequest.current = null; setEvidence(null); };
+  useLayoutEffect(() => { if (refreshing && evidenceRequest.current) closeEvidence(); }, [refreshing]);
   const opening = useRef(false);
   const [openingPreview, setOpeningPreview] = useState(false);
   const live = useRef(true);
@@ -148,7 +153,7 @@ function Review({ account, offer, now, refreshing, refresh, currentReview, onExp
   const recipientWorkspace = s.org.workspaces?.find((ws) => ws.projects.some((p) => bare(p.id) === offer.projectId));
 
   async function decide(action: RunHandoffAction) {
-    if (!live.current || deciding.current || disabled || !currentReview() || status !== "offered" || s.account !== account || bare(s.org.id) !== offer.orgId) return;
+    if (!live.current || deciding.current || evidenceRequest.current || disabled || !currentReview() || status !== "offered" || s.account !== account || bare(s.org.id) !== offer.orgId) return;
     if (action === "withdraw" ? !sender : !recipient || (action === "accept" && (missingEvidence || composing.current))) return;
     const checked = Date.now();
     if (offer.expiresAt <= checked) { onExpired(checked); return; }
@@ -169,6 +174,21 @@ function Review({ account, offer, now, refreshing, refresh, currentReview, onExp
     }
   }
 
+  async function openEvidence(id: string) {
+    if (!live.current || evidenceRequest.current || !currentReview() || s.account !== account ||
+        bare(s.org.id) !== offer.orgId || (!recipient && !sender)) return;
+    const request = {};
+    evidenceRequest.current = request;
+    const current = () => live.current && evidenceRequest.current === request && currentReview();
+    setEvidence({ state: "loading" });
+    try {
+      const content = await api.readHandoffEvidence(account, offer, id, current);
+      if (current()) setEvidence({ state: "ready", content });
+    } catch {
+      if (current()) setEvidence({ state: "unavailable" });
+    }
+  }
+
   async function openAgentPreview() {
     if (!live.current || opening.current || !currentReview() || !recipient || !recipientWorkspace || missingEvidence || status !== "accepted") return;
     opening.current = true; setOpeningPreview(true); setError(null);
@@ -186,13 +206,19 @@ function Review({ account, offer, now, refreshing, refresh, currentReview, onExp
     }
   }
 
+  const evidenceLabel = (item: RunHandoff["evidence"][number]) => {
+    const label = item.title ?? "Open evidence";
+    const matches = offer.evidence.filter(e => e.accessible && (e.title ?? "Open evidence") === label);
+    return matches.length > 1 ? `${label} (${matches.indexOf(item) + 1} of ${matches.length})` : label;
+  };
+
   return (
     <Section title={offer.task} sub={status === "offered" ? `Respond by ${fmtTime(offer.expiresAt)}` : handoffStatus[status]} gap={10}>
       {offer.note && <div style={{ whiteSpace: "pre-wrap" }}>{offer.note}</div>}
       {offer.completedSteps.length > 0 && <div><b>Completed steps</b><ul>{offer.completedSteps.map((item) => <li key={item.id}>{item.title}</li>)}</ul></div>}
       {offer.evidence.length > 0 && <div><b>Shared evidence</b><ul>{offer.evidence.map((item) => (
         <li key={item.snapshotId}>{item.accessible
-          ? <Button size="sm" kind="ghost" disabled={refreshing} onClick={() => { if (live.current && currentReview()) onEvidence(item.snapshotId); }}>{item.title ?? "Open evidence"}</Button>
+          ? <Button size="sm" kind="ghost" disabled={refreshing} onClick={() => void openEvidence(item.snapshotId)}>{evidenceLabel(item)}</Button>
           : <span>You don’t have access to this evidence.</span>}</li>
       ))}</ul></div>}
       <div><b>Decision needed</b><p>{offer.decision.question}</p></div>
@@ -227,6 +253,12 @@ function Review({ account, offer, now, refreshing, refresh, currentReview, onExp
           {openingPreview ? "Opening Agent preview…" : "Preview in Agent"}
         </Button>
       )}
+      {evidence && !refreshing && <Sheet title="Shared evidence" onClose={closeEvidence}
+        footer={<Button onClick={closeEvidence}>Back to handoff</Button>}>
+        {evidence.state === "loading" ? <p role="status">Checking shared evidence…</p>
+          : evidence.state === "ready" ? <SnapshotBody view={viewOfSnapshot(evidence.content)} reviewsUnavailable />
+          : <p role="alert">Shared evidence could not be confirmed.</p>}
+      </Sheet>}
       {error && <div role="alert">{error}</div>}
     </Section>
   );

@@ -92,16 +92,21 @@ export function WebhooksSection({ editable, onInUse }: { editable: boolean; onIn
   // The webhook whose delivery log is open, and a counter that makes it read again after a test event.
   const [log, setLog] = useState<string | null>(null);
   const [logGen, setLogGen] = useState(0);
+  // A late test reply must not take over a newer log selection (including Hide).
+  const logIntent = useRef(0);
 
   const test = async (w: Webhook) => {
     if (testInFlight.current.has(w.id)) return;
     testInFlight.current.add(w.id);
+    const intent = ++logIntent.current;
     setTesting(new Set(testInFlight.current));
     try {
       const words = testWebhookWords(await api.testWebhook(org, w.id));
       toast(words.text, words.tone);
-      setLog(w.id);
-      setLogGen((n) => n + 1);
+      if (logIntent.current === intent) {
+        setLog(w.id);
+        setLogGen((n) => n + 1);
+      }
       await res.reload();
     } catch (e) { toast((e as Error).message, "error"); } finally {
       testInFlight.current.delete(w.id);
@@ -138,7 +143,7 @@ export function WebhooksSection({ editable, onInUse }: { editable: boolean; onIn
                 {w.failing && <Pill kind="danger" dot>Failing</Pill>}
                 {editable && (
                   <span style={{ display: "inline-flex", gap: "var(--sp-1)" }}>
-                    <Button size="sm" kind="ghost" expanded={log === w.id} onClick={() => setLog(log === w.id ? null : w.id)}>{log === w.id ? "Hide delivery log" : "Delivery log"}</Button>
+                    <Button size="sm" kind="ghost" expanded={log === w.id} onClick={() => { logIntent.current++; setLog(log === w.id ? null : w.id); }}>{log === w.id ? "Hide delivery log" : "Delivery log"}</Button>
                     <Button size="sm" disabled={testing.has(w.id)} onClick={() => void test(w)}>{testing.has(w.id) ? "Sending…" : "Send test event"}</Button>
                     <IconButton icon="trash" label={`Remove webhook ${w.url}`} onClick={() => void remove(w)} />
                   </span>

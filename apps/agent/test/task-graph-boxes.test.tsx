@@ -5,7 +5,8 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { parseGraph, waitsOn, type GraphRecovery, type TaskGraph } from "../src/core/task-graph";
+import { editIdleGraph, K_GRAPH, loadGraph, parseGraph, retryNode, waitsOn, type GraphRecovery, type TaskGraph } from "../src/core/task-graph";
+import type { KvStore } from "../src/core/types";
 import { TaskGraphCard } from "../src/ui/TaskGraphCard";
 import { Inspector } from "../src/ui/Inspector";
 import type { Controller, UiState } from "../src/ui/controller";
@@ -128,6 +129,96 @@ describe("TaskGraphCard as node boxes", () => {
   const click = (b: HTMLButtonElement | undefined) => act(() => need(b, "button").click());
   const buttons = (label: string, within: ParentNode = root) => [...within.querySelectorAll("button")].filter((b) => b.textContent?.trim() === label);
   const key = (el: HTMLElement, k: string) => act(() => { el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true })); });
+
+
+  it("keeps a failed read attempt on the exact step after a manual retry succeeds", async () => {
+    const graph = graphOf({ ...DIAMOND, nodes: DIAMOND.nodes.map(n => n.kind === "read" ? { ...n, title: "Check figures" } : n) });
+    const active = need(graph.nodes.find(n => n.id === "src"), "retried read");
+    const sibling = need(graph.nodes.find(n => n.id === "docs"), "same-title sibling");
+    Object.assign(active, { status: "error", attempts: 1, error: "fixture-private error detail" });
+    Object.assign(sibling, { status: "done", attempts: 1 });
+
+    // JSON copies model the exact durable CAS record; no runtime or worker is started.
+    const key = K_GRAPH(graph.id);
+    let saved = JSON.stringify(graph);
+    const swap = vi.fn(async (k: string, expected: unknown, replacement: unknown) => {
+      expect(k).toBe(key);
+      if (JSON.stringify(expected) !== saved) return false;
+      saved = JSON.stringify(replacement);
+      return true;
+    });
+    const read = vi.fn(async (k: string) => {
+      expect(k).toBe(key);
+      return saved;
+    });
+    const store: KvStore = {
+      get: async <T,>(key: string) => JSON.parse(await read(key)) as T,
+      compareExchange: swap,
+      set: vi.fn(async () => { throw new Error("Unexpected non-CAS write"); }),
+    };
+    const retry = (id: string) => editIdleGraph(store, graph.id, live => retryNode(live, id), 2, graph);
+    let next: Promise<TaskGraph> | undefined;
+    const onRetry = vi.fn((id: string) => { next = retry(id); });
+    const onDecide = vi.fn(), onRun = vi.fn();
+    show(<TaskGraphCard graph={graph} onRetry={onRetry} onRun={onRun} onDecide={onDecide} />);
+    click(buttons("Retry", box(active.id))[0]);
+    const queued = await need(next, "manual Retry");
+    expect(onRetry).toHaveBeenCalledExactlyOnceWith(active.id);
+    await expect(retry(active.id)).rejects.toThrow("The plan changed in another pane.");
+    expect(swap).toHaveBeenCalledTimes(1);
+    expect(queued.nodes.find(n => n.id === active.id)?.priorReadOutcomes).toEqual(["error"]);
+    expect(queued.nodes.find(n => n.id === sibling.id)).toEqual(sibling);
+
+    show(<TaskGraphCard graph={queued} />);
+    expect(box(active.id).querySelector("details")?.textContent ?? "").toContain("Attempt 1: failed");
+    expect(box(active.id).querySelector("details")?.textContent ?? "").not.toContain("Attempt 2");
+
+    // Isolate the recorded graph behavior: model a later scheduler receipt without running a worker.
+    await editIdleGraph(store, graph.id, live => {
+      Object.assign(need(live.nodes.find(n => n.id === active.id), "retried read"), { attempts: 2, status: "done", result: "Confirmed figures" });
+      need(live.nodes.find(n => n.id === "review"), "review step").status = "awaiting_decision";
+    }, 3, queued);
+    show(null);
+    const reopened = need(await loadGraph(store, graph.id, { readOnly: true }), "saved plan");
+    show(<TaskGraphCard graph={reopened} onRetry={onRetry} onRun={onRun} onDecide={onDecide} />);
+    const history = need(box(active.id).querySelector("details"), "Attempt history");
+    const readsBefore = read.mock.calls.length;
+    act(() => need(history.querySelector("summary"), "history disclosure").click());
+    expect(history.open).toBe(true);
+    expect(history.textContent).toContain("Attempt 1: failed");
+    expect(history.textContent).toContain("Attempt 2 (current): done");
+    expect(history.textContent).not.toContain("fixture-private error detail");
+    expect(box(sibling.id).querySelector("details")).toBeNull();
+    expect(read).toHaveBeenCalledTimes(readsBefore);
+    expect(swap).toHaveBeenCalledTimes(2);
+    expect(store.set).not.toHaveBeenCalled();
+    expect(onRetry).toHaveBeenCalledTimes(1);
+    expect(onRun).not.toHaveBeenCalled();
+    expect(onDecide).not.toHaveBeenCalled();
+  });
+
+  it("does not guess a legacy read attempt or add a retry to an unknown apply", () => {
+    const graph = graphOf(DIAMOND);
+    const read = need(graph.nodes.find(n => n.id === "src"), "legacy read");
+    const apply = need(graph.nodes.find(n => n.id === "apply"), "unknown apply");
+    Object.assign(read, { attempts: 2, status: "interrupted" });
+    Object.assign(apply, { attempts: 2, status: "outcome_unknown" });
+    const onRetry = vi.fn();
+
+    show(<TaskGraphCard graph={graph} onRetry={onRetry} />);
+    expect(box(read.id).querySelector("details")?.textContent ?? "").toContain("Attempt 1: history unavailable");
+    expect(box(read.id).querySelector("details")?.textContent ?? "").toContain("Attempt 2 (current): interrupted");
+    expect(box(apply.id).querySelector("details")).toBeNull();
+    expect(buttons("Retry", box(apply.id))).toHaveLength(0);
+    expect(box(apply.id).textContent).toContain("outcome unknown");
+
+    retryNode(graph, read.id);
+    show(<TaskGraphCard graph={{ ...graph }} />);
+    expect(box(read.id).querySelector("details")?.textContent ?? "").toContain("Attempt 1: history unavailable");
+    expect(box(read.id).querySelector("details")?.textContent ?? "").toContain("Attempt 2: interrupted");
+    expect(box(read.id).querySelector("details")?.textContent ?? "").not.toContain("Attempt 3");
+    expect(onRetry).not.toHaveBeenCalled();
+  });
 
   it("draws the vision's graph as boxes in layers with connectors, each with its status and what it waits on", () => {
     const g = graphOf(VISION);

@@ -34,20 +34,22 @@ const gist = (text: string) => {
 
 export function TurnRail({ items }: { items: readonly ConvItem[] }) {
   const { turns, total } = railTurns(items);
-  const [hover, setHover] = useState<number | null>(null);
+  const [hover, setHover] = useState<string>();
   const [at, setAt] = useState<string>();
   const [focused, setFocused] = useState(false);
   const list = useRef<HTMLUListElement>(null);
   // A button a mouse click focuses is not a keyboard visit: only focus that did not come from a pointer shows the card.
   const pointerDown = useRef(false);
-  // Streamed messages can move a retained button to another position without a focus event.
+  // Incoming messages can move a retained turn without sending another focus or hover event.
+  const hovered = turns.findIndex(turn => turn.id === hover);
   const selected = turns.findIndex(turn => turn.id === at);
   const tab = selected < 0 ? turns.length - 1 : selected;
   useLayoutEffect(() => {
+    if (hover !== undefined && hovered < 0) setHover(undefined);
     if (selected < 0 && focused) setFocused(false);
-  }, [selected, focused]);
+  }, [hover, hovered, selected, focused]);
   if (total < TURN_RAIL_MIN) return null;
-  const active = hover ?? (focused && selected >= 0 ? selected : null);
+  const active = hovered >= 0 ? hovered : focused && selected >= 0 ? selected : null;
   const move = (to: number) => {
     const next = Math.max(0, Math.min(turns.length - 1, to));
     setAt(turns[next]?.id);
@@ -55,9 +57,9 @@ export function TurnRail({ items }: { items: readonly ConvItem[] }) {
   };
   return (
     <nav class="ag-turnrail" aria-label={`Your ${total} messages in this chat`}>
-      <ul ref={list} onPointerLeave={() => setHover(null)}>
+      <ul ref={list} onPointerLeave={() => setHover(undefined)}>
         {turns.map((t, i) => (
-          <li key={t.id} onPointerEnter={() => setHover(i)}>
+          <li key={t.id} onPointerEnter={() => setHover(t.id)}>
             <button type="button" tabIndex={i === tab ? 0 : -1} aria-label={`Message ${t.n}: ${gist(t.text)}`}
               onPointerDown={() => { pointerDown.current = true; }}
               onClick={(e) => { scrollToItem(t.id); if (e.detail > 0) setFocused(false); }}

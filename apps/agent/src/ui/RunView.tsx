@@ -216,13 +216,13 @@ function RunSkills({ c, run }: { c: Controller; run: Run }) {
   );
 }
 
-function InterruptedRunActions({ c, runId }: { c: Controller; runId: string }) {
+function InterruptedRunActions({ c, runId, current }: { c: Controller; runId: string; current: () => boolean }) {
   const mounted = useRef(true);
   const inFlight = useRef(false);
   const [pending, setPending] = useState<"resume" | "discard">();
   useLayoutEffect(() => () => { mounted.current = false; }, []);
   const recover = async (choice: "resume" | "discard") => {
-    if (!mounted.current || inFlight.current) return;
+    if (!mounted.current || inFlight.current || !current()) return;
     inFlight.current = true;
     setPending(choice);
     try {
@@ -230,7 +230,7 @@ function InterruptedRunActions({ c, runId }: { c: Controller; runId: string }) {
       else await c.discardInterrupted(runId);
     } finally {
       inFlight.current = false;
-      if (mounted.current) setPending(undefined);
+      if (mounted.current && current()) setPending(undefined);
     }
   };
   return <>
@@ -255,6 +255,20 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
   const retryRead = useRef<() => void>(() => {});
   // What was loaded is kept with the run (or chat) it was loaded for, so one run's page never shows another's.
   const activityScope = runActivityScope(c, runId);
+  const recoveryView = useRef({ controller: c, scope: activityScope, retired: false });
+  const [recoveryRetired, setRecoveryRetired] = useState(false);
+  useLayoutEffect(() => {
+    if (!runId) return;
+    const opened = recoveryView.current;
+    const retire = () => {
+      if (!opened.retired && (opened.controller !== c || runActivityScope(c, runId) !== opened.scope)) {
+        opened.retired = true;
+        setRecoveryRetired(true);
+      }
+    };
+    retire();
+    return c.mini.on?.("context", retire);
+  }, [c, runId, activityScope]);
   const [stopStatus, setStopStatus] = useState<"requesting" | "requested" | "unconfirmed">();
   const liveControls = !readFailed && !!run && run.id === runId && (run.status === "running" || run.status === "waiting");
   const liveView = useRef<{ stopPending: boolean }>();
@@ -419,6 +433,13 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
   const current = tools.findIndex((x) => x.status === "running" || x.status === "waiting");
   const live = run.status === "running" || run.status === "waiting";
   const currentScope = () => runActivityScope(c, run.id) === activityScope;
+  const mayRecover = () => {
+    const opened = recoveryView.current;
+    if (recoveryRetired || opened.retired || opened.controller !== c || !c.mini.context?.workspace || runActivityScope(c, run.id) !== opened.scope) return false;
+    const latest = c.state.runs[run.id];
+    return !latest || (latest.id === run.id && latest.status === "interrupted" && latest.conversationId === run.conversationId &&
+      latest.resume?.ownerId === run.resume?.ownerId && latest.resume?.generation === run.resume?.generation);
+  };
   const mayControl = () => {
     const latest = c.state.runs[run.id];
     return liveView.current && !liveView.current.stopPending && currentScope() &&
@@ -472,7 +493,9 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
               ? <Button icon="play" kind="primary" disabled={requestingStop} onClick={() => { if (mayControl()) void c.requestResume(run.id); }}>{pausing ? "Cancel pause" : "Resume"}</Button>
               : <Button icon="pause" disabled={requestingStop} onClick={() => { if (mayControl()) void c.requestPause(run.id); }}>Pause</Button>)}
           {live && <Button icon="stop" disabled={requestingStop} onClick={() => void requestStop()}>{requestingStop ? "Requesting stop…" : "Stop"}</Button>}
-          {run.status === "interrupted" && <InterruptedRunActions c={c} runId={run.id} />}
+          {run.status === "interrupted" && (mayRecover()
+            ? <InterruptedRunActions c={c} runId={run.id} current={mayRecover} />
+            : <span role="status">Reopen this run before resuming or discarding it.</span>)}
           {reply && <IconSwapButton icon="copy" activeIcon="check" label="Copy reply" activeLabel="Copied" size={14} onClick={() => copyText(reply)}>Copy reply</IconSwapButton>}
           <Button onClick={() => openView(c, { view: "main", slot: "full-page", params: { conversationId: chatId } })}>Open chat</Button>
         </div>

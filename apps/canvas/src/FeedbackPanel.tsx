@@ -10,6 +10,7 @@ import {
   type Author, type Note, type ThreadId, type ThreadView,
 } from "./feedback";
 import type { ShapeId } from "./model";
+import { ReviewQueue, type ReviewQueueSource } from "./ReviewQueue";
 import { feedbackDraftKey, frameDraftPrefix, readRemovedFrameDrafts, useFeedbackDraft, type RemovedFrameDrafts } from "./frameDraft";
 import { useFeedbackRoom, type FeedbackRoom } from "./panelHooks";
 import { BoardBotsBar, TagList, tagChoices } from "./BoardBotsBar";
@@ -27,6 +28,7 @@ export interface FeedbackProps {
   views: readonly ThreadView[];
   /** The one frame selected, if exactly one frame is: the panel shows its threads and offers to add one. */
   focus: ShapeId | null;
+  reviewQueue?: ReviewQueueSource;
   draftStorage?: { kv: Kv; workspace: string };
   frameName(id: ShapeId): string;
   frameExists(id: ShapeId): boolean;
@@ -230,6 +232,8 @@ export function FeedbackPanel(p: FeedbackProps) {
           {state.status === "offline" && <p class="chat-note" role="status">You’re offline. Comments may be out of date.</p>}
           {shown.length > 0 && <p class="chat-note" role="status">{unconfirmed ? `${open} open, ${resolved} resolved, ${unconfirmed} awaiting confirmation` : <>{open ? plural(open, "open thread") : "Every thread is resolved"}{resolved ? `, ${resolved} resolved` : ""}</>}</p>}
           {!shown.length && state.status !== "offline" && <p class="chat-note">{focus ? "No comments on this frame yet." : "No comments yet. Select a frame to comment on it."}</p>}
+          {!focus && room && state.status === "live" && p.reviewQueue?.current() &&
+            <ReviewQueue source={p.reviewQueue} comments={room} resolving={id => resolving.current.get(room)?.has(id) === true} />}
           <ol aria-label="Threads">
             {ordered.map((v) => (
               <ThreadItem key={v.id} view={v} overview={!focus} frameName={p.frameName} me={me} readOnly={readOnly} replying={replying?.thread === v.id}

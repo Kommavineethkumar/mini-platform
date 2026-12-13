@@ -6,7 +6,7 @@
 // Escape closes the list and hands focus back to the chip.
 //
 // Nothing renders with the switch off, in a private or Agent tab, or when no linked page changed. Nothing is drawn in the page.
-import { useEffect, useRef } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import { Chip, Icon, IconButton } from "@mini/kit";
 import { barChipText } from "../core/lookAgainBar";
 import { linkName, linkOpenHow, linkRowLabel, linksChipText, linksChipTitle, type LinkChange, type LinkOpen } from "../core/lookAgainLinks";
@@ -39,6 +39,20 @@ export function LookAgainLinksPanel({ tab, onOpen, now = Date.now }: {
   const l = linkChangesFor(tab);
   const open = !!l && !!tab && linksPanel.value === tab.id;
   const ref = useRef<HTMLElement>(null);
+  const scope = open && l ? JSON.stringify([l.tabId, l.url, l.profile]) : null;
+  const shownScope = useRef<string | null>(null);
+  const doc = ref.current?.ownerDocument;
+  const focusedRow = doc?.activeElement;
+  const lostIndex = open && scope === shownScope.current && focusedRow?.matches(".lal-row")
+    ? [...(ref.current?.querySelectorAll(".lal-row") ?? [])].indexOf(focusedRow) : -1;
+  useLayoutEffect(() => {
+    shownScope.current = scope;
+    // A local forget can remove the focused row while the same list stays open. Keep the keyboard in that list.
+    if (!doc || !tab || lostIndex < 0 || focusedRow?.isConnected || doc.activeElement !== doc.body ||
+        tabs.peek().activeId !== tab.id || linksPanel.peek() !== tab.id) return;
+    const rows = ref.current?.querySelectorAll<HTMLElement>(".lal-row");
+    if (rows?.length) rows[Math.min(lostIndex, rows.length - 1)]?.focus();
+  });
   useEffect(() => { if (open) ref.current?.querySelector<HTMLElement>(".lal-row")?.focus(); }, [open]);
   if (!open || !l || !tab) return null;
   const t = now();
