@@ -97,6 +97,59 @@ describe("skill offer card", () => {
     expect(c.cancelSkillOffer).toHaveBeenCalledTimes(1);
   });
 
+  describe("the finished preview name", () => {
+    it.each(["Save", "Enter"] as const)("uses the latest name when %s follows input before repaint", async (action) => {
+      const c = controller();
+      await show(c, { ...base, phase: "preview", draft });
+      const input = field();
+      await act(async () => {
+        input.value = "design-diff";
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        if (action === "Save") need("Save").click();
+        else input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+      });
+      expect(c.saveSkillOffer).toHaveBeenCalledExactlyOnceWith("design-diff");
+    });
+
+    it("waits for composition instead of saving or cancelling from the old preview", async () => {
+      const c = controller();
+      await show(c, { ...base, phase: "preview", draft });
+      const input = field();
+      await act(async () => {
+        input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+        input.value = "incomplete";
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        // The mouse and keyboard handlers may still be painted with the preceding state.
+        need("Save").click();
+        input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+        input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      });
+      expect(c.saveSkillOffer).not.toHaveBeenCalled();
+      expect(c.cancelSkillOffer).not.toHaveBeenCalled();
+      expect(need("Save").disabled).toBe(true);
+      // Composition can supply the finished DOM value before the ordinary input event arrives.
+      await act(async () => {
+        input.value = "finished-name";
+        input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+      });
+      expect(field().value).toBe("finished-name");
+      expect(need("Save").disabled).toBe(false);
+      await press("Save");
+      expect(c.saveSkillOffer).toHaveBeenCalledExactlyOnceWith("finished-name");
+    });
+
+    it("does not treat an IME Enter reported as key code 229 as a Save", async () => {
+      const c = controller();
+      await show(c, { ...base, phase: "preview", draft });
+      const ime = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+      Object.defineProperty(ime, "keyCode", { value: 229 });
+      await act(async () => { field().dispatchEvent(ime); });
+      expect(c.saveSkillOffer).not.toHaveBeenCalled();
+      await act(async () => { field().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+      expect(c.saveSkillOffer).toHaveBeenCalledExactlyOnceWith("before-after");
+    });
+  });
+
   it("cancels the preview on Escape in the name field, but not while it is saving", async () => {
     const c = controller();
     const pressEscape = () => act(async () => { field().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });

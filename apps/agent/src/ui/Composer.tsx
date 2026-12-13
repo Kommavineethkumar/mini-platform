@@ -313,15 +313,29 @@ function SkillPreview({ c, o, draft, onCancel }: { c: Controller; o: SkillOfferU
   const nameId = useFieldId("skill-offer-name");
   const stepsId = `${nameId}-steps`;
   const [name, setName] = useState(draft.name);
+  const nameField = useRef<HTMLInputElement>(null);
+  const composingNow = useRef(false);
+  const [composing, setComposing] = useState(false);
+  const compose = (active: boolean) => { composingNow.current = active; setComposing(active); };
   const [open, setOpen] = useState(false);
   const saving = o.phase === "saving";
-  const save = () => { if (!saving) void c.saveSkillOffer(name); };
+  const save = () => {
+    const field = nameField.current;
+    // Input and activation can arrive before a repaint. Use the finished value in the field, not the render's name.
+    if (!saving && !composingNow.current && field && !field.disabled) void c.saveSkillOffer(field.value);
+  };
   return (
     <>
       <label class="lbl" for={nameId}>Name</label>
-      <input id={nameId} class="inp" value={name} disabled={saving} aria-invalid={o.error ? true : undefined} aria-describedby={o.error ? `${nameId}-error` : undefined}
-        onInput={(e) => setName(e.currentTarget.value)} onKeyDown={(e) => {
-          if (e.isComposing) return;
+      <input ref={nameField} id={nameId} class="inp" value={name} disabled={saving} aria-invalid={o.error ? true : undefined} aria-describedby={o.error ? `${nameId}-error` : undefined}
+        onInput={(e) => setName(e.currentTarget.value)}
+        onCompositionStart={() => compose(true)}
+        onCompositionEnd={(e) => { setName(e.currentTarget.value); compose(false); }}
+        onKeyDown={(e) => {
+          if (composingNow.current || e.isComposing || e.keyCode === 229) {
+            if (e.key === "Escape") e.stopPropagation();
+            return;
+          }
           if (e.key === "Enter") { e.preventDefault(); save(); }
           // Escape is Cancel, as in the composer's other fields; not while a save is going (Cancel is disabled then).
           else if (e.key === "Escape" && !saving) { e.preventDefault(); e.stopPropagation(); onCancel(); }
@@ -332,7 +346,7 @@ function SkillPreview({ c, o, draft, onCancel }: { c: Controller; o: SkillOfferU
       {o.error && <div style={{ marginTop: "var(--sp-2)" }}><ErrorNote id={`${nameId}-error`} error={o.error} /></div>}
       <div style={{ display: "flex", gap: "var(--sp-2)", marginTop: "var(--sp-2)" }}>
         <Button size="sm" disabled={saving} onClick={onCancel}>Cancel</Button>
-        <Button size="sm" kind="primary" disabled={saving} onClick={save}>Save</Button>
+        <Button size="sm" kind="primary" disabled={saving || composing} onClick={save}>Save</Button>
       </div>
     </>
   );
