@@ -62,6 +62,15 @@ export function App() {
   };
   const [, paintMilestoneDrafts] = useState(0);
   const milestoneDrafts = useRef(new Map<string, { text: string; pending?: Milestone }>());
+  const composingMilestone = useRef(false);
+  const [unfinishedMilestone, setUnfinishedMilestone] = useState(false);
+  const composeMilestone = (unfinished: boolean) => {
+    composingMilestone.current = unfinished;
+    setUnfinishedMilestone(unfinished);
+  };
+  useLayoutEffect(() => {
+    composeMilestone(false);
+  }, [ctx, mode]);
   const milestoneScope = key(ctx, "milestones");
   const newMilestone = milestoneDrafts.current.get(milestoneScope)?.text ?? "";
   const setNewMilestone = (text: string) => {
@@ -476,9 +485,15 @@ export function App() {
         }}>{checkingGates ? "Checking release gates…" : "Retry release gates"}</Button>
       </div>}
       {!gatesReadError && !milestonesLoaded && <p role="status">Checking active milestones…</p>}
-      {personal(ctx) && <div class="actions"><Field label="Local milestone" value={newMilestone} onInput={setNewMilestone} /><Button disabled={busy || !milestonesLoaded || !newMilestone.trim()} onClick={() => {
+      {personal(ctx) && <div class="actions"><Field label="Local milestone" value={newMilestone} onInput={setNewMilestone}
+        onCompositionStart={() => { if (activeContext.current === ctx) composeMilestone(true); }}
+        onCompositionEnd={text => {
+          if (activeContext.current !== ctx || !composingMilestone.current) return;
+          setNewMilestone(text);
+          composeMilestone(false);
+        }} /><Button disabled={busy || unfinishedMilestone || !milestonesLoaded || !newMilestone.trim()} onClick={() => {
         const draft = milestoneDrafts.current.get(milestoneScope);
-        if (!draft?.text.trim() || !milestonesLoaded || confirmedMilestonesRead.current !== generation.current || activeContext.current !== ctx || addingMilestone.current) return;
+        if (composingMilestone.current || !draft?.text.trim() || !milestonesLoaded || confirmedMilestonesRead.current !== generation.current || activeContext.current !== ctx || addingMilestone.current) return;
         addingMilestone.current = true;
         void run(async () => {
           const isCurrent = () => activeContext.current === ctx && mini.context?.workspace === ctx.workspace;

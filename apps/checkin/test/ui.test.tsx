@@ -989,3 +989,21 @@ it("retries recent check-ins in place without replacing a private draft or posti
   expect(mocks.beforeSet).not.toHaveBeenCalled();
   expect(mocks.portalRequest).not.toHaveBeenCalled();
 });
+
+it("adds a local release milestone only after its title is fully composed", async () => {
+  const { field, add } = await milestoneForm(host, "設");
+  const event = (name: string) => field.dispatchEvent(new CompositionEvent(name, { bubbles: true }));
+  await act(() => { event("compositionstart"); add.click(); });
+  expect(mocks.afterMilestoneSet).not.toHaveBeenCalled();
+  expect(mocks.store.get(localMilestoneKey)).toBeUndefined();
+  expect(add.disabled).toBe(true);
+
+  await act(() => {
+    field.value = "設計レビュー";
+    event("compositionend");
+  });
+  expect(mocks.afterMilestoneSet).not.toHaveBeenCalled();
+  await act(() => { add.click(); add.click(); });
+  await vi.waitFor(() => expect(mocks.store.get(localMilestoneKey)).toEqual([expect.objectContaining({ title: "設計レビュー" })]));
+  expect(mocks.afterMilestoneSet).toHaveBeenCalledOnce();
+});
