@@ -103,7 +103,7 @@ process.env.MINI_ENGINE_LOCAL_DEV_MINI_ENGINE_CHROMIUM = wrapper;
 
 // ---------------------------------------------------------------- the host
 
-const packages = resolve(arg("--packages-dir", "packages"));
+const packages = resolve(arg("--packages-dir", "packages/.local"));
 const host = await startRealHost(resolve(arg("--binary", "target/debug/mini")), packages);
 
 const api = async (method, path, body) => {

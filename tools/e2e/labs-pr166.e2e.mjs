@@ -5,7 +5,7 @@
 //   stain    tools/e2e/labs-app-agent.e2e.mjs      Stain, and Stain wash by drop (--only stain,stain-drop)
 // Not in gate-list.txt. Build the host, the shell and the packed apps first, then:
 //   MINI_DEV_UI=$PWD/ui/shell/dist MINI_KEYSTORE=keyfile CHROME=/path/to/chrome-headless-shell [MINI_SHOTS=dir] \
-//   node tools/e2e/labs-pr166.e2e.mjs --binary $HOME/.cache/mini-labs-verify-bin-pr166/mini --packages-dir packages
+//   node tools/e2e/labs-pr166.e2e.mjs --binary $HOME/.cache/mini-labs-verify-bin-pr166/mini --packages-dir packages/.local
 // PARTS=shell,browser runs only those parts.
 import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";

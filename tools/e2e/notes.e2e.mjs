@@ -1,4 +1,4 @@
-// End-to-end check of Notes against the dev host: real built package (packages/dev.mini.notes.minipkg), real worker.js, sandboxed iframe, CSP.
+// End-to-end check of Notes against the dev host: real built package (packages/.local/dev.mini.notes.minipkg), real worker.js, sandboxed iframe, CSP.
 import assert from "node:assert/strict";
 import { check, done, setup, snap } from "./lib.mjs";
 

@@ -138,7 +138,7 @@ Everything above runs against a mock. Before you publish, run once against the r
 ```sh
 mini serve --port 17410 --profile /tmp/try --dev &
 pnpm --filter @mini-app/water build && node tools/pack-apps.mjs --apps water
-mini app install packages/dev.acme.water.minipkg --yes --profile /tmp/try
+mini app install packages/.local/dev.acme.water.minipkg --yes --profile /tmp/try
 mini call water.log.v1 '{"ml":250}' --profile /tmp/try
 mini call water.log.v1 '{"ml":0}' --profile /tmp/try
 ```
@@ -166,7 +166,7 @@ For team rooms (`mini.collab`), `tools/e2e/collab.e2e.mjs` runs a real portal an
 ```sh
 pnpm install && pnpm build && cargo build -p mini
 node tools/e2e/collab.e2e.mjs --out /tmp/mini-collab-e2e/run1          # all checks
-node tools/e2e/collab.e2e.mjs --only converge-props --app dev.mini.teamboard  # another app's rooms (needs packages/<id>.minipkg)
+node tools/e2e/collab.e2e.mjs --only converge-props --app dev.mini.teamboard  # another app's rooms (needs packages/.local/<id>.minipkg)
 ```
 
 Read `summary.txt` in `--out`; `metrics.json` has every number. See `tools/README.md` for the flags.

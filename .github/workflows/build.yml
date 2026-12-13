@@ -143,7 +143,7 @@ jobs:
             ui/shell/dist
             sdk/js/dist
             apps/*/dist
-            packages/*.minipkg
+            packages/.local
             node_modules/.cache/mini-build.json
           key: mini-js-build-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'sdk/**', 'ui/**', 'apps/**', 'assets/**', 'tools/build-js.mjs', 'tools/pack-apps.mjs') }}
           restore-keys: |

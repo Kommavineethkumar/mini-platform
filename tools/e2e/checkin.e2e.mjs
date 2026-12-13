@@ -1,4 +1,4 @@
-// End-to-end check of Check-ins against the real host: real built package (packages/dev.mini.checkin.minipkg), real worker.js,
+// End-to-end check of Check-ins against the real host: real built package (packages/.local/dev.mini.checkin.minipkg), real worker.js,
 // real storage.kv, sandboxed iframe, CSP. Run: node tools/e2e/checkin.e2e.mjs --binary target/release/mini
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";

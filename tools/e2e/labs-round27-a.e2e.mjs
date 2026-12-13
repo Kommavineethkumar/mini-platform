@@ -8,7 +8,7 @@
 //               drawn from a catalogue answer this script rewrites on its way to the shell (there is no portal here).
 //
 //   MINI_DEV_UI=$PWD/ui/shell/dist MINI_KEYSTORE=keyfile MINI_SHOTS=/tmp/labs-shots \
-//     node tools/e2e/labs-round27-a.e2e.mjs --binary target/debug/mini --packages-dir packages
+//     node tools/e2e/labs-round27-a.e2e.mjs --binary target/debug/mini --packages-dir packages/.local
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";

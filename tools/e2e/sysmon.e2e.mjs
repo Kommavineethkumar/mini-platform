@@ -1,4 +1,4 @@
-// End-to-end check of System Monitor against the real host: real built package (packages/dev.mini.sysmon.minipkg), real worker.js,
+// End-to-end check of System Monitor against the real host: real built package (packages/.local/dev.mini.sysmon.minipkg), real worker.js,
 // the host's own host.metrics capability, sandboxed iframe, CSP. Run: node tools/e2e/sysmon.e2e.mjs --binary target/release/mini
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";

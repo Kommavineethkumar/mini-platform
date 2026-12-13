@@ -9,7 +9,7 @@
 //
 // Options
 //   --budget <size>          binary limit, default 25MiB = 26,214,400 bytes (sizes: 26214400, 25MiB, 25MB, 512KiB, 1.5GiB)
-//   --packages <dir>         folder with *.minipkg files, default packages/
+//   --packages <dir>         folder with *.minipkg files, default packages/.local/
 //   --package-max <size>     limit for one package, default 2MiB (the 11 bundled apps total ~868 KB today)
 //   --packages-total <size>  limit for all packages together, default 8MiB
 //   --warn-at <percent>      "close to the limit" threshold, default 90
@@ -18,7 +18,7 @@
 //
 // What it measures
 //   * the release binary (default target/release/mini, .exe on Windows) against the budget;
-//   * every packages/*.minipkg, each and in total;
+//   * every packages/.local/*.minipkg, each and in total;
 //   * how much of the binary is the packages themselves: a package embedded verbatim (include_bytes!) is found
 //     by content, so "embedded share" is a measurement, not a guess;
 //   * a section breakdown from `size` (macOS: `size -m` with __TEXT, __DATA, ...; Linux: `size -A`) with
@@ -319,7 +319,7 @@ function renderMarkdown(r) {
 export function parseArgs(argv) {
   const opts = {
     binary: join(ROOT, "target", "release", process.platform === "win32" ? "mini.exe" : "mini"),
-    packages: join(ROOT, "packages"),
+    packages: join(ROOT, "packages", ".local"),
     ...DEFAULTS,
     json: false,
     strict: false,

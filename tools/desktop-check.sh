@@ -57,9 +57,9 @@ done
 sleep 3
 # First run shows onboarding until it is finished or skipped ("Skip for now", top right).
 xdotool mousemove 1218 25 click 1; sleep 1
-"$BIN" app install packages/dev.mini.notes.minipkg --yes >/dev/null
-"$BIN" app install packages/dev.mini.browser.minipkg --yes >/dev/null
-"$BIN" app install packages/dev.mini.recipes.minipkg --yes >/dev/null
+"$BIN" app install packages/.local/dev.mini.notes.minipkg --yes >/dev/null
+"$BIN" app install packages/.local/dev.mini.browser.minipkg --yes >/dev/null
+"$BIN" app install packages/.local/dev.mini.recipes.minipkg --yes >/dev/null
 "$BIN" call notes.create.v1 '{"text":"Hello from the desktop check"}' >/dev/null
 tok=\$(python3 -c "import json;print(json.load(open('$work/home/runtime.json'))['cliToken'])")
 open() { curl -s -X POST -H "authorization: Bearer \$tok" -H 'content-type: application/json' -d "\$1" http://127.0.0.1:\$port/api/v1/views/open >/dev/null; }
@@ -159,7 +159,7 @@ done
 # Engines: a signed-in (HttpOnly) cookie must survive Built-in -> Chromium -> Built-in.
 if [ -x /usr/bin/google-chrome ]; then
   python3 "$work/login.py" $LOGIN_PORT & login=\$!
-  "$BIN" app install packages/dev.mini.engine.chromium.minipkg --yes >/dev/null
+  "$BIN" app install packages/.local/dev.mini.engine.chromium.minipkg --yes >/dev/null
   sh=\$(python3 -c "import json;print(json.load(open('$work/home/runtime.json'))['shellToken'])")
   sw() { curl -s -X POST -H "authorization: Bearer \$sh" -H 'content-type: application/json' -d "{\\"to\\":\\"\$1\\",\\"migrate\\":true}" http://127.0.0.1:\$port/api/v1/engines/switch; }
   "$BIN" call browser.navigate.v1 '{"url":"http://127.0.0.1:$LOGIN_PORT/login"}' >/dev/null 2>&1; sleep 1.5

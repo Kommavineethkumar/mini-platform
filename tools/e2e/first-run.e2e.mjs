@@ -9,7 +9,7 @@
 //
 //   node tools/e2e/first-run.e2e.mjs --binary target/debug/mini
 //
-// Needs packages/dev.mini.notes.minipkg (pnpm build) and `sqlite3` (to age one invite). Nothing is published outside the scratch Portal.
+// Needs packages/.local/dev.mini.notes.minipkg (pnpm build) and `sqlite3` (to age one invite). Nothing is published outside the scratch Portal.
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
@@ -24,9 +24,9 @@ const binArg = bi >= 0 ? process.argv[bi + 1] : process.env.MINI_E2E_BINARY;
 if (!binArg) { console.error("usage: node tools/e2e/first-run.e2e.mjs --binary <path to mini> (or set MINI_E2E_BINARY)"); process.exit(2); }
 const BIN = resolve(binArg);
 const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
-const PKG = resolve("packages/dev.mini.notes.minipkg");
+const PKG = resolve("packages/.local/dev.mini.notes.minipkg");
 if (!existsSync(BIN)) { console.error(`no mini binary at ${BIN}`); process.exit(2); }
-if (!existsSync(PKG)) { console.error("packages/dev.mini.notes.minipkg is missing: run pnpm build"); process.exit(2); }
+if (!existsSync(PKG)) { console.error("packages/.local/dev.mini.notes.minipkg is missing: run pnpm build"); process.exit(2); }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const freePort = () => new Promise((ok, no) => { const s = createServer(); s.once("error", no); s.listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => ok(port)); }); });

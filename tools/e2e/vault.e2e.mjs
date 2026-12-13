@@ -1,4 +1,4 @@
-// End-to-end check of Vault against the real host: real built package (packages/dev.mini.vault.minipkg), real worker.js,
+// End-to-end check of Vault against the real host: real built package (packages/.local/dev.mini.vault.minipkg), real worker.js,
 // sandboxed iframe, the host's real encrypted vault (items, TOTP codes, lock/unlock), driven the way a person uses the UI.
 //
 // Keychain: the host's keyring uses the OS keychain by default. This script sets MINI_KEYSTORE=keyfile (the host's own test
@@ -33,7 +33,7 @@ const api = async (method, path, body) => {
   return { status: r.status, json };
 };
 // The first-party Vault manages its own items without a `credential` request (CONTRACT § 3). This needs a host binary
-// built with that rule (rebuild after the change) and the real package `packages/dev.mini.vault.minipkg`, which the host
+// built with that rule (rebuild after the change) and the real package `packages/.local/dev.mini.vault.minipkg`, which the host
 // treats as first party because its hash is baked into the binary. Nobody plays the person here: the watcher below only
 // records any request that appears, and the checks fail the moment one does. A host without the rule holds the app's
 // first call waiting for an answer that never comes, which fails the first check instead of hanging.

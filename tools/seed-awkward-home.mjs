@@ -159,7 +159,7 @@ async function install(source, label) {
 
 async function seedApps() {
   const have = new Set(((await api("GET", "/api/v1/apps?context=current")).body ?? []).map((a) => a.id));
-  const dir = path.resolve(args.packages || path.join(root, "packages"));
+  const dir = path.resolve(args.packages || path.join(root, "packages/.local"));
   let real = 0, fake = 0;
   if (fs.existsSync(dir)) {
     for (const f of fs.readdirSync(dir).filter((f) => f.endsWith(".minipkg")).sort()) {

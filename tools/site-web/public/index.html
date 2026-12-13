@@ -571,7 +571,7 @@
         <div class="split">
           <ol class="build-steps">
             <li><b>Scaffold</b><pre class="code"><code>node tools/create-app.mjs &lt;name&gt;</code></pre></li>
-            <li><b>Pack</b> to <code>packages/&lt;appId&gt;.minipkg</code><pre class="code"><code>node tools/pack-apps.mjs</code></pre></li>
+            <li><b>Pack</b> to <code>packages/.local/&lt;appId&gt;.minipkg</code><pre class="code"><code>node tools/pack-apps.mjs</code></pre></li>
             <li><b>Install</b><pre class="code"><code>mini app install &lt;file.minipkg&gt; [--scope user|workspace|project]</code></pre></li>
             <li><b>Hot reload</b> on a <code>mini serve --dev</code> host with <code>POST /api/v1/dev/link</code></li>
             <li><b>Publish</b> from Library › Publish, then an approver for that scope reviews it</li>

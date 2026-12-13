@@ -6,7 +6,7 @@ A Mini app ships as one file. This page covers building that file, what a person
 
 ```sh
 pnpm --filter @mini-app/water build        # -> apps/water/dist: manifest.json, icon.svg, ui/, worker.js
-node tools/pack-apps.mjs --apps water      # -> packages/dev.acme.water.minipkg + packages/catalog.json
+node tools/pack-apps.mjs --apps water      # -> packages/.local/dev.acme.water.minipkg + packages/.local/catalog.json
 ```
 
 A `.minipkg` is a zip with `manifest.json` at the root, `ui/` (your static files), an optional `worker.js` and an icon. `pack-apps.mjs` validates it and is **deterministic**: the same `dist/` gives the same bytes and the same sha-256 on any machine and in any time zone. Limits: 50 MB per package, relative paths only, no `..`, no symlinks. The sha-256 identifies one exact version, and the host verifies it on download.
@@ -54,9 +54,9 @@ A listing also has an **availability**: `available` (people can choose to instal
 ## Install locally
 
 ```sh
-mini app install packages/dev.acme.water.minipkg            # for you, with the review
-mini app install packages/dev.acme.water.minipkg --yes      # skip the review (CI, scripts)
-mini app install packages/dev.acme.water.minipkg --scope workspace --yes
+mini app install packages/.local/dev.acme.water.minipkg            # for you, with the review
+mini app install packages/.local/dev.acme.water.minipkg --yes      # skip the review (CI, scripts)
+mini app install packages/.local/dev.acme.water.minipkg --scope workspace --yes
 ```
 
 `--scope` is `user` (default) or `workspace`; the host also accepts `project`. Anyone can run the same command with your file, so for a small group you can simply send the `.minipkg`; they see the same review.

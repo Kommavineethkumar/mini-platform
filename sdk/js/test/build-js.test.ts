@@ -231,7 +231,7 @@ describe("build-js incremental orchestration", () => {
       writeJson(file, { id });
       utimesSync(file, OLD_TIME, OLD_TIME);
       await expect(run()).resolves.toMatchObject({ rebuilt: ["apps/agent"], packed: ["agent"] });
-      const pkg = unzipSync(readFileSync(join(root, "packages/dev.test.agent.minipkg")));
+      const pkg = unzipSync(readFileSync(join(root, "packages/.local/dev.test.agent.minipkg")));
       expect(new TextDecoder().decode(pkg["worker.js"])).toContain(id);
     }
     expect((await run()).skippedAll).toBe(true);
@@ -255,8 +255,8 @@ describe("build-js incremental orchestration", () => {
     expect(first.packed.sort()).toEqual(["notes", "remote"]);
 
     const shellOut = join(root, "ui/shell/dist/index.html");
-    const notesPkg = join(root, "packages/dev.test.notes.minipkg");
-    const cat = join(root, "packages/catalog.json");
+    const notesPkg = join(root, "packages/.local/dev.test.notes.minipkg");
+    const cat = join(root, "packages/.local/catalog.json");
     for (const f of [shellOut, notesPkg, cat]) utimesSync(f, OLD_TIME, OLD_TIME);
 
     calls.length = 0;
@@ -280,7 +280,7 @@ describe("build-js incremental orchestration", () => {
     const cold = makeWorkspace();
     const run = (root: string) => buildJs({ root, quiet: true, runCheckCase: () => {}, runBuild: makeStubBuilder(root, []) });
     const notes = join(warm, "apps/notes");
-    const packages = join(warm, "packages");
+    const packages = join(warm, "packages/.local");
     const remote = join(packages, "dev.test.remote.minipkg");
     await run(warm);
     utimesSync(remote, OLD_TIME, OLD_TIME);
@@ -300,7 +300,7 @@ describe("build-js incremental orchestration", () => {
 
     rmSync(join(cold, "apps/notes"), { recursive: true });
     await run(cold);
-    expect(readFileSync(join(packages, "catalog.json"))).toEqual(readFileSync(join(cold, "packages/catalog.json")));
+    expect(readFileSync(join(packages, "catalog.json"))).toEqual(readFileSync(join(cold, "packages/.local/catalog.json")));
   });
 
   it("rebuilds and repacks only the edited app, and invalidates cross-package importers", async () => {
@@ -340,7 +340,7 @@ describe("build-js incremental orchestration", () => {
 
     // Delete one .minipkg -> repacks only that app without rebuilding Vite dist/.
     calls.length = 0;
-    rmSync(join(root, "packages/dev.test.notes.minipkg"));
+    rmSync(join(root, "packages/.local/dev.test.notes.minipkg"));
     const rMissingPkg = await run();
     expect(calls).toEqual([]);
     expect(rMissingPkg.packed).toEqual(["notes"]);
@@ -354,11 +354,11 @@ describe("build-js incremental orchestration", () => {
 
     // Delete catalog.json -> rebuilds catalog without rebuilding or re-zipping apps.
     calls.length = 0;
-    rmSync(join(root, "packages/catalog.json"));
+    rmSync(join(root, "packages/.local/catalog.json"));
     const rMissingCat = await run();
     expect(calls).toEqual([]);
     expect(rMissingCat.packed).toEqual([]);
-    expect(JSON.parse(readFileSync(join(root, "packages/catalog.json"), "utf8")).map((e: { packageId: string }) => e.packageId)).toEqual([
+    expect(JSON.parse(readFileSync(join(root, "packages/.local/catalog.json"), "utf8")).map((e: { packageId: string }) => e.packageId)).toEqual([
       "dev.test.notes",
       "dev.test.remote",
     ]);
@@ -399,15 +399,15 @@ describe("build-js incremental orchestration", () => {
 
   it("removes a retired package left by an older checkout and keeps it out of the catalog", async () => {
     const root = makeWorkspace();
-    mkdirSync(join(root, "packages"), { recursive: true });
-    const staleRetired = join(root, "packages/dev.mini.voice-island.minipkg");
+    mkdirSync(join(root, "packages/.local"), { recursive: true });
+    const staleRetired = join(root, "packages/.local/dev.mini.voice-island.minipkg");
     writeFileSync(staleRetired, "stale");
 
     const calls: string[][] = [];
     const res = await buildJs({ root, quiet: true, runCheckCase: () => {}, runBuild: makeStubBuilder(root, calls) });
     expect(res.packed.sort()).toEqual(["notes", "remote"]);
     expect(existsSync(staleRetired)).toBe(false);
-    const catalog = JSON.parse(readFileSync(join(root, "packages/catalog.json"), "utf8"));
+    const catalog = JSON.parse(readFileSync(join(root, "packages/.local/catalog.json"), "utf8"));
     expect(catalog.map((c: { packageId: string }) => c.packageId)).not.toContain("dev.mini.voice-island");
   });
 

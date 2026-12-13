@@ -7,7 +7,7 @@
 // restart of the host; switching the package off or removing it puts the defaults back. The contrast of the main token pairs is
 // worked out from the manifest and printed, with the shell's own floor (4.5:1 for text, 3:1 for marks) as the pass mark.
 //
-// Uses the original packages/dev.mini.theme-dusk.minipkg and packages/dev.mini.notes.minipkg (Notes is the "an app" to look at).
+// Uses the original packages/.local/dev.mini.theme-dusk.minipkg and packages/.local/dev.mini.notes.minipkg (Notes is the "an app" to look at).
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";

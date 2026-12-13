@@ -45,7 +45,7 @@ const site = createServer((req, res) => {
 await new Promise((ok) => site.listen(0, "127.0.0.1", ok));
 const SITE = `http://127.0.0.1:${site.address().port}`;
 
-const packages = resolve(arg("--packages-dir", "packages"));
+const packages = resolve(arg("--packages-dir", "packages/.local"));
 const host = await startRealHost(resolve(arg("--binary", "target/debug/mini")), packages);
 const api = async (method, path, body) => {
   const r = await fetch(host.url + path, { method, headers: { authorization: `Bearer ${host.shellToken}`, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });

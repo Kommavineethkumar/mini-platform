@@ -11,7 +11,7 @@ import { chromium } from "playwright-core";
 import { check, done, shots, startRealHost } from "./lib.mjs";
 
 const arg = (key, fallback) => { const i = process.argv.indexOf(key); return i < 0 ? fallback : process.argv[i + 1]; };
-const host = await startRealHost(resolve(arg("--binary", "target/release/mini")), resolve(arg("--packages-dir", "packages")));
+const host = await startRealHost(resolve(arg("--binary", "target/release/mini")), resolve(arg("--packages-dir", "packages/.local")));
 const browser = await chromium.launch({ executablePath: process.env.CHROME, args: ["--no-proxy-server"] });
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 const errors = [];

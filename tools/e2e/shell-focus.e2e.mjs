@@ -25,7 +25,7 @@ const api = async (method, path, body) => {
 };
 try {
   for (const id of ["dev.mini.notes", "dev.mini.terminal"]) {
-    const r = await api("POST", "/api/v1/apps/install", { source: { kind: "file", path: resolve(arg("--packages-dir", "packages"), `${id}.minipkg`) } });
+    const r = await api("POST", "/api/v1/apps/install", { source: { kind: "file", path: resolve(arg("--packages-dir", "packages/.local"), `${id}.minipkg`) } });
     if (r.status === "review") await api("POST", "/api/v1/apps/install/confirm", { reviewId: r.review.id, grants: r.review.capabilities.filter(c => !c.autoGranted).map(c => c.id) });
     else assert.equal(r.status, "installed");
   }

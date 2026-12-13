@@ -1,7 +1,7 @@
 // Instinct-style memory on a real host: the real Agent package in headless Chrome, the real worker and storage, and a
 // scripted local model (OpenAI-compatible) in place of a provider.
 //
-//   node tools/e2e/memory.e2e.mjs --binary target/debug/mini     (packages/dev.mini.agent.minipkg packed)
+//   node tools/e2e/memory.e2e.mjs --binary target/debug/mini     (packages/.local/dev.mini.agent.minipkg packed)
 //
 // A chat saves five notes through agent.memory.remember.v1. The day's tidy then runs by itself after that finished task:
 // it merges two notes, adds words to find one by, retires one and writes the profile. The Memory sheet shows the result,
@@ -16,7 +16,7 @@ import { check, done, setup, snap } from "./lib.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const AGENT = "dev.mini.agent";
-if (!existsSync(resolve(here, "../../packages", `${AGENT}.minipkg`))) { console.log(`packages/${AGENT}.minipkg is missing: run pnpm build`); process.exit(1); }
+if (!existsSync(resolve(here, "../../packages/.local", `${AGENT}.minipkg`))) { console.log(`packages/.local/${AGENT}.minipkg is missing: run pnpm build`); process.exit(1); }
 if (!process.argv.includes("--binary") && !process.env.MINI_E2E_BINARY) { console.log("needs --binary <mini>: memory is kept by the real host's storage"); process.exit(1); }
 
 const NOTES = [

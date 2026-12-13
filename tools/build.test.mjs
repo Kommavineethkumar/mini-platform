@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -17,6 +18,36 @@ import {
   pruneOldIncrementalSessions,
 } from "./build.mjs";
 import { buildJs } from "./build-js.mjs";
+
+test("local builds keep the checked-in catalog intact and pair generated packages with their catalog", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "mini-local-catalog-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const apps = join(root, "apps", "example");
+  mkdirSync(join(apps, "dist"), { recursive: true });
+  mkdirSync(join(root, "packages"), { recursive: true });
+  const manifest = { schema: "mini.app/v1", id: "dev.test.example", version: "1.0.0", entry: {} };
+  writeFileSync(join(apps, "package.json"), JSON.stringify({ name: "example" }));
+  writeFileSync(join(apps, "manifest.json"), JSON.stringify(manifest));
+  writeFileSync(join(apps, "dist", "manifest.json"), JSON.stringify(manifest));
+  const checkedIn = join(root, "packages", "catalog.json");
+  writeFileSync(checkedIn, "checked-in reference\n");
+  const run = () => buildJs({ root, quiet: true, runCheckCase: () => {} });
+  await run();
+  const local = join(root, "packages", ".local");
+  const [entry] = JSON.parse(readFileSync(join(local, "catalog.json"), "utf8"));
+  const pkg = readFileSync(join(local, "dev.test.example.minipkg"));
+  assert.equal(entry.sha256, createHash("sha256").update(pkg).digest("hex"));
+  assert.equal(readFileSync(checkedIn, "utf8"), "checked-in reference\n");
+  // A pull can update the reference while the local build cache is warm.
+  writeFileSync(checkedIn, "updated upstream reference\n");
+  assert.equal((await run()).skippedAll, true);
+  manifest.version = "1.0.10";
+  writeFileSync(join(apps, "manifest.json"), JSON.stringify(manifest));
+  writeFileSync(join(apps, "dist", "manifest.json"), JSON.stringify(manifest));
+  await run();
+  assert.equal(JSON.parse(readFileSync(join(local, "catalog.json"), "utf8"))[0].version, manifest.version);
+  assert.equal(readFileSync(checkedIn, "utf8"), "updated upstream reference\n");
+});
 
 test("expandReverseDependents propagates workspace changes transitively without touching unrelated crates", () => {
   const fromAssets = expandReverseDependents(["mini-assets"]);
@@ -125,6 +156,7 @@ test("buildJs stat-accelerated cache skips unchanged builds and catches edits & 
       }
     };
     const runPack = ({ outDir }) => {
+      mkdirSync(outDir, { recursive: true });
       writeFileSync(join(outDir, "catalog.json"), "[]\n");
       return { packed: [], catalog: [], problems: [] };
     };

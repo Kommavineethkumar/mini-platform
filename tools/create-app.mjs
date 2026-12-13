@@ -135,6 +135,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       console.log(`Created ${kind} ${shown}:\n  ${r.files.join("\n  ")}\n\nNext: edit worker.js, then\n  mini app check ${shown}\n  mini app pack ${shown}   # nothing to install or build`);
       process.exit(0);
     }
-    console.log(`Created ${kind} ${relative(process.cwd(), r.target)}:\n  ${r.files.join("\n  ")}\n\nNext:\n  pnpm install\n  pnpm --filter @mini-app/${name} test build\n  mini app check ${relative(process.cwd(), r.target)}   # the install errors, before you install\n  node tools/pack-apps.mjs --apps ${name}   # → packages/<id>.minipkg`);
+    console.log(`Created ${kind} ${relative(process.cwd(), r.target)}:\n  ${r.files.join("\n  ")}\n\nNext:\n  pnpm install\n  pnpm --filter @mini-app/${name} test build\n  mini app check ${relative(process.cwd(), r.target)}   # the install errors, before you install\n  node tools/pack-apps.mjs --apps ${name}   # → packages/.local/<id>.minipkg`);
   } catch (e) { console.error(e.message); process.exit(1); }
 }

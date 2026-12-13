@@ -111,7 +111,7 @@ try {
   await api("PUT", "/api/v1/contexts/active", { workspace: ws.json.id });
 
   for (const [name, id] of apps) {
-    const r = mini("app", "install", join(scratch, "packages", `${id}.minipkg`), "--yes");
+    const r = mini("app", "install", join(scratch, "packages", ".local", `${id}.minipkg`), "--yes");
     check(r.status === 0 && /Installed/.test(r.stdout), `${name}: mini app install`, r.stdout + r.stderr);
   }
 

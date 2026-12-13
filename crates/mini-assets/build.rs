@@ -1,4 +1,4 @@
-// Embed the built shell (`ui/shell/dist`), local app packages (`packages/*.minipkg` + `catalog.json`),
+// Embed the built shell (`ui/shell/dist`), local app packages (`packages/.local/*.minipkg` + `catalog.json`),
 // and `third-party-licenses.json` in this small leaf crate so JS/UI/app rebuilds never recompile
 // `mini-host` (130k+ LOC) or `mini-desktop`.
 //
@@ -25,7 +25,7 @@ fn main() {
     let mut stat_cache = StatHashCache::load(&out_dir.join("stat-cache.tsv"));
 
     let mut packages = String::new();
-    for (key, relative) in [("MINI_SHELL_DIST", "../../ui/shell/dist"), ("MINI_LOCAL_PACKAGES", "../../packages")] {
+    for (key, relative) in [("MINI_SHELL_DIST", "../../ui/shell/dist"), ("MINI_LOCAL_PACKAGES", "../../packages/.local")] {
         println!("cargo:rerun-if-env-changed={key}");
         let path = std::env::var(key).unwrap_or_else(|_| format!("{manifest_dir}/{relative}"));
         let root = Path::new(&path);
@@ -283,7 +283,7 @@ fn write_shell_table(files: &[(String, PathBuf, usize, String)], out_dir: &Path,
     }
 }
 
-/// `packages/catalog.json` as the host embeds it, without whitespace (empty when there is none).
+/// The local catalog as the host embeds it, without whitespace (empty when there is none).
 /// Check the bytes being packaged even when an archive preserved the original timestamps.
 fn embedded_catalog(packages: &Path, cache: &mut StatHashCache) -> Vec<u8> {
     let Ok(committed) = std::fs::read(packages.join("catalog.json")) else { return Vec::new() };
@@ -299,9 +299,10 @@ fn embedded_catalog(packages: &Path, cache: &mut StatHashCache) -> Vec<u8> {
     }
     if !stale.is_empty() {
         println!(
-            "cargo:warning=packages/catalog.json does not describe the packages built in packages/ ({}); this build refuses \
+            "cargo:warning=the local catalog does not describe the packages in {} ({}); this build refuses \
              to install them from the bundled catalogue. Run `pnpm build:apps` (or `node tools/pack-apps.mjs`) to pack them \
              together.",
+            packages.display(),
             stale.join(", ")
         );
     }

@@ -27,7 +27,7 @@ const APPS = [
 ];
 
 const binary = resolve(arg("binary", "target/release/mini"));
-const packagesDir = resolve(arg("packages-dir", "packages"));
+const packagesDir = resolve(arg("packages-dir", "packages/.local"));
 const transport = arg("transport", "direct");
 const linkName = arg("link", "home");
 const idleMs = Number(arg("idle-ms", "30000"));

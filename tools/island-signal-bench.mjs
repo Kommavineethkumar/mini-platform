@@ -1,7 +1,7 @@
 // Measures the Voice -> shell -> Island level-signal channel on the real shell (docs/INTEGRATION.md, "Level signal").
 //
 //   node tools/island-signal-bench.mjs [path/to/mini]      (default target/debug/mini)
-//   env: CHROME=/usr/bin/google-chrome  UI=ui/shell/dist  SECONDS=8  OUT=/tmp/island-signal-bench.json  FRAMES=60  PACKAGES=packages  MIC=device|synthetic
+//   env: CHROME=/usr/bin/google-chrome  UI=ui/shell/dist  SECONDS=8  OUT=/tmp/island-signal-bench.json  FRAMES=60  PACKAGES=packages/.local  MIC=device|synthetic
 //
 // Installs Voice and Island from PACKAGES/*.minipkg (needs `node tools/pack-apps.mjs` first), serves the shell from UI
 // (MINI_DEV_UI) so a binary built before the latest shell still runs the latest shell, and drives headless Chrome with a fake
@@ -30,7 +30,7 @@ const BIN = resolve(process.argv[2] ?? join(root, "target/debug/mini"));
 const CHROME = process.env.CHROME ?? "/usr/bin/google-chrome";
 const UI = resolve(process.env.UI ?? join(root, "ui/shell/dist"));
 const SECONDS = Number(process.env.SECONDS ?? "8");
-const PACKAGES = resolve(process.env.PACKAGES ?? join(root, "packages"));
+const PACKAGES = resolve(process.env.PACKAGES ?? join(root, "packages/.local"));
 const MIC = process.env.MIC ?? "device";
 const OUT = process.env.OUT ?? "/tmp/island-signal-bench.json";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

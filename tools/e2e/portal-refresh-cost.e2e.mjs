@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // What one Portal live refresh costs in requests, measured on the real binary (wave 2, Task 7).
 //
-//   node tools/e2e/portal-refresh-cost.e2e.mjs [--binary target/debug/mini] [--pkg packages/dev.mini.portal.minipkg] [--out DIR] [--runs 3]
+//   node tools/e2e/portal-refresh-cost.e2e.mjs [--binary target/debug/mini] [--pkg packages/.local/dev.mini.portal.minipkg] [--out DIR] [--runs 3]
 //
 // A disposable Portal (loopback) and one person, Alice, with an org and a workspace. `mini serve --dev` is connected
 // to her account with Portal installed, and Chrome (playwright-core) opens Portal's Home screen in the host's shell.
@@ -37,7 +37,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../..");
 const val = (name, fallback) => { const i = process.argv.indexOf(name); return i > 0 && process.argv[i + 1] && !process.argv[i + 1].startsWith("--") ? process.argv[i + 1] : fallback; };
 const binary = resolve(val("--binary", process.env.MINI_E2E_BINARY ?? join(root, "target/debug/mini")));
-const pkg = resolve(val("--pkg", join(root, "packages/dev.mini.portal.minipkg")));
+const pkg = resolve(val("--pkg", join(root, "packages/.local/dev.mini.portal.minipkg")));
 const out = resolve(val("--out", join(tmpdir(), `mini-portal-refresh-cost-e2e/run-${new Date().toISOString().replace(/[:.]/g, "-")}`)));
 const RUNS = Math.max(1, Number(val("--runs", "3")) || 3);
 const CHROME = process.env.CHROME ?? (process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "/usr/bin/google-chrome");

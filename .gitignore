@@ -3,6 +3,7 @@ node_modules/
 dist/
 !ui/shell/dist/index.html
 *.minipkg
+/packages/.local/
 !packages/.keep
 .DS_Store
 /tmp/
