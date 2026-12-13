@@ -34,6 +34,8 @@ export interface EventDialogProps {
   /** The occurrence that was opened ("Tue, Feb 6"), for a series: what "This one" means when deleting. */
   occurrence?: string;
   savedTiming?: SavedTiming | undefined;
+  /** Exit gestures on a changed shared event must not silently discard its private form. */
+  protectPassiveDismiss?: boolean;
   /** Resolves when the event is saved; a rejection is shown in the dialog, which stays open. */
   onSave: (value: ScheduleEvent, visibility: Visibility) => Promise<void>;
   /** `one`: only the occurrence that was opened; `all`: the event, or the whole series. */
@@ -49,9 +51,10 @@ const VISIBILITY_ITEMS: { value: Visibility; label: ComponentChildren }[] = [
 ];
 const explain = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
-export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisibility, readOnly, hour12, base, occurrence, savedTiming, onSave, onDelete, onClose }: EventDialogProps) {
+export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisibility, readOnly, hour12, base, occurrence, savedTiming, protectPassiveDismiss, onSave, onDelete, onClose }: EventDialogProps) {
   const [draft, setDraft] = useState(initial);
   const currentDraft = useRef(initial);
+  const openingDraft = useRef(initial);
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState<"save" | "delete" | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -60,6 +63,12 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
   const composing = useRef(false);
   const form = useRef<HTMLFormElement>(null);
   const keep = useRef<HTMLButtonElement>(null);
+  const lastField = useRef<HTMLElement | null>(null);
+  const returnToField = useRef<HTMLElement | null>(null);
+  const [discard, setDiscard] = useState<{ field: HTMLElement | null }>();
+  const currentDiscard = useRef<typeof discard>();
+  const protectDismiss = useRef(false);
+  protectDismiss.current = !!protectPassiveDismiss && !readOnly;
   const reviewingDeletion = useRef(false);
   const focusedReview = useRef(false);
   const setDeleteReview = (open: boolean) => {
@@ -68,14 +77,20 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
   };
   useLayoutEffect(() => {
     const wasReviewing = focusedReview.current;
-    focusedReview.current = confirming;
-    if (confirming) keep.current?.focus({ preventScroll: true });
-    else if (wasReviewing) form.current?.querySelector("input")?.focus({ preventScroll: true });
-  }, [confirming]);
+    const reviewing = confirming || !!discard;
+    focusedReview.current = reviewing;
+    if (reviewing) keep.current?.focus({ preventScroll: true });
+    else if (wasReviewing) {
+      const previous = returnToField.current;
+      returnToField.current = null;
+      (previous && form.current?.contains(previous) && !previous.matches(":disabled")
+        ? previous : form.current?.querySelector("input"))?.focus({ preventScroll: true });
+    }
+  }, [confirming, discard]);
   const active = useRef(true);
   useLayoutEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
   const patch = (p: Partial<Draft>) => {
-    if (writing.current) return;
+    if (writing.current || currentDiscard.current) return;
     const next = { ...currentDraft.current, ...p };
     currentDraft.current = next;
     setDraft(next); setFailure(null);
@@ -86,9 +101,27 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
     onClose();
   };
   const dismiss = () => {
-    if (!active.current || writing.current || composing.current) return;
+    if (!active.current || writing.current || composing.current || currentDiscard.current) return;
     if (reviewingDeletion.current) setDeleteReview(false);
     else closeEditor();
+  };
+  const settleDiscard = (review: NonNullable<typeof discard>, leave: boolean) => {
+    if (!active.current || currentDiscard.current !== review) return;
+    currentDiscard.current = undefined;
+    if (leave) closeEditor();
+    else { returnToField.current = review.field; setDiscard(undefined); }
+  };
+  const passiveDismiss = () => {
+    if (!active.current || writing.current || composing.current) return;
+    const review = currentDiscard.current;
+    if (review) { settleDiscard(review, false); return; }
+    const opened = openingDraft.current;
+    if (!reviewingDeletion.current && protectDismiss.current &&
+        (Object.keys(opened) as (keyof Draft)[]).some(key => opened[key] !== currentDraft.current[key])) {
+      const next = { field: lastField.current };
+      currentDiscard.current = next;
+      setDiscard(next);
+    } else dismiss();
   };
 
   const keepsTimes = (d: Draft) => d.start === initial.start && d.end === initial.end &&
@@ -119,7 +152,7 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
   const titleProblem = tried && !draft.title.trim() ? "Give the event a title." : undefined;
 
   const submit = async (kind: "save" | "delete", write: () => Promise<void>) => {
-    if (readOnly || writing.current || !active.current) return;
+    if (readOnly || writing.current || currentDiscard.current || !active.current) return;
     writing.current = true;
     setBusy(kind);
     setFailure(null);
@@ -139,7 +172,7 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
     }
   };
   const save = () => {
-    if (!active.current || reviewingDeletion.current || composing.current) return;
+    if (!active.current || reviewingDeletion.current || composing.current || currentDiscard.current) return;
     setTried(true);
     const exact = currentDraft.current;
     const event = eventFor(exact);
@@ -160,9 +193,13 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
       title={title}
       sub={<span class="audience"><Icon name={audience.startsWith("Only") ? "lock" : "users"} size={12} /> {audience}</span>}
       width={520}
-      onClose={dismiss}
+      onClose={passiveDismiss}
       footer={
-        readOnly ? <Button onClick={dismiss}>Close</Button> : confirming ? (
+        discard ? <>
+          <span class="confirm" role="status">Discard unsaved changes to this event?</span>
+          <button ref={keep} type="button" class="btn" onClick={() => settleDiscard(discard, false)}>Keep editing</button>
+          <Button kind="danger" onClick={() => settleDiscard(discard, true)}>Discard draft</Button>
+        </> : readOnly ? <Button onClick={dismiss}>Close</Button> : confirming ? (
           <>
             <span class="confirm">
               {series ? `Delete only ${occurrence ?? "this one"}, or every time it happens?`
@@ -174,7 +211,7 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
           </>
         ) : (
           <>
-            {onDelete && <Button kind="ghost" icon="trash" onClick={() => { if (active.current && !writing.current && !composing.current) setDeleteReview(true); }} disabled={busy !== null}>Delete</Button>}
+            {onDelete && <Button kind="ghost" icon="trash" onClick={() => { if (active.current && !writing.current && !composing.current && !currentDiscard.current) setDeleteReview(true); }} disabled={busy !== null}>Delete</Button>}
             <span class="grow" />
             <Button onClick={dismiss} disabled={busy !== null}>Cancel</Button>
             <Button kind="primary" onClick={() => void save()} disabled={busy !== null}>{busy === "save" ? "Saving…" : mode === "new" ? "Create event" : "Save"}</Button>
@@ -183,6 +220,7 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
       }
     >
       <form ref={form} class="event-form"
+        onFocusCapture={e => { if (e.target instanceof HTMLElement) lastField.current = e.target; }}
         onCompositionStart={() => { composing.current = true; }}
         onCompositionEnd={e => {
           if (!composing.current) return;
@@ -205,7 +243,7 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
           }
         }}
         onSubmit={(e) => { e.preventDefault(); save(); }}>
-        <fieldset disabled={confirming || busy !== null} style={{ display: "contents" }}>
+        <fieldset disabled={confirming || !!discard || busy !== null} style={{ display: "contents" }}>
           {/* No autofocus attribute: the kit's Dialog already focuses the first field, and browsers refuse the attribute
               inside an app's frame (it is cross-origin to the shell) with a console error. */}
           <Field label="Title" value={draft.title} onInput={(title) => patch({ title })} placeholder="What is it?" error={titleProblem} disabled={readOnly} name="schedule-title" />

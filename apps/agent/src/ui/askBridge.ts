@@ -12,7 +12,7 @@ export interface QuestionReply {
   done?: true;
 }
 
-export type AnswerOutcome = { ok: true } | { ok: false; error: string; fallback?: boolean };
+export type AnswerOutcome = { ok: true } | { ok: false; error: string; fallback?: boolean; unconfirmed?: true };
 
 /** How long an answer waits for the shell's word before the card offers Requests instead. */
 export const ANSWER_TIMEOUT_MS = 15_000;
@@ -72,8 +72,9 @@ export function answerQuestion(requestId: string, decision: "answer" | "deny", r
       finish(d.ok === true ? { ok: true } : { ok: false, error: typeof d.error === "string" && d.error.trim() ? d.error.slice(0, 300) : "Mini could not send that answer." });
     };
     window.addEventListener("message", onMessage);
-    // One wait for this click, cleared by the answer: an older shell drops the message and never says anything.
-    timer = setTimeout(() => finish({ ok: false, error: "Mini did not confirm the answer. Answer it in Requests.", fallback: true }), ANSWER_TIMEOUT_MS);
+    // Once posted, silence cannot distinguish an older Shell ignoring the message from a saved answer losing its reply.
+    // Keep the existing fallback for other surfaces; the full question card distinguishes this from a failed post.
+    timer = setTimeout(() => finish({ ok: false, error: "Mini did not confirm the answer. Answer it in Requests.", fallback: true, unconfirmed: true }), ANSWER_TIMEOUT_MS);
     if (!post(body)) finish({ ok: false, error: "Could not reach Mini. Answer it in Requests.", fallback: true });
   });
 }

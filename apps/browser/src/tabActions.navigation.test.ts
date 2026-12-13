@@ -2,8 +2,10 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import * as browser from "./mini";
 import { owners } from "./pages";
 import { boot, dispatch, tabs } from "./state";
-import { activate, closeTab, openTab, reopenClosedTab, splitTab, switchableTabs } from "./tabActions";
+import { activate, closeTab, newTab, openTab, reopenClosedTab, splitTab, switchableTabs } from "./tabActions";
 import { OWNER_TTL } from "./core/ownership";
+import { KV, type TabsState } from "./core/types";
+import { handleSidebarCommand } from "./sidebar";
 
 beforeEach(async () => {
   localStorage.clear();
@@ -74,4 +76,42 @@ it("reserves the closing tab before a same-turn reopen and ignores a repeated cl
   expect((await reopened)?.tabId).toBe(id);
   expect(tabs.value.activeId).toBe(id);
   expect(await reopenClosedTab()).toBeNull();
+});
+
+
+it.each([
+  { private: true, zoom: 1.75, expected: 1.75 },
+  { private: true, zoom: 4, expected: 3 },
+  { private: true, zoom: undefined, expected: 1 },
+  { private: false, zoom: 1.75, expected: 1 },
+])("duplicates only the allowed tab zoom (private: $private, source zoom: $zoom)", async ({ private: privateTab, zoom, expected }) => {
+  const source = await openTab("mini://bookmarks", { private: privateTab });
+  const ordinary = await openTab("mini://history");
+  await dispatch({ type: "update", id: source, patch: { zoom } }, { type: "update", id: ordinary, patch: { zoom: 1.25 } });
+  const sitePreference = { "zoom.fixture.invalid": 1.25 };
+  await browser.mini.kv.set(KV.siteZoom, sitePreference);
+  const write = vi.spyOn(browser.mini.kv, "set");
+  if (!browser.mini.kv.compareExchange) throw new Error("expected fixture compare-and-swap");
+  const swap = vi.spyOn(browser.mini.kv as Required<typeof browser.mini.kv>, "compareExchange");
+
+  await handleSidebarCommand("sidebar.action", { id: source, action: "duplicate" });
+  const copied = tabs.peek().tabs.find(t => t.id === tabs.peek().activeId);
+  expect(copied?.id).not.toBe(source);
+  expect(copied?.id).not.toBe(ordinary);
+  expect(copied).toMatchObject({ url: "mini://bookmarks", private: privateTab, agent: false });
+  expect(copied?.zoom ?? 1).toBe(expected);
+  expect(tabs.peek().tabs.find(t => t.id === source)?.zoom).toBe(zoom);
+  expect(tabs.peek().tabs.find(t => t.id === ordinary)?.zoom).toBe(1.25);
+  if (privateTab) {
+    const shared = await browser.mini.kv.get<TabsState>(KV.tabs);
+    const local = await browser.mini.kv.get<TabsState>(KV.private);
+    expect(shared?.tabs.some(t => t.id === copied?.id)).toBe(false);
+    const stored = local?.tabs.find(t => t.id === copied?.id);
+    expect(stored?.private).toBe(true);
+    expect(stored?.zoom ?? 1).toBe(expected);
+  }
+  const blank = await newTab();
+  expect(tabs.peek().tabs.find(t => t.id === blank)?.zoom).toBeUndefined();
+  expect(await browser.mini.kv.get(KV.siteZoom)).toEqual(sitePreference);
+  expect([...write.mock.calls, ...swap.mock.calls].some(([k]) => k === KV.siteZoom)).toBe(false);
 });

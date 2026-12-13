@@ -15,6 +15,8 @@ import {
 import { boardBase, changeDrafts, checkPublication, discardEarlierDraft, draftKey, loadDrafts, loadEarlierDrafts, publishDecision, removeDrafts, requireWorkshopPublication, revealDrafts, type Draft, type PortalRequest, type PublishResult } from "./workshopIo";
 import { useWorkshopRoom, type WorkshopRoom } from "./panelHooks";
 import { readCountedBallot, workshopCloseSnapshot, workshopRoomPath, workshopSeal } from "./workshopClose";
+import { EarlierWorkshopOutcomes } from "./EarlierWorkshopOutcomes";
+import type { CollabScope } from "@mini/types";
 export { useWorkshopRoom, type WorkshopRoom };
 
 /** Everything is an entry (see workshop.ts for why the arrangement is not used). */
@@ -37,6 +39,7 @@ export interface WorkshopProps {
   /** `portal.api` as the signed-in person, for publishing. */
   request: PortalRequest | undefined;
   roomRequest?: PortalRequest;
+  readScope?: () => CollabScope | undefined;
   onClose(): void;
 }
 
@@ -179,6 +182,8 @@ function WorkshopPane(p: WorkshopProps) {
                   catch (e) { setProblem(explain(e)); }
                 }} />}
               {session.stage === "published" && starter && <Start {...startForm} again />}
+              {state.status === "live" && p.readScope &&
+                <EarlierWorkshopOutcomes room={room} active={session} me={me.id} isOpen={isOpen} readScope={p.readScope} />}
             </>
           )}
         </div>

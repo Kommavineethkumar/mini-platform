@@ -33,6 +33,9 @@ export function Roadmap({ rows, today, onOpen }: { rows: ProjectRow[]; today: st
   const idsKey = rows.filter((r) => r.kind === "project").map((r) => r.key).join("|");
   const res = useResource(() => loadMilestones(rows), [idsKey], false, ["tasks", "tree"]);
   const map = useMemo(() => buildRoadmap(rows, res.data?.milestones ?? new Map(), today), [rows, res.data, today]);
+  // An absent milestone result is not a confirmed undated project.
+  const confirmedUnplaced = res.loading || res.error ? []
+    : map.unplaced.filter(row => row.projectId && res.data?.milestones.has(row.projectId));
   const [ref, width] = useWidth<HTMLDivElement>();
   const narrow = width > 0 && width < NARROW;
 
@@ -46,10 +49,10 @@ export function Roadmap({ rows, today, onOpen }: { rows: ProjectRow[]; today: st
       {res.data === undefined && !res.error ? <LoadingRows rows={4} />
         : map.lanes.length === 0 ? (res.data?.incomplete || res.error ? null : <Note icon="cal">No project here has a target date or a dated milestone yet. Set one under Details › Edit project or Milestones.</Note>)
         : narrow ? <Agenda map={map} today={today} onOpen={onOpen} /> : <Timeline map={map} today={today} onOpen={onOpen} />}
-      {res.data && !res.data.incomplete && !res.error && map.unplaced.length > 0 && (
+      {confirmedUnplaced.length > 0 && (
         <div class="muted" style={{ fontSize: "var(--fs-sm)", display: "flex", gap: "var(--sp-15)", flexWrap: "wrap", alignItems: "center" }}>
           <span>Not on the roadmap yet:</span>
-          {map.unplaced.map((r) => <Button key={r.key} size="sm" kind="ghost" onClick={() => onOpen(r.key)}>{r.name}</Button>)}
+          {confirmedUnplaced.map((r) => <Button key={r.key} size="sm" kind="ghost" onClick={() => onOpen(r.key)}>{r.name}</Button>)}
         </div>
       )}
     </div>

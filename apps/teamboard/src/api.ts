@@ -5,7 +5,16 @@ import { boardApi } from "./portal";
 import type { PortalClient } from "./portal";
 
 export function viewClient(account: string): PortalClient {
-  return { request: (method, path, body) => mini.portal.request(account, method, path.replace(/^\/+/, ""), body) as Promise<any> };
+  return {
+    request<T>(method: Parameters<PortalClient["request"]>[0], path: string, body?: unknown): Promise<T> {
+      const route = path.replace(/^\/+/, "");
+      // This list is reused for scoped reply context; don't join a Relay GET from another mounted view.
+      if (method === "GET" && body === undefined && /^tasks\/[^/?#]+\/comments$/.test(route)) {
+        return mini.request<T>("GET", `/api/v1/portal/${encodeURIComponent(account)}/${route}`, undefined, { cache: "no-store" });
+      }
+      return mini.portal.request<T>(account, method, route, body);
+    },
+  };
 }
 
 export const apiFor = (ctx: Ctx) => boardApi(viewClient(ctx.account ?? ""), ctx);

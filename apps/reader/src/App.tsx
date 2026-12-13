@@ -147,7 +147,7 @@ export function App() {
   /** What the sheet has read, tagged with the document (and page) it was read for, so an earlier one's never shows. */
   const [readProps, setReadProps] = useState<{ gen: number; value: DocProperties | null } | null>(null);
   const [readSize, setReadSize] = useState<{ gen: number; page: number; value: { w: number; h: number } | null } | null>(null);
-  const [review, setReview] = useState<(ActiveReview & { account?: string; workspace?: string; verifiedHash?: string }) | null>(null);
+  const [review, setReview] = useState<(ActiveReview & { account?: string; workspace?: string; verifiedHash?: string; request: symbol }) | null>(null);
   const [, refreshReviewContext] = useState(0);
   const pendingReview = useRef<symbol | null>(null);
   /** The last text the person selected in the document (typing a comment moves focus and drops the live selection). */
@@ -535,7 +535,7 @@ export function App() {
       await opening;
       if (!current()) return;
       const verifiedHash = view.review.id === ref.reviewId && rev.meta.revision === ref.revision ? rev.meta.sha256 : undefined;
-      setReview({ view, revision: ref.revision, pages: rev.pages, textLayer: rev.textLayer, inexact: null, generation, account, workspace, verifiedHash });
+      setReview({ view, revision: ref.revision, pages: rev.pages, textLayer: rev.textLayer, inexact: null, generation, account, workspace, verifiedHash, request });
       const openedPage = session.state.page;
       const model = await session.ensureModel();
       // The PDF is already readable in page view. Don't return someone who moved on to the original review page.
@@ -567,6 +567,8 @@ export function App() {
     return () => { clearTimeout(t); document.removeEventListener("selectionchange", onSel); };
   }, []);
   const activeReview = ready && review && review.generation === s.generation ? review : null;
+  const visibleReviewView = useRef<ReviewView>();
+  visibleReviewView.current = activeReview?.view;
   const textReady = !!model || s.textless;
 
   const commentRefresh = (() => {
@@ -604,6 +606,30 @@ export function App() {
     const read = () => mini.request<ReviewView>("GET", `/api/v1/portal/${encodeURIComponent(account)}/document-reviews/${encodeURIComponent(id)}`, undefined, { cache: "no-store" });
     return { key: JSON.stringify([opened.generation, visit, contextVisit, id, revision, hash]), current, matches, apply, read };
   })();
+
+  // A match names a page of the verified PDF already open, not a new citation or a request to open a file.
+  const matchingPage = (note: Note) => {
+    const opened = activeReview, doc = session.state;
+    if (!opened || !commentRefresh?.current() || opened.request !== pendingReview.current ||
+        visibleReviewView.current !== opened.view || opened.revision !== opened.view.review.latestRevision ||
+        doc.status !== "ready" || doc.path || !Number.isSafeInteger(note.revision) || note.revision < 1 || note.revision >= opened.revision ||
+        note.reference?.reviewId !== opened.view.review.id || note.reference.revision !== note.revision) return;
+    const match = note.onLatest;
+    if (match?.revision !== opened.revision || (match.state !== "same_page" && match.state !== "moved") ||
+        !Array.isArray(match.pages) || match.pages.length !== 1) return;
+    const page = match.pages[0];
+    const meta = opened.view.revisions.find(row => row?.revision === opened.revision);
+    if (page === undefined || !Number.isSafeInteger(page) || page < 1 || page > doc.pages || meta?.pages !== doc.pages ||
+        !Array.isArray(opened.pages) || !opened.pages.some(row => row?.page === page && row.hasText === true)) return;
+    const rows = opened.view.comments.filter(row => row?.id === note.id);
+    if (rows.length === 1 && rows[0] === note) return page;
+  };
+  const gotoMatchingPage = (note: Note, page: number) => {
+    if (matchingPage(note) !== page) return;
+    blockTarget.current = null;
+    session.goto(page);
+    setReview(current => current && current.view === activeReview?.view && current.inexact ? { ...current, inexact: null } : current);
+  };
 
   const gotoNote = (n: Note) => {
     if (activeReview && n.revision === activeReview.revision) {
@@ -1021,7 +1047,7 @@ export function App() {
       )}
       {reviewOpen && (
         <ReviewPanel client={activeReview && (review?.account !== mini.context?.account || review?.workspace !== mini.context?.workspace) ? null : reviewClient()} unavailable="Reviews need this workspace to be connected to a Portal, and Reader to be allowed to reach it (app settings). Reading PDFs works without either."
-          active={activeReview} page={s.page} commentRefresh={commentRefresh}
+          active={activeReview} page={s.page} commentRefresh={commentRefresh} matchingPage={{ forNote: matchingPage, go: gotoMatchingPage }}
           draftKv={mini.kv} draftWorkspace={mini.context?.workspace ?? undefined}
           isDraftScopeCurrent={(account, workspace) => mini.context?.account === account && mini.context?.workspace === workspace}
           local={ready && !activeReview ? { name: s.name, bytes: session.wholeBytes(), texts: pageTexts(model, s.pages), title: s.title, textReady } : null}

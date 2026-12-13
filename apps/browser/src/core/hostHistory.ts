@@ -2,11 +2,33 @@
 // each visit with `actor: {kind: "person" | "agent", run?, runName?}`, sealed on disk. The Browser mirrors every visit it
 // records there (private tabs never) and shows the host's list, with an agent marker and the run's name, next to its own
 // older list. Pure functions; the calls are in state.ts.
+import type { Context } from "@mini/types";
 import type { HistoryEntry } from "./types";
+import { isWebUrl } from "./url";
 import { historyUrlKey } from "./history";
 
 /** A row of `GET /api/v1/history`. */
 export interface HostHistoryRow { id: string; url: string; title: string; visitedAt: number; actor?: { kind?: string; run?: string | null; app?: string | null; runName?: string | null; profile?: string | null } }
+
+export const hostHistoryReadScope = (context?: Context): string =>
+  JSON.stringify([context?.account, context?.org, context?.workspace, context?.project]);
+
+const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
+const optionalText = (value: unknown): boolean => value == null || typeof value === "string";
+
+function hostRow(row: unknown): row is HostHistoryRow {
+  if (!object(row) || typeof row.id !== "string" || !row.id || typeof row.url !== "string" || !isWebUrl(row.url) ||
+      typeof row.title !== "string" || typeof row.visitedAt !== "number" || !Number.isFinite(new Date(row.visitedAt).getTime())) return false;
+  const actor = row.actor;
+  // Older Hosts can omit the actor. An actor included now must not silently turn an unknown visit into a human one.
+  return actor === undefined || (object(actor) && (actor.kind === "person" || actor.kind === "agent") &&
+    [actor.run, actor.app, actor.runName, actor.profile].every(optionalText));
+}
+
+/** Only a complete readable response, including an explicit empty array, may replace the last confirmed visits. */
+export function hostHistoryRows(reply: unknown): HostHistoryRow[] | null {
+  return object(reply) && Array.isArray(reply.entries) && reply.entries.every(hostRow) ? reply.entries : null;
+}
 
 /** One host row as a Browser history entry. */
 export function fromHost(r: HostHistoryRow): HistoryEntry {

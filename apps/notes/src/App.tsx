@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import type { CollabScope } from "@mini/types";
 import { Banner, useCollabRoom, inShell } from "@mini/kit";
@@ -33,6 +33,7 @@ import { CollabHeader } from "./ui/CollabHeader";
 import { NoteDialogs } from "./ui/NoteDialogs";
 import { NoteEditor } from "./ui/NoteEditor";
 import { TaskTitleCopy, type TaskTitleSource } from "./ui/TaskTitleCopy";
+import { SharedNoteChanges, type NoteReadingPair } from "./ui/SharedNoteChanges";
 import { NoteListFoot, NoteListHead, NoteListItems, NoteListNotices, TrashListHead, type NoteListProps } from "./ui/NoteList";
 import { useCables } from "./labs/useCables";
 import { useInk } from "./labs/useInk";
@@ -44,6 +45,16 @@ import { findKept, railGroups, shelfItemParam, shelfParam, type RailEntry } from
 import { ShelfPicker, ShelfRail } from "./shelf/ShelfRail";
 import { ShelfItems, ShelfListHead } from "./shelf/ShelfList";
 import { ShelfDetail } from "./shelf/ShelfDetail";
+type NoteReading = {
+  room: NotesRoom; id: string; scope: string; actor: string; epoch: number; navigation: number; seq: number; text: string;
+};
+const sameReadingVisit = (a: NoteReading, b: NoteReading) => a.room === b.room && a.id === b.id && a.scope === b.scope &&
+  a.actor === b.actor && a.epoch === b.epoch && a.navigation === b.navigation;
+const readingContextKey = () => {
+  const c = mini.context;
+  return JSON.stringify([c?.account, c?.org, c?.workspace, c?.project]);
+};
+
 const UNDO = "Undo";
 
 const sortSetting = (): "recent" | "title" => (mini.settings.sort === "title" ? "title" : "recent");
@@ -189,6 +200,65 @@ export function App() {
   const team = !!scope && scope.kind !== "personal";
   const readOnly = team && !personalCopy && (room ? rs.readOnly : !scope!.capabilities.canWrite);
   const readOnlyRef = useRef(readOnly); readOnlyRef.current = readOnly;
+
+  const openingRead = useRef<NoteReading>();
+  const drawnOpeningRead = useRef<NoteReading>();
+  const readingEpoch = useRef(0);
+  const readingContext = useRef(readingContextKey());
+  const [, paintReading] = useState(0);
+  const retireReading = () => {
+    readingEpoch.current++;
+    if (!openingRead.current) return;
+    openingRead.current = undefined;
+    drawnOpeningRead.current = undefined;
+    paintReading(n => n + 1);
+  };
+  useLayoutEffect(() => {
+    if (!room) return;
+    const { key, self } = room.scope;
+    const invalidate = () => { if (roomRef.current === room) retireReading(); };
+    const off = [
+      room.subscribe("replaced", invalidate),
+      room.subscribe("access", invalidate),
+      room.subscribe("status", ({ status }) => { if (status !== "live") invalidate(); }),
+      room.subscribe("change", ({ removed }) => {
+        const opened = openingRead.current;
+        if (opened?.room === room && removed.includes(opened.id)) invalidate();
+      }),
+      collabApi()?.onScope(next => { if (next.key !== key || next.self?.id !== self?.id) invalidate(); }),
+    ];
+    return () => {
+      for (const stop of off) stop?.();
+      if (openingRead.current?.room === room) openingRead.current = undefined;
+      if (drawnOpeningRead.current?.room === room) drawnOpeningRead.current = undefined;
+    };
+  }, [room]);
+
+  // A viewer's comparison uses only the numbered shared entry already in this exact room.
+  const readSharedNote = (id: string): NoteReading | undefined => {
+    const r = roomRef.current, c = mini.context;
+    if (!r || r !== teamRoom.current || r.origin || r.name !== NOTES_ROOM || r.status !== "live" ||
+        !r.capabilities.canRead || r.capabilities.canWrite || copyRef.current || connecting.current ||
+        !c?.account || !c.org || !c.project || !c.workspace || workspace.current !== c.workspace ||
+        deletingRef.current || conflictRef.current || pending.current !== null || saving.current) return;
+    let scope: CollabScope | undefined;
+    try { scope = collabApi()?.scope(); } catch { return; }
+    if (scope?.kind !== "project" || !scope.self?.id || !scope.capabilities.canRead || scope.capabilities.canWrite ||
+        r.scope.key !== scope.key || r.scope.self?.id !== scope.self.id || scope.account !== c.account ||
+        scope.orgId !== c.org || scope.workspaceId !== c.workspace || scope.projectId !== c.project) return;
+    const row = r.get(id);
+    if (!row || row.pending || !Number.isSafeInteger(row.seq) || row.seq < 1 || row.value.id !== id) return;
+    return { room: r, id, scope: scope.key, actor: scope.self.id, epoch: readingEpoch.current, navigation: navigation.current,
+      seq: row.seq, text: row.value.text };
+  };
+  const readChanges = (): NoteReadingPair | undefined => {
+    const before = openingRead.current, selected = selRef.current;
+    if (!before || selected.kind !== "note" || selected.id !== before.id) return;
+    const after = readSharedNote(selected.id);
+    if (!after || !sameReadingVisit(before, after) || after.seq < before.seq ||
+        (after.seq === before.seq && after.text !== before.text)) return;
+    return { before, after };
+  };
 
   const announce = useCallback((text: string, assertive = false) => setSaid((c) => (assertive ? { ...c, assertive: text } : { ...c, polite: text })), []);
   const batonS = useBatonState(announce);
@@ -475,6 +545,8 @@ export function App() {
       applyParams(mini.view.params);
     }
     const offCtx = mini.on("context", (context) => {
+      const key = readingContextKey();
+      if (key !== readingContext.current) { readingContext.current = key; retireReading(); }
       setCtx(context);
       if (workspace.current === mini.context?.workspace) return;
       navigation.current++;
@@ -595,6 +667,7 @@ export function App() {
     const ws = workspace.current;
     if (deletingRef.current?.id === id && deletingRef.current.ws === ws) return false;
     const nav = ++navigation.current;
+    const opening = readSharedNote(id);
     if (!await flush()) return false;
     if (nav !== navigation.current) return false;
     let n: NoteView | undefined;
@@ -637,6 +710,8 @@ export function App() {
     setViewScope("notes");
     clearConflict();
     if (roomRef.current) rebase(id, n.text);
+    const opened = opening && readSharedNote(id);
+    openingRead.current = opening && opened && opened.text === n.text && sameReadingVisit(opening, opened) ? opened : undefined;
     batonBase.current = { id, saved: n.text, agentLast: null }; batonClear();
     setDraft(n.text); const s: Sel = { kind: "note", id }; selRef.current = s; setSel(s);
     void batonActs.current.load();
@@ -998,6 +1073,19 @@ export function App() {
   const shelfOpen = !!keptEntry && !!shelf.selected;
   const showList = !compact || (!editing && !shelfOpen);
   const showEditor = !compact || editing || shelfOpen;
+  const noteChanges = showEditor && !keptEntry && !briefOpen ? readChanges() : undefined;
+  const shownChanges = noteChanges && noteChanges.before === drawnOpeningRead.current ? noteChanges : undefined;
+  useLayoutEffect(() => {
+    const opened = openingRead.current;
+    if (!noteChanges || noteChanges.before !== opened) {
+      openingRead.current = undefined;
+      drawnOpeningRead.current = undefined;
+    } else if (drawnOpeningRead.current !== opened) {
+      // Only the confirmed version actually drawn at opening can be the before text.
+      if (opened.text === draft && opened.seq === noteChanges.after.seq) drawnOpeningRead.current = opened;
+      else openingRead.current = undefined;
+    }
+  });
   const list: NoteListProps = {
     inTrash, notes, trash, shown, sections, sel, query, setQuery, hits, setHits, retryableSearch, setSearchAttempt, tags, tag, setTag, pickTag, kinds, kind, setKind,
     error, setError, listError, setListError, trashError, load, loadTrash, room, scope, team, personalCopy, readOnly, compact, workspace,
@@ -1046,6 +1134,7 @@ export function App() {
           onShareBrief={() => { setBriefShare({ title: draftTitle || "Untitled", text: draft }); setBriefOwner(briefIdentity); }}
           surface={surface} baton={baton} history={history} actionItems={actionItems} handOff={handOff}
           taskTitleCopy={<TaskTitleCopy source={taskTitleSource()} readSource={taskTitleSource} />}
+          sharedChanges={shownChanges && <SharedNoteChanges key={navigation.current} pair={shownChanges} readPair={readChanges} />}
           conflict={conflict} conflictErr={conflictErr} settle={settle} locked={locked} composition={composition} quoteCaret={quoteCaret}
           onInput={onInput} setDraft={setDraft} setFocused={setFocused} flush={flush}
           toggleTask={toggleTask} followLink={followLink} pickTag={pickTag} hasNote={hasNote} openWebLink={openWebLink} openLinkInWrite={openLinkInWrite}

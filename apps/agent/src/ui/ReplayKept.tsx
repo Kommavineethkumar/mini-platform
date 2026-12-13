@@ -8,7 +8,7 @@
 // it. Nothing on disk changes, the chat keeps every message, and it is refused while a run is going or while Undo rewind
 // needs them (those runs are named and left out of the one-press let-go).
 import { Button } from "@mini/kit";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { replayTurns } from "../core/replay";
 import { sizeText, type KeptCopies, type KeptRun, type LetGoBeforeScope, type LetGoDone, type LetGoResult, type LetGoScope, type LetGoUndo } from "../core/replay-copies";
 import type { Conversation } from "../core/types";
@@ -65,7 +65,24 @@ export function ReplayKept({ c, conv }: { c: KeptSource; conv: Conversation }) {
   const [error, setError] = useState("");
   const [readFailed, setReadFailed] = useState(false);
   const [readAttempt, setReadAttempt] = useState(0);
-  const [ask, setAsk] = useState<Ask | undefined>(undefined);
+  const [ask, paintAsk] = useState<Ask | undefined>(undefined);
+  const askRef = useRef<Ask>();
+  const visible = useRef(false);
+  const opening = useRef<symbol>();
+  const setAsk = (next?: Ask) => { askRef.current = next; paintAsk(next); };
+  const isAsk = (candidate: Ask) => askRef.current === candidate;
+  useLayoutEffect(() => {
+    if (visible.current) opening.current = Symbol();
+    paintAsk(undefined);
+    return () => { opening.current = undefined; askRef.current = undefined; };
+  }, [conv.id]);
+  const toggle = () => {
+    visible.current = !visible.current;
+    opening.current = visible.current ? Symbol() : undefined;
+    // Hiding dismisses the single-run review, not a release the person already confirmed.
+    if (!visible.current && askRef.current?.at !== "doing") setAsk(undefined);
+    setOpen(visible.current);
+  };
   const [done, setDone] = useState<Done | undefined>(() => {
     const d = c.replayLetGoHeld?.(conv);
     return d ? { at: "done", done: d } : undefined;
@@ -110,28 +127,41 @@ export function ReplayKept({ c, conv }: { c: KeptSource; conv: Conversation }) {
   const until = c.replayLetGoHeld ? "until you send another message or close the Agent" : "until you close Replay";
 
   const check = async (r: KeptRun) => {
+    const view = opening.current;
+    if (!view || (askRef.current && askRef.current.at !== "refused")) return;
+    const checking: Ask = { at: "checking", id: r.checkpointId };
+    const current = () => opening.current === view && isAsk(checking);
     setError("");
-    setAsk({ at: "checking", id: r.checkpointId });
+    setAsk(checking);
     try {
       const res = await c.replayLetGoCheck(conv, r.checkpointId);
+      if (!current()) return;
       setAsk(res.ok ? { at: "checked", id: r.checkpointId, scope: res.scope } : { at: "refused", id: r.checkpointId, reason: res.reason });
     } catch (e) {
-      setAsk(undefined);
+      if (!current()) return;
+      setAsk();
       setError(`Mini could not check these copies: ${errText(e)}`);
     }
   };
   const confirm = async () => {
-    if (ask?.at !== "checked") return;
+    const view = opening.current;
+    if (!view || ask?.at !== "checked" || !isAsk(ask)) return;
     const { id, scope } = ask;
+    const releasing: Ask = { at: "doing", id, scope };
     setError("");
-    setAsk({ at: "doing", id, scope });
+    setAsk(releasing);
+    const refused = (reason: string) => {
+      if (!isAsk(releasing)) return;
+      setAsk(opening.current === view ? ask : undefined);
+      setError(reason);
+    };
     try {
       const res = await c.replayLetGo(conv, id);
-      if (res.ok) { setAsk(undefined); setDone({ at: "done", done: c.replayLetGoHeld?.(conv) ?? { undos: [res.undo], copies: res.copies, bytes: res.bytes } }); }
-      else { setAsk({ at: "checked", id, scope }); setError(res.reason); }
+      if (!isAsk(releasing)) return;
+      if (res.ok) { setAsk(); setDone({ at: "done", done: c.replayLetGoHeld?.(conv) ?? { undos: [res.undo], copies: res.copies, bytes: res.bytes } }); }
+      else refused(res.reason);
     } catch (e) {
-      setAsk({ at: "checked", id, scope });
-      setError(errText(e));
+      refused(errText(e));
     }
   };
   const undo = async () => {
@@ -179,10 +209,11 @@ export function ReplayKept({ c, conv }: { c: KeptSource; conv: Conversation }) {
     setError("");
     focus("Let go of everything before turn");
   };
-  const cancel = (id: string) => {
-    setAsk(undefined);
+  const cancel = (review: Ask) => {
+    if (!opening.current || !isAsk(review) || review.at === "doing") return;
+    setAsk();
     setError("");
-    focus(`Let go of the copies from ${runName(kept?.runs.find((r) => r.checkpointId === id) ?? {})}`);
+    focus(`Let go of the copies from ${runName(kept?.runs.find((r) => r.checkpointId === review.id) ?? {})}`);
   };
 
   const row = { display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-15)" } as const;
@@ -198,7 +229,7 @@ export function ReplayKept({ c, conv }: { c: KeptSource; conv: Conversation }) {
         {ask.at === "refused" ? (
           <>
             <span>{ask.reason}</span>
-            <div style={row}><Button size="sm" kind="ghost" onClick={() => cancel(r.checkpointId)}>Close</Button></div>
+            <div style={row}><Button size="sm" kind="ghost" onClick={() => cancel(ask)}>Close</Button></div>
           </>
         ) : (
           <>
@@ -213,7 +244,7 @@ export function ReplayKept({ c, conv }: { c: KeptSource; conv: Conversation }) {
               <Button size="sm" kind="primary" disabled={ask.at === "doing"} onClick={() => void confirm()}>
                 {ask.at === "doing" ? "Letting go…" : `Let go of ${plural(ask.scope.copies, "copy", "copies")}`}
               </Button>
-              <Button size="sm" kind="ghost" disabled={ask.at === "doing"} onClick={() => cancel(r.checkpointId)}>Cancel</Button>
+              <Button size="sm" kind="ghost" disabled={ask.at === "doing"} onClick={() => cancel(ask)}>Cancel</Button>
             </div>
           </>
         )}
@@ -263,7 +294,7 @@ export function ReplayKept({ c, conv }: { c: KeptSource; conv: Conversation }) {
       style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)", minWidth: 0, paddingTop: "var(--sp-2)", borderTop: "var(--bw) solid var(--hair)" }}>
       <div style={row}>
         <b id="ag-replay-kept-h">What this chat keeps</b>
-        <Button size="sm" kind="ghost" expanded={open} onClick={() => setOpen((v) => !v)}
+        <Button size="sm" kind="ghost" expanded={open} onClick={toggle}
           title="List the copies of files this chat keeps for rewinds, run by run, and their size. Reading changes nothing.">
           {open ? "Hide what this chat keeps" : "Show what this chat keeps"}
         </Button>

@@ -8,7 +8,7 @@ import { mini, ready as init } from "../mini";
 import { boot, dispatch, tabs } from "../state";
 import { closeTab, closedCount, reopenClosedTab } from "../tabActions";
 
-import { KV } from "../core/types";
+import { KV, type TabsState } from "../core/types";
 import { toasts } from "../live";
 
 const wait = (ms = 80) => new Promise((r) => setTimeout(r, ms));
@@ -127,4 +127,87 @@ it.each(["read", "write"] as const)("does not say recently closed tabs are empty
     await vi.waitFor(() => expect(toast()).toContain("No closed tabs to reopen"));
     expect(tabs.value.tabs.filter(t => t.id === id)).toHaveLength(1);
   } finally { render(null, root); root.remove(); }
+});
+
+it.each(["reveal and select", "newer focus", "rescheduled row", "stored reschedule", "dismissed menu"] as const)("keeps More’s snoozed overflow bounded and exact: %s", async (caseName) => {
+  await init(); await boot({ wipePrivate: false });
+  const root = document.createElement("div");
+  document.body.append(root);
+  const now = Date.now();
+  const fixture = Array.from({ length: 8 }, (_, i) => ({
+    id: `snoozed-fixture-${i + 1}`, title: `Fixture snoozed ${i + 1}`, url: `https://tabs.fixture.invalid/fixture-${i + 1}`, snoozedUntil: now + (60 + i) * 60_000,
+  }));
+  const menuItems = () => [...document.querySelectorAll<HTMLButtonElement>('[aria-label="More"] [role="menuitem"]')];
+  const item = (label: string) => menuItems().find(b => b.querySelector(".t")?.textContent?.startsWith(label));
+  const need = (button: HTMLButtonElement | undefined | null) => {
+    if (!button) throw new Error("expected a More menu button");
+    return button;
+  };
+  const deadlines = () => fixture.map(t => tabs.peek().tabs.find(row => row.id === t.id)?.snoozedUntil);
+  const more = () => need(root.querySelector<HTMLButtonElement>('button[aria-label="More"]'));
+  try {
+    await act(async () => {
+      render(h(Main, {}), root);
+      // Reverse insertion order to verify that reveal still uses the menu’s due-time ordering.
+      for (const t of [...fixture].reverse()) await dispatch(
+        { type: "open", id: t.id, url: t.url, title: t.title, activate: false, now },
+        { type: "snooze", id: t.id, until: t.snoozedUntil, now },
+      );
+    });
+    expect(deadlines()).toEqual(fixture.map(t => t.snoozedUntil));
+    await act(() => more().click());
+    expect(menuItems().filter(b => b.textContent?.startsWith("Fixture snoozed "))).toHaveLength(6);
+    expect(item("Fixture snoozed 8")).toBeUndefined();
+    const reveal = item("Show more snoozed tabs");
+    expect(reveal, "the eight-tab count must offer an overflow control").toBeDefined();
+    const showMore = need(reveal);
+    const different = need(item("Fixture snoozed 1"));
+    showMore.focus();
+    await act(() => {
+      showMore.click();
+      if (caseName === "newer focus") different.focus();
+    });
+    expect(deadlines()).toEqual(fixture.map(t => t.snoozedUntil));
+    expect(menuItems().filter(b => b.textContent?.startsWith("Fixture snoozed "))
+      .map(b => b.querySelector(".t")?.firstChild?.textContent)).toEqual(fixture.map(t => t.title));
+    expect(document.activeElement).toBe(caseName === "newer focus" ? different : item("Fixture snoozed 7"));
+    if (caseName === "newer focus") return;
+    const eighth = need(item("Fixture snoozed 8"));
+    if (caseName === "rescheduled row") {
+      const newer = now + 86_400_000;
+      // Change the live receipt before a retained button can repaint.
+      await act(() => {
+        const s = tabs.peek();
+        tabs.value = { ...s, tabs: s.tabs.map(t => t.id === fixture[7].id ? { ...t, snoozedUntil: newer } : t) };
+        eighth.click();
+      });
+      expect(deadlines()).toEqual([...fixture.slice(0, 7).map(t => t.snoozedUntil), newer]);
+    } else if (caseName === "stored reschedule") {
+      const newer = now + 86_400_000;
+      const stored = await mini.kv.get<TabsState>(KV.tabs);
+      if (!stored) throw new Error("expected fixture tab state");
+      await mini.kv.set(KV.tabs, { ...stored, tabs: stored.tabs.map(t => t.id === fixture[7].id ? { ...t, snoozedUntil: newer } : t) });
+      expect(deadlines()[7]).toBe(fixture[7].snoozedUntil);
+      await act(() => eighth.click());
+      await vi.waitFor(() => expect(deadlines()[7]).toBe(newer));
+      expect(deadlines().slice(0, 7)).toEqual(fixture.slice(0, 7).map(t => t.snoozedUntil));
+    } else if (caseName === "dismissed menu") {
+      await act(() => { more().click(); eighth.click(); });
+      expect(deadlines()).toEqual(fixture.map(t => t.snoozedUntil));
+      await act(() => more().click());
+      expect(item("Fixture snoozed 8")).toBeUndefined();
+    } else {
+      const next = new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true });
+      await act(() => { need(item("Fixture snoozed 7")).dispatchEvent(next); });
+      expect(document.activeElement).toBe(eighth);
+      await act(() => eighth.click());
+      await vi.waitFor(() => expect(deadlines()[7]).toBeNull());
+      expect(deadlines().slice(0, 7)).toEqual(fixture.slice(0, 7).map(t => t.snoozedUntil));
+    }
+  } finally {
+    render(null, root);
+    root.remove();
+    const ids = new Set(fixture.map(t => t.id));
+    for (const t of tabs.peek().tabs) if (ids.has(t.id)) await dispatch({ type: "close", id: t.id });
+  }
 });

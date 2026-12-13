@@ -435,6 +435,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
         {workshopOpen && team && workshopMod && (
           <workshopMod.WorkshopPanel room={workshop.room} state={ws} error={workshop.error} onRetryOpen={workshop.retry} me={me} people={workshopPeople(me, rs.peers, readSession(ws.entries))}
             kv={kv} storageWorkspace={mini.context?.workspace} request={request} roomRequest={(method, path, body) => mini.request(method, path, body)}
+            readScope={() => mini.collab?.scope()}
             onClose={() => setWorkshopOpen(false)} />
         )}
       </div>

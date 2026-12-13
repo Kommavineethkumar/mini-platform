@@ -37,6 +37,7 @@ export interface ReviewPanelProps {
   selection: () => string;
   onOpen: (ref: ReviewRef) => void;
   onGoto: (note: Note) => void;
+  matchingPage?: { forNote(note: Note): number | undefined; go(note: Note, page: number): void };
   onChanged: (view: ReviewView) => void;
   onClose: () => void;
   draftKv?: DraftKv;
@@ -210,6 +211,11 @@ function ReviewPane(p: ReviewPanelProps) {
     (!p.isDraftScopeCurrent || !account || !workspace || scopeCurrent());
   const openRef = (ref: ReviewRef) => { if (currentNavigation()) p.onOpen(ref); };
   const goToNote = (note: Note) => { if (currentNavigation()) p.onGoto(note); };
+  const matching = p.matchingPage;
+  const safeMatch = matching && {
+    forNote: matching.forNote,
+    go: (note: Note, page: number) => { if (currentNavigation() && !submitting.current) matching.go(note, page); },
+  };
   const run = async (fn: () => Promise<void>) => {
     // A second form submit can arrive before the disabled controls render.
     if (closed.current || submitting.current) return;
@@ -577,7 +583,7 @@ function ReviewPane(p: ReviewPanelProps) {
         {refreshNote && refreshNote.key === p.commentRefresh?.key && <p class="note-status" role="status">{refreshNote.message}</p>}
         {commentsDenied() ? <p class="note-status">Shared comments are hidden. Any private draft stays in this review pane.</p> : <>
         {!p.client ? <EmptyPanel size="compact" icon={null} title={p.unavailable} attrs={{ role: "note" }} />
-          : active && meta ? <Thread key={key} {...p} onOpen={openRef} onGoto={goToNote} active={active} meta={meta} draft={draft} mayDraft={mayDraft} setDraft={setDraft}
+          : active && meta ? <Thread key={key} {...p} onOpen={openRef} onGoto={goToNote} matchingPage={safeMatch} active={active} meta={meta} draft={draft} mayDraft={mayDraft} setDraft={setDraft}
             keep={storage && ready ? saveLocal : undefined} hasSaved={!!saved} sendBlocked={!!pendingComment || (active.view.commentReceipts === 1 && !ready)} submit={submitComment}
             compositionIn={compositionIn} getReply={getReply} mayEditReply={mayEditReply} editReply={editReply} pendingReply={pendingReply} replyBlock={replyBlock}
             checkReply={checkReply} replyCleanup={pending => confirmedReplyChecks.current.has(pending.requestId)}
@@ -711,10 +717,14 @@ function NoteList(p: ReviewPanelProps & ReplyDrafts & { notes: Note[]; busy: boo
         const pending = p.pendingReply(n.id);
         const saved = p.savedReply(n);
         const message = p.replyMessage(n.id);
+        const matchingPage = p.matchingPage?.forNote(n);
         return (
           <li key={n.id} class={n.outdated ? "note old" : "note"}>
             <button type="button" class="note-go" onClick={() => p.onGoto(n)} aria-label={`Go to ${n.cites.text}`}>{n.cites.text}</button>
             <p class="note-status">{noteStatus(n, p.active?.view.revisions.find((r) => r.revision === n.onLatest.revision)?.pages)}</p>
+            {matchingPage !== undefined && <LinkButton size="inline" disabled={p.busy} onClick={() => p.matchingPage?.go(n, matchingPage)}>
+              View matching page {matchingPage} in this revision
+            </LinkButton>}
             <p class="note-body"><b>{n.author.name}:</b> {n.body}</p>
             {n.replies.map((r) => <p key={r.id} class="note-reply"><b>{r.author.name}:</b> {r.body} <span class="cites">{r.cites.text}</span></p>)}
             <form onSubmit={(e) => {

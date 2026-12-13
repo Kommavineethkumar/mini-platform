@@ -1027,6 +1027,8 @@ To include real host storage in the opt-in test, provide a provider-disabled fix
 
 **Required midpoint evidence:** Record three separate observations from the same reader: before update, while the candidate Browser digest is active, and after explicit rollback. At the middle point verify the currently installed digest before opening the original exact snapshot/revision and comparing its content hash; a post-rollback receipt containing the candidate digest is not sufficient. Use a similarly titled different revision as a negative control and verify no publication. Record the Host executable fingerprint independently from whether the serving process restarted. If the fixture only exposes private test-signed activation or an API read, report those honestly; they are not an ordinary product offer, rendered Shared workflow, or uninterrupted Host proof.
 
+**Independent-delivery control:** For the active candidate observation, show the candidate archive digest was not embedded in the baseline. Record the executable SHA independently from process restart at baseline, candidate activation and rollback; a running process or a skipped Host crate recompile alone is not proof. Keep the exact Shared snapshot revision and checksum checks, same invited teammate, and newer browse-only mirror negative. Report three distinct results: built-in offer selection, test-signed independent activation on an unchanged executable, and ordinary authorized independent delivery plus activation.
+
 ## Prompt 102: Recover an unconfirmed Agent playbook publication
 
 **Why now:** A finished Agent run is saved locally before its reviewed method is shared with Portal (Prompt 83). When Portal stores the exact revision but its reply is lost, the author used to see the Share action again. Closing the capture view also loses that context; opening Playbooks lists the local method but only offers to use it. Prompt 91 has retirement recovery, not publication recovery.
@@ -20101,9 +20103,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2350: Preview which visible Team Board reviews a proposed decision would supersede
 
-**Status:** Proposed. Not implemented.
+**Status:** Read-only impact preview verified on main (da13b036a5257a805d5a39fa414cdcfd597be685). Not deployed.
 
 **Prompt:** Add a separate read-only Preview affected work action for one eligible successor in the Team Board decision panel. Use the existing authorized exact decision read, fresh for the current account, org, workspace, project and decision. Pin the requested suggested version and its base; show only unique readable task reviews whose version equals the current approved base and still applies. Do not include hidden task names or counts, grant navigation, change old reviews or approve anything. Refusal, moved scope, or a changed candidate means the preview is unavailable, not that there is no affected work. An empty exact result says No visible task reviews on this version. This preview is not tied transactionally to a later approval.
+
+**Verification:** All 84 targeted tests and Team Board TypeScript passed. Fixture shows the exact newer candidate and approved base, only currently visible reviewed tasks, and a separate unavailable state. Preview adds one exact fresh read and no approval or writes. No transaction with a later approval, live Portal, Rust backend retest or native proof.
 
 **Acceptance:** In a two-teammate fixture, work A was reviewed against v1, v2 is current with review B, and v3 is suggested against v2. Preview shows only B; Include same-title decoys and an unreadable work review and assert they are omitted. Change candidate, account or task while the read is pending and ensure no late result renders. The review draft stays in place; approval, audit and other write counters stay zero. Verify rendered and server read boundaries separately.
 
@@ -20136,6 +20140,8 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Verification:** The Library shows the exact built-in update with its own version, source and checksum. A browse-only newer mirror is not executable. One focused batch passed 60 tests and full Shell TypeScript; one opt-in was skipped, and an unrelated Calendar mock-count failure reproduced on baseline and candidate and was left unchanged. The fixture stops before installation. This is not evidence for independent signed Browser release, package activation, or native Portal.
 
 **Acceptance:** In a rendered Library fixture, the installed Browser can update to built-in 1.1 and a connected Portal lists a browse-only 2.0 mirror with a different harmless checksum. Updates shows 1.1 with its own release data; one explicit mocked click submits only 1.1’s tuple. Mirror-only, wrong-account, unconfirmed cached and withdrawn cases show no executable update. Apps may still display the 2.0 discovery record without labeling it an available update. Keep the disposable Host mirror-wire test and installed-release proof separate.
+
+**Release boundary:** This is evidence for built-in offer selection, not independent release. The ordinary local update gets its bytes from the catalog linked into Mini. Replacing those assets can avoid recompiling the Host crate but still relinks the Mini executable. Independently prove a test-signed candidate absent from the baseline on an unchanged executable, then an ordinary authorized independent offer delivered and activated. See Prompt 101.
 
 ## Prompt 2354: Tell teammates when a Browser packet’s review history is incomplete
 
@@ -20187,9 +20193,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2359: Show a teammate’s reschedule without closing the shared-event draft
 
-**Status:** Proposed. Not implemented.
+**Status:** One-off project event comparison verified on main (cea02e4832dc6bc4657ae56f275b435bf0995c68). Not deployed.
 
 **Prompt:** In Schedule, show an optional read-only When opened versus Latest seen in Schedule comparison for timing on one open one-off shared project event. Use only a newer confirmed numbered nonpending value for the exact same event and occurrence from the current accessible live room. Preserve the unsent form and original save revision. Do not rebase, merge, save, open a meeting, write, request more access or fetch. Retire the comparison on room replacement (including the SDK replacement event), actor, account, project or audience change, removal, refusal, offline, queued value, unsupported series or uncertain identity. Label only the timing change, not the overall change; preserve date differences across midnight and daylight-saving boundaries.
+
+**Verification:** 62 focused Schedule tests, including six synthetic SDK relay cases under America/New_York, and full Schedule TypeScript passed. Tests cover an exact confirmed time change across midnight and daylight-saving boundaries, pending/refused state, replacement, role change, offline and access removal. Draft and original save revision are retained; no new reads or writes. Installed and live collaboration remain unverified.
 
 **Acceptance:** In the rendered two-teammate Schedule fixture, A opens a shared event and types an unsent note; B moves that exact event while a same-title neighbor stays put. After confirmed delivery, A sees old/new dates and times with the note intact. The old Save remains refused without an A write. Pending moves, same-ID replacement, role or scope changes, and other events never display a guessed comparison or erase the draft. Verify without changing any existing persistence or approval, and report live and native separately.
 
@@ -20203,8 +20211,164 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2361: Follow older PDF feedback to its matching page in the revision already open
 
-**Status:** Proposed. Not implemented.
+**Status:** Current verified PDF page jump verified on main (0bbfb430670c51a3fd4d7ef38d759d1515b6f1a2). Not deployed.
 
 **Prompt:** Add a separately labeled View matching page in this revision only when an earlier visible comment has exactly one readable in-bounds same-page or moved mapping to the currently open latest verified PDF digest and revision. Keep the original citation and its existing navigation. Recheck current account, organization, workspace, project, authorized review visit, comment ID, generation and mapping when clicked. Use only an in-document page jump; do not open or download a revision, fetch content, move or copy the comment, change its original anchor, write or grant anything. One matching page is not proof of a unique passage. Omit the action for ambiguous or capped mapping, removed passage, denied scope, unseen newer revision or uncertain state.
 
+**Verification:** 106 focused Reader tests passed, two skipped; full Reader TypeScript passed. The synthetic flow confirms the same open PDF moves to its matching page without changing the old citation, either private draft or Host/API request counts. Multiple passages on one matching page do not imply a unique anchor. No real two-account Portal or installed run.
+
 **Acceptance:** B comments on r1 page 2 and A publishes r2 with one moved page match at page 3. B opens r2 page 1 and types an unsent reply. An explicit mapped jump visits page 3 on the same open PDF without losing the reply or original r1 citation, and makes zero Portal calls. A different hash/revision, multiple matches, deleted passage, same-title different review, held old callback, changed project or denied access produces no jump. Verify the renderer and report installed behavior separately.
+
+## Prompt 2362: Recheck an open Portal Goal Review without losing unsent feedback
+
+**Status:** Open-review recheck verified on main (3db790a766391956f535364b43a3e5797eda4d90). Not deployed.
+
+**Prompt:** When a reviewer has a Goal Review open, replace the destructive generic refresh with a scoped read-only Recheck this review using the existing exact workspace/share read bypassing caches. Preserve the unsent reason only in its originating reviewer/account/org/workspace/review and in-memory view; never move or post it. Lock recheck and decision while pending. Keep a staged action ready only when the exact reviewed binding and revision are confirmed unchanged. If the binding changes, retire the old submission and require an explicit fresh review; keep the old private text only in the same authorized scope. On transient failure show Retry and leave decision blocked; on refusal hide remote contents. Do not change the list refresh/pagination or add permissions or automatic writes.
+
+**Verification:** All 14 focused Portal tests and scoped TypeScript passed. One explicit recheck preserves the in-memory unsent reason, blocks a changed binding until fresh review, and hides remote details on definitive refusal. No auto-submit, real Portal or installed verification.
+
+**Acceptance:** In the first-person review renderer, type a Changes requested reason; double Recheck during a held read of the same exact binding causes one authenticated GET and zero POSTs, and the reason remains. Transient failure, changed impact/binding, definitive refusal and account or reviewer change cannot trigger a stale decision or show old remote contents. Only a subsequent explicit currently authorized review can submit the current reason once. Recheck never assigns, approves or sends. Report live/installed results separately.
+
+## Prompt 2363: Review a retained Canvas Workshop outcome without leaving the active round
+
+**Status:** Retained shared outcome disclosure verified on main (8fb4b2bc383832187c35c3691aaf63e904653e2a). Not deployed.
+
+**Prompt:** Add an explicit read-only Earlier outcomes still in this workshop room disclosure to an active shared Workshop. Read only the already-open live, authorized workshop room. Include only confirmed numbered nonpending published outcomes still present in their exact facilitator-owned row, distinct from the active round. Open one exact selected facilitator row, session and sequence at a time; recheck current room instance and replacement generation, signed-in actor, account, org, workspace and project plus the original row. If it is replaced, removed, unreadable or offline, retire the view instead of substituting a same-title outcome or showing cached details. Show only the decision summary and follow-ups as published, never personal ballots, drafts, current task data, extra reads, writes or new storage. This is not full history; a facilitator can overwrite an earlier row by starting again.
+
+**Verification:** 86 focused Workshop tests passed, five opt-in cases skipped, and full Canvas TypeScript passed. The synthetic two-person flow reads one exact prior outcome while a same-title round and unsent draft stay intact. Replaced, pending or unavailable rows do not expose stale details; the disclosure performs no additional reads or writes and is not full history. Native and live remain unverified.
+
+**Acceptance:** A publishes a result. B starts a same-title round and types an unsent idea, then opens A’s exact retained decision in place. B’s active round and editor text are unchanged and there are no viewing writes or room opens. After B publishes, A starts another round that replaces A’s own published row; an old selected result cannot reappear or change to the new same-title row. Pending, replaced-room, refusal and scope-loss fixtures never expose stale details. Only deliberate workshop operations incur writes. No installed proof is implied.
+
+## Prompt 2364: Keep typed Agent clarification visible when Mini cannot confirm delivery
+
+**Status:** Ordinary mounted question card verified on main (c85b303c283e91386e951450a07454ca2a8ab512). Not deployed.
+
+**Prompt:** Distinguish a clarification posted to Shell with no correlated reply from a confirmed local no-post. A timeout currently unlocks submission and automatically opens Requests, taking the person away from the answer even though Shell may have saved it. In the ordinary mounted Ask card, keep the exact current answer and choice visible, label delivery unconfirmed, and do not resend, cancel, navigate automatically or report success. A deliberate View this request opens only the exact existing request; absence of a list row is not proof of no send. Retire stale replies and controls on replacement. Preserve normal acknowledgement and genuine local no-post behavior. No provider, task execution, permission, new read, or durable restart/reconciliation claim.
+
+**Verification:** Thirteen targeted Agent and Shades tests and the Agent typecheck passed. The standard card preserves wording and choice after one unconfirmed send, makes no automatic move or retry, and allows exact explicit Requests navigation. No actual Shell or provider ran. Compact and nonordinary behavior are unchanged; post-restart delivery reconciliation is separate.
+
+**Acceptance:** With a harmless scheduling question and synthetic Shell, record one explicit answer then drop the acknowledgement. The card keeps the text and choice after timeout, repeat Send and Cancel produce no additional request, and nothing opens automatically. Deliberate View opens the exact original request; a replacement question stays independently answerable and does not inherit old text or status. Matching acknowledgement and genuine local no-post are control cases. Native, installed and restart proof remain separate.
+
+## Prompt 2365: Reach later snoozed tabs from Browser’s More menu
+
+**Status:** Browser More overflow verified on main (d387061b6e70d2a0efa2b5f5fe5b312ab36535c0). Not deployed.
+
+**Prompt:** Keep six as the first batch of Browser More’s Snoozed section, but allow a keyboard-accessible Show more to reveal additional snoozed tabs in due-time order. Move focus to the first newly visible row only if the reveal button still owns focus. Reopening More starts with the initial batch. Revealing never wakes a tab, changes a reminder, navigates, or changes the separate hosted sidebar. Keep the existing explicit wake action on the exact current row.
+
+**Verification:** All 58 focused Browser tests and full TypeScript passed. Reveal is read-only, yields keyboard focus to the first new item only when appropriate, and does not wake tabs. The one explicit wake checks the exact still-snoozed reminder, including a delayed reschedule. The hosted sidebar is unchanged. No native or real navigation.
+
+**Acceptance:** In the rendered More fixture, seed eight distinct synthetic tabs with future reminders. The eighth is initially hidden and becomes reachable by keyboard after Show more. No reveal wakes any tab; deliberate activation wakes only the eighth exact ID, and the other seven stay snoozed. Focus that has already moved elsewhere must not be stolen. Report native behavior separately.
+
+## Prompt 2366: See what changed in a shared note since opening it
+
+**Status:** Shared note comparison verified on main (29531367ac249b0f0ea2d3a3e5a39ee94fa448ff). Not deployed.
+
+**Prompt:** For a view-only teammate in an ordinary already-open project Notes room, offer an explicit View changes since opening when the same authorized live room delivers different confirmed numbered text for the exact selected note. Keep only one exact in-memory opening text and compare it with the deliberately selected confirmed update. Label Before and After or a bounded plain-text comparison; this is not stored History, Restore or Save. Freeze the examined pair when another change arrives and offer explicit Recheck. Clear on note selection, actor/account/org/workspace/project change, removal, room replacement, access loss or uncertain status. Do not add history reads, streaming, storage, grants, edits, export or cross-app traffic.
+
+**Verification:** All 66 focused Notes tests and full TypeScript passed. A synthetic view-only teammate reads two exact confirmed texts within the same open note; selected comparison stays stable and is retired on loss of access or replacement. Opening it adds no reads, writes, history or storage. Not installed or live.
+
+**Acceptance:** With two synthetic SDK teammates, A edits one of two same-title notes from Alpha to Beta while B is reading it. B views the exact pair in place, then A edits to Gamma and B’s current comparison stays stable until explicit Recheck. Pending, metadata-only and neighboring note changes never offer the comparison. Same-ID room replacement and read loss remove it. B makes zero writes, History or KV reads and external calls. No native conclusion.
+
+## Prompt 2367: Keep an incomplete Private Catalog import command as preview only
+
+**Status:** Copy readiness verified on main (39f2d50e35a390ba090eb0f6eacc885a2c4aa07b). Not deployed.
+
+**Prompt:** Keep the existing placeholder preview and command escaping. Do not enable the ordinary Copy control until the operator fills in a bundle folder, a valid 64-character hexadecimal public key, and their operator email. Explain which information is missing before they stop Portal. Enabling Copy is not proof the bundle or import will work. Do not infer OS path rules, alter trust or package checks, read private keys, run anything, contact a server or change the command.
+
+**Verification:** Seven focused tests and scoped Portal TypeScript passed. Missing folder, operator or valid public key keep the command a preview. Existing escaping and trust checks are unchanged. No copy, execution, server contact or import was tested.
+
+**Acceptance:** In the rendered Private Catalog fixture, the initial preview remains visible but Copy is disabled. Fill the folder and key, leave operator empty, and verify Copy still cannot be used. All inputs present enable it; clearing any turns it back off. Verify the exact existing escaping without clipboard access, command execution, Portal requests, deployment or a real import.
+
+## Prompt 2368: Honor Cancel and Hide before removing one run’s Replay recovery copies
+
+**Status:** Single-run review verification on main (ee93f6d75b1d756ef13d52bde5ff6eae4512d602). Not deployed.
+
+**Prompt:** Make Cancel and Hide synchronously retire the current single-run Replay retention review and any unfinished validation behind it. The painted form state alone currently allows an already-rendered stale confirmation to call the existing release path before repaint. Bind each opening to its exact chat, reviewed run and visible review instance; claim explicit Confirm at most once. Reopening requires a fresh review; an old reply cannot restore the hidden form. Keep already-dispatched actions, normal Undo, bulk controls and existing storage/read authority unchanged. Do not claim a new storage-version contract or disk file behavior.
+
+**Verification:** All 28 focused Replay tests and scoped Agent TypeScript passed. Cancel, Hide and stale reads cannot trigger an old single-run release; current explicit release and existing Undo work in the fixture. Bulk and backend behavior are unchanged. In-memory proof, not a native or actual disk operation.
+
+**Acceptance:** In the existing in-memory Replay renderer fixture, retain a single run’s old Confirm button, Cancel or Hide, and activate it before repaint. Neither private recovery copy nor chat changes. Hold a validation across Hide and reopen; the old result cannot restore confirmation. A new explicit review can confirm exactly once despite a duplicate activation, and Undo retains its existing behavior. Run no real disk actions or external commands.
+
+## Prompt 2369: Show the exact Team Board parent comment beside an unsent reply
+
+**Status:** Exact reply context verified on main (c10338df66137be34eef1fba437d9f1ec902db0c). Not deployed.
+
+**Prompt:** In the ordinary task reply composer, show the author and a short plain-text excerpt of the exact parent comment from the existing authorized task-comment list. Match both task and parent-comment IDs, never title, list position or person. The list and excerpt must belong to the same current actor, account, org, workspace, project, Board and mounted task. Show that parent context is unconfirmed while the list is pending or refused, if a row is missing or duplicated, or if scope cannot be proved. Do not move or clear the draft, add reads or writes, change reply authority, active links, scroll position, reactions, or the existing Post and Cancel actions. The preview is not a new permission check.
+
+**Verification:** The existing authorized comment read uses explicit fresh transport in c92287ac858602776268f2d53c2b88e22edd81ac, independently tested without added requests or authority. Layered verification passed 58 focused tests and full Team Board TypeScript; two opt-in Portal tests skipped. The exact parent can be shown after reordering without changing the draft or existing explicit Post. Live/native behavior remains unverified.
+
+**Acceptance:** B posts two same-author comments and a third during list invalidation. A replies to the older exact comment, types a draft and sees only that parent excerpt after fresh rows reorder, with the draft and parent unchanged. Optional separate explicit Post uses the original parent once. Pending, refusal, missing/duplicate parent, other task, and changed-scope cases show no stale excerpt and preserve available draft controls. Preview itself makes zero requests or writes. Native and live Portal remain separate.
+
+## Prompt 2370: Preserve magnification when duplicating a private Browser tab
+
+**Status:** Private duplicate magnification verified on main (424c31f01d6f60f209cb5c1251972b44b4d2ea6c). Not deployed.
+
+**Prompt:** Seed a new private duplicate with the originating tab’s current finite normalized zoom in the existing open action. Private tabs deliberately ignore saved site preferences, so the duplicate currently falls back to default magnification. Do not write a shared preference, copy scroll position, page contents, credentials or history, or change normal New Tab or ordinary remembered site zoom.
+
+**Verification:** 57 focused Browser tests and full TypeScript passed. The exact private duplicate preserves normal or capped source magnification in private tab storage without updating site preferences. Ordinary Duplicate and New Tab are unchanged. Native magnification and real sites were not tested.
+
+**Acceptance:** With two synthetic tabs, A is private at 175% and B is ordinary with a 125% preference. Duplicate A and verify the new exact private tab starts at 175%, with A and B unchanged. Site zoom storage receives no write and a normal new tab follows existing defaults. Invalid zoom receives the existing safe default. Report native magnification separately.
+
+## Prompt 2371: Keep confirmed undated projects visible when another Roadmap read fails
+
+**Status:** Partial Roadmap display verified on main (9c8aa2400d446b406dfbb0a0de52b11fc06e6e68). Not deployed.
+
+**Prompt:** Portal Roadmap already tracks which individual milestone reads succeeded, but one failure hides the entire not-yet-placed section. Keep a confirmed unplaced row only when the existing response for that exact visible project is known and has no dated or already-classified entry. Leave unread projects unclassified; do not tell the user they lack dates or hide a previously confirmed current visible target merely because another project failed. Keep the existing partial warning and Retry, bounded reads, project navigation, permissions and write behavior unchanged.
+
+**Verification:** Eleven focused Portal tests and scoped TypeScript passed. The exact confirmed undated project remains visible while another fails. Existing Retry and read budget are unchanged. No live or native verification.
+
+**Acceptance:** Use two visible same-name projects with distinct workspace and project IDs. A returns an empty milestone list and B’s request fails; confirmed unplaced shows A only. On explicit Retry B returns a dated milestone, then B opens the exact milestone tab and A still opens the original project. All-failed retains the warning without a claimed empty roadmap. No additional requests, writes, live Portal or native verification.
+
+## Prompt 2372: Distinguish Agent branches awaiting you from branches still working
+
+**Status:** Ordinary parallel-group heading verified on main (272845a2c21306dd11147d194131da16c60e23be). Not deployed.
+
+**Prompt:** Correct the ordinary local parallel-group heading and its accessibility label using only already loaded records. Bind each child to the exact containing parent run and fanout step, not the first matching title. Only a live parent and an exact current unexpired held question justify Waiting for you. Distinguish linked working, queued, settled and unconfirmed counts; do not guess missing, expired or mismatched state. Keep existing child question actions, whole-run summary, Labs Crew, permissions, execution and telemetry unchanged. Add no fetch, provider, command, readback, sharing or write.
+
+**Verification:** All 75 focused family and child-request tests and scoped Agent TypeScript passed. The default visible and accessible heading separates exact loaded working, awaiting answer, queued and unconfirmed states; questions and controls are unchanged. It adds no reads or execution. No live, installed or provider test.
+
+**Acceptance:** With the existing synthetic child-requests renderer, show one linked read-only branch working, one asking a harmless note-selection question, and one queued. Include wrong-parent same-title and expired/missing controls. Visible and accessible counts agree, the existing exact question remains visible, and a settled worker updates the counts without other actions. No external requests, people, providers, or real work runs.
+
+## Prompt 2373: Keep confirmed Browser History when the Host response is incomplete
+
+**Status:** Browser History refresh verified on main (ac56b64f956dc57a4d367d2f2c4d3763439c1c40). Not deployed.
+
+**Prompt:** Validate the existing Host history envelope and required fields before replacing the confirmed list: an explicit entries array with coherent IDs, URL, title and finite timestamp. A missing array or incomplete row is an unconfirmed refresh, not empty history. Preserve the same-scope last confirmed entries and local visits, show the existing read error and Retry. Accept a valid empty list and ordinary supported optional metadata without changing history serialization, writes, navigation or request count. Never retain a prior workspace’s rows or present a definitive access refusal as merely empty.
+
+**Verification:** 184 focused Browser tests passed, with one opt-in skipped; full TypeScript passed. The revised patch tests import before SDK readiness, a fresh existing GET on context change, valid empty versus malformed data, and ordinary client hold/refusal behavior. It changes client cache retention and freshness, not Host-wide history authorization. No real histories, native app or live navigation were tested.
+
+**Acceptance:** In the ordinary rendered History fixture, follow a confirmed Host-only visit by a resolved missing envelope and a mixed incomplete row. The visit stays visible in the same scope with a retry warning. One explicit Retry returning complete rows replaces it, and a separate valid empty array clears it legitimately. Change workspace or account while the read is held and confirm no old row is carried over. No live visits, new scans, writes or native test.
+
+## Prompt 2374: Protect a changed shared Schedule draft from accidental dismissal
+
+**Status:** Passive dismissal guard verified on main (9049d4c4e9f7768b1649010f530b867a637a1145). Not deployed.
+
+**Prompt:** Only a passive backdrop click, Escape or dialog close button on an edited ordinary shared event should first offer Keep editing or Discard draft. Detect changes against the opening form fields, not new teammate values, and preserve the current draft and comparison. A clean passive close and the existing explicit footer Cancel retain their behavior. Keep active composition, delete review, pending save, original revision, audience and access-loss fences. Retire the discard prompt synchronously on Keep; stale Save, Delete or Discard callbacks must do nothing. Do not add persistence, requests, writes, undo or carryover across room loss.
+
+**Verification:** 57 focused Schedule tests and full TypeScript passed. In the synthetic two-teammate flow, Keep editing restores the unsent draft and focus without changing the saved reschedule. A fresh explicit Discard closes; stale controls do not save or delete. Explicit Cancel and existing write and delete safeguards remain unchanged. No native or live proof.
+
+**Acceptance:** A types an unsent agenda in the rendered two-teammate shared event while B confirms a reschedule of that exact event with a same-title decoy present. Passive dismiss asks rather than closing. Keep restores the same draft and focus, and an old discard does nothing. One fresh explicit discard closes without changing B’s saved time or writing to either room. Clean/explicit dismissal, IME and delete-review controls retain existing behavior. No native or live proof.
+
+## Prompt 2375: Open an earlier PDF review revision even if it has no comments
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Add a keyboard-accessible Earlier revisions disclosure to the exact already-open authorized Reader review. Show stored readability for numbered revisions and no open button for unavailable rows; opening disclosure reads nothing. A deliberate selection pins the exact review, account/org/workspace/project/visit, revision and existing authorized SHA. Before replacing the PDF, require the same readable row in fresh review metadata, the matching response metadata, and actual bytes verified against that selected digest. Reuse only the existing exact review and PDF reads. Drop results after another choice, close or scope change; never substitute another revision. Preserve current latest/original citation behavior and any draft in its original scope. If the existing return path cannot retain an unsent draft, require a deliberate safe choice instead of discarding or silently storing it. No writes, permissions or new endpoint.
+
+**Acceptance:** Synthetic A publishes three revisions; r1 has a comment, r2 does not, and B is on r3 page 2 with unsent text. B uses keyboard Earlier revisions to open exact r2; the existing return path restores r3 and its draft if proven safe. If no safe draft retention exists, the choice remains blocked until deliberately resolved. Disclosure makes zero calls; a successful choice makes only the existing exact GETs. Unreadable, withdrawn, wrong digest/revision, competing navigation and late replies never replace the open bytes. No actual Portal or installed app proof.
+
+## Prompt 2376: Keep confirmed cross-project links visible when Project Home can’t check the rest
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** In Portal Project Home’s Across projects section, reuse its existing authorized list and at most eight exact detail reads, with an explicit current account, fresh uncached transport and a scope guard for origin, reviewer, org, workspace and project. Require a well-formed authorized list before any detail reads, and each exact detail must match an ID from that list and contain the current project. Show only confirmed current links; failures, refused responses, malformed data and a portfolio list over the existing cap mean incomplete or unavailable, never no links everywhere. Offer one explicit Retry without adding a read path, broadening discovery, escalating permissions, pinning data or changing other refreshes. Discard held replies on current scope change before launching or accepting detail reads.
+
+**Acceptance:** Synthetic linked-project fixture: one authorized portfolio is confirmed and another fails. The valid link remains, a partial warning appears, and Retry recovers the second with bounded read counts and no write. An exact echo mismatch or unrelated project stays hidden. Hold the list while the reviewer changes; no late detail calls or stale content, and the new scoped request proceeds normally. Malformed/denied list and over-cap results get honest copy. No real project, Portal, deployment or native result.
+
+## Prompt 2377: Bind Agent’s budget Continue or Stop to the exact prompt shown
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Only show the ordinary composer budget card for the exact run belonging to the visibly open chat session. Carry the specific pending prompt identity into the explicit decision, not just Continue or Stop. Reject a stale click before dispatch when the current session, run or same-run prompt has changed; exact new choices settle once. This is a human-control fence only: do not change budgets, thresholds, access, approval requirements, routing, provider behavior, execution, or global handling of overlapping waiters. No automatic continuation.
+
+**Acceptance:** Seed harmless budget waits through the existing controller callback using synthetic sessions, without starting a run. Render A, switch to B or replace A’s prompt before repaint, and click A’s old Continue/Stop. The replacement never settles and A’s card is not shown in B. A fresh exact choice settles only its single mocked waiter once. No provider, tool, execution, native or live result.

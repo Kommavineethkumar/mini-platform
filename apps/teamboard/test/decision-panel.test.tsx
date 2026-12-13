@@ -10,9 +10,35 @@ import { DecisionRecordPanel, WorkDecisionsPanel } from "../src/DecisionPanel";
 import type { Task } from "../src/core";
 import type { DecisionRecord, DecisionVersion, WorkDecision } from "../src/decisions";
 
+const impactHost = vi.hoisted(() => ({
+  context: undefined as { account: string; org: string; workspace: string; project: string } | undefined,
+  request: vi.fn(),
+  contextListeners: new Set<() => void>(),
+}));
+vi.mock("@mini/sdk", async original => {
+  const sdk = await original<typeof import("@mini/sdk")>();
+  return { ...sdk, mini: new Proxy(sdk.mini, {
+    get(m, key, receiver) {
+      if (key === "context") return impactHost.context;
+      if (key === "request") return impactHost.request;
+      if (key === "on") return (event: string, cb: () => void) => {
+        if (event === "context") impactHost.contextListeners.add(cb);
+        return () => { impactHost.contextListeners.delete(cb); };
+      };
+      return Reflect.get(m, key, receiver);
+    },
+  }) };
+});
+
 const host = document.createElement("div");
 document.body.append(host);
-afterEach(() => { render(null, host); vi.clearAllMocks(); });
+afterEach(() => {
+  render(null, host);
+  impactHost.context = undefined;
+  impactHost.contextListeners.clear();
+  impactHost.request.mockReset();
+  vi.clearAllMocks();
+});
 const flush = async (n = 6) => { for (let i = 0; i < n; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
 const btn = (text: string) => [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === text) as HTMLButtonElement | undefined;
 const click = async (b: HTMLElement | undefined) => { expect(b).toBeTruthy(); await act(async () => { b!.click(); }); await flush(); };
@@ -22,7 +48,7 @@ const priya = { id: "priya", name: "Priya" };
 const people = [{ id: "rahul", name: "Rahul", email: "", role: "member" }, { id: "priya", name: "Priya", email: "", role: "member" }];
 
 const mkTask = (id: string, title: string, labels: string[] = []): Task => ({
-  id, boardId: "b", workspaceId: "ws1", projectId: "p1", title, notes: "", column: "todo", order: 0, assignee: null, assigneeLabel: null,
+  id, boardId: "b", orgId: "org1", workspaceId: "ws1", projectId: "p1", title, notes: "", column: "todo", order: 0, assignee: null, assigneeLabel: null,
   due: null, labels, fields: {}, createdBy: rahul, via: null, createdAt: 1, updatedAt: 1, commentCount: 0,
 } as unknown as Task);
 const decision = mkTask("dec", "Storage engine", ["Decision"]);
@@ -173,6 +199,153 @@ describe("the decision record on a decision task", () => {
     expect(text()).toContain("No version has been approved yet.");
     expect(btn("Suggest the decision")).toBeTruthy();
   });
+});
+
+
+const previewButton = "Preview affected work";
+const scopedHost = { account: "acct_fixture", org: "org1", workspace: "acct_fixture/ws1", project: "p1" };
+const pendingDecision = ver(3, { status: "suggested", canDecide: true, stale: false, decidedBy: null, decidedAt: null });
+const pendingAlternative = ver(4, { ...pendingDecision, version: 4, outcome: "Fourth proposal", createdAt: 4 });
+const displayedRecord = () => record({ versions: [pendingDecision, v2, v1] });
+const visibleReview = { ...record().reviewedWork[0]!, id: "visible_b", title: "Review B", version: 2, stillApplies: true };
+const oldReview = { ...visibleReview, id: "earlier_a", title: "Review B", version: 1, stillApplies: false };
+const preview = () => host.querySelector('[aria-label="Affected work preview"]');
+const previewTitles = () => [...(preview()?.querySelectorAll("li") ?? [])].map(row => row.textContent);
+const affected = (rows: DecisionRecord["reviewedWork"]) => ({ ...displayedRecord(), reviewedWork: rows });
+const showScoped = (a: ReturnType<typeof api>) => {
+  impactHost.context = scopedHost;
+  return showRecord(a);
+};
+const held = <T,>() => {
+  let finish!: (value: T) => void;
+  const result = new Promise<T>(resolve => { finish = resolve; });
+  return { finish, result };
+};
+const switchImpactScope = (ctx: typeof scopedHost) => {
+  impactHost.context = ctx;
+  impactHost.contextListeners.forEach(report => report());
+};
+
+it("previews only unique visible task reviews on the exact approved base, without changing the draft or writing", async () => {
+  const a = api({ decision: vi.fn(async () => ({ ...displayedRecord(), reviewedWork: [{ ...visibleReview, id: "no_longer_visible", title: "Only in the earlier read" }] })) });
+  await showScoped(a);
+  await click(btn("Suggest a change"));
+  const draft = host.querySelector<HTMLInputElement>("#dr-outcome")!;
+  await act(() => { draft.value = "Private edits kept"; draft.dispatchEvent(new Event("input", { bubbles: true })); });
+  const oldSnapshot = { ...visibleReview, id: "reviewed_snapshot", title: "An accessible snapshot", kind: "snapshot" as const };
+  const hidden = { ...visibleReview, id: "id_no_title", title: "Not in visible impact", readable: false };
+  impactHost.request.mockResolvedValueOnce(affected([oldReview, visibleReview, { ...visibleReview }, oldSnapshot, hidden]));
+  await click(btn(previewButton));
+  expect(preview()?.textContent).toContain("Approving version 3 would supersede version 2.");
+  expect(previewTitles()).toEqual(["Review B"]);
+  expect(preview()?.textContent).not.toContain("Only in the earlier read");
+  expect(preview()?.textContent).not.toContain("An accessible snapshot");
+  expect(preview()?.textContent).not.toContain("Not in visible impact");
+  expect(host.querySelector("#dr-outcome")).toBe(draft);
+  expect(draft.value).toBe("Private edits kept");
+  expect(a.decision).toHaveBeenCalledExactlyOnceWith("dec");
+  expect(impactHost.request).toHaveBeenCalledExactlyOnceWith("GET", "/api/v1/portal/acct_fixture/tasks/dec/decision", undefined, { cache: "no-store" });
+  expect(a.suggestDecision).not.toHaveBeenCalled();
+  expect(a.decideDecision).not.toHaveBeenCalled();
+  expect(a.recordDecisionReview).not.toHaveBeenCalled();
+});
+
+it.each(["empty", "refused", "wrong project", "no review data", "no decision permission", "replaced candidate", "base changed"] as const)("distinguishes confirmed empty from %s", async result => {
+  const a = api({ decision: vi.fn(async () => displayedRecord()) });
+  await showScoped(a);
+  const clean = affected([]);
+  if (result === "refused") impactHost.request.mockRejectedValueOnce(new Error("No read access"));
+  else {
+    const response = result === "wrong project" ? { ...clean, decision: { ...clean.decision, projectId: "other" } }
+      : result === "no review data" ? { ...clean, reviewedWork: undefined }
+      : result === "no decision permission" ? { ...clean, versions: [{ ...pendingDecision, canDecide: false }, v2, v1] }
+      : result === "replaced candidate" ? { ...clean, versions: [{ ...pendingDecision, outcome: "Different suggestion under the same number" }, v2, v1] }
+      : result === "base changed" ? { ...clean, current: { ...v2, version: 4 } }
+      : clean;
+    impactHost.request.mockResolvedValueOnce(response);
+  }
+  await click(btn(previewButton));
+  expect(preview()?.textContent).toContain(result === "empty" ? "No visible task reviews on this version." : "Affected work is unavailable for this suggestion.");
+  expect(preview()?.textContent?.includes("No visible task reviews on this version.")).toBe(result === "empty");
+  expect(impactHost.request).toHaveBeenCalledTimes(1);
+  expect(a.decideDecision).not.toHaveBeenCalled();
+  expect(a.recordDecisionReview).not.toHaveBeenCalled();
+});
+
+it("never shows a previous candidate's held preview when another eligible version is picked", async () => {
+  const both = record({ versions: [pendingAlternative, pendingDecision, v2, v1] });
+  const a = api({ decision: vi.fn(async () => both) });
+  await showScoped(a);
+  const first = held<DecisionRecord>();
+  const second = held<DecisionRecord>();
+  impactHost.request.mockReturnValueOnce(first.result).mockReturnValueOnce(second.result);
+  const buttonFor = (n: number) => [...host.querySelectorAll(".dr-version")]
+    .filter(row => row.textContent?.trim().startsWith("Version " + n))
+    .flatMap(row => [...row.querySelectorAll("button")]).find(button => button.textContent?.trim() === previewButton);
+  const v3 = buttonFor(3), v4 = buttonFor(4);
+  if (!v3 || !v4) throw new Error("Expected both visible eligible suggestions");
+  await act(() => { v3.click(); v3.click(); v4.click(); });
+  expect(impactHost.request).toHaveBeenCalledTimes(2);
+  await act(async () => { first.finish({ ...both, reviewedWork: [{ ...visibleReview, title: "Stale first preview" }] }); await first.result; });
+  expect(preview()?.textContent).not.toContain("Stale first preview");
+  await act(async () => { second.finish({ ...both, reviewedWork: [visibleReview] }); await second.result; });
+  expect(preview()?.textContent).toContain("Approving version 4 would supersede version 2.");
+  expect(previewTitles()).toEqual(["Review B"]);
+  expect(a.decideDecision).not.toHaveBeenCalled();
+});
+
+it.each(["foreign workspace prefix", "wrong organization", "wrong project", "no project", "unknown actor"] as const)("does not offer decision impact without the exact active context (%s)", async condition => {
+  impactHost.context = condition === "foreign workspace prefix" ? { ...scopedHost, workspace: "acct_other/ws1" }
+    : condition === "wrong organization" ? { ...scopedHost, org: "org_other" }
+    : condition === "wrong project" ? { ...scopedHost, project: "p_other" }
+    : condition === "no project" ? { ...scopedHost, project: "" } : scopedHost;
+  const a = api({ decision: vi.fn(async () => displayedRecord()) });
+  await showRecord(a, condition === "unknown actor" ? "" : "rahul");
+  expect(btn(previewButton)).toBeUndefined();
+  expect(impactHost.request).not.toHaveBeenCalled();
+  expect(a.decideDecision).not.toHaveBeenCalled();
+});
+
+it("does not reopen a closed preview when its exact read completes later", async () => {
+  const a = api({ decision: vi.fn(async () => displayedRecord()) });
+  await showScoped(a);
+  const pending = held<DecisionRecord>();
+  impactHost.request.mockReturnValueOnce(pending.result);
+  await click(btn(previewButton));
+  await click(btn("Close preview"));
+  await act(async () => { pending.finish(affected([visibleReview])); await pending.result; });
+  expect(preview()).toBeNull();
+  expect(impactHost.request).toHaveBeenCalledTimes(1);
+  expect(a.decideDecision).not.toHaveBeenCalled();
+});
+
+it.each(["account", "same account returns", "org", "task"] as const)("retires an in-flight decision preview on %s change", async change => {
+  const a = api({ decision: vi.fn(async () => displayedRecord()) });
+  await showScoped(a);
+  const pending = held<DecisionRecord>();
+  impactHost.request.mockReturnValueOnce(pending.result);
+  await click(btn(previewButton));
+  expect(impactHost.request).toHaveBeenCalledTimes(1);
+  if (change === "task") {
+    const next = mkTask("dec_next", "Other decision", ["Decision"]);
+    const nextVersion = { ...v2, taskId: next.id, outcome: "Different record" };
+    const nextApi = api({ decision: vi.fn(async () => record({
+      decision: { taskId: next.id, title: next.title, workspaceId: next.workspaceId, projectId: next.projectId },
+      current: nextVersion, versions: [nextVersion], reviewedWork: [],
+    })) });
+    await act(() => { render(h(DecisionRecordPanel, { task: next, api: nextApi as never, meId: "rahul", people: people as never, tasks: [next] }), host); });
+  } else {
+    await act(() => {
+      switchImpactScope(change === "org" ? { ...scopedHost, org: "other_org" } :
+        { ...scopedHost, account: "acct_other", workspace: "acct_other/ws1" });
+      if (change === "same account returns") switchImpactScope(scopedHost);
+    });
+  }
+  await act(async () => { pending.finish(affected([visibleReview])); await pending.result; });
+  expect(preview()).toBeNull();
+  expect(text()).not.toContain("Review B");
+  expect(a.decideDecision).not.toHaveBeenCalled();
+  expect(a.recordDecisionReview).not.toHaveBeenCalled();
 });
 
 describe("decisions on ordinary work", () => {

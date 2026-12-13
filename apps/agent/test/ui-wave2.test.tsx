@@ -1094,20 +1094,95 @@ describe("5 · Questions answered inline; requests reviewed over the pane", () =
     expect(looksLikeSecret("my api key = 1234")).toBe(true);
   });
 
-  it("outside the shell the card offers Requests; with no word from an older shell it points there too", async () => {
+  it("offers Requests deliberately outside the shell", async () => {
     const { c, views } = await setup();
     await act(() => render(<RunBody run={asking({ prompt: "Which day works?", choices, allowText: true })} c={c} />, root));
     expect(root.querySelector(".ask-choice")).toBeNull();
-    await act(() => { btn("Answer")!.click(); });
+    await act(() => { need(btn("Answer"), "Answer").click(); });
     expect(views).toContainEqual({ app: "core", view: "requests", params: { id: "req_1" } });
-    await act(() => render(null, root));
+  });
+
+  it("keeps the exact posted clarification in view when its reply goes missing", async () => {
+    const { c, views, invoked } = await setup();
+    const shell = shellWindow();
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    shellWindow();
     await act(() => render(<RunBody run={asking({ prompt: "Which day works?", choices, allowText: true })} c={c} />, root));
-    await act(() => { root.querySelectorAll<HTMLButtonElement>(".ask-choice")[0]!.click(); });
+    const input = need(byLabel<HTMLInputElement>("Or write an answer"), "answer field");
+    await type(input, "After 3, please");
+    const option = need(root.querySelector<HTMLButtonElement>(".ask-choice"), "Tuesday");
+    await act(() => option.click());
+    const first = need(sent(shell)[0], "posted answer");
+    expect(first).toMatchObject({ requestId: "req_1", decision: "answer", choiceId: "tue", text: "After 3, please" });
+
     await act(async () => { await vi.advanceTimersByTimeAsync(ANSWER_TIMEOUT_MS + 10); });
-    expect(root.querySelector(".ask-error")!.textContent).toContain("Answer it in Requests");
-    expect(views.filter((v) => v.view === "requests").length).toBe(2);
+    expect(views.filter(v => v.view === "requests")).toEqual([]);
+    expect(root.textContent).toContain("Mini could not confirm the answer.");
+    expect(root.textContent).toContain("Choice: Tuesday");
+    expect(root.textContent).not.toContain("Answered.");
+    expect(input.value).toBe("After 3, please");
+    expect(input.readOnly).toBe(true);
+    const cancel = need(btn("Cancel"), "Cancel");
+    expect(cancel.disabled).toBe(true);
+    await act(() => {
+      option.click();
+      cancel.click();
+      input.form?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    expect(sent(shell)).toEqual([first]);
+    expect(invoked).toEqual([]);
+
+    const request = need(btn("Open in Requests"), "explicit request view");
+    await act(() => request.click());
+    expect(views.filter(v => v.view === "requests")).toEqual([{ app: "core", view: "requests", params: { id: "req_1" } }]);
+    expect(sent(shell)).toEqual([first]);
+    expect(invoked).toEqual([]);
+  });
+
+  it("does not reuse an older clarification draft or receipt on the replacement request", async () => {
+    const { c, views, invoked } = await setup();
+    const shell = shellWindow();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const showQuestion = (request: string) =>
+      act(() => render(<RunBody run={asking({ prompt: "Which day works?", choices, allowText: true }, { request })} c={c} />, root));
+    await showQuestion("req_1");
+    const oldInput = need(byLabel<HTMLInputElement>("Or write an answer"), "original answer");
+    await type(oldInput, "Private first draft");
+    await act(() => need(btn("Send"), "Send first answer").click());
+    const first = need(sent(shell)[0], "first answer");
+
+    await showQuestion("req_2"); // Same visible prompt, step and run IDs, different authoritative request.
+    await act(async () => { await vi.advanceTimersByTimeAsync(ANSWER_TIMEOUT_MS + 10); });
+    expect(views.filter(v => v.view === "requests")).toEqual([]);
+    const input = need(byLabel<HTMLInputElement>("Or write an answer"), "replacement answer");
+    expect(input.value).toBe("");
+    expect(input.disabled).toBe(false);
+    expect(root.textContent).not.toContain("Mini could not confirm");
+    await type(input, "Friday morning");
+    await act(() => need(btn("Send"), "Send replacement answer").click());
+    const second = need(sent(shell)[1], "replacement answer");
+    expect(second).toMatchObject({ requestId: "req_2", decision: "answer", text: "Friday morning" });
+    await act(async () => { reply(shell, first.id, true); });
+    expect(root.textContent).not.toContain("Answered.");
+    await act(async () => { reply(shell, second.id, true); });
+    expect(root.textContent).toContain("Answered. The agent carries on");
+    expect(sent(shell)).toEqual([first, second]);
+    expect(invoked).toEqual([]);
+  });
+
+  it("preserves the clarification fallback when the local post never dispatches", async () => {
+    const { c, views, invoked } = await setup();
+    const shell = shellWindow();
+    shell.postMessage.mockImplementationOnce(() => { throw new Error("fixture: post rejected before dispatch"); });
+    await act(() => render(<RunBody run={asking({ prompt: "Which day works?", choices, allowText: true })} c={c} />, root));
+    const input = need(byLabel<HTMLInputElement>("Or write an answer"), "answer field");
+    await type(input, "After 3, please");
+    await act(async () => need(btn("Send"), "Send").click());
+    expect(root.textContent).toContain("Could not reach Mini. Answer it in Requests.");
+    expect(input.value).toBe("After 3, please");
+    expect(input.disabled).toBe(false);
+    expect(input.readOnly).toBe(false);
+    expect(views.filter(v => v.view === "requests")).toEqual([{ app: "core", view: "requests", params: { id: "req_1" } }]);
+    expect(invoked).toEqual([]);
   });
 
   it("Review on a request card opens the shell's review dialog over the pane (Requests outside the shell)", async () => {

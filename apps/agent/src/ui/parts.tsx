@@ -22,7 +22,7 @@ import { CrewCard, leadRunOf } from "./CrewCard";
 import { AgentFace } from "./agents/AgentFace";
 import { AGENT_STATE_WORD, agentName, agentStateWord, fanoutChildId, fanoutLine, plainLine, roleName, withoutEngineIds } from "./agents/family";
 import { AgentTime, AgentViewContext, familyRootId } from "./agents/view";
-import { answeredLine, childAskLine, childRequests, shownRunStatus, stepHeldOnPerson, withoutHeldStep, type ChildRequest } from "./childRequests";
+import { answeredLine, childAskLine, childRequests, heldStep, shownRunStatus, stepHeldOnPerson, withoutHeldStep, type ChildRequest } from "./childRequests";
 import { DiffView } from "./DiffView";
 import { HaltedCard } from "./HaltedCard";
 import { bringLabel, crossingLabel, customsChipText, sendBackLabel } from "../core/memory/customs";
@@ -532,10 +532,25 @@ function FanoutChildCard({ child, stepId, c, rootId }: { child: FanoutChild; ste
 }
 
 /** `delegate_parallel`: every child side by side, each followed live. */
-function FanoutCard({ step, c }: { step: Step; c?: Controller }) {
+function FanoutCard({ step, runId, c }: { step: Step; runId?: string; c?: Controller }) {
   const kids = step.children ?? [];
-  // What happened, each outcome by its own name: a failed child is never counted as "finished" beside a step that says otherwise.
-  const line = fanoutLine(kids);
+  const state = c?.state;
+  const parent = runId ? state?.runs[runId] : undefined;
+  const now = Date.now();
+  const liveStep = state && parent && parent.id === runId && step.status === "running" && starterLive(state, parent, now)
+    ? parent.steps.find(s => s.id === step.id && s.status === "running") : undefined;
+  // The parent's slot stays running while a child asks a question. Use only an already loaded,
+  // exactly linked record for that slot; the header must not infer attention or activity from a name.
+  const line = fanoutLine(kids.map(child => {
+    if (child.status !== "running") return child;
+    const slot = liveStep?.children?.find(k => k.id === child.id);
+    const sub = child.subRunId ? state?.runs[child.subRunId] : undefined;
+    if (slot?.status !== "running" || slot.subRunId !== child.subRunId || !sub || sub.id !== child.subRunId ||
+        sub.parentRunId !== runId || sub.parentStepId !== step.id) return { status: "unconfirmed" };
+    if (sub.status !== "waiting") return { status: sub.status };
+    const pending = heldStep(sub, now);
+    return { status: pending?.request && pending.ask && !pending.ask.waitFor ? "needs-answer" : "unconfirmed" };
+  }));
   const view = useContext(AgentViewContext);
   const rootId = view && c ? familyRootId(c.state.runs, leadRunOf(c, step)?.id) : undefined;
   return (
@@ -736,7 +751,7 @@ export function StepRow({ step, compact, c, trace, mark, runId }: { step: Step; 
       {/* Closed, a failed step still says why, in two lines at most (the stylesheet clamps it). */}
       {!open && !compact && step.status === "error" && step.error && <div class="step-err">{step.error}</div>}
       {!compact && mark && c && <TrustMarkRow mark={mark} c={c} />}
-      {!compact && fanout && (crewOn(c?.mini.settings) ? <CrewCard step={step} c={c} /> : <FanoutCard step={step} c={c} />)}
+      {!compact && fanout && (crewOn(c?.mini.settings) ? <CrewCard step={step} c={c} /> : <FanoutCard step={step} runId={stepRun} c={c} />)}
       {!compact && !fanout && family === "subagent" && <SubagentCard step={step} sub={sub} c={c} all={trace} />}
       {!compact && step.customs && <CustomsStopRow step={step} c={c} />}
       {open && (

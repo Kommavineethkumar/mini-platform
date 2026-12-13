@@ -241,6 +241,112 @@ const keptText = () => kept()?.textContent ?? "";
 const snapsLeft = (data: Map<string, unknown>) => [...data.keys()].filter((k) => k.startsWith("snap:")).sort();
 
 describe("Replay: What this chat keeps, in the world view", () => {
+
+  it.each(["Cancel", "Hide what this chat keeps"])("retires the single-run confirmation immediately on %s", async retire => {
+    const { c, data, calls } = await setup();
+    const release = vi.spyOn(c, "replayLetGo");
+    await act(() => render(<Chat c={c} />, root));
+    await click(btn("Replay"));
+    await vi.waitFor(() => expect(btn("Show what this chat keeps")).toBeDefined());
+    await click(btn("Show what this chat keeps"));
+    await vi.waitFor(() => expect(btn("Let go of the copies from turn 2…")).toBeDefined());
+    await click(btn("Let go of the copies from turn 2…"));
+    await vi.waitFor(() => expect(btn("Let go of 3 copies")).toBeDefined());
+    const stale = must(btn("Let go of 3 copies"), "stale confirmation");
+    const pendingDismissal = must(btn(retire), retire);
+    const before = structuredClone(c.state.conv?.checkpoints);
+
+    await act(() => { pendingDismissal.click(); stale.click(); });
+    expect(release).not.toHaveBeenCalled();
+    expect(c.state.conv?.checkpoints).toEqual(before);
+    expect(snapsLeft(data)).toEqual(Object.keys(SNAPS).sort());
+
+    if (retire !== "Cancel") await click(btn("Show what this chat keeps"));
+    await vi.waitFor(() => expect(btn("Let go of the copies from turn 2…")).toBeDefined());
+    expect(btn("Let go of 3 copies")).toBeUndefined();
+    await click(btn("Let go of the copies from turn 2…"));
+    await vi.waitFor(() => expect(btn("Let go of 3 copies")).toBeDefined());
+    const fresh = must(btn("Let go of 3 copies"), "fresh confirmation");
+    await act(() => { fresh.click(); fresh.click(); });
+    await vi.waitFor(() => expect(keptText()).toContain("about 16 bytes freed"));
+    expect(release).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "conv_1" }), "cp_2");
+    expect(snapsLeft(data)).toEqual([]);
+    expect(calls).toEqual([]);
+  });
+
+  it("drops a single-run check still pending when the copy list is hidden and reopened", async () => {
+    const { c, data, calls } = await setup();
+    let finish!: () => void;
+    const gate = new Promise<void>(resolve => { finish = resolve; });
+    const check = c.replayLetGoCheck.bind(c);
+    const hold = vi.spyOn(c, "replayLetGoCheck").mockImplementationOnce(async (conv, id) => {
+      const outcome = await check(conv, id);
+      await gate;
+      return outcome;
+    });
+    const release = vi.spyOn(c, "replayLetGo");
+    try {
+      await act(() => render(<Chat c={c} />, root));
+      await click(btn("Replay"));
+      await vi.waitFor(() => expect(btn("Show what this chat keeps")).toBeDefined());
+      await click(btn("Show what this chat keeps"));
+      await vi.waitFor(() => expect(btn("Let go of the copies from turn 2…")).toBeDefined());
+      await click(btn("Let go of the copies from turn 2…"));
+      expect(hold).toHaveBeenCalledTimes(1);
+      await click(btn("Hide what this chat keeps"));
+      await click(btn("Show what this chat keeps"));
+      await vi.waitFor(() => expect(keptText()).toContain("from 2 runs."));
+      await act(async () => { finish(); await hold.mock.results[0].value; });
+      expect(btn("Let go of 3 copies")).toBeUndefined();
+      expect(release).not.toHaveBeenCalled();
+      expect(snapsLeft(data)).toEqual(Object.keys(SNAPS).sort());
+      expect(calls).toEqual([]);
+
+      await click(btn("Let go of the copies from turn 2…"));
+      await vi.waitFor(() => expect(btn("Let go of 3 copies")).toBeDefined());
+      expect(hold).toHaveBeenCalledTimes(2);
+      expect(release).not.toHaveBeenCalled();
+    } finally {
+      finish();
+      hold.mockRestore();
+    }
+  });
+
+  it("keeps the confirmed single-run Undo if the copy list is hidden during its release", async () => {
+    const { c, data, calls } = await setup();
+    let finish!: () => void;
+    const gate = new Promise<void>(resolve => { finish = resolve; });
+    const release = c.replayLetGo.bind(c);
+    const hold = vi.spyOn(c, "replayLetGo").mockImplementationOnce(async (conv, id) => {
+      await gate;
+      return release(conv, id);
+    });
+    try {
+      await act(() => render(<Chat c={c} />, root));
+      await click(btn("Replay"));
+      await vi.waitFor(() => expect(btn("Show what this chat keeps")).toBeDefined());
+      await click(btn("Show what this chat keeps"));
+      await vi.waitFor(() => expect(btn("Let go of the copies from turn 2…")).toBeDefined());
+      await click(btn("Let go of the copies from turn 2…"));
+      await vi.waitFor(() => expect(btn("Let go of 3 copies")).toBeDefined());
+      await click(btn("Let go of 3 copies"));
+      await click(btn("Hide what this chat keeps"));
+      expect(snapsLeft(data)).toEqual(Object.keys(SNAPS).sort());
+
+      await act(async () => { finish(); await hold.mock.results[0].value; });
+      await vi.waitFor(() => expect(keptText()).toContain("about 16 bytes freed"));
+      expect(hold).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "conv_1" }), "cp_2");
+      expect(snapsLeft(data)).toEqual([]);
+      await click(btn("Undo"));
+      await vi.waitFor(() => expect(keptText()).toContain("kept again"));
+      expect(snapsLeft(data)).toEqual(Object.keys(SNAPS).sort());
+      expect(calls).toEqual([]);
+    } finally {
+      finish();
+      hold.mockRestore();
+    }
+  });
+
   it("lists the copies on a press, lets go of one run's only on a second press, and Undo keeps them again", async () => {
     const { c, data, calls } = await setup();
     await act(() => render(<Chat c={c} />, root));

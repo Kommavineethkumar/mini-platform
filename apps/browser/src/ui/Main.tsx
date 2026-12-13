@@ -10,6 +10,7 @@ import { gravityOn } from "../gravity";
 import { pagePlace } from "../pagePlaceRun";
 
 import { snoozeLabel } from "../core/snooze";
+import { sameSnooze } from "../core/tabs";
 import { liveTabs } from "../liveTabs";
 import { KV, type Tab } from "../core/types";
 import { displayUrl, hostOf, isInternal, isWebUrl, internalPage, securityOf } from "../core/url";
@@ -167,6 +168,63 @@ const hostedBar = signal<{ on: boolean; tabs: boolean }>({ on: false, tabs: fals
 
 type Menu = null | { kind: "more" | "site" | "cuts" | "reader" | "downloads" | "engine" | "lens" | "identity" | "exthole" | "login"; x: number; y: number; pageSource?: PageActionSource };
 
+const SNOOZED_BATCH = 6;
+const snoozedMenuScope = () => {
+  const c = mini.context;
+  return JSON.stringify([c?.account, c?.org, c?.workspace, c?.project]);
+};
+
+function SnoozedMenuItems({ rows, isCurrent, onChoose }: { rows: Tab[]; isCurrent(): boolean; onChoose(): void }) {
+  const scope = useRef(snoozedMenuScope());
+  const live = () => isCurrent() && scope.current === snoozedMenuScope();
+  const [limit, setLimit] = useState(SNOOZED_BATCH);
+  const requested = useRef(limit);
+  const group = useRef<HTMLDivElement>(null);
+  const moreLabel = useRef<HTMLSpanElement>(null);
+  const revealFocus = useRef<{ trigger: HTMLButtonElement; tab: Tab }>();
+  useLayoutEffect(() => {
+    const review = revealFocus.current;
+    revealFocus.current = undefined;
+    if (!review || !live() || (document.activeElement !== review.trigger && document.activeElement !== document.body) ||
+        !sameSnooze(tabs.peek().tabs.find(t => t.id === review.tab.id), review.tab)) return;
+    [...(group.current?.querySelectorAll<HTMLElement>("[data-snoozed-tab]") ?? [])]
+      .find(el => el.dataset.snoozedTab === review.tab.id)?.closest("button")?.focus();
+  }, [limit]);
+  const showMore = () => {
+    const next = rows[limit];
+    if (!next || !live() || requested.current !== limit) return;
+    const trigger = moreLabel.current?.closest("button");
+    if (trigger && document.activeElement === trigger) revealFocus.current = { trigger, tab: next };
+    requested.current = limit + SNOOZED_BATCH;
+    setLimit(requested.current);
+  };
+  const waking = useRef(false);
+  const bringBack = async (tab: Tab) => {
+    const get = () => tabs.peek().tabs.find(row => row.id === tab.id);
+    if (waking.current || !live() || !sameSnooze(get(), tab)) return;
+    waking.current = true;
+    try {
+      await refreshTabs();
+      if (!live() || !sameSnooze(get(), tab)) return;
+      const { url, profile, openedAt, snoozedUntil } = tab;
+      onChoose();
+      // The tab store can retry after a concurrent update. Carry the reviewed reminder into that reducer too.
+      await dispatch({ type: "unsnooze", id: tab.id, now: Date.now(), expected: { url, profile, openedAt, snoozedUntil } });
+    } catch { /* An unverified read leaves the reminder alone for deliberate retry. */ }
+    finally { waking.current = false; }
+  };
+  return <div ref={group} role="group" aria-label="Snoozed tabs">
+    <MenuSep />
+    <div class="sec-title">Snoozed ({rows.length})</div>
+    {rows.slice(0, limit).map(t => (
+      <MenuItem key={t.id} icon="clock" sub={snoozeLabel(t.snoozedUntil!)} onClick={() => void bringBack(t)}>
+        <span data-snoozed-tab={t.id}>{titleOf(t)}</span>
+      </MenuItem>
+    ))}
+    {rows.length > limit && <MenuItem icon="more" onClick={showMore}><span ref={moreLabel}>Show more snoozed tabs</span></MenuItem>}
+  </div>;
+}
+
 function moreAddressCurrent(source: PageActionSource): boolean {
   const tab = activeTab.peek(), scope = mini.context;
   return tab?.id === source.tabId && tab.url === source.url && !!tab.private === source.private &&
@@ -184,7 +242,12 @@ export function Main() {
   const commandRef = useRef<(name: string) => void>(() => {});
   const toolbarRef = useRef<{ item(id: string, anchor: unknown): Promise<void>; suggest(text: string): Promise<{ rows: unknown[] }>; commit(a: { text: string; row: unknown; alt: boolean; meta: boolean }): Promise<void> }>({ item: async () => {}, suggest: async () => ({ rows: [] }), commit: async () => {} });
   const shortcutRef = useRef<(e: KeyboardEvent) => void>(() => {});
-  const [menu, setMenu] = useState<Menu>(null);
+  const [menu, paintMenu] = useState<Menu>(null);
+  const menuNow = useRef<Menu>(null);
+  const setMenu = useCallback((next: Menu | ((current: Menu) => Menu)) => {
+    menuNow.current = typeof next === "function" ? next(menuNow.current) : next;
+    paintMenu(menuNow.current);
+  }, []);
   const [pageMenu, setPageMenu] = useState<PageMenu | null>(null);
   const [bookmarkAsk, setBookmarkAsk] = useState<{ url: string; title: string; private?: boolean; edit?: { id: string; folder: string | null } } | null>(null);
   const [packetOpen, setPacketOpen] = useState(false);
@@ -1268,15 +1331,7 @@ export function Main() {
               ))}
             </>
           )}
-          {snoozed.length > 0 && (
-            <>
-              <MenuSep />
-              <div class="sec-title">Snoozed ({snoozed.length})</div>
-              {snoozed.slice(0, 6).map((t) => (
-                <MenuItem key={t.id} icon="clock" sub={snoozeLabel(t.snoozedUntil!)} onClick={() => { setMenu(null); void handleSidebarCommand("sidebar.action", { id: t.id, action: "unsnooze" }).catch(() => {}); }}>{titleOf(t).slice(0, 26)}</MenuItem>
-              ))}
-            </>
-          )}
+          {snoozed.length > 0 && <SnoozedMenuItems rows={snoozed} isCurrent={() => menuNow.current === menu} onChoose={() => setMenu(null)} />}
           {tabs.value.tabs.some((t) => t.private) && <><MenuSep /><MenuItem icon="eyeoff" danger onClick={() => { setMenu(null); void dispatch({ type: "closePrivate" }); }}>Close all private tabs</MenuItem></>}
         </Popup>
       )}

@@ -47,12 +47,12 @@ interface Relay {
   log: WireOp[]; entries: Map<string, Stored>; arrangement: Map<string, Stored>;
   room(name: string): Relay;
   pause(): void; step(): void; resume(): void; readonly waiting: number;
-  refuseAfter(n: number): void; hold(user: string): void; release(user: string): void; status(status: "live" | "offline"): void;
+  refuseAfter(n: number): void; hold(user: string): void; release(user: string): void; status(status: "live" | "offline" | "access-removed"): void; replace(): void;
   queueNext(): void; flushQueued(): Promise<void>;
   driver(ctx: CollabDriverContext): CollabDriver;
 }
 function relay(name = "canvas"): Relay {
-  let head = 0, paused = false, allowed = Infinity;
+  let head = 0, paused = false, allowed = Infinity, generation = 0;
   let queued = false, flush: (() => Promise<void>) | undefined;
   const rooms = new Map<string, Relay>();
   const other = (room: string): Relay => { let r = rooms.get(room); if (!r) rooms.set(room, (r = relay(room))); return r; };
@@ -68,7 +68,8 @@ function relay(name = "canvas"): Relay {
     /** Hold back what reaches `user` (a slow connection) until `release`. */
     hold(user: string) { for (const m of members) if (m.user === user) m.held = []; },
     release(user: string) { for (const m of members) if (m.user === user && m.held) { const q = m.held; m.held = null; q.forEach(m.deliver); } },
-    status(status: "live" | "offline") { for (const m of members) m.deliver({ k: "status", status }); },
+    status(status: "live" | "offline" | "access-removed") { for (const m of members) m.deliver({ k: "status", status }); },
+    replace() { generation++; for (const m of members) m.deliver({ k: "resync" }); },
     /** Requests wait at the portal's door: `step` lets the oldest one in, `resume` all of them. */
     pause() { paused = true; },
     step() { waiting.shift()?.(); },
@@ -84,11 +85,14 @@ function relay(name = "canvas"): Relay {
       const me = { user: ctx.scope.self?.id ?? "", deliver: (m: CollabDriverEvent) => [...listeners].forEach((cb) => cb(copy(m))), held: null as CollabDriverEvent[] | null };
       members.add(me);
       const others = (m: CollabDriverEvent) => { for (const x of members) if (x !== me) (x.held ? x.held.push(m) : x.deliver(m)); };
+      let seen = generation;
       const driver: CollabDriver = {
         async load() {
           const doc = Object.fromEntries([...entries].map(([id, e]): [string, CollabDocEntry<unknown>] => [id, e.tomb ? { tomb: true, seq: e.seq, by: e.by, at: 1 } : { value: copy(e.value), seq: e.seq, by: e.by, at: 1 }]));
           const arr = Object.fromEntries([...arrangement].map(([k, a]): [string, CollabDocArrangement<unknown>] => [k, a.tomb ? { tomb: true, seq: a.seq, by: a.by } : { value: copy(a.value), seq: a.seq, by: a.by }]));
-          return { doc: { v: 1, room: ctx.room, head, entries: doc, arrangement: arr }, head };
+          const replaced = seen !== generation;
+          seen = generation;
+          return { ...(replaced ? { generationChanged: true as const } : {}), doc: { v: 1, room: ctx.room, head, entries: doc, arrangement: arr }, head };
         },
         async send(ops) {
           if (queued) {
@@ -176,12 +180,12 @@ const carl: Person = { id: "usr_carl", name: "Carl" };
 const PEOPLE = [asha, ben, vera, carl];
 
 /** Stores a complete publication before returning, and can lose the first acknowledgment. */
-function fakeBoard(loseFirstReply = false) {
+function fakeBoard(loseFirstReply = false, actor = asha) {
   const tasks: { id: string; title: string; notes: string; labels: string[]; assignee: string | null; due: string | null }[] = [];
   let stored: { body: unknown; publication: unknown } | undefined;
   let writes = 0, checks = 0;
   const request: PortalRequest = async <T,>(method: string, path: string, body?: unknown): Promise<T> => {
-    if (method === "GET" && path === "/me") return { user: asha, workshopPublication: 1, workshopPublicationReceipt: 1 } as T;
+    if (method === "GET" && path === "/me") return { user: actor, workshopPublication: 1, workshopPublicationReceipt: 1 } as T;
     if (method === "GET" && path.includes("/workshop-publication/")) {
       checks++;
       const u = new URL(path, "https://fixture.test");
@@ -209,9 +213,9 @@ function fakeBoard(loseFirstReply = false) {
     });
     const bullets = followUps.map(t => `- ${t.title} - ${t.assignee.name} (task ${t.id})`);
     const decision = { id: `tsk_${tasks.length + 1}`, title: b.title, labels: ["Decision", "Workshop"],
-      notes: [b.notesBeforeTasks, ...bullets, b.notesAfterTasks].join("\n"), assignee: `user:${asha.id}`, due: null };
+      notes: [b.notesBeforeTasks, ...bullets, b.notesAfterTasks].join("\n"), assignee: `user:${actor.id}`, due: null };
     tasks.push(decision);
-    const publication = { decisionTask: { id: decision.id, title: decision.title, assignee: asha }, tasks: followUps };
+    const publication = { decisionTask: { id: decision.id, title: decision.title, assignee: actor }, tasks: followUps };
     stored = { body: copy(body), publication };
     if (loseFirstReply) throw new MiniApiError("upstream_error", "The portal did not answer.", 503);
     return { publication, repeated: false } as T;
@@ -229,9 +233,9 @@ afterEach(() => {
 
 const tick = async (ms = 20) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
 
-function Harness(p: { room: WorkshopRoom; me: Person; kv: Parameters<typeof WorkshopPanel>[0]["kv"]; request?: PortalRequest; roomRequest?: PortalRequest; people?: Person[]; storageWorkspace?: string }) {
+function Harness(p: { room: WorkshopRoom; me: Person; kv: Parameters<typeof WorkshopPanel>[0]["kv"]; request?: PortalRequest; roomRequest?: PortalRequest; people?: Person[]; storageWorkspace?: string; readScope?: () => CollabScope }) {
   const state = useCollabRoom<WorkshopEntry, never>(p.room);
-  return <WorkshopPanel room={p.room} state={state} error={null} me={p.me} people={p.people ?? PEOPLE} kv={p.kv} storageWorkspace={p.storageWorkspace ?? p.room.scope.workspaceId} request={p.request} roomRequest={p.roomRequest} onClose={() => {}} />;
+  return <WorkshopPanel room={p.room} state={state} error={null} me={p.me} people={p.people ?? PEOPLE} kv={p.kv} storageWorkspace={p.storageWorkspace ?? p.room.scope.workspaceId} request={p.request} roomRequest={p.roomRequest} readScope={p.readScope ?? (() => p.room.scope)} onClose={() => {}} />;
 }
 
 /** One person's device: their own `mini.collab` and `mini.kv`, and the panel open on the workshop room. */
@@ -239,15 +243,15 @@ async function join(net: Relay, role: CollabRole, me: Person, request?: PortalRe
   const c = fakeCollab(teamScope(role, me, fixture?.workspace), net);
   const room = await c.collab.room<WorkshopEntry, never>(WORKSHOP_ROOM, { validate: validEntry, presenceMs: 0, notifySetConfirmation: true });
   rooms.push(room);
-  return mountWorkshop(room, deviceDrafts ?? c.kv, me, request, fixture?.people);
+  return { ...await mountWorkshop(room, deviceDrafts ?? c.kv, me, request, fixture?.people, undefined, undefined, c.collab.scope), setScope: c.setScope };
 }
 
 async function mountWorkshop<K extends CollabHost["kv"]>(room: WorkshopRoom, kv: K, me: Person,
-  request?: PortalRequest, people?: Person[], storageWorkspace?: string, roomRequest?: PortalRequest) {
+  request?: PortalRequest, people?: Person[], storageWorkspace?: string, roomRequest?: PortalRequest, readScope?: () => CollabScope) {
   const host = document.createElement("div");
   document.body.append(host);
   hosts.push(host);
-  await act(async () => { render(<Harness room={room} me={me} kv={kv} request={request} roomRequest={roomRequest} people={people} storageWorkspace={storageWorkspace} />, host); });
+  await act(async () => { render(<Harness room={room} me={me} kv={kv} request={request} roomRequest={roomRequest} people={people} storageWorkspace={storageWorkspace} readScope={readScope} />, host); });
   await tick();
   const buttons = () => [...host.querySelectorAll("button")];
   const ui = {
@@ -294,6 +298,114 @@ async function startWorkshop(net: Relay, board = fakeBoard()) {
   await tick();
   return { a, b, board };
 }
+
+async function publishedAndCurrent() {
+  const net = relay();
+  const firstBoard = fakeBoard(), secondBoard = fakeBoard(false, ben);
+  const aRequest = vi.spyOn(firstBoard, "request"), bRequest = vi.spyOn(secondBoard, "request");
+  const a = await join(net, "admin", asha, firstBoard.request);
+  const b = await join(net, "member", ben, secondBoard.request);
+  const title = "One question, two rounds";
+  await a.type(".wk-form input", title);
+  await a.click("Start workshop");
+  await a.addIdea("Earlier confirmed decision");
+  await a.click("Open review and vote");
+  await vi.waitFor(() => expect(numberedIdea(a.room, "Earlier confirmed decision")).toBe(true));
+  await a.click("Close voting");
+  await a.type('input[aria-label="Follow-up 1 title"]', "Earlier published follow-up");
+  await a.choose('select[aria-label="Follow-up 1 owner"]', ben.id);
+  await a.click("Publish decision and tasks");
+  await vi.waitFor(() => expect(sessionIn(net)?.stage).toBe("published"));
+  const original = must(sessionIn(net), "Asha’s prior round");
+  await vi.waitFor(() => expect(b.button("Start a new workshop")).not.toBeNull());
+  await b.type(".wk-form input", title);
+  await b.click("Start a new workshop");
+  await vi.waitFor(() => expect(sessionIn(net)?.facilitator.id).toBe(ben.id));
+  const active = must(sessionIn(net), "Ben’s current round");
+  expect(active.id).not.toBe(original.id);
+  expect(active.title).toBe(original.title);
+  const idea = 'section[aria-labelledby="wk-drafts"] textarea';
+  await vi.waitFor(() => expect(b.host.querySelector(idea)).not.toBeNull());
+  await b.type(idea, "Ben’s unsent idea in the new round");
+  return { net, a, b, aRequest, bRequest, original, active, idea };
+}
+
+const earlier = (host: HTMLElement) => host.querySelector('[aria-label="Earlier workshop outcomes"]');
+const previousDecision = (host: HTMLElement) => host.querySelector('[aria-label="Published decision and follow-ups"]');
+
+it("reads the exact retained workshop outcome in place without changing another facilitator’s draft or current round", async () => {
+  const { net, a, b, aRequest, bRequest, original, active, idea } = await publishedAndCurrent();
+  const draft = must(b.host.querySelector<HTMLTextAreaElement>(idea), "current unsent idea");
+  const ops = net.room(WORKSHOP_ROOM).log.length;
+  const calls = [aRequest.mock.calls.length, bRequest.mock.calls.length];
+  const reads = vi.spyOn(b.kv, "get"), lists = vi.spyOn(b.kv, "list"), kvWrites = vi.spyOn(b.kv, "compareExchange");
+  const choice = `${original.title} · Asha`;
+  await b.click("View earlier outcomes");
+  expect(previousDecision(b.host)).toBeNull();
+  await b.click(choice);
+  expect(previousDecision(b.host)?.textContent).toContain("Earlier confirmed decision");
+  expect(previousDecision(b.host)?.textContent).toContain("Earlier published follow-up");
+  expect(previousDecision(b.host)?.textContent).not.toContain("Ben’s unsent idea");
+  expect(b.host.querySelector(idea)).toBe(draft);
+  expect(draft.value).toBe("Ben’s unsent idea in the new round");
+  expect(sessionIn(net)?.id).toBe(active.id);
+  expect(net.room(WORKSHOP_ROOM).log).toHaveLength(ops);
+  expect([aRequest.mock.calls.length, bRequest.mock.calls.length]).toEqual(calls);
+  expect(reads).not.toHaveBeenCalled();
+  expect(lists).not.toHaveBeenCalled();
+  expect(kvWrites).not.toHaveBeenCalled();
+
+  await b.click("Add idea");
+  await b.click("Open review and vote");
+  await vi.waitFor(() => expect(numberedIdea(b.room, "Ben’s unsent idea in the new round")).toBe(true));
+  await b.click("Close voting");
+  await b.type('input[aria-label="Follow-up 1 title"]', "Second follow-up");
+  await b.choose('select[aria-label="Follow-up 1 owner"]', asha.id);
+  await b.click("Publish decision and tasks");
+  await vi.waitFor(() => expect(sessionIn(net)?.stage).toBe("published"));
+  expect(previousDecision(b.host)?.textContent).toContain("Earlier published follow-up");
+
+  await a.click("View earlier outcomes");
+  await a.click(choice);
+  expect(previousDecision(a.host)?.textContent).toContain("Earlier published follow-up");
+  await a.type(".wk-form input", original.title);
+  net.room(WORKSHOP_ROOM).queueNext();
+  await a.click("Start a new workshop");
+  await vi.waitFor(() => expect(a.room.get(sessionId(asha.id))?.pending).toBe(true));
+  expect(previousDecision(a.host)).toBeNull();
+  expect(previousDecision(b.host)?.textContent).toContain("Earlier published follow-up");
+  await act(() => net.room(WORKSHOP_ROOM).flushQueued());
+  await vi.waitFor(() => expect(previousDecision(b.host)).toBeNull());
+  expect(b.text()).not.toContain("Earlier published follow-up");
+});
+
+it.each(["workshop room replacement", "offline", "access refusal", "changed scope", "changed role"] as const)(
+  "retires a retained workshop disclosure after %s", async reason => {
+    const { net, b, original, idea } = await publishedAndCurrent();
+    const draft = must(b.host.querySelector<HTMLTextAreaElement>(idea), "current unsent idea");
+    const room = net.room(WORKSHOP_ROOM), ops = room.log.length;
+    await b.click("View earlier outcomes");
+    const reviewed = must(b.button(`${original.title} · Asha`), "earlier outcome button");
+    await b.click(`${original.title} · Asha`);
+    expect(previousDecision(b.host)?.textContent).toContain("Earlier published follow-up");
+    await act(() => {
+      if (reason === "workshop room replacement") room.replace();
+      else if (reason === "changed scope") b.setScope(teamScope("member", ben, "ws_other"));
+      else if (reason === "changed role") b.setScope(teamScope("viewer", ben));
+      else room.status(reason === "offline" ? "offline" : "access-removed");
+    });
+    await vi.waitFor(() => expect(previousDecision(b.host)).toBeNull());
+    await act(() => reviewed.click());
+    expect(previousDecision(b.host)).toBeNull();
+    expect(room.log).toHaveLength(ops);
+    if (reason === "workshop room replacement" || reason === "offline") {
+      expect(b.host.querySelector(idea)).toBe(draft);
+      expect(draft.value).toBe("Ben’s unsent idea in the new round");
+    }
+    if (reason === "workshop room replacement" || reason === "changed role") expect(earlier(b.host)?.textContent).toBe("View earlier outcomes");
+    else expect(earlier(b.host)).toBeNull();
+  },
+);
 
 it("sends one voting transition while review is opening", async () => {
   const net = relay();

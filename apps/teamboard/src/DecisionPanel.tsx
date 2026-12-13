@@ -5,12 +5,14 @@
 // The portal enforces every rule (who may suggest, approve or decline, which evidence a reader may open); the
 // panel only hides buttons the reader cannot use.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { mini } from "@mini/sdk";
 import { Button, Checkbox, DateField, EmptyPanel, ErrorNote, Pill, ago } from "@mini/kit";
 import { explain } from "./core";
 import type { Person, Task } from "./core";
 import type { BoardApi } from "./portal";
 import { draftFrom, isDecision, versionState, workDecisionState } from "./decisions";
 import type { DecisionEvidenceView, DecisionRecord, DecisionVersion, DecisionVersionIn, WorkDecision } from "./decisions";
+import { confirmedAffectedWork, decisionImpactBinding, decisionImpactScope, type DecisionImpactBinding, type DecisionImpactScope, type ImpactWork } from "./decisionImpact";
 
 function Evidence({ items }: { items: DecisionEvidenceView[] }) {
   if (items.length === 0) return <span class="muted">No evidence linked</span>;
@@ -64,6 +66,29 @@ function DecisionRecordView({ task, api, meId, people, tasks, draftDirty, maySub
   const baseline = useRef<DecisionVersionIn | null>(null);
   const composing = useRef(new Set<"outcome" | "rationale">());
   const acting = useRef(false);
+  type ConfirmedRecord = { scope: DecisionImpactScope; value: DecisionRecord };
+  type ImpactRequest = { from: ConfirmedRecord; binding: DecisionImpactBinding; waiting: boolean };
+  type Impact = { state: "closed" } | { state: "waiting" | "unavailable"; request: ImpactRequest } |
+    { state: "ready"; request: ImpactRequest; rows: ImpactWork[] };
+  const recordForImpact = useRef<ConfirmedRecord>();
+  const impactRequest = useRef<ImpactRequest>();
+  const scopeVisit = useRef(0);
+  const [impact, setImpact] = useState<Impact>({ state: "closed" });
+  const scopeNow = () => decisionImpactScope(mini.context, task, meId);
+  const closeImpact = () => { impactRequest.current = undefined; setImpact({ state: "closed" }); };
+  useLayoutEffect(() => {
+    let key = scopeNow()?.key;
+    const off = mini.on("context", () => {
+      const next = scopeNow()?.key;
+      if (next === key) return;
+      key = next;
+      scopeVisit.current++;
+      recordForImpact.current = undefined;
+      closeImpact();
+    });
+    return () => { off(); scopeVisit.current++; impactRequest.current = undefined; recordForImpact.current = undefined; };
+  }, [api]);
+
   const setDraft = (next: DecisionVersionIn | null) => {
     if (!next) { composing.current.clear(); baseline.current = null; }
     if (draftDirty) draftDirty.current = !!next && (composing.current.size > 0 || JSON.stringify(next) !== JSON.stringify(baseline.current));
@@ -86,10 +111,17 @@ function DecisionRecordView({ task, api, meId, people, tasks, draftDirty, maySub
   const load = async () => {
     if (!live.current || readFlight.current) return;
     readFlight.current = true;
+    const scope = scopeNow(), visit = scopeVisit.current;
+    recordForImpact.current = undefined;
+    closeImpact();
     setRead({ status: "loading" });
     try {
       const value = await api.decision(task.id);
-      if (live.current) { confirmedVersion.current = value.current?.version ?? null; setRec(value); setRead({ status: "ready" }); }
+      if (live.current) {
+        if (scope && visit === scopeVisit.current && scopeNow()?.key === scope.key) recordForImpact.current = { scope, value };
+        confirmedVersion.current = value.current?.version ?? null;
+        setRec(value); setRead({ status: "ready" });
+      }
     } catch (e) {
       if (live.current) setRead({ status: "failed", message: explain(e) });
     } finally { readFlight.current = false; }
@@ -99,6 +131,7 @@ function DecisionRecordView({ task, api, meId, people, tasks, draftDirty, maySub
   const act = async (fn: () => Promise<unknown>, after?: () => void) => {
     if (!live.current || acting.current || currentRead.current.status !== "ready") return;
     acting.current = true;
+    closeImpact();
     setBusy(true);
     setError(null);
     try {
@@ -110,6 +143,29 @@ function DecisionRecordView({ task, api, meId, people, tasks, draftDirty, maySub
       }
       if (live.current) await load();
     } finally { acting.current = false; if (live.current) setBusy(false); }
+  };
+
+  const impactRecord = recordForImpact.current;
+  const exactScope = impactRecord && impactRecord.value === rec && scopeNow()?.key === impactRecord.scope.key ? impactRecord : undefined;
+  const shownImpact = impact.state !== "closed" && impact.request === impactRequest.current && impact.request.from === exactScope
+    ? impact : undefined;
+  const previewImpact = async (from: ConfirmedRecord, binding: DecisionImpactBinding) => {
+    if (!live.current || acting.current || currentRead.current.status !== "ready" || recordForImpact.current !== from ||
+        scopeNow()?.key !== from.scope.key || typeof mini.request !== "function" ||
+        (impactRequest.current?.from === from && impactRequest.current.binding.version === binding.version && impactRequest.current.waiting)) return;
+    const request = { from, binding, waiting: true };
+    impactRequest.current = request;
+    setImpact({ state: "waiting", request });
+    const current = () => live.current && !acting.current && currentRead.current.status === "ready" &&
+      impactRequest.current === request && recordForImpact.current === from && scopeNow()?.key === from.scope.key;
+    try {
+      const reply = await mini.request<unknown>("GET", `/api/v1/portal/${encodeURIComponent(from.scope.account)}/tasks/${encodeURIComponent(from.scope.task)}/decision`, undefined, { cache: "no-store" });
+      if (!current()) return;
+      const rows = confirmedAffectedWork(reply, from.scope, binding);
+      setImpact(rows ? { state: "ready", request, rows } : { state: "unavailable", request });
+    } catch {
+      if (current()) setImpact({ state: "unavailable", request });
+    } finally { request.waiting = false; }
   };
 
   const readStatus = read.status === "failed" ? <>
@@ -140,18 +196,32 @@ function DecisionRecordView({ task, api, meId, people, tasks, draftDirty, maySub
         <details class="dr-history" open={rec.versions.some((v) => v.status === "suggested")}>
           <summary>History · {rec.versions.length} version{rec.versions.length === 1 ? "" : "s"}</summary>
           <ol reversed>
-            {rec.versions.map((v) => (
-              <li key={v.version} class={`dr-version ${v.status}`}>
+            {rec.versions.map((v) => {
+              const binding = exactScope && v.status === "suggested" ? decisionImpactBinding(rec, exactScope.scope, v.version) : undefined;
+              const ownImpact = shownImpact?.request.binding.version === v.version ? shownImpact : undefined;
+              return <li key={v.version} class={`dr-version ${v.status}`}>
                 <div><Pill kind={v.current ? "ok" : v.status === "suggested" ? "warn" : "neutral"}>Version {v.version}</Pill> {versionState(v)}</div>
                 {!v.current && <VersionBody v={v} />}
                 {v.status === "suggested" && v.canDecide && (
                   <div class="t-labels">
                     {!v.stale && <Button size="sm" kind="primary" icon="check" disabled={busy || unavailable} onClick={() => void act(() => api.decideDecision(task.id, v.version, "approve"))}>Approve</Button>}
                     <Button size="sm" disabled={busy || unavailable} onClick={() => void act(() => api.decideDecision(task.id, v.version, "decline"))}>Decline</Button>
+                    {binding && exactScope && <Button size="sm" disabled={busy || unavailable || ownImpact?.state === "waiting"}
+                      onClick={() => void previewImpact(exactScope, binding)}>Preview affected work</Button>}
                   </div>
                 )}
-              </li>
-            ))}
+                {ownImpact && <section class="dr-work" aria-label="Affected work preview">
+                  {ownImpact.state === "waiting" ? <p role="status">Checking affected work…</p> :
+                    ownImpact.state === "ready" ? <>
+                      <p>Approving version {ownImpact.request.binding.version} would supersede version {ownImpact.request.binding.base}.</p>
+                      {ownImpact.rows.length ? <ul>{ownImpact.rows.map(row => <li key={row.id}>{row.title}</li>)}</ul>
+                        : <p>No visible task reviews on this version.</p>}
+                      <p class="muted">Read-only preview. Nothing was changed.</p>
+                    </> : <p role="status">Affected work is unavailable for this suggestion.</p>}
+                  <Button size="sm" onClick={() => { if (impactRequest.current === ownImpact.request) closeImpact(); }}>Close preview</Button>
+                </section>}
+              </li>;
+            })}
           </ol>
         </details>
       )}
