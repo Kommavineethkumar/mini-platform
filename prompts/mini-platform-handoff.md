@@ -21266,3 +21266,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Verification:** Three targeted Portal tests and TypeScript passed. Explicit checking reads the exact current revision rather than a cached empty response. Refusal and a mismatched revision do not display an earlier summary. Twenty-four unrelated cases filtered; no live service, authority change or write.
 
 **Acceptance:** Render an exact fake delivery revision with no summary. Simulate the teammate publishing, press Check before the old cache expires, and verify the minimal confirmed outcome appears. Cover wrong revision or access refusal. Assert exact GETs and no writes, then run Portal type checking.
+
+## Prompt 2467: Restore full Browser type checking for the existing offscreen fixture
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** In the synthetic offscreen wire fixture only, pass the already allocated typed-array views into the parser so their existing byte window and valid type are preserved. Do not change production, timing thresholds or assertions, and stop if already fixed upstream. This is test maintenance, not a product fix.
+
+**Acceptance:** Capture exact full Browser TypeScript failure before edits, run unchanged offscreen and wire fixture assertions on both versions, and verify complete Browser type checking afterward. Do not claim native output or performance.
