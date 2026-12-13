@@ -18420,3 +18420,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When a teammate starts an accepted handoff, distinguish waiting for confirmation from an unknown outcome. Never say nothing started while a write might have succeeded. Checking Portal must only read and never repeat the start or result write.
 
 **Verification:** Both delayed or lost reply cases failed before the patch and passed afterward. Explicit readback made one GET and did not repeat any action. Thirty-seven focused tests and scoped TypeScript passed with scripted fixtures.
+
+## Prompt 2154: Report when a linked Portal review check can’t be confirmed
+
+**Status:** Verified on main (8085afca2). Not deployed.
+
+**Prompt:** Keep the last saved status visible but label the new check as unconfirmed when it fails. Retry the same review once per deliberate press, update only when a check succeeds, and ignore replies after leaving the review.
+
+**Verification:** A rendered regression reproduced the swallowed failure. Two targeted UI and four status tests plus Portal TypeScript passed. One neighboring unread-thread assertion also fails on unchanged source; no live review or external service was contacted.
