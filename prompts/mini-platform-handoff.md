@@ -17888,3 +17888,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Reset the visible chunk only when changing board scope, not when a teammate changes the shape count. Keep already-revealed rows and keyboard focus within the same board.
 
 **Verification:** Rendered baseline dropped from 119 rows to 60; all five BoardView tests and strict Canvas TypeScript passed. Synthetic app fixture, not a large-board benchmark.
+
+## Prompt 2088: Wait for finished text before saving Agent Review Notes
+
+**Status:** Verified on main (574b20f45). Not deployed.
+
+**Prompt:** Disable and guard Save while the current note editor is composing text. When composition ends, save the final characters once.
+
+**Verification:** Baseline rendered fixture called Save prematurely. All 24 focused Review Notes tests and full Agent TypeScript passed. No live provider call.
