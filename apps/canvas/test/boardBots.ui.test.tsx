@@ -302,6 +302,24 @@ describe("Tag a bot on the board, in Comments", () => {
     expect(el.querySelector("[aria-label='Bots to tag']")).toBeNull();
   });
 
+  it("leaves reverse Tab to the browser without inserting a comment bot", async () => {
+    const el = mount(view());
+    const area = must(el.querySelector<HTMLTextAreaElement>("textarea[aria-label='Comment on Frame 1']"));
+    await type(area, "Thoughts @Rev");
+    expect(el.querySelector("[aria-label='Bots to tag']")).not.toBeNull();
+    const back = new KeyboardEvent("keydown", { key: "Tab", shiftKey: true, bubbles: true, cancelable: true });
+    await act(() => { area.dispatchEvent(back); });
+    expect(back.defaultPrevented).toBe(false);
+    expect(area.value).toBe("Thoughts @Rev");
+    expect(el.querySelector("[aria-label='Bots to tag']")).toBeNull();
+
+    await type(area, "Thoughts @Re");
+    const forward = new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true });
+    await act(() => { area.dispatchEvent(forward); });
+    expect(forward.defaultPrevented).toBe(true);
+    expect(area.value).toBe("Thoughts @Reviewer ");
+  });
+
   it("inserts the keyboard-selected bot without letting an old tag replace it", async () => {
     const el = mount(view({ bots: [
       { ...reviewer, title: "Review brief" },

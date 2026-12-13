@@ -531,6 +531,12 @@ function Composer(p: {
           onKeyDown={(e) => {
             if (composing.current || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
             if (listed) {
+              if (e.key === "Tab" && e.shiftKey) {
+                setActive(null);
+                lastDismissed.current = `${listed.at.start}:${p.draft}`;
+                setDismissed(lastDismissed.current);
+                return;
+              }
               const n = listed.bots.length;
               const explicit = selected(selection.current);
               const index = explicit ? listed.bots.findIndex(b => b.key === explicit.key) : 0;
