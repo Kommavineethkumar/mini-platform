@@ -57,7 +57,8 @@ describe("what is safe", () => {
     const without = card(full, false);
     expect(without.safe).toBe("Your edits are still open here.");
     expect(without.happened).toContain("may now be incomplete");
-    expect(without.action).toBe("retry");
+    expect(without.action).toBe("compare");
+    expect(without.todo).toContain("Compare with disk before deciding how to recover");
     expect(card(full, true).safe).toBe("Your edits are still open here. Files has a checkpoint of notes.md as you opened it, under Checkpoints.");
   });
 
