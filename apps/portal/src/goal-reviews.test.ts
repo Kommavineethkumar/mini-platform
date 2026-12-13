@@ -11,11 +11,11 @@ function need<T>(v: T | null | undefined, what: string): T {
 	return v;
 }
 
-const { request } = vi.hoisted(() => ({ request: vi.fn() }));
-vi.mock("@mini/sdk", async (orig) => ({ ...(await orig<object>()), mini: { context: { workspace: "fixture" }, portal: { request } } }));
+const { request, fresh } = vi.hoisted(() => ({ request: vi.fn(), fresh: vi.fn() }));
+vi.mock("@mini/sdk", async (orig) => ({ ...(await orig<object>()), mini: { request: fresh, context: { workspace: "fixture" }, portal: { request } } }));
 const root = document.createElement("div");
 document.body.append(root);
-afterEach(() => { render(null, root); setAccount(""); request.mockReset(); });
+afterEach(() => { render(null, root); setAccount(""); request.mockReset(); fresh.mockReset(); });
 const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
 async function click(label: string) {
   await vi.waitFor(() => expect(button(label)?.disabled, root.textContent ?? "").toBe(false));
@@ -243,4 +243,67 @@ it("keeps the last goal review list through an unavailable Refresh", async () =>
   await vi.waitFor(() => expect(root.textContent).toContain("Latest proposal"));
   expect(root.textContent).not.toContain("Showing the last loaded reviews.");
   expect(request.mock.calls).toEqual(Array.from({ length: 3 }, () => ["recipient-fixture", "GET", path]));
+});
+
+it.each(["same", "changed", "refused", "unavailable"] as const)("rechecks the exact open goal with an unsent reason: %s", async outcome => {
+  const workspace = "support", shareId = "fixture-share", path = "/workspaces/support/goal-reviews";
+  const original = "a".repeat(64), changed = "b".repeat(64);
+  const entry = { shareId, proposalRevision: 2, portfolioName: "Pilot", requesterName: "Engineering", currentProposal: true, decision: null };
+  const detail = { shareId, currentProposal: true, decision: null as null | { choice: string; reason: string; changesApplied: false },
+    decisionBinding: original, proposal: { portfolio: { name: "Pilot" }, requester: { name: "Engineering" }, recipient: { id: workspace },
+      proposalRevision: 2, proposedGoal: "Limit the exact pilot", changesApplied: false, impact: [] } };
+  request.mockImplementation(async (_account, method, route, body) => {
+    if (method === "GET" && route === path) return { workspaceId: workspace, next: null, reviews: [entry] };
+    if (method === "GET" && route === `${path}/${shareId}`) return detail;
+    if (method === "POST" && route === `${path}/${shareId}/decision`) {
+      detail.decision = { choice: body.choice, reason: body.reason, changesApplied: false };
+      return { decision: detail.decision };
+    }
+    throw new Error("Unexpected goal-review request");
+  });
+  let settle!: (value?: unknown) => void;
+  fresh.mockImplementationOnce(() => new Promise((r, reject) => {
+    settle = outcome === "refused" ? () => reject({ status: 403, code: "forbidden", message: "Review access refused." })
+      : outcome === "unavailable" ? () => reject({ status: 503, code: "upstream_error", message: "Portal temporarily unavailable." })
+      : r;
+  }));
+  await show(workspace);
+  await click("Review Pilot · revision 2 · Engineering");
+  await click("Review request for changes");
+  const input = need(root.querySelector<HTMLTextAreaElement>("textarea"), "decision reason");
+  await act(() => { input.value = "Keep our deadline"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  const stale = need(button("Record team response"), "previous submit");
+  const recheck = need(button("Recheck this review"), "in-place recheck");
+  await act(() => { recheck.click(); recheck.click(); stale.click(); });
+  expect(fresh.mock.calls).toEqual([["GET", "/api/v1/portal/recipient-fixture/workspaces/support/goal-reviews/fixture-share", undefined, { cache: "no-store" }]]);
+  const posts = () => request.mock.calls.filter(([, method]) => method === "POST");
+  expect(posts()).toEqual([]);
+  await act(async () => settle(outcome === "changed" ? { ...detail, decisionBinding: changed } : detail));
+  await vi.waitFor(() => expect(button("Recheck this review")?.disabled).toBe(false));
+  if (outcome === "refused") {
+    expect(root.textContent).not.toContain("Limit the exact pilot");
+    expect(button("Record team response")).toBeUndefined();
+    expect(posts()).toEqual([]);
+    fresh.mockResolvedValueOnce(detail);
+    await click("Recheck this review");
+    await click("Review request for changes");
+    expect(root.querySelector("textarea")?.value).toBe("Keep our deadline");
+  } else if (outcome === "unavailable") {
+    expect(root.querySelector("textarea")?.value).toBe("Keep our deadline");
+    expect(button("Record team response")?.disabled).toBe(true);
+    await act(() => stale.click());
+    expect(posts()).toEqual([]);
+    fresh.mockResolvedValueOnce(detail);
+    await click("Recheck this review");
+  } else if (outcome === "changed") {
+    expect(root.textContent).toContain("The review changed. Review it again before responding.");
+    expect(button("Record team response")).toBeUndefined();
+    expect(posts()).toEqual([]);
+    await click("Review request for changes");
+  }
+  expect(root.querySelector("textarea")?.value).toBe("Keep our deadline");
+  expect(posts()).toEqual([]);
+  await click("Record team response");
+  expect(posts()).toEqual([["recipient-fixture", "POST", `${path}/${shareId}/decision`,
+    { decisionBinding: outcome === "changed" ? changed : original, choice: "changes_requested", reason: "Keep our deadline" }]]);
 });
