@@ -8,7 +8,7 @@ import { saveBatcher } from "./core/saveBatch";
 import { TAB_WRITE_ATTEMPTS, tabWriter } from "./core/tabStore";
 import { emptyTabs, restoreTabs, splitPrivate, tabsReducer, type TabAction } from "./core/tabs";
 import { DEFAULT_SETTINGS, KV, type BookmarksState, type HistoryEntry, type Settings, type Tab, type TabsState } from "./core/types";
-import { INTERNAL_SCHEME } from "./core/url";
+import { isInternal, isWebUrl, parseInput, parseUrl } from "./core/url";
 import { loadIcons } from "./icons";
 import { loadAskedFrom, loadDownloads, loadSitePerms } from "./live";
 import { mini, ready as miniReady, standalone, viewInstance, viewParams } from "./mini";
@@ -704,7 +704,20 @@ export async function wakeSnoozed(now = Date.now()): Promise<Tab[]> {
 /** Remember what is snoozed so a later return is noticed. */
 export const noteSnoozed = () => { snoozedSeen = snoozedNow(); };
 
+const HOME_BARE_HOST = /^(?:[a-z\d](?:[a-z\d-]*[a-z\d])?\.)+[a-z\d](?:[a-z\d-]*[a-z\d])?(?::\d{1,5})?(?:[/?#]|$)/i;
+const HOME_WEB_USERINFO = /^https?:[\\/]+[^/?#\\]*@/i;
+
 export const homeUrl = () => {
   const h = settings.value.homePage;
-  return h && h !== "mini://newtab" ? h : INTERNAL_SCHEME + "newtab";
+  if (isInternal(h)) return h;
+  if (isWebUrl(h)) {
+    // Keep explicit addresses as written (including single-label intranet hosts), but do not open userinfo on startup.
+    const url = parseUrl(h);
+    if (url?.host && !HOME_WEB_USERINFO.test(h) && !HOME_WEB_USERINFO.test(url.href)) return h;
+  } else if (HOME_BARE_HOST.test(h)) {
+    // Reuse address normalization for an unambiguous bare host, never its search fallback.
+    const parsed = parseInput(h);
+    if (parsed.kind === "url") return parsed.url;
+  }
+  return DEFAULT_SETTINGS.homePage;
 };
