@@ -525,6 +525,68 @@ describe("Comments to the Agent, switched on", () => {
     expect(kv.store.get(sentKey(SCOPE.key, SCOPE.self?.id ?? "me"))).toEqual({ v: 1, items: [] });
   });
 
+  it.each(["pending", "failed"] as const)("keeps saved Agent answer receipts during a %s local read", async (state) => {
+    await mount(true);
+    const key = sentKey(SCOPE.key, SCOPE.self?.id ?? "me");
+    const saved = storedSent([{
+      id: "old-receipt", items: [{ shape: HEADING, label: "Event heading", text: "Earlier annotation" }],
+      prompt: "Earlier annotation", sentAt: Date.now(), state: "answered", runId: "old-run", answer: "Earlier confirmed answer",
+    }]);
+    await kv.set(key, saved);
+    const get = kv.get.bind(kv);
+    let release = () => {};
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const reads = vi.spyOn(kv, "get");
+    let first = true;
+    reads.mockImplementation(async (name) => {
+      if (name === key && first) {
+        first = false;
+        if (state === "failed") throw new Error("Temporary answer receipt read failure");
+        await held;
+        return saved;
+      }
+      return get(name);
+    });
+    const writes = vi.spyOn(kv, "set");
+    await act(() => { render(null, host); });
+    await mount(true, true);
+    await enterComments();
+    await comment(450, 150, "New annotation", {});
+    const pin = (shape: string) => host.querySelector(`.annot-sent[data-shape="${shape}"]`);
+    const savedWrites = () => writes.mock.calls.filter(([name]) => name === key);
+    expect(mocks.openView).toHaveBeenCalledTimes(1);
+    expect(pin(BOX)).toBeTruthy();
+    expect.soft(savedWrites()).toHaveLength(0);
+    expect.soft(kv.store.get(key)).toEqual(saved);
+    expect(pin(HEADING)).toBeNull();
+    if (state === "failed") {
+      const retry = button("Retry loading saved Agent answers");
+      expect(retry).toBeTruthy();
+      await click(retry);
+      expect(reads.mock.calls.filter(([name]) => name === key)).toHaveLength(2);
+    } else {
+      expect(button("Retry loading saved Agent answers")).toBeNull();
+      await act(() => { release(); });
+    }
+
+    await vi.waitFor(() => expect(pin(HEADING)).toBeTruthy());
+    expect(pin(BOX)).toBeTruthy();
+    expect(savedWrites()).toHaveLength(1);
+    expect(kv.store.get(key)).toMatchObject({ items: [
+      { id: "old-receipt", answer: "Earlier confirmed answer" },
+      { items: [{ text: "New annotation" }] },
+    ] });
+    expect(mocks.openView).toHaveBeenCalledTimes(1);
+    await act(() => { render(null, host); });
+    await mount(true, true);
+    await vi.waitFor(() => expect(pin(HEADING)).toBeTruthy());
+    await click(pin(HEADING));
+    expect(host.querySelector(".annot-reply")?.textContent).toBe("Earlier confirmed answer");
+    expect(pin(BOX)).toBeTruthy();
+    expect(savedWrites()).toHaveLength(1);
+    expect(mocks.openView).toHaveBeenCalledTimes(1);
+  });
+
   it("adding a comment to the Agent's chat sends nothing, so it leaves no pin", async () => {
     mocks.call = vi.fn(async () => ({ runs: [] }));
     await mount(true);
