@@ -165,7 +165,7 @@ const shellSidebar = signal<boolean | null>(null);
 /** The shell carries this view's bar in the top band (`toolbar.hosted`): the in-pane bar and tab strip step aside. */
 const hostedBar = signal<{ on: boolean; tabs: boolean }>({ on: false, tabs: false });
 
-type Menu = null | { kind: "more" | "site" | "cuts" | "reader" | "downloads" | "engine" | "lens" | "identity" | "exthole" | "login"; x: number; y: number; shareSource?: PageActionSource };
+type Menu = null | { kind: "more" | "site" | "cuts" | "reader" | "downloads" | "engine" | "lens" | "identity" | "exthole" | "login"; x: number; y: number; pageSource?: PageActionSource };
 
 let markMounted!: () => void;
 /** Resolves once Main's page effects are running: hand-offs wait for it (main.tsx subscribes before the handshake). */
@@ -751,7 +751,7 @@ export function Main() {
   const unseen = downloadsUnseen.value, busy = runningDownloads.value;
   const sec = tab ? securityOf(tab.url) : "none";
   const open = (kind: NonNullable<Menu>["kind"], el: Element, width: number) => setMenu(menu?.kind === kind ? null : {
-    kind, ...anchorBelow(el, width), ...(kind === "more" && tab ? { shareSource: capturePageActionSource(tab.id) } : {}),
+    kind, ...anchorBelow(el, width), ...(kind === "more" && tab ? { pageSource: capturePageActionSource(tab.id) } : {}),
   });
 
   // --- the shell's top band: what it shows of this view, and what its presses do (docs/design/browser-chrome-in-topbar.md)
@@ -1141,11 +1141,22 @@ export function Main() {
             </div>
           )}
           <MenuItem icon="link" onClick={async () => { setMenu(null); if (tab) await copyAndToast(tab.url, "Link copied", "Couldn't copy the link"); }}>Copy link</MenuItem>
-          {!standalone && <MenuItem icon="send" disabled={!menu.shareSource || !shareData(tab)} onClick={() => { setMenu(null); if (menu.shareSource) void sharePage(menu.shareSource); }}>Share page…</MenuItem>}
+          {!standalone && <MenuItem icon="send" disabled={!menu.pageSource || !shareData(tab)} onClick={() => { setMenu(null); if (menu.pageSource) void sharePage(menu.pageSource); }}>Share page…</MenuItem>}
           {!standalone && <MenuItem icon="send" onClick={() => { setMenu(null); setPacketChecksOpen(false); setPacketOpen(true); }}>Send research packet…</MenuItem>}
           {!standalone && <MenuItem icon="clock" onClick={() => { setMenu(null); setPacketChecksOpen(true); }}>Packet send checks…</MenuItem>}
           {!standalone && <MenuItem icon="users" disabled={walkthroughOn()} onClick={() => { setMenu(null); setWalkthroughOpen(true); }}>Live walkthrough…</MenuItem>}
-          <MenuItem icon="popout" onClick={() => { setMenu(null); if (tab && web) window.open(tab.url, "_blank", "noopener"); }}>Open in system browser</MenuItem>
+          <MenuItem icon="popout" disabled={!menu.pageSource || !isWebUrl(menu.pageSource.url)} onClick={() => {
+            setMenu(null);
+            const source = menu.pageSource;
+            if (!source || !isWebUrl(source.url)) return;
+            const current = activeTab.peek(), scope = mini.context;
+            if (current?.id !== source.tabId || current.url !== source.url || !!current.private !== source.private ||
+                scope?.account !== source.account || scope?.workspace !== source.workspace || scope?.project !== source.project) {
+              quietToast("The page or workspace changed. Reopen More to open the current address.");
+              return;
+            }
+            window.open(source.url, "_blank", "noopener");
+          }}>Open in system browser</MenuItem>
           {web && tab && !standalone && !tab.private && !tab.agent && <MenuItem icon="popout" onClick={() => { setMenu(null); void popElement(tab.id); }}>Pop out part of page…</MenuItem>}
           {tab && !standalone && canPointOut && <MenuItem icon="send" onClick={() => { setMenu(null); void pointOut(tab.id); }}>Point out part of page to the Agent…</MenuItem>}
           {tab && canLassoRegion(tab) && <MenuItem icon="window" onClick={() => { setMenu(null); void startRegionLasso(tab.id); }}>Lasso a region…</MenuItem>}

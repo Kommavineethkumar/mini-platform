@@ -73,6 +73,52 @@ it.each(["More menu", "keyboard", "hosted toolbar"] as const)("counts rapid page
   }
 });
 
+const openSystemItem = () => must([...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')]
+  .find(action => action.textContent?.trim() === "Open in system browser"));
+const openInPaneMore = () => act(() => must(root.querySelector<HTMLButtonElement>('button[aria-label="More"]')).click());
+
+it("disables Open in system browser on the internal New Tab page", async () => {
+  await call("toolbar.hosted", { on: false, tabs: false });
+  const { newTab } = await import("../tabActions");
+  await act(async () => { await newTab(); });
+  const outside = vi.spyOn(window, "open").mockReturnValue(null);
+  try {
+    await openInPaneMore();
+    const command = openSystemItem();
+    expect(command.disabled).toBe(true);
+    act(() => { command.click(); });
+    expect(outside).not.toHaveBeenCalled();
+  } finally { outside.mockRestore(); }
+});
+
+it.each(["same tab navigated", "selected another tab"] as const)("does not open an unreviewed address in the system browser (%s)", async change => {
+  await call("toolbar.hosted", { on: false, tabs: false });
+  const { openTab } = await import("../tabActions");
+  const from = "https://old-system-fixture.invalid/article";
+  const next = "https://new-system-fixture.invalid/article";
+  let source = "", other = "";
+  await act(async () => {
+    source = await openTab(from);
+    other = await openTab(next, { activate: false });
+  });
+  const outside = vi.spyOn(window, "open").mockReturnValue(null);
+  try {
+    await openInPaneMore();
+    const previous = openSystemItem();
+    await act(() => {
+      const before = tabs.peek();
+      tabs.value = change === "same tab navigated"
+        ? { ...before, tabs: before.tabs.map(t => t.id === source ? { ...t, url: next } : t) }
+        : { ...before, activeId: other };
+      previous.click();
+    });
+    expect(outside).not.toHaveBeenCalled();
+    await openInPaneMore();
+    act(() => { openSystemItem().click(); });
+    expect(outside).toHaveBeenCalledExactlyOnceWith(next, "_blank", "noopener");
+  } finally { outside.mockRestore(); }
+});
+
 it("answers the band's commands", () => {
   for (const n of ["toolbar.hosted", "toolbar.item", "toolbar.suggest", "toolbar.commit"]) expect(handlers.has(n), n).toBe(true);
 });
