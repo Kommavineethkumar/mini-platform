@@ -18312,3 +18312,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Let the current Save or Rename settle before starting the other. Preserve unsaved text when a rename changes the path, so the next explicit Save uses the new name. Keep this to one pane; no external filesystem guarantee.
 
 **Verification:** Two rendered regressions caught a forbidden action in each direction. Afterward the new-path Save kept exact text, and a fresh Rename still worked. All 65 Files UI tests and strict TypeScript passed with fake adapters.
+
+## Prompt 2141: Read the current Portal partner-result decision on explicit check
+
+**Status:** Verified on main (f8ef8cd84). Not deployed.
+
+**Prompt:** When a sender checks a partner result, reread the exact matching decision rather than briefly replaying the prior cached reply. Keep identity, result revision and request scope checks in place.
+
+**Verification:** The original rendered test detected stale data on a second check. Both targeted P125 checks and Portal TypeScript passed without fixture changes; no live Portal call.
