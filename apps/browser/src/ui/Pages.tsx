@@ -695,7 +695,8 @@ export function HistoryPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: st
 
 const HIST_TIME_FMT = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", hour12: false });
 
-const bookmarkSearchText = (value: string) => value.toLowerCase().normalize("NFC");
+// Lowercasing can make Greek sigma depend on its position in the surrounding word.
+const bookmarkSearchText = (value: string) => value.toLowerCase().replaceAll("ς", "σ").normalize("NFC");
 const BOOKMARKS_PAGE_STEP = 200;
 
 /**
