@@ -9,7 +9,7 @@
 // listed too, each with its own ticked box and the app's own words: the ticked ones go back through their apps after the
 // files, newest first, and "Undo rewind" puts them back, also after a reload. Unticked, a step stays as it is.
 import { Button, Checkbox, Icon, IconButton, Pill, Popover, ToastStack } from "@mini/kit";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { AppTakeBackDone, AppStop } from "../core/replay-to-step-apps";
 import { stepUndoHeadline, stepUndoSub } from "../core/replay-step-undo";
 import { pendingTell } from "../core/replay-tell";
@@ -54,7 +54,12 @@ export interface TurnRewind {
  * Replay lab is on. `onDone` gets the outcome when the rewind went through, and nothing on Cancel.
  */
 export function ReplayPanel({ c, itemId, locked, current, onDone, turn }: { c: Controller; itemId: string; locked: boolean; current: () => boolean; onDone: (r?: RewindOutcome) => void; turn?: TurnRewind }) {
-  const [p, setP] = useState<ReplayPreview | undefined>(undefined);
+  const turnOnly = !!turn;
+  const target = useMemo(() => ({ c, itemId, turnOnly }), [c, itemId, turnOnly]);
+  type Check = { target: typeof target; result?: ReplayPreview; retryable?: boolean };
+  const [check, showCheck] = useState<Check>();
+  const latestCheck = useRef<Check>();
+  const setCheck = (next: Check) => { latestCheck.current = next; showCheck(next); };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const working = useRef(false);
@@ -69,12 +74,28 @@ export function ReplayPanel({ c, itemId, locked, current, onDone, turn }: { c: C
     choices.current = next;
     render(next);
   };
-  useEffect(() => {
-    let live = true;
-    void (turn ? c.previewTurnRewind(itemId) : c.previewRewind(itemId)).then((r) => { if (live) setP(r); }, (e: unknown) => { if (live) setP({ error: e instanceof Error ? e.message : String(e) }); });
-    return () => { live = false; };
-  }, [itemId]);
-  const scope = p?.scope;
+  const checkRewind = async () => {
+    if (!current() || working.current || (latestCheck.current?.target === target && !latestCheck.current.result)) return;
+    const reading = { target };
+    setCheck(reading);
+    const finish = (result: ReplayPreview, retryable = false) => {
+      if (latestCheck.current === reading && current()) setCheck({ target, result, retryable });
+    };
+    try {
+      const result = await (turnOnly ? c.previewTurnRewind(itemId) : c.previewRewind(itemId));
+      finish(result, !!result.scope && !!result.error);
+    } catch (e) {
+      finish({ error: (e instanceof Error ? e.message : String(e)) || "Could not check this rewind." }, true);
+    }
+  };
+  useLayoutEffect(() => {
+    void checkRewind();
+    return () => { latestCheck.current = undefined; };
+  }, [target]);
+  const shown = check?.target === target ? check : undefined;
+  const p = shown?.result;
+  // A known turn is not a successful file check. Never offer Rewind on an unreadable preview.
+  const scope = p?.error ? undefined : p?.scope;
   const steps = p?.plan?.plan ?? [];
   const doable = steps.filter((s) => s.op !== "skip");
   const kept = doable.filter((s) => keep.has(s.path));
@@ -85,7 +106,7 @@ export function ReplayPanel({ c, itemId, locked, current, onDone, turn }: { c: C
   const refused = p?.apps?.refused ?? [];
   const chosen = ready.filter((a) => !leave.has(a.id)).map((a) => a.id);
   const go = async () => {
-    if (working.current || !scope || locked || !current()) return;
+    if (working.current || !scope || locked || !current() || shown !== latestCheck.current) return;
     working.current = true;
     setBusy(true);
     setError("");
@@ -102,7 +123,14 @@ export function ReplayPanel({ c, itemId, locked, current, onDone, turn }: { c: C
       {turn
         ? <div><b>Rewind to {turn.label ? `“${turn.label}”` : `turn ${turn.kept}`}</b> <span class="muted">{turn.kept ? `keeps turn ${turn.kept} and what came before` : "sets every turn aside"}</span></div>
         : <div><b>Rewind to here</b> <span class="muted">to just before this message</span></div>}
-      {!p ? <div class="muted" role="status">Checking what this takes back…</div> : !scope ? <div role="alert" style={{ color: "var(--danger-ink)" }}>{p.error}</div> : (
+      {!p ? <div class="muted" role="status">Checking what this takes back…</div> : !scope ? (
+        <>
+          <div role="alert" style={{ color: "var(--danger-ink)" }}>{p.error ?? "Could not check this rewind."}</div>
+          {shown?.retryable && <Button size="sm" onClick={() => {
+            if (shown === latestCheck.current) void checkRewind();
+          }}>Retry rewind check</Button>}
+        </>
+      ) : (
         <>
           <div>
             {turn
@@ -160,7 +188,6 @@ export function ReplayPanel({ c, itemId, locked, current, onDone, turn }: { c: C
             </div>
           )}
           {!turn && back + chosen.length > 0 && <div class="muted" data-leash-before>{LEASH_BEFORE}</div>}
-          {p.error && <div role="alert" style={{ color: "var(--danger-ink)" }}>{p.error}</div>}
         </>
       )}
       {error && <div role="alert" style={{ color: "var(--danger-ink)" }}>{error}</div>}

@@ -11,6 +11,8 @@ import type { Conversation, ConvItem, FileSnapshot, ModelMessage, Run, Step } fr
 import { Chat } from "../src/ui/Chat";
 import { CheckpointPicker } from "../src/ui/Checkpoints";
 import { Rewind } from "../src/ui/RunReceipt";
+import { ReplayPanel } from "../src/ui/Replay";
+import type { ReplayPreview } from "../src/ui/replayModel";
 import { paletteCommands } from "../src/ui/CommandPalette";
 import { Controller } from "../src/ui/controller";
 
@@ -673,5 +675,50 @@ it.each(["dismissed", "switched", "current"] as const)("forgets a named checkpoi
     finish(false);
     await act(() => render(null, el));
     el.remove();
+  }
+});
+
+it.each(["turn", "message"] as const)("requires a successful check before rewinding a %s after an unreadable preview", async mode => {
+  const mount = document.body.appendChild(document.createElement("div"));
+  const itemId = "exact-fixture-item";
+  const snapshot: FileSnapshot = { path: "fixture.txt", app: "editor", action: "editor.write.v1",
+    existed: true, beforeContent: "original", afterContent: "revised", at: 1 };
+  const scope = { itemId, hiddenItems: 2, laterMessages: 0, runIds: ["fixture-run"], files: [snapshot], untracked: 0, outside: [] };
+  const checked: ReplayPreview = { scope, plan: { checkpointId: "fixture-check", restored: 0, deleted: 0, skipped: 0,
+    plan: [{ path: "fixture.txt", action: snapshot.action, op: "restore" }], conflicts: [], errors: [], changed: [] } };
+  const previewTurnRewind = vi.fn<Controller["previewTurnRewind"]>();
+  const previewRewind = vi.fn<Controller["previewRewind"]>();
+  const rewindToTurn = vi.fn<Controller["rewindToTurn"]>();
+  const rewindToMessage = vi.fn<Controller["rewindToMessage"]>();
+  const c = { previewTurnRewind, previewRewind, rewindToTurn, rewindToMessage } as unknown as Controller;
+  const preview = mode === "turn" ? previewTurnRewind : previewRewind;
+  let finish!: (value: ReplayPreview) => void;
+  const held = new Promise<ReplayPreview>(resolve => { finish = resolve; });
+  if (mode === "turn") preview.mockResolvedValueOnce({ scope, error: "Fixture file check unavailable" });
+  else preview.mockRejectedValueOnce(new Error("Fixture file check unavailable"));
+  preview.mockReturnValueOnce(held);
+  const button = (label: string) => [...mount.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+  try {
+    await act(() => render(<ReplayPanel c={c} itemId={itemId} locked={false}
+      current={() => true} onDone={() => {}} {...(mode === "turn" ? { turn: { kept: 1 } } : {})} />, mount));
+    await vi.waitFor(() => expect(mount.textContent).toContain("Fixture file check unavailable"));
+    expect(button("Rewind")?.disabled).toBe(true);
+    expect(mount.textContent).not.toContain("No file changes to take back.");
+    const retry = button("Retry rewind check")!;
+    expect(retry).toBeDefined();
+    await act(() => { retry.click(); retry.click(); });
+    expect(preview.mock.calls).toEqual([[itemId], [itemId]]);
+    expect(button("Rewind")?.disabled).toBe(true);
+    await act(async () => { finish(checked); await held; });
+    await vi.waitFor(() => expect(button("Rewind and restore 1 file")?.disabled).toBe(false));
+    expect(mount.textContent).toContain("fixture.txt");
+    expect(mount.textContent).not.toContain("Fixture file check unavailable");
+    expect(rewindToTurn).not.toHaveBeenCalled();
+    expect(rewindToMessage).not.toHaveBeenCalled();
+    expect(mode === "turn" ? previewRewind : previewTurnRewind).not.toHaveBeenCalled();
+  } finally {
+    finish(checked);
+    await act(() => render(null, mount));
+    mount.remove();
   }
 });
