@@ -19022,3 +19022,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Bind per-tab Engine options to the rendered tab, URL, privacy state, and live Agent control. If the tab changed, ask the user to reopen options instead of sending the switch.
 
 **Verification:** Synthetic page-change and Agent-takeover cases send zero engine requests; unchanged tab still sends one. 101 focused Browser tests and TypeScript passed; no native engine switch.
+
+## Prompt 2228: Preview whether a new teammate can receive required apps before publishing an onboarding template
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Portal’s template editor sees the admin’s catalog, then labels every required app “Installed for them.” An ordinary teammate may not have the same approved listing or rollout entitlement. Add a read-only preview for the exact destination org/workspace, ordinary member role, app and version, separating eligible, unavailable and unknown. Recheck on Publish; do not grant access, download, install, or assume an eligible app has been installed. This is separate from #2200, which checks already-installed apps on the teammate’s Mini.
+
+**Acceptance:** With two same-name fixture workspaces and an admin-visible app/version that only workspace A can receive, A shows eligible and B shows unavailable. A release visibility change after preview prevents publication under a stale eligibility result, rather than claiming success. No downloads, installs or access grants. This is a source-backed proposal, not implemented.
