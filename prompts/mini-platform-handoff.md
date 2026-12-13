@@ -21992,3 +21992,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep exact name and description when Escape, backdrop or the close icon would discard an unsent template. Leave unfinished composition untouched. Explicit Cancel still discards; pending and confirmed Save behavior are unchanged.
 
 **Verification:** All six displayed/composing scenarios failed on the old source and passed after the change. 44 related offline tests and full Team Board TypeScript passed; no real saves, native test or deployment.
+
+## Prompt 2553: Wait for the due-task check before Portal Home says caught up
+
+**Status:** Verified on main (f4d4f06f35ecf96626de6bc7cbd441946de1b374). Not deployed.
+
+**Prompt:** Keep known work visible. When the existing due-task check is still loading or failed, show that state instead of certifying the Needs you list is empty. Preserve standalone notifications and do not add reads or actions.
+
+**Verification:** Three false-empty states reproduced with the separated cache fixture. 25 focused offline tests and scoped Portal TypeScript passed. The baseline cache-only prerequisite separately passed 22 tests and is not counted as a product fix. No native, live or deployment.
