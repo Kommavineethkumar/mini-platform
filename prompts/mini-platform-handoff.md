@@ -20849,8 +20849,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2425: Compare each saved onboarding version pin with direct workspace listings
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (58d307709). Not deployed.
 
 **Prompt:** In the existing approved direct-listing check, group confirmed rows by stable package ID and compare each required app’s exact saved pin. Distinguish a confirmed direct match, no direct match, and no pin. Do not infer member eligibility, inherited offers or whether installation would work. Bind the result to the inspected workspace, account lifetime and exact saved app/pin set; ignore a held response after those change. Keep the existing authorized read, add no requests or writes.
+
+**Verification:** Two rendered regressions covered exact saved-pin grouping and obsolete responses. 33 focused tests and Portal typechecking passed. Four unrelated broad API fixtures fail identically on untouched and patched baselines. The check reports only direct approved listing evidence, not eligibility or installation. No real Portal or install was used.
 
 **Acceptance:** Render two same-name packages, an exact pinned match, a pinned 1.0 with only direct 1.1, and an unpinned app. Assert no name conflation or eligibility claim and only one existing GET. Change a pin or workspace during a held read, then assert its obsolete result is not shown.
