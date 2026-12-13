@@ -1839,8 +1839,14 @@ export function normProjectAccessToDecide(raw: unknown): ProjectAccessToDecide[]
   }));
 }
 /** Pending project access requests the viewer can decide; none from a portal without the route. */
-export const projectAccessToDecide = async (o: string): Promise<ProjectAccessToDecide[]> =>
-  normProjectAccessToDecide(await orMissing(req("GET", `/orgs/${enc(o)}/project-access-requests`)));
+export async function projectAccessToDecide(o: string, targetAccount: string): Promise<ProjectAccessToDecide[]> {
+  const response = await readPortalReviewFresh<{ toDecide?: unknown[] }>(targetAccount, `/orgs/${enc(o)}/project-access-requests`);
+  const rows = normProjectAccessToDecide(response);
+  if (!Array.isArray(response?.toDecide) || rows.length !== response.toDecide.length || rows.some(row => !row.projectId || !row.requesterId)) {
+    throw new Error("Portal did not confirm the project access queue.");
+  }
+  return rows;
+}
 /** Approve (adds them back as a member) or deny one request; the portal keeps no reason for either. */
 export const decideProjectAccess = async (project: string, id: string, decision: "approve" | "deny"): Promise<void> => {
   await req("POST", `/projects/${enc(project)}/access-requests/${enc(id)}/decision`, { decision });

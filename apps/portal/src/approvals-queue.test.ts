@@ -3,6 +3,7 @@
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { clearPortalGetCache } from "./portal";
 import { Approvals } from "./sections/Approvals";
 import { ConfirmHost, ToastHost } from "./kitx";
 import { SessionProvider, useBoot } from "./session";
@@ -15,11 +16,13 @@ const state = vi.hoisted(() => ({
   posts: [] as { path: string; body: unknown }[], failListings: false, versions: [] as unknown[],
   heldAgentDecision: undefined as Promise<object> | undefined,
   checkAgent: undefined as (() => Promise<object>) | undefined,
+  readProject: undefined as (() => unknown) | undefined,
+  projectReads: 0,
 }));
 
 vi.mock("./host", async (orig) => {
   const real = await orig<typeof import("./host")>();
-  return {
+  const host = {
     ...real,
     hostStatus: async () => ({ portals: [] }),
     mini: {
@@ -44,13 +47,20 @@ vi.mock("./host", async (orig) => {
           if (path.startsWith("/orgs/acme/agent-requests")) return { requests: state.agent };
           if (path === "/orgs/acme/devices") return { devices: state.devices };
           if (path.startsWith("/orgs/acme/joint-runs")) return { jointRuns: [] };
-          if (path === "/orgs/acme/project-access-requests") return { mine: [], toDecide: state.project };
+          if (path === "/orgs/acme/project-access-requests") {
+            state.projectReads++;
+            return state.readProject ? state.readProject() : { mine: [], toDecide: state.project };
+          }
           if (path === "/orgs/acme/workspace-access") return { available: [], toDecide: [] };
           return {};
         },
       },
     },
   };
+  return { ...host, mini: { ...host.mini, request: async (method: string, path: string, body?: unknown) => {
+    const [, , , , account, ...route] = path.split("/");
+    return host.mini.portal.request(decodeURIComponent(account), method, "/" + route.join("/"), body);
+  } } };
 });
 
 const root = document.createElement("div");
@@ -68,6 +78,8 @@ const listing = (id: string, name: string) => ({
   scan: { ok: true, findings: [] }, sha256: "a".repeat(64), size: 2048, capabilities: [{ id: "net.fetch", hosts: ["api.example.com"] }],
 });
 beforeEach(() => {
+  clearPortalGetCache();
+  state.projectReads = 0; state.readProject = undefined;
   state.listings = [listing("l1", "Focus timer"), listing("l2", "Notes")];
   state.devices = [{ id: "d1", name: "Linux box", userId: "u_k", ownerName: "Kofi", os: "Linux", status: "pending", createdAt: 1 }, { id: "d2", name: "Old mac", userId: "u_k", status: "approved", createdAt: 1 }];
   state.agent = [{ id: "ar1", userId: "u_p", summary: "Send email", risk: "low", status: "pending", createdAt: Date.now(), expiresAt: Date.now() + 3_600_000 }];
@@ -361,6 +373,32 @@ describe("Approvals queue", () => {
     mount();
     await findText("1 waiting.");
     await findText("Dana wants back into Mini 1.4");
+  });
+
+  it.each(["failed", "malformed"] as const)("does not show a false empty Project Access queue for a %s read", async outcome => {
+    state.listings = []; state.devices = []; state.agent = [];
+    state.readProject = outcome === "failed" ? () => { throw { status: 503, message: "Unavailable" }; } : () => ({ toDecide: null });
+    mount();
+    await vi.waitFor(() => expect(buttons("Project access")).toHaveLength(1));
+    await press("Project access");
+    await findText("Couldn’t check project access requests.");
+    expect(root.textContent).not.toContain("Nothing waiting");
+    expect(state.projectReads).toBe(1);
+    expect(state.posts).toEqual([]);
+
+    let complete!: (value: unknown) => void;
+    state.readProject = () => new Promise(resolve => { complete = resolve; });
+    const retry = buttons("Retry project access")[0]!;
+    try {
+      await act(() => { retry.click(); retry.click(); });
+      await vi.waitFor(() => expect(complete).toBeDefined());
+      await findText("Checking project access requests…");
+      expect(root.textContent).not.toContain("Nothing waiting");
+      expect(state.projectReads).toBe(2);
+    } finally { if (complete) await act(async () => complete({ toDecide: [] })); }
+    await findText("Nothing waiting");
+    expect(root.textContent).not.toContain("Couldn’t check project access requests.");
+    expect(state.posts).toEqual([]);
   });
 
   it("still counts the other kinds when the listings source fails", async () => {

@@ -30,11 +30,20 @@ export function Approvals() {
   const [tab, setTab] = useState<"waiting" | "decided">("waiting");
   // Raised and decided requests arrive live: the host maps `agent_request.*` to `members` (as the badge does).
   const res = useResource(() => api.agentRequests(org), [org], false, ["members"]);
-  // The other kinds come from what this approver can already read; a source that fails counts 0 and the rest still show.
+  // Other kinds come from the sources this approver can already read.
   const listings = useResource(() => api.pendingListings(org), [org]);
   const devices = useResource(() => (manage ? api.devices(org) : Promise.resolve([] as Device[])), [org, manage]);
   const joint = useResource(() => api.jointRuns(s.account, org), [s.account, org]);
-  const project = useResource(() => api.projectAccessToDecide(org), [org], false, ["members"]);
+  const projectScope = JSON.stringify([s.account, s.portalOrigin ?? s.portalHost, org, s.me.user.id, s.role]);
+  const project = useResource(async () => ({
+    scope: projectScope, rows: await api.projectAccessToDecide(org, s.account),
+  }), [projectScope], false, ["members"]);
+  const projectRetry = useRef(false);
+  const retryProject = async () => {
+    if (projectRetry.current || project.loading) return;
+    projectRetry.current = true;
+    try { await project.reload(); } finally { projectRetry.current = false; }
+  };
   const [sel, setSel] = useState<string>(s.nav.params.id ?? "");
   const [listingSel, setListingSel] = useState("");
   const [picked, setPicked] = useState<QueueKind | null>(s.nav.params.id ? "agent" : null);
@@ -59,7 +68,8 @@ export function Approvals() {
   const listingList = listings.data ?? [];
   const deviceList = pendingDevices(devices.data, manage);
   const jointList = jointToDecide(joint.data);
-  const projectList = project.data ?? [];
+  const projectRows = !project.loading && !project.error && project.data?.scope === projectScope ? project.data.rows : undefined;
+  const projectList = projectRows ?? [];
   const counts: QueueCounts = { listings: listingList.length, agent: waiting.length, devices: deviceList.length, joint: jointList.length, project: projectList.length };
   const kind = picked ?? defaultKind(counts, false);
   const curListing = listingList.find((l) => l.id === listingSel) ?? listingList[0];
@@ -72,9 +82,10 @@ export function Approvals() {
       <div style={{ width: 340, flex: "none", borderRight: "1px solid var(--hair)", overflow: "auto", display: "flex", flexDirection: "column" }}>
         <div style={{ padding: "var(--sp-5) var(--sp-4) var(--sp-3)", display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
           <div class="pt-queue-head">
-            <PageHead title="Approvals" count={totalWaiting(counts)} />
-            <p class="muted pt-queue-count">{waitingLine(counts)}</p>
-            <QueueChips counts={counts} kind={kind} onPick={setPicked} />
+            <PageHead title="Approvals" count={projectRows ? totalWaiting(counts) : undefined} />
+            <p class="muted pt-queue-count">{projectRows ? waitingLine(counts)
+              : `${totalWaiting(counts)} shown in other categories. Project access not yet checked.`}</p>
+            <QueueChips counts={counts} kind={kind} onPick={setPicked} projectCountKnown={!!projectRows} />
           </div>
           {kind === "agent" && <Segmented label="Queue" value={tab} onChange={(t) => { setTab(t); setSel(""); }} items={[{ value: "waiting", label: "Waiting" }, { value: "decided", label: "Decided" }]} />}
         </div>
@@ -99,7 +110,13 @@ export function Approvals() {
         ) : kind === "listings" ? <ListingRows list={listingList} selected={curListing?.id ?? ""} onSelect={setListingSel} />
           : kind === "devices" ? <DeviceRows list={deviceList} onDecided={after(devices)} />
           : kind === "joint" ? <JointRows list={jointList} />
-          : <ProjectAccessRows list={projectList} onDecided={after(project)} />}
+          : projectRows ? <ProjectAccessRows list={projectList} onDecided={after(project)} />
+          : <div style={{ padding: "var(--sp-4)" }}>
+              {project.loading || !project.error ? <p role="status">Checking project access requests…</p>
+                : <Note icon="warn">Couldn’t check project access requests.{" "}
+                    <Button size="sm" onClick={() => void retryProject()}>Retry project access</Button>
+                  </Note>}
+            </div>}
       </div>
       <div style={{ flex: 1, minWidth: 0, overflow: "auto" }}>
         <div style={{ padding: "var(--sp-5) var(--sp-5) 0" }}><WorkspaceAccessRequests org={org} /><BlockedEscalation org={org} /></div>
