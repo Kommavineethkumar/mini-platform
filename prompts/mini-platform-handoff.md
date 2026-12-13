@@ -21216,3 +21216,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Verification:** Three focused Portal tests and TypeScript passed. A confirmed pending request stays visible only during the current directory outage; refusal or scope change hides it. Ordinary Retry restores the list without duplication, additional access read, or writes. Broader suite has the same 13 baseline failures; no live Portal.
 
 **Acceptance:** Mock successful access options with one pending and one available item while directory GET fails. Show only the confirmed pending row, then restore ordinary rows with no duplicate on Retry. An access failure or member/organization switch hides the fallback; assert no writes. Run Portal type checking.
+
+## Prompt 2462: Keep the exact time when moving a one-off Schedule event by a day
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** For the one-off horizontal keyboard move only, preserve the exact local start clock, including seconds and milliseconds, and preserve elapsed duration on the adjacent local day. If that clock time does not exist there, do not snap or write. Keep pointer, vertical-key, recurring and compare-before-save behavior unchanged.
+
+**Acceptance:** Use two fake SDK clients with a teammate’s exact 10:07:21.123 event and same-title decoy. Confirm one exact compare-and-set changes only the intended day. Verify the clock-gap, viewer/refusal and established pointer/vertical controls. Run Schedule type checking.
