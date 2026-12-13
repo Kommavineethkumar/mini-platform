@@ -1062,10 +1062,11 @@ export function App() {
     setReaderOpening(new Set(readerFlights.current));
     try {
       const outcome = await handOffPdf((req) => current()
-        ? mini.intents.send(req).catch(() => null)
+        ? mini.intents.send(req)
         : Promise.resolve({ ok: false, handler: null, status: "cancelled" }), `${WORKSPACE}/${file}`);
       if (!current()) return;
       if (outcome === "unavailable") mini.ui.toast("Install Reader to read PDFs in Mini");
+      else if (outcome === "unconfirmed") mini.ui.toast("Couldn’t confirm the PDF opened. Check Reader before trying again.");
       else if (outcome === "pending") mini.ui.toast("Opening this PDF needs approval in Requests.");
       else if (outcome === "denied") mini.ui.toast("The request to open this PDF was declined.");
     } finally {

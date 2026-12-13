@@ -110,23 +110,24 @@ export const fileTone = (entry: Pick<FileEntry, "kind" | "name">): FileTone => {
 };
 
 /** The outcome of `mini.intents.send` that matters here (the SDK's `IntentResult`, narrowed). */
-export interface SendResult { ok: boolean; status?: string }
+export interface SendResult { ok: boolean; handler: string | null; status?: string }
 
-type PdfHandoffOutcome = "opened" | "cancelled" | "pending" | "denied" | "unavailable";
+type PdfHandoffOutcome = "opened" | "cancelled" | "pending" | "denied" | "unavailable" | "unconfirmed";
 
-function handledIntent(result: SendResult | null): Exclude<PdfHandoffOutcome, "unavailable"> | undefined {
-  if (result?.ok) return "opened";
+function handledIntent(result: SendResult | null): PdfHandoffOutcome {
+  if (result?.ok === true) return "opened";
   const status = result?.status;
-  return status === "cancelled" || status === "pending" || status === "denied" ? status : undefined;
+  if (status === "cancelled" || status === "pending" || status === "denied") return status;
+  return result?.ok === false && result.handler === null && status === "none" ? "unavailable" : "unconfirmed";
 }
 
 /**
- * Hand a PDF to whichever app opens it. The standard `open.file` intent (`{ path, mime }`) comes first; if the host has no
- * handler for it (or does not know the intent yet) the older `open.pdf` is tried. Cancellation, pending approval and refusal
- * are outcomes of the first attempt, not permission to ask another handler.
+ * Try the older `open.pdf` only when the shell confirms that nobody handles `open.file`. A failed or lost reply does not
+ * tell us whether a dispatch already happened.
  */
 export async function handOffPdf(send: (req: { intent: string; data: Record<string, unknown> }) => Promise<SendResult | null>, hostPath: string): Promise<PdfHandoffOutcome> {
-  const first = handledIntent(await send({ intent: "open.file", data: { path: hostPath, mime: "application/pdf" } }));
-  if (first) return first;
-  return handledIntent(await send({ intent: "open.pdf", data: { path: hostPath } })) ?? "unavailable";
+  try {
+    const first = handledIntent(await send({ intent: "open.file", data: { path: hostPath, mime: "application/pdf" } }));
+    return first === "unavailable" ? handledIntent(await send({ intent: "open.pdf", data: { path: hostPath } })) : first;
+  } catch { return "unconfirmed"; }
 }

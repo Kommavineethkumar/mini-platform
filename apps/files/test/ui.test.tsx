@@ -1084,6 +1084,39 @@ describe("Checkpoints rewind", () => {
     else expect(sdkMocks.toast).not.toHaveBeenCalled();
   });
 
+  it.each(["selected reader error", "timeout", "legacy handler error"] as const)(
+    "keeps the Files PDF preview and one uncertain result separate from a missing app: %s",
+    async scenario => {
+      sdkMocks.toast.mockClear();
+      sdkMocks.send.mockClear();
+      if (scenario === "legacy handler error") sdkMocks.send.mockResolvedValueOnce({ ok: false, handler: null, status: "none" });
+      if (scenario === "timeout") sdkMocks.send.mockRejectedValueOnce(Object.assign(new Error("Synthetic shell timed out"), { code: "timeout" }));
+      else sdkMocks.send.mockResolvedValueOnce({ ok: false, handler: "dev.mini.reader", status: "error" });
+      apiMocks.list.mockResolvedValueOnce({ path: "", entries: [{ path: "sample.pdf", name: "sample.pdf", kind: "file", size: 7, mtime: 1, hidden: false, blocked: false }] });
+      apiMocks.read.mockResolvedValueOnce({ preview: { kind: "pdf", summary: "Synthetic PDF preview", size: 7 } });
+      await mount();
+      const preview = host.querySelector('[aria-label="PDF document"]');
+      const open = () => [...host.querySelectorAll("button")].find(button => button.textContent?.includes("Open in Reader"))!;
+      const expectedActions = scenario === "legacy handler error" ? ["open.file", "open.pdf"] : ["open.file"];
+      const primary = { intent: "open.file", data: { path: WORKSPACE + "/sample.pdf", mime: "application/pdf" } };
+      const readCount = apiMocks.read.mock.calls.length;
+      await act(() => { open().click(); });
+      await vi.waitFor(() => expect(open().disabled).toBe(false));
+      expect(sdkMocks.send).toHaveBeenCalledTimes(expectedActions.length);
+      expect(sdkMocks.send).toHaveBeenNthCalledWith(1, primary);
+      if (expectedActions.length === 2) expect(sdkMocks.send).toHaveBeenNthCalledWith(2, { intent: "open.pdf", data: { path: WORKSPACE + "/sample.pdf" } });
+      expect(sdkMocks.toast).toHaveBeenCalledExactlyOnceWith("Couldn’t confirm the PDF opened. Check Reader before trying again.");
+      expect(host.querySelector('[aria-label="PDF document"]')).toBe(preview);
+      expect(apiMocks.read).toHaveBeenCalledTimes(readCount);
+
+      await act(() => { open().click(); });
+      await vi.waitFor(() => expect(open().disabled).toBe(false));
+      expect(sdkMocks.send).toHaveBeenCalledTimes(expectedActions.length + 1);
+      expect(sdkMocks.send).toHaveBeenLastCalledWith(primary);
+      expect(sdkMocks.toast).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it("tells the person to install Reader when nothing handles open.file or open.pdf", async () => {
     sdkMocks.toast.mockClear();
     sdkMocks.send.mockClear();
