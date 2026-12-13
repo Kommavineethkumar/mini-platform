@@ -242,6 +242,35 @@ describe("TabStrip sound control", () => {
     expect(activate).not.toHaveBeenCalled();
   });
 
+  it.each(["stayed on audio", "moved to another control"] as const)("keeps useful focus when a quiet tab’s Unmute button disappears (%s)", async where => {
+    const speaking = tab("b", { muted: true });
+    tabs.value = { tabs: [tab("a"), speaking], groups: [] };
+    activeTab.value = tabs.value.tabs[0];
+    await show();
+    const control = soundOf("b")!;
+    const outside = document.body.appendChild(document.createElement("input"));
+    try {
+      control.focus();
+      expect(document.activeElement).toBe(control);
+      setTabMuted.mockImplementationOnce(async () => {
+        muteStatus.value = { b: { muted: false, state: "pending" } };
+      });
+      await act(async () => { control.click(); });
+      expect(setTabMuted).toHaveBeenCalledExactlyOnceWith("b");
+      expect(soundOf("b")).toBe(control);
+      if (where === "moved to another control") outside.focus();
+
+      await act(() => {
+        tabs.value = { tabs: [tabs.value.tabs[0], { ...speaking, muted: false }], groups: [] };
+        muteStatus.value = {};
+      });
+      expect(control.isConnected).toBe(false);
+      expect(soundOf("b")).toBeUndefined();
+      await vi.waitFor(() => expect(document.activeElement).toBe(where === "stayed on audio" ? chip("b") : outside));
+      expect(activate).not.toHaveBeenCalled();
+    } finally { outside.remove(); }
+  });
+
   it("toggles a settled tab through setTabMuted", async () => {
     tabs.value = { tabs: [tab("a")], groups: [] };
     audible.value = new Set(["a"]);
