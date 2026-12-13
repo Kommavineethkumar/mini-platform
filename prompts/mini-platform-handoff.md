@@ -20279,9 +20279,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2368: Honor Cancel and Hide before removing one run’s Replay recovery copies
 
-**Status:** Proposed. Not implemented.
+**Status:** Single-run review verification on main (ee93f6d75b1d756ef13d52bde5ff6eae4512d602). Not deployed.
 
 **Prompt:** Make Cancel and Hide synchronously retire the current single-run Replay retention review and any unfinished validation behind it. The painted form state alone currently allows an already-rendered stale confirmation to call the existing release path before repaint. Bind each opening to its exact chat, reviewed run and visible review instance; claim explicit Confirm at most once. Reopening requires a fresh review; an old reply cannot restore the hidden form. Keep already-dispatched actions, normal Undo, bulk controls and existing storage/read authority unchanged. Do not claim a new storage-version contract or disk file behavior.
+
+**Verification:** All 28 focused Replay tests and scoped Agent TypeScript passed. Cancel, Hide and stale reads cannot trigger an old single-run release; current explicit release and existing Undo work in the fixture. Bulk and backend behavior are unchanged. In-memory proof, not a native or actual disk operation.
 
 **Acceptance:** In the existing in-memory Replay renderer fixture, retain a single run’s old Confirm button, Cancel or Hide, and activate it before repaint. Neither private recovery copy nor chat changes. Hold a validation across Hide and reopen; the old result cannot restore confirmation. A new explicit review can confirm exactly once despite a duplicate activation, and Undo retains its existing behavior. Run no real disk actions or external commands.
 
