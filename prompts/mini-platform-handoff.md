@@ -20816,3 +20816,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Verification:** Rendered baseline reproduced focus falling to the body. Collect draft Retry now returns focus to the enabled idea field only within the same still-current workshop and only if focus was not moved elsewhere. Held read and voting controls preserved; 87 offline tests and Canvas typechecking passed, five opt-ins skipped. No native or live verification.
 
 **Acceptance:** Use the existing two-participant synthetic draft-read failure fixture. Focus Retry, recover the exact draft and assert focus moves to the enabled idea field without a public write. Hold a second retry, move focus outside, resolve, and assert the outside control retains focus.
+
+## Prompt 2422: Keep a failed Library update attached to the exact offer attempted
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Bind a local one-click update failure to the exact offer identity actually submitted. Sidebar and Library must not borrow that local error for a replacement version, source or package digest of the same app. Preserve same-offer Retry, app-level in-flight lock, explicit update/review behavior, genuine Host errors, policies and dispatch contracts.
+
+**Acceptance:** Hold a synthetic failure for 1.1 while the list replaces it with 1.2 or the same version with a different digest. The replacement shows its ordinary Update or Needs review, never Retry or a claim that it failed. The same original offer retains Retry. Verify no automatic POST and an explicit replacement click uses its own tuple.
