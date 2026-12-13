@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini, type CollabRoom } from "@mini/sdk";
 import { notificationWords, type OrgNotification } from "@mini/types";
 import { CollabAvatarStack, CollabStatusPill, useCollabRoom } from "@mini/kit";
@@ -46,20 +46,28 @@ export function useBoardPresence(enabled: boolean, selected: string | null) {
   }, [room, selected]);
   return room;
 }
-export function BoardCollaboration({
-  room,
-  onOpen,
-}: {
-  room: Pick<CollabRoom<unknown, unknown>, "scope" | "readOnly" | "status" | "entries" | "arrangement" | "presence" | "subscribe"> | null;
-  onOpen(id: string): void;
-}) {
+type BoardRoom = Pick<CollabRoom<unknown, unknown>, "scope" | "readOnly" | "status" | "entries" | "arrangement" | "presence" | "subscribe">;
+
+export function BoardCollaboration({ room, onOpen }: { room: BoardRoom | null; onOpen(id: string): void }) {
+  if (!room) return null;
+  const { account, orgId, workspaceId, projectId, key } = room.scope;
+  return <ScopedBoardCollaboration key={JSON.stringify([account, orgId, workspaceId, projectId, key])} room={room} onOpen={onOpen} />;
+}
+
+function ScopedBoardCollaboration({ room, onOpen }: { room: BoardRoom; onOpen(id: string): void }) {
+  const activeRoom = useRef<BoardRoom>();
+  useLayoutEffect(() => {
+    activeRoom.current = room;
+    return () => { activeRoom.current = undefined; };
+  }, [room]);
   const state = useCollabRoom(room);
   const [following, follow] = useState("");
   const currentFollow = useRef("");
   const [activity, setActivity] = useState<string[]>([]);
   useEffect(
     () =>
-      room?.subscribe("presence", (e) => {
+      room.subscribe("presence", (e) => {
+        if (activeRoom.current !== room) return;
         setActivity((current) =>
           [
             ...e.joined.map((p) => `${p.name} joined the board`),
@@ -75,19 +83,20 @@ export function BoardCollaboration({
   );
   useEffect(
     () =>
-      room?.subscribe("change", (e) =>
+      room.subscribe("change", (e) => {
+        if (activeRoom.current !== room) return;
         setActivity((current) =>
           [
             `${e.by?.name ?? "A teammate"} updated shared content`,
             ...current,
           ].slice(0, 20),
-        ),
-      ),
+        );
+      }),
     [room],
   );
   useEffect(() => {
-    if (!room) return;
     return mini.on("portal.event", (event) => {
+      if (activeRoom.current !== room) return;
       if (typeof event.action !== "string" || !event.action.startsWith("task."))
         return;
       const { account, orgId, workspaceId, projectId } = room.scope;
@@ -106,7 +115,6 @@ export function BoardCollaboration({
       );
     });
   }, [room]);
-  if (!room) return null;
   return (
     <div
       style={{
@@ -127,6 +135,7 @@ export function BoardCollaboration({
         aria-label="Follow teammate"
         value={following}
         onChange={(e) => {
+          if (activeRoom.current !== room) return;
           const id = e.currentTarget.value;
           currentFollow.current = id;
           follow(id);

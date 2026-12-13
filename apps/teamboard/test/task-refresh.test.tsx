@@ -765,3 +765,52 @@ it("does not open a task or mark its mention read after the disclosure closes be
   expect(navigated).toHaveBeenCalledExactlyOnceWith("t1");
   expect(sdk.mini.portal.request.mock.calls.filter(([, method]) => method === "POST")).toHaveLength(1);
 });
+
+it("resets activity and following on a replacement Board room without following an old queued event", async () => {
+  type Room = Pick<CollabRoom<unknown, unknown>, "scope" | "readOnly" | "status" | "entries" | "arrangement" | "presence" | "subscribe">;
+  const peer = { session: "reused-session", name: "Teammate", selection: ["first-task"], editing: null };
+  const originalScope: Room["scope"] = {
+    kind: "project", key: "j:acct/org_1/w1/p1", account: "acct", orgId: "org_1", workspaceId: "w1", projectId: "p1",
+    role: "member", label: { workspace: "Engineering", project: "First" },
+    capabilities: { canRead: true, canWrite: true, canArrange: false, isPersonal: false },
+  };
+  type Update = { peers: object[]; joined: object[]; left: object[] };
+  const queued: ((event: Update) => void)[] = [];
+  const makeRoom = (scope: Room["scope"], entry: typeof peer, listeners: typeof queued): Room => ({
+    scope, readOnly: false, status: "live", entries: () => [], arrangement: () => ({}), presence: () => [entry] as never[],
+    subscribe: ((type: string, callback: (event: Update) => void) => {
+      if (type === "presence") listeners.push(callback);
+      return () => {};
+    }) as Room["subscribe"],
+  });
+  const a = makeRoom(originalScope, peer, queued);
+  const nextPeer = { ...peer, selection: ["second-task"] };
+  const replacement: typeof queued = [];
+  const b = makeRoom({ ...originalScope, key: "j:acct/org_1/w1/p2", projectId: "p2" }, nextPeer, replacement);
+  const onOpen = vi.fn();
+  const show = (room: Room) => act(() => render(<BoardCollaboration room={room} onOpen={onOpen} />, root));
+  const activity = (projectId: string, title: string) => sdk.emit("portal.event", {
+    action: "task.updated", account: "acct", orgId: "org_1", workspaceId: "w1", projectId, detail: { title },
+  });
+  const follow = () => root.querySelector<HTMLSelectElement>('select[aria-label="Follow teammate"]')!;
+  await show(a);
+  await act(() => {
+    activity("p1", "Previous room only");
+    follow().value = peer.session;
+    follow().dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  expect(onOpen).toHaveBeenCalledExactlyOnceWith("first-task");
+  expect(root.textContent).toContain("Previous room only");
+  onOpen.mockClear();
+
+  await show(b);
+  expect(root.textContent).not.toContain("Previous room only");
+  expect(follow().value).toBe("");
+  await act(() => {
+    for (const cb of queued) cb({ peers: [{ ...peer, selection: ["old-delayed"] }], joined: [], left: [] });
+    for (const cb of replacement) cb({ peers: [nextPeer], joined: [], left: [] });
+    activity("p2", "Only current room");
+  });
+  expect(onOpen).not.toHaveBeenCalled();
+  expect(root.textContent).toContain("Only current room");
+});
