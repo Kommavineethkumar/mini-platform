@@ -1,16 +1,22 @@
-// Zero-reflow GPU FLIP slide controller for sidebar toggle/collapse (Cmd+S / Cmd+\).
+// Zero-reflow center-anchored GPU FLIP slide controller for sidebar toggle/collapse (Cmd+S / Cmd+\).
 //
-// Why this exists: animating `left` or `width` forces layout reflows in the shell, every app
-// iframe, and every native WKWebView 60–120 times per second, causing severe jitter on real web
-// pages. Instead, we animate ONLY GPU `transform: translate3d(...)` on the compositor thread and
-// coordinate a single native CoreAnimation `CABasicAnimation` (`webview.slide`) on macOS:
+// Why this exists: animating `left` or `width` forces layout reflows 60–120 times/sec, and sliding
+// a narrower stage left creates an empty right-edge gap that snaps when width commits. Instead, we
+// expand/contract the content area EVENLY around its center using GPU-only `transform: translate3d`
+// (±Δ/2) + `clip-path: inset(...)` paired with a single macOS CoreAnimation `CAAnimationGroup`
+// (`webview.slide`):
 //
 //  * Collapse (wider stage, e.g. 252 → 0): commit the final wide layout ONCE on frame 0 (so the
-//    right side is already filled with the real page), invert with `translate3d(+Δ, 0, 0)`, and
-//    slide purely on the GPU to `0`. Zero reflows during motion.
+//    right side is already 100% filled), invert to the narrow viewport box `[252..W]` centered on
+//    the old center (`translate3d(+Δ/2) + clip-path: inset(0 Δ/2 0 Δ/2)`), and expand evenly to
+//    `[0..W]`. Zero right-edge gap, zero left-edge push-out, zero end-of-slide snap.
 //  * Expand (narrower stage, e.g. 0 → 252): hold the wide stage layout (`.sb-hold`) while sliding
-//    both the sidebar (`-Δ → 0`) and stage/webviews (`0 → +Δ`) purely on the GPU (clipped cleanly
-//    at the window's right edge), then commit the final narrower width ONCE when the slide lands.
+//    the sidebar in (`-Δ → 0`) and contracting the stage evenly around its center (`0 → +Δ/2` +
+//    `clip-path: inset(0 Δ/2 0 Δ/2)`), then commit the final narrow width ONCE when the slide lands
+//    (center stays on the exact same pixel).
+//
+// While `.sb-sliding` is present on `.shell`, `FrameLayer.place()` stays frozen so moving
+// `getBoundingClientRect()` readings never fight WAAPI or cancel the native macOS `CAAnimationGroup`.
 import { useLayoutEffect, useRef } from "preact/hooks";
 import type { RefObject } from "preact";
 import { isDesktop, postDesktop } from "../state/occlusion";
@@ -54,8 +60,26 @@ export function planSidebarSlide(fromW: number, toW: number, liveDrag: boolean, 
 }
 
 /**
+ * Compute per-host left/right clip insets (in px) so a stage translated by `+half` stays clipped
+ * cleanly to `[mainLeft + delta, mainRight]` for both single-pane and multi-pane split layouts.
+ */
+export function centerClipForHost(
+  hostX: number,
+  hostW: number,
+  mainLeft: number,
+  mainRight: number,
+  delta: number,
+): { clipL: number; clipR: number } {
+  const half = delta * 0.5;
+  if (mainRight <= mainLeft || hostW <= 0) return { clipL: half, clipR: half };
+  const clipL = Math.max(0, (mainLeft + delta) - (hostX + half));
+  const clipR = Math.max(0, (hostX + hostW + half) - mainRight);
+  return { clipL, clipR };
+}
+
+/**
  * Hook mounted once in `<Frame />`: intercepts `sidebarMode` changes and drives a 100% GPU
- * compositor-only `translate3d` slide with zero layout reflows during the 190ms motion.
+ * compositor-only center-anchored slide with zero layout reflows during the 190ms motion.
  */
 export function useSidebarSlide(
   shellRef: RefObject<HTMLDivElement>,
@@ -92,6 +116,7 @@ export function useSidebarSlide(
     if (!plan) return;
 
     const { kind, delta } = plan;
+    const half = delta * 0.5;
     const anims: Animation[] = [];
     const main = el.querySelector<HTMLElement>(":scope > .main");
     const sidebar = el.querySelector<HTMLElement>(":scope > .sidebar:not(.sheet)");
@@ -115,65 +140,89 @@ export function useSidebarSlide(
       if (finished) return;
       finished = true;
       for (const a of anims) { try { a.cancel(); } catch { /* empty */ } }
-      el.classList.remove("sb-anim", "sb-hold");
+      el.classList.remove("sb-anim", "sb-sliding", "sb-hold");
       el.style.removeProperty("--sb-hold-left");
       el.style.removeProperty("--sb-hold-card-left");
       el.style.removeProperty("--sb-hold-top-left");
       activeRef.current = null;
     };
 
-    // Hold the pre-transition page width during the entire 190ms GPU slide in BOTH directions so
-    // HTML elements in the middle and right side of the page NEVER re-layout mid-slide.
-    // On Collapse, `.shell::before` already takes its full-width canvas so the right edge reveals
-    // matching `var(--ground)` cleanly while the rigid page glides left; then width commits ONCE on finish.
-    const holdMain = prev.w === 0 ? "var(--card-gap)" : `${prev.w}px`;
-    const holdCard = kind === "expand"
-      ? (prev.w === 0 ? "calc(var(--safe-left) + var(--card-gap))" : `calc(${prev.w}px + var(--safe-left))`)
-      : (curW === 0 ? "calc(var(--safe-left) + var(--card-gap))" : `calc(${curW}px + var(--safe-left))`);
-    const holdTop = `${curW}px`;
-    el.style.setProperty("--sb-hold-left", holdMain);
-    el.style.setProperty("--sb-hold-card-left", holdCard);
-    el.style.setProperty("--sb-hold-top-left", holdTop);
-    el.classList.add("sb-anim", "sb-hold");
+    if (kind === "expand") {
+      // Hold wide stage geometry during the 190ms GPU contraction, then commit final narrow width once.
+      const holdMain = prev.w === 0 ? "var(--card-gap)" : `${prev.w}px`;
+      const holdCard = prev.w === 0 ? "calc(var(--safe-left) + var(--card-gap))" : `calc(${prev.w}px + var(--safe-left))`;
+      el.style.setProperty("--sb-hold-left", holdMain);
+      el.style.setProperty("--sb-hold-card-left", holdCard);
+      el.style.setProperty("--sb-hold-top-left", `${curW}px`);
+      el.classList.add("sb-hold");
+    }
 
-    // Sync FrameLayer at the held width so hosts stay locked to their pre-slide size.
+    // Place frames ONCE at the wide geometry (final for collapse, held for expand) BEFORE freezing FrameLayer.
     syncFrameLayerNow();
 
-    const toX = kind === "collapse" ? -delta : delta;
-    if (isDesktop()) {
-      postDesktop({ type: "webview.slide", fromX: 0, toX, durationMs: SLIDE_DURATION_MS, hold: true });
-    }
+    const shellRect = el.getBoundingClientRect();
+    const mainRect = main?.getBoundingClientRect();
+    const mainLeft = mainRect ? mainRect.left - shellRect.left : 0;
+    const mainRight = mainRect ? mainRect.right - shellRect.left : 0;
 
-    const holdOpts: KeyframeAnimationOptions = { ...opts, fill: "forwards" };
-    const stageKf = [{ transform: "translate3d(0px, 0, 0)" }, { transform: `translate3d(${toX}px, 0, 0)` }];
-    const lead = safeAnim(main, stageKf, holdOpts);
-    if (kind === "expand") {
-      safeAnim(el, stageKf, { ...holdOpts, pseudoElement: "::before" });
-      safeAnim(sidebar, [{ transform: `translate3d(-${delta}px, 0, 0)` }, { transform: "translate3d(0px, 0, 0)" }], opts);
-    }
-    for (const h of hosts) {
-      const { x, y } = parseTranslate(h.style.transform);
-      safeAnim(h, [
-        { transform: `translate3d(${x}px, ${y}px, 0)` },
-        { transform: `translate3d(${x + toX}px, ${y}px, 0)` },
-      ], holdOpts);
-    }
+    // Freeze FrameLayer.place() for the duration of the GPU animation so WAAPI and CoreAnimation run uncontested.
+    el.classList.add("sb-anim", "sb-sliding");
 
-    const commitFinal = () => {
-      if (finished) return;
-      cleanup();
-      // Commit the final layout width ONCE (1 clean reflow total, zero mid-slide jitter).
-      syncFrameLayerNow();
-    };
-    const timer = setTimeout(commitFinal, SLIDE_DURATION_MS + 40);
-    if (lead) lead.onfinish = () => { clearTimeout(timer); commitFinal(); };
-    activeRef.current = {
-      cancel: () => {
-        clearTimeout(timer);
+    const narrowStage = { transform: `translate3d(${half}px, 0, 0)`, clipPath: `inset(0px ${half}px 0px ${half}px)` };
+    const wideStage = { transform: "translate3d(0px, 0, 0)", clipPath: "inset(0px 0px 0px 0px)" };
+    const narrowCard = { transform: `translate3d(${half}px, 0, 0)`, clipPath: `inset(0px ${half}px 0px ${half}px round var(--stage-r))` };
+    const wideCard = { transform: "translate3d(0px, 0, 0)", clipPath: "inset(0px 0px 0px 0px round var(--stage-r))" };
+
+    if (kind === "collapse") {
+      if (isDesktop()) {
+        postDesktop({ type: "webview.slide", fromX: delta, toX: 0, durationMs: SLIDE_DURATION_MS, hold: false });
+      }
+      const lead = safeAnim(main, [narrowStage, wideStage], opts);
+      safeAnim(el, [narrowCard, wideCard], { ...opts, pseudoElement: "::before" });
+      for (const h of hosts) {
+        const { x, y } = parseTranslate(h.style.transform);
+        const w = Number.parseFloat(h.style.width) || 0;
+        const { clipL, clipR } = centerClipForHost(x, w, mainLeft, mainRight, delta);
+        safeAnim(h, [
+          { transform: `translate3d(${x + half}px, ${y}px, 0)`, clipPath: `inset(0px ${clipR}px 0px ${clipL}px)` },
+          { transform: `translate3d(${x}px, ${y}px, 0)`, clipPath: "inset(0px 0px 0px 0px)" },
+        ], opts);
+      }
+      const done = () => {
+        if (finished) return;
         cleanup();
         syncFrameLayerNow();
-      },
-    };
+      };
+      const timer = setTimeout(done, SLIDE_DURATION_MS + 40);
+      if (lead) lead.onfinish = () => { clearTimeout(timer); done(); };
+      activeRef.current = { cancel: () => { clearTimeout(timer); done(); } };
+    } else {
+      if (isDesktop()) {
+        postDesktop({ type: "webview.slide", fromX: 0, toX: delta, durationMs: SLIDE_DURATION_MS, hold: true });
+      }
+      const holdOpts: KeyframeAnimationOptions = { ...opts, fill: "forwards" };
+      const lead = safeAnim(main, [wideStage, narrowStage], holdOpts);
+      safeAnim(el, [wideCard, narrowCard], { ...holdOpts, pseudoElement: "::before" });
+      safeAnim(sidebar, [{ transform: `translate3d(-${delta}px, 0, 0)` }, { transform: "translate3d(0px, 0, 0)" }], opts);
+      for (const h of hosts) {
+        const { x, y } = parseTranslate(h.style.transform);
+        const w = Number.parseFloat(h.style.width) || 0;
+        const { clipL, clipR } = centerClipForHost(x, w, mainLeft, mainRight, delta);
+        safeAnim(h, [
+          { transform: `translate3d(${x}px, ${y}px, 0)`, clipPath: "inset(0px 0px 0px 0px)" },
+          { transform: `translate3d(${x + half}px, ${y}px, 0)`, clipPath: `inset(0px ${clipR}px 0px ${clipL}px)` },
+        ], holdOpts);
+      }
+      const commitFinal = () => {
+        if (finished) return;
+        cleanup();
+        // Commit the final narrow layout width ONCE (center stays on the exact same pixel).
+        syncFrameLayerNow();
+      };
+      const timer = setTimeout(commitFinal, SLIDE_DURATION_MS + 40);
+      if (lead) lead.onfinish = () => { clearTimeout(timer); commitFinal(); };
+      activeRef.current = { cancel: () => { clearTimeout(timer); commitFinal(); } };
+    }
   }, [mode, enabled]);
 
   // Clean up on unmount.

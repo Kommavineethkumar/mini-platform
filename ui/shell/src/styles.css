@@ -210,7 +210,8 @@ button { -webkit-tap-highlight-color: transparent; }
 .shell.is-resizing .panes { transition: none !important; }
 .shell.sb-live .panes, .shell.sb-anim .panes, .shell.win-resizing .panes { transition: none !important; }
 .shell.sb-anim iframe { pointer-events: none; }
-.shell.sb-anim .topband, .shell.sb-anim .main, .shell.sb-anim::before, .shell.sb-anim .sidebar:not(.sheet) { will-change: transform; }
+.shell.sb-anim .main, .shell.sb-anim::before, .shell.sb-anim .fl-host { will-change: transform, clip-path; }
+.shell.sb-anim .sidebar:not(.sheet) { will-change: transform; }
 .shell.win-resizing .sidebar, .shell.win-resizing .topband, .shell.win-resizing .main, .shell.win-resizing::before { transition: none !important; }
 :root[data-motion="reduced"] .shell .panes { transition: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .shell .panes { transition: none; } }

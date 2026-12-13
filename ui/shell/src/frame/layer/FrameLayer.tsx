@@ -18,7 +18,7 @@ import { occluded } from "../../state/occlusion";
 import { lockedPanes } from "../../state/paneLocks";
 import { focusDimActive, focusDimmed, focusLit, focusOnePane, paneDimmed } from "../../state/focusDimSignals";
 import { registerStageFocus } from "../../state/stageMode";
-import { appById, dragging, focused, isRuntimeWindow, layout, maxPanes, popFrameHandoff, sidebarMode, sidebarSheet, sidebarWidth, soloPane, winW } from "../../state/store";
+import { appById, dragging, focused, isRuntimeWindow, layout, maxPanes, popFrameHandoff, sidebarMode, sidebarSheet, sidebarToggleStyle, sidebarWidth, soloPane, winW } from "../../state/store";
 import { AppFrame } from "../AppFrame";
 import type { Rect } from "../rect";
 import { clearSeams, clipTo, fallbackSize, frameRadius, hasArea, hostTransform, onSheet, overlaps, placeIn, sameGeom, zFor, type Lift, type Stack } from "./geometry";
@@ -243,10 +243,13 @@ function startLayer(layerEl: HTMLDivElement): () => void {
   const place = () => {
     if (disposed) return;
     raf = 0;
+    const shellEl = getShell();
+    // While sidebarSlide.ts runs a GPU compositor transform + native macOS CoreAnimation slide,
+    // freeze FrameLayer so moving getBoundingClientRect() never fights WAAPI or cancels CABasicAnimation.
+    if (shellEl?.classList.contains("sb-sliding")) return;
     // Phase 1: Batch all DOM reads (getBoundingClientRect / offset*) before any style write
     // so multi-pane frames never trigger N× forced synchronous layouts per animation frame.
     const layer = layerEl.getBoundingClientRect();
-    const shellEl = getShell();
     const mainEl = getMain();
     const drag = dragging.peek();
     const isOccluded = occluded.peek();
@@ -457,8 +460,23 @@ function startLayer(layerEl: HTMLDivElement): () => void {
 
   const stops = [
     effect(() => { mountedFrames.value; if (!synced) { synced = true; queueMicrotask(() => sync(true)); } }),
-    // Anything that moves slots without resizing them: layout swaps, sidebar width / mode / sheet, breakpoints.
-    effect(() => { layout.value; soloPane.value; sidebarMode.value; sidebarSheet.value; maxPanes.value; radiusGen++; requestPlace(260); }),
+    // Anything that moves slots without resizing them: layout swaps, sidebar width / mode, breakpoints.
+    effect(() => { layout.value; soloPane.value; sidebarMode.value; maxPanes.value; radiusGen++; requestPlace(260); }),
+    effect(() => {
+      sidebarSheet.value;
+      if (sidebarToggleStyle.peek() === "overlay" && sidebarMode.peek() === "hidden") {
+        let hasSheetSlot = false;
+        for (const list of slots.values()) {
+          for (let i = 0; i < list.length; i++) {
+            if (list[i]!.closest(".sidebar.sheet")) { hasSheetSlot = true; break; }
+          }
+          if (hasSheetSlot) break;
+        }
+        if (!hasSheetSlot) return;
+      }
+      radiusGen++;
+      requestPlace(260);
+    }),
     effect(() => { sidebarWidth.value; winW.value; requestPlace(260); }),
     effect(() => { if (dragging.value !== null) requestPlace(0); else requestPlace(200); }),
     effect(() => { occluded.value; requestPlace(160); }),

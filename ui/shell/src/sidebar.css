@@ -302,6 +302,9 @@
 .sb-overlay-host { position: fixed; inset: 0; pointer-events: none; z-index: 45; }
 .sb-overlay-host > .sidebar.sheet {
   animation: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  contain: layout style paint;
   will-change: transform;
   transform: translate3d(-276px, 0, 0);
   opacity: 0;
