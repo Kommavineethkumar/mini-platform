@@ -19534,3 +19534,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Reject a Start click from a canceled form; acquire the submission lock before awaiting a reply so fast clicks cannot start twice. Keep the reviewed form fixed during the request and suppress late success or failure from a closed form. Do not change anyone’s access.
 
 **Verification:** Freshly pinned rendered test reproduced a stale POST after Cancel. Two focused checks and Portal TypeScript passed, including exactly one deliberate Start. Three neighboring failures already reproduced on the earlier baseline; no live changes.
+
+## Prompt 2289: Show Retry instead of an empty Files folder when reading fails
+
+**Status:** Verified on main (dec36b004). Not deployed.
+
+**Prompt:** Keep a folder read error separate from a confirmed empty listing. Scope Retry to the exact workspace and folder, prevent repeated activation, and do not open a file as part of retry.
+
+**Verification:** Rendered startup regression reproduced a false empty claim. 79 focused Files checks and strict TypeScript passed, including exactly one retry and existing no-folder/permission behavior.
