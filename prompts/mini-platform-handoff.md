@@ -19608,3 +19608,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When the reviewer is composing a reason, neither Send back nor Approve may submit. Use the completed field text and preserve the existing one-decision guard.
 
 **Verification:** Rendered fixture reproduced an unfinished reason sent before the fix. A completed Japanese reason was submitted once despite opposing rapid clicks. One focused test and full Portal TypeScript passed; no real decision.
+
+## Prompt 2296: Keep keyboard focus when a Browser tab’s Unmute control disappears
+
+**Status:** Verified on main (a8b1ced1d). Not deployed.
+
+**Prompt:** If the focused sound button goes away after unmuting a quiet tab, return focus to the same tab without selecting it. Leave focus alone if the user had already moved it.
+
+**Verification:** Rendered fixture reproduced focus dropping to the page body. 95 focused checks and Browser TypeScript passed; one opt-in skipped. No native or audio playback verification.
