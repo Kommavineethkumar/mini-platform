@@ -2468,6 +2468,76 @@ describe("Comments on frames", () => {
     expect(replies()[0]?.value).toMatchObject({ thread, text: "Keep this reply private" });
   });
 
+  it.each(["viewer", "resolved"] as const)("recovers only the requested private reply after a %s reopen", async mode => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    const thread = noteId("t") as ThreadId;
+    const other = noteId("t") as ThreadId;
+    await notes.update(thread, newThread("asha1:1", ASHA, "Original review", 1));
+    await notes.update(other, newThread("asha1:1", ASHA, "Neighboring review", 2));
+    const local = fakeKv();
+    const member = teamScope("member");
+    const replyKey = (id: ThreadId) => `canvas-feedback-draft:${JSON.stringify([member.key, "usr_me", FEEDBACK_ROOM, id, "reply"])}`;
+    await local.set(replyKey(other), { text: "A neighboring private reply" });
+    mocks.kv = local;
+
+    const onThread = (text: string) => shownThreads().find(li => li.querySelector(".chat-body")?.textContent === text);
+    const buttonIn = (title: string, label: string) =>
+      [...(onThread(title)?.querySelectorAll("button") ?? [])].find(b => b.textContent?.trim() === label) ?? null;
+    await mount(member);
+    await pickFrame(1);
+    await click(commentButton());
+    await waitFor(() => expect(buttonIn("Original review", "Reply")).toBeTruthy());
+    await click(buttonIn("Original review", "Reply"));
+    await waitFor(() => expect(field("Reply to Asha")?.readOnly).toBe(false));
+    const draft = must(field("Reply to Asha"), "original reply editor");
+    const text = "My unfinished reply for this thread";
+    await act(() => { draft.value = text; draft.dispatchEvent(new Event("input", { bubbles: true })); });
+    const targetKey = replyKey(thread);
+    await waitFor(() => expect(local.store.get(targetKey)).toEqual({ text }));
+    await click(button("Close comments"));
+    if (mode === "resolved") {
+      await notes.patch(thread, resolution(ASHA, 3), must(notes.get(thread), "review").value);
+    }
+
+    const reads = vi.spyOn(local, "get");
+    const draftReads = () => reads.mock.calls.map(([key]) => key).filter(key => key.endsWith('"reply"]'));
+    const wire = net.room(FEEDBACK_ROOM);
+    const before = wire.log.length;
+    await act(() => { render(null, host); });
+    await mount(mode === "viewer" ? teamScope("viewer") : member);
+    await pickFrame(1);
+    await click(host.querySelector('button[aria-label^="Comments"]'));
+    await waitFor(() => expect(onThread("Original review")).toBeTruthy());
+    expect(draftReads()).toEqual([]);
+    const check = buttonIn("Original review", "Check saved reply");
+    expect(check, "an authorized author needs a way to reopen a saved reply without write access to the thread").toBeTruthy();
+    await act(() => { check?.click(); check?.click(); });
+    const copy = () => onThread("Original review")?.querySelector<HTMLTextAreaElement>("textarea[readonly]");
+    await waitFor(() => expect(copy()?.value).toBe(text));
+    expect(copy()?.labels?.[0]?.textContent).toBe("Saved reply to Asha");
+    expect(onThread("Original review")?.querySelector('button[type="submit"]')).toBeNull();
+    expect(onThread("Neighboring review")?.querySelector("textarea")).toBeNull();
+    expect(draftReads()).toEqual([targetKey]);
+    expect(local.store.get(targetKey)).toEqual({ text });
+    expect(local.store.get(replyKey(other))).toEqual({ text: "A neighboring private reply" });
+
+    if (mode === "viewer") {
+      const oldNeighbor = must(buttonIn("Neighboring review", "Check saved reply"), "neighbor review control");
+      await act(() => wire.status("access-removed"));
+      await waitFor(() => expect(host.textContent).toContain("Comments are no longer available here."));
+      expect(copy()).toBeUndefined();
+      expect(host.textContent).not.toContain("Check saved reply");
+      await act(() => oldNeighbor.click());
+      expect(draftReads()).toEqual([targetKey]);
+    } else {
+      await click(buttonIn("Original review", "Hide saved reply"));
+      expect(copy()).toBeNull();
+    }
+    expect(wire.log).toHaveLength(before);
+  });
+
   it("keeps an open saved reply copyable when a teammate resolves the thread", async () => {
     const asha = await teammate();
     await twoFrames(asha);
