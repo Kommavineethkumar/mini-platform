@@ -19238,3 +19238,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Load the saved answer without settling overdue background child jobs. Leave normal recovery unchanged so only its explicit path reconciles the overdue status.
 
 **Verification:** Opening real mounted comparison against fixture storage leaves every record and write count unchanged; ordinary recovery still settles the overdue child once. 15 offline tests and Agent TypeScript passed, with no model calls.
+
+## Prompt 2254: Retry malformed Files checkpoint history instead of showing a partial list
+
+**Status:** Verified on main (592f17639). Not deployed.
+
+**Prompt:** Validate the identity and display fields of every checkpoint row. If a row cannot be read, withhold restore cards and offer the existing exact-path read-only Retry. Keep compatible metadata optional.
+
+**Verification:** A mixed valid/malformed fixture shows a warning instead of partial history; two clicks issue one exact read; both valid cards return without creating anything. 85 focused tests and Files TypeScript passed.
