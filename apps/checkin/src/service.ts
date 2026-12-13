@@ -43,6 +43,11 @@ export async function board(client: Client, c: Context, mine = false): Promise<{
     return { tasks: r.tasks, doneColumn: r.board.columns.at(-1)?.id ?? "done" };
   }
   const r = await client.request<{ board: { columns: { id: string }[] }; tasks: Task[] }>("GET", `${base(c)}/board${mine ? "?assignee=me" : ""}`);
+  if (!Array.isArray(r?.board?.columns) || !r.board.columns.every(column => typeof column?.id === "string")
+      || !Array.isArray(r.tasks) || !r.tasks.every(task => task && typeof task.id === "string"
+        && typeof task.title === "string" && typeof (task.columnId ?? task.column) === "string")) {
+    throw new Error("Portal returned an incomplete task board.");
+  }
   return { tasks: r.tasks, doneColumn: r.board.columns.at(-1)?.id ?? "done" };
 }
 export async function makeDraft(client: Client, c: Context): Promise<Draft> { const b = await board(client, c, true); return draft(b.tasks, b.doneColumn); }

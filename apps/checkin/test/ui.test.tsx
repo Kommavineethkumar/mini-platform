@@ -453,6 +453,31 @@ it("does not share a release report without a confirmed board", async () => {
   expect(mocks.portalRequest.mock.calls.filter(([, method]) => method === "POST")).toHaveLength(0);
 });
 
+it("does not confirm release readiness from an incomplete task board", async () => {
+  const project = { account: "fixture", org: "org", workspace: "workspace", project: "release" };
+  let boardReads = 0;
+  const task = { id: "qa", title: "QA passed", milestoneId: "m1", columnId: "done" };
+  mocks.portalRequest.mockImplementation(async (_account, method, path) => {
+    if (method === "GET" && path.endsWith("/updates")) return { updates: [] };
+    if (method === "GET" && path.endsWith("/milestones")) return { milestones: [{ id: "m1", title: "Fixture release" }] };
+    if (method === "GET" && path.endsWith("/board")) {
+      return { board: { columns: [{ id: "done" }] }, tasks: [++boardReads === 1 ? { ...task, title: undefined } : task] };
+    }
+    throw new Error("Unexpected request");
+  });
+  await act(async () => { render(<App />, host); });
+  await act(async () => { listeners.get("context")?.(project); });
+  const control = (label: string) => [...host.querySelectorAll<HTMLButtonElement>("button, [role=radio]")].find(el => el.textContent?.trim() === label)!;
+  await act(async () => { control("Release gates").click(); });
+  await vi.waitFor(() => expect(host.textContent).toContain("Portal returned an incomplete task board."));
+  expect(host.textContent).toContain("Readiness not confirmed");
+  expect(control("Capture release snapshot").disabled).toBe(true);
+  await act(async () => { control("Retry release gates").click(); });
+  await vi.waitFor(() => expect(control("Capture release snapshot").disabled).toBe(false));
+  expect(boardReads).toBe(2);
+  expect(mocks.portalRequest.mock.calls.every(([,method]) => method === "GET")).toBe(true);
+});
+
 it("captures one release snapshot for two rapid clicks", async () => {
   const project = { account: "fixture", org: "org", workspace: "workspace", project: "release" };
   let release!: () => void;
