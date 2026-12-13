@@ -2,7 +2,7 @@
 // (reviewed in the shell's dialog over this pane, without losing your place). The shell does the answering: see askBridge.
 import { ApprovalCard, Button, Icon, LinkButton, Pill, Spinner, type ApprovalCell, type ApprovalKind, type ApprovalRisk, type ApprovalUndoState } from "@mini/kit";
 import type { JSX } from "preact";
-import { useEffect, useId, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { AskQuestionPart, RiskClass, Step } from "../core/types";
 import { ANSWER_TEXT_MAX, answerQuestion, inShell, reviewRequest, type QuestionReply } from "./askBridge";
 import { openRequests, reviewFor, sendReviewToEditor, type ReviewSent } from "./common";
@@ -354,8 +354,8 @@ export function formatAnswers(parts: AskQuestionPart[], picks: Picks, texts: Tex
 const picked: JSX.CSSProperties = { background: "var(--agent-wash)", color: "var(--agent-ink)", boxShadow: "inset 0 0 0 1.5px var(--agent)" };
 const mark: JSX.CSSProperties = { display: "inline-flex", alignItems: "center", justifyContent: "center", width: 13, height: 13, flex: "none", border: "1.5px solid currentColor" };
 
-function QuestionPart({ q, n, total, picks, texts, busy, onPick, onText, onCompose }: {
-  q: AskQuestionPart; n: number; total: number; picks: string[]; texts: string; busy: boolean;
+function QuestionPart({ q, n, total, picks, texts, busy, readOnly, onPick, onText, onCompose }: {
+  q: AskQuestionPart; n: number; total: number; picks: string[]; texts: string; busy: boolean; readOnly: boolean;
   onPick: (id: string) => void; onText: (t: string) => void; onCompose: (on: boolean) => void;
 }) {
   const choices = partChoices(q);
@@ -403,7 +403,7 @@ function QuestionPart({ q, n, total, picks, texts, busy, onPick, onText, onCompo
       )}
       {q.allowText === true && (
         <div class="ask-text">
-          <input class="inp" aria-label={`${choices.length ? "Or write an answer" : "Your answer"}: ${q.prompt}`} placeholder={choices.length ? "Or write an answer" : "Your answer"} value={texts} maxLength={PART_TEXT_MAX} disabled={busy}
+          <input class="inp" aria-label={`${choices.length ? "Or write an answer" : "Your answer"}: ${q.prompt}`} placeholder={choices.length ? "Or write an answer" : "Your answer"} value={texts} maxLength={PART_TEXT_MAX} disabled={busy && !readOnly} readOnly={readOnly}
             onInput={(e) => onText(e.currentTarget.value.slice(0, PART_TEXT_MAX))}
             onCompositionStart={() => onCompose(true)}
             onCompositionEnd={(e) => { onText(e.currentTarget.value.slice(0, PART_TEXT_MAX)); onCompose(false); }} />
@@ -413,8 +413,30 @@ function QuestionPart({ q, n, total, picks, texts, busy, onPick, onText, onCompo
   );
 }
 
+function questionScope(c: Controller): string {
+  const ctx = (c as Partial<Controller>).mini?.context;
+  return JSON.stringify([c.state?.conv?.id, ctx?.account, ctx?.org, ctx?.workspace, ctx?.project]);
+}
+
 /** The model asked you something (ask_user): its choices as chips, a short answer box, Cancel. Answered through the shell. */
 export function AskCard({ step, c }: { step: Step; c: Controller }) {
+  const scope = questionScope(c);
+  return <QuestionCard key={JSON.stringify([scope, step.id, step.request])} step={step} c={c} scope={scope} />;
+}
+
+function QuestionCard({ step, c, scope }: { step: Step; c: Controller; scope: string }) {
+  const active = useRef(true);
+  const owner = useRef(c);
+  owner.current = c;
+  useLayoutEffect(() => {
+    active.current = true;
+    const off = (c as Partial<Controller>).mini?.on?.("context", () => {
+      if (questionScope(c) !== scope) active.current = false;
+    });
+    return () => { active.current = false; off?.(); };
+  }, [c, scope]);
+  const current = () => active.current && owner.current === c && questionScope(c) === scope;
+  const requests = () => { if (current()) openRequests(c, step.request); };
   const ask = step.ask;
   const kind = ask?.waitFor?.kind;
   const choices = (ask?.choices ?? []).filter((x) => x && typeof x.id === "string" && typeof x.label === "string").slice(0, 12);
@@ -429,14 +451,19 @@ export function AskCard({ step, c }: { step: Step; c: Controller }) {
   const [text, setText] = useState("");
   const [picks, setPicks] = useState<Picks>({});
   const [texts, setTexts] = useState<Texts>({});
-  const [state, setState] = useState<{ busy?: string; error?: string; done?: string }>({});
+  const [state, setState] = useState<{ busy?: string; error?: string; done?: string; unconfirmed?: { message: string; choice?: string } }>({});
   const submitted = useRef(false);
+  const canEdit = () => current() && !submitted.current;
   const latest = useRef<{ text: string; picks: Picks; texts: Texts; composing: boolean }>({ text: "", picks: {}, texts: {}, composing: false });
   const [composing, setComposing] = useState(false);
-  const compose = (on: boolean) => { latest.current.composing = on; setComposing(on); };
+  const compose = (on: boolean) => {
+    if (!canEdit()) return;
+    latest.current.composing = on;
+    setComposing(on);
+  };
   const shellHere = inShell() && !!step.request;
   const send = async (decision: "answer" | "deny", reply: QuestionReply = {}, what: string = decision) => {
-    if (!step.request || submitted.current || (decision === "answer" && latest.current.composing)) return;
+    if (!step.request || !canEdit() || (decision === "answer" && latest.current.composing)) return;
     if (decision === "answer" && !reply.choiceId && !reply.done && !reply.text?.trim()) {
       setState({ error: choices.length ? "Pick a choice or write an answer." : "Write an answer." });
       return;
@@ -444,16 +471,25 @@ export function AskCard({ step, c }: { step: Step; c: Controller }) {
     submitted.current = true;
     setState({ busy: what });
     const r = await answerQuestion(step.request, decision, reply);
+    if (!current()) return;
     if (r.ok) setState({ done: decision === "deny" ? "Cancelled. The agent carries on without an answer." : "Answered. The agent carries on…" });
-    else {
+    else if (r.unconfirmed && !ask?.waitFor) {
+      // Keep this card claimed. Being unable to confirm an answer is not permission to send it or cancel again.
+      setState({ unconfirmed: {
+        message: decision === "deny" ? "Mini could not confirm the cancellation." : "Mini could not confirm the answer.",
+        choice: choices.find(ch => ch.id === reply.choiceId)?.label,
+      } });
+    } else {
       submitted.current = false;
       setState({ error: r.error });
-      if (r.fallback) openRequests(c, step.request);
+      if (r.fallback) requests();
     }
   };
-  const busy = !!state.busy || !!state.done;
+  const readOnly = !!state.unconfirmed;
+  const busy = !!state.busy || !!state.done || readOnly;
   const clearError = () => { if (state.error) setState({}); };
   const pick = (q: AskQuestionPart, id: string) => {
+    if (!canEdit()) return;
     const prev = latest.current.picks;
     const had = prev[q.id] ?? [];
     const selected = !partAllowsMultiple(q) ? [id] : had.includes(id) ? had.filter(x => x !== id) : [...had, id];
@@ -463,11 +499,13 @@ export function AskCard({ step, c }: { step: Step; c: Controller }) {
     clearError();
   };
   const writeText = (value: string) => {
+    if (!canEdit()) return;
     latest.current.text = value.slice(0, ANSWER_TEXT_MAX);
     setText(latest.current.text);
     clearError();
   };
   const writePart = (id: string, value: string) => {
+    if (!canEdit()) return;
     latest.current.texts = { ...latest.current.texts, [id]: value };
     setTexts(latest.current.texts);
     clearError();
@@ -476,7 +514,7 @@ export function AskCard({ step, c }: { step: Step; c: Controller }) {
     parts.filter(q => (partChoices(q).length > 0 || q.allowText === true) && !partAnswered(q, picked, written)).length;
   const missing = unanswered(picks, texts);
   const sendAll = () => {
-    if (latest.current.composing) return;
+    if (!canEdit() || latest.current.composing) return;
     const { picks, texts } = latest.current;
     const stillMissing = unanswered(picks, texts);
     if (stillMissing) {
@@ -498,7 +536,7 @@ export function AskCard({ step, c }: { step: Step; c: Controller }) {
         {shellHere && !state.done && multi && (
           <form class="ask-parts" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }} onSubmit={(e) => { e.preventDefault(); sendAll(); }}>
             {parts.map((q, i) => (
-              <QuestionPart key={q.id} q={q} n={i + 1} total={parts.length} picks={picks[q.id] ?? []} texts={texts[q.id] ?? ""} busy={busy} onPick={(id) => pick(q, id)}
+              <QuestionPart key={q.id} q={q} n={i + 1} total={parts.length} picks={picks[q.id] ?? []} texts={texts[q.id] ?? ""} busy={busy} readOnly={readOnly} onPick={(id) => pick(q, id)}
                 onText={(t) => writePart(q.id, t)} onCompose={compose} />
             ))}
             <div class="ask-acts">
@@ -506,7 +544,7 @@ export function AskCard({ step, c }: { step: Step; c: Controller }) {
               <Button size="sm" kind="ghost" disabled={busy} onClick={() => void send("deny", {}, "deny")}>{state.busy === "deny" ? "Cancelling…" : "Cancel"}</Button>
               {parts.length > 1 && <span class="muted num" style={{ fontSize: "var(--fs-meta)" }}>{parts.length - missing} of {parts.length} answered</span>}
               <span style={{ flex: 1 }} />
-              <LinkButton onClick={() => openRequests(c, step.request)}>Open in Requests</LinkButton>
+              <LinkButton onClick={requests}>Open in Requests</LinkButton>
             </div>
           </form>
         )}
@@ -527,7 +565,7 @@ export function AskCard({ step, c }: { step: Step; c: Controller }) {
             )}
             {allowText && (
               <form class="ask-text" onSubmit={(e) => { e.preventDefault(); void send("answer", { text: latest.current.text }, "text"); }}>
-                <input class="inp" aria-label={choices.length ? "Or write an answer" : "Your answer"} placeholder={choices.length ? "Or write an answer" : "Your answer"} value={text} maxLength={ANSWER_TEXT_MAX} disabled={busy}
+                <input class="inp" aria-label={choices.length ? "Or write an answer" : "Your answer"} placeholder={choices.length ? "Or write an answer" : "Your answer"} value={text} maxLength={ANSWER_TEXT_MAX} disabled={busy && !readOnly} readOnly={readOnly}
                   onInput={(e) => writeText(e.currentTarget.value)}
                   onCompositionStart={() => compose(true)}
                   onCompositionEnd={(e) => { writeText(e.currentTarget.value); compose(false); }} />
@@ -538,7 +576,7 @@ export function AskCard({ step, c }: { step: Step; c: Controller }) {
               {handoff && <Button size="sm" kind="primary" disabled={busy} onClick={() => void send("answer", { done: true }, "done")}>{state.busy === "done" ? "Sending…" : "Done"}</Button>}
               <Button size="sm" kind="ghost" disabled={busy} onClick={() => void send("deny", {}, "deny")}>{state.busy === "deny" ? "Cancelling…" : "Cancel"}</Button>
               <span style={{ flex: 1 }} />
-              <LinkButton onClick={() => openRequests(c, step.request)}>Open in Requests</LinkButton>
+              <LinkButton onClick={requests}>Open in Requests</LinkButton>
             </div>
           </>
         )}
@@ -547,8 +585,12 @@ export function AskCard({ step, c }: { step: Step; c: Controller }) {
           : <div class="muted ask-note">Never type passwords here.</div>)}
         {state.done && <div class="muted ask-note" role="status"><Icon name="check" size={12} /> {state.done}</div>}
         {state.error && <div class="ask-error" role="alert">{state.error}</div>}
+        {state.unconfirmed && <div class="ask-error" role="alert">
+          {state.unconfirmed.message}{state.unconfirmed.choice && <div>Choice: {state.unconfirmed.choice}</div>}
+          <div>Check the request before answering again.</div>
+        </div>}
       </div>
-      {!shellHere && <Button kind="primary" size="sm" onClick={() => openRequests(c, step.request)}>Answer</Button>}
+      {!shellHere && <Button kind="primary" size="sm" onClick={requests}>Answer</Button>}
     </div>
   );
 }
