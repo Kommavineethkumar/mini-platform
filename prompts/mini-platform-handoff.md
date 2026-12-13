@@ -7788,6 +7788,8 @@ Close must immediately retire the workshop start form. A late submit must leave 
 **Verified:** Signed `c3561a05e` on `main`. Two simulated Portal teammates saw no workshop after Close and stale submit. A fresh start made one write and the intended teammate saw it. 136 tests passed, 8 opt-in skipped; Canvas type-check passed.
 
 
+**Concurrent start follow-up (ddb6962f6):** If a teammate’s workshop has already reached this client, ignore a Start click left over from the older form before it repaints. The two-member SDK fixture reproduced the stale write and verifies one shared write total. 48 Workshop tests and Canvas TypeScript passed; five installed-app opt-ins skipped. No claim of cross-device atomic exclusion or live deployment.
+
 ## Prompt 840: Stop an unsent Canvas decision publication when the workshop closes
 
 Close must invalidate the original Publish and receipt controls immediately. If the facilitator closes the workshop while the Portal account check is still running, no Canvas publication claim or Teamboard write may follow. This does not retract an already-sent request.
