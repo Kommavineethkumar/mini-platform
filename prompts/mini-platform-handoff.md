@@ -19595,6 +19595,8 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 **First implementation slice (proposed):** Start with a separate Inbox view for a single same-workspace channel mention. Pass only IDs and expected context through the existing view handoff. Resolve and focus the exact stored message using current membership and history visibility, without the regular Inbox composer, queued sends, or conversation read behavior. Keep the mention unread in this slice. Add the separate one-mention receipt only after verifying the receiving view and preserving the first read time on retries. Recheck the current Portal message/read contract before integrating.
 
+**Read-only acceptance detail (proposed):** Do not initialize the normal messaging client in the first receiver: it can flush a persisted outbox at startup and combines queued sends with stored history. Start with the regular Inbox closed and a nonempty synthetic outbox. Opening an older stored mention must focus that exact message, leave the outbox unchanged, and issue zero sends, conversation-read requests or mention acknowledgements. If a bounded history search is used, distinguish its limit from exhausted authorized history and a temporary read failure. Source inspection only; the receiver is not implemented.
+
 ## Prompt 2293: Create the right Notes starter without a second write
 
 **Status:** Verified on main (5dce33a31). Not deployed.
