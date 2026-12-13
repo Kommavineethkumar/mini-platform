@@ -18638,3 +18638,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When a device read fails, offer a scoped read-only retry instead of leaving the reply box stuck until reopen. While pending state is unknown, keep the reply locked and coalesce repeat clicks.
 
 **Verification:** 48 rendered Review Panel tests and Reader TypeScript passed; two opt-ins skipped. Retry made no Portal requests or storage writes.
+
+## Prompt 2181: Do not bring back a discarded Agent handoff instruction
+
+**Status:** Verified on main (59abc0bd8). Not deployed.
+
+**Prompt:** When the recipient discards the exact saved preparation recovered from a lost reply, retire only the matching local instruction. Preserve unrelated unsent text, and use a read-only check when the discard acknowledgement is missing.
+
+**Verification:** 90 offline handoff, graph, and context tests and Agent TypeScript passed; one opt-in skipped. Both lost/confirmed discard now keep the explicitly discarded text from returning.
