@@ -32,6 +32,7 @@ import { WS_CHANGED } from "./ui/types";
 import { CollabHeader } from "./ui/CollabHeader";
 import { NoteDialogs } from "./ui/NoteDialogs";
 import { NoteEditor } from "./ui/NoteEditor";
+import { TaskTitleCopy, type TaskTitleSource } from "./ui/TaskTitleCopy";
 import { NoteListFoot, NoteListHead, NoteListItems, NoteListNotices, TrashListHead, type NoteListProps } from "./ui/NoteList";
 import { useCables } from "./labs/useCables";
 import { useInk } from "./labs/useInk";
@@ -951,6 +952,23 @@ export function App() {
     mini.ui.openView({ app: "dev.mini.agent", view: "panel", slot: "sidebar-panel", params: { prompt: buildAgentActionPrompt(titleOf(draft), latestItems, ctx), send: false, source: "notes" } });
     mini.ui.toast("Sent action items to the Agent. Review the prompt, then send it.");
   };
+  // Read the already observed saved revision, never an optimistic row, private draft or fresh room.
+  const taskTitleSource = (): TaskTitleSource | undefined => {
+    const r = roomRef.current, c = mini.context, selected = selRef.current;
+    if (!r || r !== teamRoom.current || r.origin || r.status !== "live" || !r.capabilities.canWrite ||
+        copyRef.current || connecting.current || readOnlyRef.current || !c?.account || !c.org || !c.project ||
+        workspace.current !== c.workspace || selected.kind !== "note" || composingNote() ||
+        conflictRef.current || deletingRef.current || unsynced(selected.id)) return;
+    let s: CollabScope | undefined;
+    try { s = collabApi()?.scope(); } catch { return; }
+    if (s?.kind !== "project" || !s.self?.id || !s.capabilities.canWrite ||
+        r.scope.key !== s.key || r.scope.self?.id !== s.self.id || s.account !== c.account ||
+        s.orgId !== c.org || s.workspaceId !== c.workspace || s.projectId !== c.project) return;
+    const row = r.get(selected.id);
+    if (!row || row.pending || !Number.isSafeInteger(row.seq) || row.seq <= 0 || row.value.text !== draftRef.current) return;
+    return { room: r, id: selected.id, seq: row.seq, text: row.value.text, actor: s.self.id, scope: s.key,
+      generation: connectGen.current, navigation: navigation.current };
+  };
   const briefMod = useBriefPanel(team && briefOpen);
 
   const editing = sel.kind !== "none";
@@ -1027,6 +1045,7 @@ export function App() {
           onDelete={() => { if (current) setConfirmDelete({ id: current.id, workspace: workspace.current, room: roomRef.current, navigation: navigation.current }); }}
           onShareBrief={() => { setBriefShare({ title: draftTitle || "Untitled", text: draft }); setBriefOwner(briefIdentity); }}
           surface={surface} baton={baton} history={history} actionItems={actionItems} handOff={handOff}
+          taskTitleCopy={<TaskTitleCopy source={taskTitleSource()} readSource={taskTitleSource} />}
           conflict={conflict} conflictErr={conflictErr} settle={settle} locked={locked} composition={composition} quoteCaret={quoteCaret}
           onInput={onInput} setDraft={setDraft} setFocused={setFocused} flush={flush}
           toggleTask={toggleTask} followLink={followLink} pickTag={pickTag} hasNote={hasNote} openWebLink={openWebLink} openLinkInWrite={openLinkInWrite}

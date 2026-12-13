@@ -7,8 +7,9 @@ import { act } from "preact/test-utils";
 import { capabilitiesFor, collabScopeKey, personalCollabScope, type CollabRole, type CollabScope, type WireOp, type WirePresence } from "@mini/types";
 
 const mocks = vi.hoisted(() => ({
-  state: { collab: undefined as unknown, context: { workspace: "ws_1", account: "acc_1" as string | undefined } },
+  state: { collab: undefined as unknown, context: { workspace: "ws_1", account: "acc_1" } as { workspace: string; account?: string; org?: string; project?: string } },
   toast: vi.fn(),
+  openView: vi.fn(),
   sidebar: new Map<string, (value: { id: string; action: string }) => Promise<unknown>>(),
   request: vi.fn<(method: string, path: string, body?: unknown) => Promise<unknown>>(),
   api: {
@@ -28,7 +29,7 @@ vi.mock("@mini/sdk", async (actual) => ({
       mocks.sidebar.set(name, cb);
       return () => { mocks.sidebar.delete(name); };
     } },
-    ui: { setTitle: vi.fn(), toast: mocks.toast, openView: vi.fn() },
+    ui: { setTitle: vi.fn(), toast: mocks.toast, openView: mocks.openView },
   },
 }));
 import { createCollabRoom, type CollabDriver, type CollabDriverContext, type CollabDriverEvent, type CollabHost, type CollabRoomOptions, type MiniCollab } from "@mini/sdk";
@@ -48,8 +49,10 @@ if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {}
 const copy = <V,>(v: V): V => JSON.parse(JSON.stringify(v));
 
 function teamScope(role: CollabRole, self = { id: "usr_me", name: "Me" }): CollabScope {
-  const ids = { account: "acc_1", orgId: "org_1", workspaceId: "ws_1" };
-  return { kind: "workspace", key: collabScopeKey("workspace", ids), ...ids, label: { workspace: "Design", org: "Acme" }, role, capabilities: capabilitiesFor(role, "workspace"), self };
+  const project = mocks.state.context.project;
+  const kind = project ? "project" : "workspace";
+  const ids = { account: "acc_1", orgId: "org_1", workspaceId: "ws_1", ...(project ? { projectId: project } : {}) };
+  return { kind, key: collabScopeKey(kind, ids), ...ids, label: { workspace: "Design", org: "Acme" }, role, capabilities: capabilitiesFor(role, kind), self };
 }
 
 /** One "portal" for every team room: numbers ops and passes them, and presence, to the other members. */
@@ -58,16 +61,19 @@ function relay() {
   const members = new Set<{ deliver: (m: CollabDriverEvent) => void }>();
   const log: WireOp[] = [];
   let refuseNext = false;
+  let generation = 0;
   return {
     log,
     refuseNextWrite() { refuseNext = true; },
+    replaceWithSameRows() { generation++; for (const member of members) member.deliver({ k: "resync" }); },
     driver: (ctx: CollabDriverContext): CollabDriver => {
       const listeners = new Set<(m: CollabDriverEvent) => void>();
+      let seen = generation;
       const me = { deliver: (m: CollabDriverEvent) => [...listeners].forEach((cb) => cb(copy(m))) };
       members.add(me);
       const others = (m: CollabDriverEvent) => { for (const x of members) if (x !== me) x.deliver(m); };
       return {
-        async load() { return { ops: copy(log), head }; },
+        async load() { const generationChanged = seen !== generation; seen = generation; return { ops: copy(log), head, ...(generationChanged ? { generationChanged: true as const } : {}) }; },
         async send(ops) {
           if (refuseNext) {
             refuseNext = false;
@@ -128,7 +134,7 @@ const host = document.createElement("div");
 document.body.append(host);
 const opened: { close(): void }[] = [];
 let net: ReturnType<typeof relay>;
-beforeEach(() => { net = relay(); mocks.state.context = { workspace: "ws_1", account: "acc_1" }; });
+beforeEach(() => { net = relay(); mocks.state.context = { workspace: "ws_1", account: "acc_1", org: undefined, project: undefined }; });
 afterEach(() => { render(null, host); opened.splice(0).forEach((r) => r.close()); mocks.state.collab = undefined; mocks.api.trash.mockReset().mockResolvedValue([]); vi.clearAllMocks(); });
 
 const tick = async (ms = 10) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
@@ -398,6 +404,121 @@ describe("Notes in a team workspace", () => {
     await asha.update(must(mine).id, { ...must(asha.get(must(mine).id)).value, text: "Mine\nedited by Asha" });
     await tick();
     expect(textarea().value).toBe("Mine\nedited by Asha");
+  });
+
+  it("copies just one reviewed Board task title from the exact observed shared note revision", async () => {
+    mocks.state.context = { workspace: "ws_1", account: "acc_1", org: "org_1", project: "proj_1" };
+    const clipboard = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+    try {
+      const asha = await teammate();
+      const text = "Release plan\nInternal meeting notes\n- [ ] Check fixtures\n- [ ] Check fixtures\n- [x] Already done\n```md\n- [ ] Example only\n```";
+      await asha.update("n_a", note("n_a", text));
+      await asha.update("n_b", note("n_b", "Other plan\n- [ ] Other task"));
+      await mount(teamScope("member"));
+      await click(host.querySelector(".item [title='Release plan']") ?? [...host.querySelectorAll(".item")].find(row => row.textContent?.includes("Release plan")));
+      await click(byText("Review task title"));
+      const select = () => must(host.querySelector<HTMLSelectElement>('select[aria-label="Unchecked item"]'));
+      const choose = async (line: string) => act(() => { select().value = line; select().dispatchEvent(new Event("change", { bubbles: true })); });
+      expect([...select().options].map(o => o.textContent)).toEqual(["Choose an item", "Line 3: Check fixtures", "Line 4: Check fixtures"]);
+      await choose("4");
+      const oldCopy = must(byText("Copy task title"));
+      expect(clipboard).not.toHaveBeenCalled();
+      const revised = text.replace("- [ ] Check fixtures\n- [ ] Check fixtures", "- [ ] Check fixtures\n- [x] Check fixtures");
+      await act(async () => {
+        await asha.update("n_a", note("n_a", revised, false, 2));
+        oldCopy.click();
+      });
+      await vi.waitFor(() => expect(textarea().value).toBe(revised));
+      expect(clipboard).not.toHaveBeenCalled();
+
+      const count = net.log.length;
+      await click(byText("Review task title"));
+      await choose("3");
+      await click(byText("Copy task title"));
+      expect(clipboard).toHaveBeenCalledExactlyOnceWith("Check fixtures");
+      expect(host.textContent).toContain("No task was created");
+      expect(net.log).toHaveLength(count);
+      expect(asha.get("n_a")?.value.text).toBe(revised);
+      expect(mocks.openView).not.toHaveBeenCalled();
+      expect(mocks.request).not.toHaveBeenCalled();
+    } finally { clipboard.mockRestore(); }
+  });
+
+  it("does not transfer a reviewed title after the active project changes or use a whole-note fallback", async () => {
+    mocks.state.context = { workspace: "ws_1", account: "acc_1", org: "org_1", project: "proj_1" };
+    const clipboard = vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new Error("Denied"));
+    try {
+      const asha = await teammate();
+      await asha.update("n_a", note("n_a", "Release plan\n- [ ] Check fixtures"));
+      await mount(teamScope("member"));
+      await click(host.querySelector(".item"));
+      const selectItem = async () => {
+        await click(byText("Review task title"));
+        const input = must(host.querySelector<HTMLSelectElement>('select[aria-label="Unchecked item"]'));
+        await act(() => { input.value = "2"; input.dispatchEvent(new Event("change", { bubbles: true })); });
+      };
+      await selectItem();
+      const selectWholeNote = vi.spyOn(textarea(), "select");
+      await click(byText("Copy task title"));
+      expect(clipboard).toHaveBeenCalledExactlyOnceWith("Check fixtures");
+      expect(host.textContent).toContain("Could not copy the title");
+      expect(selectWholeNote).not.toHaveBeenCalled();
+      expect(mocks.openView).not.toHaveBeenCalled();
+      const held = must(byText("Copy task title"));
+      await act(() => { mocks.state.context = { ...mocks.state.context, project: "other" }; held.click(); });
+      expect(clipboard).toHaveBeenCalledTimes(1);
+    } finally { clipboard.mockRestore(); }
+  });
+
+  it("retires a Notes task-title review on room replacement even when the same numbered row comes back", async () => {
+    mocks.state.context = { workspace: "ws_1", account: "acc_1", org: "org_1", project: "proj_1" };
+    const clipboard = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+    try {
+      const asha = await teammate();
+      const noteText = "Release plan\n- [ ] Check fixtures";
+      await asha.update("n_a", note("n_a", noteText));
+      const seq = must(asha.get("n_a")).seq;
+      await mount(teamScope("member"));
+      await click(host.querySelector(".item"));
+      const choose = async () => {
+        await click(byText("Review task title"));
+        const select = must(host.querySelector<HTMLSelectElement>('select[aria-label="Unchecked item"]'));
+        await act(() => { select.value = "2"; select.dispatchEvent(new Event("change", { bubbles: true })); });
+      };
+      await choose();
+      const obsolete = must(byText("Copy task title"));
+      await act(() => net.replaceWithSameRows());
+      await vi.waitFor(() => expect(byText("Review task title")).toBeTruthy());
+      await act(() => obsolete.click());
+      expect(clipboard).not.toHaveBeenCalled();
+      expect(asha.get("n_a")).toMatchObject({ seq, value: { text: noteText } });
+      await choose();
+      await click(byText("Copy task title"));
+      expect(clipboard).toHaveBeenCalledExactlyOnceWith("Check fixtures");
+    } finally { clipboard.mockRestore(); }
+  });
+
+  it.each(["viewer", "dirty", "personal copy"] as const)("does not offer Board task title copy from an unsupported %s note", async (mode) => {
+    mocks.state.context = { workspace: "ws_1", account: "acc_1", org: "org_1", project: "proj_1" };
+    const asha = await teammate();
+    await asha.update("n_a", note("n_a", "Release plan\n- [ ] Check fixtures"));
+    await mount(teamScope(mode === "viewer" ? "viewer" : "member"));
+    await click(host.querySelector(".item"));
+    if (mode === "dirty") {
+      expect(byText("Review task title")).toBeTruthy();
+      const editor = textarea();
+      await act(() => {
+        editor.value = "Release plan\n- [ ] Not yet saved";
+        editor.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      expect(asha.get("n_a")?.value.text).toBe("Release plan\n- [ ] Check fixtures");
+    }
+    if (mode === "personal copy") {
+      await click(host.querySelector(".collab-pill"));
+      await click(byText("Switch to my personal copy"));
+      await click(host.querySelector(".item"));
+    }
+    expect(byText("Review task title")).toBeUndefined();
   });
 
   it("shows who is here and who is editing, and tells teammates what I have open", async () => {

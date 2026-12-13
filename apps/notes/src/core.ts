@@ -170,9 +170,14 @@ export function titleOf(text: string): string {
 
 /** Unchecked task-list items outside fenced code blocks, in document order. */
 export function extractActionItems(markdown: string): string[] {
-  const items: string[] = [];
+  return extractActionItemLines(markdown).map(item => item.text);
+}
+
+/** One-based source line numbers distinguish identical items within a reviewed revision. */
+export function extractActionItemLines(markdown: string): { line: number; text: string }[] {
+  const items: { line: number; text: string }[] = [];
   let fence: string | null = null;
-  for (const line of markdown.split(/\r?\n/)) {
+  for (const [index, line] of markdown.split(/\r?\n/).entries()) {
     const marker = line.match(/^\s*(`{3,}|~{3,})(.*)$/);
     if (fence) {
       if (marker && marker[1]![0] === fence[0] && marker[1]!.length >= fence.length && !marker[2]!.trim()) fence = null;
@@ -181,7 +186,7 @@ export function extractActionItems(markdown: string): string[] {
     if (marker) { fence = marker[1]!; continue; }
     const item = line.match(/^\s*(?:[-*]|\d+\.)\s+\[ \](?:\s+(.*))?\s*$/);
     const text = item?.[1]?.trim();
-    if (text) items.push(text);
+    if (text) items.push({ line: index + 1, text });
   }
   return items;
 }
