@@ -293,6 +293,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   // the shell's "My tasks" sidebar lists organisation tasks; a personal board leaves it alone
   const sync = (force = false) => (personal ? Promise.resolve() : syncSidebar(api, ctx, force));
   const dragRef = useRef<string | null>(null);
+  const [boardReadError, setBoardReadError] = useState<string | null>(null);
   const nextBoardRead = useRef(0);
   const publishedBoardRead = useRef(0);
 
@@ -313,10 +314,12 @@ export function Board({ ctx }: { ctx: Ctx }) {
       setData(d);
       if (ms !== null) setMilestones(ms);
       setSyncedAt(Date.now());
+      setBoardReadError(null);
       setError(null);
     } catch (e) {
       if (!silent && canPublish()) {
         publishedBoardRead.current = read;
+        setBoardReadError(explain(e));
         setError(explain(e));
       }
     }
@@ -1117,6 +1120,9 @@ export function Board({ ctx }: { ctx: Ctx }) {
         </div>
       </div>
 
+      {data && boardReadError && <div class="tb-pad">
+        <ErrorNote error={`Could not refresh the board. Showing the last confirmed board. ${boardReadError}`} />
+      </div>}
       {error && !data && (
         <div class="tb-pad"><ErrorNote error={error} /><div style={{ marginTop: "var(--sp-25)" }}><Button icon="refresh" onClick={() => { setError(null); void load(); }}>Try again</Button></div></div>
       )}
