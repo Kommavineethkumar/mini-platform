@@ -20103,9 +20103,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2350: Preview which visible Team Board reviews a proposed decision would supersede
 
-**Status:** Proposed. Not implemented.
+**Status:** Read-only impact preview verified on main (da13b036a5257a805d5a39fa414cdcfd597be685). Not deployed.
 
 **Prompt:** Add a separate read-only Preview affected work action for one eligible successor in the Team Board decision panel. Use the existing authorized exact decision read, fresh for the current account, org, workspace, project and decision. Pin the requested suggested version and its base; show only unique readable task reviews whose version equals the current approved base and still applies. Do not include hidden task names or counts, grant navigation, change old reviews or approve anything. Refusal, moved scope, or a changed candidate means the preview is unavailable, not that there is no affected work. An empty exact result says No visible task reviews on this version. This preview is not tied transactionally to a later approval.
+
+**Verification:** All 84 targeted tests and Team Board TypeScript passed. Fixture shows the exact newer candidate and approved base, only currently visible reviewed tasks, and a separate unavailable state. Preview adds one exact fresh read and no approval or writes. No transaction with a later approval, live Portal, Rust backend retest or native proof.
 
 **Acceptance:** In a two-teammate fixture, work A was reviewed against v1, v2 is current with review B, and v3 is suggested against v2. Preview shows only B; Include same-title decoys and an unreadable work review and assert they are omitted. Change candidate, account or task while the read is pending and ensure no late result renders. The review draft stays in place; approval, audit and other write counters stay zero. Verify rendered and server read boundaries separately.
 
@@ -20309,9 +20311,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2371: Keep confirmed undated projects visible when another Roadmap read fails
 
-**Status:** Proposed. Not implemented.
+**Status:** Partial Roadmap display verified on main (9c8aa2400d446b406dfbb0a0de52b11fc06e6e68). Not deployed.
 
 **Prompt:** Portal Roadmap already tracks which individual milestone reads succeeded, but one failure hides the entire not-yet-placed section. Keep a confirmed unplaced row only when the existing response for that exact visible project is known and has no dated or already-classified entry. Leave unread projects unclassified; do not tell the user they lack dates or hide a previously confirmed current visible target merely because another project failed. Keep the existing partial warning and Retry, bounded reads, project navigation, permissions and write behavior unchanged.
+
+**Verification:** Eleven focused Portal tests and scoped TypeScript passed. The exact confirmed undated project remains visible while another fails. Existing Retry and read budget are unchanged. No live or native verification.
 
 **Acceptance:** Use two visible same-name projects with distinct workspace and project IDs. A returns an empty milestone list and B’s request fails; confirmed unplaced shows A only. On explicit Retry B returns a dated milestone, then B opens the exact milestone tab and A still opens the original project. All-failed retains the warning without a claimed empty roadmap. No additional requests, writes, live Portal or native verification.
 
