@@ -18862,3 +18862,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Bind each file pick, asynchronous read and import preview to its original workspace. Retire the pick when leaving that workspace, even if the user switches back, and require a fresh file selection before another import.
 
 **Verification:** 79 offline Browser tests and full TypeScript passed. Three rendered regressions demonstrate delayed file read, stale open review, and switch-back; the obsolete review cannot save to another workspace.
+
+## Prompt 2208: Build a Check-ins draft with the current source placement and health choice
+
+**Status:** Verified on main (f36f48a91). Not deployed.
+
+**Prompt:** Use the just-selected source bucket and preserve the explicit health choice even if Build follows before repaint. Do not add or share anything outside the private draft.
+
+**Verification:** Six offline source-picker tests and scoped TypeScript passed. Two rendered cases reproduced the stale bucket and health override before the fix. No Portal posts or shares.
