@@ -412,7 +412,7 @@ it.each([
 it("keeps unfinished delivery text off Portal until a user previews and confirms the complete draft", async () => {
   const reviewBinding = "a".repeat(64), artifactDigest = "b".repeat(64);
   const previews: unknown[] = [], submissions: unknown[] = [];
-  fx.request.mockImplementation((_account, method, path, body) => {
+  fx.request.mockImplementation(async (_account, method, path, body) => {
     const shared = { workOrderId:"order", deliverableId:"dlv_fixture", contractVersion:1 };
     if (method === "GET" && path.endsWith("/submission-context")) return { ...shared, latestRevision:null, checks:[] };
     if (method === "POST" && path.endsWith("/submit-preview")) {
@@ -444,7 +444,7 @@ it("keeps unfinished delivery text off Portal until a user previews and confirms
   await act(() => { press("Preview delivery report"); });
   expect(previews).toEqual([]);
   await act(() => {
-    fill(details,"確認済み");
+    details.value = "確認済み";
     details.dispatchEvent(new Event("compositionend",{bubbles:true}));
   });
   await click("Preview delivery report");
