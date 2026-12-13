@@ -20401,9 +20401,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2380: Show when pending invitations have not been checked
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (af094533fac61dfa582f8d2aa04245a90a2e7243). Not deployed.
 
 **Prompt:** On Portal Members, distinguish an unknown or failed invitation count from a confirmed successful count for the active organization. Preserve existing invitation actions and unrelated Members data. If the paged data cannot prove a total, describe only the current rows rather than claiming completeness.
+
+**Verification:** 13 rendered synthetic tests passed, one live opt-in skipped, and Portal TypeScript passed. Held, malformed, failed and successful empty replies remain distinct; the displayed count refers to rows shown. Existing scoped invitation GET only, no writes or live accounts.
 
 **Acceptance:** Hold the existing scoped invitation read, fail refresh, then return a confirmed empty result after Retry in a rendered fake Portal. Zero must appear only for known empty data, stale results must not switch organizations, and no writes occur.
 
