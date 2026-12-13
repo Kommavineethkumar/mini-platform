@@ -21246,3 +21246,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Verification:** One hundred thirty-three offline Files tests and TypeScript passed. Both file-link variants leave the exact composing editor open before any path-bound work. A fresh request after composition uses the existing discard review, and a clean editor still opens the target. No real files or native tests.
 
 **Acceptance:** Start composition before final input in a fake Files textarea. Send a Mini link to a different exact path with checkpoint intent, verify same editor and no new list/read/checkpoint/write. Finish typing, then explicitly open again to trigger normal discard review. Cover normal clean links and run Files type checking.
+
+## Prompt 2465: Honor reduced motion when Agent opens the review below a run summary
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Use Mini’s existing resolved motion preference for the Review below scroll. Reduced motion navigates without animation, while Full keeps the smooth scroll. Focus the same exact review region without triggering another scroll. Do not alter review state, submissions, approvals, tools or providers.
+
+**Acceptance:** Use existing offline rendered summary tests with explicit Reduced and Full. Assert the corresponding scroll behavior, exact review-region focus, and no controller action; restore the preferences after the test. Run Agent type checking.
