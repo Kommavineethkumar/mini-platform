@@ -18532,3 +18532,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** An explicit check after an unconfirmed withdrawal must reread the current exact proposal, not the pre-write preview. Keep request, revision, digest and recipient checks; never send another withdrawal as part of checking.
 
 **Verification:** The unchanged isolated regression failed before and passed after the fix with exactly one withdrawal POST and two exact reads. Full Portal TypeScript passed. Broader partner workflow testing remains separate.
+
+## Prompt 2168: Retire Canvas Presentation when the same shared board is replaced
+
+**Status:** Verified on main (0c2cb0d2c). Not deployed.
+
+**Prompt:** On a confirmed replacement generation, end the old own or followed slideshow without replaying its selection or sending board edits. A fresh deliberate Presentation can start on the replacement board.
+
+**Verification:** Two-teammate synthetic test reproduced old controls surviving a replacement. After the fix a fresh presentation started from slide one and reached the teammate, with zero board writes. Twenty-three focused tests and Canvas TypeScript passed.
