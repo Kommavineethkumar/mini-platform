@@ -21632,3 +21632,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Show a polite loading state for the existing check while a single-workspace user waits for starter apps. Preserve the confirmed-empty behavior and normal Required rows. Do not add requests, launch an app, or change routes or access.
 
 **Verification:** Two rendered cases failed on the fresh baseline. All six targeted Home checks and scoped Portal TypeScript passed. No live requests or deployment.
+
+## Prompt 2508: Explain which heading survives Brief’s Keep both choice
+
+**Status:** Verified on main (e9265bedd0e3c64caea282e358a774cb333d86a1). Not deployed.
+
+**Prompt:** When the private and shared headings differ, say before the existing recovery choice that both texts are kept and only the shared heading survives. Associate the explanation with the button. Keep the same-heading and deleted-section flows and recovery behavior unchanged.
+
+**Verification:** Two heading cases reproduced ambiguous wording on baseline; the same-heading control, 79 applicable offline tests, and Notes TypeScript passed. Four opt-ins were skipped. The comparison alone did not write anything.
