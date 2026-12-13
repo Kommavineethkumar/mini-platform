@@ -20776,3 +20776,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Verification:** Three rendered regressions reproduced extra sequential stops. Compact strip now exposes one chip and its own controls to Tab, lets arrows explore without activation, and resets safely on exit or removal. All 205 affected checks and Browser typechecking passed. Synthetic DOM coverage, not native keyboard or assistive-technology testing.
 
 **Acceptance:** Render selected A, actionable B, and a different-pane decoy. Confirm entry via A and only its controls, arrow focus on B without selection changes, keyboard access to B’s own controls, and safe reset on disappearance/exit. Keep the other pane untouched. Distinguish DOM keyboard tests from native and assistive-technology testing.
+
+## Prompt 2418: Retry reading a saved Portal assignment offer without resending
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Give Portal Work Orders’ Assignment Offer a local-only Retry when the first saved marker read is unconfirmed. Read only the same account, owner, workspace and order key, once per attempt; ignore stale results after a scope switch. A valid marker restores the existing Check control, not a new send. Do not write or clear a marker, change permissions, reset a draft, or bypass fresh attestation on any later deliberate action.
+
+**Acceptance:** Render the ordinary receiving recovery entry with a failed first local read, hold a retry and double-click it, proving one exact key read and no Portal calls or writes. Restore the saved marker and show Check. In a second scenario switch workspace while the read is held and verify the old marker never appears.
