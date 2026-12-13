@@ -37,7 +37,8 @@ vi.mock("../src/pdf", async (importOriginal) => {
   return { openPdf: h.openPdf, PdfPasswordError, decodeBase64: (b: string) => Uint8Array.from(Buffer.from(b, "base64")), pageItemsOf };
 });
 
-import { agentHeld, copyHeld, FOLDER_CAP, folderBack, folderLost, heldOpenLine, libraryTarget, refusedAccess, takenBanner, whenWords } from "../src/accessTaken";
+import { agentHeld, agentPagesHeld, copyHeld, FOLDER_CAP, folderBack, folderLost, heldOpenLine, libraryTarget, pinsHeldLine, refusedAccess, takenBanner, whenWords } from "../src/accessTaken";
+import { sidebarEntries, type Places } from "../src/place";
 import { FolderGate } from "../src/folderGate";
 import { ReaderSession } from "../src/session";
 import { makeHandlers, type Ui } from "../src/handlers";
@@ -327,5 +328,114 @@ describe("a big PDF read in slices when the folder is taken back", () => {
     const handlers = makeHandlers(s, ui) as unknown as Record<string, (input: unknown) => Promise<unknown>>;
     await expect(must(handlers["reader.info.v1"])({ path: "books/other.pdf" })).rejects.toThrow(agentHeld());
     expect(h.calls).toEqual([]);
+  });
+});
+
+// Round one hundred and twenty-four: round one hundred and fifteen's gap. An agent's action that needs pages not read yet is
+// told why at once, and a pinned PDF's row says why its file is not checked.
+describe("an agent's action that needs pages not read yet while the folder is taken", () => {
+  /** The pages after the first wait for the test, then need a slice further into the file, as pdf.js reads a big PDF. */
+  let pageWait: { promise: Promise<void>; open: () => void };
+  const later = () => { let open = () => {}; const promise = new Promise<void>((r) => { open = r; }); return { promise, open }; };
+  const text = (n: number) => ({ items: [{ str: `Page ${n} of the big paper, with words of its own to read.`, transform: [10, 0, 0, 10, 72, 700], width: 300, hasEOL: true }] });
+  beforeEach(() => {
+    pageWait = later();
+    h.openPdf.mockImplementation(async (input: unknown) => {
+      if (!(input instanceof Uint8Array)) h.source = input as typeof h.source;
+      return {
+        numPages: 3, getPageLabels: async () => null, getOutline: async () => null, getMetadata: async () => ({ info: {} }), destroy: async () => {},
+        getPage: async (n: number) => ({
+          getTextContent: async () => {
+            if (n > 1) { await pageWait.promise; if (h.source) await h.source.read(SLICE_BYTES * 2, SLICE_BYTES * 2 + 10); }
+            return text(n);
+          },
+          getViewport: () => ({ width: 600, height: 800 }), cleanup: () => {},
+        }),
+      };
+    });
+  });
+  const ui = { view: () => "page", mode: () => "light", selectionText: () => "" } as unknown as Ui;
+  const actions = (s: ReaderSession) => makeHandlers(s, ui) as unknown as Record<string, (input: unknown) => Promise<unknown>>;
+  const action = (s: ReaderSession, name: string) => must(actions(s)[name]);
+
+  it("says at once why, in plain words, and reads nothing; once put back the same action answers", async () => {
+    const s = new ReaderSession();
+    await s.openPath("books/big.pdf");
+    expect(s.state.transfer).toBe("ranged");
+    s.folder.access(lost);
+    pageWait.open();
+    await settle();
+    h.calls.length = 0;
+    await expect(action(s, "reader.text.v1")({})).rejects.toThrow(agentPagesHeld("big.pdf"));
+    await expect(action(s, "reader.search.v1")({ query: "words" })).rejects.toThrow("The person took back Reader's access to this workspace's folder, so the rest of big.pdf cannot be read now");
+    expect(h.calls).toEqual([]);
+    s.folder.access(back);
+    await settle();
+    expect(reads().map((r) => r.offset)).toContain(SLICE_BYTES * 2); // the slice that waited is read, once put back
+    const got = await action(s, "reader.text.v1")({}) as { text?: string };
+    expect(JSON.stringify(got)).toContain("Page 3 of the big paper");
+  });
+
+  it("stops waiting and says why when the folder is taken while the action waits", async () => {
+    const s = new ReaderSession();
+    await s.openPath("books/big.pdf");
+    const waiting = action(s, "reader.text.v1")({});
+    let out: unknown = "waiting";
+    waiting.then((v) => { out = v; }, (e: unknown) => { out = e; });
+    await settle();
+    expect(out).toBe("waiting");
+    s.folder.access(lost);
+    await settle();
+    expect(String(out)).toContain(agentPagesHeld("big.pdf"));
+  });
+
+  it("says Reader is not allowed when a refusal with no word closed the gate", async () => {
+    const s = new ReaderSession();
+    await s.openPath("books/big.pdf");
+    s.folder.refused(s.folder.seq);
+    expect(s.folderTakenBy()).toBe("refusal");
+    await expect(action(s, "reader.outline.v1")({})).rejects.toThrow(agentPagesHeld("big.pdf", "refusal"));
+  });
+
+  it("waits as before for a PDF read whole, which needs nothing more of the folder", async () => {
+    h.size = 1024 * 1024;
+    const s = new ReaderSession();
+    await s.openPath("books/small.pdf");
+    expect(s.state.transfer).toBe("whole");
+    s.folder.access(lost);
+    const answer = action(s, "reader.text.v1")({});
+    pageWait.open();
+    expect(JSON.stringify(await answer)).toContain("Page 2 of the big paper");
+  });
+
+  it("asks nothing more of a PDF whose text is already read", async () => {
+    const s = new ReaderSession();
+    await s.openPath("books/big.pdf");
+    pageWait.open();
+    await vi.waitFor(() => expect(s.state.model).toBeTruthy());
+    s.folder.access(lost);
+    h.calls.length = 0;
+    expect(JSON.stringify(await action(s, "reader.search.v1")({ query: "paper" }))).toContain("big paper");
+    expect(h.calls).toEqual([]);
+  });
+
+  it("words: the person's word, a refusal, and a PDF with no name", () => {
+    expect(agentPagesHeld("b.pdf")).toBe("The person took back Reader's access to this workspace's folder, so the rest of b.pdf cannot be read now: its text waits until access comes back. They can allow it again on Reader's page in the Library.");
+    expect(agentPagesHeld("b.pdf", "refusal")).toBe("Reader is not allowed to read this workspace's folder, so the rest of b.pdf cannot be read now. The person can allow it on Reader's page in the Library.");
+    expect(agentPagesHeld("  ")).toContain("the rest of this PDF cannot");
+  });
+});
+
+describe("the pinned PDFs' rows while the folder is taken", () => {
+  const spot = (size: number) => ({ v: 1 as const, page: 1, y: 0, view: "page" as const, fit: "width" as const, zoom: 1, words: "", doc: { size, mtime: 1, pages: 3 }, at: 1 });
+  const places: Places = { v: 1, pins: [{ path: "docs/a.pdf", title: "A", at: 1, spot: spot(10) }, { path: "b.pdf", title: "B", at: 2 }] };
+
+  it("leads every row's line with why it is not checked, keeping what it showed", () => {
+    expect(pinsHeldLine("word")).toBe("Not checked: access was taken back");
+    expect(pinsHeldLine("refusal")).toBe("Not checked: Reader is not allowed to read the folder");
+    const rows = sidebarEntries(places, (p) => (p.path === "docs/a.pdf" ? "moved" : null), undefined, undefined, pinsHeldLine("word"));
+    expect(rows.map((r) => r.subtitle)).toEqual(["Not checked: access was taken back · Workspace folder", "Not checked: access was taken back · Changed since your spot · docs"]);
+    expect(rows[1]?.actions.map((a) => a.id)).toContain("forgetSpot");
+    expect(sidebarEntries(places, () => null).map((r) => r.subtitle)).toEqual(["Workspace folder", "docs"]);
   });
 });

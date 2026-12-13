@@ -21,8 +21,11 @@ export const STAIN_MOVES_WORKSPACES = 20;
 /** How long a rename is kept: as long as the Agent keeps a value it wrote into Mini (its `CARRY_KEEP_MS`). */
 export const STAIN_MOVES_KEEP_MS = 7 * 24 * 60 * 60 * 1000;
 
-/** One rename the person made in Files: `from` became `to` in `workspace`, at `at` (unix ms). */
-export interface StainMove { workspace: string; from: string; to: string; at: number }
+/**
+ * One rename the person made in Files: `from` became `to` in `workspace`, at `at` (unix ms). `told` (round one hundred and
+ * twenty-two) once an Agent frame of a window was told it (../frame/stainRenames.ts), so a view opened later is told only the rest.
+ */
+export interface StainMove { workspace: string; from: string; to: string; at: number; told?: true }
 
 const workspaceOk = (v: unknown): v is string => typeof v === "string" && v.length >= 1 && v.length <= 4096;
 const moveOk = (m: unknown, now: number): m is StainMove => {
@@ -46,7 +49,7 @@ export function boundStainMoves(moves: readonly StainMove[]): StainMove[] {
   return out.reverse();
 }
 
-/** The renames kept in local storage, read back defensively (only the four fields of each, unexpired), oldest first. Pure. */
+/** The renames kept in local storage, read back defensively (only the four fields of each and `told`, unexpired), oldest first. Pure. */
 export function readStainMoves(raw: string | null, now: number): StainMove[] {
   if (!raw) return [];
   let v: unknown;
@@ -54,12 +57,36 @@ export function readStainMoves(raw: string | null, now: number): StainMove[] {
   const moves = (v as { v?: unknown; moves?: unknown } | null)?.moves;
   if (!v || typeof v !== "object" || (v as { v?: unknown }).v !== 1 || !Array.isArray(moves)) return [];
   return boundStainMoves(moves.slice(0, STAIN_MOVES_MAX * STAIN_MOVES_WORKSPACES * 2).filter((m) => moveOk(m, now))
-    .map((m) => ({ workspace: m.workspace, from: m.from, to: m.to, at: m.at })));
+    .map((m): StainMove => ({ workspace: m.workspace, from: m.from, to: m.to, at: m.at, ...((m as { told?: unknown }).told === true ? { told: true as const } : {}) })));
 }
 
 /** The renames kept now, oldest first (none when storage cannot be read). */
 export function keptStainMoves(now = Date.now()): StainMove[] {
   try { return readStainMoves(localStorage.getItem(STAIN_MOVES_KEY), now); } catch { return []; }
+}
+
+const sameMove = (a: StainMove, b: StainMove): boolean => a.workspace === b.workspace && a.from === b.from && a.to === b.to && a.at === b.at;
+
+/**
+ * Round one hundred and twenty-two: the renames kept for `workspace` that no Agent frame has been told yet, oldest first (none
+ * when storage cannot be read).
+ */
+export function untoldStainMoves(workspace: string, now = Date.now()): StainMove[] {
+  return keptStainMoves(now).filter((m) => m.workspace === workspace && !m.told);
+}
+
+/** Mark these kept renames as told to the Agent. Changes nothing else, adds nothing, never fails. */
+export function markStainMovesTold(told: readonly StainMove[], now = Date.now()): void {
+  if (!told.length) return;
+  const kept = keptStainMoves(now);
+  let changed = false;
+  const next = kept.map((m) => {
+    if (m.told || !told.some((t) => sameMove(t, m))) return m;
+    changed = true;
+    return { ...m, told: true as const };
+  });
+  if (!changed) return;
+  try { localStorage.setItem(STAIN_MOVES_KEY, JSON.stringify({ v: 1, moves: next })); } catch { /* storage unavailable */ }
 }
 
 /** Remove every kept rename (Stain is off). Never fails. */

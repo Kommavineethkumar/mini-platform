@@ -25,7 +25,7 @@ import { currentRoom } from "./roomsStore";
 import { bundleEnv, savedLayoutFor } from "./savedLayouts";
 import { entries, setSidebarLayout, sidebarLayout } from "./sidebar";
 import type { SbEntry, SidebarLayout } from "./sidebarModel";
-import { activeWorkspaceId, appById, contexts, isRuntimeWindow, itemTitle, layout, maxPanes, replaceLayout, toast, undoLayout } from "./store";
+import { activeWorkspaceId, appById, contexts, isRuntimeWindow, itemTitle, layout, maxPanes, replaceLayout, toast, undoLayoutStep } from "./store";
 import { orderedWorkspaces } from "./workspaceStepModel";
 
 function read(): TapeRecord {
@@ -173,7 +173,7 @@ export function restoreMoment(id: string, now = Date.now()): boolean {
   tapePreview.value = null;
   const left = r.skipped.length ? ` ${r.skipped.length === 1 ? "One app is" : `${r.skipped.length} apps are`} not installed and ${r.skipped.length === 1 ? "was" : "were"} left out.` : "";
   const when = momentWhen(m.at, now).replace(/^(Today|Yesterday)/, (w) => w.toLowerCase());
-  toast(`Put the desk back like ${when}: ${momentApps(m, recallAppName)}.${left}`, { icon: r.skipped.length ? "warn" : "check", action: "Undo", onAction: () => { undoLayout(); } });
+  toast(`Put the desk back like ${when}: ${momentApps(m, recallAppName)}.${left}`, { icon: r.skipped.length ? "warn" : "check", action: "Undo", onAction: () => { void undoLayoutStep(); } });
   return true;
 }
 

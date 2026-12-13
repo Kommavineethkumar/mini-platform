@@ -21,7 +21,7 @@ import { withNotItMark } from "./recallTakeBack";
 import { browsedOnScreen, clearBrowsedIn, type BrowsingCleared } from "./recallBrowsingCleared";
 import { currentRoom } from "./roomsStore";
 import { bundleEnv, savedLayoutFor } from "./savedLayouts";
-import { activeWorkspaceId, appById, contexts, focusView, focusedId, isRuntimeWindow, itemTitle, layout, maxPanes, newItemId, openView, recordLayout, replaceLayout, titles, toast, undoLayout } from "./store";
+import { activeWorkspaceId, appById, contexts, focusView, focusedId, isRuntimeWindow, itemTitle, layout, maxPanes, newItemId, openView, recordLayout, replaceLayout, titles, toast, undoLayout, undoLayoutStep } from "./store";
 import { lockedPanes } from "./paneLocks";
 import { orderedWorkspaces } from "./workspaceStepModel";
 
@@ -412,7 +412,7 @@ export function restoreRecalled(id: string, now = Date.now(), picks?: readonly n
   const part = e !== whole ? ` (${e.panes.length + (e.dock ? 1 : 0)} of ${whole.panes.length + (whole.dock ? 1 : 0)} panes)` : "";
   const lost = gone.length ? ` Left out: ${listed(gone)}.` : "";
   // `why`: the sentence saying which clues it fit (state/recallWhy.ts), the same words its result showed.
-  toast(`Brought back ${recallApps(e, recallAppName)}${part} from ${recallWhen(e.at, now).replace(/^(Today|Yesterday)/, (m) => m.toLowerCase())}.${why ? ` ${why}` : ""}${left}${lost}`, { icon: r.skipped.length || gone.length ? "warn" : "check", action: "Undo", onAction: () => { undoLayout(); } });
+  toast(`Brought back ${recallApps(e, recallAppName)}${part} from ${recallWhen(e.at, now).replace(/^(Today|Yesterday)/, (m) => m.toLowerCase())}.${why ? ` ${why}` : ""}${left}${lost}`, { icon: r.skipped.length || gone.length ? "warn" : "check", action: "Undo", onAction: () => { void undoLayoutStep(); } });
   return true;
 }
 
@@ -447,7 +447,7 @@ export function openRecalledThing(id: string, index: number, now = Date.now(), p
   if (where === "here") {
     const r = replaceFocused(v);
     if (r.ok) {
-      toast(`Opened ${label} here, in place of ${r.replaced}, from ${when}.${fit ? ` ${fit}` : ""}`, { icon: "check", action: "Undo", onAction: () => { undoLayout(); } });
+      toast(`Opened ${label} here, in place of ${r.replaced}, from ${when}.${fit ? ` ${fit}` : ""}`, { icon: "check", action: "Undo", onAction: () => { void undoLayoutStep(); } });
       return true;
     }
     instead = ` ${r.why}`;
@@ -458,7 +458,7 @@ export function openRecalledThing(id: string, index: number, now = Date.now(), p
   // Nothing changed on screen (it opened in a window of its own, or not at all): take back the undo step just added.
   if (layout.peek() === before) { undoLayout(); return !!opened; }
   // `fit`: the sentence saying which clues it fit (state/recallWhy.ts), the same words its result showed.
-  toast(`Opened ${label}, from ${when}.${fit ? ` ${fit}` : ""}${instead}`, { icon: "check", action: "Undo", onAction: () => { undoLayout(); } });
+  toast(`Opened ${label}, from ${when}.${fit ? ` ${fit}` : ""}${instead}`, { icon: "check", action: "Undo", onAction: () => { void undoLayoutStep(); } });
   return true;
 }
 

@@ -4,12 +4,11 @@
 import { columnSlots, columns } from "../state/layout";
 import type { ArrangeAction } from "../state/arrange";
 import { announce } from "../state/announce";
-import { canUndoLayoutChange, focusView, focused, layout, layoutIsDefault, restoreDefaultArrangement, toast, undoLayout } from "../state/store";
+import { canUndoLayoutChange, focusView, focused, layout, layoutIsDefault, restoreDefaultArrangement, toast, undoLayoutStep } from "../state/store";
 import { arrange, arrangeOps } from "./Panes";
 import { labPair } from "../state/labSignals";
 import { canRestorePair, restorePair } from "../state/pair";
 import { focusFrontView } from "./focusReturn";
-import { takeLayoutUndo } from "../state/layoutUndoFirst";
 
 type Dir = "left" | "right" | "up" | "down";
 
@@ -89,10 +88,11 @@ export function commandQuestion(name: string | undefined, opts: { always?: boole
 /** "Undo layout change": one step back through restore, preset, saved layout, move, swap and dock. */
 export function undoLayoutCommand(): void {
   // Kin round one hundred and twenty: when this undoes a press that moved a Browser tab to a new view, the tab goes back to
-  // the pane it left first, and that step puts the panes back and says so itself.
-  const first = takeLayoutUndo();
-  if (first) { void first.then((back) => { if (back) focusFrontView(); }); return; }
-  if (!undoLayout()) { announce("No layout change to undo."); return; }
+  // the pane it left first, and that step puts the panes back and says so itself (round one hundred and twenty-three: through
+  // `undoLayoutStep`, which the desk's own Undo and other Undo toasts share).
+  const r = undoLayoutStep();
+  if (typeof r !== "boolean") { void r.then((back) => { if (back) focusFrontView(); }); return; }
+  if (!r) { announce("No layout change to undo."); return; }
   announce("Layout change undone.");
   focusFrontView();
 }

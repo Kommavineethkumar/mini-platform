@@ -9,6 +9,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import type { Fit, Rotation } from "./core";
+import { pinsHeldLine, refusedAccess } from "./accessTaken";
 import { explain } from "./api";
 import { hostPath } from "./policy";
 import type { ReaderSession } from "./session";
@@ -80,13 +81,25 @@ export function usePlaces(d: PlacesDeps) {
 
   const inTurn = <T,>(fn: () => Promise<T>): Promise<T> => { const run = turn.current.then(fn, fn); turn.current = run.catch(() => {}); return run; };
 
-  /** The file as it is in the folder (size and modified time), never opened: `missing`, or null when it could not be read just now. */
-  const stampOf = async (path: string): Promise<{ size: number; mtime: number } | "missing" | null> => {
+  /**
+   * What it can touch (accessTaken.ts, round one hundred and twenty-four): what each pinned file was found to be when it was
+   * last checked in this workspace, so a row keeps it while the person has the folder taken back and nothing is asked.
+   */
+  const lastSeen = useRef<{ ws: string | undefined; stamps: Map<string, Stamp> }>({ ws: undefined, stamps: new Map() });
+
+  /**
+   * The file as it is in the folder (size and modified time), never opened: `missing`, or null when it could not be read just
+   * now. `refused` when the host refused for want of a grant: the folder's gate closes as a refused slice closes it.
+   */
+  const stampOf = async (path: string, seq: number): Promise<{ size: number; mtime: number } | "missing" | "refused" | null> => {
     try {
       const st = await mini.fs.stat(hostPath(path)) as { exists?: boolean; kind?: string; size: number; mtime: number };
       if (st.exists === false || st.kind === "dir") return "missing";
       return { size: st.size, mtime: Number.isFinite(st.mtime) ? Math.max(0, Math.floor(st.mtime)) : 0 };
-    } catch (e) { return (e as { code?: unknown })?.code === "not_found" ? "missing" : null; }
+    } catch (e) {
+      if (refusedAccess(e)) { deps.current.session.folder.refused(seq); return "refused"; }
+      return (e as { code?: unknown })?.code === "not_found" ? "missing" : null;
+    }
   };
 
   /** Publish every pinned PDF to Mini's sidebar. Never fails: the sidebar is a view. */
@@ -96,17 +109,27 @@ export function usePlaces(d: PlacesDeps) {
     const status = new Map<string, PinStatus>();
     const more = new Map<string, MorePlaceState[]>();
     const stamps = new Map<string, Stamp>();
+    const { folder } = deps.current.session, seq = folder.seq;
+    if (lastSeen.current.ws !== ws) lastSeen.current = { ws, stamps: new Map() };
+    const seen = lastSeen.current.stamps;
+    // While the folder is taken back, nothing is asked of it: each row keeps what its file was last found to be.
+    const taken = folder.taken;
     await Promise.all(places.pins.map(async (p) => {
-      const now = await stampOf(p.path);
+      const asked = taken ? "refused" : await stampOf(p.path, seq);
+      const now = asked === "refused" ? seen.get(p.path) ?? null : asked;
+      if (asked !== "refused" && asked !== null) seen.set(p.path, asked);
       stamps.set(p.path, now);
       status.set(p.path, now === "missing" ? "missing" : placeStateOf(p.spot, now));
       more.set(p.path, morePlaceStates(p, now === "missing" ? null : now));
     }));
     if (mine !== publishSeq.current || workspaceNow() !== ws) return;
+    // The folder was taken back or put back while it checked: the refresh that change starts publishes in its place.
+    if (!taken !== !folder.taken) return;
+    const held = taken ? pinsHeldLine(taken.by) : undefined;
     spotMarks.current?.set(pdfMarks(places, (path) => stamps.get(path)));
     const from = kin.current.ws === ws ? kin.current.from.of : undefined;
     try {
-      await sb.set(sidebarEntries(places, (p) => status.get(p.path) ?? null, from, (p) => more.get(p.path) ?? morePlaceStates(p, null)));
+      await sb.set(sidebarEntries(places, (p) => status.get(p.path) ?? null, from, (p) => more.get(p.path) ?? morePlaceStates(p, null), held));
     } catch { /* the next change publishes again */ }
   };
 
@@ -356,8 +379,20 @@ export function usePlaces(d: PlacesDeps) {
   useEffect(() => {
     void acts.current.refresh();
     const sb = sidebarApi();
+    // What it can touch: the rows are published again when the folder is taken back (they say why they are not checked) and
+    // when it comes back (checked again), only when that changes in the workspace in view: a change of workspace is
+    // refreshed once, by its own word.
+    const { folder } = deps.current.session;
+    let seen = { ws: workspaceNow(), closed: folder.closed };
     const offs = [
-      mini.on("context", () => { void acts.current.refresh(); }),
+      folder.subscribe(() => {
+        const now = { ws: workspaceNow(), closed: folder.closed };
+        if (now.closed === seen.closed && now.ws === seen.ws) return;
+        const here = now.ws === seen.ws;
+        seen = now;
+        if (here) void acts.current.refresh();
+      }),
+      mini.on("context", () => { seen = { ws: workspaceNow(), closed: folder.closed }; void acts.current.refresh(); }),
       ...(sb ? [
         sb.on("activate", async ({ id }) => ({ opened: await acts.current.openPlace(id) })),
         sb.on("action", ({ id, action }) => acts.current.placeAction(id, action ?? "")),

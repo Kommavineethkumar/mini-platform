@@ -11,10 +11,19 @@
 // `command labs.stain.moved {from, path, workspace}` (`tellAgentStainMoved`), so the Agent's own memory sheet follows it in the
 // Agent's storage as it follows its own run's renames (apps/agent/src/ui/stainMovedHeard.ts). Nothing else is passed on: no
 // value, site, note or file text. A rename not kept (the switch off, a bad path) tells nothing, and no other app is told.
+//
+// Round one hundred and twenty-two (round one hundred and thirteen's gap): a rename kept while no Agent view was open in this
+// window reached no Agent, so a view opened later still named the file at its old path. Now each kept rename is marked once an
+// Agent frame was told it (`told`, ../state/stainMoves.ts), and when an Agent frame gets ready (a first load or a reload) the
+// window reads the Stain switch again and, with it on, tells that frame the kept renames of its own workspace not told yet,
+// oldest first, one `labs.stain.moved` command each, the same shape as above (`catchUpStainMoved`). A rename told live also
+// tells, first, any earlier one of its workspace still untold, so the Agent always hears them in order. The Agent's move rule is
+// safe to hear twice (apps/agent/src/core/stain-carry.ts `renameSpots`). With the switch off nothing is told.
 import { movedPath } from "../state/bridgeMsg";
 import { AGENT_APP } from "../state/labs";
-import { noteStainMove } from "../state/stainMoves";
-import { broadcast, tapFrameMessages, type FrameCtx } from "./bridge";
+import { stainLabOn } from "../state/stainKeptAsk";
+import { markStainMovesTold, noteStainMove, untoldStainMoves } from "../state/stainMoves";
+import { framesOf, onFrameReady, post, tapFrameMessages, type FrameCtx } from "./bridge";
 import { FILES_APP, FILES_RENAME_ACTION } from "./kinMoves";
 
 /** The command the Agent listens for (apps/agent/src/ui/stainMovedHeard.ts `STAIN_MOVED_COMMAND`). */
@@ -26,9 +35,35 @@ const workspaceOf = (ctx: FrameCtx): string => ctx.context?.workspace ?? "";
 export const stainMovedCommand = (move: { workspace: string; from: string; to: string }) =>
   ({ type: "command", name: STAIN_MOVED_COMMAND, args: { from: move.from, path: move.to, workspace: move.workspace } });
 
-/** Tell the Agent's ready frames in this window of a kept rename. */
+const readyAgents = (): FrameCtx[] => framesOf(AGENT_APP).filter((c) => c.ready);
+
+/**
+ * Tell the Agent's ready frames in this window of a kept rename: every kept rename of its workspace not told yet, oldest first
+ * (the one just kept is the last), then mark them told. With no Agent frame ready nothing is told, and they wait for one.
+ */
 export function tellAgentStainMoved(move: { workspace: string; from: string; to: string }): void {
-  broadcast(stainMovedCommand(move), (c) => c.appId === AGENT_APP);
+  const agents = readyAgents();
+  if (!agents.length) return;
+  const untold = untoldStainMoves(move.workspace);
+  for (const m of untold) for (const c of agents) post(c, stainMovedCommand(m));
+  markStainMovesTold(untold);
+}
+
+/**
+ * Round one hundred and twenty-two: an Agent frame got ready. With the Stain switch on (read again), tell it the kept renames
+ * of its own workspace that no Agent frame has been told yet, oldest first, and mark them told. Answers how many it told;
+ * never rejects. Nothing for another app, a frame with no workspace, one closed meanwhile, or with the switch off.
+ */
+export async function catchUpStainMoved(ctx: FrameCtx, labOnNow: () => Promise<boolean> = stainLabOn): Promise<number> {
+  const workspace = workspaceOf(ctx);
+  if (ctx.appId !== AGENT_APP || !workspace) return 0;
+  let on = false;
+  try { on = await labOnNow(); } catch { on = false; }
+  if (!on || !ctx.ready || !framesOf(AGENT_APP).includes(ctx)) return 0;
+  const untold = untoldStainMoves(workspace);
+  for (const m of untold) post(ctx, stainMovedCommand(m));
+  markStainMovesTold(untold);
+  return untold.length;
 }
 
 export interface StainRenameDeps {
@@ -69,7 +104,9 @@ export function wireStainRenames(): void {
     const workspace = workspaceOf(ctx);
     if (workspace) void keepStainRename({ workspace, from: msg.from, to: msg.to });
   });
-  undo = () => { stopTap(); };
+  // Round one hundred and twenty-two: an Agent view opened (or reloaded) later hears what it missed.
+  const stopReady = onFrameReady((ctx) => { if (ctx.appId === AGENT_APP) void catchUpStainMoved(ctx); });
+  undo = () => { stopTap(); stopReady(); };
 }
 
 /** Test hook: stop hearing renames. */

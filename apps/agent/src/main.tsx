@@ -80,6 +80,10 @@ async function boot() {
   const c = new Controller(mini, init);
   // Every view writes what it has unsent when hidden and lets go of it when the page goes (reload, close, a pane removed).
   bindViewLifecycle(c);
+  // Stain (labs): Mini's window tells of a file the person renamed in Files, so the memory sheet opens it where it is now.
+  // Listen before anything awaits: a view that gets ready is told at once the renames it missed (round one hundred and
+  // twenty-two), and the SDK keeps no command for a listener that comes later.
+  c.watchStainMoved();
   const params = (init.view?.params ?? {}) as { runId?: string; conversationId?: string; studio?: boolean };
   const launch = parseLaunch(init.view?.params);
   if (view === "run") {
@@ -159,8 +163,6 @@ async function boot() {
   const keptNote = keptMemoryParam(init.view?.params);
   if (keptNote) void c.openMemory(keptNote);
   c.watchHandoffs();
-  // Stain (labs): Mini's window tells of a file the person renamed in Files, so the memory sheet opens it where it is now.
-  c.watchStainMoved();
   publishSidebar(mini, c);
   // Top-bar action "New chat" (AK17).
   mini.handle("agent.chat.new.v1", async () => { c.newChat(); return { started: true }; });

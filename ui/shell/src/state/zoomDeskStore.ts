@@ -17,7 +17,7 @@ import type { LayoutHistory } from "./layoutHistory";
 import { paneKeyOf, roomFromArrangement, type Room } from "./rooms";
 import { currentRoom, currentRoomId, enterRoom, roomEntries, rooms, roomsState, saveAsRoom, saveCurrentRoom, setRoomsState, showOnScreen } from "./roomsStore";
 import { appName } from "./sidebar";
-import { activeWorkspaceId, focusedId, layout, layoutHistory, layoutUndoTaps, maxPanes, toast, undoLayout } from "./store";
+import { activeWorkspaceId, focusedId, layout, layoutHistory, layoutUndoTaps, maxPanes, toast, undoLayoutStep } from "./store";
 import { findItem, type Mode } from "./layout";
 import {
   MAX_DESK_COLS, SCREEN_ID, deskCards, movePane, pictureKey, picturesForPanes, restoreRooms, type DeskCard, type DeskKey, type PagePicture, type Rect,
@@ -197,7 +197,9 @@ function restoreMove(m: Move) {
 export function undoDeskMove(token?: number): boolean {
   const m = lastMove;
   if (!m || (token !== undefined && m.token !== token)) return false;
-  if (m.step && layoutHistory.peek() === m.step) return undoLayout(); // the tap below puts the rooms back in the same step
+  // The tap below puts the rooms back in the same step. Through `undoLayoutStep` (Kin round one hundred and twenty-three), as
+  // every Undo goes, so a step that knows the change about to be undone is its own goes first; true when it took it over.
+  if (m.step && layoutHistory.peek() === m.step) { const r = undoLayoutStep(); return typeof r === "boolean" ? r : true; }
   if (m.step && m.screen) {
     // The panes changed since, and the screen is no room to put back from: undoing the room's half alone would close
     // the pane in the room and not reopen it on screen. Leave both as they are and say so.

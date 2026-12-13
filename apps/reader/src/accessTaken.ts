@@ -90,6 +90,24 @@ export function takenBanner(t: Taken, shown: OnScreen, now: number, heldName?: s
 export const agentHeld = (): string =>
   "The person took back Reader's access to this workspace's folder, so it cannot open PDFs there now. They can allow it again on Reader's page in the Library.";
 
+/**
+ * Round one hundred and twenty-four: what an agent's action that needs pages of the open PDF not read yet (its text, an
+ * outline built from it, a search, a citation) hears at once while the folder is taken, in place of waiting for the put-back.
+ */
+export function agentPagesHeld(name: string, by: TakenBy = "word"): string {
+  const which = name.trim() || "this PDF";
+  return by === "word"
+    ? `The person took back Reader's access to this workspace's folder, so the rest of ${which} cannot be read now: its text waits until access comes back. They can allow it again on Reader's page in the Library.`
+    : `Reader is not allowed to read this workspace's folder, so the rest of ${which} cannot be read now. The person can allow it on Reader's page in the Library.`;
+}
+
+/**
+ * Round one hundred and twenty-four: the line a pinned PDF's sidebar row leads with while the folder is taken. The row keeps
+ * what it last showed; its file is not checked until access comes back.
+ */
+export const pinsHeldLine = (by: TakenBy): string =>
+  by === "word" ? "Not checked: access was taken back" : "Not checked: Reader is not allowed to read the folder";
+
 /** What Save a copy says when the rest of a big PDF cannot be read while the folder is taken. */
 export const copyHeld = (): string => "Could not save a copy: the rest of this PDF can be read once access comes back.";
 

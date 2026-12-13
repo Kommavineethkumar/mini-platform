@@ -24,6 +24,7 @@ import {
   type MoveTarget, type Mode, type ShellLayout, type ViewItem,
 } from "./layout";
 import { canUndoLayout, emptyHistory, hiddenAfterRestore, popLayout, pushLayout, restoreDefaultLayout, sameLayout, type LayoutHistory } from "./layoutHistory";
+import { takeLayoutUndo } from "./layoutUndoFirst";
 import { pageIcon, pageTitle } from "./pages";
 import { canProbeWebPop, closeThisWindow, desktopRuntimeId, desktopWindowId, discoverPopWindows, findPopInstance, forgetDesktopPop, isDesktop, isPrimary, openNativeWindow, paramsFit, parseWindowMode, popFrameId, popUrl, probeWebPop, registerWebPop, requestWindows, runtimeUrl, setWebPopRefusalHandler, shouldAnswerUi, showMainWindow, windowsMeta, windowsSupported, type WindowMode } from "./popWindows";
 import { postDesktop } from "./occlusion";
@@ -1157,6 +1158,16 @@ export function undoLayout(): boolean {
   const focus = findItem(prev, focusedId.peek())?.id ?? columns(prev)[0]?.id ?? null;
   commit(prev, [], focus);
   return true;
+}
+/**
+ * Undo one layout change the way every Undo a person presses should (Kin round one hundred and twenty-three): a step that
+ * registered in `layoutUndoFirst` and knows the change about to be undone is its own (a Browser tab a Kin press moved to a new
+ * view, while that press's toast is up) goes first and puts the panes back itself, so the result is its promise (true once it
+ * put them back); otherwise `undoLayout` as before. "Undo layout change", the desk's own Undo and the toasts that step back
+ * whatever change is last all call this, so each brings the tab back once and none sends anything twice.
+ */
+export function undoLayoutStep(): Promise<boolean> | boolean {
+  return takeLayoutUndo() ?? undoLayout();
 }
 /** Longest name the "Opened … in a pane" toast shows before it is cut with an ellipsis. */
 const OPENED_NAME_MAX = 80;

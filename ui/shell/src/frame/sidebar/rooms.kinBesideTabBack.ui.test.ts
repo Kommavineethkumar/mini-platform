@@ -3,17 +3,21 @@
 // view moves the left tab to a new Browser view, as "Open 3 side by side" does; its toast's Undo now brings that tab back into
 // the pane it left before the panes go back (`bringTabBack`, the same fallbacks and words). And the shell's own "Undo layout
 // change", run while such a toast is up on the step that press made, does the same first; anything else undoes as before.
+// Round one hundred and twenty-three (round one hundred and twenty's gap): every other Undo that steps back that press's change
+// goes the same way, through the store's one `undoLayoutStep` (here: it called directly, and Desk Tape's Undo toast).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act } from "preact/test-utils";
 import { columnSlots, type ViewItem } from "../../state/layout";
 import { politeText } from "../../state/announce";
 import { clearPlacePanes } from "../../state/gravityPlacePane";
-import { labKin, resetLabsForTest } from "../../state/labs";
+import { TAPE_KEY } from "../../state/deskTape";
+import { __resetTapeForTests, restoreMoment } from "../../state/deskTapeStore";
+import { labKin, labTape, resetLabsForTest } from "../../state/labs";
 import type { KinRelative } from "../../state/rooms";
 import { __resetRoomsForTests } from "../../state/roomsStore";
 import { folded, setSidebarLayout, sidebarEntries } from "../../state/sidebar";
 import { keyOf, type SbEntry } from "../../state/sidebarModel";
-import { apps, focusedId, layout, sidebarSheet, swapItems, toasts, winW } from "../../state/store";
+import { apps, focusedId, layout, sidebarSheet, swapItems, toasts, undoLayoutStep, winW } from "../../state/store";
 import { frameById } from "../bridge";
 import { focusFrontView } from "../focusReturn";
 import { undoLayoutCommand } from "../paneCommands";
@@ -63,7 +67,7 @@ beforeEach(() => {
   sent = [];
   vi.mocked(frameById).mockImplementation(((id: string) => (id === "b" ? { ready: true, win: { postMessage: (m: never) => sent.push(m) } } : {})) as never);
 });
-afterEach(() => { vi.useRealTimers(); resetLabsForTest(); __resetRoomsForTests(""); clearPlacePanes(); });
+afterEach(() => { vi.useRealTimers(); resetLabsForTest(); __resetRoomsForTests(""); clearPlacePanes(); __resetTapeForTests(); });
 const shownCols = () => columnSlots(layout.value, layout.value.mode).map((i) => i?.id ?? "");
 const lastToast = () => must(toasts.value.at(-1));
 const params = () => sent.map((m) => m.args?.params);
@@ -233,5 +237,76 @@ describe("Undo layout change after a press that moved a tab", () => {
     expect(layout.value).toEqual(saved);
     await settle();
     expect(politeText.value).toBe("Layout change undone.");
+  });
+});
+
+describe("Every other Undo of that press's change (round one hundred and twenty-three)", () => {
+  it("the store's shared undo brings the tab back first, once, whichever Undo asks while it waits", async () => {
+    inFront("t2");
+    const { fresh, saved } = pressBeside();
+    const r = undoLayoutStep();
+    expect(typeof r).not.toBe("boolean");
+    expect(params()).toEqual([{ tabId: "t1", adoptFrom: fresh.id, moveTab: true }, { tabId: "t2" }]);
+    expect(shownCols()).toEqual([fresh.id, "b"]);
+    // Asked again, by the command or by the toast's Undo, while it waits: nothing more is sent and no other change is undone.
+    expect(typeof undoLayoutStep()).not.toBe("boolean");
+    act(() => undoLayoutCommand());
+    act(() => must(lastToast().onAction)());
+    expect(sent).toHaveLength(2);
+    expect(shownCols()).toEqual([fresh.id, "b"]);
+    heldBy("t1", "b");
+    await act(async () => { await expect(r).resolves.toBe(true); });
+    expect(layout.value).toEqual(saved);
+    expect(politeText.value).toBe("Panes put back as they were. Ring buffers is back in its Browser pane.");
+    // The press is done with: the next one undoes as before and sends nothing.
+    expect(undoLayoutStep()).toBe(false);
+    expect(sent).toHaveLength(2);
+  });
+
+  it("Desk Tape's Undo, pressed after the press while its toast is up, brings the tab back first", async () => {
+    labTape.value = true;
+    const now = Date.now();
+    localStorage.setItem(TAPE_KEY, JSON.stringify({ moments: [{ id: "m1", at: now - 60_000, until: now - 30_000, mode: 2, weights: [1, 1], workspace: "",
+      panes: [{ col: 0, appId: "editor", viewId: "main", app: "Editor" }, { col: 1, appId: B, viewId: "main", app: "Browser" }] }] }));
+    expect(restoreMoment("m1", now)).toBe(true);
+    const tape = must(toasts.value.find((t) => t.text.startsWith("Put the desk back like")));
+    inFront("t2");
+    const { fresh, saved } = pressBeside();
+    // The tape's toast steps back whatever change is last, which is now the press's: the tab goes back before the panes do.
+    act(() => must(tape.onAction)());
+    expect(params()).toEqual([{ tabId: "t1", adoptFrom: fresh.id, moveTab: true }, { tabId: "t2" }]);
+    expect(shownCols()).toEqual([fresh.id, "b"]);
+    act(() => must(tape.onAction)());
+    act(() => undoLayoutCommand());
+    expect(sent).toHaveLength(2);
+    heldBy("t1", "b");
+    await act(() => wait(120));
+    expect(layout.value).toEqual(saved);
+    expect(politeText.value).toBe("Panes put back as they were. Ring buffers is back in its Browser pane.");
+  });
+
+  it("undoes as before when the change is not the press's, the toast's time is up, or the lab is off", async () => {
+    // No press: the shared undo is the plain one.
+    const saved = layout.value;
+    act(() => swapItems(0, 1));
+    expect(undoLayoutStep()).toBe(true);
+    expect(layout.value).toEqual(saved);
+    expect(undoLayoutStep()).toBe(false);
+    // The toast's time is up.
+    const now = Date.now();
+    pressBeside();
+    const later = vi.spyOn(Date, "now").mockReturnValue(now + BESIDE_UNDO_MS + 1000);
+    expect(undoLayoutStep()).toBe(true);
+    later.mockRestore();
+    expect(sent).toHaveLength(0);
+    // The lab turned off.
+    sidebarEntries.value = [CHAT, TAB, TAB2];
+    layout.value = { mode: 2, items: [v("b", B), v("e", "editor"), v("a", A)] };
+    const before = layout.value;
+    pressBeside();
+    labKin.value = false;
+    expect(undoLayoutStep()).toBe(true);
+    expect(sent).toHaveLength(0);
+    expect(layout.value).toEqual(before);
   });
 });

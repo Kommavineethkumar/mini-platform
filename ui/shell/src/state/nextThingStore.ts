@@ -30,7 +30,7 @@ import { currentRoomId, enterRoom, roomsState } from "./roomsStore";
 import { bundleEnv, bundleLayout, matchesSaved } from "./savedLayouts";
 import { entries } from "./sidebar";
 import { gravityEligible } from "./sidebarModel";
-import { activeWorkspaceId, appById, layout, maxPanes, replaceLayout, toast, undoLayout } from "./store";
+import { activeWorkspaceId, appById, layout, maxPanes, replaceLayout, toast, undoLayoutStep } from "./store";
 import { visibleInterval } from "./visibleInterval";
 
 /** The next thing is worked out while its own lab is on, or The desk at this hour's (which shows it as a note on the desk). */
@@ -151,7 +151,7 @@ async function act(t: NextThing): Promise<boolean> {
       const r = bundleLayout(before, a.layout, bundleEnv());
       if (r.layout === before) { toast("Nothing it would open can open here.", { icon: "warn" }); return false; }
       replaceLayout(r.layout, [], r.focus);
-      toast(`${t.title}. The panes you had are parked, not closed.`, { private: true, icon: "check", action: "Undo", onAction: () => { undoLayout(); } });
+      toast(`${t.title}. The panes you had are parked, not closed.`, { private: true, icon: "check", action: "Undo", onAction: () => { void undoLayoutStep(); } });
       return true;
     }
     case "stone": return reopenStone(a.stoneId);
