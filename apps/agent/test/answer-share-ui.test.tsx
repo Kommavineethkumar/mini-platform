@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AnswerShare } from "../src/ui/AnswerShare";
 import { sha256Hex } from "../src/core/store";
 import type { KvStore } from "../src/core/types";
@@ -38,9 +38,133 @@ function fixtures() {
       projectId: scope.project, contentSha256: sha256Hex(answer.content) };
   });
   return { request, kv, saved,
-    draw: (verify = async () => true) => act(async () => render(<AnswerShare answer={answer} scope={scope} portal={{ request }} kv={kv} current={() => true} verify={verify} />, root)),
+    draw: (verify = async () => true, current = () => true) => act(async () => render(<AnswerShare answer={answer} scope={scope} portal={{ request }} kv={kv} current={current} verify={verify} />, root)),
   };
 }
+
+describe("retrying the initial share review checks", () => {
+  const retryName = "Retry project check";
+  const attemptKey = "answer-share/v1/" + sha256Hex(JSON.stringify([scope.account, scope.org, scope.workspace, scope.project, identity.user.id, answer.runId]));
+  const getMe = [scope.account, "GET", "/me"];
+  const holdIdentity = () => {
+    let finish!: (value: typeof identity) => void;
+    const pending = new Promise<typeof identity>(resolve => { finish = resolve; });
+    return { pending, finish };
+  };
+
+  it("rechecks the same project once without publishing when the first identity read fails", async () => {
+    const { request, draw, kv, saved } = fixtures();
+    request.mockRejectedValueOnce(new Error("Fixture identity temporarily unavailable"));
+    const get = vi.spyOn(kv, "get");
+    const swap = vi.spyOn(kv, "compareExchange");
+    const verify = vi.fn(async () => true);
+    await draw(verify); await click("Share answer"); await shown(retryName);
+    expect(root.textContent).toContain("Nothing was sent.");
+    expect(root.textContent).not.toContain(answer.content);
+    expect(request.mock.calls).toEqual([getMe]);
+    expect(get).not.toHaveBeenCalled();
+
+    await act(async () => { const retry = button(retryName)!; retry.click(); retry.click(); });
+    await shown("Share this answer");
+    expect(root.textContent).toContain(answer.content);
+    expect(root.textContent).toContain("Brief review");
+    expect(request.mock.calls).toEqual([getMe, getMe]);
+    expect(get).toHaveBeenCalledExactlyOnceWith(attemptKey);
+    expect(swap).not.toHaveBeenCalled();
+    expect(verify).not.toHaveBeenCalled();
+    expect(saved.size).toBe(0);
+  });
+
+  it("keeps an earlier attempt check-only after a failed local journal read", async () => {
+    const { request, draw, kv, saved } = fixtures();
+    const entry = { attempt: { ...scope, author: identity.user.id, key: "1111111111111." + "a".repeat(32), contentSha256: sha256Hex(answer.content) } };
+    saved.set(attemptKey, entry);
+    const get = vi.spyOn(kv, "get").mockRejectedValueOnce(new Error("Fixture journal unavailable"));
+    const swap = vi.spyOn(kv, "compareExchange");
+    const write = vi.spyOn(kv, "set");
+    await draw(); await click("Share answer"); await shown(retryName);
+    expect(button("Share this answer")).toBeUndefined();
+    expect(button("Check Portal")).toBeUndefined();
+    expect(root.textContent).toContain("Could not check saved share state.");
+    await click(retryName); await shown("Check Portal");
+    expect(button("Share this answer")).toBeUndefined();
+    expect(request.mock.calls).toEqual([getMe, getMe]);
+    expect(get.mock.calls).toEqual([[attemptKey], [attemptKey]]);
+    expect(swap).not.toHaveBeenCalled();
+    expect(write).not.toHaveBeenCalled();
+    expect([...saved]).toEqual([[attemptKey, entry]]);
+  });
+
+  it("never replaces a known Portal author after the local check fails", async () => {
+    const { request, draw, kv } = fixtures();
+    const get = vi.spyOn(kv, "get").mockRejectedValueOnce(new Error("Fixture journal unavailable"));
+    const swap = vi.spyOn(kv, "compareExchange");
+    request.mockResolvedValueOnce(identity).mockResolvedValueOnce({ ...identity, user: { id: "other-author" } });
+    await draw(); await click("Share answer"); await shown(retryName);
+    await click(retryName); await has("The Portal account changed.");
+    expect(button(retryName)).toBeUndefined();
+    expect(button("Share this answer")).toBeUndefined();
+    expect(button("Check Portal")).toBeUndefined();
+    expect(root.textContent).not.toContain(answer.content);
+    expect(request.mock.calls).toEqual([getMe, getMe]);
+    expect(get).toHaveBeenCalledExactlyOnceWith(attemptKey);
+    expect(swap).not.toHaveBeenCalled();
+  });
+
+  it("does not let a held Retry complete in a newer opening", async () => {
+    const { request, draw, kv } = fixtures();
+    const held = holdIdentity();
+    const get = vi.spyOn(kv, "get");
+    const swap = vi.spyOn(kv, "compareExchange");
+    request.mockRejectedValueOnce(new Error("Fixture read failed")).mockReturnValueOnce(held.pending);
+    try {
+      await draw(); await click("Share answer"); await shown(retryName);
+      await click(retryName);
+      expect(request.mock.calls).toEqual([getMe, getMe]);
+      expect(button("Cancel")?.disabled).toBe(false);
+      await click("Cancel");
+      await click("Share answer"); await shown("Share this answer");
+      await act(async () => {
+        held.finish({ ...identity, orgs: [{ id: scope.org, workspaces: [{ id: scope.workspace,
+          projects: [{ id: scope.project, name: "Earlier fixture project" }] }] }] });
+        await held.pending;
+      });
+      expect(root.textContent).not.toContain("Earlier fixture project");
+      expect(root.textContent).toContain("Brief review");
+      expect(request.mock.calls).toEqual([getMe, getMe, getMe]);
+      expect(get).toHaveBeenCalledExactlyOnceWith(attemptKey);
+      expect(swap).not.toHaveBeenCalled();
+    } finally { held.finish(identity); }
+  });
+
+  it("retires a still-painted Retry when Cancel or scope change happens first", async () => {
+    const { request, draw, kv } = fixtures();
+    const get = vi.spyOn(kv, "get");
+    let current = true;
+    request.mockRejectedValueOnce(new Error("Fixture read failed")).mockRejectedValueOnce(new Error("Fixture new read failed"));
+    await draw(undefined, () => current); await click("Share answer"); await shown(retryName);
+    await act(async () => { const retry = button(retryName)!; button("Cancel")!.click(); retry.click(); });
+    expect(request.mock.calls).toEqual([getMe]);
+    await click("Share answer"); await shown(retryName);
+    await act(async () => { current = false; button(retryName)!.click(); });
+    expect(request.mock.calls).toEqual([getMe, getMe]);
+    expect(get).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { response: { ...identity, projectAnswerSharing: 0 }, wording: "does not support sharing Agent answers" },
+    { response: { ...identity, orgs: [] }, wording: "original project is not available" },
+  ])("does not retry a known block: $wording", async ({ response, wording }) => {
+    const { request, draw, kv } = fixtures();
+    request.mockResolvedValueOnce(response);
+    const get = vi.spyOn(kv, "get");
+    await draw(); await click("Share answer"); await has(wording);
+    expect(button(retryName)).toBeUndefined();
+    expect(button("Share this answer")).toBeUndefined();
+    expect(request.mock.calls).toEqual([getMe]);
+    expect(get).not.toHaveBeenCalled();
+  });
+});
 
 it("cancels without a share, then confirms once and reopens with read-only recovery", async () => {
   const { request, draw } = fixtures();
