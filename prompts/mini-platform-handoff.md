@@ -20374,3 +20374,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Only show the ordinary composer budget card for the exact run belonging to the visibly open chat session. Carry the specific pending prompt identity into the explicit decision, not just Continue or Stop. Reject a stale click before dispatch when the current session, run or same-run prompt has changed; exact new choices settle once. This is a human-control fence only: do not change budgets, thresholds, access, approval requirements, routing, provider behavior, execution, or global handling of overlapping waiters. No automatic continuation.
 
 **Acceptance:** Seed harmless budget waits through the existing controller callback using synthetic sessions, without starting a run. Render A, switch to B or replace A’s prompt before repaint, and click A’s old Continue/Stop. The replacement never settles and A’s card is not shown in B. A fresh exact choice settles only its single mocked waiter once. No provider, tool, execution, native or live result.
+
+## Prompt 2378: See a blocker’s last confirmed status without leaving a Team Board draft
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Add a keyboard-accessible read-only disclosure on an ordinary shared task for one exact current blocker. Show only its configured column name and due date, labeled Last confirmed on this board, from the latest successful authorized Board read, never optimistic drag state. Check unique exact blocker ID and matching account, actor, org, workspace, project, board and task. Retire on missing or duplicate row, detach, scope change, refused read or uncertainty; don't infer that the blocker is cleared. Reuse current Board refresh only, not a new request, permission, navigation, storage, task edit, or copy of notes or assignee. The unsent form and current focus stay in place.
+
+**Acceptance:** A has unsent task notes while B moves the exact blocker to a custom column and changes its date. A opens the disclosure and sees the verified status update after the existing Board read; a same-title neighbor is not substituted. Held, optimistic, refused or mismatched results do not show guessed data. Opening causes zero reads, writes or navigation and the draft remains untouched. Native and live testing are separate.
