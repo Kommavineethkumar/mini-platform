@@ -816,6 +816,8 @@ describe("PageView find marks", () => {
     s.draws[1]!.fail(new Error("broken page"));
     await flush();
     expect(s.el().querySelector(".marksLayer")).toBeNull();
+    expect(s.el().querySelector(".page-error")).toBeTruthy();
+    expect(s.el().querySelector(".page-text-unavailable")).toBeNull();
 
     await act(() => { s.el().querySelector("button")!.click(); });
     await flush();
@@ -829,6 +831,64 @@ describe("PageView find marks", () => {
     await flush();
     expect(s.drawn()).toBe(true);
     expect(s.el().querySelector(".marksLayer")).toBeNull();
+  });
+
+  it("labels unavailable text selection only when the drawn page’s text read fails", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const s = setup();
+    const status = () => s.el().querySelector('[role="status"].page-text-unavailable');
+    let fail!: (reason: Error) => void;
+    const pending = new Promise<PdfTextContent>((_, reject) => { fail = reject; });
+    s.getTextContent.mockReturnValueOnce(pending);
+    await at(s, 1, find("needle"));
+    await flush();
+    s.draws[0]!.finish();
+    await flush();
+    expect(s.drawn()).toBe(true);
+    expect(status()).toBeNull();
+
+    fail(new Error("Private fixture text parser details"));
+    await flush();
+    expect(s.drawn()).toBe(true);
+    expect(status()?.textContent).toBe("Text selection is unavailable on this page.");
+    expect(s.el().textContent).not.toContain("Private fixture text parser details");
+    expect(s.el().querySelector(".page-error")).toBeNull();
+    expect(s.el().querySelector(".textLayer span")).toBeNull();
+    expect(s.getTextContent).toHaveBeenCalledTimes(1);
+
+    s.text.content = lines();
+    await at(s, 2, find("needle"));
+    expect(status()).toBeNull();
+    await flush();
+    s.draws[1]!.finish();
+    await flush();
+    expect(s.drawn()).toBe(true);
+    expect(status()).toBeNull();
+    expect(s.el().querySelector(".textLayer span")).toBeNull();
+    expect(s.getTextContent).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not show a replaced PDF’s late text failure on the current page", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const s = setup();
+    let fail!: (reason: Error) => void;
+    s.getTextContent.mockReturnValueOnce(new Promise<PdfTextContent>((_, reject) => { fail = reject; }));
+    await at(s, 1, find("needle"));
+    await flush();
+    s.draws[0]!.finish();
+    await flush();
+    expect(s.getTextContent).toHaveBeenCalledTimes(1);
+
+    const next = { ...s.doc };
+    await at(s, 1, find("needle"), { doc: next, gen: 2 });
+    await flush();
+    fail(new Error("Old fictional PDF text failed"));
+    await flush();
+    expect(s.el().querySelector(".page-text-unavailable")).toBeNull();
+    s.draws[1]!.finish();
+    await flush();
+    expect(s.drawn()).toBe(true);
+    expect(s.el().querySelector(".page-text-unavailable")).toBeNull();
   });
 
   it("marks the new spans after a redraw", async () => {

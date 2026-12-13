@@ -2,7 +2,7 @@
 // canvas in Light mode; Dark, Sepia and HDR are CSS filters on the already drawn canvas (no re-render). A page that
 // stops being live gives its canvas back (`width = 0`), so a 300-page book never holds 300 canvases. Find hits are marked
 // over the picture from the same text items the text layer was built from.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button } from "@mini/kit";
 import type { Rotation } from "../core";
 import { loadPdfEngine, pageItemsOf, type PageItems, type PdfDocument, type PdfPage, type PdfRenderTask } from "../pdf";
@@ -99,6 +99,9 @@ export function PageView({ doc, box, rotation, live, label, queue, gen, priority
     ? { width: `${picture.css.w}px`, height: `${picture.css.h}px` }
     : { width: "100%", height: "100%" };
   const [failed, setFailed] = useState(false);
+  const [textFailure, setTextFailure] = useState<Picture | null>(null);
+  const textFailureId = useId();
+  const textUnavailable = live && drawn && picture === textFailure && picture.scale === scale;
   const [attempt, setAttempt] = useState(0);
   /** The job this page has asked for and that has not started yet, so a priority change can move it in the queue. */
   const waiting = useRef<RenderJob | null>(null);
@@ -177,6 +180,7 @@ export function PageView({ doc, box, rotation, live, label, queue, gen, priority
       text.replaceChildren();
       setTextItems(null);
       setFailed(false);
+      setTextFailure(null);
       return;
     }
     let cancelled = false;
@@ -203,7 +207,8 @@ export function PageView({ doc, box, rotation, live, label, queue, gen, priority
         if (waiting.current === job) waiting.current = null;
         if (cancelled) return;
         setFailed(false);
-        let pictured = false;
+        setTextFailure(null);
+        let pictured: Picture | null = null;
         try {
           const page = await doc.getPage(n);
           if (cancelled) return;
@@ -233,11 +238,11 @@ export function PageView({ doc, box, rotation, live, label, queue, gen, priority
           canvas.height = off.height;
           ctx.drawImage(off, 0, 0);
           release();
-          pictured = true;
-          hold({
+          pictured = {
             doc, gen, page: n, rotation, scale, aspect: viewport.width / viewport.height,
             css: { w: canvas.width / out, h: canvas.height / out },
-          });
+          };
+          hold(pictured);
           // Cleared only now, long after any cancelled layer could still be appending to it.
           text.replaceChildren();
           setTextItems(null);
@@ -260,6 +265,7 @@ export function PageView({ doc, box, rotation, live, label, queue, gen, priority
           // A lost text layer leaves the drawn picture readable; only a page that could not be drawn shows the error, over
           // an empty page: no stale picture under it and no memory held.
           if (!pictured) { clear(); setFailed(true); }
+          else setTextFailure(pictured);
         } finally {
           release(); // every exit: shown, cancelled (also released by `stop` at once), failed
         }
@@ -290,7 +296,8 @@ export function PageView({ doc, box, rotation, live, label, queue, gen, priority
   }, []);
 
   return (
-    <div ref={pageRef} class={`page${drawn ? " drawn" : ""}`} data-page={n} role="group" tabIndex={-1} aria-label={`Page ${label}`} style={boxStyle(box) as never}>
+    <div ref={pageRef} class={`page${drawn ? " drawn" : ""}`} data-page={n} role="group" tabIndex={-1} aria-label={`Page ${label}`}
+      aria-describedby={textUnavailable ? textFailureId : undefined} style={boxStyle(box) as never}>
       <canvas ref={canvasRef} style={canvasStyle} role="img" aria-label={`Page ${label} of the PDF as an image. Switch to the reading view for text.`} />
       {/* Under the text layer, so selection and links stay on top; only while the page shows its picture and text. */}
       {shownMarks.length > 0 && <MarksLayer rects={shownMarks} />}
@@ -298,6 +305,7 @@ export function PageView({ doc, box, rotation, live, label, queue, gen, priority
       {/* Annotations may arrive before the picture. Only show their click and Tab targets over a visible page.
           The links stay held for the generation and come back without a second read. */}
       {wantsLinks && live && !failed && drawn && toBox && linksNow!.links.length > 0 && <LinkLayer links={linksNow!.links} toBox={toBox} onLink={follow} />}
+      {textUnavailable && <p id={textFailureId} class="page-text-unavailable" role="status">Text selection is unavailable on this page.</p>}
       {failed && (
         <div class="page-error">
           <p>This page could not be shown</p>
