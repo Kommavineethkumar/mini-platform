@@ -121,7 +121,7 @@ function MilestoneForm({ milestone, tasks, doneColumn, api, canWrite, onBack, on
     operation.current = undefined;
     setConfirmDelete(undefined);
   };
-  const begin = () => { operation.current = "write"; setSaving(true); setError(null); };
+  const begin = () => { operation.current = "write"; setSaving(true); setError(null); setComparing(false); };
   const end = () => { operation.current = undefined; if (active.current) setSaving(false); };
   const finish = () => {
     if (!active.current) return;
@@ -130,6 +130,7 @@ function MilestoneForm({ milestone, tasks, doneColumn, api, canWrite, onBack, on
     onBack();
   };
   const [error, setError] = useState<string | null>(null);
+  const [comparing, setComparing] = useState(false);
   const mine = milestone ? tasks.filter((t) => t.milestoneId === milestone.id) : [];
   const p = milestone ? milestoneProgress(milestone, tasks, doneColumn) : null;
 
@@ -145,15 +146,17 @@ function MilestoneForm({ milestone, tasks, doneColumn, api, canWrite, onBack, on
   const conflicts = (patch: MilestonePatch) => {
     if (!milestone) return [];
     const initial = initialDraft.current;
-    const changed = <T,>(submitted: T | undefined, original: T, latest: T) =>
-      submitted !== undefined && original !== latest && submitted !== latest;
+    const changed = (field: string, submitted: string | null | undefined, original: string | null, latest: string | null) =>
+      submitted !== undefined && original !== latest && submitted !== latest ? { field, submitted, original, latest } : null;
     return [
-      changed(patch.title, initial.title.trim(), milestone.title) ? "title" : null,
-      changed(patch.description, initial.description, milestone.description ?? "") ? "description" : null,
-      changed(patch.dueDate, initial.due || null, milestone.dueDate ?? null) ? "target date" : null,
-      changed(patch.status, initial.status, milestone.status) ? "status" : null,
-    ].filter(Boolean);
+      changed("title", patch.title, initial.title.trim(), milestone.title),
+      changed("description", patch.description, initial.description, milestone.description ?? ""),
+      changed("target date", patch.dueDate, initial.due || null, milestone.dueDate ?? null),
+      changed("status", patch.status, initial.status, milestone.status),
+    ].filter(row => row !== null);
   };
+  const comparison = comparing && canWrite ? conflicts(changes(draft)) : [];
+  const fieldValue = (value: string | null, field: string) => value || (field === "target date" ? "No target date" : "Empty");
   const canSave = (value: typeof draft) => !!value.title.trim() && (!milestone || Object.keys(changes(value)).length > 0);
   const fieldsLocked = !canWrite || saving || !!confirmDelete || !!discard;
   const ready = canSave(draft) && !saving && !isComposing;
@@ -162,9 +165,9 @@ function MilestoneForm({ milestone, tasks, doneColumn, api, canWrite, onBack, on
     const submitted = currentDraft.current;
     if (!active.current || !canWrite || composing.current || !canSave(submitted) || operation.current) return;
     const patch = changes(submitted);
-    const conflicting = conflicts(patch);
-    if (conflicting.length) {
-      setError(`Milestone changed since you opened it: ${conflicting.join(", ")}. Your draft is still here. Review the latest milestone before replacing those fields.`);
+    if (conflicts(patch).length) {
+      setError(null);
+      setComparing(true);
       return;
     }
     const { title, description, due } = submitted;
@@ -233,7 +236,21 @@ function MilestoneForm({ milestone, tasks, doneColumn, api, canWrite, onBack, on
               onInput={(e) => edit({ description: e.currentTarget.value })} onCompositionStart={startComposition}
               onCompositionEnd={(e) => finishComposition("description", e.currentTarget.value)} />
           </div>
-          <ErrorNote error={error} />
+          <ErrorNote error={error ?? (comparison.length
+            ? `Milestone changed since you opened it: ${comparison.map(row => row.field).join(", ")}. Your draft is still here.` : null)} />
+          {comparison.length > 0 && <section aria-label="Conflicting milestone fields">
+            {comparison.map(row => <div key={row.field}>
+              <div class="cap">{row.field}</div>
+              <dl class="kv" aria-label={`Compare ${row.field}`} style={{ alignItems: "start" }}>
+                <dt class="k">Original</dt>
+                <dd class="fld-c" style={{ margin: 0 }}><span class="pre">{fieldValue(row.original, row.field)}</span></dd>
+                <dt class="k">Your draft</dt>
+                <dd class="fld-c" style={{ margin: 0 }}><span class="pre">{fieldValue(row.submitted, row.field)}</span></dd>
+                <dt class="k">Last seen on board</dt>
+                <dd class="fld-c" style={{ margin: 0 }}><span class="pre">{fieldValue(row.latest, row.field)}</span></dd>
+              </dl>
+            </div>)}
+          </section>}
           {milestone && (
             <div class="blockers">
               <div class="cap">Tasks on this board · {mine.length}</div>
