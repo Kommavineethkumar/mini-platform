@@ -964,15 +964,14 @@ export function Board({ ctx }: { ctx: Ctx }) {
     }
   };
   const dropOn = (e: DragEvent, column: string) => {
-    e.preventDefault();
     const id = dragRef.current;
-    const pending = dragPending.current;
-    let at = dropAt?.column === column ? dropAt.index : undefined;
-    if (pending && pending.column === column) {
-      at = indexFromY(measureColumnMids(column, pending.el), pending.y);
-    }
+    if (!id) return;
+    e.preventDefault();
+    // The line is a preview. At release, use the actual drop and current card geometry.
+    colMids.current = null;
+    const at = indexFromY(measureColumnMids(column, e.currentTarget as HTMLElement), e.clientY);
     endDrag();
-    if (id) void doMove(id, column, at);
+    void doMove(id, column, at);
   };
 
   // ---- keyboard: single keys while you are not typing (`keyIntent`), j and k through the tasks on screen

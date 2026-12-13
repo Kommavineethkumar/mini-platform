@@ -1190,3 +1190,42 @@ it("keeps one latest card when Board refresh sees a task before its Quick Add re
     expect(sent("POST", /\/tasks$/)).toHaveLength(1);
   } finally { finish(); }
 });
+
+it("places a Kanban card using its actual drop coordinate and the current column positions", async () => {
+  await mount();
+  const card = must(host.querySelector<HTMLElement>('[data-task="a4"]'));
+  const doing = must(host.querySelector<HTMLElement>(".tb-cols .col:nth-child(2)"));
+  let top = 0;
+  const measure = () => [...doing.querySelectorAll<HTMLElement>('[data-task]:not([data-task="a4"])')].forEach((card, i) => {
+    card.getBoundingClientRect = () => new DOMRect(0, top + 100 * i, 120, 40);
+  });
+  measure();
+  const transfer = { setData: vi.fn(), effectAllowed: "", dropEffect: "" };
+  const fire = (el: HTMLElement, name: string, clientY: number) => act(() => {
+    for (const type of new Set([name.toLowerCase(), name])) {
+      const e = new Event(type, { bubbles: true, cancelable: true });
+      Object.assign(e, { dataTransfer: transfer, clientY });
+      el.dispatchEvent(e);
+    }
+  });
+
+  await fire(card, "DragStart", 0);
+  await fire(doing, "DragOver", 0);
+  await flush();
+  // Last published line was before the first card. It then shifted 10px before release.
+  top = 10;
+  await fire(doing, "Drop", 25);
+  await flush();
+  const first = must(sent("POST", /^tasks\/a4\/move$/)[0]);
+  expect(first.body).toMatchObject({ column: "doing", index: 0 });
+
+  measure();
+  await fire(must(doing.querySelector<HTMLElement>('[data-task="a4"]')), "DragStart", 25);
+  await fire(doing, "DragOver", 25);
+  await flush();
+  await fire(doing, "Drop", 35);
+  await flush();
+  const calls = sent("POST", /^tasks\/a4\/move$/);
+  expect(calls).toHaveLength(2);
+  expect(calls[1]?.body).toMatchObject({ column: "doing", index: 1 });
+});
