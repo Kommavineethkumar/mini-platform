@@ -19537,6 +19537,8 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 **Verification:** Freshly pinned rendered test reproduced a stale POST after Cancel. Two focused checks and Portal TypeScript passed, including exactly one deliberate Start. Three neighboring failures already reproduced on the earlier baseline; no live changes.
 
+**Test-only follow-up (5220508e1):** The three neighboring failures came from cached reads crossing fixture boundaries. Clearing the read cache between synthetic tests left all assertions and product code unchanged. The exact access-review selection passed 5/5 plus Portal TypeScript; the full Packet History suite was not run.
+
 ## Prompt 2289: Show Retry instead of an empty Files folder when reading fails
 
 **Status:** Verified on main (dec36b004). Not deployed.
