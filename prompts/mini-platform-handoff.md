@@ -18248,3 +18248,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Distinguish an unreadable local saved walkthrough from no saved walkthrough. Offer a scoped Retry that only rereads the current account and project on this device. Leave join and navigation explicit.
 
 **Verification:** The rendered failure had no retry before the patch. Afterward two rapid presses made one local reread, with zero Portal calls, joins, writes or navigation. Ninety-five focused tests and full Browser TypeScript passed; two opt-ins skipped.
+
+## Prompt 2133: Recheck an unconfirmed Agent checkpoint revocation without resending
+
+**Status:** Verified on main (5b42c35d5). Not deployed.
+
+**Prompt:** After an exact status check says a revoke has not been recorded, keep the read-only check available in both sender views. Never repeat the revocation or share as part of checking.
+
+**Verification:** Two rendered regressions showed the check disappeared. Both now prove early negative then later confirmation for the same checkpoint, one read per deliberate recheck and no repeated write. Eight focused tests and scoped TypeScript passed.
