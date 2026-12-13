@@ -58,13 +58,17 @@ export function App() {
     currentPicked.current = typeof next === "function" ? next(currentPicked.current) : next;
     paintPicked(currentPicked.current);
   };
-  const [newItem, paintNewItem] = useState(""), [newMilestone, setNewMilestone] = useState("");
-  const currentNewItem = useRef("");
+  const [newMilestone, setNewMilestone] = useState("");
+  const [, paintSignoffDrafts] = useState(0);
+  const signoffDrafts = useRef(new Map<string, string>());
+  const newItem = signoffDrafts.current.get(selected) ?? "";
   const composingSignoff = useRef(false);
   useLayoutEffect(() => () => { composingSignoff.current = false; }, [ctx, mode, selected]);
   const setNewItem = (text: string) => {
-    currentNewItem.current = text;
-    paintNewItem(text);
+    if (activeContext.current !== ctx || signView.current.mode !== "gates" || signView.current.selected !== selected) return;
+    if (text) signoffDrafts.current.set(selected, text);
+    else signoffDrafts.current.delete(selected);
+    paintSignoffDrafts(n => n + 1);
   };
   const [error, setError] = useState<string | null>(null), [notice, setNotice] = useState(""), [busy, setBusy] = useState(false);
   const draftRevision = useRef(0), contextRevision = useRef(0);
@@ -120,6 +124,7 @@ export function App() {
       if (next.account === previous.account && next.org === previous.org
         && next.workspace === previous.workspace && next.project === previous.project) return;
       activeContext.current = next;
+      signoffDrafts.current.clear();
       contextRevision.current++;
       generation.current++;
       setFeed(null);
@@ -447,7 +452,10 @@ export function App() {
           finally { addingMilestone.current = false; }
         });
       }}>Add milestone</Button></div>}
-      {list.length ? <Select label="Milestone" value={selected} onChange={value => { setSignsLoaded(false); setSelected(value); }} options={list.map(m => ({ value: m.id, label: m.title }))} /> : <p class="muted">No active milestones. {personal(ctx) ? "Add one above." : "Add one to this project or workspace first."}</p>}
+      {list.length ? <Select label="Milestone" value={selected} onChange={value => {
+        signView.current = { mode, selected: value };
+        setSignsLoaded(false); setSelected(value);
+      }} options={list.map(m => ({ value: m.id, label: m.title }))} /> : <p class="muted">No active milestones. {personal(ctx) ? "Add one above." : "Add one to this project or workspace first."}</p>}
       {chosen && <><h2>Release readiness</h2><Pill kind={gatesLoaded && signsLoaded && !loadingSigns && ready.ready ? "ok" : "warn"}>{loadingSigns ? "Checking sign-offs" : !gatesLoaded || !signsLoaded ? "Readiness not confirmed" : ready.ready ? "Ready for release" : "Not ready"}</Pill>
         {personal(ctx) && <p class="muted">Local milestones use all tasks on your personal board.</p>}
         <ul class="checks"><li><span class="num">{ready.done} / {ready.total}</span> tasks complete</li><li><span class="num">{ready.blocked}</span> blocked tasks</li><li><span class="num">{ready.overdue}</span> overdue tasks</li><li><span class="num">{ready.unapproved}</span> unapproved high-risk tasks</li></ul>
@@ -466,10 +474,10 @@ export function App() {
             setNewItem(text);
             composingSignoff.current = false;
           }} /><Button disabled={busy || loadingSigns || !signsLoaded || !newItem.trim()} onClick={() => {
-          const text = currentNewItem.current;
+          const text = signoffDrafts.current.get(selected) ?? "";
           if (composingSignoff.current || !text.trim()) return;
           runSigns(() => saveSigns([...checklist, { id: crypto.randomUUID(), title: text.trim(), reviewedAt: null }], () => {
-            if (currentNewItem.current === text) setNewItem("");
+            if (signoffDrafts.current.get(selected) === text) setNewItem("");
           }));
         }}>Add sign-off</Button></div>
         {!personal(ctx) && ctx.org && <Button kind="primary" disabled={busy || loadingSigns || !gatesLoaded || !signsLoaded} onClick={() => {
