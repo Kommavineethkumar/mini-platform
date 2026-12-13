@@ -11,6 +11,8 @@ const mock = vi.hoisted(() => ({
   settings: { labsRiver: true } as Record<string, unknown>,
   onSettings: undefined as ((s: Record<string, unknown>) => void) | undefined,
   onScope: undefined as ((s: { key: string; kind: string }) => void) | undefined,
+  account: "fixture",
+  org: undefined as string | undefined,
   workspace: "team:first",
   scopeKey: "first",
   room: vi.fn(),
@@ -26,9 +28,15 @@ const mock = vi.hoisted(() => ({
 vi.mock("@mini/sdk", async (load) => ({
   ...await load<typeof import("@mini/sdk")>(),
   mini: {
-    get context() { return { account: "fixture", workspace: mock.workspace, project: mock.scopeKey }; },
+    get context() { return { account: mock.account, org: mock.org, workspace: mock.workspace, project: mock.scopeKey }; },
+    get visible() { return true; },
+    onActive: (fn: (active: boolean) => void) => { fn(true); return () => {}; },
     get settings() { return mock.settings; },
-    on: (name: string, cb: (s: Record<string, unknown>) => void) => { if (name === "settings") mock.onSettings = cb; return () => { mock.onSettings = undefined; }; },
+    on: (name: string, cb: (s: Record<string, unknown>) => void) => {
+      if (name !== "settings") return () => {};
+      mock.onSettings = cb;
+      return () => { mock.onSettings = undefined; };
+    },
     collab: { room: mock.room, onScope: (fn: typeof mock.onScope) => { mock.onScope = fn; return () => { mock.onScope = undefined; }; } },
     ui: { setTitle: mock.setTitle, openView: mock.openView },
     activeInterval: (fn: () => void, ms: number, o?: { immediate?: boolean }) => {
@@ -89,6 +97,8 @@ afterEach(async () => {
   mock.setTitle.mockClear();
   mock.openView.mockReset();
   mock.refreshOverlays = undefined;
+  mock.account = "fixture";
+  mock.org = undefined;
   mock.workspace = "team:first";
   mock.scopeKey = "first";
   mock.installed = [{ id: "dev.mini.teamboard" }];
@@ -322,6 +332,170 @@ describe("the River in Schedule", () => {
     await vi.waitFor(() => expect(button("Second project's link")).toBeTruthy());
     await act(() => need(button("Second project's link"), "current project task link").click());
     expect(mock.openView).toHaveBeenCalledExactlyOnceWith({ app: "dev.mini.teamboard", view: "main", params: { task: "new" } });
+    for (const write of [sharedUpdate, sharedRemove, mineUpdate, mineRemove]) expect(write).not.toHaveBeenCalled();
+  });
+
+
+  const sharedPortfolioAction = "teamboard.portfolio.schedule.v1";
+  const sharedReads = () => mock.call.mock.calls.filter(([action]) => action === sharedPortfolioAction).map(([, input]) => input);
+  const sharedChips = () => [...root.querySelectorAll(".portfolio-milestone")].map(chip => ({
+    text: chip.textContent, day: chip.getAttribute("data-shared-day"),
+  }));
+  const choosePortfolio = async (id: string) => {
+    const picker = need(root.querySelector<HTMLSelectElement>('select[aria-label="Shared milestones portfolio"]'), "Portfolio chooser");
+    await act(() => {
+      picker.value = id;
+      picker.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+  };
+  const press = (label: string) => act(async () => need(button(label), label).click());
+
+  it("puts only the chosen Portfolio's live milestones on the user's week, and forgets a late read from the previous workspace", async () => {
+    const { default: board } = await import("../../teamboard/src/worker");
+    const run = board[sharedPortfolioAction];
+    const calls: { account: string; method: string; path: string; body?: unknown }[] = [];
+    const portfolioA = { id: "pf_desktop", name: "Release", role: "viewer" };
+    const portfolioB = { id: "pf_portal", name: "Release", role: "viewer" };
+    const projects = [{ id: "prj_desktop", name: "Desktop" }, { id: "prj_portal", name: "Portal" }];
+    const a = { shareId: "pfs_desktop", projectId: "prj_desktop", kind: "milestone", title: "Release check", due: "2024-02-05", done: false, notes: "Private board notes" };
+    const b = { shareId: "pfs_portal", projectId: "prj_portal", kind: "milestone", title: "Release check", due: "2024-02-07", done: false };
+    let milestones = [a, b];
+    let release!: () => void;
+    const held = new Promise<void>(settle => { release = settle; });
+    let holdNext = false;
+    mock.org = "org_fixture";
+    mock.room.mockImplementation(async (name: string) => scopedRoom(name));
+    const reads = () => calls.map(c => [c.account, c.method, c.path]);
+    mock.call.mockImplementation(async (action: string, input) => {
+      if (action !== sharedPortfolioAction) return { board: { columns: [] }, tasks: [] };
+      const context = { account: mock.account, org: mock.org, workspace: mock.workspace, project: mock.scopeKey };
+      const first = context.account === "fixture";
+      const portfolio = first ? portfolioA : portfolioB;
+      const wait = holdNext;
+      holdNext = false;
+      const data = await run(input, {
+        context, actor: { kind: "app", appId: "dev.mini.schedule" }, settings: {}, log: () => {},
+        invoke: async () => { throw new Error("No other actions allowed"); },
+        cap: async <T,>(capability: string, operation: string, args?: unknown): Promise<T> => {
+          const req = args as typeof calls[number];
+          expect([capability, operation, req.account, req.method, req.body]).toEqual(["portal.api", "request", context.account, "GET", undefined]);
+          calls.push(req);
+          if (req.path === "orgs/org_fixture/portfolios") return { status: 200, body: { portfolios: [portfolio] } } as T;
+          expect(req.path).toBe("portfolios/" + portfolio.id);
+          return { status: 200, body: {
+            portfolio, projects, items: first ? milestones : [{ ...b, shareId: "pfs_second", title: "Second team's handoff" }],
+            withdrawn: [{ ...b, title: "Withdrawn old milestone" }], notes: "Neither calendar's private appointment",
+          } } as T;
+        },
+      });
+      if (wait) await held;
+      return data;
+    });
+
+    try {
+      await act(async () => render(<App />, root));
+      await vi.waitFor(() => expect(button("Week")).toBeTruthy());
+      await press("Week");
+      expect(sharedReads()).toEqual([]);
+      await press("Show shared portfolio milestones");
+      await vi.waitFor(() => expect(root.querySelector('select[aria-label="Shared milestones portfolio"]')).toBeTruthy());
+      expect(sharedReads()).toEqual([{}]);
+      await choosePortfolio(portfolioA.id);
+      expect(sharedReads()).toEqual([{}]);
+      await press("Show milestones for this week");
+      await vi.waitFor(() => expect(sharedChips()).toEqual([
+        { day: "2024-02-05", text: "Shared milestone · Desktop: Release check" },
+        { day: "2024-02-07", text: "Shared milestone · Portal: Release check" },
+      ]));
+      const viewedWeek = sharedReads()[1].weekStart;
+      expect(["2024-02-04", "2024-02-05"]).toContain(viewedWeek);
+      await act(async () => need(mock.refreshOverlays, "normal overlay interval")());
+      expect(sharedReads()).toEqual([{}, { portfolioId: portfolioA.id, weekStart: viewedWeek }]);
+      for (const hidden of ["Private board notes", "Withdrawn old milestone", "Neither calendar's private appointment"]) {
+        expect(root.textContent).not.toContain(hidden);
+      }
+
+      milestones = [{ ...a, due: "2024-02-06" }];
+      await press("Refresh shared milestones");
+      await vi.waitFor(() => expect(sharedChips()).toEqual([
+        { day: "2024-02-06", text: "Shared milestone · Desktop: Release check" },
+      ]));
+      milestones = [{ ...a, title: "Late first workspace reply" }];
+      holdNext = true;
+      await press("Refresh shared milestones");
+      expect(sharedChips()).toEqual([]);
+      expect(sharedReads()).toHaveLength(4);
+
+      await act(() => {
+        mock.account = "fixture-b";
+        mock.workspace = "team:second";
+        mock.scopeKey = "second";
+        mock.onScope?.({ key: "second", kind: "project" });
+      });
+      await vi.waitFor(() => expect(mock.setTitle).toHaveBeenLastCalledWith("Schedule", "second"));
+      await vi.waitFor(() => expect(button("Show shared portfolio milestones")).toBeTruthy());
+      expect(sharedReads()).toHaveLength(4);
+      await act(async () => { release(); await held; });
+      expect(root.textContent).not.toContain("Late first workspace reply");
+
+      await press("Show shared portfolio milestones");
+      await vi.waitFor(() => expect(root.querySelector('select[aria-label="Shared milestones portfolio"]')).toBeTruthy());
+      expect([...need(root.querySelector('select[aria-label="Shared milestones portfolio"]'), "chooser").querySelectorAll("option")].map(o => o.value)).toEqual(["", portfolioB.id]);
+      await choosePortfolio(portfolioB.id);
+      await press("Show milestones for this week");
+      await vi.waitFor(() => expect(sharedChips()).toEqual([
+        { day: "2024-02-07", text: "Shared milestone · Portal: Second team's handoff" },
+      ]));
+      expect(reads().filter(([account]) => account === "fixture-b").map(([, method, path]) => [method, path])).toEqual([
+        ["GET", "orgs/org_fixture/portfolios"], ["GET", "orgs/org_fixture/portfolios"], ["GET", "portfolios/pf_portal"],
+      ]);
+      const beforeWeekChange = sharedReads().length;
+      const oldRefresh = need(button("Refresh shared milestones"), "old week refresh");
+      await act(() => {
+        need(root.querySelector<HTMLButtonElement>('button[aria-label="Next week"]'), "Next week").click();
+        oldRefresh.click();
+      });
+      expect(sharedReads()).toHaveLength(beforeWeekChange);
+      expect(sharedChips()).toEqual([]);
+      expect(button("Show shared portfolio milestones")).toBeTruthy();
+      expect(mock.cap.mock.calls.filter(([, op]) => op === "set")).toEqual([]);
+      for (const write of [sharedUpdate, sharedRemove, mineUpdate, mineRemove]) expect(write).not.toHaveBeenCalled();
+      expect(mock.openView).not.toHaveBeenCalled();
+    } finally { release(); }
+  });
+
+  it("keeps an unverifiable Portfolio response distinct from a confirmed empty week", async () => {
+    mock.org = "org_fixture";
+    mock.room.mockImplementation(async (name: string) => scopedRoom(name));
+    let wrong = true;
+    mock.call.mockImplementation(async (action: string, input) => {
+      if (action !== sharedPortfolioAction) return { board: { columns: [] }, tasks: [] };
+      if (!input.portfolioId) return { kind: "choices", portfolios: [{ id: "pf_release", name: "Release" }] };
+      return { kind: "week", portfolioId: wrong ? "pf_different" : input.portfolioId, weekStart: input.weekStart,
+        milestones: wrong ? [{ shareId: "pfs_other", title: "Wrong exact Portfolio", projectLabel: "Other", day: "2024-02-05" }] : [] };
+    });
+    await act(async () => render(<App />, root));
+    await vi.waitFor(() => expect(button("Week")).toBeTruthy());
+    await press("Week");
+    await press("Show shared portfolio milestones");
+    await vi.waitFor(() => expect(root.querySelector('select[aria-label="Shared milestones portfolio"]')).toBeTruthy());
+    await choosePortfolio("pf_release");
+    await press("Show milestones for this week");
+    await vi.waitFor(() => expect(root.textContent).toContain("Shared portfolio milestones are unavailable."));
+    expect(root.textContent).not.toContain("No shared milestones in this week.");
+    expect(root.textContent).not.toContain("Wrong exact Portfolio");
+    expect(sharedChips()).toEqual([]);
+
+    wrong = false;
+    await press("Check portfolios again");
+    await vi.waitFor(() => expect(root.querySelector('select[aria-label="Shared milestones portfolio"]')).toBeTruthy());
+    await choosePortfolio("pf_release");
+    await press("Show milestones for this week");
+    await vi.waitFor(() => expect(root.textContent).toContain("No shared milestones in this week."));
+    expect(root.textContent).not.toContain("unavailable.");
+    await press("Hide shared portfolio milestones");
+    expect(root.textContent).not.toContain("No shared milestones in this week.");
+    expect(mock.cap.mock.calls.filter(([, op]) => op === "set")).toEqual([]);
     for (const write of [sharedUpdate, sharedRemove, mineUpdate, mineRemove]) expect(write).not.toHaveBeenCalled();
   });
 

@@ -108,6 +108,32 @@
       "handler": "worker"
     },
     {
+      "id": "teamboard.portfolio.schedule.v1",
+      "title": "Read shared Portfolio dates for Schedule",
+      "description": "Schedule only: list Portfolios available to the current organization, or read one explicitly selected Portfolio's live open milestone dates for one week. Does not post, plan, or change anything.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "portfolioId": { "type": "string", "description": "Exact id returned by the available Portfolio choices." },
+          "weekStart": { "type": "string", "description": "First day of the calendar week, YYYY-MM-DD. Supply with portfolioId." }
+        },
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "kind": { "type": "string", "enum": ["choices", "week"] },
+          "portfolios": { "type": "array", "items": { "type": "object" }, "description": "Only available choices, as id and name." },
+          "portfolioId": { "type": "string" },
+          "weekStart": { "type": "string" },
+          "milestones": { "type": "array", "items": { "type": "object" }, "description": "Only share id, title, project label and day for milestones explicitly shared." }
+        },
+        "required": ["kind"]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "teamboard.fields.list.v1",
       "title": "List team board fields",
       "description": "Lists the board's columns and custom fields (id, name, type, options, required) for the current workspace (or project), as set by the organisation. Call it before creating or updating tasks with custom fields.",

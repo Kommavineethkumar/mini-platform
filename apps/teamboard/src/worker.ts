@@ -3,9 +3,11 @@
 // signed-in person, so the portal's permissions apply: guests can read but not change, and so on.
 import { defineWorker } from "@mini/sdk/worker";
 import type { Actor, WorkerCtx } from "@mini/sdk/worker";
-import { assignedTo, assigneeUserId, findField, inOrganisation, isBotAssignee, isBotTask, matchesFieldFilter, resolveAssignee, resolveColumn, serverAssignee, slimTask, visibleFields } from "./core";
+import { assignedTo, assigneeUserId, bare, findField, inOrganisation, isBotAssignee, isBotTask, matchesFieldFilter, resolveAssignee, resolveColumn, serverAssignee, slimTask, visibleFields } from "./core";
 import type { Comment, Ctx, FieldDef, Person, SlimTask, Task } from "./core";
 import { NoBoardError, boardApi, workspaceProjects } from "./portal";
+import { portfolioApi } from "./portfolio-model";
+import { readPortfolioSchedule, type PortfolioScheduleInput, type PortfolioScheduleView } from "./portfolio-schedule";
 import { installedGuard } from "./installedGuard";
 import { dueSoonWidget, myOpenWidget, notInOrganisation } from "./widgets";
 import type { TaskWidget } from "./widgets";
@@ -21,6 +23,7 @@ export type Actions = {
     input: { assignee?: string; column?: string; label?: string; query?: string; limit?: number; fields?: Record<string, unknown> };
     output: { board: { workspace: string | null; project: string | null; columns: { id: string; name: string }[]; doneColumn?: string }; tasks: SlimTask[] };
   };
+  "teamboard.portfolio.schedule.v1": { input: PortfolioScheduleInput; output: PortfolioScheduleView };
   "teamboard.fields.list.v1": {
     input: Record<string, never>;
     output: { columns: { id: string; name: string }[]; fields: FieldInfo[]; cardFields: string[]; template: string | null };
@@ -247,6 +250,13 @@ export default defineWorker<Actions>({
     const doneColumn = data.board.reviewWorkflow?.doneColumn;
     return { board: { workspace: data.board.workspace?.name ?? null, project: data.board.project?.name ?? null, columns: data.board.columns,
       ...(doneColumn ? { doneColumn } : {}) }, tasks };
+  },
+
+  async "teamboard.portfolio.schedule.v1"(input, ctx) {
+    if (ctx.actor.kind !== "app" || ctx.actor.appId !== "dev.mini.schedule" || ctx.task || isPersonal(ctx) || !bare(ctx.context.org)) {
+      throw Object.assign(new Error("This read is available only to Schedule in a connected team workspace."), { code: "forbidden" });
+    }
+    return readPortfolioSchedule(portfolioApi(capClient(ctx), ctx.context), input);
   },
 
   async "teamboard.fields.list.v1"(_input, ctx) {
