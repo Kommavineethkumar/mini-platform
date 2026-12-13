@@ -21226,3 +21226,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Verification:** One hundred one Schedule tests and TypeScript passed. Both day keys preserve the teammate’s exact clock and duration with one compare-and-set and no decoy change. A missing local clock time and viewer actions send no writes. One live opt-in skipped; other input paths unchanged.
 
 **Acceptance:** Use two fake SDK clients with a teammate’s exact 10:07:21.123 event and same-title decoy. Confirm one exact compare-and-set changes only the intended day. Verify the clock-gap, viewer/refusal and established pointer/vertical controls. Run Schedule type checking.
+
+## Prompt 2463: Keep private Brief recovery drafts while the room is offline
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Keep mine and Keep both are shared recovery actions. Require the room to be live before accepting the action and again immediately before dispatch, so an offline attempt neither queues a recovery nor removes the private draft. Keep local copy, compare and discard available; reconnect must not automatically submit. Recovery that loses its receipt after dispatch is a separate case.
+
+**Acceptance:** Use two fake Notes clients: create exact kept text, take one room offline, verify no shared operation, preserved private draft, and no teammate change. Reconnect without a write, then use one fresh deliberate live attempt and confirm one shared change and cleanup. Run Notes type checking.
