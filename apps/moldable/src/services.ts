@@ -5,7 +5,10 @@ import type { FolderGate } from "./folderGate";
 /** A capability call: `mini.cap` in the UI, `ctx.cap` in the worker. */
 export type Cap = <T = any>(capability: string, op: string, args?: unknown) => Promise<T>;
 
-/** Persistence (storage.kv). Keys: `page:<id>`, `tool:<id>`, and small UI preferences (`pref:*`, `nb:page`, `play:source`, `coach`). */
+/**
+ * Persistence (storage.kv). Keys: `page:<id>`, `tool:<id>`, small UI preferences (`pref:*`, `nb:page`, `play:source`, `coach`),
+ * and `folder:taken` only while the person has taken the workspace folder back (accessTaken.ts `WORD_KEY`).
+ */
 export interface Store {
   get<T>(key: string): Promise<T | undefined>;
   getPrefix?<T>(prefix: string, limit?: number): Promise<{ key: string; value: T }[]>;

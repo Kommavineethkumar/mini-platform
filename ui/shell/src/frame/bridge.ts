@@ -194,10 +194,21 @@ export function registerFrame(ctx: Omit<FrameCtx, "ready" | "readyWaiters" | "ev
   };
 }
 
+/**
+ * Called each time the shell posted `context {context}` to an open frame: how a frame that stays open learns that its active
+ * context changed (a workspace switch, CONTRACT § 5). The tap gets the context as posted; the message itself is unchanged.
+ */
+const contextTaps = new Set<(ctx: FrameCtx, context: unknown) => void>();
+export function onFrameContext(fn: (ctx: FrameCtx, context: unknown) => void): () => void {
+  contextTaps.add(fn);
+  return () => { contextTaps.delete(fn); };
+}
+
 /** Messages to an app. The iframe origin is opaque (sandbox without same-origin), so the target origin must be "*". */
 export function post(ctx: FrameCtx, msg: { type: string; [k: string]: unknown }) {
   if (DEBUG_BRIDGE) console.debug(`[mini:bridge] -> ${ctx.itemId} ${msg.type}${msg.type === "visibility" ? ` ${String(msg.visible)}` : ""}${msg.type === "lifecycle" ? ` ${String(msg.state)}` : ""}`);
   try { ctx.win.postMessage({ mini: 1, ...msg }, "*"); } catch { /* frame gone */ }
+  if (msg.type === "context") for (const t of contextTaps) { try { t(ctx, msg.context); } catch (e) { console.error("[mini] frame context tap failed", e); } }
 }
 
 /** Called each time a frame's document got its `init` (every new document, a reload too): the layout editor's apply path. */

@@ -94,14 +94,28 @@ export function heldLine(what: HeldRead, by: TakenBy): string {
 }
 
 /**
- * What an agent's action hears when the host refuses a read for want of a grant. The worker is not told the word, so it can
- * only read the refusal; it says so in plain words in place of the host's raw ones.
+ * What an agent's action hears when the host refuses a read for want of a grant and no word reached the worker (taken back
+ * with no word, from the Trust ledger, or never allowed); it says so in plain words in place of the host's raw ones.
  */
 export function agentRefusedLine(what: HeldRead): string {
   const name = what.path.trim();
   const subject = what.op === "read" ? `so ${name || "the file"} was not read` : "so the folder was not listed";
   return `Moldable is not allowed to read the workspace folder, ${subject}. The person can allow it on Moldable's page in the Library.`;
 }
+
+/**
+ * The word, passed on to the worker (round one hundred and thirty). The shell tells the page, never the worker, and each
+ * worker call starts afresh, so the page keeps this one key in storage.kv (the store both already share) only while the
+ * person has taken the folder back, and removes it when they put it back. It holds when and in which workspace, nothing more.
+ */
+export const WORD_KEY = "folder:taken";
+export interface WordForWorker { at: number; workspace: unknown }
+
+/** True when `value` (what the worker read under WORD_KEY) is the word heard in `workspace`. */
+export const heardIn = (value: unknown, workspace: unknown): boolean => {
+  const w = value as Partial<WordForWorker> | null | undefined;
+  return !!w && typeof w === "object" && typeof w.at === "number" && w.workspace === workspace;
+};
 
 /** Where "Open in Library" goes: Moldable's own page in the Library, at what it can reach. It only opens the page. */
 export function libraryTarget(now = Date.now()) {

@@ -10,7 +10,7 @@ import { kvOver } from "./store";
 import { READ_CAP, asPage, recentPagesWidget, type MoldableWidget } from "./widgets";
 import { listTools, syncTools } from "./tools";
 import { hostGlobals, workspaceOver } from "./workspace";
-import { plainRefusals } from "./folderGate";
+import { workerWorkspace } from "./folderGate";
 import type { KeptList, KeptListInput } from "@mini/sdk/kept";
 import type { NotebookRunView } from "@mini/sdk/runs";
 import { KEY as NOTE_KEY, cellsOf, checkNoteCaller, keepRun, keptList, noteIdOf, runCells, runKeyOf } from "./noteRuns";
@@ -35,9 +35,16 @@ interface EvalOutput {
   steps?: number;
 }
 
+/**
+ * The workspace folder as an agent's action reads it. The shell tells the page, not the worker, that the person took it back;
+ * the page passes the word on (folderGate.ts `passWord`), and this reads it as the action starts and again before a read it
+ * would refuse, asking the host once per action whether a word left standing is stale (`workerWorkspace`).
+ */
+const folderOf = (ctx: WorkerCtx) => workerWorkspace(workspaceOver(ctx.cap), kvOver(ctx.cap), ctx.context?.workspace);
+
 async function evalScript(input: { source: string; view?: string }, ctx: WorkerCtx): Promise<EvalOutput> {
   const store = kvOver(ctx.cap);
-  const session = new Session(hostGlobals(plainRefusals(workspaceOver(ctx.cap))));
+  const session = new Session(hostGlobals(await folderOf(ctx)));
   await session.loadTools(await listTools(store));
   const before = session.listTools();
   const out = await session.run(String(input?.source ?? ""));
@@ -59,7 +66,7 @@ async function runExamples(input: { page?: string }, ctx: WorkerCtx): Promise<Ac
   const pages = await listPages(kvOver(ctx.cap));
   const chosen = input?.page ? [findPage(pages, input.page)].filter((p) => !!p) : pages;
   if (input?.page && !chosen.length) throw new Error(`No page called "${input.page}"`);
-  const session = new Session(hostGlobals(plainRefusals(workspaceOver(ctx.cap))));
+  const session = new Session(hostGlobals(await folderOf(ctx)));
   const failed: { name: string; status: string; error: string }[] = [];
   for (const page of chosen) for (const s of page!.snippets) {
     if (s.kind === "text") continue;
@@ -98,7 +105,7 @@ async function runNotebookNote(input: Actions["moldable.notebook.run.v1"]["input
   const runKey = runKeyOf(input?.runKey);
   const cells = cellsOf(input?.text);
   const store = kvOver(ctx.cap);
-  const session = new Session(hostGlobals(plainRefusals(workspaceOver(ctx.cap))));
+  const session = new Session(hostGlobals(await folderOf(ctx)));
   if (runKey) await store.set(NOTE_KEY.running + runKey, Date.now()).catch(() => undefined);
   try {
     const stopped = async () => !!runKey && (await store.get<number>(NOTE_KEY.stop + runKey).catch(() => undefined)) != null;
