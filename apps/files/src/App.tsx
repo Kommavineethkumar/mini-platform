@@ -4,7 +4,7 @@ import { mini } from "@mini/sdk";
 import { Badge, Banner, Button, Chip, Dialog, EmptyPanel, ErrorCard, Icon, IconButton, IconSwapButton, inShell, Kbd, Pill, RewindScrubber, Select, Sheet, Spinner, useScrollEdges } from "@mini/kit";
 import type { RewindItem } from "@mini/kit";
 import { api, explain } from "./api";
-import { fileIcon, fileTone, formatBytes, handOffPdf, previewOf, unifiedDiff, type Checkpoint, type FileEntry, type Preview, type RestoreReview } from "./core";
+import { contentHash, fileIcon, fileTone, formatBytes, handOffPdf, previewOf, unifiedDiff, type Checkpoint, type FileEntry, type Preview, type RestoreReview } from "./core";
 import { followFolder } from "./followFolder";
 import { joinPath, normalizePath, requireLeafName, WORKSPACE } from "./policy";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
@@ -849,6 +849,10 @@ export function App() {
     try {
       const saved = await api.write(selection, text, openedRevision);
       if (!canReport()) return;
+      if (saved?.path !== selection || saved.revision !== contentHash(text) || saved.bytes !== new TextEncoder().encode(text).byteLength) {
+        setSaveError("Files could not confirm this save. Your draft is still open. Compare with disk before trying again.");
+        return;
+      }
       setOpenedRevision(saved.revision);
       setPreview((old) => old ? { ...previewOf(selection, text, saved.bytes), hint: old.hint } : old);
       const unchanged = revision === draftRevision.current;
@@ -862,7 +866,11 @@ export function App() {
         // Only a checkpoint with exactly the version the person opened lets the card say the file can be got back.
         const opened = openedRevision;
         const checkpoint = await api.checkpoints(selection)
-          .then(({ checkpoints }) => checkpoints.some((c) => c.path === selection && c.hash === opened), () => false);
+          .then(result => {
+            const rows = result?.checkpoints;
+            return Array.isArray(rows) && rows.every(readableCheckpoint)
+              && rows.some(c => c.path === selection && c.hash === opened);
+          }, () => false);
         if (!canReport()) return;
         setSaveFail({ path: selection, text, card: filesSaveFailureCard({ name: basename(selection), error: e, checkpoint }) });
       }

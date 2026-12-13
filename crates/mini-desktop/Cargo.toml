@@ -97,7 +97,7 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = [
 ] }
 # Liquid Glass: the wallpaper layer, actionless panel moves, the reflection overlays (rim, sheen) and shadows, and the
 # wallpaper bloom filter. Already in Cargo.lock through objc2-app-kit; Zlib OR Apache-2.0 OR MIT.
-objc2-quartz-core = { version = "0.3.2", default-features = false, features = ["std", "CALayer", "CATransaction", "CAGradientLayer", "CAShapeLayer", "objc2-core-foundation", "objc2-core-graphics"] }
+objc2-quartz-core = { version = "0.3.2", default-features = false, features = ["std", "CALayer", "CAMediaTimingFunction", "CATransaction", "CAGradientLayer", "CAShapeLayer", "objc2-core-foundation", "objc2-core-graphics"] }
 objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["std", "CGColor", "CGPath"] }
 objc2-core-image = { version = "0.3.2", default-features = false, features = ["std", "CIFilter"] }
 objc2-web-kit = { version = "0.3.2", default-features = false, features = [

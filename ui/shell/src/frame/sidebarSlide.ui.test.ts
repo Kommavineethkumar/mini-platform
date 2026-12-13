@@ -83,34 +83,38 @@ describe("useSidebarSlide GPU FLIP choreography", () => {
     act(() => toggleSidebar());
     expect(sidebarMode.value).toBe("hidden");
     expect(sidebarSheet.value).toBe(false);
-    // Second press floats the sheet over the full-width page (sidebarMode stays 'hidden')
+    // Second press floats the sheet over the full-width page with a transparent click-outside scrim (no topbar wash)
     act(() => toggleSidebar());
     expect(sidebarMode.value).toBe("hidden");
     expect(sidebarSheet.value).toBe(true);
     expect(root.querySelector(".sidebar.sheet")).not.toBeNull();
+    expect(root.querySelector(".sb-scrim.sb-scrim-clear")).not.toBeNull();
     // Third press closes the floating sheet
     act(() => toggleSidebar());
     expect(sidebarMode.value).toBe("hidden");
     expect(sidebarSheet.value).toBe(false);
   });
 
-  it("collapse (252 -> 0) commits wide layout immediately and runs GPU translate3d(+252 -> 0) + 1 native webview.slide", () => {
+  it("collapse (252 -> 0) holds width during rigid GPU translate3d(0 -> -252) + 1 native webview.slide and commits wide width once on finish", () => {
     act(() => toggleSidebar());
     expect(sidebarMode.value).toBe("hidden");
     const shell = root.querySelector<HTMLElement>(".shell")!;
     expect(shell.classList.contains("sb-anim")).toBe(true);
-    expect(shell.classList.contains("sb-hold")).toBe(false);
+    expect(shell.classList.contains("sb-hold")).toBe(true);
 
     const slides = ipcMessages.filter((m) => m.type === "webview.slide");
-    expect(slides).toEqual([{ type: "webview.slide", fromX: 252, toX: 0, durationMs: SLIDE_DURATION_MS, hold: false }]);
+    expect(slides).toEqual([{ type: "webview.slide", fromX: 0, toX: -252, durationMs: SLIDE_DURATION_MS, hold: true }]);
 
     const mainAnim = animCalls.find((c) => c.el.classList.contains("main"));
     expect(mainAnim).toBeTruthy();
-    expect(mainAnim!.keyframes).toEqual([{ transform: "translate3d(252px, 0, 0)" }, { transform: "translate3d(0px, 0, 0)" }]);
+    expect(mainAnim!.keyframes).toEqual([{ transform: "translate3d(0px, 0, 0)" }, { transform: "translate3d(-252px, 0, 0)" }]);
+    // Topband itself is not translated so middle island and right-hand controls stay anchored.
+    expect(animCalls.find((c) => c.el.classList.contains("topband"))).toBeUndefined();
 
-    // Finishing the animation clears .sb-anim cleanly.
+    // Finishing the animation clears .sb-anim and .sb-hold cleanly.
     mainAnim!.anim.onfinish?.();
     expect(shell.classList.contains("sb-anim")).toBe(false);
+    expect(shell.classList.contains("sb-hold")).toBe(false);
   });
 
   it("expand (0 -> 252) holds wide stage (.sb-hold) during GPU slide and commits narrow width once on finish", () => {

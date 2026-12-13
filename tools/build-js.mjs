@@ -367,7 +367,7 @@ function defaultRunCheckCase(root, { quiet = false } = {}) {
 export async function buildJs({
   root = REPO_ROOT,
   cacheFile = join(root, "node_modules/.cache/mini-build.json"),
-  packagesDir = join(root, "packages"),
+  packagesDir = join(root, "packages", ".local"),
   force = false,
   quiet = false,
   verbose = false,

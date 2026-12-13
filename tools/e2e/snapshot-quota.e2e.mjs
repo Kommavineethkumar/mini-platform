@@ -15,7 +15,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../..");
 const val = (name, fallback) => { const i = process.argv.indexOf(name); return i > 0 && process.argv[i + 1] && !process.argv[i + 1].startsWith("--") ? process.argv[i + 1] : fallback; };
 const binary = resolve(val("--binary", process.env.MINI_E2E_BINARY ?? join(root, "target/release/mini")));
-const pkg = resolve(val("--pkg", join(root, "packages/dev.mini.portal.minipkg")));
+const pkg = resolve(val("--pkg", join(root, "packages/.local/dev.mini.portal.minipkg")));
 const withUi = !process.argv.includes("--no-ui");
 const CHROME = process.env.CHROME ?? (process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "/usr/bin/google-chrome");
 const PORTAL = "dev.mini.portal";

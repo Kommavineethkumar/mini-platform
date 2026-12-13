@@ -1,7 +1,7 @@
 // Labs, live: the Settings › Labs page for every lab, and six app-owned labs end to end, in the real shell on the real host.
 // Build the shell and pack the apps first, then run:
 //   MINI_DEV_UI=$PWD/ui/shell/dist MINI_KEYSTORE=keyfile CHROME=/path/to/chrome \
-//   node tools/e2e/labs-app-misc.e2e.mjs --binary target/debug/mini [--packages-dir packages] [--only page,apps,portal]
+//   node tools/e2e/labs-app-misc.e2e.mjs --binary target/debug/mini [--packages-dir packages/.local] [--only page,apps,portal]
 //
 //   page    every registry row shows its name, state, where and sentence; default-on labs are on in a fresh profile; a lab
 //           whose app is missing says so and cannot be turned on; a core and an app switch persist over a reload; a refused
@@ -26,7 +26,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../..");
 const arg = (key, fallback) => { const i = process.argv.indexOf(key); return i < 0 ? fallback : process.argv[i + 1]; };
 const binary = resolve(arg("--binary", process.env.MINI_E2E_BINARY ?? "target/debug/mini"));
-const packages = resolve(arg("--packages-dir", join(root, "packages")));
+const packages = resolve(arg("--packages-dir", join(root, "packages/.local")));
 const only = new Set(arg("--only", "page,apps,portal").split(","));
 const shots = resolve(process.env.MINI_SHOTS ?? join(root, ".labs-live/shots"));
 mkdirSync(shots, { recursive: true });

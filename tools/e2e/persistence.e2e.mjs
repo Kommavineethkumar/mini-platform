@@ -3,7 +3,7 @@
 //
 //   node tools/e2e/persistence.e2e.mjs [--binary target/debug/mini] [--app <id>]... [--out DIR]
 //
-// One case per app in packages/catalog.json that has a persistence row in docs/release/EVIDENCE.md. Each case runs alone on its
+// One case per app in packages/.local/catalog.json that has a persistence row in docs/release/EVIDENCE.md. Each case runs alone on its
 // own temporary profile (tools/e2e/lib.mjs `setup`, `mini serve --dev`): it opens the app in a Chrome window, creates data
 // through the app's own UI in its frame, waits for the app's saved signal or for the data to be in the host's store (an app
 // action polled until it answers; never a fixed sleep), and then "Mini quits": the Chrome window closes and `mini serve --dev`
@@ -113,13 +113,13 @@ const noData = (row, caps, where) => ({
  * sidebar, Library and palette list the host's installed apps (GET /api/v1/apps) and its catalog (GET /api/v1/catalog);
  * a deep link (`?pop=<app>/<view>`) and a direct route open only an installed app (GET /api/v1/apps/<id>), and an app
  * becomes installed only from a package (POST /api/v1/apps/install). Each is asserted on the real binary, and the
- * mechanism (no entry in packages/catalog.json, no package in packages/) is asserted on disk.
+ * mechanism (no entry in packages/.local/catalog.json, no package in packages/.local/) is asserted on disk.
  */
 const hidden = (row, id, mechanism) => {
   const unreachable = async (host) => {
-    const catalog = JSON.parse(readFileSync(join(here, "../../packages/catalog.json"), "utf8"));
-    if (JSON.stringify(catalog).includes(`"${id}"`)) fail(`${id} is listed in packages/catalog.json`);
-    if (existsSync(join(here, `../../packages/${id}.minipkg`))) fail(`packages/${id}.minipkg exists`);
+    const catalog = JSON.parse(readFileSync(join(here, "../../packages/.local/catalog.json"), "utf8"));
+    if (JSON.stringify(catalog).includes(`"${id}"`)) fail(`${id} is listed in packages/.local/catalog.json`);
+    if (existsSync(join(here, `../../packages/.local/${id}.minipkg`))) fail(`packages/.local/${id}.minipkg exists`);
     if (JSON.stringify(await api(host, "GET", "/api/v1/catalog")).includes(`"${id}"`)) fail(`${id} is in the host's catalog (Library, palette)`);
     if (JSON.stringify(await api(host, "GET", "/api/v1/apps")).includes(`"${id}"`)) fail(`${id} is installed (sidebar, palette, deep link)`);
     const raw = (method, path, body) => fetch(`${host.url}${path}`, { method, headers: { authorization: `Bearer ${host.shellToken}`, "content-type": "application/json" }, body: body && JSON.stringify(body) });
@@ -583,7 +583,7 @@ const CASES = {
       await until(`Voice talks to ${id} again`, async () => (await shownRow(picker)) === id, 10000);
     },
   },
-  "dev.mini.voice-island": hidden("AP-96", "dev.mini.voice-island", "Voice Island is retired: not in packages/catalog.json (source folder removed; tools/pack-apps.mjs RETIRED_PACKAGE_IDS)"),
+  "dev.mini.voice-island": hidden("AP-96", "dev.mini.voice-island", "Voice Island is retired: not in packages/.local/catalog.json (source folder removed; tools/pack-apps.mjs RETIRED_PACKAGE_IDS)"),
   "dev.mini.engine.chromium": noData("AP-09", ["shell.views"], "apps/browser-chromium/manifest.json:76, shell.views only"),
   "dev.mini.island": noData("AP-52", [], "apps/island/manifest.json:57 `\"capabilities\": []`"),
   "dev.mini.sysmon": noData("AP-80", ["host.metrics"], "apps/sysmon/manifest.json:82, host.metrics only"),

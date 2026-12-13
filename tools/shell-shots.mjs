@@ -500,7 +500,7 @@ try {
   {
     const FIXTURE = "com.example.stopwatch";
     const NAME = "Stopwatch";
-    const notesPkg = unzipSync(new Uint8Array(readFileSync(join(root, "packages/dev.mini.notes.minipkg"))));
+    const notesPkg = unzipSync(new Uint8Array(readFileSync(join(root, "packages/.local/dev.mini.notes.minipkg"))));
     const fixture = (version) => zipSync({
       "manifest.json": new TextEncoder().encode(JSON.stringify({
         schema: "mini.app/v1", id: FIXTURE, name: NAME, version, publisher: { id: "example", name: "Example Co" },

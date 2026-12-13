@@ -3452,6 +3452,40 @@ describe("Comments on frames", () => {
     expect(net.room(FEEDBACK_ROOM).log).toHaveLength(writes);
   });
 
+  it.each(["reopens for reading", "moves focus after activation"])("does not replay Canvas comment focus when the user %s", async action => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    await notes.update(noteId("t"), newThread("asha1:1", ASHA, "Review the exact frame", 1), { ifSeq: 0 });
+    await mount(teamScope("member"));
+    await pickFrame(1);
+    await waitFor(() => expect(commentButton()?.disabled).toBe(false));
+    const start = must(commentButton(), "Comment on Frame 1");
+    const writes = net.room(FEEDBACK_ROOM).log.length;
+    start.focus();
+    await click(start);
+    const composer = () => field("Comment on Frame 1");
+    await waitFor(() => expect(document.activeElement).toBe(must(composer())));
+
+    await click(button("Close comments"));
+    await waitFor(() => expect(composer()).toBeNull());
+    const browse = must(host.querySelector<HTMLButtonElement>('button[aria-label^="Comments"]'), "Comments control");
+    await act(() => {
+      if (action === "reopens for reading") {
+        browse.focus();
+        browse.click();
+      } else {
+        start.focus();
+        start.click();
+        canvas().focus();
+      }
+    });
+    await waitFor(() => expect(composer()).toBeTruthy());
+    expect(document.activeElement).toBe(action === "reopens for reading" ? browse : canvas());
+    expect(host.querySelector(".feedback")?.textContent).toContain("Review the exact frame");
+    expect(net.room(FEEDBACK_ROOM).log).toHaveLength(writes);
+  });
+
   it("keeps keyboard focus in Comments when switching between a frame and all comments", async () => {
     const asha = await teammate();
     await twoFrames(asha);
@@ -3882,6 +3916,38 @@ it("dismisses just one Canvas refused message before the panel repaint", async (
     expect(buttons()[0]?.disabled).toBe(false);
     expect(send).not.toHaveBeenCalled();
   } finally { await act(async () => { finish(true); }); }
+});
+
+it("retires a reviewed export when the shared board is replaced under the same handle", async () => {
+  const asha = await teammate();
+  const id = "asha1:1";
+  await asha.update(id, rect({ kind: "text", text: "Original fixture caption" }));
+  await mount(teamScope("member"));
+  const file = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:test/replaced-canvas");
+  vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+  const download = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  const menu = () => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(item => item.textContent?.trim() === "Download SVG");
+  await click(button("Export"));
+  const old = must(menu(), "original SVG action");
+  expect(old.disabled).toBe(false);
+
+  await asha.update(id, rect({ kind: "text", text: "Recovered fixture caption" }));
+  net.replace();
+  await waitFor(() => expect(host.textContent).toContain("This canvas was replaced"));
+  const writes = net.log.length;
+  await act(() => { old.click(); });
+  expect(file, "an obsolete review must not create a file for the replacement board").not.toHaveBeenCalled();
+  expect(download).not.toHaveBeenCalled();
+  expect(button("Export")?.getAttribute("aria-expanded")).toBe("false");
+
+  await click(button("Export"));
+  await click(must(menu(), "new SVG action"));
+  expect(file).toHaveBeenCalledTimes(1);
+  expect(download).toHaveBeenCalledTimes(1);
+  const blob = must(file.mock.calls[0]?.[0], "synthetic export") as Blob;
+  const svg = new DOMParser().parseFromString(await blob.text(), "image/svg+xml");
+  expect([...svg.querySelectorAll("tspan")].map(span => span.textContent).join(" ")).toBe("Recovered fixture caption");
+  expect(net.log).toHaveLength(writes);
 });
 
 it.each(["board replacement", "a newer paste"] as const)("drops the late mind-map clipboard result after %s", async change => {

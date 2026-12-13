@@ -2,7 +2,7 @@
 // (round 29: the page's pointer input waits behind the veil while a request waits), against the real host with the Chromium engine.
 // Derived from labs-app-browser.e2e.mjs. Not in gate-list.txt. Needs the built shell, the packed apps and the Chromium engine pack:
 //   MINI_DEV_UI=$PWD/ui/shell/dist MINI_KEYSTORE=keyfile CHROME=/path/to/chrome-headless-shell [MINI_SHOTS=dir] \
-//   node tools/e2e/labs-pr166/browser.mjs --binary $HOME/.cache/mini-labs-verify-bin-pr166/mini --packages-dir packages
+//   node tools/e2e/labs-pr166/browser.mjs --binary $HOME/.cache/mini-labs-verify-bin-pr166/mini --packages-dir packages/.local
 // Pages served here: /hold (two buttons, a tall body; every press and scroll reaches /hit), /long (thirty paragraphs, a dozen
 // of which change with `longVersion`).
 const hits = [];
@@ -30,7 +30,7 @@ async function holdRoutes(q, s) {
 // Browser's own frame. Every step asserts what a person would see with the switch on, and that it is gone with it off.
 // Not in gate-list.txt. Needs the built shell, the packed apps and the Chromium engine pack:
 //   MINI_DEV_UI=$PWD/ui/shell/dist MINI_KEYSTORE=keyfile CHROME=/path/to/chrome-headless-shell [MINI_SHOTS=dir] \
-//   node tools/e2e/labs-app-browser.e2e.mjs --binary target/debug/mini --packages-dir packages
+//   node tools/e2e/labs-app-browser.e2e.mjs --binary target/debug/mini --packages-dir packages/.local
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { createServer } from "node:http";
@@ -93,7 +93,7 @@ const site = `http://localhost:${PORT}`;
 // A second origin for the hold page: "Don't allow" on localhost is kept, so a fresh origin still gets asked.
 const holdSite = `http://127.0.0.1:${PORT}`;
 
-const t = await setup({ packageDir: resolve(argOf("packages-dir", "packages")) });
+const t = await setup({ packageDir: resolve(argOf("packages-dir", "packages/.local")) });
 const call = async (method, path, body, token = t.host.shellToken) => {
   const r = await fetch(t.host.url + path, { method, headers: { Authorization: `Bearer ${token}`, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
   const x = await r.text();

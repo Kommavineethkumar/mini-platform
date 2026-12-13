@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Zip every built app (apps/*/dist) into packages/<appId>.minipkg and write packages/catalog.json.
+// Zip every built app (apps/*/dist) into packages/.local/<appId>.minipkg and write packages/.local/catalog.json.
 //
-//   node tools/pack-apps.mjs [--apps notes,terminal] [--out packages] [--quiet]
+//   node tools/pack-apps.mjs [--apps notes,terminal] [--out packages/.local] [--quiet]
 //
 // Deterministic: entries sorted, fixed timestamps and attributes, level-9 deflate, so the same dist/ always gives the same
 // bytes (and sha256). Full builds reconcile the output with the current app set. Explicit subset packs merge into it.
@@ -137,7 +137,7 @@ export function buildCatalog(outDir, catalogCache) {
 }
 
 // An incremental full build supplies all active IDs while packing only the changed apps.
-export function packAll({ appsDir = workspaceApps, outDir = join(root, "packages"), only, activeIds, quiet = false, catalogCache } = {}) {
+export function packAll({ appsDir = workspaceApps, outDir = join(root, "packages", ".local"), only, activeIds, quiet = false, catalogCache } = {}) {
   mkdirSync(outDir, { recursive: true });
   const log = (...a) => { if (!quiet) console.log(...a); };
   const names = readdirSync(appsDir).filter((n) => !n.startsWith(".") && !n.startsWith("_") && lstatSync(join(appsDir, n)).isDirectory())

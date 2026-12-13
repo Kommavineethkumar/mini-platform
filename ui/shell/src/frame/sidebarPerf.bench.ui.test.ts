@@ -14,13 +14,13 @@ import { act } from "preact/test-utils";
 import type { ShellApp } from "../api/client";
 import {
   apps, contexts, hideSidebarOnCollapse, layout, sidebarCollapsed, sidebarHidden,
-  sidebarWidth, titles, winH, winW,
+  sidebarToggleStyle, sidebarWidth, titles, winH, winW,
 } from "../state/store";
 import { Frame } from "./Frame";
 import { toggleSidebar } from "./TopBand";
 import { FrameLayer, FrameSlot, syncFrameLayerNow } from "./layer/FrameLayer";
 import { clipTo, frameRadius, hostTransform, placeIn, sameGeom } from "./layer/geometry";
-import { bottomRadius, bottomRadiusFromCss, sameRect, toWindowRect } from "./rect";
+import { bottomRadius, bottomRadiusFromCss, predictPageBounds, sameRect, toWindowRect } from "./rect";
 import { mountedFrames, parked } from "../state/frames";
 import type { ViewItem } from "../state/layout";
 
@@ -133,6 +133,9 @@ describe("sidebar toggle & collapse performance benchmark", () => {
     const sameRectNs = benchNs("sameRect(hit)", 200_000, () => { sink += sameRect(rA, rB) ? 1 : 0; });
     const botRadNs = benchNs("bottomRadius", 200_000, () => { sink += bottomRadius(style, 1); });
     const botRadCssNs = benchNs("bottomRadiusFromCss", 200_000, () => { sink += bottomRadiusFromCss("0 0 14px 14px", 1); });
+    const frameR = { x: 3, y: 48, w: 1434, h: 849, radius: 14 };
+    const inset = { pageId: "wv_1", left: 0, top: 32, right: 0, bottom: 0 };
+    const predictNs = benchNs("predictPageBounds(0-hop)", 200_000, () => { sink += predictPageBounds(frameR, inset)?.w ?? 0; });
 
     expect(sink).toBeGreaterThan(0);
     // All pure per-frame geometry hot paths MUST stay well under 1 microsecond (sub-microsecond).
@@ -145,6 +148,7 @@ describe("sidebar toggle & collapse performance benchmark", () => {
     expect(sameRectNs).toBeLessThan(1000);
     expect(botRadNs).toBeLessThan(1000);
     expect(botRadCssNs).toBeLessThan(1000);
+    expect(predictNs).toBeLessThan(1000);
   });
 
   it("2. TopBand ResizeObserver :root CSS var mutations during 60-frame sidebar glide (must be 0)", () => {
@@ -247,7 +251,34 @@ describe("sidebar toggle & collapse performance benchmark", () => {
       act(() => toggleSidebar());
     }
     const dtMs = performance.now() - t0;
-    console.log(`[BENCH] toggleSidebar() x${TOGGLES}: ${(dtMs / TOGGLES).toFixed(3)} ms/toggle (${dtMs.toFixed(2)} ms total)`);
+    console.log(`[BENCH] toggleSidebar() docked x${TOGGLES}: ${(dtMs / TOGGLES).toFixed(3)} ms/toggle (${dtMs.toFixed(2)} ms total)`);
     expect(dtMs).toBeLessThan(5000);
+  });
+
+  it("5. Cmd+S pre-mounted Overlay toggleSidebar() latency (40 toggles, zero DOM remount)", () => {
+    sidebarToggleStyle.value = "overlay";
+    sidebarHidden.value = true;
+    try {
+      act(() => render(h(Frame, {}), root));
+      const host = root.querySelector(".sb-overlay-host");
+      expect(host).not.toBeNull();
+      // Warmup
+      act(() => toggleSidebar());
+      act(() => toggleSidebar());
+
+      const TOGGLES = 40;
+      const t0 = performance.now();
+      for (let i = 0; i < TOGGLES; i++) {
+        act(() => toggleSidebar());
+      }
+      const dtMs = performance.now() - t0;
+      const usPerToggle = (dtMs * 1000) / TOGGLES;
+      console.log(`[BENCH] toggleSidebar() pre-mounted Overlay x${TOGGLES}: ${usPerToggle.toFixed(1)} µs/toggle (${(dtMs / TOGGLES).toFixed(3)} ms/toggle, ${dtMs.toFixed(2)} ms total)`);
+      // Same DOM node kept mounted across all 40 toggles (0 mount/unmount stalls).
+      expect(root.querySelector(".sb-overlay-host")).toBe(host);
+      expect(dtMs / TOGGLES).toBeLessThan(10);
+    } finally {
+      sidebarToggleStyle.value = "instant";
+    }
   });
 });

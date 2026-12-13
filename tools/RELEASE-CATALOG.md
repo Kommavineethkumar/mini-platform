@@ -1,6 +1,6 @@
 # Checking a first-party release
 
-Keep the previous release's catalog and archives together in a separate, immutable directory. Use a trusted copy from the actual release. The working tree's `packages/catalog.json` is generated during packing and can change between builds. The check assumes the supplied release record is authentic.
+Keep the previous release's catalog and archives together in a separate, immutable directory. Use a trusted copy from the actual release. The checked-in `packages/catalog.json` is a reference; local packing writes `packages/.local/catalog.json` alongside its archives. Neither is a substitute for a trusted release record. The check assumes the supplied release record is authentic.
 
 ## Check a clean build
 

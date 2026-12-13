@@ -42,7 +42,7 @@ const site = createServer((req, res) => {
 await new Promise((ok) => site.listen(0, "127.0.0.1", ok));
 const SITE = `http://127.0.0.1:${site.address().port}`;
 
-const packages = resolve(arg("--packages-dir", "packages"));
+const packages = resolve(arg("--packages-dir", "packages/.local"));
 const binary = resolve(arg("--binary", "target/debug/mini"));
 const errors = [];
 let browser;

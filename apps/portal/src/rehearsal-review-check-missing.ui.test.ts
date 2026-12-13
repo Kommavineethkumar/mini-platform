@@ -58,6 +58,9 @@ it("keeps an uncertain review read-only if another window removed its local rece
     await click("Check exact rehearsal");
     await vi.waitFor(() => expect(root.textContent).toContain("Acknowledged"));
     expect(fx.request.mock.calls.filter(([, method]) => method === "POST")).toHaveLength(1);
+    expect(fx.request.mock.calls.filter(([, method, path]) => method === "GET" && path.endsWith(row.id))).toEqual(
+      Array.from({ length: 3 }, () => ["fixture", "GET", `/agent-service-rehearsals/${row.id}`, undefined]),
+    );
   } finally {
     await act(() => render(null, root));
     root.remove();

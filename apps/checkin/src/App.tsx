@@ -62,6 +62,15 @@ export function App() {
   };
   const [, paintMilestoneDrafts] = useState(0);
   const milestoneDrafts = useRef(new Map<string, { text: string; pending?: Milestone }>());
+  const composingMilestone = useRef(false);
+  const [unfinishedMilestone, setUnfinishedMilestone] = useState(false);
+  const composeMilestone = (unfinished: boolean) => {
+    composingMilestone.current = unfinished;
+    setUnfinishedMilestone(unfinished);
+  };
+  useLayoutEffect(() => {
+    composeMilestone(false);
+  }, [ctx, mode]);
   const milestoneScope = key(ctx, "milestones");
   const newMilestone = milestoneDrafts.current.get(milestoneScope)?.text ?? "";
   const setNewMilestone = (text: string) => {
@@ -92,6 +101,9 @@ export function App() {
   const confirmedMilestonesRead = useRef<number>();
   const addingMilestone = useRef(false);
   const confirmedGatesRead = useRef<number>();
+  const [gatesReadError, setGatesReadError] = useState<string | null>(null);
+  const gatesReading = useRef<{ ctx: Context; seq: number }>();
+  const [checkingGates, setCheckingGates] = useState(false);
   const client = useMemo(() => clientFor(ctx.account), [ctx.account]);
   const reload = useCallback(async () => {
     const seq = ++generation.current;
@@ -113,10 +125,15 @@ export function App() {
     }
     // Lazy-load Release gates data only when `mode === "gates"`; each source loads independently so a missing board
     // does not hide milestones or saved check-ins (Task 10, ruling 23).
+    const read = { ctx, seq };
+    gatesReading.current = read;
+    setCheckingGates(true);
     setGatesLoaded(false);
     setMilestonesLoaded(false);
     const [fm, fb] = await Promise.allSettled([milestones(client, ctx), board(client, ctx)]);
+    if (gatesReading.current === read) gatesReading.current = undefined;
     if (generation.current !== seq) return;
+    setCheckingGates(false);
     confirmedMilestonesRead.current = fm.status === "fulfilled" ? seq : undefined;
     setMilestonesLoaded(fm.status === "fulfilled");
     if (fm.status === "fulfilled") { const m = fm.value; setList(m); setSelected(s => m.some(x => x.id === s) ? s : m[0]?.id ?? ""); }
@@ -124,7 +141,7 @@ export function App() {
     const failed = [fm, fb].find((r): r is PromiseRejectedResult => r.status === "rejected");
     confirmedGatesRead.current = failed ? undefined : seq;
     setGatesLoaded(!failed);
-    setError(failed ? explain(failed.reason) : null);
+    setGatesReadError(failed ? explain(failed.reason) || "Release gates are unavailable." : null);
   }, [client, ctx, mode]);
   const retryFeed = async () => {
     if (activeContext.current !== ctx || mode !== "checkins" || feedRetry.current === ctx) return;
@@ -150,6 +167,8 @@ export function App() {
       generation.current++;
       setFeed(null);
       setFeedError(null);
+      setGatesReadError(null);
+      setCheckingGates(false);
       setError(null);
       setNotice("");
       setHeldCheckin(null); setShare(false); setForm(empty); setHealth("on_track"); setSelected(""); setList([]); setMilestonesLoaded(false); setTasks([]); setGatesLoaded(false); setSignsLoaded(false); setChecklist([]); setGathered(null); setPicked(new Set()); setMoved({}); healthTouched.current = false;
@@ -459,9 +478,22 @@ export function App() {
       {feed === null && !feedError && <p class="muted" role="status">Loading check-ins…</p>}
       {feed?.map(u => <article class="entry" key={u.id}><div class="entry-head"><strong>{u.author?.name ?? u.title ?? "Check-in"}</strong><Pill kind={u.health === "on_track" ? "ok" : u.health === "at_risk" ? "warn" : "danger"}>{healthLabel(u.health)}</Pill></div><time class="muted num">{new Date(u.createdAt).toLocaleString()}</time><p class="body">{u.body}</p></article>)}
     </section> : <section class="stack">
-      {personal(ctx) && <div class="actions"><Field label="Local milestone" value={newMilestone} onInput={setNewMilestone} /><Button disabled={busy || !milestonesLoaded || !newMilestone.trim()} onClick={() => {
+      {gatesReadError && <div class="actions">
+        <ErrorNote error={`${list.length ? "Showing the last confirmed milestones. " : ""}${gatesReadError}`} />
+        <Button disabled={checkingGates} onClick={() => {
+          if (activeContext.current === ctx && signView.current.mode === "gates" && gatesReading.current?.ctx !== ctx) void reload();
+        }}>{checkingGates ? "Checking release gates…" : "Retry release gates"}</Button>
+      </div>}
+      {!gatesReadError && !milestonesLoaded && <p role="status">Checking active milestones…</p>}
+      {personal(ctx) && <div class="actions"><Field label="Local milestone" value={newMilestone} onInput={setNewMilestone}
+        onCompositionStart={() => { if (activeContext.current === ctx) composeMilestone(true); }}
+        onCompositionEnd={text => {
+          if (activeContext.current !== ctx || !composingMilestone.current) return;
+          setNewMilestone(text);
+          composeMilestone(false);
+        }} /><Button disabled={busy || unfinishedMilestone || !milestonesLoaded || !newMilestone.trim()} onClick={() => {
         const draft = milestoneDrafts.current.get(milestoneScope);
-        if (!draft?.text.trim() || !milestonesLoaded || confirmedMilestonesRead.current !== generation.current || activeContext.current !== ctx || addingMilestone.current) return;
+        if (composingMilestone.current || !draft?.text.trim() || !milestonesLoaded || confirmedMilestonesRead.current !== generation.current || activeContext.current !== ctx || addingMilestone.current) return;
         addingMilestone.current = true;
         void run(async () => {
           const isCurrent = () => activeContext.current === ctx && mini.context?.workspace === ctx.workspace;
@@ -482,7 +514,7 @@ export function App() {
       {list.length ? <Select label="Milestone" value={selected} onChange={value => {
         signView.current = { mode, selected: value };
         setSignsLoaded(false); setSelected(value);
-      }} options={list.map(m => ({ value: m.id, label: m.title }))} /> : <p class="muted">No active milestones. {personal(ctx) ? "Add one above." : "Add one to this project or workspace first."}</p>}
+      }} options={list.map(m => ({ value: m.id, label: m.title }))} /> : milestonesLoaded ? <p class="muted">No active milestones. {personal(ctx) ? "Add one above." : "Add one to this project or workspace first."}</p> : null}
       {chosen && <><h2>Release readiness</h2><Pill kind={gatesLoaded && signsLoaded && !loadingSigns && ready.ready ? "ok" : "warn"}>{loadingSigns ? "Checking sign-offs" : !gatesLoaded || !signsLoaded ? "Readiness not confirmed" : ready.ready ? "Ready for release" : "Not ready"}</Pill>
         {personal(ctx) && <p class="muted">Local milestones use all tasks on your personal board.</p>}
         <ul class="checks"><li><span class="num">{ready.done} / {ready.total}</span> tasks complete</li><li><span class="num">{ready.blocked}</span> blocked tasks</li><li><span class="num">{ready.overdue}</span> overdue tasks</li><li><span class="num">{ready.unapproved}</span> unapproved high-risk tasks</li></ul>

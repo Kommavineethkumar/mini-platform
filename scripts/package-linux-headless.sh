@@ -19,15 +19,16 @@ need ldd "install libc-bin"
 [ "$skip" = 1 ] || build_ui
 [ -s ui/shell/dist/index.html ] || die "missing shell assets, run pnpm build"
 need python3 "install python3 for the package catalog check"
-export MINI_SHELL_DIST="$ROOT/ui/shell/dist" MINI_LOCAL_PACKAGES="$ROOT/packages"
+export MINI_SHELL_DIST="$ROOT/ui/shell/dist" MINI_LOCAL_PACKAGES="$ROOT/packages/.local"
 python3 - <<'CHECK'
 from pathlib import Path
-import hashlib, json
-catalog = json.loads(Path("packages/catalog.json").read_bytes())
+import hashlib, json, os
+packages = Path(os.environ["MINI_LOCAL_PACKAGES"])
+catalog = json.loads((packages / "catalog.json").read_bytes())
 if not catalog:
     raise SystemExit("empty app catalog")
 for entry in catalog:
-    path = Path("packages") / (entry["packageId"] + ".minipkg")
+    path = packages / (entry["packageId"] + ".minipkg")
     if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != entry["sha256"]:
         raise SystemExit(f"missing or stale {path}, run pnpm build")
 CHECK

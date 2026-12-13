@@ -65,7 +65,7 @@ What the script does, in order:
 
 1. Finds `cargo`, `node` and `pnpm` (enabling pnpm through corepack when needed).
 2. `pnpm install --frozen-lockfile`.
-3. `pnpm build`: checks for file names that would collide on a case-insensitive disk, builds `sdk/`, `ui/`, every app, then packs the apps into `packages/*.minipkg` (the **bundled catalog**).
+3. `pnpm build`: checks for file names that would collide on a case-insensitive disk, builds `sdk/`, `ui/`, every app, then packs the apps and their catalog into `packages/.local/` (the **bundled catalog**).
 4. `cargo build -p mini` with or without the window.
 
 The first Rust build takes several minutes; later ones are incremental. Expect a release binary of about 25 MB at most (the budget; see [CONVENTIONS](CONVENTIONS.md)).

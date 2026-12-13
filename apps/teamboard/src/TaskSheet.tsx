@@ -91,10 +91,26 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   const [assignee, paintAssignee] = useState(assigneeValue(task));
   const currentAssignee = useRef(assignee);
   const setAssignee = (value: string) => { currentAssignee.current = value; paintAssignee(value); };
-  const draftReviewed = () => currentText.current.title === title && currentText.current.notes === notes && currentAssignee.current === assignee;
+  const composingTaskText = useRef(new Set<"title" | "notes">());
+  const [unfinishedTaskText, setUnfinishedTaskText] = useState(false);
+  const startTaskComposition = (field: "title" | "notes") => editDraft(() => {
+    composingTaskText.current.add(field);
+    setUnfinishedTaskText(true);
+  });
+  const finishTaskComposition = (field: "title" | "notes", value: string) => {
+    if (!composingTaskText.current.delete(field)) return;
+    setUnfinishedTaskText(composingTaskText.current.size > 0);
+    editDraft(() => { if (field === "title") setTitle(value); else setNotes(value); });
+  };
+  const draftReviewed = () => composingTaskText.current.size === 0 && currentText.current.title === title &&
+    currentText.current.notes === notes && currentAssignee.current === assignee;
   const [bots, setBots] = useState<BotInfo[]>([]);
   const [pictures, setPictures] = useState<Record<string, string>>({});
-  const [members, setMembers] = useState<BotMember[]>([]);
+  const [botReadAttempt, setBotReadAttempt] = useState(0);
+  const botRead = useMemo(() => ({ api, sheet, attempt: botReadAttempt }), [api, sheet, botReadAttempt]);
+  const [botDirectory, setBotDirectory] = useState<{ read: typeof botRead; members?: BotMember[]; error?: string }>();
+  const directory = botDirectory?.read === botRead ? botDirectory : undefined;
+  const members = directory?.members ?? [];
   // a personal board's report that waits for my yes, as it will be posted (I may edit it)
   const [heldText, setHeldText] = useState<string | undefined>(undefined);
   const [heldReview, setHeldReview] = useState<PersonalHeld>();
@@ -192,15 +208,24 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   useEffect(() => {
     let live = true;
     // An organisation board offers the bots registered to take work (the portal's list); a personal board, this device's.
-    if (data.board.personal) void loadBots().then((list) => {
+    if (!data.board.personal) return;
+    void loadBots().then((list) => {
       if (!live) return;
       setBots(list);
       // The list shows from the seeds first; the pictures arrive after it and a failed read leaves the face as it is.
       void loadBotPictures(list).then((p) => { if (live) setPictures(p); }).catch(() => {});
     }).catch(() => {});
-    else void api.botMembers().then((list) => { if (live) setMembers(list); }).catch(() => {});
     return () => { live = false; };
-  }, []);
+  }, [data.board.personal]);
+  useEffect(() => {
+    if (data.board.personal || !sheet.open) return;
+    let live = true;
+    void botRead.api.botMembers().then(
+      members => { if (live && botRead.sheet.open) setBotDirectory({ read: botRead, members }); },
+      error => { if (live && botRead.sheet.open) setBotDirectory({ read: botRead, error: explain(error) || "Team bot directory unavailable." }); },
+    );
+    return () => { live = false; };
+  }, [botRead, data.board.personal, sheet]);
 
   // one of my bots on this device, chosen in the picker of a personal board (named after it there)
   const chosenBot = data.board.personal ? bots.find((b) => myBotAddress(meId, b) === assignee) ?? null : null;
@@ -455,7 +480,8 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   return (
     <>
       <Sheet label={`Task: ${task.title}`} width={440} onClose={close}
-        title={<input class="sheet-title" aria-label="Task title" value={title} readOnly={!canEdit || saving} maxLength={200} onInput={(e) => editDraft(() => setTitle(e.currentTarget.value))} />}
+        title={<input class="sheet-title" aria-label="Task title" value={title} readOnly={!canEdit || saving} maxLength={200} onInput={(e) => editDraft(() => setTitle(e.currentTarget.value))}
+          onCompositionStart={() => startTaskComposition("title")} onCompositionEnd={e => finishTaskComposition("title", e.currentTarget.value)} />}
         sub={<span class="sheet-sub"><AssigneeMark task={task} size={16} /> {colName}{data.board.project ? ` · ${data.board.project.name}` : data.board.workspace ? ` · ${data.board.workspace.name}` : ""}</span>}
         footer={
           discard ? (
@@ -467,8 +493,8 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
               <span class="grow" />
               {run}
               <Button disabled={saving} onClick={close}>{dirty ? "Cancel" : "Close"}</Button>
-              {canReview && <Button size="sm" disabled={invalid || saving || !!reviewDraft} onClick={() => { if (sheet.open && !currentDiscard.current && draftReviewed()) setReviewDraft({ title: patch.title, notes: patch.notes }); }}>Review edits</Button>}
-              <Button kind="primary" onClick={() => void save()} disabled={!dirty || invalid || saving || !!reviewDraft || unsavedCompletionEdits || (completingReview && !onReviewCompletion)}>
+              {canReview && <Button size="sm" disabled={invalid || saving || !!reviewDraft || unfinishedTaskText} onClick={() => { if (sheet.open && !currentDiscard.current && draftReviewed()) setReviewDraft({ title: patch.title, notes: patch.notes }); }}>Review edits</Button>}
+              <Button kind="primary" onClick={() => void save()} disabled={!dirty || invalid || saving || !!reviewDraft || unfinishedTaskText || unsavedCompletionEdits || (completingReview && !onReviewCompletion)}>
                 {saving ? "Saving…" : completingReview ? "Review completion" : "Save"}</Button>
             </>
           ) : (
@@ -526,6 +552,10 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
             <span class="k">Assignee</span>
             <div class="stack">
               <Listbox ariaLabel="Assignee" value={assignee} options={assigneeOptions} disabled={!canEdit || saving} onChange={(value) => editDraft(() => setAssignee(value))} />
+              {!data.board.personal && canEdit && directory?.error && <div>
+                <p role="status">Could not load team bots: {directory.error}</p>
+                <Button size="sm" disabled={saving} onClick={() => editDraft(() => setBotReadAttempt(botReadAttempt + 1))}>Retry team bots</Button>
+              </div>}
               {assignee === NEW_AGENT && <input class="inp" aria-label="Agent name" placeholder="Agent name, e.g. Release agent" value={agentName} maxLength={60} ref={focusOnMount} disabled={!canEdit || saving} onInput={(e) => editDraft(() => setAgentName(e.currentTarget.value))} />}
             </div>
             {task.work && (
@@ -613,7 +643,8 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
             )}
             {decision && reviewOverdue({ labels: parseLabels(labels), notes }, today) && <div class="approval pending" role="status">Review date {reviewDate} has passed. Revisit this decision.</div>}
             <label class="lbl" for="ts-notes">Notes</label>
-            <textarea id="ts-notes" class="inp notes" rows={4} value={notes} readOnly={!canEdit || saving} placeholder={canEdit ? "Add details, links or acceptance criteria" : "No notes"} maxLength={10000} onInput={(e) => editDraft(() => setNotes(e.currentTarget.value))} />
+            <textarea id="ts-notes" class="inp notes" rows={4} value={notes} readOnly={!canEdit || saving} placeholder={canEdit ? "Add details, links or acceptance criteria" : "No notes"} maxLength={10000} onInput={(e) => editDraft(() => setNotes(e.currentTarget.value))}
+              onCompositionStart={() => startTaskComposition("notes")} onCompositionEnd={e => finishTaskComposition("notes", e.currentTarget.value)} />
           </div>
 
           {!data.board.personal && (isDecision(task)

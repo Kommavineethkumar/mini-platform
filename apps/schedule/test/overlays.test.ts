@@ -59,6 +59,24 @@ describe("boardOverlays", () => {
     expect(out.some(isTimed)).toBe(false);
   });
 
+  it("uses the configured completion column instead of dropping work in the last column", () => {
+    const columns = [...board.board.columns, { id: "follow-up", name: "Follow-up" }];
+    const tasks = [...board.tasks, { id: "t7", title: "Still due", due: "2024-02-07", columnId: "follow-up" }];
+    const configured = boardOverlays({ board: { columns, doneColumn: "done" }, tasks });
+    expect(configured?.map(i => i.id)).toEqual(["board:t1", "board:t6", "board:t7"]);
+    const legacy = boardOverlays({ board: { columns }, tasks });
+    expect(legacy?.map(i => i.id)).toEqual(["board:t1", "board:t2", "board:t3", "board:t6"]);
+  });
+
+  it("does not confuse a current column ID with the completed column's display name", () => {
+    const columns = [{ id: "approved", name: "Finished" }, { id: "finished", name: "Needs follow-up" }];
+    const tasks = [
+      { id: "t1", title: "Awaiting action", due: "2024-02-07", columnId: "finished", column: "Needs follow-up" },
+      { id: "t2", title: "Completed", due: "2024-02-07", columnId: "approved", column: "Finished" },
+    ];
+    expect(boardOverlays({ board: { columns, doneColumn: "approved" }, tasks })?.map(i => i.id)).toEqual(["board:t1"]);
+  });
+
   it("keeps every dated task when the board has no columns to tell which are finished", () => {
     expect(boardOverlays({ tasks: board.tasks })!.map((i) => i.id)).toEqual(["board:t1", "board:t2", "board:t3", "board:t6"]);
   });

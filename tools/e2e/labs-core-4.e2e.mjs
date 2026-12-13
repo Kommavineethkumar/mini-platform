@@ -16,7 +16,7 @@ if (!binary) { console.error("usage: node tools/e2e/labs-core-4.e2e.mjs --binary
 const only = arg("--only")?.split(",");
 
 mkdirSync(shots, { recursive: true });
-const host = await startRealHost(resolve(binary), resolve(arg("--packages") ?? "packages"));
+const host = await startRealHost(resolve(binary), resolve(arg("--packages") ?? "packages/.local"));
 const browser = await chromium.launch({ executablePath: process.env.CHROME ?? chromePath(), args: ["--no-proxy-server"] });
 const errors = [];
 const mod = process.platform === "darwin" ? "Meta" : "Control";

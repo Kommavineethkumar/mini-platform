@@ -813,7 +813,7 @@ export function App() {
       }
       if (layers.current.properties || layers.current.shortcuts) return;
       const id = matchKey(e, { ready: session.state.status === "ready", typing: isTyping(e.target), view: ui.current.view(), presenting: layers.current.presenting });
-      if (!id) return;
+      if (!id || (id === "escape" && e.repeat)) return;
       if (id !== "escape") e.preventDefault();
       keyCommands.current[id]();
     };

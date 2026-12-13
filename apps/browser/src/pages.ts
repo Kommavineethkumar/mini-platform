@@ -286,6 +286,9 @@ async function place(id: string, b: Placed, scale?: number) {
   const next = toSent(b, scale);
   if (sameSent(sentBounds.get(id), next)) return;
   sentBounds.set(id, next);
+  if (!scale && "fastSetBounds" in miniEnv && typeof miniEnv.fastSetBounds === "function") {
+    miniEnv.fastSetBounds(id, b, b.radius);
+  }
   // An older shell sends no radius: the call is then exactly what it always was.
   const sent = b.radius !== undefined ? wv.setBounds(id, b, scale, Math.round(b.radius)) : scale ? wv.setBounds(id, b, scale) : wv.setBounds(id, b);
   await sent.catch(() => { sentBounds.delete(id); });
@@ -1332,6 +1335,9 @@ function hideView(id: string, info: PageInfo): Promise<boolean> {
   if (pending) return pending;
   sentVis.set(id, false);
   const native = !isOff(info);
+  if (native && "clearFastBounds" in miniEnv && typeof miniEnv.clearFastBounds === "function") {
+    miniEnv.clearFastBounds();
+  }
   const hide = async () => {
     // Retry a native hide once. Leave any further recovery to a later visibility change.
     for (let attempt = 0; attempt < (native ? 2 : 1); attempt++) {

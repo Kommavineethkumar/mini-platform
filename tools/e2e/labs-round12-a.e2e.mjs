@@ -6,14 +6,14 @@
 //
 // Build first: `pnpm build:ui`, then the apps and `node tools/pack-apps.mjs`. Then run:
 //   MINI_DEV_UI=$PWD/ui/shell/dist MINI_KEYSTORE=keyfile CHROME=/path/to/chrome \
-//     node tools/e2e/labs-round12-a.e2e.mjs --binary target/debug/mini --packages-dir packages
+//     node tools/e2e/labs-round12-a.e2e.mjs --binary target/debug/mini --packages-dir packages/.local
 import assert from "node:assert/strict";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright-core";
 import { check, done, shots, startRealHost } from "./lib.mjs";
 
 const arg = (key, fallback) => { const i = process.argv.indexOf(key); return i < 0 ? fallback : process.argv[i + 1]; };
-const host = await startRealHost(resolve(arg("--binary", "target/debug/mini")), resolve(arg("--packages-dir", "packages")));
+const host = await startRealHost(resolve(arg("--binary", "target/debug/mini")), resolve(arg("--packages-dir", "packages/.local")));
 const browser = await chromium.launch({ executablePath: process.env.CHROME, args: ["--no-proxy-server", "--no-sandbox"] });
 const WIDE = { width: 1440, height: 900 };
 const TABLET = { width: 820, height: 1000 };

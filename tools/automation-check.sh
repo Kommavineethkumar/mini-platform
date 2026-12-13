@@ -30,7 +30,7 @@ for _ in \$(seq 1 80); do
   sleep 0.25
 done
 sleep 2
-"$BIN" app install packages/dev.mini.browser.minipkg --yes >/dev/null
+"$BIN" app install packages/.local/dev.mini.browser.minipkg --yes >/dev/null
 sh=\$(python3 -c "import json;print(json.load(open('$work/home/runtime.json'))['shellToken'])")
 btok=\$(curl -s -X POST -H "authorization: Bearer \$sh" -H 'content-type: application/json' -d '{}' http://127.0.0.1:\$port/api/v1/apps/dev.mini.browser/token | python3 -c "import json,sys;print(json.load(sys.stdin)['token'])")
 node "$FIX/check.mjs" \$port "\$btok" $PORT_A $PORT_B "\$sh" > "$work/check.log" 2>&1

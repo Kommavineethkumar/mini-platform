@@ -1,5 +1,5 @@
 //! Drive an installed app in the real desktop window from a script: the real shell (`ui/shell/dist`), a package
-//! from `packages/`, a temporary profile, and one JSON command per line on stdin. It exists for what headless Chrome
+//! from `packages/.local/`, a temporary profile, and one JSON command per line on stdin. It exists for what headless Chrome
 //! cannot tell: what the native webview does with the clipboard, downloads, fullscreen and the keys it takes first.
 //!
 //!   cargo run -p mini-desktop --example drive -- dev.mini.canvas          # then type commands, one per line
@@ -23,7 +23,7 @@
 //! event queue as one from the keyboard does, and AppKit decides who gets it.
 //!
 //! Environment: `MINI_DRIVE_PROFILE` (default: a fresh temp dir, removed first), `MINI_SHELL_DIST`,
-//! `MINI_DRIVE_PACKAGES` (default `<repo>/packages`).
+//! `MINI_DRIVE_PACKAGES` (default `<repo>/packages/.local`).
 
 use base64::Engine;
 use mini_desktop::automation::{key_for_char, key_named, Button, Key, Mods, RawEvent};
@@ -39,7 +39,7 @@ fn main() -> anyhow::Result<()> {
     let app = std::env::args().nth(1).ok_or_else(|| anyhow::anyhow!("usage: drive <app id>"))?;
     let dist = std::env::var_os("MINI_SHELL_DIST").map(PathBuf::from).unwrap_or_else(|| repo.join("ui/shell/dist"));
     anyhow::ensure!(dist.join("index.html").exists(), "build the shell first: pnpm --filter @mini/shell build");
-    let packages = std::env::var_os("MINI_DRIVE_PACKAGES").map(PathBuf::from).unwrap_or_else(|| repo.join("packages"));
+    let packages = std::env::var_os("MINI_DRIVE_PACKAGES").map(PathBuf::from).unwrap_or_else(|| repo.join("packages/.local"));
     let package = packages.join(format!("{app}.minipkg"));
     anyhow::ensure!(package.exists(), "no package {}: pnpm build", package.display());
     let profile = std::env::var_os("MINI_DRIVE_PROFILE").map(PathBuf::from).unwrap_or_else(|| std::env::temp_dir().join("mini-drive"));

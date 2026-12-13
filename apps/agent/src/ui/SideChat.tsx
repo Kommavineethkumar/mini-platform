@@ -18,13 +18,17 @@ export interface SideAsker {
   /** Whether the Customs lab is on (the shell told this window a Room or the hallway). */
   state?: { customsLab?: boolean };
 }
-interface Turn { q: string; a: string; error?: string; busy?: boolean }
+interface Turn { id: number; q: string; a: string; error?: string; busy?: boolean }
 
 export function SideChat({ c, onClose }: { c: SideAsker; onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const stop = useRef<AbortController | null>(null);
+  const nextTurn = useRef(0);
   const [q, setQ] = useState("");
+  const [composing, paintComposition] = useState(false);
+  const composingNow = useRef(false);
+  const setComposition = (active: boolean) => { composingNow.current = active; paintComposition(active); };
   const [turns, setTurns] = useState<Turn[]>([]);
   const busy = turns.some((t) => t.busy);
   // Read on each render, so a turn that arrives while the panel is open is counted too.
@@ -34,31 +38,50 @@ export function SideChat({ c, onClose }: { c: SideAsker; onClose: () => void }) 
   const pasteOn = !!c.state?.customsLab && typeof c.customsPaste === "function";
   const pasteCheck = useCustomsPaste(pasteOn, "aside", q, (w) => c.customsPaste?.(w) ?? Promise.resolve(undefined), (next) => {
     setQ(next);
-    box.current?.focus();
+    if (box.current) {
+      box.current.value = next;
+      box.current.focus();
+    }
   }, "aside");
   useEffect(() => {
     box.current?.focus();
+    return () => {
+      const pending = stop.current;
+      stop.current = null;
+      pending?.abort();
+    };
+  }, []);
+  useEffect(() => {
     const out = (e: Event) => {
       const t = e.target as Element | null;
       if (ref.current?.contains(t) || t?.closest?.('[aria-label="Side question"]')) return;
       onClose();
     };
     document.addEventListener("pointerdown", out, true);
-    return () => { document.removeEventListener("pointerdown", out, true); stop.current?.abort(); };
+    return () => document.removeEventListener("pointerdown", out, true);
   }, [onClose]);
   const ask = async () => {
-    const question = q.trim();
-    if (!question || busy) return;
-    const at = turns.length;
-    const put = (patch: Partial<Turn>) => setTurns((all) => all.map((t, i) => (i === at ? { ...t, ...patch } : t)));
-    setTurns((all) => [...all, { q: question, a: "", busy: true }]);
-    setQ("");
-    pasteCheck.clear();
+    const input = box.current;
+    const question = input?.value.trim();
+    if (!input || !question || busy || stop.current || composingNow.current) return;
     const ctl = new AbortController();
     stop.current = ctl;
-    const out = await c.askAside(question, { signal: ctl.signal, onText: (a) => put({ a }) });
-    if (ctl.signal.aborted && !out.ok && out.stopped) return put({ busy: false, error: "Stopped." });
-    put(out.ok ? { a: out.text, busy: false } : { busy: false, error: out.stopped ? "Stopped." : out.error });
+    const id = nextTurn.current++;
+    const put = (patch: Partial<Turn>) => {
+      if (stop.current === ctl) setTurns((all) => all.map((t) => (t.id === id ? { ...t, ...patch } : t)));
+    };
+    setTurns((all) => [...all, { id, q: question, a: "", busy: true }]);
+    input.value = "";
+    setQ("");
+    pasteCheck.clear();
+    try {
+      const out = await c.askAside(question, { signal: ctl.signal, onText: (a) => put({ a }) });
+      put(out.ok ? { a: out.text, busy: false } : { busy: false, error: out.stopped ? "Stopped." : out.error });
+    } catch {
+      put({ busy: false, error: ctl.signal.aborted ? "Stopped." : "Could not answer this question." });
+    } finally {
+      if (stop.current === ctl) stop.current = null;
+    }
   };
   return (
     <div ref={ref} class="ag-look-pop ag-aside" role="dialog" aria-label="Side question" onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } }}>
@@ -66,8 +89,8 @@ export function SideChat({ c, onClose }: { c: SideAsker; onClose: () => void }) 
       {held && <div class="muted ag-aside-held">{held}</div>}
       {turns.length > 0 && (
         <div class="ag-aside-turns" aria-live="polite">
-          {turns.map((t, i) => (
-            <div key={i} class="ag-aside-turn">
+          {turns.map((t) => (
+            <div key={t.id} class="ag-aside-turn">
               <div class="ag-aside-q">{t.q}</div>
               {t.a && <div class="ag-aside-a"><Markdown text={t.a} caret={t.busy} /></div>}
               {t.busy && !t.a && <div class="muted">Thinking…</div>}
@@ -79,14 +102,20 @@ export function SideChat({ c, onClose }: { c: SideAsker; onClose: () => void }) 
       <form class="ag-aside-form" onSubmit={(e) => { e.preventDefault(); void ask(); }}>
         <textarea ref={box} class="inp" rows={2} aria-label="Side question" placeholder="A quick question…" value={q}
           onInput={(e) => setQ(e.currentTarget.value)}
+          onCompositionStart={() => setComposition(true)}
+          onCompositionEnd={(e) => { setComposition(false); setQ(e.currentTarget.value); }}
           onPaste={(e) => {
             const words = e.clipboardData?.getData("text/plain");
             if (words) pasteCheck.check(words);
           }}
-          onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); void ask(); } }} />
+          onKeyDown={(e) => {
+            if (e.key !== "Enter" || e.shiftKey || e.isComposing || e.keyCode === 229 || composingNow.current) return;
+            e.preventDefault();
+            if (!e.repeat) void ask();
+          }} />
         {busy
           ? <button type="button" class="ag-look-reset" onClick={() => stop.current?.abort()}>Stop</button>
-          : <button type="submit" class="ag-look-reset" disabled={!q.trim()}>Ask</button>}
+          : <button type="submit" class="ag-look-reset" disabled={composing || !q.trim()}>Ask</button>}
       </form>
       {pasteCheck.line}
     </div>

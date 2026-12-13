@@ -1,7 +1,7 @@
 // Policies › Agent › "Text from web pages" (`agent.stain`), live: the real Portal app in Mini's shell, on the real host, against a
 // throwaway Portal (`mini portal`) where the signed-in person owns the organisation.
 //   node tools/e2e/labs-pr153.e2e.mjs [--binary <mini>]     (binary defaults to $MINI_E2E_BINARY, then ~/.cache/mini-labs-verify-bin19/mini)
-// Needs the shell built (ui/shell/dist) and the apps packed (packages/dev.mini.portal.minipkg). MINI_DEV_UI, MINI_KEYSTORE and
+// Needs the shell built (ui/shell/dist) and the apps packed (packages/.local/dev.mini.portal.minipkg). MINI_DEV_UI, MINI_KEYSTORE and
 // CHROME get defaults here when unset. Screenshots go to MINI_SHOTS (default: .labs-live/shots, untracked). Exit 0 only if every check passed.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -22,12 +22,12 @@ const { startRealHost } = await import("./lib.mjs");
 
 const arg = (key, fallback) => { const i = process.argv.indexOf(key); return i < 0 ? fallback : process.argv[i + 1]; };
 const binary = resolve(arg("--binary", process.env.MINI_E2E_BINARY ?? join(homedir(), ".cache/mini-labs-verify-bin19/mini")));
-const packages = resolve(join(root, "packages"));
+const packages = resolve(join(root, "packages/.local"));
 const shots = resolve(process.env.MINI_SHOTS ?? join(root, ".labs-live/shots"));
 mkdirSync(shots, { recursive: true });
 assert(existsSync(binary), `no mini binary at ${binary}`);
 assert(existsSync(join(process.env.MINI_DEV_UI, "index.html")), `no built shell at ${process.env.MINI_DEV_UI}; run pnpm build:ui`);
-assert(existsSync(join(packages, "dev.mini.portal.minipkg")), "no packages/dev.mini.portal.minipkg; run pnpm build:apps");
+assert(existsSync(join(packages, "dev.mini.portal.minipkg")), "no packages/.local/dev.mini.portal.minipkg; run pnpm build:apps");
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const seen = async (locator) => ((await locator.textContent()) ?? "").replace(/\s+/g, " ").trim();

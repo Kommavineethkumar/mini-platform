@@ -1,4 +1,4 @@
-// End-to-end check of Builder against the real host: real built package (packages/dev.mini.builder.minipkg), real worker.js,
+// End-to-end check of Builder against the real host: real built package (packages/.local/dev.mini.builder.minipkg), real worker.js,
 // sandboxed iframe, CSP, the real host.fs / storage.kv, and the Drafts widget action. Drives the studio the way a person does.
 //   MINI_E2E_BINARY=target/release/mini node tools/e2e/builder.e2e.mjs
 // Not exercised (needs things this rig does not have): the agent draft (Agent app + a model provider), the team Workshop

@@ -680,7 +680,7 @@ export function App() {
     try {
       if (!await flush() || !currentView()) return;
       const note = await source.update(id, { kind: next }, ws);
-      if (sameStore()) upsert(note);
+      if (sameStore()) upsert(note, true);
     } catch (e) { if (currentView()) setError(explain(e)); }
   };
 

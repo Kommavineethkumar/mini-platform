@@ -1,7 +1,7 @@
 // Prompt 27 on a real host: an Agent dry run's proposed edits as one change set, reviewed and decided in the real Agent
 // run view and written through the real Editor, on a disposable git repo (the host's temporary workspace).
 //
-//   node tools/e2e/change-set.e2e.mjs --binary target/debug/mini     (packages/dev.mini.{agent,editor}.minipkg packed)
+//   node tools/e2e/change-set.e2e.mjs --binary target/debug/mini     (packages/.local/dev.mini.{agent,editor}.minipkg packed)
 //
 // A scripted mock model (OpenAI-compatible, local) makes a bot's headless dry run propose three writes; nothing reaches
 // the disk. Then, in the Agent's run view: the card says "Not atomic"; "Review the change set" sends it to the Editor;
@@ -17,7 +17,7 @@ import { check, done, setup, snap } from "./lib.mjs";
 const here = dirname(fileURLToPath(import.meta.url));
 const AGENT = "dev.mini.agent", EDITOR = "dev.mini.editor";
 for (const app of [AGENT, EDITOR]) {
-  if (!existsSync(resolve(here, "../../packages", `${app}.minipkg`))) { console.log(`packages/${app}.minipkg is missing: run pnpm build`); process.exit(1); }
+  if (!existsSync(resolve(here, "../../packages/.local", `${app}.minipkg`))) { console.log(`packages/.local/${app}.minipkg is missing: run pnpm build`); process.exit(1); }
 }
 if (!process.argv.includes("--binary") && !process.env.MINI_E2E_BINARY) { console.log("needs --binary <mini>: the change set is written by the real Editor on a real host"); process.exit(1); }
 

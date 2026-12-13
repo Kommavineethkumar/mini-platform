@@ -36,7 +36,7 @@ import { fileURLToPath } from "node:url";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const arg = (n, d) => { const i = process.argv.indexOf(`--${n}`); return i > 0 ? process.argv[i + 1] : d; };
 const BIN = resolve(arg("binary", join(root, "target/debug/mini")));
-const PKGS = resolve(arg("packages", join(root, "packages")));
+const PKGS = resolve(arg("packages", join(root, "packages/.local")));
 const ONLY = arg("only", "");
 const OUT = resolve(process.env.MINI_HANDS_AGENT_OUT ?? "/tmp/mini-hands-agent");
 const BROWSER = "dev.mini.browser", AGENT = "dev.mini.agent";

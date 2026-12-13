@@ -60,7 +60,7 @@ The build produces `apps/hello/dist/`, which is exactly what a package contains:
 The dev host is a small stand-in for Mini's host that serves your package inside a fake shell, so you can see the view and click through it without installing anything.
 
 ```sh
-node tools/pack-apps.mjs --apps hello          # writes packages/dev.acme.hello.minipkg
+node tools/pack-apps.mjs --apps hello          # writes packages/.local/dev.acme.hello.minipkg
 node tools/dev-host/server.mjs                 # http://127.0.0.1:7411
 ```
 
@@ -72,7 +72,7 @@ Start a host (the desktop app, or headless with `mini serve`), then install the 
 
 ```sh
 target/debug/mini serve --port 7410 &          # or just open the Mini desktop app
-target/debug/mini app install packages/dev.acme.hello.minipkg --yes
+target/debug/mini app install packages/.local/dev.acme.hello.minipkg --yes
 ```
 
 ```text

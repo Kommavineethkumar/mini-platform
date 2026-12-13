@@ -1,5 +1,5 @@
-//! Runtime registration of compile-time embedded assets (`ui/shell/dist`, `packages/*.minipkg`,
-//! `packages/catalog.json`, `third-party-licenses.json.gz`).
+//! Runtime registration of compile-time embedded assets (`ui/shell/dist`, the local packages
+//! and their catalog, `third-party-licenses.json.gz`).
 //!
 //! `mini` links `mini-assets` directly and registers it at startup so rebuilding JS/UI/apps only
 //! recompiles the tiny `mini-assets` leaf crate and relinks `mini`, never recompiling `mini-host`.

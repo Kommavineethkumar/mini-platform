@@ -153,6 +153,41 @@ it.each([true, false])("only closes the existing team event editor for a confirm
   expect(privateUpdate).not.toHaveBeenCalled();
 });
 
+it.each(["append", "replace"] as const)("uses the exact attendee identities on a Schedule People %s", async action => {
+  const start = new Date(); start.setHours(11, 0, 0, 0);
+  const attendees = [
+    { id: "sam-a", name: "Sam" }, { id: "sam-b", name: "Sam" }, { id: "jane", name: "Doe, Jane" },
+  ];
+  const original: CollabEntry<ScheduleEvent> = {
+    id: "people-review", seq: 12, at: +start, by: "fixture",
+    value: { title: "Team review attendees", kind: "meeting", start: +start, end: +start + 3600000,
+      host: { id: "fixture", name: "Fixture" }, attendees },
+  };
+  fixture.entries = [original];
+  const update = vi.fn(async () => {});
+  const privateUpdate = vi.fn();
+  fixture.room.mockImplementation(async (name: string) => ({
+    name, scope: { key: name, kind: "workspace", label: { workspace: "Fixture" } }, status: "live",
+    close() {}, update: name === "schedule" ? update : privateUpdate,
+    get: (id: string) => name === "schedule" && id === original.id ? original : undefined,
+  }));
+  document.body.append(root);
+  await act(() => render(<App />, root));
+  await vi.waitFor(() => expect(root.querySelector(".ev-body")).not.toBeNull());
+  await openEvent(original.value.title);
+  const field = root.querySelector<HTMLInputElement>('input[name="schedule-people"]')!;
+  expect(field.value).toBe("Sam, Sam, Doe, Jane");
+  await act(() => {
+    field.value = action === "append" ? `${field.value}, Lila Mark, Sam` : "Lila Mark";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await choose("Save");
+  const added = { id: "name:lila mark", name: "Lila Mark" };
+  const expected = action === "append" ? [...attendees, added] : [added];
+  expect(update).toHaveBeenCalledExactlyOnceWith(original.id, expect.objectContaining({ attendees: expected }), { ifSeq: 12 });
+  expect(privateUpdate).not.toHaveBeenCalled();
+});
+
 it("leaves both copies alone when the new Schedule audience already has that event", async () => {
   const start = new Date(); start.setHours(11, 0, 0, 0);
   const original: CollabEntry<ScheduleEvent> = {

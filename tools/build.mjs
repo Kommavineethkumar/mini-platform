@@ -433,7 +433,7 @@ export function computeWorkspaceCrateHashes(root, { prevStats = null, nextStats 
       h.update(hashDirectory(dir, skip, prevStats, nextStats));
       if (name === "mini-assets") {
         const shellDist = process.env.MINI_SHELL_DIST ? resolve(process.env.MINI_SHELL_DIST) : join(root, "ui/shell/dist");
-        const localPkgs = process.env.MINI_LOCAL_PACKAGES ? resolve(process.env.MINI_LOCAL_PACKAGES) : join(root, "packages");
+        const localPkgs = process.env.MINI_LOCAL_PACKAGES ? resolve(process.env.MINI_LOCAL_PACKAGES) : join(root, "packages", ".local");
         h.update(`shell\0${shellDist}\0${hashDirectory(shellDist, skip, prevStats, nextStats)}\0`);
         h.update(`pkgs\0${localPkgs}\0${hashDirectory(localPkgs, skip, prevStats, nextStats)}\0`);
         h.update(`lic\0${hashSingleFile(join(root, "third-party-licenses.json"), prevStats, nextStats)}\0`);

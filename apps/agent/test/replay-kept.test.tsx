@@ -4,7 +4,7 @@
 // on a second press (nothing on disk changes, the chat keeps every message), and Undo keeps them again.
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { keptCopies, letGoCopies, letGoScope, sizeText, undoLetGo, type CopyHost } from "../src/core/replay-copies";
 import { worldSteps } from "../src/core/replay-world";
 import { rewindFiles } from "../src/core/rewind-files";
@@ -275,6 +275,48 @@ describe("Replay: What this chat keeps, in the world view", () => {
     expect(must(c.state.conv).checkpoints?.[1]?.files).toEqual(cp2());
     // Nothing on disk was touched at any point.
     expect(calls).toEqual([]);
+  });
+
+  it("refuses to let go of a copy it cannot keep for Undo", async () => {
+    const { c, data, calls, mini } = await setup();
+    await act(() => render(<Chat c={c} />, root));
+    await click(btn("Replay"));
+    await settleUntil(() => !!btn("Show what this chat keeps"));
+    await click(btn("Show what this chat keeps"));
+    await settleUntil(() => !!btn("Let go of the copies from turn 2…"));
+    await click(btn("Let go of the copies from turn 2…"));
+    await settleUntil(() => !!btn("Let go of 3 copies"));
+
+    const undoCopies = () => [...(kept()?.querySelectorAll("button") ?? [])].find((button) => button.textContent?.trim() === "Undo");
+    const ref = "snap:r2:1:before";
+    const before = structuredClone(c.state.conv?.checkpoints);
+    const read = mini.kv.get.bind(mini.kv);
+    let reads = 0;
+    const failure = vi.spyOn(mini.kv, "get").mockImplementation(async (key) => {
+      if (key === ref && ++reads === 2) throw new Error("Fixture copy read unavailable while preparing Undo");
+      return read(key);
+    });
+    try {
+      await click(btn("Let go of 3 copies"));
+      await vi.waitFor(() => expect(reads).toBeGreaterThanOrEqual(2));
+      await settleUntil(() => keptText().includes("Nothing was let go.") || keptText().includes("freed"), 30);
+      // The earlier read measured this copy. The failed read was the one needed to keep Undo complete.
+      expect(c.state.conv?.checkpoints).toEqual(before);
+      expect(snapsLeft(data)).toEqual(Object.keys(SNAPS).sort());
+      expect(keptText()).toContain("Nothing was let go.");
+      expect(undoCopies()).toBeUndefined();
+      expect(calls).toEqual([]);
+
+      failure.mockRestore();
+      await click(btn("Let go of 3 copies"));
+      await settleUntil(() => !!undoCopies());
+      expect(snapsLeft(data)).toEqual([]);
+      await click(undoCopies());
+      await settleUntil(() => keptText().includes("kept again"));
+      expect(c.state.conv?.checkpoints).toEqual(before);
+      expect(snapsLeft(data)).toEqual(Object.keys(SNAPS).sort());
+      expect(calls).toEqual([]);
+    } finally { failure.mockRestore(); }
   });
 
   it("Cancel lets nothing go", async () => {

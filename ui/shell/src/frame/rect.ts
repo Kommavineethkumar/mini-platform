@@ -120,3 +120,35 @@ export function bottomRadiusFromCss(cssRadius: string | undefined, zoom = 1): nu
   const z = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
   return Math.round((l < r ? l : r) * z);
 }
+
+/** Cached offset of an app's active native page inside its iframe (for 0-hop shell→desktop placement). */
+export interface PageInset {
+  pageId: string;
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+export function computePageInset(pageId: string, page: Rect, frame: Rect): PageInset {
+  return {
+    pageId,
+    left: Math.max(0, page.x - frame.x),
+    top: Math.max(0, page.y - frame.y),
+    right: Math.max(0, frame.x + frame.w - (page.x + page.w)),
+    bottom: Math.max(0, frame.y + frame.h - (page.y + page.h)),
+  };
+}
+
+export function predictPageBounds(
+  frame: Rect & { radius: number },
+  inset: PageInset,
+): { x: number; y: number; w: number; h: number; radius: number } | null {
+  const w = frame.w - inset.left - inset.right;
+  const h = frame.h - inset.top - inset.bottom;
+  if (w < 2 || h < 2) return null;
+  const flush = inset.left <= 1 && inset.right <= 1 && inset.bottom <= 1;
+  const half = w < h ? w * 0.5 : h * 0.5;
+  const radius = flush ? Math.max(0, frame.radius < half ? frame.radius : Math.floor(half)) : 0;
+  return { x: frame.x + inset.left, y: frame.y + inset.top, w, h, radius };
+}

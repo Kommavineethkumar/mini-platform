@@ -86,7 +86,9 @@ export function River({ day, entries, today, layout = "vertical", onLayout, task
     paintSelection(currentSelection.current);
   };
   const togglePicked = (id: string) => setPicked(currentSelection.current?.id === id ? null : id);
-  const [dragging, setDragging] = useState<string | null>(null);
+  const [dragging, paintDragging] = useState<string | null>(null);
+  const activeDrag = useRef<string | null>(null);
+  const setDragging = (id: string | null) => { activeDrag.current = id; paintDragging(id); };
   const [over, setOver] = useState<number | null>(null);
   const [wholeDay, setWholeDay] = useState(false);
   const width = useFrameWidth();
@@ -150,7 +152,7 @@ export function River({ day, entries, today, layout = "vertical", onLayout, task
   const dropOn = (e: DragEvent, s: Stretch) => {
     e.preventDefault();
     setOver(null);
-    const id = dragging ?? e.dataTransfer?.getData("text/plain") ?? null;
+    const id = activeDrag.current;
     setDragging(null);
     const task = tasks.find((t) => t.id === id);
     if (!task) return;
@@ -160,6 +162,11 @@ export function River({ day, entries, today, layout = "vertical", onLayout, task
 
   // In a narrow pane the next two islands come first; the whole river (and planning) is a press away.
   const compact = narrow && !wholeDay;
+  useLayoutEffect(() => {
+    // A held task was picked from a different river; its browser payload alone cannot place it here.
+    setDragging(null);
+    setOver(null);
+  }, [day, across, compact]);
 
   return (
     <section class={`river-view${across ? " across" : ""}${narrow ? " narrow" : ""}${compact ? " compact" : ""}`} aria-label="The day as a river">
@@ -201,7 +208,7 @@ export function River({ day, entries, today, layout = "vertical", onLayout, task
                         aria-pressed={picked === t.id}
                         disabled={!canPlan}
                         onClick={() => togglePicked(t.id)}
-                        onDragStart={(e) => { setDragging(t.id); setPicked(null); e.dataTransfer?.setData("text/plain", t.id); if (e.dataTransfer) e.dataTransfer.effectAllowed = "copy"; }}
+                        onDragStart={(e) => { if (!canPlan) return; setDragging(t.id); setPicked(null); e.dataTransfer?.setData("text/plain", t.id); if (e.dataTransfer) e.dataTransfer.effectAllowed = "copy"; }}
                         onDragEnd={() => { setDragging(null); setOver(null); }}
                       >
                         <Icon name="kanban" size={12} />
@@ -270,7 +277,7 @@ export function River({ day, entries, today, layout = "vertical", onLayout, task
                     style={along(s.from, s.to)}
                     role="group"
                     aria-label={label ? `${label}, ${when}` : "Open water that has passed"}
-                    onDragOver={can ? (e) => { e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = "copy"; setOver(s.from); } : undefined}
+                    onDragOver={can ? (e) => { if (!activeDrag.current) return; e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = "copy"; setOver(s.from); } : undefined}
                     onDragLeave={can ? () => setOver((o) => (o === s.from ? null : o)) : undefined}
                     onDrop={can ? (e) => dropOn(e, s) : undefined}
                   >

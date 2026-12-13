@@ -94,7 +94,6 @@ export function useSidebarSlide(
     const { kind, delta } = plan;
     const anims: Animation[] = [];
     const main = el.querySelector<HTMLElement>(":scope > .main");
-    const topband = el.querySelector<HTMLElement>(":scope > .topband");
     const sidebar = el.querySelector<HTMLElement>(":scope > .sidebar:not(.sheet)");
     const hosts = [...el.querySelectorAll<HTMLElement>(":scope > .frame-layer > .fl-host:not([data-hidden])")];
     const opts: KeyframeAnimationOptions = { duration: SLIDE_DURATION_MS, easing: SLIDE_EASING };
@@ -123,82 +122,58 @@ export function useSidebarSlide(
       activeRef.current = null;
     };
 
-    if (kind === "collapse") {
-      // 1. Final wide layout is ALREADY committed on this frame: sync FrameLayer once so hosts &
-      //    native WKWebViews immediately adopt the wide width (filling the right edge!).
-      syncFrameLayerNow();
-      el.classList.add("sb-anim");
+    // Hold the pre-transition page width during the entire 190ms GPU slide in BOTH directions so
+    // HTML elements in the middle and right side of the page NEVER re-layout mid-slide.
+    // On Collapse, `.shell::before` already takes its full-width canvas so the right edge reveals
+    // matching `var(--ground)` cleanly while the rigid page glides left; then width commits ONCE on finish.
+    const holdMain = prev.w === 0 ? "var(--card-gap)" : `${prev.w}px`;
+    const holdCard = kind === "expand"
+      ? (prev.w === 0 ? "calc(var(--safe-left) + var(--card-gap))" : `calc(${prev.w}px + var(--safe-left))`)
+      : (curW === 0 ? "calc(var(--safe-left) + var(--card-gap))" : `calc(${curW}px + var(--safe-left))`);
+    const holdTop = `${curW}px`;
+    el.style.setProperty("--sb-hold-left", holdMain);
+    el.style.setProperty("--sb-hold-card-left", holdCard);
+    el.style.setProperty("--sb-hold-top-left", holdTop);
+    el.classList.add("sb-anim", "sb-hold");
 
-      // 2. Tell native macOS ChildContainers to slide +delta -> 0 via CoreAnimation on the GPU.
-      if (isDesktop()) {
-        postDesktop({ type: "webview.slide", fromX: delta, toX: 0, durationMs: SLIDE_DURATION_MS, hold: false });
-      }
+    // Sync FrameLayer at the held width so hosts stay locked to their pre-slide size.
+    syncFrameLayerNow();
 
-      // 3. Invert (+delta) and play to 0 purely on the GPU compositor.
-      const kf = [{ transform: `translate3d(${delta}px, 0, 0)` }, { transform: "translate3d(0px, 0, 0)" }];
-      const lead = safeAnim(main, kf, opts);
-      safeAnim(topband, kf, opts);
-      safeAnim(el, kf, { ...opts, pseudoElement: "::before" });
-      for (const h of hosts) {
-        const { x, y } = parseTranslate(h.style.transform);
-        safeAnim(h, [
-          { transform: `translate3d(${x + delta}px, ${y}px, 0)` },
-          { transform: `translate3d(${x}px, ${y}px, 0)` },
-        ], opts);
-      }
+    const toX = kind === "collapse" ? -delta : delta;
+    if (isDesktop()) {
+      postDesktop({ type: "webview.slide", fromX: 0, toX, durationMs: SLIDE_DURATION_MS, hold: true });
+    }
 
-      const timer = setTimeout(cleanup, SLIDE_DURATION_MS + 40);
-      if (lead) lead.onfinish = () => { clearTimeout(timer); cleanup(); };
-      activeRef.current = { cancel: () => { clearTimeout(timer); cleanup(); } };
-    } else {
-      // Expand: hold the wide stage layout during the 190ms GPU slide so the right side stays
-      // filled and zero reflows happen mid-motion, then commit the narrower width ONCE on finish.
-      const holdMain = prev.w === 0 ? "var(--card-gap)" : `${prev.w}px`;
-      const holdCard = prev.w === 0 ? "calc(var(--safe-left) + var(--card-gap))" : `calc(${prev.w}px + var(--safe-left))`;
-      const holdTop = `${prev.w}px`;
-      el.style.setProperty("--sb-hold-left", holdMain);
-      el.style.setProperty("--sb-hold-card-left", holdCard);
-      el.style.setProperty("--sb-hold-top-left", holdTop);
-      el.classList.add("sb-anim", "sb-hold");
-
-      // Sync FrameLayer at the held wide width so hosts match the held stage box.
-      syncFrameLayerNow();
-
-      // Native WKWebViews slide 0 -> +delta on the GPU and hold until the final narrow bounds commit.
-      if (isDesktop()) {
-        postDesktop({ type: "webview.slide", fromX: 0, toX: delta, durationMs: SLIDE_DURATION_MS, hold: true });
-      }
-
-      const holdOpts: KeyframeAnimationOptions = { ...opts, fill: "forwards" };
-      const stageKf = [{ transform: "translate3d(0px, 0, 0)" }, { transform: `translate3d(${delta}px, 0, 0)` }];
-      const lead = safeAnim(main, stageKf, holdOpts);
-      safeAnim(topband, stageKf, holdOpts);
+    const holdOpts: KeyframeAnimationOptions = { ...opts, fill: "forwards" };
+    const stageKf = [{ transform: "translate3d(0px, 0, 0)" }, { transform: `translate3d(${toX}px, 0, 0)` }];
+    const lead = safeAnim(main, stageKf, holdOpts);
+    if (kind === "expand") {
       safeAnim(el, stageKf, { ...holdOpts, pseudoElement: "::before" });
       safeAnim(sidebar, [{ transform: `translate3d(-${delta}px, 0, 0)` }, { transform: "translate3d(0px, 0, 0)" }], opts);
-      for (const h of hosts) {
-        const { x, y } = parseTranslate(h.style.transform);
-        safeAnim(h, [
-          { transform: `translate3d(${x}px, ${y}px, 0)` },
-          { transform: `translate3d(${x + delta}px, ${y}px, 0)` },
-        ], holdOpts);
-      }
-
-      const commitNarrow = () => {
-        if (finished) return;
-        cleanup();
-        // Commit the final narrower layout ONCE (1 reflow total) and update native WKWebView bounds.
-        syncFrameLayerNow();
-      };
-      const timer = setTimeout(commitNarrow, SLIDE_DURATION_MS + 40);
-      if (lead) lead.onfinish = () => { clearTimeout(timer); commitNarrow(); };
-      activeRef.current = {
-        cancel: () => {
-          clearTimeout(timer);
-          cleanup();
-          syncFrameLayerNow();
-        },
-      };
     }
+    for (const h of hosts) {
+      const { x, y } = parseTranslate(h.style.transform);
+      safeAnim(h, [
+        { transform: `translate3d(${x}px, ${y}px, 0)` },
+        { transform: `translate3d(${x + toX}px, ${y}px, 0)` },
+      ], holdOpts);
+    }
+
+    const commitFinal = () => {
+      if (finished) return;
+      cleanup();
+      // Commit the final layout width ONCE (1 clean reflow total, zero mid-slide jitter).
+      syncFrameLayerNow();
+    };
+    const timer = setTimeout(commitFinal, SLIDE_DURATION_MS + 40);
+    if (lead) lead.onfinish = () => { clearTimeout(timer); commitFinal(); };
+    activeRef.current = {
+      cancel: () => {
+        clearTimeout(timer);
+        cleanup();
+        syncFrameLayerNow();
+      },
+    };
   }, [mode, enabled]);
 
   // Clean up on unmount.

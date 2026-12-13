@@ -141,6 +141,50 @@ describe("the Notebook tab", () => {
     expect(input.value).toBe("I prefer concise answers");
   });
 
+  it("keeps composing Notebook wording private and saves only the exact finished field", async () => {
+    const { c, ui } = make({ labsNotebook: true });
+    await show(ui);
+    await click(button("Edit: I prefer short answers"));
+    const input = root.querySelector<HTMLInputElement>(".nb-line input")!;
+    await act(async () => {
+      const save = button("Save", root)!;
+      input.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+      input.value = "簡";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", isComposing: true, bubbles: true }));
+      save.click();
+    });
+    expect(c.editMemory).not.toHaveBeenCalled();
+    expect(button("Save", root)?.disabled).toBe(true);
+    await act(async () => {
+      input.value = "簡潔な回答がいいです";
+      input.dispatchEvent(new Event("compositionend", { bubbles: true }));
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    });
+    expect(c.editMemory).toHaveBeenCalledExactlyOnceWith("m_you", "簡潔な回答がいいです");
+  });
+
+  it("keeps Notebook wording on repeated Edit and saves the latest input before repaint", async () => {
+    const { c, ui } = make({ labsNotebook: true });
+    await show(ui);
+    const edit = button("Edit: I prefer short answers")!;
+    await click(edit);
+    const input = root.querySelector<HTMLInputElement>(".nb-line input")!;
+    await act(async () => {
+      input.value = "I prefer short examples";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      edit.click();
+    });
+    expect(input.value).toBe("I prefer short examples");
+    await act(async () => {
+      input.value = "I prefer two short examples";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      button("Save", root)!.click();
+    });
+    expect(c.editMemory).toHaveBeenCalledExactlyOnceWith("m_you", "I prefer two short examples");
+  });
+
   it("lights up the lines the last answer used", async () => {
     await show(make({ labsNotebook: true }, ["m_inf"]).ui);
     const toggle = button("Show what the last answer used")!;

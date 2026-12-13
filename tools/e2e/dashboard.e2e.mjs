@@ -1,4 +1,4 @@
-// End-to-end check of the Dashboard in Mini's own shell on the real host: real built package (packages/dev.mini.dashboard.minipkg),
+// End-to-end check of the Dashboard in Mini's own shell on the real host: real built package (packages/.local/dev.mini.dashboard.minipkg),
 // real worker, sandboxed iframe, the host's key-value store. Everything a person does is done through the page: typing, clicking,
 // reloading, restarting the host. Notes is installed so there is something real to put on a tile.
 //

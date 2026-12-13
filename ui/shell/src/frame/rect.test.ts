@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bottomRadius, bottomRadiusFromCss, intersects, sameRect, toWindowRect } from "./rect";
+import { bottomRadius, bottomRadiusFromCss, computePageInset, intersects, predictPageBounds, sameRect, toWindowRect } from "./rect";
 
 const box = (left: number, top: number, w: number, h: number) => ({ left, top, right: left + w, bottom: top + h });
 
@@ -52,5 +52,20 @@ describe("bottomRadiusFromCss", () => {
     expect(bottomRadiusFromCss("12px 8px")).toBe(8);
     expect(bottomRadiusFromCss("12px 10px 6px")).toBe(6);
     expect(bottomRadiusFromCss("14.5px")).toBe(15);
+  });
+});
+
+describe("computePageInset & predictPageBounds (0-hop native placement)", () => {
+  it("predicts exact native page bounds and bottom radius from cached inset", () => {
+    const inset = computePageInset("wv_1", { x: 252, y: 80, w: 1185, h: 817 }, { x: 252, y: 48, w: 1185, h: 849 });
+    expect(inset).toEqual({ pageId: "wv_1", left: 0, top: 32, right: 0, bottom: 0 });
+    expect(predictPageBounds({ x: 3, y: 48, w: 1434, h: 849, radius: 14 }, inset)).toEqual({
+      x: 3, y: 80, w: 1434, h: 817, radius: 14,
+    });
+    // Non-flush right inset zeroes bottom radius
+    const splitInset = computePageInset("wv_1", { x: 252, y: 80, w: 800, h: 817 }, { x: 252, y: 48, w: 1185, h: 849 });
+    expect(predictPageBounds({ x: 3, y: 48, w: 1434, h: 849, radius: 14 }, splitInset)?.radius).toBe(0);
+    // Collapsed box returns null
+    expect(predictPageBounds({ x: 3, y: 48, w: 10, h: 20, radius: 14 }, inset)).toBeNull();
   });
 });

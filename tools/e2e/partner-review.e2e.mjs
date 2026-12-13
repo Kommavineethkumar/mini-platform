@@ -1,6 +1,6 @@
 // Partner review across two real Portals (Prompt 40, docs/design/partner-review.md), driven through Portal's UI.
 //
-//   node tools/e2e/partner-review.e2e.mjs [--binary target/debug/mini] [--pkg packages/dev.mini.portal.minipkg] [--out dir]
+//   node tools/e2e/partner-review.e2e.mjs [--binary target/debug/mini] [--pkg packages/.local/dev.mini.portal.minipkg] [--out dir]
 //
 // Two disposable Portals on this machine with --federation --federation-insecure-local (loopback only, no real network
 // targets), each with one disposable person and their own org, and one `mini serve --dev` host per person with Portal
@@ -23,7 +23,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../..");
 const val = (name, fallback) => { const i = process.argv.indexOf(name); return i > 0 && process.argv[i + 1] && !process.argv[i + 1].startsWith("--") ? process.argv[i + 1] : fallback; };
 const binary = resolve(val("--binary", process.env.MINI_E2E_BINARY ?? join(root, "target/debug/mini")));
-const pkg = resolve(val("--pkg", join(root, "packages/dev.mini.portal.minipkg")));
+const pkg = resolve(val("--pkg", join(root, "packages/.local/dev.mini.portal.minipkg")));
 const out = resolve(val("--out", join(tmpdir(), `mini-partner-review-e2e/run-${new Date().toISOString().replace(/[:.]/g, "-")}`)));
 const CHROME = process.env.CHROME ?? (process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "/usr/bin/google-chrome");
 const PORTAL = "dev.mini.portal";

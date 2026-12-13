@@ -48,7 +48,7 @@ class Packaging(unittest.TestCase):
                 (root / path).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy(ROOT / path, root / path)
             shutil.copytree(ROOT / "packaging/systemd", root / "packaging/systemd")
-            for path in ["ui/shell/dist/index.html", "packages/stub.minipkg", "target/release/mini"]:
+            for path in ["ui/shell/dist/index.html", "packages/.local/stub.minipkg", "target/release/mini"]:
                 (root / path).parent.mkdir(parents=True, exist_ok=True)
                 (root / path).write_text("fixture")
             def tool(name, body):
@@ -69,7 +69,7 @@ cp ./fake-mini "$2/release/mini" """)
                 return subprocess.run(["bash", "scripts/package-linux-headless.sh", "--skip-ui"], cwd=root,
                                       env=dict(HOME=tmp, PATH=tmp + ":/usr/bin:/bin", LIBS=libs),
                                       capture_output=True, text=True, timeout=20)
-            catalog = root / "packages/catalog.json"
+            catalog = root / "packages/.local/catalog.json"
             catalog.write_text(json.dumps([dict(packageId="stub", sha256="stale")]))
             self.assertIn("missing or stale", pack("libc.so.6").stderr)
             catalog.write_text(json.dumps([dict(packageId="stub", sha256=hashlib.sha256(b"fixture").hexdigest())]))

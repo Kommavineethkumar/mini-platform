@@ -9,7 +9,7 @@ const tabs = signal<{ activeId: string; tabs: Record<string, unknown>[] }>({ act
 const posted: unknown[] = [];
 const edits = { n: 0 };
 const editSite = vi.fn(), revertSite = vi.fn(), send = vi.fn(), quietToast = vi.fn();
-vi.mock("../pages", () => ({ pages, evalIn: vi.fn(), control: vi.fn(), inspectTab: vi.fn(), reopenTab: vi.fn() }));
+vi.mock("../pages", () => ({ pages, evalIn: vi.fn(async () => "A synthetic page."), control: vi.fn(), inspectTab: vi.fn(), reopenTab: vi.fn() }));
 vi.mock("../state", () => ({ tabs }));
 vi.mock("../mini", () => ({ mini: { context: { workspace: "w" }, intents: { send } } }));
 vi.mock("../live", () => ({ quietToast }));
@@ -54,6 +54,27 @@ it("BRW-21: Summarize hands the text to the shell's Lasso card, once, with where
   expect(close).toHaveBeenCalledOnce();
   expect(posted).toEqual([{ type: "lasso.run", action: "summarize", text: "The ferry taught the town to wait.", url: "https://harbourline.example/news", title: "Harbour", rect: { x: 120, y: 150, w: 0, h: 0 } }]);
   expect(send).not.toHaveBeenCalled(); // not the Ask path: the card's own shortcut
+});
+
+it.each([
+  ["Ask Agent about Page", "none", "No Agent app is available for this action."],
+  ["Ask Agent about Selection", "denied", "Browser wasn’t allowed to hand this to Agent."],
+  ["Ask Agent about Page", "cancelled", undefined],
+  ["Ask Agent about Selection", "pending", undefined],
+] as const)("reports only a definite refused handoff from %s (%s)", async (label, status, feedback) => {
+  let finish!: () => void;
+  send.mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve({ ok: false, status, handler: null }); }));
+  const close = contextMenu("An exact synthetic selection.");
+  const ask = item(label);
+  await act(async () => { ask.click(); ask.click(); });
+  expect(close).toHaveBeenCalledOnce();
+  const text = label.endsWith("Selection") ? "An exact synthetic selection." : "A synthetic page.";
+  expect(send).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ intent: "ask.agent", data: expect.objectContaining({
+    attachments: [{ kind: "page", title: "Harbour", url: "https://harbourline.example/news", text }],
+  }) }));
+  await act(async () => { finish(); });
+  if (feedback) expect(quietToast).toHaveBeenCalledExactlyOnceWith(feedback);
+  else expect(quietToast).not.toHaveBeenCalled();
 });
 
 it("BRW-21: no shortcuts without a selection, nor on a private or agent tab", () => {

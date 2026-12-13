@@ -73,6 +73,52 @@ it.each(["More menu", "keyboard", "hosted toolbar"] as const)("counts rapid page
   }
 });
 
+const openSystemItem = () => must([...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')]
+  .find(action => action.textContent?.trim() === "Open in system browser"));
+const openInPaneMore = () => act(() => must(root.querySelector<HTMLButtonElement>('button[aria-label="More"]')).click());
+
+it("disables Open in system browser on the internal New Tab page", async () => {
+  await call("toolbar.hosted", { on: false, tabs: false });
+  const { newTab } = await import("../tabActions");
+  await act(async () => { await newTab(); });
+  const outside = vi.spyOn(window, "open").mockReturnValue(null);
+  try {
+    await openInPaneMore();
+    const command = openSystemItem();
+    expect(command.disabled).toBe(true);
+    act(() => { command.click(); });
+    expect(outside).not.toHaveBeenCalled();
+  } finally { outside.mockRestore(); }
+});
+
+it.each(["same tab navigated", "selected another tab"] as const)("does not open an unreviewed address in the system browser (%s)", async change => {
+  await call("toolbar.hosted", { on: false, tabs: false });
+  const { openTab } = await import("../tabActions");
+  const from = "https://old-system-fixture.invalid/article";
+  const next = "https://new-system-fixture.invalid/article";
+  let source = "", other = "";
+  await act(async () => {
+    source = await openTab(from);
+    other = await openTab(next, { activate: false });
+  });
+  const outside = vi.spyOn(window, "open").mockReturnValue(null);
+  try {
+    await openInPaneMore();
+    const previous = openSystemItem();
+    await act(() => {
+      const before = tabs.peek();
+      tabs.value = change === "same tab navigated"
+        ? { ...before, tabs: before.tabs.map(t => t.id === source ? { ...t, url: next } : t) }
+        : { ...before, activeId: other };
+      previous.click();
+    });
+    expect(outside).not.toHaveBeenCalled();
+    await openInPaneMore();
+    act(() => { openSystemItem().click(); });
+    expect(outside).toHaveBeenCalledExactlyOnceWith(next, "_blank", "noopener");
+  } finally { outside.mockRestore(); }
+});
+
 it("answers the band's commands", () => {
   for (const n of ["toolbar.hosted", "toolbar.item", "toolbar.suggest", "toolbar.commit"]) expect(handlers.has(n), n).toBe(true);
 });
@@ -92,6 +138,29 @@ it("a press from the band does what the same button in the pane does", async () 
   expect(tabs.value.tabs.length).toBe(before + 1);
   await call("toolbar.item", { id: "menu:newPrivate" });
   expect(tabs.value.tabs.some((t) => t.private)).toBe(true);
+});
+
+it.each(["menu:newTab", "menu:newPrivate"] as const)("does not carry a Start search draft into a separate blank tab (%s)", async (command) => {
+  await call("toolbar.item", { id: "menu:newTab" });
+  const origin = tabs.peek().activeId;
+  const field = () => must(root.querySelector<HTMLInputElement>('input[aria-label="Search or enter address"]'));
+  const provider = () => must(root.querySelector<HTMLButtonElement>(".start-scope-chip"));
+  const value = "unfinished fixture query";
+  await act(() => {
+    field().value = value;
+    field().dispatchEvent(new Event("input", { bubbles: true }));
+    provider().click();
+  });
+  const github = must([...root.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find(row => row.textContent === "GitHub"));
+  await act(() => { github.click(); });
+  expect(field().value).toBe(value);
+  expect(provider().getAttribute("aria-label")).toBe("Search with: GitHub");
+  await call("toolbar.item", { id: command });
+  expect(tabs.peek().activeId).not.toBe(origin);
+  expect(tabs.peek().tabs.find(tab => tab.id === tabs.peek().activeId)).toMatchObject({ url: "mini://newtab", private: command === "menu:newPrivate" });
+  expect(field().value).toBe("");
+  expect(provider().getAttribute("aria-label")).toBe("Search with: Web");
+  expect(root.querySelector('[role="radiogroup"][aria-label="Search with"]')).toBeNull();
 });
 
 it.each(["untouched", "edited", "other pane"])("checks an %s background blank before Cmd+T", async kind => {
@@ -549,6 +618,52 @@ it("does not save a new bookmark to a folder another Browser view removed", asyn
     await vi.waitFor(() => expect(dialog()).toBeNull());
     expect(await mini.kv.get(key)).toEqual({ folders: [current], items: [
       expect.objectContaining({ title: "Reviewed directions", folder: current.id, url: "https://bookmark-fixture.example/" }),
+    ] });
+  } finally {
+    if (original === undefined) await mini.kv.delete(key);
+    else await mini.kv.set(key, original);
+    bookmarks.value = { folders: [], items: [] };
+  }
+});
+
+it.each(["renamed", "moved", "removed"] as const)("keeps an Edit Bookmark draft when the saved item was %s elsewhere", async change => {
+  const key = "browser.bookmarks";
+  const original = await mini.kv.get(key);
+  const url = "https://bookmark-conflict.fixture.invalid/page";
+  const earlier = { id: "fixture-bookmark", title: "Original title", url, folder: "first", addedAt: 1 };
+  const folders = [{ id: "first", name: "First" }, { id: "second", name: "Second" }];
+  const openEditor = () => call("toolbar.item", { id: "bookmark" });
+  const dialog = (label = "Edit bookmark") => root.querySelector(`[role="dialog"][aria-label="${label}"]`);
+  const press = (label: string, panel = "Edit bookmark") => act(async () => {
+    must([...must(dialog(panel)).querySelectorAll("button")].find(button => button.textContent?.trim() === label)).click();
+  });
+  try {
+    bookmarks.value = { folders, items: [earlier] };
+    await mini.kv.set(key, bookmarks.value);
+    await call("toolbar.commit", { text: url, row: null, alt: false, meta: false });
+    await openEditor();
+    const name = must(must(dialog()).querySelector("input"));
+    await act(() => { name.value = "Unapplied fixture name"; name.dispatchEvent(new Event("input", { bubbles: true })); });
+    const saved = change === "removed" ? [] : [{ ...earlier, ...(change === "renamed" ? { title: "Other view title" } : { folder: "second" }) }];
+    const latest = { folders, items: saved };
+    await mini.kv.set(key, latest);
+
+    await press("Save");
+    await vi.waitFor(() => expect(!dialog() || !!dialog()?.querySelector('[role="alert"]')).toBe(true));
+    expect(await mini.kv.get(key)).toEqual(latest);
+    expect(dialog()?.querySelector('[role="alert"]')?.textContent).toContain("Reopen the bookmark dialog");
+    expect(name.value).toBe("Unapplied fixture name");
+
+    await press("Cancel");
+    await openEditor();
+    const panel = saved.length ? "Edit bookmark" : "Add bookmark";
+    const fresh = must(must(dialog(panel)).querySelector("input"));
+    if (saved.length) expect(fresh.value).toBe(saved[0]?.title);
+    await act(() => { fresh.value = "Reviewed fixture name"; fresh.dispatchEvent(new Event("input", { bubbles: true })); });
+    await press("Save", panel);
+    await vi.waitFor(() => expect(dialog(panel)).toBeNull());
+    expect(await mini.kv.get(key)).toEqual({ folders, items: [
+      expect.objectContaining({ title: "Reviewed fixture name", folder: saved[0]?.folder ?? null, url }),
     ] });
   } finally {
     if (original === undefined) await mini.kv.delete(key);

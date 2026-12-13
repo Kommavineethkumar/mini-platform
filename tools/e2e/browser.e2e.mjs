@@ -1,4 +1,4 @@
-// End-to-end check of Browser against the real host: real package (packages/dev.mini.browser.minipkg), real worker, sandboxed iframe.
+// End-to-end check of Browser against the real host: real package (packages/.local/dev.mini.browser.minipkg), real worker, sandboxed iframe.
 // The fake shell has no native webview, so pages open in a preview frame ("Preview mode"); everything the app itself does (tabs,
 // address bar, bookmarks, history, downloads panel, private tabs, persistence, the agent actions) is real.
 import assert from "node:assert/strict";

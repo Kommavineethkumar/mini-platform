@@ -18,7 +18,7 @@ import { startRealHost } from "./lib.mjs";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const arg = (n, fb) => { const i = process.argv.indexOf(`--${n}`); return i > 0 ? process.argv[i + 1] : fb; };
 const binary = resolve(arg("binary", process.env.MINI_E2E_BINARY ?? join(root, "target/debug/mini")));
-const pkg = resolve(arg("pkg", join(root, "packages/dev.mini.portal.minipkg")));
+const pkg = resolve(arg("pkg", join(root, "packages/.local/dev.mini.portal.minipkg")));
 const CHROME = process.env.CHROME ?? (process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "/usr/bin/google-chrome");
 const PW = "correct horse 12";
 const log = (m) => console.log(`[health-ui ${new Date().toTimeString().slice(0, 8)}] ${m}`);

@@ -231,13 +231,18 @@ async function letGoMany(h: CopyHost, conv: Conversation, ids: readonly string[]
   }
   // The texts kept out of band, read before anything goes, so Undo can write them back.
   const texts = new Map<string, [string, string][]>();
-  for (const b of before) {
-    const t: [string, string][] = [];
-    for (const ref of new Set(b.files.flatMap(snapshotRefs))) {
-      const v = await h.store.get<unknown>(ref).catch(() => undefined);
-      if (typeof v === "string") t.push([ref, v]);
+  try {
+    for (const b of before) {
+      const t: [string, string][] = [];
+      for (const ref of new Set(b.files.flatMap(snapshotRefs))) {
+        const v = await h.store.get<unknown>(ref);
+        if (typeof v === "string") t.push([ref, v]);
+      }
+      texts.set(b.id, t);
     }
-    texts.set(b.id, t);
+  } catch {
+    // An unreadable copy is not missing. Do not unlink it without the data that Undo would need.
+    return { ok: false, reason: "Could not read a copy needed for Undo. Nothing was let go. Try again." };
   }
   let why: string | undefined;
   let saved: Conversation;

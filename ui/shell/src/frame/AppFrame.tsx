@@ -29,7 +29,7 @@ import { roomFor, roomWire } from "./customsRoom";
 import { appearanceMessage, lookMessages } from "../state/appLooks";
 import { appliedAppOverrides, framesEditing } from "../state/layoutEdit";
 import { initBundle } from "./initBundle";
-import { bottomRadius, bottomRadiusFromCss, sameRect, shellZoom, toWindowRect, type Rect } from "./rect";
+import { bottomRadius, bottomRadiusFromCss, computePageInset, predictPageBounds, sameRect, shellZoom, toWindowRect, type PageInset, type Rect } from "./rect";
 import { renewIn, slotFor, slotUpdate } from "../state/slotMsg";
 import { frameById, markReady, post, registerFrame, type FrameCtx } from "./bridge";
 import { micBridge, micFrameOf } from "./micRuntime";
@@ -382,11 +382,29 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
       if (!el) return null;
       return { ...toWindowRect(el.getBoundingClientRect(), z), radius: el.parentElement ? bottomRadius(getComputedStyle(el.parentElement), z) : 0 };
     };
+    let activePageInset: PageInset | null = null;
     const pushRect = (placed?: PlacedInfo) => {
       raf = 0;
       if (!rectOn) return;
       const r = measure(placed);
-      if (r && !(sameRect(r, lastRect) && r.radius === lastRect?.radius)) { lastRect = r; post(reg.ctx, { type: "rect", ...r }); }
+      if (r && !(sameRect(r, lastRect) && r.radius === lastRect?.radius)) {
+        lastRect = r;
+        // 0-hop native bounds prediction: move/resize the native WKWebView synchronously on the exact same
+        // tick as FrameLayer.place(), eliminating the 2x cross-frame postMessage round-trip (8-20ms lag).
+        if (activePageInset && isDesktop() && !live.current.hidden) {
+          const pred = predictPageBounds(r, activePageInset);
+          if (pred) {
+            postDesktop({
+              type: "webview.bounds",
+              id: activePageInset.pageId,
+              viewInstance: live.current.item.id,
+              bounds: { x: pred.x, y: pred.y, w: pred.w, h: pred.h },
+              radius: pred.radius,
+            });
+          }
+        }
+        post(reg.ctx, { type: "rect", ...r });
+      }
       if (!layered && (performance.now() < followUntil || dragging.value !== null || document.querySelector(".shell.is-resizing, .shell.is-dragging"))) raf = requestAnimationFrame(() => pushRect());
     };
     const schedule = () => { glass.changed(); if (rectOn && !raf) raf = requestAnimationFrame(() => pushRect()); };
@@ -589,7 +607,8 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           break;
         }
         case "webview.bounds": {
-          // Direct desktop IPC fast-path: skips HTTP fetch round-trip during 60-120fps sidebar/split transitions.
+          if (lastRect) activePageInset = computePageInset(msg.pageId, msg.bounds, lastRect);
+          // Direct desktop IPC fast-path: skips HTTP fetch round-trip during sidebar/split transitions.
           if (isDesktop() && !hid) {
             postDesktop({
               type: "webview.bounds",
@@ -601,6 +620,9 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           }
           break;
         }
+        case "webview.bounds.clear":
+          activePageInset = null;
+          break;
         case "widgets.suggest": { // AK10: an app suggests one of its widgets; the shell decides, the person adds
           const r = suggestFromApp(a.id, msg);
           post(reg.ctx, { type: "widgets.suggest.result", re: msg.id, ...r });

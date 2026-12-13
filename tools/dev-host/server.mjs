@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Stand-in Mini host for developing and testing apps without the Rust host.
-//   node tools/dev-host/server.mjs [--port 7411] [--packages packages] [--workspace /tmp/mini-ws]
+//   node tools/dev-host/server.mjs [--port 7411] [--packages packages/.local] [--workspace /tmp/mini-ws]
 // Implements the slice of docs/HOST_API.md that apps use: static serving of unpacked .minipkg files with the real CSP,
 // app tokens, capability checks against the manifest, storage.kv, host.fs (confined to ${workspace}), host.pty (real
 // PTYs through python3), actions/invoke (worker.js executed in Node with a ctx), ui actions via the shell page, events
@@ -44,7 +44,7 @@ export function intentAccepts(def, data = {}) {
 }
 
 const arg = (n, d) => { const i = process.argv.indexOf(`--${n}`); return i > 0 ? process.argv[i + 1] : d; };
-export async function startDevHost({ noWorkspace = false, port = Number(arg("port", 7411)), packages = resolve(root, arg("packages", "packages")), workspace = arg("workspace", mkdtempSync(join(tmpdir(), "mini-ws-"))), profile = mkdtempSync(join(tmpdir(), "mini-profile-")) } = {}) {
+export async function startDevHost({ noWorkspace = false, port = Number(arg("port", 7411)), packages = resolve(root, arg("packages", "packages/.local")), workspace = arg("workspace", mkdtempSync(join(tmpdir(), "mini-ws-"))), profile = mkdtempSync(join(tmpdir(), "mini-profile-")) } = {}) {
   mkdirSync(workspace, { recursive: true });
   const shellToken = randomBytes(16).toString("hex");
   const apps = new Map(); // id -> {manifest, dir, token}

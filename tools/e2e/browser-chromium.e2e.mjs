@@ -1,6 +1,6 @@
 // End-to-end check of the Chromium engine runtime app (dev.mini.engine.chromium) against the real `mini` host.
 //
-// What it needs: the real binary and packages/dev.mini.engine.chromium.minipkg. The Chrome for Testing engine itself
+// What it needs: the real binary and packages/.local/dev.mini.engine.chromium.minipkg. The Chrome for Testing engine itself
 // (about 187 MB) is NOT needed for the default run: the app is exercised in its "not downloaded" state, a real download is
 // started from Google and cancelled part-way (this needs network access), and the error states are driven.
 // With MINI_E2E_CHROMIUM_FULL=1 the whole download, verify, unpack path runs to the end (several minutes) and the

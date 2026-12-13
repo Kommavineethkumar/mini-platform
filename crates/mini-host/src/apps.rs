@@ -957,7 +957,7 @@ pub fn is_bundled_package(sha256: &str) -> bool {
 }
 
 /// The source a package really has. A file that is identical to a package in the bundled catalogue *is* that package (it is
-/// what `mini app install packages/dev.mini.notes.minipkg` and the scripts install), so it counts as `local`. Any other
+/// what `mini app install packages/.local/dev.mini.notes.minipkg` and the scripts install), so it counts as `local`. Any other
 /// file that claims Mini's namespace is only accepted when the host is in developer mode, and then recorded as `dev`
 /// (never first party). Every other source is kept as it is.
 fn resolve_source(state: &HostState, pkg: &ParsedPackage, source: &str) -> String {
@@ -2073,8 +2073,8 @@ pub(crate) struct LocalParsed {
     pub library: Option<Value>,
 }
 
-/// The rows of packages/catalog.json (as build.rs embeds it; in this crate's tests, with the checksums of the packages
-/// embedded). A row whose manifest does not parse is skipped; `packageId` and `version` default to the manifest's.
+/// The rows of the embedded catalog (in this crate's tests, with the checksums of the packages embedded).
+/// A row whose manifest does not parse is skipped; `packageId` and `version` default to the manifest's.
 pub(crate) fn parse_local_catalog() -> Vec<LocalParsed> {
     #[cfg(feature = "bundled-catalog-from-disk")]
     {
@@ -2099,7 +2099,7 @@ fn parse_catalog_rows(catalog: &[u8]) -> Vec<LocalParsed> {
         return Vec::new();
     }
     let Ok(items) = serde_json::from_slice::<Vec<Value>>(catalog) else {
-        tracing::warn!("packages/catalog.json is not valid; local catalog is empty");
+        tracing::warn!("embedded local catalog is not valid; local catalog is empty");
         return Vec::new();
     };
     items

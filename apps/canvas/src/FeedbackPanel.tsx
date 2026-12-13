@@ -35,6 +35,7 @@ export interface FeedbackProps {
   /** Bumped by "Comment on frame": the composer takes the focus. */
   composeRequest: number;
   focusFromInspect?(heading: HTMLSpanElement): boolean;
+  focusFromComment?(field: HTMLTextAreaElement): void;
   onShow(frame: ShapeId | null): void;
   onClose(): void;
   /** Tag a bot on the board (Labs): the board's bots, their status per thread, and adding or removing one. */
@@ -136,8 +137,8 @@ export function FeedbackPanel(p: FeedbackProps) {
       if (moved.source && (!active || active === moved.source || active === doc?.body)) title?.focus({ preventScroll: true });
       return;
     }
-    if (p.composeRequest && composer.current) composer.current.focus();
-  }, [p.composeRequest, focus]);
+    if (p.composeRequest && composer.current) p.focusFromComment?.(composer.current);
+  }, [p.composeRequest, focus, room, roomVisible, readOnly, roomFull]);
   useEffect(() => { setReplying(null); setProblem(null); }, [focus, room]);
 
   /** One write. A refusal is said, never swallowed: a view-only member hears why. */
