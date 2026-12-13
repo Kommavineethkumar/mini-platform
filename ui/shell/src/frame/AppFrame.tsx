@@ -383,6 +383,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
       return { ...toWindowRect(el.getBoundingClientRect(), z), radius: el.parentElement ? bottomRadius(getComputedStyle(el.parentElement), z) : 0 };
     };
     let activePageInset: PageInset | null = null;
+    let lastPredictedAt = 0;
     const pushRect = (placed?: PlacedInfo) => {
       raf = 0;
       if (!rectOn) return;
@@ -394,6 +395,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
         if (activePageInset && isDesktop() && !live.current.hidden) {
           const pred = predictPageBounds(r, activePageInset);
           if (pred) {
+            lastPredictedAt = performance.now();
             postDesktop({
               type: "webview.bounds",
               id: activePageInset.pageId,
@@ -607,6 +609,12 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           break;
         }
         case "webview.bounds": {
+          // While 0-hop prediction is actively driving this page's bounds during a sidebar/pane/window resize,
+          // ignore stale echoes from the iframe (whose internal container layout can lag 1 frame behind) so
+          // the native WKWebView never flickers backwards or corrupts `activePageInset`.
+          if (activePageInset && activePageInset.pageId === msg.pageId && performance.now() - lastPredictedAt < 80) {
+            break;
+          }
           if (lastRect) activePageInset = computePageInset(msg.pageId, msg.bounds, lastRect);
           // Direct desktop IPC fast-path: skips HTTP fetch round-trip during sidebar/split transitions.
           if (isDesktop() && !hid) {
@@ -622,6 +630,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
         }
         case "webview.bounds.clear":
           activePageInset = null;
+          lastPredictedAt = 0;
           break;
         case "widgets.suggest": { // AK10: an app suggests one of its widgets; the shell decides, the person adds
           const r = suggestFromApp(a.id, msg);

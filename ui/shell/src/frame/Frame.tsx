@@ -82,7 +82,7 @@ import { shellKeyOf, type ShellKey } from "@mini/types/shellKeys";
 import { Panes, isInteracting, arrange } from "./Panes";
 import { FrameLayer } from "./layer/FrameLayer";
 import { sidebarWidthPx, useSidebarWidthVar } from "./sidebar/widthVar";
-import { useSidebarSlide } from "./sidebarSlide";
+import { sidebarGlidingOut, useSidebarSlide } from "./sidebarSlide";
 import { Sidebar } from "./Sidebar";
 import { frameDef } from "./frames/registry";
 import { trafficLights, trafficRoom } from "./frames/actions";
@@ -441,7 +441,7 @@ export function Frame() {
       <a class="skip" href="#main" onClick={(e) => { e.preventDefault(); const id = focused.value?.id; giveFocus((id ? document.querySelector<HTMLElement>(`iframe[data-item="${CSS.escape(id)}"]`) : null) ?? frontPane()); }}>Skip to content</a>
       {def ? <><def.Chrome /><FrameInbox /></> : (
         <>
-          {mode !== "hidden" && <Sidebar onPeekEnter={startPeek} onPeekCancel={cancelPeek} onPeekLeave={leavePeek} />}
+          {(mode !== "hidden" || sidebarGlidingOut.value) && <Sidebar onPeekEnter={startPeek} onPeekCancel={cancelPeek} onPeekLeave={leavePeek} />}
           {mode === "hidden" && lm === "shell" && sidebarHidden.value && edgeRevealOn.value && <div class="sb-edge" data-edge={currentPeekEdge()} aria-hidden="true" onMouseEnter={startPeek} onMouseLeave={leavePeek} onMouseDown={pressEdge} />}
           <TopBand />
         </>

@@ -139,10 +139,9 @@ button { -webkit-tap-highlight-color: transparent; }
     linear-gradient(var(--card-strip, var(--ground)), var(--card-strip, var(--ground))) 0 0 / 100% calc(var(--band-h) - var(--card-gap)) no-repeat,
     var(--ground); }
 .shell.nosb::before { left: calc(var(--safe-left) + var(--card-gap)); }
-/* Zero-reflow GPU sidebar expand (frame/sidebarSlide.ts): hold wide stage geometry during the 190ms GPU transform slide, then commit once. */
-.shell.sb-hold .main { left: var(--sb-hold-left); }
-.shell.sb-hold::before { left: var(--sb-hold-card-left); }
-.shell.sb-hold .topband { left: var(--sb-hold-top-left); }
+/* Synchronized 0-hop sidebar glide (frame/sidebarSlide.ts): keep .main and ::before tracking --sbw smoothly even when .nosb is set during collapse. */
+.shell.sb-anim .main { left: max(var(--card-gap), var(--sbw)); }
+.shell.sb-anim::before { left: calc(var(--safe-left) + max(var(--card-gap), var(--sbw))); }
 /* The panes stay in the DOM in id order (a swap or move changes only their grid placement, so no node is moved: a moved node would
    restart the settle animation, drop focus and reset scroll). Where the engine supports it, Tab and the reading order follow the
    grid as drawn instead: left to right, the dock last, the resize grips between the panes they divide. WebKit does not have
