@@ -221,7 +221,7 @@ function Results({ org, term, tick, now, labels, onOpen }: { org: string; term: 
 
 function EntryView({ org, path, tick, now, onBack, onFolder }: { org: string; path: string; tick: number; now: number; onBack: () => void; onFolder: () => void }) {
   const res = useResource(async () => {
-    const result = await api.knowledgeEntry(org, path);
+    const result = await api.withFreshPortalReads(() => api.knowledgeEntry(org, path));
     if (result.entry && result.entry.path !== path) throw new Error("Portal did not return the selected Knowledge entry.");
     return result;
   }, [org, path, tick]);

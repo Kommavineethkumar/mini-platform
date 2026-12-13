@@ -5,26 +5,28 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-const fx = vi.hoisted(() => ({ trees: [] as unknown[], fail: false, account: "acme", treeReads: 0, readEntry: vi.fn(), search: vi.fn(), role: "member", disconnect: vi.fn() }));
+const fx = vi.hoisted(() => ({ trees: [] as unknown[], fail: false, account: "acme", treeReads: 0, readEntry: vi.fn(), useEntryCache: false, request: vi.fn(), search: vi.fn(), role: "member", disconnect: vi.fn() }));
 vi.mock("./session", () => ({
   useSession: () => ({ account: fx.account, org: { id: "org-1", name: "Halcyon Works" }, role: fx.role, isOperator: false }),
 }));
 vi.mock("./host", async (orig) => ({
   ...(await orig<typeof import("./host")>()),
-  mini: { on: () => () => {}, activeInterval: () => () => {}, onActive: () => () => {} },
+  mini: { portal: { request: fx.request }, on: () => () => {}, activeInterval: () => () => {}, onActive: () => () => {} },
 }));
-vi.mock("./portal", async (orig) => ({
-  ...(await orig<typeof import("./portal")>()),
+vi.mock("./portal", async (orig) => {
+  const actual = await orig<typeof import("./portal")>();
+  return {
+  ...actual,
   knowledgeRepo: async () => normStatus({ available: true, connected: true, repo: { url: "https://example.invalid/fixture" } }),
   disconnectKnowledge: (...args: unknown[]) => fx.disconnect(...args),
   knowledgeSearch: (...args: unknown[]) => fx.search(...args),
-  knowledgeEntry: (...args: unknown[]) => fx.readEntry(...args),
+  knowledgeEntry: (org: string, path: string) => fx.useEntryCache ? actual.knowledgeEntry(org, path) : fx.readEntry(org, path),
   knowledgeTree: async () => {
     fx.treeReads++;
     if (fx.fail) throw { code: "unreachable", message: "Mini cannot reach the portal right now." };
     return fx.trees.length > 1 ? fx.trees.shift() : fx.trees[0];
   },
-}));
+}; });
 import { Knowledge } from "./sections/Knowledge";
 import { ConfirmHost } from "./kitx";
 import { normEntry, normHits, normStatus, normTree } from "./knowledge";
@@ -251,4 +253,39 @@ it("does not show the contents of a different Knowledge entry", async () => {
   await act(() => retry.click());
   await vi.waitFor(() => expect(root.textContent).toContain("Body of the exact note."));
   expect(fx.readEntry.mock.calls).toEqual([["org-1", path], ["org-1", path]]);
+});
+
+it("reopens the current Knowledge note instead of reusing a recently cached body", async () => {
+  const api = await import("./portal");
+  api.setAccount("note-refresh-fixture");
+  fx.useEntryCache = true;
+  const path = "org/refresh-note.md";
+  const saved = (text: string, updatedAt: number) => ({ entry: { ...entry(path, updatedAt), text }, stamp: { commit: text, syncedAt: Date.now() } });
+  fx.trees = [tree([entry(path, 1)])];
+  fx.request.mockResolvedValueOnce(saved("Earlier shared note", 1)).mockResolvedValueOnce(saved("Updated shared note", 2));
+  try {
+    await act(() => render(h(Knowledge, null), root));
+    await settle();
+    const note = [...root.querySelectorAll("button")].find(b => b.textContent?.includes(path));
+    if (!note) throw new Error("Missing Knowledge note fixture");
+    await act(() => note.click());
+    await vi.waitFor(() => expect(root.textContent).toContain("Earlier shared note"));
+    const back = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Back");
+    if (!back) throw new Error("Missing Knowledge back button");
+    await act(() => back.click());
+    const reopen = [...root.querySelectorAll("button")].find(b => b.textContent?.includes(path));
+    if (!reopen) throw new Error("Missing visible Knowledge note");
+    await act(() => reopen.click());
+    await vi.waitFor(() => expect(root.textContent).toContain("Updated shared note"));
+    expect(root.textContent).not.toContain("Earlier shared note");
+    expect(fx.request.mock.calls).toEqual([
+      ["note-refresh-fixture", "GET", "/orgs/org-1/knowledge/entries/org/refresh-note.md", undefined],
+      ["note-refresh-fixture", "GET", "/orgs/org-1/knowledge/entries/org/refresh-note.md", undefined],
+    ]);
+  } finally {
+    fx.useEntryCache = false;
+    fx.request.mockReset();
+    api.clearPortalGetCache("note-refresh-fixture");
+    api.setAccount("");
+  }
 });
