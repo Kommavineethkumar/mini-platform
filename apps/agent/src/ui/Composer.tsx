@@ -8,7 +8,7 @@ import { swapOnce } from "../core/seam-box";
 import { Button, Chip, ErrorNote, Icon, IconButton, ModelEffortSelector, Spinner, useFieldId, type EffortLevel, type ModelOption } from "@mini/kit";
 import { BotFaceOf } from "./BotFace";
 import type { ComponentChildren } from "preact";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { expandSlashTemplate, slashSuggestions, usable, type SlashSuggestion } from "../core/skills";
 import { withSkill } from "../core/paletteSkills";
 import { UI_SLASH_COMMANDS, mentionAt, type AtMention, type MentionKind } from "../core/templates";
@@ -821,7 +821,25 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   const mic = shades || look.dictation === "on";
   // Labs: Porthole (off by default): a card for the run, with its plan, where it acts, and Stop (Porthole.tsx).
   const porthole = usePorthole(c);
+  const pre = s.prefill;
+  const convId = s.conv?.id;
+  const draftTarget = useMemo(() => ({}), [c, convId, pre?.n]);
+  type DraftRead = { target: object; phase: "checking" | "unavailable" | "ready" };
+  const currentRead = useRef<DraftRead>();
+  const [savedDraft, paintDraftRead] = useState<DraftRead>();
+  const [draftRetry, bumpDraftRetry] = useState(0);
+  const showDraftRead = (read: DraftRead) => { currentRead.current = read; paintDraftRead(read); };
+  const sameDraftChat = () => !c.state || c.state.conv?.id === convId;
+  const draftWritable = () => !convId || (sameDraftChat() && currentRead.current?.target === draftTarget && currentRead.current.phase === "ready");
+  const draftLocked = !draftWritable();
+  const draftFailure = savedDraft?.target === draftTarget && savedDraft.phase === "unavailable" ? savedDraft : undefined;
+  const retryDraft = () => {
+    if (!draftFailure || currentRead.current !== draftFailure || !sameDraftChat()) return;
+    showDraftRead({ target: draftTarget, phase: "checking" });
+    bumpDraftRetry(n => n + 1);
+  };
   const dict = useDictation((t) => {
+    if (!draftWritable()) return;
     edits.current++;
     setText(t);
     setCaret(t.length);
@@ -840,10 +858,9 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     if (hero) wrap.style.setProperty("--hero-grow", `${heroGrow(el, height)}px`);
     else wrap.style.removeProperty("--hero-grow");
   }, [text, !!hero]);
-  const pre = s.prefill;
-  const convId = s.conv?.id;
   // Customs (labs), round seventy-one: a paste that carries words the wall keeps in another Room says so under the box.
   const pasteCheck = useCustomsPaste(!!s.customsLab, convId, text, (w) => c.customsPaste(w), (next) => {
+    if (!draftWritable()) return;
     edits.current++;
     setText(next);
     setCaret(next.length);
@@ -851,9 +868,13 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   });
   useEffect(() => {
     let live = true;
+    const reading: DraftRead = { target: draftTarget, phase: "checking" };
+    if (convId) showDraftRead(reading);
+    const current = () => live && (!convId || (currentRead.current === reading && sameDraftChat()));
     const editAtLoad = edits.current;
-    void c.draftOf(convId).then((draft) => {
-      if (!live) return;
+    void c.draftOf(convId, { requireReadable: !!convId }).then((draft) => {
+      if (!current()) return;
+      if (convId) showDraftRead({ target: draftTarget, phase: "ready" });
       const el = ta.current;
       const existing = edits.current !== editAtLoad ? el?.value ?? "" : el?.value || draft;
       if (pre) {
@@ -870,13 +891,21 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
         edits.current++;
         setText(existing);
       }
+    }, () => {
+      if (convId && current()) showDraftRead({ target: draftTarget, phase: "unavailable" });
     });
-    return () => { live = false; };
-  }, [convId, pre?.n]);
+    return () => {
+      live = false;
+      if (currentRead.current?.target === draftTarget) currentRead.current = undefined;
+      // A delayed handoff cannot be applied to the next chat if this chat's read never finished.
+      if (convId && !sameDraftChat() && pre && c.state?.prefill === pre) c.consumePrefill(pre.n);
+    };
+  }, [draftTarget, draftRetry]);
   // Patch cables (labs): text a cable put here that the person took back from the shell's list comes out, if it is still here.
   const back = s.takeBack;
   useEffect(() => {
     if (!back) return;
+    if (!draftWritable()) { c.tookBack(back.n, false); return; }
     const el = ta.current;
     // Living seams (labs): Undo or Take the change from the seam's ledger swaps only text that stands here exactly once.
     const next = back.put !== undefined ? swapOnce(el?.value ?? text, back.text, back.put, !!back.tidy) : takeBack(el?.value ?? text, back.text);
@@ -922,7 +951,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
    *  and the setting on Ask each time is not sent: the choice is put up at the composer (typed text only; a starter
    *  chip has no box to ask over, so it waits its turn, the run's own default). */
   const sendText = (value: string, { flip = false, fromBox = false, chosen }: { flip?: boolean; fromBox?: boolean; chosen?: "queue" | "steer" } = {}) => {
-    if (!value.trim() || s.failedSend || noModels) return;
+    if (!value.trim() || s.failedSend || noModels || (fromBox && !draftWritable())) return;
     const skillNamed = (name: string) => name === "compact" || (name !== "goal" && name !== "resume" && usable(s.skills ?? []).some((k) => k.name === name));
     const pending = running && !chosen ? sendWhileRunning(followUp, flip) : undefined;
     if (pending === "ask" && fromBox && needsHow(value, UI_COMMANDS, skillNamed)) {
@@ -986,7 +1015,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   // The launch handler keeps this callback while sending. Identical words typed again are a new draft.
   const reviewedEdit = edits.current;
   const reviewLaunched = (sentText: string) => {
-    if (!ta.current || edits.current !== reviewedEdit || ta.current.value !== sentText) return;
+    if (!draftWritable() || !ta.current || edits.current !== reviewedEdit || ta.current.value !== sentText) return;
     setText("");
     c.saveDraft(convId, "");
   };
@@ -1093,7 +1122,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   useEffect(() => setSel(0), [text, slashFilter]);
   useEffect(() => { if (!text.startsWith("/")) setSlashFilter("all"); }, [text]);
   const pickMention = (it: MentionItem) => {
-    if (!at) return;
+    if (!at || !draftWritable()) return;
     const rest = `${text.slice(0, at.start)}${text.slice(at.end)}`.replace(/[ \t]{2,}/g, " ");
     let next = rest.replace(/^\s+/, "");
     if (it.kind === "bot") c.attachBotMention(it.id);
@@ -1107,6 +1136,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     ta.current?.focus();
   };
   const insert = (t: string) => {
+    if (!draftWritable()) return;
     const next = t === "/" ? "/" : `${text}${text && !/\s$/.test(text) ? " " : ""}${t}`;
     setText(next);
     setCaret(next.length);
@@ -1137,6 +1167,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   }, [text]);
   /** Put text in the composer for the person to finish and send. */
   const fill = (value: string) => {
+    if (!draftWritable()) return;
     edits.current++;
     setText(value);
     c.saveDraft(convId, value);
@@ -1274,7 +1305,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   // "Review context" is there only while a draft is typed and nothing runs. In the compact composer it sits at the right
   // end of the row of chips above the box (always drawn there), so a first keystroke adds no line; in the full composer it
   // keeps its place in the tool row before Send, and gives up its words for its icon where the row is narrow.
-  const canReview = !running && !foreign && !s.contextReview && !!text.trim() && !text.trimStart().startsWith("/");
+  const canReview = !draftLocked && !running && !foreign && !s.contextReview && !!text.trim() && !text.trimStart().startsWith("/");
   // Under the hero card: the person's own skills as `/name` chips, then starters for this workspace in plain words.
   // Built-in commands (compact, model, context…) are not offered here; typing "/" in the box still lists them.
   const heroChips: { slug: string; text: string; title?: string; skill: boolean; run: () => void }[] = [];
@@ -1347,6 +1378,10 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
               {retryingModelCheck ? "Checking models…" : "Retry model check"}
             </Button>
           </div>}
+          {draftLocked && (draftFailure ? <div class="ag-slash-unknown" role="alert">
+            <span>Could not read this chat’s saved draft. Retry before editing it.</span>
+            <Button size="sm" kind="ghost" onClick={retryDraft}>Retry saved draft</Button>
+          </div> : <div class="ag-slash-unknown" role="status">Checking the saved draft…</div>)}
           <label class="visually-hidden" for="ag-input">{to ? `Message ${to}` : "Message the agent"}</label>
           <textarea
             id="ag-input"
@@ -1355,11 +1390,13 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             rows={1}
             value={text}
             disabled={noModels && !modelCheckFailed}
+            readOnly={draftLocked}
             title={shades && running ? words.title : undefined}
             placeholder={modelCheckFailed ? "Write a draft" : noModels ? "Add a model in Settings › Models to start" : mic && dict.listening ? "Listening…" : foreign ? FOREIGN_PLACEHOLDER : shades && running ? runningPlaceholder(followUp) : placeholder ?? (running ? words.placeholder : to ? `Message ${to}` : hero && imode === "act" ? HERO_ACT_PLACEHOLDER : IMODE_INFO[imode].placeholder)}
             aria-expanded={menuLen > 0}
             onInput={(e) => {
               const el = e.target as HTMLTextAreaElement;
+              if (!draftWritable()) { el.value = text; return; }
               const v = el.value;
               edits.current++;
               setText(v);
@@ -1370,6 +1407,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             onKeyUp={(e) => setCaret(e.currentTarget.selectionStart ?? text.length)}
             onClick={(e) => setCaret(e.currentTarget.selectionStart ?? text.length)}
             onPaste={(e) => {
+              if (!draftWritable()) { e.preventDefault(); return; }
               // Stain (labs): pasted words are not typed words; a page's address pasted here is not washed as the person's own.
               const words = e.clipboardData?.getData("text/plain");
               if (words) c.noteHandedIn?.(words);
@@ -1385,7 +1423,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
               takeImages(files, "Pasted image");
             }}
             onKeyDown={(e) => {
-              if (e.isComposing || e.keyCode === 229) return;
+              if (!draftWritable() || e.isComposing || e.keyCode === 229) return;
               if (e.key === "Enter" && !e.shiftKey && e.repeat) {
                 e.preventDefault();
                 return;
@@ -1431,7 +1469,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             </>}
             <span style={{ flex: 1 }} />
             <ContextMeter c={c} s={s} />
-            {mic && !noModels && <DictateButton d={dict} onStart={() => dict.begin(text)} />}
+            {mic && !noModels && !draftLocked && <DictateButton d={dict} onStart={() => dict.begin(text)} />}
             {!compact && !hero && canReview && (
               <Button size="sm" kind="ghost" icon="filter" class="composer-review" title={REVIEW_TITLE} disabled={noModels || !!s.failedSend} onClick={() => void c.reviewContext(text)}><span class="pick-text">Review context</span></Button>
             )}
@@ -1446,7 +1484,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
                 <Icon name="stop" size={13} />
               </button>
             )}
-            <button type="button" class={`send${text.trim() && !foreign ? "" : " empty"}`} aria-label={running ? words.sendLabel : "Send"} title={running ? words.sendTitle : foreign ? foreignRunWords(foreign.ownerView).sendTitle : "Send"} aria-expanded={running && followUp === "ask" ? askOpen : undefined} disabled={!text.trim() || noModels || !!s.failedSend || !!foreign} onClick={() => submit()}>
+            <button type="button" class={`send${text.trim() && !foreign ? "" : " empty"}`} aria-label={running ? words.sendLabel : "Send"} title={running ? words.sendTitle : foreign ? foreignRunWords(foreign.ownerView).sendTitle : "Send"} aria-expanded={running && followUp === "ask" ? askOpen : undefined} disabled={draftLocked || !text.trim() || noModels || !!s.failedSend || !!foreign} onClick={() => submit()}>
               <Icon name="send" size={14} />
             </button>
           </div>

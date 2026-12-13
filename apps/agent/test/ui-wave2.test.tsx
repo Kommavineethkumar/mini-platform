@@ -158,6 +158,85 @@ async function interruptedChat() {
   return { c: restarted, runId: savedRun.id };
 }
 
+describe("reopening a saved chat draft", () => {
+  it.each(["previous words only", "pending handoff"] as const)("keeps the stored draft safe when its first read fails: %s", async scenario => {
+    const { c, mini, data } = await setup();
+    const fixture = chat([], [], { id: "saved-draft-chat", title: "Saved draft" });
+    const words = "My unfinished fixture notes.";
+    await seed(c, fixture);
+    await c.store.setDraft(fixture.id, words);
+    if (scenario === "pending handoff") c.set({ prefill: { n: 1, text: "Read the example paragraph." } });
+    const read = vi.spyOn(c.store, "getDraft").mockRejectedValueOnce(new Error("Temporary draft read failure"));
+    const write = vi.spyOn(c.store, "setDraft");
+    const send = vi.spyOn(mini, "capStream");
+    const input = () => need(root.querySelector<HTMLTextAreaElement>("#ag-input"), "message box");
+    await show(c);
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+    await act(async () => { await c.flushDrafts(); });
+    expect(data.get(K.draft(fixture.id))).toBe(words);
+    expect(input().readOnly).toBe(true);
+    expect(write).not.toHaveBeenCalled();
+    const retry = need(btn("Retry saved draft"), "retry saved draft");
+    await act(async () => { retry.click(); retry.click(); });
+    const next = scenario === "pending handoff" ? `${words}\n\nRead the example paragraph.` : words;
+    await vi.waitFor(() => { expect(input().value).toBe(next); expect(input().readOnly).toBe(false); });
+    expect(send).not.toHaveBeenCalled();
+    expect(btn("Retry saved draft")).toBeUndefined();
+    expect(read.mock.calls.every(([id]) => id === fixture.id)).toBe(true);
+    if (scenario === "previous words only") {
+      expect(read).toHaveBeenCalledTimes(2);
+      expect(write).not.toHaveBeenCalled();
+      await act(() => { retry.click(); });
+      expect(read).toHaveBeenCalledTimes(2);
+    } else {
+      await act(async () => { await c.flushDrafts(); });
+      expect(write).toHaveBeenCalledExactlyOnceWith(fixture.id, next);
+    }
+  });
+  it("does not carry an unresolved draft retry or handoff to a replacement chat", async () => {
+    const { c, data, mini } = await setup();
+    const original = chat([], [], { id: "draft-origin", title: "Original draft chat" });
+    const next = chat([], [], { id: "draft-next", title: "Different draft chat" });
+    await seed(c, next);
+    await seed(c, original);
+    await c.store.setDraft(original.id, "Original kept text.");
+    await c.store.setDraft(next.id, "Different kept text.");
+    c.set({ prefill: { n: 1, text: "Original-only handoff." } });
+    let entered!: () => void, release!: () => void;
+    const retrying = new Promise<void>((resolve) => { entered = resolve; });
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const savedDraft = c.store.getDraft.bind(c.store);
+    const read = vi.spyOn(c.store, "getDraft").mockRejectedValueOnce(new Error("Fixture temporarily unavailable"))
+      .mockImplementation(async (id) => {
+        if (id === original.id) { entered(); await held; }
+        return savedDraft(id);
+      });
+    const write = vi.spyOn(c.store, "setDraft");
+    const send = vi.spyOn(mini, "capStream");
+    try {
+      await show(c);
+      await vi.waitFor(() => expect(read).toHaveBeenCalledExactlyOnceWith(original.id));
+      await act(async () => { await c.flushDrafts(); });
+      expect(data.get(K.draft(original.id))).toBe("Original kept text.");
+      const retry = need(btn("Retry saved draft"), "retry original saved draft");
+      await act(() => retry.click());
+      await retrying;
+      await act(async () => { await c.open(next.id); });
+      await act(async () => { release(); await held; });
+      await vi.waitFor(() => {
+        const input = need(root.querySelector<HTMLTextAreaElement>("#ag-input"), "next message box");
+        expect(input.value).toBe("Different kept text.");
+        expect(input.readOnly).toBe(false);
+      });
+      expect(c.state.prefill).toBeUndefined();
+      expect(data.get(K.draft(original.id))).toBe("Original kept text.");
+      expect(data.get(K.draft(next.id))).toBe("Different kept text.");
+      expect(write).not.toHaveBeenCalled();
+      expect(send).not.toHaveBeenCalled();
+    } finally { release(); }
+  });
+});
+
 describe("interrupted runs in the chat", () => {
   it("detects an interrupted run on startup and resumes it from the card", async () => {
     const { c, runId } = await interruptedChat();

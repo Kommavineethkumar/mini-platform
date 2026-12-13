@@ -2639,12 +2639,14 @@ export class Controller {
     return convId ?? this.binding?.id;
   }
 
-  draftOf(convId: string | undefined): Promise<string> {
+  draftOf(convId: string | undefined, { requireReadable = false } = {}): Promise<string> {
     convId = this.draftKey(convId);
     if (!convId) return Promise.resolve(this.newChatDraft);
     const review = this.reviewedDrafts.get(this.chatRecs.get(convId) ?? "");
     if (review) return Promise.resolve(review.text ?? "");
-    return this.pendingDrafts.has(convId) ? Promise.resolve(this.pendingDrafts.get(convId)!) : this.store.getDraft(convId).catch(() => "");
+    if (this.pendingDrafts.has(convId)) return Promise.resolve(this.pendingDrafts.get(convId)!);
+    const read = this.store.getDraft(convId);
+    return requireReadable ? read : read.catch(() => "");
   }
 
   /** Keep the composer's text for a chat so it is there when you come back (saved a moment after you stop typing). */
