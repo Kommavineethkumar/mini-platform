@@ -983,6 +983,34 @@ it("retries packet send discovery without opening or sending the packet", async 
   expect(root.textContent).not.toContain("Private draft");
 });
 
+it.each([false, true])("hands keyboard focus to the recovered packet check unless the user moved it (%s)", async (movesFocus) => {
+  versioned = true;
+  const scope = { ...initialContext, author: "me", projectId: "p-1", base: null };
+  const address = { projectId: scope.projectId, packetId: "reserved-fixture-packet", submissionId: "r1.portal-issued-identifier", baseRevision: 0 };
+  const draft = await makePacketDraft(scope, "Private fixture packet", [{ url: "https://example.com/a" }]);
+  expect(await replacePacketDraft(client.kv, scope, undefined, draft)).toBe(true);
+  expect(await reservePacketDraftSend(client as unknown as Parameters<typeof reservePacketDraftSend>[0], scope, draft, address)).toBe(true);
+  discoveryError = new Error("Temporary identity read failure");
+  const other = document.createElement("button"); document.body.append(other);
+  const currentRequest = need(request.getMockImplementation(), "request fixture");
+  let finish!: () => void;
+  const hold = new Promise<void>(resolve => { finish = resolve; });
+  try {
+    await act(async () => render(h(PacketSendChecks, { onClose: undefined }), root));
+    await vi.waitFor(() => expect(root.textContent).toContain("Mini couldn’t load packet send checks."));
+    request.mockImplementation(async (...args) => { if (args[2] === "/me") await hold; return currentRequest(...args); });
+    const retry = need([...root.querySelectorAll("button")].find(b => b.textContent === "Retry packet send checks"), "retry missing");
+    const before = request.mock.calls.length;
+    await act(() => { retry.focus(); retry.click(); });
+    expect(root.textContent).toContain("Looking for a saved packet check");
+    if (movesFocus) other.focus();
+    await act(async () => { finish(); await hold; });
+    const check = await vi.waitFor(() => need([...root.querySelectorAll("button")].find(b => b.textContent === "Check packet send"), "check missing"));
+    expect(document.activeElement).toBe(movesFocus ? other : check);
+    expect(request.mock.calls.slice(before).map(([, method, path]) => [method, path])).toEqual([["GET", "/me"]]);
+  } finally { finish(); request.mockImplementation(currentRequest); other.remove(); }
+});
+
 it("P114 finds only the author's held packet without the composer and preserves newer private notes", async () => {
   versioned = true;
   await openDialog();
