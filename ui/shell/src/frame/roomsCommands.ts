@@ -11,6 +11,7 @@ import { keyOf, type SbEntry } from "../state/sidebarModel";
 import { looseOfferLabels, looseOffersNow } from "./sidebar/kinLoose";
 import { stackLabel, stackPlanFor, stackTabs } from "./sidebar/kinStack";
 import { awayWindowName, awayWords, kinBesidePlan, openKinBesidePlan, stayWords, type KinBesidePlan } from "./sidebar/kinBeside";
+import { foundPageMenu, foundPagesOf } from "./sidebar/kinFoundPage";
 import { threeNames } from "../state/kinThree";
 import { announce } from "../state/announce";
 import { focusedId, layout, maxPanes, paletteOpen, sidebarSheet, sidebarShown } from "../state/store";
@@ -126,6 +127,48 @@ export function runKinLooseCommand(name: string): boolean {
   if (!t) return false;
   void stackTabs(t);
   return true;
+}
+/**
+ * Kin, round one hundred and ninety-eight: "Open Durable queues in the Browser" for each page the chat in front cited (the
+ * found rows under it), in any sidebar layout, as the found row's own menu offers it. Empty with the lab off, or when what
+ * is in front is not a live, non-private chat of Mini's Agent.
+ */
+export function kinPageTargets(): SbEntry[] {
+  if (!labKin.value) return [];
+  const live = roomEntries.value;
+  return foundPagesOf(frontEntryOf(layout.value, focusedId.value, live, maxPanes.value as Mode), live);
+}
+/** Names of the palette's cited-page rows start with this, then the found row's own id. */
+export const KIN_PAGE_PREFIX = "rooms.kinPage:";
+/** The palette name of a cited page: by its row's id, never by its place, so a press after the list changed never opens another page. */
+export const kinPageName = (e: SbEntry) => `${KIN_PAGE_PREFIX}${encodeURIComponent(e.id)}`;
+
+/** The palette's rows for the pages the chat in front cited, one each (none with Kin off). commands.ts lists them. */
+export function kinPagePaletteCommands(): PaletteRow[] {
+  const rows: PaletteRow[] = [];
+  for (const e of kinPageTargets()) {
+    const m = foundPageMenu(e);
+    if (!m) continue;
+    const name = kinPageName(e);
+    const title = typeof e.title === "string" ? e.title.toLowerCase().split(/\s+/).filter(Boolean) : [];
+    rows.push({
+      name, title: m.words, sub: m.site ? `A page this chat cited, on ${m.site}` : "A page this chat cited",
+      keywords: ["kin", "related", "cited", "source", "page", "link", "found", "browser", "open", ...(m.site ? [m.site] : []), ...title],
+      icon: "globe", available: () => kinPageTargets().some((x) => kinPageName(x) === name),
+    });
+  }
+  return rows;
+}
+/**
+ * Run a cited page's row: the page is looked for again by its name under the chat in front now, and opened (or its open tab
+ * brought forward) only while it is still offered. False for a name that is not one, or a page no longer offered.
+ */
+export function runKinPageCommand(name: string): boolean {
+  if (!name.startsWith(KIN_PAGE_PREFIX)) return false;
+  close();
+  const e = kinPageTargets().find((x) => kinPageName(x) === name);
+  const m = e ? foundPageMenu(e) : null;
+  return m ? m.open() : false;
 }
 /** "Show kin for this tab": the sidebar comes into view (as a sheet when it is hidden) and the row's thread is listed. */
 function showKinForFront() {

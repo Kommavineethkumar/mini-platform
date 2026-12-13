@@ -67,6 +67,11 @@
 // longer while it has the keyboard; its press puts every entry back once, the rows return with the keyboard on the first row's
 // Forget, the status line says so ("Kept all 3 values again. They are marked when read back. 3 are still kept."), and Mini's
 // window and the Agent's other views read again. A later row's Forget or Forget all replaces it (only the latest is offered).
+// Round two hundred (round one hundred and eighty-eight's gap "the keyboard going to Undo after Forget all"): a forget that
+// leaves no row (Forget all, or the last row's Forget) moves the keyboard to the Undo it offers, not to the sheet's Close, so
+// Enter once more cannot close the sheet and lose the Undo with it; with no Undo offered it goes to Close, as before. With rows
+// left the keyboard still goes to the next row's Forget, so a run of Forgets works as before. Undo keeps its 10 seconds while
+// it has the keyboard, as before, and the status line is unchanged.
 import { Button, IconButton, ago } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { forgetKey, type WrittenRow } from "../core/stain-notes";
@@ -309,11 +314,12 @@ function StainWrittenWorkspace({ c, scope }: { c: Controller; scope: string }) {
   const undoDue = useRef(false);
   const box = useRef<HTMLElement>(null);
   // Where the keyboard goes next: the `at`-th row's Forget; -1 the sheet's Close (else this list's heading); -2 Forget all;
-  // -3 the confirm's Cancel; -4 the read-only Retry.
+  // -3 the confirm's Cancel; -4 the read-only Retry; -5 Undo (round two hundred; else Close).
   const [focusReq, setFocusReq] = useState<{ n: number; at: number }>({ n: 0, at: -1 });
   const askFocus = (at: number) => setFocusReq((x) => ({ n: x.n + 1, at }));
 
-  const read = async (at?: number) => {
+  // `none`: where the keyboard goes when `at` is given and no row is left (round two hundred: Undo, when a forget offers one).
+  const read = async (at?: number, none = -1) => {
     if (!current()) return;
     retryable.current = false;
     ++listAsk.current;
@@ -328,7 +334,7 @@ function StainWrittenWorkspace({ c, scope }: { c: Controller; scope: string }) {
       void markTrash(left);
       // Round one hundred and fifty-five: a keep heard before the first read was shown is read once it is.
       if (first && live.current.again) { live.current.again = false; heardKept(); }
-      if (at !== undefined) askFocus(left.length ? Math.min(at, Math.min(left.length, SHOWN) - 1) : -1);
+      if (at !== undefined) askFocus(left.length ? Math.min(at, Math.min(left.length, SHOWN) - 1) : none);
       return left;
     } catch {
       if (!current()) return;
@@ -543,7 +549,8 @@ function StainWrittenWorkspace({ c, scope }: { c: Controller; scope: string }) {
     const named = (label: string) => [...(el?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((b) => b.textContent?.trim() === label);
     // Each row's own Forget, never one of its Open buttons (round one hundred and four).
     const row = focusReq.at >= 0 ? el?.querySelectorAll<HTMLButtonElement>("ul.mem-list > li > button")[focusReq.at] : undefined;
-    const target = focusReq.at === -2 ? named("Forget all") : focusReq.at === -3 ? named("Cancel") : focusReq.at === -4 ? named("Retry saved values") : row;
+    const target = focusReq.at === -2 ? named("Forget all") : focusReq.at === -3 ? named("Cancel") : focusReq.at === -4 ? named("Retry saved values")
+      : focusReq.at === -5 ? undoBtn.current ?? undefined : row;
     const close = el?.closest(".mini-sheet")?.querySelector<HTMLButtonElement>(".dh button[aria-label='Close']");
     (target ?? close ?? el?.querySelector<HTMLElement>(".menu-head"))?.focus();
   }, [focusReq.n]);
@@ -595,7 +602,10 @@ function StainWrittenWorkspace({ c, scope }: { c: Controller; scope: string }) {
       // Round one hundred and eighty-five: a row's Forget offers Undo (the latest only). Round one hundred and eighty-eight:
       // Forget all offers its own, in place of a row's.
       setUndo(!kept ? undefined : row ? { id: kept, row: { value: row.value, origin: row.origin } } : { id: kept, all: count });
-      const left = await read(row ? at : -1);
+      // Round two hundred: with no row left (Forget all, or the last row's Forget) the keyboard goes to the Undo just offered,
+      // not to Close, where one more press would close the sheet and its Undo with it. With rows left it still goes to the
+      // next row's Forget, so a run of Forgets works as before.
+      const left = await read(row ? at : -1, kept ? -5 : -1);
       if (current()) setSaid(left ? writtenForgotSaid(row, left.length) : "The Forget request finished.");
     } catch {
       if (current()) {

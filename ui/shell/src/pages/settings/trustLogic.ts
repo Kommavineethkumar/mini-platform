@@ -57,12 +57,24 @@ export function viewLines(lines: TrustLine[], view: LedgerView, query = "", sort
   return lines
     .filter((l) => (view === "yes") === isYesLine(l, now))
     .filter((l) => source === "all" || l.source === source)
-    .filter((l) => !q || l.sentence.toLowerCase().includes(q) || l.whereLabel.toLowerCase().includes(q) || l.action.toLowerCase().includes(q))
+    .filter((l) => !q || lineMatches(l, q))
     .sort((a, b) =>
       Number(!!b.locked) - Number(!!a.locked)
       || Number(isGone(a)) - Number(isGone(b))
       || by(a, b)
       || a.sentence.localeCompare(b.sentence));
+}
+
+/**
+ * Round one hundred and ninety-six: what a search reads on a line. Its sentence, place and action, as before, and now the words
+ * the row is shown under and with: who set it (its group's heading, "Set by Northwind" for an organisation's line) and its source
+ * chip (Task, Guest, Organisation, Wash...). A person who searched for a word they could read on the screen, an organisation's
+ * name above its lines or a chip on a row, used to be told nothing in the ledger matched it.
+ */
+export function lineMatches(l: TrustLine, query: string): boolean {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  return [l.sentence, l.whereLabel, l.action, whoHeading(l), sourceChip(l)].some((t) => t.toLowerCase().includes(q));
 }
 
 /** When a line was last used, from the host's count (`core:trust-use`); 0 for a line not used yet or one an older host built. */
@@ -205,12 +217,16 @@ export function searchElsewhereSaid(e: SearchElsewhere): string {
 /** A line that no longer applies: struck, or ended (TRUST-HOST.md Part 6 lists ended lines for 30 days). It sorts last. */
 const isGone = (l: TrustLine): boolean => l.status === "revoked" || l.status === "expired";
 
+/** The heading a line is grouped under: "Set by Northwind" for an organisation's line, else who the yes is for ("The agent"). */
+export const whoHeading = (l: Pick<TrustLine, "locked" | "who">): string =>
+  (l.locked ? `Set by ${l.locked.orgName}` : l.who.name.charAt(0).toUpperCase() + l.who.name.slice(1));
+
 /** Grouped by who the yes is for, org lines in their own group first. */
 export function groupLines(lines: TrustLine[]): LedgerGroup[] {
   const out: LedgerGroup[] = [];
   const at = new Map<string, LedgerGroup>();
   for (const l of lines) {
-    const who = l.locked ? `Set by ${l.locked.orgName}` : l.who.name.charAt(0).toUpperCase() + l.who.name.slice(1);
+    const who = whoHeading(l);
     let g = at.get(who);
     if (!g) { g = { who, lines: [] }; at.set(who, g); out.push(g); }
     g.lines.push(l);

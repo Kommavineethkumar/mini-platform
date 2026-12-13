@@ -42,15 +42,24 @@ export function closeStainKept(): void {
   stainKeptAsk.value = null;
 }
 
-const forgotTaps = new Set<() => void>();
+/**
+ * Where a Forget (or its Undo) that went through was pressed: "sheet" for Mini's own What Stain kept (a row, Forget all,
+ * Forget this value, an Undo of one), "agent" for the Agent's own memory sheet, whose frame said so (`stain.forgot`).
+ */
+export type StainForgotFrom = "sheet" | "agent";
+
+const forgotTaps = new Set<(from: StainForgotFrom) => void>();
 /** Hear each Forget (one row or all) that went through in any "What Stain kept" sheet. Returns a function that stops it. */
-export function onStainForgot(fn: () => void): () => void {
+export function onStainForgot(fn: (from: StainForgotFrom) => void): () => void {
   forgotTaps.add(fn);
   return () => { forgotTaps.delete(fn); };
 }
-/** A Forget in the sheet went through. */
-export function stainForgot(): void {
-  for (const fn of [...forgotTaps]) { try { fn(); } catch (e) { console.error("[mini] stain forgot tap failed", e); } }
+/**
+ * A Forget in the sheet went through. Round one hundred and ninety-four: the taps hear where it was pressed, so the Agent's
+ * memory sheet is told of a Forget in What Stain kept (frame/stainForgotAgent.ts) and never of its own.
+ */
+export function stainForgot(from: StainForgotFrom = "sheet"): void {
+  for (const fn of [...forgotTaps]) { try { fn(from); } catch (e) { console.error("[mini] stain forgot tap failed", e); } }
 }
 
 /**

@@ -201,8 +201,9 @@ export function wireStainNotes(): void {
   // What each frame was last told (its document's own word): a press is answered only for one of these.
   const toldTo = new WeakMap<FrameCtx, readonly NoteStain[]>();
   const show = createStainShow({ toldTo: (c) => toldTo.get(c), readOn, open: (v) => { askStainKept(v.value, v.origin); } });
-  // The Agent's memory sheet forgot a value: the relays ask again, as after a Forget in "What Stain kept".
-  const forgot = createStainForgotHeard({ tell: stainForgot });
+  // The Agent's memory sheet forgot a value: the relays ask again, as after a Forget in "What Stain kept". Round one hundred and
+  // ninety-four: said as the Agent's own, so it is never told back to the Agent's frames (./stainForgotAgent.ts).
+  const forgot = createStainForgotHeard({ tell: () => stainForgot("agent") });
   const stopShow = tapFrameMessages((ctx, msg) => {
     if (msg.type === "stain.show") void show(ctx, msg);
     else if (msg.type === "stain.forgot") forgot.heard(ctx);

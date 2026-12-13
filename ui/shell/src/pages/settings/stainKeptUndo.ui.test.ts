@@ -105,7 +105,7 @@ it("a row's Forget offers Undo, and Undo puts the row back in Mini's record and 
   stop();
 });
 
-it("Forget all offers Undo with the keyboard on Close, and Undo brings every row back with the keyboard on the first", async () => {
+it("Forget all offers Undo with the keyboard on it (round two hundred), and Undo brings every row back with the keyboard on the first", async () => {
   const m = mocks({ restored: 3 });
   await open();
   await forgetAll();
@@ -113,7 +113,7 @@ it("Forget all offers Undo with the keyboard on Close, and Undo brings every row
   expect(m.invoke).toHaveBeenCalledWith({ action: FORGET, input: { all: true, undo: true } });
   expect(forgets()).toHaveLength(0);
   expect(said()).toBe("Forgot everything Stain kept.");
-  expect(document.activeElement?.classList.contains("stain-kept-close")).toBe(true);
+  expect(document.activeElement).toBe(undoButton());
   expect(undoButton()?.getAttribute("aria-label")).toBe("Undo: keep everything Stain kept again");
   act(() => undoButton()?.click());
   await flush();
@@ -234,4 +234,132 @@ it("offers no Undo when Mini's record kept nothing for one, and one Undo at a ti
   await flush();
   expect(undoButton()).toBeNull();
   expect(document.querySelectorAll("button.stain-undo-mark")).toHaveLength(1);
+});
+
+// Round one hundred and ninety-seven: in the sheet a press on a mark opened, the Undo of the forget that took Forget this value
+// away offers it again, in the same spot and with the same name, once the pressed value is back.
+const markButton = () => document.querySelector<HTMLButtonElement>("button.stain-forget-mark");
+const openPressed = async (value: string, labOn: () => Promise<boolean> = async () => true) => {
+  act(() => render(h(StainKeptSheet, { onClose: () => {}, labOn, focus: { value, origin: "harbour-ferries.example" } }), root));
+  await flush();
+};
+
+it("Undo of the pressed value's row offers Forget this value again, and it still forgets only that value's marks", async () => {
+  const m = mocks();
+  await openPressed(REFUNDS.display ?? "");
+  expect(markButton()).not.toBeNull();
+  act(() => rowForget("b2")?.click());
+  await flush();
+  expect(markButton()).toBeNull();
+  act(() => undoButton()?.click());
+  await flush();
+  expect(said()).toBe(keptBackSaid(REFUNDS, 3));
+  expect(document.querySelectorAll("button.stain-forget-mark")).toHaveLength(1);
+  expect(markButton()?.getAttribute("aria-label")).toBe("Forget this value from harbour-ferries.example in notes and files");
+  expect(markButton()?.textContent?.trim()).toBe("Forget this value");
+  // The keyboard goes to the row's Forget, as before; the row is the pressed one again.
+  expect(document.activeElement).toBe(rowForget("b2"));
+  expect(document.querySelector('[data-stain-row="b2"]')).not.toBeNull();
+  m.invoke.mockClear();
+  m.forget.mockClear();
+  act(() => markButton()?.click());
+  await flush();
+  expect(m.invoke).toHaveBeenCalledWith({ action: FORGET, input: { value: REFUNDS.display, origin: "harbour-ferries.example", undo: true } });
+  expect(m.forget).not.toHaveBeenCalled();
+  expect(said()).toBe("Forgot this value from harbour-ferries.example in notes and files. The list still keeps what the Agent read.");
+});
+
+it("Undo of Forget all offers Forget this value again for a listed and for an unlisted pressed value", async () => {
+  mocks({ restored: 3 });
+  await openPressed(REFUNDS.display ?? "");
+  await forgetAll();
+  expect(markButton()).toBeNull();
+  act(() => undoButton()?.click());
+  await flush();
+  expect(said()).toBe(keptBackAllSaid(3));
+  expect(markButton()).not.toBeNull();
+  expect(document.activeElement).toBe(forgets()[0]);
+  act(() => render(null, root));
+  const m = mocks({ restored: 3 });
+  await openPressed("gone@harbour-ferries.example");
+  await forgetAll();
+  expect(markButton()).toBeNull();
+  act(() => undoButton()?.click());
+  await flush();
+  expect(markButton()).not.toBeNull();
+  m.invoke.mockClear();
+  act(() => markButton()?.click());
+  await flush();
+  expect(m.invoke).toHaveBeenCalledWith({ action: FORGET, input: { value: "gone@harbour-ferries.example", origin: "harbour-ferries.example", undo: true } });
+  expect(said()).toBe("Forgot this value from harbour-ferries.example in notes and files.");
+});
+
+it("offers Forget this value again only when that forget took it away and Undo brought the value back", async () => {
+  // Another row's Forget leaves it as it was: one, before and after Undo.
+  let m = mocks();
+  await openPressed(REFUNDS.display ?? "");
+  act(() => rowForget("b1")?.click());
+  await flush();
+  expect(markButton()).not.toBeNull();
+  act(() => undoButton()?.click());
+  await flush();
+  expect(document.querySelectorAll("button.stain-forget-mark")).toHaveLength(1);
+  act(() => render(null, root));
+  // Too late.
+  m = mocks({ restored: 0 });
+  await openPressed(REFUNDS.display ?? "");
+  act(() => rowForget("b2")?.click());
+  await flush();
+  act(() => undoButton()?.click());
+  await flush();
+  expect(said()).toBe(keptGoneSaid(REFUNDS));
+  expect(markButton()).toBeNull();
+  act(() => render(null, root));
+  // The lab off.
+  m = mocks();
+  let on = true;
+  await openPressed(REFUNDS.display ?? "", async () => on);
+  act(() => rowForget("b2")?.click());
+  await flush();
+  on = false;
+  act(() => undoButton()?.click());
+  await flush();
+  expect(said()).toBe(keptUndoLabOffSaid);
+  expect(markButton()).toBeNull();
+  act(() => render(null, root));
+  // A failure keeps Undo and offers nothing yet.
+  m = mocks();
+  m.restore.mockRejectedValueOnce(new Error("Storage is busy."));
+  await openPressed(REFUNDS.display ?? "");
+  act(() => rowForget("b2")?.click());
+  await flush();
+  act(() => undoButton()?.click());
+  await flush();
+  expect(undoButton()).not.toBeNull();
+  expect(markButton()).toBeNull();
+  act(() => render(null, root));
+  // The list could not be read again, so the row is not shown back: nothing offered for a listed value.
+  m = mocks();
+  await openPressed(REFUNDS.display ?? "");
+  act(() => rowForget("b2")?.click());
+  await flush();
+  m.stainKept.mockRejectedValueOnce(new Error("down"));
+  act(() => undoButton()?.click());
+  await flush();
+  expect(said()).toBe(keptBackSaid(REFUNDS, 2));
+  expect(markButton()).toBeNull();
+  act(() => render(null, root));
+  // Forget this value had already gone (its own Undo showing) before the row's Forget: Undo offers nothing new.
+  m = mocks();
+  await openPressed(REFUNDS.display ?? "");
+  act(() => markButton()?.click());
+  await flush();
+  expect(document.querySelector("button.stain-undo-mark")).not.toBeNull();
+  act(() => rowForget("b2")?.click());
+  await flush();
+  act(() => undoButton()?.click());
+  await flush();
+  expect(said()).toBe(keptBackSaid(REFUNDS, 3));
+  expect(markButton()).toBeNull();
+  expect(document.querySelector("button.stain-undo-mark")).toBeNull();
 });

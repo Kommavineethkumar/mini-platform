@@ -246,14 +246,14 @@ describe("Values from web pages the agent put into Mini (Labs: Stain)", () => {
     expect(document.activeElement).toBe(rows()[1]);
   });
 
-  it("the only row's Forget moves the keyboard to the sheet's Close, and the heading and line stay", async () => {
+  it("the only row's Forget moves the keyboard to its Undo (round two hundred), and the heading and line stay", async () => {
     const { c } = await setup({ labsStain: true }, [entry(ADDR, "Notes", H)]);
     await show(c, true);
     await press(rows()[0]);
     expect(rows()).toHaveLength(0);
     expect(root.querySelector(".menu-head")?.textContent).toBe("Values from web pages the agent put into Mini");
     expect(status()).toContain("None is kept now.");
-    expect(document.activeElement?.getAttribute("aria-label")).toBe("Close");
+    expect(document.activeElement?.getAttribute("aria-label")).toBe(`Undo: keep ${ADDR} from ${SITE} again`);
   });
 
   it("a forget that fails keeps the row and the keyboard on it, and says so", async () => {
@@ -287,7 +287,8 @@ describe("Values from web pages the agent put into Mini (Labs: Stain)", () => {
     expect(keptIn(data).map((e) => e.workspace)).toEqual(["other"]);
     expect(rows()).toHaveLength(0);
     expect(status()).toBe("Forgot every value here. None is kept now.");
-    expect(document.activeElement?.getAttribute("aria-label")).toBe("Close");
+    // Round two hundred: nothing is left, so the keyboard goes to the Undo Forget all offers.
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Undo: keep all 3 values again");
   });
 
   // Round one hundred and one: a Forget that took something tells Mini's window, which carries nothing, so the Notes and

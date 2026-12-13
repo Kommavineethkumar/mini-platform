@@ -35,6 +35,7 @@ import { KinLooseOffers } from "./kinLoose";
 import { kinLooseTargets } from "../roomsCommands";
 import { EntryIcon, EntryRow, type MenuAt } from "./rows";
 import { askKinKept, browserRowsMark, canOpenNote, canReopen, closedBrowserIds, openKinNote, reopenKin } from "./kinReopen";
+import { foundFileOf, foundFileWords, openFoundFile } from "./kinFoundFile";
 import { foundPageOf, foundPageSite, foundPageWords, openFoundPage } from "./kinFoundPage";
 import { Lanes, LanesPeek } from "./Lanes";
 import { ForkBranch, forkLine } from "../ForkBranch";
@@ -570,6 +571,7 @@ export function KinThread({ entry, list, more, all = false, here }: { entry: SbE
     const openNote = async (btn: HTMLElement) => { if (!(await openKinNote(r, kinName(r)))) toItem(btn); };
     const page = foundPageOf(r);
     const site = page ? foundPageSite(page) : "";
+    const file = foundFileOf(r);
     return (
       <li key={`${r.dir}:${r.key}`} style={long ? { "--rm-kin-d": indent(r) } : undefined}>
         <button type="button" class="rm-kin-item" aria-label={[kinName(r), label, ...extra].join(", ")} aria-disabled={closed || r.private ? "true" : undefined}
@@ -602,6 +604,14 @@ export function KinThread({ entry, list, more, all = false, here }: { entry: SbE
           <button type="button" class="rm-kin-beside rm-kin-page" title={site ? `${foundPageWords(kinName(r))} (${site})` : foundPageWords(kinName(r))}
             aria-label={foundPageWords(kinName(r))} onClick={() => { openFoundPage(r, kinName(r)); }}>
             <Icon name="globe" size={13} />
+          </button>
+        )}
+        {file && (
+          // Round two hundred and one: a file an Agent run made or changed. The row itself opens its chat, so the file is reached
+          // here: the Agent opens it in the Editor (kinFoundFile.ts), on the person's press.
+          <button type="button" class="rm-kin-beside rm-kin-file" title={foundFileWords(kinName(r))}
+            aria-label={foundFileWords(kinName(r))} onClick={() => { void openFoundFile(r, kinName(r)); }}>
+            <Icon name="file" size={13} />
           </button>
         )}
         {elsewhere?.window && r.entry && (

@@ -86,6 +86,9 @@ async function boot() {
   // window marks a rename told only once a chat view followed it (round one hundred and twenty-five); the views above, which
   // have no chat controller, do not answer it and leave it for the next view.
   c.watchStainMoved();
+  // Round one hundred and ninety-four: Mini's window says a Forget or its Undo went through in What Stain kept, so the open
+  // memory sheet reads its list again at once.
+  c.watchStainShellForgot();
   const params = (init.view?.params ?? {}) as { runId?: string; conversationId?: string; studio?: boolean };
   const launch = parseLaunch(init.view?.params);
   if (view === "run") {

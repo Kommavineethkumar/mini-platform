@@ -2,7 +2,7 @@
 // own row. The host keeps `from` only if it passes `checkEntryKin`, so every row here is run through it unchanged.
 import { checkEntryKin } from "@mini/types";
 import { describe, expect, it } from "vitest";
-import { chatEntries, foundEntries, MAX_FOUND, publishSidebar, runMayShare, runOfFound, withFound, type FoundRun } from "../src/ui/sidebar";
+import { chatEntries, FOUND_OPEN_FILE, foundEntries, foundFileOf, MAX_FOUND, publishSidebar, runMayShare, runOfFound, withFound, type FoundRun } from "../src/ui/sidebar";
 
 const conv = { id: "c1", title: "Ring buffers", updatedAt: 10, lastRunId: "r1", lastStatus: "done" as const };
 const run = (over: Partial<FoundRun> = {}): FoundRun => ({
@@ -111,5 +111,70 @@ describe("found and made rows (Kin `found`, `made`)", () => {
     expect(await handlers.action!({ id: "found:r1:p0", action: "pin" })).toEqual({ done: false });
     expect(pinned).toBe(false);
     stop();
+  });
+});
+
+// Kin, round two hundred and one: a file the run wrote at a path opens in the Editor from its own row, by the Agent on the
+// person's press. The row carries the action's id only, never the path; a note, a page or a run no longer the chat's newest opens nothing.
+describe("opening a found file in the Editor", () => {
+  const files = [
+    { action: "editor.write.v1", app: "dev.mini.editor", path: "/w/src/queue.ts", existed: false, at: 1 },
+    { action: "notes.create.v1", app: "notes", id: "n2", title: "Plan", existed: false, at: 2 },
+  ];
+  const harness = (state: { convs: unknown[]; runs: Record<string, FoundRun> }) => {
+    const handlers: Record<string, (e: { id: string; action?: string }) => Promise<unknown>> = {};
+    const views: unknown[] = [];
+    const sets: { id: string; actions?: unknown; url?: string }[][] = [];
+    const mini = {
+      sidebar: { set: async (entries: { id: string }[]) => { sets.push(entries); }, on: (name: string, h: (e: { id: string; action?: string }) => Promise<unknown>) => { handlers[name] = h; return () => {}; } },
+      ui: { openView: (v: unknown) => { views.push(v); } },
+    };
+    const c = { mini, state, runningConversations: () => new Set(), subscribe: () => () => {}, open: async () => {} };
+    const stop = publishSidebar(mini as never, c as never);
+    return { handlers, views, sets, stop };
+  };
+
+  it("offers Open in the Editor only on a file written at a path, with no path in the row", () => {
+    const e = foundEntries(conv, run({ files }));
+    expect(e.map((x) => [x.id, x.actions ?? null])).toEqual([
+      ["found:r1:f0", [{ id: FOUND_OPEN_FILE, label: "Open in the Editor" }]],
+      ["found:r1:f1", null],
+      ["found:r1:p0", null],
+    ]);
+    expect(JSON.stringify(e)).not.toContain("/w/src");
+    for (const x of e) expect(checkEntryKin(x)).toEqual({ ok: true, from: x.from });
+  });
+
+  it("reads the file back only from the chat's newest run that may share", () => {
+    const runs = { r1: run({ files }) };
+    expect(foundFileOf("found:r1:f0", [conv], runs)).toEqual({ path: "/w/src/queue.ts", chat: "c1", run: runs.r1 });
+    expect(foundFileOf("found:r1:f1", [conv], runs)).toBeUndefined(); // a note
+    expect(foundFileOf("found:r1:p0", [conv], runs)).toBeUndefined(); // a page
+    expect(foundFileOf("found:r1:f9", [conv], runs)).toBeUndefined();
+    expect(foundFileOf("c1", [conv], runs)).toBeUndefined();
+    expect(foundFileOf("found:r1:f0", [{ ...conv, lastRunId: "r2" }], runs)).toBeUndefined(); // no longer the newest run
+    expect(foundFileOf("found:r1:f0", [{ ...conv, archived: true }], runs)).toBeUndefined();
+    expect(foundFileOf("found:r1:f0", [conv], { r1: run({ files, context: { incognito: true } }) })).toBeUndefined();
+    expect(foundFileOf("found:r1:f0", [conv], { r1: run({ files: [{ ...files[0], path: "  " }] }) })).toBeUndefined();
+  });
+
+  it("opens the file in the Editor on the row's action, with the chat as where it opened from", async () => {
+    const h = harness({ convs: [conv], runs: { r1: run({ files }) } });
+    expect(await h.handlers.action?.({ id: "found:r1:f0", action: FOUND_OPEN_FILE })).toEqual({ done: true });
+    expect(h.views).toEqual([{ app: "dev.mini.editor", view: "main", params: { path: "/w/src/queue.ts", kinFrom: "c1" } }]);
+    h.stop();
+  });
+
+  it("opens nothing for a note, a page, another action or a run that is no longer the chat's newest", async () => {
+    const h = harness({ convs: [{ ...conv, lastRunId: "r2" }], runs: { r1: run({ files }) } });
+    expect(await h.handlers.action?.({ id: "found:r1:f0", action: FOUND_OPEN_FILE })).toEqual({ done: false });
+    h.stop();
+    const g = harness({ convs: [conv], runs: { r1: run({ files }) } });
+    expect(await g.handlers.action?.({ id: "found:r1:f1", action: FOUND_OPEN_FILE })).toEqual({ done: false });
+    expect(await g.handlers.action?.({ id: "found:r1:p0", action: FOUND_OPEN_FILE })).toEqual({ done: false });
+    expect(await g.handlers.action?.({ id: "found:r1:f0", action: "pin" })).toEqual({ done: false });
+    expect(h.views).toEqual([]);
+    expect(g.views).toEqual([]);
+    g.stop();
   });
 });
