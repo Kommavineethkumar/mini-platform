@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Pill, TextArea } from "@mini/kit";
-import { agentServices, getAccount, type AgentServiceDirectory, type AgentServiceListing, type ServiceOrder } from "../portal";
+import { agentServices, getAccount, withFreshPortalReads, type AgentServiceDirectory, type AgentServiceListing, type ServiceOrder } from "../portal";
 import { mini, toPortalError } from "../host";
 import { privateReceiptStore, serviceRequestDigest, type PendingServiceReceipt } from "../serviceReceipt";
 import { AgentServiceManagement } from "./AgentServiceManagement";
@@ -58,13 +58,13 @@ export function AgentServicesDirectory({ account, person, workspace, workspaceNa
     const result = await agentServices.list(account, workspace);
     if (current()) { setOffered(result.offered); setDirectory(result); }
   };
-  const reload = () => run(async () => {
+  const reload = (fresh = false) => run(async () => {
     setChecked(false); setCanRetry(false);
     setView(undefined); setOffered([]); setDirectory(undefined); setDraft(emptyDraft);
     const saved = await store.read();
     if (!current()) return;
     setPending(saved); setChecked(true);
-    if (!saved) await load();
+    if (!saved) await (fresh ? withFreshPortalReads(load) : load());
   });
   useEffect(() => {
     live.current = true;
@@ -192,7 +192,7 @@ export function AgentServicesDirectory({ account, person, workspace, workspaceNa
       <Button disabled={busy || managementBusy} onClick={close}>Close</Button>
       {directory?.canManage && !view && !order && !pending &&
         <Button disabled={busy || managementBusy} onClick={() => setManage(value => !value)}>{manage ? "Browse services" : "Manage services"}</Button>}
-      {!manage && !order && !pending && <Button disabled={busy} onClick={() => void reload()}>Refresh directory</Button>}
+      {!manage && !order && !pending && <Button disabled={busy} onClick={() => void reload(true)}>Refresh directory</Button>}
       {view && !order && <Button kind="primary" disabled={busy || !checked || !valid || !!pending && !canRetry} onClick={() => void submit()}>
         {pending ? "Retry exact request" : "Send work order"}
       </Button>}

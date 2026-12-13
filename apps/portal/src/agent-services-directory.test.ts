@@ -2,8 +2,8 @@
 import { request as httpRequest } from "node:http";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, expect, it, vi } from "vitest";
-import { setAccount } from "./portal";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { clearPortalGetCache, setAccount } from "./portal";
 import { serviceRequestDigest } from "./serviceReceipt";
 import { AgentServicesDirectory } from "./sections/AgentServicesDirectory";
 
@@ -21,6 +21,7 @@ const fx = vi.hoisted(() => {
 vi.mock("@mini/sdk", async (orig) => ({ ...(await orig<object>()), mini: { context: { workspace: "fixture-host" }, kv: fx.kv, portal: { request: fx.request } } }));
 const root = document.createElement("div");
 document.body.append(root);
+beforeEach(() => clearPortalGetCache());
 afterEach(() => { render(null, root); setAccount(""); fx.request.mockReset(); fx.saved.clear(); fx.kv.compareExchange.mockClear(); });
 const button = (s: string, surface = root) => [...surface.querySelectorAll("button")].find(b => b.textContent?.trim() === s);
 async function click(s: string, surface = root) {
