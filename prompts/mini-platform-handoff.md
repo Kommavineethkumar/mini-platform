@@ -2680,6 +2680,8 @@ The disposable installed-profile rehearsal entered $0.025001 against a smaller h
 
 **Follow-up verification:** A refused restore waits for a new click and does not retry on its own. A second note can restore while the first waits; the first reply does not replace the second note in the editor. All 14 focused Notes tests and typecheck passed.
 
+**Retry status fix (5037908e6):** A deliberate retry clears the earlier Restore failure immediately. Two fast clicks still start only one retry, and success restores the exact note. Two rendered checks and scoped Notes TypeScript passed; no native or live data.
+
 **Worker proof:** With the Notes UI wired to the real Notes worker and fixture storage, a double-click reached the worker once and produced one guarded write. The note was absent from Trash and present in the live list before the delayed reply; the UI showed success only after delivery. 30 focused tests and typecheck passed. This is not a packaged Host test.
 
 
