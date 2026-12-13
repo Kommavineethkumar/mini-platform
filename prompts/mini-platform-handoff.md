@@ -18752,3 +18752,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Bind Cancel to the current download attempt, not just the PDF identity. An old Cancel control must not stop a newer copy of the same document.
 
 **Verification:** 34 offline Reader tests and strict TypeScript passed. The original Cancel stopped only its attempt, and the second mock copy saved exact bytes once despite a stale click.
+
+## Prompt 2195: Clear Browser Look Again marks and close Changes on separate Escape presses
+
+**Status:** Verified on main (021ae47f3). Not deployed.
+
+**Prompt:** Keep one layer per deliberate Escape. Do not clear marks while an input method is handling Escape, and consume key repeats without closing the panel after the marks vanish.
+
+**Verification:** 44 offline Browser tests and full TypeScript passed. Rendered tests proved held-key and composing Escape fail on the old baseline and behave separately now. No native keyboard exercise.
