@@ -11,13 +11,19 @@
 // keyboard stays in its row or the list.
 // Round one hundred and sixty-seven: an answer asked again with no places at all takes the last ones away (frame/
 // useStainPlaces.ts `laidAgain`); the rows go as on a first open with none, the box stays with its status line.
-import { useMemo, useRef, useState } from "preact/hooks";
+// Round one hundred and seventy-three (round one hundred and sixty-seven's gap "an empty Requests box saying in words that the
+// places went"): the box left empty that way says so in one muted line (`PLACES_GONE_LINE`) where the rows were, and the
+// list the keyboard lands on is described by it; the line goes once an answer lists a place again. Words only.
+import { useId, useMemo, useRef, useState } from "preact/hooks";
 import type { ApprovalRequest } from "@mini/types";
 import { LinkButton } from "@mini/kit";
 import { useOpenFocusKept, useStainPlaces } from "../../frame/useStainPlaces";
 import { openStainPlace, placeButton, placeFailedSaid, placeLabel, placeOpenedSaid, placeTitle, placeTrashSaid, readStainPlaces, rereadStainPlaces, type StainPlace } from "../../state/stainPlaces";
 import { stainOf, stainValueLines } from "../../state/trustModel";
 import { PLACES_LEAD } from "../settings/StainKept";
+
+/** Said where the rows were once an answer asked again took this request's last places away (round one hundred and seventy-three). */
+export const PLACES_GONE_LINE = "The Agent no longer keeps a note or file for these values, so there is nothing to open.";
 
 /** Whether the Requests page asks where a request's marked values went: a waiting request that is not a question, lab on. */
 export const asksStainPlaces = (r: Pick<ApprovalRequest, "status" | "kind">, labOn: boolean): boolean =>
@@ -36,6 +42,7 @@ export function RequestStainPlaces({ r, on, read = readStainPlaces, open = openS
   const [said, setSaid] = useState("");
   const list = useRef<HTMLUListElement>(null);
   const shownFor = useRef("");
+  const goneId = useId();
   useOpenFocusKept(list, ".req-open-place", places);
   if (!asksStainPlaces(r, on) || !places) return null;
   const lines = stainValueLines(st);
@@ -56,7 +63,7 @@ export function RequestStainPlaces({ r, on, read = readStainPlaces, open = openS
   return (
     <div class="card req-stain-places" style={{ padding: "var(--sp-4)", display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
       <div class="cap">Where the Agent put these values</div>
-      <ul aria-label="Values from a web page" ref={list} tabIndex={-1} style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: "var(--sp-2)", fontSize: "var(--fs-sm)", overflowWrap: "anywhere", outline: "none" }}>
+      <ul aria-label="Values from a web page" aria-describedby={rows.length ? undefined : goneId} ref={list} tabIndex={-1} style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: "var(--sp-2)", fontSize: "var(--fs-sm)", overflowWrap: "anywhere", outline: "none" }}>
         {rows.map((row) => (
           <li key={row.i}>
             <span class="muted">{row.text}</span>
@@ -70,6 +77,7 @@ export function RequestStainPlaces({ r, on, read = readStainPlaces, open = openS
           </li>
         ))}
       </ul>
+      {!rows.length && <p id={goneId} class="muted" data-stain-places-gone="" style={{ margin: 0, fontSize: "var(--fs-sm)" }}>{PLACES_GONE_LINE}</p>}
       <div class="muted" role="status" data-stain-places-said="" style={{ fontSize: "var(--fs-sm)" }}>{said}</div>
     </div>
   );

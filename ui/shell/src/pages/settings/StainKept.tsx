@@ -48,6 +48,12 @@
 // a value's last places away while the sheet stays open. Where the Agent's answer asked again (current, well-formed, after a
 // read that went through) gives a value that showed places none, its Opens go, as on a fresh open with none; a place gone
 // from a value's list goes while the others keep their order. A refusal, a failure or an odd answer still leaves them.
+// Round one hundred and eighty-two (round one hundred and seventy-nine's gap "the same on the What Stain kept sheet when the
+// Agent's memory sheet forgets"): a Forget that went through elsewhere (the Agent's memory sheet's `stain.forgot`, heard by
+// Mini's window, ../../state/stainKeptAsk.ts `onStainForgot`) asks the Agent's places again at once while the sheet stays open,
+// the same `placesAgain` ask, without waiting for the view to come back or for the 5 seconds; a burst asks once
+// (../../frame/useStainPlaces.ts `PLACES_FORGOT_MS`). While the view is hidden it asks nothing, and the next time the view
+// comes back it asks even within the 5 seconds. The word carries nothing, and the answer is laid as any answer asked again.
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { StainKept, StainKeptList } from "@mini/types";
 import { Button, Empty, ErrorNote, LinkButton, Portal, Sheet } from "@mini/kit";
@@ -56,13 +62,13 @@ import { humanError } from "../common/errors";
 import { useLoad } from "../common/hooks";
 import { Cap, ConfirmDialog, ListRow } from "../common/ui";
 import { agoText } from "./runningModel";
-import { closeStainKept, forgetAllMarksThenTell, forgetMarkThenTell, forgetValueMarks, restoreValueMarks, stainKeptAsk, stainLabOn } from "../../state/stainKeptAsk";
+import { closeStainKept, forgetAllMarksThenTell, forgetMarkThenTell, forgetValueMarks, onStainForgot, restoreValueMarks, stainKeptAsk, stainLabOn } from "../../state/stainKeptAsk";
 import { amountOf, sameAmount } from "../../state/stainAmount";
 import {
   PLACES_AGAIN_MS, keepShownOrder, openStainPlace, placeButton, placeFailedSaid, placeLabel, placeTitle, placeTrashSaid, placesAsks, placesKey, readStainPlaces,
   rereadStainPlaces, type PlacesAsk, type StainPlace,
 } from "../../state/stainPlaces";
-import { useOpenFocusKept } from "../../frame/useStainPlaces";
+import { PLACES_FORGOT_MS, useOpenFocusKept } from "../../frame/useStainPlaces";
 
 type Kind = StainKept["kind"];
 
@@ -315,10 +321,13 @@ export function StainKeptSheet({ onClose, scrim = false, focus, labOn = stainLab
   useEffect(() => {
     let live = true;
     let asking = 0;
-    const back = () => {
+    // Round one hundred and eighty-two: a Forget heard while the view was hidden is owed an ask when it comes back.
+    let owed = false;
+    const askAgain = () => {
       const { placesAgain: ask, labOn: labOnNow } = againWith.current;
       const asks = [...askedFor.current.values()];
-      if (!ask || !asks.length || document.visibilityState === "hidden" || Date.now() - placesAskedAt.current < PLACES_AGAIN_MS) return;
+      owed = false;
+      if (!ask || !asks.length) return;
       placesAskedAt.current = Date.now();
       const n = ++askN.current;
       const mine = ++asking;
@@ -341,10 +350,31 @@ export function StainKeptSheet({ onClose, scrim = false, focus, labOn = stainLab
         });
       }, () => { /* the Agent or Notes is away: the places stay as they are */ });
     };
+    const back = () => {
+      if (document.visibilityState === "hidden") return;
+      if (!owed && Date.now() - placesAskedAt.current < PLACES_AGAIN_MS) return;
+      askAgain();
+    };
+    // Round one hundred and eighty-two: a Forget that went through (the Agent's memory sheet's word through Mini's window, or
+    // one in this sheet) asks again at once, gathered so a burst asks once; while hidden, once the view comes back.
+    let gather: ReturnType<typeof setTimeout> | undefined;
+    const forgot = () => {
+      if (!againWith.current.placesAgain) return;
+      if (gather !== undefined) clearTimeout(gather);
+      gather = setTimeout(() => {
+        gather = undefined;
+        if (!live) return;
+        if (document.visibilityState === "hidden") { owed = true; return; }
+        askAgain();
+      }, PLACES_FORGOT_MS);
+    };
+    const stopForgot = onStainForgot(forgot);
     document.addEventListener("visibilitychange", back);
     window.addEventListener("focus", back);
     return () => {
       live = false;
+      if (gather !== undefined) clearTimeout(gather);
+      stopForgot();
       document.removeEventListener("visibilitychange", back);
       window.removeEventListener("focus", back);
     };

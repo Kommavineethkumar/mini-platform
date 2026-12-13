@@ -481,16 +481,31 @@ export const GONE_LINE = "That yes is no longer in the ledger. It may have ended
  * Round one hundred and seventy-two: the app and the areas (capability ids) the Library's line about an area the map does not
  * draw names, carried to the ledger in memory as the settings param `areasOf`. Never shown; only used to find lines.
  */
-export interface LedgerAreas { app: string; areas: string[] }
+export interface LedgerAreas {
+  app: string;
+  areas: string[];
+  /**
+   * Round one hundred and eighty-one: when the button was pressed (unix ms). A second press for the same areas while Settings
+   * stays open at them carries a new one, so the ledger shows and lights the lines again; never shown.
+   */
+  at?: number;
+}
 
-/** The `areasOf` param read back: an app id and at least one area id, else nothing. */
+/** The `areasOf` param read back: an app id and at least one area id, else nothing; the press's time only when it is a number. */
 export function ledgerAreasFrom(v: unknown): LedgerAreas | undefined {
   if (!v || typeof v !== "object") return undefined;
-  const o = v as { app?: unknown; areas?: unknown };
+  const o = v as { app?: unknown; areas?: unknown; at?: unknown };
   if (typeof o.app !== "string" || !o.app || !Array.isArray(o.areas)) return undefined;
   const areas = [...new Set(o.areas.filter((a): a is string => typeof a === "string" && a.length > 0))];
-  return areas.length ? { app: o.app, areas } : undefined;
+  if (!areas.length) return undefined;
+  return typeof o.at === "number" && Number.isFinite(o.at) ? { app: o.app, areas, at: o.at } : { app: o.app, areas };
 }
+
+/**
+ * Round one hundred and eighty-one: what makes one open of the ledger at an app's areas differ from another, so the lines are
+ * shown and lit once per press: the app, the areas and the press's time. Empty with no areas.
+ */
+export const ledgerAreasKey = (a: LedgerAreas | undefined): string => (a ? [a.app, ...a.areas, a.at === undefined ? "" : String(a.at)].join("\n") : "");
 
 /** What a line needs to be matched to an app's area (the host's wire line and the shell's line both have it). */
 type AreaLine = { ref: { store: string }; who: { kind: string; id?: string }; action: string; decision: string };

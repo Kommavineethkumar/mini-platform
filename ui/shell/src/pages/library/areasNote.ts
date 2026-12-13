@@ -66,3 +66,57 @@ export function undrawnLedgerText(lines: readonly HostTrustLine[] | null | undef
   const n = areas.filter((a) => back.has(a)).length;
   return n === 0 ? UNDRAWN_LEDGER_TEXT : n === areas.length ? UNDRAWN_RESTORE_TEXT : UNDRAWN_RESTORE_SOME_TEXT;
 }
+
+// Round one hundred and seventy-five: Restore on the Library page itself. Round one hundred and seventy-two's words said the access
+// could be restored in the Trust ledger, but the person had to leave the app's page to do it. Now the line offers Restore access
+// beside Open the Trust ledger, only where the ledger has a struck line Restore can put back, and only on the person's press.
+
+/** The button's words. */
+export const UNDRAWN_RESTORE_BUTTON = "Restore access";
+
+/**
+ * The ledger lines Restore access puts back, in the order the areas are named: for each area, the line struck last that can still
+ * be restored (round one hundred and seventy-two's `restorableAreaLine`), and never two for one area, so a press gives back at most
+ * what was taken and never a second grant. An area with no such line is passed by.
+ */
+export function restorableUndrawn(lines: readonly HostTrustLine[] | null | undefined, appId: string, areas: readonly string[], now: number): HostTrustLine[] {
+  if (!lines || !areas.length) return [];
+  const found = areaLines(lines, { app: appId, areas: [...areas] }).filter((l) => restorableAreaLine(l, now));
+  const out: HostTrustLine[] = [];
+  for (const area of areas) {
+    const last = found.filter((l) => l.action === `cap:${area}`).sort((a, b) => (b.revokedAt ?? 0) - (a.revokedAt ?? 0))[0];
+    if (last && !out.includes(last)) out.push(last);
+  }
+  return out;
+}
+
+/** The toast after a press: "Chat Watch can reach Connected chats again" (unknown areas never by their id). */
+export function undrawnRestoredText(appName: string, areas: readonly string[]): string {
+  return `${appName} can reach ${andList(undrawnNames(areas))} again`;
+}
+
+/** The line under the button when a restore stopped part-way: what came back, then why the rest did not. */
+export function undrawnRestoreStopped(appName: string, back: readonly string[], why: string): string {
+  return back.length ? `${undrawnRestoredText(appName, back)}. The rest was not restored: ${why}` : why;
+}
+
+// Round one hundred and eighty-four: the words about a restore that stopped part-way stay once the page reads the app again.
+// Restore access reloads the app, so the areas that came back are drawn under Other and leave the line's list; the line used to
+// treat that as a new set of areas and drop the words, so the person lost why the rest did not come back just as it was said.
+
+/** A restore that stopped part-way: its plain words, the areas the press named, and the ones that came back. In memory only. */
+export interface RestoreStop {
+  readonly text: string;
+  readonly named: readonly string[];
+  readonly back: readonly string[];
+}
+
+/**
+ * Whether the words of a restore that stopped part-way still hold for the areas the line names now: every area left is one the
+ * press named and none of them is one it said came back (an area taken back again since makes "can reach ... again" untrue, so
+ * the words go). With no area left the line itself goes, so nothing stays.
+ */
+export function restoreStopStays(stop: RestoreStop | null, areas: readonly string[]): boolean {
+  if (!stop || !areas.length) return false;
+  return areas.every((a) => stop.named.includes(a) && !stop.back.includes(a));
+}

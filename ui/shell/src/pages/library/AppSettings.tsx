@@ -1,6 +1,6 @@
 // App settings page (L3): grants with revoke, settings form from the manifest, exported actions, data, uninstall.
 import { useEffect, useRef, useState } from "preact/hooks";
-import type { ContextsTree, SettingDef } from "@mini/types";
+import type { ContextsTree, SettingDef, TrustLine as HostTrustLine } from "@mini/types";
 import { Button, ErrorNote, Field, Icon, Locked, Pill, Radio, Section, SettingRow, Select, Table, TextArea, Toggle, textPx } from "@mini/kit";
 import { api } from "../../api/client";
 import { capabilityInfo, capabilitySummary } from "../common/capabilities";
@@ -29,8 +29,11 @@ import { installedCells } from "./reviewCells";
 import { DontAllowAll, useDontAllow } from "./DontAllowAll";
 import { recentUpdate, updateNote, withUpdateMarks } from "./trialTouch";
 import { UpdateTrialNote } from "./UpdateTrialNote";
-import { UNDRAWN_LEDGER_TEXT, undrawnAreas, undrawnLedgerText, undrawnText } from "./areasNote";
-import type { LedgerAreas } from "../settings/trustLogic";
+import { UNDRAWN_RESTORE_BUTTON, restorableUndrawn, restoreStopStays, undrawnAreas, undrawnLedgerText, undrawnRestoreStopped, undrawnRestoredText, undrawnText } from "./areasNote";
+import type { RestoreStop } from "./areasNote";
+import { restoreRefusal, type LedgerAreas } from "../settings/trustLogic";
+import { humanError } from "../common/errors";
+import { tellAccess, withTold } from "../../frame/touchTold";
 import { agentAccess, buildSettings, grantUntil, initialValues, settingsChanged, sideEffectText, slotsOf, sourceText, uninstallSub } from "./logic";
 import { isJsonDef, jsonError, rangeHint, typedBuildSettings, typedInitialValues } from "./typedFields";
 import { appPartCount, appPartDefs, appPartMarksStatus, appPartSays, type AppPartFilter } from "./appPartFilter";
@@ -119,6 +122,17 @@ export function AppSettings(props: {
     const t = setTimeout(() => { if (lightAppAreas(document, f.areas ?? []).length === 0) lightAppSetting(document, f.section, f.row); }, 0);
     return () => clearTimeout(t);
   }, [loaded, props.focus?.section, props.focus?.row, props.focus?.at, props.focus?.areas?.join("\n")]);
+  // Round one hundred and seventy-five: after Restore access on the line about areas the map does not draw, each area is held
+  // again and drawn under Other; once the page has read the grants again, those tiles are lit (never focused: a press revokes).
+  const [restored, setRestored] = useState<{ areas: string[] } | null>(null);
+  useEffect(() => {
+    if (!restored || typeof document === "undefined") return;
+    const held = new Set((a?.grants ?? []).filter((g) => g.decision !== "deny").map((g) => g.capability));
+    if (!restored.areas.some((id) => held.has(id))) return;
+    // Round one hundred and seventy-eight: the line and its Restore access went, so the keyboard is put on the area that came back.
+    const t = setTimeout(() => { lightAppAreas(document, restored.areas); landAfterRestore(document, restored.areas); setRestored(null); }, 0);
+    return () => clearTimeout(t);
+  }, [restored, a?.grants]);
   // Opened from a part (Change it by pointing): only the rows it names show until the person shows all settings. A new open of the
   // page (another part, the same part again, another app) starts from what that open asks for.
   const [partF, setPartF] = useState<AppPartFilter | null>(props.part ?? null);
@@ -336,7 +350,7 @@ export function AppSettings(props: {
               {undrawnSays && (
                 <div class="app-areas-note" data-areas-note="" data-testid="areas-note">
                   <p>{undrawnSays}</p>
-                  {props.openLedger && <UndrawnLedger appId={a.id} areas={undrawn} open={props.openLedger} />}
+                  {props.openLedger && <UndrawnLedger appId={a.id} appName={m.name} areas={undrawn} opened={props.focus?.at} open={props.openLedger} toast={props.toast} onRestored={(back) => { setRestored({ areas: back }); void app.reload(); }} />}
                 </div>
               )}
               <CapabilityMap lines={mapLines} appName={m.name} busy={revoke.busy || mapRevoke.busy || dontAllow.busy} onRevoke={(id) => { void mapRevoke.revoke(id); }}
@@ -516,22 +530,98 @@ export function lightAppAreas(root: ParentNode, areas: readonly string[], ms = 1
 }
 
 /**
+ * Round one hundred and seventy-eight: where the keyboard goes after Restore access, once the button it was on has gone (a full
+ * restore takes the whole line away; a part-way one can take the button). Only when nothing holds the keyboard any more, so a
+ * person who has moved on is never pulled back. While the line is still shown, it lands on the line's first button that can be
+ * pressed (Restore access when it is still offered, else Open the Trust ledger). Once the line has gone, it lands on the map's
+ * group that holds the first area that came back (Other), never on its tile, since a press on a lit tile takes the access back;
+ * Tab then reaches the map's tiles as usual. Returns where it landed, or null when it left the keyboard alone.
+ */
+export function landAfterRestore(doc: Document, areas: readonly string[]): HTMLElement | null {
+  const active = doc.activeElement;
+  if (active && active !== doc.body && active.isConnected) return null;
+  const sec = doc.querySelector<HTMLElement>('[data-app-section="granted"]');
+  if (!sec) return null;
+  const clean = (s: string) => s.replace(/["\\]/g, "");
+  let to = sec.querySelector<HTMLElement>("[data-areas-note] button:not([disabled])");
+  if (!to) {
+    for (const id of areas) {
+      to = sec.querySelector<HTMLElement>(`[data-cap="${clean(id)}"]`)?.closest<HTMLElement>(".cmap-area") ?? null;
+      if (to) break;
+    }
+    // A group is not a Tab stop; it takes the keyboard from here only, so Tab and the map's arrows work as before.
+    if (to && !to.hasAttribute("tabindex")) to.tabIndex = -1;
+  }
+  to?.focus({ preventScroll: true });
+  return to;
+}
+
+/**
  * Round one hundred and seventy-two: the words and the button beside the line about an area the map does not draw. The ledger's
  * lines are read once, the way the Trust page reads them (read-only), so the words say plainly when a struck line for that area
  * can be restored; until they are read, or when they can't be, they say "may" as before. The button carries the app and the
- * areas to the ledger, in memory.
+ * areas to the ledger, in memory, with the press's time (round one hundred and eighty-one), so a second press lights them again.
  */
-function UndrawnLedger(props: { appId: string; areas: readonly string[]; open: (at: LedgerAreas) => void }) {
+function UndrawnLedger(props: { appId: string; appName: string; areas: readonly string[]; opened?: unknown; open: (at: LedgerAreas) => void; toast: (t: string) => void; onRestored: (areas: string[]) => void }) {
   const key = props.areas.join("\n");
-  const [said, setSaid] = useState(UNDRAWN_LEDGER_TEXT);
+  const [lines, setLines] = useState<readonly HostTrustLine[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  // Round one hundred and eighty-four: a stop part-way keeps the areas it named and the ones that came back, so its words stay
+  // when the page reads the app again and those that came back leave the line.
+  const [stopped, setStopped] = useState<RestoreStop | null>(null);
+  const pressed = useRef(false);
+  // Round one hundred and seventy-eight: counts finished presses, so the keyboard is put back once the line shows what came of one.
+  const [done, setDone] = useState(0);
+  useEffect(() => {
+    if (!done || typeof document === "undefined") return;
+    const t = setTimeout(() => { landAfterRestore(document, props.areas); }, 0);
+    return () => clearTimeout(t);
+  }, [done]);
+  const read = (live: () => boolean) => api.trust().then((t) => { if (live()) setLines(t?.lines ?? null); }).catch(() => { /* unread: "may" stays */ });
   useEffect(() => {
     let live = true;
-    setSaid(UNDRAWN_LEDGER_TEXT);
-    api.trust().then((t) => { if (live) setSaid(undrawnLedgerText(t?.lines, props.appId, props.areas, Date.now())); }).catch(() => { /* unread: "may" stays */ });
+    setLines(null);
+    setStopped((s) => (restoreStopStays(s, props.areas) ? s : null));
+    void read(() => live);
     return () => { live = false; };
   }, [props.appId, key]);
+  // A new open of the page starts from what it asks for: the words belong to the press made on the open before.
+  const opened = useRef(props.opened);
+  useEffect(() => {
+    if (opened.current === props.opened) return;
+    opened.current = props.opened;
+    setStopped(null);
+  }, [props.opened]);
+  const now = Date.now();
+  const said = undrawnLedgerText(lines, props.appId, props.areas, now);
+  // Round one hundred and seventy-five: Restore access, on the person's press only, puts back the struck lines the ledger itself
+  // would restore (one per area, the last struck), one at a time; a refusal keeps what came back and says why in plain words.
+  const restorable = restorableUndrawn(lines, props.appId, props.areas, now);
+  const restore = async () => {
+    if (pressed.current || !restorable.length) return;
+    pressed.current = true;
+    setBusy(true); setStopped(null);
+    const back: string[] = [];
+    let why = "";
+    try {
+      for (const l of restorable) {
+        try { await api.restoreTrust(l.id); back.push(l.action.slice(4)); } catch (e) { why = restoreRefusal(e) ?? humanError(e); break; }
+      }
+      // Said before the page reads the app again, so the areas that came back leaving the line keep these words.
+      if (why) setStopped({ text: undrawnRestoreStopped(props.appName, back, why), named: [...props.areas], back });
+      if (back.length) {
+        // Round sixty-nine: the app's open views hear that it can reach those areas again (frame/touchTold.ts).
+        const tell = tellAccess(props.appId, [], back);
+        props.toast(withTold(undrawnRestoredText(props.appName, back), props.appName, tell ? await tell : false));
+        props.onRestored(back);
+      }
+      await read(() => true);
+    } finally { pressed.current = false; setBusy(false); setDone((n) => n + 1); }
+  };
   return <>
     <p class="muted">{said}</p>
-    <Button size="sm" onClick={() => props.open({ app: props.appId, areas: [...props.areas] })}>Open the Trust ledger</Button>
+    {restorable.length > 0 && <Button size="sm" disabled={busy} onClick={() => { void restore(); }}>{busy ? "Restoring..." : UNDRAWN_RESTORE_BUTTON}</Button>}
+    <Button size="sm" kind={restorable.length ? "ghost" : undefined} onClick={() => props.open({ app: props.appId, areas: [...props.areas], at: Date.now() })}>Open the Trust ledger</Button>
+    {stopped && <div class="app-areas-stopped"><ErrorNote error={stopped.text} /></div>}
   </>;
 }

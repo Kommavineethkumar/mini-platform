@@ -59,6 +59,7 @@
 /* Round one hundred and sixteen (Labs Stain): where the Agent had put a marked value, with quiet Opens, and what an Open did. */
 .ac-stain-places { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-2); font-size: var(--fs-meta); }
 .ac-stain-places-said { padding: 0 var(--sp-25); font-size: var(--fs-sm); color: var(--muted); }
+.ac-stain-places-gone { margin: 0; padding: 0 var(--sp-25); font-size: var(--fs-sm); color: var(--muted); }
 /* The list holds the focus only for the moment a swap redraws its row; it is never a stop on Tab, so it draws no ring. */
 .ac-stain-values:focus { outline: none; }
 .ac-swap-choice, .ac-swap-list { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }

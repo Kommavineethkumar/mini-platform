@@ -20,7 +20,10 @@ import { apps, contexts, islandOpen, layout, pendingRequests, reviewRequestId } 
 import { ApprovalCardBody } from "./ApprovalCard";
 import { IslandCard } from "./Island";
 import { RequestReview } from "./Overlays";
-import { laidAgain } from "./useStainPlaces";
+import { PLACES_FORGOT_MS, laidAgain } from "./useStainPlaces";
+import { FORGOT_HEARD_MS, createStainForgotHeard } from "./stainNotes";
+import { stainForgot } from "../state/stainKeptAsk";
+import { PLACES_GONE_LINE } from "../pages/requests/RequestStainPlaces";
 
 const SITE = "harbourferries.example";
 const PAGE = "refunds@claims.example";
@@ -623,6 +626,106 @@ describe("a place forgotten elsewhere while the card stays open (Labs Stain)", (
   });
 });
 
+// Round one hundred and seventy-six (round one hundred and seventy-three's gap "the same words on Mini's own approval card"):
+// once an answer asked again took the card's last places away, one muted line under the values says so in Requests' words,
+// describing the list the keyboard lands on; it goes once an answer lists a place again. A card that never showed a place,
+// one value's places going while another's stay, a failure or a refusal, and the lab off show no line.
+describe("the card says its places went (Labs Stain)", () => {
+  let seen: DocumentVisibilityState = "visible";
+  beforeEach(() => {
+    seen = "visible";
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => seen });
+  });
+  afterEach(() => { Reflect.deleteProperty(document, "visibilityState"); });
+  const back = async () => { act(() => { window.dispatchEvent(new Event("focus")); }); await settle(); };
+  const later = async (ms: number) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); await settle(); };
+  const gone = () => document.querySelector<HTMLElement>(".approval-card [data-stain-places-gone]");
+  const list = () => document.querySelector<HTMLElement>(".ac-stain-values");
+  const SHEET: StainPlace = { app: "files", path: "money/claims.csv" };
+
+  it("the line's words name no value, site, note, path or id", () => {
+    for (const bit of [PAGE, SITE, "GBP", "Ferry", "refund.md", "docs/", "n_", "req_"]) expect(PLACES_GONE_LINE).not.toContain(bit);
+  });
+
+  it("no line while places show; once the last go, the muted line under the values describes the list; it goes when a place comes back", async () => {
+    await open(req());
+    expect(opens()).toHaveLength(2);
+    expect(gone()).toBeNull();
+    expect(list()?.getAttribute("aria-describedby")).toBeNull();
+    await later(CLICK_GUARD_MS + 50);
+    opens()[0]?.focus();
+    const before = said();
+    spots = {};
+    await later(6_000);
+    await back();
+    const line = gone();
+    expect(line?.textContent).toBe(PLACES_GONE_LINE);
+    expect(line?.classList.contains("ac-stain-places-gone")).toBe(true);
+    expect(line?.querySelector("button, a")).toBeNull();
+    expect(line?.id).toBeTruthy();
+    expect(list()?.getAttribute("aria-describedby")).toBe(line?.id);
+    expect(document.activeElement).toBe(list());
+    expect(said()).toBe(before);
+    expect(document.querySelectorAll(".ac-stain-values > li")).toHaveLength(2);
+    expect(offerLabels().length).toBeGreaterThan(0);
+    spots = { [PAGE]: [FILE] };
+    await later(6_000);
+    await back();
+    expect(opens().map((b) => b.textContent)).toEqual(["Open refund.md"]);
+    expect(gone()).toBeNull();
+    expect(list()?.getAttribute("aria-describedby")).toBeNull();
+  });
+
+  it("one value's places going while another's stay shows no line; the line comes once the last go", async () => {
+    spots = { [PAGE]: [NOTE], "GBP 45.00": [SHEET] };
+    await open(req());
+    spots = { "GBP 45.00": [SHEET] };
+    await later(6_000);
+    await back();
+    expect(opens().map((b) => b.textContent)).toEqual(["Open claims.csv"]);
+    expect(gone()).toBeNull();
+    spots = {};
+    await later(6_000);
+    await back();
+    expect(gone()?.textContent).toBe(PLACES_GONE_LINE);
+  });
+
+  it("a failure, a refusal or an odd answer shows no line and leaves the places", async () => {
+    await open(req());
+    for (const a of [
+      () => { throw new Error("The Agent is away"); },
+      () => ({ status: "denied", error: { code: "forbidden" } }),
+      () => ({ status: "ok", output: { places: "none" }, invocation: "i1" }),
+    ]) {
+      placesAnswer = a;
+      await later(6_000);
+      await back();
+      expect(opens()).toHaveLength(2);
+      expect(gone()).toBeNull();
+    }
+  });
+
+  it("a card that never showed a place says nothing, asked again or not; with the lab off there is no line", async () => {
+    spots = {};
+    await open(req());
+    expect(gone()).toBeNull();
+    await later(6_000);
+    await back();
+    expect(opens()).toHaveLength(0);
+    expect(gone()).toBeNull();
+    lab.labsStain = false;
+    spots = { [PAGE]: [NOTE] };
+    await open(req());
+    expect(list()).not.toBeNull();
+    expect(opens()).toHaveLength(0);
+    expect(gone()).toBeNull();
+    spots = {};
+    await later(6_000);
+    await back();
+    expect(gone()).toBeNull();
+  });
+});
+
 // Round one hundred and forty-six (round one hundred and forty-three's gap "the island's count asked again"): when the view
 // comes back while the island's card stays open, its count asks the Agent's places again the same way as Mini's own card
 // (`rereadStainPlaces`), at most once every 5 seconds with the first read counting, an older answer dropped. Only the count's
@@ -835,5 +938,137 @@ describe("the island's count after a place forgotten elsewhere (Labs Stain)", ()
     await later(6_000);
     await back();
     expect(count()).toEqual(["Went into 1 note"]);
+  });
+});
+
+// Round one hundred and seventy-nine (round one hundred and seventy-six's gap "a word from the Agent when a place is
+// forgotten"): a Forget that went through (the Agent's memory sheet's `stain.forgot`, or a Forget or Undo in What Stain kept)
+// asks the Agent's places again at once while the card, the island's card or Requests stays in front, without the view coming
+// back and within the 5 seconds; a burst asks once, a hidden view asks once it comes back, the lab off asks nothing.
+describe("a Forget heard while the card stays open (Labs Stain)", () => {
+  let seen: DocumentVisibilityState = "visible";
+  beforeEach(() => {
+    seen = "visible";
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => seen });
+  });
+  afterEach(() => { Reflect.deleteProperty(document, "visibilityState"); });
+  const later = async (ms: number) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); await settle(); };
+  const word = async () => { act(() => { stainForgot(); }); await later(PLACES_FORGOT_MS + 10); };
+  const texts = () => opens().map((b) => b.textContent);
+  const gone = () => document.querySelector<HTMLElement>(".approval-card [data-stain-places-gone]");
+  const list = () => document.querySelector<HTMLElement>(".ac-stain-values");
+
+  it("a Forget asks again at once, within the 5 seconds and with no focus; the last places go and the card says so", async () => {
+    await open(req());
+    await later(CLICK_GUARD_MS + 50);
+    expect(texts()).toEqual(["Open note “Ferry refund”", "Open refund.md"]);
+    opens()[0]?.focus();
+    const before = said();
+    spots = { [PAGE]: [FILE] };
+    await word();
+    expect(asked()).toHaveLength(2);
+    expect(texts()).toEqual(["Open refund.md"]);
+    expect(document.activeElement).toBe(opens()[0]);
+    spots = {};
+    await word();
+    expect(asked()).toHaveLength(3);
+    expect(opens()).toHaveLength(0);
+    expect(document.activeElement).toBe(list());
+    expect(gone()?.textContent).toBe(PLACES_GONE_LINE);
+    expect(said()).toBe(before);
+    expect(document.querySelectorAll(".ac-stain-values > li")).toHaveLength(2);
+    expect(reviewRequestId.value).toBe("req_3");
+    expect(offerLabels().length).toBeGreaterThan(0);
+  });
+
+  it("the Agent's word through Mini's window asks again; a word from another app's frame asks nothing", async () => {
+    await open(req());
+    spots = {};
+    const heard = createStainForgotHeard({ tell: stainForgot });
+    expect(heard.heard({ appId: "dev.mini.notes" })).toBe(false);
+    await later(FORGOT_HEARD_MS + PLACES_FORGOT_MS + 20);
+    expect(asked()).toHaveLength(1);
+    expect(heard.heard({ appId: AGENT_APP })).toBe(true);
+    await later(FORGOT_HEARD_MS + PLACES_FORGOT_MS + 20);
+    expect(asked()).toHaveLength(2);
+    expect(opens()).toHaveLength(0);
+    heard.stop();
+  });
+
+  it("a burst of words asks once, and an Undo's word brings the places back", async () => {
+    await open(req());
+    spots = {};
+    act(() => { stainForgot(); stainForgot(); stainForgot(); });
+    await later(PLACES_FORGOT_MS + 10);
+    expect(asked()).toHaveLength(1 + 1);
+    expect(opens()).toHaveLength(0);
+    spots = { [PAGE]: [NOTE] };
+    await word();
+    expect(asked()).toHaveLength(3);
+    expect(texts()).toEqual(["Open note “Ferry refund”"]);
+    expect(gone()).toBeNull();
+  });
+
+  it("a word while hidden asks nothing; shown again it asks once, even within the 5 seconds", async () => {
+    await open(req());
+    spots = {};
+    seen = "hidden";
+    await word();
+    expect(asked()).toHaveLength(1);
+    expect(opens()).toHaveLength(2);
+    seen = "visible";
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    await settle();
+    expect(asked()).toHaveLength(2);
+    expect(opens()).toHaveLength(0);
+    act(() => { window.dispatchEvent(new Event("focus")); });
+    await settle();
+    expect(asked()).toHaveLength(2);
+  });
+
+  it("a failure, a refusal or an odd answer leaves the places; with the lab off nothing is asked; a closed card asks nothing", async () => {
+    await open(req());
+    for (const a of [
+      () => { throw new Error("The Agent is away"); },
+      () => ({ status: "denied", error: { code: "forbidden" } }),
+      () => ({ status: "ok", output: { places: "none" }, invocation: "i1" }),
+    ]) {
+      placesAnswer = a;
+      await word();
+      expect(opens()).toHaveLength(2);
+      expect(gone()).toBeNull();
+    }
+    placesAnswer = undefined;
+    const n = asked().length;
+    lab.labsStain = false;
+    resetStainLabForTest();
+    spots = {};
+    await word();
+    expect(asked()).toHaveLength(n);
+    expect(opens()).toHaveLength(2);
+    lab.labsStain = true;
+    act(() => { reviewRequestId.value = null; render(null, root); });
+    await word();
+    expect(asked()).toHaveLength(n);
+  });
+
+  it("the island's count follows the word too", async () => {
+    await act(() => {
+      pendingRequests.value = [req()];
+      presenter.value = "builtin";
+      islandOpen.value = true;
+      stainLabOn.value = true;
+      render(h(IslandCard, {}), root);
+    });
+    await settle();
+    const count = () => [...root.querySelectorAll<HTMLElement>(".isl-need [data-stain-places]")].map((el) => el.textContent);
+    expect(count()).toEqual(["Went into 1 note and 1 file"]);
+    spots = { [PAGE]: [FILE] };
+    await word();
+    expect(count()).toEqual(["Went into 1 file"]);
+    spots = {};
+    await word();
+    expect(count()).toEqual([]);
+    expect(root.querySelector(".isl-need")).not.toBeNull();
   });
 });

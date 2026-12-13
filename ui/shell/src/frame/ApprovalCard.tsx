@@ -2,7 +2,7 @@
 // Cost, Undo), a risk edge with a word, the exact thing in a preview, and only the buttons the matrix allows.
 // The card never takes focus by itself; the review dialog does, and puts it on Don't allow at high risk.
 import "./approvalCard.css";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Fragment, type ComponentChildren } from "preact";
 import { Button, LinkButton, textPx, useFocusScope } from "@mini/kit";
 import {
@@ -11,6 +11,7 @@ import {
   type ApprovalCard, type CardCell, type CardFlag, type CardStainSwap, type Offer, type UndoCell,
 } from "../state/trustModel";
 import { PLACES_LEAD, StainKeptCardOpener } from "../pages/settings/StainKept";
+import { PLACES_GONE_LINE } from "../pages/requests/RequestStainPlaces";
 import { useOpenFocusKept } from "./useStainPlaces";
 import { openStainPlace, placeButton, placeFailedSaid, placeLabel, placeOpenedSaid, placeTitle, placeTrashSaid, type StainPlace } from "../state/stainPlaces";
 
@@ -204,6 +205,10 @@ type SwapFocus = "undo" | { swapBack: true } | { refused: string };
  * With `places` (the review dialog, Labs Stain on; round one hundred and sixteen), under a marked value the Agent had put
  * into Mini, "The Agent put it in" and a quiet Open for each note or file, as What Stain kept shows them. An Open shows the
  * note or file beside what is in front and says so in the line under the values; it never decides or closes the card.
+ * Round one hundred and seventy-six (round one hundred and seventy-three's gap): once an answer asked again took the card's
+ * last places away, one muted line under the values says so in Requests' words (`PLACES_GONE_LINE`), and the list the
+ * keyboard lands on is described by it; it goes once an answer lists a place again. A card that never showed a place says
+ * nothing. Words only.
  */
 function StainValues({ card, swap, kept, copies, places }: { card: ApprovalCard; swap?: StainSwapControls; kept?: StainKeptLink; copies?: StainCopyLines; places?: StainPlacesOnCard }) {
   const rows = stainValueRows(card.stain, swap?.swapped ?? [], swap?.own ?? [], !!swap?.canSwap);
@@ -235,6 +240,10 @@ function StainValues({ card, swap, kept, copies, places }: { card: ApprovalCard;
   }, [rows.length, busy, focusTo]);
   // Round one hundred and forty-three: the places asked again may take away the Open the keyboard was on; it stays in the row.
   useOpenFocusKept(list, ".ac-open-place", places?.of);
+  // Round one hundred and seventy-six: whether this card has shown a place (the dialog is keyed by its request, so a new
+  // request starts afresh); only then does an answer with none say the places went.
+  const shownPlaces = useRef(false);
+  const goneId = useId();
   if (!rows.length) return null;
   const [one] = swap?.swapped ?? [];
   const n = swap?.swapped.length ?? 0;
@@ -257,6 +266,9 @@ function StainValues({ card, swap, kept, copies, places }: { card: ApprovalCard;
   };
   const also = rows.map((row, i) => (row.kind === "marked" && copies ? copies.get(marked[i]?.value ?? "") : undefined));
   const went = rows.map((row, i) => (row.kind === "marked" && places ? places.of.get(marked[i]?.value ?? "") : undefined));
+  const anyPlace = went.some((w) => !!w?.length);
+  if (anyPlace) shownPlaces.current = true;
+  const placesGone = !!places && !anyPlace && shownPlaces.current;
   // An Open only shows the note or file beside what is in front: the card stays, nothing is decided, and the keyboard stays
   // on the button (put back there if the opened view took it). A note in Trash is not opened; the line says where it is.
   const openPlace = (p: StainPlace, btn: EventTarget | null) => {
@@ -271,7 +283,7 @@ function StainValues({ card, swap, kept, copies, places }: { card: ApprovalCard;
   const undoName = n > 1 ? `Undo all ${n} swaps on this send` : `Undo swap: put ${one?.from ?? "the address"} back on this send`;
   return (
     <>
-      <ul class="ac-stain-values" aria-label="Values from a web page" ref={list} tabIndex={-1}>
+      <ul class="ac-stain-values" aria-label="Values from a web page" aria-describedby={placesGone ? goneId : undefined} ref={list} tabIndex={-1}>
         {rows.map((row, i) => (
           <li key={i} class={row.kind === "swapped" ? "ac-swapped" : undefined} data-from={row.kind === "marked" ? row.value : undefined}>
             <span>{row.text}</span>
@@ -292,6 +304,7 @@ function StainValues({ card, swap, kept, copies, places }: { card: ApprovalCard;
           </li>
         ))}
       </ul>
+      {placesGone && <p id={goneId} class="ac-stain-places-gone" data-stain-places-gone="">{PLACES_GONE_LINE}</p>}
       {kept && rows.some((r) => r.kind === "marked") && <div class="ac-stain-kept"><StainKeptCardOpener onClose={kept.onClose} /></div>}
       {swap?.error && <div class="ac-note warn ac-swap-error" role="alert">{swap.error}</div>}
       {swap && <span class="sr-only" role="status">{said}</span>}

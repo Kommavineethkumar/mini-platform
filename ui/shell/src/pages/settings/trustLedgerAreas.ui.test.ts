@@ -9,7 +9,7 @@ import { act } from "preact/test-utils";
 import type { TrustLine as HostTrustLine } from "@mini/types";
 import { api } from "../../api/client";
 import { AREA_LIT_MS, TrustLedger } from "./TrustLedger";
-import { areaLines, ledgerAreasFrom, noAreaLine, restorableAreaLine } from "./trustLogic";
+import { areaLines, ledgerAreasFrom, ledgerAreasKey, noAreaLine, restorableAreaLine } from "./trustLogic";
 
 const DAY = 86_400_000;
 const APP = "dev.mini.chatwatch";
@@ -34,7 +34,7 @@ beforeEach(() => {
 afterEach(() => { act(() => { render(null, root); }); root.remove(); vi.useRealTimers(); vi.restoreAllMocks(); });
 
 const flush = (ms = 0) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
-const mountAt = async (focusAreas?: { app: string; areas: string[] }) => {
+const mountAt = async (focusAreas?: { app: string; areas: string[]; at?: number }) => {
   act(() => { render(h(TrustLedger, { rules: [], orgNameOf: () => undefined, reload: () => {}, toast: vi.fn(), focusAreas }), root); });
   await flush(); await flush(); await flush();
 };
@@ -50,6 +50,18 @@ describe("the lines for an app's areas", () => {
     expect(ledgerAreasFrom({ app: "", areas: ["channels.read"] })).toBeUndefined();
     expect(ledgerAreasFrom("channels.read")).toBeUndefined();
     expect(ledgerAreasFrom(undefined)).toBeUndefined();
+  });
+
+  it("keeps the press's time only as a number, and tells one press from the next (round one hundred and eighty-one)", () => {
+    expect(ledgerAreasFrom({ app: APP, areas: ["channels.read"], at: 5 })).toEqual({ app: APP, areas: ["channels.read"], at: 5 });
+    expect(ledgerAreasFrom({ app: APP, areas: ["channels.read"], at: "5" })).toStrictEqual({ app: APP, areas: ["channels.read"] });
+    expect(ledgerAreasFrom({ app: APP, areas: ["channels.read"], at: Number.NaN })).toStrictEqual({ app: APP, areas: ["channels.read"] });
+    const one = ledgerAreasKey({ app: APP, areas: ["channels.read"], at: 1 });
+    expect(ledgerAreasKey({ app: APP, areas: ["channels.read"], at: 1 })).toBe(one);
+    expect(ledgerAreasKey({ app: APP, areas: ["channels.read"], at: 2 })).not.toBe(one);
+    expect(ledgerAreasKey({ app: APP, areas: ["channels.send"], at: 1 })).not.toBe(one);
+    expect(ledgerAreasKey({ app: APP, areas: ["channels.read"] })).not.toBe(one);
+    expect(ledgerAreasKey(undefined)).toBe("");
   });
 
   it("matches only that app's request grants for those areas, and restores only a struck line that did not end while struck", () => {
@@ -111,6 +123,62 @@ describe("the Trust ledger opened at an app's area from the Library", () => {
     expect(pressed("Yeses")).toBe("true");
     expect(row("rule:r1")).not.toBeNull();
     expect(row("grant:g2")).not.toBeNull();
+  });
+
+  it("a second press for the same area while Settings stays open shows Yeses again and lights the line again (round one hundred and eighty-one)", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    lines = [rule(), grant("g9", "host.metrics"), grant("g1", "channels.read", { status: "revoked", revokedAt: Date.now() - DAY })];
+    const revoke = vi.spyOn(api, "revokeTrust");
+    const restore = vi.spyOn(api, "restoreTrust");
+    const seen: string[] = [];
+    const scroll = vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(function (this: HTMLElement) { seen.push(this.id); });
+    const props = (focusAreas: { app: string; areas: string[]; at?: number }) => ({ rules: [], orgNameOf: () => undefined, reload: () => {}, toast: vi.fn(), focusAreas });
+    await mountAt({ app: APP, areas: ["channels.read"], at: 1 });
+    expect(litRows()).toEqual(["tl-line-grant_g1"]);
+    act(() => { vi.advanceTimersByTime(AREA_LIT_MS); });
+    await flush();
+    expect(litRows()).toEqual([]);
+    // The person moves away within the ledger: to Blocks.
+    const blocks = [...root.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((b) => b.textContent?.trim() === "Blocks");
+    act(() => { blocks?.click(); });
+    await flush();
+    expect(pressed("Yeses")).toBe("false");
+    // The same params again (Settings drawn again, the lines read again) is the same press: nothing is lit again.
+    act(() => { render(h(TrustLedger, props({ app: APP, areas: ["channels.read"], at: 1 })), root); });
+    await flush(); await flush();
+    expect(litRows()).toEqual([]);
+    expect(pressed("Yeses")).toBe("false");
+    // A second press on the Library's button carries a new time: Yeses again, scrolled back to the line and lit for a moment.
+    const before = document.activeElement;
+    seen.length = 0;
+    act(() => { render(h(TrustLedger, props({ app: APP, areas: ["channels.read"], at: 2 })), root); });
+    await flush(); await flush();
+    expect(pressed("Yeses")).toBe("true");
+    expect(litRows()).toEqual(["tl-line-grant_g1"]);
+    expect(seen).toEqual(["tl-line-grant_g1"]);
+    expect(said()).toBe("This is the line for that area. Restore puts that access back.");
+    expect(document.activeElement).toBe(before);
+    act(() => { vi.advanceTimersByTime(AREA_LIT_MS); });
+    await flush();
+    expect(litRows()).toEqual([]);
+    expect(revoke).not.toHaveBeenCalled();
+    expect(restore).not.toHaveBeenCalled();
+    scroll.mockRestore();
+  });
+
+  it("a second press while the line is still lit keeps it lit for a full moment from that press", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    lines = [grant("g1", "channels.read", { status: "revoked", revokedAt: Date.now() - DAY })];
+    await mountAt({ app: APP, areas: ["channels.read"], at: 1 });
+    act(() => { vi.advanceTimersByTime(AREA_LIT_MS - 500); });
+    act(() => { render(h(TrustLedger, { rules: [], orgNameOf: () => undefined, reload: () => {}, toast: vi.fn(), focusAreas: { app: APP, areas: ["channels.read"], at: 2 } }), root); });
+    await flush(); await flush();
+    act(() => { vi.advanceTimersByTime(1000); });
+    await flush();
+    expect(litRows()).toEqual(["tl-line-grant_g1"]);
+    act(() => { vi.advanceTimersByTime(AREA_LIT_MS); });
+    await flush();
+    expect(litRows()).toEqual([]);
   });
 
   it("opened without areas says nothing new", async () => {
