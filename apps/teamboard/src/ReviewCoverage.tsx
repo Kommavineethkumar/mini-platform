@@ -331,10 +331,13 @@ export function ReviewCoverage({ task, meId, workflow, reviewColumn, people, con
     const activeOffer = matches(offer) && (offer.status === "offered" || offer.status === "accepted") ? offer : null;
     const named = people.find(p => p.id === activeOffer?.offeredTo);
     const awaiting = (activeOffer?.status === "offered");
+    const declined = matches(offer) && offer.status === "declined" && (offer.offeredBy === meId || manage)
+      ? people.find(p => p.id === offer.offeredTo)?.name ?? "The teammate" : null;
     return <section class="decision-panel" aria-label="Send review coverage">
       {note && <p class="muted" role="status">{note}</p>}
       {receiptProblem}
       {receiptStore === null && canOffer && <p>Mini cannot save review offer checks for this task here.</p>}
+      {declined && <p role="status">{declined} declined this review offer.</p>}
       {activeOffer ? <>
         <p role="status">{awaiting ? `Waiting for ${named?.name ?? "the teammate"} to accept this review.`
           : `${named?.name ?? "The teammate"} accepted coverage for this review.`}</p>
