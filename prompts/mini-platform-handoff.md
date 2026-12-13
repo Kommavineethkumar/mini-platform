@@ -20666,3 +20666,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Verification:** Both rendered evidence-lifecycle tests and Portal TypeScript passed. Explicit Refresh reads the current exact work-order metadata; no evidence contents were opened, and access and writes are unchanged. No live service test.
 
 **Acceptance:** In the fake Timeline and Evidence panel, show a harmless existing count then change it before an immediate Refresh. The same metadata route should show the new count without another read or write. A failed refresh hides stale data and a late reply after close cannot repopulate the panel.
+
+## Prompt 2407: Keep a failed PDF handoff distinct from a missing Reader
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** In Files, only a confirmed no-handler response should try the existing legacy PDF handoff. If the selected app failed or its response is unconfirmed, keep the preview and ask the person to check whether Reader opened before retrying. Keep existing pending, declined and cancelled behavior. Do not dispatch a second request on uncertainty.
+
+**Acceptance:** Use the rendered fake PDF handoff to simulate error, timeout and confirmed no handler. Error or timeout must make one attempt and no installation claim. Only two confirmed absent results should show install guidance. A new deliberate click can recover.
