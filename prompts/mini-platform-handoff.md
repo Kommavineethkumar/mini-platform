@@ -21379,8 +21379,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2478: Distinguish same-named workspaces when choosing rollout pilots
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (4a6c5a90e). Not deployed.
 
 **Prompt:** In the pilot selection UI, keep unique workspace names concise and append an existing human-readable slug where names collide. If labels are still identical, use a local ordinal stable under roster reorder rather than exposing a raw ID. Do not change exact selection, access, defaults, network requests or rollout semantics.
+
+**Verification:** Six affected Portal tests and TypeScript passed. Unique labels stay concise, duplicate names use a distinct human slug or a stable local ordinal. Exact checked identities survive reordering. No raw identity in the label, extra requests, write or live rollout.
 
 **Acceptance:** Render two same-name fake workspaces and a unique control. Verify distinct accessible labels and exactly the same selected ID after reorder; unique labels stay concise. Only the existing deliberate submit can send a request. Run Portal type checking.
