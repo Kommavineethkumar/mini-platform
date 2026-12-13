@@ -20326,3 +20326,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Correct the ordinary local parallel-group heading and its accessibility label using only already loaded records. Bind each child to the exact containing parent run and fanout step, not the first matching title. Only a live parent and an exact current unexpired held question justify Waiting for you. Distinguish linked working, queued, settled and unconfirmed counts; do not guess missing, expired or mismatched state. Keep existing child question actions, whole-run summary, Labs Crew, permissions, execution and telemetry unchanged. Add no fetch, provider, command, readback, sharing or write.
 
 **Acceptance:** With the existing synthetic child-requests renderer, show one linked read-only branch working, one asking a harmless note-selection question, and one queued. Include wrong-parent same-title and expired/missing controls. Visible and accessible counts agree, the existing exact question remains visible, and a settled worker updates the counts without other actions. No external requests, people, providers, or real work runs.
+
+## Prompt 2373: Keep confirmed Browser History when the Host response is incomplete
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Validate the existing Host history envelope and required fields before replacing the confirmed list: an explicit entries array with coherent IDs, URL, title and finite timestamp. A missing array or incomplete row is an unconfirmed refresh, not empty history. Preserve the same-scope last confirmed entries and local visits, show the existing read error and Retry. Accept a valid empty list and ordinary supported optional metadata without changing history serialization, writes, navigation or request count. Never retain a prior workspace’s rows or present a definitive access refusal as merely empty.
+
+**Acceptance:** In the ordinary rendered History fixture, follow a confirmed Host-only visit by a resolved missing envelope and a mixed incomplete row. The visit stays visible in the same scope with a retry warning. One explicit Retry returning complete rows replaces it, and a separate valid empty array clears it legitimately. Change workspace or account while the read is held and confirm no old row is carried over. No live visits, new scans, writes or native test.
