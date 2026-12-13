@@ -297,9 +297,22 @@ function FieldEditor({ def, isNew, others, onCancel, onDone }: { def: FieldDef; 
       </div>
       <div>
         <div class="lbl" id="fe-type-l">Type</div>
-        <div class="types" role="radiogroup" aria-labelledby="fe-type-l">
+        <div class="types" role="radiogroup" aria-labelledby="fe-type-l" onKeyDown={(event) => {
+          if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented) return;
+          const step = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1
+            : event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 0;
+          if (!step) return;
+          const radios = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('button[role="radio"]')];
+          const current = radios.findIndex(button => button === event.target);
+          if (current < 0) return;
+          const next = radios[(current + step + radios.length) % radios.length];
+          if (!next) return;
+          event.preventDefault();
+          next.focus();
+          next.click();
+        }}>
           {FIELD_TYPES.map((t) => (
-            <button key={t.type} type="button" role="radio" aria-checked={d.type === t.type} class={`ty${d.type === t.type ? " on" : ""}`} title={t.hint}
+            <button key={t.type} type="button" role="radio" tabIndex={d.type === t.type ? 0 : -1} aria-checked={d.type === t.type} class={`ty${d.type === t.type ? " on" : ""}`} title={t.hint}
               onClick={() => set({ type: t.type as FieldType, ...(t.type === "select" || t.type === "multiselect" ? { options: options.length ? options : [{ id: `${NEW_ID}0`, label: "", color: "blue" }] } : {}) })}>
               <Icon name={t.icon} size={13} /> {t.label}
             </button>

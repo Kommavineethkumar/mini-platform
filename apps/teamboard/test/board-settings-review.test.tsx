@@ -40,6 +40,31 @@ const submit = async () => await act(async () => {
 });
 afterEach(() => render(null, root));
 
+it("lets the keyboard select a custom field type using radio-group arrows", async () => {
+  const { put } = mount(data(board));
+  const add = [...root.querySelectorAll("button")].find(button => button.textContent?.trim() === "Add field");
+  if (!add) throw new Error("Expected Add field");
+  await act(() => add.click());
+  const radios = [...root.querySelectorAll<HTMLButtonElement>('.types [role="radio"]')];
+  const first = radios[0];
+  const last = radios.at(-1);
+  if (!first || !last || first === last) throw new Error("Expected the field types");
+  expect(first.getAttribute("aria-checked")).toBe("true");
+  first.focus();
+  const press = (button: HTMLButtonElement, key: string) => button.dispatchEvent(new KeyboardEvent(
+    "keydown", { key, bubbles: true, cancelable: true },
+  ));
+  await act(() => { press(first, "ArrowLeft"); });
+  expect(document.activeElement).toBe(last);
+  expect(last.getAttribute("aria-checked")).toBe("true");
+  expect(radios.filter(button => button.tabIndex === 0)).toEqual([last]);
+  await act(() => { press(last, "ArrowDown"); });
+  expect(document.activeElement).toBe(first);
+  expect(first.getAttribute("aria-checked")).toBe("true");
+  expect(radios.filter(button => button.tabIndex === 0)).toEqual([first]);
+  expect(put).not.toHaveBeenCalled();
+});
+
 it("opts a project in explicitly on supporting Portal and pins the rule shown", async () => {
   const supported: BoardData["board"] = { ...board, exactReviewVersion: 1 };
   const { put } = mount(data(supported));
