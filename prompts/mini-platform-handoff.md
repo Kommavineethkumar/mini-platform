@@ -19822,3 +19822,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Acceptance:** Use synthetic templates for required 1.0, optional 1.0, required 1.1, unpinned, and another organization. Only the same-org exact required pin is listed. An unreadable or incomplete response shows Unknown, distinct from an empty valid result; a late reply cannot replace another listing’s preview. No writes are made and Block remains available without running the preview.
 
 **Verification:** 42 focused rendered tests and full Portal TypeScript passed. Exact required pins, confirmed empty, unchecked responses, and stale listing replies were covered with synthetic data. No live template reads, Block actions, or installations were performed.
+
+## Prompt 2319: Show a teammate how Agent answered their Canvas suggestion
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** After a shared Canvas run ends, let the original contributor reopen the same frame and read Agent's decision on their exact suggestion. Store only a bounded outcome tied to the board generation, run, frame, suggestion and contributor, and only when Canvas confirms that decision was applied to the matching pending suggestion. Keep it available only to that contributor while they can still access the frame; do not put suggestion text, decline reasons or Agent transcript in the record. Say Agent chose to follow or Declined, never that work was completed. Delivery-only and legacy outcomes stay unconfirmed.
+
+**Acceptance:** Use two invited teammates and scripted normal suggestions on a disposable board. One followed and one declined suggestion survive closing and reopening the completed frame; a delivery-only suggestion remains unconfirmed. Duplicate acknowledgements create no duplicate record. A different contributor, replaced frame, or inaccessible room cannot see that result. Reopening makes no writes or requests to run, replay, or resume Agent.
