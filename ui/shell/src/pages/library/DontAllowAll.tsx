@@ -15,6 +15,7 @@ import { Button } from "@mini/kit";
 import { useAction } from "../common/hooks";
 import { TOUCH_UNDO_MS, andList, heldAnew, tileName, undoRefusal, type MapRevoke, type RevokeApi } from "../common/touchMap";
 import { claimPutBack, keepPutBack, putBackSpent, putBacks } from "../common/touchPutBack";
+import { dropTaken, noteTaken } from "../common/touchTaken";
 import { capsGone, tellAccess, withTold } from "../../frame/touchTold";
 import {
   DONT_ALLOW_UNDO_MS, dontAllowAgentStayText, dontAllowAgents, dontAllowLabel, dontAllowPlan, dontAllowRestoredText, dontAllowStayText,
@@ -111,6 +112,9 @@ export function useDontAllow(o: {
     // Round sixty-nine: the app's open views hear what it can reach again (frame/touchTold.ts); an area another grant kept
     // was never lost, so it is not named.
     const tell = tellAccess(appId, [], capsGone(grants ?? [], back));
+    // Round one hundred: an area whose every line came back is held again, so its record of being taken back goes.
+    const backLines = new Set(back.map(grantLine));
+    for (const r of x.areas) if (r.struck.every((l) => backLines.has(l))) dropTaken(r);
     notify(withTold(dontAllowRestoredText(appName, back, todo.length, refusal, { back: agentsBack, of: todoAgents.length }), appName, tell ? await tell : false));
     if (refusal) act.setError(refusal);
     setDone((cur) => (cur && cur.struck === x.struck && cur.agents === x.agents ? undefined : cur));
@@ -167,6 +171,9 @@ export function useDontAllow(o: {
       // Round sixty-nine: the app's open views are told at once what it can no longer reach (frame/touchTold.ts); an area an
       // install grant still holds is not lost, so it is not named.
       const tell = tellAccess(appId, capsGone(grants, now));
+      // Round one hundred: each area's tile keeps a record of when it was taken back and whether the app heard it
+      // (touchTaken.ts); an area an install grant still holds was not lost, and its record never shows.
+      if (appId) for (const r of fresh) noteTaken({ appId, appName, r }, tell);
       const said = withTold(dontAllowStruckText(appName, now, nowAgents), appName, tell ? await tell : false);
       notify(said, { action: "Undo", onAction: () => { void undo(x); }, ttl: TOUCH_UNDO_MS });
     }

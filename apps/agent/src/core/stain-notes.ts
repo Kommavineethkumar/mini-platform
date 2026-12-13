@@ -97,7 +97,7 @@ export const readNotesCarried = (kv: KvStore, workspace: string, now: number): P
 
 const SITE = /^[a-z0-9.-]{1,253}$/;
 /** How a kept value and a value to forget are compared: normalised, case-blind, without spaces (as the sheet finds a row). */
-const forgetKey = (v: string): string => normalizeStain(v).toLowerCase().replace(/\s+/g, "");
+export const forgetKey = (v: string): string => normalizeStain(v).toLowerCase().replace(/\s+/g, "");
 
 /**
  * What `agent.stain.carried.forget.v1` was asked: one value for its site (with `undo`, kept for an Undo, round ninety-five), or
@@ -241,4 +241,40 @@ export async function restoreCarriedIn(kv: KvStore, workspace: string, now: numb
   });
   await updateUndos(kv, now, (list) => list.filter((u) => u.id !== undo));
   return back;
+}
+
+/**
+ * One value from one site the Agent put into Mini in a workspace (round ninety-eight, the memory sheet's list): every place
+ * it went ("Notes", "Editor", Memory or the Clipboard), newest first, and when it last went into one.
+ */
+export interface WrittenRow {
+  /** The value as the Agent last wrote it. */
+  value: string;
+  /** The site of the page it came from. */
+  origin: string;
+  /** The apps it went into, newest first, once each (`via` and `earlier` of every entry of this value and site). */
+  places: string[];
+  /** When it last went into one. */
+  at: number;
+}
+
+/**
+ * The values kept in `workspace` as rows, newest first: one row per value and site, compared as a forget compares them
+ * (`forgetKey`), so a row's Forget takes exactly that row away, its Memory and Clipboard entries too. Pure.
+ */
+export function writtenRows(list: readonly CarriedStain[], workspace: string): WrittenRow[] {
+  const rows = new Map<string, WrittenRow>();
+  for (let i = list.length - 1; i >= 0; i--) {
+    const e = list[i];
+    if (!e || e.workspace !== workspace) continue;
+    const key = `${forgetKey(e.value)}\n${e.origin}`;
+    let row = rows.get(key);
+    if (!row) {
+      row = { value: e.value, origin: e.origin, places: [], at: e.at };
+      rows.set(key, row);
+    }
+    for (const p of [e.via, ...(e.earlier ?? [])]) if (!row.places.includes(p)) row.places.push(p);
+    if (e.at > row.at) row.at = e.at;
+  }
+  return [...rows.values()].sort((a, b) => b.at - a.at);
 }

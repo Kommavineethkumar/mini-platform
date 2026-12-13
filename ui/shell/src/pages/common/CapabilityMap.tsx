@@ -11,6 +11,8 @@
 // lit tile says how often, tiles no agent used take a dashed line, and a summary says it in words. It only shows.
 // Across your apps (Settings, Privacy and data): every installed app on one map; a lit tile names the apps that can reach
 // it, and a press picks it so the page can list them (each with its own Revoke there). The map itself never acts.
+// Round one hundred: on an installed app's map, an area taken back from any map says, while it stays out of reach, when it
+// was taken back and whether the app heard it at once (touchTaken.ts), long after the toast is gone. It only shows.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Icon, useRovingGrid } from "@mini/kit";
 import type { Grant } from "@mini/types";
@@ -21,6 +23,7 @@ import {
   type AgentUse, type MapMode, type MapRevoke, type PlainLine, type RevokeApi, type TouchLine, type TouchTile, type UseState,
 } from "./touchMap";
 import { keepPutBack, putBack, putBacksFor } from "./touchPutBack";
+import { noteTaken, takenFor, takenText } from "./touchTaken";
 import { tellAccess, withTold } from "../../frame/touchTold";
 import "./touchMap.css";
 
@@ -34,6 +37,11 @@ export interface CapabilityMapProps {
   title?: string;
   /** Installed: tiles revoked from the map a moment ago, each with its inline "Revoked · Undo" while the undo window lasts. */
   recent?: readonly RecentRevoke[];
+  /**
+   * Installed: what each area taken back from a map says while it stays out of reach, by capability (touchTaken.ts): when it
+   * was taken back and whether the app heard it. Only shows.
+   */
+  taken?: Readonly<Record<string, string>>;
   /** Installed: when an agent last used each capability (activity log); a lit tile with an entry says so. */
   lastUsed?: Readonly<Record<string, number>>;
   /**
@@ -124,6 +132,7 @@ export function CapabilityMap(props: CapabilityMapProps) {
                     return <Tile key={t.id} t={t} mode={mode} current={current === t.id} tabIndex={grid.tabIndex(i)} busy={props.busy} onToggle={props.onToggle} onRevoke={props.onRevoke}
                       onPick={props.onPick} picked={props.picked === t.id} who={mode === "across" && t.state === "lit" ? who(t.id) : undefined}
                       recent={mode === "installed" ? props.recent?.find((r) => r.id === t.id) : undefined}
+                      taken={mode === "installed" && t.state !== "lit" ? props.taken?.[t.id] : undefined}
                       lastUsed={mode === "installed" && t.state === "lit" ? props.lastUsed?.[t.id] : undefined}
                       used={use && t.state === "lit" ? { state: useStateOf(t.id, use, since), text: useText(t.id, use, since), tip: opsText(use.byCap[t.id]) } : undefined} />;
                   })}
@@ -151,12 +160,14 @@ export function CapabilityMap(props: CapabilityMapProps) {
   );
 }
 
-function Tile({ t, mode, current, tabIndex, busy, onToggle, onRevoke, onPick, picked, who, recent, lastUsed, used }: {
+function Tile({ t, mode, current, tabIndex, busy, onToggle, onRevoke, onPick, picked, who, recent, taken, lastUsed, used }: {
   t: TouchTile; mode: MapMode; current: boolean; tabIndex: 0 | -1; busy?: boolean;
   onToggle?: (id: string, on: boolean) => void; onRevoke?: (id: string) => void;
   /** Across your apps: a press picks the tile; `who` names the apps that can reach it. */
   onPick?: (id: string) => void; picked?: boolean; who?: string;
   recent?: RecentRevoke; lastUsed?: number;
+  /** Installed, an area out of reach: when it was taken back from a map and what the app did (touchTaken.ts). */
+  taken?: string;
   /** Agent use of this lit tile in the window (Used versus allowed): replaces the plain "Last used" line. */
   used?: { state: UseState; text: string; tip: string };
 }) {
@@ -190,6 +201,7 @@ function Tile({ t, mode, current, tabIndex, busy, onToggle, onRevoke, onPick, pi
       {t.state !== "dim" && <span class="cmap-sentence">{t.info.sentence}</span>}
       {t.dropped && <span class="cmap-tags" aria-hidden="true"><span class="cmap-tag" data-k="dropped">No longer asks</span></span>}
       {who && <span class="cmap-last" data-testid="cmap-who">{who}</span>}
+      {taken && <span class="cmap-last" data-testid="cmap-taken">{taken}</span>}
       {used ? <span class="cmap-last" data-testid="cmap-use-line">{used.text}</span>
         : lastUsed !== undefined && <span class="cmap-last" data-testid="cmap-last">{lastUsedText(lastUsed)}</span>}
       {(t.state === "off" || t.perUse || t.autoGranted) && (
@@ -232,6 +244,7 @@ function Tile({ t, mode, current, tabIndex, busy, onToggle, onRevoke, onPick, pi
             <span class="cmap-tag" data-k="revoked" aria-hidden="true">{recent.undoing ? "Putting back…" : "Revoked"}</span>
           </span>
           <span class="cmap-sentence">{t.info.sentence}</span>
+          {taken && <span class="cmap-last" data-testid="cmap-taken">{taken}</span>}
           <span class="sr-only">. {says}</span>
         </button>
         {after}
@@ -342,6 +355,8 @@ export function useMapRevoke(o: { api: RevokeApi; grants: readonly MapGrant[]; a
     // Round sixty-nine: the app's open views are told at once that it lost the area (frame/touchTold.ts); the toast, once
     // they answered, says so. The tile and its put-back do not wait for them.
     const tell = tellAccess(appId, [id]);
+    // Round one hundred: the tile keeps a record of when it was taken back and whether the app heard it (touchTaken.ts).
+    noteTaken({ appId: key, appName, r }, tell);
     const lost = `${appName} can no longer reach ${tileName(id)}`;
     dropNote(id);
     if (r.undoable) {
@@ -361,5 +376,6 @@ export function useMapRevoke(o: { api: RevokeApi; grants: readonly MapGrant[]; a
   const kept: RecentRevoke[] = putBacksFor(key, o.grants)
     .map((p) => ({ id: p.cap, undoing: p.undoing, until: p.until, onUndo: () => { void undo(p.r); } }));
   const list: RecentRevoke[] = [...Object.entries(notes).filter(([id]) => !kept.some((k) => k.id === id)).map(([id, x]) => ({ id, note: x.note })), ...kept];
-  return { revoke, recent: list, busy: act.busy, error: act.error };
+  const taken = Object.fromEntries(Object.entries(takenFor(key, o.grants)).map(([cap, t]) => [cap, takenText(t)]));
+  return { revoke, recent: list, taken, busy: act.busy, error: act.error };
 }

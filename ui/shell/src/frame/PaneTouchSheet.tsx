@@ -118,7 +118,7 @@ export function PaneTouchSheet(props: { appId: string; onClose: () => void; api?
         {update && <UpdateTrialNote note={update.note} />}
         {a && (lines.length
           ? <CapabilityMap lines={withUpdateMarks(lines, update?.recent)} appName={name} compact busy={mapRevoke.busy} onRevoke={(id) => { void mapRevoke.revoke(id); }}
-              recent={mapRevoke.recent} lastUsed={use.data?.last} use={use.data?.use} heldSince={heldSince(a.grants)} />
+              recent={mapRevoke.recent} taken={mapRevoke.taken} lastUsed={use.data?.last} use={use.data?.use} heldSince={heldSince(a.grants)} />
           : <p class="muted" style={{ margin: 0 }} data-testid="pane-touch-none">{name} holds no access you gave it. It asks before it reaches anything.</p>)}
         <ErrorNote error={mapRevoke.error} />
         {agents && <p class="muted" style={{ margin: 0, fontSize: "var(--fs-sm)" }} data-testid="pane-touch-agents">{agents}</p>}

@@ -34,6 +34,7 @@ import {
   askFirstStayText, askFirstStruckText, holdNotes, holdWhat, unusedLabel, unusedNote, unusedPlan, unusedText, withAgentLines, type AgentHold,
 } from "../common/touchAgents";
 import { keepPutBack, putBack, putBacksFor, type PutBack } from "../common/touchPutBack";
+import { noteTaken } from "../common/touchTaken";
 import { tellAccess, withTold } from "../../frame/touchTold";
 import { hostLedgerLines, restoreRefusal } from "./trustLogic";
 import { labTouch } from "../../state/labs";
@@ -227,6 +228,8 @@ export function TouchAcross(props: { navigate?: (page: string, params?: Record<s
     const said = `${h.name} can no longer reach ${tileName(id)}`;
     // Round sixty-nine: that app's open views are told at once (frame/touchTold.ts); the toast, once they answered, says so.
     const tell = tellAccess(h.appId, [id]);
+    // Round one hundred: the app's own map keeps a record of when it was taken back and whether it heard (touchTaken.ts).
+    noteTaken({ appId: h.appId, appName: h.name, r }, tell);
     if (r.undoable) {
       // Kept for 10 minutes in the window's put-backs, here and on the app's own Library page; the toast's Undo is 10 seconds.
       keepPutBack({ appId: h.appId, appName: h.name, r });

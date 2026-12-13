@@ -13,6 +13,7 @@ import { signal } from "@preact/signals";
 import type { Grant } from "@mini/types";
 import { contexts } from "../../state/store";
 import { TILE_UNDO_MS, heldAnew, tileName, undoMapRevoke, undoRefusal, type MapRevoke, type RevokeApi } from "./touchMap";
+import { dropTaken } from "./touchTaken";
 
 /** One revoke that can still be put back: whose, which capability, the press itself, until when, and where it was made. */
 export interface PutBack { appId: string; appName: string; cap: string; r: MapRevoke; until: number; where: string; undoing?: boolean }
@@ -91,6 +92,8 @@ export async function putBack(api: Pick<RevokeApi, "restoreTrust">, x: { appName
   if (putBacks.peek().some((p) => p.r === r)) putBacks.value = putBacks.peek().map((p) => (p.r === r ? { ...p, undoing: true } : p));
   try {
     await undoMapRevoke(api, r);
+    // Round one hundred: the area is held again, so its record of being taken back goes (touchTaken.ts).
+    dropTaken(r);
     return { said: `${x.appName} can reach ${name} again`, back: r.capability };
   } catch (e) {
     return { error: undoRefusal(e) };
