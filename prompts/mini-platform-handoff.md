@@ -21840,3 +21840,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** While an existing saved-list read is pending or unavailable, do not show its heading or folder numbers as current. Keep cached rows, selected folder and typed filter visible. Restore the exact counts, including zero, once an existing Retry confirms the list.
 
 **Verification:** Cold and cached regressions reproduced misleading counts. All 243 related offline tests and full Browser TypeScript passed. The new cases made no writes or opens. No native verification or deployment.
+
+## Prompt 2534: Hide previous Portal Knowledge results while a new query is preparing
+
+**Status:** Verified on main (142db352c8bd01bd568d12b2f809108c89f59e06). Not deployed.
+
+**Prompt:** When the typed query no longer matches the current search, show a local polite status instead of previous snippets and open controls. Keep the existing debounce, request keys, folder return, and data behaviors unchanged.
+
+**Verification:** The rendered test reproduced obsolete snippets before the next request. All 70 offline Knowledge checks and scoped TypeScript passed. Exactly two existing mocked reads and zero document opens. No native or deployment verification.
