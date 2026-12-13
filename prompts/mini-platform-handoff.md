@@ -17680,3 +17680,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Move focus and selection through field types with the arrow keys, keeping only the selected type in the Tab sequence. Changing selection alone does not save settings.
 
 **Verification:** 43a1f0bda; reproduced blocked focus navigation, then 14 focused tests and strict TypeScript passed. No native screen-reader or live save.
+
+## Prompt 2062: Canvas Undo and Redo leave the board alone while a dialog has focus
+
+**Status:** Verified on main (fac6d0939). Not deployed.
+
+**Prompt:** Do not route the board's Undo or Redo shortcut through a focused dialog. Preserve ordinary board history behavior after closing it.
+
+**Verification:** fac6d0939; reproduced Undo removing five synthetic shapes under Import Mermaid, then 62 focused tests and Canvas TypeScript passed. No actual board data.
