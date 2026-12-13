@@ -21800,3 +21800,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If local Plainer yields no paragraphs, report that it found no sentences to keep and the original is unchanged. Don’t imply ungrounded output or claim that all text was included. Keep the original, Restore, selection and all other rewrite modes unchanged.
 
 **Verification:** Two synthetic articles reproduced misleading empty-result wording. All 92 related offline tests and Browser TypeScript passed, with zero model calls in new tests. No native or deployment check.
+
+## Prompt 2529: Confirm the result of checking older Portal Shared snapshots
+
+**Status:** Verified on main (a15ebcdfddc0e5f85f9ce095f2af4d3e19594868). Not deployed.
+
+**Prompt:** After an exact current older-snapshot read, say whether the check added rows or had nothing additional to show. Keep the current list, filters, and paging unchanged. Do not imply a complete history; discard stale feedback on any filter or read change.
+
+**Verification:** Three rendered cases reproduced missing feedback for accepted empty, duplicate-only and appended replies. Reverified against the updated baseline: 28 offline tests and scoped Portal TypeScript passed, six opt-ins skipped. No extra reads or real actions.
