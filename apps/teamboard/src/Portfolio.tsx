@@ -23,6 +23,7 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
   const api = useMemo(() => portfolioApi(viewClient(ctx.account ?? ""), ctx), [ctx.account, ctx.org]);
   const [listing, setListing] = useState<PortfolioListing[] | null>(null);
   const [listError, setListError] = useState<string | null>(null);
+  const [listReading, setListReading] = useState(false);
   const listScope = useMemo(() => ({ active: false, reading: false }), [api]);
   const [id, setId] = useState<string>("");
   const [data, setData] = useState<PortfolioData | null>(null);
@@ -68,15 +69,16 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
   const loadListing = useCallback(async () => {
     if (!listScope.active || listScope.reading) return;
     listScope.reading = true;
-    setListError(null);
+    setListReading(true);
     try {
       const listings = await api.list();
       if (!listScope.active) return;
       setListing(listings);
+      setListError(null);
       const wanted = (mini.view.params as { portfolio?: string } | undefined)?.portfolio;
       setId((cur) => cur || (listings.find((p) => p.id === wanted) ?? listings[0])?.id || "");
     } catch (e) { if (listScope.active) setListError(explain(e)); }
-    finally { listScope.reading = false; }
+    finally { listScope.reading = false; if (listScope.active) setListReading(false); }
   }, [api, listScope]);
   useEffect(() => {
     listScope.active = true;
@@ -112,8 +114,12 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
     } finally { reviewing.delete(id); updateReviewStatus(n => n + 1); }
   };
 
-  if (listing && !listing.length && !error) {
-    return <div class="tb mini-root center compact"><Empty icon="flag" title="No portfolio yet" sub="A portfolio appears here when you lead one, or its lead lists you as a viewer." /></div>;
+  const refreshListing = (label: string) =>
+    <Button disabled={listReading} onClick={() => void loadListing()}>{listReading ? "Checking portfolios…" : label}</Button>;
+  if (listing && !listing.length && !error && !listError) {
+    return <div class="tb mini-root center compact"><Empty icon="flag" title="No portfolio yet"
+      sub="A portfolio appears here when you lead one, or its lead lists you as a viewer."
+      action={refreshListing("Refresh portfolios")} /></div>;
   }
   return (
     <div class="tb mini-root pf">
@@ -145,7 +151,7 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
       <div class="pf-body">
         <ErrorNote error={error} />
         {id && denied.has(id) && <Button onClick={() => void load(id)}>Retry portfolio access</Button>}
-        {listError && <><ErrorNote error={listError} /><Button onClick={() => void loadListing()}>Retry portfolio list</Button></>}
+        {listError && <><ErrorNote error={listError} />{refreshListing("Retry portfolio list")}</>}
         {!data && !error && !listError && <Skeleton width={320} height={120} />}
         {data && timeline && <PortfolioTimelineView timeline={timeline} selected={selected} onSelect={setSelected} />}
         {data && <PortfolioTable data={data} rows={rows} lead={!!lead} selected={selected} onSelect={setSelected} />}

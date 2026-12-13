@@ -398,3 +398,30 @@ it("removes previously confirmed portfolio details when Portal confirms access i
     root.remove();
   }
 });
+
+it("refreshes a confirmed empty portfolio list when a teammate shares access", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const button = (name: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === name);
+  fx.request.mockReset()
+    .mockResolvedValueOnce({ portfolios: [] })
+    .mockRejectedValueOnce(Error("Portfolio directory offline"))
+    .mockResolvedValueOnce({ portfolios: [{ id:"shared", name:"Shared teammate portfolio", role:"viewer" }] })
+    .mockResolvedValueOnce({ portfolio:{ id:"shared", name:"Shared teammate portfolio", leadUserId:"lead" }, view:"viewer", items:[], projects:[], dependencies:[] });
+  try {
+    await act(() => render(<Portfolio ctx={{ account:"fixture", org:"fixture/org", workspace:"fixture/ws" }} />, root));
+    await vi.waitFor(() => expect(root.textContent).toContain("No portfolio yet"));
+    const refresh = button("Refresh portfolios");
+    expect(refresh).toBeDefined();
+    await act(() => { refresh?.click(); refresh?.click(); });
+    await vi.waitFor(() => expect(root.textContent).toContain("Portfolio directory offline"));
+    expect(root.textContent).not.toContain("No portfolio yet");
+    await act(() => button("Retry portfolio list")?.click());
+    await vi.waitFor(() => expect(root.textContent).toContain("Shared teammate portfolio"));
+    expect(fx.request.mock.calls.map(([, method, path]) => [method, path])).toEqual([
+      ["GET", "orgs/org/portfolios"], ["GET", "orgs/org/portfolios"], ["GET", "orgs/org/portfolios"], ["GET", "portfolios/shared"],
+    ]);
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
