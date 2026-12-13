@@ -18966,3 +18966,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep the last confirmed focus sessions when history fails to load, offer a retry beside them, and prevent late replies from another workspace from replacing them.
 
 **Verification:** A failed history refresh keeps the previous rows; retry reads only history, coalesces duplicate presses, and clears the message when newer rows arrive. All 40 rendered Focus tests and scoped TypeScript passed. No live accounts or native testing.
+
+## Prompt 2221: Preserve saved page text when a history deletion fails
+
+**Status:** Verified on main (bba65873c). Not deployed.
+
+**Prompt:** Tie a single Browser History row’s Look Again cleanup to confirmed deletion of that row in the same workspace and exact URL/profile. Leave explicit Forget and bulk clearing unchanged.
+
+**Verification:** A failed local delete leaves the row and saved text intact; a successful retry forgets exactly one URL/profile. 103 focused Browser tests and TypeScript passed; one opt-in test skipped. No native or real browsing.
