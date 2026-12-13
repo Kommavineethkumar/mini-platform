@@ -21039,8 +21039,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2444: Preserve unsent Team Board conflict choices after a temporary refresh failure
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (b0a90d499). Not deployed.
 
 **Prompt:** Keep unsent choice keys in memory after a transient proposal refresh, bound to the exact current task/actor/workspace visit, ordered proposal pair, reviewed merge revision and complete comparison. Do not display an active preview or permit Apply during uncertainty. Restore choices only after the reviewer explicitly compares again and the confirmed comparison matches exactly. Drop choices after scope, permissions, selection, or evidence changes. No extra reads or automatic Apply.
+
+**Verification:** A baseline rendered test reproduced loss of an unsent choice across refresh. Choices return only after the exact same deliberate comparison, and changed evidence, permissions, actor, or scope cannot restore them. 72 offline checks and Team Board typechecking passed; one live opt-in skipped. No extra read, write or automatic Apply.
 
 **Acceptance:** Choose a conflict side with two synthetic authors. Fail refresh, retry and deliberately compare the exact same inputs. Choices return with zero Apply calls. Changed revision, changed conflict text, different same-title proposal, scope transition or refusal cannot restore them.
