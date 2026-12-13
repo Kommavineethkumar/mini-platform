@@ -55,6 +55,9 @@ export function StagedRollouts({ org, account }: { org: string; account: string 
   const sending = useRef(false);
   const [pending, setPending] = useState<PromotionCheck>();
   const [journalReady, setJournalReady] = useState(false);
+  const [journalRead, setJournalRead] = useState(0);
+  const [failedJournalRead, setFailedJournalRead] = useState<number>();
+  const retriedJournalRead = useRef<number>();
   const [attempts, setAttempts] = useState<PromotionAttempt[]>([]);
   const [attemptsReady, setAttemptsReady] = useState(false);
   const [unknown, setUnknown] = useState<PromotionAttempt>();
@@ -138,16 +141,17 @@ export function StagedRollouts({ org, account }: { org: string; account: string 
   useEffect(() => {
     if (!supported || !active()) return;
     let stopped = false;
+    setFailedJournalRead(undefined);
     readPending().then(saved => {
       if (!stopped && active()) {
         setPending(saved);
         setJournalReady(true);
       }
     }).catch(() => {
-      if (!stopped && active()) setError("Mini could not open the private promotion check. Reopen Staged rollouts.");
+      if (!stopped && active()) setFailedJournalRead(journalRead);
     });
     return () => { stopped = true; };
-  }, [supported]);
+  }, [supported, journalRead]);
   const check = async () => {
     if (!active() || !pending || sending.current || !supported) return;
     const saved = pending;
@@ -265,6 +269,14 @@ export function StagedRollouts({ org, account }: { org: string; account: string 
     <Section title="Staged rollouts" sub="Version offers and pilot checks. Pausing or resuming does not change installed copies."
       right={<Button size="sm" disabled={res.loading} onClick={() => void res.reload()}>Refresh rollouts</Button>}>
       <ErrorNote error={error} />
+      {active() && supported && failedJournalRead !== undefined && <>
+        <ErrorNote error="Mini could not open the private promotion check." />
+        <Button size="sm" disabled={busy} onClick={() => {
+          if (!active() || sending.current || failedJournalRead !== journalRead || retriedJournalRead.current === journalRead) return;
+          retriedJournalRead.current = journalRead;
+          setJournalRead(journalRead + 1);
+        }}>Retry saved promotion check</Button>
+      </>}
       {active() && notice && <p role="status">{notice}</p>}
       {active() && supported && pending && <>
         <p role="status">Promotion to {pending.toVersion} is awaiting confirmation.</p>
