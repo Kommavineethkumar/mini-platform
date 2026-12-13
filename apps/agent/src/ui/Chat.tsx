@@ -507,6 +507,8 @@ export function matchesFilter(s: Pick<UiState, "sessions" | "conv">, x: Conversa
 export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWorktree }: { c: Controller; s: UiState; onTasks?: () => void; tasksOpen?: boolean; onNewBot?: () => void; onPicked?: () => void; onNewWorktree?: () => void }) {
   const [q, setQ] = useState("");
   const searchInput = useRef<HTMLInputElement>(null);
+  const [composing, setComposing] = useState(false);
+  const composingNow = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout>>();
   const [project, setProject] = useState("");
   const onSearch = (v: string) => { setQ(v); clearTimeout(timer.current); };
@@ -552,14 +554,15 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
   const running = Object.values(s.sessions).filter((x) => x.running).length;
   const listRead = s.convs.length === 0 ? s.chatListRead : undefined;
   useEffect(() => {
-    if (listRead) return;
-    timer.current = setTimeout(() => void c.runSearch(q, eligible), 200);
+    if (listRead || composing) return;
+    timer.current = setTimeout(() => { if (!composingNow.current) void c.runSearch(q, eligible); }, 200);
     return () => clearTimeout(timer.current);
-  }, [c, q, eligibleKey, listRead]);
+  }, [c, q, eligibleKey, listRead, composing]);
   const query = q.trim();
   const search = s.search.query === query && s.search.scopeKey === eligibleKey ? s.search : undefined;
+  const currentSearch = () => !composingNow.current && search !== undefined && c.state.search === search && searchInput.current?.value.trim() === query;
   const retrySearch = () => {
-    if (!search?.failed || c.state.search !== search || searchInput.current?.value.trim() !== query) return;
+    if (!search?.failed || !currentSearch()) return;
     clearTimeout(timer.current);
     void c.runSearch(query, eligible);
   };
@@ -581,7 +584,10 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
         <IconButton icon="plus" label="New chat" onClick={() => { c.newChat(); onPicked?.(); }} />
       </div>
       <div style={{ padding: "0 var(--sp-2) var(--sp-15)" }}>
-        <input ref={searchInput} class="inp" type="search" aria-label="Search chats" placeholder="Search chats" value={q} onInput={(e) => onSearch((e.target as HTMLInputElement).value)} style={{ width: "100%", height: 26 }} />
+        <input ref={searchInput} class="inp" type="search" aria-label="Search chats" placeholder="Search chats" value={q} style={{ width: "100%", height: 26 }}
+          onInput={(e) => onSearch(e.currentTarget.value)}
+          onCompositionStart={() => { composingNow.current = true; clearTimeout(timer.current); setComposing(true); }}
+          onCompositionEnd={(e) => { composingNow.current = false; onSearch(e.currentTarget.value); setComposing(false); }} />
         {projects.length > 0 && (
           <select class="inp" aria-label="Project" value={project} onChange={(e) => setProject((e.target as HTMLSelectElement).value)} style={{ width: "100%", height: 26, marginTop: "var(--sp-1)" }}>
             <option value="">All projects</option>
@@ -605,7 +611,7 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
               <Button size="sm" onClick={() => void c.retryChatList(listRead)}>Retry chat list</Button>
             </>}
           </div>
-        ) : query ? (
+        ) : composing ? null : query ? (
           search?.failed ? (
             <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "var(--sp-1)", padding: "var(--sp-15) var(--sp-35)" }}>
               <span role="alert">Could not search chats.</span>
@@ -617,7 +623,7 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
             <div class="muted" style={{ fontSize: 12.5, padding: "var(--sp-15) var(--sp-35)" }}>No chat matches “{query}”.</div>
           ) : (
             search.hits.filter((h) => eligible.includes(h.id)).map((h) => (
-              <button type="button" class="hit" onClick={() => { void c.open(h.id); onPicked?.(); }}>
+              <button key={h.id} type="button" class="hit" onClick={() => { if (currentSearch()) { void c.open(h.id); onPicked?.(); } }}>
                 <span class="t">{byId.get(h.id)?.title ?? h.title}</span>
                 {h.excerpt && <span class="s">{h.excerpt}</span>}
               </button>
