@@ -1163,6 +1163,28 @@ describe("BRW-17: rename and search in the Bookmarks manager", () => {
   });
 });
 
+it.each([
+  ["Cafe\u0301 catalogue", "CAFÉ"],
+  ["Café catalogue", "CAFE\u0301"],
+] as const)("finds canonically equivalent text in Browser History (%s)", async (title, query) => {
+  const now = Date.now();
+  const original = [
+    { url: "https://accented-history.fixture.invalid/", title, visitedAt: now - 1, by: "you" as const },
+    { url: "https://plain-history.fixture.invalid/", title: "Cafe unaccented", visitedAt: now, by: "you" as const },
+  ];
+  S.history.value = original;
+  S.hostHistory.value = [];
+  try {
+    await act(() => { render(<P.HistoryPage onOpen={onOpen} />, root); });
+    expect(root.textContent).toContain(title);
+    const search = must(q<HTMLInputElement>('input[placeholder="Search history"]'));
+    await act(() => { search.value = query; search.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(root.textContent).toContain(title);
+    expect(root.textContent).not.toContain("Cafe unaccented");
+    expect(S.history.value).toEqual(original);
+  } finally { S.history.value = []; }
+});
+
 it.each([false, true])("distinguishes an unavailable History read from an empty list (cached visits: %s)", async (cached) => {
   const row = { id: "fixture-history", url: "https://history.fixture.invalid/page", title: "Recovered fixture visit", visitedAt: Date.now() };
   S.history.value = cached ? [{ url: "https://cached.fixture.invalid/", title: "Earlier local visit", visitedAt: Date.now() - 1, by: "you" }] : [];

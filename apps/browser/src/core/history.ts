@@ -102,14 +102,16 @@ export function updateTitle(list: HistoryEntry[], url: string, title: string, sc
   return list;
 }
 
+const historySearchText = (value: string) => value.toLowerCase().normalize("NFC");
+
 export function searchHistory(list: HistoryEntry[], q: string, limit = 25, by?: "you" | "agent"): HistoryEntry[] {
-  const tokens = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const tokens = historySearchText(q).split(/\s+/).filter(Boolean);
   const out: HistoryEntry[] = [];
   for (let i = list.length - 1; i >= 0 && out.length < limit; i--) {
     const h = list[i]!;
     if (by && h.by !== by) continue;
     if (tokens.length) {
-      const hay = (h.title + " " + h.url + (h.by === "agent" ? " " + (h.runName ?? "") : "")).toLowerCase();
+      const hay = historySearchText(h.title + " " + h.url + (h.by === "agent" ? " " + (h.runName ?? "") : ""));
       if (!tokens.every((t) => hay.includes(t))) continue;
     }
     out.push(h);
