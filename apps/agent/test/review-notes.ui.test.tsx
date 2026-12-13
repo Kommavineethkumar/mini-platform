@@ -31,7 +31,7 @@ const type = async (label: string, value: string) => {
 };
 
 describe("the review notes list", () => {
-  const handlers = () => ({ onEdit: vi.fn(), onRemove: vi.fn(), onSend: vi.fn(), onClearSent: vi.fn(), onClearUnsent: vi.fn() });
+  const handlers = () => ({ onEdit: vi.fn(() => true), onRemove: vi.fn(), onSend: vi.fn(), onClearSent: vi.fn(), onClearUnsent: vi.fn() });
   const show = async (notes: ReviewNote[], over: { sendDisabled?: boolean; running?: boolean } = {}) => {
     const h = handlers();
     await act(() => render(<ReviewNotes notes={notes} sendDisabled={!!over.sendDisabled} running={!!over.running} {...h} />, root));
@@ -96,7 +96,7 @@ describe("the review notes list", () => {
     expect((byText("Save") as HTMLButtonElement).disabled).toBe(true);
     await type("Edit comment", "  new text ");
     await click(byText("Save"));
-    expect(h.onEdit).toHaveBeenCalledWith("n1", "new text");
+    expect(h.onEdit).toHaveBeenCalledWith(expect.objectContaining({ id: "n1", text: "Check this" }), "new text");
     expect(byLabel("Edit comment")).toBeNull();
     await click(byLabel("Edit comment on src/a.ts line 2"));
     await type("Edit comment", "discarded");
@@ -123,7 +123,7 @@ describe("the review notes list", () => {
 
     if (path === "src/a.ts") {
       await click(byText("Save"));
-      expect(h.onEdit).toHaveBeenCalledExactlyOnceWith("n1", "Keep the test command in this comment");
+      expect(h.onEdit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "n1", text: "Check this" }), "Keep the test command in this comment");
     } else {
       await click(byText("Cancel"));
       expect(h.onEdit).not.toHaveBeenCalled();
@@ -145,7 +145,7 @@ describe("the review notes list", () => {
     expect(h.onEdit).not.toHaveBeenCalled();
     await act(() => { input.value = "確認"; input.dispatchEvent(event("compositionend")); });
     await click(byText("Save"));
-    expect(h.onEdit).toHaveBeenCalledExactlyOnceWith("n1", "確認");
+    expect(h.onEdit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "n1", text: "Check this" }), "確認");
   });
 
   it("does not save a dismissed comment edit and saves a fresh edit only once", async () => {
@@ -162,7 +162,7 @@ describe("the review notes list", () => {
     const save = byText("Save");
     if (!save) throw new Error("Expected Save on the fresh edit");
     await act(() => { save.click(); save.click(); });
-    expect(h.onEdit).toHaveBeenCalledExactlyOnceWith("n1", "keep this edit");
+    expect(h.onEdit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "n1", text: "Check this" }), "keep this edit");
   });
 
   it("deletes a note, naming an old line as old", async () => {
@@ -267,6 +267,33 @@ describe("sending the queue from the Changes pane", () => {
     const delivered = p.pinContext.mock.calls[1]?.[0].content;
     expect(delivered).toContain("Updated wording");
     expect(delivered).not.toContain("Old wording");
+  });
+
+  it.each(["before repaint", "after repaint"] as const)("does not overwrite a review note changed by another pane %s", async when => {
+    reviewNoteQueues.update(key, () => queue({ text: "Original wording" }));
+    const p = pane();
+    await open(p);
+    await click(byLabel("Edit comment on src/a.ts line 2"));
+    await type("Edit comment", "My unsaved wording");
+    const save = byText("Save")!;
+    expect(save.disabled).toBe(false);
+    const change = () => reviewNoteQueues.update(key, all => editNote(all, "n1", "Newer saved wording", 900));
+    if (when === "before repaint") await act(() => { change(); save.click(); });
+    else { await act(() => { change(); }); await click(byText("Save")); }
+
+    expect(reviewNoteQueues.get(key)[0]?.text).toBe("Newer saved wording");
+    expect((byLabel("Edit comment") as HTMLTextAreaElement)?.value).toBe("My unsaved wording");
+    expect(root.textContent).toContain("The saved comment changed.");
+    expect(root.textContent).toContain("Newer saved wording");
+    expect(byText("Save")?.disabled).toBe(true);
+    expect(p.pinContext).not.toHaveBeenCalled();
+
+    await click(byText("Keep my draft"));
+    expect(reviewNoteQueues.get(key)[0]?.text).toBe("Newer saved wording");
+    expect((byLabel("Edit comment") as HTMLTextAreaElement).value).toBe("My unsaved wording");
+    await click(byText("Save"));
+    expect(reviewNoteQueues.get(key)[0]?.text).toBe("My unsaved wording");
+    expect(p.pinContext).not.toHaveBeenCalled();
   });
 
   it("splits a long queue into numbered pins and marks all of it sent", async () => {

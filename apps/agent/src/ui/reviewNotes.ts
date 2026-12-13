@@ -60,8 +60,14 @@ export function unsentNotes(notes: readonly ReviewNote[], path?: string): Review
   return notes.filter((n) => n.sentAt === undefined && (path === undefined || n.path === path));
 }
 
+export const noteVersion = ({ id, text, updatedAt }: ReviewNote): SentSnapshot => ({ id, text, updatedAt });
+
+export function matchesNoteVersion(note: ReviewNote | undefined, version: SentSnapshot): boolean {
+  return note?.id === version.id && note.text === version.text && note.updatedAt === version.updatedAt;
+}
+
 export function snapshotOf(notes: readonly ReviewNote[]): SentSnapshot[] {
-  return notes.map(({ id, text, updatedAt }) => ({ id, text, updatedAt }));
+  return notes.map(noteVersion);
 }
 
 /** Whether every note of `snapshot` is still in the queue, unsent and reading as it did when the snapshot was taken. */
