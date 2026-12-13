@@ -18894,3 +18894,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Remove the current request from the prompt queue before dispatching its first answer. Ignore a competing Continue or Cancel before repaint and a retired request.
 
 **Verification:** 70 offline Browser tests and full TypeScript passed after reproof against the updated Shell and Agent baseline. Three rendered cases now dispatch one, one, and zero fixture answers respectively. No native engine.
+
+## Prompt 2212: Explain why Notes History is waiting for a draft save
+
+**Status:** Verified on main (3683b5b48). Not deployed.
+
+**Prompt:** If the open note refuses its pending save, replace the endless History spinner with the specific save prerequisite. Preserve the draft and existing save Retry. Do not add a new write or restore.
+
+**Verification:** 12 offline History UI tests and scoped TypeScript passed. Rendered refusal read no history; normal explicit save retry read the exact note once without restoring it.
