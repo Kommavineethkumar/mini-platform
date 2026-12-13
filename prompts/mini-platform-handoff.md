@@ -17992,3 +17992,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** A send confirmation may clear only the exact draft submitted. If someone edits away and back to the same text while waiting, keep that newer local draft for deliberate action.
 
 **Verification:** Rendered fallback regression reproduced a cleared draft. 39 focused tests and Canvas TypeScript passed. Offline persisted storage and live Portal were not tested.
+
+## Prompt 2101: Keep an unsent Agent revision when reviewer feedback is unchanged
+
+**Status:** Verified on main (c02a27357). Not deployed.
+
+**Prompt:** While checking the same recorded feedback again, retain unsent private text and temporarily disable editing. Resume the draft only if the exact receipt still matches; close the editor if feedback changes or cannot be verified.
+
+**Verification:** Rendered baseline lost the draft before a matching response. All 15 assignment tests and scoped TypeScript passed. Mock reads only; no model execution or Portal change.
