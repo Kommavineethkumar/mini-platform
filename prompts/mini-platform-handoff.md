@@ -19296,3 +19296,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Bind the branding form and save response to the signed-in account, person, organisation and role. After switching, ignore the old completion and avoid stale refreshes or success messages.
 
 **Verification:** Hold the old synthetic save, switch organisation, then complete it. No destination readback runs. A fresh save in the new organisation refreshes as usual. Five focused tests and Portal TypeScript passed; no live writes.
+
+## Prompt 2261: Retry opening the current shared Canvas Workshop
+
+**Status:** Verified on main (aff3058fb). Not deployed.
+
+**Prompt:** Offer explicit read-only Retry after a temporary opening failure. Keep it tied to the exact board and participant scope, and retire old actions when the panel closes.
+
+**Verification:** A stale Retry after Close starts no reads; two current clicks start one and recover the teammate’s Workshop without writes. Two rendered integration checks and 74 Workshop tests passed with Canvas TypeScript; five Workshop opt-ins skipped.
