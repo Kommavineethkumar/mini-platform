@@ -7,7 +7,7 @@
   const send = (event) => post(stringify({ n: '__MINI_NONCE__', b: [event] }));
 
   window.addEventListener('click', (e) => {
-    if (!e.isTrusted || !e.cancelable || e.defaultPrevented || e.button !== 0 || !e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) return;
+    if (!e.shiftKey || !e.isTrusted || e.button !== 0 || e.ctrlKey || e.altKey || e.metaKey || !e.cancelable || e.defaultPrevented) return;
     const path = e.composedPath();
     if (path.some((el) => el.isContentEditable || el.matches?.('input,textarea,select,button,[contenteditable]:not([contenteditable="false"])'))) return;
     const link = path.find((el) => el.matches?.('a[href],area[href]'));
@@ -20,7 +20,7 @@
   }, true);
 
   window.addEventListener('keydown', (e) => {
-    if (!e.isTrusted || e.defaultPrevented || document.fullscreenElement || e.key !== 'Escape' || e.repeat || e.isComposing || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+    if (e.key !== 'Escape' || !e.isTrusted || e.defaultPrevented || e.repeat || e.isComposing || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || document.fullscreenElement) return;
     try { send({ k: 'peekDismiss' }); } catch { /* The page is closing. */ }
   }, { passive: true });
 })();

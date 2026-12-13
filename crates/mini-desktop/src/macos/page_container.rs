@@ -38,6 +38,7 @@ impl ChildContainer {
             let layer: Option<Retained<AnyObject>> = msg_send![&*container, layer];
             if let Some(layer) = layer {
                 let _: () = msg_send![&*layer, setMasksToBounds: true];
+                let _: () = msg_send![&*layer, setOpaque: true];
             }
         }
         container.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable);
@@ -143,24 +144,35 @@ impl ChildContainer {
     }
 
     /// Round the bottom two corners only (logical points; 0 is square). The layer keeps `masksToBounds`, so the
-    /// page is clipped to the rounded shape; `maskedCorners` limits the radius to the bottom edge.
+    /// page is clipped to the rounded shape; `maskedCorners` limits the radius to the bottom edge. When `radius == 0`,
+    /// the layer is marked opaque so WindowServer can occlusion-cull vibrancy behind the page.
     #[allow(dead_code)]
     pub fn set_bottom_radius(&self, radius: f64) {
         let radius = if radius.is_finite() { radius.max(0.0) } else { 0.0 };
+        let flat = radius < 0.01;
         // SAFETY: CALayer setters on the main thread, only when the container has a layer.
         unsafe {
             let layer: Option<Retained<AnyObject>> = msg_send![&*self.view, layer];
             let Some(layer) = layer else { return };
-            // The container's own flip decides which edge is "bottom": an unflipped (AppKit default) layer has its
-            // minY at the visual bottom (kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner = 1 | 2); a flipped one
-            // has it at the top, so the bottom corners are MinXMaxY | MaxXMaxY = 4 | 8.
-            let mask: usize = if self.view.isFlipped() { BOTTOM_CORNERS_FLIPPED } else { BOTTOM_CORNERS };
-            let _: () = msg_send![&*layer, setMaskedCorners: mask];
-            // The continuous curve is the one macOS windows and controls use: it eases into the straight edge
-            // instead of meeting it at the end of a circular arc.
-            let _: () = msg_send![&*layer, setCornerCurve: objc2_quartz_core::kCACornerCurveContinuous];
-            let _: () = msg_send![&*layer, setCornerRadius: radius];
+            objc2_quartz_core::CATransaction::begin();
+            objc2_quartz_core::CATransaction::setDisableActions(true);
+            if flat {
+                let _: () = msg_send![&*layer, setCornerRadius: 0.0f64];
+                let _: () = msg_send![&*layer, setOpaque: true];
+            } else {
+                // The container's own flip decides which edge is "bottom": an unflipped (AppKit default) layer has its
+                // minY at the visual bottom (kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner = 1 | 2); a flipped one
+                // has it at the top, so the bottom corners are MinXMaxY | MaxXMaxY = 4 | 8.
+                let mask: usize = if self.view.isFlipped() { BOTTOM_CORNERS_FLIPPED } else { BOTTOM_CORNERS };
+                let _: () = msg_send![&*layer, setOpaque: false];
+                let _: () = msg_send![&*layer, setMaskedCorners: mask];
+                // The continuous curve is the one macOS windows and controls use: it eases into the straight edge
+                // instead of meeting it at the end of a circular arc.
+                let _: () = msg_send![&*layer, setCornerCurve: objc2_quartz_core::kCACornerCurveContinuous];
+                let _: () = msg_send![&*layer, setCornerRadius: radius];
+            }
             let _: () = msg_send![&*layer, setMasksToBounds: true];
+            objc2_quartz_core::CATransaction::commit();
         }
     }
 

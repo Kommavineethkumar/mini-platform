@@ -96,7 +96,8 @@
   var RING = 200;            // entries kept in the page between posts (the oldest go first)
   var BATCH = 50;            // entries per message
   var STREAM_MS = 100;       // post delay while attached, or after an error
-  var LAZY_MS = 1000;        // post delay otherwise
+  var LAZY_MS = 1000;        // post delay for unattached console entries
+  var NET_LAZY_MS = 5000;    // calmer post delay for unattached network timing entries (ATTACH replays immediately)
   var LEASE_MS = 30000;      // how long one attach keeps the page attached
   var MAX_PER_SECOND = 400;  // entries taken per second; a page that spams cannot flood the app
   var clearTimeout_ = window.clearTimeout.bind(window);
@@ -149,7 +150,10 @@
       ring[ringHead] = ev;
       ringHead = (ringHead + 1) % RING;
     }
-    schedule(t < attachedUntil || (ev.k === 'c' && ev.l === 'error') ? STREAM_MS : LAZY_MS);
+    var delay = (t < attachedUntil || (ev.k === 'c' && ev.l === 'error'))
+      ? STREAM_MS
+      : (ev.k === 'n' ? NET_LAZY_MS : LAZY_MS);
+    schedule(delay);
   }
   window.addEventListener(ATTACH, () => {
     attachedUntil = now() + LEASE_MS;

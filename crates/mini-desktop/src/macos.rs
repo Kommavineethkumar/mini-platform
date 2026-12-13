@@ -1379,20 +1379,13 @@ pub fn no_content_insets(wk: &WKWebView) {
     }
 }
 
-/// Apply Safari's desktop identity and fast network/rendering defaults only to Browser page views.
+/// Apply Safari's desktop identity to Browser page views.
+/// Note: `wk.configuration()` returns a copy of `WKWebViewConfiguration`, so only live reference
+/// properties (`defaultWebpagePreferences`, `preferences`, `userContentController`) take effect here.
 pub fn configure_browser_page(wk: &WKWebView, user_agent: &str) {
     unsafe {
         wk.setCustomUserAgent(Some(&NSString::from_str(user_agent)));
-        let cfg = wk.configuration();
-        cfg.defaultWebpagePreferences().setPreferredContentMode(WKContentMode::Desktop);
-        // Skip HTTP->HTTPS redirect round-trips for known HTTPS hosts (macOS 11.3+).
-        if cfg.respondsToSelector(sel!(setUpgradeKnownHostsToHTTPS:)) {
-            let _: () = msg_send![&*cfg, setUpgradeKnownHostsToHTTPS: true];
-        }
-        // Paint progressively as network bytes arrive instead of blocking first paint until full load.
-        if cfg.respondsToSelector(sel!(setSuppressIncrementalRendering:)) {
-            let _: () = msg_send![&*cfg, setSuppressIncrementalRendering: false];
-        }
+        wk.configuration().defaultWebpagePreferences().setPreferredContentMode(WKContentMode::Desktop);
     }
 }
 
