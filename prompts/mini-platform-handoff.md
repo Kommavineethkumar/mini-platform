@@ -20119,9 +20119,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2352: Give Canvas a frame-by-frame queue for feedback that still needs review
 
-**Status:** Proposed. Not implemented.
+**Status:** Read-only grouping first slice verified on main (d113073241141883dae992b48a81cf28bcf14f3d). Frame drill-down remains unimplemented. Not deployed.
 
 **Prompt:** Add a read-only Review queue to the shared All comments panel. Group confirmed numbered open threads by exact current frame ID, with per-frame counts and an explicit drill-down using the existing show-frame behavior. Keep feedback awaiting confirmation and feedback on removed frames separate; neither means the board is finished. Use only the already-open feedback room and current canvas replica for the same authorized board. Hide or disable the queue during loading, stale or offline state, unreadable scope or room replacement, and recheck the current in-memory item and frame when clicked. Do not create reads, writes, assignments, posts, resolves, notifications, new permissions or local draft scans; keep the ordinary comments list and drafts intact.
+
+**Verification:** 60 matching Comments renderer tests and full Canvas TypeScript passed; 73 tests outside this focused selection were not run. The summary uses current readable replicas and confirmed room entries, not an atomic board-wide signoff. Pending and unavailable frame feedback remain separate. Opening it makes no new reads or writes and preserves the reply draft. Existing frame drill-down changes selection and can replace an unsent reply; prove a draft-safe route separately before adding it. Live and native collaboration remain unverified.
 
 **Acceptance:** In a rendered two-teammate fixture, B leaves open numbered feedback on two same-title frames. A identifies both and opens the exact second frame. After B resolves the last thread on that frame, only a confirmed receipt removes the frame from the queue; Reopen restores it. Pending, unreadable, offline, removed-frame and replaced-workspace states cannot show a false all-done or jump to a same-title neighbor. Opening and using the queue causes no authored writes apart from B’s deliberate actions and existing presence. Installed collaboration remains a separate verification.
 
