@@ -277,6 +277,73 @@ describe("Replay: What this chat keeps, in the world view", () => {
     expect(calls).toEqual([]);
   });
 
+  it.each([
+    { name: "every copy", all: true, total: "2 copies, about 6 bytes, from 1 run." },
+    { name: "one copy", all: false, total: "5 copies, about 22 bytes, from 2 runs." },
+  ])("shows a failed inventory for $name and checks it again without letting go", async ({ all, total }) => {
+    const source = chat();
+    if (all) {
+      const cp = must(source.checkpoints?.[1]);
+      source.checkpoints = [{ ...cp, files: [must(cp.files[0])] }];
+    }
+    const { c, data, calls, mini } = await setup(undefined, source);
+    const inventory = vi.spyOn(c, "replayKept");
+    await act(() => render(<Chat c={c} />, root));
+    await click(btn("Replay"));
+    await settleUntil(() => !!btn("Show what this chat keeps"));
+
+    const snapshots = Object.fromEntries(data);
+    const read = mini.kv.get.bind(mini.kv);
+    let unavailable = true;
+    const readSpy = vi.spyOn(mini.kv, "get").mockImplementation(async (key) => {
+      if (unavailable && (key === "snap:r2:1:before" || (all && key === "snap:r2:1:after"))) {
+        throw new Error("Fixture copy read unavailable");
+      }
+      return read(key);
+    });
+    const set = vi.spyOn(mini.kv, "set");
+    const del = vi.spyOn(mini.kv, "delete");
+    try {
+      await click(btn("Show what this chat keeps"));
+      await vi.waitFor(() => {
+        expect(inventory).toHaveBeenCalledTimes(1);
+        expect(kept()?.getAttribute("aria-busy")).toBe("false");
+      });
+      expect(keptText()).toContain("Mini could not read what this chat keeps.");
+      expect(keptText()).not.toContain("No copies are kept");
+      expect(kept()?.querySelector(".ag-replay-kept-run")).toBeNull();
+
+      unavailable = false;
+      await click(btn("Retry reading copies"));
+      await vi.waitFor(() => expect(keptText()).toContain(total));
+      expect(inventory).toHaveBeenCalledTimes(2);
+      expect(kept()?.querySelector('[role="alert"]')).toBeNull();
+      expect(c.state.conv?.checkpoints).toEqual(source.checkpoints);
+      expect(Object.fromEntries(data)).toEqual(snapshots);
+      expect(set).not.toHaveBeenCalled();
+      expect(del).not.toHaveBeenCalled();
+      expect(calls).toEqual([]);
+    } finally {
+      readSpy.mockRestore(); inventory.mockRestore(); set.mockRestore(); del.mockRestore();
+    }
+  });
+
+  it("still reports an empty inventory when reads confirm the copies are missing", async () => {
+    const source = chat();
+    const cp = must(source.checkpoints?.[1]);
+    source.checkpoints = [{ ...cp, files: [must(cp.files[0])] }];
+    const { c, data, calls } = await setup(undefined, source);
+    for (const key of snapsLeft(data)) data.delete(key);
+    await act(() => render(<Chat c={c} />, root));
+    await click(btn("Replay"));
+    await settleUntil(() => !!btn("Show what this chat keeps"));
+    await click(btn("Show what this chat keeps"));
+    await vi.waitFor(() => expect(keptText()).toContain("No copies are kept in this chat."));
+    expect(kept()?.querySelector('[role="alert"]')).toBeNull();
+    expect(btn("Retry reading copies")).toBeUndefined();
+    expect(calls).toEqual([]);
+  });
+
   it("refuses to let go of a copy it cannot keep for Undo", async () => {
     const { c, data, calls, mini } = await setup();
     await act(() => render(<Chat c={c} />, root));
@@ -371,8 +438,17 @@ describe("Replay: What this chat keeps, in the world view", () => {
       expect(deleteSpy.mock.calls.filter(([key]) => key.startsWith("snap:"))).toEqual([]);
       expect(calls).toEqual([]);
       await act(async () => { releaseInventory(); });
+      if (fault === "unreadable") {
+        // A failed inventory and the refused Undo are separate; refresh only the list without retrying Undo.
+        await vi.waitFor(() => expect(keptText()).toContain("Mini could not read what this chat keeps."));
+        expect(keptText()).toContain("Nothing was restored.");
+        expect(undoCopies()).toBeTruthy();
+        readSpy.mockRestore();
+        await click(btn("Retry reading copies"));
+      }
       await vi.waitFor(() => expect(keptText()).toContain("changes already let go"));
       expect(keptText()).toContain("Nothing was restored.");
+      expect(c.state.conv?.checkpoints).toEqual(released);
 
       readSpy.mockRestore();
       writeSpy.mockRestore();
