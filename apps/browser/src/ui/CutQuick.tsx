@@ -5,13 +5,13 @@
 // Reload is a press of its own. The engine's counts are read once when this opens, counts only, never stored, and the
 // Agent gets nothing. "Site information" opens the full panel in its place.
 import { useComputed } from "@preact/signals";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Checkbox } from "@mini/kit";
 import { pageSiteOf } from "../core/cuts";
 import { CANT_CUT_NOTE, OUTSIDE_NOTE, QUICK_LABEL, READING, READ_FAILED, READ_UNSUPPORTED, TOGGLE_SUB, changeNote, cutsLine, kindSites, kindWords, quickHead, stoppedKinds, toggleLabel, type QuickChange } from "../core/xrayQuick";
 import { NO_STOPPED, stoppedOf, type Stopped } from "../core/xrayStopped";
 import { pages } from "../pages";
-import { settings } from "../state";
+import { activeTab, settings } from "../state";
 import { wv } from "../webview";
 import { blockedHostsFor, cuts, cutsForPage, cutUnsupported, everywhere, letThrough, noteStopped, paused, privateCuts, privateEverywhere, privateLetThrough, privatePaused, reloadPage, setPaused } from "../xrayCuts";
 import { Popup } from "./common";
@@ -32,8 +32,20 @@ function CutQuickPage({ tab, x, y, onClose, onMore, wvId }: CutQuickProps & { wv
   const [read, setRead] = useState<Read>(null);
   const [attempt, setAttempt] = useState(0);
   const [change, setChange] = useState<QuickChange | null>(null);
+  const [reloadState, setReloadState] = useState<"pending" | "failed" | null>(null);
+  const reloadPending = useRef(false);
+  const live = useRef(false);
+  useLayoutEffect(() => {
+    live.current = true;
+    return () => { live.current = false; };
+  }, []);
+  const leave = (next: () => void) => {
+    if (!live.current) return;
+    live.current = false;
+    next();
+  };
   // The switch going off closes this, like the shield it hangs from.
-  useEffect(() => { if (!on) onClose(); }, [on]);
+  useEffect(() => { if (!on) leave(onClose); }, [on]);
   useEffect(() => {
     if (!wvId || !on) return;
     let live = true;
@@ -60,11 +72,26 @@ function CutQuickPage({ tab, x, y, onClose, onMore, wvId }: CutQuickProps & { wv
     setPaused(wvId, !want);
     setChange(want ? "on" : "off");
   };
-  const reload = () => { if (wvId) void reloadPage(wvId).catch(() => {}); };
+  const reload = async () => {
+    const current = () => {
+      const active = activeTab.peek();
+      return live.current && settings.peek().labsXray === true && active?.id === tab.id &&
+        active.url === tab.url && pages.peek()[tab.id]?.wvId === wvId;
+    };
+    if (!wvId || reloadPending.current || !current()) return;
+    reloadPending.current = true;
+    setReloadState("pending");
+    try {
+      await reloadPage(wvId);
+      if (current()) setReloadState(null);
+    } catch {
+      if (current()) setReloadState("failed");
+    } finally { reloadPending.current = false; }
+  };
   const kinds = read && typeof read === "object" && !cutsOff ? stoppedKinds(read.stops) : [];
   const head = cutsOff ? quickHead(NO_STOPPED, page, true) : !wvId ? READ_UNSUPPORTED : read === null ? READING : read === "failed" ? READ_FAILED : read === "unsupported" ? READ_UNSUPPORTED : quickHead(read.stops, page, cutsOff);
   return (
-    <Popup label={QUICK_LABEL} x={x} y={y} width={300} onClose={onClose}>
+    <Popup label={QUICK_LABEL} x={x} y={y} width={300} onClose={() => leave(onClose)}>
       <div class="xray-quick" style={{ padding: "var(--sp-2) var(--sp-2) var(--sp-15)", display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
         <div class="sec-title" style={{ padding: 0 }}>{`Cuts on ${page}`}</div>
         <div class="xray-quick-head" role="status" style={{ fontSize: "var(--fs-sm)" }}>{head}</div>
@@ -90,12 +117,13 @@ function CutQuickPage({ tab, x, y, onClose, onMore, wvId }: CutQuickProps & { wv
         {change && (
           <div class="xray-quick-done" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
             <div class="muted" role="status" style={{ fontSize: "var(--fs-meta)" }}>{changeNote(change)}</div>
-            <div><Button size="sm" kind="ghost" onClick={reload}>Reload</Button></div>
+            {reloadState === "failed" && <div role="alert">Couldn’t confirm the page reloaded. You can try again.</div>}
+            <div><Button size="sm" kind="ghost" busy={reloadState === "pending"} onClick={() => void reload()}>{reloadState === "pending" ? "Reloading…" : "Reload"}</Button></div>
           </div>
         )}
       </div>
       <div style={{ borderTop: "1px solid var(--hair)", padding: "var(--sp-1) var(--sp-2) var(--sp-15)" }}>
-        <Button size="sm" kind="ghost" title="Every site this page reached, and every cut" onClick={onMore}>Site information</Button>
+        <Button size="sm" kind="ghost" title="Every site this page reached, and every cut" onClick={() => leave(onMore)}>Site information</Button>
       </div>
     </Popup>
   );

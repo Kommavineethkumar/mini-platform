@@ -9,12 +9,14 @@ import { signal } from "@preact/signals";
 import { DEFAULT_SETTINGS, type Settings } from "../core/types";
 
 const settings = signal<Settings>({ ...DEFAULT_SETTINGS });
-vi.mock("../state", () => ({ settings }));
+const activeTab = signal<{ id: string; url: string } | null>(null);
+vi.mock("../state", () => ({ settings, activeTab }));
 const pages = signal<Record<string, { wvId?: string }>>({});
 vi.mock("../pages", () => ({ pages }));
 const origins = vi.fn();
 vi.mock("../webview", () => ({ wv: { origins } }));
 const cutState = vi.hoisted(() => ({ page: "news.test", sites: [] as string[], everywhere: [] as string[], paused: false, pausedOutside: false, pauses: [] as [string, boolean][], reloads: [] as string[], noted: [] as string[] }));
+const reloadReply = vi.hoisted(() => vi.fn<(id: string) => Promise<void>>(async () => {}));
 vi.mock("../xrayCuts", async () => {
   const { signal: sig } = await import("@preact/signals");
   return {
@@ -24,7 +26,7 @@ vi.mock("../xrayCuts", async () => {
     blockedHostsFor: (now: { paused: boolean; sites: string[]; everywhere: string[] }) => (now.paused ? [] : [...new Set([...now.sites, ...now.everywhere])].sort()),
     noteStopped: (id: string) => { cutState.noted.push(id); },
     setPaused: (id: string, on: boolean) => { cutState.pauses.push([id, on]); cutState.paused = on; },
-    reloadPage: async (id: string) => { cutState.reloads.push(id); },
+    reloadPage: async (id: string) => { cutState.reloads.push(id); await reloadReply(id); },
   };
 });
 const mocked = (await import("../xrayCuts")) as unknown as { paused: { value: string[] }; cutUnsupported: { value: Set<string> } };
@@ -35,7 +37,8 @@ let closed = 0;
 let more = 0;
 const settle = async () => { for (let i = 0; i < 3; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
 const show = async (url = "https://news.test/a") => {
-  await act(async () => { render(h(CutQuick, { tab: { id: "t1", url }, x: 10, y: 10, onClose: () => { closed++; }, onMore: () => { more++; } }), root); });
+  const tab = { id: "t1", url };
+  await act(async () => { activeTab.value = tab; render(h(CutQuick, { tab, x: 10, y: 10, onClose: () => { closed++; }, onMore: () => { more++; } }), root); });
   await settle();
 };
 const text = () => document.body.textContent ?? "";
@@ -53,6 +56,7 @@ beforeEach(() => {
   origins.mockReset().mockResolvedValue({ top: "https://news.test", other: 0, since: 1, complete: true, origins: [
     o("https://securepubads.g.doubleclick.net", 5, 5), o("https://ib.adnxs.com", 2, 2), o("https://www.google-analytics.com", 3, 3), o("https://cdn.mystery.test", 1, 1), o("https://fonts.example", 4, 0),
   ] });
+  reloadReply.mockReset().mockResolvedValue(undefined);
   closed = 0;
   more = 0;
 });
@@ -92,6 +96,60 @@ describe("the shield's quick view", () => {
     await settle();
     expect(cutState.pauses).toEqual([["wv_1", true], ["wv_1", false]]);
     expect(text()).toContain("Cuts are on again. Reload");
+  });
+
+  it("explains an unconfirmed explicit reload and allows one deliberate retry", async () => {
+    let fail!: (error: Error) => void;
+    const pending = new Promise<void>((_, reject) => { fail = reject; });
+    void pending.catch(() => {});
+    reloadReply.mockReturnValueOnce(pending);
+    await show();
+    await act(() => { box()?.click(); });
+    const reload = button("Reload");
+    if (!reload) throw new Error("No explicit Reload");
+    try {
+      await act(() => { reload.click(); reload.click(); });
+      expect(cutState.reloads).toEqual(["wv_1"]);
+      expect(button("Reloading…")?.getAttribute("aria-busy")).toBe("true");
+      await act(async () => { fail(new Error("Synthetic reload refusal")); await pending.catch(() => {}); });
+      expect(document.querySelector(".xray-quick [role=alert]")?.textContent).toContain("Couldn’t confirm the page reloaded");
+      const retry = button("Reload");
+      if (!retry) throw new Error("No deliberate Reload retry");
+      await act(async () => { retry.click(); retry.click(); });
+      expect(cutState.reloads).toEqual(["wv_1", "wv_1"]);
+      expect(cutState.pauses).toEqual([["wv_1", true]]);
+      expect(document.querySelector(".xray-quick [role=alert]")).toBeNull();
+    } finally { fail(new Error("Fixture ended")); }
+  });
+
+  it.each(["move to Site information", "navigate before repaint"] as const)("does not run the retired Reload when you %s", async (exit) => {
+    await show();
+    await act(() => { box()?.click(); });
+    const reload = button("Reload");
+    if (!reload) throw new Error("No explicit Reload");
+    await act(() => {
+      if (exit === "move to Site information") button("Site information")?.click();
+      else activeTab.value = { id: "t1", url: "https://different.fixture.invalid/" };
+      reload.click();
+    });
+    expect(cutState.reloads).toEqual([]);
+  });
+
+  it("does not show an older reload refusal after switching pages", async () => {
+    let fail!: (error: Error) => void;
+    const pending = new Promise<void>((_, reject) => { fail = reject; });
+    void pending.catch(() => {});
+    reloadReply.mockReturnValueOnce(pending);
+    try {
+      await show();
+      await act(() => { box()?.click(); });
+      await act(() => { button("Reload")?.click(); });
+      expect(cutState.reloads).toEqual(["wv_1"]);
+      await show("https://different.fixture.invalid/");
+      await act(async () => { fail(new Error("Synthetic old refusal")); await pending.catch(() => {}); });
+      expect(document.querySelector(".xray-quick [role=alert]")).toBeNull();
+      expect(button("Reload")).toBeUndefined();
+    } finally { fail(new Error("Fixture ended")); }
   });
 
   it("rereads cuts and clears the old reload offer after the same WebView navigates", async () => {
