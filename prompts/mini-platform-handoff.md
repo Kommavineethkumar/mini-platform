@@ -18112,3 +18112,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When the focused navigation button disappears, place focus on the new Comments heading, without taking focus from an outside control.
 
 **Verification:** One baseline rendered focus loss reproduced. 49 focused synthetic cases and Canvas TypeScript passed. A separate pre-existing drag timing failure was reproduced before and after an unrelated room fix; not part of this result.
+
+## Prompt 2116: Keep keyboard focus in Agent Inspector Files while retrying
+
+**Status:** Verified on main (374a3eb6d). Not deployed.
+
+**Prompt:** When the focused Retry button is replaced, move focus to that folder row or the root file group. Do not steal focus on async completion if the user has moved elsewhere.
+
+**Verification:** Both root and nested rendered failures reproduced. All 15 focused FilesTree and Inspector tests and scoped Agent TypeScript passed. No real file access.
