@@ -240,13 +240,13 @@ function startLayer(layerEl: HTMLDivElement): () => void {
     }
   };
 
-  const place = () => {
+  const place = (force = false) => {
     if (disposed) return;
     raf = 0;
     const shellEl = getShell();
-    // While sidebarSlide.ts runs a GPU compositor transform + native macOS CoreAnimation slide,
-    // freeze FrameLayer so moving getBoundingClientRect() never fights WAAPI or cancels CABasicAnimation.
-    if (shellEl?.classList.contains("sb-sliding")) return;
+    // While sidebarSlide.ts drives the glide via syncFrameLayerNow(true), skip background ResizeObserver
+    // and followUntil rAFs so frames never get placed twice out-of-phase in the same vsync.
+    if (!force && shellEl?.classList.contains("sb-sliding")) return;
     // Phase 1: Batch all DOM reads (getBoundingClientRect / offset*) before any style write
     // so multi-pane frames never trigger N× forced synchronous layouts per animation frame.
     const layer = layerEl.getBoundingClientRect();
@@ -421,7 +421,7 @@ function startLayer(layerEl: HTMLDivElement): () => void {
     const busy = drag !== null || (!!shellEl && (shellEl.classList.contains("is-resizing") || shellEl.classList.contains("is-dragging")));
     if (toNotify.length > 0) steadyFrames = 0;
     else steadyFrames++;
-    if (busy || (performance.now() < followUntil && steadyFrames < 6)) raf = requestAnimationFrame(place);
+    if (busy || (performance.now() < followUntil && steadyFrames < 6)) raf = requestAnimationFrame(() => place());
   };
 
   let steadyFrames = 0;
@@ -437,12 +437,12 @@ function startLayer(layerEl: HTMLDivElement): () => void {
       sh.classList.remove("sb-anim");
     }
   };
-  setFramePlacer(() => { if (raf) cancelAnimationFrame(raf); place(); });
+  setFramePlacer((force) => { if (raf) { cancelAnimationFrame(raf); raf = 0; } place(force); });
   requestPlace = (followMs = 0) => {
     if (disposed) return;
     steadyFrames = 0;
     if (followMs) followUntil = Math.max(followUntil, performance.now() + followMs);
-    if (!raf) raf = requestAnimationFrame(place);
+    if (!raf) raf = requestAnimationFrame(() => place());
   };
   requestSyncPlace = () => {
     if (disposed || syncPlaceQueued) return;

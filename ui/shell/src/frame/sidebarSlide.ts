@@ -15,7 +15,7 @@ import type { RefObject } from "preact";
 import { sidebarToggleStyle, type SidebarMode } from "../state/store";
 import { syncFrameLayerNow } from "./layer/placeNow";
 
-export const SLIDE_DURATION_MS = 160;
+export const SLIDE_DURATION_MS = 180;
 export const SLIDE_EASING = "cubic-bezier(.2, .9, .2, 1)";
 const RAIL_W = 68;
 
@@ -34,11 +34,12 @@ function widthFor(mode: SidebarMode, fullW: number): number {
   return mode === "full" ? fullW : mode === "rail" ? RAIL_W : 0;
 }
 
-/** Smooth fast-out deceleration curve matching `cubic-bezier(.2, .9, .2, 1)`. */
+/** Smooth S-curve (easeInOutCubic): gentle acceleration on frame 1 (no 68px frame-1 jerk) and soft landing. */
 export function easeSidebarGlide(t: number): number {
   const clamped = t <= 0 ? 0 : t >= 1 ? 1 : t;
-  const inv = 1 - clamped;
-  return 1 - inv * inv * inv;
+  return clamped < 0.5
+    ? 4 * clamped * clamped * clamped
+    : 1 - Math.pow(-2 * clamped + 2, 3) / 2;
 }
 
 /**
@@ -57,7 +58,7 @@ export function planSidebarSlide(fromW: number, toW: number, liveDrag: boolean, 
 
 /**
  * Hook mounted once in `<Frame />`: intercepts `sidebarMode` changes in `"slide"` mode and drives a
- * 160ms synchronized 0-hop `--sbw` glide with zero blank edges and zero end-of-slide flicker.
+ * 180ms synchronized 0-hop `--sbw` glide with zero blank edges, zero topband jump, and zero duplicate rAF wobble.
  */
 export function useSidebarSlide(
   shellRef: RefObject<HTMLDivElement>,
@@ -99,21 +100,26 @@ export function useSidebarSlide(
     const toW = curW;
     const fullW = Math.max(fullWidth, fromW, toW);
     const isHiding = toW === 0;
+    const dpr = typeof window !== "undefined" && window.devicePixelRatio > 0 ? window.devicePixelRatio : 1;
     let raf = 0;
     let finished = false;
     let startAt = 0;
+    let lastW = -1;
 
     if (isHiding) sidebarGlidingOut.value = true;
     el.style.setProperty("--sb-full-w", `${fullW}px`);
-    el.classList.add("sb-anim", "sb-live");
+    el.classList.add("sb-anim", "sb-live", "sb-sliding");
 
     const applyWidth = (w: number) => {
+      if (w === lastW) return;
+      lastW = w;
       el.style.setProperty("--sbw", `${w}px`);
       const sb = el.querySelector<HTMLElement>(":scope > .sidebar:not(.sheet)");
       if (sb) {
         sb.style.transform = w < fullW ? `translate3d(${w - fullW}px, 0, 0)` : "";
       }
-      syncFrameLayerNow();
+      // Drive FrameLayer + 0-hop native webview.bounds exactly once per vsync.
+      syncFrameLayerNow(true);
     };
 
     const finish = () => {
@@ -124,10 +130,10 @@ export function useSidebarSlide(
       if (sb) sb.style.transform = "";
       el.style.setProperty("--sbw", `${toW}px`);
       el.style.removeProperty("--sb-full-w");
-      el.classList.remove("sb-anim", "sb-live");
+      el.classList.remove("sb-anim", "sb-live", "sb-sliding");
       if (sidebarGlidingOut.peek()) sidebarGlidingOut.value = false;
       activeRef.current = null;
-      syncFrameLayerNow();
+      syncFrameLayerNow(true);
     };
 
     // Frame 0: lock at starting width so there is zero 1-frame jump before the first rAF tick.
@@ -141,8 +147,9 @@ export function useSidebarSlide(
         finish();
         return;
       }
-      const w = Math.round(fromW + (toW - fromW) * easeSidebarGlide(t));
-      applyWidth(w);
+      const raw = fromW + (toW - fromW) * easeSidebarGlide(t);
+      const snapped = Math.round(raw * dpr) / dpr;
+      applyWidth(snapped);
       raf = requestAnimationFrame(step);
     };
 

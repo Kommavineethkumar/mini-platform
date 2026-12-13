@@ -25,9 +25,11 @@ describe("planSidebarSlide", () => {
     expect(planSidebarSlide(252, 0, false, true)).toBeNull();
   });
 
-  it("eases smoothly from 0 to 1 with fast-out deceleration", () => {
+  it("eases smoothly from 0 to 1 with symmetric easeInOutCubic S-curve", () => {
     expect(easeSidebarGlide(0)).toBe(0);
-    expect(easeSidebarGlide(0.5)).toBeCloseTo(0.875, 5);
+    expect(easeSidebarGlide(0.25)).toBeCloseTo(0.0625, 5);
+    expect(easeSidebarGlide(0.5)).toBeCloseTo(0.5, 5);
+    expect(easeSidebarGlide(0.75)).toBeCloseTo(0.9375, 5);
     expect(easeSidebarGlide(1)).toBe(1);
   });
 });
