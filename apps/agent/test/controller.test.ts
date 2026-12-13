@@ -1893,6 +1893,18 @@ describe("cross-view settling of a bot's journaled message (real controllers, ga
 });
 
 describe("sends are reserved in storage before they go out, and kept unsent messages stay with their chat", () => {
+  it("does not leave the open chat when a kept-draft Restore button is stale", async () => {
+    const { c, done } = await make();
+    await c.createBot("Keep this bot open");
+    const chat = c.state.conv?.id;
+    expect(chat).toBeDefined();
+    try {
+      await c.restoreRecovered("already-restored-in-another-view");
+      expect(c.state.conv?.id).toBe(chat);
+      expect(c.state.info).toContain("already restored or discarded");
+    } finally { await done(); }
+  });
+
   const RECOVERED = "ui:recoveredDrafts";
   type Rec = { id: string; kind?: string; text: string; attachments: unknown[]; owner?: string; leaseUntil?: number; convId?: string; fromConv?: string; dispatch?: number };
   type Made = Awaited<ReturnType<typeof make>>;
