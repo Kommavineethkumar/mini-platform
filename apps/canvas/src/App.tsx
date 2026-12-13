@@ -167,7 +167,7 @@ export function App() {
   /** Links: follow a link to a frame or shapes (set below, once navigation exists). */
   const linkOpen = useRef<(params: unknown) => void>(() => {});
   const retirePresentation = useRef<() => void>(() => {});
-  const outlineBoardEpoch = useRef(0);
+  const boardEpoch = useRef(0);
   // One listener for view params, so a host that keeps one handler per event still reaches every use.
   useEffect(() => mini.on("command", (c) => {
     if (c.name !== "view.params") return;
@@ -331,7 +331,7 @@ export function App() {
       failed: e => { if (!(e instanceof CollabConflictError)) setToast(explain(e)); },
       incomplete: setIncomplete,
       replaced() {
-        outlineBoardEpoch.current++;
+        boardEpoch.current++;
         retirePresentation.current();
         nextVersion.retire();
         setIncomplete(null);
@@ -410,9 +410,9 @@ export function App() {
   const mind = useMindMap({
     ready: !!room && rs.status !== "loading", readOnly, get selection() { return selRef.current; }, layout: () => store.current,
     pasteTarget: () => {
-      const board = roomRef.current, epoch = outlineBoardEpoch.current;
+      const board = roomRef.current, epoch = boardEpoch.current;
       if (!board) return null;
-      return () => roomRef.current === board && outlineBoardEpoch.current === epoch &&
+      return () => roomRef.current === board && boardEpoch.current === epoch &&
         board.status !== "closed" && board.status !== "access-removed" && !board.readOnly;
     },
     stage: () => stageRef.current, viewport: () => vpRef.current, nextId: () => nextId(), commit: (ops, extend) => commit(ops, extend), fits,
@@ -544,6 +544,11 @@ export function App() {
     viewport: () => vpRef.current, setViewport, setSelection, commit: (ops) => commit(ops), zoom: { min: ZOOM_MIN, max: ZOOM_MAX }, board: copyBoard,
     // Links (navigation.tsx): where this board lives, going to another board, and keeping what is being typed before a link is followed.
     place: () => placeOf(contextNow()), boardOnDevice: (board) => boardOnDevice(collabApi(), board), openBoard: setCopyBoard,
+    linkCopyTarget: () => {
+      const board = roomRef.current, epoch = boardEpoch.current;
+      return board && (() => roomRef.current === board && boardEpoch.current === epoch &&
+        (board.status === "live" || board.status === "offline") && board.capabilities.canRead);
+    },
     settle: () => { if (editing) finishText(editing, draft); if (past.open) past.close(); },
     frameName, toast: setToast, say, kv, tools: TOOLS, setTool, travel, canUndo: historyLen.undo > 0, canRedo: historyLen.redo > 0,
     removeSelection, duplicateSelection, reorderSelection, zoomBy, fit,

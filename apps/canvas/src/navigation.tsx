@@ -47,6 +47,8 @@ export interface NavigationHost {
   board: string | null;
   /** Where this Canvas is open (the workspace, and the project of a project's board): written into a link, and checked on one that arrives. */
   place: () => LinkPlace | null;
+  /** Keep clipboard fallback and feedback on the reviewed readable opening, including its board generation. */
+  linkCopyTarget: () => (() => boolean) | null;
   /** Checking a copy may take time. Only the current link may switch boards after the check. */
   boardOnDevice: (board: string | null) => Promise<boolean>;
   openBoard: (board: string | null) => void;
@@ -166,17 +168,24 @@ export function useNavigation(host: NavigationHost): Navigation {
   };
   const copyLink = (ids: readonly ShapeId[], what: "frame" | "selection") => {
     const h = live.current, { doc: d, tree: t } = h.layout();
+    const target = h.linkCopyTarget();
+    if (!h.ready || !target?.()) return;
     // A link never names only some of what was selected: past its limit it names the one frame they all sit in, or there is no link.
     const plan = what === "frame" ? { kind: "shapes" as const, ids: [...ids] } : planLink(ids, (id) => frameOf(d, t, id));
     if (plan.kind === "none") return;
     if (plan.kind === "too_many") { h.toast(linkTooMany(plan.count)); return; }
-    const link = encodeLink(plan.kind === "frame" ? [plan.frame] : plan.ids, h.board, h.place());
+    const place = h.place();
+    const link = encodeLink(plan.kind === "frame" ? [plan.frame] : plan.ids, h.board, place);
     if (!link) return;
     const copied = plan.kind === "frame"
       ? `Link to the frame "${name(plan.frame)}" copied. It holds all ${plan.count} selected shapes, more than a link can name.`
       : what === "frame" ? "Link to this frame copied." : "Link to the selection copied.";
     const request = ++copySeq.current;
-    const current = () => request === copySeq.current;
+    const current = () => {
+      const now = live.current, here = now.place();
+      return request === copySeq.current && now.board === h.board && target() &&
+        here?.workspace === place?.workspace && here?.project === place?.project;
+    };
     void copyText(link, current).then((ok) => {
       if (!current()) return;
       // The frame in place of the selection is news the person must see before they send the link, so it is shown, not only announced.

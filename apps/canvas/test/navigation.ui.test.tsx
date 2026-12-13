@@ -269,7 +269,7 @@ describe("presenting", () => {
     const navHost: NavigationHost = {
       ready: true, readOnly: false, selection: [], layout: () => ({ doc, tree: buildTree(doc), bounds: () => undefined }),
       stage: () => null, viewport: () => ({ x: 0, y: 0, zoom: 1 }), setViewport: noop, setSelection: noop, commit, zoom: { min: .1, max: 4 },
-      board: null, place: () => null, boardOnDevice: async () => false, openBoard: noop, settle: noop, frameName: (id) => id === F1 ? "One" : "Two",
+      board: null, place: () => null, linkCopyTarget: () => () => true, boardOnDevice: async () => false, openBoard: noop, settle: noop, frameName: (id) => id === F1 ? "One" : "Two",
       toast: noop, say: noop, tools: [], setTool: noop, travel: noop, canUndo: false, canRedo: false,
       removeSelection: noop, duplicateSelection: noop, reorderSelection: noop, zoomBy: noop, fit: noop, panels: [],
     };
@@ -642,6 +642,50 @@ it("does not replace a newer copied Canvas link when the earlier clipboard reque
     await tick();
     expect(fallback).not.toHaveBeenCalled();
     expect(clipboard).toBe(newer);
+  } finally {
+    if (oldClipboard) Object.defineProperty(navigator, "clipboard", oldClipboard);
+    else Reflect.deleteProperty(navigator, "clipboard");
+    if (oldExec) Object.defineProperty(document, "execCommand", oldExec);
+    else Reflect.deleteProperty(document, "execCommand");
+  }
+});
+
+it.each(["refused", "accepted"] as const)("retires a Canvas link copy after opening another board and the old request is %s", async result => {
+  await seed();
+  await seedCopy();
+  await mount();
+  let accept!: () => void, refuse!: (e: Error) => void;
+  const first = new Promise<void>((resolve, reject) => { accept = resolve; refuse = reject; });
+  const writeText = vi.fn().mockImplementationOnce(() => first).mockRejectedValue(new Error("Clipboard grant unavailable"));
+  const fallback = vi.fn(() => [...document.querySelectorAll("textarea")].find(area => area.readOnly && area.style.opacity === "0")?.value);
+  const oldClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  const oldExec = Object.getOwnPropertyDescriptor(document, "execCommand");
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+  Object.defineProperty(document, "execCommand", { configurable: true, value: fallback });
+  const copySelection = async () => {
+    await key("j", { ctrlKey: true });
+    await type("copy link selection");
+    await key("Enter", {}, need(field(), "field"));
+  };
+  try {
+    await arrive(linkParams([F1], null, HERE));
+    await copySelection();
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(encodeLink([F1], null, HERE));
+    await arrive(linkParams([C1], COPY, HERE));
+    await key("a", { ctrlKey: true });
+    expect(canvasLabel()).toContain("1 selected"); // The shared board has three shapes.
+    await act(async () => { if (result === "refused") refuse(new Error("Clipboard grant unavailable")); else accept(); });
+    await tick(0);
+    expect(fallback).not.toHaveBeenCalled();
+    expect(el.textContent).not.toContain("Link to the selection copied.");
+    expect(el.textContent).not.toContain("Couldn't copy the link.");
+
+    await copySelection();
+    const fresh = encodeLink([C1], COPY, HERE);
+    expect(writeText).toHaveBeenNthCalledWith(2, fresh);
+    expect(fallback).toHaveBeenCalledTimes(1);
+    expect(fallback).toHaveReturnedWith(fresh);
+    expect(el.textContent).toContain("Link to the selection copied.");
   } finally {
     if (oldClipboard) Object.defineProperty(navigator, "clipboard", oldClipboard);
     else Reflect.deleteProperty(navigator, "clipboard");
