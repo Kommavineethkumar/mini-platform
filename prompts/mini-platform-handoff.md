@@ -21276,3 +21276,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Verification:** Test maintenance only. Complete Browser TypeScript cleared five baseline errors, and the same 48 offline tests passed before and after. Production code and timing assertions are unchanged. No claim about native performance or runtime behavior.
 
 **Acceptance:** Capture exact full Browser TypeScript failure before edits, run unchanged offscreen and wire fixture assertions on both versions, and verify complete Browser type checking afterward. Do not claim native output or performance.
+
+## Prompt 2468: Keep an unsent Team Board goal proposal while viewing the last recorded one
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Distinguish a read-only view of the latest recorded proposal from a confirmed submission of the current draft. Preserve the exact unsent text and selected work orders. Add a local return to the draft and keep normal Close/Discard protection; neither action should read, send, save or replace the draft. Preserve exact scope and confirmed-send behavior.
+
+**Acceptance:** In the fake Portal fixture, edit a newer proposal and select the exact work-order rows. Open the previous record once, choose Close then Keep, and return to editing. Verify every draft value and selection, no extra GET or writes, plus clean and submitted close behavior. Run Team Board type checking.
