@@ -62,6 +62,9 @@ export function paneName(item: ViewItem): string {
   return t.title ? `${t.app}: ${t.title}` : t.app;
 }
 
+/** How many rows the items below add to the menu, so the menu can keep inside its budget (frame/ViewActions.tsx). */
+export const paperMenuRows = (item: ViewItem): number => (!labPaper.value ? 0 : borrowed.value.has(item.id) ? 1 : 2);
+
 /** The two menu items, for the pane's View options menu (frame/ViewActions.tsx). Nothing while the lab is off. */
 export function PaperMenuItems({ item, onClose }: { item: ViewItem; onClose: () => void }) {
   if (!labPaper.value) return null;

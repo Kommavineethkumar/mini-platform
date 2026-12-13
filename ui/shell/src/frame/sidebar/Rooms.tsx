@@ -36,6 +36,7 @@ import { kinLooseTargets } from "../roomsCommands";
 import { EntryIcon, EntryRow, type MenuAt } from "./rows";
 import { askKinKept, browserRowsMark, canOpenNote, canReopen, closedBrowserIds, openKinNote, reopenKin } from "./kinReopen";
 import { foundFileOf, foundFileWords, openFoundFile } from "./kinFoundFile";
+import { foundNoteOf, foundNoteWords, openFoundNote } from "./kinFoundNote";
 import { foundPageOf, foundPageSite, foundPageWords, openFoundPage } from "./kinFoundPage";
 import { Lanes, LanesPeek } from "./Lanes";
 import { ForkBranch, forkLine } from "../ForkBranch";
@@ -572,6 +573,7 @@ export function KinThread({ entry, list, more, all = false, here }: { entry: SbE
     const page = foundPageOf(r);
     const site = page ? foundPageSite(page) : "";
     const file = foundFileOf(r);
+    const madeNote = foundNoteOf(r);
     return (
       <li key={`${r.dir}:${r.key}`} style={long ? { "--rm-kin-d": indent(r) } : undefined}>
         <button type="button" class="rm-kin-item" aria-label={[kinName(r), label, ...extra].join(", ")} aria-disabled={closed || r.private ? "true" : undefined}
@@ -612,6 +614,14 @@ export function KinThread({ entry, list, more, all = false, here }: { entry: SbE
           <button type="button" class="rm-kin-beside rm-kin-file" title={foundFileWords(kinName(r))}
             aria-label={foundFileWords(kinName(r))} onClick={() => { void openFoundFile(r, kinName(r)); }}>
             <Icon name="file" size={13} />
+          </button>
+        )}
+        {madeNote && (
+          // Round two hundred and seven: a note an Agent run made. The row itself opens its chat, so the note is reached here:
+          // the Agent opens it in Notes (kinFoundNote.ts), on the person's press.
+          <button type="button" class="rm-kin-beside rm-kin-made-note" title={foundNoteWords(kinName(r))}
+            aria-label={foundNoteWords(kinName(r))} onClick={() => { void openFoundNote(r, kinName(r)); }}>
+            <Icon name="note" size={13} />
           </button>
         )}
         {elsewhere?.window && r.entry && (

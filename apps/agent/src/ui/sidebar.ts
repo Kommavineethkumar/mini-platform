@@ -3,6 +3,7 @@
 import type { Mini, SidebarEntry } from "@mini/sdk";
 import { botStateLine } from "../core/bot-standing-words";
 import { runMayShare } from "../core/run-card";
+import { noteOf, writtenSpotOf } from "../core/stain-copies";
 import { moreOf, morePlaceRows, placeActions, placeStateOf, spotOf, UNDO_PLACE, type ItemRef, type MorePlaceRow, type PlaceState } from "../core/place";
 import type { ConversationSummary, FileRecord, Run } from "../core/types";
 import { chatMarks, marksTeller, type GravityWord, type PostMarks } from "../core/placeMarks";
@@ -105,7 +106,7 @@ export function foundEntries(conv: Pick<ConversationSummary, "id" | "title" | "u
   const chat = conv.title || "New chat";
   const at = run.endedAt ?? run.startedAt ?? conv.updatedAt;
   const out: SidebarEntry[] = [];
-  const row = (n: string, title: string, url?: string, rel: "found" | "made" = "found", opens = false): SidebarEntry => ({
+  const row = (n: string, title: string, url?: string, rel: "found" | "made" = "found", opens: "file" | "note" | false = false): SidebarEntry => ({
     id: `found:${run.id}:${n}`,
     kind: "item",
     title: clipTitle(title),
@@ -116,13 +117,19 @@ export function foundEntries(conv: Pick<ConversationSummary, "id" | "title" | "u
     from: [{ rel, id: conv.id }],
     // Kin, round two hundred and one: a file on disk can be opened in the Editor from its row, by the Agent on the person's
     // press (`openFoundFile`). Only the action's id goes out, never the path.
-    ...(opens ? { actions: [{ id: FOUND_OPEN_FILE, label: "Open in the Editor" }] } : {}),
+    ...(opens === "file" ? { actions: [{ id: FOUND_OPEN_FILE, label: "Open in the Editor" }] } : {}),
+    // Round two hundred and seven: a note the run created in Notes opens there the same way (`openFoundNote`), by the action's
+    // id only, never the note's id.
+    ...(opens === "note" ? { actions: [{ id: FOUND_OPEN_NOTE, label: "Open in Notes" }] } : {}),
   });
   (run.files ?? []).forEach((f, i) => {
     const name = f.title?.trim() || f.path?.split(/[\\/]/).filter(Boolean).pop()?.trim();
     // Only a record that says the file was not there before counts as made (core/files.ts: doubt counts as existing).
-    if (name) out.push(row(`f${i}`, name, undefined, f.existed === false ? "made" : "found", !!foundFilePath(f)));
+    if (name) out.push(row(`f${i}`, name, undefined, f.existed === false ? "made" : "found", foundFilePath(f) ? "file" : foundNoteId(f) ? "note" : false));
   });
+  // Round two hundred and ten: a note the run changed in Notes (`notes.update.v1`, kept as a step, not a file record) is
+  // found by it, after the files and before the pages, and opens in Notes the same way (`openFoundNote`).
+  for (const { at: i, title } of changedNotes(run)) out.push(row(`u${i}`, title, undefined, "found", "note"));
   const seen = new Set<string>();
   (run.sources ?? []).forEach((src, i) => {
     const p = typeof src?.url === "string" ? pageOf(src.url) : undefined;
@@ -169,6 +176,85 @@ export function openFoundFile(c: Pick<Controller, "mini" | "state">, id: string)
   if (!hit) return { done: false };
   const conv = s.convs.find((x) => x.id === hit.chat);
   return { done: openInEditor(c, hit.path, undefined, undefined, chatKinFrom(conv, s.runs, hit.run)) };
+}
+
+/** Kin, round two hundred and seven: the action a found note's row offers, "Open in Notes". */
+export const FOUND_OPEN_NOTE = "openNote";
+/** Notes' app id (core/replay-note-look.ts `NOTES_APP_ID`). */
+const NOTES_APP = "dev.mini.notes";
+
+/**
+ * The id of a note a run created in Mini's own Notes (`notes.create.v1`, a Notes id `n_…`, as Notes' `newId` makes it), or
+ * undefined for any other record: a file written at a path, another app's thing, or a record with no such id.
+ */
+function foundNoteId(f: Pick<FileRecord, "action" | "app" | "id"> | undefined): string | undefined {
+  if (f?.action !== "notes.create.v1" || f.app !== NOTES_APP) return undefined;
+  return typeof f.id === "string" && /^n_[a-z0-9]{1,40}$/.test(f.id) ? f.id : undefined;
+}
+
+/** The Notes id of a step that changed a note (`notes.update.v1` that ran, not simulated), or undefined for any other step. */
+function changedNoteId(step: FoundRun["steps"][number] | undefined): string | undefined {
+  if (!step || step.kind !== "tool" || step.action !== "notes.update.v1" || step.simulated) return undefined;
+  const id = noteOf(step);
+  return id && /^n_[a-z0-9]{1,40}$/.test(id) ? id : undefined;
+}
+
+/**
+ * Kin, round two hundred and ten: the notes a run changed in Notes, each once, by the first step that changed it, with the
+ * title Notes answered (else the first line of the text written; `writtenSpotOf`), in the order the run changed them. A note
+ * the run also created is left out (its file record lists it, as made), and so is one with no title to show. Only the step's
+ * place in the run goes out (`u<n>`), never the note's id. Pure, tested.
+ */
+function changedNotes(run: Pick<FoundRun, "steps" | "files">): { at: number; title: string }[] {
+  const seen = new Set((run.files ?? []).map((f) => foundNoteId(f)).filter((x): x is string => !!x));
+  const out: { at: number; title: string }[] = [];
+  (run.steps ?? []).forEach((step, at) => {
+    const id = changedNoteId(step);
+    if (!id || seen.has(id)) return;
+    seen.add(id);
+    const spot = writtenSpotOf("notes.update.v1", step.input, step.output);
+    const title = spot?.app === "notes" ? spot.title?.trim() ?? "" : "";
+    if (title) out.push({ at, title });
+  });
+  return out;
+}
+
+/**
+ * The note a found row names (`found:<runId>:f<n>` for a note the run created, `found:<runId>:u<n>` for one it changed),
+ * read back from the run, for `openFoundNote`: under the same rules as `foundFileOf` (the chat's newest run, not archived,
+ * that may share), and only for a note the run created or changed in Notes. Undefined for a file, a page, another run or
+ * any other row. Pure, tested.
+ */
+export function foundNoteOf(id: string, convs: readonly Pick<ConversationSummary, "id" | "archived" | "lastRunId">[], runs: Readonly<Record<string, FoundRun | undefined>> | undefined): { note: string; chat: string } | undefined {
+  const runId = runOfFound(id);
+  const made = /:f(\d{1,3})$/.exec(id)?.[1];
+  const changed = /:u(\d{1,4})$/.exec(id)?.[1];
+  if (!runId || (made === undefined && changed === undefined)) return undefined;
+  const run = runs?.[runId];
+  const chat = run ? convs.find((x) => x.id === run.conversationId) : undefined;
+  if (!run || !chat || chat.archived || chat.lastRunId !== runId || !runMayShare(run)) return undefined;
+  // A changed note is read back only while the run still lists it (the first step that changed it, not one it also made).
+  const note = made !== undefined
+    ? foundNoteId(run.files?.[Number(made)])
+    : changedNotes(run).some((x) => x.at === Number(changed)) ? changedNoteId(run.steps?.[Number(changed)]) : undefined;
+  return note ? { note, chat: chat.id } : undefined;
+}
+
+/**
+ * Kin, round two hundred and seven: the person pressed "Open … in Notes" on a found note's row. Open Notes' own main view on
+ * that note (`{ noteId }`, the route Stain's Open note already takes, ui/stainSpot.ts), so it needs no permission; Notes says
+ * itself when the note is in Trash or gone. Answers `{ done: false }` when the row no longer names a note the run made, or the
+ * shell would not open it.
+ */
+export function openFoundNote(c: Pick<Controller, "mini" | "state">, id: string): { done: boolean } {
+  const hit = foundNoteOf(id, c.state.convs, c.state.runs);
+  if (!hit) return { done: false };
+  try {
+    c.mini.ui.openView({ app: NOTES_APP, view: "main", params: { noteId: hit.note } } as never);
+    return { done: true };
+  } catch {
+    return { done: false };
+  }
 }
 
 /**
@@ -319,7 +405,7 @@ export function publishSidebar(mini: Mini, c: Controller, marks: SidebarMarks = 
       return { opened: !!conv };
     }),
     mini.sidebar.on("action", async ({ id, action }) => {
-      if (id.startsWith("found:")) return action === FOUND_OPEN_FILE ? openFoundFile(c, id) : { done: false };
+      if (id.startsWith("found:")) return action === FOUND_OPEN_FILE ? openFoundFile(c, id) : action === FOUND_OPEN_NOTE ? openFoundNote(c, id) : { done: false };
       const chat = !id.startsWith("run:");
       // A pinned chat's place actions (CONTRACT § 3.4), each the person's press: they only keep a spot or move the view.
       if (chat && action === "place") return goBack(c, id);

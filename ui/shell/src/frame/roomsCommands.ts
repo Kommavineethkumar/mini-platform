@@ -12,6 +12,8 @@ import { looseOfferLabels, looseOffersNow } from "./sidebar/kinLoose";
 import { stackLabel, stackPlanFor, stackTabs } from "./sidebar/kinStack";
 import { awayWindowName, awayWords, kinBesidePlan, openKinBesidePlan, stayWords, type KinBesidePlan } from "./sidebar/kinBeside";
 import { foundPageMenu, foundPagesOf } from "./sidebar/kinFoundPage";
+import { foundFileMenu, foundFilesOf } from "./sidebar/kinFoundFile";
+import { foundNoteMenu, foundNotesOf } from "./sidebar/kinFoundNote";
 import { threeNames } from "../state/kinThree";
 import { announce } from "../state/announce";
 import { focusedId, layout, maxPanes, paletteOpen, sidebarSheet, sidebarShown } from "../state/store";
@@ -169,6 +171,96 @@ export function runKinPageCommand(name: string): boolean {
   const e = kinPageTargets().find((x) => kinPageName(x) === name);
   const m = e ? foundPageMenu(e) : null;
   return m ? m.open() : false;
+}
+/**
+ * Kin, round two hundred and four: "Open queue.ts in the Editor" for each file the chat in front made or changed (the found
+ * rows under it that offer the Agent's `openFile`), in any sidebar layout, as the found row's own menu offers it. Empty with
+ * the lab off, without the Editor, or when what is in front is not a live, non-private chat of Mini's Agent.
+ */
+export function kinFileTargets(): SbEntry[] {
+  if (!labKin.value) return [];
+  const live = roomEntries.value;
+  return foundFilesOf(frontEntryOf(layout.value, focusedId.value, live, maxPanes.value as Mode), live);
+}
+/** Names of the palette's found-file rows start with this, then the found row's own id. */
+export const KIN_FILE_PREFIX = "rooms.kinFile:";
+/** The palette name of a found file: by its row's id, never by its place, so a press after the list changed never opens another file. */
+export const kinFileName = (e: SbEntry) => `${KIN_FILE_PREFIX}${encodeURIComponent(e.id)}`;
+
+/** The palette's rows for the files the chat in front made or changed, one each (none with Kin off). commands.ts lists them. */
+export function kinFilePaletteCommands(): PaletteRow[] {
+  const rows: PaletteRow[] = [];
+  for (const e of kinFileTargets()) {
+    const m = foundFileMenu(e);
+    if (!m) continue;
+    const name = kinFileName(e);
+    // "queue.ts" is found by "queue.ts", "queue" and "ts".
+    const words = m.name.toLowerCase().split(/\s+/).filter(Boolean);
+    const parts = words.flatMap((w) => w.split(/[._-]+/)).filter((w) => w.length > 1 && !words.includes(w));
+    rows.push({
+      name, title: m.words, sub: m.made ? "A file this chat made" : "A file this chat changed",
+      keywords: ["kin", "related", "file", "found", "made", "changed", "wrote", "editor", "open", "code", ...words, ...parts],
+      icon: "file", available: () => kinFileTargets().some((x) => kinFileName(x) === name),
+    });
+  }
+  return rows;
+}
+/**
+ * Run a found file's row: the file is looked for again by its name under the chat in front now, and the Agent is asked to open
+ * it only while it is still offered. False for a name that is not one, or a file no longer offered.
+ */
+export function runKinFileCommand(name: string): boolean {
+  if (!name.startsWith(KIN_FILE_PREFIX)) return false;
+  close();
+  const e = kinFileTargets().find((x) => kinFileName(x) === name);
+  const m = e ? foundFileMenu(e) : null;
+  if (!m) return false;
+  void m.open();
+  return true;
+}
+/**
+ * Kin, round two hundred and seven: "Open Queue plan in Notes" for each note the chat in front made or changed (the found rows under it
+ * that offer the Agent's `openNote`), in any sidebar layout, as the found row's own menu offers it. Empty with the lab off,
+ * without Notes, or when what is in front is not a live, non-private chat of Mini's Agent.
+ */
+export function kinNoteTargets(): SbEntry[] {
+  if (!labKin.value) return [];
+  const live = roomEntries.value;
+  return foundNotesOf(frontEntryOf(layout.value, focusedId.value, live, maxPanes.value as Mode), live);
+}
+/** Names of the palette's found-note rows start with this, then the found row's own id. */
+export const KIN_NOTE_PREFIX = "rooms.kinNote:";
+/** The palette name of a found note: by its row's id, never by its place, so a press after the list changed never opens another note. */
+export const kinNoteName = (e: SbEntry) => `${KIN_NOTE_PREFIX}${encodeURIComponent(e.id)}`;
+
+/** The palette's rows for the notes the chat in front made or changed (round two hundred and ten), one each (none with Kin off). commands.ts lists them. */
+export function kinNotePaletteCommands(): PaletteRow[] {
+  const rows: PaletteRow[] = [];
+  for (const e of kinNoteTargets()) {
+    const m = foundNoteMenu(e);
+    if (!m) continue;
+    const name = kinNoteName(e);
+    const words = m.name.toLowerCase().split(/\s+/).filter(Boolean);
+    rows.push({
+      name, title: m.words, sub: m.made ? "A note this chat made" : "A note this chat changed",
+      keywords: ["kin", "related", "note", "notes", "found", "made", "changed", "wrote", "open", ...words],
+      icon: "note", available: () => kinNoteTargets().some((x) => kinNoteName(x) === name),
+    });
+  }
+  return rows;
+}
+/**
+ * Run a found note's row: the note is looked for again by its name under the chat in front now, and the Agent is asked to open
+ * it only while it is still offered. False for a name that is not one, or a note no longer offered.
+ */
+export function runKinNoteCommand(name: string): boolean {
+  if (!name.startsWith(KIN_NOTE_PREFIX)) return false;
+  close();
+  const e = kinNoteTargets().find((x) => kinNoteName(x) === name);
+  const m = e ? foundNoteMenu(e) : null;
+  if (!m) return false;
+  void m.open();
+  return true;
 }
 /** "Show kin for this tab": the sidebar comes into view (as a sheet when it is hidden) and the row's thread is listed. */
 function showKinForFront() {

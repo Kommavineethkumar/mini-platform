@@ -5,7 +5,7 @@ import { toggleSidebar } from "./TopBand";
 import { windowBarKey } from "./palette/barPanes";
 import { RESUME_FOCUS_COMMANDS, RESUME_FOCUS_PALETTE_COMMANDS } from "./resumeFocusCommands";
 import { LASSO_COMMANDS, LASSO_PALETTE_COMMANDS } from "./lassoCommands";
-import { KIN_LOOSE_PREFIX, KIN_PAGE_PREFIX, ROOMS_COMMANDS, ROOMS_PALETTE_COMMANDS, kinLoosePaletteCommands, kinPagePaletteCommands, runKinLooseCommand, runKinPageCommand } from "./roomsCommands";
+import { KIN_FILE_PREFIX, KIN_LOOSE_PREFIX, KIN_NOTE_PREFIX, KIN_PAGE_PREFIX, ROOMS_COMMANDS, ROOMS_PALETTE_COMMANDS, kinFilePaletteCommands, kinLoosePaletteCommands, kinNotePaletteCommands, kinPagePaletteCommands, runKinFileCommand, runKinLooseCommand, runKinNoteCommand, runKinPageCommand } from "./roomsCommands";
 import { POINT_COMMANDS, POINT_PALETTE_COMMANDS } from "./layoutEdit/pointCommands";
 import { CAIRN_COMMANDS, CAIRN_PALETTE_COMMANDS } from "./cairnCommands";
 import { recordLabCommand } from "../state/labUse";
@@ -348,6 +348,10 @@ export function paletteCommands(): typeof PALETTE_COMMANDS {
     ...kinLoosePaletteCommands(),
     // Kin (labs.kin; frame/roomsCommands.ts): "Open … in the Browser", one row per page the chat in front cited, named by its row's id.
     ...kinPagePaletteCommands(),
+    // Kin (labs.kin; frame/roomsCommands.ts): "Open … in the Editor", one row per file the chat in front made or changed, named by its row's id.
+    ...kinFilePaletteCommands(),
+    // Kin (labs.kin; frame/roomsCommands.ts): "Open … in Notes", one row per note the chat in front made, named by its row's id.
+    ...kinNotePaletteCommands(),
     // Mise en place (labs.mise; frame/miseCommands.ts): the desks of the moment and Put the panes back.
     ...misePaletteCommands(),
     // The next thing (labs.nextthing; frame/nextThingCommands.ts): the one suggestion of the moment, and Not now.
@@ -394,6 +398,10 @@ export function runCommand(name: string): boolean {
   if (name.startsWith(KIN_LOOSE_PREFIX)) return runKinLooseCommand(name);
   // Kin (labs.kin; frame/roomsCommands.ts): open a page the chat in front cited, looked for again by its row's id.
   if (name.startsWith(KIN_PAGE_PREFIX)) return runKinPageCommand(name);
+  // Kin (labs.kin; frame/roomsCommands.ts): open a file the chat in front made or changed, looked for again by its row's id.
+  if (name.startsWith(KIN_FILE_PREFIX)) return runKinFileCommand(name);
+  // Kin (labs.kin; frame/roomsCommands.ts): open a note the chat in front made, looked for again by its row's id.
+  if (name.startsWith(KIN_NOTE_PREFIX)) return runKinNoteCommand(name);
   // Mise en place (labs.mise; frame/miseCommands.ts): set a desk up, or put the panes back.
   if (name.startsWith(MISE_PREFIX) || name === MISE_PUT_BACK) return runMiseCommand(name);
   // The next thing (labs.nextthing; frame/nextThingCommands.ts).

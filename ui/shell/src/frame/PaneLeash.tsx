@@ -9,19 +9,19 @@
 // or a line the sheet would not list, it opens Settings › Trust at the line as before. It only opens; nothing is struck.
 import "./leashProposal.css";
 import type { TrustLine } from "@mini/types";
-import { effect, signal } from "@preact/signals";
+import { effect } from "@preact/signals";
 import { useEffect } from "preact/hooks";
 import { api } from "../api/client";
 import { CORE, type ViewItem } from "../state/layout";
 import { paneLeashFor, paneLeashParams, type PaneLeash as PaneLeashInfo } from "../state/paneLeash";
 import { appById, openCore, rulesTick } from "../state/store";
 import { labTouch } from "../state/labs";
-import { reachOf, type AppActionLike } from "../pages/library/appAgentYeses";
+import type { AppActionLike } from "../pages/library/appAgentYeses";
 import { LeashBeads } from "./LeashProposal";
-import { openPaneTrust } from "./PaneTouch";
+import { openPaneTrust, paneTrustLines, sheetListsLine } from "./PaneTouch";
 
-/** The `/trust` lines the pane headers read (ask lines included, so level 2 shows), or null before the first read or on an older host. */
-export const paneTrustLines = signal<TrustLine[] | null>(null);
+// Round two hundred and eight: the lines live beside the pane's menu (PaneTouch.tsx), which offers the ledger's sheet from them.
+export { paneTrustLines };
 
 let watching: (() => void) | undefined;
 let reads = 0;
@@ -53,8 +53,7 @@ export function stopPaneLeash(): void {
 export function leashOpensSheet(lines: readonly TrustLine[], lineId: string, appId: string, actions: readonly AppActionLike[], touchOn: boolean): boolean {
   if (!touchOn) return false;
   const l = lines.find((x) => x.id === lineId);
-  if (!l) return false;
-  return l.who.kind === "app" ? l.who.id === appId : reachOf(l.action, appId, actions) !== undefined;
+  return !!l && sheetListsLine(l, appId, actions);
 }
 
 /** The glyph's words for a screen reader, naming where the press goes. */

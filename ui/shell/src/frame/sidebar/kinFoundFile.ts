@@ -9,10 +9,15 @@
 // Only while Kin is on, only for a live, non-private `found:` row of Mini's Agent that offers the action and has no web
 // address, and only when the Editor is installed and on. Nothing is stored or asked; the polite status line says what
 // happened. Tested in rooms.kinFoundFile.ui.test.ts.
+//
+// Round two hundred and four: the same press from the palette (⌘K), for the files the chat in front made or changed,
+// `foundFilesOf` (frame/roomsCommands.ts lists one row each). Same rules, plus the chat itself must be a live, non-private chat
+// of Mini's Agent; tested in rooms.kinFoundFilePalette.ui.test.ts.
 import { rowIsPrivate, sidebarRowsPrivate } from "@mini/types";
 import { announce } from "../../state/announce";
 import { AGENT_APP, labKin } from "../../state/labs";
 import type { KinRelative } from "../../state/rooms";
+import { entries } from "../../state/sidebar";
 import type { SbEntry } from "../../state/sidebarModel";
 import { appById } from "../../state/store";
 import { sidebarCommand } from "./commands";
@@ -56,13 +61,34 @@ export async function openFoundFile(r: Pick<KinRelative, "entry" | "private">, n
   return done;
 }
 
-/** What the row's menu offers for a found file: the item's words and the press. */
-export interface FoundFileMenu { words: string; open: () => Promise<boolean> }
+/** What the row's menu offers for a found file: the item's words, whether the run made it (rather than changed it), and the press. */
+export interface FoundFileMenu { words: string; name: string; made: boolean; open: () => Promise<boolean> }
 
 /** The row's own menu entry for a found file, or null for any other row, a private or stand-in one, or with the lab off. */
 export function foundFileMenu(e: SbEntry): FoundFileMenu | null {
   const r = { entry: e, private: false };
   if (!foundFileOf(r)) return null;
   const name = (typeof e.title === "string" ? e.title.trim() : "") || "this file";
-  return { words: foundFileWords(name), open: () => openFoundFile(r, name) };
+  const made = (e.from ?? []).some((l) => l.rel === "made");
+  return { words: foundFileWords(name), name, made, open: () => openFoundFile(r, name) };
+}
+
+/** The most files the palette lists for the chat in front (as for the pages it cited, `KIN_PAGES_PALETTE_MAX`). */
+export const KIN_FILES_PALETTE_MAX = 3;
+
+/**
+ * The files a chat's run made or changed, for the palette (round two hundred and four): the live `found:` rows of `rows` whose
+ * `made` or `found` link names `chat`, each one `foundFileMenu` would offer, in the sidebar's order, at most
+ * `KIN_FILES_PALETTE_MAX`. Empty with the lab off, without the Editor, or when `chat` is not a chat of Mini's Agent, or is
+ * private or a stand-in.
+ */
+export function foundFilesOf(chat: SbEntry | null, rows: readonly SbEntry[] = entries.peek()): SbEntry[] {
+  if (!chat || !labKin.peek() || chat.appId !== AGENT_APP || chat.kind !== "chat" || hidden(chat)) return [];
+  const out: SbEntry[] = [];
+  for (const e of rows) {
+    if (out.length >= KIN_FILES_PALETTE_MAX) break;
+    const byChat = (e.from ?? []).some((l) => (l.rel === "made" || l.rel === "found") && l.id === chat.id && (l.appId ?? e.appId) === chat.appId);
+    if (byChat && foundFileMenu(e)) out.push(e);
+  }
+  return out;
 }

@@ -72,9 +72,16 @@
 // to the sheet's Close, so Enter once more cannot close the sheet and lose the Undo with it; with no Undo offered (the record
 // kept none) it goes to Close, as before. With rows left it still goes to the next row's Forget, so a run of Forgets works as
 // before. Undo keeps its 10 seconds while it has the keyboard, as before, and the status line is unchanged.
+// Round two hundred and six (round two hundred and three's gap "a search or filter over a long list"): once the list holds more
+// than FIND_FROM rows, a find box over it narrows the rows shown to those whose value, site or kind holds the words typed
+// (`keptMatches`; an amount also by its amount written another way, a card or routing number only by its site and kind, never
+// a digit), and a line says how many match. The words live in this showing only. Forgets, Undo and the keyboard count among
+// the rows shown: with none shown left the keyboard goes to the Undo offered, else the find box. Forget all still forgets
+// everything, and its confirm says so while the box hides rows; it clears the words. An Undo that brings back a row the words
+// no longer ask for clears them. Nothing new is read, stored or sent.
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { StainKept, StainKeptList } from "@mini/types";
-import { Button, Empty, ErrorNote, LinkButton, Portal, Sheet } from "@mini/kit";
+import { Button, Empty, ErrorNote, Field, LinkButton, Portal, Sheet } from "@mini/kit";
 import { api } from "../../api/client";
 import { humanError } from "../common/errors";
 import { useLoad } from "../common/hooks";
@@ -234,6 +241,40 @@ function PlacesLine({ places, busy, onOpen }: { places: readonly StainPlace[]; b
   );
 }
 
+/** Round two hundred and six: the find box shows once the list holds more rows than this (or while something is typed in it). */
+export const FIND_FROM = 8;
+
+/** How the find box's words and a row's words are compared: case-blind, with runs of spaces as one. */
+const findForm = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
+
+/**
+ * Round two hundred and six: whether a row is one the find box's words ask for. They are looked for in the row's value as
+ * listed, its site and the name of its kind ("card number", "email addresses"), case-blind; an amount row also matches an amount
+ * written another way ("€22" finds "EUR 22.00"). A card or routing number is listed masked, so only its site and kind find it,
+ * never a digit. Empty words match every row. Pure.
+ */
+export function keptMatches(e: StainKept, words: string): boolean {
+  const want = findForm(words);
+  if (!want) return true;
+  const masked = e.kind === "card" || e.kind === "routing";
+  const said = [e.site, KIND_NAMES[e.kind].one, KIND_NAMES[e.kind].many, masked ? "" : keptTitle(e)];
+  if (said.some((s) => findForm(s).includes(want))) return true;
+  if (e.kind !== "amount" || e.display === null) return false;
+  const asked = amountOf(words);
+  const shown = amountOf(e.display);
+  return !!asked && !!shown && sameAmount(shown, asked);
+}
+
+/** Round two hundred and six: what the line under the find box says while words are typed in it. */
+export function keptFoundSaid(shown: number, of: number, words: string): string {
+  if (shown === 0) return `Nothing Stain kept matches “${words.trim()}”. Clear the search to see all ${of}.`;
+  return shown === of ? `All ${of} match.` : `${shown} of ${of} match.`;
+}
+
+/** Round two hundred and six: the line Forget all's confirm starts with while the find box hides some rows. */
+export const forgetAllFoundSaid = (all: number, shown: number): string =>
+  `This forgets all ${all}, not only the ${shown} that match the search.`;
+
 /** The entries by site, in the order the host gave them (by site, then the latest seen first). */
 export function keptBySite(entries: readonly StainKept[]): [string, StainKept[]][] {
   const out = new Map<string, StainKept[]>();
@@ -269,13 +310,21 @@ export function StainKeptSheet({ onClose, scrim = false, focus, labOn = stainLab
   const [said, setSaid] = useState("");
   const list: StainKeptList = load.data ?? { entries: [], more: 0 };
   const now = Date.now();
-  const bySite = keptBySite(list.entries);
+  // Round two hundred and six: the find box's words, kept for this showing only. Once the list is long it narrows the rows shown
+  // to those the words ask for (`keptMatches`); the box stays while words are typed, and goes with the last row.
+  const [words, setWords] = useState("");
+  const finding = list.entries.length > 0 && (list.entries.length > FIND_FROM || words !== "");
+  const shownEntries = finding ? list.entries.filter((e) => keptMatches(e, words)) : list.entries;
+  const filtered = finding && words.trim() !== "";
+  const bySite = keptBySite(shownEntries);
   // Where the keyboard goes after a forget: the `at`-th row's Forget, or the sheet's Close when `at` is below 0; "mark" is
   // Forget this value, "undo" its Undo, "row" the pressed value's row (each else Close). A passive effect, so it runs after the confirm's own
   // focus restore (to the Forget all a confirmed forget has just disabled) and after a busy button is enabled again.
   const box = useRef<HTMLDivElement>(null);
-  const [focusReq, setFocusReq] = useState<{ n: number; at: number | "mark" | "undo" | "row" | "kept-undo" }>({ n: 0, at: -1 });
-  const askFocus = (at: number | "mark" | "undo" | "row" | "kept-undo") => setFocusReq((x) => ({ n: x.n + 1, at }));
+  // Round two hundred and six: "find" is the find box.
+  type FocusAt = number | "mark" | "undo" | "row" | "kept-undo" | "find";
+  const [focusReq, setFocusReq] = useState<{ n: number; at: FocusAt }>({ n: 0, at: -1 });
+  const askFocus = (at: FocusAt) => setFocusReq((x) => ({ n: x.n + 1, at }));
   useEffect(() => {
     if (!focusReq.n) return;
     const el = box.current;
@@ -284,8 +333,11 @@ export function StainKeptSheet({ onClose, scrim = false, focus, labOn = stainLab
       : at === "undo" ? el?.querySelector<HTMLElement>("button.stain-undo-mark")
       : at === "kept-undo" ? el?.querySelector<HTMLElement>("button.stain-undo-kept")
       : at === "row" ? el?.querySelector<HTMLElement>("[data-stain-row]")
+      : at === "find" ? el?.querySelector<HTMLElement>("[data-stain-kept-find] input")
       : at >= 0 ? el?.querySelectorAll<HTMLButtonElement>("button.stain-forget")[at] : undefined;
-    (target ?? el?.closest(".mini-sheet")?.querySelector<HTMLButtonElement>("button.stain-kept-close"))?.focus();
+    // Round two hundred and six: where what was asked for is not shown (the find box hides it), the find box, else Close.
+    const find = at !== -1 && at !== "find" ? el?.querySelector<HTMLElement>("[data-stain-kept-find] input") : undefined;
+    (target ?? find ?? el?.closest(".mini-sheet")?.querySelector<HTMLButtonElement>("button.stain-kept-close"))?.focus();
   }, [focusReq.n]);
 
   // A press on a mark: once the list is here, its value's row is scrolled to, highlighted and focused (the row, not its
@@ -500,6 +552,7 @@ export function StainKeptSheet({ onClose, scrim = false, focus, labOn = stainLab
       else dropPlaces(markValueOf(which, focus, focusId), which.site);
       if (which === "all") {
         load.set({ entries: [], more: 0 });
+        setWords("");
         setSaid("Forgot everything Stain kept.");
         // Round two hundred: nothing is left, so the keyboard goes to the Undo just offered, else Close.
         askFocus(keptId ? "kept-undo" : -1);
@@ -508,8 +561,10 @@ export function StainKeptSheet({ onClose, scrim = false, focus, labOn = stainLab
         load.set({ ...list, entries });
         setSaid(forgotSaid(which, entries.length + list.more));
         // The next row's Forget takes this one's place; after the last, the one before; with none left, the Undo just
-        // offered (round two hundred), else Close.
-        askFocus(entries.length === 0 ? (keptId ? "kept-undo" : -1) : Math.min(at, entries.length - 1));
+        // offered (round two hundred), else Close. Round two hundred and six: counted among the rows the find box shows; with
+        // rows left that it hides, the Undo just offered, else the find box.
+        const shownLeft = finding ? entries.filter((e) => keptMatches(e, words)).length : entries.length;
+        askFocus(entries.length === 0 ? (keptId ? "kept-undo" : -1) : shownLeft === 0 ? (keptId ? "kept-undo" : "find") : Math.min(at, shownLeft - 1));
       }
       setConfirming(false);
     } catch (e) {
@@ -593,7 +648,7 @@ export function StainKeptSheet({ onClose, scrim = false, focus, labOn = stainLab
       setKeptUndo(undefined);
       if (typeof done !== "number") {
         setSaid(done === "off" ? keptUndoLabOffSaid : keptGoneSaid(was.what));
-        askFocus(list.entries.length ? 0 : -1);
+        askFocus(shownEntries.length ? 0 : finding ? "find" : -1);
         return;
       }
       const fresh = await api.stainKept().catch(() => null);
@@ -601,9 +656,14 @@ export function StainKeptSheet({ onClose, scrim = false, focus, labOn = stainLab
       if (fresh) load.set(fresh);
       const left = got.entries.length + got.more;
       setSaid(was.what === "all" ? keptBackAllSaid(left) : keptBackSaid(was.what, left));
-      const order = keptBySite(got.entries).flatMap(([, rows]) => rows);
       const one = was.what === "all" ? undefined : was.what.id;
-      const back = one === undefined ? order : order.filter((e) => e.id === one);
+      // Round two hundred and six: a row brought back that the find box's words no longer ask for clears them, so the person
+      // sees it come back; otherwise the rows shown stay narrowed.
+      const backRow = one === undefined ? undefined : got.entries.find((e) => e.id === one);
+      const keepWords = !backRow || keptMatches(backRow, words);
+      if (!keepWords) setWords("");
+      const order = keptBySite(keepWords ? got.entries.filter((e) => keptMatches(e, words)) : got.entries).flatMap(([, rows]) => rows);
+      const back = one === undefined ? keptBySite(got.entries).flatMap(([, rows]) => rows) : got.entries.filter((e) => e.id === one);
       const at = one === undefined ? 0 : order.findIndex((e) => e.id === one);
       askFocus(order.length ? Math.max(at, 0) : -1);
       // Round one hundred and ninety-seven: the Forget this value that forget took away is offered again, for a listed value
@@ -640,6 +700,13 @@ export function StainKeptSheet({ onClose, scrim = false, focus, labOn = stainLab
           {load.loading && !load.data && <div class="muted" role="status">Loading…</div>}
           {load.error && <ErrorNote error={load.error} />}
           {empty && <Empty icon="shield" title="Stain has kept nothing" sub="When the Agent reads a web page, its addresses, amounts and numbers show here for a day." />}
+          {finding && (
+            <div data-stain-kept-find>
+              <Field type="search" icon="search" ariaLabel="Find a value or site" placeholder="Find a value or site" value={words} onInput={setWords}
+                trailing={words !== "" && <LinkButton tone="muted" size="sm" class="stain-find-clear" label="Clear the search" onClick={() => { setWords(""); askFocus("find"); }}>Clear</LinkButton>} />
+              {filtered && <div class="muted" role="status" data-stain-kept-found>{keptFoundSaid(shownEntries.length, list.entries.length, words)}</div>}
+            </div>
+          )}
           {bySite.map(([site, rows]) => (
             <section key={site} aria-label={site} data-stain-site={site}>
               <Cap>{site}</Cap>
@@ -680,7 +747,7 @@ export function StainKeptSheet({ onClose, scrim = false, focus, labOn = stainLab
       </Sheet>
       {confirming && (
         <ConfirmDialog title="Forget everything Stain kept?" danger confirm="Forget all" busy={busy} error={error}
-          sub="Mini's own record forgets them, and their marks in notes and files go too. The Agent still marks values its chats read on a page. You can undo it right after."
+          sub={`${filtered && shownEntries.length < list.entries.length ? `${forgetAllFoundSaid(list.entries.length + list.more, shownEntries.length)} ` : ""}Mini's own record forgets them, and their marks in notes and files go too. The Agent still marks values its chats read on a page. You can undo it right after.`}
           onConfirm={() => void forget("all")} onClose={() => { setConfirming(false); setError(undefined); }} />
       )}
     </>
