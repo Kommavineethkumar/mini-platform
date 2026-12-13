@@ -20856,3 +20856,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Verification:** Two rendered regressions covered exact saved-pin grouping and obsolete responses. 33 focused tests and Portal typechecking passed. Four unrelated broad API fixtures fail identically on untouched and patched baselines. The check reports only direct approved listing evidence, not eligibility or installation. No real Portal or install was used.
 
 **Acceptance:** Render two same-name packages, an exact pinned match, a pinned 1.0 with only direct 1.1, and an unpinned app. Assert no name conflation or eligibility claim and only one existing GET. Change a pin or workspace during a held read, then assert its obsolete result is not shown.
+
+## Prompt 2426: Keep a new Team Board task open when an older save finishes
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Apply post-save UI callbacks only to the exact still-active task sheet that sent the save. A legitimate save already dispatched must not be cancelled or replayed. Preserve normal success for the active sheet and keep its draft if it fails. Do not allow a late reply to close, update, or trigger optional callbacks on a replacement sheet.
+
+**Acceptance:** Hold task A’s synthetic save reply, apply an ordinary refreshed board that drops A, open same-title task B and type new notes, then release the reply. B remains open with exact unsent text; there is one original write and no stale close or callback.
