@@ -18825,6 +18825,8 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 **Installed-copy inspection (proposed, not implemented):** Split an exact read-only entry from the Library catalog and settings routes. Read only scoped local inventory and confirm current member, workspace, install scope, package ID, artifact source, version, digest, and installation timestamp against the reviewed row; mismatches or unreadable values show unavailable. No catalog fallback, remote read, install, enable, grants, or launch. The effective template rule source is not package provenance. Leave missing apps unlinked until the exact published package source and release can be proved. Extend the existing identity-switch fixture to verify that a stale row after A-to-B-to-A cannot navigate or issue an additional request.
 
+**Onboarding hints (d560cbbc2):** Missing, disabled, wrong-version, and unverified requirements now show distinct short next steps; ready rows show none. Five focused rendered checks and full Shell TypeScript passed. Same-workspace member replacement and A-to-B-to-A still ignore stale results; Retry reads the same scoped sources with no writes or navigation. Library inspection, repair links, live onboarding, and deployment remain open.
+
 ## Prompt 2201: Retire a canceled Browser walkthrough End immediately
 
 **Status:** Verified on main (d3c265f72). Not deployed.
