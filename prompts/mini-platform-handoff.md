@@ -21366,3 +21366,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Verification:** Seventy-four Reader tests and TypeScript passed. A confirmed refusal is labeled declined, uncertain delivery is not described as a saved note, and pending, cancellation and success behavior stay unchanged. Synthetic dispatch only; no real handoff.
 
 **Acceptance:** Use only a fake intent controller. Verify declined, uncertain, pending, cancellation and success feedback, and exactly one original handoff call in each case. Do not resend or change any payload. Run Reader type checking.
+
+## Prompt 2477: Keep verified Agent capture previews when one attachment check fails
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Isolate display-preview failures for individually reviewed captures. Show each preview only if its own exact revision matches and existing filtering succeeds. A failed or mismatched capture stays unreadable while a verified sibling may render. Preserve scope retirement, approvals, commands, dispatch and tools.
+
+**Acceptance:** Use the fake two-capture review fixture, reject one local digest after creating exact reviewed descriptors and verify only the healthy preview appears. Cover mismatch, all unavailable and scope changes; assert no launch actions and run Agent type checking.
