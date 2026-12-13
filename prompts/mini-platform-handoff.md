@@ -21439,9 +21439,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2484: Retire canceled verification reviews immediately
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (6441cb753343733d09639d9f9557bf5a1ce07aaa). Not deployed.
 
 **Prompt:** Bind the Record control to its exact local review and accepted report revision. Cancel, replacement, relevant refresh or completed receipt retires it before repaint, without changing normal confirmation or recovery.
+
+**Verification:** One intended failure reproduced and all three cancellation-fixture checks passed. Portal scoped TypeScript passed. Canceling prevented all mocked reservations and writes; a fresh review tested the exact reservation only. No live service.
 
 **Acceptance:** In the mocked verification panel, cancel then invoke the still-mounted Record control in one update. Assert no reservation or POST. Reopen and intentionally record the same row once.
 
