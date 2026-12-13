@@ -3182,6 +3182,47 @@ describe("Comments on frames", () => {
     expect(net.room(FEEDBACK_ROOM).log).toHaveLength(writes);
   });
 
+  it.each([
+    { name: "moves keyboard focus to the Comments heading", moved: false },
+    { name: "keeps focus moved elsewhere and does not replay an older Comment shortcut", moved: true },
+  ])("$name when opening Comments from Inspect", async ({ moved }) => {
+    mocks.settings = { labsReviewRound: true };
+    const asha = await teammate();
+    await twoFrames(asha);
+    await asha.update("asha1:3", rect({ parent: { id: "asha1:1", pos: "V" }, x: 30, y: 30 }));
+    const notes = await notesOf();
+    await notes.update(noteId("t"), newThread("asha1:1", ASHA, "Review the shape's contrast", 1, "asha1:3"), { ifSeq: 0 });
+    await mount(teamScope("member"));
+    const comment = net.room(FEEDBACK_ROOM);
+    const writes = comment.log.length;
+    const shapes = net.log.length;
+    const heading = () => host.querySelector<HTMLElement>(".feedback .chat-title");
+    if (moved) {
+      await pickFrame(1);
+      await click(commentButton());
+      await waitFor(() => expect(document.activeElement).toBe(must(field("Comment on Frame 1"))));
+    }
+
+    const marker = () => pins().find(pin => pin.dataset.frame === "asha1:3");
+    await waitFor(() => expect(marker()).toBeDefined());
+    await click(must(marker(), "pinned shape comment"));
+    await waitFor(() => expect(button("Reply in Comments")).toBeTruthy());
+    const reply = must(button("Reply in Comments"));
+    reply.focus();
+    expect(document.activeElement).toBe(reply);
+    // The focused button's native activation is delivered as a click.
+    await act(() => {
+      reply.click();
+      if (moved) canvas().focus();
+    });
+    await waitFor(() => expect(heading()?.textContent).toBe("Comments on Frame 1"));
+    expect(reply.isConnected).toBe(false);
+    expect(document.activeElement).toBe(moved ? canvas() : heading());
+    expect(host.querySelector(".feedback")?.textContent).toContain("Review the shape's contrast");
+    expect(comment.log).toHaveLength(writes);
+    expect(net.log).toHaveLength(shapes);
+  });
+
   it("does not call an offline Canvas comment list empty", async () => {
     await mount(teamScope("member"));
     await click(button("Comments"));

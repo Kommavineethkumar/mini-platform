@@ -186,6 +186,23 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   } = p;
   const unavailable = rs.status === "closed" || rs.status === "access-removed";
   const composingText = useRef<HTMLTextAreaElement | null>(null);
+  const inspectReply = useRef<{ room: CanvasRoom; frame: ShapeId; source: EventTarget | null; composeRequest: number }>();
+  const isInspectReply = (move: NonNullable<typeof inspectReply.current>) =>
+    feedbackOpen && move.room === room && move.frame === focus && move.composeRequest === composeRequest;
+  useLayoutEffect(() => {
+    if (inspectReply.current && !isInspectReply(inspectReply.current)) inspectReply.current = undefined;
+  });
+  const focusFromInspect = (heading: HTMLSpanElement) => {
+    const move = inspectReply.current;
+    if (!move || !isInspectReply(move)) return false;
+    inspectReply.current = undefined;
+    const doc = heading.ownerDocument;
+    // Inspect has unmounted. Keep any newer focus while Comments was loading.
+    if (move.source && (doc.activeElement === move.source || doc.activeElement === doc.body || !doc.activeElement)) {
+      heading.focus({ preventScroll: true });
+    }
+    return true;
+  };
 
   // A teammate can delete the focused row. Remember its position before the keyed DOM changes, then keep keyboard
   // focus in the Layers list. Never select the fallback or replace focus that has already moved elsewhere.
@@ -358,7 +375,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
           <feedbackMod.FeedbackPanel room={feedback.room} state={fs} error={feedback.error} views={views} focus={focus} frameName={frameName} me={me}
             draftStorage={kv?.compareExchange ? { kv, workspace: mini.context.workspace } : undefined}
             framesReady={rs.status === "live"} frameExists={(id) => store.current.doc.get(id)?.kind === "frame"}
-            composeRequest={composeRequest} onShow={(id) => setSelection(id ? [id] : [])} onClose={() => setFeedbackOpen(false)}
+            composeRequest={composeRequest} focusFromInspect={focusFromInspect} onShow={(id) => setSelection(id ? [id] : [])} onClose={() => setFeedbackOpen(false)}
             {...(tagBots.on ? { tagBots } : {})}
             {...(reviewOn ? { pinnedName: (id: ShapeId) => (store.current.doc.has(id) ? shapeName(store.current.doc.get(id)) : null) } : {})} />
         )}
@@ -367,7 +384,12 @@ export function BoardView(p: BoardViewProps): JSX.Element {
             frame={reviewFrame} frameName={frameName} me={me}
             threads={onlySelected !== undefined ? threadsAt(views, onlySelected, shapeExists) : []}
             comments={{ room: feedback.room, status: fs.status, error: feedback.error, readOnly: fs.readOnly, full: fs.entries.length >= COLLAB_LIMITS.roomEntries }}
-            onOpenComments={(f) => { setSelection([f]); setFeedbackOpen(true); }} onClose={() => setReviewOpen(false)}>
+            onOpenComments={(frame, trigger) => {
+              const active = stageRef.current?.ownerDocument.activeElement;
+              inspectReply.current = { room, frame, source: active === trigger ? trigger : null, composeRequest };
+              setSelection([frame]);
+              setFeedbackOpen(true);
+            }} onClose={() => setReviewOpen(false)}>
             {reviewFrame && nextVersionPanel(reviewFrame)}
           </reviewMod.ReviewPanel>
         )}

@@ -34,7 +34,7 @@ export interface ReviewPanelProps {
   threads: readonly ThreadView[];
   comments: { room: FeedbackRoom | null; readOnly: boolean; full: boolean; status?: FeedbackRoom["status"]; error?: string | null };
   me: Author;
-  onOpenComments(frame: ShapeId): void;
+  onOpenComments(frame: ShapeId, source: EventTarget | null): void;
   onClose(): void;
   /** More of the review round for the selection (the next version, for a frame). */
   children?: ComponentChildren;
@@ -401,7 +401,7 @@ function PinnedComments(p: ReviewPanelProps & {
           ))}
         </ol>
       )}
-      {frame && p.threads.length > 0 && <Button size="sm" kind="ghost" onClick={() => { if (p.isOpen()) p.onOpenComments(frame); }}>Reply in Comments</Button>}
+      {frame && p.threads.length > 0 && <Button size="sm" kind="ghost" onClick={(e) => { if (p.isOpen()) p.onOpenComments(frame, e.currentTarget); }}>Reply in Comments</Button>}
       {!p.frame && <p class="chat-note" role="note">Put this shape in a frame to comment on it.</p>}
       {room && p.frame && p.comments.full && <p class="chat-note" role="note">This canvas holds the most comments it can. Nothing new can be added.</p>}
       {canWrite && (

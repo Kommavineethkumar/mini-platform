@@ -33,6 +33,7 @@ export interface FeedbackProps {
   me: Author;
   /** Bumped by "Comment on frame": the composer takes the focus. */
   composeRequest: number;
+  focusFromInspect?(heading: HTMLSpanElement): boolean;
   onShow(frame: ShapeId | null): void;
   onClose(): void;
   /** Tag a bot on the board (Labs): the board's bots, their status per thread, and adding or removing one. */
@@ -125,6 +126,7 @@ export function FeedbackPanel(p: FeedbackProps) {
     p.onShow(frame);
   };
   useEffect(() => {
+    if (heading.current && p.focusFromInspect?.(heading.current)) return;
     const moved = navigation.current;
     navigation.current = undefined;
     if (moved?.frame === focus && moved.room === liveRoom.current && moved.composeRequest === p.composeRequest) {
