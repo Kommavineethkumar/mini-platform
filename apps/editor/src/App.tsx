@@ -121,7 +121,7 @@ export function App() {
   const premended = usePremended();
   const [quick, setQuick] = useState(false);
   const [find, setFind] = useState<string | null>(null);
-  const [index, setIndex] = useState<{ files: string[]; truncated: boolean; loading: boolean }>({ files: [], truncated: false, loading: false });
+  const [index, setIndex] = useState<{ files: string[]; truncated: boolean; loading: boolean; error?: string }>({ files: [], truncated: false, loading: false });
   const [newFile, setNewFile] = useState<{ name: string; dir: string } | null>(null);
   const newFileJob = useRef<symbol | null>(null);
   const [creatingFile, setCreatingFile] = useState(false);
@@ -197,7 +197,7 @@ export function App() {
   const seamFollow = useRef(createSeamFollow((token) => sourceChangedSeam(token)));
   /** Kin: the other apps' rows files were opened from this session (a hand-off that named its source). */
   const openedFrom = useRef(new OpenedFrom());
-  const indexed = useRef(false);
+  const indexed = useRef<boolean | "failed">(false);
   const saves = useRef(new Map<string, Promise<boolean>>());
   const wsRef = useRef(mini.context.workspace);
   const contextSeq = useRef(0);
@@ -766,16 +766,22 @@ export function App() {
     }
   };
 
-  const openQuick = useCallback(async () => {
+  const openQuick = useCallback(async (retry = false) => {
     setFind(null); setQuick(true);
     // A folder taken back on the map is not read: the list says so (accessTaken.ts), and the next open after it is put back reads it.
-    if (indexed.current || folderTaken()) return;
+    if (folderTaken() || (retry ? indexed.current !== "failed" : indexed.current)) return;
     indexed.current = true;
     const seq = contextSeq.current, turn = folderTurns.current;
     const current = () => live(seq) && turn === folderTurns.current;
-    setIndex((i) => ({ ...i, loading: true }));
-    const r = await indexFiles(current);
-    if (current()) setIndex({ ...r, loading: false });
+    setIndex((i) => ({ ...i, loading: true, error: undefined }));
+    try {
+      const r = await indexFiles(current);
+      if (current()) setIndex({ ...r, loading: false });
+    } catch (e) {
+      if (!current()) return;
+      indexed.current = "failed";
+      setIndex((i) => ({ ...i, loading: false, error: explain(e) }));
+    }
   }, []);
   // Quick Open left open while the folder was taken reads it once it is put back.
   useEffect(() => { if (quick && !folderGone && !indexed.current) void openQuick(); }, [quick, folderGone, openQuick]);
@@ -1949,7 +1955,7 @@ export function App() {
           )}
 
           {dryRun && <BarDryRunView run={dryRun} />}
-          {quick && <LazyQuickOpen files={index.files} open={tabs.map((t) => t.path)} truncated={index.truncated} loading={index.loading} held={viewsHeld} onLibrary={openLibrary} onPick={(p) => void openFile(p).catch(() => {})} onClose={() => { setQuick(false); view.current?.focus(); }} />}
+          {quick && <LazyQuickOpen files={index.files} open={tabs.map((t) => t.path)} truncated={index.truncated} loading={index.loading} error={index.error} onRetry={() => void openQuick(true)} held={viewsHeld} onLibrary={openLibrary} onPick={(p) => void openFile(p).catch(() => {})} onClose={() => { setQuick(false); view.current?.focus(); }} />}
           {find !== null && <LazyFindInFiles initial={find} run={runSearch} held={viewsHeld} onLibrary={openLibrary} onQuery={(q) => { lastQuery.current = q; }} onPick={pickResult} onClose={() => { setFind(null); view.current?.focus(); }} />}
         </div>
 

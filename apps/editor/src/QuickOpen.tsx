@@ -17,7 +17,7 @@ function Hl({ text, pos, offset }: { text: string; pos: Set<number>; offset: num
  * Open in Library (`onLibrary`) in place of the folder's index. The open tabs need no read of the folder, so they are still
  * listed under it and can be picked as usual; nothing else is.
  */
-export function QuickOpen({ files, open, truncated, loading, held, onLibrary, onPick, onClose }: { files: string[]; open: string[]; truncated: boolean; loading: boolean; held?: string; onLibrary?(): void; onPick(p: string): void; onClose(): void }) {
+export function QuickOpen({ files, open, truncated, loading, error, onRetry, held, onLibrary, onPick, onClose }: { files: string[]; open: string[]; truncated: boolean; loading: boolean; error?: string; onRetry?(): void; held?: string; onLibrary?(): void; onPick(p: string): void; onClose(): void }) {
   const [q, setQ] = useState("");
   const [i, renderSelection] = useState(0);
   const selection = useRef(0);
@@ -81,7 +81,9 @@ export function QuickOpen({ files, open, truncated, loading, held, onLibrary, on
               </div>
             );
           })}
-          {!held && !results.length && <EmptyPanel size="inline" icon={null} title={loading ? "Indexing files…" : `No file matches “${q}”.`} />}
+          {!held && error && <EmptyPanel size="compact" kind="error" title="Could not index workspace files" body={error}
+            action={onRetry ? { label:"Retry file index", icon:"refresh", onClick:() => { input.current?.focus(); onRetry(); } } : undefined} />}
+          {!held && !error && !results.length && <EmptyPanel size="inline" icon={null} title={loading ? "Indexing files…" : `No file matches “${q}”.`} />}
           {held && !results.length && q.trim() && <EmptyPanel size="inline" icon={null} title={`No open file matches “${q}”.`} />}
           {!held && truncated && <EmptyPanel size="inline" icon={null} title={`Only the first ${files.length.toLocaleString()} files are indexed.`} />}
         </div>

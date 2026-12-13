@@ -23,7 +23,7 @@ export async function indexFiles(isCurrent: () => boolean, limit = 8000, maxDept
   while (queue.length && isCurrent()) {
     const [dir, depth] = queue.shift()!;
     let entries: FsEntry[];
-    try { entries = await fsx.list(dir); } catch { continue; }
+    try { entries = await fsx.list(dir); } catch (error) { if (!dir) throw error; continue; }
     if (!isCurrent()) break;
     for (const e of entries) {
       if (files.length >= limit) { truncated = true; return { files, truncated }; }

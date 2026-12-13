@@ -291,6 +291,24 @@ it("ignores a late disk comparison after switching away and returning to the sam
   expect(root.querySelector('[aria-label="Disk version"] pre')?.textContent).toBe("different disk version");
 });
 
+it("retries Quick Open when the workspace could not be indexed", async () => {
+  mocks.list.mockRejectedValueOnce(new Error("Synthetic workspace listing unavailable"));
+  await click('[aria-label^="Quick open"]');
+  const input = root.querySelector<HTMLInputElement>('input[aria-label="Go to file"]')!;
+  await act(() => { input.value = "current"; input.dispatchEvent(new Event("input", { bubbles:true })); });
+  await vi.waitFor(() => expect(root.textContent).toContain("Could not index workspace files"));
+  expect(root.textContent).not.toContain("No file matches");
+  expect(mocks.list).toHaveBeenCalledTimes(1);
+  mocks.list.mockResolvedValueOnce([{ name:"current.txt", kind:"file" }]);
+  const retry = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry file index")!;
+  await act(async () => { retry.click(); retry.click(); });
+  await vi.waitFor(() => expect(root.querySelector('[role="listbox"] [role="option"]')?.textContent).toBe("current.txt"));
+  expect(input.value).toBe("current");
+  expect(document.activeElement).toBe(input);
+  expect(mocks.list).toHaveBeenCalledTimes(2);
+  expect(mocks.write).not.toHaveBeenCalled();
+});
+
 it("keeps Quick Open on the new workspace when a previous index arrives late", async () => {
   const old = deferred<unknown[]>();
   mocks.list.mockImplementationOnce(() => old.promise);
