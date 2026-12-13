@@ -157,7 +157,17 @@ export function RequestCard({ step, c, runId, source }: { step: Step; c: Control
   const swaps = step.request && typeof (c as Partial<Controller>).stainSwapsOf === "function" ? c.stainSwapsOf(step.request).length : 0;
   const card = useThreadCard(c, step.request, swaps);
   const swapped = useSwappedInput(c, step.request, swaps);
-  const [steering, setSteering] = useState(false);
+  const [steering, paintSteering] = useState(false);
+  const steerOpen = useRef(false);
+  const steerField = useRef<HTMLInputElement>(null);
+  const [steerComposing, paintSteerComposing] = useState(false);
+  const composingDirection = useRef(false);
+  const composeDirection = (active: boolean) => { composingDirection.current = active; paintSteerComposing(active); };
+  const setSteering = (open: boolean) => {
+    steerOpen.current = open;
+    composeDirection(false);
+    paintSteering(open);
+  };
   const [text, setText] = useState("");
   const [said, setSaid] = useState("");
   const what = step.title.split(" · ")[0].replace(/^./, (x) => x.toLowerCase());
@@ -193,9 +203,11 @@ export function RequestCard({ step, c, runId, source }: { step: Step; c: Control
     return true;
   };
   const canSteer = !!runId && typeof (c as Partial<Controller>).send === "function" && typeof session?.stop === "function" && typeof session.idle === "function" && session.snapshot?.running === true && session.snapshot.runId === runId;
-  const steer = async () => {
-    const t = text.trim();
-    if (!t || !canSteer || !session || said || !claim()) return;
+  const steer = async (form: HTMLFormElement) => {
+    const field = steerField.current;
+    const t = field?.form === form ? field.value.trim() : "";
+    // Closing or composing takes effect before repaint; submit uses the input the person just finished.
+    if (!steerOpen.current || composingDirection.current || !t || !canSteer || !session || said || !claim()) return;
     setSteering(false);
     setSaid("Denied. Sending your direction instead…");
     // A run that waits on a request cannot be steered, and a message sent while it stops would stay queued:
@@ -262,7 +274,7 @@ export function RequestCard({ step, c, runId, source }: { step: Step; c: Control
           {REQUEST_NOTE}
         </>}
         actions={canSteer && !said ? <>
-          <Button size="sm" kind="ghost" expanded={steering} onClick={() => setSteering(!steering)}>Deny & steer…</Button>
+          <Button size="sm" kind="ghost" expanded={steering} onClick={() => setSteering(!steerOpen.current)}>Deny & steer…</Button>
           {canBlock && <Button size="sm" kind="ghost" label={`Block ${what} for the rest of this chat`} onClick={() => void block()}>Block in this chat</Button>}
         </> : undefined} />
       {step.diff && <DiffView diff={step.diff} collapsedLines={12} />}
@@ -279,12 +291,20 @@ export function RequestCard({ step, c, runId, source }: { step: Step; c: Control
       )}
       {preview && preview.includes("\n") && <pre class="req-preview" aria-label="What it would send" style={previewBox}>{preview}</pre>}
       {steering && !said && (
-        <form class="ask-text" onSubmit={(e) => { e.preventDefault(); void steer(); }}>
+        <form class="ask-text" onSubmit={(e) => { e.preventDefault(); void steer(e.currentTarget); }}>
           <input class="inp" aria-label="What the agent should do instead" placeholder="Instead, do…" value={text} maxLength={ANSWER_TEXT_MAX}
-            ref={(el) => { if (el && !el.dataset.focused) { el.dataset.focused = "1"; el.focus(); } }}
-            onInput={(e) => setText(e.currentTarget.value)}
-            onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setSteering(false); } }} />
-          <Button type="submit" size="sm" disabled={!text.trim()}>Deny and send</Button>
+            ref={(el) => { steerField.current = el; if (el && !el.dataset.focused) { el.dataset.focused = "1"; el.focus(); } }}
+            onInput={(e) => { if (steerOpen.current) setText(e.currentTarget.value); }}
+            onCompositionStart={() => { if (steerOpen.current) composeDirection(true); }}
+            onCompositionEnd={(e) => {
+              if (steerOpen.current) { composeDirection(false); setText(e.currentTarget.value); }
+            }}
+            onKeyDown={(e) => {
+              if (e.key !== "Escape") return;
+              e.stopPropagation();
+              if (!e.isComposing && e.keyCode !== 229 && !composingDirection.current) setSteering(false);
+            }} />
+          <Button type="submit" size="sm" disabled={steerComposing || !text.trim()}>Deny and send</Button>
         </form>
       )}
       {said && <div role="status" class="muted ask-note">{said}</div>}
