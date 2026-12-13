@@ -3,7 +3,7 @@
 // stays open and says why, so the person can try again or cancel.
 import { Button, Dialog } from "@mini/kit";
 import type { ComponentChildren } from "preact";
-import { useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { errText } from "./actions";
 
 export function Confirm({ title, body, confirmLabel, kind = "danger", busy = false, error, onConfirm, onCancel }: {
@@ -25,6 +25,7 @@ export function Confirm({ title, body, confirmLabel, kind = "danger", busy = fal
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState<string | undefined>();
   const action = useRef<"ready" | "pending" | "closed">("ready");
+  useLayoutEffect(() => () => { action.current = "closed"; }, []);
   const working = busy || pending;
   const cancel = () => {
     if (busy || action.current !== "ready") return;
@@ -39,10 +40,12 @@ export function Confirm({ title, body, confirmLabel, kind = "danger", busy = fal
     try {
       await onConfirm();
     } catch (e) {
-      setFailed(errText(e));
+      if (action.current === "pending") setFailed(errText(e));
     } finally {
-      action.current = "ready";
-      setPending(false);
+      if (action.current === "pending") {
+        action.current = "ready";
+        setPending(false);
+      }
     }
   };
   const shown = failed ?? error;
