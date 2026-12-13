@@ -19166,3 +19166,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Do not let Command or Control plus a digit or modified Enter/Space activate a profile or close the picker. Keep ordinary number-key selection and arrows working.
 
 **Verification:** Four synthetic shortcut activations leave the profile and picker unchanged, while plain 2 selects once. 72 focused tests and Browser TypeScript passed. Native platform shortcuts and modifier arrows are not covered.
+
+## Prompt 2245: Fetch the latest shared Portal Knowledge note when reopening it
+
+**Status:** Verified on main (53f2806de). Not deployed.
+
+**Prompt:** On selecting a note, read the exact path from Portal rather than reusing its recently cached body. Retain the existing account/path guard and leave manual Refresh unchanged.
+
+**Verification:** In an offline Portal transport fixture, Back then reopening within the cache window shows the newer body and makes exactly two reads of the same note. 10 rendered tests and Portal TypeScript passed.
