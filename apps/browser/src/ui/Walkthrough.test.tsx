@@ -211,6 +211,35 @@ describe("presenter", () => {
     await flush(); if (walkthroughOn()) await rerender();
   }
 
+  it("does not start a presentation with an unfinished title and uses the committed title before repaint", async () => {
+    await open();
+    const label = need([...root.querySelectorAll("label")].find(el => el.textContent === "Start a walkthrough"), "title label");
+    const field = need(root.querySelector<HTMLInputElement>(`#${CSS.escape(label.htmlFor)}`), "title field");
+    const send = () => press("Start");
+    await act(async () => {
+      field.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+      field.value = "あん";
+      field.dispatchEvent(new InputEvent("input", { bubbles: true, isComposing: true }));
+      field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, isComposing: true }));
+      send();
+    });
+    expect(openRoom).not.toHaveBeenCalled();
+    expect(presentRoom).not.toHaveBeenCalled();
+    expect(walkthroughOn()).toBe(false);
+    await act(async () => {
+      field.value = "案内の確認";
+      field.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: field.value }));
+      field.dispatchEvent(new InputEvent("input", { bubbles: true }));
+      send();
+      send();
+    });
+    await flush();
+    await rerender();
+    expect(openRoom).toHaveBeenCalledTimes(1);
+    expect(presentRoom).toHaveBeenCalledExactlyOnceWith(room, "案内の確認");
+    expect(root.textContent).toContain("Presenting 案内の確認");
+  });
+
   it("checks the original presenter's saved walkthrough without opening it or publishing anything", async () => {
     const scope = mini.collab.scope();
     fixtureScope = { ...scope, self: presenter.self };
