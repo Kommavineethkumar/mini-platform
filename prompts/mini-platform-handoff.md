@@ -20091,9 +20091,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2349: Review handoff evidence without leaving the decision
 
-**Status:** Proposed. Not implemented.
+**Status:** First slice verified on main (46e05c8f69e6a2746770c4c724a2fe91a953e7f2). Not deployed.
 
 **Prompt:** Open the exact shared snapshot referenced by the current recipient’s handoff in a read-only sheet above the review. Preserve the unsent answer and selected next step. Reuse the existing authorized snapshot read and read-only renderer, not Shared’s mutation controls. Require a fresh response and matching evidence ID; bind it to the current signed-in account, organization, reviewer, offer and offer version, and discard it when any changes. Do not add permissions or make accepting implicit.
+
+**Verification:** Portal rendered suite: 22 passed; one real-Portal test skipped. Scoped TypeScript passed. The sheet uses two fresh authenticated GETs (offer then exact snapshot), not one atomic check; it drops stale reviewer/version results, keeps the unsent decision and next step, and never writes evidence or sends an implicit decision. Installed and live two-user flows are unverified.
 
 **Acceptance:** In a rendered two-person fixture, draft an answer and select a step, open the exact evidence among same-title snapshots, and return to the unchanged draft. Explicit Accept alone sends one decision. A withdrawn or refused snapshot displays no contents and leaves the draft intact. A changed offer, reviewer, or account discards late evidence. Opening or retrying evidence sends no writes and launches no Agent run.
 
