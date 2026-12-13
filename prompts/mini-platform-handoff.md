@@ -11395,6 +11395,8 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 **Verification:** A failed startup read previously left an Add action available on a saved bookmark. Retry now does one read, recovers the saved state without changing it, and only a deliberate Remove writes once. A held response from another workspace stays hidden. Signed `3c3a9d81c`; 78 focused Files tests and typecheck passed. No actual folder or deployment.
 
+**Folder switch follow-up (f3ec58ee9):** A bookmark action from the old folder is refused while another folder is loading. After the exact new listing is confirmed, a deliberate click bookmarks that folder once. The stale root add reproduced before the fix; 81 synthetic checks and strict Files TypeScript passed. No real folder was bookmarked.
+
 ## Prompt 1277: Check saved Files bookmarks after an uncertain change
 
 **Status:** Implemented and verified on main (8fe56634f). Not deployed.
