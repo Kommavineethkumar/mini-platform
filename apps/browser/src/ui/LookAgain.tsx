@@ -189,7 +189,10 @@ function MarkSteps({ tabId, note, marks, where }: { tabId: string; note: ChangeN
       onKeyDown={(e) => {
         if (e.key === "]") { e.preventDefault(); void stepMarks(tabId, 1); }
         else if (e.key === "[") { e.preventDefault(); void stepMarks(tabId, -1); }
-        else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); endMarks(tabId, where); }
+        else if (e.key === "Escape" && !e.defaultPrevented && !e.isComposing && e.keyCode !== 229) {
+          e.preventDefault(); e.stopPropagation();
+          if (!e.repeat) endMarks(tabId, where);
+        }
       }}>
       <IconButton icon="up" label="Previous change" title="Previous change ( [ )" onClick={() => void stepMarks(tabId, -1)} disabled={n < 2 && !marks.quiet} />
       <span class="num la-steps-n" aria-hidden="true" title={marks.quiet ? quietLine : undefined}>
@@ -404,9 +407,11 @@ export function LookAgainPanel({ tab, now = Date.now }: { tab: PageTab; now?: ()
     <section ref={ref} class="la-panel" role="region" aria-label={`Changes since ${sinceWord(note.since, t)}`} tabIndex={-1} data-mini-region="look-again" data-mini-region-label="Changes since you last looked"
       onScroll={look}
       onKeyDown={(e) => {
-        if (e.key !== "Escape") return;
+        if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
         e.preventDefault(); e.stopPropagation();
-        // Escape clears the marks first; with none, it closes the panel.
+        // The same physical press can repeat after the mark controls disappear.
+        if (e.repeat) return;
+        // Escape clears the marks first; with none, a separate press closes the panel.
         if (marks) endMarks(tab.id, "panel"); else close();
       }}>
       <div class="la-head">
