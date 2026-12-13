@@ -20456,3 +20456,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** In the existing report, distinguish exact sources with page text already saved by this run from links with no saved text. Require a matching top-level completed page read and nonempty saved text; do not infer a read from a link, host name, or incomplete output. Keep original citation numbers, links, copy, and Notes behavior. Do not open pages, rerun tools, read extra files, or imply the saved text verifies any claim.
 
 **Acceptance:** Use a fake report with a saved page, a same-domain link in its text, a search result, and incomplete and simulated or failed reads. Only the confirmed saved page may show that label. Preserve original numbering and exported text, emit no requests, and clear the disclosure when the report changes.
+
+## Prompt 2386: Keep a newer bookmark folder when another pane still has an older picker
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** When moving a bookmark from a rendered picker, require the same item and reviewed source folder on each existing conditional write. An already-matching destination is a no-op. If another pane moved or removed it, refresh the list and explain why a fresh choice is needed. Keep independent title edits and the existing destination check.
+
+**Acceptance:** Mock two ordinary panes changing the same bookmark. Make the older move hit a conflict after another pane moves the row; it must keep the newer folder and show it. A fresh choice writes once, while a concurrent rename and a removed destination behave as expected.
