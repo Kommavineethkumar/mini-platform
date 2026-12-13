@@ -20200,3 +20200,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When the focused Look Again linked-page row disappears after local Forget and the same foreground list remains open, focus the neighboring visible row. Do not override newer deliberate focus, reopen the removed page, change the final empty-list or Escape behavior, fetch data or navigate.
 
 **Verification:** Thirty focused Browser tests and full Browser TypeScript passed. The ordinary local Forget fixture reproduced focus falling back to the page before the fix. It now remains in the same list and the next Enter activates only the surviving row. A deliberate new focus stays put. No native or real-page verification.
+
+## Prompt 2361: Follow older PDF feedback to its matching page in the revision already open
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Add a separately labeled View matching page in this revision only when an earlier visible comment has exactly one readable in-bounds same-page or moved mapping to the currently open latest verified PDF digest and revision. Keep the original citation and its existing navigation. Recheck current account, organization, workspace, project, authorized review visit, comment ID, generation and mapping when clicked. Use only an in-document page jump; do not open or download a revision, fetch content, move or copy the comment, change its original anchor, write or grant anything. One matching page is not proof of a unique passage. Omit the action for ambiguous or capped mapping, removed passage, denied scope, unseen newer revision or uncertain state.
+
+**Acceptance:** B comments on r1 page 2 and A publishes r2 with one moved page match at page 3. B opens r2 page 1 and types an unsent reply. An explicit mapped jump visits page 3 on the same open PDF without losing the reply or original r1 citation, and makes zero Portal calls. A different hash/revision, multiple matches, deleted passage, same-title different review, held old callback, changed project or denied access produces no jump. Verify the renderer and report installed behavior separately.
