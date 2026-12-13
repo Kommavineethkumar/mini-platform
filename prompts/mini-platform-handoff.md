@@ -20846,3 +20846,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Verification:** Three baseline regressions reproduced false equality or a stale current diff. Recorded current paths with unavailable bytes are marked unavailable, while true split fallback and readable set-aside comparisons stay intact. 16 focused read-only tests and Agent typechecking passed; seven unrelated disk-adapter cases were filtered. No live file, restoral, command, or provider run.
 
 **Acceptance:** Use a synthetic matching path whose recorded current after-copy is missing or refused while a split copy and selected branch text are readable. Verify the UI makes no false Same/current diff claim and still shows known selected branch information. Known current bytes and true no-record fallback remain unchanged.
+
+## Prompt 2425: Compare each saved onboarding version pin with direct workspace listings
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** In the existing approved direct-listing check, group confirmed rows by stable package ID and compare each required app’s exact saved pin. Distinguish a confirmed direct match, no direct match, and no pin. Do not infer member eligibility, inherited offers or whether installation would work. Bind the result to the inspected workspace, account lifetime and exact saved app/pin set; ignore a held response after those change. Keep the existing authorized read, add no requests or writes.
+
+**Acceptance:** Render two same-name packages, an exact pinned match, a pinned 1.0 with only direct 1.1, and an unpinned app. Assert no name conflation or eligibility claim and only one existing GET. Change a pin or workspace during a held read, then assert its obsolete result is not shown.
