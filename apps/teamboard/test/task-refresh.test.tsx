@@ -249,6 +249,29 @@ describe("task sheet comments", () => {
     expect(root.querySelector(".cm-body")?.textContent).toBe(post.body);
   });
 
+  it("clears the earlier comment refusal after a successful retry", async () => {
+    const post: Comment = { id: "comment", taskId: task.id, author: task.createdBy, via: null, body: "One reviewed fixture comment", createdAt: 1 };
+    let writes = 0;
+    const request = await show(false, async (method, path) => {
+      if (!path.endsWith("/comments")) return { members: [] };
+      if (method !== "POST") return { comments: [] };
+      if (++writes === 1) throw new Error("Fixture temporarily refused the comment");
+      return { comment: post };
+    });
+    const input = root.querySelector<HTMLInputElement>('input[aria-label="Write a comment"]');
+    if (!input) throw new Error("Expected task comment input");
+    const submit = () => input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await act(() => { input.value = post.body; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => { submit(); await vi.advanceTimersByTimeAsync(0); });
+    expect(root.textContent).toContain("Fixture temporarily refused the comment");
+    expect(input.value).toBe(post.body);
+    await act(async () => { submit(); await vi.advanceTimersByTimeAsync(0); });
+    expect(request.mock.calls.filter(c => c[0] === "POST")).toHaveLength(2);
+    expect(root.querySelector(".cm-body")?.textContent).toBe(post.body);
+    expect(input.value).toBe("");
+    expect(root.textContent).not.toContain("Fixture temporarily refused the comment");
+  });
+
   it("locks all comment composition while sending and refuses a duplicate Enter", async () => {
     const post: Comment = { id: "comment", taskId: task.id, author: task.createdBy, via: null, body: "One new comment", createdAt: 1 };
     let finish!: (result: { comment: Comment }) => void;
