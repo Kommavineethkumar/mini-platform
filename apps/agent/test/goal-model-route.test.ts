@@ -3,6 +3,7 @@ import { expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { Inspector } from "../src/ui/Inspector";
+import type { Goal } from "../src/core/types";
 import { Controller } from "../src/ui/controller";
 
 function stub() {
@@ -186,4 +187,59 @@ it("reviews a same-label replacement without sending and refuses a stale review"
     expect(run).toMatchObject({ provider:"fixture_B", model:"same-model", mode:"read" });
     expect(saved?.goal?.status).toBe("active");
   } finally { releaseFirst(); await act(() => render(null, root)); root.remove(); c.dispose(); }
+});
+
+it.each(["Pause", "Clear"] as const)("does not use a stale Goal card to %s its replacement", async label => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const { mini } = stub();
+  mini.model.models = async () => [];
+  const stream = vi.fn(mini.capStream);
+  mini.capStream = stream;
+  const c = new Controller(mini as never, init);
+  const request = vi.spyOn(c, "goalCommand");
+  const original: Goal = { id: "original-goal", objective: "Review the draft", successCriteria: [],
+    status: "active", createdAt: 1, updatedAt: 1, limits: { maxContinuations: 1 }, usage: { tokens: 0, ms: 0, continuations: 0 } };
+  const replacement: Goal = { ...original, id: "current-goal", objective: "Review the finished report" };
+  const chatId = "fixture-goal-chat";
+  const draw = () => act(() => render(h(Inspector, { c, s: c.state }), root));
+  const click = () => act(async () => {
+    const control = [...root.querySelectorAll("button")].find(b => b.textContent === label);
+    expect(control).toBeDefined();
+    control!.click();
+    await request.mock.results.at(-1)?.value;
+  });
+  try {
+    await c.load();
+    await c.store.saveConversation({ id: chatId, title: "Fixture chat", createdAt: 1, updatedAt: 1,
+      items: [], history: [], goal: original, goalRevision: "initial-revision" });
+    expect(await c.open(chatId)).toBe(true);
+    c.toggleInspector(true, "plan");
+    await draw();
+    expect(root.textContent).toContain(original.objective);
+
+    // Another pane replaces the goal before this pane sees the change.
+    await c.store.modifyConversation(chatId, chat => {
+      chat.goal = replacement;
+      chat.goalRevision = "replacement-revision";
+    });
+    await click();
+    expect(await c.store.getConversation(chatId)).toMatchObject({ goal: replacement, goalRevision: "replacement-revision" });
+    expect(c.state.error).toContain("The goal changed.");
+    expect(c.state.conv?.goal).toEqual(replacement);
+    expect(stream).not.toHaveBeenCalled();
+
+    // A deliberate action on the freshly displayed goal still works.
+    await draw();
+    expect(root.textContent).toContain(replacement.objective);
+    await click();
+    const saved = await c.store.getConversation(chatId);
+    if (label === "Pause") expect(saved?.goal).toMatchObject({ id: replacement.id, status: "paused" });
+    else expect(saved?.goal).toBeUndefined();
+    expect(saved?.goalRevision).not.toBe("replacement-revision");
+    expect(stream).not.toHaveBeenCalled();
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+    c.dispose();
+  }
 });
