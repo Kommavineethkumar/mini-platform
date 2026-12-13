@@ -19374,3 +19374,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Bind the async command-palette clipboard result to the original writable board, exact generation and latest Paste request. Do not insert from older results after a replacement or another paste.
 
 **Verification:** Two rendered synthetic relay cases produce zero stale board writes and allow one fresh paste. 71 focused checks and Canvas TypeScript passed, with the two key cases reverified after upstream runtime changes. No real clipboard, native or Host acceptance.
+
+## Prompt 2270: Refresh saved Agent reply growth and ownership across panes
+
+**Status:** Verified on main (214ee10ff). Not deployed.
+
+**Prompt:** Detect saved changes in the current reply or owner heartbeat without reopening the conversation or scanning all past turns. Ignore late reads after a scope change.
+
+**Verification:** Three synthetic regressions cover growing tail text, text before a thinking segment, and renewed heartbeat. No-change polling stays a no-op. 21 offline checks and Agent TypeScript passed; two model cases filtered, no performance or live-provider claim.
