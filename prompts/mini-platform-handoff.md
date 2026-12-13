@@ -17984,3 +17984,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Pointer Cancel should not discard an in-progress input-method note. It should match Escape’s composition guard; ordinary Cancel and saving finished text still work.
 
 **Verification:** Mounted regression reproduced the editor disappearing. All 47 focused tests and full Browser TypeScript passed. No native browser run.
+
+## Prompt 2100: Keep newer Canvas comment drafts when an older send confirms
+
+**Status:** Verified on main (c8f939a7a). Not deployed.
+
+**Prompt:** A send confirmation may clear only the exact draft submitted. If someone edits away and back to the same text while waiting, keep that newer local draft for deliberate action.
+
+**Verification:** Rendered fallback regression reproduced a cleared draft. 39 focused tests and Canvas TypeScript passed. Offline persisted storage and live Portal were not tested.
