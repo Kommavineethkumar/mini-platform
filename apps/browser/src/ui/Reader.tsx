@@ -63,12 +63,23 @@ export function ReaderView({ article, prefs, gather, onOpenPage, zoom, tab }: { 
   useEffect(() => setLength(undefined), [lengthScope, !!zoom]);
   const plain = useMemo(() => article.blocks.map((b) => b.text).join("\n\n"), [article.blocks]);
   const keep = useMemo(() => items.flatMap((h) => h.parts.map((p) => p.text)), [items]);
-  const blocks = useMemo(() => article.blocks.map((b, i) => {
+  const blocks = useMemo(() => article.blocks.map((b, i, all) => {
     switch (b.t) {
       case "h": return b.level <= 2 ? <h2 key={i} data-b={i}>{text(b, marks, i)}</h2> : <h3 key={i} data-b={i}>{text(b, marks, i)}</h3>;
       case "quote": return <blockquote key={i} data-b={i}>{text(b, marks, i)}</blockquote>;
       case "code": return <pre key={i} data-b={i}>{text(b, marks, i)}</pre>;
-      case "li": return <ul key={i}><li data-b={i}>{text(b, marks, i)}</li></ul>;
+      case "li": {
+        const previous = all[i - 1];
+        if (!b.listStart && previous?.t === "li" && previous.ordered === b.ordered) return null;
+        const Tag = b.ordered ? "ol" : "ul";
+        const children = [<li key={i} data-b={i}>{text(b, marks, i)}</li>];
+        for (let j = i + 1; j < all.length; j++) {
+          const item = all[j]!;
+          if (item.t !== "li" || item.listStart || item.ordered !== b.ordered) break;
+          children.push(<li key={j} data-b={j}>{text(item, marks, j)}</li>);
+        }
+        return <Tag key={i}>{children}</Tag>;
+      }
       default: return <p key={i} data-b={i}>{text(b, marks, i)}</p>;
     }
   }), [article.blocks, marks]);
