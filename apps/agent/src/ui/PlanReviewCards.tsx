@@ -246,6 +246,13 @@ export function ReviewCard({ review, onApplyFix, busy }: ReviewCardProps) {
   const shown = filter ? findings.filter((f) => f.severity === filter) : findings;
   // The row's arrow keys, on the chips' own keydown as it bubbles (the row itself is not a control).
   const countsRow = useRef<HTMLDivElement>(null);
+  const showAll = (event: MouseEvent) => {
+    const row = countsRow.current;
+    // Only return focus when the control we are removing currently owns it.
+    if (row && row.ownerDocument.activeElement === event.currentTarget)
+      row.querySelector<HTMLButtonElement>("button.review-count[aria-pressed=true]")?.focus();
+    setPicked(null);
+  };
   const hasCounts = counts.length > 0;
   useEffect(() => {
     const row = countsRow.current;
@@ -273,7 +280,7 @@ export function ReviewCard({ review, onApplyFix, busy }: ReviewCardProps) {
               </Fragment>
             ))}
           </ChipGroup>
-          {filter && <Button size="sm" kind="ghost" class="review-show-all" onClick={() => setPicked(null)}>Show all</Button>}
+          {filter && <Button size="sm" kind="ghost" class="review-show-all" onClick={showAll}>Show all</Button>}
           <span role="status" class="visually-hidden">{filterLine(filter, shown.length, findings.length)}</span>
         </div>
       ) : (
