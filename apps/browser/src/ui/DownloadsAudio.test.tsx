@@ -342,6 +342,40 @@ it.each([false, true])("preserves keyboard focus after a download cancellation (
   expect(document.activeElement).toBe(moved ? elsewhere : remove);
 });
 
+it.each([
+  { result: "completed", next: "row" },
+  { result: "failed", next: "row" },
+  { result: "completed", next: "outside" },
+  { result: "failed", next: "focus moved then left" },
+  { result: "completed", next: "replacement" },
+] as const)("keeps useful focus after natural download $result ($next)", async ({ result, next }) => {
+  const cancel = vi.spyOn(wv, "cancelDownload");
+  const ctx = { wvId: "fixture-view", private: true };
+  const started = live.noteDownload({ downloadId: "terminal-fixture", state: "started", suggestedFilename: "transfer-fixture.pdf" }, ctx);
+  await act(() => render(<DownloadsPopover x={0} y={0} onClose={() => {}} />, root));
+  const row = must(document.querySelector<HTMLElement>('.dl-row[aria-label="transfer-fixture.pdf"]'));
+  const trigger = buttonWithText("Cancel");
+  const outside = document.body.appendChild(document.createElement("button"));
+  try {
+    trigger.focus();
+    expect(document.activeElement).toBe(trigger);
+    if (next === "outside" || next === "focus moved then left") outside.focus();
+    if (next === "focus moved then left") outside.blur();
+    await act(() => {
+      if (next === "replacement") {
+        // Same rendered row key, but a different transfer should not inherit focus.
+        live.downloads.value = [{ ...started, downloadId: "replacement-fixture", startedAt: started.startedAt + 1, state: result }];
+      } else live.noteDownload({ downloadId: "terminal-fixture", state: result, suggestedFilename: "transfer-fixture.pdf" }, ctx);
+    });
+    expect(row.isConnected).toBe(true);
+    expect(trigger.isConnected).toBe(false);
+    expect(live.downloads.peek()[0]?.state).toBe(result);
+    expect(document.activeElement).toBe(next === "row" ? row : next === "outside" ? outside : document.body);
+    expect(cancel).not.toHaveBeenCalled();
+    expect(mini.intents.send).not.toHaveBeenCalled();
+  } finally { outside.remove(); }
+});
+
 it("keeps downloading when cancellation is refused and allows one deliberate retry", async () => {
   let reply!: (value: { ok: boolean }) => void;
   const pending = new Promise<{ ok: boolean }>(resolve => { reply = resolve; });

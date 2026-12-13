@@ -27,6 +27,22 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
       restore.row.querySelector<HTMLButtonElement>('button[aria-label^="Remove "]')?.focus();
     }
   }, [list]);
+  const finishFocus = useRef<{ download: Download; row: HTMLElement; trigger: HTMLButtonElement }>();
+  useLayoutEffect(() => {
+    const restore = finishFocus.current;
+    if (!live.current || !restore) return;
+    const reviewed = restore.download;
+    const current = list.find(d => d.id === reviewed.id && d.downloadId === reviewed.downloadId &&
+      d.wvId === reviewed.wvId && d.startedAt === reviewed.startedAt);
+    if (current?.state === "started") return;
+    finishFocus.current = undefined;
+    if ((current?.state === "completed" || current?.state === "failed") &&
+        !restore.trigger.isConnected && restore.row.isConnected &&
+        (document.activeElement === restore.trigger || document.activeElement === document.body)) {
+      // The natural result removed Cancel, not the row. Avoid moving to another action (including Remove).
+      restore.row.focus({ preventScroll: true });
+    }
+  }, [list]);
   const heading = useRef<HTMLSpanElement>(null);
   const dismissFocus = useRef<{ trigger: HTMLButtonElement; neighbours: HTMLElement[] }>();
   useLayoutEffect(() => {
@@ -112,7 +128,18 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
           ? Math.max(0, Math.min(100, Math.floor(100 * d.receivedBytes / d.totalBytes))) : undefined;
         const origin = d.private ? undefined : downloadOriginOf(d.id);
         return (
-        <div class="dl-row" key={d.id} tabIndex={-1} role="group" aria-label={d.name}>
+        <div class="dl-row" key={d.id} tabIndex={-1} role="group" aria-label={d.name}
+          onFocusCapture={(e) => {
+            const trigger = e.target;
+            if (d.state === "started" && trigger instanceof HTMLButtonElement && trigger.classList.contains("dl-cancel")) {
+              finishFocus.current = { download: d, row: e.currentTarget, trigger };
+            }
+          }}
+          onBlurCapture={(e) => {
+            if (finishFocus.current?.trigger === e.target && e.relatedTarget instanceof Element && e.relatedTarget !== document.body) {
+              finishFocus.current = undefined;
+            }
+          }}>
           <span class="dl-file" aria-hidden="true"><Icon name={d.state === "failed" ? "warn" : "file"} size={16} /></span>
           <div class="dl-main">
             <div class="dl-name" title={d.name}>{d.name}</div>
@@ -128,7 +155,7 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
             const path = reviewedDownload(d)?.path;
             if (path) void copyAndToast(path, "Location copied", "Couldn't copy the location", () => live.current && reviewedDownload(d)?.path === path);
           }} />}
-          {d.state === "started" && <Button size="sm" kind="ghost" disabled={cancelling.includes(d.id)} onClick={(e) => cancelFrom(d.id, e)}>{cancelling.includes(d.id) ? "Cancelling…" : "Cancel"}</Button>}
+          {d.state === "started" && <Button size="sm" kind="ghost" class="dl-cancel" disabled={cancelling.includes(d.id)} onClick={(e) => cancelFrom(d.id, e)}>{cancelling.includes(d.id) ? "Cancelling…" : "Cancel"}</Button>}
           <IconButton icon="x" disabled={cancelling.includes(d.id)} label={`${d.state === "started" ? "Cancel and remove" : "Remove"} ${d.name} from the list`} size={13} onClick={(e) => removeFrom(d, e)} />
         </div>
         );
