@@ -19430,3 +19430,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Use the existing unsaved task guard for Shell sidebar navigation before opening another task or changing project after assignment lookup. Preserve the current draft and explain what to do.
 
 **Verification:** 58 Team Board planning tests and TypeScript passed; exact dependencies checked against integration base.
+
+## Prompt 2277: Find bookmarks with equivalent typed accents
+
+**Status:** Verified on main (898ed8aa3). Not deployed.
+
+**Prompt:** Normalize Unicode only for bookmark comparison. Keep original saved titles and accents; keep folder and address filters intact.
+
+**Verification:** Both rendered regressions reproduced. All 89 Browser page tests and full Browser TypeScript passed.
