@@ -71,11 +71,16 @@ export function updateAllNote(plan: { now: readonly { name: string }[]; review: 
     : `${waiting} ${verb} for more access. Press Review on ${plan.review.length === 1 ? "its row" : "each row"} to see what it adds.`;
 }
 
-/** The toast after Update all: what updated, what failed (a failure toast), and what still waits for a review. */
-export function updateAllSummary(o: { updated: readonly string[]; failed: readonly string[]; stoppedForReview?: string }): { text: string; error: boolean } {
+/** The toast after Update all: confirmed results, separate updates and work that still needs review. */
+export function updateAllSummary(o: {
+  updated: readonly string[]; failed: readonly string[]; alreadyUpdating?: readonly string[]; unconfirmed?: readonly string[];
+  stoppedForReview?: string;
+}): { text: string; error: boolean } {
   const parts: string[] = [];
   if (o.updated.length) parts.push(`Updated ${names(o.updated)}.`);
+  if (o.alreadyUpdating?.length) parts.push(`${names(o.alreadyUpdating)} already had an update in progress.`);
+  if (o.unconfirmed?.length) parts.push(`Couldn’t confirm whether ${names(o.unconfirmed)} updated.`);
   if (o.stoppedForReview) parts.push(`${o.stoppedForReview} asks for more access: its review is open.`);
   if (o.failed.length) return { text: `Couldn’t update ${names(o.failed)}. ${parts.join(" ")}`.trim(), error: true };
-  return { text: parts.join(" ") || "Nothing was updated.", error: false };
+  return { text: parts.join(" ") || "Nothing was updated.", error: !!o.unconfirmed?.length };
 }

@@ -10,6 +10,8 @@ import { api, HostError, type InstallReview } from "../../api/client";
 import { InstallFlow } from "../library/InstallFlow";
 import { AppDetail } from "../library/AppDetail";
 import { UpdatesList } from "../library/UpdatesList";
+import { UpdateButton } from "../../frame/UpdateButton";
+import { offerFromEntry } from "../../state/updatesModel";
 import { apps } from "../../state/store";
 import { updateFailures, updateReview } from "../../state/updates";
 import { labTouch, resetLabsForTest } from "../../state/labs";
@@ -163,6 +165,51 @@ describe("Updates tab (LIB-07)", () => {
     await press("Update all");
     expect(update.mock.calls.map((c) => c[0])).toEqual(["dev.test.term"]);
     expect(toast).toHaveBeenCalledWith("Updated Terminal Buddy.");
+  });
+
+  it("reports an independently pending Browser update separately from a batch success", async () => {
+    vi.spyOn(api, "updates").mockResolvedValue({ updates: [] });
+    const browser = entry({ ...safe, packageId: "dev.test.browser", name: "Browser", installedVersion: "1.6.0", version: "1.6.1", sha256: "a".repeat(64) });
+    const notes = entry({ ...safe, packageId: "dev.test.notes", name: "Notes", installedVersion: "1.3.0", version: "1.4.0", sha256: "b".repeat(64) });
+    let refuse!: (error: Error) => void;
+    const pending = new Promise<Awaited<ReturnType<typeof api.updateApp>>>((_, reject) => { refuse = reject; });
+    const update = vi.spyOn(api, "updateApp").mockReturnValueOnce(pending).mockResolvedValueOnce({
+      status: "updated", app: installed({ id: notes.packageId, version: notes.version, sha256: notes.sha256 }),
+    });
+    const toast = vi.fn();
+    act(() => render(h("div", {},
+      h("section", { "aria-label": "App launcher" }, h(UpdateButton, { appId: browser.packageId, offer: offerFromEntry(browser) })),
+      h(UpdatesList, { entries: [browser, notes], tree: undefined, onUpdate: () => {}, onDetails: () => {}, onDone: () => {}, toast })), root));
+    const individual = root.querySelector<HTMLButtonElement>('section[aria-label="App launcher"] button');
+    if (!individual) throw new Error("Missing Browser update button");
+    try {
+      await act(() => { individual.click(); });
+      expect(individual.getAttribute("aria-busy")).toBe("true");
+      await press("Update all");
+      expect(update.mock.calls).toEqual([
+        [browser.packageId, { version: browser.version, expectedSource: browser.source, expectedSha256: browser.sha256 }],
+        [notes.packageId, { version: notes.version, expectedSource: notes.source, expectedSha256: notes.sha256 }],
+      ]);
+      expect(individual.getAttribute("aria-busy")).toBe("true");
+      expect(toast).toHaveBeenCalledExactlyOnceWith("Updated Notes. Browser already had an update in progress.");
+    } finally {
+      await act(async () => {
+        refuse(new HostError(500, { code: "internal", message: "The independent download stopped." }));
+        await pending.catch(() => {});
+      });
+      await flush();
+    }
+    expect(updateFailures.value[browser.packageId]).toBe("The independent download stopped.");
+    expect(update).toHaveBeenCalledTimes(2);
+    expect(toast).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not report an update the Host did not confirm", async () => {
+    vi.spyOn(api, "updates").mockResolvedValue({ updates: [] });
+    vi.spyOn(api, "updateApp").mockResolvedValue({ status: "unknown" } as unknown as Awaited<ReturnType<typeof api.updateApp>>);
+    const toast = mount([safe]);
+    await press("Update all");
+    expect(toast).toHaveBeenCalledExactlyOnceWith("Couldn’t confirm whether Terminal Buddy updated.", undefined, "error");
   });
 
   it("does not skip a pending first app when Update all gets two clicks before repaint", async () => {

@@ -50,21 +50,32 @@ export function wireUpdates() {
 const mark = (id: string, on: boolean) => { const s = new Set(updatingApps.value); on ? s.add(id) : s.delete(id); updatingApps.value = s; };
 const fail = (id: string, msg: string | undefined) => { const f = { ...updateFailures.value }; if (msg) f[id] = msg; else delete f[id]; updateFailures.value = f; };
 
-/** Click on an update icon: install now, or open the review when the new version asks for more. */
-export async function startUpdate(appId: string, offer: UpdateOffer): Promise<void> {
-  if (updatingApps.value.has(appId)) return;
+type UpdateAttempt = "updated" | "review" | "already-updating" | "unconfirmed" | "failed";
+
+/** Return what this invocation did; another update can already own the app. */
+export async function startUpdate(appId: string, offer: UpdateOffer): Promise<UpdateAttempt> {
+  if (updatingApps.value.has(appId)) return "already-updating";
   mark(appId, true);
   fail(appId, undefined);
   try {
     const r = await api.updateApp(appId, { version: offer.to,
       ...(offer.source ? { expectedSource: offer.source } : {}), ...(offer.sha256 ? { expectedSha256: offer.sha256 } : {}),
     });
-    if (r.status === "review") {
+    if (r?.status === "review") {
       claimInstallReview(r.review.reviewId);
       updateReview.value = { review: r.review, appId };
-    } else { toast(`${offer.name} updated`); noteUpdated(appId, offer.to, offer.from); }
+      return "review";
+    }
+    if (r?.status !== "updated") {
+      toast(`Couldn’t confirm whether ${offer.name} updated.`, { icon: "warn" });
+      return "unconfirmed";
+    }
+    toast(`${offer.name} updated`);
+    noteUpdated(appId, offer.to, offer.from);
+    return "updated";
   } catch (e) {
     fail(appId, explain(e));
+    return "failed";
   } finally {
     mark(appId, false);
     void refreshUpdates();
