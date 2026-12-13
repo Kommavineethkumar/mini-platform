@@ -21472,3 +21472,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Show a definite no-ideas message only when voting is live and settled. When offline or awaiting confirmation, retain the existing status and keep cached confirmed ideas visible. Do not change voting or synchronization.
 
 **Verification:** One intended offline regression failed on baseline. Reconnect, genuinely empty state, and cached-idea control passed along with 92 Workshop UI/unit checks and Canvas TypeScript; five opt-ins skipped. No live or native verification.
+
+## Prompt 2488: Retry the Joint Runs workspace list without losing a draft
+
+**Status:** Verified on main (f1d13a60c096d48e6ccad69ab4f5de1be64cc7da). Not deployed.
+
+**Prompt:** Distinguish loading, failed, and genuinely empty workspace lists in the Joint Runs proposal form. Retry the existing scoped list in place, preserve entered fields, reject duplicate or retired retries, and leave the proposal and payment steps unchanged.
+
+**Verification:** Test-only cache isolation restored all six baseline tests. Two new rendered cases failed on baseline and passed after the fix; all eight and scoped Portal TypeScript passed. Retry coverage made no writes or live calls.
