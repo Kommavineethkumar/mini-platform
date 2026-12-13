@@ -9,6 +9,8 @@
 // Round one hundred and forty-three: it asks the Agent's places again instead (`rereadStainPlaces`, then the same Trash check),
 // so a note or file the run wrote while the request was shown is listed; where the place the keyboard was on goes, the
 // keyboard stays in its row or the list.
+// Round one hundred and sixty-seven: an answer asked again with no places at all takes the last ones away (frame/
+// useStainPlaces.ts `laidAgain`); the rows go as on a first open with none, the box stays with its status line.
 import { useMemo, useRef, useState } from "preact/hooks";
 import type { ApprovalRequest } from "@mini/types";
 import { LinkButton } from "@mini/kit";
@@ -33,6 +35,7 @@ export function RequestStainPlaces({ r, on, read = readStainPlaces, open = openS
   const places = useStainPlaces(r.id, values, asksStainPlaces(r, on) && values.length > 0, (asks) => read(asks), (asks) => rereadStainPlaces(asks));
   const [said, setSaid] = useState("");
   const list = useRef<HTMLUListElement>(null);
+  const shownFor = useRef("");
   useOpenFocusKept(list, ".req-open-place", places);
   if (!asksStainPlaces(r, on) || !places) return null;
   const lines = stainValueLines(st);
@@ -40,7 +43,10 @@ export function RequestStainPlaces({ r, on, read = readStainPlaces, open = openS
     const went = places.get(v.value);
     return went?.length ? [{ i, text: lines[i] ?? "", went }] : [];
   });
-  if (!rows.length) return null;
+  // Round one hundred and sixty-seven: where an answer asked again takes the last places away, the rows go but the box, its
+  // list and its status line stay for this request, so the keyboard lands on the list and the line is untouched.
+  if (rows.length) shownFor.current = r.id;
+  if (!rows.length && shownFor.current !== r.id) return null;
   // The keyboard stays on the button (put back there if the opened view took it); a note in Trash is not opened.
   const press = (p: StainPlace, btn: EventTarget | null) => {
     if (p.app === "notes" && p.trashed) { setSaid(placeTrashSaid(p)); return; }

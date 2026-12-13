@@ -39,6 +39,15 @@
 // a time: rows and places shown keep their order and new ones come after (`liveRows`), the keyboard and the status line stay,
 // Notes' Trash is asked on that answer at most once every 5 seconds, and a value forgotten since the read began stays
 // forgotten. Nothing with the lab off or for another workspace; nothing is said aloud.
+// Round one hundred and sixty-four: a place forgotten elsewhere takes a value's last places away while the sheet stays open. A
+// read that went through and names the row with no notes or files (`keepSpotsOrder`) shows it as a fresh open with none
+// would; a failure, an odd answer or an answer with no rows at all still leaves the rows.
+// Round one hundred and seventy: a value forgotten elsewhere (What Stain kept, another Agent view, or its 7 days run out) leaves
+// the list while the sheet stays open. A read that went through, is current and is wholly well formed takes away the rows it no
+// longer names (`keptRows`), an answer with no rows taking them all; the others keep their order. A polite status line says
+// what went ("No longer kept: … 1 is still kept."), and where the keyboard was in a row that went it goes to the next row's
+// Forget, or the one before it, or the sheet's Close once nothing is left, as a Forget here does. A failure, an odd answer or
+// an older answer leaves the rows. Nothing is stored, written, sent or asked anew.
 import { Button, IconButton, ago } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { WrittenRow } from "../core/stain-notes";
@@ -72,12 +81,12 @@ const sameSpot = (a: CarriedSpot, b: CarriedSpot) =>
 
 /**
  * Round one hundred and fifty-two: a row's places as read again laid over those shown: the places still there keep their order
- * (as read now, so a note's new title shows), and new ones come after them. The very `shown` list when nothing changed; `shown`
- * too when the answer has none (a place forgotten elsewhere does not take a row's last places away while the sheet is open).
- * Pure.
+ * (as read now, so a note's new title shows), and new ones come after them. The very `shown` list when nothing changed. Round
+ * one hundred and sixty-four: an answer whose row has none takes the last places away (a place forgotten elsewhere), so the
+ * row shows as a fresh open with none would. Pure.
  */
 export function keepSpotsOrder(shown: readonly CarriedSpot[], now: readonly CarriedSpot[]): readonly CarriedSpot[] {
-  if (!now.length) return shown;
+  if (!now.length) return shown.length ? [] : shown;
   const byKey = new Map(now.map((s) => [spotKey(s), s] as const));
   const kept = shown.flatMap((s) => byKey.get(spotKey(s)) ?? []);
   const keptKeys = new Set(kept.map(spotKey));
@@ -129,6 +138,19 @@ export function liveRows(shown: readonly WrittenRow[], answer: readonly WrittenR
   return added.length ? [...kept, ...added] : kept;
 }
 
+/**
+ * Round one hundred and seventy: the rows shown less those an answer no longer names (a value forgotten elsewhere, or past its 7
+ * days), in their order, with the rows that went. An answer with anything that is not a row takes nothing away; one with no rows
+ * takes them all. The very `shown` list when none went. Pure.
+ */
+export function keptRows(shown: readonly WrittenRow[], answer: readonly unknown[]): { rows: readonly WrittenRow[]; gone: readonly WrittenRow[] } {
+  const well = wellFormed(answer);
+  if (well.length !== answer.length) return { rows: shown, gone: [] };
+  const named = new Set(well.map(rowKey));
+  const gone = shown.filter((r) => !named.has(rowKey(r)));
+  return gone.length ? { rows: shown.filter((r) => named.has(rowKey(r))), gone } : { rows: shown, gone };
+}
+
 /** Only the rows of an answer that look like rows; anything else is left out. */
 const wellFormed = (answer: readonly unknown[]): WrittenRow[] => answer.filter((r): r is WrittenRow =>
   !!r && typeof r === "object" && typeof (r as WrittenRow).value === "string" && typeof (r as WrittenRow).origin === "string" &&
@@ -170,6 +192,16 @@ export function writtenForgotSaid(row: Pick<WrittenRow, "value" | "origin"> | un
   const rest = keptSaid(left);
   if (!row) return left ? `The Forget all request finished. ${rest}` : `Forgot every value here. ${rest}`;
   return `Forgot ${keptSpoken(row)}. It is no longer marked when read back. ${rest}`;
+}
+
+/**
+ * Round one hundred and seventy: what the status line says when values went from the list elsewhere (`gone`, with `left` still
+ * kept): "No longer kept: refunds@… from harbourferries.example. 1 is still kept." A card or routing number is named by its kind.
+ */
+export function writtenGoneSaid(gone: readonly Pick<WrittenRow, "value" | "origin">[], left: number): string {
+  const first = gone[0];
+  const what = gone.length === 1 && first ? keptSpoken(first) : `${gone.length} values`;
+  return `No longer kept: ${what}. ${keptSaid(left)}`;
 }
 
 /** What the status line says when storage would not forget. */
@@ -292,35 +324,57 @@ function StainWrittenWorkspace({ c, scope }: { c: Controller; scope: string }) {
   /**
    * Round one hundred and fifty-two: read the places again for the values of the first read still listed (never a card or
    * routing number), lay them over the rows, then ask Notes' Trash once on that answer. With none to ask, only Notes' Trash is
-   * asked (round one hundred and thirty-seven). A failure, an odd or empty answer, or one older than the latest read leaves the
-   * rows as they are.
+   * asked (round one hundred and thirty-seven). A failure, an odd answer, or one older than the latest read leaves the rows as
+   * they are; a row it names with no places loses those shown (round one hundred and sixty-four). Round one hundred and seventy:
+   * the list is read even with none to ask, and a row a wholly well-formed answer no longer names goes (`keptRows`), an answer
+   * with no rows taking them all.
    */
   const placesAgain = async () => {
+    if (!shownRows.current.length) return;
     const asked = new Set(shownRows.current.flatMap((r) => (firstKeys.current?.has(rowKey(r)) && !keptKind(r.value) ? [rowKey(r)] : [])));
-    if (!asked.size) {
-      if (shownRows.current.length) void askTrash(shownRows.current);
-      return;
-    }
     const ask = ++listAsk.current;
     let answer: unknown;
     try {
       answer = await c.stainWrittenList();
     } catch {
+      if (!asked.size && current() && shownRows.current.length) void askTrash(shownRows.current);
       return;
     }
-    if (!current() || ask !== listAsk.current || !Array.isArray(answer) || !answer.length) return;
-    const next = placesAgainRows(shownRows.current, wellFormed(answer), asked);
-    lay(next);
+    if (!current() || ask !== listAsk.current || !Array.isArray(answer)) return;
+    const { rows: next, gone } = keptRows(placesAgainRows(shownRows.current, wellFormed(answer), asked), answer);
+    lay(next, gone);
     void askTrash(next);
   };
 
-  /** Lay rows read again over those shown, remembering where the keyboard was (rounds one hundred and fifty-two and -five). */
-  const lay = (next: readonly WrittenRow[]) => {
+  /**
+   * Lay rows read again over those shown, remembering where the keyboard was (rounds one hundred and fifty-two and -five). Round
+   * one hundred and seventy: with rows `gone` (forgotten elsewhere), the status line says so, and where the keyboard was in a
+   * row that went, or on a control that goes with the last row, it goes to the next row's Forget, or the one before it, or the
+   * sheet's Close once nothing is left, as a Forget here does.
+   */
+  const lay = (next: readonly WrittenRow[], gone: readonly WrittenRow[] = []) => {
     if (next === shownRows.current) return;
+    const was = shownRows.current;
     const a = document.activeElement;
-    refocus.current = a instanceof HTMLElement && a.matches(OPEN) && box.current?.contains(a) ? { el: a, row: a.closest<HTMLElement>("li") } : undefined;
+    const inBox = a instanceof HTMLElement && box.current?.contains(a) ? a : undefined;
+    let moveTo: number | undefined;
+    if (gone.length && inBox) {
+      const goneKeys = new Set(gone.map(rowKey));
+      const li = inBox.closest<HTMLElement>("li");
+      const at = li ? [...(box.current?.querySelectorAll<HTMLElement>("ul.mem-list > li") ?? [])].indexOf(li) : -1;
+      const wasRow = at >= 0 ? was[at] : undefined;
+      if (wasRow && goneKeys.has(rowKey(wasRow))) {
+        const before = was.slice(0, at).filter((r) => !goneKeys.has(rowKey(r))).length;
+        moveTo = next.length ? Math.min(before, Math.min(next.length, SHOWN) - 1) : -1;
+      } else if (!next.length && !inBox.matches(".menu-head, [data-stain-written-said]")) moveTo = -1;
+    }
+    refocus.current = moveTo === undefined && inBox?.matches(OPEN) ? { el: inBox, row: inBox.closest<HTMLElement>("li") } : undefined;
     shownRows.current = next;
     setRows([...next]);
+    if (!gone.length) return;
+    if (!next.length) setConfirming(false);
+    setSaid(writtenGoneSaid(gone, next.length));
+    if (moveTo !== undefined) askFocus(moveTo);
   };
 
   /**
@@ -360,9 +414,9 @@ function StainWrittenWorkspace({ c, scope }: { c: Controller; scope: string }) {
     if (!current()) return;
     if (ask !== listAsk.current) { l.again = false; heardKept(); return; }
     if (Array.isArray(answer)) {
-      const next = liveRows(shownRows.current, wellFormed(answer));
+      const { rows: next, gone } = keptRows(liveRows(shownRows.current, wellFormed(answer)), answer);
       if (next !== shownRows.current) firstKeys.current = new Set([...(firstKeys.current ?? []), ...next.map(rowKey)]);
-      lay(next);
+      lay(next, gone);
       if (Date.now() - trashAt.current >= TRASH_AGAIN_MS) void askTrash(next);
     }
     if (l.again) { l.again = false; heardKept(); }

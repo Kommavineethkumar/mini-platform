@@ -7,7 +7,8 @@
 // Kin round eighty-seven: a group holds only tabs, so the thread's notes and Agent chats (at most two, never private, never
 // walled in another Room by Customs) open beside the stack as panes once the Browser has made it (kinBeside.ts
 // `openBesideStack`). The same toast's Undo takes the stack apart and, while the columns are still the ones it made, puts
-// the layout back as it was, which closes only the panes it opened.
+// the layout back as it was, which closes only the panes it opened. Round one hundred and sixty-eight: a pane that was open
+// already and was asked to show the note or chat is asked again for the row it showed before (`undoBesideStack`).
 import { announce } from "../../state/announce";
 import { KIN_STACK_BESIDE, kinStackPlan, type KinStackPlan } from "../../state/kinStack";
 import { labCustoms, labKin } from "../../state/labs";
@@ -96,12 +97,11 @@ export async function stackTabs(plan: KinStackPlan): Promise<boolean> {
   const words = `Stacked ${made.ids.length} tabs from this thread${along}.${stay}`;
   announce(words);
   const { groupId, ids } = made;
-  const after = beside?.after ?? null;
   toast(words, {
     action: "Undo", ttl: STACK_UNDO_MS, icon: "layers", undo: true,
     onAction: () => {
       // The panes first, and only while the columns are still the ones this press made: an Undo never steps back a later change.
-      const panes = after !== null && undoBesideStack(after);
+      const panes = beside !== null && undoBesideStack(beside);
       // Asked through a tab of the stack that is still open (the Browser checks the group itself).
       const via = entries.peek().find((e) => e.appId === plan.anchor.appId && ids.includes(e.id)) ?? plan.anchor;
       void sidebarCommand(via, "action", { action: `${KIN_UNSTACK_ACTION}${groupId}`, expect: ids }).then((res) => {

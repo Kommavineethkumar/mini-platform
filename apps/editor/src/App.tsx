@@ -172,6 +172,8 @@ export function App() {
   const placeTurn = useRef<Promise<unknown>>(Promise.resolve());
   /** Only the newest sidebar publish is sent: an older one that finishes late is dropped. */
   const publishSeq = useRef(0);
+  /** The places last handed to a publish in this workspace, so the word about the folder can publish them again at once. Not stored. */
+  const publishedPlaces = useRef<Places | null>(null);
   /** Gravity (placeMarks.ts): tells the shell how far down each pinned file its kept spots are, while the lab is on. */
   const spotMarks = useRef<MarksTeller | null>(null);
   useEffect(() => {
@@ -1084,6 +1086,7 @@ export function App() {
   /** Publish every pinned file to Mini's sidebar, saying of each whether its kept spot is still in it. Never fails: the sidebar is a view. */
   const publishPlaces = async (places: Places, seq: number) => {
     const mine = ++publishSeq.current;
+    publishedPlaces.current = places;
     const sb = mini.sidebar;
     if (!sb) return;
     const ws = wsRef.current, kv = mini.kv;
@@ -1139,6 +1142,16 @@ export function App() {
       if (r.stored) await publishPlaces(r.places, seq);
       else spotMarks.current?.set([]);
     });
+  };
+
+  /**
+   * The word that the folder was taken or put back publishes the rows again at once, with the places last published, instead of
+   * waiting its turn behind a pinned files' check still at the host: that check's answer is dropped (`folderTurns`, and a newer
+   * publish), so nothing it would show is waited for. Before anything was published here, the places are read as usual.
+   */
+  const republishPlaces = (): Promise<void> => {
+    const last = publishedPlaces.current;
+    return last ? publishPlaces(last, contextSeq.current) : refreshPlaces();
   };
 
   /** Change this workspace's places (a press: pin, unpin, keep or forget a spot), keep them, and publish them. `change` may throw to refuse. */
@@ -1318,8 +1331,8 @@ export function App() {
   };
 
   /** What the window-level handlers call: always the functions of the latest render. */
-  const act = useRef({ openFind, ask, openParams, openFileUrl, openDraft, showReview, restoreTabs, refreshPlaces, openPlace, placeAction, followMove });
-  act.current = { openFind, ask, openParams, openFileUrl, openDraft, showReview, restoreTabs, refreshPlaces, openPlace, placeAction, followMove };
+  const act = useRef({ openFind, ask, openParams, openFileUrl, openDraft, showReview, restoreTabs, refreshPlaces, republishPlaces, openPlace, placeAction, followMove });
+  act.current = { openFind, ask, openParams, openFileUrl, openDraft, showReview, restoreTabs, refreshPlaces, republishPlaces, openPlace, placeAction, followMove };
 
   // Kin, round eighty-three: a rename the person made in Files, as the shell said it (kinMoves.ts); heard since the document
   // started, taken here once the view is up, oldest first.
@@ -1358,7 +1371,15 @@ export function App() {
   const dupActs = useMemo(() => makeEditorDuplicate(() => dupDeps.current as DuplicateDeps), []);
   useEffect(() => {
     // Optional: a test double of the SDK may have no `duplicate`.
-    const offDup = mini.duplicate?.handle((req) => dupActs.duplicate(req)) ?? (() => {});
+    const offDup = mini.duplicate?.handle(async (req) => {
+      const made = await dupActs.duplicate(req);
+      // Refused while the folder is taken: the answer carries no words, so the banner says why (accessTaken.ts `heldLine`).
+      if (made === null && takenRef.current.includes(FOLDER_CAP)) {
+        const name = tabsRef.current.find((t) => t.path === activeRef.current)?.name;
+        if (name) setHeld({ kind: "copy", name });
+      }
+      return made;
+    }) ?? (() => {});
     const offDiscard = mini.duplicate?.onDiscard((req) => dupActs.discard(req)) ?? (() => {});
     return () => { offDup(); offDiscard(); };
   }, [dupActs]);
@@ -1568,7 +1589,7 @@ export function App() {
       newFileJob.current = null; setNewFile(null); setCreatingFile(false); setNewFileError(null);
       shownReview.current = null; setGhost(null); // the buffers it was drawn in are gone with the workspace
       setReview(null); reviews.current.clear(); // a review belongs to the workspace it was proposed for
-      setPins(new Set()); publishSeq.current++; // the pins of the workspace being left are its own
+      setPins(new Set()); publishSeq.current++; publishedPlaces.current = null; // the pins of the workspace being left are its own
       fileRefs.current.clear(); // a seam's place from the workspace being left names nothing here
       seamFollow.current.clear(); // nor do its landings and sources
       openedFrom.current.clear(); // so does where its files were opened from
@@ -1669,8 +1690,9 @@ export function App() {
       folderTurns.current++;
       indexed.current = false; walked.current = null;
       setIndex((i) => (i.loading ? { ...i, loading: false } : i));
-      // The pinned rows again: while taken each keeps what it was last found to be, asking nothing; put back, each is checked once more.
-      void act.current.refreshPlaces();
+      // The pinned rows again, at once: while taken each keeps what it was last found to be, asking nothing; put back, each is
+      // checked once more. A check still at the host from before the word does not hold this up; its answer is dropped.
+      void act.current.republishPlaces().catch(() => {});
     }
     if (cameBack(prev, c, STORAGE_CAP)) {
       // Recovery copies of unsaved text could not be kept while storage was taken: keep them now.

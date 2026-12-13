@@ -369,3 +369,85 @@ describe("a place the run wrote while the request stays shown (Labs Stain)", () 
     expect(document.activeElement).toBe(root.querySelector(".req-stain-places ul"));
   });
 });
+
+// Round one hundred and sixty-seven (round one hundred and sixty-four's gap): a place forgotten elsewhere while the request
+// stays shown. An answer asked again that went through and gives a value none takes its places away, as a first open with none
+// shows them; the box, its list and its status line stay; a failure leaves them; the keyboard stays in the row or on the list.
+describe("a place forgotten elsewhere while the request stays shown (Labs Stain)", () => {
+  let seen: DocumentVisibilityState = "visible";
+  let shift = 0;
+  beforeEach(() => {
+    seen = "visible";
+    shift = 0;
+    const real = Date.now.bind(Date);
+    vi.spyOn(Date, "now").mockImplementation(() => real() + shift);
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => seen });
+  });
+  afterEach(() => { Reflect.deleteProperty(document, "visibilityState"); });
+  const back = async () => { act(() => { window.dispatchEvent(new Event("focus")); }); await flush(); };
+  const texts = () => opens().map((b) => b.textContent);
+  const SHEET: StainPlace = { app: "files", path: "money/claims.csv" };
+
+  it("an answer with no places takes the last Opens away, the status line kept and nothing answered; a later answer lists them", async () => {
+    const decide = vi.spyOn(api, "decide");
+    await act(async () => { render(h(RequestStainPlaces, { r: req("req_b"), on: true, open: () => true }), root); });
+    await flush();
+    act(() => { opens()[0]?.click(); });
+    await flush();
+    const line = said();
+    expect(line).toContain("still waits for your answer");
+    spots = {};
+    shift = 6_000;
+    await back();
+    expect(opens()).toHaveLength(0);
+    expect(root.querySelectorAll(".req-stain-places li")).toHaveLength(0);
+    expect(said()).toBe(line);
+    spots = { [PAGE]: [FILE] };
+    shift = 12_000;
+    await back();
+    expect(texts()).toEqual(["Open refund.md"]);
+    expect(decide).not.toHaveBeenCalled();
+  });
+
+  it("a failure, a refusal or an odd answer leaves the last places", async () => {
+    await mount();
+    const shown = ["Open note “Ferry refund”", "Open refund.md"];
+    const answers: (() => unknown)[] = [
+      () => { throw new Error("The Agent is away"); },
+      () => ({ status: "denied", error: { code: "forbidden" } }),
+      () => ({ status: "ok", output: { places: "none" }, invocation: "i1" }),
+    ];
+    for (const [i, a] of answers.entries()) {
+      placesAnswer = a;
+      shift = 6_000 * (i + 1);
+      await back();
+      expect(texts()).toEqual(shown);
+    }
+    expect(asked()).toHaveLength(4);
+  });
+
+  it("one of two places goes with the other kept; then the other value's last place goes", async () => {
+    spots = { [PAGE]: [NOTE, FILE], "GBP 45.00": [SHEET] };
+    await mount();
+    expect(texts()).toEqual(["Open note “Ferry refund”", "Open refund.md", "Open claims.csv"]);
+    spots = { [PAGE]: [FILE], "GBP 45.00": [SHEET] };
+    shift = 6_000;
+    await back();
+    expect(texts()).toEqual(["Open refund.md", "Open claims.csv"]);
+    spots = { [PAGE]: [FILE] };
+    shift = 12_000;
+    await back();
+    expect(texts()).toEqual(["Open refund.md"]);
+    expect(root.querySelectorAll(".req-stain-places li")).toHaveLength(1);
+  });
+
+  it("where the Open the keyboard was on goes with the last places, the keyboard goes to the list", async () => {
+    await mount();
+    opens()[1]?.focus();
+    spots = {};
+    shift = 6_000;
+    await back();
+    expect(opens()).toHaveLength(0);
+    expect(document.activeElement).toBe(root.querySelector(".req-stain-places ul"));
+  });
+});

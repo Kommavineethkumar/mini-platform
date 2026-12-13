@@ -309,3 +309,118 @@ describe("an ask of the Agent's places again that answers late", () => {
     expect(calls).toHaveLength(0);
   });
 });
+
+// Round one hundred and sixty-four (rounds one hundred and forty-nine's and fifty-two's gap, "a place forgotten elsewhere taking
+// a value's last places away while the sheet stays open"): an answer asked again that is current and went through, saying a
+// value that showed places now has none, takes its Opens away as a fresh open with none would show it; a place gone from a
+// value's list goes while the others keep their order. A refusal, a failure, an odd answer or an older answer leaves them.
+describe("a place forgotten elsewhere leaves What Stain kept while it stays open (Labs Stain)", () => {
+  it("an answer with no places takes a value's last places away, as a fresh open with none shows it, and nothing is said", async () => {
+    await openFromLabs();
+    expect(words()).toEqual(["Open note “Ferry refund”", "Open refund.md"]);
+    spots = {};
+    later();
+    await back("focus");
+    expect(asked(STAIN_PLACES_ACTION)).toHaveLength(2);
+    expect(words()).toEqual([]);
+    expect(document.querySelector("[data-stain-places]")).toBeNull();
+    // The rows themselves stay, each with its Forget, and the status line is untouched.
+    expect(document.querySelectorAll("button.stain-forget")).toHaveLength(3);
+    expect(said()).toBe("");
+    // A later answer with places shows them again.
+    spots = { [VALUE]: [FILE] };
+    later();
+    await back("focus");
+    expect(words()).toEqual(["Open refund.md"]);
+  });
+
+  it("a refusal, a failure or an odd answer leaves the places as they are", async () => {
+    await openFromLabs();
+    const rows = ["Open note “Ferry refund”", "Open refund.md"];
+    spots = {};
+    invoke.mockImplementationOnce(async () => ({ status: "denied", error: { message: "No" }, invocation: "d" }) as never);
+    later();
+    await back("focus");
+    expect(words()).toEqual(rows);
+    invoke.mockImplementationOnce(async () => { throw new Error("The Agent is away"); });
+    later();
+    await back("focus");
+    expect(words()).toEqual(rows);
+    invoke.mockImplementationOnce(async () => ({ status: "ok", output: { places: "none" }, invocation: "o" }) as never);
+    later();
+    await back("focus");
+    expect(words()).toEqual(rows);
+    invoke.mockImplementationOnce(async () => ({ status: "ok", output: {}, invocation: "o" }) as never);
+    later();
+    await back("focus");
+    expect(words()).toEqual(rows);
+    expect(asked(STAIN_PLACES_ACTION)).toHaveLength(5);
+  });
+
+  it("one of two places goes and the other keeps its place; the other value's places stay", async () => {
+    spots = { [VALUE]: [NOTE, FILE, FILE2], [OTHER]: [NOTE2] };
+    await openFromLabs();
+    expect(words()).toEqual(["Open note “Ferry refund”", "Open refund.md", "Open ops.md", "Open note “Ops”"]);
+    spots = { [VALUE]: [FILE2, NOTE], [OTHER]: [NOTE2] };
+    later();
+    await back("focus");
+    expect(words()).toEqual(["Open note “Ferry refund”", "Open ops.md", "Open note “Ops”"]);
+    // The other value's last place goes; this value's stay.
+    spots = { [VALUE]: [FILE2, NOTE] };
+    later();
+    await back("focus");
+    expect(words()).toEqual(["Open note “Ferry refund”", "Open ops.md"]);
+  });
+
+  it("where the Open the keyboard was on goes, it goes to the next Open in its line, else to the list", async () => {
+    await openFromLabs();
+    opens()[0]?.focus();
+    spots = { [VALUE]: [FILE] };
+    later();
+    await back("focus");
+    expect(words()).toEqual(["Open refund.md"]);
+    expect(document.activeElement).toBe(opens()[0]);
+    spots = {};
+    later();
+    await back("focus");
+    expect(words()).toEqual([]);
+    expect(document.activeElement).toBe(document.querySelector("[data-stain-kept]"));
+  });
+
+  it("the pressed value's places under the status line go too", async () => {
+    act(() => askStainKept("gone@harbourferries.example", SITE));
+    spots = { "gone@harbourferries.example": [FILE2] };
+    act(() => render(h(StainKeptAskSheet, {}), root));
+    await flush();
+    expect(words()).toEqual(["Open ops.md"]);
+    spots = {};
+    later();
+    await back("focus");
+    expect(words()).toEqual([]);
+    expect(document.querySelector("[data-stain-places]")).toBeNull();
+  });
+
+  it("an older empty answer, come after a newer one, takes nothing away", async () => {
+    const calls: ((m: Map<string, StainPlace[]> | undefined) => void)[] = [];
+    const placesAgain = vi.fn(() => new Promise<Map<string, StainPlace[]> | undefined>((answer) => { calls.push(answer); }));
+    const both = (a: StainPlace[], b: StainPlace[]) => new Map([[placesKey(VALUE, SITE), a], [placesKey(OTHER, SITE), b]]);
+    act(() => render(h(StainKeptSheet, { onClose: () => {}, labOn: async () => true, places: async () => both([NOTE], [NOTE2]), placesAgain }), root));
+    await flush();
+    later();
+    await back("focus");
+    later();
+    await back("visibilitychange");
+    expect(calls).toHaveLength(2);
+    await act(async () => calls[1]?.(both([NOTE], [NOTE2])));
+    await flush();
+    await act(async () => calls[0]?.(new Map()));
+    await flush();
+    expect(words()).toEqual(["Open note “Ferry refund”", "Open note “Ops”"]);
+    // undefined (could not be told) leaves them too.
+    later();
+    await back("focus");
+    await act(async () => calls[2]?.(undefined));
+    await flush();
+    expect(words()).toEqual(["Open note “Ferry refund”", "Open note “Ops”"]);
+  });
+});

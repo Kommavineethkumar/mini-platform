@@ -142,7 +142,8 @@ export function LibraryPage(props: PageProps) {
     const part = labPoint.value ? appPartFilterFrom(p) ?? undefined : undefined;
     return <AppSettings appId={appId} tree={tree.data} focus={focus} part={part} askUninstall={askUninstall} onBack={() => props.navigate("library", { tab: "installed" })} toast={props.toast}
       openApp={(id, view, params) => props.openApp(id, view, params)} onGone={() => { refresh(); props.navigate("library", { tab: "installed" }); }}
-      openLedgerLine={(line) => props.navigate("settings", { section: "agent", row: "trust", line })} />;
+      openLedgerLine={(line) => props.navigate("settings", { section: "agent", row: "trust", line })}
+      openLedger={(at) => props.navigate("settings", { section: "agent", row: "trust", areasOf: at })} />;
   }
 
   const get = (e: WithSaved<RichEntry>) => {

@@ -318,3 +318,6 @@
 .app-part-mark { margin-inline-end: var(--sp-15); }
 .app-part-marks { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); margin-bottom: var(--sp-2); }
 .app-part-marks .set-part-note { flex: 1 1 auto; min-width: 0; }
+/* Round one hundred and sixty-nine: in Granted, the line about an area a stopped widget names that the map does not draw. */
+.app-areas-note { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); margin-bottom: var(--sp-25); font-size: var(--fs-sm); }
+.app-areas-note p { flex: 1 1 100%; margin: 0; }

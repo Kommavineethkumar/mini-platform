@@ -13,6 +13,7 @@ import { AGENT_MODES, asMode, useCoreSettings, type AgentMode } from "./core";
 import { ACTOR_KINDS, DECISIONS, draftOf, emptyDraft, isOrgRule, normalise, orderRules, ruleSource, scopeText, validateRule, type RuleDraft } from "./rules";
 import { Choice, MoreOptions, RowMenu, SectionHead, Setting, SettingGroup } from "./SettingsUi";
 import { TrustLedger } from "./TrustLedger";
+import { ledgerAreasFrom } from "./trustLogic";
 
 const PILL: Record<RuleDecision, "ok" | "warn" | "danger"> = { allow: "ok", ask: "warn", deny: "danger" };
 const DLABEL: Record<RuleDecision, string> = { allow: "Allow", ask: "Ask", deny: "Deny" };
@@ -47,7 +48,7 @@ export function AgentAccess(props: PageProps) {
       </SettingGroup>
 
       {rules.data && <TrustLedger rules={rules.data} orgNameOf={(id) => orgName(tree.data, id)} reload={() => void rules.reload()} toast={props.toast}
-        focusLine={typeof props.params?.line === "string" ? props.params.line : undefined} />}
+        focusLine={typeof props.params?.line === "string" ? props.params.line : undefined} focusAreas={ledgerAreasFrom(props.params?.areasOf)} />}
 
       {/* Simple first: the rule table is for people who write their own rules. Open by itself once a rule exists (yours or
           your organisation's), when the rules could not be read, and while a rule is being added or edited. */}

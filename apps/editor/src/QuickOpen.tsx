@@ -14,7 +14,8 @@ function Hl({ text, pos, offset }: { text: string; pos: Set<number>; offset: num
 
 /**
  * `held`: the folder was taken back on Mini's map (accessTaken.ts `folderTakenLine`), so the list shows that one calm line with
- * Open in Library (`onLibrary`) in place of files, and nothing can be picked from it.
+ * Open in Library (`onLibrary`) in place of the folder's index. The open tabs need no read of the folder, so they are still
+ * listed under it and can be picked as usual; nothing else is.
  */
 export function QuickOpen({ files, open, truncated, loading, held, onLibrary, onPick, onClose }: { files: string[]; open: string[]; truncated: boolean; loading: boolean; held?: string; onLibrary?(): void; onPick(p: string): void; onClose(): void }) {
   const [q, setQ] = useState("");
@@ -35,8 +36,10 @@ export function QuickOpen({ files, open, truncated, loading, held, onLibrary, on
   const listId = useId();
   useEffect(() => { input.current?.focus(); }, []);
   const results = useMemo(() => {
-    if (held) return [];
-    if (q.trim()) return rankFiles(files, q, 40);
+    // While held, only the open tabs: the folder's index is stale and is not read again until the folder is put back.
+    const pool = held ? open : files;
+    if (q.trim()) return rankFiles(pool, q, 40);
+    if (held) return open.map((path) => ({ path, score: 0, positions: [] as number[] }));
     const seen = new Set(open);
     return [...open, ...files.filter((f) => !seen.has(f)).slice(0, 30)].map((path) => ({ path, score: 0, positions: [] as number[] }));
   }, [q, files, open, held]);
@@ -79,6 +82,7 @@ export function QuickOpen({ files, open, truncated, loading, held, onLibrary, on
             );
           })}
           {!held && !results.length && <EmptyPanel size="inline" icon={null} title={loading ? "Indexing files…" : `No file matches “${q}”.`} />}
+          {held && !results.length && q.trim() && <EmptyPanel size="inline" icon={null} title={`No open file matches “${q}”.`} />}
           {!held && truncated && <EmptyPanel size="inline" icon={null} title={`Only the first ${files.length.toLocaleString()} files are indexed.`} />}
         </div>
         <div class="qo-foot"><Kbd>↑↓</Kbd> move <Kbd>↵</Kbd> open <Kbd>esc</Kbd> close · <Kbd>⌘G</Kbd> go to line · <Kbd>⌘F</Kbd> find</div>

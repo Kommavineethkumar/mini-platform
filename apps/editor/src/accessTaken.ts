@@ -31,8 +31,8 @@ export function nextTaken(prev: readonly string[], change: AccessWord): string[]
 export const cameBack = (prev: readonly string[], change: AccessWord, cap: string): boolean =>
   prev.includes(cap) && change.back.includes(cap) && !change.lost.includes(cap);
 
-/** What the Editor holds back while its folder is taken: a Save, or opening a file that is not open yet. */
-export type Held = { kind: "save" | "open"; name: string };
+/** What the Editor holds back while its folder is taken: a Save, opening a file that is not open yet, or a Copy of the file in front. */
+export type Held = { kind: "save" | "open" | "copy"; name: string };
 
 export interface TakenBanner {
   title: string;
@@ -71,9 +71,10 @@ export function folderTakenLine(taken: readonly string[]): string | undefined {
 
 /** Why a press did nothing while the folder is taken, in the Editor's own words. */
 export function heldLine(held: Held): string {
-  return held.kind === "save"
-    ? `${held.name} is not saved yet. Your text stays here; save again once access comes back.`
-    : `${held.name} can't be opened until access comes back.`;
+  if (held.kind === "save") return `${held.name} is not saved yet. Your text stays here; save again once access comes back.`;
+  // A Copy's answer to the shell carries no words, so the banner is where the person sees why nothing was copied.
+  if (held.kind === "copy") return `${held.name} can't be copied until access comes back.`;
+  return `${held.name} can't be opened until access comes back.`;
 }
 
 /** The line the Editor shows while its own storage is taken back and the folder is not: what it can't keep, and what still works. */

@@ -45,6 +45,14 @@
 // Round one hundred and fifty-three: from a chat or a note whose thread has three tabs, the three are still the row and two
 // tabs, since a window shows three panes at most and the row keeps one; the tooltip and the palette now name the tab that
 // stays in its Browser pane and say why (`threeStay`, `stayWords`).
+// Round one hundred and sixty-five: Open beside is not offered for two tabs when either is in another window (`canOpenBeside`),
+// as round one hundred and fourteen did for such a tab beside another app's row; the line's window button stays.
+// Round one hundred and sixty-eight: a pane that was open already and that a stack's press asked to show a note or chat is
+// asked again, on the stack's Undo, for the row it showed before (`ShownBefore`, `showBefore`), while it is on screen and
+// still shows what the press asked for.
+// Round one hundred and seventy-one: Open beside's own Undo does the same (`noteBefore`): a pane of another app than the Browser
+// that was open already and that Open beside, or "Open 3 side by side", asked to show a row is asked again, on that press's
+// Undo, for the row it showed before. Browser panes keep their own path (`bringTabBack`).
 import { announce } from "../../state/announce";
 import { recordLabUse } from "../../state/labUse";
 import { columnSlots, type ShellLayout, type ViewItem } from "../../state/layout";
@@ -76,15 +84,19 @@ const isOpenAppRow = (e: SbEntry | null | undefined): e is SbEntry => !!e && e.a
 /**
  * Can `rel` be opened beside `row`: the lab is on, neither is private, two panes fit, and either both are open Browser tabs,
  * one is an open Browser tab and the other an open row of another app that can be a pane, or both are open rows of apps other
- * than the Browser that can be panes (one app or two).
+ * than the Browser that can be panes (one app or two). A tab whose Browser view is in another window (`tabAwayOf`) is never
+ * one of them.
  */
 export function canOpenBeside(row: SbEntry, rel: Pick<KinRelative, "entry" | "private">): boolean {
   if (!labKin.peek() || rel.private || !rel.entry || keyOf(rel.entry) === keyOf(row) || maxPanes.peek() < 2) return false;
   if (isOpenAppRow(row) && isOpenAppRow(rel.entry)) return true;
   if (!canPair(BROWSER_APP)) return false;
   // A tab beside another app's row goes in the Browser pane that holds it, so not while that pane is in another window
-  // (round one hundred and fourteen: the press could only say so).
-  return (isOpenTab(row) && isOpenTab(rel.entry)) || (isOpenTab(row) && isOpenAppRow(rel.entry) && !tabAwayOf(row)) || (isOpenAppRow(row) && isOpenTab(rel.entry) && !tabAwayOf(rel.entry));
+  // (round one hundred and fourteen: the press could only say so). Round one hundred and sixty-five: nor two tabs when either
+  // is in another window, since a new view here would be asked to take that tab over from there (never tried), or the tab
+  // here would leave its pane for a new view while the other stayed away.
+  const here = (e: SbEntry) => !tabAwayOf(e);
+  return (isOpenTab(row) && isOpenTab(rel.entry) && here(row) && here(rel.entry)) || (isOpenTab(row) && isOpenAppRow(rel.entry) && here(row)) || (isOpenAppRow(row) && isOpenTab(rel.entry) && here(rel.entry));
 }
 
 /** The views shown side by side now (two, or three beside a stack), as their ids, left first. */
@@ -171,11 +183,13 @@ function acrossApps(row: SbEntry, a: SbEntry, b: SbEntry): boolean {
     announce(words);
     return false;
   }
+  // Round one hundred and seventy-one: read before any pane changes, what the other app's pane shows in front.
+  const before = noteBefore([{ row: other, pane: appPane }]);
   replaceLayout(pairLayout(layout.peek(), left, right), [], rowPane);
   const after = shownPair();
   void sidebarCommand(tab, "activate");
   void showRow(other, appPane.id, rowPane, after);
-  undoToast(words, after);
+  undoToast(words, after, [], before);
   return true;
 }
 
@@ -259,10 +273,12 @@ function rowsBeside(row: SbEntry, a: SbEntry, b: SbEntry, l: ViewItem, r: ViewIt
     announce(words);
     return false;
   }
+  // Round one hundred and seventy-one: read before any pane changes, what each pane shows in front.
+  const before = noteBefore([{ row: a, pane: l }, { row: b, pane: r }]);
   replaceLayout(pairLayout(layout.peek(), l, r), [], rowPane);
   const after = shownPair();
   void show(after);
-  undoToast(words, after);
+  undoToast(words, after, [], before);
   return true;
 }
 
@@ -273,15 +289,60 @@ export function stackPaneOf(tabs: readonly SbEntry[]): ViewItem | undefined {
 }
 
 /**
+ * Kin round one hundred and sixty-eight: a pane that was open already when a stack's press asked it to show `asked`, and the
+ * row it showed in front just before (`before`), both by key, so the stack's Undo can ask it for that row again. Round one
+ * hundred and seventy-one: Open beside's press notes the same, in memory with its toast (and its tab record, `TabBack`).
+ */
+export interface ShownBefore { pane: string; asked: string; before: string }
+
+/** What `openBesideStack` made: the rows it put beside the stack, and what the stack's Undo needs (`undoBesideStack`). */
+export interface BesideStack {
+  rows: SbEntry[];
+  /** The columns it made (ids, left first), or null when they were already on screen (no layout change to undo). */
+  after: string | null;
+  /** The columns it showed, whether it made them or found them. */
+  cols: string;
+  /** Panes that were open already and showed another row before the press asked them for one. */
+  before: ShownBefore[];
+}
+
+/**
+ * The row `pane` shows in front, as the sidebar reads it (`paneEntries` in state/rooms.ts): its app's row that the view
+ * published and marks active, or, with one view of the app and a row naming no view, that row. Never a private, redacted or
+ * synthetic row, so none is ever asked for again.
+ */
+function paneFront(pane: ViewItem): SbEntry | undefined {
+  const sameApp = layout.peek().items.filter((i) => i.appId === pane.appId).length;
+  const front = entries.peek().find((e) => e.appId === pane.appId && !!e.state?.active && (e.ownerInstance ? e.ownerInstance === pane.id : sameApp === 1));
+  return front && !front.private && !front.redacted && !isSynthetic(front) ? front : undefined;
+}
+
+/**
+ * Round one hundred and sixty-eight, shared with Open beside in round one hundred and seventy-one: read before any pane changes,
+ * the row each pane that is open already shows in front (`paneFront`), when that is not the row the press is about to ask it
+ * for, by key only. Never a Browser pane (its tabs keep their own path, `bringTabBack`), a new pane, or a private, redacted or
+ * synthetic row.
+ */
+function noteBefore(cols: readonly { row: SbEntry; pane: ViewItem }[]): ShownBefore[] {
+  const items = layout.peek().items;
+  return cols.flatMap(({ row, pane }) => {
+    if (pane.appId === BROWSER_APP || row.appId === BROWSER_APP) return [];
+    const front = items.some((i) => i.id === pane.id) ? paneFront(pane) : undefined;
+    return front && keyOf(front) !== keyOf(row) ? [{ pane: pane.id, asked: keyOf(row), before: keyOf(front) }] : [];
+  });
+}
+
+/**
  * Kin round eighty-seven: a stack's notes and chats beside it. A Browser group holds only tabs, so once the Browser has made
  * the stack, the thread's notes and Agent chats (`kinStackBeside`, at most two, never private or walled) go in panes of their
  * apps to the right of the stack's Browser pane, as Open beside puts rows (a row keeps the pane that holds it, else an open
  * pane of its app, else a new one), and each pane is asked to show its own row. Focus stays on the stack's pane. One layout
- * change, so Undo layout change steps it back. Returns the rows it put beside the stack and the columns it made (ids, left
- * first) for the stack's Undo (null when those columns were already on screen, so there is nothing to undo), or null when it
- * put nothing beside the stack.
+ * change, so Undo layout change steps it back. Returns the rows it put beside the stack, the columns it made (ids, left
+ * first) for the stack's Undo (null when those columns were already on screen, so there is no layout change to undo), and
+ * (round one hundred and sixty-eight) the row each pane that was open already showed before it was asked for another; or null
+ * when it put nothing beside the stack.
  */
-export function openBesideStack(tabs: readonly SbEntry[], rows: readonly SbEntry[]): { rows: SbEntry[]; after: string | null } | null {
+export function openBesideStack(tabs: readonly SbEntry[], rows: readonly SbEntry[]): BesideStack | null {
   if (!labKin.peek() || !rows.length) return null;
   const tabPane = stackPaneOf(tabs);
   const n = Math.min(rows.length, maxPanes.peek() - 1);
@@ -297,6 +358,8 @@ export function openBesideStack(tabs: readonly SbEntry[], rows: readonly SbEntry
     cols.push({ row, pane });
   }
   if (!cols.length) return null;
+  // Read before any pane changes: what each pane that is open already shows in front, when that is not the row it is asked for.
+  const before = noteBefore(cols);
   const want = [tabPane.id, ...cols.map((c) => c.pane.id)].join("|");
   // Already the columns on screen: only the rows are brought forward, and there is no layout change to undo.
   const already = shownPair() === want;
@@ -307,12 +370,50 @@ export function openBesideStack(tabs: readonly SbEntry[], rows: readonly SbEntry
     // One pane at a time, each asked for its own row only; focus goes back to the stack's pane.
     for (const c of cols) await showRow(c.row, c.pane.id, tabPane.id, after, true);
   })();
-  return { rows: cols.map((c) => c.row), after: already ? null : after };
+  return { rows: cols.map((c) => c.row), after: already ? null : after, cols: want, before };
 }
 
-/** Undo for `openBesideStack`: the layout as it was, only while the columns are still the ones it made. */
-export function undoBesideStack(after: string): boolean {
-  return shownPair() === after && undoLayout();
+/** Is this pane on screen now: a column the window shows, or the dock? */
+const onScreen = (id: string): boolean => {
+  const l = layout.peek();
+  return columnSlots(l, l.mode).some((c) => c?.id === id) || l.items.some((i) => i.id === id && i.slot === "dock");
+};
+
+/**
+ * Round one hundred and sixty-eight: ask each pane that was open already for the row it showed before the press, one pane at a
+ * time and only that pane, while it is on screen, still shows the row the press asked for (the person picked nothing else
+ * there since) and that row is still one; focus is left where it is. True when it asked any. Round one hundred and
+ * seventy-one: Open beside's Undo asks the same way; nothing with Kin off.
+ */
+function showBefore(list: readonly ShownBefore[]): boolean {
+  if (!labKin.peek()) return false;
+  const asks = list.flatMap((b) => {
+    const pane = layout.peek().items.find((i) => i.id === b.pane);
+    const front = pane && onScreen(pane.id) ? paneFront(pane) : undefined;
+    const row = front && keyOf(front) === b.asked ? entries.peek().find((e) => keyOf(e) === b.before) : undefined;
+    return pane && row && !row.private && !row.redacted && !isSynthetic(row) ? [{ pane: pane.id, row }] : [];
+  });
+  if (!asks.length) return false;
+  void (async () => {
+    for (const a of asks) {
+      const focus = focusedId.peek();
+      await sidebarCommand(a.row, "activate", {}, a.pane);
+      // Showing the row focuses its pane; focus goes back to where it was, unless the person moved it meanwhile.
+      if (focus && focus !== a.pane && focusedId.peek() === a.pane && layout.peek().items.some((i) => i.id === focus)) focusView(focus);
+    }
+  })();
+  return true;
+}
+
+/**
+ * Undo for `openBesideStack`, only while the columns are still the ones it showed: the layout as it was when it made them, and
+ * (round one hundred and sixty-eight) each pane that was open already asked again for the row it showed before. True when it
+ * put anything back.
+ */
+export function undoBesideStack(made: BesideStack): boolean {
+  if (shownPair() !== made.cols) return false;
+  if (made.after !== null && !undoLayout()) return false;
+  return showBefore(made.before) || made.after !== null;
 }
 
 /** With Customs on, a relative in another Room than this window's (or in any Room from the hallway) is walled off. */
@@ -548,10 +649,12 @@ export function openThreeBeside(row: SbEntry, list: readonly KinRelative[]): boo
     const to = panes[rows.indexOf(e)]?.id;
     return home && to ? [movedTab(e, home, to, stays)] : [];
   });
+  // Round one hundred and seventy-one: what each pane of another app than the Browser shows in front, read before any pane changes.
+  const before = noteBefore(rows.flatMap((e, i) => { const p = panes[i]; return p && e.kind !== "tab" ? [{ row: e, pane: p }] : []; }));
   replaceLayout(besideLayout(layout.peek(), panes), [], rowPane);
   const after = shownPair();
   void show(after);
-  undoToast(words, after, moved);
+  undoToast(words, after, moved, before);
   recordLabUse("kin");
   return true;
 }
@@ -885,7 +988,7 @@ export function openKinBesidePlan(row: SbEntry, list: readonly KinRelative[]): b
  * Round one hundred and thirty-eight: one record per press, holding one moved-tab record for each tab it moved (two when three
  * tabs of one Browser view were put side by side), so the last presses are kept however many tabs each moved.
  */
-interface TabBack { moved: MovedTab[]; after: string; step: ReturnType<typeof layoutHistory.peek>; entry: ShellLayout | undefined; until: number; undoing: Promise<boolean> | null }
+interface TabBack { moved: MovedTab[]; before: ShownBefore[]; after: string; step: ReturnType<typeof layoutHistory.peek>; entry: ShellLayout | undefined; until: number; undoing: Promise<boolean> | null }
 /** Round one hundred and twenty-six: how many presses that moved a tab are remembered (in memory only), newest last. */
 export const TAB_BACK_KEEP = 3;
 const tabBacks: TabBack[] = [];
@@ -896,7 +999,9 @@ const forget = (t: TabBack) => { const at = tabBacks.indexOf(t); if (at >= 0) ta
  * press that may still come back (round one hundred and thirty-eight); the others stay where they are.
  */
 function undoTabBack(t: TabBack, only: readonly MovedTab[] = t.moved): Promise<boolean> {
-  if (!t.undoing) t.undoing = bringTabBack(only, t.after, t.moved.filter((m) => !only.includes(m))).finally(() => forget(t));
+  // Round one hundred and seventy-one: once the panes are put back, each pane of another app that was open already is asked
+  // for the row it showed before the press (`showBefore`), as the toast's Undo does for a press that moved no tab.
+  if (!t.undoing) t.undoing = bringTabBack(only, t.after, t.moved.filter((m) => !only.includes(m))).then((ok) => { if (ok) showBefore(t.before); return ok; }).finally(() => forget(t));
   return t.undoing;
 }
 
@@ -949,9 +1054,9 @@ layoutUndoTaps.add((h) => {
   for (const x of [...tabBacks]) if (x.entry === popped && !x.undoing) forget(x);
 });
 
-function undoToast(words: string, after: string, moved: readonly MovedTab[] = []): void {
+function undoToast(words: string, after: string, moved: readonly MovedTab[] = [], before: readonly ShownBefore[] = []): void {
   announce(words);
-  const t: TabBack | null = moved.length ? { moved: [...moved], after, step: layoutHistory.peek(), entry: newestStep(), until: Date.now() + BESIDE_UNDO_MS, undoing: null } : null;
+  const t: TabBack | null = moved.length ? { moved: [...moved], before: [...before], after, step: layoutHistory.peek(), entry: newestStep(), until: Date.now() + BESIDE_UNDO_MS, undoing: null } : null;
   if (t) {
     tabBacks.push(t);
     // Bounded: only the last few presses that moved a tab are kept, oldest let go first (unless one is on its way back).
@@ -963,7 +1068,11 @@ function undoToast(words: string, after: string, moved: readonly MovedTab[] = []
       // Only while the panes are still the two this press made: an Undo must never step back a change made since.
       if (shownPair() !== after) { announce("The panes changed since, so nothing was put back."); return; }
       if (t) { void undoTabBack(t); return; }
-      if (undoLayout()) announce("Panes put back as they were.");
+      if (!undoLayout()) return;
+      // Round one hundred and seventy-one: then each pane of another app that was open already is asked, one at a time, for
+      // the row it showed before the press, while it is on screen and still shows what the press asked for.
+      showBefore(before);
+      announce("Panes put back as they were.");
     },
   });
 }

@@ -14,6 +14,10 @@
 // already shown is dropped (the first read's too). With the lab off or a failed answer the places stay as they are. Where a
 // place goes while the keyboard is on its Open, `useOpenFocusKept` puts it on the row's first Open, or on the list.
 // Round one hundred and forty-six: the island's card passes `again` too, so its count follows the same asks again.
+// Round one hundred and sixty-seven (round one hundred and sixty-four's gap): an answer asked again that went through and gives
+// none of the values any places takes the last places of those that showed some away (`keepShownOrder` alone leaves them), so
+// the card's and Requests' rows show as a first open with none does and the island's count goes; `laidAgain`. A failure, a
+// refusal or an odd answer (`undefined`) still leaves them, and an older answer is still dropped.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { PLACES_AGAIN_MS, cardPlacesAsks, keepShownOrder, placesByValue, readStainPlaces, type MarkedValue, type PlacesAsk, type StainPlace } from "../state/stainPlaces";
 
@@ -25,6 +29,16 @@ export type StainPlacesByValue = ReadonlyMap<string, readonly StainPlace[]>;
  * does (state/stainPlaces.ts `rereadStainPlaces`); undefined leaves the places shown as they are.
  */
 export type StainPlacesAgain = (asks: readonly PlacesAsk[]) => Promise<Map<string, StainPlace[]> | undefined>;
+
+/**
+ * Round one hundred and sixty-seven: the places asked again (`next`, as `placesByValue` gives them) laid over those `shown`, as
+ * `keepShownOrder` does, except that an answer with no places at all takes away what showed: an empty map where places showed
+ * (so the card keeps its status line and Requests its list), else `shown` as it is. Pure.
+ */
+export function laidAgain(shown: StainPlacesByValue | undefined, next: ReadonlyMap<string, readonly StainPlace[]>): StainPlacesByValue | undefined {
+  if (next.size) return keepShownOrder(shown, next);
+  return shown?.size ? new Map<string, readonly StainPlace[]>() : shown;
+}
 
 /**
  * The places of request `id`'s marked `values` while `on`, read once for that request as it shows (again only after `on`
@@ -77,7 +91,7 @@ export function useStainPlaces(
       const now = latest.current;
       const n = ++asks.current;
       ask(cardPlacesAsks(now)).then(
-        (got) => { if (got) show(n, keepShownOrder(shownNow.current, placesByValue(got, now))); },
+        (got) => { if (got) show(n, laidAgain(shownNow.current, placesByValue(got, now))); },
         () => { /* the Agent or Notes is away: the places stay as they are */ },
       );
     };
