@@ -5,7 +5,7 @@
 // one still writing shows the reply as it comes.
 import { Button, Icon, LinkButton, Pill, Skeleton, Spinner, ago } from "@mini/kit";
 import { Fragment, type ComponentChildren } from "preact";
-import { useEffect, useId, useMemo, useReducer, useState } from "preact/hooks";
+import { useEffect, useId, useMemo, useReducer, useRef, useState } from "preact/hooks";
 import type { Conversation, Run, Step } from "../../core/types";
 import { AgentFaceStack } from "../agents/AgentFace";
 import { elapsedWords, flatFamily, runFamily, type AgentNode } from "../agents/family";
@@ -363,17 +363,41 @@ export function RunBlock({ c, s, run, conv, needs }: { c: Controller; s: UiState
   );
 }
 
-function TurnRuns({ c, s, turn, conv, needs }: { c: Controller; s: UiState; turn: Turn; conv: Conversation | undefined; needs?: { runId: string; node: ComponentChildren } }) {
-  const missing = turn.runIds.filter((id) => !s.runs[id]).join(",");
+/** A missing record may only be temporarily unreadable; rereading it does not run the agent again. */
+function UnreadReply({ c, id }: { c: Controller; id: string }) {
+  const [unavailable, setUnavailable] = useState(false);
+  const retry = useRef<() => void>();
   useEffect(() => {
-    if (!missing || typeof c.loadRun !== "function") return;
-    for (const id of missing.split(",")) void c.loadRun(id);
-  }, [missing]);
+    let here = true, pending = false;
+    const finish = (found: boolean) => {
+      pending = false;
+      if (here && !found) setUnavailable(true);
+    };
+    const read = () => {
+      if (!here || pending) return;
+      pending = true;
+      setUnavailable(false);
+      void Promise.resolve().then(() => here ? c.loadRun(id) : undefined)
+        .then(run => finish(!!run), () => finish(false));
+    };
+    retry.current = read;
+    read();
+    return () => { here = false; retry.current = undefined; };
+  }, [c, id]);
+  return unavailable
+    ? <div class="pn-quiet">
+      <p role="status">This saved reply could not be read.</p>
+      <Button size="sm" kind="ghost" onClick={() => retry.current?.()}>Retry reading reply</Button>
+    </div>
+    : <Skeleton width="50%" />;
+}
+
+function TurnRuns({ c, s, turn, conv, needs }: { c: Controller; s: UiState; turn: Turn; conv: Conversation | undefined; needs?: { runId: string; node: ComponentChildren } }) {
   return (
     <>
       {turn.runIds.map((id) => {
         const run = s.runs[id];
-        return run ? <RunBlock key={id} c={c} s={s} run={run} conv={conv} needs={needs?.runId === id ? needs.node : undefined} /> : <Skeleton key={id} width="50%" />;
+        return run ? <RunBlock key={id} c={c} s={s} run={run} conv={conv} needs={needs?.runId === id ? needs.node : undefined} /> : <UnreadReply key={id} c={c} id={id} />;
       })}
     </>
   );
