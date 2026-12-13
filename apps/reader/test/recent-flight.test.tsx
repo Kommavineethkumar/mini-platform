@@ -64,3 +64,17 @@ it("blocks opening an old Recent row before the new workspace repaint", async ()
   expect(fx.stat).not.toHaveBeenCalled();
   await vi.waitFor(() => expect(root.textContent).toContain("Workspace B PDF"));
 });
+
+it("offers one retry when the Reader recent list fails, without treating failure as empty", async () => {
+  fx.library.mockRejectedValueOnce(new Error("Library briefly unavailable"))
+    .mockResolvedValueOnce(record("Recovered PDF"));
+  await act(() => render(<App />, root));
+  await vi.waitFor(() => expect(root.querySelector('[role="alert"]')?.textContent).toBe("Could not load recent PDFs."));
+  const retry = [...root.querySelectorAll("button")].find(b => b.textContent === "Retry recent PDFs");
+  if (!retry) throw new Error("Missing recent list retry");
+  await act(() => { retry.click(); retry.click(); });
+  await vi.waitFor(() => expect(root.textContent).toContain("Recovered PDF"));
+  expect(root.querySelector('[role="alert"]')).toBeNull();
+  expect(fx.library.mock.calls).toEqual([["fixture/a"], ["fixture/a"]]);
+  expect(fx.stat).not.toHaveBeenCalled();
+});

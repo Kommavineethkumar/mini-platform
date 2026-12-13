@@ -105,9 +105,21 @@ export function App() {
   // measured in. Display only: the zoom itself lives in prefs.
   const [measuredZoom, setMeasuredZoom] = useState<{ gen: number; zoom: number } | null>(null);
   const recentRequest = useRef<{ context: ReturnType<typeof activeContext> } | null>(null);
-  const [recentRead, setRecent] = useState<{ request: NonNullable<typeof recentRequest.current>; documents: DocRecord[] }>();
+  const [recentRead, setRecent] = useState<{ request: NonNullable<typeof recentRequest.current>; documents: DocRecord[] | null }>();
   const currentRecent = () => recentRead && recentRead.request === recentRequest.current && sameWorkspace(recentRead.request.context, activeContext());
   const recent = currentRecent() ? recentRead?.documents ?? [] : [];
+  const loadRecent = useCallback((context: ReturnType<typeof activeContext>) => {
+    const request = { context };
+    recentRequest.current = request;
+    setRecent(undefined);
+    const finish = (documents: DocRecord[] | null) => {
+      if (recentRequest.current === request && sameWorkspace(context, activeContext())) setRecent({ request, documents });
+    };
+    void api.library(undefined, context).then(({ documents }) => finish(documents), () => finish(null));
+  }, []);
+  const retryRecent = currentRecent() && recentRead?.documents === null ? () => {
+    if (currentRecent()) loadRecent(activeContext());
+  } : undefined;
   const [notice, setNotice] = useState("");
   const agentPending = useRef<number>();
   const notesPending = useRef<number>();
@@ -300,14 +312,6 @@ export function App() {
       prefsRef.current = next;
       setPrefs(next);
     }).catch(() => { if (live) initialPrefEdits.current = null; });
-    const loadRecent = (context: ReturnType<typeof activeContext>) => {
-      const request = { context };
-      recentRequest.current = request;
-      setRecent(undefined);
-      void api.library(undefined, context).then(({ documents }) => {
-        if (recentRequest.current === request && sameWorkspace(context, activeContext())) setRecent({ request, documents });
-      }).catch(() => {});
-    };
     loadRecent(activeContext());
     const offTheme = mini.on("theme", (t) => setMiniTheme(t === "dark" ? "dark" : "light"));
     const offContext = mini.on("context", () => {
@@ -352,7 +356,7 @@ export function App() {
     const offIntent = mini.on("intent", (d) => openParams({ intent: d.intent, data: d.data, from: d.from }));
     const offCmd = mini.on("command", ({ name, args }) => { if (name === "view.params") openParams(args); });
     return () => { live = false; pendingReview.current = null; recentRequest.current = null; offTheme(); offContext(); if (roRaf) cancelAnimationFrame(roRaf); ro.disconnect(); offIntent(); offCmd(); };
-  }, []);
+  }, [loadRecent]);
 
   // ---- the agent's actions ---------------------------------------------------------------------------------
   const ui = useRef({
@@ -848,7 +852,7 @@ export function App() {
   const barHidden = !chrome && ready && !popover && !sidebar && !findOpen;
 
   const stageBody = () => {
-    if (s.status === "idle") return <Empty recent={recent} notice={notice} onPick={() => fileInput.current?.click()} onOpen={openByPath} onShortcuts={openShortcuts} />;
+    if (s.status === "idle") return <Empty recent={recent} onRetryRecent={retryRecent} notice={notice} onPick={() => fileInput.current?.click()} onOpen={openByPath} onShortcuts={openShortcuts} />;
     if (s.status === "loading") return <div class="center" role="status"><Spinner size={18} /><p>Opening {s.name}…</p></div>;
     if (s.status === "error") return <div class="center err" role="alert">
       <Icon name="warn" size={22} /><p>{s.error}</p>
@@ -1004,7 +1008,7 @@ export function readerTitle(ready: boolean, title: string, page: number, pages: 
 }
 
 /** The open-a-PDF screen. Hosted in Mini's shell, which already shows the Reader's icon and name, it drops that banner. */
-export function Empty({ recent, notice, onPick, onOpen, onShortcuts }: { recent: DocRecord[]; notice: string; onPick: () => void; onOpen: (path: string) => void; onShortcuts?: () => void }) {
+export function Empty({ recent, notice, onPick, onOpen, onShortcuts, onRetryRecent }: { recent: DocRecord[]; notice: string; onPick: () => void; onOpen: (path: string) => void; onShortcuts?: () => void; onRetryRecent?: () => void }) {
   const [path, setPath] = useState("");
   const pathField = useRef<HTMLInputElement>(null);
   const composingPath = useRef(false);
@@ -1030,6 +1034,11 @@ export function Empty({ recent, notice, onPick, onOpen, onShortcuts }: { recent:
         </form>
       </div>
       {notice && <p class="err-line" role="alert">{notice}</p>}
+      {onRetryRecent && <section aria-label="Continue reading">
+        <h2>Continue reading</h2>
+        <p class="err-line" role="alert">Could not load recent PDFs.</p>
+        <Button onClick={onRetryRecent}>Retry recent PDFs</Button>
+      </section>}
       {recent.length > 0 && (
         <section aria-label="Continue reading">
           <h2>Continue reading</h2>
