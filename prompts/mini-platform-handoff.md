@@ -20579,9 +20579,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2398: Verify Team Board backup review acceptance survives a lost reply and reopening
 
-**Status:** Proposed. Not implemented.
+**Status:** Offline regression verified on main (61d192619a75023192a6cbacb90fb87a0481cb54). Test-only; no product change.
 
 **Prompt:** Extend the existing two-person Review Coverage fixture. Commit one ordinary backup acceptance in the fake Portal but lose the reply, then recreate only the backup’s panel and client from saved server state. It should show the exact accepted offer without a new Accept; the lead’s own read-only check should see the same acceptance. Do not mark the task complete or change its assignment. This renderer slice does not prove a packaged restart.
+
+**Verification:** 22 Team Board tests passed, two live Portal opt-ins skipped, and Team Board TypeScript passed. The backup sees accepted after an offline renderer remount and never replays Accept; the lead confirms independently. This does not prove a packaged or native restart.
 
 **Acceptance:** Use two distinct same-title task IDs, one real ReviewCoverage panel per fictional teammate, and one fake server ledger. Verify one acceptance, zero replay or completion/assignment writes, unchanged decoy, and the exact accepted state seen after the backup remount. A future packaged check needs matching isolated Mini and Portal artifacts.
 
