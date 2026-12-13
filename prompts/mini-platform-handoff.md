@@ -19246,3 +19246,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Validate the identity and display fields of every checkpoint row. If a row cannot be read, withhold restore cards and offer the existing exact-path read-only Retry. Keep compatible metadata optional.
 
 **Verification:** A mixed valid/malformed fixture shows a warning instead of partial history; two clicks issue one exact read; both valid cards return without creating anything. 85 focused tests and Files TypeScript passed.
+
+## Prompt 2255: Apply rapid Browser highlight color shortcuts in the order typed
+
+**Status:** Verified on main (79936027d). Not deployed.
+
+**Prompt:** Resolve each keyboard color choice against the exact saved highlight inside the existing serialized write, preserving focus and no-op feedback.
+
+**Verification:** Two C presses cycle yellow to blue to pink, and 3 then 1 returns the highlight to yellow. Both regressions reproduced before the fix. 121 focused tests and Browser TypeScript passed; no native or real data.
