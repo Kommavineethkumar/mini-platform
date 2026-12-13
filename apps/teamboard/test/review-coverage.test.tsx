@@ -18,17 +18,18 @@ const offer: CoverageOffer = { id:"offer", taskId:task.id, offeredBy:"lead", off
 
 function mount(client: PortalClient, meId = "backup", reviewed = task, workflow = "rule", sender?: {
   reviewer: string; people: Array<{id:string; name:string; email:string; role:string}>;
-}, storage?: CoverageReceiptStore, enabled = true, writable = true) {
+}, storage?: CoverageReceiptStore, enabled = true, writable = true, target = root) {
   const api = boardApi(client, { account:meId, workspace:"work", project:"proj" });
   return act(async () => render(<ReviewCoverage key={meId} task={reviewed} meId={meId} workflow={workflow} reviewColumn="review"
     people={sender?.people ?? []} defaultReviewer={sender?.reviewer} controls={api.reviewCoverage} readTask={api.readTaskReview}
-    receiptStore={storage} enabled={enabled} writable={writable}/>, root));
+    receiptStore={storage} enabled={enabled} writable={writable}/>, target));
 }
 
-const find = (word: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === word);
-async function click(word: string) {
-  await vi.waitFor(() => expect(find(word)?.disabled).toBe(false));
-  await act(async () => { find(word)?.click(); });
+const find = (word: string, target = root) =>
+  [...target.querySelectorAll("button")].find(b => b.textContent?.trim() === word);
+async function click(word: string, target = root) {
+  await vi.waitFor(() => expect(find(word, target)?.disabled).toBe(false));
+  await act(async () => { find(word, target)?.click(); });
 }
 afterEach(() => render(null, root));
 
@@ -108,6 +109,97 @@ it("opens a fresh exact task, sends one acceptance, and recovers a lost response
   await click("Check review offer");
   await vi.waitFor(() => expect(root.textContent).toContain("You accepted this review"));
   expect(request.mock.calls.filter(([method]) => method === "POST")).toHaveLength(1);
+});
+
+it("recovers a committed backup acceptance after only the recipient reopens, without accepting again", async () => {
+  const decoy: TaskReview = { task:{ ...saved.task, id:"same-title-task", notes:"Other task notes" }, reviewedRevision:"b".repeat(64) };
+  const tasks = new Map([saved, decoy].map(row => [row.task.id, row]));
+  const decoyOffer: CoverageOffer = { ...offer, id:"other-offer", taskId:decoy.task.id };
+  const offers = new Map([[decoy.task.id, decoyOffer]]);
+  const coveragePath = `/tasks/${saved.task.id}/review-coverage`;
+  const writes: Array<{ actor:string; method:string; path:string; body:unknown }> = [];
+  const clientFor = (actor: "lead" | "backup") => {
+    const request = vi.fn(async (method: string, path: string, body?: unknown) => {
+      if (method !== "GET") writes.push({ actor, method, path, body });
+      const [, section, taskId, resource, offerId] = path.split("/");
+      const row = tasks.get(taskId);
+      if (section !== "tasks" || !row) throw new Error("Unexpected task in fixture");
+      const current = offers.get(taskId);
+      if (method === "GET" && path === `/tasks/${taskId}`) return row;
+      if (method === "GET" && resource === "review-coverage") {
+        if (!offerId) return { reviewCoverage:2, offer:current ?? null };
+        if (offerId === current?.id) return { offer:current };
+      }
+      if (actor === "lead" && method === "POST" && path === coveragePath && !current) {
+        offers.set(taskId, offer);
+        return { offer };
+      }
+      if (actor === "backup" && method === "POST" && current?.status === "offered"
+        && path === `${coveragePath}/${current.id}/accept`) {
+        offers.set(taskId, { ...current, status:"accepted" });
+        throw new Error("The acceptance was committed, but its reply was lost");
+      }
+      throw new Error(`Unexpected fixture request: ${method} ${path}`);
+    });
+    return { request, client:{ request:request as PortalClient["request"] } };
+  };
+  const lead = clientFor("lead"), backup = clientFor("backup");
+  const firstVisit = document.createElement("div");
+  const reopened = document.createElement("div");
+  document.body.append(firstVisit, reopened);
+  try {
+    await mount(lead.client, "lead", saved.task, "rule", { reviewer:"lead", people:[
+      { id:"backup", name:"Backup teammate", email:"backup@fixture.test", role:"member" },
+    ] }, receiptDevice().scope("lead"));
+    await choose("backup");
+    await click("Preview review offer");
+    expect(root.querySelector('[aria-label="Saved task preview"]')?.textContent).toContain(saved.task.notes);
+    await click("Send review offer");
+    await vi.waitFor(() => expect(root.textContent).toContain("Waiting for Backup teammate to accept this review."));
+
+    await mount(backup.client, "backup", saved.task, "rule", undefined, undefined, true, true, firstVisit);
+    await click("Open review offer", firstVisit);
+    await vi.waitFor(() => expect(firstVisit.querySelector('[aria-label="Saved task preview"]')?.textContent).toContain(saved.task.notes));
+    expect(firstVisit.textContent).not.toContain(decoy.task.notes);
+    await click("Accept review", firstVisit);
+    await vi.waitFor(() => expect(firstVisit.textContent).toContain("Could not confirm the decision"));
+    expect(firstVisit.textContent).not.toContain("You accepted");
+    expect(find("Accept review", firstVisit)).toBeUndefined();
+    await act(async () => render(null, firstVisit));
+    firstVisit.remove();
+
+    // A new renderer and client share only the fake Portal state, not recipient device state.
+    const freshBackup = clientFor("backup");
+    await mount(freshBackup.client, "backup", saved.task, "rule", undefined, undefined, true, true, reopened);
+    await vi.waitFor(() => expect(reopened.textContent).toContain("You accepted this review. The task is still in Review."));
+    expect(reopened.querySelector("button")).toBeNull();
+    expect(freshBackup.request.mock.calls).toEqual([["GET", coveragePath]]);
+
+    expect(root.textContent).toContain("Waiting for Backup teammate");
+    await click("Check review offer");
+    await vi.waitFor(() => expect(root.textContent).toContain("Backup teammate accepted coverage for this review."));
+
+    // Opening a different saved task with the identical title still shows its own pending offer.
+    await mount(freshBackup.client, "backup", decoy.task, "rule", undefined, undefined, true, true, reopened);
+    await vi.waitFor(() => expect(find("Open review offer", reopened)?.disabled).toBe(false));
+    expect(reopened.textContent).not.toContain("You accepted");
+    expect(freshBackup.request.mock.calls.at(-1)).toEqual(["GET", `/tasks/${decoy.task.id}/review-coverage`]);
+    expect(offers.get(decoy.task.id)).toEqual(decoyOffer);
+    expect(tasks.get(task.id)?.task.column).toBe("review");
+    expect(writes).toEqual([
+      { actor:"lead", method:"POST", path:coveragePath, body:{
+        toUserId:"backup", workflowRevision:"rule", reviewedTaskRevision:revision, requestId:expect.any(String),
+      } },
+      { actor:"backup", method:"POST", path:`${coveragePath}/${offer.id}/accept`, body:{ reviewedTaskRevision:revision } },
+    ]);
+  } finally {
+    await act(async () => {
+      render(null, firstVisit);
+      render(null, reopened);
+    });
+    firstVisit.remove();
+    reopened.remove();
+  }
 });
 
 it("stays quiet on legacy Portal and ignores a result for an account that left", async () => {
