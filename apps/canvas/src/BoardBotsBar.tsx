@@ -1,7 +1,7 @@
 // Tag a bot on the board: the strip at the top of Comments that lists the bots added to this board, adds one of mine
 // (with an optional purpose, so one bot can be on a board twice for different jobs), and removes one. Also the list of
 // bots the comment composer offers after `@`. Shown only while the Canvas Labs switch `labsTagBots` is on.
-import { useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, ErrorNote, IconButton } from "@mini/kit";
 import { MAX_PURPOSE, botLabel, botUnavailable, suggestBots, tagQuery, type BoardBot, type MyBot } from "./boardBots";
 import type { BoardBotsView } from "./useBoardBots";
@@ -22,7 +22,25 @@ export function BoardBotsBar({ view, readOnly, canEdit }: { view: BoardBotsView;
   const bot = useRef<HTMLSelectElement>(null);
   const reason = useRef<HTMLInputElement>(null);
   const canWrite = () => !currentReadOnly.current && (canEdit?.() ?? true);
-  const open = () => { if (!canWrite() || writing.current) return; editing.current = true; setAdding(true); setProblem(null); if (view.mine === null || view.mineError) view.listMine(); };
+  const openingFrom = useRef<HTMLButtonElement>();
+  const open = (event: MouseEvent) => {
+    if (!canWrite() || writing.current) return;
+    const trigger = event.currentTarget as HTMLButtonElement;
+    openingFrom.current = trigger.ownerDocument.activeElement === trigger && !view.mineError &&
+      view.mine?.some(candidate => !botUnavailable(candidate)) ? trigger : undefined;
+    editing.current = true;
+    setAdding(true);
+    setProblem(null);
+    if (view.mine === null || view.mineError) view.listMine();
+  };
+  useLayoutEffect(() => {
+    const trigger = openingFrom.current;
+    openingFrom.current = undefined;
+    const field = bot.current;
+    if (!trigger || !adding || !editing.current || readOnly || !field?.isConnected || field.disabled) return;
+    const { activeElement, body } = field.ownerDocument;
+    if (!activeElement || activeElement === trigger || activeElement === body) field.focus({ preventScroll: true });
+  }, [adding]);
   const close = () => { compose(false); editing.current = false; setAdding(false); setProblem(null); };
   const chosen = pick ? view.mine?.find((b) => b.id === pick && !botUnavailable(b)) : view.mine?.find((b) => !botUnavailable(b));
   const add = async () => {

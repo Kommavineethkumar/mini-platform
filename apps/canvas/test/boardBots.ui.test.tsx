@@ -495,6 +495,26 @@ describe("Tag a bot on the board, in Comments", () => {
     expect(remove).toHaveBeenCalledExactlyOnceWith("k1");
   });
 
+  it.each(["trigger", "outside", "retargeted"] as const)("moves focus into ready Add a bot only from its own trigger: %s", async from => {
+    const v = view({ mine: [{ id: "bot_ready", title: "Ready bot" }] });
+    const el = mount(v);
+    const open = must([...el.querySelectorAll("button")].find(b => b.textContent === "Add a bot"));
+    const outside = document.body.appendChild(document.createElement("button"));
+    try {
+      (from === "outside" ? outside : open).focus();
+      await act(() => {
+        open.click();
+        if (from === "retargeted") outside.focus();
+      });
+      const select = must(el.querySelector<HTMLSelectElement>(".fb-bots-add select"));
+      expect(select.disabled).toBe(false);
+      expect(select.value).toBe("bot_ready");
+      expect(document.activeElement).toBe(from === "trigger" ? select : outside);
+      expect(v.listMine).not.toHaveBeenCalled();
+      expect(v.add).not.toHaveBeenCalled();
+    } finally { outside.remove(); }
+  });
+
   it("asks for my bots when adding one, and removes one", async () => {
     const v = view();
     const el = mount(v);
