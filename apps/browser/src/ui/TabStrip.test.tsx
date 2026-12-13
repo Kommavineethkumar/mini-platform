@@ -13,7 +13,7 @@ const handleSidebarCommand = vi.fn(async () => {});
 const setTabMuted = vi.fn(async () => {});
 const retryTabMute = vi.fn(async () => {});
 const activate = vi.fn(async () => {});
-const closeTabWithUndo = vi.fn(async () => {});
+const closeTabWithUndo = vi.fn(async () => true);
 const askingLines = signal<Record<string, string>>({});
 vi.mock("../state", () => ({ tabs, activeTab, instanceId: () => "pane-1" }));
 vi.mock("../pages", () => ({ audible, tabMuteStatus: muteStatus, owners, setTabMuted, retryTabMute, engineOfTab: () => undefined }));
@@ -299,4 +299,22 @@ it.each(["close button", "middle click"])("cannot close a moved background tab v
   await act(() => { owners.value = {}; });
   await act(() => close(chip("b")));
   expect(closeTabWithUndo).toHaveBeenCalledExactlyOnceWith("b");
+});
+
+
+it("returns keyboard focus to the remaining tab when closing removes the focused chip", async () => {
+  tabs.value = { tabs: [tab("a"), tab("b")], groups: [] };
+  activeTab.value = tabs.value.tabs[0];
+  await show();
+  const close = chip("b").querySelector<HTMLButtonElement>('button[aria-label="Close B"]');
+  if (!close) throw new Error("Missing Close B");
+  closeTabWithUndo.mockImplementationOnce(async () => {
+    tabs.value = { tabs: [tab("a")], groups: [] };
+    return true;
+  });
+  close.focus();
+  await act(async () => close.click());
+  expect(close.isConnected).toBe(false);
+  await vi.waitFor(() => expect(document.activeElement).toBe(chip("a")));
+  expect(activate).not.toHaveBeenCalled();
 });
