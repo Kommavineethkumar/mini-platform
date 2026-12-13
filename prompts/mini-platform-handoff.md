@@ -507,6 +507,8 @@ Start with 51, 52, 54 and 55: request the work, get the right approvals, pass on
 
 **Installed-profile restart:** Separate requester and sponsor profiles used a pinned headless Mini, an installed Portal app identity, real guarded storage, and real host-to-Portal requests. The requester restarted after a lost proposal reply; the sponsor restarted after lost approval and settlement replies. The current rendered controls restored only the owner’s saved check, made no automatic receipt call or repeat write, and recovered the exact reference and amounts after an explicit check. No native window, live provider, or deployment was tested.
 
+**Fresh receipt follow-up (dafe17a26):** A deliberate Check proposal receipt now reads the current exact receipt rather than a cached mismatch. It never resends the proposal and preserves identity, amount, basis, and local guards. Two focused tests and Portal TypeScript passed; the full file still has four failures also seen before the fix. No live proposal or payment.
+
 ## Prompt 59: Escalate a blocked cross-team job to a human who can resolve it
 
 **Build on:** Portal approvals and their SLA design, project leads and the collaboration inbox from Prompt 22. This is an agreed human escalation path, not a new feed or an approval bypass.
