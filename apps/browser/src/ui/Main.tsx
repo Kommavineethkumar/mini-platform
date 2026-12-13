@@ -525,8 +525,10 @@ export function Main() {
   }
   function shortcut(e: KeyboardEvent) {
     if (e.defaultPrevented || e.isComposing) return;
-    if (e.key === "Escape" && tab?.peek && !menu && !pageMenu && !find.open && !document.querySelector('[role="dialog"], [role="menu"]')) {
-      e.preventDefault(); void dismissPeek(); return;
+    if (e.key === "Escape" && e.keyCode !== 229 && tab?.peek && !menu && !pageMenu && !find.open && !document.querySelector('[role="dialog"], [role="menu"]')) {
+      e.preventDefault();
+      if (!e.repeat) void dismissPeek();
+      return;
     }
     if (e.ctrlKey && !e.metaKey && !e.altKey && e.key === "Tab") {
       e.preventDefault(); runCommand(e.shiftKey ? "browser.prevTab" : "browser.nextTab"); return;

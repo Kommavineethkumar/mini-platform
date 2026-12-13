@@ -404,6 +404,33 @@ it.each([
   } finally { await dismiss(); list.mockRestore(); fill.mockRestore(); pages.value = previous; }
 });
 
+it.each(["held Escape", "legacy composing Escape"] as const)("keeps Peek open after closing Find and receiving %s", async key => {
+  const { openTab } = await import("../tabActions");
+  const { peekLink } = await import("../peekLink");
+  let source = "";
+  await act(async () => {
+    source = await openTab("https://peek-source.fixture.invalid/");
+    await peekLink(source, "https://peek-target.fixture.invalid/");
+  });
+  const preview = must(tabs.peek().activeId);
+  expect(preview).not.toBe(source);
+  await call("toolbar.item", { id: "menu:find" });
+  const find = () => root.querySelector<HTMLInputElement>('input[aria-label="Find in page"]');
+  const escape = (options: KeyboardEventInit = {}) => new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, ...options });
+  await act(() => { must(find()).dispatchEvent(escape()); });
+  expect(find()).toBeNull();
+  expect(tabs.peek().activeId).toBe(preview);
+
+  const held = escape({ repeat: key === "held Escape" });
+  if (key === "legacy composing Escape") Object.defineProperty(held, "keyCode", { value: 229 });
+  await act(() => { window.dispatchEvent(held); });
+  expect(tabs.peek().activeId).toBe(preview);
+  expect(root.querySelector('[aria-label="Link preview"]')).not.toBeNull();
+  await act(() => { window.dispatchEvent(escape()); });
+  expect(tabs.peek().activeId).toBe(source);
+  expect(root.querySelector('[aria-label="Link preview"]')).toBeNull();
+});
+
 it("does not find after the user closes Find during the debounce delay", async () => {
   await call("toolbar.commit", { text: "https://fixture.example/", row: null, alt: false, meta: false });
   await call("toolbar.item", { id: "menu:find" });
