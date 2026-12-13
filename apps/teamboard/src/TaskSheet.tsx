@@ -781,7 +781,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
         </div>
       </Sheet>
       {showProposals && api.proposals && <TaskProposals key={JSON.stringify([account,workspace,task.projectId,meId,task.id])}
-        id={task.id} tools={api.proposals} writable={canEdit} receiptStore={mergeReceipt}
+        id={task.id} actor={meId} tools={api.proposals} writable={canEdit} receiptStore={mergeReceipt}
         onClose={() => setShowProposals(false)} onApplied={(saved) => { setShowProposals(false); onSaved(saved); onClose(); }} />}
       {reviewDraft && canEdit && <ReviewedTaskEdits key={task.id} api={api} base={textBase(reviewDraft)} draft={reviewDraft}
         onClose={() => setReviewDraft(undefined)}
