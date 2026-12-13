@@ -808,7 +808,8 @@ it("checks required apps read-only in the exact opened team workspace", async ()
     throw new TypeError("No external calls in fixture");
   }));
   localStorage.setItem(PROGRESS_KEY,JSON.stringify({v:1,start:"org",step:"managed",connectedAccount:account}));
-  await act(async () => { await refreshContexts(); render(h(OnboardingPage,{toast:vi.fn(),navigate:vi.fn(),openApp:vi.fn()}),root); });
+  const openApp = vi.fn();
+  await act(async () => { await refreshContexts(); render(h(OnboardingPage,{toast:vi.fn(),navigate:vi.fn(),openApp}),root); });
   const section = () => root.querySelector('[aria-label="Required apps"]');
   const ready = (n:number) => vi.waitFor(() => expect(templates).toHaveLength(n));
   await ready(1);
@@ -833,46 +834,57 @@ it("checks required apps read-only in the exact opened team workspace", async ()
   expect(row("disabled").textContent).toContain("Ask an admin how to make it available in this Mini.");
   expect(row("wrong-version").textContent).toContain("Ask an admin for the required version.");
   expect(row("unverified").textContent).toContain("Ask an admin to confirm the required release.");
-  expect(section()?.querySelector("a, button")).toBeNull();
+  expect(section()?.querySelector("a")).toBeNull();
   await respond(0,{orgId:org,workspaceId:a,items:[needed("dev.acme.stale")]});
   await respond(1,{orgId:org,workspaceId:b,items:[]});
   expect(section()?.textContent).not.toMatch(/stale|No apps required/);
 
-  // Reopen the managed step to run a new check after a successful read.
-  await act(() => render(null,root));
-  await act(() => render(h(OnboardingPage,{toast:vi.fn(),navigate:vi.fn(),openApp:vi.fn()}),root));
-  await ready(4);
-  await respond(3,{orgId:org,workspaceId:a,items:null});
+  // The administrator-side fixture changes only A's pin; the member stays on the same rendered step.
+  const visibleSection = section();
+  const recheck = need(button("Recheck required apps"),"confirmed readiness recheck");
+  const beforeRecheck = trace.length;
+  await act(() => { recheck.click(); recheck.click(); }); await ready(4);
+  expect(trace.slice(beforeRecheck).map(x=>x.url.pathname).sort()).toEqual([
+    "/api/v1/apps", `/api/v1/portal/${account}/orgs/${org}/templates/effective`,
+  ]);
+  await respond(3,{orgId:org,workspaceId:a,items:[{...needed("dev.acme.wrong-version"),version:"1.2.2"}]});
+  await vi.waitFor(() => expect(row("wrong-version").textContent).toContain("Installed version matches"));
+  expect(section()).toBe(visibleSection);
+  await click(button("Recheck required apps")); await ready(5);
+  await respond(4,{orgId:org,workspaceId:a,items:null});
   await vi.waitFor(() => expect(section()?.textContent).toContain("Could not verify required apps"));
   expect(section()?.textContent).not.toContain("No apps required");
   const retry = need(button("Retry required apps"),"readiness retry");
   const beforeRetry = trace.length;
-  await act(() => { retry.click(); retry.click(); }); await ready(5);
+  await act(() => { retry.click(); retry.click(); }); await ready(6);
   expect(trace.slice(beforeRetry).map(x=>x.url.pathname).sort()).toEqual([
     "/api/v1/apps", `/api/v1/portal/${account}/orgs/${org}/templates/effective`,
   ]);
-  await respond(4,{error:{message:"offline"}},503);
+  await respond(5,{error:{message:"offline"}},503);
   await vi.waitFor(() => expect(section()?.textContent).toContain("Could not verify required apps"));
-  await click(button("Retry required apps")); await ready(6);
-  await respond(5,{orgId:org,workspaceId:a,items:[]});
+  await click(button("Retry required apps")); await ready(7);
+  await respond(6,{orgId:org,workspaceId:a,items:[]});
   await vi.waitFor(() => expect(section()?.textContent).toContain("No apps required by this workspace"));
+  await click(button("Recheck required apps")); await ready(8);
+  await respond(7,{orgId:org,workspaceId:a,items:[needed("dev.acme.ready")]});
+  await vi.waitFor(() => expect(row("ready").textContent).toContain("Installed version matches"));
   // Same authenticated account and workspace IDs, but a different member now owns the Shell view.
-  await act(() => render(null,root));
-  await act(() => render(h(OnboardingPage,{toast:vi.fn(),navigate:vi.fn(),openApp:vi.fn()}),root));
-  await ready(7);
+  await click(button("Recheck required apps")); await ready(9);
+  expect(section()).toBe(visibleSection);
   member = "usr_replacement";
   await act(async () => { await refreshContexts(); });
-  await ready(8);
-  await respond(7,{orgId:org,workspaceId:a,items:[needed("dev.acme.replacement")]});
+  await ready(10);
+  await respond(9,{orgId:org,workspaceId:a,items:[needed("dev.acme.replacement")]});
   await vi.waitFor(() => expect(section()?.textContent).toContain("dev.acme.replacement · Not installed"));
-  await respond(6,{orgId:org,workspaceId:a,items:[needed("dev.acme.prior-member")]});
+  await respond(8,{orgId:org,workspaceId:a,items:[needed("dev.acme.prior-member")]});
   expect(section()?.textContent).not.toContain("dev.acme.prior-member");
   expect(section()?.textContent).toContain("dev.acme.replacement · Not installed");
-  expect(templates.map(x=>x.url.searchParams.get("workspace"))).toEqual([a,b,a,a,a,a,a,a]);
+  expect(templates.map(x=>x.url.searchParams.get("workspace"))).toEqual([a,b,a,a,a,a,a,a,a,a]);
   expect(templates.every(x=>x.url.pathname===`/api/v1/portal/${account}/orgs/${org}/templates/effective`)).toBe(true);
   const inventory=trace.filter(x=>x.url.pathname==="/api/v1/apps" && x.url.searchParams.get("account")===account);
   expect(inventory.some(x=>x.url.searchParams.get("workspace")===`${account}/${b}`)).toBe(true);
   expect(inventory.every(x=>x.url.searchParams.get("org")===org && !x.url.searchParams.has("project"))).toBe(true);
   expect(trace.every(x=>x.method==="GET")).toBe(true);
   expect(activation).not.toHaveBeenCalled();
+  expect(openApp).not.toHaveBeenCalled();
 });
