@@ -1,6 +1,7 @@
 // Reviewing a versioned PDF together (Prompt 32), Reader's side: what leaves the device, anchors cut from the real page text
 // (real pdf.js on generated PDFs, one of them with no text layer), opening a link at the passage, and the hash check.
 import { describe, expect, it, vi } from "vitest";
+import type { Block, ReadingModel } from "../src/reading/model";
 import { bytesModel } from "./pdf-node";
 import { synthPages } from "./synth-pdf";
 import { anchorFor, collapse, explainReview, fetchRevision, fromBase64, locate, noteStatus, pageTexts, ReviewClient, reviewOpen, reviewTarget, sha256Hex, sharePlan, toBase64, uploadBody, type PortalApi } from "../src/review";
@@ -71,6 +72,22 @@ describe("anchors and links", () => {
     const v2 = await bytesModel(V2);
     expect(locate(v2.model, ref)).toMatchObject({ page: 2, exact: false, reason: "passage_not_found" });
     expect(collapse(v2.model!.pages[0]!.text)).toContain("two percent");
+  });
+
+  it.each([
+    { blocks: ["Kickoff: confirm the date.", "Release: confirm the date."], quote: "confirm the date" },
+    { blocks: ["Confirm the", "release date."], quote: "confirm the release date" },
+  ])("falls back to page text when the quote has no uniquely markable block: $quote", ({ blocks: lines, quote }) => {
+    const blocks: Block[] = lines.map((text, ordinal) => ({
+      type: "paragraph", id: `fixture-${ordinal}`, page: 1, ordinal, text, spans: [{ t: text }],
+    }));
+    const text = lines.join("\n");
+    const model: ReadingModel = {
+      version: 1, bodyHeight: 12, blocks, headings: [], text, textLength: text.length,
+      pages: [{ pageNumber: 1, label: "1", hasImages: false, blocks, text }],
+    };
+    expect(locate(model, { reviewId: "drv_1", revision: 2, page: 1, quote }))
+      .toEqual({ page: 1, exact: false, reason: "passage_not_found" });
   });
 
   it("reads a review reference from params or the open.review intent, and nothing that names a file", () => {

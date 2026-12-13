@@ -115,9 +115,15 @@ export function locate(model: ReadingModel | null, ref: ReviewRef): { page: numb
   if (!ref.quote) return { page, exact: true };
   if (!model) return { page, exact: false, reason: "no_text" };
   const q = collapse(ref.quote).toLowerCase();
-  const block = model.pages[page - 1]?.blocks.find((b) => collapse(b.text).toLowerCase().includes(q));
-  if (block) return { page, blockId: block.id, exact: true };
-  return { page, exact: collapse(model.pages[page - 1]?.text ?? "").toLowerCase().includes(q), reason: "passage_not_found" };
+  const entry = model.pages[page - 1];
+  const text = collapse(entry?.text ?? "").toLowerCase();
+  const first = q ? text.indexOf(q) : -1;
+  if (first >= 0 && text.indexOf(q, first + 1) < 0) {
+    const block = entry?.blocks.find((b) => collapse(b.text).toLowerCase().includes(q));
+    if (block) return { page, blockId: block.id, exact: true };
+  }
+  // Repeated text or a quote spanning blocks has no unique, markable block.
+  return { page, exact: false, reason: "passage_not_found" };
 }
 
 /** One line a person can read about where a note stands, without the note ever moving. */
