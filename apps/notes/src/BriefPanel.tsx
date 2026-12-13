@@ -31,6 +31,7 @@ export function BriefPanel({ open, kv, share, publishShare, onShareDone, onClose
   const [room, setRoom] = useState<BriefRoom | null>(null);
   const [session, setSession] = useState<BriefSession | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [localDraftError, setLocalDraftError] = useState<string | null>(null);
   const [openFailed, setOpenFailed] = useState(false);
   const retryOpen = useRef<() => void>(() => {});
   const [draftReadFailure, setDraftReadFailure] = useState<{ open: typeof open; kv: typeof kv } | null>(null);
@@ -43,7 +44,11 @@ export function BriefPanel({ open, kv, share, publishShare, onShareDone, onClose
   const composition = useRef(false);
   const [unfinished, setUnfinished] = useState(false);
   const compose = (next: boolean) => { composition.current = next; setUnfinished(next); };
-  const writeEdit = (next: BriefEdit | null) => { currentEdit.current = next; setEdit(next); };
+  const writeEdit = (next: BriefEdit | null) => {
+    if (!next || next.id !== currentEdit.current?.id) setLocalDraftError(null);
+    currentEdit.current = next;
+    setEdit(next);
+  };
   const restoringEdit = useRef(initialEdit);
   const [busy, setBusy] = useState(false);
   const sharing = useRef(false);
@@ -186,6 +191,7 @@ export function BriefPanel({ open, kv, share, publishShare, onShareDone, onClose
     const edit = currentEdit.current;
     if (closed.current || !session || !edit || !readable() || busy || savingEdit.current || composition.current) return;
     savingEdit.current = true;
+    if (deletedEdit) setLocalDraftError(null);
     setBusy(true);
     try {
       if (deletedEdit) {
@@ -199,7 +205,10 @@ export function BriefPanel({ open, kv, share, publishShare, onShareDone, onClose
         else announce("Not saved: someone changed the same lines. Your text is kept as a draft; compare it below.");
       }
       stopEdit(edit.id);
-    } catch (e) { setError(msg(e)); } finally { savingEdit.current = false; setBusy(false); }
+    } catch (e) {
+      if (!deletedEdit) setError(msg(e));
+      else if (!closed.current && currentEdit.current === edit) setLocalDraftError(msg(e));
+    } finally { savingEdit.current = false; setBusy(false); }
   }
 
   async function add() {
@@ -394,6 +403,7 @@ export function BriefPanel({ open, kv, share, publishShare, onShareDone, onClose
                   <label>Heading <input value={edit.heading} maxLength={MAX_HEADING} autoFocus readOnly={busy} onInput={(e) => { updateEdit({ heading: (e.target as HTMLInputElement).value }); }} /></label>
                   <label>Text <textarea rows={6} value={edit.body} readOnly={busy} onInput={(e) => { updateEdit({ body: (e.target as HTMLTextAreaElement).value }); }} /></label>
                   {busy ? <p class="brief-note" role="status">{deletedEdit ? "Keeping your draft on this device…" : "Saving this version…"}</p> : null}
+                  {deletedEdit && <ErrorNote error={localDraftError} />}
                   {deletedEdit ? <p class="brief-note" role="status">This section was deleted from the shared brief. You can keep your text as a draft on this device.</p> : null}
                   {!deletedEdit && editing.length ? <p class="brief-note" role="note">{names(editing)} {editing.length === 1 ? "is" : "are"} editing this section too. Edits to the same lines will not overwrite each other: the later one is kept as a draft.</p> : null}
                   <div class="brief-actions">

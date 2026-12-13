@@ -1261,3 +1261,33 @@ it("keeps a newly saved private brief draft visible after an older empty list fi
     expect(portal.log).toHaveLength(before);
   } finally { finish(); }
 });
+
+it("clears only the failed local-draft Save feedback after a confirmed retry", async () => {
+  const { portal, ada, ben } = await team();
+  const put = vi.fn(ada.kv.set);
+  const a = await mount({ open: ada.open, kv: { ...ada.kv, set: put } });
+  const b = await mount(ben);
+  const local = "Do not lose this private section.";
+  await act(() => button(a.host, "Edit Goal").click());
+  await type(must(a.host.querySelector("textarea")), local);
+  await act(() => button(b.host, "Delete Goal").click());
+  await act(() => button(b.host, "Delete section").click());
+  await vi.waitFor(() => expect(a.host.textContent).toContain("This section was deleted"));
+  const before = portal.log.length;
+  const first = put.mock.calls.length;
+  put.mockRejectedValueOnce(Error("Fixture could not keep the private draft."));
+  await act(() => { button(a.host, "Keep local draft").click(); });
+  await vi.waitFor(() => expect(a.host.textContent).toContain("Fixture could not keep the private draft."));
+  expect(a.host.querySelector("textarea")?.value).toBe(local);
+  expect(a.host.textContent).not.toContain("Kept drafts");
+  expect(put).toHaveBeenCalledTimes(first + 1);
+  await act(() => { button(a.host, "Keep local draft").click(); });
+  await vi.waitFor(() => expect(a.host.textContent).toContain("Kept drafts"));
+  expect(a.host.textContent).toContain("Draft kept on this device.");
+  expect(a.host.textContent).not.toContain("Fixture could not keep the private draft.");
+  expect(put).toHaveBeenCalledTimes(first + 2);
+  await act(() => button(a.host, "Compare…").click());
+  expect(must(a.host.querySelector('[aria-label="Compare draft"]')).textContent).toContain(local);
+  expect(b.host.textContent).not.toContain(local);
+  expect(portal.log).toHaveLength(before);
+});
