@@ -18854,3 +18854,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Check the confirmed room entry, exact occurrence and link before opening from Up next or Agenda. Ignore stale clicks and middle-clicks after a teammate changes a link, skips an occurrence or the workspace changes. Fresh links keep ordinary browser behavior.
 
 **Verification:** 80 offline Schedule tests and TypeScript passed, including three rendered stale cases. No real navigation or room writes; native context-menu behavior not tested.
+
+## Prompt 2207: Keep a Browser bookmark import in the workspace that chose the file
+
+**Status:** Verified on main (f5dfaa0a9). Not deployed.
+
+**Prompt:** Bind each file pick, asynchronous read and import preview to its original workspace. Retire the pick when leaving that workspace, even if the user switches back, and require a fresh file selection before another import.
+
+**Verification:** 79 offline Browser tests and full TypeScript passed. Three rendered regressions demonstrate delayed file read, stale open review, and switch-back; the obsolete review cannot save to another workspace.
