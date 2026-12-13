@@ -21029,8 +21029,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2443: Give Portal Document Review links distinct accessible Reader names
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (6bf2d31f5). Not deployed.
 
 **Prompt:** Keep visible Reader action text familiar while giving the latest-revision action and each historical note a distinct accessible name using displayed revision, page and a meaningful visible note ordinal when needed. Do not expose raw IDs, author names or private text in labels. Keep the existing exact Reader intent, fallback and authorization unchanged.
+
+**Verification:** Historical note actions now include note number, revision and page in their accessible names. The document-level Open in Reader name stays familiar and distinct. Exact note intent and fallback are unchanged. One baseline regression reproduced indistinguishable buttons; 25 offline tests and scoped Portal typechecking passed. No native assistive-technology run.
 
 **Acceptance:** Render two synthetic notes on the same revision and page plus the latest action. Assert distinct accessible names and activate the second note to prove the unchanged intent targets its exact page, revision and comment. Rendering alone causes no Reader open, fallback or new reads.
