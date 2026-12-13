@@ -21189,8 +21189,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2459: Report only confirmed passing checks in Agent Test Bench
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (969dc6056). Not deployed.
 
 **Prompt:** In the Run all summary for manually started Test Bench cases, count only completed tests with explicit passing assertions as passes. Distinguish execution errors, assertion failures and checks that ran without a verdict. Keep case storage, execution, Stop, permissions and providers unchanged.
+
+**Verification:** Six focused mocked receipt tests and Agent TypeScript passed. Errors or failed assertions count as failures; stopped or absent verdicts are unverified. All-passed requires completed cases with explicit passes. Existing Stop, sandbox and case behavior unchanged; no real tools or providers ran.
 
 **Acceptance:** Mock existing Run all results with an explicit pass, returned error and no-assertion completion. Assert exact truthful totals and no all-passed message, then verify all-explicit-pass and Stop controls. Do not run a provider or real tools. Run Agent type checking.
