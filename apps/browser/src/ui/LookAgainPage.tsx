@@ -1,7 +1,7 @@
 // Look again (Labs), forget one page (browse.html#look-again): in the site panel (the address's own button), what Mini kept of the
 // page in front, in this tab's profile, with "Forget this page" (asked once more, since it can't be undone) and "Never keep this
 // site". Shown only with the switch on, in a tab that is neither private nor the Agent's, and only while this device keeps a copy of
-// the page: one local read when the panel opens, never a request to the site. The words are core/lookAgainForgetPage.ts; the
+// the page or the local read fails: one local read when the panel opens, never a request to the site. The words are core/lookAgainForgetPage.ts; the
 // forget itself is src/lookAgain.ts `forgetKeptPage`.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button } from "@mini/kit";
@@ -35,24 +35,38 @@ function KeptPage({ tab, url, now = Date.now, onDone }: PageProps & { url: strin
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<"" | "done" | "problem" | "never-problem">("");
   const [round, setRound] = useState(0);
+  const [readState, setReadState] = useState<"failed" | "retrying" | null>(null);
+  const retryingRead = useRef(false);
   const working = useRef(false);
   const mounted = useRef(true);
   useLayoutEffect(() => () => { mounted.current = false; }, []);
   useEffect(() => {
     setAsked(null);
-    if (!allowed || !url) { setFacts(null); return; }
+    if (!allowed || !url) { setFacts(null); setReadState(null); retryingRead.current = false; return; }
     let live = true;
+    const finishRead = (next: KeptPageFacts | null, state: "failed" | null) => {
+      if (!live) return;
+      retryingRead.current = false;
+      setFacts(next);
+      setReadState(state);
+    };
     snapshots().read(url, tab.profile).then(
-      (s) => { if (live) setFacts(keptPageFacts(s)); },
-      () => { if (live) setFacts(null); },
+      (s) => finishRead(keptPageFacts(s), null),
+      () => finishRead(null, "failed"),
     );
     return () => { live = false; };
   }, [allowed, url, profile, keptNow?.url, round]);
-  if (!facts && !note) return null;
+  if (!facts && !note && !readState) return null;
 
   const stillAsked = (a: Asked): boolean => {
     const t = tabs.peek().tabs.find((x) => x.id === tab.id);
     return !!t && !t.private && !t.agent && lookAgainOn.peek() && normalisePageUrl(t.url) === a.url && (t.profile ?? "") === a.profile;
+  };
+  const retry = () => {
+    if (readState !== "failed" || retryingRead.current || !mounted.current || !allowed || !stillAsked({ url, profile })) return;
+    retryingRead.current = true;
+    setReadState("retrying");
+    setRound(r => r + 1);
   };
   const forget = async () => {
     const a = asked;
@@ -83,6 +97,11 @@ function KeptPage({ tab, url, now = Date.now, onDone }: PageProps & { url: strin
   return (
     <section class="la-page" aria-label="Look again">
       <div class="sec-title la-page-title">Look again</div>
+      {readState === "failed" && <>
+        <span class="la-page-note" role="alert">Couldn’t check what Mini kept of this page.</span>
+        <Button size="sm" kind="ghost" onClick={retry}>Retry kept text check</Button>
+      </>}
+      {readState === "retrying" && <span class="la-page-note" role="status">Checking kept text on this device…</span>}
       {facts && <span class="la-page-t">{keptPageLine(facts, now())}</span>}
       {facts && (asked
         ? <fieldset class="la-page-ask" aria-label="Forget this page">

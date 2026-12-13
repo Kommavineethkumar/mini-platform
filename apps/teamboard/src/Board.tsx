@@ -258,14 +258,29 @@ export function Board({ ctx }: { ctx: Ctx }) {
     : null, [personal, ctx.account, ctx.workspace, ctx.project, me?.id]);
   const checkScope = useRef(checkStore);
   const [savedChecks, setSavedChecks] = useState<{ store: typeof checkStore; entries: PendingCompletion[] } | null>(null);
+  const [unreadableChecks, setUnreadableChecks] = useState<NonNullable<typeof checkStore> | null>(null);
+  const completionListFlight = useRef<{ store: NonNullable<typeof checkStore> }>();
+  const refreshChecks = async (store: NonNullable<typeof checkStore>, retry = false) => {
+    if (checkScope.current !== store || (retry && completionListFlight.current?.store === store)) return;
+    const flight = { store };
+    completionListFlight.current = flight;
+    const current = () => checkScope.current === store && completionListFlight.current === flight;
+    setUnreadableChecks(null);
+    try {
+      const entries = await store.list();
+      if (current()) setSavedChecks({ store, entries });
+    } catch {
+      if (current()) setUnreadableChecks(store);
+    } finally {
+      if (completionListFlight.current === flight) completionListFlight.current = undefined;
+    }
+  };
   const [checking, setChecking] = useState<string | null>(null);
   const completionCheckFlight = useRef<{ store: NonNullable<typeof checkStore> }>();
   useEffect(() => {
     checkScope.current = checkStore;
     setChecking(null);
-    if (checkStore) void checkStore.list().then((entries) => {
-      if (checkScope.current === checkStore) setSavedChecks({ store: checkStore, entries });
-    }).catch(() => {});
+    if (checkStore) void refreshChecks(checkStore);
     return () => { checkScope.current = null; };
   }, [checkStore]);
   const pendingChecks = savedChecks?.store === checkStore ? savedChecks?.entries ?? [] : [];
@@ -524,10 +539,17 @@ export function Board({ ctx }: { ctx: Ctx }) {
 
   const openMention = async (id: string, active: () => boolean): Promise<boolean | "routed"> => {
     if (!active() || liveBoardApi.current !== api) return false;
+    const keepCurrentTask = () => {
+      if (openIdNow.current !== id && blockFollowing.current?.()) {
+        throw new Error("Finish or close the current task before opening this mention. It stays unread.");
+      }
+    };
+    keepCurrentTask();
     if (tasks.some(task => task.id === id)) { setOpenId(id); return true; }
     const ticket = ++openEpoch.current;
     const { task } = await api.task(id);
     if (!active() || liveBoardApi.current !== api || openEpoch.current !== ticket) return false;
+    keepCurrentTask();
     const org = bare(ctx.org);
     const taskOrg = (task as Task & { orgId?: string } | undefined)?.orgId;
     if (!ctx.account || !org || task?.id !== id || taskOrg !== org || !task.workspaceId) {
@@ -620,10 +642,6 @@ export function Board({ ctx }: { ctx: Ctx }) {
   // One surface (labs; BoardSurface.tsx): a card on the personal board can be the same object as a note and a sticky
   const surface = useBoardSurface({ scope: personal ? personalKey(ctx.workspace) : `org:${bare(ctx.workspace)}`, personal, data, setData, linkApi, openId, say });
   const currentChecks = (store: typeof checkStore) => !!store && liveBoardApi.current === api && checkScope.current === store;
-  const refreshChecks = async (store: NonNullable<typeof checkStore>) => {
-    const entries = await store.list().catch(() => undefined);
-    if (entries && currentChecks(store)) setSavedChecks({ store, entries });
-  };
   const forgetCheck = async (store: NonNullable<typeof checkStore>, entry: PendingCompletion) => {
     await store.clear(entry).catch(() => {
       if (currentChecks(store)) mini.ui.toastError("Mini could not remove the local completion check.");
@@ -999,6 +1017,10 @@ export function Board({ ctx }: { ctx: Ctx }) {
           <PageHead icon="kanban" title="Board" count={data ? tasks.length : undefined} sub={headSub} right={headRight} />
         )}
         {!personal && <><BoardCollaboration room={presenceRoom} onOpen={followTask} /><BoardMentions account={ctx.account??""} org={bare(ctx.org)} onOpen={openMention}/></>}
+        {checkStore && unreadableChecks === checkStore && <section aria-label="Saved completion check recovery" class="gate">
+          <p class="gate-p" role="alert">Mini could not read the saved completion checks.</p>
+          <Button size="sm" onClick={() => void refreshChecks(checkStore, true)}>Retry saved completion checks</Button>
+        </section>}
         {!!pendingChecks.length && data && (
           <section aria-label="Pending completion checks" class="gate">
             <div class="cap">Pending completion checks</div>

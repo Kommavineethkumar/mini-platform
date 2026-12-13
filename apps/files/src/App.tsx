@@ -155,6 +155,7 @@ export function App() {
   const openedWorkspace = useRef<string>();
   const draftRevision = useRef(0);
   const writingFile = useRef(false);
+  const renamingFile = useRef(false);
   const [savingFile, setSavingFile] = useState(false);
   const [saveError, setSaveError] = useState("");
   /** Pre-mended (labs, settings.html#premended, STA-17): the three-part card for the failed save, drawn in place of the red
@@ -595,6 +596,7 @@ export function App() {
     pendingNav.run();
   };
   const openNameDialog = (mode: NameMode, target: string) => {
+    if (mode === "rename" && (writingFile.current || renamingFile.current)) return;
     const workspace = mini.context?.workspace;
     if (mode === "copy") {
       if (!mounted.current || !edit || selection !== target || renderedEditEpoch !== editActionEpoch.current) return;
@@ -685,7 +687,12 @@ export function App() {
       setNameError("Finish composing the file text before creating a copy.");
       return;
     }
+    if (nameDialog.mode === "rename" && writingFile.current) {
+      setNameError("Wait for the current save before renaming.");
+      return;
+    }
     submittingName.current = true;
+    renamingFile.current = nameDialog.mode === "rename";
     setNamePending(true);
     setNameError("");
     try {
@@ -753,7 +760,7 @@ export function App() {
         if (renamed.trackingIncomplete) confirmedElsewhere();
       }
     } catch (e) { setNameError(explain(e)); }
-    finally { submittingName.current = false; setNamePending(false); }
+    finally { renamingFile.current = false; submittingName.current = false; setNamePending(false); }
   };
   const updateFileText = (text: string) => {
     draftRevision.current++;
@@ -761,7 +768,7 @@ export function App() {
     setDraft(text);
   };
   const saveEdit = async () => {
-    if (!selection || !edit || fileTextComposing() || writingFile.current || currentPendingNav.current || renderedEditEpoch !== editActionEpoch.current) return;
+    if (!selection || !edit || fileTextComposing() || writingFile.current || renamingFile.current || currentPendingNav.current || renderedEditEpoch !== editActionEpoch.current) return;
     const workspace = openedWorkspace.current;
     const scopeChanged = "The workspace changed. Your draft is still here; reopen the file in its original workspace before saving.";
     if (workspace !== mini.context?.workspace) {
@@ -1031,7 +1038,7 @@ export function App() {
     </main>;
   }
   const rootSwitch = <div class="root-switch"><Icon name="folder" size={14} /><Select popup ariaLabel="Workspace folder" value={bookmarks.includes(path) ? path : ""} onChange={(next) => { void loadFolder(next); }} options={[{ value: "", label: "Active workspace" }, ...bookmarks.map((b) => ({ value: b, label: b || "Workspace root" }))]} /></div>;
-  const folderActions = <><IconButton icon="plus" label="New file" onClick={() => openFolderName("create")} />{selection && <IconButton icon="edit" label="Rename file" onClick={renameFile} />}{path && <IconButton icon="folder" label="Rename folder" onClick={() => openFolderName("rename")} />}{selection && <IconButton icon="history" label="Create checkpoint" disabled={checkpointCreating} onClick={() => void createCheckpoint()} />}<IconButton icon="clock" label="Open checkpoints" onClick={openCheckpoints} /><IconButton icon="star" label={bookmarks.includes(path) ? "Remove folder bookmark" : "Bookmark this folder"} active={bookmarks.includes(path)} disabled={bookmarkPending || bookmarkRead.kind !== "ready" || bookmarkRead.workspace !== mini.context?.workspace} onClick={() => void toggleBookmark()} /></>;
+  const folderActions = <><IconButton icon="plus" label="New file" onClick={() => openFolderName("create")} />{selection && <IconButton icon="edit" label="Rename file" disabled={savingFile || renamingFile.current} onClick={renameFile} />}{path && <IconButton icon="folder" label="Rename folder" disabled={savingFile || renamingFile.current} onClick={() => openFolderName("rename")} />}{selection && <IconButton icon="history" label="Create checkpoint" disabled={checkpointCreating} onClick={() => void createCheckpoint()} />}<IconButton icon="clock" label="Open checkpoints" onClick={openCheckpoints} /><IconButton icon="star" label={bookmarks.includes(path) ? "Remove folder bookmark" : "Bookmark this folder"} active={bookmarks.includes(path)} disabled={bookmarkPending || bookmarkRead.kind !== "ready" || bookmarkRead.workspace !== mini.context?.workspace} onClick={() => void toggleBookmark()} /></>;
   const crumbs = <><IconButton icon="left" label="Go to parent folder" onClick={goBack} disabled={!path} /><nav aria-label="Breadcrumbs"> <button onClick={() => void loadFolder("")}>Workspace</button>{path.split("/").filter(Boolean).map((part, index, all) => { const to = all.slice(0, index + 1).join("/"); return <span key={to} class="crumb"><span aria-hidden="true">/</span><button onClick={() => void loadFolder(to)}>{part}</button></span>; })}</nav></>;
   const count = <span class="location-count">{shown.length} items</span>;
   return <main class={`files${narrow ? " narrow" : ""}${shell ? " in-shell" : ""}`} ref={rootRef}>
@@ -1085,7 +1092,7 @@ export function App() {
         </div>}
       </section>
       <section class={`preview-column ${narrow && !showPreview ? "hidden-narrow" : ""}`} aria-label="File preview" data-mini-region="preview" data-mini-region-label="Preview">
-        <div class="preview-head" data-mini-region="preview/header" data-mini-region-label="Preview header">{narrow && <IconButton icon="left" label="Back to files" onClick={() => setShowPreview(false)} />}<div class="preview-title"><span class="ficon" aria-hidden="true"><Icon name={selection ? "file" : "reader"} size={14}/></span><strong>{selection ? basename(selection) : "Preview"}</strong>{selection && <span class="preview-path">{selection}</span>}{selection && <IconSwapButton key={pathCopyPreview} icon="copy" activeIcon="check" label="Copy path" activeLabel="Copied path" size={14} onClick={copyPath} />}</div><span class="toolbar-grow" />{selection && rawText(preview) !== undefined && <>{edit ? <><Button size="sm" onClick={cancelEdit}>Cancel</Button><Button size="sm" kind="primary" disabled={savingFile || !!pendingNav} onClick={() => void saveEdit()}>{savingFile ? "Saving file…" : "Save file"}</Button></> : <Button size="sm" onClick={() => setEdit(true)}>Edit</Button>}</>}</div>
+        <div class="preview-head" data-mini-region="preview/header" data-mini-region-label="Preview header">{narrow && <IconButton icon="left" label="Back to files" onClick={() => setShowPreview(false)} />}<div class="preview-title"><span class="ficon" aria-hidden="true"><Icon name={selection ? "file" : "reader"} size={14}/></span><strong>{selection ? basename(selection) : "Preview"}</strong>{selection && <span class="preview-path">{selection}</span>}{selection && <IconSwapButton key={pathCopyPreview} icon="copy" activeIcon="check" label="Copy path" activeLabel="Copied path" size={14} onClick={copyPath} />}</div><span class="toolbar-grow" />{selection && rawText(preview) !== undefined && <>{edit ? <><Button size="sm" onClick={cancelEdit}>Cancel</Button><Button size="sm" kind="primary" disabled={savingFile || renamingFile.current || !!pendingNav} onClick={() => void saveEdit()}>{savingFile ? "Saving file…" : "Save file"}</Button></> : <Button size="sm" onClick={() => setEdit(true)}>Edit</Button>}</>}</div>
         {edit && saveError && (failCard ? <div class="files-save-fail" data-failure={failCard.kind}>
           <ErrorCard title={failCard.title} happened={failCard.happened} safe={failCard.safe} todo={failCard.todo} details={failCard.details} level={2} focusAction
             action={failCard.action === "retry" ? { label: "Try again", icon: "refresh", onClick: () => void saveEdit() }

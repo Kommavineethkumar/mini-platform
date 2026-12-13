@@ -183,20 +183,35 @@ export function useCanvasChat(api: MiniMessages | undefined, scope: CollabScope 
 
 export type FeedbackRoom = CollabRoom<Note, never>;
 
-export function useFeedbackRoom(collab: MiniCollab | undefined, canvas: CanvasRoom | null): { room: FeedbackRoom | null; error: string | null } {
-  const [room, setRoom] = useState<FeedbackRoom | null>(null);
-  const [error, setError] = useState<string | null>(null);
+export interface FeedbackRoomView {
+  room: FeedbackRoom | null;
+  error: string | null;
+  retry: (() => void) | undefined;
+}
+
+export function useFeedbackRoom(collab: MiniCollab | undefined, canvas: CanvasRoom | null): FeedbackRoomView {
+  const [attempt, setAttempt] = useState(0);
+  const request = useMemo(() => ({ retrying: false }), [collab, canvas, attempt]);
+  const active = useRef(request);
+  active.current = request;
+  const [result, setResult] = useState<{ request: typeof request; room: FeedbackRoom | null; error: string | null }>();
+  const shown = result?.request === request ? result : undefined;
   useEffect(() => {
-    setRoom(null); setError(null);
     if (!collab || !canvas) return;
     let live = true, opened: FeedbackRoom | null = null;
+    const current = () => live && active.current === request;
     collab.room<Note, never>(FEEDBACK_ROOM, { validate: validNote, presenceMs: 0, notifySetConfirmation: true }).then(
-      (r) => { if (live) { opened = r; setRoom(r); } else r.close(); },
-      (e) => { if (live) setError(`Comments could not be opened: ${explain(e)}`); },
+      (r) => { if (current()) { opened = r; setResult({ request, room: r, error: null }); } else r.close(); },
+      (e) => { if (current()) setResult({ request, room: null, error: `Comments could not be opened: ${explain(e)}` }); },
     );
     return () => { live = false; opened?.close(); };
-  }, [collab, canvas]);
-  return { room, error };
+  }, [collab, canvas, request]);
+  const retry = shown?.error ? () => {
+    if (active.current !== request || request.retrying) return;
+    request.retrying = true;
+    setAttempt(n => n + 1);
+  } : undefined;
+  return { room: shown?.room ?? null, error: shown?.error ?? null, retry };
 }
 
 export type WorkshopRoom = CollabRoom<WorkshopEntry, never>;

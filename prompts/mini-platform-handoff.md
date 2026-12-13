@@ -18264,3 +18264,159 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Append local milestones against the current saved list rather than each window's copy. Retry only confirmed storage conflicts, keep unfinished or unconfirmed input, and read back an uncertain same-window save before any explicit retry writes.
 
 **Verification:** The two-window rendered fixture previously lost one confirmed milestone; both now persist once. A lost response kept the draft and explicit recheck found the prior save without a second write. Forty-seven synthetic tests and Check-ins TypeScript passed; no restart or live coverage.
+
+## Prompt 2135: Check live Portal identity and invitation receipts after an explicit recheck
+
+**Status:** Verified on main (8f4703ffa). Not deployed.
+
+**Prompt:** Explicit invitation checks should reread the current issuer and exact operation or replacement status instead of accepting recent cached results. Preserve permission and scope checks; do not resend or reveal invite codes.
+
+**Verification:** Both original invitation recovery tests failed against the previous source and passed without changing any fixture assertion. All 27 focused Members/invitation tests and Portal TypeScript passed; no live Portal test.
+
+## Prompt 2136: Keep Team Board replies when a pending post is refused
+
+**Status:** Verified on main (442a42446). Not deployed.
+
+**Prompt:** Show Posting comment and keep the task open while the original request settles. If Portal refuses it, retain the reply text and parent; once settled allow the ordinary explicit discard or keep editing.
+
+**Verification:** A rendered regression previously closed the task and lost the reply. Afterward a late refusal left both text and parent, with one original POST only. Twenty-six focused tests and TypeScript passed; one opt-in skipped.
+
+## Prompt 2137: Preserve saved Canvas Agent answers when local history cannot load
+
+**Status:** Verified on main (65386d539). Not deployed.
+
+**Prompt:** Keep older confirmed answer pins intact when a new annotation starts during a slow or failed history read. Offer an explicit read retry, merge old and new pins once, and never resend the Agent action.
+
+**Verification:** Two rendered cases previously overwrote saved history; both now restore old and new pins on reopen after reading or retrying. Fifty-three focused tests and full Canvas TypeScript passed. If the user leaves before retry, unsaved new pins remain only in memory; same-board concurrent writes are out of scope.
+
+## Prompt 2138: Wait for finished Browser Design Pick notes before Agent handoff
+
+**Status:** Verified on main (68df6ff08). Not deployed.
+
+**Prompt:** Keep unfinished input-method text local. Neither clicking Ask nor using its shortcut while composing should hand off the partial note. Require a fresh action after the person finishes typing.
+
+**Verification:** The rendered regression reached the mock early before the fix. Afterward it handed off the exact finished Japanese note once when explicitly asked. All 118 focused tests and full Browser TypeScript passed; no real Agent or native input.
+
+## Prompt 2139: Confirm Agent Save as recipe only on a matching Recipes receipt
+
+**Status:** Verified on main (17716dddd). Not deployed.
+
+**Prompt:** Require Recipes to confirm the same recipe ID, prompt and mode before acknowledging success or linking a specific recipe. If the reply cannot confirm the save, point to the Recipes list without starting another save or creating a fallback copy.
+
+**Verification:** Four missing or mismatched cases reproduced and now pass. Twenty-one targeted tests and Agent TypeScript passed. An unrelated held-draft lease assertion remains unchanged in the broader suite; no real Recipes action or model call.
+
+## Prompt 2140: Keep Save and Rename from racing in the same Files pane
+
+**Status:** Verified on main (fd5b4b10d). Not deployed.
+
+**Prompt:** Let the current Save or Rename settle before starting the other. Preserve unsaved text when a rename changes the path, so the next explicit Save uses the new name. Keep this to one pane; no external filesystem guarantee.
+
+**Verification:** Two rendered regressions caught a forbidden action in each direction. Afterward the new-path Save kept exact text, and a fresh Rename still worked. All 65 Files UI tests and strict TypeScript passed with fake adapters.
+
+## Prompt 2141: Read the current Portal partner-result decision on explicit check
+
+**Status:** Verified on main (f8ef8cd84). Not deployed.
+
+**Prompt:** When a sender checks a partner result, reread the exact matching decision rather than briefly replaying the prior cached reply. Keep identity, result revision and request scope checks in place.
+
+**Verification:** The original rendered test detected stale data on a second check. Both targeted P125 checks and Portal TypeScript passed without fixture changes; no live Portal call.
+
+## Prompt 2142: Retry reading saved Team Board completion checks
+
+**Status:** Verified on main (96d34a322). Not deployed.
+
+**Prompt:** Distinguish failed local receipt storage from an empty list. Offer a same-scope retry that only rereads completion checks without resending the move, contacting Portal, or rewriting the marker.
+
+**Verification:** A rendered read failure previously hid the exact check. Double Retry used one extra read, exposed the check, and left all mutations untouched. Both focused tests and Team Board TypeScript passed.
+
+## Prompt 2143: Preserve Canvas Inspect text when a teammate edits the same shape
+
+**Status:** Verified on main (dd3bdffe4). Not deployed.
+
+**Prompt:** Keep the private multi-line draft next to the latest shared text. Blur must not replace a teammate's update. Let the user choose Use board text or explicitly Apply my text; keep shape and room fences.
+
+**Verification:** Two-member synthetic relay reproduced draft loss. After the patch Use board made zero writes and Apply mine posted one exact change that the teammate saw. Forty-five focused tests and Canvas TypeScript passed; native or hosted Portal untested.
+
+## Prompt 2144: Confirm Browser saved packet notes are unchanged before copying
+
+**Status:** Verified on main (70dd6d81d). Not deployed.
+
+**Prompt:** Reread the exact private saved draft when the user chooses Copy saved notes. If another window replaced it, ask the user to find and review it again; don't copy stale or unseen content or write anything.
+
+**Verification:** The rendered baseline copied the old note. The fix copied once only after re-finding the replacement, with no stale clipboard write, draft mutation or Portal POST. All 67 focused tests and Browser TypeScript passed.
+
+## Prompt 2145: Schedule a team review from a Team Board task
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Prototype a default-off project Schedule action for an existing due Team Board task. Keep this separate from River’s private Plan here. In a project whose shared Schedule and task audience can be proven identical, let the organizer review the title, time and audience, then create one ordinary event carrying a bounded opaque project/task reference. A teammate opens that event and chooses Open task to see the exact original Board card. If audience equivalence cannot be established, stop the prototype rather than publish the link. Draft, cancel, and opening the task must not modify Team Board or widen access. No external calendar, invite, notifications or due-date changes.
+
+**Acceptance:** Use the existing Schedule reviewed-event UI harness and a synthetic two-member same-project room. Confirm zero writes before review, one event write on rapid confirm, zero Board writes, and that the second member opens only the exact reviewed task. A different project, removed access, and a deleted or restricted task must not navigate or reveal task details. Current Schedule overlays already provide exact task IDs; River only writes private blocks. No deployment in this experiment.
+
+**Project and package compatibility:** Use an actual project room route and IDs in the two-member fixture, not the existing workspace-scoped test as-is. Include a workspace-only participant and a same-name different project as negative controls. Recheck the exact task scope and access on save and open; never fall back to another Board. Use a generic event title by default and do not copy task notes. Block audience moves for linked events unless an explicit detach safely removes the link and any task-derived details.
+
+**Mixed-version acceptance:** Create a linked event, make an ordinary time or title edit with the current Schedule package, and reopen it with the proposed package. The task reference must still resolve to the exact card. If old whole-event saves cannot preserve it, use a compatible package boundary or a representation that survives them. Never silently drop the link or store it in the external meeting URL.
+
+## Prompt 2146: Retry the exact task read in Agent’s proposal screen
+
+**Status:** Verified on main (bba5d93ac). Not deployed.
+
+**Prompt:** Offer a local UI retry for the original task when its first read cannot load, without fetching models, generating or sharing anything. If the user switches projects, retire the retry and discard its late reply.
+
+**Verification:** Two rendered cases tested duplicate retry clicks and changed project scope. The retry sent one exact task GET; no model or share was called. Thirty-five proposal and handoff tests and Agent TypeScript passed.
+
+## Prompt 2147: Protect unsaved Team Board notes when opening a mention
+
+**Status:** Verified on main (4fc39c8e8). Not deployed.
+
+**Prompt:** Use the existing task draft guard before an Inbox mention opens another task, including after an off-board lookup. Keep the current notes and the mention unread. A fresh clean click opens the exact target and marks it read.
+
+**Verification:** A rendered regression reproduced the unsaved notes being detached. Afterward it blocked the jump and left the mention unread until one deliberate safe navigation. Forty collaboration tests and Team Board TypeScript passed; two opt-ins skipped.
+
+## Prompt 2148: Retry checking what Look Again kept in Browser Site Info
+
+**Status:** Verified on main (9bcfa3e64). Not deployed.
+
+**Prompt:** Show a temporary local read error instead of hiding the Look Again section. Retry only the current page and profile; don't reveal unverified retention facts, delete anything, or request the site.
+
+**Verification:** The rendered regression previously hid the error. Two Retry presses made one local read, recovered the exact status, and never called Forget. All 38 focused tests and Browser TypeScript passed; no native or live browsing.
+
+## Prompt 2149: Preserve Agent’s private Version 3 draft while rechecking a decision
+
+**Status:** Verified on main (22e60e600). Not deployed.
+
+**Prompt:** Keep the unsent successor draft while checking the published Version 2 decision, without letting preview, save or publication run during the check. Resume exact text only for the same verified receipt; retire the editor if the result changed or cannot be verified.
+
+**Verification:** Three rendered checks covered unchanged, changed and failed replies. All 18 assignment tests and scoped Agent TypeScript passed; no model or live Portal action.
+
+## Prompt 2150: Retry a Portal linked message when earlier history can’t load
+
+**Status:** Verified on main (99763440d). Not deployed.
+
+**Prompt:** If a notification links to an older message and its history page fails, retain the exact target and existing conversation. Offer Retry rather than claiming the message is gone; highlight it only after an exact match.
+
+**Verification:** The rendered baseline reported a false missing message. After the patch, an explicit retry found and highlighted it; 38 Messages tests and Portal TypeScript passed, one opt-in skipped, and nothing was sent.
+
+## Prompt 2151: Retry the exact shared Canvas Comments room after it fails to open
+
+**Status:** Verified on main (aad1f29d5). Not deployed.
+
+**Prompt:** When the initial room open fails, keep the same board and show an explicit Retry. Coalesce rapid presses, recover the original teammate feedback, and do not write a replacement comment or retry automatically on reopen.
+
+**Verification:** Two-member rendered relay reproduced the blocked room on unchanged source. After the fix Retry opened the room once and restored original feedback with no new writes. Forty-eight focused tests and Canvas TypeScript passed; no native or hosted Portal coverage.
+
+## Prompt 2152: Let Browser Stop settle before accepting other Agent-tab controls
+
+**Status:** Verified on main (b74e47b70). Not deployed.
+
+**Prompt:** While Stop is releasing the exact tab, block Pause, Resume, Take over and Hand back, including same-turn stale clicks. If Stop is unconfirmed, show the existing honest status and re-enable controls once it settles.
+
+**Verification:** The rendered baseline issued Resume after Stop. The fix made one Stop and no competing calls, showed the refusal, then restored controls. All 40 final targeted tests and Browser TypeScript passed; no real Agent or browsing.
+
+## Prompt 2153: Show unconfirmed Agent handoff starts and results accurately
+
+**Status:** Verified on main (43577e90f). Not deployed.
+
+**Prompt:** When a teammate starts an accepted handoff, distinguish waiting for confirmation from an unknown outcome. Never say nothing started while a write might have succeeded. Checking Portal must only read and never repeat the start or result write.
+
+**Verification:** Both delayed or lost reply cases failed before the patch and passed afterward. Explicit readback made one GET and did not repeat any action. Thirty-seven focused tests and scoped TypeScript passed with scripted fixtures.

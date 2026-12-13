@@ -187,6 +187,37 @@ describe("task sheet comments", () => {
     expect(request.mock.calls.filter(c => c[0] === "POST")).toEqual([["POST", "/tasks/t1/comments", { body, via: undefined, parentId: first.id }]]);
   });
 
+  it("keeps a reply and its parent when closing during a pending post that is refused", async () => {
+    const original: Comment = { id: "root", taskId: task.id, author: task.createdBy, via: null, body: "Teammate's comment", createdAt: 10 };
+    const body = "Keep this reply if posting fails";
+    const close = vi.fn();
+    let refuse!: (reason: Error) => void;
+    const request = await show(false, async (method, path) => {
+      if (method === "GET" && path.endsWith("/comments")) return { comments: [original] };
+      if (method === "POST" && path.endsWith("/comments")) return new Promise((_resolve, reject) => { refuse = reject; });
+      return { members: [] };
+    }, close);
+    const button = (label: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find(b =>
+      b.textContent?.trim() === label || b.getAttribute("aria-label") === label);
+    const input = root.querySelector<HTMLInputElement>('input[aria-label="Write a comment"]')!;
+    await act(() => button("Reply")?.click());
+    await act(() => {
+      input.value = body;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(() => { button("Post comment")?.click(); button("Close")?.click(); });
+    expect(close).not.toHaveBeenCalled();
+    expect(root.textContent).toContain("Posting comment…");
+    await act(async () => { refuse(new Error("Portal refused the reply")); await vi.advanceTimersByTimeAsync(0); });
+    expect(root.textContent).toContain("Portal refused the reply");
+    expect(input.value).toBe(body);
+    expect(root.textContent).toContain("Replying to a comment");
+    expect(request.mock.calls.filter(c => c[0] === "POST")).toEqual([["POST", "/tasks/t1/comments", { body, via: undefined, parentId: original.id }]]);
+    await act(() => button("Close")?.click());
+    expect(button("Keep editing")).toBeDefined();
+    expect(close).not.toHaveBeenCalled();
+  });
+
   it("lets a teammate keep an unsent reply when closing its task sheet", async () => {
     const original: Comment = { id: "root", taskId: task.id, author: task.createdBy, via: null, body: "Teammate's comment", createdAt: 10 };
     const reply = "Unsent response to the teammate";

@@ -143,6 +143,27 @@ it("Enter alone never sends; ⌘Enter and Ctrl+Enter do, but not while an input 
   expect(flow.sendDesignDraft).toHaveBeenCalledTimes(2);
 });
 
+it("keeps a composing design note local until the text is committed and Ask is pressed again", async () => {
+  await show(draftOf(part(1, "Bigger.")));
+  const note = notes()[0];
+  if (!note) throw new Error("Missing note");
+  await act(() => { note.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })); });
+  await type(note, "中");
+  await click("Ask the Agent");
+  expect(flow.sendDesignDraft).not.toHaveBeenCalled();
+  expect(toasts.quiet).not.toHaveBeenCalled();
+
+  await act(() => { note.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true })); });
+  await type(note, "中央に配置");
+  flow.sendDesignDraft.mockImplementationOnce(async () => {
+    expect(designDraft.peek()?.parts[0]?.note).toBe("中央に配置");
+    return "sent";
+  });
+  await click("Ask the Agent");
+  expect(flow.sendDesignDraft).toHaveBeenCalledOnce();
+  expect(toasts.quiet).toHaveBeenCalledWith("Sent to the Agent as a draft.");
+});
+
 it("Ask the Agent sends once while a send is in flight, and says it was sent", async () => {
   let done: (v: string) => void = () => {};
   flow.sendDesignDraft.mockImplementationOnce(() => new Promise<string>((r) => { done = r; }));

@@ -3223,6 +3223,99 @@ describe("Comments on frames", () => {
     expect(net.log).toHaveLength(shapes);
   });
 
+  it("keeps a private Inspect text draft when a teammate edits the same shared shape", async () => {
+    mocks.settings = { labsReviewRound: true };
+    const asha = await teammate();
+    await twoFrames(asha);
+    const id = "asha1:3";
+    const shared = rect({ kind: "text", text: "Original shared text", parent: { id: "asha1:1", pos: "V" }, x: 30, y: 30, fill: "none", stroke: "none" });
+    await asha.update(id, shared);
+    await mount(teamScope("member"));
+    await click(button("Layers"));
+    const row = () => [...host.querySelectorAll<HTMLButtonElement>(".layers button")].find(b => b.textContent === "Text: Original shared text");
+    await waitFor(() => expect(row()).toBeTruthy());
+    await click(must(row()));
+    await click(button("Inspect: edit the selected shape and comment on it"));
+    const field = () => host.querySelector<HTMLTextAreaElement>('.review textarea[aria-label="Text"]');
+    await waitFor(() => expect(field()?.value).toBe("Original shared text"));
+    const editor = must(field());
+    const edit = async (text: string) => {
+      editor.focus();
+      await act(() => { editor.value = text; editor.dispatchEvent(new Event("input", { bubbles: true })); });
+    };
+    const share = async (text: string) => {
+      const count = net.log.length;
+      await act(async () => { await asha.update(id, { ...shared, text }); });
+      await waitFor(() => expect(host.querySelector(".review .chat-title")?.textContent).toBe(`Text: ${text}`));
+      expect(net.log).toHaveLength(count + 1);
+      return net.log.length;
+    };
+
+    const privateNote = "My first line\nMy second line";
+    await edit(privateNote);
+    const firstChange = await share("Teammate edit one");
+    expect(field()?.value, "the peer update must not discard a private draft").toBe(privateNote);
+    expect(field()).toBe(editor);
+    expect(host.querySelector(".review")?.textContent).toContain("Board text changed. Your edit was kept.");
+    await act(() => { editor.blur(); });
+    expect(net.log).toHaveLength(firstChange);
+    await click(button("Use board text"));
+    expect(editor.value).toBe("Teammate edit one");
+    expect(net.log).toHaveLength(firstChange);
+
+    await edit(privateNote);
+    const secondChange = await share("Teammate edit two");
+    await act(() => { editor.blur(); });
+    expect(net.log).toHaveLength(secondChange);
+    await click(button("Apply my text"));
+    await waitFor(() => expect(asha.get(id)?.value.text).toBe(privateNote));
+    expect(net.log).toHaveLength(secondChange + 1);
+    expect(button("Apply my text")).toBeNull();
+  });
+
+  it("recovers the exact shared Comments room after an initial read failure", async () => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    await notes.update(noteId("t"), newThread("asha1:1", ASHA, "Keep the earlier teammate feedback", 1), { ifSeq: 0 });
+    const client = fakeCollab(teamScope("member"), net);
+    const open = client.collab.room.bind(client.collab);
+    let commentReads = 0;
+    let resolve = () => {};
+    const paused = new Promise<void>(ok => { resolve = ok; });
+    client.collab.room = (async (name, opts) => {
+      if (name === FEEDBACK_ROOM) {
+        if (++commentReads === 1) throw new Error("Fixture comment room read failed");
+        await paused;
+      }
+      return open(name, opts);
+    }) as MiniCollab["room"];
+    mocks.collab = client.collab;
+    await act(() => { render(<App />, host); });
+    await waitFor(() => expect(button("Comments")).toBeTruthy());
+    await click(button("Comments"));
+    await waitFor(() => expect(host.querySelector(".feedback")?.textContent).toContain("Fixture comment room read failed"));
+    expect(commentReads).toBe(1);
+    expect(shownThreads()).toHaveLength(0);
+    const commentWrites = net.room(FEEDBACK_ROOM).log.length;
+
+    await click(button("Close comments"));
+    await click(button("Comments"));
+    expect(commentReads).toBe(1);
+    const retry = button("Retry opening comments");
+    expect(retry, "comments need a deliberate read-only recovery after the initial failure").toBeTruthy();
+    await act(() => { retry?.click(); retry?.click(); });
+    expect(commentReads).toBe(2);
+    expect(shownThreads()).toHaveLength(0);
+    expect(host.querySelector(".feedback")?.textContent).not.toContain("Fixture comment room read failed");
+
+    await act(() => { resolve(); });
+    await waitFor(() => expect(shownThreads()[0]?.textContent).toContain("Keep the earlier teammate feedback"));
+    expect(shownThreads()).toHaveLength(1);
+    expect(button("Retry opening comments")).toBeNull();
+    expect(net.room(FEEDBACK_ROOM).log).toHaveLength(commentWrites);
+  });
+
   it("does not call an offline Canvas comment list empty", async () => {
     await mount(teamScope("member"));
     await click(button("Comments"));

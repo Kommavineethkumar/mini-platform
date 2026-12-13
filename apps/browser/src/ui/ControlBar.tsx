@@ -55,6 +55,11 @@ export function stepLine(step: AgentStep | undefined, now = Date.now(), idle = "
 export function ControlBar({ tab }: { tab: Tab }) {
   const step = agentSteps.value[tab.id];
   const driving = tab.control !== "person";
+  const releasing = stopping.value.has(tab.id);
+  const steer = (action: (id: string) => Promise<void>) => {
+    // Stop owns this tab even if a competing click arrives before the buttons repaint.
+    if (!stopping.peek().has(tab.id)) void action(tab.id);
+  };
   // Only the driving bar changes with time: the step line turns to "deciding" and a step's error goes after 30 s.
   const timed = () => {
     const s = agentSteps.value[tab.id];
@@ -73,9 +78,9 @@ export function ControlBar({ tab }: { tab: Tab }) {
         </div>
         {err && <span class="err" role="status" title={err}><Icon name="warn" size={12} />{err}</span>}
         <div class="ab-actions">
-          <Button size="sm" kind="ghost" icon="pause" onClick={() => void pauseAgent(tab.id)}>Pause</Button>
-          <Button size="sm" icon="hand" onClick={() => void takeOver(tab.id)}>Take over</Button>
-          <Button size="sm" kind="ghost" icon="stop" class="ab-stop" disabled={stopping.value.has(tab.id)} onClick={() => void stop(tab.id)}>Stop</Button>
+          <Button size="sm" kind="ghost" icon="pause" disabled={releasing} onClick={() => steer(pauseAgent)}>Pause</Button>
+          <Button size="sm" icon="hand" disabled={releasing} onClick={() => steer(takeOver)}>Take over</Button>
+          <Button size="sm" kind="ghost" icon="stop" class="ab-stop" disabled={releasing} onClick={() => void stop(tab.id)}>Stop</Button>
         </div>
       </div>
     );
@@ -89,9 +94,9 @@ export function ControlBar({ tab }: { tab: Tab }) {
         <span class="sub">{paused ? "It waits here until you resume it." : "The agent waits until you hand the tab back."}</span>
       </div>
       <div class="ab-actions">
-        <Button size="sm" kind="primary" icon="play" onClick={() => void resume(tab.id)}>{paused ? "Resume" : "Hand back"}</Button>
-        {paused && <Button size="sm" icon="hand" onClick={() => void takeOver(tab.id)}>Take over</Button>}
-        <Button size="sm" kind="ghost" icon="stop" class="ab-stop" disabled={stopping.value.has(tab.id)} onClick={() => void stop(tab.id)}>Stop</Button>
+        <Button size="sm" kind="primary" icon="play" disabled={releasing} onClick={() => steer(resume)}>{paused ? "Resume" : "Hand back"}</Button>
+        {paused && <Button size="sm" icon="hand" disabled={releasing} onClick={() => steer(takeOver)}>Take over</Button>}
+        <Button size="sm" kind="ghost" icon="stop" class="ab-stop" disabled={releasing} onClick={() => void stop(tab.id)}>Stop</Button>
       </div>
     </div>
   );

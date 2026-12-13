@@ -59,22 +59,40 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, p
   const [answerFor, setAnswerFor] = useState<ShapeId | null>(null);
   const [, bump] = useState(0);
   const sentWrites = useRef<Promise<unknown>>(Promise.resolve());
+  const sentLoaded = useRef(false);
+  const [sentReadFailed, setSentReadFailed] = useState(false);
+  const [sentReadAttempt, retrySentRead] = useState(0);
+  const saveSent = (list: readonly Sent[]) => {
+    if (!storage?.sent || !sentLoaded.current) return;
+    const { kv, sent, workspace } = storage;
+    sentWrites.current = sentWrites.current.then(() => kv.set(sent, storedSent(list), workspace)).catch(() => onError("This device could not keep the Agent's answers."));
+  };
   const replies = useMemo(() => new AgentReplies({
     call: agentCall(), now: () => Date.now(), sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
-    save: (list) => {
-      if (!storage?.sent) return;
-      const { kv, sent, workspace } = storage;
-      sentWrites.current = sentWrites.current.then(() => kv.set(sent, storedSent(list), workspace)).catch(() => onError("This device could not keep the Agent's answers."));
-    },
+    save: saveSent,
   }), []);
   useEffect(() => {
     const off = replies.onChange(() => bump((n) => n + 1));
+    return () => { off(); replies.close(); };
+  }, [replies]);
+  useEffect(() => {
+    if (!storage?.sent) return;
     let live = true;
-    if (storage?.sent) {
-      storage.kv.get<unknown>(storage.sent, storage.workspace).then((raw) => { if (live) replies.load(readSent(raw, Date.now())); }, () => {});
-    }
-    return () => { live = false; off(); replies.close(); };
-  }, []);
+    const { kv, sent, workspace } = storage;
+    kv.get<unknown>(sent, workspace).then((raw) => {
+      if (!live) return;
+      const hasNew = replies.list.length > 0;
+      sentLoaded.current = true;
+      // A new hand-off can finish before the read. Merge its in-memory pin with the saved answers before persisting.
+      replies.load(readSent(raw, Date.now()));
+      if (hasNew) saveSent(replies.list);
+    }, () => {
+      if (!live) return;
+      setSentReadFailed(true);
+      onError("Could not read saved Agent answers. Retry before leaving to keep any new answer pins.");
+    });
+    return () => { live = false; };
+  }, [sentReadAttempt]);
   const [draft, setDraft] = useState("");
   const field = useRef<HTMLTextAreaElement | null>(null);
   const composing = useRef(false);
@@ -202,39 +220,41 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, p
           );
         })}
       </div>
-      {queueReadFailed && (
+      {(queueReadFailed || sentReadFailed || queue.length > 0) && (
         <div class="annot-dock">
-          <Button size="sm" class="annot-pill" label="Retry loading annotations" onClick={() => {
+          {queueReadFailed && <Button size="sm" class="annot-pill" label="Retry loading annotations" onClick={() => {
             setQueueReadFailed(false);
             retryQueueRead(n => n + 1);
-          }}>Retry loading annotations</Button>
-        </div>
-      )}
-      {queue.length > 0 && (
-        <div class="annot-dock">
-          <Button size="sm" icon="agent" class="annot-pill" expanded={trayOpen} haspopup="dialog" label={`${count(queue.length)} for the Agent`} onClick={() => setTrayOpen(!trayOpen)}>
-            {count(queue.length)}
-          </Button>
-          {trayOpen && (
-            <section class="annot-tray" role="dialog" aria-label="Annotations for the Agent">
-              <header class="annot-head">
-                <span>{count(queue.length)}</span>
-                <IconButton icon="send" label={checked ? `Send ${checked} checked to the Agent` : "Send to the Agent: check a comment first"} disabled={!checked} onClick={sendChecked} />
-              </header>
-              <ul class="annot-list">
-                {queue.map((a) => {
-                  const gone = !describe(a.shape);
-                  return (
-                    <li key={a.id} class="annot-row" data-gone={gone ? "" : undefined}>
-                      <Checkbox checked={a.checked} onChange={() => setQueue(toggle(queueRef.current, a.id))} label={a.text}
-                        sub={`#${a.n} · ${a.label}${gone ? " · shape removed" : ""}`} />
-                      <IconButton icon="x" label={`Remove #${a.n}`} onClick={() => setQueue(removeIds(queueRef.current, [a.id]))} />
-                    </li>
-                  );
-                })}
-              </ul>
-            </section>
-          )}
+          }}>Retry loading annotations</Button>}
+          {sentReadFailed && <Button size="sm" label="Retry loading saved Agent answers" onClick={() => {
+            setSentReadFailed(false);
+            retrySentRead(n => n + 1);
+          }}>Retry loading saved Agent answers</Button>}
+          {queue.length > 0 && <>
+            <Button size="sm" icon="agent" class="annot-pill" expanded={trayOpen} haspopup="dialog" label={`${count(queue.length)} for the Agent`} onClick={() => setTrayOpen(!trayOpen)}>
+              {count(queue.length)}
+            </Button>
+            {trayOpen && (
+              <section class="annot-tray" role="dialog" aria-label="Annotations for the Agent">
+                <header class="annot-head">
+                  <span>{count(queue.length)}</span>
+                  <IconButton icon="send" label={checked ? `Send ${checked} checked to the Agent` : "Send to the Agent: check a comment first"} disabled={!checked} onClick={sendChecked} />
+                </header>
+                <ul class="annot-list">
+                  {queue.map((a) => {
+                    const gone = !describe(a.shape);
+                    return (
+                      <li key={a.id} class="annot-row" data-gone={gone ? "" : undefined}>
+                        <Checkbox checked={a.checked} onChange={() => setQueue(toggle(queueRef.current, a.id))} label={a.text}
+                          sub={`#${a.n} · ${a.label}${gone ? " · shape removed" : ""}`} />
+                        <IconButton icon="x" label={`Remove #${a.n}`} onClick={() => setQueue(removeIds(queueRef.current, [a.id]))} />
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            )}
+          </>}
         </div>
       )}
       {shown && cardPos && answers.length > 0 && answerFor !== null && (

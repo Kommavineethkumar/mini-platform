@@ -364,7 +364,7 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
   };
   const checkActor = async () => {
     if (!isCurrent()) return false;
-    const me = await api.me(s.account);
+    const me = await api.withFreshPortalReads(() => api.me(s.account));
     return isCurrent() && bare(me.user.id) === bare(s.me.user.id)
       && me.orgs.some((entry) => bare(entry.id) === org && can(entry.role, "members.manage"));
   };
@@ -547,7 +547,7 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
         }
         return inv;
       };
-      const first = verified(await api.findInviteOperation(s.account, org, operation));
+      const first = verified(await api.withFreshPortalReads(() => api.findInviteOperation(s.account, org, operation)));
       if (!isCurrent()) return;
       let current = first;
       const seen = new Set([first.id]);
@@ -556,7 +556,7 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
         if (seen.size > 8) throw new Error("Too many replacements to confirm the current invitation.");
         let next: Awaited<ReturnType<typeof api.findInviteReplacement>>;
         try {
-          next = await api.findInviteReplacement(s.account, org, current.id);
+          next = await api.withFreshPortalReads(() => api.findInviteReplacement(s.account, org, current.id));
         } catch (error) {
           const failure = toPortalError(error);
           // Only an exact absence confirms an ordinary revocation; an older Portal can lack the route entirely.

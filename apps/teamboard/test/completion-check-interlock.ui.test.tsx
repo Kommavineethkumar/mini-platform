@@ -60,3 +60,30 @@ it("does not forget the only local completion check or read it twice while its r
     vi.resetAllMocks();
   }
 });
+
+it("retries unreadable local completion checks without touching Portal or rewriting the marker", async () => {
+  const entry = { taskId: "task", taskRevision: "task-rev", workflowRevision: "flow-rev", destination: "done", generation: "1" };
+  let finish!: (entries: typeof entry[]) => void;
+  mocks.read.mockRejectedValueOnce(new Error("Private storage unavailable"))
+    .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  const root = document.createElement("div");
+  document.body.append(root);
+  try {
+    await act(async () => render(<Board ctx={{ account: "acct", org: "acct/org", workspace: "acct/ws", project: "acct/prj" }} />, root));
+    const control = (text: string) => [...root.querySelectorAll("button")].find(button => button.textContent?.trim() === text);
+    await vi.waitFor(() => expect(root.textContent).toContain("Mini could not read the saved completion checks."));
+    expect(control("Check Portal")).toBeUndefined();
+    const retry = control("Retry saved completion checks");
+    expect(retry?.disabled).toBe(false);
+    await act(() => { retry?.click(); retry?.click(); });
+    expect(mocks.read).toHaveBeenCalledTimes(2);
+    await act(async () => finish([entry]));
+    await vi.waitFor(() => expect(control("Check Portal")).toBeDefined());
+    expect(mocks.receipt).not.toHaveBeenCalled();
+    expect(mocks.clear).not.toHaveBeenCalled();
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+    vi.resetAllMocks();
+  }
+});

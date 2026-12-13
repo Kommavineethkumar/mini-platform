@@ -1,5 +1,6 @@
 // Point it out to the Agent (Labs): the dialog where the person writes what should change about each part they picked,
 // sees exactly what the Agent will be handed, and sends it as a draft.
+import { useSignal } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, IconButton, TextArea } from "@mini/kit";
 import { DESIGN_LIMITS, designAsk, type DesignPart } from "../core/designPick";
@@ -18,11 +19,11 @@ export function tellPointOutcome(outcome: PointOutcome): void {
   else if (outcome === "full") quietToast(`You can point out up to ${DESIGN_LIMITS.parts} parts at a time.`);
 }
 
-function PartRow(props: { part: DesignPart; busy: boolean; dropped: boolean; onNote: (note: string) => void; onRemove: () => void }) {
+function PartRow(props: { part: DesignPart; busy: boolean; dropped: boolean; onNote: (note: string) => void; onRemove: () => void; onComposition: (active: boolean) => void }) {
   const { part } = props;
   const picture = part.picture;
   return (
-    <li class="dp-part" data-part={part.n} style={{ listStyle: "none", display: "grid", gap: "var(--sp-2)" }}>
+    <li class="dp-part" data-part={part.n} onCompositionStart={() => props.onComposition(true)} onCompositionEnd={() => props.onComposition(false)} style={{ listStyle: "none", display: "grid", gap: "var(--sp-2)" }}>
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
         <strong style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{part.n}. {part.context.label}</strong>
         <IconButton icon="x" label={`Remove part ${part.n}`} onClick={props.onRemove} disabled={props.busy} />
@@ -55,9 +56,11 @@ function DraftDialog(props: { tabId: string }) {
   const [discardReviewed, setDiscardReviewed] = useState<typeof draft>(null);
   const asked = draft !== null && discardReviewed === draft;
   const body = useRef<HTMLDivElement>(null);
+  const composingPart = useSignal<string | null>(null);
   const parts = draft?.parts ?? [];
   const count = parts.length;
   const written = parts.some((p) => p.note.trim() !== "");
+  const composing = parts.some((p) => p.id === composingPart.value);
 
   // The newest part is the one the person just pointed at: its note takes the caret.
   useEffect(() => {
@@ -79,7 +82,7 @@ function DraftDialog(props: { tabId: string }) {
     discardDesignDraft();
   };
   const send = async () => {
-    if (busy || designDraft.peek() !== draft) return;
+    if (busy || parts.some((p) => p.id === composingPart.peek()) || designDraft.peek() !== draft) return;
     setBusy(true);
     try {
       const outcome = await sendDesignDraft();
@@ -98,7 +101,7 @@ function DraftDialog(props: { tabId: string }) {
   };
   const onKey = (e: KeyboardEvent) => {
     // An input method still composing owns Enter: it picks a candidate, it never sends.
-    if (e.key !== "Enter" || e.isComposing || !(e.metaKey || e.ctrlKey)) return;
+    if (e.key !== "Enter" || e.isComposing || e.keyCode === 229 || parts.some((p) => p.id === composingPart.peek()) || !(e.metaKey || e.ctrlKey)) return;
     e.preventDefault();
     void send();
   };
@@ -108,13 +111,14 @@ function DraftDialog(props: { tabId: string }) {
       footer={<>
         <Button onClick={cancel} disabled={busy}>{asked && written ? "Discard notes" : "Cancel"}</Button>
         <Button onClick={another} disabled={busy || count >= DESIGN_LIMITS.parts}>Add another part</Button>
-        <Button kind="primary" onClick={send} disabled={busy}>{busy ? "Sending…" : "Ask the Agent"}</Button>
+        <Button kind="primary" onClick={send} disabled={busy || composing}>{busy ? "Sending…" : "Ask the Agent"}</Button>
       </>}>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: catches ⌘/Ctrl+Enter from the notes inside; the Ask the Agent button does the same */}
       <div ref={body} onKeyDown={onKey} style={{ display: "grid", gap: "var(--sp-3)" }}>
         <ul style={{ margin: 0, padding: 0, display: "grid", gap: "var(--sp-3)" }}>
           {parts.map((p) => (
-            <PartRow key={p.id} part={p} busy={busy} dropped={ask.dropped.includes(p.n)} onNote={(note) => { setDiscardReviewed(null); noteDesignPart(p.id, note); }} onRemove={() => removeDesignPart(p.id)} />
+            <PartRow key={p.id} part={p} busy={busy} dropped={ask.dropped.includes(p.n)} onNote={(note) => { setDiscardReviewed(null); noteDesignPart(p.id, note); }} onRemove={() => removeDesignPart(p.id)}
+              onComposition={(active) => { if (active || composingPart.peek() === p.id) composingPart.value = active ? p.id : null; }} />
           ))}
         </ul>
         {asked && written && <p role="status" style={{ margin: 0 }}>Your notes will be discarded. Choose Discard notes to close, or keep writing.</p>}

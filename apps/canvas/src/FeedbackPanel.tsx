@@ -23,6 +23,7 @@ export interface FeedbackProps {
   room: FeedbackRoom | null;
   state: CollabRoomState<Note, never>;
   error: string | null;
+  onRetryOpen?(): void;
   views: readonly ThreadView[];
   /** The one frame selected, if exactly one frame is: the panel shows its threads and offers to add one. */
   focus: ShapeId | null;
@@ -217,6 +218,7 @@ export function FeedbackPanel(p: FeedbackProps) {
         </span>
       </header>
       <ErrorNote error={p.error ?? (accessEnded ? "Comments are no longer available here." : problem)} />
+      {p.onRetryOpen && <Button size="sm" kind="ghost" onClick={() => { if (!closed.current) p.onRetryOpen?.(); }}>Retry opening comments</Button>}
       {roomVisible && room && p.tagBots?.on && <BoardBotsBar key={JSON.stringify([room.scope.key, me.id])} view={p.tagBots} readOnly={readOnly} canEdit={canSend} />}
       {!room && !p.error && !accessEnded && <p class="chat-note"><Spinner /> Opening comments</p>}
       {room && state.status === "loading" && <p class="chat-note"><Spinner /> Loading comments</p>}

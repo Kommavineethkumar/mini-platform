@@ -181,6 +181,56 @@ it("calls exactly one named model with no tools after the start receipt and show
   expect(button("Start text-only step")).toBeUndefined();
 });
 
+it.each(["start", "finish"] as const)("does not claim a handoff step never started while its %s reply is pending or lost", async missing => {
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  let admitted = false;
+  const handoff = "/orgs/org/handoffs/accepted/continuation";
+  const request = vi.fn(async (_account: string, method: string, path: string, body?: { dispatchId: string }) => {
+    if (path === handoff && method === "GET") return { ...receipt, preparation: admitted ? { ...preparation, state: "unconfirmed" } : preparation };
+    if (path === handoff + "/start" && method === "POST" && body) {
+      admitted = true;
+      if (missing === "start") { await gate; throw Error("Fixture start reply lost"); }
+      return { dispatch: { successorId: preparation.successorId, dispatchId: body.dispatchId, instruction: preparation.instruction } };
+    }
+    if (path === handoff + "/finish" && method === "POST" && missing === "finish") {
+      await gate; throw Error("Fixture finish reply lost");
+    }
+    throw Error("Unexpected fixture request");
+  });
+  const complete = vi.fn(async function* () {
+    yield { type: "text", text: "Fixture result" };
+    yield { type: "done", stopReason: "stop" };
+  });
+  const mini = { context, on: () => () => {}, portal: { request }, model: { complete, catalog: async () => ({
+    textOnlyOnce: true, models: [{ id: "fixture", provider: "fixture", kind: "openai_compatible" }],
+  }) } };
+  const click = async (label: string) => {
+    const button = await vi.waitFor(() => need([...root.querySelectorAll("button")].find(b => b.textContent === label), label));
+    await act(() => button.click());
+  };
+  try {
+    await act(async () => { render(<HandoffPreview mini={mini as never} params={id} />, root); });
+    await vi.waitFor(() => expect(root.textContent).toContain("Saved in Portal. Nothing has started."));
+    await click("Choose model for this step");
+    const picker = await vi.waitFor(() => need(root.querySelector("select"), "model picker"));
+    await act(() => { picker.value = "0"; picker.dispatchEvent(new Event("change", { bubbles: true })); });
+    await click("Start text-only step");
+    await vi.waitFor(() => expect(request.mock.calls.some(([, , path]) => path === handoff + "/" + missing)).toBe(true));
+    expect(root.textContent).toContain("Waiting for the start or result to be confirmed.");
+    expect(root.textContent).not.toMatch(/Nothing is running|Nothing has started/);
+    await act(async () => { release(); await gate; });
+    await vi.waitFor(() => expect(root.textContent).toContain("The start or result wasn't confirmed."));
+    expect(root.textContent).toContain("The outcome of this start is unconfirmed.");
+    expect(root.textContent).not.toMatch(/Nothing is running|Nothing has started/);
+    const before = request.mock.calls.length;
+    await click("Check Portal");
+    await vi.waitFor(() => expect(root.textContent).toContain("Portal has one start receipt and no saved result."));
+    expect(request.mock.calls.slice(before)).toEqual([["recipient", "GET", handoff]]);
+    expect(complete).toHaveBeenCalledTimes(missing === "start" ? 0 : 1);
+  } finally { release(); }
+});
+
 it("does not call the model after a lost start receipt or act on model tool requests", async () => {
   const request = vi.fn().mockRejectedValueOnce(new Error("Lost start acknowledgment"));
   const complete = vi.fn(async function* () { yield { type: "tool_use", name: "not allowed", input: {} }; });

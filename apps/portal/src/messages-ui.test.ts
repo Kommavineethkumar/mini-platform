@@ -22,6 +22,7 @@ const world = vi.hoisted(() => ({
   target: null as unknown,
   sendResult: null as null | ((body: any) => unknown),
   linkHistoryGate: null as Promise<void> | null,
+  linkHistoryFailure: false,
   listError: null as null | Error,
   blockedList: null as Promise<void> | null,
   previewGate: null as Promise<void> | null,
@@ -70,7 +71,10 @@ vi.mock("./host", async (orig) => {
         id,
         async history(since?: number, limit?: number) {
           call("history", id, since, limit);
-          if (id === "c1" && since === 0 && limit === 10) await world.linkHistoryGate;
+          if (id === "c1" && since === 0 && limit === 10) {
+            await world.linkHistoryGate;
+            if (world.linkHistoryFailure) throw new Error("Temporary history failure");
+          }
           if (id === "c2" && since === 0 && limit === 1) await world.previewGate;
           const all = world.messages[id] ?? [];
           const page = since === undefined ? all.slice(-(limit ?? 200)) : all.filter((m) => m.seq > since).slice(0, limit ?? 200);
@@ -120,7 +124,7 @@ const stored = (conversation: string, seq: number, o: Partial<Message> = {}): Me
 
 function reset() {
   world.similarNames = false;
-  world.calls.length = 0; world.handles.length = 0; world.listeners.clear(); world.outside = false; world.target = null; world.sendResult = null; world.linkHistoryGate = null; world.listError = null; world.blockedList = null; world.previewGate = null; world.readMark = null; world.createGate = null; world.liveMessages = null;
+  world.calls.length = 0; world.handles.length = 0; world.listeners.clear(); world.outside = false; world.target = null; world.sendResult = null; world.linkHistoryGate = null; world.linkHistoryFailure = false; world.listError = null; world.blockedList = null; world.previewGate = null; world.readMark = null; world.createGate = null; world.liveMessages = null;
   world.convs = [
     { id: "c1", org: "org1", kind: "channel", title: "design", scope: { kind: "workspace", id: "ws1" }, members: ["user:amy", "user:bea", "user:cal", "bot:bea/scout"], createdBy: "amy", createdAt: 1, head: 60, lastAt: 3000, mine: [{ address: me, readSeq: 57, unread: 3 }], unread: 3 },
     { id: "c2", org: "org1", kind: "dm", scope: { kind: "org", id: "org1" }, members: ["user:amy", "user:bea"], createdBy: "bea", createdAt: 1, head: 1, lastAt: 2000, mine: [{ address: me, readSeq: 1, unread: 0 }], unread: 0 },
@@ -739,6 +743,20 @@ describe("members and links", () => {
     const hit = root.querySelector(".msg-item[data-highlight]")!;
     expect(hit.getAttribute("data-id")).toBe("c1-m3");
     expect(hit.textContent).toContain("message 3");
+  });
+
+  it("keeps a linked message retriable when an earlier history page cannot be read", async () => {
+    world.linkHistoryFailure = true;
+    await mount(session({ conversation: "c1", message: "c1-m3" }));
+    expect(document.body.textContent).not.toContain("That message is no longer in this conversation.");
+    expect(items()).toContain("message 60");
+    world.linkHistoryFailure = false;
+    const retry = button(/^Retry linked message$/);
+    await act(() => { retry.click(); retry.click(); });
+    await settle();
+    expect(world.calls.filter(([kind, id, since, limit]) => kind === "history" && id === "c1" && since === 0 && limit === 10)).toHaveLength(2);
+    expect(root.querySelector(".msg-item[data-highlight]")?.getAttribute("data-id")).toBe("c1-m3");
+    expect(world.calls.some(([kind]) => kind === "send")).toBe(false);
   });
 
   it("does not show a late linked-message warning after leaving its conversation", async () => {

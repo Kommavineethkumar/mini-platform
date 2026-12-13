@@ -64,5 +64,6 @@ export function lastRunTitle(run: Pick<Run, "title" | "prompt">): string {
 
 /** What saving a run says once it is done: the same words wherever the save was started. */
 export function saveRunMessage(r: SavedRecipe): string {
+  if (r.where === "unconfirmed") return "Recipes didn’t confirm the save. Check Recipes before trying again.";
   return r.where === "recipes" ? `Saved “${r.title}” to Recipes` : r.where === "pending" ? "Saving the recipe waits for your OK in Requests" : `Saved “${r.title}” as a recipe`;
 }

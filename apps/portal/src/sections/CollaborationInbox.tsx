@@ -158,7 +158,7 @@ function InboxRows({ s, org, rows, extra }: { s: Session; org: string; rows: Res
           <b>{words.who}</b> {words.action} <b>{item.title}</b>
           {(item.kind === "task" || item.kind === "message") && <p>{item.body}</p>}
           {it.due && <DueLine due={it.due} />}
-          {item.externalReview && <ExternalReviewLine review={item.externalReview} onRefreshed={refresh} />}
+          {item.externalReview && <ExternalReviewLine key={item.externalReview.id} review={item.externalReview} onRefreshed={refresh} />}
           {isAssignedPlanNotice(item) && <AssignedPlanPreview
             key={JSON.stringify([s.account, s.me.user.id, org, item.id, item.taskId, item.workspaceId, item.projectId])}
             account={s.account} person={s.me.user.id} org={org} row={item} />}
@@ -251,6 +251,25 @@ function AssignedPlanPreview({ account, person, org, row }: {
 function ExternalReviewLine({ review, onRefreshed }: { review: NonNullable<OrgNotification["externalReview"]>; onRefreshed: () => void }) {
   const w = externalReviewWords(review, Date.now());
   const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const active = useRef(true);
+  const checking = useRef(false);
+  useLayoutEffect(() => () => { active.current = false; }, []);
+  const check = async () => {
+    if (!active.current || checking.current || review.state === "disconnected") return;
+    checking.current = true;
+    setBusy(true);
+    setFailed(false);
+    try {
+      await refreshExternalReview(review.id);
+      if (active.current) onRefreshed();
+    } catch {
+      if (active.current) setFailed(true);
+    } finally {
+      checking.current = false;
+      if (active.current) setBusy(false);
+    }
+  };
   const color = w.tone === "ok" ? "var(--ok, #1a7f37)" : w.tone === "warn" ? "var(--warn, #9a6700)" : "var(--muted, #6e7781)";
   return (
     <section class="muted" style={{ marginTop: "var(--sp-1)", fontSize: "var(--fs-body)" }} aria-label="Linked review outside Mini">
@@ -261,14 +280,12 @@ function ExternalReviewLine({ review, onRefreshed }: { review: NonNullable<OrgNo
       <div style={{ color }} role="status">
         {w.status}{" "}
         {review.state !== "disconnected" && (
-          <Button size="sm" disabled={busy} onClick={() => {
-            setBusy(true);
-            void refreshExternalReview(review.id).catch(() => undefined).finally(() => { setBusy(false); onRefreshed(); });
-          }}>
+          <Button size="sm" disabled={busy} onClick={() => void check()}>
             Check now
           </Button>
         )}
       </div>
+      {failed && <p role="alert">Could not confirm the linked review check. The last saved status is still shown.</p>}
       <div>{w.mirrored}. {w.miniOwned}.</div>
     </section>
   );

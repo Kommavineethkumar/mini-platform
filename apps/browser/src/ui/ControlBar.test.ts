@@ -186,6 +186,28 @@ it("does not issue Stop twice while waiting for the same tab to release", async 
   expect(toast).toHaveBeenCalledExactlyOnceWith("The tab is yours now.");
 });
 
+it("does not allow Resume or Take over to race a Stop already releasing the paused tab", async () => {
+  let fail = () => {};
+  agent.stopAgent.mockReturnValueOnce(new Promise<void>((_resolve, reject) => {
+    fail = () => reject(new Error("Fixture Stop not confirmed"));
+  }));
+  await show(h(ControlBar, { tab: tab({ control: "person", paused: true }) }));
+  const buttons = [...root.querySelectorAll("button")];
+  const stop = buttons.find(b => b.textContent?.trim() === "Stop");
+  const resume = buttons.find(b => b.textContent?.trim() === "Resume");
+  const take = buttons.find(b => b.textContent?.trim() === "Take over");
+  if (!stop || !resume || !take) throw new Error("Missing control buttons");
+  try {
+    await act(() => { stop.click(); resume.click(); take.click(); });
+    expect(agent.stopAgent).toHaveBeenCalledExactlyOnceWith("ag");
+    expect(agent.resume).not.toHaveBeenCalled();
+    expect(agent.takeOver).not.toHaveBeenCalled();
+    expect(resume.disabled && take.disabled).toBe(true);
+  } finally { await act(async () => { fail(); }); }
+  expect(toastError).toHaveBeenCalledWith("Browser couldn’t confirm Stop. Check who controls the tab before continuing.");
+  await vi.waitFor(() => expect(resume.disabled || take.disabled).toBe(false));
+});
+
 it("reports an unconfirmed Stop without showing success if tab release fails", async () => {
   agent.stopAgent.mockRejectedValueOnce(new Error("Test release was not confirmed"));
   await show(h(ControlBar, { tab: tab() }));

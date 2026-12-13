@@ -1628,6 +1628,44 @@ it("preserves an unsaved task draft when following a blocker until discard is co
   expect(sdk.mini.portal.request.mock.calls.filter(([, method]) => method === "PATCH")).toEqual([]);
 });
 
+it("keeps a task draft and leaves another task's mention unread until deliberate navigation", async () => {
+  const initial = must(sdk.mini.portal.request.getMockImplementation());
+  const mention = { id: "mention-local", kind: "task", taskId: "t2", body: "Please read the release task",
+    actor: { id: "another-user", name: "Teammate" } };
+  const mark = vi.fn();
+  sdk.mini.portal.request.mockImplementation(async (account, method, path, body) => {
+    if (path === "orgs/org_1/notifications") return { notifications: [{ ...mention, ...(mark.mock.calls.length ? { readAt: 20 } : {}) }] };
+    if (path === "orgs/org_1/notifications/mention-local/read" && method === "POST") { mark(); return {}; }
+    return initial(account, method, path, body);
+  });
+  await mount();
+  const details = must([...host.querySelectorAll("details")].find(node => node.querySelector("summary")?.textContent === "Mentions inbox"));
+  await act(() => { details.open = true; details.dispatchEvent(new Event("toggle")); });
+  const openMention = () => must([...details.querySelectorAll("button")].find(b => b.textContent?.trim() === "Open task"));
+  await vi.waitFor(() => expect(details.textContent).toContain("Unread"));
+  await act(() => must(host.querySelector<HTMLElement>('[data-task="t1"]')).click());
+  const notes = await vi.waitFor(() => must(host.querySelector<HTMLTextAreaElement>("#ts-notes")));
+  const original = notes.value;
+  await act(() => {
+    notes.value = "Do not discard my local notes";
+    notes.dispatchEvent(new Event("input", { bubbles: true }));
+    openMention().click();
+  });
+  await flush();
+  expect(notes.isConnected).toBe(true);
+  expect(notes.value).toBe("Do not discard my local notes");
+  expect(mark).not.toHaveBeenCalled();
+  expect(details.textContent).toContain("Unread");
+  expect(details.textContent).toContain("Finish or close the current task");
+  await act(() => {
+    notes.value = original;
+    notes.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(() => openMention().click());
+  await vi.waitFor(() => expect(host.querySelector<HTMLInputElement>('input[aria-label="Task title"]')?.value).toBe("Write release notes"));
+  expect(mark).toHaveBeenCalledTimes(1);
+});
+
 it("keeps an off-board mention unread after requesting the exact board route", async () => {
   const initial = must(sdk.mini.portal.request.getMockImplementation());
   const remote = { ...mk("other-card", "Release checklist", "todo", 1, { workspaceId: "ws_2", projectId: "prj_2" }), orgId: "org_1" };

@@ -530,6 +530,32 @@ describe("3 · Save as recipe goes to Recipes", () => {
     expect(recipeIdFor("r", "Ünïcode & — !!")).toMatch(/^unicode-[a-z0-9]+$/);
   });
 
+  it.each(["missing receipt", "different ID", "changed prompt", "changed mode"] as const)("does not claim Save as recipe succeeded with %s", async (shape) => {
+    const { c, data, invoked, toasts, views } = await setup({
+      invoke: (action, input) => {
+        if (action !== "recipes.save.v1") return { status: "ok", output: {} };
+        const recipe = input.recipe;
+        if (shape === "missing receipt") return { status: "ok", output: {} };
+        if (shape === "different ID") return { status: "ok", output: { recipe: { ...recipe, id: "unrelated-recipe" } } };
+        if (shape === "changed mode") return { status: "ok", output: { recipe: { ...recipe, mode: "full" } } };
+        return { status: "ok", output: { recipe: { ...recipe, prompt: "Different synthetic text" } } };
+      },
+    });
+    await open(c);
+    await act(async () => { btn("Save as recipe")!.click(); });
+    const msg = "Recipes didn’t confirm the save. Check Recipes before trying again.";
+    await vi.waitFor(() => expect(root.querySelector(".saved-recipe")?.textContent ?? "").toContain(msg));
+    expect(root.querySelector(".saved-recipe")?.getAttribute("role")).toBe("alert");
+    expect(toasts).toContain(msg);
+    expect(toasts.every(t => !t.startsWith("Saved “"))).toBe(true);
+    expect(root.textContent).not.toContain("Saved to Recipes");
+    expect(btn("Open in Recipes")).toBeUndefined();
+    expect(data.has("recipes")).toBe(false);
+    expect(invoked.filter(x => x.action === "recipes.save.v1")).toHaveLength(1);
+    await act(() => { btn("Open Recipes")!.click(); });
+    expect(views).toContainEqual({ app: "dev.mini.recipes", view: "main" });
+  });
+
   it("keeps it in the Agent's own list only when Recipes is not installed", async () => {
     const { c, data } = await setup({ invoke: (a) => { if (a === "recipes.save.v1") throw Object.assign(new Error("No such action"), { code: "not_found" }); return { status: "ok", output: {} }; } });
     await open(c);
@@ -3028,16 +3054,40 @@ describe("unsent messages: one durable owner at a time, across reloads, competin
     const [rec] = drafts(s.data);
     expect(rec).toMatchObject({ text: "Then tidy up", attachments: [chip], owner: me(a) });
     const b = await view(s);
+    await show(b);
     expect(b.state.recovered).toEqual([]);
-    await act(async () => { await b.restoreRecovered(rec!.id); });
-    expect(b.state.error).toContain("open in another view");
+    expect(byLabel("Unsent messages")).toBeNull();
     await act(async () => { await b.discardRecovered(rec!.id); });
     expect(b.state.error).toContain("not discarded");
     expect(drafts(s.data)).toEqual([rec]);
-    // The first view stops renewing (it crashed): after its lease, the next new chat in the second view takes it over.
+
+    // B briefly sees the expired draft. A wakes and renews before B's still-visible Restore reaches storage.
+    lapse(s, rec!.id);
+    await act(async () => { await b.refreshUnsent(); });
+    expect(byLabel("Unsent messages")?.textContent).toContain("Then tidy up");
+    const restore = need(btn("Restore in new chat"), "expired draft's Restore button");
+    const restoreRecovered = vi.spyOn(b, "restoreRecovered");
+    let renewed: Rec | undefined;
+    await act(async () => {
+      await a.flushDrafts();
+      [renewed] = drafts(s.data);
+      expect(renewed).toMatchObject({ id: rec!.id, owner: me(a), text: "Then tidy up", attachments: [chip] });
+      expect(renewed?.leaseUntil).toBeGreaterThan(Date.now());
+      expect(restore.isConnected).toBe(true);
+      restore.click();
+      expect(restoreRecovered).toHaveBeenCalledExactlyOnceWith(rec!.id);
+      await restoreRecovered.mock.results[0]!.value;
+    });
+    expect(b.state.error).toBe("That message is open in another view.");
+    expect(byLabel("Unsent messages")).toBeNull();
+    expect(input().value).toBe("");
+    expect(b.state.attachments).toEqual([]);
+    expect(drafts(s.data)).toEqual([renewed]);
+
+    // A stops renewing again: after its lease, B's next new chat takes the text and attachment over together.
     lapse(s, rec!.id);
     await act(async () => { b.newChat(); });
-    await settle(10);
+    await vi.waitFor(() => { expect(input().value).toBe("Then tidy up"); }, { timeout: 1000 });
     expect(await b.draftOf(undefined)).toBe("Then tidy up");
     expect(b.state.attachments).toEqual([chip]);
     expect(drafts(s.data).map((r) => r.owner)).toEqual([me(b)]);

@@ -340,6 +340,19 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
     setPicked(restored.map(r => r.page)); setNotes(Object.fromEntries(restored.map(r => [pageKey(r.page), r.note])));
     setDraftStatus({ key: draftKey, message: "Private draft restored without excerpts. Review it before sending." });
   }
+  async function copySavedNotes(binding: PacketDraftScope, current: () => boolean) {
+    if (!savedDraft) return;
+    const exact = await readPacketDraft(mini.kv, binding);
+    if (!current()) return;
+    if (JSON.stringify(exact) !== JSON.stringify(savedDraft)) {
+      setDraft(undefined);
+      setDraftStatus({ key: draftKey, message: "The saved draft changed. Find it again before copying its notes." });
+      return;
+    }
+    const copied = await copyText(savedDraft.pages.map(p => p.note).filter(Boolean).join("\n\n"), current);
+    if (current()) setDraftStatus({ key: draftKey, message: copied ? "Private notes copied." : "Could not copy private notes." });
+  }
+
   async function removeSavedDraft(binding: PacketDraftScope, current: () => boolean) {
     if (!savedDraft) return;
     if (!await replacePacketDraft(mini.kv, binding, savedDraft, undefined)) {
@@ -755,10 +768,7 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
         {savedDraft && <>
           <Button size="sm" disabled={composing || busy || stale || (!!revisionLink && !base)} onClick={() => void draftAction(restoreDraft)}>Restore saved draft</Button>{" "}
           <Button size="sm" disabled={composing || busy} onClick={() => void draftAction(removeSavedDraft)}>Remove saved copy</Button>{" "}
-          <Button size="sm" disabled={composing || busy || !savedDraft.pages.some(p => !!p.note)} onClick={() => void draftAction(async (_binding, current) => {
-            const copied = await copyText(savedDraft.pages.map(p => p.note).filter(Boolean).join("\n\n"));
-            if (current()) setDraftStatus({ key: draftKey, message: copied ? "Private notes copied." : "Could not copy private notes." });
-          })}>Copy saved notes</Button>
+          <Button size="sm" disabled={composing || busy || !savedDraft.pages.some(p => !!p.note)} onClick={() => void draftAction(copySavedNotes)}>Copy saved notes</Button>
         </>}
         {draftStatus?.key === draftKey && <div role="status">{draftStatus.message}</div>}
       </section>}

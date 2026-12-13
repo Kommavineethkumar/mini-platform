@@ -1079,9 +1079,33 @@ it("P111 does not attach a saved note to a page that changed", async () => {
     await vi.waitFor(() => expect(document.body.textContent).toContain("The draft was not restored"));
     expect(preview()).toBeNull();
     await click("Copy saved notes");
-    await vi.waitFor(() => expect(copyText).toHaveBeenCalledWith("Only for the earlier page"));
+    await vi.waitFor(() => expect(copyText).toHaveBeenCalledWith("Only for the earlier page", expect.any(Function)));
     expect(posts()).toHaveLength(0);
   } finally { tabs.value = original; }
+});
+
+it("requires finding the current saved packet draft again before copying its replacement notes", async () => {
+  const binding = { ...initialContext, author: "me", projectId: "p-1", base: null };
+  const former = await makePacketDraft(binding, "Fixture packet", [{ url: "https://fixture.invalid/a", note: "Outdated draft note" }]);
+  expect(await replacePacketDraft(client.kv, binding, undefined, former)).toBe(true);
+  await click("Find saved draft");
+  await vi.waitFor(() => expect(root.textContent).toContain("Found a private draft"));
+  const replacement = await makePacketDraft(binding, "Fixture packet", [{ url: "https://fixture.invalid/a", note: "Replacement draft note" }]);
+  expect(await replacePacketDraft(client.kv, binding, former, replacement)).toBe(true);
+  const writes = compareExchange.mock.calls.length;
+
+  await click("Copy saved notes");
+  await vi.waitFor(() => expect(root.textContent).toContain("Find it again before copying its notes"));
+  expect(copyText).not.toHaveBeenCalled();
+  expect(compareExchange).toHaveBeenCalledTimes(writes);
+  expect(posts()).toHaveLength(0);
+  await click("Find saved draft");
+  await vi.waitFor(() => expect(root.textContent).toContain("Found a private draft"));
+  await click("Copy saved notes");
+  await vi.waitFor(() => expect(copyText).toHaveBeenCalledOnce());
+  expect(copyText.mock.calls[0]?.[0]).toBe("Replacement draft note");
+  expect(await readPacketDraft(client.kv, binding)).toEqual(replacement);
+  expect(posts()).toHaveLength(0);
 });
 
 it("P111 does not display a saved draft after the account alias is rebound to another user", async () => {

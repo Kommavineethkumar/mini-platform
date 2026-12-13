@@ -74,6 +74,26 @@ describe("hidden", () => {
 describe("a kept page", () => {
   beforeEach(async () => { await L.snapshots().record({ url: URL1, text: "kept" }); });
 
+  it("lets the reader retry a failed local lookup without reloading or forgetting the page", async () => {
+    const snapshot = L.snapshots();
+    const read = vi.spyOn(snapshot, "read").mockRejectedValueOnce(new Error("Fixture storage unavailable"));
+    const forget = vi.spyOn(snapshot, "forgetPage");
+    try {
+      await show();
+      expect(root.querySelector('[role="alert"]')?.textContent).toContain("Couldn’t check what Mini kept of this page");
+      expect(button("Forget this page")).toBeUndefined();
+      const retry = button("Retry kept text check");
+      if (!retry) throw new Error("Missing local retry");
+      await act(() => { retry.click(); retry.click(); });
+      await settle();
+      expect(read.mock.calls).toEqual([[URL1, undefined], [URL1, undefined]]);
+      expect(forget).not.toHaveBeenCalled();
+      expect(button("Retry kept text check")).toBeUndefined();
+      expect(root.querySelector('[role="alert"]')).toBeNull();
+      expect(root.textContent).toContain("Mini kept this page's text on this device");
+    } finally { read.mockRestore(); forget.mockRestore(); }
+  });
+
   it("says what Mini kept and forgets it only after a second press", async () => {
     await show();
     expect(root.textContent).toContain("Mini kept this page's text on this device, last read at");
