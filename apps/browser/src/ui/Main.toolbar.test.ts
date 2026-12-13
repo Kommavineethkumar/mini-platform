@@ -140,6 +140,29 @@ it("a press from the band does what the same button in the pane does", async () 
   expect(tabs.value.tabs.some((t) => t.private)).toBe(true);
 });
 
+it.each(["menu:newTab", "menu:newPrivate"] as const)("does not carry a Start search draft into a separate blank tab (%s)", async (command) => {
+  await call("toolbar.item", { id: "menu:newTab" });
+  const origin = tabs.peek().activeId;
+  const field = () => must(root.querySelector<HTMLInputElement>('input[aria-label="Search or enter address"]'));
+  const provider = () => must(root.querySelector<HTMLButtonElement>(".start-scope-chip"));
+  const value = "unfinished fixture query";
+  await act(() => {
+    field().value = value;
+    field().dispatchEvent(new Event("input", { bubbles: true }));
+    provider().click();
+  });
+  const github = must([...root.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find(row => row.textContent === "GitHub"));
+  await act(() => { github.click(); });
+  expect(field().value).toBe(value);
+  expect(provider().getAttribute("aria-label")).toBe("Search with: GitHub");
+  await call("toolbar.item", { id: command });
+  expect(tabs.peek().activeId).not.toBe(origin);
+  expect(tabs.peek().tabs.find(tab => tab.id === tabs.peek().activeId)).toMatchObject({ url: "mini://newtab", private: command === "menu:newPrivate" });
+  expect(field().value).toBe("");
+  expect(provider().getAttribute("aria-label")).toBe("Search with: Web");
+  expect(root.querySelector('[role="radiogroup"][aria-label="Search with"]')).toBeNull();
+});
+
 it.each(["untouched", "edited", "other pane"])("checks an %s background blank before Cmd+T", async kind => {
   const { activate, openTab } = await import("../tabActions");
   const { owners } = await import("../pages");
