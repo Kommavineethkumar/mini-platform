@@ -212,7 +212,7 @@ describe("Reopen closed tab", () => {
     });
     try {
       await T.loadClosed();
-      expect(await T.reopenClosedTab()).toBeNull();
+      await expect(T.reopenClosedTab()).rejects.toThrow("Fixture could not read history");
       expect(T.closedList.value).toMatchObject(prior);
       expect(T.closedCount.value).toBe(1);
       expect(store.get(KV.closed)).toEqual(prior);

@@ -500,8 +500,12 @@ export function Main() {
     }
   }
   async function reopenClosed() {
-    const e = await reopenClosedTab().catch(() => null);
-    quietToast(e ? `Reopened ${(e.title || displayUrl(e.url)).slice(0, 50)}` : "No closed tabs to reopen");
+    try {
+      const e = await reopenClosedTab();
+      quietToast(e ? `Reopened ${(e.title || displayUrl(e.url)).slice(0, 50)}` : "No closed tabs to reopen");
+    } catch {
+      quietToast("Couldn’t confirm a closed tab reopened. Check your open tabs before trying again.");
+    }
   }
   async function inspect(mode: "open" | "pick" = "open") {
     const t = activeTab.value;

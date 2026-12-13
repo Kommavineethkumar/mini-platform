@@ -161,7 +161,9 @@ export async function undoCloseTab(tabId: string): Promise<string | null> {
  */
 export async function reopenClosed(ids?: readonly string[]): Promise<{ id: string; entry: ClosedTab }[]> {
   const taken = await closedSerial(async () => {
-    const list = await tryReadStored();
+    // Ordinary Reopen tells the user whether history was empty or unreadable. Keep the existing
+    // no-match behavior for exact sidebar/Undo requests.
+    const list = ids === undefined ? await readStored() : await tryReadStored();
     if (!list) return [];
     const pick = ids ? takeClosedById(list, ids) : (() => { const { entry, rest } = popClosed(list); return { taken: entry ? [entry] : [], rest }; })();
     if (!pick.taken.length) { keepClosed(list); return []; }
@@ -217,7 +219,7 @@ export async function trackSidebarClose<T>(command: Promise<T>): Promise<T> {
   finally { sidebarCloses.delete(command); }
 }
 
-/** Shift+Cmd+T: open the tab that was closed last (see `reopenClosed`). Null when there is none. */
+/** Shift+Cmd+T: open the tab that was closed last. Null only for confirmed empty history. */
 export async function reopenClosedTab(): Promise<ClosedTab | null> {
   if (sidebarCloses.size) await Promise.allSettled(sidebarCloses);
   return (await reopenClosed())[0]?.entry ?? null;
