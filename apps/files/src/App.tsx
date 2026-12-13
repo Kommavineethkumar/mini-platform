@@ -185,6 +185,7 @@ export function App() {
     error: string; file?: string; workspace?: string; request: number; preview: number;
   }>("loading");
   const [diffText, setDiffText] = useState("");
+  const [comparisonError, setComparisonError] = useState("");
   const [inspectId, setInspectId] = useState<string>(CURRENT_ID);
   const [restoreTarget, paintRestoreTarget] = useState<RestoreChoice | null>(null);
   const activeRestoreTarget = useRef<RestoreChoice | null>(null);
@@ -446,6 +447,7 @@ export function App() {
     restoreComparison.current = null;
     setCheckpointRows([]);
     setDiffText("");
+    setComparisonError("");
     setInspectId(CURRENT_ID);
     try {
       const result = await api.checkpoints(filePath);
@@ -466,6 +468,7 @@ export function App() {
     restoreComparison.current = null;
     setRestoreTarget(null);
     setDiffText("");
+    setComparisonError("");
     setInspectId(CURRENT_ID);
     setCheckpointOpen(false);
   };
@@ -929,21 +932,24 @@ export function App() {
     restoreComparison.current = null;
     setInspectId(id);
     setDiffText("");
+    setComparisonError("");
     if (id === CURRENT_ID) return;
     try {
       const result = await api.diff(id);
       if (request !== diffRequest.current || !currentCheckpointScope(scope)) return;
-      setDiffText(result.diff);
       const checkpoint = checkpointRows.find(row => row.id === id);
-      if (checkpoint && result.review?.path === checkpoint.path) {
-        const choice = { ...scope, checkpoint, review: result.review, diff: result.diff };
-        restoreComparison.current = choice;
-        if (forRestore) setRestoreTarget(choice);
-      } else if (forRestore) {
-        setError("This comparison could not be verified. Refresh checkpoints before restoring.");
+      const review = result?.review;
+      if (!checkpoint || typeof result?.diff !== "string" || review?.path !== checkpoint.path ||
+          (review.currentHash !== null && typeof review.currentHash !== "string")) {
+        setComparisonError("Files could not verify this comparison. Choose the checkpoint again before restoring.");
+        return;
       }
+      setDiffText(result.diff);
+      const choice = { ...scope, checkpoint, review, diff: result.diff };
+      restoreComparison.current = choice;
+      if (forRestore) setRestoreTarget(choice);
     } catch (e) {
-      if (request === diffRequest.current && currentCheckpointScope(scope)) setError(explain(e));
+      if (request === diffRequest.current && currentCheckpointScope(scope)) setComparisonError(explain(e));
     }
   };
   const askRestore = (id: string) => {
@@ -1214,6 +1220,7 @@ export function App() {
               (!file || preview === previewRequest.current)) void loadCheckpointList(file);
         }}>Retry checkpoints</Button>
       </div>}
+      {comparisonError && <p class="error-note" role="alert">{comparisonError}</p>}
       {diffText && <section class="diff-panel" aria-label="Checkpoint difference"><strong>Checkpoint comparison</strong><pre>{diffText}</pre></section>}
     </Sheet>}
     {dryRun && <BarDryRunView run={dryRun} />}

@@ -1044,6 +1044,27 @@ describe("Files chrome in and out of Mini's shell", () => {
   });
 });
 
+it.each(["comparison text", "current revision"])("blocks Restore until the checkpoint response supplies its %s", async missing => {
+  apiMocks.checkpoints.mockResolvedValueOnce({ checkpoints: CPS });
+  const shaped = { diff: "--- checkpoint\n+++ current\n-old\n+new", checkpoint: {}, currentExists: true,
+    review: { path:"README.md", currentHash:"reviewed-cp_a" } };
+  apiMocks.diff.mockResolvedValueOnce((missing === "comparison text" ? { ...shaped, diff:undefined }
+    : { ...shaped, review:{ path:"README.md" } }) as unknown as Awaited<ReturnType<typeof apiMocks.diff>>);
+  await mount();
+  const count = apiMocks.restore.mock.calls.length;
+  await act(async () => { host.querySelector<HTMLButtonElement>('[aria-label="Open checkpoints"]')!.click(); });
+  const restore = host.querySelector<HTMLButtonElement>(".checkpoint-card .checkpoint-main")!.parentElement!.querySelectorAll("button")[1]!;
+  await act(async () => { restore.click(); });
+  expect(host.querySelector('[aria-label="Reviewed checkpoint comparison"]')).toBeNull();
+  expect([...host.querySelectorAll('[role="alert"]')].map(el => el.textContent)).toContain("Files could not verify this comparison. Choose the checkpoint again before restoring.");
+  expect(apiMocks.restore).toHaveBeenCalledTimes(count);
+  apiMocks.diff.mockResolvedValueOnce(shaped);
+  await act(async () => { restore.click(); });
+  expect(host.querySelector('[aria-label="Reviewed checkpoint comparison"]')?.textContent).toContain("+new");
+  expect(host.textContent).not.toContain("Files could not verify this comparison");
+  expect(apiMocks.restore).toHaveBeenCalledTimes(count);
+});
+
 it("does not replace the selected checkpoint comparison with a slower one", async () => {
   apiMocks.checkpoints.mockResolvedValueOnce({ checkpoints: CPS });
   let release!: (result: Awaited<ReturnType<typeof apiMocks.diff>>) => void;
