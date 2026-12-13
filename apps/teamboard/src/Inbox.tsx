@@ -822,9 +822,19 @@ function NewConversation({ initial, ctx, msgs, me, directory, onClose, onOpened,
   const [busy, setBusy] = useState(false);
   const submitting = useRef(false);
   const visible = useRef(false);
+  const visit = useRef(0);
+  const contextKey = () => JSON.stringify([mini.context?.account, mini.context?.org, mini.context?.workspace, mini.context?.project]);
+  type SentMail = { conversation: string; visit: number; context: string };
+  const [sentMail, setSentMail] = useState<SentMail>();
+  const sentReceipt = useRef<SentMail>();
   useLayoutEffect(() => {
     visible.current = true;
-    return () => { visible.current = false; };
+    let scope = contextKey();
+    const off = mini.on("context", () => {
+      const next = contextKey();
+      if (next !== scope) { scope = next; visit.current++; }
+    });
+    return () => { visible.current = false; off(); };
   }, []);
   const close = () => {
     if (!visible.current) return;
@@ -838,12 +848,24 @@ function NewConversation({ initial, ctx, msgs, me, directory, onClose, onOpened,
     : bare(ctx.workspace) ? { kind: "workspace" as const, id: bare(ctx.workspace) } : undefined;
   const outsideHint = directory.outside ? "Someone on another portal: user:<id>@host or bot:<owner>/<bot>@host." : `${directory.orgName.charAt(0).toUpperCase()}${directory.orgName.slice(1)} does not send mail to other organisations, so only people here can be reached.`;
 
-  const submit = async () => {
-    if (!visible.current || submitting.current) return;
+  const canOpen = (sent: SentMail) => visible.current && sentReceipt.current === sent &&
+    sent.visit === visit.current && sent.context === contextKey();
+  const openSent = async (sent: SentMail) => {
+    if (!canOpen(sent)) return;
+    const conversation = await msgs.get(sent.conversation);
+    if (!canOpen(sent)) return;
+    if (conversation.id !== sent.conversation || conversation.kind !== "mail") throw new Error("Mini did not confirm the sent conversation.");
+    onOpened(conversation);
+  };
+  const submit = async (reopen?: SentMail) => {
+    if (!visible.current || submitting.current || (reopen ? !canOpen(reopen) : sentReceipt.current)) return;
     submitting.current = true;
     setError("");
     try {
-      if (kind === "dm") {
+      if (reopen) {
+        setBusy(true);
+        await openSent(reopen);
+      } else if (kind === "dm") {
         const to = dmTo.commit();
         if (!to) return;
         const first = to[0];
@@ -865,34 +887,45 @@ function NewConversation({ initial, ctx, msgs, me, directory, onClose, onOpened,
         if (!subject.trim()) { setError("Give the mail a subject."); return; }
         if (!body.trim()) { setError("Write the mail."); return; }
         setBusy(true);
+        const origin = { visit: visit.current, context: contextKey() };
         const m = await msgs.mail.send({ to: to.map((c) => c.address), subject: subject.trim(), body });
         if (!visible.current) return;
         if (m.pending || !m.conversation) { onQueued(); return; }
-        const conversation = await msgs.get(m.conversation);
-        if (visible.current) onOpened(conversation);
+        // The send is already confirmed. Even if opening fails, the old form must never submit it again.
+        const sent = { ...origin, conversation: m.conversation };
+        sentReceipt.current = sent;
+        setSentMail(sent);
+        await openSent(sent);
       }
-    } catch (e) { if (visible.current) setError(say(e)); }
-    finally { submitting.current = false; if (visible.current) setBusy(false); }
+    } catch (e) {
+      if (visible.current && (!sentReceipt.current || canOpen(sentReceipt.current))) setError(say(e));
+    } finally { submitting.current = false; if (visible.current) setBusy(false); }
   };
   const verb = kind === "dm" ? "Message" : kind === "channel" ? "Create channel" : "Send mail";
   return (
     <Dialog title="New conversation" width={520} onClose={close}
-      footer={<><Button onClick={close}>Cancel</Button><Button kind="primary" disabled={busy} onClick={() => void submit()}>{busy ? "Working…" : verb}</Button></>}>
-      <Segmented<ConversationKind> label="Kind" value={kind} onChange={(k) => { setKind(k); setError(""); }} items={[{ value: "dm", label: "Direct message" }, { value: "channel", label: "Channel" }, { value: "mail", label: "Mail" }]} />
-      {kind === "dm" && <RecipientPicker r={dmTo} id="tb-in-new-dm" label="To" hint={outsideHint} />}
-      {kind === "channel" && (
-        <>
-          <Field label="Title" value={title} onInput={setTitle} placeholder="design-reviews" autoFocus />
-          <RecipientPicker r={channelMembers} id="tb-in-new-members" label="Members" hint="You are a member too. Add more later from the channel's members." />
-        </>
-      )}
-      {kind === "mail" && (
-        <>
-          <RecipientPicker r={mailTo} id="tb-in-new-to" label="To" hint={outsideHint} />
-          <Field label="Subject" value={subject} onInput={setSubject} />
-          <TextArea label="Message" rows={5} value={body} onInput={setBody} />
-        </>
-      )}
+      footer={<><Button onClick={close}>{sentMail ? "Close" : "Cancel"}</Button>
+        {sentMail ? <Button key="open-sent" kind="primary" disabled={busy || !canOpen(sentMail)} onClick={() => void submit(sentMail)}>
+          {busy ? "Opening…" : "Open sent conversation"}
+        </Button> : <Button key="submit-new" kind="primary" disabled={busy} onClick={() => void submit()}>{busy ? "Working…" : verb}</Button>}
+      </>}>
+      {sentMail ? <p role="status">Mail was sent. You can open the sent conversation without sending another copy.</p> : <>
+        <Segmented<ConversationKind> label="Kind" value={kind} onChange={(k) => { setKind(k); setError(""); }} items={[{ value: "dm", label: "Direct message" }, { value: "channel", label: "Channel" }, { value: "mail", label: "Mail" }]} />
+        {kind === "dm" && <RecipientPicker r={dmTo} id="tb-in-new-dm" label="To" hint={outsideHint} />}
+        {kind === "channel" && (
+          <>
+            <Field label="Title" value={title} onInput={setTitle} placeholder="design-reviews" autoFocus />
+            <RecipientPicker r={channelMembers} id="tb-in-new-members" label="Members" hint="You are a member too. Add more later from the channel's members." />
+          </>
+        )}
+        {kind === "mail" && (
+          <>
+            <RecipientPicker r={mailTo} id="tb-in-new-to" label="To" hint={outsideHint} />
+            <Field label="Subject" value={subject} onInput={setSubject} />
+            <TextArea label="Message" rows={5} value={body} onInput={setBody} />
+          </>
+        )}
+      </>}
       <ErrorNote error={error || null} />
     </Dialog>
   );
