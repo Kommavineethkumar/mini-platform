@@ -20722,3 +20722,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** For an existing shared one-off event spanning several calendar days, changing only a clock field must not change the event’s calendar dates. Preserve the untouched timestamp and show the resulting end date before Save. Keep all-day, new, recurring, overnight and deliberate date changes under their existing rules. Use the ordinary conditional Save.
 
 **Acceptance:** In the existing fake two-member Schedule fixture, change the start time on a Friday-to-Monday event. Before Save show Monday, preserve the exact original end and the same-title neighbor, and send only one explicit existing patch. Repeat for the end time. If a teammate edits first, the conditional Save refuses without losing the private draft.
+
+## Prompt 2413: Report when the requested Browser tab is gone before a move
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** If the freshly loaded destination view confirms the exact requested tab is missing, do not record an explicit split or pop-out move as applied. Show that the tab is no longer available. Do not move a same-address substitute, change passive resume, or close the destination pane.
+
+**Acceptance:** Use the fake view handoff fixture with a closed requested tab and a remaining same-address tab. The explicit move fails rather than reporting success; neither tab nor ownership is changed. A valid move and passive resume keep their existing behavior.
