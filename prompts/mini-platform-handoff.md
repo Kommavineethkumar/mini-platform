@@ -21736,3 +21736,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When placement is confirmed but the existing exact version-history check cannot confirm its write result, explain both facts. Do not claim history failed or change receipt matching, placement, linking, comments, or retries.
 
 **Verification:** Four mismatched history receipts reproduced the missing warning. All 65 related offline Canvas checks and full TypeScript passed. No real board writes or deployment.
+
+## Prompt 2521: Show completed Team Board card target dates without marking them overdue
+
+**Status:** Verified on main (66fad0deaedee949e6fa9ade8abe69eb397c4343). Not deployed.
+
+**Prompt:** Use the exact configured completion column. Show a neutral stored target date on completed Board cards and preserve ordinary due status for open or reopened cards. Don’t infer whether completion was on time or change task filters, other views, or dates.
+
+**Verification:** Two rendered cases reproduced overdue styling on completed cards. All 85 related tests and Team Board TypeScript passed. A known baseline fixture and two live opt-ins were excluded. No real task edits or deployment.
