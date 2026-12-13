@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Pill } from "@mini/kit";
 import { mini, toPortalError } from "../host";
 import { agentRehearsals, agentServices, getAccount, withFreshPortalReads, type OpenRehearsal, type RehearsalPublication, type PilotReadiness, type PilotReadinessBlocker, type PilotPlanPreview, type PilotStopCondition, type PilotPlanRole, type PilotPlanChoice, type SharedPilotPlan,
-  type PreviousRehearsal, type RehearsalPreview, type RehearsalAction, type RehearsalDirection, type RehearsalPage, type RehearsalSummary } from "../portal";
+  type AgentServiceDirectory, type PreviousRehearsal, type RehearsalPreview, type RehearsalAction, type RehearsalDirection, type RehearsalPage, type RehearsalSummary } from "../portal";
 import { checkLabels, profileLabels, suite } from "../strategyRehearsal";
 import { bare, fmtTime } from "../util";
 import { rehearsalDecisionReceipt, type PendingRehearsalDecision } from "../rehearsalDecisionReceipt";
@@ -287,6 +287,68 @@ function PilotReviewCheck({ account, publication, canShare }: { account: string;
   </section>;
 }
 
+type ServiceRevisionState = "checking" | "current" | "historical" | "unavailable";
+const serviceRevisionWords: Record<ServiceRevisionState, string> = {
+  checking: "Checking service listing…",
+  current: "Current in your directory at this check.",
+  historical: "Historical: your directory lists a newer service revision.",
+  unavailable: "Service revision could not be verified.",
+};
+
+function serviceRevisionStatus(directory: AgentServiceDirectory | undefined, direction: RehearsalDirection, p: RehearsalPublication): ServiceRevisionState {
+  const rows = direction === "received" ? directory?.offered : directory?.canManage === true ? directory.managed : undefined;
+  if (!Array.isArray(rows) || !Number.isSafeInteger(p.service.revision) || p.service.revision < 1) return "unavailable";
+  // Only the one current listing this viewer could already read. Absence can also mean a limited listing or no access.
+  const same = rows.filter(row => row?.id === p.service.id);
+  const row = same[0];
+  if (same.length !== 1 || row.team?.id !== p.providerWorkspace.id || row.retired !== false ||
+      !Number.isSafeInteger(row.revision) || row.revision < p.service.revision) return "unavailable";
+  return row.revision === p.service.revision ? "current" : "historical";
+}
+
+function sameReviewForServiceCheck(current: RehearsalPublication | undefined, p: RehearsalPublication): boolean {
+  return current?.published === true && current.id === p.id &&
+    /^[a-f0-9]{64}$/.test(p.comparisonDigest) && current.comparisonDigest === p.comparisonDigest &&
+    /^[a-f0-9]{64}$/.test(p.reviewBinding) && current.reviewBinding === p.reviewBinding &&
+    current.service?.id === p.service.id && current.service?.revision === p.service.revision &&
+    current.author?.id === p.author.id && current.reviewer?.id === p.reviewer.id &&
+    current.providerWorkspace?.id === p.providerWorkspace.id && current.reviewerWorkspace?.id === p.reviewerWorkspace.id;
+}
+
+function RehearsalServiceRevision({ account, workspace, direction, publication, current, disabled, onUnavailable }: {
+  account: string; workspace: string; direction: RehearsalDirection; publication: RehearsalPublication;
+  current: () => boolean; disabled: boolean; onUnavailable: () => void;
+}) {
+  const [status, setStatus] = useState<ServiceRevisionState>();
+  const live = useRef(false);
+  const checking = useRef(false);
+  useLayoutEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
+  const active = () => live.current && current();
+  const check = async () => {
+    if (!active() || disabled || checking.current) return;
+    checking.current = true;
+    setStatus("checking");
+    try {
+      const directory = await withFreshPortalReads(() => agentServices.list(account, workspace)).catch(() => undefined);
+      if (!active()) return;
+      // Directory access is not access to this named review. Recheck it before showing the directory result.
+      const review = await withFreshPortalReads(() => agentRehearsals.open(account, publication.id));
+      if (!active()) return;
+      setStatus(sameReviewForServiceCheck(review?.publication, publication)
+        ? serviceRevisionStatus(directory, direction, publication) : "unavailable");
+    } catch (error) {
+      if (!active()) return;
+      const refusal = toPortalError(error);
+      if ([403, 404].includes(refusal.status) || refusal.code === "not_found" || refusal.code === "forbidden") onUnavailable();
+      else setStatus("unavailable");
+    } finally { checking.current = false; }
+  };
+  return <section aria-label="Service revision">
+    <Button size="sm" disabled={disabled || status === "checking"} onClick={() => void check()}>Check service revision</Button>
+    {status && <p class="muted" role="status">{serviceRevisionWords[status]}</p>}
+  </section>;
+}
+
 export function AgentRehearsalReview({ account, person, workspace, workspaceName, canReceive, renderFollowUp, onClose }: {
   account: string; person: string; workspace: string; workspaceName: string; canReceive: boolean; renderFollowUp?: (selection: FollowUpPreparation, onBack: () => void) => ComponentChildren; onClose: () => void;
 }) {
@@ -326,9 +388,12 @@ export function AgentRehearsalReview({ account, person, workspace, workspaceName
     try { await work(); } catch (e) { if (current()) setError(toPortalError(e).message); }
     finally { running.current = false; if (current()) setBusy(false); }
   };
+  const openedGeneration = useRef(0);
+  const selectedGeneration = openedGeneration.current;
   const receiptsFor = (target: RehearsalPublication) =>
     rehearsalDecisionReceipt(account, bare(person), bare(workspace), target.id, target.reviewBinding, hostWorkspace);
   const clear = () => {
+    openedGeneration.current++;
     setOpened(undefined); setPrior(undefined); setFollowUp(undefined); editChoice(); setPending(undefined); setCheckUnknown(false); setCanDismiss(false); setReceiptReady(false);
   };
   const load = (target: RehearsalDirection, before?: string) => run(async () => {
@@ -503,6 +568,7 @@ export function AgentRehearsalReview({ account, person, workspace, workspaceName
           !service.requesterWorkspaceIds.includes(target.reviewerWorkspace.id)) {
         throw new Error("The original service owner or receiving team is no longer eligible for this follow-up.");
       }
+      openedGeneration.current++;
       setFollowUp({ service, teams, followUp: { previous, earlierComparison: target.comparison, receiver: target.reviewerWorkspace, reviewer: target.reviewer } });
     });
   };
@@ -533,6 +599,11 @@ export function AgentRehearsalReview({ account, person, workspace, workspaceName
     {page?.nextBefore && <Button size="sm" disabled={busy} onClick={() => load(direction, page.nextBefore ?? undefined)}>Older rehearsals</Button>}
     {opened && <section aria-label="Opened rehearsal" ref={openedSection} tabIndex={-1}>
       <RehearsalEvidence publication={opened.publication} />
+      <RehearsalServiceRevision key={JSON.stringify([account, person, workspace, direction, selectedGeneration, opened.publication.id,
+          opened.publication.comparisonDigest, opened.publication.reviewBinding])}
+        account={account} workspace={workspace} direction={direction} publication={opened.publication} disabled={busy}
+        current={() => current() && openedGeneration.current === selectedGeneration}
+        onUnavailable={() => { clear(); setPage(undefined); setError("Rehearsal unavailable."); }} />
       {direction === "sent" && bare(opened.publication.author.id) === bare(person) &&
         bare(opened.publication.providerWorkspace.id) === bare(workspace) &&
         <PilotReviewCheck key={JSON.stringify([account,person,workspace,opened.publication.id,opened.publication.comparisonDigest])}
