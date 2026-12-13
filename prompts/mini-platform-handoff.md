@@ -19514,3 +19514,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Use ordered or unordered HTML lists as appropriate and keep adjacent source lists separate. Keep each visible item’s original block identity for highlights. No Typeset, PDF, custom numbering or nesting change.
 
 **Verification:** The rendered extraction-to-Reader test reproduced separate unordered bullets before the fix. 93 focused checks and full Browser TypeScript passed.
+
+## Prompt 2287: Preserve a newer Canvas pin spot when forgetting an old one
+
+**Status:** Verified on main (3705260d0). Not deployed.
+
+**Prompt:** Forget only the exact moved spot shown to the user. If a different pane saved a new spot, keep the replacement and unrelated pins, refresh the sidebar and explain what changed.
+
+**Verification:** A rendered atomic-storage fixture reproduced deletion of the replacement. 55 focused checks and full Canvas TypeScript passed; no claim for older Hosts without atomic storage.
