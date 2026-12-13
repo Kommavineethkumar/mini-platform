@@ -69,7 +69,7 @@ export interface BranchCompare {
 
 export interface CompareStore {
   getConversation(id: string): Promise<Conversation | undefined>;
-  getRun(id: string): Promise<Run | undefined>;
+  getRun(id: string, options: { readOnly: true }): Promise<Run | undefined>;
 }
 
 /** The label the open thread goes by on the left. */
@@ -101,7 +101,7 @@ export async function loadBranchCompare(store: CompareStore, conv: Conversation,
   const runs: Record<string, Run> = {};
   const ids = [...new Set([...split.left, ...split.right].flatMap((it) => (it.kind === "run" ? [it.runId] : [])))];
   await Promise.all(ids.map(async (id) => {
-    const r = known[id] ?? (await store.getRun(id));
+    const r = known[id] ?? (await store.getRun(id, { readOnly: true }));
     if (r) runs[id] = r;
   }));
   return { key, left, right, split, runs };
