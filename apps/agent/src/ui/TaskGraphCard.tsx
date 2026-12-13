@@ -10,7 +10,7 @@ import { Button, Icon, Pill, Segmented } from "@mini/kit";
 import type { Mini } from "@mini/sdk";
 import { Fragment, type ComponentChildren, type JSX } from "preact";
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { canInspectGraphRecovery, canRetryNode, describeNode, handoffReview, readyNodes, statusWord, summarizeGraph, waitsOn, type GraphNode, type GraphRecovery, type NodeStatus, type TaskGraph } from "../core/task-graph";
+import { canInspectGraphRecovery, canRetryNode, describeNode, earlierReadOutcomes, handoffReview, readyNodes, statusWord, summarizeGraph, waitsOn, type GraphNode, type GraphRecovery, type NodeStatus, type TaskGraph } from "../core/task-graph";
 import { layoutGraph, stepLayout } from "./taskGraphLayout";
 
 type PillKind = "ok" | "agent" | "warn" | "danger" | "progress" | "neutral";
@@ -125,9 +125,20 @@ export function TaskGraphCard({ graph, running, busy, onRun, onStop, onInspect, 
 
 /** A node's result, and its own buttons: approve, reject or park a review; retry a step that failed or stopped. */
 function NodeBody({ node: n, actions: a }: { node: GraphNode; actions: NodeActions }) {
+  const earlier = earlierReadOutcomes(n);
   return (
     <>
       {n.result && n.status === "done" && <div style={{ ...meta, whiteSpace: "pre-wrap", maxHeight: 120, overflow: "auto" }}>{n.result}</div>}
+      {earlier.length > 0 && (
+        <details style={meta}>
+          <summary>Attempt history</summary>
+          <p>Saved plan statuses, not worker receipts.</p>
+          <ol style={{ listStyle: "none", margin: 0, padding: 0 }}>
+            {earlier.map((status, index) => <li key={index}>Attempt {index + 1}: {status ? statusWord(status) : "history unavailable"}</li>)}
+            {n.status !== "pending" && <li>Attempt {n.attempts} (current): {statusWord(n.status)}</li>}
+          </ol>
+        </details>
+      )}
       {n.status === "awaiting_decision" && a.onDecide && (
         <div style={{ display: "flex", gap: "var(--sp-15)", flexWrap: "wrap" }}>
           <Button size="sm" kind="primary" disabled={a.locked} onClick={() => a.onDecide?.(n.id, "approve")}>Approve</Button>
