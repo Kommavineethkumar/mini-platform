@@ -214,7 +214,11 @@ it("does not start a rollout while the selected pilot roster is refreshing or fa
     expect(start.disabled).toBe(false);
     response = held;
     try {
-      await act(() => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate")); });
+      await act(() => {
+        window.dispatchEvent(new CustomEvent("mini:portal.invalidate"));
+        start.click();
+      });
+      expect(request.mock.calls.filter(([, method]) => method === "POST")).toEqual([]);
       expect(start.disabled).toBe(true);
     } finally {
       await act(async () => { fail(); await held.catch(() => undefined); });

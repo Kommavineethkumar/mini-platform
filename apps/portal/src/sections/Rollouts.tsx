@@ -35,7 +35,11 @@ function RolloutsView({ account, org, canManage, canReport }: { account: string;
 }
 
 function Create({ org, account, isCurrent, onCreated }: { org: string; account: string; isCurrent: () => boolean; onCreated: () => void }) {
-  const spaces = useResource(() => api.workspaces(org, account), [org, account]);
+  const currentRoster = useRef<Set<string>>();
+  const spaces = useResource(() => {
+    currentRoster.current = undefined;
+    return api.workspaces(org, account);
+  }, [org, account]);
   const [draft, setDraft] = useState({ pkg: "", to: "", from: "", pilots: [] as string[], note: "" });
   const current = useRef(draft);
   const sending = useRef(false);
@@ -43,6 +47,7 @@ function Create({ org, account, isCurrent, onCreated }: { org: string; account: 
   const { pkg, to, from, pilots, note } = draft;
   const confirmedPilots = !spaces.loading && !spaces.error && spaces.data
     ? new Set(spaces.data.map(workspace => workspace.id)) : undefined;
+  currentRoster.current = confirmedPilots;
   const missingPilot = confirmedPilots && pilots.some(id => !confirmedPilots.has(id));
   const canUsePilots = (ids: string[]) => !!confirmedPilots && ids.length > 0 && ids.every(id => confirmedPilots.has(id));
   const edit = (patch: Partial<typeof draft>) => {
@@ -57,7 +62,8 @@ function Create({ org, account, isCurrent, onCreated }: { org: string; account: 
   const submit = async () => {
     if (sending.current || !isCurrent()) return;
     const { pkg, to, from, pilots, note } = current.current;
-    if (!pkg.trim() || !to.trim() || !canUsePilots(pilots)) return;
+    const roster = currentRoster.current;
+    if (!pkg.trim() || !to.trim() || !roster || !pilots.length || !pilots.every(id => roster.has(id))) return;
     sending.current = true;
     try {
       await wrap(async () => {
