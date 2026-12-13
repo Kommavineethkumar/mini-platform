@@ -10,7 +10,7 @@ import { setSidebarLayout, sidebarLayout } from "../state/sidebar";
 import { keyOf, type SbEntry } from "../state/sidebarModel";
 import { looseOfferLabels, looseOffersNow } from "./sidebar/kinLoose";
 import { stackLabel, stackPlanFor, stackTabs } from "./sidebar/kinStack";
-import { awayWindowName, awayWords, kinBesidePlan, openKinBesidePlan, type KinBesidePlan } from "./sidebar/kinBeside";
+import { awayWindowName, awayWords, kinBesidePlan, openKinBesidePlan, stayWords, type KinBesidePlan } from "./sidebar/kinBeside";
 import { threeNames } from "../state/kinThree";
 import { announce } from "../state/announce";
 import { focusedId, layout, maxPanes, paletteOpen, sidebarSheet, sidebarShown } from "../state/store";
@@ -59,10 +59,12 @@ export const kinBesideTitle = (p: KinBesidePlan | null): string => (p ? `Open ${
 /**
  * Its second line: the rows by name, left first, as the toast will say them, and (round one hundred and fourteen) a tab the
  * three would have taken that is in another window (round one hundred and forty-seven: that window named when the shell can
- * tell which of two or more it is).
+ * tell which of two or more it is). Round one hundred and fifty-three: a tab that stays in its Browser pane because the row in
+ * front keeps one of the three panes, and why.
  */
 export const kinBesideSub = (p: KinBesidePlan | null): string =>
-  p ? `${threeNames(p.rows)}, each in a pane of its own, with Undo${p.kind === "three" && p.away?.length ? `. ${awayWords(p.away, awayWindowName)}` : ""}`
+  p ? `${threeNames(p.rows)}, each in a pane of its own, with Undo${p.kind === "three" && p.away?.length ? `. ${awayWords(p.away, awayWindowName)}` : ""}${
+    p.kind === "three" && p.stay?.length ? `. ${stayWords(p.stay, p.rows.find((e) => e.kind !== "tab"))}` : ""}`
     : "What you are looking at and what it is related to, each in a pane of its own, with Undo";
 /**
  * Run it for the row in front now, looked for again (so a press after the panes changed never acts on an older plan). A key

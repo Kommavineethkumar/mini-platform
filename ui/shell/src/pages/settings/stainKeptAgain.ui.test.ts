@@ -5,6 +5,8 @@
 // counts), after reading the Stain switch again, and the marks follow. The Agent is not asked again, the keyboard stays where
 // it was, and nothing opens. A hidden view, the lab off or a failed answer leaves the rows as they are; a value forgotten
 // since the ask began stays forgotten, and an answer older than the latest ask is dropped. A stained card's sheet asks nothing.
+// Round one hundred and forty-nine: the Agent's places are asked again too, before Notes' Trash (stainKeptPlacesAgain.ui.test.ts),
+// so these now count the Agent's asks, and a failed ask of the Agent asks Notes nothing.
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
@@ -12,7 +14,7 @@ import type { StainKept } from "@mini/types";
 import { api } from "../../api/client";
 import { AGENT_APP } from "../../state/labs";
 import { askStainKept, closeStainKept } from "../../state/stainKeptAsk";
-import { NOTES_TRASH_ACTION, PLACES_AGAIN_MS, STAIN_PLACES_ACTION, placesKey, type StainPlace } from "../../state/stainPlaces";
+import { NOTES_TRASH_ACTION, PLACES_AGAIN_MS, STAIN_PLACES_ACTION, placesKey, type PlacesAsk, type StainPlace } from "../../state/stainPlaces";
 import { StainKeptAskSheet, StainKeptCardOpener, StainKeptOpener, StainKeptSheet } from "./StainKept";
 
 const SITE = "harbourferries.example";
@@ -86,7 +88,7 @@ describe("What Stain kept from Settings › Labs, as the view comes back (Labs S
     seen = "visible";
     await back("visibilitychange");
     expect(asked(NOTES_TRASH_ACTION)).toEqual([{ limit: 500 }, { limit: 500 }]);
-    expect(asked(STAIN_PLACES_ACTION)).toHaveLength(1);
+    expect(asked(STAIN_PLACES_ACTION)).toHaveLength(2);
     expect(words()).toEqual(["Note “Ferry refund” is in Trash", "Open refund.md"]);
     expect(document.activeElement).toBe(file);
     expect(said()).toBe("");
@@ -101,7 +103,7 @@ describe("What Stain kept from Settings › Labs, as the view comes back (Labs S
     expect(asked(NOTES_TRASH_ACTION)).toHaveLength(3);
     expect(words()).toEqual(["Open note “Ferry refund”", "Open refund.md"]);
     expect(document.activeElement).toBe(file);
-    expect(asked(STAIN_PLACES_ACTION)).toHaveLength(1);
+    expect(asked(STAIN_PLACES_ACTION)).toHaveLength(3);
     expect(document.querySelector("[data-stain-kept]")).not.toBeNull();
   });
 
@@ -122,16 +124,17 @@ describe("What Stain kept from Settings › Labs, as the view comes back (Labs S
     await back("focus");
     expect(asked(NOTES_TRASH_ACTION)).toHaveLength(1);
     seen = "visible";
-    invoke.mockImplementationOnce(async () => { throw new Error("Notes is away"); });
+    invoke.mockImplementationOnce(async () => { throw new Error("The Agent is away"); });
     await back("focus");
-    expect(asked(NOTES_TRASH_ACTION)).toHaveLength(2);
+    expect(asked(STAIN_PLACES_ACTION)).toHaveLength(2);
+    expect(asked(NOTES_TRASH_ACTION)).toHaveLength(1);
     expect(words()[0]).toBe("Note “Ferry refund” is in Trash");
     lab.on = false;
     shift = 12_000;
     await back("visibilitychange");
-    expect(asked(NOTES_TRASH_ACTION)).toHaveLength(2);
+    expect(asked(NOTES_TRASH_ACTION)).toHaveLength(1);
     expect(words()[0]).toBe("Note “Ferry refund” is in Trash");
-    expect(asked(STAIN_PLACES_ACTION)).toHaveLength(1);
+    expect(asked(STAIN_PLACES_ACTION)).toHaveLength(2);
   });
 
   it("the sheet a press on a mark opened asks again too", async () => {
@@ -160,21 +163,21 @@ describe("What Stain kept from Settings › Labs, as the view comes back (Labs S
 
 describe("an ask again that answers late", () => {
   const deferred = () => {
-    const calls: { shown: ReadonlyMap<string, readonly StainPlace[]>; answer: (m: Map<string, StainPlace[]> | undefined) => void }[] = [];
-    const trashAgain = vi.fn((shown: ReadonlyMap<string, readonly StainPlace[]>) =>
-      new Promise<Map<string, StainPlace[]> | undefined>((answer) => { calls.push({ shown, answer }); }));
-    return { calls, trashAgain };
+    const calls: { asks: readonly PlacesAsk[]; answer: (m: Map<string, StainPlace[]> | undefined) => void }[] = [];
+    const placesAgain = vi.fn((asks: readonly PlacesAsk[]) =>
+      new Promise<Map<string, StainPlace[]> | undefined>((answer) => { calls.push({ asks, answer }); }));
+    return { calls, placesAgain };
   };
-  const mount = (trashAgain: ReturnType<typeof deferred>["trashAgain"]) => {
+  const mount = (placesAgain: ReturnType<typeof deferred>["placesAgain"]) => {
     vi.spyOn(api, "forgetStainKept").mockResolvedValue(undefined as never);
     const places = async () => new Map([[placesKey(VALUE, SITE), [NOTE]], [placesKey(OTHER, SITE), [NOTE2]]]);
-    act(() => render(h(StainKeptSheet, { onClose: () => {}, labOn: async () => true, places, trashAgain }), root));
+    act(() => render(h(StainKeptSheet, { onClose: () => {}, labOn: async () => true, places, placesAgain }), root));
   };
   const trashed = (p: StainPlace): StainPlace => ({ ...p, trashed: true }) as StainPlace;
 
   it("a value forgotten while the ask was out stays forgotten; the other's marks follow", async () => {
-    const { calls, trashAgain } = deferred();
-    mount(trashAgain);
+    const { calls, placesAgain } = deferred();
+    mount(placesAgain);
     await flush();
     expect(words()).toEqual(["Open note “Ferry refund”", "Open note “Ops”"]);
     shift = 6_000;
@@ -189,8 +192,8 @@ describe("an ask again that answers late", () => {
   });
 
   it("an answer older than the latest ask is dropped", async () => {
-    const { calls, trashAgain } = deferred();
-    mount(trashAgain);
+    const { calls, placesAgain } = deferred();
+    mount(placesAgain);
     await flush();
     shift = 6_000;
     await back("focus");
@@ -206,9 +209,9 @@ describe("an ask again that answers late", () => {
   });
 
   it("nothing is asked again while no places show", async () => {
-    const { calls, trashAgain } = deferred();
+    const { calls, placesAgain } = deferred();
     vi.spyOn(api, "stainKept").mockResolvedValue({ entries: [], more: 0 });
-    act(() => render(h(StainKeptSheet, { onClose: () => {}, labOn: async () => true, places: async () => new Map(), trashAgain }), root));
+    act(() => render(h(StainKeptSheet, { onClose: () => {}, labOn: async () => true, places: async () => new Map(), placesAgain }), root));
     await flush();
     shift = 6_000;
     await back("focus");

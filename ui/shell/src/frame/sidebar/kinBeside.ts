@@ -36,10 +36,15 @@
 // move to a new Browser view of their own (`tabsMoveFor`), and every Undo brings both back, each with its own record, both
 // checked first (a tab no longer where the press put it stays; the other still comes back and the panes are still put back).
 // Round one hundred and forty-one: when only one of the two comes back, its place counts only the tabs in that row then
-// (`placeAmong`).
+// (`placeAmong`). Round one hundred and fifty-six: when both were sent and only one came back by the end of the wait, that
+// one is sent its place again, without the other (`placeAgain`).
 // Round one hundred and forty-seven: when two or more other windows show a Browser view, the window that holds the tab is
 // the one whose views name the tab's view (browser windows tell each other their views' item ids on the window bus), and its
 // title, as the window switcher shows it, is said on the line, the button and the tooltip (`tabAwayOf`'s `name`).
+// Round one hundred and fifty: a window whose title is this window's own is not named either (`selfWindowTitle`).
+// Round one hundred and fifty-three: from a chat or a note whose thread has three tabs, the three are still the row and two
+// tabs, since a window shows three panes at most and the row keeps one; the tooltip and the palette now name the tab that
+// stays in its Browser pane and say why (`threeStay`, `stayWords`).
 import { announce } from "../../state/announce";
 import { recordLabUse } from "../../state/labUse";
 import { columnSlots, type ShellLayout, type ViewItem } from "../../state/layout";
@@ -54,7 +59,7 @@ import { tabAdoptParams } from "../../state/tabDrop";
 import { placePanes } from "../../state/gravityPlacePane";
 import { showMainWindow } from "../../state/popWindows";
 import { runtimeBus, type RuntimePeer } from "../../state/runtimeBus";
-import { appById, deliverParams, focusView, focusedId, layout, layoutHistory, layoutUndoTaps, maxPanes, newItemId, peerWindows, replaceLayout, toast, undoLayout, withPane } from "../../state/store";
+import { appById, deliverParams, focusView, focusedId, layout, layoutHistory, layoutUndoTaps, maxPanes, newItemId, peerWindows, replaceLayout, selfWindowTitle, toast, undoLayout, withPane } from "../../state/store";
 import { layoutUndoFirst } from "../../state/layoutUndoFirst";
 import { frameById } from "../bridge";
 import { sidebarCommand } from "./commands";
@@ -333,7 +338,7 @@ export interface TabAway {
   /**
    * Round one hundred and forty-seven: that window's title, as the window switcher shows it, when the words should name it:
    * two or more other windows show a Browser view, so "another window" would not say which, and no other of them has that
-   * title. Null otherwise (the words say "another window", as before).
+   * title, nor has this window (round one hundred and fifty). Null otherwise (the words say "another window", as before).
    */
   name: string | null;
 }
@@ -359,7 +364,8 @@ export function tabAwayOf(e: SbEntry | null | undefined): TabAway | null {
   const holds = withBrowser.find((p) => showsView(p, view));
   if (holds && withBrowser.length > 1) {
     const title = holds.title.trim();
-    const unique = !!title && !peers.some((p) => p !== holds && p.title.trim() === title);
+    // Round one hundred and fifty: this window's own title counts as one more window with that title.
+    const unique = !!title && selfWindowTitle.peek().trim() !== title && !peers.some((p) => p !== holds && p.title.trim() === title);
     return { tab: e, window: holds, name: unique ? title : null };
   }
   return { tab: e, window: holds ?? (withBrowser.length === 1 ? withBrowser[0] ?? null : null), name: null };
@@ -456,6 +462,35 @@ export const awayWords = <T extends { title: string }>(rows: readonly T[], nameO
   const one = rows.length === 1 ? rows[0] : undefined;
   if (one) { const name = nameOf(one); return `${one.title} is in ${name ? `the window ${name}` : "another window"}, so it is not one of the three`; }
   return rows.length ? `${threeNames(rows)} are not in this window, so they are not among the three` : "";
+};
+
+/**
+ * Round one hundred and fifty-three: the open tabs here that "Open 3 side by side" leaves where they are because the row whose
+ * thread is shown keeps a pane of its own. A window shows three panes at most (`ShellLayout.mode`), and the row is always one
+ * of the three (`kinThreePlan`; focus stays with it, and from the palette it is the pane in front), so from a chat or a note
+ * whose thread has three tabs only two can come: taking the third would push the chat or note itself off the screen. Empty
+ * unless the row is not a tab and the other two of the three are tabs; never a private, redacted or walled tab, or one in
+ * another window (`threeAway` says those), each tab once, in the thread's order.
+ */
+export function threeStay(row: SbEntry, list: readonly KinRelative[]): SbEntry[] {
+  const rows = threeBesideFor(row, list);
+  if (!rows || row.kind === "tab" || rows.some((e) => e !== row && e.kind !== "tab")) return [];
+  const taken = new Set(rows.map(keyOf));
+  const stay: SbEntry[] = [];
+  for (const r of list) {
+    const e = r.entry;
+    if (!e || r.private || e.kind !== "tab" || walledHere(r) || taken.has(keyOf(e)) || !tabPaneOf(e)) continue;
+    taken.add(keyOf(e));
+    stay.push(e);
+  }
+  return stay;
+}
+
+/** What the tooltip and the palette say about the tabs `threeStay` leaves where they are, and why (`keeper`: the row itself). */
+export const stayWords = (tabs: readonly { title: string }[], keeper: { title: string } | undefined): string => {
+  if (!tabs.length || !keeper) return "";
+  const why = `since a window shows three panes at most and ${keeper.title} keeps one of them`;
+  return tabs.length === 1 ? `${tabs[0]?.title ?? ""} stays in its Browser pane, ${why}` : `${threeNames(tabs)} stay in their Browser panes, ${why}`;
 };
 
 /**
@@ -621,6 +656,73 @@ function placeAmong(m: MovedTab, press: readonly MovedTab[], back: readonly Move
   return at - press.filter((x) => x !== m && x.place !== undefined && x.place < at && !back.includes(x)).length;
 }
 
+/**
+ * Round one hundred and fifty-six: the place `m` should have now that it is back in its pane and another tab of the press is
+ * not (`there`: the tabs of the press that pane's row says it holds now), when that differs from the place `sent` with its
+ * take; undefined when it is the same, or when no place was sent.
+ */
+function placeAgain(m: MovedTab, press: readonly MovedTab[], there: readonly MovedTab[], sent: number | undefined): number | undefined {
+  if (sent === undefined) return undefined;
+  const place = placeAmong(m, press, there);
+  return place === undefined || place === sent ? undefined : place;
+}
+
+/** Round one hundred and fifty-nine: one tab of a Browser pane's row, as its row is published (its key and its pin). */
+interface RowTab {
+  key: string;
+  pinned: boolean;
+}
+
+/**
+ * Round one hundred and fifty-nine: the tabs the Browser pane `home` holds, in the order of its row (the Browser's list), or
+ * undefined when a tab of that pane has no place in the list, so the row's order cannot be read.
+ */
+function paneRow(home: string): RowTab[] | undefined {
+  const row = entries.peek().filter((e) => e.appId === BROWSER_APP && e.kind === "tab" && e.ownerInstance === home);
+  if (!row.every((e) => typeof e.order === "number" && Number.isFinite(e.order))) return undefined;
+  return [...row].sort((x, y) => (x.order ?? 0) - (y.order ?? 0)).map((e) => ({ key: keyOf(e), pinned: e.pinned === true }));
+}
+
+/**
+ * Round one hundred and fifty-nine: whether the pane's row `now` is exactly the row `before` (as it was when the take-over
+ * params were sent) with the tab `landed` put at the place `sent` with them, clamped as the Browser clamps it (`rowOrder`: to
+ * the row's pinned tabs for a pinned tab, to the rest for any other). False when anything else changed since: the person moved
+ * a tab within that row, or a tab was added to or closed in that pane, or a row is not known; round one hundred and
+ * sixty-two: or the pin of another tab of that row changed, even with the order unchanged. Pure.
+ */
+function rowAsSent(before: readonly RowTab[] | undefined, now: readonly RowTab[] | undefined, landed: string, sent: number): boolean {
+  if (!before || !now) return false;
+  const tab = now.find((t) => t.key === landed);
+  if (!tab) return false;
+  const base = before.filter((t) => t.key !== landed);
+  const lead = base.filter((t) => t.pinned).length;
+  const [lo, hi] = tab.pinned ? [0, lead] : [lead, base.length];
+  const at = Math.max(lo, Math.min(hi, Math.floor(sent)));
+  const expected = [...base.slice(0, at).map((t) => t.key), landed, ...base.slice(at).map((t) => t.key)];
+  // Round one hundred and sixty-two: a pin the person changed on another tab of that row, even with the order unchanged, is
+  // something they did there too.
+  const pinWas = new Map(base.map((t) => [t.key, t.pinned]));
+  return now.length === expected.length && now.every((t, i) => t.key === expected[i] && (t.key === landed || pinWas.get(t.key) === t.pinned));
+}
+
+/**
+ * Round one hundred and sixty-two: the tab the person brought forward in the pane `m.home` during the wait, read from the same
+ * data as `frontOf`: that pane's front now, when it is another tab than `m` (the one that is back, which the place sent again
+ * brings forward), than `asked` (the tab the first send asked to have in front) and than `atSend` (that pane's front when the
+ * take-over params went out). Undefined when nothing changed, or when it cannot tell (the front now not known, or private).
+ */
+function pickedDuring(m: MovedTab, asked: SbEntry | undefined, atSend: SbEntry | undefined): SbEntry | undefined {
+  const now = frontOf(m.home);
+  if (!now || keyOf(now) === keyOf(m.tab) || (asked && keyOf(now) === keyOf(asked)) || (atSend && keyOf(now) === keyOf(atSend))) return undefined;
+  return now;
+}
+
+/** The take-over params that bring `m` back to its pane, with its place (and its pin) when one is given. */
+function backParams(m: MovedTab, place: number | undefined): Record<string, unknown> {
+  const adopt = tabAdoptParams({ tabId: m.tab.id, sourceInstance: m.to });
+  return place === undefined ? adopt : m.pinned ? { ...adopt, tabIndex: place, tabPinned: true } : { ...adopt, tabIndex: place };
+}
+
 /** The moved tabs' names, as the toast says them ("a and b"). */
 const tabNames = (ms: readonly MovedTab[]): string => threeNames(ms.map((m) => m.tab));
 const itThem = (ms: readonly unknown[]): string => (ms.length > 1 ? "them" : "it");
@@ -647,6 +749,13 @@ export const TAB_BACK_WAIT_MS = 4000;
  * later Undo's check, `stillMoved`); nothing is sent for them, the Browser keeps them where they are, and the words say so.
  * Round one hundred and forty-one: each place then counts only the tabs of the press that are in that row when it arrives
  * (`placeAmong`), so a tab that stays, or whose row is gone, no longer puts the other one place off.
+ * Round one hundred and fifty-six: when both are sent and, once the wait ends, only one is back, that one is sent its place
+ * again, counted without the other (`placeAgain`), so a take that failed or came too late no longer puts it one place off.
+ * Round one hundred and fifty-nine: only when that pane's row is still the one it was sent to with that tab at the place sent
+ * (`rowAsSent`), and the tab in front again only while it is still the one sent, so what the person did there during the wait
+ * is left as they left it.
+ * Round one hundred and sixty-two: a tab the person brought forward there during the wait is shown again after the place sent
+ * again (`pickedDuring`), and a pin they changed in that row, with its order unchanged, stops the place going out again.
  */
 async function bringTabBack(all: readonly MovedTab[], after: string, stays: readonly MovedTab[] = []): Promise<boolean> {
   const order = (m: MovedTab) => m.place ?? Number.MAX_SAFE_INTEGER;
@@ -669,19 +778,55 @@ async function bringTabBack(all: readonly MovedTab[], after: string, stays: read
   // Round one hundred and forty-one: each place counts only the tabs of the press that are in that pane's row when it comes
   // back (`placeAmong`): the ones sent back with it, not one whose row is gone (closed since, so its take cannot go through),
   // and of those that stay where they are, only one the row already says that pane holds again.
+  const press = [...all, ...stays];
   const there = [...ms.filter((m) => entries.peek().some((e) => keyOf(e) === keyOf(m.tab))), ...stays.filter(isHome)];
+  const sentPlace = new Map<MovedTab, number | undefined>();
+  // Round one hundred and fifty-nine: the row of that pane as it is when the take-over params go out, so the place sent again
+  // below goes out only when nothing but the take changed it since.
+  const rowSent = new Map(ms.map((m) => [m.home.id, paneRow(m.home.id)]));
+  // Round one hundred and sixty-two: and that pane's front then, so a tab the person brings forward during the wait is told
+  // apart from the one it showed before Undo sent anything.
+  const frontAtSend = frontOf(first.home);
   for (const m of ms) {
-    const adopt = tabAdoptParams({ tabId: m.tab.id, sourceInstance: m.to });
-    const place = placeAmong(m, [...all, ...stays], there);
-    deliverParams(m.home.id, place === undefined ? adopt : m.pinned ? { ...adopt, tabIndex: place, tabPinned: true } : { ...adopt, tabIndex: place });
+    const place = placeAmong(m, press, there);
+    sentPlace.set(m, place);
+    deliverParams(m.home.id, backParams(m, place));
   }
   // The Browser brings forward the tab it takes last, so the tab that was in front is sent only when it is another one; never a
   // tab of this press that stays where it is now, since that one is not coming back to this pane.
   const staying = !!front && stays.some((s) => keyOf(s.tab) === keyOf(front));
-  if (front && !staying && keyOf(front) !== keyOf(last.tab)) deliverParams(first.home.id, { tabId: front.id });
+  const frontSent = front && !staying && keyOf(front) !== keyOf(last.tab) ? front : undefined;
+  if (frontSent) deliverParams(first.home.id, { tabId: frontSent.id });
   for (let i = 0; i < TAB_BACK_WAIT_MS / 50 && !ms.every(isHome); i++) await new Promise((r) => setTimeout(r, 50));
   const back = ms.filter(isHome);
   const late = ms.filter((m) => !back.includes(m));
+  // Round one hundred and fifty-six: both were sent and only one is back by the end of the wait (the other's take failed or
+  // did not finish in time, or its row is gone), so the place sent for the one that is back may have counted the other. Only
+  // while the panes are still the ones the press made and that pane's frame is up, the one that is back is sent the same
+  // take-over params again with its place counted without the other (the Browser holds it already, so it only brings it
+  // forward and puts it at that place in its row), and then the tab in front again when one was sent. Nothing waits for it.
+  // Round one hundred and fifty-nine: only when that pane's row is the one the params were sent to with the tab put at the place
+  // sent (`rowAsSent`): a tab the person moved within it, or added to or closed in it, during the wait is left where it is, and
+  // nothing is sent again. The tab in front goes again only while it is still the one sent: one the person brought forward
+  // during the wait is not put behind it by that send. Round one hundred and sixty-two: that one is sent after the place
+  // instead (`pickedDuring`), and a pin the person changed in that row also counts as something they did there.
+  const landed = ms.length === 2 && back.length === 1 ? back[0] : undefined;
+  const sentLanded = landed ? sentPlace.get(landed) : undefined;
+  if (landed && sentLanded !== undefined && shownPair() === after && frameById(landed.home.id)?.ready && rowAsSent(rowSent.get(landed.home.id), paneRow(landed.home.id), keyOf(landed.tab), sentLanded)) {
+    const again = placeAgain(landed, press, [...back, ...stays.filter(isHome)], sentLanded);
+    if (again !== undefined) {
+      const frontNow = frontOf(landed.home);
+      const frontStill = !!frontSent && !!frontNow && keyOf(frontNow) === keyOf(frontSent);
+      const askedFront = frontSent && !late.some((m) => keyOf(m.tab) === keyOf(frontSent)) ? frontSent : undefined;
+      const picked = pickedDuring(landed, askedFront, frontAtSend);
+      deliverParams(landed.home.id, backParams(landed, again));
+      if (frontSent && frontStill && keyOf(frontSent) !== keyOf(landed.tab) && askedFront) deliverParams(landed.home.id, { tabId: frontSent.id });
+      // Round one hundred and sixty-two: the place sent again brings the tab that is back forward (the take-over params say
+      // nothing of the front), so a tab the person brought forward during the wait is sent after it, as a plain `tabId` that
+      // the Browser only brings forward, and ends in front again.
+      else if (picked) deliverParams(landed.home.id, { tabId: picked.id });
+    }
+  }
   const backWords = back.length ? ` ${tabNames(back)} ${back.length > 1 ? "are back in their Browser pane" : "is back in its Browser pane"}.` : "";
   if (shownPair() !== after) {
     announce(back.length ? `${backWords.trim()} The panes changed since, so they were not put back.` : "The panes changed since, so nothing was put back.");
@@ -696,7 +841,7 @@ async function bringTabBack(all: readonly MovedTab[], after: string, stays: read
 
 /** What "Open side by side from this thread" in the palette would do for a row (round one hundred and five). */
 export type KinBesidePlan =
-  | { kind: "three"; rows: SbEntry[]; away?: SbEntry[] }
+  | { kind: "three"; rows: SbEntry[]; away?: SbEntry[]; stay?: SbEntry[] }
   | { kind: "two"; rel: KinRelative; rows: [SbEntry, SbEntry] };
 
 /**
@@ -710,7 +855,12 @@ export type KinBesidePlan =
 export function kinBesidePlan(row: SbEntry, list: readonly KinRelative[]): KinBesidePlan | null {
   if (!labKin.peek() || row.private || row.redacted) return null;
   const rows = threeBesideFor(row, list);
-  if (rows) { const away = threeAway(row, list); return away.length ? { kind: "three", rows, away } : { kind: "three", rows }; }
+  if (rows) {
+    // Round one hundred and fifty-three: a tab left where it is because the row keeps a pane of its own (`threeStay`).
+    const away = threeAway(row, list);
+    const stay = threeStay(row, list);
+    return { kind: "three", rows, ...(away.length ? { away } : {}), ...(stay.length ? { stay } : {}) };
+  }
   const near = list
     .map((r, i) => ({ r, i }))
     .filter(({ r }) => !walledHere(r) && canOpenBeside(row, r))

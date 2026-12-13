@@ -26,6 +26,19 @@
 // (the document visible again after hidden, or the window focused again), the list asks Notes' Trash again, the same one call
 // for the notes listed, at most once every 5 seconds, and the marks follow its answer; the keyboard stays where it is. With
 // the lab off, or when Notes cannot be asked, the rows stay as they are.
+// Round one hundred and fifty-two: the Agent's places asked again too. When the view comes back while the sheet lists values,
+// with the lab on it reads the places again once, in-process with the same `stainWrittenList` its first read uses (the values
+// of that first read still listed, never a card or routing number), at most once every 5 seconds with the first read
+// counting, and then Notes' Trash once on that answer, as its first read does; this replaces round one hundred and
+// thirty-seven's Trash-only ask. A place already shown keeps its place and a new one comes after (`keepSpotsOrder`), an answer
+// older than the latest ask is dropped, a failure or an answer with no places leaves the rows, the status line is untouched,
+// and the keyboard stays where it was, or goes to the first Open left in its row, else that row's Forget.
+// Round one hundred and fifty-five: the sheet follows a run as it writes. When a run of this view (or a paste into its
+// composer) keeps a new value or a new note or file for one in this workspace, the controller says so (`onStainKept`, once the
+// write reached the Agent's own storage), and the open sheet reads its list again, 300 ms after the last word and one read at
+// a time: rows and places shown keep their order and new ones come after (`liveRows`), the keyboard and the status line stay,
+// Notes' Trash is asked on that answer at most once every 5 seconds, and a value forgotten since the read began stays
+// forgotten. Nothing with the lab off or for another workspace; nothing is said aloud.
 import { Button, IconButton, ago } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { WrittenRow } from "../core/stain-notes";
@@ -41,6 +54,85 @@ const SHOWN = 8;
 
 /** Round one hundred and thirty-seven: the least time between two asks of Notes' Trash while the sheet stays open. */
 export const TRASH_AGAIN_MS = 5_000;
+
+/** Round one hundred and fifty-five: how long the sheet waits after the last word of a keep before it reads the list again. */
+export const LIVE_MS = 300;
+
+/** Round one hundred and fifty-two: where the keyboard may be when the places are read again, and where it goes then. */
+const OPEN = "[data-stain-written-spots] button";
+
+/** One row's key, as the list keys its rows: the value as written and its site. */
+const rowKey = (r: Pick<WrittenRow, "value" | "origin">) => `${r.value}\n${r.origin}`;
+
+/** One place's key: a note by its id, a file by its app and path. */
+const spotKey = (s: CarriedSpot) => (s.app === "notes" ? `notes\n${s.note}` : `${s.app}\n${s.path}`);
+
+const sameSpot = (a: CarriedSpot, b: CarriedSpot) =>
+  spotKey(a) === spotKey(b) && (a.app !== "notes" || b.app !== "notes" || a.title === b.title);
+
+/**
+ * Round one hundred and fifty-two: a row's places as read again laid over those shown: the places still there keep their order
+ * (as read now, so a note's new title shows), and new ones come after them. The very `shown` list when nothing changed; `shown`
+ * too when the answer has none (a place forgotten elsewhere does not take a row's last places away while the sheet is open).
+ * Pure.
+ */
+export function keepSpotsOrder(shown: readonly CarriedSpot[], now: readonly CarriedSpot[]): readonly CarriedSpot[] {
+  if (!now.length) return shown;
+  const byKey = new Map(now.map((s) => [spotKey(s), s] as const));
+  const kept = shown.flatMap((s) => byKey.get(spotKey(s)) ?? []);
+  const keptKeys = new Set(kept.map(spotKey));
+  const list = [...kept, ...now.filter((s) => !keptKeys.has(spotKey(s)))];
+  return list.length === shown.length && list.every((s, i) => {
+    const b = shown[i];
+    return b !== undefined && sameSpot(s, b);
+  }) ? shown : list;
+}
+
+/**
+ * Round one hundred and fifty-two: the rows shown with the places read again for the rows `asked` names (never a card or
+ * routing number), each kept in its order with new places after; a row the answer does not name keeps what it has. The very
+ * `shown` list when nothing changed. Pure.
+ */
+export function placesAgainRows(shown: readonly WrittenRow[], answer: readonly WrittenRow[], asked: ReadonlySet<string>): readonly WrittenRow[] {
+  const byKey = new Map(answer.map((r) => [rowKey(r), r] as const));
+  let changed = false;
+  const next = shown.map((r) => {
+    const now = asked.has(rowKey(r)) && !keptKind(r.value) ? byKey.get(rowKey(r)) : undefined;
+    if (!now) return r;
+    const spots = keepSpotsOrder(r.spots, now.spots);
+    const places = now.places.length ? now.places : r.places;
+    const at = Math.max(r.at, now.at);
+    const samePlaces = places.length === r.places.length && places.every((p, i) => p === r.places[i]);
+    if (spots === r.spots && samePlaces && at === r.at) return r;
+    changed = true;
+    return { ...r, spots: [...spots], places: samePlaces ? r.places : [...places], at };
+  });
+  return changed ? next : shown;
+}
+
+/**
+ * Round one hundred and fifty-five: the list as read again after a run kept something, laid over the rows shown: each row shown
+ * keeps its place and its places in order with new ones after (`placesAgainRows`; never a card or routing number's), a row the
+ * answer does not name keeps what it has, and rows new to the answer come after the others, in its order. The very `shown`
+ * list when nothing changed. Pure.
+ */
+export function liveRows(shown: readonly WrittenRow[], answer: readonly WrittenRow[]): readonly WrittenRow[] {
+  const have = new Set(shown.map(rowKey));
+  const asked = new Set(shown.flatMap((r) => (keptKind(r.value) ? [] : [rowKey(r)])));
+  const kept = placesAgainRows(shown, answer, asked);
+  const added: WrittenRow[] = [];
+  for (const r of answer) {
+    if (have.has(rowKey(r))) continue;
+    have.add(rowKey(r));
+    added.push(r);
+  }
+  return added.length ? [...kept, ...added] : kept;
+}
+
+/** Only the rows of an answer that look like rows; anything else is left out. */
+const wellFormed = (answer: readonly unknown[]): WrittenRow[] => answer.filter((r): r is WrittenRow =>
+  !!r && typeof r === "object" && typeof (r as WrittenRow).value === "string" && typeof (r as WrittenRow).origin === "string" &&
+  Array.isArray((r as WrittenRow).spots) && Array.isArray((r as WrittenRow).places) && typeof (r as WrittenRow).at === "number");
 
 /** The value as the row shows it: a card or routing number by its kind and last digits, anything else as written. */
 export function writtenShown(value: string): string {
@@ -108,8 +200,18 @@ function StainWrittenWorkspace({ c, scope }: { c: Controller; scope: string }) {
   // Round one hundred and thirty-seven: the rows on screen, when Notes' Trash was last asked, and which ask is the latest (an
   // older answer arriving after a newer ask is dropped).
   const shownRows = useRef<readonly WrittenRow[]>([]);
-  const trashAskedAt = useRef(0);
   const trashAsk = useRef(0);
+  // Round one hundred and fifty-two: the values of this showing's first read (those still listed are asked again), when the
+  // places were last read (the first read counts), which read is the latest (an older answer is dropped), and where the
+  // keyboard was as the places read again were laid over the rows.
+  const firstKeys = useRef<ReadonlySet<string> | undefined>();
+  const placesAt = useRef(0);
+  const listAsk = useRef(0);
+  const refocus = useRef<{ el: HTMLElement; row: HTMLElement | null } | undefined>();
+  // Round one hundred and fifty-five: when Notes' Trash was last asked (a run's keep asks it at most once every 5 seconds), and
+  // the word of a keep waiting its 300 ms, whether a read for one is out, and whether another word came meanwhile.
+  const trashAt = useRef(0);
+  const live = useRef<{ timer?: ReturnType<typeof setTimeout>; out: boolean; again: boolean }>({ out: false, again: false });
   const [confirming, setConfirming] = useState(false);
   const busy = useRef(false);
   const box = useRef<HTMLElement>(null);
@@ -121,13 +223,18 @@ function StainWrittenWorkspace({ c, scope }: { c: Controller; scope: string }) {
   const read = async (at?: number) => {
     if (!current()) return;
     retryable.current = false;
+    ++listAsk.current;
     try {
       const left = await c.stainWrittenList();
       if (!current()) return;
+      const first = !firstKeys.current;
+      if (first) firstKeys.current = new Set(left.map(rowKey));
       setRows(left);
       shownRows.current = left;
       setFailed(false);
       void markTrash(left);
+      // Round one hundred and fifty-five: a keep heard before the first read was shown is read once it is.
+      if (first && live.current.again) { live.current.again = false; heardKept(); }
       if (at !== undefined) askFocus(left.length ? Math.min(at, Math.min(left.length, SHOWN) - 1) : -1);
       return left;
     } catch {
@@ -155,7 +262,7 @@ function StainWrittenWorkspace({ c, scope }: { c: Controller; scope: string }) {
     const notes = left.slice(0, SHOWN).flatMap((r) => r.spots.flatMap((s) => (s.app === "notes" ? [s.note] : [])));
     if (!notes.length) return;
     trashAsked.current = true;
-    trashAskedAt.current = Date.now();
+    trashAt.current = Date.now();
     const ask = ++trashAsk.current;
     pressedTrash.current = new Set();
     const listed = await c.stainNotesInTrash(notes);
@@ -170,9 +277,10 @@ function StainWrittenWorkspace({ c, scope }: { c: Controller; scope: string }) {
   useLayoutEffect(() => {
     owner.current = c;
     trashAsked.current = false;
-    trashAskedAt.current = 0;
     pressedTrash.current = new Set();
     shownRows.current = [];
+    firstKeys.current = undefined;
+    placesAt.current = Date.now();
     void read();
     return () => { owner.current = undefined; };
   }, [c, scope]);
@@ -181,13 +289,119 @@ function StainWrittenWorkspace({ c, scope }: { c: Controller; scope: string }) {
   // new path. Only the rows change; the keyboard stays where it is.
   useEffect(() => (typeof c.onStainMoved === "function" ? c.onStainMoved(() => { void read(); }) : undefined), [c, scope]);
 
+  /**
+   * Round one hundred and fifty-two: read the places again for the values of the first read still listed (never a card or
+   * routing number), lay them over the rows, then ask Notes' Trash once on that answer. With none to ask, only Notes' Trash is
+   * asked (round one hundred and thirty-seven). A failure, an odd or empty answer, or one older than the latest read leaves the
+   * rows as they are.
+   */
+  const placesAgain = async () => {
+    const asked = new Set(shownRows.current.flatMap((r) => (firstKeys.current?.has(rowKey(r)) && !keptKind(r.value) ? [rowKey(r)] : [])));
+    if (!asked.size) {
+      if (shownRows.current.length) void askTrash(shownRows.current);
+      return;
+    }
+    const ask = ++listAsk.current;
+    let answer: unknown;
+    try {
+      answer = await c.stainWrittenList();
+    } catch {
+      return;
+    }
+    if (!current() || ask !== listAsk.current || !Array.isArray(answer) || !answer.length) return;
+    const next = placesAgainRows(shownRows.current, wellFormed(answer), asked);
+    lay(next);
+    void askTrash(next);
+  };
+
+  /** Lay rows read again over those shown, remembering where the keyboard was (rounds one hundred and fifty-two and -five). */
+  const lay = (next: readonly WrittenRow[]) => {
+    if (next === shownRows.current) return;
+    const a = document.activeElement;
+    refocus.current = a instanceof HTMLElement && a.matches(OPEN) && box.current?.contains(a) ? { el: a, row: a.closest<HTMLElement>("li") } : undefined;
+    shownRows.current = next;
+    setRows([...next]);
+  };
+
+  /**
+   * Round one hundred and fifty-five: a run here kept a value or a place: read the list again 300 ms after the last word, one
+   * read at a time (a word heard while one is out reads once more after it).
+   */
+  const heardKept = () => {
+    const l = live.current;
+    if (l.timer !== undefined) clearTimeout(l.timer);
+    l.timer = setTimeout(() => {
+      l.timer = undefined;
+      if (l.out) { l.again = true; return; }
+      void liveRead();
+    }, LIVE_MS);
+  };
+
+  /**
+   * Round one hundred and fifty-five: read the list again after a keep and lay it over the rows (`liveRows`), then ask Notes'
+   * Trash on that answer if it was not asked in the last 5 seconds. An answer older than the latest read (a Forget's own read,
+   * a view coming back) is dropped and read once more, so a value forgotten since stays forgotten and a new one still comes. A
+   * failure or an odd answer leaves the rows. Before the first read is shown, it waits for it; with the list unread, nothing.
+   */
+  const liveRead = async () => {
+    const l = live.current;
+    if (!current() || retryable.current) return;
+    if (!firstKeys.current) { l.again = true; return; }
+    l.out = true;
+    const ask = ++listAsk.current;
+    let answer: unknown;
+    try {
+      answer = await c.stainWrittenList();
+    } catch {
+      answer = undefined;
+    } finally {
+      l.out = false;
+    }
+    if (!current()) return;
+    if (ask !== listAsk.current) { l.again = false; heardKept(); return; }
+    if (Array.isArray(answer)) {
+      const next = liveRows(shownRows.current, wellFormed(answer));
+      if (next !== shownRows.current) firstKeys.current = new Set([...(firstKeys.current ?? []), ...next.map(rowKey)]);
+      lay(next);
+      if (Date.now() - trashAt.current >= TRASH_AGAIN_MS) void askTrash(next);
+    }
+    if (l.again) { l.again = false; heardKept(); }
+  };
+
+  useEffect(() => {
+    const off = typeof c.onStainKept === "function" ? c.onStainKept(() => { if (current()) heardKept(); }) : undefined;
+    const l = live.current;
+    return () => {
+      off?.();
+      if (l.timer !== undefined) clearTimeout(l.timer);
+      l.timer = undefined;
+      l.again = false;
+    };
+  }, [c, scope]);
+
+  // Round one hundred and fifty-two: a place the keyboard was on went with the places read again: the keyboard goes to the
+  // first Open left in its row, else that row's Forget, else the list's heading, and never falls out of the sheet.
+  useLayoutEffect(() => {
+    const was = refocus.current;
+    refocus.current = undefined;
+    if (!was) return;
+    const now = document.activeElement;
+    if (now && now !== document.body && now !== was.el) return;
+    if (was.el.isConnected) { if (now !== was.el) was.el.focus(); return; }
+    const row = was.row?.isConnected ? was.row : null;
+    const forget = row ? [...row.children].find((e): e is HTMLElement => e instanceof HTMLElement && e.tagName === "BUTTON") : undefined;
+    (row?.querySelector<HTMLElement>(OPEN) ?? forget ?? box.current?.querySelector<HTMLElement>(".menu-head"))?.focus();
+  }, [rows]);
+
   // Round one hundred and thirty-seven: the view came back (shown again, or the window focused again) while the sheet stayed
-  // open: ask Notes' Trash again for the notes listed, at most once every 5 seconds. Only the marks change; the keyboard stays.
+  // open: ask again, at most once every 5 seconds, the first read counting. Round one hundred and fifty-two: the places are
+  // read again first, then Notes' Trash on that answer. Only the places and marks change; the keyboard stays.
   useEffect(() => {
     const again = () => {
-      if (document.visibilityState === "hidden" || !current()) return;
-      if (Date.now() - trashAskedAt.current < TRASH_AGAIN_MS) return;
-      void askTrash(shownRows.current);
+      if (document.visibilityState === "hidden" || !current() || retryable.current) return;
+      if (Date.now() - placesAt.current < TRASH_AGAIN_MS) return;
+      placesAt.current = Date.now();
+      void placesAgain();
     };
     document.addEventListener("visibilitychange", again);
     window.addEventListener("focus", again);
@@ -244,6 +458,8 @@ function StainWrittenWorkspace({ c, scope }: { c: Controller; scope: string }) {
   const forget = async (row: WrittenRow | undefined, at: number) => {
     if (!current() || retryable.current || busy.current) return;
     busy.current = true;
+    // Round one hundred and fifty-five: a read out for a run's keep began before this Forget, so its answer is dropped.
+    ++listAsk.current;
     try {
       await c.forgetStainWritten(row ? { value: row.value, origin: row.origin } : undefined);
       if (!current()) return;

@@ -1254,6 +1254,11 @@ export const absorbCount = signal(0);
 export const lastAbsorbed = signal<{ ids: string[]; from: "left" | "right" | "dock" | "side" } | null>(null);
 /** The other windows that hold views (filled once this window joined the bus; empty before). */
 export const peerWindows = signal<RuntimePeer[]>([]);
+/**
+ * This window's own title as it tells the other windows (the window switcher shows it), set with each publish; empty before
+ * this window joined the bus. Kin round one hundred and fifty: a window that shares it is not named.
+ */
+export const selfWindowTitle = signal("");
 export function openBeside(id: string) {
   const it = findItem(layout.value, id);
   if (!it) return;
@@ -2199,6 +2204,7 @@ function wireRuntimes() {
     const items = layout.value.items.filter((i) => i.slot !== "sidebar-panel");
     const f = focused.value;
     const title = isRuntimeWindow ? (f ? titles.value[f.id]?.title || itemTitle(f).app : "Window") : "Main";
+    selfWindowTitle.value = title;
     bus.publish({ runtimeId: runtime.value.id, title, views: items.slice(0, MAX_TRANSFER_VIEWS).map((i) => ({ appId: i.appId, viewId: i.viewId, id: i.id })), ...(isRuntimeWindow ? {} : { main: true }) });
   });
 }

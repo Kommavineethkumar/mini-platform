@@ -28,7 +28,7 @@ import { focusedId, layout, maxPanes, peerWindows } from "../../state/store";
 import { sidebarCommand } from "./commands";
 import { endDrag, sbDrag } from "./dnd";
 import { Miniature, roomColor } from "./Miniature";
-import { awayWindowName, awayWords, canOpenBeside, movesWords, openKinBeside, openThreeBeside, showTabWindow, tabAwayOf, tabsMoveFor, threeAway, threeBesideFor } from "./kinBeside";
+import { awayWindowName, awayWords, canOpenBeside, movesWords, openKinBeside, openThreeBeside, showTabWindow, stayWords, tabAwayOf, tabsMoveFor, threeAway, threeBesideFor, threeStay } from "./kinBeside";
 import { threeNames } from "../../state/kinThree";
 import { besideWords, makeKinStack, stackLabel, stackPlanFor } from "./kinStack";
 import { KinLooseOffers } from "./kinLoose";
@@ -544,6 +544,8 @@ export function KinThread({ entry, list, more, all = false, here }: { entry: SbE
   const three = threeBesideFor(entry, list);
   const threeMoves = three ? tabsMoveFor(three) : [];
   const threeLeft = three ? threeAway(entry, list) : [];
+  // Round one hundred and fifty-three: from a chat or a note, a third tab stays in its Browser pane, and the tooltip says why.
+  const threeKept = three ? threeStay(entry, list) : [];
   const opener = list.find((r) => r.dir === "from" && r.rel === "opened" && (r.depth ?? 1) === 1);
   const back = list.filter((r) => r.dir === "from");
   const on = list.filter((r) => r.dir === "to");
@@ -620,7 +622,7 @@ export function KinThread({ entry, list, more, all = false, here }: { entry: SbE
           </button>
         )}
         {three && (
-          <button type="button" class="rm-ghost rm-kin-three" title={`Open ${threeNames(three)} side by side${threeMoves.length ? `. ${movesWords(threeMoves)}` : ""}${threeLeft.length ? `. ${awayWords(threeLeft, awayWindowName)}` : ""}`}
+          <button type="button" class="rm-ghost rm-kin-three" title={`Open ${threeNames(three)} side by side${threeMoves.length ? `. ${movesWords(threeMoves)}` : ""}${threeLeft.length ? `. ${awayWords(threeLeft, awayWindowName)}` : ""}${threeKept.length ? `. ${stayWords(threeKept, entry)}` : ""}`}
             aria-label={`Open ${threeNames(three)} side by side`} onClick={() => { openThreeBeside(entry, list); }}>
             <Icon name="beside" size={12} />{`Open ${three.length} side by side`}
           </button>

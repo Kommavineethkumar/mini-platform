@@ -9,6 +9,26 @@ export const WORKTREE_PREFIX = "mini/";
 /** Why a chat that was never saved cannot be moved to a worktree yet: there is no stored copy to hold it. */
 export const UNSAVED_MOVE_NOTE = "Send a message first so the chat is saved; then it can move to a worktree.";
 
+/** Why a move to a worktree stopped: another workspace came into view while it ran, so nothing more was done for the old one. */
+export const MOVED_AWAY_NOTE = "The workspace changed, so the chat was not moved.";
+
+/** The same, once the worktree folder was already made: it is left as it is, and the line says where. */
+export function movedAwayNote(folder?: string): string {
+  return folder ? `${MOVED_AWAY_NOTE} ${folderLeft(folder)}` : MOVED_AWAY_NOTE;
+}
+
+/** Why a new worktree thread was not made: another workspace came into view while it was made (round one hundred and fifty-seven). */
+export const THREAD_MOVED_AWAY_NOTE = "The workspace changed, so the thread was not made.";
+
+/** The same for a new worktree thread, with the folder-left sentence once its folder was already made. */
+export function threadMovedAwayNote(folder?: string): string {
+  return folder ? `${THREAD_MOVED_AWAY_NOTE} ${folderLeft(folder)}` : THREAD_MOVED_AWAY_NOTE;
+}
+
+function folderLeft(folder: string): string {
+  return `Its worktree folder was already made and is left as it is, at ${folder}.`;
+}
+
 /** What git says, on a merge, when the main checkout has edits of its own that the merge would overwrite. */
 export const DIRTY_MAIN_REFUSAL = /local changes to the following files would be overwritten|untracked working tree files would be overwritten|would be overwritten by merge/i;
 

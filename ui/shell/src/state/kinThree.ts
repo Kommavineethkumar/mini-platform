@@ -8,6 +8,8 @@
 // among the three (`onceMost`); when one Browser pane holds both, the one further left moves to a new Browser view
 // (`frame/sidebar/kinBeside.ts` `openThreeBeside`), as Open beside does for two tabs. Round one hundred and thirty-eight:
 // `threeBesideFor` passes an `onceMost` of three, so all three may be tabs; of three in one pane, the two further left move.
+// Round one hundred and fifty-three: the row itself stays one of the three, so from a chat or a note whose thread has three
+// tabs the plan is still the row and two tabs (a window shows three panes at most); `threeStay` names the tab left out.
 //
 // Only the links the apps published are read (what `kinGraph(...).thread` lists): nothing is inferred from content or timing.
 // Pure: no signals, no host, so it is tested on its own.

@@ -50,7 +50,7 @@ export interface OpenBuffer {
 }
 
 export interface DuplicateDeps {
-  /** Why the Editor can't make a copy now (no workspace folder), or null. */
+  /** Why the Editor can't make a copy now (no workspace folder, or the folder taken back on Mini's map), or null. Asked again after each wait. */
   refusal(): string | null;
   /** The text tab in front, or null when none is open (or it is a binary or too large file). */
   open(): OpenBuffer | null;
@@ -87,6 +87,7 @@ export function makeEditorDuplicate(depsNow: () => DuplicateDeps) {
       for (let n = 1; n <= MAX_TRIES; n++) {
         const path = copyPath(base, n);
         if (await deps.exists(path)) continue;
+        if (deps.refusal()) return null; // taken back while it looked: nothing is written
         try { await deps.create(path, open.text); } catch (e) {
           // Taken between the look and the write: try the next name. Anything else is a real failure.
           if (await deps.exists(path).catch(() => false)) continue;
@@ -108,6 +109,9 @@ export function makeEditorDuplicate(depsNow: () => DuplicateDeps) {
       const text = path ? made.get(path) : undefined;
       if (!path || text === undefined) return { deleted: false, reason: "The Editor did not make that copy here, so it stays." };
       if (discarding.has(path)) return { deleted: false, reason: "The Editor is already taking back that copy." };
+      // Asked before anything is read, so a folder taken back is not asked at all.
+      const before = deps.refusal();
+      if (before) return { deleted: false, reason: before };
       discarding.add(path);
       try {
         const now = await deps.read(path);

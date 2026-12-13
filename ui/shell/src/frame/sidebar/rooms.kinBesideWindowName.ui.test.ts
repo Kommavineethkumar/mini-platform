@@ -18,7 +18,7 @@ import { __resetRoomsForTests, saveAsRoom } from "../../state/roomsStore";
 import { createBrowserBus, createDesktopBus, type ChannelLike, type RuntimePeer, type Timers } from "../../state/runtimeBus";
 import { folded, setSidebarLayout, sidebarEntries } from "../../state/sidebar";
 import { keyOf, type SbEntry } from "../../state/sidebarModel";
-import { apps, focusedId, layout, peerWindows, sidebarSheet, toasts, winW } from "../../state/store";
+import { apps, focusedId, layout, peerWindows, selfWindowTitle, sidebarSheet, toasts, winW } from "../../state/store";
 import { frameById } from "../bridge";
 import { kinBesideSub } from "../roomsCommands";
 import { sidebarCommand } from "./commands";
@@ -68,6 +68,7 @@ beforeEach(() => {
   toasts.value = [];
   sidebarSheet.value = false;
   peerWindows.value = TWO();
+  selfWindowTitle.value = "";
   setSidebarLayout("rooms", "window");
   resetLabsForTest();
   labKin.value = true;
@@ -78,7 +79,7 @@ beforeEach(() => {
   vi.mocked(sidebarCommand).mockClear();
   vi.mocked(frameById).mockImplementation(() => ({}) as never);
 });
-afterEach(() => { act(() => render(null, root)); root.remove(); peerWindows.value = []; resetLabsForTest(); __resetRoomsForTests(""); clearPlacePanes(); });
+afterEach(() => { act(() => render(null, root)); root.remove(); peerWindows.value = []; selfWindowTitle.value = ""; resetLabsForTest(); __resetRoomsForTests(""); clearPlacePanes(); });
 const draw = () => act(() => render(h(RoomsList, { onMenu: () => {} }), root));
 const rowOf = (id: string, appId: string) => must(root.querySelector<HTMLElement>(`[data-entry="${appId}\u001f${id}"]`));
 const press = (el: Element, key: string) => act(() => { el.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true })); });
@@ -188,6 +189,60 @@ describe("naming the window when two or more show a Browser view", () => {
     expect(threeAway(CHAT, CHAT_THREAD())).toEqual([]);
     expect(showTabWindow(TAB)).toBe(false);
     expect(focusWindow).not.toHaveBeenCalled();
+  });
+});
+
+// Kin round one hundred and fifty: round one hundred and forty-seven's gap. A window whose title was this window's own was still
+// named, so "in the window Queues" was said in a window that is itself called Queues. Now this window's own title counts as
+// one more window with that title: the words stay "another window", and the button still brings the right one forward.
+describe("a window that shares this window's title", () => {
+  it("is not named, but the press still brings it forward", async () => {
+    selfWindowTitle.value = "Queues";
+    expect(tabAwayOf(TAB)).toMatchObject({ window: { windowId: "w3" }, name: null });
+    expect(awayWindowName(TAB)).toBeNull();
+    expect(awayWords([TAB], awayWindowName)).toBe("Ring buffers is in another window, so it is not one of the three");
+    expect(kinBesideSub(kinBesidePlan(CHAT, CHAT_THREAD()))).toBe("Ring buffers chat, ring.rs and Queue notes, each in a pane of its own, with Undo. Ring buffers is in another window, so it is not one of the three");
+    saveAsRoom({ name: "Research" });
+    draw();
+    press(must(rowOf("c1", A).querySelector(".sb-r")), "k");
+    expect(must(three()).title).toBe("Open Ring buffers chat, ring.rs and Queue notes side by side. Ring buffers is in another window, so it is not one of the three");
+    const line = lineOf("Ring buffers");
+    expect(line.querySelector(".rm-kin-item .sb-meta")?.textContent).toContain("in another window");
+    expect(line.textContent).not.toContain("Queues");
+    const win = must(line.querySelector<HTMLButtonElement>(".rm-kin-window"));
+    expect(win.title + (win.getAttribute("aria-label") ?? "")).not.toContain("Queues");
+    const before = layout.value;
+    act(() => win.click());
+    expect(focusWindow).toHaveBeenCalledTimes(1);
+    expect(focusWindow).toHaveBeenCalledWith("w3");
+    await settle();
+    expect(politeText.value).toBe("Showing the window Ring buffers is in.");
+    expect(layout.value).toBe(before);
+    expect(calls()).toEqual([]);
+  });
+
+  it("is compared as other windows' titles are: around spaces, and a hidden main window is still shown again", () => {
+    selfWindowTitle.value = " Queues ";
+    expect(tabAwayOf(TAB)).toMatchObject({ window: { windowId: "w3" }, name: null });
+    peerWindows.value = [peer("w2", "Reading", [[B, "b4"]]), peer("w3", "Queues  ", [[B, "b9"]])];
+    selfWindowTitle.value = "Queues";
+    expect(tabAwayOf(TAB)).toMatchObject({ window: { windowId: "w3" }, name: null });
+    // A runtime window whose own title is Main does not name the main window, which still comes back when hidden.
+    peerWindows.value = [peer("main", "Main", [[B, "b9"]], { main: true, hidden: true }), peer("w2", "Reading", [[B, "b4"]])];
+    selfWindowTitle.value = "Main";
+    expect(tabAwayOf(TAB)).toMatchObject({ window: { windowId: "main" }, name: null });
+    expect(showTabWindow(TAB)).toBe(true);
+    expect(showMainWindow).toHaveBeenCalledTimes(1);
+  });
+
+  it("still names a window whose title differs from this window's, matching only the whole title", () => {
+    selfWindowTitle.value = "Reading";
+    expect(tabAwayOf(TAB)?.name).toBe("Queues");
+    selfWindowTitle.value = "Queues 2";
+    expect(tabAwayOf(TAB)?.name).toBe("Queues");
+    // Before this window has joined the bus its title is not known, and the words are as in round one hundred and forty-seven.
+    selfWindowTitle.value = "";
+    expect(tabAwayOf(TAB)?.name).toBe("Queues");
   });
 });
 

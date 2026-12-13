@@ -1854,7 +1854,7 @@ export interface ResumePoint {
   /** Parallel model calls can have more than one outstanding tool. */
   pendingTools?: ResumeTool[];
   turn?: { text: string; stopReason?: string };
-  options?: Omit<RunOptions, "control" | "parent" | "hooks" | "admission">;
+  options?: Omit<RunOptions, "control" | "parent" | "hooks" | "admission" | "onStainKept">;
   admission?: BotRunAdmission;
 }
 
@@ -2043,6 +2043,12 @@ export interface RunOptions {
   labsWakeLater?: boolean;
   /** Called after a bot run set or cancelled a wake-up, so Mini's host scheduler takes the change. */
   onBotWakesChanged?: () => Promise<void>;
+  /**
+   * Labs (Stain, round one hundred and fifty-five): called, with the run's workspace, once a value from a web page or a new
+   * note or file for one that the run (or its sub-agents) keeps (core/stain-carry.ts `CarryBook.onKept`) was written to the
+   * Agent's own storage, so the view's memory sheet reads its list again. In-process only; never with the lab off.
+   */
+  onStainKept?: (workspace: string) => void;
   /**
    * Labs (Crew, off by default): how many sub-agents of one `delegate_parallel` call run at once, 1 to 4, counting the
    * ones that take turns. Absent: the loop's own limit. It can only make a fan-out narrower, never wider.

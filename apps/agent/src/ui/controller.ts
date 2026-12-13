@@ -121,8 +121,8 @@ import { addMark, removeMark, type AddMarkResult } from "../core/checkpoints";
 import { checkRewindApps, forgetRewind, parseReplayLaunch, previewReplay, replayLocked, replayOn, replayStepIn, rewindToMessage, undoRewind, type ReplayHost, type ReplayPreview, type RewindChoice, type RewindOutcome, type UndoOutcome } from "./replayModel";
 import type { ChangeScope } from "./changes";
 import { evaluatePermissionRules } from "../core/permissions";
-import { FolderWatch, libraryTarget, refusedAccess } from "./accessTaken";
-import { DIRTY_MAIN_REFUSAL, UNSAVED_MOVE_NOTE, validBranch, worktreeBranchName, worktreeConversation } from "../core/worktree";
+import { FolderWatch, libraryTarget, refusedAccess, type FolderWord } from "./accessTaken";
+import { DIRTY_MAIN_REFUSAL, movedAwayNote, threadMovedAwayNote, UNSAVED_MOVE_NOTE, validBranch, worktreeBranchName, worktreeConversation } from "../core/worktree";
 import { SETUP_OUTPUT_CHARS, WORKTREE_CONFIG_PATH, parseWorktreeConfig, readSeeded, setupCommand, setupHash, setupTrusted, withSetupTrusted, worktreeSeedOn, type WorktreeSeedChoice, type WorktreeSeedPlan } from "../core/worktree-config";
 import { MAX_PASTED, WASH_KEEP_MS, liveWashes, rootRunId, sentRecipients, stainItems, stainOn, swapChoices, takeBackWash, unwashValue, vouchPicked, vouchedForHost, washableBy, washedForHost, vouchValue, washKey, washShelf, washValue, type KnownRecipients, type ShelfAddress, type VouchSaid, type WashEntry, type WashRecord } from "../core/stain-wash";
 import { stainForHost } from "../core/stain";
@@ -259,6 +259,60 @@ function openLiveChannel(onMessage: () => void): BroadcastChannel | undefined {
   }
 }
 
+/** Stain (labs, round one hundred and fifty-eight): the channel the Agent's views of one origin tell each other a keep on. */
+export const STAIN_KEPT_CHANNEL = "mini.agent.stain";
+
+/**
+ * Stain (labs, round one hundred and fifty-eight): the word a view sends its other views when a run (or a paste) of its kept
+ * a value that changed storage, and the only one it hears: the workspace and nothing else, never a value, site or text.
+ */
+export function stainKeptWord(data: unknown): string | undefined {
+  return stainKeptWordOf(data)?.workspace;
+}
+
+/**
+ * Stain (labs, round one hundred and sixty-one): the name of the app's own host event (`app.event`) that carries the same
+ * word across the Agent's sandboxed frames, whose opaque origins no BroadcastChannel crosses (as the unsent list's
+ * announcements do, `hostSignal`).
+ */
+export const STAIN_KEPT_EVENT = "agent.stain.kept";
+
+/**
+ * The word as heard (round one hundred and sixty-one): its workspace, and the short id the view that sent it gave it, so a
+ * view that hears both copies (the channel's and the host's), or its own word back from the host, reads once. A word with
+ * no id (a view of round one hundred and fifty-eight) is still heard; one whose id is not a short plain string is not.
+ */
+export function stainKeptWordOf(data: unknown): { workspace: string; id?: string } | undefined {
+  if (!data || typeof data !== "object" || Array.isArray(data)) return undefined;
+  const w = data as { v?: unknown; kind?: unknown; workspace?: unknown; id?: unknown };
+  if (w.v !== 1 || w.kind !== "stain-kept" || typeof w.workspace !== "string" || w.workspace.length > 512) return undefined;
+  if (w.id === undefined) return { workspace: w.workspace };
+  if (typeof w.id !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(w.id)) return undefined;
+  return { workspace: w.workspace, id: w.id };
+}
+
+/** How long a view remembers a word's id (its own or one heard), and how many at most. In memory only. */
+export const STAIN_WORD_ID_MS = 60_000;
+const STAIN_WORD_IDS_MAX = 64;
+
+/**
+ * The Agent's views of one origin tell each other a Stain keep (round one hundred and fifty-eight) over a BroadcastChannel,
+ * only inside an app frame, as `openLiveChannel` (tests and standalone pages run several controllers in one process); none
+ * where there is no BroadcastChannel. Sandboxed frames with opaque origins reach no other frame this way.
+ */
+function openStainChannel(onWord: (data: unknown) => void): BroadcastChannel | undefined {
+  try {
+    if (typeof window === "undefined" || window.parent === window || typeof BroadcastChannel === "undefined") return undefined;
+    const ch = new BroadcastChannel(STAIN_KEPT_CHANNEL);
+    // (Node's channel would keep a process alive, as in tests; a browser's has no `unref`.)
+    (ch as { unref?: () => void }).unref?.();
+    ch.onmessage = (e: MessageEvent) => onWord(e?.data);
+    return ch;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Most characters of a page, file or terminal attachment that go with a message. */
 export const ATTACH_MAX_CHARS = 40_000;
 
@@ -282,6 +336,9 @@ function skillSaveError(e: unknown, name: string): string {
   if (r.kind === "limit_reached") return "Your skills folder is full (100 skills). Remove one to save another.";
   return r.message;
 }
+
+/** A move to a worktree, or a new worktree thread, stopped before its folder was made: another workspace came into view (rounds one hundred and fifty-four and one hundred and fifty-seven). */
+class MovedAway extends Error {}
 
 export class Controller {
   readonly store: AgentStore;
@@ -411,9 +468,13 @@ export class Controller {
   /** Chats whose run the person stopped themselves: that stop needs no toast. */
   private userStopped = new Set<string>();
   private liveOffs: (() => void)[] = [];
+  /** The last switch to another workspace, so a line meant for after it (a move that stopped) is not cleared by it. */
+  private workspaceSwitch?: Promise<void>;
   /** The latest prompt Remote sent this app, while the view still follows it (see `onRemotePrompt`). */
   private remote: RemotePrompt | undefined;
   private channel: BroadcastChannel | undefined;
+  /** Stain (labs, round one hundred and fifty-eight): the word between this origin's Agent views that a run kept a value. */
+  private stainChannel: BroadcastChannel | undefined;
   private draftTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private pendingDrafts = new Map<string, string>();
   private newChatDraft = "";
@@ -509,6 +570,11 @@ export class Controller {
     this.folder = new FolderWatch(() => this.mini.context?.workspace);
     try {
       this.folderOff = mini.on("access", (change) => { if (!this.disposed) this.folder.access(change); });
+    } catch { /* an older SDK, or outside the shell */ }
+    // Round one hundred and fifty-one: another workspace in view. A view that read the folder drops what it read for the old
+    // one and looks once for the new one (or shows the line, when the folder is taken there).
+    try {
+      this.folderMovedOff = mini.on("context", () => { if (!this.disposed) this.folder.moved(); });
     } catch { /* an older SDK, or outside the shell */ }
     // Host storage where the SDK has it; `localStorage` only without (tests, the app run on its own).
     const stainKv = typeof (mini as { kv?: { get?: unknown } }).kv?.get === "function" ? platform.store : undefined;
@@ -671,6 +737,9 @@ export class Controller {
       model: pm.model,
       research: this.state.research,
       labsStain: cfg.labsStain,
+      // Labs (Stain, round one hundred and fifty-five): the run's keeps reaching storage tell an open memory sheet here.
+      // Round one hundred and fifty-eight: and the Agent's other views of this origin hear it too (`stainKept`).
+      ...(cfg.labsStain ? { onStainKept: (workspace: string) => this.stainKept(workspace) } : {}),
       labsGenUi: cfg.labsGenUi,
       // Labs (Wake me later): a bot's run here may set its next one; the host takes the change at once
       ...(cfg.labsWakeLater ? { labsWakeLater: true, onBotWakesChanged: async () => { await registerBotSchedules(this.mini); } } : {}),
@@ -963,6 +1032,7 @@ export class Controller {
     this.disposed = true;
     this.stainClipOff?.();
     this.folderOff?.();
+    this.folderMovedOff?.();
     this.modelBarrier?.finish();
     this.modelBarrier = undefined;
     this.botsLoaded?.dispose();
@@ -977,6 +1047,8 @@ export class Controller {
     for (const off of this.liveOffs.splice(0)) { try { off(); } catch { /* already gone */ } }
     try { this.channel?.close(); } catch { /* closed */ }
     this.channel = undefined;
+    try { this.stainChannel?.close(); } catch { /* closed */ }
+    this.stainChannel = undefined;
     return released;
   }
 
@@ -4373,14 +4445,15 @@ export class Controller {
   /** Whether the person took the workspace folder back from the Agent (`ui/accessTaken.ts`), and the way to stop hearing it. */
   private readonly folder: FolderWatch;
   private folderOff?: () => void;
+  private folderMovedOff?: () => void;
 
   /** True while the person has taken the workspace folder back: the views ask the host nothing for it. */
   folderTaken(): boolean {
     return this.folder.taken();
   }
 
-  /** Hear when the folder is taken back or put back. Returns a way to stop listening. */
-  watchFolder(fn: () => void): () => void {
+  /** Hear when the folder is taken back or put back, or (`moved`) the workspace in view changes. Returns a way to stop listening. */
+  watchFolder(fn: (word: FolderWord) => void): () => void {
     return this.folder.watch(fn);
   }
 
@@ -4420,7 +4493,16 @@ export class Controller {
     if (!items.length) return;
     const ws = this.mini.context?.workspace ?? "";
     const now = Date.now();
-    const write = updateKv<unknown>(this.platform.store, STAIN_CARRY_KEY, (cur) => rememberCarried(cleanCarried(cur, now), items, CLIPBOARD_VIA, ws, now)).catch(() => undefined);
+    let wrote = false;
+    const write = updateKv<unknown>(this.platform.store, STAIN_CARRY_KEY, (cur) => {
+      const next = rememberCarried(cleanCarried(cur, now), items, CLIPBOARD_VIA, ws, now);
+      wrote = next !== undefined;
+      return next;
+    }).then(() => {
+      // Round one hundred and fifty-five: a value kept from the paste tells an open memory sheet here (and, round one
+      // hundred and fifty-eight, in the Agent's other views of this origin).
+      if (wrote) this.stainKept(ws);
+    }, () => undefined);
     const mine = write.finally(() => {
       if (this.stainClipWrite === mine) this.stainClipWrite = undefined;
     });
@@ -4613,6 +4695,78 @@ export class Controller {
     } catch {
       return undefined;
     }
+  }
+
+  /** Stain (labs, round one hundred and fifty-five): who hears that a run here kept a value or a place (the memory sheet). */
+  private readonly stainKeptTaps = new Set<() => void>();
+
+  /**
+   * Stain (labs, round one hundred and fifty-five): hear that a run of this view (or a paste into its composer) kept a new
+   * value from a web page, or a new note or file for one, in this workspace's list in the Agent's own storage, once the write
+   * went through. Only in this view's process; nothing is asked, sent or stored for it. Returns the unsubscribe.
+   */
+  onStainKept(fn: () => void): () => void {
+    this.stainKeptTaps.add(fn);
+    return () => { this.stainKeptTaps.delete(fn); };
+  }
+
+  /**
+   * Stain (labs, round one hundred and fifty-eight): a run of this view (or a paste into its composer) kept a value that
+   * changed storage for `workspace`. With the lab on, tell the Agent's other views of this origin (`{v: 1, kind:
+   * "stain-kept", workspace, id}`, never the value, its site or any text), and since round one hundred and sixty-one those in
+   * sandboxed frames through the host's `app.event` (`STAIN_KEPT_EVENT`), then this view's own listeners. A word heard from
+   * another view goes only to this view's listeners (`stainWordHeard`, `stainKeptHeard`) and is never told on.
+   */
+  private stainKept(workspace: string): void {
+    if (!stainOn(this.mini.settings) || this.disposed) return;
+    // Round one hundred and sixty-one: a short id, remembered here, so this view does not read its own word back from the
+    // host and a view hearing both copies reads once. Over the channel and through the host's `app.event`, which reaches
+    // the Agent's views in sandboxed frames too.
+    const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+    this.rememberStainWord(id);
+    const word = { v: 1, kind: "stain-kept", workspace, id };
+    try { this.stainChannel?.postMessage(word); } catch { /* closed */ }
+    try {
+      void this.mini.request("POST", "/api/v1/app-events", { name: STAIN_KEPT_EVENT, data: word }).catch(() => undefined);
+    } catch {
+      // outside Mini
+    }
+    this.stainKeptHeard(workspace);
+  }
+
+  /** Stain (labs, round one hundred and sixty-one): the ids of words sent or heard lately, to their expiry. Memory only. */
+  private readonly stainWordIds = new Map<string, number>();
+
+  /** Remember a word's id; false when it was already remembered (sent here, or heard by the other route). */
+  private rememberStainWord(id: string): boolean {
+    const now = Date.now();
+    for (const [k, until] of this.stainWordIds) if (until <= now) this.stainWordIds.delete(k);
+    if (this.stainWordIds.has(id)) return false;
+    while (this.stainWordIds.size >= STAIN_WORD_IDS_MAX) {
+      const oldest = this.stainWordIds.keys().next().value;
+      if (oldest === undefined) break;
+      this.stainWordIds.delete(oldest);
+    }
+    this.stainWordIds.set(id, now + STAIN_WORD_ID_MS);
+    return true;
+  }
+
+  /**
+   * A word another view sent, over the channel or through the host (round one hundred and sixty-one): a well-formed one goes
+   * only to this view's listeners (`stainKeptHeard`), once whichever route brought it first, never this view's own and
+   * never told on. Nothing with the lab off or once closed.
+   */
+  private stainWordHeard(data: unknown): void {
+    if (!stainOn(this.mini.settings) || this.disposed) return;
+    const word = stainKeptWordOf(data);
+    if (!word || (word.id !== undefined && !this.rememberStainWord(word.id))) return;
+    this.stainKeptHeard(word.workspace);
+  }
+
+  /** A keep reached storage for `workspace`: tell the listeners, only with the lab on and for this view's own workspace. */
+  private stainKeptHeard(workspace: string): void {
+    if (!stainOn(this.mini.settings) || this.disposed || workspace !== (this.mini.context?.workspace ?? "")) return;
+    for (const fn of [...this.stainKeptTaps]) { try { fn(); } catch { /* a closed sheet */ } }
   }
 
   /** Stain (labs, round one hundred and thirteen): who hears that kept files followed a rename (the memory sheet's list). */
@@ -7529,14 +7683,32 @@ export class Controller {
    * A worktree thread: make a branch and a worktree for it (under `.mini/worktrees/` of the repository), then a new chat
    * whose runs work there. The branch starts from the current branch unless `base` names another. With Labs: Worktree setup
    * file on, `seed` is what the dialog showed from `.mini/worktree.json`: folders to link, files to copy and, when the
-   * person ticked its box, the hash of the setup script to run.
+   * person ticked its box, the hash of the setup script to run. Another workspace coming into view while it is made stops
+   * it before the next step that acts (making the folder, making the chat): no chat is made for the old workspace, a folder
+   * already made is left as it is, and one calm line says so in `error` (round one hundred and fifty-seven).
    */
   async newWorktreeThread(opts: { title?: string; branch?: string; base?: string; seed?: WorktreeSeedChoice } = {}): Promise<string | undefined> {
     let setupTask: string | undefined;
+    const here = this.stillIn(this.mini.context?.workspace);
     try {
       const cur = this.state.conv;
-      const info = await this.makeWorktree(opts);
+      let info: WorktreeInfo;
+      try {
+        info = await this.makeWorktree(opts, here, true);
+      } catch (e) {
+        if (!(e instanceof MovedAway)) throw e;
+        // Changed before the folder was made: nothing is made.
+        await this.movedAway(undefined, threadMovedAwayNote);
+        return undefined;
+      }
       setupTask = info.setup?.taskId;
+      // Changed while the folder was made: no chat for the old workspace; the folder is left as it is, and the line says
+      // where. A setup script it started has no chat to show or stop it, so it is stopped, as below.
+      if (!here()) {
+        if (setupTask) await this.platform.bgKill?.(setupTask).catch(() => {});
+        await this.movedAway(info.path, threadMovedAwayNote);
+        return undefined;
+      }
       const conv = worktreeConversation(info, { id: partId("conv"), ...(opts.title ? { title: opts.title } : {}), ...(cur?.projectId ? { project: { project: cur.project, projectId: cur.projectId, projectWorkspace: cur.projectWorkspace } } : {}) });
       await this.store.saveConversation(conv);
       await this.refreshList();
@@ -7554,9 +7726,11 @@ export class Controller {
   /**
    * Make a branch and its worktree (from `base`, else the branch checked out now), seed it from `seed` when the lab is on,
    * and start the setup script the person approved. Throws before anything exists if the branch is unusable. The caller
-   * owns what comes back: a setup task it does not keep must be stopped.
+   * owns what comes back: a setup task it does not keep must be stopped. `here` says the workspace is still the one noted
+   * when the caller started: the approved script is not checked or run once it is not. With `stopIfMoved` (a move, a new
+   * thread), a changed workspace also stops it before the folder is made, by throwing `MovedAway`.
    */
-  private async makeWorktree(opts: { title?: string; branch?: string; base?: string; seed?: WorktreeSeedChoice }): Promise<WorktreeInfo> {
+  private async makeWorktree(opts: { title?: string; branch?: string; base?: string; seed?: WorktreeSeedChoice }, here: () => boolean, stopIfMoved = false): Promise<WorktreeInfo> {
     const g = this.git();
     const seed = opts.seed && worktreeSeedOn(this.mini.settings) ? opts.seed : undefined;
     const listed = await g.branches({}).catch(() => ({ branches: [], current: null }));
@@ -7564,9 +7738,11 @@ export class Controller {
     if (!validBranch(branch)) throw new Error(`“${branch}” is not a valid branch name.`);
     if (listed.branches.some((b) => b.name === branch)) throw new Error(`A branch named ${branch} already exists.`);
     const base = opts.base?.trim() || listed.current || undefined;
+    // The host makes the folder and links and copies the file's entries in this one call, so this check stands before both.
+    if (stopIfMoved && !here()) throw new MovedAway();
     const added = await g.worktreeAdd({ branch, ...(base ? { base } : {}), ...(seed?.share.length ? { share: seed.share } : {}), ...(seed?.copy.length ? { copy: seed.copy } : {}) });
     const seeded = seed ? readSeeded(added.seeded) : [];
-    const setup = seed?.setupHash ? await this.startWorktreeSetup(added, seed.setupHash) : undefined;
+    const setup = seed?.setupHash ? await this.startWorktreeSetup(added, seed.setupHash, here) : undefined;
     return { path: added.path, branch: added.branch, ...(added.head ? { baseCommit: added.head } : {}), ...(base ? { base } : {}), repo: added.repo, createdAt: Date.now(), ...(seeded.length ? { seeded } : {}), ...(setup ? { setup } : {}) };
   }
 
@@ -7575,7 +7751,8 @@ export class Controller {
    * and its history stays. Offered when another chat is working in the folder; nothing is made without the person's
    * click. What `.mini/worktree.json` lists to link and copy (the only way a git-ignored file such as `.env` is brought
    * over) is applied when Labs: Worktree setup file is on and the file is sound; its setup script is never run from here,
-   * because that needs the approval the dialog asks for. False, with the reason in `error`, when nothing was made.
+   * because that needs the approval the dialog asks for. False, with the reason in `error`, when the chat was not moved
+   * (nothing made, or, when another workspace came into view after the folder was made, the folder left as it is).
    */
   async moveToWorktree(): Promise<boolean> {
     const cur = this.state.conv;
@@ -7589,9 +7766,24 @@ export class Controller {
       this.set({ error: UNSAVED_MOVE_NOTE });
       return false;
     }
+    // The workspace as the move starts. Another one coming into view at any point stops it before the next step that acts
+    // (making the folder with what the file links and copies, moving the chat); what is done stays done (round one hundred
+    // and fifty-four).
+    const here = this.stillIn(this.mini.context?.workspace);
     try {
       const plan = await this.worktreeSeedPlan();
-      const info = await this.makeWorktree({ title: cur.title, ...(plan && !plan.problem && !plan.taken ? { seed: { share: plan.share, copy: plan.copy } } : {}) });
+      // Changed while the file was read: the chat is no longer in front and the file was the old repository's, so nothing is
+      // made (round one hundred and fifty-one).
+      if (!here()) return this.movedAway();
+      let info: WorktreeInfo;
+      try {
+        info = await this.makeWorktree({ title: cur.title, ...(plan && !plan.problem && !plan.taken ? { seed: { share: plan.share, copy: plan.copy } } : {}) }, here, true);
+      } catch (e) {
+        if (e instanceof MovedAway) return this.movedAway();
+        throw e;
+      }
+      // Changed while the folder was made: the chat is not moved and the folder is left as it is, with the line saying where.
+      if (!here()) return this.movedAway(info.path);
       try {
         await this.patchConv(cur.id, { worktree: info });
         // A chat that was never saved has no stored copy to update: patchConv then does nothing, and the folder would be orphaned.
@@ -7607,6 +7799,30 @@ export class Controller {
       this.set({ error: `Could not move this chat to a worktree: ${errMessage(e)}` });
       return false;
     }
+  }
+
+  /**
+   * A predicate: the Agent is still open, `at` is still the workspace in view, and no other workspace came into view
+   * meanwhile (counted, so one that changes and comes back between two checks does not read as unchanged; round one
+   * hundred and fifty-seven).
+   */
+  private stillIn(at: string | undefined): () => boolean {
+    // Counted by the folder watch, which hears the context word before the switch's own listener: each workspace it tells
+    // its listeners of as `moved` is a turn here, so a view told `moved` never keeps an answer this check would drop
+    // (round one hundred and sixty).
+    const turns = this.folder.turns();
+    return () => !this.disposed && this.folder.turns() === turns && this.mini.context?.workspace === at;
+  }
+
+  /**
+   * A move to a worktree, or a new worktree thread, that stopped because another workspace came into view: one calm line
+   * where it reports, said once the switch has settled so the switch does not clear it. `folder`, when the worktree folder
+   * was already made.
+   */
+  private async movedAway(folder?: string, note: (folder?: string) => string = movedAwayNote): Promise<false> {
+    await this.workspaceSwitch?.catch(() => {});
+    if (!this.disposed) this.set({ error: note(folder) });
+    return false;
   }
 
   /**
@@ -7653,13 +7869,20 @@ export class Controller {
     if (!worktreeSeedOn(this.mini.settings) || !this.platform.readPath) return null;
     const retryable = (error: unknown) => isMiniError(error) && (error.code === "network_error" || error.code === "timeout"
       || (error.code === "internal" && [502, 503, 504].includes(error.status)));
+    // An answer that comes back after another workspace came into view is the old repository's: it is dropped (null), never
+    // shown for the new one, and never read as taken or refused there (round one hundred and fifty-one). Counted as a move
+    // and a new thread are (`stillIn`), so a change and change back while it is read drops it too: the view heard `moved`
+    // for each step and reads once more for the workspace it is in (round one hundred and sixty).
+    const here = this.stillIn(this.mini.context?.workspace);
+    const moved = () => !here();
     let top: string;
     try {
       top = (await this.git().worktrees({})).repo;
     } catch (error) {
+      if (moved()) return null;
       return retryable(error) ? { share: [], copy: [], problem: "it could not be read", retryableRead: true } : null;
     }
-    if (!top) return null;
+    if (!top || moved()) return null;
     // Taken back on the map: the file is not asked for, and the dialog says so in its place. An answer to a read sent
     // before the word never undoes it; a refusal for want of the grant reads the same way, never as raw words.
     const taken: WorktreeSeedPlan = { share: [], copy: [], taken: true };
@@ -7667,10 +7890,12 @@ export class Controller {
     let raw: string;
     try {
       const file = await this.platform.readPath(`${top}/${WORKTREE_CONFIG_PATH}`);
+      if (moved()) return null;
       if (this.folder.taken()) return taken;
       if (typeof file?.content !== "string") return { share: [], copy: [], problem: "it could not be read" };
       raw = file.content;
     } catch (e) {
+      if (moved()) return null;
       if (this.folder.taken() || refusedAccess(e)) return taken;
       return (e as { code?: string })?.code === "not_found" ? null
         : { share: [], copy: [], problem: "it could not be read", ...(retryable(e) ? { retryableRead: true } : {}) };
@@ -7680,6 +7905,7 @@ export class Controller {
       if (!config.setup) return { share: config.share, copy: config.copy };
       const hash = setupHash(config.setup);
       const trust = await this.store.worktreeTrust().catch(() => undefined);
+      if (moved()) return null;
       return { share: config.share, copy: config.copy, setup: { script: config.setup, hash, trusted: setupTrusted(trust, top, hash) } };
     } catch (e) {
       return { share: [], copy: [], problem: errMessage(e) };
@@ -7691,7 +7917,7 @@ export class Controller {
    * (`approved`, its hash): the script is read again from the new worktree, where the branch may hold another version,
    * and runs only if it is that text. Never throws; what happened is kept on the chat and shown in the Changes pane.
    */
-  private async startWorktreeSetup(added: { repo: string; path: string }, approved: string): Promise<NonNullable<WorktreeInfo["setup"]>> {
+  private async startWorktreeSetup(added: { repo: string; path: string }, approved: string, here: () => boolean): Promise<NonNullable<WorktreeInfo["setup"]>> {
     const startedAt = Date.now();
     const setup = { hash: approved, startedAt };
     // Pressing "Make thread" with the box ticked is the approval, whatever becomes of this run.
@@ -7700,6 +7926,9 @@ export class Controller {
     // The folder taken back while the thread was being made: the script cannot be checked, so the host is not asked and it
     // does not run.
     if (this.folder.taken()) return { ...setup, skipped: "unavailable" };
+    // Another workspace came into view since the thread was started: nothing more is done for the old one, so the script is
+    // not checked, and not run (round one hundred and fifty-four).
+    if (!here()) return { ...setup, skipped: "unavailable" };
     let raw: unknown;
     try {
       raw = (await this.platform.readPath(`${added.path}/${WORKTREE_CONFIG_PATH}`))?.content;
@@ -7718,6 +7947,7 @@ export class Controller {
     // The same check a repository's hook commands get: a rule that denies or asks about shell commands stops this one.
     const rule = evaluatePermissionRules(this.state.conv?.permissionRules, { action: "host.process.run", input });
     if (rule.decision === "deny" || rule.decision === "ask") return { ...setup, skipped: "blocked" };
+    if (!here()) return { ...setup, skipped: "unavailable" };
     try {
       const { taskId } = await this.platform.bgStart(input);
       return typeof taskId === "string" && taskId ? { ...setup, taskId } : { ...setup, skipped: "unavailable" };
@@ -8963,13 +9193,20 @@ export class Controller {
     try {
       this.liveOffs.push(this.mini.on("context", (e) => {
         const next = this.mini.context?.workspace ?? (e as { context?: { workspace?: string } } | undefined)?.context?.workspace;
-        if (next && next !== this.selWorkspace) void this.switchWorkspace(next);
+        if (!next || next === this.selWorkspace) return;
+        const switching = this.switchWorkspace(next);
+        this.workspaceSwitch = switching;
+        void switching;
       }));
     } catch {
       // outside the shell
     }
     // (Not for the unsent list's own announcements: `UnsentStore` reads those, and they say nothing about runs.)
-    const runWake = (e: unknown) => { if ((e as { name?: unknown } | undefined)?.name !== UNSENT_EVENT) wake(); };
+    // (Nor for Stain's word, round one hundred and sixty-one: a keep says nothing about a run starting or ending.)
+    const runWake = (e: unknown) => {
+      const name = (e as { name?: unknown } | undefined)?.name;
+      if (name !== UNSENT_EVENT && name !== STAIN_KEPT_EVENT) wake();
+    };
     for (const type of ["request.created", "request.decided", "schedule.fired", "app.event"]) {
       try {
         this.liveOffs.push(this.mini.on(type, runWake));
@@ -8983,6 +9220,17 @@ export class Controller {
       // no event socket here (outside Mini)
     }
     this.channel = openLiveChannel(wake);
+    // Round one hundred and fifty-eight: another Agent view's run kept a value (heard only with the lab on, `stainKeptHeard`).
+    this.stainChannel = openStainChannel((data) => this.stainWordHeard(data));
+    // Round one hundred and sixty-one: the same word through the host, which reaches views in sandboxed frames.
+    try {
+      this.liveOffs.push(this.mini.on("app.event", (e) => {
+        const ev = e as { name?: unknown; data?: unknown } | undefined;
+        if (ev?.name === STAIN_KEPT_EVENT) this.stainWordHeard(ev.data);
+      }));
+    } catch {
+      // no event socket here (outside Mini)
+    }
     this.schedulePoll(true);
   }
 
