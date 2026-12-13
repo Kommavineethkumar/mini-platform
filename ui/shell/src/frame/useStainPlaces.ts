@@ -18,8 +18,18 @@
 // none of the values any places takes the last places of those that showed some away (`keepShownOrder` alone leaves them), so
 // the card's and Requests' rows show as a first open with none does and the island's count goes; `laidAgain`. A failure, a
 // refusal or an odd answer (`undefined`) still leaves them, and an older answer is still dropped.
+// Round one hundred and seventy-nine (round one hundred and seventy-six's gap "a word from the Agent when a place is
+// forgotten"): with `again`, a Forget that went through (the Agent's memory sheet's `stain.forgot`, heard by Mini's window, or
+// a Forget or Undo in What Stain kept: state/stainKeptAsk.ts `onStainForgot`) asks the Agent's places again at once, the same
+// `rereadStainPlaces` ask, without waiting for the view to come back or for the 5 seconds; a burst asks once
+// (`PLACES_FORGOT_MS`). While the view is hidden it asks nothing, and the next time the view comes back it asks even within the
+// 5 seconds. The word carries nothing, and the answer is laid as any answer asked again (`laidAgain`).
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { onStainForgot } from "../state/stainKeptAsk";
 import { PLACES_AGAIN_MS, cardPlacesAsks, keepShownOrder, placesByValue, readStainPlaces, type MarkedValue, type PlacesAsk, type StainPlace } from "../state/stainPlaces";
+
+/** Round one hundred and seventy-nine: how long a card or request gathers Forget words before it asks again (one ask a burst). */
+export const PLACES_FORGOT_MS = 100;
 
 /** A marked value → the notes and files the Agent put it in (at most three each). */
 export type StainPlacesByValue = ReadonlyMap<string, readonly StainPlace[]>;
@@ -44,8 +54,8 @@ export function laidAgain(shown: StainPlacesByValue | undefined, next: ReadonlyM
  * The places of request `id`'s marked `values` while `on`, read once for that request as it shows (again only after `on`
  * went off and on). Undefined while there is nothing to show. `read` is the ask (the shell's own by default). With `again`
  * (state/stainPlaces.ts `rereadStainPlaces`), the Agent's places are asked again when the view comes back, at most once
- * every 5 seconds (rounds one hundred and thirty-seven and one hundred and forty-three); the object returned changes only
- * when what shows changes.
+ * every 5 seconds (rounds one hundred and thirty-seven and one hundred and forty-three), and at once after a Forget that went
+ * through (round one hundred and seventy-nine); the object returned changes only when what shows changes.
  */
 export function useStainPlaces(
   id: string, values: readonly MarkedValue[], on: boolean,
@@ -84,9 +94,12 @@ export function useStainPlaces(
       (got) => show(mine, keepShownOrder(shownNow.current, placesByValue(got, shown))),
       () => { /* the Agent is away: nothing extra shows */ },
     );
-    const back = () => {
+    // Round one hundred and seventy-nine: a Forget heard while the view was hidden is owed an ask when it comes back.
+    let owed = false;
+    const askAgain = () => {
       const ask = againNow.current;
-      if (!ask || document.visibilityState === "hidden" || Date.now() - askedAt.current < PLACES_AGAIN_MS) return;
+      if (!ask) return;
+      owed = false;
       askedAt.current = Date.now();
       const now = latest.current;
       const n = ++asks.current;
@@ -95,10 +108,29 @@ export function useStainPlaces(
         () => { /* the Agent or Notes is away: the places stay as they are */ },
       );
     };
+    const back = () => {
+      if (!againNow.current || document.visibilityState === "hidden") return;
+      if (!owed && Date.now() - askedAt.current < PLACES_AGAIN_MS) return;
+      askAgain();
+    };
+    let gather: ReturnType<typeof setTimeout> | undefined;
+    const forgot = () => {
+      if (!againNow.current) return;
+      if (gather !== undefined) clearTimeout(gather);
+      gather = setTimeout(() => {
+        gather = undefined;
+        if (!live) return;
+        if (document.visibilityState === "hidden") { owed = true; return; }
+        askAgain();
+      }, PLACES_FORGOT_MS);
+    };
     document.addEventListener("visibilitychange", back);
     window.addEventListener("focus", back);
+    const stopForgot = onStainForgot(forgot);
     return () => {
       live = false;
+      if (gather !== undefined) clearTimeout(gather);
+      stopForgot();
       document.removeEventListener("visibilitychange", back);
       window.removeEventListener("focus", back);
     };

@@ -14,7 +14,9 @@ import { resetStainLabForTest, stainLabOn } from "../../state/stainLab";
 import { NOTES_TRASH_ACTION, STAIN_PLACES_ACTION, type StainPlace } from "../../state/stainPlaces";
 import { apps, pendingRequests } from "../../state/store";
 import { RequestsPage } from "../requests";
-import { RequestStainPlaces, asksStainPlaces } from "../requests/RequestStainPlaces";
+import { PLACES_GONE_LINE, RequestStainPlaces, asksStainPlaces } from "../requests/RequestStainPlaces";
+import { PLACES_FORGOT_MS } from "../../frame/useStainPlaces";
+import { stainForgot } from "../../state/stainKeptAsk";
 
 const SITE = "harbourferries.example";
 const PAGE = "refunds@claims.example";
@@ -449,5 +451,132 @@ describe("a place forgotten elsewhere while the request stays shown (Labs Stain)
     await back();
     expect(opens()).toHaveLength(0);
     expect(document.activeElement).toBe(root.querySelector(".req-stain-places ul"));
+  });
+});
+
+// Round one hundred and seventy-three (round one hundred and sixty-seven's gap "an empty Requests box saying in words that the
+// places went"): the box an answer asked again left empty says so in one muted line where the rows were, which describes the
+// list the keyboard lands on; it goes once an answer lists a place again, and shows nowhere else.
+describe("an empty Requests box says the places went (Labs Stain)", () => {
+  let seen: DocumentVisibilityState = "visible";
+  let shift = 0;
+  beforeEach(() => {
+    seen = "visible";
+    shift = 0;
+    const real = Date.now.bind(Date);
+    vi.spyOn(Date, "now").mockImplementation(() => real() + shift);
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => seen });
+  });
+  afterEach(() => { Reflect.deleteProperty(document, "visibilityState"); });
+  const back = async () => { act(() => { window.dispatchEvent(new Event("focus")); }); await flush(); };
+  const gone = () => root.querySelector<HTMLElement>(".req-stain-places [data-stain-places-gone]");
+  const listEl = () => root.querySelector<HTMLElement>(".req-stain-places ul");
+
+  it("the line is plain, with no value, site, id or path in it", () => {
+    expect(PLACES_GONE_LINE).toBe("The Agent no longer keeps a note or file for these values, so there is nothing to open.");
+    for (const bit of [PAGE, SITE, "n_", ".md", "Stain"]) expect(PLACES_GONE_LINE).not.toContain(bit);
+  });
+
+  it("shows no line while places show; once the last go, the line is where the rows were and describes the list", async () => {
+    await mount();
+    expect(opens()).toHaveLength(2);
+    expect(gone()).toBeNull();
+    expect(listEl()?.hasAttribute("aria-describedby")).toBe(false);
+    spots = {};
+    shift = 6_000;
+    await back();
+    expect(opens()).toHaveLength(0);
+    const line = gone();
+    expect(line?.textContent).toBe(PLACES_GONE_LINE);
+    expect(line?.classList.contains("muted")).toBe(true);
+    expect(line?.id).toBeTruthy();
+    expect(listEl()?.getAttribute("aria-describedby")).toBe(line?.id);
+    expect(root.querySelector(".req-stain-places .cap")?.textContent).toBe("Where the Agent put these values");
+    expect(root.querySelectorAll(".req-stain-places button")).toHaveLength(0);
+  });
+
+  it("the keyboard on the Open that went lands on the list, which the line describes; the status line is untouched", async () => {
+    await mount();
+    opens()[1]?.focus();
+    const before = said();
+    spots = {};
+    shift = 6_000;
+    await back();
+    expect(document.activeElement).toBe(listEl());
+    expect(listEl()?.getAttribute("aria-describedby")).toBe(gone()?.id);
+    expect(said()).toBe(before);
+  });
+
+  it("goes once an answer lists a place again", async () => {
+    await mount();
+    spots = {};
+    shift = 6_000;
+    await back();
+    expect(gone()).not.toBeNull();
+    spots = { [PAGE]: [FILE] };
+    shift = 12_000;
+    await back();
+    expect(opens().map((b) => b.textContent)).toEqual(["Open refund.md"]);
+    expect(gone()).toBeNull();
+    expect(listEl()?.hasAttribute("aria-describedby")).toBe(false);
+  });
+
+  it("a failure, a refusal or an odd answer shows no line and leaves the places", async () => {
+    await mount();
+    const answers: (() => unknown)[] = [
+      () => { throw new Error("The Agent is away"); },
+      () => ({ status: "denied", error: { code: "forbidden" } }),
+      () => ({ status: "ok", output: { places: "none" }, invocation: "i1" }),
+    ];
+    for (const [i, a] of answers.entries()) {
+      placesAnswer = a;
+      shift = 6_000 * (i + 1);
+      await back();
+      expect(opens()).toHaveLength(2);
+      expect(gone()).toBeNull();
+    }
+  });
+
+  it("a request that never listed a place shows no box and no line, nor with the lab off", async () => {
+    spots = {};
+    await mount();
+    expect(root.querySelector(".req-stain-places")).toBeNull();
+    expect(gone()).toBeNull();
+    act(() => { render(null, root); });
+    spots = { [PAGE]: [NOTE] };
+    await mount(false);
+    expect(root.querySelector(".req-stain-places")).toBeNull();
+    expect(root.textContent ?? "").not.toContain(PLACES_GONE_LINE);
+  });
+});
+
+// Round one hundred and seventy-nine (round one hundred and seventy-six's gap "a word from the Agent when a place is
+// forgotten"): a Forget that went through, in the Agent's memory sheet or in What Stain kept, asks the places again at once
+// while the request stays shown, within the 5 seconds and with no focus; the rows follow and the empty box says so.
+describe("a Forget heard while the request stays shown (Labs Stain)", () => {
+  const word = async () => { act(() => { stainForgot(); }); await new Promise((r) => setTimeout(r, PLACES_FORGOT_MS + 10)); await flush(); };
+  const gone = () => root.querySelector<HTMLElement>(".req-stain-places [data-stain-places-gone]");
+
+  it("asks again at once; one place going keeps the other, the last going leaves the box saying so, nothing answered", async () => {
+    await mount();
+    expect(opens()).toHaveLength(2);
+    const before = said();
+    spots = { [PAGE]: [FILE] };
+    await word();
+    expect(asked()).toHaveLength(2);
+    expect(opens().map((b) => b.textContent)).toEqual(["Open refund.md"]);
+    spots = {};
+    await word();
+    expect(asked()).toHaveLength(3);
+    expect(opens()).toHaveLength(0);
+    expect(gone()?.textContent).toBe(PLACES_GONE_LINE);
+    expect(said()).toBe(before);
+    expect(invoke.mock.calls.every(([r]) => r.action === STAIN_PLACES_ACTION || r.action === NOTES_TRASH_ACTION)).toBe(true);
+  });
+
+  it("with the lab off asks nothing on a word", async () => {
+    await mount(false);
+    await word();
+    expect(asked()).toEqual([]);
   });
 });

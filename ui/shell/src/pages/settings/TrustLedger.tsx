@@ -32,7 +32,7 @@ import { humanError } from "../common/errors";
 import { ConfirmDialog, Loading } from "../common/ui";
 import { downloadText } from "../onboarding/Recovery";
 import {
-  EXACT_KINDS, GONE_LINE, areaLines, areaLinesSaid, noAreaLine, HARNESS_ENDS, LEGACY_KEEP_DAYS, LINE_KIND_OPTIONS, PI_ROW, STRUCK_DAYS, STRUCK_KEY, canRenew, canStrike, detailRows, disconnectTarget, emptyLineForm,
+  EXACT_KINDS, GONE_LINE, areaLines, areaLinesSaid, ledgerAreasKey, noAreaLine, HARNESS_ENDS, LEGACY_KEEP_DAYS, LINE_KIND_OPTIONS, PI_ROW, STRUCK_DAYS, STRUCK_KEY, canRenew, canStrike, detailRows, disconnectTarget, emptyLineForm,
   endLabel, endText, endTone, expiredWhileStruck, exportCsv, exportHostJson, exportJson, exportName, forgiveRefusal, forgivenMessage, groupCount, groupLines, hasLiveTwin, hostLedgerLines,
   gaveMessage, isConnectionLine, isHarnessLine, isLegacyLine, keptEnd, keptLineMessage, ledgerLines, ledgerRowId, linkedLine, leashCardId, leashDrops, leashRow, lineDraft, lineEnd, lineEnds, lineProblems, lineRefusal, lineRisk,
   mismatchSentence, parseStruck, proposalFor, renewDaysTo, renewRefusal, renewedMessage, replayRunLabel, replayRunParams, replayRuns, restoreBody, restoreRefusal, rewindTicks, showsNoEnd, struckMessage, summary, tickLabel, typedBack,
@@ -149,9 +149,11 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
     }, 0);
   }, [focusLine, trust.loading, all]);
   // The lines for an app's areas (round one hundred and seventy-two): shown under Yeses, scrolled to and lit for a moment, once
-  // per open. It never moves the keyboard; with no line for them it says so and changes nothing else.
+  // per open. It never moves the keyboard; with no line for them it says so and changes nothing else. Round one hundred and
+  // eighty-one: each press of the Library's button is its own open (the key holds the press's time), so a second press while
+  // Settings stays open at them shows Yeses again, scrolls back to the lines and lights them for another moment.
   const [areaLit, setAreaLit] = useState<ReadonlySet<string>>(() => new Set());
-  const areasKey = focusAreas ? [focusAreas.app, ...focusAreas.areas].join("\n") : "";
+  const areasKey = ledgerAreasKey(focusAreas);
   const areasDone = useRef("");
   useEffect(() => {
     if (!focusAreas || !areasKey || areasDone.current === areasKey || trust.loading) return;

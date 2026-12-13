@@ -8,7 +8,10 @@
 // walled in another Room by Customs) open beside the stack as panes once the Browser has made it (kinBeside.ts
 // `openBesideStack`). The same toast's Undo takes the stack apart and, while the columns are still the ones it made, puts
 // the layout back as it was, which closes only the panes it opened. Round one hundred and sixty-eight: a pane that was open
-// already and was asked to show the note or chat is asked again for the row it showed before (`undoBesideStack`).
+// already and was asked to show the note or chat is asked again for the row it showed before (`undoBesideStack`). Round one
+// hundred and eighty: "Undo layout change" and the desk's own Undo ask that pane the same way, also once the toast is gone
+// (kinBeside.ts `keepPaneBack`), and say the stack stays, since only this toast takes it apart. Round one hundred and
+// eighty-three: they now take the stack apart too (`apart`, asked once), the Browser checking the group as for the toast.
 import { announce } from "../../state/announce";
 import { KIN_STACK_BESIDE, kinStackPlan, type KinStackPlan } from "../../state/kinStack";
 import { labCustoms, labKin } from "../../state/labs";
@@ -87,24 +90,42 @@ export async function stackTabs(plan: KinStackPlan): Promise<boolean> {
     made = answer(await sidebarCommand(plan.anchor, "action", { action: KIN_STACK_ACTION, with: plan.tabs.slice(1).map((t) => t.id) }));
   } finally { busy = false; }
   if (!made) { announce("No stack was made."); return false; }
+  const { groupId, ids } = made;
+  // Round one hundred and eighty-three: one ask to take the stack apart, shared by the toast's Undo and Undo layout change
+  // (kinBeside.ts `paneBackFirst`), so whichever comes second does not ask again. Asked through a tab of the stack that is
+  // still open; the Browser checks the group itself, so a stack changed since stays.
+  let asked: Promise<boolean> | null = null;
+  const apart = (): Promise<boolean> | null => {
+    if (asked) return null;
+    const via = entries.peek().find((e) => e.appId === plan.anchor.appId && ids.includes(e.id)) ?? plan.anchor;
+    asked = sidebarCommand(via, "action", { action: `${KIN_UNSTACK_ACTION}${groupId}`, expect: ids }).then((res) => !!res, () => false);
+    return asked;
+  };
   // Only once the Browser made the stack: its notes and chats beside it, in the stack's pane layout.
   const wanted = plan.beside ?? [];
-  const beside = wanted.length ? openBesideStack(plan.tabs, wanted) : null;
+  const beside = wanted.length ? openBesideStack(plan.tabs, wanted, apart) : null;
   const shown = beside?.rows ?? [];
   const left = plan.left + wanted.length - shown.length;
   const stay = left ? ` ${left} related ${left === 1 ? "stays" : "stay"} where ${left === 1 ? "it is" : "they are"}.` : "";
   const along = shown.length ? `, with ${besideWords(shown)} beside them` : "";
   const words = `Stacked ${made.ids.length} tabs from this thread${along}.${stay}`;
   announce(words);
-  const { groupId, ids } = made;
   toast(words, {
     action: "Undo", ttl: STACK_UNDO_MS, icon: "layers", undo: true,
     onAction: () => {
       // The panes first, and only while the columns are still the ones this press made: an Undo never steps back a later change.
       const panes = beside !== null && undoBesideStack(beside);
-      // Asked through a tab of the stack that is still open (the Browser checks the group itself).
-      const via = entries.peek().find((e) => e.appId === plan.anchor.appId && ids.includes(e.id)) ?? plan.anchor;
-      void sidebarCommand(via, "action", { action: `${KIN_UNSTACK_ACTION}${groupId}`, expect: ids }).then((res) => {
+      const earlier = asked;
+      const gone = apart();
+      // Undo layout change already asked the Browser to take this stack apart (round one hundred and eighty-three).
+      if (!gone) {
+        void earlier?.then((res) => {
+          if (res) announce("The stack was taken apart already.");
+          else if (panes) announce("Panes put back as they were.");
+        });
+        return;
+      }
+      void gone.then((res) => {
         if (res) announce(panes ? "The stack was taken apart and the panes put back as they were. Its tabs are loose again." : "The stack was taken apart. Its tabs are loose again.");
         else if (panes) announce("Panes put back as they were.");
       });
