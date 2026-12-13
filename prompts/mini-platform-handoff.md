@@ -20759,9 +20759,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2416: Load a shared PDF review once when Portal opens a new Reader pane
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (6cffe762b). Not deployed.
 
 **Prompt:** Give Reader’s existing SDK listener sole ownership of a cold open.review intent that also appears in startup parameters/accessors. Preserve standalone boot parameters without an intent, direct command behavior and later explicit same-review opens. Do not globally deduplicate payloads or change what a user may open, sender requests, or receipt contracts.
+
+**Verification:** Actual SDK with a fake Shell verified one cold review metadata/PDF pair, deliberate same-review reopen, and no older init override of newer held raw input. Three baseline regressions reproduced; 52 exact-final rendered tests and Reader typechecking passed. The same production bytes passed 221 checks across nine files before fixture-only tightening, with two skips. No live Portal or native windows.
 
 **Acceptance:** In an offline rendered fixture, present the same cold envelope through view params, the initial accessor and the SDK’s queued event. Hold the reads and assert one review metadata request and one PDF read, then verify the intended PDF becomes ready. Deliver the same envelope in a later deliberate open and assert one additional pair. Direct params with no startup intent still work.
 
