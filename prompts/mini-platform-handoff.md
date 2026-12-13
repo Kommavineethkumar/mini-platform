@@ -18452,3 +18452,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Before any fresh idea dispatch, check that the same author’s writable room and session are still voting. A slow device read must not leak another idea into the closed vote. Leave already-numbered receipt handling alone.
 
 **Verification:** The two-teammate rendered test held the local read until voting closed. The old code shared one private idea; the fix shared none and kept the local copy. When voting remained open it shared once. Thirty-six focused tests and Canvas TypeScript passed.
+
+## Prompt 2158: Stop a canceled Portal Team Bot form from saving
+
+**Status:** Verified on main (d547484f0). Not deployed.
+
+**Prompt:** Retire Save and Publish immediately when the form closes or Cancel is pressed, including a detached click before repaint. A valid fresh double-click makes one request; preserve readback for an already-started save.
+
+**Verification:** Rendered red sent one PATCH after Cancel. Afterward Cancel sent none and a valid double-click sent exactly one. All eight Team Bots tests and Portal TypeScript passed; no real Bot change.
