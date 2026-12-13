@@ -33,7 +33,9 @@ export function BoardUpdateDraft({ text, current }: { text: string; current: () 
     setOpen(false);
   };
 
-  const report = text + (note.trim() ? "\nNote: " + note.trim() : "");
+  // Team Board's single-line comment input removes line breaks on paste. Preview the exact text that survives it.
+  const commentNote = note.split(/[\r\n\u2028\u2029]+/).map(line => line.trim()).filter(Boolean).join(" ");
+  const report = text + (commentNote ? " · Note: " + commentNote : "");
   const copy = async () => {
     if (!showing.current || !current() || copying.current || writing.current || entered.current !== note || note.length > NOTE_LIMIT) return;
     copying.current = true;
@@ -62,7 +64,8 @@ export function BoardUpdateDraft({ text, current }: { text: string; current: () 
         if (event.target instanceof HTMLTextAreaElement) setDraft(event.target.value);
       }}>
       <TextArea ariaLabel="Board update note" value={note} onInput={setDraft} maxLength={NOTE_LIMIT} rows={2}
-        disabled={pending} placeholder="Add a short note for your teammate (optional)" />
+        disabled={pending} placeholder="Add a short note for your teammate (optional)"
+        hint="Line breaks become spaces in the Board update." />
     </div>
     <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{report}</pre>
     <div style={{ display: "flex", gap: "var(--sp-2)" }}>

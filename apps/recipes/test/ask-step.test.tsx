@@ -11,6 +11,8 @@ import { api } from "../src/ui/api";
 import { Detail } from "../src/ui/Detail";
 import { Sidebar } from "../src/ui/Sidebar";
 import { StepsPreview } from "../src/ui/parts";
+import type { BoardData, Comment, Task } from "../../teamboard/src/core";
+import type { PortalClient } from "../../teamboard/src/portal";
 
 const RECIPE: Recipe = {
   id: "tidy", title: "Tidy and note", description: "", icon: "wand", category: "notes", inputs: [], prompt: "",
@@ -455,10 +457,95 @@ describe("reviewing a manual Recipe result for Team Board", () => {
     await press("Prepare Board update");
     expect(writeText).not.toHaveBeenCalled();
     await act(() => typeNote("A teammate can review the remaining item."));
-    const expected = "Manual Recipe check: " + words + "\nStarted: 2026-12-13T09:15:00.000Z\nNote: A teammate can review the remaining item.";
+    const expected = "Manual Recipe check: " + words + " · Started: 2026-12-13T09:15:00.000Z · Note: A teammate can review the remaining item.";
     expect(root.querySelector('fieldset[aria-label="Board update preview"] pre')?.textContent).toBe(expected);
     await press("Copy update");
     expect(writeText).toHaveBeenCalledExactlyOnceWith(expected);
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(openView).not.toHaveBeenCalled();
+  });
+
+
+  it("preserves the exact reviewed update through the ordinary Board comment input and a separate teammate read", async () => {
+    const { TaskSheet } = await import("../../teamboard/src/TaskSheet");
+    const { boardApi } = await import("../../teamboard/src/portal");
+    const sender = { id: "sender", name: "Asha", email: "asha@fixture.test", role: "member" };
+    const recipient = { id: "recipient", name: "Dev", email: "dev@fixture.test", role: "member" };
+    const intended: Task = {
+      id: "reviewed-task", title: "Release check", boardId: "board", workspaceId: "work",
+      projectId: "project", column: "todo", order: 0, notes: "", assignee: null, assigneeLabel: null, due: null,
+      labels: [], fields: {}, via: null, createdBy: sender, createdAt: 1, updatedAt: 1, commentCount: 0,
+    };
+    const other: Task = { ...intended, id: "same-title-task", order: 1 };
+    const board: BoardData = {
+      board: { id: "board", orgId: "org", workspaceId: "work", projectId: "project", fields: [], cardFields: [],
+        workspace: { id: "work", name: "Workspace" }, project: { id: "project", name: "Project" },
+        columns: [{ id: "todo", name: "To do" }], onboarded: true },
+      tasks: [intended, other], people: [sender, recipient], can: { write: true, delete: false, columns: false },
+    };
+    // The local transport stores a comment only through the ordinary Board mutation. The recipient's view reads it again.
+    const stored = new Map<string, Comment[]>();
+    const writes: Array<{ taskId: string; body: string; actor: string }> = [];
+    const reads: Array<{ taskId: string; actor: string }> = [];
+    const client = (person: typeof sender): PortalClient => ({
+      async request<T>(method: string, path: string, payload?: unknown): Promise<T> {
+        if (method === "GET" && path === "/orgs/org/bots/members") return { bots: [] } as T;
+        const task = board.tasks.find(row => path === "/tasks/" + row.id + "/comments");
+        if (!task) throw new Error("Unexpected Board fixture request");
+        if (method === "GET") {
+          reads.push({ taskId: task.id, actor: person.id });
+          return { comments: structuredClone(stored.get(task.id) ?? []) } as T;
+        }
+        if (method !== "POST" || person !== sender) throw new Error("Unexpected Board fixture write");
+        const { body } = payload as { body: string };
+        writes.push({ taskId: task.id, body, actor: person.id });
+        const comment: Comment = { id: "comment-" + writes.length, taskId: task.id, author: person, via: null, body, createdAt: BOARD_RUN_AT };
+        stored.set(task.id, [...stored.get(task.id) ?? [], comment]);
+        return { comment } as T;
+      },
+    });
+    const openExactCard = async (task: Task, person: typeof sender) => {
+      const api = boardApi(client(person), BOARD_SCOPE);
+      await act(() => render(<TaskSheet key={person.id + ":" + task.id} task={task} data={board} meId={person.id} api={api}
+        today="2026-12-13" agents={[]} onClose={() => {}} onSaved={() => {}} onCommented={() => {}} onDeleted={() => {}} />, root));
+      await act(async () => { await settle(); });
+    };
+    const commentBodies = () => [...root.querySelectorAll(".cm-body")].map(node => node.textContent);
+
+    const run = await showAndRun();
+    await press("Prepare Board update");
+    await act(() => typeNote("A teammate can review the remaining item.\nLeave the status unchanged."));
+    const reviewed = root.querySelector('fieldset[aria-label="Board update preview"] pre')?.textContent;
+    await press("Copy update");
+    const copied = writeText.mock.calls[0]?.[0];
+    expect(copied).toBe(reviewed);
+    expect(writes).toEqual([]);
+
+    await openExactCard(intended, sender);
+    const input = root.querySelector<HTMLInputElement>('input[aria-label="Write a comment"]')!;
+    expect(input.type).toBe("text");
+    // Model the person's paste through the actual single-line input's value sanitizer, not a direct POST.
+    await act(() => {
+      input.value = copied!;
+      input.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertFromPaste" }));
+    });
+    expect(input.value).toBe(reviewed);
+    const exact = "Manual Recipe check: Partially completed · Started: 2026-12-13T09:15:00.000Z · Note: A teammate can review the remaining item. Leave the status unchanged.";
+    expect(input.value).toBe(exact);
+    expect(writes).toEqual([]);
+    const post = root.querySelector<HTMLButtonElement>('button[aria-label="Post comment"]')!;
+    await act(async () => { post.click(); await settle(); });
+    expect(writes).toEqual([{ taskId: intended.id, body: exact, actor: sender.id }]);
+
+    await openExactCard(other, recipient);
+    expect(commentBodies()).toEqual([]);
+    await openExactCard(intended, recipient);
+    expect(reads.filter(r => r.actor === recipient.id)).toEqual([
+      { taskId: other.id, actor: recipient.id }, { taskId: intended.id, actor: recipient.id },
+    ]);
+    expect(commentBodies()).toEqual([exact]);
+    expect(root.querySelector(".cm-head")?.textContent).toContain(sender.name);
+    expect(writes).toHaveLength(1);
     expect(run).toHaveBeenCalledTimes(1);
     expect(openView).not.toHaveBeenCalled();
   });
@@ -547,7 +634,7 @@ describe("reviewing a manual Recipe result for Team Board", () => {
     await press("Prepare Board update");
     expect(noteField().value).toBe("");
     expect(root.querySelector('fieldset[aria-label="Board update preview"] pre')?.textContent)
-      .toBe("Manual Recipe check: Completed\nStarted: 2026-12-13T09:16:00.000Z");
+      .toBe("Manual Recipe check: Completed · Started: 2026-12-13T09:16:00.000Z");
     expect(run).toHaveBeenCalledTimes(2);
   });
 
