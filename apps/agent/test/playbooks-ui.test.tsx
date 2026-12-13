@@ -116,6 +116,44 @@ async function click(r: Element, text: string) {
   await flush();
 }
 
+it("retries reading the exact shared playbook revision without preparing or starting a run", async () => {
+  const { rev } = await seeded();
+  const method = projectPlaybookMethod(rev);
+  const publisherId = "member_fixture_publisher";
+  const entry = { projectId: PROJECT, publisherId, playbookId: method.playbookId, revision: method.revision,
+    title: method.method.title, methodHash: method.methodHash, publishedAt: 1 };
+  const response = { playbook: { ...entry, retiredAt: null, method: method.method } };
+  let finish!: (value: typeof response) => void;
+  const pending = new Promise<typeof response>(resolve => { finish = resolve; });
+  const request = vi.fn<(account: string, verb: string, route: string, body: unknown) => Promise<unknown>>()
+    .mockRejectedValueOnce(new MiniApiError("internal", "Fixture could not load the selected revision.", 503))
+    .mockReturnValueOnce(pending);
+  const { c, started } = host({ role: "member", kv: new MemoryKv(), portal: { projectId: PROJECT, author: "member_fixture_reviewer", request } });
+  const target = c.playbooks.portalTarget(false);
+  if (!target) throw new Error("Expected the fixture project");
+  const index = { id: entry.playbookId, projectId: PROJECT, latest: entry.revision, title: entry.title, updatedAt: 1 };
+  const get = ["a", "GET", `projects/${PROJECT}/playbooks/${publisherId}/${entry.playbookId}/${entry.revision}`];
+  try {
+    const r = await mount(<PlaybookRunForm c={c} index={index} shared={{ target, entry }} />);
+    expect(r.textContent).toContain("Fixture could not load the selected revision.");
+    expect(request.mock.calls).toEqual([get]);
+    expect(button(r, "Start run")).toBeUndefined();
+    const retry = button(r, "Retry revision");
+    expect(retry?.disabled).toBe(false);
+    await act(() => { retry?.click(); retry?.click(); });
+    await vi.waitFor(() => expect(request.mock.calls).toEqual([get, get]));
+    expect(button(r, "Retry revision")).toBeUndefined();
+    expect(button(r, "Check")).toBeUndefined();
+    await act(async () => { finish(response); await pending; });
+    await vi.waitFor(() => expect(r.textContent).toContain(`Revision ${entry.revision} · ${entry.methodHash.slice(0, 8)}`));
+    expect(r.textContent).not.toContain("Fixture could not load");
+    expect(button(r, "Check")).toBeDefined();
+    expect(button(r, "Start run")).toBeUndefined();
+    expect(request.mock.calls).toEqual([get, get]);
+    expect(started).toEqual([]);
+  } finally { finish(response); }
+});
+
 it("does not start a checked playbook after an input changes in the same turn", async () => {
   const { kv, rev } = await seeded();
   const { c, started } = host({ role: "member", kv });
