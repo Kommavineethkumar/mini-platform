@@ -611,18 +611,20 @@ export function App() {
   /** "New recipe" / "New notebook" (runs/starters.ts): a new note of that kind holding a starter, saved at once and opened. */
   const startKind = async (kind: NoteKind, text: string) => {
     if (readOnlyRef.current) { denied(); return; }
-    const ws = workspace.current, source = store.current;
+    const ws = workspace.current, source = store.current, nav = navigation.current;
+    const sameSource = () => ws === workspace.current && ws === mini.context?.workspace && source === store.current;
+    const currentView = () => sameSource() && nav === navigation.current;
     const starters = pendingStarters.current;
     if ([...starters].some(pending => pending.source === source && pending.ws === ws && pending.kind === kind)) return;
     const request = { source, ws, kind };
     starters.add(request);
     try {
-      if (!await flush() || ws !== workspace.current || source !== store.current) return;
+      if (!await flush() || !currentView()) return;
       const r = await source.create(text, false, ws, undefined, kind);
-      if (ws !== workspace.current || source !== store.current) return;
+      if (!sameSource()) return;
       upsert(r.note);
-      await openNote(r.id);
-    } catch (e) { if (ws === workspace.current && source === store.current) setError(explain(e)); }
+      if (currentView()) await openNote(r.id);
+    } catch (e) { if (currentView()) setError(explain(e)); }
     finally { starters.delete(request); }
   };
   const focusSearch = () => { const f = rootRef.current?.querySelector<HTMLInputElement>(".list-head input"); f?.focus(); f?.select(); };

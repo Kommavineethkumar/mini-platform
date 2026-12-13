@@ -152,6 +152,36 @@ describe("a note that runs, in Notes", () => {
     expect(block()?.getAttribute("aria-label")).toBe("Recipe: run");
   });
 
+  it("keeps the note opened while a runnable starter is still being created", async () => {
+    const starter = note("n_starter", RECIPE_STARTER, 9_000, "recipe");
+    let finish!: () => void;
+    const held = new Promise<{id:string; note:typeof starter}>(resolve => {
+      finish = () => { resolve({id:starter.id, note:starter}); };
+    });
+    apiMocks.create.mockImplementationOnce(() => held);
+    try {
+      await mount();
+      await click(button("New recipe"));
+      expect(apiMocks.create).toHaveBeenCalledTimes(1);
+      const ordinary = [...host.querySelectorAll<HTMLElement>(".item")].find(row => row.querySelector(".title")?.textContent === PLAIN.title);
+      await click(ordinary);
+      const box = host.querySelector<HTMLTextAreaElement>(".editor textarea")!;
+      expect(box.value).toBe(PLAIN.text);
+      const draft = "New words in the note I chose";
+      await act(() => {
+        box.value = draft;
+        box.dispatchEvent(new Event("input", {bubbles:true}));
+      });
+      library = [starter, ...library];
+      await act(async () => { finish(); await held; });
+      await tick();
+      expect(host.querySelector<HTMLTextAreaElement>(".editor textarea")?.value).toBe(draft);
+      expect(block()).toBeNull();
+      expect(apiMocks.update).not.toHaveBeenCalled();
+      expect([...host.querySelectorAll(".item .title")].map(row => row.textContent)).toContain(starter.title);
+    } finally { finish(); }
+  });
+
   it("a failed create says why and leaves no half-made note open", async () => {
     apiMocks.create.mockRejectedValueOnce(new Error("Workspace changed; return to the original workspace to save."));
     await mount();
