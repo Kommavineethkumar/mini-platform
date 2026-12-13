@@ -64,6 +64,44 @@ it("does not duplicate a Schedule event after its create was recorded but the re
   expect(fixture.entries).toHaveLength(1);
 });
 
+it("keeps a queued team event unconfirmed until the original revision syncs", async () => {
+  const update = vi.fn(async (id: string, value: ScheduleEvent) => {
+    const pending: CollabEntry<ScheduleEvent> = { id, value, seq: 0.5, by: "fixture", at: Date.now(), pending: true };
+    fixture.entries = [pending];
+    return pending;
+  });
+  const privateUpdate = vi.fn();
+  fixture.room.mockImplementation(async (name: string) => ({
+    name, scope: { key: name, kind: "workspace", label: { workspace: "Fixture" } }, status: "offline",
+    close() {}, update: name === "schedule" ? update : privateUpdate,
+    get: (id: string) => name === "schedule" ? fixture.entries.find(e => e.id === id) : undefined,
+  }));
+  document.body.append(root);
+  await act(async () => { render(<App />, root); });
+  await vi.waitFor(() => expect(button("New event")?.disabled).toBe(false));
+  await choose("New event");
+  await fill("A team review waiting to sync");
+  await choose("Create event");
+
+  await vi.waitFor(() => expect(root.textContent).toContain("The event is queued for syncing and has not been confirmed."));
+  expect(selected().value).toBe("A team review waiting to sync");
+  expect(update).toHaveBeenCalledExactlyOnceWith(expect.any(String), expect.objectContaining({ title: "A team review waiting to sync" }), { ifSeq: 0 });
+  await choose("Create event");
+  expect(update).toHaveBeenCalledTimes(1);
+  expect(selected().value).toBe("A team review waiting to sync");
+  await choose("Only me");
+  await choose("Create event");
+  expect(privateUpdate).not.toHaveBeenCalled();
+
+  const { pending: _pending, ...original } = fixture.entries[0]!;
+  fixture.entries = [{ ...original, seq: 1 }];
+  await choose("Everyone here");
+  await choose("Create event");
+  await vi.waitFor(() => expect(selected()).toBeNull());
+  expect(update).toHaveBeenCalledTimes(1);
+  expect(privateUpdate).not.toHaveBeenCalled();
+});
+
 it("leaves both copies alone when the new Schedule audience already has that event", async () => {
   const start = new Date(); start.setHours(11, 0, 0, 0);
   const original: CollabEntry<ScheduleEvent> = {

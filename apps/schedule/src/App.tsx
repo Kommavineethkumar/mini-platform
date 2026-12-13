@@ -459,13 +459,16 @@ export function App() {
     if (!target) throw new Error("Your Only me events are not available right now.");
     const first = createAttempts.current.get(request);
     if (first && first !== target) throw new Error("The event may already be saved for the original audience. Check it there before changing who can see it.");
+    const awaitingSync = "The event is queued for syncing and has not been confirmed.";
     const existing = target.get(request.id);
     if (existing) {
-      if (!existing.pending && eventFingerprint(existing.value) === eventFingerprint(value)) return;
-      throw new Error("This event already exists or is waiting to sync. Check it in the schedule before changing it.");
+      if (existing.pending) throw new Error(awaitingSync);
+      if (eventFingerprint(existing.value) === eventFingerprint(value)) return;
+      throw new Error("This event already exists. Check it in the schedule before changing it.");
     }
     createAttempts.current.set(request, target);
-    await target.update(request.id, value, { ifSeq: 0 });
+    const saved = await target.update(request.id, value, { ifSeq: 0 });
+    if (saved?.pending) throw new Error(awaitingSync);
   };
 
   const reviewedRoom = (s: Stored, seq: number) => {
