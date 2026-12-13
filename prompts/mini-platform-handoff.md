@@ -19182,3 +19182,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When Only me events fail and the team calendar is healthy, recover only the personal read. Keep the shared calendar and its editor intact; don't apply late personal results after switching workspaces.
 
 **Verification:** Synthetic double-click produces one personal read and zero team reopen or writes. The saved appointment and personal audience return, and a late old-scope room closes. 77 focused tests and Schedule TypeScript passed.
+
+## Prompt 2247: Block Agent Rewind until the exact preview can be checked
+
+**Status:** Verified on main (87d15488e). Not deployed.
+
+**Prompt:** A known message or turn is not a verified file preview. Withhold Rewind when the preview fails, and offer a same-target read-only retry. Do not replay any change automatically.
+
+**Verification:** A failed file check for a known turn cannot enable Rewind. Two retry clicks perform one read; success shows files before Rewind is enabled. 79 focused offline tests and Agent TypeScript passed.
