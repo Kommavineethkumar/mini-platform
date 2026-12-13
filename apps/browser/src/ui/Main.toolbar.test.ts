@@ -513,6 +513,32 @@ it("announces an unavailable Find search and clears the alert after retry", asyn
   expect(findIn.mock.calls.map((args: unknown[]) => args[1])).toEqual(["fixture passage", "fixture passage"]);
 });
 
+it.each(["Enter", "Shift+Enter", "Next match"] as const)("uses only the current Browser Find query before repaint (%s)", async (command) => {
+  await call("toolbar.commit", { text: "https://find-current.fixture.invalid/", row: null, alt: false, meta: false });
+  await call("toolbar.item", { id: "menu:find" });
+  const field = must(root.querySelector<HTMLInputElement>('input[aria-label="Find in page"]'));
+  const change = (text: string) => {
+    field.value = text;
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  const enter = (shiftKey = false) => field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, shiftKey }));
+  await act(() => { change("previous fixture query"); });
+  await act(() => { enter(); });
+  await vi.waitFor(() => expect(root.querySelector(".find-count")?.textContent).toBe("1 of 2"));
+  const next = must(root.querySelector<HTMLButtonElement>('[aria-label="Next match"]'));
+  expect(next.disabled).toBe(false);
+  findIn.mockClear();
+  await act(() => {
+    change("current fixture query");
+    if (command === "Next match") next.click();
+    else enter(command === "Shift+Enter");
+  });
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 175)); });
+  expect(findIn.mock.calls.map((args: unknown[]) => args.slice(1))).toEqual([["current fixture query", command === "Shift+Enter"]]);
+  expect(field.value).toBe("current fixture query");
+  expect(root.querySelector(".find-count")?.textContent).toBe("1 of 2");
+});
+
 it("ignores a late Find error and runs a new query once when Enter beats debounce", async () => {
   await call("toolbar.commit", { text: "https://fixture.example/", row: null, alt: false, meta: false });
   await call("toolbar.item", { id: "menu:find" });

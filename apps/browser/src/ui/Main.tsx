@@ -677,6 +677,10 @@ export function Main() {
       });
     } catch (e) { if (seq === findSeq.current && currentPage()) setFind((f) => ({ ...f, msg: (e as MiniApiError).message, count: 0, idx: 0, pending: false })); }
   }
+  function stepFind(backwards = false) {
+    // A match button can still show the previous results until the new input paints.
+    if (findInput.current?.value === find.text) void runFind(find.text, backwards);
+  }
   function clearFind() {
     findComposing.current = false;
     findSeq.current++;
@@ -996,12 +1000,12 @@ export function Main() {
             onInput={(e) => typeFind(e.currentTarget.value, findComposing.current || e.isComposing)}
             onKeyDown={(e) => {
               if (findComposing.current || e.isComposing || e.keyCode === 229) return;
-              if (e.key === "Enter") { e.preventDefault(); if (!e.repeat) void runFind(find.text, e.shiftKey); }
+              if (e.key === "Enter") { e.preventDefault(); if (!e.repeat) void runFind(e.currentTarget.value, e.shiftKey); }
               else if (e.key === "Escape") { e.stopPropagation(); closeFind(); }
             }} />
           <span class="num muted find-count" aria-live="polite">{find.msg || find.composing ? "" : find.pending ? "Searching…" : find.text ? (find.count ? `${find.idx} of ${find.count}` : "No matches") : ""}</span>
-          <IconButton icon="up" label="Previous match" onClick={() => void runFind(find.text, true)} disabled={!find.count} />
-          <IconButton icon="down" label="Next match" onClick={() => void runFind(find.text)} disabled={!find.count} />
+          <IconButton icon="up" label="Previous match" onClick={() => stepFind(true)} disabled={!find.count} />
+          <IconButton icon="down" label="Next match" onClick={() => stepFind()} disabled={!find.count} />
           <span class={find.msg ? "muted find-msg" : "sr-only"} role="alert">{find.msg ?? ""}</span>
           <span style={{ flex: 1 }} />
           <IconButton icon="x" label="Close find" onClick={closeFind} />
