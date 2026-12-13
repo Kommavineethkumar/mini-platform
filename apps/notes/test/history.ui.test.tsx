@@ -35,6 +35,37 @@ const tick = async (n = 4) => { for (let i = 0; i < n; i++) await act(async () =
 const button = (re: RegExp) => [...host.querySelectorAll("button")].find((b) => re.test(b.textContent ?? "") || re.test(b.getAttribute("aria-label") ?? "")) as HTMLButtonElement | undefined;
 
 describe("Notes history", () => {
+  it("reports a blocked history load when saving the open draft fails", async () => {
+    apiMocks.list.mockResolvedValue([NOTE]);
+    apiMocks.revisions.mockClear().mockResolvedValue(REVS);
+    apiMocks.update.mockClear().mockRejectedValueOnce(new Error("Temporary save refusal"));
+    apiMocks.restoreRevision.mockClear();
+    const edited = "Plan\nCurrent unsaved wording";
+    await act(() => render(<App />, host));
+    await tick();
+    const field=host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Note text"]')!;
+    await act(async () => {
+      field.value = edited;
+      field.dispatchEvent(new Event("input", {bubbles:true}));
+      button(/^History$/)?.click();
+    });
+    await vi.waitFor(() => expect(host.textContent).toContain("Temporary save refusal"));
+    const panel=host.querySelector('[aria-label="Note history"]');
+    expect(panel?.textContent).toContain("Save your edits to see earlier versions");
+    expect(panel?.textContent).not.toContain("Loading earlier versions");
+    expect(apiMocks.revisions).not.toHaveBeenCalled();
+    expect(apiMocks.update).toHaveBeenCalledTimes(1);
+    expect(field.value).toBe(edited);
+    const retry = button(/^Retry$/);
+    expect(retry).toBeDefined();
+    await act(async () => { retry?.click(); });
+    await vi.waitFor(() => expect(panel?.querySelector(".mk-rewind")).not.toBeNull());
+    expect(apiMocks.update).toHaveBeenCalledTimes(2);
+    expect(apiMocks.revisions).toHaveBeenCalledExactlyOnceWith(NOTE.id);
+    expect(apiMocks.restoreRevision).not.toHaveBeenCalled();
+    expect(field.value).toBe(edited);
+  });
+
   it("reports unreadable history instead of no earlier versions and retries only the selected note", async () => {
     apiMocks.list.mockResolvedValue([NOTE]);
     apiMocks.revisions.mockClear().mockRejectedValue(new Error("Temporary history read failure"));
