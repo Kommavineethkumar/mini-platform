@@ -17976,3 +17976,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Only the latest pinned-place load should publish. An outdated read must not replace the current sidebar spots or notify listeners; its waiting callers receive current results.
 
 **Verification:** Baseline reproduced stale spots; 30 focused tests and full Agent TypeScript passed. No real workspace data used.
+
+## Prompt 2099: Keep a Browser highlight note open during text composition
+
+**Status:** Verified on main (1623ee072). Not deployed.
+
+**Prompt:** Pointer Cancel should not discard an in-progress input-method note. It should match Escape’s composition guard; ordinary Cancel and saving finished text still work.
+
+**Verification:** Mounted regression reproduced the editor disappearing. All 47 focused tests and full Browser TypeScript passed. No native browser run.
