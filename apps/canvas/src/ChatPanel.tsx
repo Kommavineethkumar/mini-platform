@@ -303,6 +303,8 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
     const reviewed = currentQuery.current;
     const choices = reviewed ? suggest(people, reviewed.query) : [];
     if (choices.length) {
+      // Back-tab and a composing line break should never choose a teammate.
+      if (e.shiftKey && (e.key === "Tab" || e.key === "Enter")) { setQuery(null); return; }
       const index = currentActive.current % choices.length;
       if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setActive((index + (e.key === "ArrowDown" ? 1 : choices.length - 1)) % choices.length); return; }
       if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); pick(choices[index]!, reviewed); return; }
