@@ -786,7 +786,7 @@ export function App() {
           {agenda.length === 0 && <EmptyPanel size="compact" icon={null} title={q ? `Nothing this week matches “${query.trim()}”.` : "Nothing is planned this week."} />}
           {agenda.map((g) => (
             <div key={g.day} class="agenda-day">
-              <h2>{dayWord(g.day, now)}{startOfDay(now) === g.day || startOfDay(now) + DAY_MS === g.day ? ` · ${new Date(g.day).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}` : ""}</h2>
+              <h2>{dayWord(g.day, now)}{todayStart === g.day || addDays(todayStart, 1) === g.day ? ` · ${new Date(g.day).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}` : ""}</h2>
               <ul>
                 {g.allDay.map((it) => (
                   <li key={it.id} class={`row ov ${it.source}`}>

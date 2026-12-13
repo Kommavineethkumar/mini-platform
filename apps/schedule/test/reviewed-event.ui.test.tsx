@@ -564,3 +564,48 @@ it.each(["title", "date", "end time"] as const)("uses the intended times when ch
       { ...original.value, title: "Corrected gathering title" }, { ifSeq: 10 });
   }
 });
+
+
+it.each([
+  ["spring forward", 2, 14, 23],
+  ["fall back", 10, 7, 25],
+  ["ordinary day", 2, 21, 24],
+] as const)("keeps Agenda's exact calendar date on %s", async (_label, month, date, hours) => {
+  const prior = process.env.TZ;
+  process.env.TZ = "America/New_York";
+  const language = vi.spyOn(navigator, "language", "get").mockReturnValue("en-US");
+  const clock = vi.spyOn(Date, "now").mockReturnValue(+new Date(2027, month, date, 12));
+  try {
+    const dates = [0, 1, 2].map(offset => new Date(2027, month, date + offset));
+    expect((+dates[1]! - +dates[0]!) / 3_600_000, "fixture crosses the expected local day length").toBe(hours);
+    fixture.entries = dates.map((_, index) => {
+      const start = +new Date(2027, month, date + index, 13);
+      return { id: `agenda-${index}`, seq: 10 + index, at: start, by: "fixture",
+        value: { title: `Team review ${index + 1}`, kind: "meeting", start, end: start + 3_600_000,
+          host: { id: "fixture", name: "Fixture" }, attendees: [] } };
+    });
+    const write = vi.fn();
+    fixture.room.mockImplementation(async (name: string) => ({
+      name, scope: { key: name, kind: "workspace", label: { workspace: "Fixture" } }, status: "live",
+      close() {}, update: write, remove: write, batch: write, get: (id: string) => fixture.entries.find(e => e.id === id),
+    }));
+    document.body.append(root);
+    await act(() => render(<App />, root));
+    await vi.waitFor(() => expect(button("Agenda")).toBeTruthy());
+    await choose("Agenda");
+    const heading = (i: number) => {
+      const row = [...root.querySelectorAll(".agenda-day")].find(day => day.textContent?.includes(`Team review ${i + 1}`));
+      return row?.querySelector("h2")?.textContent;
+    };
+    const formatted = dates.map(day => day.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }));
+    expect(heading(0)).toBe(`Today · ${formatted[0]}`);
+    expect(heading(1)).toBe(`Tomorrow · ${formatted[1]}`);
+    expect(heading(2)).toBe(formatted[2]);
+    expect(write).not.toHaveBeenCalled();
+  } finally {
+    clock.mockRestore();
+    language.mockRestore();
+    if (prior === undefined) delete process.env.TZ;
+    else process.env.TZ = prior;
+  }
+});
