@@ -346,10 +346,12 @@ describe("copying to the board", () => {
 
 describe("the view by itself", () => {
   const timelineOf = (docs: Doc[]): Timeline => {
-    const raw: { id: string; value: Moment; seq: number }[] = [];
+    let raw: { id: string; value: Moment; seq: number }[] = [];
     let n = 0;
     docs.forEach((doc, i) => {
-      for (const e of recordEntries(readTimeline(raw), doc, { at: 1_000_000 + i * 60_000, by: ["Asha"], id: () => momentId(1_000_000 + i, "t", n++), limits: HISTORY_LIMITS })) raw.push({ ...e, seq: 1 });
+      const entries = recordEntries(readTimeline(raw), doc, { at: 1_000_000 + i * 60_000, by: ["Asha"], id: () => momentId(1_000_000 + i, "t", n++), limits: HISTORY_LIMITS });
+      // Match room.entries(): each revision is a new snapshot, because readTimeline memoizes the array.
+      raw = [...raw, ...entries.map(e => ({ ...e, seq: 1 }))];
     });
     return readTimeline(raw);
   };
