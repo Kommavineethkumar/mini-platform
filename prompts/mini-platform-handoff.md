@@ -18064,3 +18064,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Track which element entered fullscreen for the Canvas presentation, and exit fullscreen only if that exact presentation still owns it.
 
 **Verification:** Rendered baseline exited someone else’s simulated fullscreen. 17 presentation/follow tests and strict Canvas TypeScript passed. No native fullscreen claim.
+
+## Prompt 2110: Keep a new Agent Fork confirmation open when an earlier Copy finishes
+
+**Status:** Verified on main (61f9cd83c). Not deployed.
+
+**Prompt:** Close the original menu at the copy click. Its deferred result may show feedback but must not close a newer confirmation or steal focus.
+
+**Verification:** The rendered baseline closed the new Fork dialog. 25 focused tests and scoped Agent TypeScript passed with an in-memory clipboard fixture. No system clipboard or real fork changed.
