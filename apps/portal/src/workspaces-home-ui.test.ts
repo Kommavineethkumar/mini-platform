@@ -106,6 +106,40 @@ it("opens a workspace from its row and offers a way back", async () => {
   await findText("at:workspaces:");
 });
 
+it.each([false, true])("distinguishes duplicate Mine workspace names with known slugs (reversed: %s)", async reversed => {
+  const alpha = ws("internal-a", "General", "member", { slug: "engineering" });
+  const beta = ws("internal-b", "General", "member", { slug: "design-team" });
+  state.workspaces = [
+    ...(reversed ? [beta, alpha] : [alpha, beta]),
+    ws("internal-c", "Unique", "member", { slug: "other-name" }),
+    ws("internal-d", "Collision", "member", { slug: "same-slug" }),
+    ws("internal-e", "Collision", "member", { slug: "same-slug" }),
+    ws("internal-f", "Missing", "member", { slug: "" }),
+    ws("internal-g", "Missing", "member", { slug: "named" }),
+    ws("internal-h", "Raw", "member"),
+    ws("internal-i", "Raw", "member", { slug: "real-name" }),
+  ];
+  mount();
+  await findText("General");
+  const mine = root.querySelector('ul[aria-label="Workspaces you are in"]');
+  if (!mine) throw new Error("Missing Mine list");
+  const names = [...mine.querySelectorAll<HTMLButtonElement>("button[aria-label]")].map(b => b.getAttribute("aria-label"));
+  expect(names.filter(name => name?.startsWith("Open General"))).toEqual(reversed
+    ? ["Open General (design-team)", "Open General (engineering)"]
+    : ["Open General (engineering)", "Open General (design-team)"]);
+  expect(mine.textContent).toContain("General (engineering)");
+  expect(mine.textContent).toContain("General (design-team)");
+  expect(mine.textContent).not.toContain("internal-");
+  expect(names).toEqual(expect.arrayContaining(["Open Unique", "Open Collision", "Open Missing", "Open Raw"]));
+  expect(names.some(name => name?.includes("same-slug") || name?.includes("other-name") || name?.includes("real-name") || name?.includes("(named)") || name?.includes("internal-"))).toBe(false);
+  expect(state.requests.filter(r => r === "GET /orgs/acme/workspaces")).toHaveLength(1);
+  const openDesign = mine.querySelector<HTMLButtonElement>('button[aria-label="Open General (design-team)"]');
+  if (!openDesign) throw new Error("Missing exact design workspace opener");
+  await act(() => openDesign.click());
+  await findText("at:workspaces:internal-b");
+  expect(state.requests.every(r => r.startsWith("GET "))).toBe(true);
+});
+
 it("still lists a workspace when its counts cannot be read, and omits Available when empty", async () => {
   state.failCounts = true;
   state.workspaces = [ws("product", "Product", "viewer")];

@@ -66,6 +66,24 @@ export function WorkspacesHome() {
   return <MemberWorkspaces key={JSON.stringify([s.account, s.me.user.id, s.org.id, s.role])} />;
 }
 
+function mineWorkspaceLabels(rows: readonly WorkspaceRow[]): Map<string, string> {
+  const groups = new Map<string, Workspace[]>();
+  const ids = new Set(rows.flatMap(({ ws }) => [ws.id, bare(ws.id)]));
+  for (const { ws } of rows) {
+    const group = groups.get(ws.name);
+    if (group) group.push(ws);
+    else groups.set(ws.name, [ws]);
+  }
+  const labels = new Map<string, string>();
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    const slugs = group.map(ws => ws.slug?.trim() ?? "");
+    if (slugs.some(slug => !slug || ids.has(slug)) || new Set(slugs.map(slug => slug.toLowerCase())).size !== group.length) continue;
+    group.forEach((ws, index) => labels.set(ws.id, `${ws.name} (${slugs[index]})`));
+  }
+  return labels;
+}
+
 function MemberWorkspaces() {
   const s = useSession();
   const org = bare(s.org.id);
@@ -252,16 +270,17 @@ function MemberWorkspaces() {
           : undefined,
     };
   };
-  const rows = (items: WorkspaceRow[], label: string) => (
+  const rows = (items: WorkspaceRow[], label: string, labels?: Map<string, string>) => (
     <ul class="portal-list gap" role="list" aria-label={label}>
       {items.map((r) => {
         const facts = workspaceFacts(r, leadOf(r.ws));
         if (r.ws.role) {
+          const title = labels?.get(r.ws.id) ?? r.ws.name;
           return (
             <li key={r.ws.id}>
-              <ListRow icon="layers" title={r.ws.name} sub={facts || undefined} wrap
+              <ListRow icon="layers" title={title} sub={facts || undefined} wrap
                 trail={<Chip tone={roleTone(r.ws.role)}>{roleLabel(r.ws.role)}</Chip>}
-                actions={<LinkButton label={`Open ${r.ws.name}`} onClick={() => open(r.ws)}>Open</LinkButton>}
+                actions={<LinkButton label={`Open ${title}`} onClick={() => open(r.ws)}>Open</LinkButton>}
                 onClick={() => open(r.ws)} />
             </li>
           );
@@ -320,7 +339,7 @@ function MemberWorkspaces() {
           return (
             <>
               <Section title="Mine">
-                {mine.length ? rows(mine, "Workspaces you are in") : <Banner tone="info">You are not a member of any workspace yet. Ask a workspace admin to add you.</Banner>}
+                {mine.length ? rows(mine, "Workspaces you are in", mineWorkspaceLabels(mine)) : <Banner tone="info">You are not a member of any workspace yet. Ask a workspace admin to add you.</Banner>}
               </Section>
               {(available.length > 0 || askable.length > 0) && <Section title="Available">
                 {available.length > 0 && rows(available, "Workspaces you can see but are not in")}
