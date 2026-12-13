@@ -64,7 +64,11 @@ export function PageContextMenu({ menu, onClose }: { menu: PageMenu; onClose(): 
     {!!hit.selectionText && <MenuItem onClick={() => copy(hit.selectionText!)}>Copy</MenuItem>}
     {placeItems.length > 0 && <>
       <MenuSep />
-      {placeItems.map((p) => <MenuItem key={p.action} onClick={() => run(async () => (await pagePlace()).press(tabId, p.action, { x: menu.pageX, y: menu.pageY }))}>{p.label}</MenuItem>)}
+      {placeItems.map((p) => <MenuItem key={p.action} onClick={() => run(async () => {
+        const place = await pagePlace();
+        if (!current()) { quietToast(pageActionChanged); return; }
+        await place.press(tabId, p.action, { x: menu.pageX, y: menu.pageY });
+      })}>{p.label}</MenuItem>)}
     </>}
     <MenuSep />
     <PageActions tabId={tabId} selection={hit.selectionText ?? ""} source={menu.source} at={{ x: menu.x, y: menu.y }} onDone={claim} />
