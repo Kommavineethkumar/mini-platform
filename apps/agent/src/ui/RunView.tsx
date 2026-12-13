@@ -255,6 +255,14 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
   const retryRead = useRef<() => void>(() => {});
   // What was loaded is kept with the run (or chat) it was loaded for, so one run's page never shows another's.
   const activityScope = runActivityScope(c, runId);
+  const [stopStatus, setStopStatus] = useState<"requesting" | "requested" | "unconfirmed">();
+  const liveControls = !readFailed && !!run && run.id === runId && (run.status === "running" || run.status === "waiting");
+  const liveView = useRef<{ stopPending: boolean }>();
+  useLayoutEffect(() => {
+    liveView.current = liveControls ? { stopPending: false } : undefined;
+    setStopStatus(undefined);
+    return () => { liveView.current = undefined; };
+  }, [c, activityScope, liveControls]);
   const [activity, setActivity] = useState<{ scope: string; controller: Controller; events: ActivityEvent[]; failed: boolean }>();
   const retryActivity = useRef<() => void>(() => {});
   const [triggers, setTriggers] = useState<{ of: string; list: RunStarterContext["triggers"] } | null>(null);
@@ -385,6 +393,29 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
   const done = tools.filter((x) => x.status === "ok" || x.status === "denied" || x.status === "error").length;
   const current = tools.findIndex((x) => x.status === "running" || x.status === "waiting");
   const live = run.status === "running" || run.status === "waiting";
+  const currentScope = () => runActivityScope(c, run.id) === activityScope;
+  const mayControl = () => {
+    const latest = c.state.runs[run.id];
+    return liveView.current && !liveView.current.stopPending && currentScope() &&
+      (!latest || latest.status === "running" || latest.status === "waiting");
+  };
+  const requestStop = async () => {
+    const view = liveView.current;
+    if (!view || !mayControl()) return;
+    view.stopPending = true;
+    setStopStatus("requesting");
+    let result: "requested" | "unconfirmed";
+    try {
+      await c.requestStop(run.id);
+      result = "requested";
+    } catch {
+      result = "unconfirmed";
+    } finally {
+      view.stopPending = false;
+    }
+    if (liveView.current === view && currentScope()) setStopStatus(result);
+  };
+  const requestingStop = stopStatus === "requesting";
   const pausing = live && !run.paused && c.state.tasks.pausing.includes(run.id);
   const elapsed = (run.endedAt ?? Date.now()) - run.startedAt;
   const used = [...new Set(tools.map((x) => x.action).filter(Boolean) as string[])];
@@ -411,11 +442,11 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
             </div>
           </div>
           {live && (run.takenOver
-            ? <Button icon="play" kind="primary" onClick={() => void c.handBack(run.id)}>Hand back</Button>
+            ? <Button icon="play" kind="primary" disabled={requestingStop} onClick={() => { if (mayControl()) void c.handBack(run.id); }}>Hand back</Button>
             : run.paused || pausing
-              ? <Button icon="play" kind="primary" onClick={() => void c.requestResume(run.id)}>{pausing ? "Cancel pause" : "Resume"}</Button>
-              : <Button icon="pause" onClick={() => void c.requestPause(run.id)}>Pause</Button>)}
-          {live && <Button icon="stop" onClick={() => void c.requestStop(run.id)}>Stop</Button>}
+              ? <Button icon="play" kind="primary" disabled={requestingStop} onClick={() => { if (mayControl()) void c.requestResume(run.id); }}>{pausing ? "Cancel pause" : "Resume"}</Button>
+              : <Button icon="pause" disabled={requestingStop} onClick={() => { if (mayControl()) void c.requestPause(run.id); }}>Pause</Button>)}
+          {live && <Button icon="stop" disabled={requestingStop} onClick={() => void requestStop()}>{requestingStop ? "Requesting stop…" : "Stop"}</Button>}
           {run.status === "interrupted" && <InterruptedRunActions c={c} runId={run.id} />}
           {reply && <IconSwapButton icon="copy" activeIcon="check" label="Copy reply" activeLabel="Copied" size={14} onClick={() => copyText(reply)}>Copy reply</IconSwapButton>}
           <Button onClick={() => openView(c, { view: "main", slot: "full-page", params: { conversationId: chatId } })}>Open chat</Button>
@@ -438,6 +469,8 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
         </div>
         {run.dryRun && <div class="muted" style={{ fontSize: 12.5 }}>A dry run: actions that change things were recorded, not carried out.</div>}
 
+        {live && stopStatus === "requested" && <Banner role="status" icon="clock">Stop requested. Waiting for the run to stop.</Banner>}
+        {live && stopStatus === "unconfirmed" && <ErrorNote error="Could not confirm the stop request. Check that the run is still going before trying again." />}
         {pausing && <Banner role="status" icon="clock">Pausing. The run holds at its next step; a step that is already going finishes first.</Banner>}
         {run.paused && live && <Banner role="status" icon="pause">{run.takenOver ? "You took this run over. It holds until you hand it back." : "Paused. The run holds at its next step until you resume it."}</Banner>}
         {run.escalatedAt && <Banner role="note" icon="zap">Escalated to the primary model{run.escalationReason ? `: ${run.escalationReason}` : "."}</Banner>}

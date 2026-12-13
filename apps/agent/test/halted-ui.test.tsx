@@ -144,6 +144,82 @@ describe("AGT-09 · the Halted safely card in the thread", () => {
   });
 });
 
+describe("Run Details stop request", () => {
+  const live = (id = "r_halt") => run({ id, status: "running", reason: undefined, endedAt: undefined });
+
+  it("keeps one Run Details Stop in flight and distinguishes a request from a finished run", async () => {
+    const { c, streams } = await setup();
+    await c.store.saveRun(live());
+    let finish!: () => void;
+    const pending = new Promise<void>(resolve => { finish = resolve; });
+    const stop = vi.spyOn(c, "requestStop").mockReturnValue(pending);
+    const pause = vi.spyOn(c, "requestPause").mockResolvedValue(undefined);
+    await act(() => render(<RunView c={c} runId="r_halt" />, root));
+    await until(() => expect(btn("Stop", root)).toBeTruthy());
+    const button = need(btn("Stop", root), "Stop");
+    const oldPause = need(btn("Pause", root), "Pause");
+    try {
+      await act(() => { button.click(); button.click(); oldPause.click(); });
+      expect(stop.mock.calls).toEqual([["r_halt"]]);
+      expect(pause).not.toHaveBeenCalled();
+      expect(btn("Requesting stop…", root)?.disabled).toBe(true);
+      expect(root.querySelector(".halted-card")).toBeNull();
+      await act(async () => { finish(); await pending; });
+      expect(root.textContent).toContain("Stop requested. Waiting for the run to stop.");
+      expect(root.querySelector(".halted-card")).toBeNull();
+
+      const ended = run();
+      await c.store.saveRun(ended);
+      await act(async () => { c.set({ runs: { r_halt: ended } }); });
+      await until(() => expect(root.querySelector(".halted-card")).toBeTruthy());
+      expect(root.textContent).not.toContain("Stop requested");
+      expect(stop.mock.calls).toEqual([["r_halt"]]);
+      expect(streams()).toBe(0);
+    } finally { finish(); }
+  });
+
+  it("shows an unconfirmed Run Details Stop without retrying or claiming it stopped", async () => {
+    const { c, streams } = await setup();
+    await c.store.saveRun(live());
+    const stop = vi.spyOn(c, "requestStop").mockRejectedValueOnce(new Error("Fixture write response lost")).mockResolvedValue(undefined);
+    await act(() => render(<RunView c={c} runId="r_halt" />, root));
+    await until(() => expect(btn("Stop", root)).toBeTruthy());
+    await click(btn("Stop", root));
+    await until(() => expect(root.textContent).toContain("Could not confirm the stop request."));
+    expect(root.querySelector(".halted-card")).toBeNull();
+    expect(stop.mock.calls).toEqual([["r_halt"]]);
+    await click(btn("Stop", root));
+    await until(() => expect(root.textContent).toContain("Stop requested. Waiting for the run to stop."));
+    expect(root.textContent).not.toContain("Could not confirm");
+    expect(stop.mock.calls).toEqual([["r_halt"], ["r_halt"]]);
+    expect(streams()).toBe(0);
+  });
+
+  it("does not attach a late Run Details stop result to a replacement run", async () => {
+    const { c, streams } = await setup();
+    await c.store.saveRun(live());
+    await c.store.saveRun({ ...live("r_other"), title: "Another run" });
+    let finish!: () => void;
+    const pending = new Promise<void>(resolve => { finish = resolve; });
+    const stop = vi.spyOn(c, "requestStop").mockReturnValueOnce(pending).mockResolvedValue(undefined);
+    await act(() => render(<RunView c={c} runId="r_halt" />, root));
+    await until(() => expect(btn("Stop", root)).toBeTruthy());
+    const old = need(btn("Stop", root), "original Stop");
+    try {
+      await click(old);
+      await act(() => render(<RunView c={c} runId="r_other" />, root));
+      await until(() => expect(root.textContent).toContain("Another run"));
+      await act(async () => { finish(); await pending; });
+      expect(root.textContent).not.toContain("Stop requested");
+      expect(stop.mock.calls).toEqual([["r_halt"]]);
+      await click(btn("Stop", root));
+      await until(() => expect(root.textContent).toContain("Stop requested"));
+      expect(stop.mock.calls).toEqual([["r_halt"], ["r_other"]]);
+      expect(streams()).toBe(0);
+    } finally { finish(); }
+  });
+});
+
 describe("AGT-09 · the Tasks row menu", () => {
   async function running() {
     const f = await setup();
