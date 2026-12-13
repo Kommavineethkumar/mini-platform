@@ -21496,3 +21496,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Reject Remove when the bookmark no longer matches the exact row and scope originally reviewed. Keep the draft visible, ask for a fresh review, and do not show success. Keep the existing compare-and-swap retry and allow one deliberate fresh removal.
 
 **Verification:** Six intended regressions reproduced on baseline, including a concurrent update. 223 offline Browser tests and full Browser TypeScript passed. No real bookmark deletion, native check or deployment.
+
+## Prompt 2491: Clear unfinished Files previews when leaving a workspace
+
+**Status:** Verified on main (81a8f83bd2f908ec3b5c15aa25c774581bde8f5d). Not deployed.
+
+**Prompt:** Retire only the pending or failed preview from the workspace being left. Returning to that workspace must not revive the old answer. Keep the loaded editor and its draft intact, leave the new list usable, and read a file only when explicitly opened.
+
+**Verification:** Held, rejected, and switch-away-and-back regressions reproduced on baseline; 137 related offline tests and Files TypeScript passed. No actual file, native app, or deployment changes.
