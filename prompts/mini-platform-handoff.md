@@ -17544,3 +17544,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Offer an explicit retry for the failed current history room. Coalesce duplicate requests, restore playback when that board’s history returns, and issue no board edit or restore on retry.
 
 **Verification:** 50ea881d6; reproduced a history error stuck across close and reopen, then 30 focused rendered tests including two synthetic collaborators and full Canvas TypeScript passed. No live Portal.
+
+## Prompt 2045: Browser restores keyboard focus to packet recovery after unconfirmed close
+
+**Status:** Verified on main (eca5f2147). Not deployed.
+
+**Prompt:** If the focused confirmation disappears and no other control took focus, move it to Check packet send. Leave deliberate focus elsewhere alone.
+
+**Verification:** eca5f2147; reproduced lost focus, then two focused recovery mocks and full Browser TypeScript passed. No real Portal calls.
+
+## Prompt 2046: Portal Audit does not export stale rows while refreshing
+
+**Status:** Verified on main (b0ea1ab61). Not deployed.
+
+**Prompt:** Retire the old export action synchronously when Refresh or Try again starts. A fresh deliberate Export is available after the current rows return.
+
+**Verification:** b0ea1ab61; reproduced a stale same-frame mock Export, then five focused mocks and strict Portal TypeScript passed. No actual logs or exports.
