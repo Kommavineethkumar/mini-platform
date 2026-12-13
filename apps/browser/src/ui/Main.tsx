@@ -446,6 +446,13 @@ export function Main() {
     return t.url === "mini://newtab" && !t.private && !t.agent && !t.peek && !t.pinned &&
       !t.group && !t.parentId && !t.openedBy && !t.forkedFrom && sameIdentity(identityOf(t), newTabIdentity.peek());
   }
+  function changePageZoom(step: "in" | "out" | "reset") {
+    const current = activeTab.peek();
+    if (!current || current.id !== tab?.id || current.url !== tab.url || !isWebUrl(current.url)) return;
+    // The tab state changes at dispatch, before the next paint. Count every press from that state.
+    const factor = step === "reset" ? 1 : (current.zoom ?? 1) + (step === "in" ? 0.1 : -0.1);
+    void zoomTab(current.id, factor).catch(toastErr);
+  }
   function runCommand(name: string) {
     switch (name) {
       case "browser.newTab": {
@@ -494,9 +501,9 @@ export function Main() {
       case "browser.bookmark": void toggleBookmark(); break;
       // BRW-18: ⌘Y (Ctrl+H off a Mac) opens History, as in other browsers.
       case "browser.history": void openInternal("history").catch(toastErr); break;
-      case "browser.zoomIn": if (tab && web) void zoomTab(tab.id, (tab.zoom ?? 1) + 0.1); break;
-      case "browser.zoomOut": if (tab && web) void zoomTab(tab.id, (tab.zoom ?? 1) - 0.1); break;
-      case "browser.zoomReset": if (tab && web) void zoomTab(tab.id, 1); break;
+      case "browser.zoomIn": changePageZoom("in"); break;
+      case "browser.zoomOut": changePageZoom("out"); break;
+      case "browser.zoomReset": changePageZoom("reset"); break;
     }
   }
   async function reopenClosed() {
@@ -559,9 +566,9 @@ export function Main() {
     else if (k === "d") { e.preventDefault(); void toggleBookmark(); }
     else if (e.key === "[") { e.preventDefault(); if (tab) void control(tab.id, "back").catch(toastErr); }
     else if (e.key === "]") { e.preventDefault(); if (tab) void control(tab.id, "forward").catch(toastErr); }
-    else if (e.key === "=" || e.key === "+") { e.preventDefault(); if (tab && web) void zoomTab(tab.id, (tab.zoom ?? 1) + 0.1); }
-    else if (e.key === "-") { e.preventDefault(); if (tab && web) void zoomTab(tab.id, (tab.zoom ?? 1) - 0.1); }
-    else if (e.key === "0") { e.preventDefault(); if (tab && web) void zoomTab(tab.id, 1); }
+    else if (e.key === "=" || e.key === "+") { e.preventDefault(); changePageZoom("in"); }
+    else if (e.key === "-") { e.preventDefault(); changePageZoom("out"); }
+    else if (e.key === "0") { e.preventDefault(); changePageZoom("reset"); }
   }
   commandRef.current = runCommand;
   shortcutRef.current = shortcut;
@@ -833,7 +840,6 @@ export function Main() {
     },
     item: async (id, anchor) => {
       const pop = (kind: NonNullable<Menu>["kind"], width: number) => setMenu({ kind, ...popupAt(anchor, width, innerWidth) });
-      const zoomBy = (to: number | null) => { if (tab && web) void zoomTab(tab.id, to ?? 1); };
       switch (id) {
         case "back": case "forward": case "reload": case "stop": if (tab) await control(tab.id, id).catch(toastErr); break;
         // The band's Reload when it reads Look again: the same as the bar's own button (Option-click there sends plain "reload").
@@ -845,9 +851,9 @@ export function Main() {
         case "bookmark": await toggleBookmark(); break;
         case "reader": await toggleReader(); break;
         case "readerSettings": pop("reader", 280); break;
-        case "zoom": case "zoom:reset": zoomBy(1); break;
-        case "zoom:out": zoomBy(zoomed - 0.1); break;
-        case "zoom:in": zoomBy(zoomed + 0.1); break;
+        case "zoom": case "zoom:reset": changePageZoom("reset"); break;
+        case "zoom:out": changePageZoom("out"); break;
+        case "zoom:in": changePageZoom("in"); break;
         case "downloads": pop("downloads", 340); break;
         case "engine": pop(lens ? "lens" : "engine", lens ? 320 : 280); break;
         case EXT_HOLE_ITEM: if (holeAt) pop("exthole", 320); break;
@@ -922,7 +928,7 @@ export function Main() {
         {offer && <LoginOfferChip offer={offer} active={menu?.kind === "login"} onOpen={(el) => open("login", el, 300)} />}
         <Chip class="eng-chip" label={`${shortName(engInfo)}. Engine options`} title="Engine options" lead={engineList.value.some(engineBusy) || info?.starting ? <Spinner /> : <Icon name="cpu" size={12} />} onClick={(e) => open("engine", e.currentTarget as Element, 280)}>{shortName(engInfo)}</Chip>
         {agentDriving && !narrow && <Chip tone="agent" size="sm" icon="agent" title="The agent is using this tab">Agent</Chip>}
-        {web && zoomed !== 1 && <Chip class="zoom-chip" icon="search" label={`Zoom ${Math.round(zoomed * 100)} percent. Reset zoom`} title="Reset zoom" onClick={() => tab && void zoomTab(tab.id, 1)}>{Math.round(zoomed * 100)}%</Chip>}
+        {web && zoomed !== 1 && <Chip class="zoom-chip" icon="search" label={`Zoom ${Math.round(zoomed * 100)} percent. Reset zoom`} title="Reset zoom" onClick={() => changePageZoom("reset")}>{Math.round(zoomed * 100)}%</Chip>}
         {rd?.state === "ready" && <Chip icon="reader" label="Reader settings" onClick={(e) => open("reader", e.currentTarget as Element, 280)}>Reader</Chip>}
         <IconButton icon="reader" label={rd ? "Leave reader mode" : "Reader mode"} active={!!rd} onClick={() => void toggleReader()} disabled={!web} />
         {placeStep && web && <IconButton icon="pin" label={placeStep.label} active={placeStep.active} onClick={pressPlace} />}
@@ -1097,9 +1103,9 @@ export function Main() {
             <div class="row" style={{ justifyContent: "space-between" }}>
               <span style={{ display: "flex", color: "var(--muted)" }}><Icon name="search" size={14} /></span>
               <span class="t">Zoom</span>
-              <IconButton icon="minus" label="Zoom out" onClick={() => tab && void zoomTab(tab.id, zoomed - 0.1)} />
-              <button type="button" class="num" aria-label="Reset zoom" onClick={() => tab && void zoomTab(tab.id, 1)} style={{ border: 0, background: "transparent", minWidth: 42, minHeight: 24, fontSize: "var(--fs-sm)" }}>{Math.round(zoomed * 100)}%</button>
-              <IconButton icon="plus" label="Zoom in" onClick={() => tab && void zoomTab(tab.id, zoomed + 0.1)} />
+              <IconButton icon="minus" label="Zoom out" onClick={() => changePageZoom("out")} />
+              <button type="button" class="num" aria-label="Reset zoom" onClick={() => changePageZoom("reset")} style={{ border: 0, background: "transparent", minWidth: 42, minHeight: 24, fontSize: "var(--fs-sm)" }}>{Math.round(zoomed * 100)}%</button>
+              <IconButton icon="plus" label="Zoom in" onClick={() => changePageZoom("in")} />
             </div>
           )}
           <MenuItem icon="link" onClick={async () => { setMenu(null); if (tab) await copyAndToast(tab.url, "Link copied", "Couldn't copy the link"); }}>Copy link</MenuItem>

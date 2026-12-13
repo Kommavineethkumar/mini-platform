@@ -39,6 +39,40 @@ afterEach(() => { render(null, root); root.remove(); spy.mockRestore(); document
 
 const call = async (name: string, args: unknown) => { let r: any; await act(async () => { r = await must(handlers.get(name))(args); await new Promise((x) => setTimeout(x, 30)); }); return r; };
 
+it.each(["More menu", "keyboard", "hosted toolbar"] as const)("counts rapid page-zoom steps from the %s", async (surface) => {
+  const { openTab } = await import("../tabActions");
+  const url = "https://zoom-steps.invalid/page";
+  let id = "";
+  await act(async () => { id = await openTab(url); });
+  const currentZoom = () => tabs.value.tabs.find(t => t.id === id)?.zoom ?? 1;
+  const shortcut = (key: string) => window.dispatchEvent(new KeyboardEvent("keydown", { key, ctrlKey: true, cancelable: true }));
+  let press: (kind: "in" | "out" | "reset") => void;
+  try {
+    if (surface === "More menu") {
+      await act(() => must(root.querySelector<HTMLButtonElement>('button[aria-label="More"]')).click());
+      press = (kind) => {
+        const label = kind === "reset" ? "Reset zoom" : `Zoom ${kind}`;
+        must(document.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)).click();
+      };
+    } else if (surface === "keyboard") {
+      press = (kind) => { shortcut(kind === "in" ? "+" : kind === "out" ? "-" : "0"); };
+    } else {
+      await call("toolbar.hosted", { on: true, tabs: false });
+      press = (kind) => { void must(handlers.get("toolbar.item"))({ id: `zoom:${kind}`, tabId: id }); };
+    }
+    await act(() => { press("in"); press("in"); });
+    expect(currentZoom()).toBe(1.2);
+    await act(() => { press("out"); press("out"); });
+    expect(currentZoom()).toBe(1);
+    await act(() => { press("in"); press("reset"); press("out"); });
+    expect(currentZoom()).toBe(0.9);
+  } finally {
+    await call("toolbar.hosted", { on: false, tabs: false });
+    const { zoomTab } = await import("../siteZoom");
+    await zoomTab(id, 1);
+  }
+});
+
 it("answers the band's commands", () => {
   for (const n of ["toolbar.hosted", "toolbar.item", "toolbar.suggest", "toolbar.commit"]) expect(handlers.has(n), n).toBe(true);
 });
