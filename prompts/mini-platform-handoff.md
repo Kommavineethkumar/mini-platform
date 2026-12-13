@@ -20361,9 +20361,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2376: Keep confirmed cross-project links visible when Project Home can’t check the rest
 
-**Status:** Proposed. Not implemented.
+**Status:** Bounded linked-work recovery verified on main (bb5f1a242314c20208798122186d5bbfa7ed81b3). Not deployed.
 
 **Prompt:** In Portal Project Home’s Across projects section, reuse its existing authorized list and at most eight exact detail reads, with an explicit current account, fresh uncached transport and a scope guard for origin, reviewer, org, workspace and project. Require a well-formed authorized list before any detail reads, and each exact detail must match an ID from that list and contain the current project. Show only confirmed current links; failures, refused responses, malformed data and a portfolio list over the existing cap mean incomplete or unavailable, never no links everywhere. Offer one explicit Retry without adding a read path, broadening discovery, escalating permissions, pinning data or changing other refreshes. Discard held replies on current scope change before launching or accepting detail reads.
+
+**Verification:** 25 focused Portal tests and scoped TypeScript passed. Uses a fresh explicit current account, the ordinary list and at most eight details, exact returned identities and cleanup on scope change. Only confirmed links show; partial and capped coverage is labeled. No write, protected fixture, live service or native run.
 
 **Acceptance:** Synthetic linked-project fixture: one authorized portfolio is confirmed and another fails. The valid link remains, a partial warning appears, and Retry recovers the second with bounded read counts and no write. An exact echo mismatch or unrelated project stays hidden. Hold the list while the reviewer changes; no late detail calls or stale content, and the new scoped request proceeds normally. Malformed/denied list and over-cap results get honest copy. No real project, Portal, deployment or native result.
 
