@@ -2512,10 +2512,14 @@ export class Controller {
       this.set({ search: { query: "", hits: null } });
       return;
     }
-    const search = { query: q, hits: null };
+    const search = { query: q, hits: null, scopeKey: conversationIds && [...conversationIds].sort().join("\n") };
     this.set({ search });
-    const hits = await this.store.searchConversations(q, 30, conversationIds).catch(() => []);
-    if (this.state.search === search) this.set({ search: { query: q, hits } });
+    try {
+      const hits = await this.store.searchConversations(q, 30, conversationIds);
+      if (this.state.search === search) this.set({ search: { ...search, hits } });
+    } catch {
+      if (this.state.search === search) this.set({ search: { ...search, failed: true } });
+    }
   }
 
   // ---- drafts (DC3: deleted with the chat)

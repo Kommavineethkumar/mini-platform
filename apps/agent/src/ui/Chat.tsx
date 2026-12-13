@@ -468,6 +468,7 @@ export function matchesFilter(s: Pick<UiState, "sessions" | "conv">, x: Conversa
 
 export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWorktree }: { c: Controller; s: UiState; onTasks?: () => void; tasksOpen?: boolean; onNewBot?: () => void; onPicked?: () => void; onNewWorktree?: () => void }) {
   const [q, setQ] = useState("");
+  const searchInput = useRef<HTMLInputElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>();
   const [project, setProject] = useState("");
   const onSearch = (v: string) => { setQ(v); clearTimeout(timer.current); };
@@ -514,8 +515,14 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
   useEffect(() => {
     timer.current = setTimeout(() => void c.runSearch(q, eligible), 200);
     return () => clearTimeout(timer.current);
-  }, [q, eligibleKey]);
-  const searching = !!s.search.query;
+  }, [c, q, eligibleKey]);
+  const query = q.trim();
+  const search = s.search.query === query && s.search.scopeKey === eligibleKey ? s.search : undefined;
+  const retrySearch = () => {
+    if (!search?.failed || c.state.search !== search || searchInput.current?.value.trim() !== query) return;
+    clearTimeout(timer.current);
+    void c.runSearch(query, eligible);
+  };
   const section = (title: string, list: ConversationSummary[]) =>
     list.length > 0 && (
       <>
@@ -534,7 +541,7 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
         <IconButton icon="plus" label="New chat" onClick={() => { c.newChat(); onPicked?.(); }} />
       </div>
       <div style={{ padding: "0 var(--sp-2) var(--sp-15)" }}>
-        <input class="inp" type="search" aria-label="Search chats" placeholder="Search chats" value={q} onInput={(e) => onSearch((e.target as HTMLInputElement).value)} style={{ width: "100%", height: 26 }} />
+        <input ref={searchInput} class="inp" type="search" aria-label="Search chats" placeholder="Search chats" value={q} onInput={(e) => onSearch((e.target as HTMLInputElement).value)} style={{ width: "100%", height: 26 }} />
         {projects.length > 0 && (
           <select class="inp" aria-label="Project" value={project} onChange={(e) => setProject((e.target as HTMLSelectElement).value)} style={{ width: "100%", height: 26, marginTop: "var(--sp-1)" }}>
             <option value="">All projects</option>
@@ -551,13 +558,18 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
         )}
       </div>
       <div style={{ flex: 1, overflow: "auto", display: "flex", flexDirection: "column", gap: 1, paddingBottom: "var(--sp-2)" }}>
-        {searching ? (
-          s.search.hits === null ? (
-            <div class="muted" style={{ fontSize: 12.5, padding: "var(--sp-15) var(--sp-35)" }}>Searching…</div>
-          ) : s.search.hits.length === 0 ? (
-            <div class="muted" style={{ fontSize: 12.5, padding: "var(--sp-15) var(--sp-35)" }}>No chat matches “{s.search.query}”.</div>
+        {query ? (
+          search?.failed ? (
+            <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "var(--sp-1)", padding: "var(--sp-15) var(--sp-35)" }}>
+              <span role="alert">Could not search chats.</span>
+              <Button size="sm" onClick={retrySearch}>Retry search</Button>
+            </div>
+          ) : !search || search.hits === null ? (
+            <div class="muted" role="status" style={{ fontSize: 12.5, padding: "var(--sp-15) var(--sp-35)" }}>Searching…</div>
+          ) : search.hits.length === 0 ? (
+            <div class="muted" style={{ fontSize: 12.5, padding: "var(--sp-15) var(--sp-35)" }}>No chat matches “{query}”.</div>
           ) : (
-            s.search.hits.filter((h) => eligible.includes(h.id)).map((h) => (
+            search.hits.filter((h) => eligible.includes(h.id)).map((h) => (
               <button type="button" class="hit" onClick={() => { void c.open(h.id); onPicked?.(); }}>
                 <span class="t">{byId.get(h.id)?.title ?? h.title}</span>
                 {h.excerpt && <span class="s">{h.excerpt}</span>}
