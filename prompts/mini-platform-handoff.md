@@ -20896,3 +20896,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Verification:** Two regressions reproduced the original selection change using genuine Recent Pages widget params. The exact requested profile now forwards to the owner once without selecting locally, and the existing stale-target fallback remains. 161 offline checks and Browser typechecking passed; no native or live browser.
 
 **Acceptance:** Use a synthetic selected local tab, a same-address default-profile decoy, and the requested project-profile tab in a second pane. The Recent Pages request routes exactly once without selecting, opening, or taking anything locally. The owning pane receives one exact activation. Existing fallback controls remain green.
+
+## Prompt 2430: Focus the exact Agent output line after a successful search jump
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** In Full output, transfer focus from the activated search result to the exact highlighted line once its page is ready, only if the result still owns focus when the jump succeeds. The line should not add a Tab stop. Respect newer focus or a newer jump, and preserve reading, scrolling, Retry behavior, Copy and authorization unchanged.
+
+**Acceptance:** Render a far result with a held page. Activate with focus on the result and verify the exact highlighted line receives focus without an extra tab stop. In a held control move focus to Search or Close, then resolve and verify the newer control retains focus. Keep the same read count.
