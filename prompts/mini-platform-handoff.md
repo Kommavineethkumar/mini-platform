@@ -20989,9 +20989,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2439: Stop Reader’s ranged copy when the opened workspace PDF has detectably changed
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (7ef641301). Not deployed.
 
 **Prompt:** For a deliberate Save a copy of a workspace PDF read in ranges, use the existing stat route for the exact current authorized path before reading and before handoff. Refuse confirmed size or known modification-time changes, keep the document open and advise reopening it. Do not call missing information a confirmed change or claim that equal metadata proves atomic content. Preserve generation cancellation, other source types, permissions and regular rendering.
+
+**Verification:** Four baseline cases incorrectly handed off a detectably changed or unverified source. Exact read-only metadata checks now stop those ranged copies with distinct notices, without an atomic-snapshot claim. The re-pinned SDK/Reader proof passed 137 related checks, eight memory-only Session checks, and Reader typechecking. No real file or browser download.
 
 **Acceptance:** With a synthetic large PDF, replace its range data with a same-size different-stamp version before or during a held copy. Verify an actionable refusal and zero handoffs. Unchanged stamp/bytes still export and a closed or inaccessible scope cannot continue. Use no real files or download.
 
