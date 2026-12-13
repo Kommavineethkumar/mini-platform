@@ -20999,8 +20999,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2440: Show both headings when comparing a shared Notes Brief draft
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (596793e0c). Not deployed.
 
 **Prompt:** In the existing Brief Compare draft dialog, show the exact local and shared section headings when they differ, with explicit untitled wording for a blank heading. Keep body diff, same-heading and deleted-section behavior, access and recovery choices unchanged. Comparison must perform no additional reads or writes.
+
+**Verification:** Two rendered regressions reproduced the missing exact shared heading and untitled state. Both now appear when headings differ; same-heading and recovery behavior remain unchanged. 74 offline tests and Notes typechecking passed, with four opt-outs. No new writes or live testing.
 
 **Acceptance:** Create a synthetic two-member concurrent draft with different headings. Open comparison, verify both exact labeled headings and the existing body comparison, and assert zero new writes. Same-heading and missing shared section controls retain their existing behavior.
