@@ -22048,3 +22048,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When explicitly opening a focused task-title review, move focus to its existing unchecked-item chooser. On focused Close, return to the same exact note’s trigger. Don’t move outside focus on pointer use or remote changes. Leave copy and Board behavior unchanged.
 
 **Verification:** One focused baseline regression failed; 56 two-member synthetic collaboration tests and Notes TypeScript passed. No real clipboard, request, Board write, native test or deployment.
+
+## Prompt 2560: Show whether Portal promotion readiness is current
+
+**Status:** Verified on main (26dbaa2c5884fc40df05263cff3d7eb50c28658d). Not deployed.
+
+**Prompt:** When Staged rollouts is refreshing or couldn’t be read, keep the previous individual pilot reports visible but label aggregate promotion readiness as checking or unverified. Show current totals only after an accepted read. Leave promotion controls and policy unchanged.
+
+**Verification:** Both exact synthetic Catalog cases failed on baseline. 48 controlled tests and full Portal TypeScript passed; existing stale-cache fixture failure and a network opt-in were excluded after baseline comparison. No installed clients, deployment, or real promotion tested.
