@@ -21134,3 +21134,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** After a confirmed create, keep the normal folder refresh and listed new file. If the current preview acquired unsaved text or an active composition during the refresh, do not auto-open the newly created file. Keep the draft intact and show the confirmed creation in the original workspace. Preserve the normal clean-create path.
 
 **Acceptance:** Hold the existing folder refresh after the mocked create returns and type in the old preview, with a separate IME-only control. Verify the exact old editor remains, the new row appears, no new-file read occurs, and only one create was sent. Also verify clean create still auto-opens and run Files type checking.
+
+## Prompt 2454: Keep keyboard focus in the same Agent review note when editing or cancelling
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Opening inline Edit from a focused review comment button should focus its own textarea. Cancelling from the focused Cancel control should restore the exact same comment’s Edit control when it is still live. Do not steal a newer focus, target a replacement comment, or change writes, draft handling or conflict recovery.
+
+**Acceptance:** Render at least two comments; Edit the second by keyboard, verify the matching textarea, then Cancel and verify focus returns to the second comment. Cover deliberate outside focus or a vanished trigger and assert zero saves, sends or real actions. Run Agent type checking.
