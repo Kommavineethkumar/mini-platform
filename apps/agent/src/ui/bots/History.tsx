@@ -78,7 +78,7 @@ export function BotHistory({ c, conv, versions, running }: { c: Controller; conv
   const [busy, setBusy] = useState<{ at: number; undo: boolean } | undefined>();
   const [error, setError] = useState("");
   const [done, setDone] = useState<"" | "restored" | "undone">("");
-  const [open, setOpen] = useState<number | undefined>();
+  const [open, setOpen] = useState<{ at: number } | undefined>();
   // Only the newest read counts: a slow one that fails after a later one worked must not say the list is missing.
   const read = useRef(0);
 
@@ -108,7 +108,8 @@ export function BotHistory({ c, conv, versions, running }: { c: Controller; conv
     setDone("");
     try {
       await c.restoreBotVersion(conv.id, v.at);
-      setOpen(undefined);
+      // Leave alone anything opened after this restore started, even the same version reopened.
+      setOpen((shown) => shown === open ? undefined : shown);
       setDone(undo ? "undone" : "restored");
     } catch (e) {
       setError(saveErrorText(e, conv.title));
@@ -139,7 +140,7 @@ export function BotHistory({ c, conv, versions, running }: { c: Controller; conv
             {list.map((v, i) => {
               const rowId = `${id}-${v.at}`;
               const isCurrent = current && i === 0;
-              const isOpen = open === v.at;
+              const isOpen = open?.at === v.at;
               const describedBy = running ? `${rowId} ${waitId}` : rowId;
               const restoreButton = (words: string) => (
                 <Button size="sm" disabled={locked} describedBy={describedBy} onClick={() => void restore(v)}>{busy?.at === v.at && !busy.undo ? "Restoring…" : words}</Button>
@@ -151,7 +152,7 @@ export function BotHistory({ c, conv, versions, running }: { c: Controller; conv
                       <span class="bd-t">v{v.n} <time dateTime={new Date(v.at).toISOString()}>{stampText(v.at)}</time></span>
                       <span class="bd-s bs-history-what">{whatChanged(v, list[i + 1])}</span>
                     </div>
-                    <Button size="sm" kind="ghost" expanded={isOpen} describedBy={rowId} onClick={() => setOpen(isOpen ? undefined : v.at)}>{isOpen ? "Close" : "Open"}</Button>
+                    <Button size="sm" kind="ghost" expanded={isOpen} describedBy={rowId} onClick={() => setOpen(isOpen ? undefined : { at: v.at })}>{isOpen ? "Close" : "Open"}</Button>
                     {isCurrent && <Chip tone="ok">Current</Chip>}
                     {isCurrent && undoTo && (
                       <Button size="sm" disabled={locked} describedBy={describedBy} onClick={() => void restore(undoTo, true)}>{busy?.undo ? "Undoing…" : "Undo"}</Button>

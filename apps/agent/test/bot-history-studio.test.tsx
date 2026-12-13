@@ -280,6 +280,40 @@ describe("opening a version (AGT-43)", () => {
     expect(region()).toBeNull();
   });
 
+  it.each(["another version", "the same version"])("keeps a newer preview of %s open after a delayed restore", async (inspect) => {
+    const { c, data, scout } = await h.setup();
+    await act(async () => { await c.configureBot(scout, "Editor", "Short sentences."); });
+    await act(async () => { await c.configureBot(scout, "Editor", "Short headings."); });
+    await h.open(c, scout);
+    const original = kept(data, scout)[2]!;
+    const restore = c.restoreBotVersion.bind(c);
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => { release = resolve; });
+    const spy = vi.spyOn(c, "restoreBotVersion").mockImplementation(async (...args) => {
+      await pending;
+      await restore(...args);
+    });
+    try {
+      await h.click(openIn(rows()[2]));
+      await h.click(h.button("Restore this version", region() ?? undefined));
+      expect(spy).toHaveBeenCalledExactlyOnceWith(scout, original.at);
+
+      await h.click(h.button("Close", region() ?? undefined));
+      expect(region()).toBeNull();
+      await h.click(openIn(rows()[inspect === "another version" ? 1 : 2]));
+      const preview = region();
+      expect(preview).not.toBeNull();
+      const reviewedFacts = preview?.querySelector(".bs-version-facts")?.textContent;
+      expect(reviewedFacts).toContain(inspect === "another version" ? "Short sentences." : "Researcher");
+
+      await act(async () => { release(); await pending; });
+      await vi.waitFor(() => expect(history().textContent).toContain("Restored as a new version"));
+      expect(kept(data, scout)[0]?.restoredFrom).toBe(original.at);
+      expect(region()?.querySelector(".bs-version-facts")?.textContent).toBe(reviewedFacts);
+      expect(spy).toHaveBeenCalledTimes(1);
+    } finally { release(); spy.mockRestore(); }
+  });
+
   it("restores the opened version from inside it", async () => {
     const { c, data, scout } = await h.setup();
     await act(async () => { await c.configureBot(scout, "Editor", "Be brief"); });
