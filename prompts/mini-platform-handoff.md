@@ -20899,9 +20899,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2430: Focus the exact Agent output line after a successful search jump
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (d7ec8222d). Not deployed.
 
 **Prompt:** In Full output, transfer focus from the activated search result to the exact highlighted line once its page is ready, only if the result still owns focus when the jump succeeds. The line should not add a Tab stop. Respect newer focus or a newer jump, and preserve reading, scrolling, Retry behavior, Copy and authorization unchanged.
+
+**Verification:** The held-jump baseline lost keyboard focus. The exact highlighted line now receives focus only if the activating result still owns it, with zero extra sequential stops or reads. 72 focused offline checks and Agent typechecking passed; an unrelated parallel-run fixture failed identically on both baselines. No native keyboard or assistive-technology proof.
 
 **Acceptance:** Render a far result with a held page. Activate with focus on the result and verify the exact highlighted line receives focus without an extra tab stop. In a held control move focus to Search or Close, then resolve and verify the newer control retains focus. Keep the same read count.
 
