@@ -11,7 +11,7 @@
 // Round one hundred and one: a Forget that took something also tells Mini's window (the controller's `forgetStainWritten`,
 // ui/stainForgotTell.ts), so the value's marks leave the notes and files open in this window at once.
 import { Button, IconButton, ago } from "@mini/kit";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { WrittenRow } from "../core/stain-notes";
 import { CLIPBOARD_VIA, MEMORY_VIA } from "../core/stain-carry";
 import { stainOn } from "../core/stain-wash";
@@ -50,77 +50,109 @@ export function writtenLine(row: Pick<WrittenRow, "origin" | "places" | "at">, n
   return `From ${row.origin}. In ${joined(row.places.map(placeWord))}, ${whenSaid(row.at, now)}.`;
 }
 
+const keptSaid = (left: number) => left === 0 ? "None is kept now." : left === 1 ? "1 is still kept." : `${left} are still kept.`;
+
 /** What the status line says after Forget: one row (`row`, with `left` still kept), or every row (no `row`). */
 export function writtenForgotSaid(row: Pick<WrittenRow, "value" | "origin"> | undefined, left: number): string {
-  if (!row) return "Forgot every value here. None is kept now.";
-  const rest = left === 0 ? "None is kept now." : left === 1 ? "1 is still kept." : `${left} are still kept.`;
+  const rest = keptSaid(left);
+  if (!row) return left ? `The Forget all request finished. ${rest}` : `Forgot every value here. ${rest}`;
   return `Forgot ${keptSpoken(row)}. It is no longer marked when read back. ${rest}`;
 }
 
 /** What the status line says when storage would not forget. */
 export const WRITTEN_FAILED = "It was not forgotten. Storage is busy.";
 
+const writtenScope = (c: Controller) => JSON.stringify([c.mini?.context?.account, c.mini?.context?.workspace]);
+
 export function StainWritten({ c }: { c: Controller }) {
-  const on = stainOn(c.mini?.settings) && typeof c.stainWrittenList === "function";
-  const ws = c.mini?.context?.workspace ?? "";
+  if (!stainOn(c.mini?.settings) || typeof c.stainWrittenList !== "function") return null;
+  const scope = writtenScope(c);
+  return <StainWrittenWorkspace key={scope} c={c} scope={scope} />;
+}
+
+function StainWrittenWorkspace({ c, scope }: { c: Controller; scope: string }) {
   const [rows, setRows] = useState<WrittenRow[]>([]);
+  const [failed, setFailed] = useState(false);
+  const [retrying, setRetrying] = useState(false);
+  const retryable = useRef(false);
+  const owner = useRef<Controller>();
+  const current = () => owner.current === c && stainOn(c.mini?.settings) && writtenScope(c) === scope;
   const [said, setSaid] = useState("");
   const [confirming, setConfirming] = useState(false);
   const busy = useRef(false);
   const box = useRef<HTMLElement>(null);
   // Where the keyboard goes next: the `at`-th row's Forget; -1 the sheet's Close (else this list's heading); -2 Forget all;
-  // -3 the confirm's Cancel.
+  // -3 the confirm's Cancel; -4 the read-only Retry.
   const [focusReq, setFocusReq] = useState<{ n: number; at: number }>({ n: 0, at: -1 });
   const askFocus = (at: number) => setFocusReq((x) => ({ n: x.n + 1, at }));
 
-  useEffect(() => {
-    if (!on) {
+  const read = async (at?: number) => {
+    if (!current()) return;
+    retryable.current = false;
+    try {
+      const left = await c.stainWrittenList();
+      if (!current()) return;
+      setRows(left);
+      setFailed(false);
+      if (at !== undefined) askFocus(left.length ? Math.min(at, Math.min(left.length, SHOWN) - 1) : -1);
+      return left;
+    } catch {
+      if (!current()) return;
       setRows([]);
-      return;
+      retryable.current = true;
+      setFailed(true);
+      if (at !== undefined) askFocus(-4);
     }
-    let live = true;
-    c.stainWrittenList().then(
-      (list) => { if (live) setRows(list); },
-      () => { if (live) setRows([]); },
-    );
-    return () => { live = false; };
-  }, [on, ws]);
+  };
+
+  useLayoutEffect(() => {
+    owner.current = c;
+    void read();
+    return () => { owner.current = undefined; };
+  }, [c, scope]);
 
   useEffect(() => {
     if (!focusReq.n) return;
     const el = box.current;
     const named = (label: string) => [...(el?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((b) => b.textContent?.trim() === label);
     const row = focusReq.at >= 0 ? el?.querySelectorAll<HTMLButtonElement>("ul.mem-list > li button")[focusReq.at] : undefined;
-    const target = focusReq.at === -2 ? named("Forget all") : focusReq.at === -3 ? named("Cancel") : row;
+    const target = focusReq.at === -2 ? named("Forget all") : focusReq.at === -3 ? named("Cancel") : focusReq.at === -4 ? named("Retry saved values") : row;
     const close = el?.closest(".mini-sheet")?.querySelector<HTMLButtonElement>(".dh button[aria-label='Close']");
     (target ?? close ?? el?.querySelector<HTMLElement>(".menu-head"))?.focus();
   }, [focusReq.n]);
 
-  if (!on) return null;
   // Once the last row went, the heading and the status line stay, so the keyboard and the words have somewhere to be.
-  if (!rows.length && !said) return null;
+  if (!rows.length && !said && !failed) return null;
   const more = rows.length - SHOWN;
 
+  const retry = async () => {
+    if (!current() || !retryable.current || busy.current) return;
+    busy.current = true;
+    setRetrying(true);
+    const left = await read(0);
+    busy.current = false;
+    if (current()) {
+      setRetrying(false);
+      if (left) setSaid(keptSaid(left.length));
+    }
+  };
+
   const forget = async (row: WrittenRow | undefined, at: number) => {
-    if (busy.current) return;
+    if (!current() || retryable.current || busy.current) return;
     busy.current = true;
     try {
       await c.forgetStainWritten(row ? { value: row.value, origin: row.origin } : undefined);
-    } catch {
-      busy.current = false;
+      if (!current()) return;
       setConfirming(false);
-      setSaid(WRITTEN_FAILED);
-      askFocus(row ? at : -2);
-      return;
-    }
-    const left = await c.stainWrittenList().catch(() => [] as WrittenRow[]);
-    busy.current = false;
-    setConfirming(false);
-    setRows(left);
-    setSaid(writtenForgotSaid(row, left.length));
-    // The next row's Forget takes this one's place; after the last, the one before; with none left, Close.
-    const shown = Math.min(left.length, SHOWN);
-    askFocus(!row || shown === 0 ? -1 : Math.min(at, shown - 1));
+      const left = await read(row ? at : -1);
+      if (current()) setSaid(left ? writtenForgotSaid(row, left.length) : "The Forget request finished.");
+    } catch {
+      if (current()) {
+        setConfirming(false);
+        setSaid(WRITTEN_FAILED);
+        askFocus(row ? at : -2);
+      }
+    } finally { busy.current = false; }
   };
 
   return (
@@ -165,6 +197,10 @@ export function StainWritten({ c }: { c: Controller }) {
           )}
         </>
       )}
+      {failed && <>
+        <p role="alert">Mini could not read which values are still kept.</p>
+        <Button size="sm" disabled={retrying} onClick={() => void retry()}>Retry saved values</Button>
+      </>}
       <div role="status" class="muted" style={{ fontSize: "var(--fs-sm)" }} data-stain-written-said>
         {said}
       </div>
