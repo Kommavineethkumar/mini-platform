@@ -1648,6 +1648,48 @@ impl Native {
         }
     }
 
+    /// Re-place every page in `win` on a window resize/maximize, predicting exact new CSS bounds
+    /// immediately on Frame 0 so native pages resize in 1:1 lockstep with `NSWindow` instead of
+    /// lagging 1–2 frames behind the shell's JS `window.onresize` round-trip.
+    fn replace_all_resized(&mut self, win: &str, prev: Option<(f64, f64)>, next: (f64, f64)) {
+        let Some((pw, ph)) = prev else {
+            self.replace_all(win);
+            return;
+        };
+        let dw = next.0 - pw;
+        let dh = next.1 - ph;
+        if dw.abs() < 0.01 && dh.abs() < 0.01 {
+            self.replace_all(win);
+            return;
+        }
+        let zoom = self.windows.get(win).map_or(1.0, |w| w.viewport.zoom);
+        let zoom = if zoom.is_finite() && zoom > 0.0 { zoom } else { 1.0 };
+        let dw_css = dw / zoom;
+        let dh_css = dh / zoom;
+
+        let mut min_x = f64::INFINITY;
+        let mut max_r = f64::NEG_INFINITY;
+        let mut pages: Vec<(String, Bounds)> = Vec::new();
+        for (id, c) in &self.children {
+            if c.window != win { continue; }
+            if c.bounds.w >= 2.0 && c.bounds.h >= 2.0 {
+                if c.bounds.x < min_x { min_x = c.bounds.x; }
+                let r = c.bounds.x + c.bounds.w;
+                if r > max_r { max_r = r; }
+            }
+            pages.push((id.clone(), c.bounds));
+        }
+        let stage_w = if min_x.is_finite() && max_r > min_x { max_r - min_x } else { 0.0 };
+        for (id, b) in pages {
+            let pred = if b.w >= 2.0 && b.h >= 2.0 {
+                geometry::predict_resize_bounds(b, min_x, stage_w, dw_css, dh_css)
+            } else {
+                b
+            };
+            let _ = self.place(&id, pred);
+        }
+    }
+
     /// Where the pages really are (window logical pixels, top-left origin of their own window) and whether
     /// they are shown. For tests and tools (the Linux alignment check). The occlusion fields describe the main
     /// window; `windows` lists every window.

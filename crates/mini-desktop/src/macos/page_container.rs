@@ -40,6 +40,7 @@ impl ChildContainer {
                 let _: () = msg_send![&*layer, setMasksToBounds: true];
             }
         }
+        container.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable);
         container.setIdentifier(Some(identifier));
         container.setHidden(!shown);
         parent.addSubview(&container);

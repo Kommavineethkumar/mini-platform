@@ -172,7 +172,8 @@ impl Native {
         let size = w.window.inner_size().to_logical::<f64>(w.window.scale_factor());
         let logical = (size.width, size.height);
         let fs = Current::full_screen(&w.window);
-        if w.last_logical_size.is_some_and(|(pw, ph)| (pw - logical.0).abs() < 0.01 && (ph - logical.1).abs() < 0.01) && fs == w.full_screen {
+        let prev_logical = w.last_logical_size;
+        if prev_logical.is_some_and(|(pw, ph)| (pw - logical.0).abs() < 0.01 && (ph - logical.1).abs() < 0.01) && fs == w.full_screen {
             return;
         }
         w.last_logical_size = Some(logical);
@@ -184,7 +185,7 @@ impl Native {
         crate::macos::place_traffic_lights(&w.window, matches!(w.kind, WinKind::Pop(_)));
         // Entering and leaving full screen both resize the window.
         self.push_full_screen(id, false);
-        self.replace_all(id);
+        self.replace_all_resized(id, prev_logical, logical);
     }
 
     /// Tell window `id`'s shell whether the window is in full screen, when that changed since it was last told

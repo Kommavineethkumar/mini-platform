@@ -509,7 +509,7 @@ function startLayer(layerEl: HTMLDivElement): () => void {
     // Follow the sidebar through its full glide, including the last few small steps.
     if (t.closest(".fl-slot") || hasSlotInside(t)) requestPlace(isMain ? 280 : 200);
   };
-  const onResize = () => { radiusGen++; requestPlace(160); };
+  const onResize = () => { radiusGen++; if (raf) { cancelAnimationFrame(raf); raf = 0; } place(true); requestPlace(100); };
   const onScroll = (e: Event) => {
     const t = e.target;
     if (t instanceof Element && !t.classList.contains("panes") && !hasSlotInside(t)) return;

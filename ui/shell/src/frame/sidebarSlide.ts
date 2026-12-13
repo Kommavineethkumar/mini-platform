@@ -109,14 +109,15 @@ export function useSidebarSlide(
     if (isHiding) sidebarGlidingOut.value = true;
     el.style.setProperty("--sb-full-w", `${fullW}px`);
     el.classList.add("sb-anim", "sb-live", "sb-sliding");
+    let cachedSb = el.querySelector<HTMLElement>(":scope > .sidebar:not(.sheet)");
 
     const applyWidth = (w: number) => {
       if (w === lastW) return;
       lastW = w;
       el.style.setProperty("--sbw", `${w}px`);
-      const sb = el.querySelector<HTMLElement>(":scope > .sidebar:not(.sheet)");
-      if (sb) {
-        sb.style.transform = w < fullW ? `translate3d(${w - fullW}px, 0, 0)` : "";
+      if (!cachedSb?.isConnected) cachedSb = el.querySelector<HTMLElement>(":scope > .sidebar:not(.sheet)");
+      if (cachedSb) {
+        cachedSb.style.transform = w < fullW ? `translate3d(${w - fullW}px, 0, 0)` : "";
       }
       // Drive FrameLayer + 0-hop native webview.bounds exactly once per vsync.
       syncFrameLayerNow(true);
@@ -126,8 +127,7 @@ export function useSidebarSlide(
       if (finished) return;
       finished = true;
       if (raf) { cancelAnimationFrame(raf); raf = 0; }
-      const sb = el.querySelector<HTMLElement>(":scope > .sidebar:not(.sheet)");
-      if (sb) sb.style.transform = "";
+      if (cachedSb?.isConnected) cachedSb.style.transform = "";
       el.style.setProperty("--sbw", `${toW}px`);
       el.style.removeProperty("--sb-full-w");
       el.classList.remove("sb-anim", "sb-live", "sb-sliding");
