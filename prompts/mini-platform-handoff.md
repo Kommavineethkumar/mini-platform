@@ -177,6 +177,8 @@ Source check: local checkout `246fbc1`, November 21, 2026. These are feature pro
 
 **Delayed error follow-through:** Signed `5fdc5c62`. If a comment fails after the reviewer moves to another frame, its error no longer appears on that other frame. Both drafts remain, and a failure while reviewing the original frame is still shown. Five focused tests, 154 full Canvas tests (eight opt-ins skipped), and typecheck passed; no native or live Portal checked.
 
+**Reveal follow-through (9593be06e):** Opening a teammate comment now brings its off-screen frame into view for both members and viewers, keeps focus on Comments, and changes no board or comment data. Two rendered regressions reproduced; six focused checks and full Canvas TypeScript passed at the current SDK/Kit. One separate composer test fails on both baseline and candidate. Not deployed.
+
 ## Prompt 20: Decide what Mini's interface should make easier
 
 **Objective:** Produce one product recommendation for Mini’s default interface and layout controls, backed by usability and accessibility evidence. Identify which features to promote, simplify, hide by default, or defer. This is a research and product decision task, not permission to redesign or ship the interface.
@@ -731,6 +733,8 @@ To include real host storage in the opt-in test, provide a provider-disabled fix
 > Let a person attach two deliberately selected excerpts with the same title, including two selections from one URL. Show enough source, passage or revision information in the composer and preflight to tell them apart; make it possible to remove just one or explicitly replace a prior capture. A fresh capture must not silently change evidence already reviewed for a run. Reusing the exact same capture should not make a duplicate chip. Keep the existing limits, private-tab exclusions, and explicit send; do not send cookies, credentials, or unrelated view or profile state. Test two same-titled URLs, two passages from the same URL, an identical repeated handoff, and a page whose text changes after review. Use local fixtures and a scripted model and compare the exact ordered excerpts, including the one the person chose to remove, with what the model actually receives. Done when the person can reproduce which evidence was used without relying on a display title or live page content.
 
 **Current slice:** Context review expands each bound captured page separately, with its source path and redacted saved excerpt. A mismatch shows no preview. Source query strings and excerpt text are not added to review or consumption metadata.
+
+**Context Review follow-through (c61d26d8a):** Removing or restoring another item no longer collapses an already verified excerpt. Exact changed capture bytes must verify again, even with the same title or URL; scope changes still hide old previews. 16 selected rendered and read-only checks plus Agent TypeScript passed. No model request or deployment.
 
 ## Prompt 80: Catch unusable Portal public addresses before issuing invites
 
@@ -6846,6 +6850,8 @@ Add a read-only Check sharing record action for the reviewed snapshot, named rec
 
 Status: shipped as signed commit `c5003033b`. The mocked flow ignored another author's share, found the matching record with its queued delivery status, counted one read per check and never submitted another share. All 39 focused partner tests and typecheck passed. No live share or deployment.
 
+**Fresh-read follow-up (b8dae086b):** Each deliberate recheck reads the current exact record rather than reusing an earlier no-match response. The rendered test proved two fresh reads, one original create, and no resend; 25 tests and Portal TypeScript passed. Not deployed.
+
 ## Prompt 685: Honor Keep checking on an unconfirmed Agent handoff
 
 Keep checking must retire the closure review immediately, even if the old Close attempt control fires before repaint. A fresh review may close only the selected attempt once. Never restart the original step from this action.
@@ -7781,6 +7787,8 @@ Close must immediately retire the workshop start form. A late submit must leave 
 
 **Verified:** Signed `c3561a05e` on `main`. Two simulated Portal teammates saw no workshop after Close and stale submit. A fresh start made one write and the intended teammate saw it. 136 tests passed, 8 opt-in skipped; Canvas type-check passed.
 
+
+**Concurrent start follow-up (ddb6962f6):** If a teammate’s workshop has already reached this client, ignore a Start click left over from the older form before it repaints. The two-member SDK fixture reproduced the stale write and verifies one shared write total. 48 Workshop tests and Canvas TypeScript passed; five installed-app opt-ins skipped. No claim of cross-device atomic exclusion or live deployment.
 
 ## Prompt 840: Stop an unsent Canvas decision publication when the workshop closes
 
@@ -13663,6 +13671,8 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 **Verification:** 14 synthetic tests and pinned-Kit Agent typecheck, repeated after upstream changes.
 
+**Partial read follow-up (a52037e9c):** Keep already readable branch answers visible when another answer has a known temporary transport failure. Distinguish that failure from a missing answer, and retry the same pair only on request. Access denial and unrecognized errors still withhold the comparison. 17 focused synthetic checks and Agent TypeScript passed; no model run or deployment.
+
 ## Prompt 1561: Submit the latest Portal workspace or project name
 
 **Status:** Verified on main (b9d2d51db). Not deployed.
@@ -16849,6 +16859,8 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 **Verification:** The regression reproduced an extra fake-file write; 68 focused tests and full Agent TypeScript passed after scoping the action. No live file or provider changed.
 
+**Empty confirmation follow-up (9c8ffacc8):** If the exact file check leaves nothing eligible, explain that nothing can be put back and do not enable or dispatch Undo. Both teammate-edited and already-removed cases reproduced before the fix; 33 synthetic checkpoint/receipt checks and Agent TypeScript passed, including a fresh eligible review. Not deployed.
+
 ## Prompt 1957: Keep an untouched Browser address field current after redirect
 
 **Status:** Verified on main (db176dee0). Not deployed.
@@ -17750,6 +17762,8 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Show a scoped, accessible retry that reloads the recent-PDF list without opening a PDF or issuing duplicate requests on a double-click.
 
 **Verification:** Shipped `fa6ba7924`. The rendered baseline lacked a retry alert; 52 focused tests and full Reader TypeScript passed. Synthetic read-only recovery, not native.
+
+**Incomplete-response follow-up (65fb78429):** Missing document lists or invalid page/progress fields now offer the same scoped read-only retry instead of looking empty or rendering an unusable row. A valid empty list remains valid. Two rendered failures reproduced; 81 Reader checks and strict TypeScript passed. No PDF was opened and no native or live run occurred.
 
 ## Prompt 2069: Recover pilot reports and rollout receipts from current Portal data
 
@@ -18817,6 +18831,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 **Repair-link boundary (pending):** The existing Library app settings route selects a bare app ID and falls back to an install outside the current workspace. Do not link a readiness result to that route. Add a read-only, exact account/organisation/workspace and package detail view that returns unavailable instead of falling back. For a missing app, navigate only to a uniquely identified catalog entry with source, version and digest where known; do not launch the installer. Verify a same-ID app in another workspace never appears as the repair target and no inspect action changes an install or grant.
 
+**Installed-copy inspection (proposed, not implemented):** Split an exact read-only entry from the Library catalog and settings routes. Read only scoped local inventory and confirm current member, workspace, install scope, package ID, artifact source, version, digest, and installation timestamp against the reviewed row; mismatches or unreadable values show unavailable. No catalog fallback, remote read, install, enable, grants, or launch. The effective template rule source is not package provenance. Leave missing apps unlinked until the exact published package source and release can be proved. Extend the existing identity-switch fixture to verify that a stale row after A-to-B-to-A cannot navigate or issue an additional request.
+
+**Onboarding hints (d560cbbc2):** Missing, disabled, wrong-version, and unverified requirements now show distinct short next steps; ready rows show none. Five focused rendered checks and full Shell TypeScript passed. Same-workspace member replacement and A-to-B-to-A still ignore stale results; Retry reads the same scoped sources with no writes or navigation. Library inspection, repair links, live onboarding, and deployment remain open.
+
 ## Prompt 2201: Retire a canceled Browser walkthrough End immediately
 
 **Status:** Verified on main (d3c265f72). Not deployed.
@@ -19119,6 +19137,8 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 **Verification:** With one synthetic post attempt, a successful feed read preserves its warning and a failed read displays a separate history message without showing a false empty state. 39 rendered tests and Check-ins TypeScript passed.
 
+**In-place retry follow-up (4efa97d15):** Retry Recent check-ins without losing the private draft or submitting a check-in. A double click issued one synthetic local history read and restored the existing row. 43 UI tests and scoped TypeScript passed; no live Portal verification. Not deployed.
+
 ## Prompt 2238: Respect shortcuts and composing arrows in Browser New Tab Search with
 
 **Status:** Verified on main (f51779709). Not deployed.
@@ -19399,6 +19419,8 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 **Verification:** Each rendered script-specific digit for 5 opens page 5 rather than staying on page 1. 71 focused tests and Browser TypeScript passed; no native smoke.
 
+**Invalid input follow-up (1024059e7):** Browser Typeset keeps a non-whole number visible, describes the error accessibly, and leaves the page unchanged. Corrected input jumps normally; Escape dismisses the error. 72 focused tests and Browser TypeScript passed. The PDF Reader and native app were not tested.
+
 ## Prompt 2273: Wait for finished text when adding a Portal milestone
 
 **Status:** Verified on main (e3cee2595). Not deployed.
@@ -19486,3 +19508,119 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Tie the in-session draft and its pending save ID to the exact milestone storage key. Switching away must not move the draft. Back in its original workspace, an explicit retry after a lost reply checks the same ID before any new write. No restart recovery.
 
 **Verification:** Two rendered regressions reproduced: draft followed the switch, and retry duplicated the milestone. All 42 Check-ins UI tests and scoped TypeScript passed with synthetic storage.
+
+## Prompt 2284: Retry Canvas Chat history without rejoining the room
+
+**Status:** Verified on main (39dc93fdc). Not deployed.
+
+**Prompt:** When a joined room’s history read fails, retry just that read. Block duplicate and closed-panel clicks; do not create a channel, send a message, or mark messages read as part of recovery.
+
+**Verification:** One rendered synthetic failure reproduced; 23 focused chat/receipt checks and full Canvas TypeScript passed. Relevant test inputs unchanged at integration; no native coverage.
+
+## Prompt 2285: Keep the current PDF when a saved named place is gone
+
+**Status:** Verified on main (35fc9fdfc). Not deployed.
+
+**Prompt:** Validate that the exact named place still exists before opening a PDF from a sidebar command. If it was forgotten, leave the current PDF and scroll position alone; keep the primary place fallback unchanged.
+
+**Verification:** Rendered regression reproduced the unwanted PDF switch. 38 Reader places tests and strict TypeScript passed, including the exact restored bookmark. No native PDF file or production storage used.
+
+## Prompt 2286: Keep article steps numbered in Browser Reader
+
+**Status:** Verified on main (982e121b3). Not deployed.
+
+**Prompt:** Use ordered or unordered HTML lists as appropriate and keep adjacent source lists separate. Keep each visible item’s original block identity for highlights. No Typeset, PDF, custom numbering or nesting change.
+
+**Verification:** The rendered extraction-to-Reader test reproduced separate unordered bullets before the fix. 93 focused checks and full Browser TypeScript passed.
+
+## Prompt 2287: Preserve a newer Canvas pin spot when forgetting an old one
+
+**Status:** Verified on main (3705260d0). Not deployed.
+
+**Prompt:** Forget only the exact moved spot shown to the user. If a different pane saved a new spot, keep the replacement and unrelated pins, refresh the sidebar and explain what changed.
+
+**Verification:** A rendered atomic-storage fixture reproduced deletion of the replacement. 55 focused checks and full Canvas TypeScript passed; no claim for older Hosts without atomic storage.
+
+## Prompt 2288: Retire canceled Portal access review forms
+
+**Status:** Verified on main (605d64b1c). Not deployed.
+
+**Prompt:** Reject a Start click from a canceled form; acquire the submission lock before awaiting a reply so fast clicks cannot start twice. Keep the reviewed form fixed during the request and suppress late success or failure from a closed form. Do not change anyone’s access.
+
+**Verification:** Freshly pinned rendered test reproduced a stale POST after Cancel. Two focused checks and Portal TypeScript passed, including exactly one deliberate Start. Three neighboring failures already reproduced on the earlier baseline; no live changes.
+
+**Test-only follow-up (5220508e1):** The three neighboring failures came from cached reads crossing fixture boundaries. Clearing the read cache between synthetic tests left all assertions and product code unchanged. The exact access-review selection passed 5/5 plus Portal TypeScript; the full Packet History suite was not run.
+
+## Prompt 2289: Show Retry instead of an empty Files folder when reading fails
+
+**Status:** Verified on main (dec36b004). Not deployed.
+
+**Prompt:** Keep a folder read error separate from a confirmed empty listing. Scope Retry to the exact workspace and folder, prevent repeated activation, and do not open a file as part of retry.
+
+**Verification:** Rendered startup regression reproduced a false empty claim. 79 focused Files checks and strict TypeScript passed, including exactly one retry and existing no-folder/permission behavior.
+
+## Prompt 2290: Keep an Agent chat name when its save cannot be confirmed
+
+**Status:** Verified on main (c5d0b2c51). Not deployed.
+
+**Prompt:** Read the latest visible field, wait for confirmation, keep the typed name on a storage failure, and retry only when asked. A blur after failure must not submit again.
+
+**Verification:** Rendered chat menu reproduced old text sent and editor closed too early. Two targeted checks and full scoped Agent TypeScript passed with simulated storage only.
+
+## Prompt 2291: Share only the Browser page reviewed in the open menu
+
+**Status:** Verified on main (f3a76f5c1). Not deployed.
+
+**Prompt:** Bind in-pane More → Share page to the active page when the menu opens. If the active tab or page changes, stop before opening the share chooser and ask the user to reopen More. Leave hosted controls unchanged.
+
+**Verification:** Two rendered wrong-page sends reproduced at the current SDK baseline; 58 focused checks and full Browser TypeScript passed. Mocked app chooser only, no real share.
+
+## Prompt 2292: Open the exact Inbox message from a Team Board mention
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Message mentions currently show a disabled task button. Add a scoped Open message handoff from Team Board to Inbox using the reported conversation and message IDs, not any caller-provided preview. Resolve the exact message for the current account and workspace, including older history, before acknowledging this one mention. Keep existing task mentions unchanged.
+
+**Acceptance:** Use two synthetic member profiles and a seeded older message. Open and locate that message and acknowledge only its mention after verified rendering. Changed account/workspace, unavailable conversation or message, denied access, or closed receiver leaves it unread and sends nothing. Test keyboard focus and retry without duplicate receipts; no real messages, broad conversation read mark, or access changes.
+
+**First implementation slice (proposed):** Start with a separate Inbox view for a single same-workspace channel mention. Pass only IDs and expected context through the existing view handoff. Resolve and focus the exact stored message using current membership and history visibility, without the regular Inbox composer, queued sends, or conversation read behavior. Keep the mention unread in this slice. Add the separate one-mention receipt only after verifying the receiving view and preserving the first read time on retries. Recheck the current Portal message/read contract before integrating.
+
+## Prompt 2293: Create the right Notes starter without a second write
+
+**Status:** Verified on main (5dce33a31). Not deployed.
+
+**Prompt:** Create recipe and notebook starters with their existing type in the first local worker request or room batch. Preserve normal Notes and Copy behavior; do not introduce a separate classification step.
+
+**Verification:** Rendered and room-store regressions reproduced an orphan plain note and a first plain record. 108 synthetic Notes checks and strict TypeScript passed, including existing copy and worker behavior. No deployed Portal or native check.
+
+## Prompt 2294: Let viewers refresh an empty Team Board portfolio
+
+**Status:** Verified on main (eb750b6a0). Not deployed.
+
+**Prompt:** Show Refresh portfolios when the available list is confirmed empty. A failed refresh shows a read error and Retry, not another empty result. Collapse repeated clicks and use the exact returned portfolio.
+
+**Verification:** One rendered regression reproduced missing Refresh. All 11 portfolio UI tests and scoped TypeScript passed; the viewer fixture loaded newly available data with GETs only. No real access change.
+
+## Prompt 2295: Wait for finished text before sending a Portal listing decision
+
+**Status:** Verified on main (d7b6a7f36). Not deployed.
+
+**Prompt:** When the reviewer is composing a reason, neither Send back nor Approve may submit. Use the completed field text and preserve the existing one-decision guard.
+
+**Verification:** Rendered fixture reproduced an unfinished reason sent before the fix. A completed Japanese reason was submitted once despite opposing rapid clicks. One focused test and full Portal TypeScript passed; no real decision.
+
+## Prompt 2296: Keep keyboard focus when a Browser tab’s Unmute control disappears
+
+**Status:** Verified on main (a8b1ced1d). Not deployed.
+
+**Prompt:** If the focused sound button goes away after unmuting a quiet tab, return focus to the same tab without selecting it. Leave focus alone if the user had already moved it.
+
+**Verification:** Rendered fixture reproduced focus dropping to the page body. 95 focused checks and Browser TypeScript passed; one opt-in skipped. No native or audio playback verification.
+
+## Prompt 2297: Verify the current Team Board portfolio before marking it reviewed
+
+**Status:** Verified on main (2787a8b81). Not deployed.
+
+**Prompt:** Keep the last readable portfolio after a failed refresh, but retire Mark reviewed immediately. Re-enable it only after the exact portfolio refreshes and a deliberate review uses the current version.
+
+**Verification:** 12 rendered portfolio checks and scoped TypeScript passed, including the earlier empty-list refresh and this stale review regression. No real review or deployment.

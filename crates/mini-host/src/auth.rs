@@ -248,6 +248,7 @@ pub(crate) fn live_token(state: &S, hash: &str) -> Result<mini_store::TokenRow, 
 
 /// Fast liveness check for a known token hash (e.g. a Relay session checking every asset request):
 /// checks the revision- and epoch-stamped in-RAM token cache before falling back to SQLite `live_token`.
+/// On a cache miss, populates the in-RAM token cache so parallel asset loads do not serialize on SQLite.
 /// Any token deletion bumps `token_revision` and any Relay reset bumps `session_epoch`, so revocation is immediate.
 pub(crate) fn is_token_live_fast(state: &S, hash: &str) -> bool {
     let stamp = (state.store.token_revision(), state.relay.session_epoch());
@@ -262,7 +263,52 @@ pub(crate) fn is_token_live_fast(state: &S, hash: &str) -> bool {
             }
         }
     }
-    live_token(state, hash).is_ok()
+    let Ok(row) = live_token(state, hash) else {
+        return false;
+    };
+    if let Ok((caller, expires_at)) = caller_from_row(state, hash, row) {
+        if let Ok(mut cache) = state.caches.tokens.write() {
+            if cache.0 != stamp.0 || cache.1 != stamp.1 || cache.2.len() > 512 {
+                cache.0 = stamp.0;
+                cache.1 = stamp.1;
+                cache.2.clear();
+            }
+            cache.2.insert(hash.to_owned(), (caller, expires_at, std::time::Instant::now()));
+        }
+    }
+    true
+}
+
+fn caller_from_row(state: &S, hash: &str, row: mini_store::TokenRow) -> Result<(Caller, Option<i64>), ApiError> {
+    let expires_at = row.expires_at;
+    let actor = match row.kind {
+        TokenKind::Shell | TokenKind::Cli => Actor::User,
+        TokenKind::App => Actor::App { app_id: row.app_id.clone().ok_or_else(unauthenticated)? },
+        TokenKind::AgentRun => Actor::Agent {
+            run_id: row.meta.get("runId").and_then(|v| v.as_str()).unwrap_or_default().to_string(),
+            app_id: row.app_id.clone().ok_or_else(unauthenticated)?,
+        },
+        TokenKind::External => {
+            let agent_id = row.agent_id.clone().ok_or_else(unauthenticated)?;
+            let agent = state.store.agent_get(&agent_id).map_err(ApiError)?.ok_or_else(unauthenticated)?;
+            if agent.status != "active" {
+                return Err(unauthenticated());
+            }
+            maybe_touch_agent(state, &agent_id);
+            Actor::External { agent_id, name: agent.name }
+        }
+    };
+    let surface = row.meta.get("surface").and_then(|v| v.as_str()).map(String::from);
+    let read_only = restricted(&row);
+    let relay_session = row.meta.get("relaySession").and_then(|v| v.as_str()).map(String::from);
+    let instance = (row.kind == TokenKind::App)
+        .then(|| row.meta.get("instance").and_then(|v| v.as_str()).filter(|v| valid_instance(v)).map(String::from))
+        .flatten();
+    let view_authority = instance.as_ref().and_then(|_| serde_json::from_value(row.meta["viewAuthority"].clone()).ok());
+    Ok((
+        Caller { actor, kind: row.kind, app_id: row.app_id, token_hash: hash.to_owned(), surface, read_only, relay_session, instance, view_authority },
+        expires_at,
+    ))
 }
 
 fn check_relay_epoch(state: &S, row: &mini_store::TokenRow) -> Result<(), ApiError> {

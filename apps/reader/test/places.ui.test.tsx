@@ -417,6 +417,29 @@ it("keeps more places in one PDF, each its own way back, and forgetting one or u
   expect(fx.calls.map((c) => c.id).filter((c) => !/^reader\.(library\.list|progress\.save|prefs\.(get|save))\.v1$/.test(c))).toEqual([]);
 }, 30_000);
 
+it("does not open a different PDF from an obsolete named place", async () => {
+  await open("papers/paper.pdf");
+  stub.at = { page:2, y:0.25 };
+  await press("Pin to the sidebar");
+  stub.at = { page:4, y:0.6 };
+  await press("Keep another place here");
+  const oldAction = must(must(lastRows()[0]).actions.find(a => a.id.startsWith("place:"))).id;
+  await open("other.pdf");
+  expect(await command("action", { id:"papers/paper.pdf", action:`forgetPlace:${oldAction.slice(6)}` })).toEqual({done:true});
+  stub.scrollToPage.mockClear();
+  const writes = kvHost.set.mock.calls.length;
+  const stale = await command("action", { id:"papers/paper.pdf", action:oldAction });
+  expect(stub.props?.doc?.numPages).toBe(2);
+  expect(stale).toEqual({done:false});
+  expect(stub.scrollToPage).not.toHaveBeenCalled();
+  expect(kvHost.set.mock.calls).toHaveLength(writes);
+  expect(fx.toasts.at(-1)).toBe("This place is no longer kept in this PDF.");
+  expect(await command("action", { id:"papers/paper.pdf", action:`restorePlace:${oldAction.slice(6)}` })).toEqual({done:true});
+  expect(await command("action", { id:"papers/paper.pdf", action:oldAction })).toEqual({done:true, found:"exact"});
+  expect(stub.props?.doc?.numPages).toBe(5);
+  expect(stub.scrollToPage).toHaveBeenLastCalledWith(4, {y:0.6});
+});
+
 it("a PDF from the computer is not a place", async () => {
   await act(async () => {
     const input = must(host.querySelector<HTMLInputElement>('input[type="file"]'));

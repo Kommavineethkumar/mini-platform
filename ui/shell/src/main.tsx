@@ -133,8 +133,8 @@ function bootShell() {
   // The Look's Auto rules (docs/design/quick-style/DESIGN.md): main window only, once the core settings are read.
   startAutoLookWhenReady();
 
-  // A `mini://` link clicked outside Mini (state/hostLinks.ts): main window only, once loaded and unlocked.
-  startHostLinks();
+  // A `mini://` link clicked outside Mini (state/hostLinks.ts): desktop main window only, once loaded and unlocked.
+  if (isDesktop()) startHostLinks();
 
   // Look again (Labs): another window's word that browsing data was deleted reaches this window's Browser frames
   // (state/historyCleared.ts). Its own chunk, once the window is quiet; it acts only while Look again is on.

@@ -2232,6 +2232,34 @@ it("keeps an offline workshop title private until a fresh start", async () => {
   expect(workshop.log).toHaveLength(1);
 });
 
+it("does not start a workshop from a stale form after a teammate's workshop arrives", async () => {
+  const net = relay();
+  const a = await join(net, "admin", asha);
+  const b = await join(net, "member", ben);
+  const workshop = net.room(WORKSHOP_ROOM);
+  const teammateTitle = "Review the team checklist";
+  await a.type(".wk-form input", "My proposed workshop");
+  const oldStart = must(a.button("Start workshop"), "old start button");
+
+  workshop.hold(asha.id);
+  await b.type(".wk-form input", teammateTitle);
+  await b.click("Start workshop");
+  expect(workshop.log).toHaveLength(1);
+  expect(a.text()).not.toContain(teammateTitle);
+
+  const staleWrite = vi.spyOn(a.room, "update");
+  await act(() => {
+    workshop.release(asha.id);
+    expect(readSession(a.room.entries())?.title).toBe(teammateTitle);
+    expect(a.button("Start workshop")).toBe(oldStart);
+    oldStart.click();
+  });
+  expect(staleWrite).not.toHaveBeenCalled();
+  expect(workshop.log).toHaveLength(1);
+  expect(a.host.querySelector(".wk-title")?.textContent).toBe(teammateTitle);
+  expect(b.host.querySelector(".wk-title")?.textContent).toBe(teammateTitle);
+});
+
 it("keeps a private workshop title when the optimistic start is refused", async () => {
   const net = relay();
   const a = await join(net, "admin", asha);

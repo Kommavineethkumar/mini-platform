@@ -16,7 +16,7 @@ type Patch = { text?: string; pinned?: boolean; kind?: string };
 const apiMocks = vi.hoisted(() => ({
   list: vi.fn(async (): Promise<unknown[]> => []),
   search: vi.fn(async (): Promise<unknown[]> => []),
-  create: vi.fn(async (_text: string, _pinned?: boolean, _ws?: string): Promise<{ id?: string; note?: unknown }> => ({})),
+  create: vi.fn(async (_text: string, _pinned?: boolean, _ws?: string, _fork?: string, _kind?: string): Promise<{ id?: string; note?: unknown }> => ({})),
   update: vi.fn(async (_id: string, _patch: Patch, _ws?: string): Promise<unknown> => ({})),
   remove: vi.fn(), restore: vi.fn(),
   trash: vi.fn(async (): Promise<unknown[]> => []),
@@ -45,7 +45,7 @@ beforeEach(() => {
   library = [RECIPE, PLAIN];
   apiMocks.list.mockImplementation(async () => library);
   apiMocks.trash.mockResolvedValue([]); apiMocks.search.mockResolvedValue([]); apiMocks.revisions.mockResolvedValue([]);
-  apiMocks.create.mockImplementation(async (text) => { const n = note(`n_${library.length + 10}`, text, 9_000); library = [n, ...library]; return { id: n.id, note: n }; });
+  apiMocks.create.mockImplementation(async (text, _pin, _ws, _fork, kind) => { const n = note(`n_${library.length + 10}`, text, 9_000, kind); library = [n, ...library]; return { id: n.id, note: n }; });
   apiMocks.update.mockImplementation(async (id, patch) => {
     const found = library.find((n) => n.id === id);
     if (!found) throw new Error(`no note ${id}`);
@@ -102,9 +102,8 @@ describe("a note that runs, in Notes", () => {
   it("New recipe and New notebook make a note of that kind holding a starter, and open it", async () => {
     await mount();
     await click(button("New recipe"));
-    expect(apiMocks.create).toHaveBeenCalledWith(RECIPE_STARTER, false, "local:ws_1");
-    const made = apiMocks.create.mock.results[0]?.value as Promise<{ id: string }>;
-    expect(apiMocks.update).toHaveBeenCalledWith((await made).id, { kind: "recipe" }, "local:ws_1");
+    expect(apiMocks.create).toHaveBeenCalledExactlyOnceWith(RECIPE_STARTER, false, "local:ws_1", undefined, "recipe");
+    expect(apiMocks.update).not.toHaveBeenCalled();
     await tick();
     expect(block()?.getAttribute("aria-label")).toBe("Recipe: run");
     expect(host.querySelector<HTMLTextAreaElement>(".editor textarea")?.value).toBe(RECIPE_STARTER);
@@ -113,9 +112,20 @@ describe("a note that runs, in Notes", () => {
     apiMocks.list.mockImplementation(async () => library);
     await mount();
     await click(button("New notebook"));
-    expect(apiMocks.create).toHaveBeenCalledWith(NOTEBOOK_STARTER, false, "local:ws_1");
+    expect(apiMocks.create).toHaveBeenCalledExactlyOnceWith(NOTEBOOK_STARTER, false, "local:ws_1", undefined, "notebook");
+    expect(apiMocks.update).not.toHaveBeenCalled();
     await tick();
     expect(block()?.getAttribute("aria-label")).toBe("Notebook: run");
+  });
+
+  it("does not leave a plain starter when a separate classification write would fail", async () => {
+    apiMocks.update.mockRejectedValueOnce(new Error("Classification write refused"));
+    await mount();
+    await click(button("New recipe"));
+    expect(library.filter(row => row.text === RECIPE_STARTER).map(row => row.kind)).toEqual(["recipe"]);
+    expect(apiMocks.update).not.toHaveBeenCalled();
+    expect(block()?.getAttribute("aria-label")).toBe("Recipe: run");
+    apiMocks.update.mockReset();
   });
 
   it("a failed create says why and leaves no half-made note open", async () => {

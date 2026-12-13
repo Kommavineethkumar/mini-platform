@@ -2,6 +2,7 @@
 // the left; the other is one of this chat's other branches, the chat this one was forked from, or a chat forked from
 // this one. A fork and a branch copy their items with the same ids, so the split is where the ids stop matching.
 // Pure apart from `loadBranchCompare`, which only reads the store.
+import { isMiniError } from "@mini/sdk";
 import { MAIN_BRANCH_ID } from "../../core/branch";
 import type { Conversation, ConversationSummary, ConvItem, Run } from "../../core/types";
 
@@ -65,6 +66,8 @@ export interface BranchCompare {
   split: CompareSplit;
   /** The runs both sides show after the split, as stored (the open chat's own already in the view are reused). */
   runs: Record<string, Run>;
+  /** A temporary read failure, not a confirmed missing answer. */
+  unavailableRuns?: ReadonlySet<string>;
 }
 
 export interface CompareStore {
@@ -100,9 +103,16 @@ export async function loadBranchCompare(store: CompareStore, conv: Conversation,
   const split = splitThreads(left.items, right.items);
   const runs: Record<string, Run> = {};
   const ids = [...new Set([...split.left, ...split.right].flatMap((it) => (it.kind === "run" ? [it.runId] : [])))];
+  const unavailableRuns = new Set<string>();
   await Promise.all(ids.map(async (id) => {
-    const r = known[id] ?? (await store.getRun(id, { readOnly: true }));
-    if (r) runs[id] = r;
+    try {
+      const r = known[id] ?? (await store.getRun(id, { readOnly: true }));
+      if (r) runs[id] = r;
+    } catch (e) {
+      // Only a transport failure can make a comparison partial. Denied or unrecognized reads still fail closed.
+      if (!isMiniError(e) || (e.code !== "network_error" && e.code !== "timeout")) throw e;
+      unavailableRuns.add(id);
+    }
   }));
-  return { key, left, right, split, runs };
+  return { key, left, right, split, runs, ...(unavailableRuns.size ? { unavailableRuns } : {}) };
 }

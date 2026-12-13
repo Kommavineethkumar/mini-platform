@@ -41,6 +41,10 @@ define_class!(
 
         #[unsafe(method(miniToggleSidebar:))]
         fn toggle_sidebar(&self, _sender: Option<&AnyObject>) {
+            let app = NSApplication::sharedApplication(MainThreadMarker::from(self));
+            if app.currentEvent().is_some_and(|e| e.r#type() == NSEventType::KeyDown && e.isARepeat()) {
+                return;
+            }
             self.post(UserEvent::Menu(MenuAction::ToggleSidebar));
         }
 
@@ -241,6 +245,10 @@ fn parse_menu_shortcut(raw: &str) -> (String, NSEventModifierFlags) {
             "cmd" | "command" | "meta" | "mod" => mods |= NSEventModifierFlags::Command,
             _ => {}
         }
+    }
+    // Leave the app action clickable without advertising or competing for the sidebar shortcut.
+    if mods == NSEventModifierFlags::Command && key.eq_ignore_ascii_case("s") {
+        return (String::new(), mods);
     }
     (key.to_string(), mods)
 }
@@ -683,7 +691,12 @@ pub fn install(mtm: MainThreadMarker, proxy: EventLoopProxy<UserEvent>, app_name
         view_items.push(sep());
     }
     view_items.push(item(mtm, "Developer Tools", Some(sel!(miniInspect:)), "i", cmd | opt, Some(t)));
-    view_items.push(item(mtm, "Toggle Sidebar", Some(sel!(miniToggleSidebar:)), "\\", cmd, Some(t)));
+    // AppKit handles both chords before a focused app frame or native browser page can take Save.
+    view_items.push(item(mtm, "Toggle Sidebar", Some(sel!(miniToggleSidebar:)), "s", cmd, Some(t)));
+    let alternate = item(mtm, "Toggle Sidebar", Some(sel!(miniToggleSidebar:)), "\\", cmd, Some(t));
+    alternate.setHidden(true);
+    alternate.setAllowsKeyEquivalentWhenHidden(true);
+    view_items.push(alternate);
     view_items.push(item(mtm, "Fill Window", Some(sel!(miniToggleSkin:)), "f", cmd | shift, Some(t)));
     view_items.push(item(mtm, "Windows & Runtimes…", Some(sel!(miniOpenWindows:)), "m", cmd | shift, Some(t)));
     view_items.push(item(mtm, "Edit Layout…", Some(sel!(miniEditLayout:)), "e", cmd | shift, Some(t)));
@@ -2060,6 +2073,13 @@ mod tests {
         assert!(menu.is_none());
     }
 
+    #[test]
+    fn app_menus_leave_command_s_to_the_sidebar() {
+        assert!(parse_menu_shortcut("Mod+S").0.is_empty());
+        assert!(parse_menu_shortcut("Cmd+s").0.is_empty());
+        assert_eq!(parse_menu_shortcut("Cmd+Shift+s").0, "s");
+    }
+
     extern "C-unwind" fn claims_the_key(_this: &AnyObject, _cmd: Sel, _event: *mut NSEvent) -> objc2::runtime::Bool {
         objc2::runtime::Bool::YES
     }
@@ -2111,7 +2131,7 @@ mod tests {
         // Caps Lock and the other device-dependent bits do not make it a different chord.
         assert!(offered(NSEventType::KeyDown, "A", FLAG_COMMAND | (1 << 16) | 0x100));
         // Mini's own commands stay with the menu bar, so a page cannot swallow them; so does a key release.
-        for (chars, flags) in [("w", FLAG_COMMAND), ("q", FLAG_COMMAND), ("k", FLAG_COMMAND), ("A", FLAG_COMMAND | FLAG_SHIFT), ("a", FLAG_COMMAND | FLAG_OPTION), ("a", 0)] {
+        for (chars, flags) in [("s", FLAG_COMMAND), ("w", FLAG_COMMAND), ("q", FLAG_COMMAND), ("k", FLAG_COMMAND), ("A", FLAG_COMMAND | FLAG_SHIFT), ("a", FLAG_COMMAND | FLAG_OPTION), ("a", 0)] {
             assert!(!offered(NSEventType::KeyDown, chars, flags), "{chars} {flags:#x}");
         }
         assert!(!offered(NSEventType::KeyUp, "a", FLAG_COMMAND));

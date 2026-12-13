@@ -39,6 +39,8 @@ export function App() {
   const setShare = (next: boolean) => { currentShare.current = next; paintShare(next); };
   const feedWrites = useRef(0);
   const [feedError, setFeedError] = useState<string | null>(null);
+  const feedRetry = useRef<Context>();
+  const [retryingFeed, setRetryingFeed] = useState<Context>();
   const showConfirmedCheckin = (u: Update) => {
     feedWrites.current++;
     setFeed(f => f?.some(x => x.id === u.id) ? f : [u, ...(f ?? [])]);
@@ -124,6 +126,18 @@ export function App() {
     setGatesLoaded(!failed);
     setError(failed ? explain(failed.reason) : null);
   }, [client, ctx, mode]);
+  const retryFeed = async () => {
+    if (activeContext.current !== ctx || mode !== "checkins" || feedRetry.current === ctx) return;
+    feedRetry.current = ctx;
+    setRetryingFeed(ctx);
+    try { await reload(); }
+    finally {
+      if (feedRetry.current === ctx) {
+        feedRetry.current = undefined;
+        if (activeContext.current === ctx) setRetryingFeed(undefined);
+      }
+    }
+  };
   useEffect(() => { void reload(); return () => { generation.current++; }; }, [reload]);
   useEffect(() => {
     const a = mini.on("context", c => {
@@ -435,7 +449,12 @@ export function App() {
       }}>Post check-in</Button>
       </div>
       <h2>Recent check-ins</h2>
-      <ErrorNote error={feedError} />
+      {feedError && <div class="actions">
+        <ErrorNote error={feedError} />
+        <Button disabled={retryingFeed === ctx} onClick={() => void retryFeed()}>
+          {retryingFeed === ctx ? "Checking recent check-ins…" : "Retry recent check-ins"}
+        </Button>
+      </div>}
       {feed?.length === 0 && !feedError && <p class="muted">No check-ins yet.</p>}
       {feed === null && !feedError && <p class="muted" role="status">Loading check-ins…</p>}
       {feed?.map(u => <article class="entry" key={u.id}><div class="entry-head"><strong>{u.author?.name ?? u.title ?? "Check-in"}</strong><Pill kind={u.health === "on_track" ? "ok" : u.health === "at_risk" ? "warn" : "danger"}>{healthLabel(u.health)}</Pill></div><time class="muted num">{new Date(u.createdAt).toLocaleString()}</time><p class="body">{u.body}</p></article>)}

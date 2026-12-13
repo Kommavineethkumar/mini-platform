@@ -25,10 +25,13 @@ export function noteUpdated(appId: string, to: string | undefined, from?: string
 export const updateReview = signal<{ review: InstallReview; appId: string } | null>(null);
 
 let timer: ReturnType<typeof setTimeout> | undefined;
+let lastFocusRefresh = 0;
 export async function refreshUpdates(): Promise<void> {
+  lastFocusRefresh = Date.now();
   try { const p = await api.updates(); updateOffers.value = parseOffers(p); probation.value = parseProbation(p); } catch { /* keep what we had: offline is fine */ }
 }
 const later = () => { clearTimeout(timer); timer = setTimeout(() => void refreshUpdates(), 400); };
+const onFocus = () => { if (Date.now() - lastFocusRefresh >= 15_000) later(); };
 
 let wired = false;
 export function wireUpdates() {
@@ -38,7 +41,7 @@ export function wireUpdates() {
   void refreshUpdates();
   eventTaps.add((ev) => { if (ev.type === "apps.changed" || ev.type === "catalog.changed" || ev.type === "portal.status" || ev.type === "contexts.changed" || ev.type === "app.update.failed") later(); });
   if (typeof window !== "undefined") {
-    window.addEventListener("focus", later);
+    window.addEventListener("focus", onFocus);
     // No host call while the window is hidden; one at once on showing it if ten minutes have passed.
     visibleInterval(() => void refreshUpdates(), 10 * 60_000);
   }

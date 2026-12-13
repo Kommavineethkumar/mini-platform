@@ -119,7 +119,22 @@ function sharedKitCss(): Plugin {
 export default defineConfig({
   base: "/",
   plugins: [sharedFonts, sharedKitCss(), bootPacks(), preact()],
-  build: { outDir: "dist", emptyOutDir: true, target: "es2022", sourcemap: false, reportCompressedSize: false, chunkSizeWarningLimit: 400 },
+  build: {
+    outDir: "dist",
+    emptyOutDir: true,
+    target: "es2022",
+    sourcemap: false,
+    reportCompressedSize: false,
+    chunkSizeWarningLimit: 400,
+    rollupOptions: {
+      output: {
+        manualChunks(id: string) {
+          if (id.includes("/node_modules/preact/") || id.includes("/node_modules/@preact/")) return "vendor-preact";
+          if (id.includes("/ui/kit/")) return "vendor-kit";
+        },
+      },
+    },
+  },
   server: { proxy: PROXY },
   test: {
     environment: "node",

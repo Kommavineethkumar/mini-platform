@@ -9,7 +9,9 @@ export const api = {
   list: (kind?: NoteKind) => notes.call("notes.list.v1", kind ? { kind } : {}).then((r) => r.notes),
   search: (query: string, kind?: NoteKind) => notes.call("notes.search.v1", { query, limit: 100, ...(kind ? { kind } : {}) }).then((r) => r.notes),
   /** `forkOf`: Passing paper's Copy only, the note the new one is a copy of (Notes' own id; the worker keeps it only from Notes itself). */
-  create: (text: string, pinned = false, expectedWorkspace?: string, forkOf?: string) => notes.call("notes.create.v1", { text, pinned, expectedWorkspace, ...(forkOf ? { forkOf } : {}) }),
+  create: (text: string, pinned = false, expectedWorkspace?: string, forkOf?: string, kind?: NoteKind) => notes.call("notes.create.v1", {
+    text, pinned, expectedWorkspace, ...(forkOf ? { forkOf } : {}), ...(kind ? { kind } : {}),
+  }),
   update: (id: string, patch: { text?: string; pinned?: boolean; kind?: NoteKind }, expectedWorkspace?: string) => notes.call("notes.update.v1", { id, ...patch, expectedWorkspace }).then((r) => r.note),
   /** Moves the note to Trash; `permanent` deletes it for good. */
   remove: (id: string, expectedWorkspace?: string, permanent = false, expectedTrashedAt?: number) => notes.call("notes.delete.v1", { id, expectedWorkspace, ...(permanent ? { permanent: true, expectedTrashedAt } : {}) }).then((r) => r.deleted),

@@ -1,4 +1,5 @@
 // Events WebSocket client with reconnect + exponential backoff (CONTRACT § 7).
+import { batch } from "@preact/signals";
 import type { MiniEvent } from "@mini/types";
 
 /** 0.5 s, 1 s, 2 s … capped at 15 s; `rand` in [0,1) adds up to 25 % jitter. Pure so it can be tested. */
@@ -66,6 +67,19 @@ export function createEventClient(o: EventClientOpts) {
   let attempt = 0;
   let closed = false;
   let everOpen = false;
+  const queuedEvents: MiniEvent[] = [];
+  let flushScheduled = false;
+  const flushEvents = () => {
+    flushScheduled = false;
+    if (closed || !queuedEvents.length) { queuedEvents.length = 0; return; }
+    const pending = queuedEvents.splice(0, queuedEvents.length);
+    batch(() => {
+      for (let i = 0; i < pending.length; i++) {
+        if (closed) break;
+        o.onEvent(pending[i]!);
+      }
+    });
+  };
 
   const connect = () => {
     if (closed) return;
@@ -91,7 +105,13 @@ export function createEventClient(o: EventClientOpts) {
       }
       try {
         const ev = JSON.parse(m.data);
-        if (ev && typeof ev.type === "string") o.onEvent(ev as MiniEvent);
+        if (ev && typeof ev.type === "string") {
+          queuedEvents.push(ev as MiniEvent);
+          if (!flushScheduled) {
+            flushScheduled = true;
+            queueMicrotask(flushEvents);
+          }
+        }
       } catch { /* ignore malformed frames */ }
     };
     sock.onclose = () => {

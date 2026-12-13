@@ -185,11 +185,22 @@ const MuteButton = memo(function MuteButton({ tab: t }: { tab: Tab }) {
   const statusSig = useComputed(() => tabMuteStatus.value[t.id]);
   const audibleSig = useComputed(() => audible.value.has(t.id));
   const status = statusSig.value;
+  const control = useRef<HTMLButtonElement | null>(null);
+  const soundRef = useCallback((next: HTMLButtonElement | null) => {
+    const old = control.current;
+    control.current = next;
+    if (next || !old || document.activeElement !== old) return;
+    const chip = old.closest<HTMLElement>('[role="tab"]');
+    // A quiet, unmuted tab loses its speaker button. Keep keyboard focus on that tab, but never pull it back from elsewhere.
+    queueMicrotask(() => {
+      if (chip?.isConnected && !old.isConnected && document.activeElement === document.body) chip.focus();
+    });
+  }, []);
   if (!t.muted && !audibleSig.value && !status) return null;
   const verb = (muted: boolean) => (muted ? "mute" : "unmute");
   if (status?.state === "failed") {
     return (
-      <button type="button" class="x mute-failed" style={{ opacity: 1, width: 22, color: "var(--danger-ink)" }} title={`Couldn't ${verb(status.muted)} this tab${status.error ? `: ${status.error}` : ""}. Click to try again.`}
+      <button ref={soundRef} type="button" class="x mute-failed" style={{ opacity: 1, width: 22, color: "var(--danger-ink)" }} title={`Couldn't ${verb(status.muted)} this tab${status.error ? `: ${status.error}` : ""}. Click to try again.`}
         aria-label={`Couldn't ${verb(status.muted)} tab. Try again`} onClick={(e) => { e.stopPropagation(); void retryTabMute(t.id); }}>
         <Icon name="speaker" size={12} /><span aria-hidden="true">!</span>
       </button>
@@ -197,7 +208,7 @@ const MuteButton = memo(function MuteButton({ tab: t }: { tab: Tab }) {
   }
   const pending = status?.state === "pending";
   return (
-    <button type="button" class={`x${pending ? " mute-pending" : ""}`} style={{ opacity: pending ? 0.55 : 1, width: 22 }} aria-label={t.muted ? "Unmute Tab" : "Mute Tab"} aria-pressed={!!t.muted} aria-busy={pending}
+    <button ref={soundRef} type="button" class={`x${pending ? " mute-pending" : ""}`} style={{ opacity: pending ? 0.55 : 1, width: 22 }} aria-label={t.muted ? "Unmute Tab" : "Mute Tab"} aria-pressed={!!t.muted} aria-busy={pending}
       title={pending ? (status.muted ? "Muting…" : "Unmuting…") : undefined} onClick={(e) => { e.stopPropagation(); void setTabMuted(t.id); }}>
       <Icon name="speaker" size={12} />{t.muted && <span aria-hidden="true">×</span>}
     </button>

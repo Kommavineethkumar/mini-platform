@@ -29,6 +29,7 @@ ed25519-dalek = { workspace = true }
 hex = { workspace = true }
 base64 = { workspace = true }
 zip = { workspace = true }
+flate2 = "1"
 semver = { workspace = true }
 tracing = { workspace = true }
 # Upstream calls of the org model gateway proxy (`gateway_proxy`).

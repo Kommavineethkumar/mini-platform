@@ -7,7 +7,7 @@ import { act } from "preact/test-utils";
 import { Frame } from "./Frame";
 import { leavesNarrow } from "./narrowSheet";
 import { NARROW_W } from "../state/packLayout";
-import { apps, focusedId, layout, maxPanes, sidebarCollapsed, sidebarMode, sidebarSheet, winW } from "../state/store";
+import { apps, focusedId, layout, maxPanes, hideSidebarOnCollapse, sidebarCollapsed, sidebarMode, sidebarSheet, winW } from "../state/store";
 import { sidebarEntries } from "../state/sidebar";
 vi.mock("./sidebar/commands", () => ({ sidebarCommand: vi.fn() }));
 vi.mock("./Panes", () => ({ Panes: () => null, isInteracting: () => false, ViewBody: () => null, PaneHeader: () => null, dropHoverSignal: { value: null } }));
@@ -27,7 +27,7 @@ describe("the sidebar in a narrow window", () => {
   beforeEach(() => {
     vi.useFakeTimers(); vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
     apps.value = [{ id: "browser", enabled: true, scope: { kind: "local" }, manifest: { name: "Browser", capabilities: [], views: [] } } as never];
-    winW.value = NARROW_W - 100; sidebarCollapsed.value = false; sidebarSheet.value = false;
+    hideSidebarOnCollapse.value = false; winW.value = NARROW_W - 100; sidebarCollapsed.value = false; sidebarSheet.value = false;
     layout.value = { mode: 1, items: [{ id: "browser-view", appId: "browser", viewId: "main", slot: "pane" }] }; focusedId.value = "browser-view";
     sidebarEntries.value = [{ appId: "browser", id: "a", kind: "tab", title: "Narrow tab", state: { active: true } }];
     root = document.createElement("div"); document.body.appendChild(root);

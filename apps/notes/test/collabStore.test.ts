@@ -1,6 +1,6 @@
 // The room store (src/collab.ts `roomStore`): the calls of `api`, answered by a `mini.collab` room. Here: a note's kind on
 // create, update and copy, as the worker keeps it (a plain note stores no `kind` key), and the kind in a search.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createCollabRoom, type CollabHost } from "@mini/sdk";
 import { personalCollabScope } from "@mini/types";
 import { NOTE_ENTRY_BYTES, roomStore, validNote, type NotesArrangement, type NotesRoom } from "../src/collab";
@@ -28,6 +28,15 @@ describe("roomStore: a note's kind", () => {
     expect(made.kind).toBe("note");
     expect(room.get(id)?.value).toBeDefined();
     expect(room.get(id)?.value).not.toHaveProperty("kind");
+  });
+
+  it("creates a typed starter in the first room operation", async () => {
+    const room = await open();
+    const batch = vi.spyOn(room, "batch");
+    const { id, note: made } = await roomStore(room).create("Starter", false, "ws_1", undefined, "notebook");
+    expect(made.kind).toBe("notebook");
+    expect(room.get(id)?.value.kind).toBe("notebook");
+    expect(batch).toHaveBeenCalledExactlyOnceWith([{ op:"set", id, value:expect.objectContaining({text:"Starter", kind:"notebook"}) }]);
   });
 
   it("changes the kind, and going back to a plain note drops the key", async () => {

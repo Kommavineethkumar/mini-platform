@@ -110,13 +110,11 @@ function miniSharedKitCss(): Plugin {
       order: "post",
       handler(html, ctx) {
         if (!reaching.has(ctx.filename.replaceAll("\\", "/"))) return html;
-        const fontPreload = `<link rel="preload" as="font" type="font/woff2" href="/shared/v1/fonts/GoogleSans-Variable-Latin.woff2" crossorigin>`;
         const link = `<link rel="stylesheet" href="${SHARED_KIT_CSS_HREF}">`;
         const headEnd = html.search(/<\/head\s*>/i);
         const first = STYLESHEET_LINK_RE.exec(headEnd < 0 ? "" : html.slice(0, headEnd));
-        if (first) return `${html.slice(0, first.index)}${first[1]}${fontPreload}\n${first[1]}${link}\n${html.slice(first.index)}`;
+        if (first) return `${html.slice(0, first.index)}${first[1]}${link}\n${html.slice(first.index)}`;
         return [
-          { tag: "link", attrs: { rel: "preload", as: "font", type: "font/woff2", href: "/shared/v1/fonts/GoogleSans-Variable-Latin.woff2", crossorigin: "" }, injectTo: "head" },
           { tag: "link", attrs: { rel: "stylesheet", href: SHARED_KIT_CSS_HREF }, injectTo: "head" },
         ];
       },

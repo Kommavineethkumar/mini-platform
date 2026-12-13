@@ -613,10 +613,9 @@ export function App() {
     const ws = workspace.current, source = store.current;
     if (!await flush() || ws !== workspace.current || source !== store.current) return;
     try {
-      const r = await source.create(text, false, ws);
-      const note = await source.update(r.id, { kind }, ws);
+      const r = await source.create(text, false, ws, undefined, kind);
       if (ws !== workspace.current || source !== store.current) return;
-      upsert(note);
+      upsert(r.note);
       await openNote(r.id);
     } catch (e) { if (ws === workspace.current) setError(explain(e)); }
   };

@@ -7,7 +7,7 @@ import { act } from "preact/test-utils";
 import { signal } from "@preact/signals";
 import type { CondenseRequest, CondenseResult } from "@mini/types";
 import { DEFAULT_SETTINGS, type Settings } from "../core/types";
-import type { Article } from "../core/reader";
+import { extractFromHtml, type Article } from "../core/reader";
 
 const settings = signal<Settings>({ ...DEFAULT_SETTINGS });
 vi.mock("../state", () => ({ settings }));
@@ -57,6 +57,30 @@ const pinch = async (dir: "in" | "out") => {
 
 beforeEach(() => { calls.length = 0; root = document.createElement("div"); document.body.appendChild(root); });
 afterEach(() => { render(null, root); root.remove(); });
+
+it("keeps article steps numbered and bullets together in ordinary Reader", async () => {
+  const html = `<!doctype html><html><head><title>Mill instructions</title></head><body><article>
+    <p>${long} ${long}</p>
+    <ol><li>Check the river level.</li><li>Open the appropriate gate.</li></ol>
+    <ol><li>Read the day’s log.</li></ol>
+    <ul><li>Boots</li><li>Gloves</li></ul>
+    <p>${long} ${long}</p>
+    <ol><li>Close the gate after milling.</li></ol>
+  </article></body></html>`;
+  const extracted = extractFromHtml(html);
+  if (!extracted) throw new Error("Expected readable fixture article");
+  await act(() => render(h(ReaderView, { article: { ...extracted, url: article.url }, prefs: DEFAULT_READER }), root));
+  const lists = [...root.querySelectorAll(".reader-in :is(ol,ul)")];
+  expect(lists.map(list => [list.localName, [...list.children].map(item => item.textContent)])).toEqual([
+    ["ol", ["Check the river level.", "Open the appropriate gate."]],
+    ["ol", ["Read the day’s log."]],
+    ["ul", ["Boots", "Gloves"]],
+    ["ol", ["Close the gate after milling."]],
+  ]);
+  expect([...root.querySelectorAll("li[data-b]")].map(item => Number(item.getAttribute("data-b")))).toEqual(
+    extracted.blocks.flatMap((block, index) => block.t === "li" ? [index] : []),
+  );
+});
 
 describe("Reader: Pinch to shorten", () => {
   it("adds nothing with the switch off", async () => {

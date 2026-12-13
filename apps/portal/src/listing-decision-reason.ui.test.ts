@@ -26,8 +26,20 @@ it("sends a listing back once with the latest reason, not another decision from 
     };
     const type = (value: string) => { reason.value = value; reason.dispatchEvent(new Event("input", { bubbles: true })); };
     await act(() => type("Previous reason"));
-    await act(() => { type("Corrected accessibility feedback"); button("Send back").click(); button("Approve").click(); });
-    expect(decide).toHaveBeenCalledExactlyOnceWith("fixture", { decision: "reject", note: "Corrected accessibility feedback" });
+    await act(() => {
+      reason.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+      type("修");
+      button("Send back").click();
+      button("Approve").click();
+    });
+    expect(decide).not.toHaveBeenCalled();
+    await act(() => {
+      reason.value = "修正をお願いします";
+      reason.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+      button("Send back").click();
+      button("Approve").click();
+    });
+    expect(decide).toHaveBeenCalledExactlyOnceWith("fixture", { decision: "reject", note: "修正をお願いします" });
   } finally {
     await act(() => render(null, root));
     root.remove();

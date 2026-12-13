@@ -33,6 +33,29 @@ if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class {
 
 const listing = (name: string) => ({ path: "", entries: [{ path: name, name, kind: "file", size: 1 }] });
 
+it("retries an unreadable workspace folder without calling it empty", async () => {
+  sdk.workspace = "local:a";
+  api.list.mockReset().mockRejectedValueOnce(new Error("Fixture folder read failed"));
+  api.read.mockClear();
+  const root = document.body.appendChild(document.createElement("div"));
+  try {
+    await act(async () => { render(<App />, root); });
+    await vi.waitFor(() => expect(root.textContent).toContain("Fixture folder read failed"));
+    expect(root.textContent).not.toContain("Folder is empty");
+    const retry = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry folder");
+    expect(retry).toBeDefined();
+    api.list.mockResolvedValueOnce({ path:"", entries:[] });
+    await act(() => { retry?.click(); retry?.click(); });
+    await vi.waitFor(() => expect(root.textContent).toContain("Folder is empty"));
+    expect(root.textContent).not.toContain("Fixture folder read failed");
+    expect(api.list.mock.calls).toEqual([["",true],["",true]]);
+    expect(api.read).not.toHaveBeenCalled();
+  } finally {
+    act(() => render(null, root));
+    root.remove();
+  }
+});
+
 it.each([false, true])("ignores a previous workspace's pending folder response after switching (error=%s)", async (fails) => {
   sdk.workspace = "local:a";
   api.list.mockReset();

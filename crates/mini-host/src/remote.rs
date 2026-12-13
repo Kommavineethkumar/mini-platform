@@ -127,8 +127,20 @@ struct DirectDevice {
 
 #[derive(Debug, Clone)]
 struct AssetEntry {
-    content_type: String,
-    bytes: Vec<u8>,
+    content_type: Arc<str>,
+    bytes: axum::body::Bytes,
+    etag: Arc<str>,
+}
+
+impl AssetEntry {
+    fn new(content_type: impl Into<Arc<str>>, bytes: Vec<u8>) -> Self {
+        let etag = format!("\"{}\"", &crate::state::sha256_hex(&bytes)[..16]);
+        Self {
+            content_type: content_type.into(),
+            bytes: axum::body::Bytes::from(bytes),
+            etag: Arc::from(etag),
+        }
+    }
 }
 
 struct ActivePairing {
@@ -900,13 +912,7 @@ fn load_dir_assets(dir: &FsPath, prefix: &str, out: &mut HashMap<String, AssetEn
                     .first_or_octet_stream()
                     .essence_str()
                     .to_string();
-                out.insert(
-                    rel,
-                    AssetEntry {
-                        content_type: ct,
-                        bytes,
-                    },
-                );
+                out.insert(rel, AssetEntry::new(ct, bytes));
             }
         }
     }
@@ -922,10 +928,8 @@ fn load_remote_ui_assets(state: &HostState) -> HashMap<String, AssetEntry> {
         let icon_path = app.dir.join("icon.svg");
         if icon_path.is_file() {
             if let Ok(bytes) = std::fs::read(&icon_path) {
-                out.entry("icon.svg".into()).or_insert(AssetEntry {
-                    content_type: "image/svg+xml".into(),
-                    bytes,
-                });
+                out.entry("icon.svg".into())
+                    .or_insert_with(|| AssetEntry::new("image/svg+xml", bytes));
             }
         }
     }
@@ -956,13 +960,7 @@ fn load_remote_ui_assets(state: &HostState) -> HashMap<String, AssetEntry> {
                                 .first_or_octet_stream()
                                 .essence_str()
                                 .to_string();
-                            out.insert(
-                                rel,
-                                AssetEntry {
-                                    content_type: ct,
-                                    bytes,
-                                },
-                            );
+                            out.insert(rel, AssetEntry::new(ct, bytes));
                         }
                     }
                 }
@@ -972,10 +970,10 @@ fn load_remote_ui_assets(state: &HostState) -> HashMap<String, AssetEntry> {
     if !out.contains_key("index.html") {
         out.insert(
             "index.html".into(),
-            AssetEntry {
-                content_type: "text/html".into(),
-                bytes: b"<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Mini Remote</title></head><body style=\"font:16px system-ui;background:#131722;color:#edf0f7;padding:12vh 8vw;max-width:640px;margin:auto\"><p>MINI / REMOTE CONTROL</p><h1>Your computer is ready. Remote needs an update.</h1><p>Install or update Remote in Mini on your computer, then generate a fresh pairing link. Keep Mini open while connecting.</p><button onclick=\"location.reload()\" style=\"font:inherit;padding:12px 24px;border-radius:12px\">Try again</button></body></html>".to_vec(),
-            },
+            AssetEntry::new(
+                "text/html",
+                b"<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Mini Remote</title></head><body style=\"font:16px system-ui;background:#131722;color:#edf0f7;padding:12vh 8vw;max-width:640px;margin:auto\"><p>MINI / REMOTE CONTROL</p><h1>Your computer is ready. Remote needs an update.</h1><p>Install or update Remote in Mini on your computer, then generate a fresh pairing link. Keep Mini open while connecting.</p><button onclick=\"location.reload()\" style=\"font:inherit;padding:12px 24px;border-radius:12px\">Try again</button></body></html>".to_vec(),
+            ),
         );
     }
     out
@@ -1633,6 +1631,7 @@ fn direct_router(state: S) -> Router {
         .route("/remote/{session}", get(http_direct_ui_index))
         .route("/remote/{session}/", get(http_direct_ui_index))
         .route("/remote/{session}/{*path}", get(http_direct_ui_path))
+        .layer(axum::middleware::from_fn(crate::assets::gzip_middleware))
         .with_state(state)
 }
 
@@ -1768,7 +1767,7 @@ async fn http_start_pairing(
         relay_assets.insert(
             k.clone(),
             json!({
-                "contentType": v.content_type,
+                "contentType": v.content_type.as_ref(),
                 "base64": base64::engine::general_purpose::STANDARD.encode(&v.bytes),
             }),
         );
@@ -2319,7 +2318,7 @@ async fn http_direct_events(
         .unwrap())
 }
 
-fn serve_direct_asset(state: &S, session_id: &str, rel_path: &str) -> Response {
+fn serve_direct_asset(state: &S, headers: &HeaderMap, session_id: &str, rel_path: &str) -> Response {
     let path = if rel_path.is_empty() || rel_path == "/" {
         "index.html"
     } else {
@@ -2355,24 +2354,45 @@ fn serve_direct_asset(state: &S, session_id: &str, rel_path: &str) -> Response {
             .body(Body::from(body))
             .unwrap();
     }
+    let cache = if path.starts_with("assets/") {
+        "private, max-age=31536000, immutable"
+    } else {
+        "private, max-age=300"
+    };
+    if headers
+        .get(header::IF_NONE_MATCH)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.split(',').any(|t| t.trim() == asset.etag.as_ref() || t.trim() == "*"))
+    {
+        return Response::builder()
+            .status(StatusCode::NOT_MODIFIED)
+            .header(header::ETAG, asset.etag.as_ref())
+            .header(header::CACHE_CONTROL, cache)
+            .header(header::VARY, "accept-encoding")
+            .body(Body::empty())
+            .unwrap();
+    }
     Response::builder()
         .status(StatusCode::OK)
-        .header(header::CONTENT_TYPE, asset.content_type)
-        .header(header::CACHE_CONTROL, "private, max-age=300")
+        .header(header::CONTENT_TYPE, asset.content_type.as_ref())
+        .header(header::ETAG, asset.etag.as_ref())
+        .header(header::CACHE_CONTROL, cache)
+        .header(header::VARY, "accept-encoding")
         .header("x-content-type-options", "nosniff")
         .body(Body::from(asset.bytes))
         .unwrap()
 }
 
-async fn http_direct_ui_index(State(s): State<S>, Path(session_id): Path<String>) -> Response {
-    serve_direct_asset(&s, &session_id, "index.html")
+async fn http_direct_ui_index(State(s): State<S>, headers: HeaderMap, Path(session_id): Path<String>) -> Response {
+    serve_direct_asset(&s, &headers, &session_id, "index.html")
 }
 
 async fn http_direct_ui_path(
     State(s): State<S>,
+    headers: HeaderMap,
     Path((session_id, path)): Path<(String, String)>,
 ) -> Response {
-    serve_direct_asset(&s, &session_id, &path)
+    serve_direct_asset(&s, &headers, &session_id, &path)
 }
 
 // ------------------------------------------------------------------ Event Watcher & Router

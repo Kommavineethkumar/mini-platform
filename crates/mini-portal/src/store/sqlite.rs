@@ -3147,8 +3147,12 @@ fn collab_entry_row(r: &Row) -> rusqlite::Result<CollabEntryRow> {
 
 const CONVERSATION_COLS: &str =
     "id, org_id, kind, title, scope_kind, scope_id, workspace_id, dm_key, client_id, created_by, created_at, head, last_at, open";
+const CONVERSATION_COLS_C: &str =
+    "c.id, c.org_id, c.kind, c.title, c.scope_kind, c.scope_id, c.workspace_id, c.dm_key, c.client_id, c.created_by, c.created_at, c.head, c.last_at, c.open";
 const MESSAGE_COLS: &str =
     "id, conversation_id, seq, from_address, sender_id, via, client_id, subject, body, mentions_json, reply_to, hops, at";
+const MESSAGE_COLS_M: &str =
+    "m.id, m.conversation_id, m.seq, m.from_address, m.sender_id, m.via, m.client_id, m.subject, m.body, m.mentions_json, m.reply_to, m.hops, m.at";
 
 /// A stored address: also the portal's own `system:` author of the notices it wrote.
 fn address_of(s: &str) -> MiniResult<Address> {
@@ -3189,8 +3193,13 @@ fn conversation_row(r: &Row) -> rusqlite::Result<ConversationRow> {
 }
 
 fn message_row(r: &Row) -> rusqlite::Result<MessageRow> {
-    let mentions: Vec<Address> = serde_json::from_str(&r.get::<_, String>(9)?)
-        .map_err(|e| rusqlite::Error::FromSqlConversionFailure(9, rusqlite::types::Type::Text, Box::new(e)))?;
+    let mentions_raw = r.get_ref(9)?.as_str()?;
+    let mentions: Vec<Address> = if mentions_raw == "[]" || mentions_raw.is_empty() {
+        Vec::new()
+    } else {
+        serde_json::from_str(mentions_raw)
+            .map_err(|e| rusqlite::Error::FromSqlConversionFailure(9, rusqlite::types::Type::Text, Box::new(e)))?
+    };
     Ok(MessageRow {
         id: r.get(0)?,
         conversation_id: r.get(1)?,
@@ -3794,6 +3803,23 @@ impl Tx for SqliteTx<'_> {
             [org_id, user_id],
             |r| member_row_at(r, 0),
         )
+    }
+    fn active_org_members_of(
+        &mut self,
+        org_id: &str,
+        user_ids: &[&str],
+    ) -> MiniResult<std::collections::HashSet<String>> {
+        if user_ids.is_empty() {
+            return Ok(std::collections::HashSet::new());
+        }
+        let j = serde_json::to_string(user_ids).map_err(|e| MiniError::internal(e.to_string()))?;
+        let rows: Vec<String> = self.many(
+            "SELECT m.user_id FROM json_each(?1) j \
+             CROSS JOIN org_members m ON m.org_id = ?2 AND m.user_id = j.value AND m.status = 'active'",
+            params![j, org_id],
+            |r| r.get(0),
+        )?;
+        Ok(rows.into_iter().collect())
     }
     fn org_members(&mut self, org_id: &str) -> MiniResult<Vec<(OrgMember, User)>> {
         self.many(
@@ -5054,17 +5080,16 @@ impl Tx for SqliteTx<'_> {
             return Ok(Vec::new());
         }
         let j = serde_json::to_string(conv_ids).map_err(|e| MiniError::internal(e.to_string()))?;
-        let cols = MESSAGE_COLS
-            .split(", ")
-            .map(|c| format!("m.{c}"))
-            .collect::<Vec<_>>()
-            .join(", ");
-        self.many(
-            &format!(
-                "SELECT {cols} FROM json_each(?1) j \
+        static SQL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+        let sql = SQL.get_or_init(|| {
+            format!(
+                "SELECT {MESSAGE_COLS_M} FROM json_each(?1) j \
                  CROSS JOIN conversations c ON c.id = j.value \
                  CROSS JOIN messages m ON m.conversation_id = c.id AND m.seq = c.head"
-            ),
+            )
+        });
+        self.many(
+            sql,
             [j],
             |r| {
                 let row = message_row(r)?;
@@ -7954,13 +7979,18 @@ impl Tx for SqliteTx<'_> {
         )
     }
     fn conversations_for_owner(&mut self, org: &str, owner: &str, kind: Option<ConversationKind>) -> MiniResult<Vec<ConversationRow>> {
-        let cols = CONVERSATION_COLS.split(", ").map(|c| format!("c.{c}")).collect::<Vec<_>>().join(", ");
-        self.many(
-            &format!(
-                "SELECT {cols} FROM conversations c WHERE c.org_id = ?1 AND (?3 IS NULL OR c.kind = ?3) \
-                 AND EXISTS (SELECT 1 FROM conversation_members m WHERE m.conversation_id = c.id AND m.owner_id = ?2) \
+        static SQL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+        let sql = SQL.get_or_init(|| {
+            format!(
+                "SELECT {CONVERSATION_COLS_C} FROM \
+                 (SELECT DISTINCT conversation_id FROM conversation_members WHERE owner_id = ?2) um \
+                 CROSS JOIN conversations c ON c.id = um.conversation_id \
+                 WHERE c.org_id = ?1 AND (?3 IS NULL OR c.kind = ?3) \
                  ORDER BY c.last_at DESC, c.id DESC LIMIT 500"
-            ),
+            )
+        });
+        self.many(
+            sql,
             params![org, owner, kind.map(|k| k.as_str())],
             conversation_row,
         )
@@ -7978,8 +8008,12 @@ impl Tx for SqliteTx<'_> {
         Ok(())
     }
     fn message_insert(&mut self, m: &MessageRow) -> MiniResult<()> {
+        static SQL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+        let sql = SQL.get_or_init(|| {
+            format!("INSERT INTO messages({MESSAGE_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)")
+        });
         self.exec(
-            &format!("INSERT INTO messages({MESSAGE_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)"),
+            sql,
             params![
                 m.id, m.conversation_id, m.seq, m.from.to_string(), m.sender_id, m.via, m.client_id, m.subject, m.body,
                 js(&m.mentions), m.reply_to, m.hops, m.at
@@ -7995,45 +8029,50 @@ impl Tx for SqliteTx<'_> {
         Ok(())
     }
     fn message_by_id(&mut self, id: &str) -> MiniResult<Option<MessageRow>> {
-        self.one(&format!("SELECT {MESSAGE_COLS} FROM messages WHERE id = ?1"), params![id], message_row)
+        static SQL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+        let sql = SQL.get_or_init(|| format!("SELECT {MESSAGE_COLS} FROM messages WHERE id = ?1"));
+        self.one(sql, params![id], message_row)
     }
     fn message_by_client_id(&mut self, conversation: &str, sender: &str, client_id: &str) -> MiniResult<Option<MessageRow>> {
-        self.one(
-            &format!("SELECT {MESSAGE_COLS} FROM messages WHERE conversation_id = ?1 AND sender_id = ?2 AND client_id = ?3"),
-            params![conversation, sender, client_id],
-            message_row,
-        )
+        static SQL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+        let sql = SQL.get_or_init(|| {
+            format!("SELECT {MESSAGE_COLS} FROM messages WHERE conversation_id = ?1 AND sender_id = ?2 AND client_id = ?3")
+        });
+        self.one(sql, params![conversation, sender, client_id], message_row)
     }
     fn messages_after(&mut self, conversation: &str, since: i64, limit: usize) -> MiniResult<Vec<MessageRow>> {
-        self.many(
-            &format!("SELECT {MESSAGE_COLS} FROM messages WHERE conversation_id = ?1 AND seq > ?2 ORDER BY seq LIMIT ?3"),
-            params![conversation, since, limit as i64],
-            message_row,
-        )
+        static SQL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+        let sql = SQL.get_or_init(|| {
+            format!("SELECT {MESSAGE_COLS} FROM messages WHERE conversation_id = ?1 AND seq > ?2 ORDER BY seq LIMIT ?3")
+        });
+        self.many(sql, params![conversation, since, limit as i64], message_row)
     }
     fn message_latest_bot_to(&mut self, org: &str, to: &Address, since: i64) -> MiniResult<Option<MessageRow>> {
-        let cols = MESSAGE_COLS.split(", ").map(|c| format!("m.{c}")).collect::<Vec<_>>().join(", ");
-        // From `to`'s own memberships (`conversation_members_owner`; `owner_id` is always `address.owner()`), not
-        // every message of the org. Addresses are stored as `Address` prints them, so bots are exactly the range
-        // `bot:` ≤ a < `bot;` — which, unlike `LIKE` (case-insensitive), an index can serve.
-        self.one(
-            &format!(
-                "SELECT {cols} FROM conversation_members cm JOIN conversations c ON c.id = cm.conversation_id \
+        static SQL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+        let sql = SQL.get_or_init(|| {
+            format!(
+                "SELECT {MESSAGE_COLS_M} FROM conversation_members cm JOIN conversations c ON c.id = cm.conversation_id \
                  JOIN messages m ON m.conversation_id = cm.conversation_id \
                  WHERE cm.owner_id = ?4 AND cm.address = ?2 AND c.org_id = ?1 \
                  AND m.from_address >= 'bot:' AND m.from_address < 'bot;' AND m.from_address <> ?2 AND m.at >= ?3 \
                  ORDER BY m.at DESC, m.rowid DESC LIMIT 1"
-            ),
+            )
+        });
+        // From `to`'s own memberships (`conversation_members_owner`; `owner_id` is always `address.owner()`), not
+        // every message of the org. Addresses are stored as `Address` prints them, so bots are exactly the range
+        // `bot:` ≤ a < `bot;` — which, unlike `LIKE` (case-insensitive), an index can serve.
+        self.one(
+            sql,
             params![org, to.to_string(), since, to.owner().as_ref()],
             message_row,
         )
     }
     fn messages_tail(&mut self, conversation: &str, limit: usize) -> MiniResult<Vec<MessageRow>> {
-        let mut rows = self.many(
-            &format!("SELECT {MESSAGE_COLS} FROM messages WHERE conversation_id = ?1 ORDER BY seq DESC LIMIT ?2"),
-            params![conversation, limit as i64],
-            message_row,
-        )?;
+        static SQL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+        let sql = SQL.get_or_init(|| {
+            format!("SELECT {MESSAGE_COLS} FROM messages WHERE conversation_id = ?1 ORDER BY seq DESC LIMIT ?2")
+        });
+        let mut rows = self.many(sql, params![conversation, limit as i64], message_row)?;
         rows.reverse();
         Ok(rows)
     }

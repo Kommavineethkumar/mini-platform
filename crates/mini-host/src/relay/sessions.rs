@@ -221,9 +221,26 @@ impl Sessions {
         Some(session.clone())
     }
 
+    /// Look up a session by cookie without holding the sessions mutex during token liveness verification.
+    pub fn lookup_unverified(&mut self, token: &str) -> Option<(String, Session)> {
+        let hash = hash_token(token);
+        let now = now_ms();
+        let session = self.sessions.get_mut(&hash)?;
+        if session.metadata.expires_at <= now {
+            return None;
+        }
+        if now.saturating_sub(session.metadata.last_seen_at) >= 1_000 {
+            session.metadata.last_seen_at = now;
+        }
+        Some((hash, session.clone()))
+    }
+
     pub fn touch(&mut self, id: &str) {
+        let now = now_ms();
         if let Some(session) = self.sessions.values_mut().find(|s| s.metadata.id == id) {
-            session.metadata.last_seen_at = now_ms();
+            if now.saturating_sub(session.metadata.last_seen_at) >= 1_000 {
+                session.metadata.last_seen_at = now;
+            }
         }
     }
 
@@ -320,13 +337,22 @@ impl Sessions {
     /// Whether `grant` is live, covers `path` (segment-exact, see [`Package::contains`]) and its
     /// session is still signed in. Each successful use renews the grant.
     pub fn asset_allowed(&mut self, state: &S, grant: &str, path: &str) -> bool {
-        let Some(owner) = self.assets.open(grant, path, now_ms()).cloned() else { return false };
-        let Some(session) = self.sessions.get_mut(&owner) else { return false };
-        if session.metadata.expires_at <= now_ms() || !crate::auth::is_token_live_fast(state, &owner) {
-            return false;
+        let Some(owner) = self.asset_open_owner(grant, path) else { return false };
+        crate::auth::is_token_live_fast(state, &owner)
+    }
+
+    /// Open an asset grant and return its owner token hash so token liveness can be checked outside the sessions mutex.
+    pub fn asset_open_owner(&mut self, grant: &str, path: &str) -> Option<String> {
+        let now = now_ms();
+        let owner = self.assets.open(grant, path, now)?.clone();
+        let session = self.sessions.get_mut(&owner)?;
+        if session.metadata.expires_at <= now {
+            return None;
         }
-        session.metadata.last_seen_at = now_ms();
-        true
+        if now.saturating_sub(session.metadata.last_seen_at) >= 1_000 {
+            session.metadata.last_seen_at = now;
+        }
+        Some(owner)
     }
 
     pub fn clear(&mut self, state: &S) {

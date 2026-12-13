@@ -17,7 +17,7 @@ export type RelayJsonResult =
   | { kind: "response"; response: Response };
 
 const ENCODER = new TextEncoder();
-const MAX_CLIENT_IN_FLIGHT = 64;
+const MAX_CLIENT_IN_FLIGHT = 16;
 const MAX_BACKOFF_MS = 30_000;
 
 function wireExceedsMax(wire: string, maxBody: number): boolean {
@@ -50,9 +50,10 @@ export class RelayRpc {
   private state: State;
   private wsBase: string | null;
   private failures = 0;
+  private unsupported = false;
   private nextId = 0;
   private pending = new Map<string, (result: Result) => void>();
-  private inFlightGets = new Map<string, Promise<RelayJsonResult>>();
+  private inFlightGets = new Map<string, Promise<Result>>();
   private onWake: (() => void) | null = null;
   private instanceJson: string;
 
@@ -60,16 +61,16 @@ export class RelayRpc {
     this.wsBase = buildRelayWsBase(hostUrl);
     this.state = this.wsBase ? { kind: "idle", retryAt: 0 } : { kind: "disabled" };
     this.instanceJson = instance ? `,"instance":${JSON.stringify(instance)}` : "";
-    if (this.wsBase && typeof window !== "undefined") {
+    if (this.wsBase && typeof window !== "undefined" && typeof window.addEventListener === "function") {
       this.onWake = () => {
-        if (this.state.kind === "idle" && this.failures > 0) {
+        if (!this.unsupported && (this.state.kind === "idle" || this.state.kind === "disabled") && this.failures > 0) {
           this.failures = 0;
           this.state = { kind: "idle", retryAt: 0 };
           this.connect();
         }
       };
       window.addEventListener("online", this.onWake);
-      if (typeof document !== "undefined") {
+      if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
         document.addEventListener("visibilitychange", this.onWake);
       }
       // Eagerly warm the Relay RPC socket at construction so the startup burst hits WS instead of falling back to HTTP.
@@ -92,14 +93,15 @@ export class RelayRpc {
     for (const finish of this.pending.values()) finish({ kind: "error", error: this.networkError() });
     this.token = token;
     this.failures = 0;
+    this.unsupported = false;
     this.state = this.wsBase ? { kind: "idle", retryAt: 0 } : { kind: "disabled" };
-    if (this.wsBase) this.connect();
+    if (this.wsBase && typeof window !== "undefined" && typeof window.addEventListener === "function") this.connect();
   }
 
   dispose(): void {
-    if (this.onWake && typeof window !== "undefined") {
+    if (this.onWake && typeof window !== "undefined" && typeof window.removeEventListener === "function") {
       window.removeEventListener("online", this.onWake);
-      if (typeof document !== "undefined") {
+      if (typeof document !== "undefined" && typeof document.removeEventListener === "function") {
         document.removeEventListener("visibilitychange", this.onWake);
       }
       this.onWake = null;
@@ -138,11 +140,21 @@ export class RelayRpc {
     if (state.kind !== "ready") return viaHttp();
     if (state.socket.readyState !== 1) { this.failed(state.socket); return viaHttp(); }
 
-    // Deduplicate concurrent identical GETs over high-RTT Relay so bursts share a single in-flight RPC frame.
+    const resolveResult = async (result: Result): Promise<RelayJsonResult> => {
+      if (result.kind === "disconnected") {
+        if (method === "GET" || method === "HEAD") return viaHttp();
+        throw this.networkError();
+      }
+      if (result.kind === "error") throw result.error;
+      if (result.kind === "http") return viaHttp();
+      return { kind: "json", status: result.status, ok: result.status >= 200 && result.status < 300, body: result.empty ? null : result.body };
+    };
+
+    // Deduplicate concurrent identical GETs over high-RTT Relay while keeping per-caller HTTP fallback isolated.
     const dedupKey = method === "GET" ? path : null;
     if (dedupKey) {
       const shared = this.inFlightGets.get(dedupKey);
-      if (shared) return await raceWithSignal(shared, signal);
+      if (shared) return await resolveResult(await raceWithSignal(shared, signal));
     }
 
     if (this.pending.size >= state.maxInFlight) return viaHttp();
@@ -162,66 +174,29 @@ export class RelayRpc {
     if (signal?.aborted) throw signal.reason;
     if (this.state !== state || this.pending.size >= state.maxInFlight) return viaHttp();
 
-    const p = new Promise<RelayJsonResult>((resolve, reject) => {
+    const rawPromise = new Promise<Result>((resolve) => {
       let settled = false;
-      const abort = () => {
-        if (settled) return;
-        settled = true;
-        signal?.removeEventListener("abort", abort);
-        reject(signal?.reason);
-        // Keep the slot until the server replies or the call times out: abort cannot cancel dispatch.
-      };
-      // Isolate per-call timeouts: one slow call must not kill the entire socket and abort sibling RPCs.
-      const timer = setTimeout(() => {
-        const finish = this.pending.get(id);
-        if (finish) {
-          finish({
-            kind: "error",
-            error: new MiniApiError("timeout", "Relay RPC call timed out before a response arrived."),
-          });
-        }
-      }, 30_000);
+      const timer = setTimeout(() => this.failed(state.socket), 30_000);
       this.pending.set(id, (result) => {
         clearTimeout(timer);
-        signal?.removeEventListener("abort", abort);
         this.pending.delete(id);
         if (settled) return;
         settled = true;
-        this.settleWaiter(result, method, viaHttp, resolve, reject);
+        resolve(result);
       });
-      if (!dedupKey) {
-        signal?.addEventListener("abort", abort, { once: true });
-        if (signal?.aborted) { abort(); this.pending.get(id)?.({ kind: "error", error: signal.reason }); return; }
-      }
       try { state.socket.send(wire); }
       catch { this.failed(state.socket); }
     });
 
     if (dedupKey) {
-      this.inFlightGets.set(dedupKey, p);
-      void p.finally(() => {
-        if (this.inFlightGets.get(dedupKey) === p) this.inFlightGets.delete(dedupKey);
-      });
-      return await raceWithSignal(p, signal);
+      this.inFlightGets.set(dedupKey, rawPromise);
+      rawPromise.then(
+        () => { if (this.inFlightGets.get(dedupKey) === rawPromise) this.inFlightGets.delete(dedupKey); },
+        () => { if (this.inFlightGets.get(dedupKey) === rawPromise) this.inFlightGets.delete(dedupKey); },
+      );
     }
-    return await p;
-  }
 
-  private settleWaiter(
-    result: Result,
-    method: string,
-    viaHttp: () => Promise<RelayJsonResult>,
-    resolve: (value: RelayJsonResult | PromiseLike<RelayJsonResult>) => void,
-    reject: (reason?: unknown) => void,
-  ): void {
-    try {
-      if (result.kind === "disconnected") {
-        if (method === "GET" || method === "HEAD") resolve(viaHttp());
-        else reject(this.networkError());
-      } else if (result.kind === "error") reject(result.error);
-      else if (result.kind === "http") resolve(viaHttp());
-      else resolve({ kind: "json", status: result.status, ok: result.status >= 200 && result.status < 300, body: result.empty ? null : result.body });
-    } catch (error) { reject(error); }
+    return await resolveResult(await raceWithSignal(rawPromise, signal));
   }
 
   private connect(): void {
@@ -276,12 +251,13 @@ export class RelayRpc {
 
   private cooldown(unsupported: boolean): void {
     this.failures++;
-    if (unsupported) {
+    if (unsupported) this.unsupported = true;
+    if (unsupported || this.failures >= 3) {
       this.state = { kind: "disabled" };
       return;
     }
-    const base = Math.min(MAX_BACKOFF_MS, 1_000 * 2 ** Math.min(5, this.failures - 1));
-    this.state = { kind: "idle", retryAt: Date.now() + base * (0.5 + Math.random() * 0.5) };
+    const base = Math.min(MAX_BACKOFF_MS, 1_000 * 2 ** (this.failures - 1));
+    this.state = { kind: "idle", retryAt: Date.now() + base * (0.75 + Math.random() * 0.5) };
   }
 
   private close(state: State): void {
@@ -309,15 +285,39 @@ function raceWithSignal<T>(promise: Promise<T>, signal?: AbortSignal | null): Pr
   });
 }
 
+const RPC_PART_RE = /^[A-Za-z0-9._~-]+$/;
+const RPC_VALUE_RE = /^(?:[A-Za-z0-9._~+,:*-]|%[A-Fa-f0-9]{2})*$/;
+
 /** Paths outside the server's bounded grammar retain their original HTTP behavior. */
 function rpcPath(path: string): boolean {
-  if (path.length > 2048 || !path.startsWith("/api/v1/")) return false;
-  const [route, ...query] = path.slice(8).split("?");
-  if (!route.split("/").every((part) => /^[A-Za-z0-9._~-]+$/.test(part) && part !== "." && part !== "..") || query.length > 1) return false;
-  return query.length === 0 || query[0].split("&").every((pair) => {
-    const split = pair.indexOf("=");
-    const key = split < 0 ? pair : pair.slice(0, split), value = split < 0 ? "" : pair.slice(split + 1);
-    return /^[A-Za-z0-9._~-]+$/.test(key) && key !== "." && key !== ".." && !key.toLowerCase().includes("token")
-      && /^(?:[A-Za-z0-9._~+,:*-]|%[A-Fa-f0-9]{2})*$/.test(value);
-  });
+  const len = path.length;
+  if (len > 2048 || !path.startsWith("/api/v1/")) return false;
+  const qIdx = path.indexOf("?", 8);
+  const routeEnd = qIdx < 0 ? len : qIdx;
+  // Reject multiple '?' characters in query string
+  if (qIdx >= 0 && path.indexOf("?", qIdx + 1) >= 0) return false;
+  // Validate route segments without allocating intermediate arrays
+  let segStart = 8;
+  for (let i = 8; i <= routeEnd; i++) {
+    if (i === routeEnd || path.charCodeAt(i) === 47 /* '/' */) {
+      const part = path.slice(segStart, i);
+      if (!RPC_PART_RE.test(part) || part === "." || part === "..") return false;
+      segStart = i + 1;
+    }
+  }
+  if (qIdx < 0) return true;
+  let pairStart = qIdx + 1;
+  for (let i = pairStart; i <= len; i++) {
+    if (i === len || path.charCodeAt(i) === 38 /* '&' */) {
+      const pair = path.slice(pairStart, i);
+      const split = pair.indexOf("=");
+      const key = split < 0 ? pair : pair.slice(0, split);
+      const value = split < 0 ? "" : pair.slice(split + 1);
+      if (!RPC_PART_RE.test(key) || key === "." || key === ".." || key.toLowerCase().includes("token") || !RPC_VALUE_RE.test(value)) {
+        return false;
+      }
+      pairStart = i + 1;
+    }
+  }
+  return true;
 }

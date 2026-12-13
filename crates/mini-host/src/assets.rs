@@ -487,7 +487,7 @@ pub(crate) async fn gzip_middleware(
     if gz.len() >= raw.len() {
         return Response::from_parts(parts, Body::from(raw));
     }
-    parts.headers.remove(header::CONTENT_LENGTH);
+    parts.headers.insert(header::CONTENT_LENGTH, header::HeaderValue::from(gz.len()));
     parts.headers.insert(header::CONTENT_ENCODING, header::HeaderValue::from_static("gzip"));
     if !parts.headers.contains_key(header::VARY) {
         parts.headers.insert(header::VARY, header::HeaderValue::from_static("accept-encoding"));
@@ -632,8 +632,13 @@ pub async fn shell(State(s): State<S>, uri: Uri, headers: HeaderMap, relayed: Op
         .header("vary", "accept-encoding")
         .header("x-content-type-options", "nosniff")
         .header("content-security-policy", "frame-ancestors 'self'");
+    if file.path == "index.html" {
+        if let Some(link) = shell_preload_link(file) {
+            b = b.header(header::LINK, link);
+        }
+    }
     // The stored gzip as it is (never compressed again), to the requests that were always sent gzip.
-    if want_gz && is_compressible(&ctype) && file.len >= 1024 && file.gzip {
+    if want_gz && is_compressible(&ctype) && file.gzip {
         b = b.header("content-encoding", "gzip");
         return b.body(Body::from(file.stored)).unwrap();
     }
@@ -641,6 +646,36 @@ pub async fn shell(State(s): State<S>, uri: Uri, headers: HeaderMap, relayed: Op
         Some(bytes) => b.body(Body::from(bytes)).unwrap(),
         None => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
+}
+
+/// Precomputed HTTP `Link` preload header for embedded shell `index.html`: preloads versioned `/shared/v1/kit.css`
+/// plus Vite's entry module JS (`rel=modulepreload`) and entry CSS (`rel=preload; as=style`) on the first RTT.
+fn shell_preload_link(file: ShellFileRef) -> Option<&'static str> {
+    static LINK: OnceLock<Option<String>> = OnceLock::new();
+    LINK.get_or_init(|| {
+        let html = std::str::from_utf8(file.plain()?).ok()?;
+        let mut links = Vec::with_capacity(4);
+        links.push(format!("<{SHARED_KIT_CSS}?v={}>; rel=preload; as=style", shared_kit_css().version));
+        for marker in ["src=\"/assets/", "href=\"/assets/"] {
+            let mut rest = html;
+            while let Some(idx) = rest.find(marker) {
+                let after = &rest[idx + marker.len()..];
+                let Some(end) = after.find('"') else { break };
+                let path = &after[..end];
+                if path.ends_with(".js") {
+                    links.push(format!("</assets/{path}>; rel=modulepreload"));
+                } else if path.ends_with(".css") {
+                    links.push(format!("</assets/{path}>; rel=preload; as=style"));
+                }
+                rest = &after[end + 1..];
+                if links.len() >= 6 {
+                    break;
+                }
+            }
+        }
+        Some(links.join(", "))
+    })
+    .as_deref()
 }
 
 fn file_grants(s: &HostState) -> std::sync::MutexGuard<'_, crate::grants::Grants<()>> {
@@ -661,9 +696,16 @@ pub(crate) fn granted_entry_path(s: &HostState, app: &mini_contract::InstalledAp
     if !safe {
         return None;
     }
-    let public = format!("/apps/{}/{}/{entry}", app.id, app_asset_selector(app));
+    let selector = app_asset_selector(app);
+    let public = format!("/apps/{}/{selector}/{entry}", app.id);
     let package = crate::grants::Package::of_path(&public)?;
-    let grant = file_grants(s).mint((), package, mini_contract::now_ms());
+    let now = mini_contract::now_ms();
+    let grant = if selector.contains('~') {
+        // Reuse live grants for immutable version~sha256 packages so direct-URL reloads hit browser HTTP & V8 bytecode caches.
+        file_grants(s).mint_for_or_reuse((), package, now)
+    } else {
+        file_grants(s).mint((), package, now)
+    };
     Some(format!("{}{grant}{public}", crate::grants::GRANT_PREFIX))
 }
 
@@ -800,7 +842,7 @@ async fn package_files(s: &S, id: &str, selector: &str) -> Option<PackageFiles> 
     Some(entry)
 }
 
-const HTML_PRELOAD_LINK: &str = "</shared/v1/kit.css>; rel=preload; as=style, </shared/v1/fonts/GoogleSans-Variable-Latin.woff2>; rel=preload; as=font; crossorigin";
+const HTML_PRELOAD_LINK: &str = "</shared/v1/kit.css>; rel=preload; as=style";
 
 pub(crate) async fn gzip_maybe_offload(bytes: Bytes) -> Option<Bytes> {
     if bytes.len() >= 16 * 1024 {
@@ -884,17 +926,51 @@ async fn serve_app_file(s: &S, headers: &HeaderMap, id: &str, selector: &str, pa
                 );
             }
             let want_gz = accepts_gzip(headers) && is_compressible(&entry.ctype);
-            let stamped = if page { stamped_page(&entry.bytes, want_gz).await } else { None };
-            if let Some((html, gz)) = stamped {
-                (entry.bytes, entry.gz) = (html, gz);
-            } else if want_gz && entry.gz.is_none() && entry.bytes.len() >= 1024 {
-                if let Some(gz) = gzip_maybe_offload(entry.bytes.clone()).await {
-                    entry.gz = Some(gz.clone());
-                    if let Ok(mut g) = s.caches.app_files.write() {
-                        g.attach_gz(rev, key, gz);
+            let (body_bytes, body_gz) = if page {
+                if let Some(sb) = entry.stamped_bytes {
+                    let sgz = if want_gz {
+                        if let Some(gz) = entry.stamped_gz {
+                            Some(gz)
+                        } else if sb.len() >= 1024 {
+                            let gz = gzip_maybe_offload(sb.clone()).await;
+                            if let (Some(ref g), Ok(mut cache_guard)) = (&gz, s.caches.app_files.write()) {
+                                cache_guard.attach_stamped(rev, key, sb.clone(), Some(g.clone()));
+                            }
+                            gz
+                        } else {
+                            None
+                        }
+                    } else {
+                        None
+                    };
+                    (sb, sgz)
+                } else if let Some((html, gz)) = stamped_page(&entry.bytes, want_gz).await {
+                    if let Ok(mut cache_guard) = s.caches.app_files.write() {
+                        cache_guard.attach_stamped(rev, key, html.clone(), gz.clone());
+                    }
+                    (html, gz)
+                } else {
+                    if want_gz && entry.gz.is_none() && entry.bytes.len() >= 1024 {
+                        if let Some(gz) = gzip_maybe_offload(entry.bytes.clone()).await {
+                            entry.gz = Some(gz.clone());
+                            if let Ok(mut g) = s.caches.app_files.write() {
+                                g.attach_gz(rev, key, gz);
+                            }
+                        }
+                    }
+                    (entry.bytes, entry.gz)
+                }
+            } else {
+                if want_gz && entry.gz.is_none() && entry.bytes.len() >= 1024 {
+                    if let Some(gz) = gzip_maybe_offload(entry.bytes.clone()).await {
+                        entry.gz = Some(gz.clone());
+                        if let Ok(mut g) = s.caches.app_files.write() {
+                            g.attach_gz(rev, key, gz);
+                        }
                     }
                 }
-            }
+                (entry.bytes, entry.gz)
+            };
             let own = match grant {
                 Some(grant) => format!("{}{grant}/apps/{id}/{selector}/", crate::grants::GRANT_PREFIX),
                 None => format!("/apps/{id}/{selector}/"),
@@ -912,14 +988,14 @@ async fn serve_app_file(s: &S, headers: &HeaderMap, id: &str, selector: &str, pa
                 b = b.header(header::LINK, preload_link(page));
             }
             let body = if want_gz {
-                if let Some(gz) = entry.gz {
+                if let Some(gz) = body_gz {
                     b = b.header("content-encoding", "gzip");
                     Body::from(gz)
                 } else {
-                    Body::from(entry.bytes)
+                    Body::from(body_bytes)
                 }
             } else {
-                Body::from(entry.bytes)
+                Body::from(body_bytes)
             };
             let mut response = built(b.body(body));
             crate::auth::send_own_referer(response.headers_mut());
@@ -961,7 +1037,7 @@ async fn serve_app_file(s: &S, headers: &HeaderMap, id: &str, selector: &str, pa
     let Ok(raw_vec) = tokio::fs::read(&canon).await else { return not_found() };
     let bytes = Bytes::from(raw_vec);
     let stamped = if page { stamped_page(&bytes, want_gz).await } else { None };
-    // The file is kept as it is on disk, for either kind of reader: a stamped page compresses its own bytes.
+    // The file is kept as it is on disk, for either kind of reader; stamped HTML & gzip are cached alongside it.
     let gz = if want_gz && stamped.is_none() && bytes.len() >= 1024 {
         gzip_maybe_offload(bytes.clone()).await
     } else {
@@ -978,6 +1054,8 @@ async fn serve_app_file(s: &S, headers: &HeaderMap, id: &str, selector: &str, pa
                         etag: std::sync::Arc::from(e.as_str()),
                         ctype: std::sync::Arc::from(ctype.as_str()),
                         gz: gz.clone(),
+                        stamped_bytes: stamped.as_ref().map(|(h, _)| h.clone()),
+                        stamped_gz: stamped.as_ref().and_then(|(_, g)| g.clone()),
                         last_used: 0,
                     },
                 );

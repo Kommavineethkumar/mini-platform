@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { Frame } from "./Frame";
-import { sidebarCollapsed, winW } from "../state/store";
+import { hideSidebarOnCollapse, sidebarCollapsed, sidebarHidden, sidebarMode, winW } from "../state/store";
 
 vi.mock("./sidebar/commands", () => ({ sidebarCommand: vi.fn() }));
 vi.mock("./Panes", () => ({ Panes: () => null, isInteracting: () => false, ViewBody: () => null, PaneHeader: () => null, dropHoverSignal: { value: null } }));
@@ -32,9 +32,9 @@ function press(target: EventTarget = document.body, options: KeyboardEventInit =
 
 it("toggles only unmodified, nonrepeating Cmd+S in the focused macOS shell", () => {
   expect(press().defaultPrevented).toBe(true);
-  expect(sidebarCollapsed.value).toBe(true);
+  expect(sidebarHidden.value).toBe(true);
   expect(press().defaultPrevented).toBe(true);
-  expect(sidebarCollapsed.value).toBe(false);
+  expect(sidebarMode.value).toBe("full");
   for (const options of [{ ctrlKey: true }, { altKey: true }, { shiftKey: true }, { repeat: true }, { isComposing: true }, { metaKey: false, ctrlKey: true }]) {
     expect(press(document.body, options).defaultPrevented).toBe(false);
     expect(sidebarCollapsed.value).toBe(false);
@@ -47,6 +47,21 @@ it("toggles only unmodified, nonrepeating Cmd+S in the focused macOS shell", () 
   vi.mocked(document.hasFocus).mockReturnValue(false);
   expect(press().defaultPrevented).toBe(false);
   expect(sidebarCollapsed.value).toBe(false);
+});
+
+it("keeps the icon strip when enabled and restores the full sidebar on the next press", () => {
+  hideSidebarOnCollapse.value = false;
+  try {
+    press();
+    expect(sidebarMode.value).toBe("rail");
+    expect(root.querySelector(".sidebar.rail")).not.toBeNull();
+    press();
+    expect(sidebarMode.value).toBe("full");
+    expect(root.querySelector(".sidebar")).not.toBeNull();
+  } finally {
+    hideSidebarOnCollapse.value = true;
+    sidebarHidden.value = false;
+  }
 });
 
 it("leaves save to forms, editable content, and app frames", () => {

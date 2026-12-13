@@ -104,17 +104,48 @@ export function grantedFrameSrc(entryUrl: unknown, appId: string, viewId: string
 // (TTL 6h < host's 8h GRANT_IDLE_MS). Reopens, split panes and pop-outs then start loading the iframe at t=0ms without
 // waiting for `POST /token` AND hit 100% of the browser's HTTP + V8/JSC bytecode cache instead of a cold random URL.
 const GRANT_CACHE_TTL_MS = 6 * 3600_000;
+const GRANT_STORAGE_KEY = "mini.entryUrls.v1";
 const entryUrlCache = new Map<string, { entryUrl: string; at: number }>();
+let entryUrlHydrated = false;
 const entryCacheKey = (app: ShellApp): string | null =>
   app.source !== "dev" && app.sha256 ? `${hostUrl()}|${app.id}|${app.version}|${app.sha256}` : null;
 
+function hydrateEntryUrlCache(): void {
+  if (entryUrlHydrated) return;
+  entryUrlHydrated = true;
+  try {
+    if (typeof sessionStorage === "undefined") return;
+    const raw = sessionStorage.getItem(GRANT_STORAGE_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as Record<string, { entryUrl?: unknown; at?: unknown }>;
+    if (!parsed || typeof parsed !== "object") return;
+    const now = Date.now();
+    for (const [k, v] of Object.entries(parsed)) {
+      if (v && typeof v.entryUrl === "string" && typeof v.at === "number" && now - v.at < GRANT_CACHE_TTL_MS && GRANT_PATH.test(v.entryUrl)) {
+        entryUrlCache.set(k, { entryUrl: v.entryUrl, at: v.at });
+      }
+    }
+  } catch { /* private mode or storage unavailable */ }
+}
+
+function persistEntryUrlCache(): void {
+  try {
+    if (typeof sessionStorage === "undefined") return;
+    const obj: Record<string, { entryUrl: string; at: number }> = {};
+    for (const [k, v] of entryUrlCache) obj[k] = v;
+    sessionStorage.setItem(GRANT_STORAGE_KEY, JSON.stringify(obj));
+  } catch { /* quota or private mode */ }
+}
+
 function cachedEntryUrl(app: ShellApp): string | null {
+  hydrateEntryUrlCache();
   const key = entryCacheKey(app);
   if (!key) return null;
   const hit = entryUrlCache.get(key);
   if (!hit) return null;
   if (Date.now() - hit.at >= GRANT_CACHE_TTL_MS) {
     entryUrlCache.delete(key);
+    persistEntryUrlCache();
     return null;
   }
   return hit.entryUrl;
@@ -123,6 +154,7 @@ function cachedEntryUrl(app: ShellApp): string | null {
 function rememberEntryUrl(app: ShellApp, entryUrl: unknown): void {
   if (typeof entryUrl !== "string" || !GRANT_PATH.test(entryUrl) || entryUrl.includes("..") || entryUrl.includes("//")) return;
   if (!entryUrl.includes(`/apps/${app.id}/`)) return;
+  hydrateEntryUrlCache();
   const key = entryCacheKey(app);
   if (!key) return;
   if (entryUrlCache.size > 128 && !entryUrlCache.has(key)) {
@@ -130,11 +162,14 @@ function rememberEntryUrl(app: ShellApp, entryUrl: unknown): void {
     if (oldest !== undefined) entryUrlCache.delete(oldest);
   }
   entryUrlCache.set(key, { entryUrl, at: Date.now() });
+  persistEntryUrlCache();
 }
 
 /** Clear cached grant URLs (useful in tests or after host reconnect). */
 export function clearEntryUrlCache(): void {
   entryUrlCache.clear();
+  entryUrlHydrated = true;
+  try { if (typeof sessionStorage !== "undefined") sessionStorage.removeItem(GRANT_STORAGE_KEY); } catch { /* ignore */ }
 }
 
 // Short-TTL hover/focus prefetch for app settings so `hello` answers immediately on click without waiting for a GET.
@@ -682,7 +717,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
     const offPlaced = layered ? onPlaced(item.id, () => { glass.changed(); if (rectOn) { cancelAnimationFrame(raf); pushRect(); } }) : null;
     if (!layered) {
       window.addEventListener("resize", onResize);
-      window.addEventListener("scroll", schedule, true);
+      window.addEventListener("scroll", schedule, { capture: true, passive: true });
       for (const ev of motionEvents) document.addEventListener(ev, onMotion, true);
       document.addEventListener("fullscreenchange", onResize);
     }

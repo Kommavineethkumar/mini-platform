@@ -52,13 +52,17 @@ export function ListingDecision({ listing, onDecided }: { listing: Listing; onDe
   const s = useSession();
   const [reason, setReason] = useState("");
   const currentReason = useRef("");
+  const composingReason = useRef(false);
   const deciding = useRef(false);
   const [err, setErr] = useState<string | null>(null);
   const [busy, wrap] = useBusy();
   const title = listingTitle(listing);
   const own = ownSubmissionNote(listing, s.me?.user.id);
+  const editReason = (value: string) => {
+    if (!deciding.current) { currentReason.current = value; setReason(value); if (err) setErr(null); }
+  };
   const decide = async (d: "approve" | "sendBack") => {
-    if (deciding.current) return;
+    if (deciding.current || composingReason.current) return;
     const text = currentReason.current;
     const e = reasonError(d, text);
     setErr(e);
@@ -79,7 +83,10 @@ export function ListingDecision({ listing, onDecided }: { listing: Listing; onDe
       </div>
       <ChangesCard listing={listing} />
       {own && <Note icon="user">{own}</Note>}
-      <Field label="Reason" value={reason} disabled={busy} onInput={(v) => { if (!deciding.current) { currentReason.current = v; setReason(v); if (err) setErr(null); } }} placeholder="Required when sending back" error={err ?? undefined} />
+      <Field label="Reason" value={reason} disabled={busy} onInput={editReason}
+        onCompositionStart={() => { if (!deciding.current) composingReason.current = true; }}
+        onCompositionEnd={value => { editReason(value); composingReason.current = false; }}
+        placeholder="Required when sending back" error={err ?? undefined} />
       <div class="pt-queue-acts">
         <span class="muted pt-queue-hint">They see your reason when you send it back</span>
         <Button disabled={busy} onClick={() => void decide("sendBack")}>Send back</Button>

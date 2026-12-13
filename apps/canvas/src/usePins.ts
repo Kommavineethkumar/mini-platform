@@ -245,7 +245,21 @@ export function usePins(host: PinsHost): PinsApi {
       tell(spot.sel.length ? `Mini will bring you back to this selection on ${board.title}` : `Mini will bring you back here on ${board.title}`);
       return { done: true };
     }
-    if (action === "forgetSpot") { await changePlaces((p) => withoutSpot(p, id)); return { done: true }; }
+    if (action === "forgetSpot") {
+      const ws = workspaceNow();
+      const reviewed = placesWorkspace.current === ws && placesRef.current?.pins.find((p) => p.key === id);
+      if (!reviewed || !reviewed.spot || stateOf(id, reviewed.spot) !== "moved") return { done: false };
+      const expected = JSON.stringify(reviewed);
+      let forgotten = false;
+      const current = await changePlaces((p) => {
+        // A concurrent Remember must not be erased when the storage comparison is retried.
+        forgotten = JSON.stringify(p.pins.find(pin => pin.key === id)) === expected;
+        return forgotten ? withoutSpot(p, id) : p;
+      });
+      if (!current) return { done: false };
+      if (!forgotten) setToast("This board's saved spot changed in another pane. Check the pin again.");
+      return { done: forgotten };
+    }
     if (action === "unpin") { await changePlaces((p) => withoutPin(p, id)); return { done: true }; }
     return { done: false };
   };

@@ -146,7 +146,9 @@ export class Store {
     this.loadError.value = undefined;
     type DocRead = { ok: true; value: unknown } | { ok: false; error: unknown };
     type InboxRead = { ok: true; keys: string[]; legacy: unknown } | { ok: false };
-    const docRead: Promise<DocRead> = Promise.resolve().then(() => this.kv.get(DOC_KEY, workspace))
+    let docPromise: Promise<unknown>;
+    try { docPromise = this.kv.get(DOC_KEY, workspace); } catch (error) { docPromise = Promise.reject(error); }
+    const docRead: Promise<DocRead> = docPromise
       .then((value): DocRead => ({ ok: true, value }), (error): DocRead => ({ ok: false, error }));
     const inboxRead: Promise<InboxRead> = Promise.all([
       this.kv.list ? this.kv.list(INBOX_PREFIX, workspace) : Promise.resolve([]),

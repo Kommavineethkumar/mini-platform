@@ -986,8 +986,15 @@ export class Controller {
   async load(opts: { conversationId?: string; openLast?: boolean } = {}) {
     // A chat the person opened or started while this loads (`navSeq` moved) is kept: the last one is not restored over it.
     const nav = this.navSeq;
-    await this.refreshInterrupted();
-    let [convs] = await Promise.all([this.store.listConversations().catch(() => undefined), this.loadModels(), this.loadActions(), this.loadSkills(), this.loadEffort(), this.unsent.load()]);
+    let [, convs] = await Promise.all([
+      this.refreshInterrupted(),
+      this.store.listConversations().catch(() => undefined),
+      this.loadModels(),
+      this.loadActions(),
+      this.loadSkills(),
+      this.loadEffort(),
+      this.unsent.load(),
+    ]);
     // The chat list is in hand: fetch the turn engine now, off the first paint, so the first send or bot run does not wait
     // for its chunk. It stays out of the entry bundle; a failure here is retried on first use.
     void loadEngine().catch(() => undefined);

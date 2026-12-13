@@ -331,6 +331,66 @@ it("groups equal project names by workspace identity and keeps pinned first", as
   expect(root.querySelectorAll(".hit")).toHaveLength(0);
 });
 
+it("keeps the typed chat name through an unconfirmed save and waits for an explicit retry", async () => {
+  const { c, calls } = await setup();
+  await act(async () => {
+    await c.store.saveConversation({ id: "rename-me", title: "Original title", createdAt: 1, updatedAt: 1, items: [], history: [] }, { raw: true });
+    c.set({ convs: await c.store.listConversations() });
+  });
+  let finish!: (accept: boolean) => void;
+  const held = new Promise<boolean>(resolve => { finish = resolve; });
+  const original = c.store.updateConversation.bind(c.store);
+  const update = vi.spyOn(c.store, "updateConversation").mockImplementationOnce(async (id, patch) => {
+    if (!await held) throw Error("Synthetic storage reply unavailable.");
+    return original(id, patch);
+  });
+  const rename = vi.spyOn(c, "rename");
+  const field = () => root.querySelector<HTMLInputElement>('[aria-label="Chat name"]');
+  try {
+    await click(byLabel("Actions for chat Original title"));
+    await click([...document.querySelectorAll('[role="menuitem"]')].find(el => el.textContent?.trim() === "Rename"));
+    const input = field();
+    if (!input?.form) throw Error("Missing chat rename editor");
+    const form = input.form;
+    const submit = () => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await act(() => {
+      input.focus();
+      input.value = "New release review";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      submit();
+      input.blur();
+    });
+    expect.soft(rename.mock.calls).toEqual([["rename-me", "New release review"]]);
+    expect(field()?.value).toBe("New release review");
+    expect(field()?.readOnly).toBe(true);
+    expect((await c.store.getConversation("rename-me"))?.title).toBe("Original title");
+
+    await act(async () => { finish(false); });
+    await vi.waitFor(() => expect(root.querySelector('[role="alert"]')?.textContent).toContain("Could not confirm the chat name."));
+    expect(field()?.value).toBe("New release review");
+    expect(field()?.readOnly).toBe(false);
+    await act(() => { input.focus(); input.blur(); });
+    expect(rename).toHaveBeenCalledTimes(1);
+    expect((await c.store.getConversation("rename-me"))?.title).toBe("Original title");
+
+    const retry = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry rename");
+    if (!retry) throw Error("Missing explicit retry");
+    await act(() => { retry.click(); submit(); });
+    await vi.waitFor(async () => expect((await c.store.getConversation("rename-me"))?.title).toBe("New release review"));
+    await vi.waitFor(() => expect(field()).toBeNull());
+    expect(rename.mock.calls).toEqual([["rename-me", "New release review"], ["rename-me", "New release review"]]);
+    expect(update).toHaveBeenCalledTimes(2);
+    expect(root.querySelector(".conv-open .t")?.textContent).toBe("New release review");
+    expect(calls).toEqual([]);
+  } finally {
+    // The exact old UI can fail while the first save is held; resolve it so no rejection escapes that red proof.
+    finish(true);
+    await Promise.allSettled(rename.mock.results.map(result => result.value));
+    rename.mockRestore();
+    update.mockRestore();
+  }
+});
+
 it("labels shared fork checkout and renders partial diffs honestly", async () => {
   const { c } = await setup();
   await act(async () => { await c.newWorktreeThread({ title: "A" }); });

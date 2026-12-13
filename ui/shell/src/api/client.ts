@@ -547,7 +547,7 @@ export const api = {
     const r = await req<BootstrapPayload>("GET", "/api/v1/bootstrap?apps=slim");
     const settings = r?.settings;
     const st = r?.status;
-    entryUrls = !!st && typeof st === "object" && typeof st.version === "string" && !st.relaySession;
+    entryUrls = !!st && typeof st === "object" && typeof st.version === "string";
     if (token && coreSettingsGen === gen && settings && typeof settings === "object" && !Array.isArray(settings)) {
       coreSettingsCache = { key, value: settings, at: Date.now() };
     }

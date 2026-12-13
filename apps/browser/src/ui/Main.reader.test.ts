@@ -6,6 +6,8 @@ import { mini, ready as init } from "../mini";
 import { activeTab, boot, dispatch } from "../state";
 import { fetchArticle, onFrameLoad, pages } from "../pages";
 
+// Draw the in-pane More menu's share item while keeping the fixture's storage-only Mini bridge.
+vi.mock("../mini", async (orig) => ({ ...await orig<typeof import("../mini")>(), standalone: false }));
 vi.mock("../pages", async (orig) => ({ ...await orig<typeof import("../pages")>(), fetchArticle: vi.fn() }));
 
 const originalUi = mini.ui;
@@ -129,6 +131,27 @@ it("shares current text but not an excerpt from a background tab's previous visi
   expect(send).toHaveBeenCalledTimes(2);
   expect(send.mock.lastCall?.[0]).toMatchObject({ intent: "share.url", data: { url: A } });
   expect(send.mock.lastCall?.[0].data).not.toHaveProperty("excerpt");
+});
+
+it.each(["different active tab", "same tab navigation"] as const)("never shares a replacement page from the open More menu (%s)", async (change) => {
+  const send = vi.spyOn(mini.intents, "send").mockResolvedValue({ ok: true, status: "opened", handler: "fixture.handler" });
+  const share = () => {
+    const item = [...document.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]')].find(b => b.textContent?.trim() === "Share page…");
+    if (!item) throw new Error("Missing Share page item");
+    return item;
+  };
+  await click("More");
+  expect(share().disabled).toBe(false);
+  if (change === "same tab navigation") await go(B);
+  else await act(async () => { await dispatch({ type: "open", id: `${tabId}-new`, url: B, private: false, activate: true, now: Date.now() }); });
+  expect(activeTab.value?.url).toBe(B);
+  await act(async () => { share().click(); });
+  expect(send).not.toHaveBeenCalled();
+  expect(root.textContent).toContain("The page or workspace changed");
+
+  await click("More");
+  await act(async () => { share().click(); });
+  expect(send).toHaveBeenCalledExactlyOnceWith({ intent: "share.url", data: expect.objectContaining({ url: B }) });
 });
 
 it("drops an extraction whose returned document differs from the requested one", async () => {

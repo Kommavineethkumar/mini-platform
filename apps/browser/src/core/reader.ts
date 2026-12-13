@@ -13,7 +13,7 @@ export type Block =
   | ({ t: "p"; text: string } & Refs)
   | ({ t: "quote"; text: string } & Refs)
   | { t: "code"; text: string }
-  | ({ t: "li"; text: string; ordered: boolean } & Refs)
+  | ({ t: "li"; text: string; ordered: boolean; listStart?: true } & Refs)
   /**
    * Typeset Reader only: a picture the article keeps. `text` is its caption (may be empty), `img` the picture's place among the
    * page's images, `from` the src attribute it had there (only to check it is still the same picture; never loaded), `w`/`h`
@@ -215,6 +215,7 @@ function blocksOf(container: Element, title: string, typeset = false): Block[] {
   const sel = typeset ? `${BLOCK_SEL},figure,img` : BLOCK_SEL;
   const nodes = container.matches(sel) ? [container] : Array.from(container.querySelectorAll(sel));
   let figureCount = 0;
+  let lastList: Element | null = null;
   for (const el of nodes) {
     const tag = el.tagName.toLowerCase();
     if (typeset) {
@@ -260,7 +261,10 @@ function blocksOf(container: Element, title: string, typeset = false): Block[] {
       out.push({ t: "quote", text: raw });
     } else if (tag === "li") {
       if (raw.length < 3 || linkDensity(el) > 0.6) continue;
-      out.push({ t: "li", text: raw, ordered: el.parentElement?.tagName.toLowerCase() === "ol" });
+      const parent = el.parentElement;
+      out.push({ t: "li", text: raw, ordered: parent?.tagName.toLowerCase() === "ol",
+        ...(parent !== lastList ? { listStart: true } : {}) });
+      lastList = parent;
     } else {
       // paragraph: skip captions, share lines and link lists
       if (raw.length < 20 && !/[.!?:]$/.test(raw)) continue;

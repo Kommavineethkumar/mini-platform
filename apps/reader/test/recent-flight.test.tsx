@@ -80,6 +80,21 @@ it("offers one retry when the Reader recent list fails, without treating failure
   expect(fx.stat).not.toHaveBeenCalled();
 });
 
+it.each([{}, {documents:[{...record("Unreadable PDF").documents[0], page:"missing"}]}])(
+  "offers read-only recovery for an incomplete recent PDF reply: %j", async malformed => {
+    fx.library.mockResolvedValueOnce(malformed).mockResolvedValueOnce({documents:[]});
+    await act(() => render(<App />, root));
+    await vi.waitFor(() => expect(root.querySelector('[role="alert"]')?.textContent).toBe("Could not load recent PDFs."));
+    expect(root.querySelector(".recent")).toBeNull();
+    const retry = [...root.querySelectorAll("button")].find(b => b.textContent === "Retry recent PDFs");
+    expect(retry).toBeDefined();
+    await act(() => { retry?.click(); retry?.click(); });
+    await vi.waitFor(() => expect(root.querySelector('[role="alert"]')).toBeNull());
+    expect(fx.library.mock.calls).toEqual([["fixture/a"],["fixture/a"]]);
+    expect(fx.stat).not.toHaveBeenCalled();
+  },
+);
+
 it("can open a typed workspace PDF while recent PDFs are still loading", async () => {
   fx.library.mockReturnValue(new Promise(() => {}));
   await act(() => render(<App />, root));

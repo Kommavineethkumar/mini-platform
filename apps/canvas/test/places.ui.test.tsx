@@ -247,6 +247,43 @@ it("fits the board and says so when what the spot was on is gone, and offers to 
   expect(lastRows()[0]?.actions.map((a) => a.id)).toEqual(["unpin", "spot"]);
 });
 
+it("does not forget the new spot another Canvas pane saved during Forget the moved spot", async () => {
+  await pinOnRight();
+  await act(() => { canvas().dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true })); });
+  await vi.waitFor(() => expect(lastRows()[0]?.actions.some(action => action.id === "forgetSpot")).toBe(true));
+  const original = must(kept()?.pins[0], "pin with moved spot");
+  const other = { key: "j:acc/org/ws/other", title: "Other board", kind: "project", at: original.at + 1 };
+  const nextPin = { ...original, spot: { ...must(original.spot), sel: [LEFT], anchor: { id: LEFT, x: 100, y: 100 }, at: original.at + 2 } };
+  const key = placesKey("local:ws_1");
+  const shared = appKv as typeof appKv & { compareExchange?: (key: string, expected: unknown, next: unknown, ws?: string) => Promise<boolean> };
+  const save = vi.spyOn(shared, "set");
+  let raced = false;
+  const swap = vi.fn(async (where: string, expected: unknown, next: unknown) => {
+    if (!raced && where === key) {
+      raced = true;
+      shared.store.set(key, { v: 1, pins: [other, nextPin] });
+    }
+    if (JSON.stringify(shared.store.get(where)) !== JSON.stringify(expected)) return false;
+    await shared.set(where, next);
+    return true;
+  });
+  shared.compareExchange = swap;
+  const board = roomState();
+  try {
+    const result = await command("action", { id: SCOPE.key, action: "forgetSpot" });
+    expect(kept()?.pins, "Forget must preserve the different spot").toEqual([other, nextPin]);
+    expect(result).toEqual({ done: false });
+    expect(swap).toHaveBeenCalledTimes(1);
+    expect(save).not.toHaveBeenCalled();
+    const row = must(lastRows().find(row => row.id === SCOPE.key), "refreshed pin");
+    expect(row.actions.map(a => a.id)).toEqual(["place", "unpin", "spot"]);
+    expect(host.textContent).toContain("This board's saved spot changed in another pane.");
+    expect(await command("action", { id: SCOPE.key, action: "place" })).toEqual({ done: true, found: "exact" });
+    expect(canvas().getAttribute("aria-label")).toBe("Canvas with 1 shape, 1 selected");
+    expect(roomState()).toBe(board);
+  } finally { save.mockRestore(); }
+});
+
 it("says plainly when a pinned board is not the one open here, and switches nothing", async () => {
   await pinOnRight();
   appKv.store.set(placesKey("local:ws_1"), { v: 1, pins: [...must(kept()).pins, { key: "w:acct/org/ws_1", title: "Launch", kind: "workspace", at: 1 }] });

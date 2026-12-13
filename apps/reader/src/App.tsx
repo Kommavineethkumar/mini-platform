@@ -117,7 +117,14 @@ export function App() {
     const finish = (documents: DocRecord[] | null) => {
       if (recentRequest.current === request && sameWorkspace(context, activeContext())) setRecent({ request, documents });
     };
-    void api.library(undefined, context).then(({ documents }) => finish(documents), () => finish(null));
+    void api.library(undefined, context).then(result => {
+      const documents = result?.documents;
+      const readable = Array.isArray(documents) && documents.every(doc =>
+        typeof doc?.path === "string" && !!doc.path && typeof doc.title === "string"
+        && Number.isSafeInteger(doc.page) && Number.isSafeInteger(doc.pages) && doc.page >= 1 && doc.page <= doc.pages
+        && Number.isFinite(doc.progress) && doc.progress >= 0 && doc.progress <= 1);
+      finish(readable ? documents : null);
+    }, () => finish(null));
   }, []);
   const retryRecent = currentRecent() && recentRead?.documents === null ? () => {
     if (currentRecent()) loadRecent(activeContext());

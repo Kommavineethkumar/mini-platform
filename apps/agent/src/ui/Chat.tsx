@@ -373,6 +373,55 @@ function RowMenu({ c, s, cv, kind, onKind, onClose, running, anchor }: { c: Cont
   );
 }
 
+function ChatNameEditor({ c, cv }: { c: Controller; cv: ConversationSummary }) {
+  type Phase = "editing" | "saving" | "unconfirmed";
+  const [phase, paintPhase] = useState<Phase>("editing");
+  const currentPhase = useRef<Phase>("editing");
+  const setPhase = (next: Phase) => { currentPhase.current = next; paintPhase(next); };
+  const name = useRef<HTMLInputElement>(null);
+  const initial = useRef(cv.title).current;
+  const workspace = useRef(c.mini.context?.workspace).current;
+  const composing = useRef(false);
+  const active = useRef(true);
+  useLayoutEffect(() => () => { active.current = false; }, []);
+  const here = () => active.current && c.state.renaming === cv.id && c.mini.context?.workspace === workspace;
+  const close = () => {
+    if (!here()) return;
+    active.current = false;
+    c.startRename(undefined);
+  };
+  const save = async (explicit: boolean) => {
+    if (!here() || composing.current || currentPhase.current === "saving" ||
+        (!explicit && currentPhase.current === "unconfirmed")) return;
+    const next = name.current?.value;
+    if (next === undefined) return;
+    if (!explicit && next === initial) { close(); return; }
+    setPhase("saving");
+    try {
+      await c.rename(cv.id, next);
+      close();
+    } catch {
+      if (here()) setPhase("unconfirmed");
+    }
+  };
+  return (
+    <form style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "var(--sp-1)", padding: "0 var(--sp-15)" }}
+      onSubmit={(e) => { e.preventDefault(); void save(true); }}>
+      <input ref={name} class="inp" aria-label="Chat name" defaultValue={initial} autoFocus readOnly={phase === "saving"}
+        onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }}
+        onBlur={() => void save(false)} onKeyDown={(e) => {
+          if (composing.current || e.isComposing || e.keyCode === 229) return;
+          if (e.key === "Escape" && currentPhase.current !== "saving") { e.stopPropagation(); close(); }
+        }} style={{ height: 24, width: "100%" }} />
+      {phase === "saving" && <span class="muted" role="status">Saving chat name…</span>}
+      {phase === "unconfirmed" && <>
+        <span role="alert" class="muted">Could not confirm the chat name. Your edit is still here.</span>
+        <Button type="submit" size="sm" style={{ alignSelf: "flex-start" }}>Retry rename</Button>
+      </>}
+    </form>
+  );
+}
+
 const ConvRow = memo(function ConvRow({ c, s, cv, onPicked }: { c: Controller; s: UiState; cv: ConversationSummary; onPicked?: () => void }) {
   const [menu, setMenu] = useState<RowMenuState>();
   const row = useRef<HTMLDivElement>(null);
@@ -385,21 +434,10 @@ const ConvRow = memo(function ConvRow({ c, s, cv, onPicked }: { c: Controller; s
   // The open chat's own branches are newer than the list's summary of it.
   const branchCount = (current ? s.conv?.branches?.length : undefined) ?? cv.branchCount ?? 0;
   const renaming = c.state.renaming === cv.id;
-  const [name, setName] = useState(cv.title);
-  useEffect(() => {
-    if (renaming) setName(cv.title);
-  }, [renaming]);
-  const finish = (save: boolean) => {
-    if (c.state.renaming !== cv.id) return;
-    c.startRename(undefined);
-    if (save) void c.rename(cv.id, name);
-  };
   return (
     <div ref={row} class={`row${unread ? " unread" : ""}`} aria-current={current ? "page" : undefined} style={{ padding: 0, position: "relative" }} onContextMenu={(e) => { e.preventDefault(); setMenu({ id: cv.id, kind: "menu" }); }}>
       {renaming ? (
-        <form style={{ flex: 1, display: "flex", padding: "0 var(--sp-15)" }} onSubmit={(e) => { e.preventDefault(); finish(true); }}>
-          <input class="inp" aria-label="Chat name" value={name} autoFocus onInput={(e) => setName((e.target as HTMLInputElement).value)} onBlur={() => finish(true)} onKeyDown={(e) => { if (e.key === "Escape") finish(false); }} style={{ height: 24, width: "100%" }} />
-        </form>
+        <ChatNameEditor c={c} cv={cv} />
       ) : (
         <button type="button" class="conv-open" onClick={() => { void c.open(cv.id); onPicked?.(); }} style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: "var(--sp-2)", border: 0, background: "transparent", padding: "0 0 0 var(--sp-2)", textAlign: "left" }}>
           {cv.bot ? <BotFace s={s} bot={cv} /> : cv.pinned ? <Icon name="pin" size={12} color="var(--muted)" /> : <Icon name="agent" size={13} color="var(--agent)" />}

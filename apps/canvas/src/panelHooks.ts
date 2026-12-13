@@ -29,6 +29,7 @@ export interface CanvasChat {
   send(body: string, attemptId?: string): Promise<"confirmed" | "read_only" | undefined>;
   readSendReceipt(attemptId: string, conversation: string, author: Address): Promise<MessageSendReceipt | undefined>;
   markRead(): void;
+  retryHistory?: () => void;
 }
 
 export function useCanvasChat(api: MiniMessages | undefined, scope: CollabScope | undefined, room: string, peers: readonly Peer[], online = true): CanvasChat {
@@ -44,7 +45,10 @@ export function useCanvasChat(api: MiniMessages | undefined, scope: CollabScope 
   const identity = JSON.stringify([scope?.key, scope?.self?.id, scope?.role, room]);
   const account = scope?.account, org = scope?.orgId;
   const scopedApi = useMemo(() => api && account ? api.at({ account, org }) : undefined, [api, account, org]);
-  const session = useMemo(() => ({ handle: null as ConversationHandle | null, asked: new Set<string>(), marking: new Set<number>(), refusalRead: 0 }), [scopedApi, identity, attempt]);
+  const session = useMemo(() => ({
+    handle: null as ConversationHandle | null, asked: new Set<string>(), marking: new Set<number>(), refusalRead: 0,
+    retryHistory: undefined as (() => void) | undefined,
+  }), [scopedApi, identity, attempt]);
   const active = useRef(session);
   active.current = session;
   const [loaded, setLoaded] = useState<typeof session>();
@@ -88,14 +92,30 @@ export function useCanvasChat(api: MiniMessages | undefined, scope: CollabScope 
           setFailed((x) => ({ ...x, [f.clientId]: f.error.message }));
           if (isChatReadOnly(f.error)) void refreshRefusals(f.clientId);
         }));
-        const history = await h.history();
-        if (!current()) return;
-        setItems((l) => history.filter(ownRoom).reduce(upsert, l));
-        setConversation(ch.conversation);
-        setCanWrite(ch.canWrite);
-        setReadSeq(ch.conversation.mine.find((x) => x.address === me)?.readSeq ?? 0);
-        setStatus("ready");
-        void refreshRefusals();
+        const readHistory = async () => {
+          try {
+            const history = await h.history();
+            if (!current()) return;
+            setItems((l) => history.filter(ownRoom).reduce(upsert, l));
+            setConversation(ch.conversation);
+            setCanWrite(ch.canWrite);
+            setReadSeq(ch.conversation.mine.find((x) => x.address === me)?.readSeq ?? 0);
+            setStatus("ready");
+            void refreshRefusals();
+          } catch (e) {
+            if (!current()) return;
+            // This conversation is already joined. Retry only its read, not the channel open.
+            const retry = () => {
+              if (!current() || session.retryHistory !== retry) return;
+              session.retryHistory = undefined;
+              setError(null); setStatus("loading");
+              void readHistory();
+            };
+            session.retryHistory = retry;
+            setError(explain(e)); setStatus("error");
+          }
+        };
+        await readHistory();
       } catch (e) { if (current()) { setError(explain(e)); setStatus("error"); } }
     })();
     return () => {
@@ -131,6 +151,7 @@ export function useCanvasChat(api: MiniMessages | undefined, scope: CollabScope 
   const unread = items.filter((m) => !m.pending && m.seq > readSeq && m.from !== me).length;
   return {
     identity, status, error, conversation, canWrite, items, failed,
+    ...(status === "error" && session.retryHistory ? { retryHistory: session.retryHistory } : {}),
     refusals: refusals.filter(row => !items.some(m => !m.pending && m.clientId === row.clientId)), names, me, unread,
     async dismissRefusal(clientId) {
       const h = session.handle;

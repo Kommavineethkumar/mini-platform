@@ -6,10 +6,14 @@ import { DashError, asDashError, hasApp, parseActions, parseActivity, parseReque
 const code = (e: unknown) => (e as { code?: string })?.code ?? "";
 
 export function createHost(bridge: Bridge): HostApi {
-  /** GET with the app token; throws the host's `{error:{code,message}}` as a coded error. */
+  /** GET with the app token; routes via mini.request() (RelayRpc WS) when available to avoid CORS OPTIONS preflights. */
   async function get<T = unknown>(path: string): Promise<T> {
     const token = bridge.token(), base = bridge.hostUrl() ?? mini.hostUrl;
     if (!token) throw new DashError("unauthenticated", "Dashboard has not been given access yet. Reopen it from Mini.");
+    if (typeof mini.request === "function" && mini.hostUrl === base) {
+      try { return await mini.request<T>("GET", path); }
+      catch (e) { throw asDashError(e); }
+    }
     let r: Response;
     try { r = await fetch(`${base}${path}`, { headers: { Authorization: `Bearer ${token}` } }); }
     catch { throw new DashError("network_error", "Can't reach Mini right now. Is it still running?"); }
@@ -20,10 +24,14 @@ export function createHost(bridge: Bridge): HostApi {
     return body as T;
   }
 
-  /** POST JSON with the app token (the widget runtime's read and watch). */
+  /** POST JSON with the app token; routes via mini.request() (RelayRpc WS) when available. */
   async function post<T = unknown>(path: string, payload: unknown): Promise<T> {
     const token = bridge.token(), base = bridge.hostUrl() ?? mini.hostUrl;
     if (!token) throw new DashError("unauthenticated", "Dashboard has not been given access yet. Reopen it from Mini.");
+    if (typeof mini.request === "function" && mini.hostUrl === base) {
+      try { return await mini.request<T>("POST", path, payload); }
+      catch (e) { throw asDashError(e); }
+    }
     let r: Response;
     try { r = await fetch(`${base}${path}`, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify(payload) }); }
     catch { throw new DashError("network_error", "Can't reach Mini right now. Is it still running?"); }

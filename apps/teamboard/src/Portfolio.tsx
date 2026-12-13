@@ -23,6 +23,7 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
   const api = useMemo(() => portfolioApi(viewClient(ctx.account ?? ""), ctx), [ctx.account, ctx.org]);
   const [listing, setListing] = useState<PortfolioListing[] | null>(null);
   const [listError, setListError] = useState<string | null>(null);
+  const [listReading, setListReading] = useState(false);
   const listScope = useMemo(() => ({ active: false, reading: false }), [api]);
   const [id, setId] = useState<string>("");
   const [data, setData] = useState<PortfolioData | null>(null);
@@ -30,7 +31,9 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
   const reviewing = useMemo(() => new Set<string>(), [api]);
   const [, updateReviewStatus] = useState(0);
   const busy = reviewing.has(id);
-  const [needsRefresh, setNeedsRefresh] = useState(false);
+  const [needsRefresh, paintNeedsRefresh] = useState(false);
+  const reviewNeedsRefresh = useRef(false);
+  const setNeedsRefresh = (value: boolean) => { reviewNeedsRefresh.current = value; paintNeedsRefresh(value); };
   const readGeneration = useRef(0);
   const denied = useMemo(() => new Set<string>(), [api]);
   const current = useRef({ api, id });
@@ -55,6 +58,7 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
       if (isCurrent()) { denied.delete(portfolio); setData(fresh); setError(null); setNeedsRefresh(false); }
     } catch (e) {
       if (!isCurrent()) return;
+      setNeedsRefresh(true);
       if (accessUnavailable(e)) {
         denied.add(portfolio);
         setData(null);
@@ -68,15 +72,16 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
   const loadListing = useCallback(async () => {
     if (!listScope.active || listScope.reading) return;
     listScope.reading = true;
-    setListError(null);
+    setListReading(true);
     try {
       const listings = await api.list();
       if (!listScope.active) return;
       setListing(listings);
+      setListError(null);
       const wanted = (mini.view.params as { portfolio?: string } | undefined)?.portfolio;
       setId((cur) => cur || (listings.find((p) => p.id === wanted) ?? listings[0])?.id || "");
     } catch (e) { if (listScope.active) setListError(explain(e)); }
-    finally { listScope.reading = false; }
+    finally { listScope.reading = false; if (listScope.active) setListReading(false); }
   }, [api, listScope]);
   useEffect(() => {
     listScope.active = true;
@@ -101,7 +106,7 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
   const markReviewed = async () => {
     const version = data?.reviewVersion;
     const stillHere = () => current.current.api === api && current.current.id === id;
-    if (!id || denied.has(id) || reviewing.has(id) || needsRefresh || !stillHere() || data?.portfolio.id !== id || !version) return;
+    if (!id || denied.has(id) || reviewing.has(id) || reviewNeedsRefresh.current || !stillHere() || data?.portfolio.id !== id || !version) return;
     reviewing.add(id);
     updateReviewStatus(n => n + 1);
     try {
@@ -112,8 +117,12 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
     } finally { reviewing.delete(id); updateReviewStatus(n => n + 1); }
   };
 
-  if (listing && !listing.length && !error) {
-    return <div class="tb mini-root center compact"><Empty icon="flag" title="No portfolio yet" sub="A portfolio appears here when you lead one, or its lead lists you as a viewer." /></div>;
+  const refreshListing = (label: string) =>
+    <Button disabled={listReading} onClick={() => void loadListing()}>{listReading ? "Checking portfolios…" : label}</Button>;
+  if (listing && !listing.length && !error && !listError) {
+    return <div class="tb mini-root center compact"><Empty icon="flag" title="No portfolio yet"
+      sub="A portfolio appears here when you lead one, or its lead lists you as a viewer."
+      action={refreshListing("Refresh portfolios")} /></div>;
   }
   return (
     <div class="tb mini-root pf">
@@ -145,7 +154,7 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
       <div class="pf-body">
         <ErrorNote error={error} />
         {id && denied.has(id) && <Button onClick={() => void load(id)}>Retry portfolio access</Button>}
-        {listError && <><ErrorNote error={listError} /><Button onClick={() => void loadListing()}>Retry portfolio list</Button></>}
+        {listError && <><ErrorNote error={listError} />{refreshListing("Retry portfolio list")}</>}
         {!data && !error && !listError && <Skeleton width={320} height={120} />}
         {data && timeline && <PortfolioTimelineView timeline={timeline} selected={selected} onSelect={setSelected} />}
         {data && <PortfolioTable data={data} rows={rows} lead={!!lead} selected={selected} onSelect={setSelected} />}

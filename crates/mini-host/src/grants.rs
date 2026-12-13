@@ -80,7 +80,16 @@ impl Package {
     /// Whether `path` is a file of this package: under its prefix, and no segment after it leaves
     /// its directory (`.`, `..` or a separator, plain or percent-encoded).
     pub(crate) fn contains(&self, path: &str) -> bool {
-        path.strip_prefix(&self.prefix()).is_some_and(|rest| rest.split('/').all(inside))
+        let Some(rest) = path
+            .strip_prefix("/apps/")
+            .and_then(|s| s.strip_prefix(self.id.as_str()))
+            .and_then(|s| s.strip_prefix('/'))
+            .and_then(|s| s.strip_prefix(self.version.as_str()))
+            .and_then(|s| s.strip_prefix('/'))
+        else {
+            return false;
+        };
+        rest.split('/').all(inside)
     }
 }
 
@@ -91,6 +100,9 @@ fn plain(segment: &str) -> bool {
 
 /// A segment that does not leave its directory: not `.` or `..`, and no separator, even encoded.
 fn inside(segment: &str) -> bool {
+    if !segment.as_bytes().iter().any(|&b| b == b'%' || b == b'+') {
+        return !matches!(segment, "." | "..") && !segment.contains(['/', '\\']);
+    }
     let decoded = crate::auth::percent_decode(segment);
     !matches!(decoded.as_str(), "." | "..") && !decoded.contains(['/', '\\'])
 }
@@ -432,5 +444,23 @@ mod tests {
             }
         }
         assert_eq!(grants.len(), MAX_GRANTS);
+    }
+
+    #[test]
+    fn wave8_package_contains_zero_alloc_fast_path() {
+        let pkg = Package::of_prefix("/apps/dev.mini.canvas/1.2.3~abcdef012345/").unwrap();
+        let ok_path = "/apps/dev.mini.canvas/1.2.3~abcdef012345/assets/index-9a8b7c6d.js";
+        let bad_path = "/apps/dev.mini.canvas/1.2.3~abcdef012345/assets/%2e%2e/secret.txt";
+        assert!(pkg.contains(ok_path));
+        assert!(!pkg.contains(bad_path));
+        let t0 = std::time::Instant::now();
+        let mut hits = 0usize;
+        for _ in 0..10_000 {
+            if pkg.contains(ok_path) { hits += 1; }
+        }
+        let avg_ns = (t0.elapsed().as_secs_f64() * 1_000_000_000.0) / 10_000.0;
+        assert_eq!(hits, 10_000);
+        println!("[WAVE8 GUARD host/grants::Package::contains 10000x] avg={avg_ns:.1}ns");
+        assert!(avg_ns < 5_000.0, "Package::contains regressed: {avg_ns:.1}ns");
     }
 }

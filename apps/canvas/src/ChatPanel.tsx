@@ -313,6 +313,9 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
         <IconButton icon="x" label="Close chat" onClick={close} disabled={busy} />
       </header>
       <ErrorNote error={chat.error} />
+      {chat.retryHistory && <Button type="button" size="sm" onClick={() => {
+        if (!closed.current) chat.retryHistory?.();
+      }}>Retry reading chat</Button>}
       {problem && <p role="alert" class="chat-note">{problem}</p>}
       {readFailure && <div class="chat-note">
         <p role="alert">This device could not read the saved draft.</p>

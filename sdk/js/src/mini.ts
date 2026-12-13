@@ -307,12 +307,12 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
    * kit's `html[data-contrast="more"]` block applies whatever the system says; null removes it and the kit's
    * `prefers-contrast` media query decides again. Any other value is ignored.
    */
-  function applyContrast(m: Envelope) {
+  function applyContrast(m: Envelope, deferPaint = false) {
     const root = getEnv().root;
     const c = parseContrast(m.contrast);
     if (!root || c === undefined || typeof root.setAttribute !== "function" || typeof root.removeAttribute !== "function") return;
     if (c === "more") root.setAttribute("data-contrast", "more"); else root.removeAttribute("data-contrast");
-    paintLook();
+    if (!deferPaint) paintLook();
   }
 
   /**
@@ -420,7 +420,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
    * `data-pack-frame` (a lowercase word), removed for no pack, the classic frame or a word that is not one.
    */
   let packProps: string[] = [];
-  function applyPack(m: Envelope) {
+  function applyPack(m: Envelope, deferPaint = false) {
     const style = getEnv().root?.style;
     const tokens = parsePackTokens(m.tokens);
     if (!style || tokens === undefined || typeof style.setProperty !== "function") return;
@@ -431,7 +431,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     const root = getEnv().root;
     if (root?.dataset) { const { field } = parsePackLayout(m.layout); if (field) root.dataset.packField = field; else delete root.dataset.packField; }
     if (root?.dataset) { const frame = parsePackFrame(m.frame); if (frame) root.dataset.packFrame = frame; else delete root.dataset.packFrame; }
-    applyLook(m.look);
+    applyLook(m.look, deferPaint);
   }
 
   /**
@@ -440,6 +440,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
    */
   let lastLook: WireLook | null = null;
   let lookWatched = false;
+  let lookPropsSet: Set<string> | null = null;
+  let lookHasAttr = false;
   const HIGH_CONTRAST = "(prefers-contrast: more)";
   function highContrastQuery() {
     const e = getEnv();
@@ -449,13 +451,13 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   }
 
   /** A new `pack` message or bundle: remember its look (stored even when null), then paint it. A `look` that is absent clears. */
-  function applyLook(raw: unknown) {
+  function applyLook(raw: unknown, deferPaint = false) {
     lastLook = parseLook(raw);
     if (!lookWatched) {
       const q = highContrastQuery();
       if (q && typeof q.addEventListener === "function") { q.addEventListener("change", paintLook); lookWatched = true; }
     }
-    paintLook();
+    if (!deferPaint) paintLook();
   }
 
   /**
@@ -468,13 +470,47 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     const root = getEnv().root;
     const style = root?.style;
     if (!root || !style || typeof style.removeProperty !== "function") return;
-    for (const p of LOOK_PROPS) style.removeProperty(p);
-    if (typeof root.removeAttribute === "function") root.removeAttribute("data-look");
-    if (root.dataset?.contrast === "more" || highContrastQuery()?.matches) return;
-    const look = lastLook;
-    if (!look || typeof style.setProperty !== "function") return;
-    for (const [k, v] of Object.entries(look.c)) style.setProperty(`--c-${k}`, v);
-    if (typeof root.setAttribute === "function") root.setAttribute("data-look", look.m.join(" "));
+    // Detect whether mini-boot.js or prior code wrote a look onto root before our first paintLook().
+    // Real browser CSSStyleDeclaration always has getPropertyValue; if a mock lacks it, clear once conservatively.
+    const getProp = (style as unknown as { getPropertyValue?: (k: string) => string }).getPropertyValue;
+    const prePainted = lookPropsSet === null
+      && (typeof getProp !== "function"
+        || (typeof (root as unknown as { hasAttribute?: (k: string) => boolean }).hasAttribute === "function"
+          && (root as unknown as { hasAttribute: (k: string) => boolean }).hasAttribute("data-look"))
+        || (typeof (root as unknown as { getAttribute?: (k: string) => string | null }).getAttribute === "function"
+          && (root as unknown as { getAttribute: (k: string) => string | null }).getAttribute("data-look") !== null)
+        || LOOK_PROPS.some((p) => getProp.call(style, p) !== ""));
+    const highContrast = root.dataset?.contrast === "more" || !!highContrastQuery()?.matches;
+    const look = highContrast ? null : lastLook;
+    if (!look) {
+      if (prePainted) {
+        for (const p of LOOK_PROPS) style.removeProperty(p);
+      } else if (lookPropsSet && lookPropsSet.size > 0) {
+        for (const p of lookPropsSet) style.removeProperty(p);
+        lookPropsSet.clear();
+      }
+      if (prePainted || lookHasAttr) {
+        if (typeof root.removeAttribute === "function") root.removeAttribute("data-look");
+        lookHasAttr = false;
+      }
+      lookPropsSet ??= new Set();
+      return;
+    }
+    const nextKeys = new Set<string>();
+    for (const k of Object.keys(look.c)) nextKeys.add(`--c-${k}`);
+    if (prePainted) {
+      for (const p of LOOK_PROPS) if (!nextKeys.has(p)) style.removeProperty(p);
+    } else if (lookPropsSet) {
+      for (const p of lookPropsSet) if (!nextKeys.has(p)) style.removeProperty(p);
+    }
+    if (typeof style.setProperty === "function") {
+      for (const [k, v] of Object.entries(look.c)) style.setProperty(`--c-${k}`, v);
+    }
+    lookPropsSet = nextKeys;
+    if (typeof root.setAttribute === "function") {
+      root.setAttribute("data-look", look.m.join(" "));
+      lookHasAttr = true;
+    }
   }
 
   /** Takes the `audience` message's payload. Returns false, and changes nothing, for anything that is not an object or unchanged. */
@@ -520,9 +556,11 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
    */
   function applyInitBundle(m: Envelope) {
     if ("accent" in m) applyAccent(m);
-    if ("contrast" in m) applyContrast(m);
+    const hasContrast = "contrast" in m;
+    const hasPack = "packTokens" in m;
+    if (hasContrast) applyContrast(m, hasPack);
     if ("textScale" in m || "density" in m || "transparency" in m) applyAppearance(m);
-    if ("packTokens" in m) applyPack({ ...m, tokens: m.packTokens, layout: m.packLayout, look: m.packLook });
+    if (hasPack) applyPack({ ...m, tokens: m.packTokens, layout: m.packLayout, look: m.packLook }, false);
     // The kit reads these two attributes (`data-motion`, `data-frame-hidden`); it sets and clears them itself from `motion` and `visibility` messages.
     const root = getEnv().root;
     if (root && typeof root.setAttribute === "function" && typeof root.removeAttribute === "function") {
@@ -539,7 +577,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     }
     if (setAudience(m.audience)) tell.push(() => emit("audience", audience));
     if ("room" in m && setRoom(m.room)) tell.push(() => emit("room", room));
-    if (typeof m.visible === "boolean") { shown = m.visible; tell.push(() => emit("visibility", shown)); }
+    if (typeof m.visible === "boolean" && m.visible !== shown) { shown = m.visible; tell.push(() => emit("visibility", shown)); }
     if (setLifecycle(m.lifecycle)) tell.push(notifyLifecycle);
     // Each one reads the state as it stands then, so a change the shell posts in between is not undone.
     if (tell.length > 0) setTimeout(() => { for (const f of tell) f(); }, 0);
@@ -1019,7 +1057,15 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
 
   const callerBase: CapCaller = { cap, capStream, request: (m, p, b) => http().request(m, p, b), fetch: (p, init) => http().fetch(p, init) };
   const hostEvent = (t: string, cb: (e: MiniEvent) => void) => { if (!events) throw notReady(); return events.subscribe(t, cb); };
-  const ui = () => makeUi(bridge ?? (() => { throw notReady(); })(), getEnv().document);
+  let cachedUi: { bridge: Bridge; doc: Document | undefined; ui: MiniUi } | null = null;
+  const ui = () => {
+    const b = bridge ?? (() => { throw notReady(); })();
+    const doc = getEnv().document;
+    if (cachedUi && cachedUi.bridge === b && cachedUi.doc === doc) return cachedUi.ui;
+    const next = makeUi(b, doc);
+    cachedUi = { bridge: b, doc, ui: next };
+    return next;
+  };
   const captureArea = makeCaptureArea((name, fn) => mini.handle(name, fn));
   const uiProxy: MiniUi & CaptureAreaUi = new Proxy({} as MiniUi & CaptureAreaUi, { get: (_t, k) => (k === "onCaptureArea" ? captureArea.onCaptureArea : (ui() as unknown as Record<PropertyKey, unknown>)[k]) });
   const sidebar = makeSidebar(callerBase, (name, fn) => mini.handle(name, fn));

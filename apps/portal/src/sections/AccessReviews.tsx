@@ -60,22 +60,37 @@ function StartReview({ org, scopes, onClose, onStarted }: { org: string; scopes:
   const [title, setTitle] = useState("");
   const [due, setDue] = useState("");
   const [busy, wrap] = useBusy();
-  const start = () => wrap(async () => {
-    try {
-      const r = await api.startAccessReview(org, {
-        scopeKind: scope === "org" ? "org" : "workspace", ...(scope.startsWith("ws:") ? { scopeId: scope.slice(3) } : {}),
-        ...(title.trim() ? { title: title.trim() } : {}), ...(due ? { dueAt: Date.parse(`${due}T23:59:59`) } : {}),
-      });
-      toast("Access review started");
-      await onStarted(r);
-    } catch (e) { toast((e as Error).message, "error"); }
-  });
+  const closed = useRef(false);
+  const starting = useRef(false);
+  useLayoutEffect(() => () => { closed.current = true; }, []);
+  const close = () => {
+    if (closed.current) return;
+    closed.current = true;
+    onClose();
+  };
+  const start = () => {
+    if (closed.current || starting.current) return;
+    starting.current = true;
+    return wrap(async () => {
+      try {
+        const r = await api.startAccessReview(org, {
+          scopeKind: scope === "org" ? "org" : "workspace", ...(scope.startsWith("ws:") ? { scopeId: scope.slice(3) } : {}),
+          ...(title.trim() ? { title: title.trim() } : {}), ...(due ? { dueAt: Date.parse(`${due}T23:59:59`) } : {}),
+        });
+        if (closed.current) return;
+        toast("Access review started");
+        await onStarted(r);
+      } catch (e) {
+        if (!closed.current) toast((e as Error).message, "error");
+      } finally { starting.current = false; }
+    });
+  };
   return (
-    <Dialog title="Start an access review" sub="Everyone with access is listed. Nothing changes until you close the review." width={460} onClose={onClose}
-      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={busy} onClick={start}>Start review</Button></>}>
-      <Select label="Review access to" value={scope} options={scopes} onChange={setScope} />
-      <Field label="Name" value={title} onInput={setTitle} placeholder="Optional, for example Q4 review" />
-      <DateField label="Finish by" value={due} onInput={setDue} hint="Optional." />
+    <Dialog title="Start an access review" sub="Everyone with access is listed. Nothing changes until you close the review." width={460} onClose={close}
+      footer={<><Button onClick={close}>Cancel</Button><Button kind="primary" disabled={busy} onClick={start}>Start review</Button></>}>
+      <Select label="Review access to" value={scope} options={scopes} disabled={busy} onChange={setScope} />
+      <Field label="Name" disabled={busy} value={title} onInput={setTitle} placeholder="Optional, for example Q4 review" />
+      <DateField label="Finish by" disabled={busy} value={due} onInput={setDue} hint="Optional." />
     </Dialog>
   );
 }

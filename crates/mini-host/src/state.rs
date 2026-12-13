@@ -91,12 +91,19 @@ pub struct CachedAppFile {
     pub etag: Arc<str>,
     pub ctype: Arc<str>,
     pub gz: Option<axum::body::Bytes>,
+    /// Pre-stamped HTML (with versioned `/shared/v1/kit.css?v=...`) and its pre-gzipped bytes, computed once per process.
+    pub stamped_bytes: Option<axum::body::Bytes>,
+    pub stamped_gz: Option<axum::body::Bytes>,
     pub last_used: u64,
 }
 
 impl CachedAppFile {
     pub fn mem_bytes(&self) -> usize {
-        self.bytes.len().saturating_add(self.gz.as_ref().map_or(0, |g| g.len()))
+        self.bytes
+            .len()
+            .saturating_add(self.gz.as_ref().map_or(0, |g| g.len()))
+            .saturating_add(self.stamped_bytes.as_ref().map_or(0, |b| b.len()))
+            .saturating_add(self.stamped_gz.as_ref().map_or(0, |g| g.len()))
     }
 }
 
@@ -143,6 +150,23 @@ impl AppFileCache {
         self.entries.insert(key, entry);
     }
 
+    fn evict_other(&mut self, keep: &(String, String, String)) {
+        while self.total_bytes > APP_FILE_CACHE_MAX_BYTES && self.entries.len() > 1 {
+            let Some(oldest) = self
+                .entries
+                .iter()
+                .filter(|(k, _)| *k != keep)
+                .min_by_key(|(_, v)| v.last_used)
+                .map(|(k, _)| k.clone())
+            else {
+                break;
+            };
+            if let Some(removed) = self.entries.remove(&oldest) {
+                self.total_bytes = self.total_bytes.saturating_sub(removed.mem_bytes());
+            }
+        }
+    }
+
     pub fn attach_gz(&mut self, rev: u64, key: &(String, String, String), gz: axum::body::Bytes) {
         if self.rev != rev {
             return;
@@ -154,20 +178,32 @@ impl AppFileCache {
                 self.total_bytes = self.total_bytes.saturating_add(gz_len);
             }
         }
-        while self.total_bytes > APP_FILE_CACHE_MAX_BYTES && self.entries.len() > 1 {
-            let Some(oldest) = self
-                .entries
-                .iter()
-                .filter(|(k, _)| *k != key)
-                .min_by_key(|(_, v)| v.last_used)
-                .map(|(k, _)| k.clone())
-            else {
-                break;
-            };
-            if let Some(removed) = self.entries.remove(&oldest) {
-                self.total_bytes = self.total_bytes.saturating_sub(removed.mem_bytes());
+        self.evict_other(key);
+    }
+
+    pub fn attach_stamped(
+        &mut self,
+        rev: u64,
+        key: &(String, String, String),
+        stamped_bytes: axum::body::Bytes,
+        stamped_gz: Option<axum::body::Bytes>,
+    ) {
+        if self.rev != rev {
+            return;
+        }
+        if let Some(slot) = self.entries.get_mut(key) {
+            if slot.stamped_bytes.is_none() {
+                self.total_bytes = self.total_bytes.saturating_add(stamped_bytes.len());
+                slot.stamped_bytes = Some(stamped_bytes);
+            }
+            if slot.stamped_gz.is_none() {
+                if let Some(gz) = stamped_gz {
+                    self.total_bytes = self.total_bytes.saturating_add(gz.len());
+                    slot.stamped_gz = Some(gz);
+                }
             }
         }
+        self.evict_other(key);
     }
 }
 

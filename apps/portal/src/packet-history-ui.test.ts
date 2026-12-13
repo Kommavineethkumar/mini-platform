@@ -6,14 +6,14 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { AccessReviews } from "./sections/AccessReviews";
 import { Shared, SnapshotSheet } from "./sections/Shared";
 import { ConfirmHost } from "./kitx";
-import { setAccount } from "./portal";
+import { clearPortalGetCache, setAccount } from "./portal";
 import { comparePacketEntries } from "./packetComparison";
 import { packetOf } from "./collab";
 
-const fx = vi.hoisted(() => ({ navParams: {} as Record<string, string>, role: "member", request: vi.fn(), openView: vi.fn(), user: "reader", orgId: "org", account: "reader-account", active: new Set<(shown: boolean) => void>(), store: new Map<string, unknown>() }));
+const fx = vi.hoisted(() => ({ navParams: {} as Record<string, string>, orgRole: "member", role: "member", request: vi.fn(), openView: vi.fn(), user: "reader", orgId: "org", account: "reader-account", active: new Set<(shown: boolean) => void>(), store: new Map<string, unknown>() }));
 vi.mock("./session", () => ({ useSession: () => ({
   nav: { params: fx.navParams }, account: fx.account, role: fx.role, me: { user: { id: fx.user } },
-  org: { id: fx.orgId, role: "member", workspaces: [{ id: "alpha", name: "Alpha workspace", projects: [] }, { id: "beta", name: "Beta workspace", projects: [] }] }, nameOf: () => "Author",
+  org: { id: fx.orgId, role: fx.orgRole, workspaces: [{ id: "alpha", name: "Alpha workspace", projects: [] }, { id: "beta", name: "Beta workspace", projects: [] }] }, nameOf: () => "Author",
 }), useLive: () => {} }));
 vi.mock("@mini/sdk", async (orig) => ({
   ...(await orig<typeof import("@mini/sdk")>()),
@@ -46,6 +46,7 @@ let unavailable: boolean, latestReadable: boolean, revokeRevisionOne: boolean;
 beforeEach(() => {
   fx.navParams = {};
   fx.role = "member";
+  fx.orgRole = "member";
   unavailable = false; latestReadable = false; revokeRevisionOne = false; fx.user = "reader"; fx.orgId = "org"; fx.account = "reader-account"; fx.openView.mockClear();
   setAccount("reader-account"); fx.store.clear();
   fx.request.mockReset().mockImplementation(async (_account: string, method: string, path: string) => {
@@ -69,7 +70,7 @@ beforeEach(() => {
   });
 });
 
-afterEach(() => { render(null, root); setAccount(""); });
+afterEach(() => { render(null, root); clearPortalGetCache(); setAccount(""); });
 
 function Viewer({ initial }: { initial: string }) {
   const [id, setId] = useState(initial);
@@ -1061,3 +1062,30 @@ it.skipIf(!boardReaderFixture)("opens the saved Team Board snapshot as the inten
   expect(root.textContent).not.toContain(taskTitle);
   expect(fx.request.mock.calls.some(([account, , path]) => account === "outside-account" && path === `/snapshots/${id}`)).toBe(false);
 }, 10000);
+
+it("starts one deliberately submitted access review and none from a canceled start form", async () => {
+  fx.role = "admin";
+  fx.orgRole = "admin";
+  const { clearPortalGetCache } = await import("./portal");
+  clearPortalGetCache(fx.account);
+  const review = { id: "start-fixture", orgId: "org", title: "Quarterly fixture", status: "open", scopeKind: "org", createdAt: 1, items: [] };
+  fx.request.mockImplementation(async (_account, method, path) => {
+    if (method === "POST") return review;
+    return path === "/access-reviews/start-fixture" ? review : { reviews: [] };
+  });
+  await act(() => render(h(AccessReviews, { org: "org" }), root));
+  await vi.waitFor(() => expect(button("Start access review")).toBeTruthy());
+  await click("Start access review");
+  const stale = need(button("Start review"), "start review");
+  await act(() => { need(button("Cancel"), "cancel").click(); stale.click(); });
+  const posts = () => fx.request.mock.calls.filter(([, method]) => method === "POST");
+  expect(posts()).toEqual([]);
+  await click("Start access review");
+  const title = need(root.querySelector<HTMLInputElement>('input[placeholder="Optional, for example Q4 review"]'), "title");
+  await act(() => { title.value = "Quarterly fixture"; title.dispatchEvent(new Event("input", { bubbles: true })); });
+  const fresh = need(button("Start review"), "start fresh review");
+  await act(() => { fresh.click(); fresh.click(); });
+  expect(posts()).toEqual([["reader-account", "POST", "/orgs/org/access-reviews", { scopeKind: "org", title: "Quarterly fixture" }]]);
+  await waitText("Quarterly fixture");
+  clearPortalGetCache(fx.account);
+});

@@ -11,6 +11,7 @@ const KEY = "mini.motion";
 const isPref = (v: unknown): v is MotionPref => v === "system" || v === "full" || v === "reduced" || v === "off";
 
 function store(): Storage | undefined {
+  if (typeof window !== "undefined" && window.origin === "null") return undefined;
   try { return typeof localStorage === "undefined" ? undefined : localStorage; } catch { return undefined; }
 }
 

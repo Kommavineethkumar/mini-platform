@@ -41,13 +41,29 @@ export function useScrollEdges(ref: { current: HTMLElement | null }, key?: unkno
       if (axis === "x") markScrollEdgesX(el);
       else markScrollEdges(el);
     };
+    let raf = 0;
+    const schedule = () => {
+      if (raf) return;
+      if (typeof requestAnimationFrame === "function") {
+        raf = requestAnimationFrame(() => { raf = 0; markNow(); });
+      } else {
+        markNow();
+      }
+    };
     markNow();
-    el.addEventListener("scroll", markNow, { passive: true });
-    const ro = typeof ResizeObserver === "function" ? new ResizeObserver(markNow) : null;
+    el.addEventListener("scroll", schedule, { passive: true });
+    const ro = typeof ResizeObserver === "function" ? new ResizeObserver(schedule) : null;
     const observed = new Set<Element>();
     const syncChildren = () => {
       if (!ro) return;
       if (!observed.has(el)) { ro.observe(el); observed.add(el); }
+      // Avoid observing hundreds of individual list rows; only observe direct children for small layout wrappers.
+      if (el.children.length > 24) {
+        for (const prev of observed) {
+          if (prev !== el) { ro.unobserve(prev); observed.delete(prev); }
+        }
+        return;
+      }
       const current = new Set<Element>(Array.from(el.children));
       for (const prev of observed) {
         if (prev !== el && !current.has(prev)) { ro.unobserve(prev); observed.delete(prev); }
@@ -57,11 +73,12 @@ export function useScrollEdges(ref: { current: HTMLElement | null }, key?: unkno
       }
     };
     syncChildren();
-    // Children that come and go without `key` changing (a dialog's body) are picked up too.
-    const mo = typeof MutationObserver === "function" ? new MutationObserver(() => { syncChildren(); markNow(); }) : null;
+    // Children that come and go without `key` changing (a dialog's body) are picked up too, coalesced to 1 rAF.
+    const mo = typeof MutationObserver === "function" ? new MutationObserver(() => { syncChildren(); schedule(); }) : null;
     mo?.observe(el, { childList: true });
     return () => {
-      el.removeEventListener("scroll", markNow);
+      if (raf && typeof cancelAnimationFrame === "function") cancelAnimationFrame(raf);
+      el.removeEventListener("scroll", schedule);
       ro?.disconnect();
       mo?.disconnect();
     };

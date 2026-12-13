@@ -237,7 +237,7 @@ function useGlobalKeys() {
       }
       // The Look panel (⌘⇧L / Ctrl+Shift+L), before the Browser's ⌘L: it does nothing while the layout editor is on or Mini is locked.
       if (!e.repeat && !e.isComposing && !e.defaultPrevented && isQuickStyleKey(e, isMac)) { e.preventDefault(); e.stopPropagation(); toggleQuickStyle(); return; }
-      // ponytail: Cmd+S belongs to editors and web pages; only the focused native shell may use it.
+      // Fallback for Mac hosts without the native Cmd+S menu item. Keep their existing Save precedence.
       const mini = (window as Window & { __MINI__?: { desktop?: boolean; platform?: string } }).__MINI__;
       if (mini?.desktop && mini.platform === "macos" && e.key === "s" && e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.repeat && !e.isComposing && !e.defaultPrevented && document.hasFocus()) {
         if (!editableSaveTarget(e) && !topbarShortcut(e, isMac)) { e.preventDefault(); e.stopPropagation(); toggleSidebar(); fastUse("sidebar"); return; }

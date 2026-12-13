@@ -180,6 +180,17 @@ async fn ws_send(socket: &mut WebSocket, msg: Message) -> bool {
     matches!(tokio::time::timeout(WS_SEND_LIMIT, socket.send(msg)).await, Ok(Ok(())))
 }
 
+async fn ws_send_batch(socket: &mut WebSocket, msgs: Vec<Message>) -> bool {
+    use futures_util::SinkExt as _;
+    let fut = async {
+        for msg in msgs {
+            socket.feed(msg).await?;
+        }
+        socket.flush().await
+    };
+    matches!(tokio::time::timeout(WS_SEND_LIMIT, fut).await, Ok(Ok(())))
+}
+
 #[derive(serde::Deserialize)]
 struct FrameAckMsg<'a> {
     #[serde(rename = "type")]
@@ -269,15 +280,44 @@ async fn events_loop(s: S, caller: Caller, delivery: Option<crate::delivery::Del
                     },
                     ev = rx.recv() => match ev {
                         Ok(wire) => {
-                            let ev = &wire.event;
-                            if !wants(&topics, &ev.kind) || (ev.kind == "remote.state" && remote_reader.is_none()) || !visible(&caller, ev) {
-                                continue;
+                            let mut batch: Vec<Message> = Vec::new();
+                            let mut lagged_n: Option<u64> = None;
+                            let mut closed = false;
+                            let mut cur = Ok(wire);
+                            loop {
+                                match cur {
+                                    Ok(wire) => {
+                                        let ev = &wire.event;
+                                        if wants(&topics, &ev.kind) && (ev.kind != "remote.state" || remote_reader.is_some()) && visible(&caller, ev) {
+                                            if let Some(text) = wire.text(caller.is_user()) {
+                                                batch.push(Message::Text(text));
+                                            }
+                                        }
+                                    }
+                                    Err(RecvError::Lagged(n)) => { lagged_n = Some(n); break; }
+                                    Err(RecvError::Closed) => { closed = true; break; }
+                                }
+                                if batch.len() >= 32 { break; }
+                                match rx.try_recv() {
+                                    Ok(next) => cur = Ok(next),
+                                    Err(tokio::sync::broadcast::error::TryRecvError::Empty) => break,
+                                    Err(tokio::sync::broadcast::error::TryRecvError::Lagged(n)) => { lagged_n = Some(n); break; }
+                                    Err(tokio::sync::broadcast::error::TryRecvError::Closed) => { closed = true; break; }
+                                }
                             }
-                            // Serialised once for every socket of this audience (redacted engine events for non-users).
-                            let Some(text) = wire.text(caller.is_user()) else { continue };
-                            if !ws_send(&mut socket, Message::Text(text)).await {
-                                break;
+                            if let Some(n) = lagged_n {
+                                let lag = Event::new("events.lagged", serde_json::json!({ "missed": n }));
+                                batch.push(Message::Text(serde_json::to_string(&lag).unwrap_or_default().into()));
                             }
+                            if !batch.is_empty() {
+                                let ok = if batch.len() == 1 {
+                                    ws_send(&mut socket, batch.pop().unwrap()).await
+                                } else {
+                                    ws_send_batch(&mut socket, batch).await
+                                };
+                                if !ok { break; }
+                            }
+                            if closed { break; }
                         }
                         Err(RecvError::Lagged(n)) => {
                             let lag = Event::new("events.lagged", serde_json::json!({ "missed": n }));
@@ -471,10 +511,52 @@ pub async fn pty(State(s): State<S>, caller: Caller, Path(id): Path<String>, Raw
                             if !ws_send(&mut socket, Message::Ping(axum::body::Bytes::new())).await { break; }
                         }
                         out = output.recv() => match out {
-                            Ok(bytes) if !bytes.is_empty() => {
+                            Ok(mut bytes) if !bytes.is_empty() => {
+                                // Coalesce already-ready PTY bursts (up to 32 KiB) into one WS binary frame to cut syscalls & tunnel framing.
+                                let mut pending_end = false;
+                                let mut lagged = false;
+                                while bytes.len() < 32 * 1024 {
+                                    match output.try_recv() {
+                                        Ok(more) if !more.is_empty() => bytes.extend_from_slice(&more),
+                                        Ok(_) | Err(tokio::sync::broadcast::error::TryRecvError::Closed) => {
+                                            pending_end = true;
+                                            break;
+                                        }
+                                        Err(tokio::sync::broadcast::error::TryRecvError::Lagged(_)) => {
+                                            lagged = true;
+                                            break;
+                                        }
+                                        Err(tokio::sync::broadcast::error::TryRecvError::Empty) => break,
+                                    }
+                                }
                                 let n = bytes.len() as u64;
                                 if !ws_send(&mut socket, Message::Binary(bytes.into())).await { break; }
                                 if let Some(p) = sent.as_mut() { *p += n; }
+                                if pending_end {
+                                    let code = pty.exit_status(&id).flatten();
+                                    let _ = ws_send(&mut socket, Message::Text(pty_exit_frame(code).into())).await;
+                                    break;
+                                }
+                                if lagged {
+                                    if let Some(p) = sent {
+                                        match pty.attach_from(&id, Some(p)) {
+                                            None => {
+                                                let code = pty.exit_status(&id).flatten();
+                                                let _ = ws_send(&mut socket, Message::Text(pty_exit_frame(code).into())).await;
+                                                break;
+                                            }
+                                            Some(((_, caught_up, replay), handle, Some(r))) => {
+                                                output = caught_up;
+                                                flow = handle;
+                                                if flow_on { if let Some(f) = &flow { f.enable(); } }
+                                                if !r.delta && !ws_send(&mut socket, Message::Text(pty_reset_frame(r.start).into())).await { break; }
+                                                sent = Some(r.start + replay.len() as u64);
+                                                if !replay.is_empty() && !ws_send(&mut socket, Message::Binary(replay.into())).await { break; }
+                                            }
+                                            Some((_, _, None)) => {}
+                                        }
+                                    }
+                                }
                             }
                             // Live receivers get an end marker. An attach after the final snapshot sees a closed receiver.
                             Ok(_) | Err(RecvError::Closed) => {

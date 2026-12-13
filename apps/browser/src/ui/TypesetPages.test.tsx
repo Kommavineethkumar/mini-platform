@@ -258,6 +258,38 @@ describe("pages", () => {
     expect(label()).toBe(`Page 5 of ${n}`);
   });
 
+  it("keeps invalid jump text visible until corrected or dismissed", async () => {
+    await show();
+    const n = pageCountNow();
+    const box = must(root.querySelector<HTMLInputElement>(".ts-jump"), "jump box");
+    const type = (value: string) => {
+      box.value = value;
+      box.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    };
+    const press = (key: string) => box.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    box.focus();
+    await act(() => { type("3.5"); });
+    await act(() => { press("Enter"); });
+    expect(box.value).toBe("3.5");
+    expect(box.getAttribute("aria-invalid")).toBe("true");
+    expect(label()).toBe("Enter a whole page number.");
+    expect(document.getElementById(box.getAttribute("aria-describedby") ?? "")?.textContent).toBe(label());
+    expect(Math.abs(shownAt())).toBe(0);
+    expect(document.activeElement).toBe(box);
+
+    await act(() => { type("5"); press("Enter"); });
+    expect(label()).toBe(`Page 5 of ${n}`);
+    expect(box.getAttribute("aria-invalid")).not.toBe("true");
+    expect(box.value).toBe("");
+
+    await act(() => { type("5!"); press("Enter"); });
+    expect(box.value).toBe("5!");
+    await act(() => { press("Escape"); });
+    expect(box.value).toBe("");
+    expect(box.getAttribute("aria-invalid")).not.toBe("true");
+    expect(label()).toBe(`Page 5 of ${n}`);
+  });
+
   it("turns with the arrows under the page and jumps to a page typed in", async () => {
     await show();
     const n = pageCountNow();

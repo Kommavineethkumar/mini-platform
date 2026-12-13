@@ -5,7 +5,7 @@
 import { TEXT_SIZES, setTextSize, type TextSize } from "@mini/kit";
 import { ACCENTS, DENSITIES, accentPref, contrastPref, densityPref, setAccent, setContrast, setDensity, setTransparency, transparencyPref, type Accent, type Contrast, type Density, type Transparency } from "../../state/appearance";
 import { textSizePref } from "../../state/looks";
-import { setSidebarTint, sidebarCollapsed, sidebarHidden, sidebarHoverReveal, sidebarTint, themePref, topbarRelayChip, topbarSearchEntry, topbarVoiceButton, type ThemePref } from "../../state/store";
+import { setSidebarTint, setSidebarCollapsed, sidebarCollapsed, sidebarHidden, sidebarHoverReveal, sidebarTint, themePref, topbarRelayChip, topbarSearchEntry, topbarVoiceButton, type ThemePref } from "../../state/store";
 import { labPointLive } from "../../state/labSignals";
 import { setSidebarLayout, sidebarLayout } from "../../state/sidebar";
 import { LAB_LAYOUTS, LAYOUTS, type SidebarLayout } from "../../state/sidebarModel";
@@ -62,7 +62,7 @@ export const PART_CONTROLS: Readonly<Record<string, PartControl>> = {
     kind: "segmented",
     options: () => [{ value: "full", label: "Expanded" }, { value: "rail", label: "Collapsed" }],
     get: () => (sidebarCollapsed.value || sidebarHidden.value ? "rail" : "full"),
-    set: (v) => { sidebarHidden.value = false; sidebarCollapsed.value = v === "rail"; },
+    set: (v) => setSidebarCollapsed(v === "rail"),
     // A hidden sidebar reads as Collapsed; Undo puts back exactly what was there.
     capture: () => { const c = sidebarCollapsed.peek(), h = sidebarHidden.peek(); return () => { sidebarCollapsed.value = c; sidebarHidden.value = h; }; },
   },
