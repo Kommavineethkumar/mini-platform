@@ -21169,8 +21169,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2457: Clear only the failed Keep local draft message after a retry succeeds
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (0a86b9581). Not deployed.
 
 **Prompt:** When a teammate removes a Brief section and the author retries Keep local draft, clear the failure belonging to the same scoped local save attempt. Keep unrelated panel errors, the exact private draft bytes and existing confirmation behavior. Do not retry automatically or write to Portal.
+
+**Verification:** Seventy-five offline Brief tests and Notes TypeScript passed, four opt-ins skipped. First failed write leaves exact text in the editor; successful deliberate retry removes only its obsolete failure and preserves a device-only copy. No additional shared writes or teammate visibility in the two-client fixture.
 
 **Acceptance:** With fake local storage, fail the exact first save and confirm the editor and failure remain. Retry deliberately, then verify the same private draft is listed with no obsolete error, no new Portal write, and no visibility to a teammate. Run Notes type checking.
