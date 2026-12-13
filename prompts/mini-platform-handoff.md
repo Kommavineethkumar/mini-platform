@@ -18096,3 +18096,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When you select Recent or Bookmarks during a stored preference read, keep that intentional choice. Neither an older success nor a late failure may reset it.
 
 **Verification:** Both mounted regressions failed at baseline. 68 Pages and Peek tests plus full Browser TypeScript passed. No live page.
+
+## Prompt 2114: Keep Agent Activity open after refreshing a run ledger
+
+**Status:** Verified on main (9daca1714). Not deployed.
+
+**Prompt:** Refresh supersedes a still-loading Test Bench preview. The earlier response must not switch tabs, launch a run or show a late notice.
+
+**Verification:** The mounted baseline switched from Activity to Test after Refresh. 12 focused ledger tests and full Agent TypeScript passed. No run or real provider.
