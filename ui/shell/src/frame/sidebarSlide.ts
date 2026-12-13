@@ -24,6 +24,11 @@ const RAIL_W = 68;
 export const sidebarGlidingOut = signal(false);
 /** True while an Expand slide is gliding the docked sidebar on-screen so TopBand smoothly folds the Show sidebar button. */
 export const sidebarGlidingIn = signal(false);
+/** True while a Slide glide is actively animating so Frame preserves sb-anim/sb-live/sb-sliding and live --sbw across re-renders. */
+export const sidebarSliding = signal(false);
+let liveSlideW: number | null = null;
+/** Current live --sbw (integer px) during an active Slide glide, or null when idle. */
+export function currentSlideW(): number | null { return liveSlideW; }
 
 export function isReducedMotion(): boolean {
   if (typeof document === "undefined") return true;
@@ -124,8 +129,14 @@ export function useSidebarSlide(
       active.startAt = active.lastNow;
       const frac = Math.abs(curW - active.fromW) / fullW;
       active.duration = Math.max(90, baseDuration * Math.max(frac, 0.5));
-      // Restore current in-flight --sbw synchronously before paint (Frame's JSX style prop resets --sbw on mode re-render).
+      liveSlideW = active.currentW;
+      if (!sidebarSliding.peek()) sidebarSliding.value = true;
+      // Restore classes & live CSS vars synchronously before paint so mid-flight Frame re-renders never snap.
+      const openFrac = active.currentW <= 0 ? 0 : active.currentW >= fullW ? 1 : active.currentW / fullW;
+      el.classList.add("sb-anim", "sb-live", "sb-sliding");
+      el.style.setProperty("--sb-full-w", `${fullW}px`);
       el.style.setProperty("--sbw", `${active.currentW}px`);
+      el.style.setProperty("--sb-p", openFrac.toFixed(4));
       const hiding = curW === 0;
       if (sidebarGlidingOut.peek() !== hiding) sidebarGlidingOut.value = hiding;
       const expanding = curW > 0;
@@ -148,6 +159,8 @@ export function useSidebarSlide(
     const isHiding = toW === 0;
     const isExpanding = fromW === 0 && toW > 0;
 
+    liveSlideW = fromW;
+    if (!sidebarSliding.peek()) sidebarSliding.value = true;
     if (isHiding && !sidebarGlidingOut.peek()) sidebarGlidingOut.value = true;
     if (isExpanding && !sidebarGlidingIn.peek()) sidebarGlidingIn.value = true;
     el.style.setProperty("--sb-full-w", `${fullW}px`);
@@ -169,6 +182,7 @@ export function useSidebarSlide(
 
     const applyWidth = (w: number) => {
       state.currentW = w;
+      liveSlideW = w;
       if (w === state.lastW) return;
       state.lastW = w;
       const openFrac = w <= 0 ? 0 : w >= state.fullW ? 1 : w / state.fullW;
@@ -186,6 +200,7 @@ export function useSidebarSlide(
     state.finish = () => {
       if (glideRef.current !== state) return;
       glideRef.current = null;
+      liveSlideW = null;
       if (state.raf) { cancelAnimationFrame(state.raf); state.raf = 0; }
       if (state.cachedSb?.isConnected) {
         state.cachedSb.style.transform = "";
@@ -195,6 +210,7 @@ export function useSidebarSlide(
       el.style.removeProperty("--sb-full-w");
       el.style.removeProperty("--sb-p");
       el.classList.remove("sb-anim", "sb-live", "sb-sliding");
+      if (sidebarSliding.peek()) sidebarSliding.value = false;
       if (sidebarGlidingOut.peek()) sidebarGlidingOut.value = false;
       if (sidebarGlidingIn.peek()) sidebarGlidingIn.value = false;
       syncFrameLayerNow(true);

@@ -232,7 +232,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
   // A published New tab action keeps the controls available while the last tab is being replaced.
   const view = focused.value;
   const appId = view?.appId;
-  const canFocusTabs = !rail && !locked && !strip && lay === "thread" && appId && !horizontalTabApps.value.has(appId) && lensIsAuto(appId)
+  const canFocusTabs = !rail && !locked && !strip && lay === "thread" && appId && (sheet || !horizontalTabApps.value.has(appId)) && lensIsAuto(appId)
     && lensFor(appId) === "tabs" && (entries.value.some((e) => e.appId === appId && e.kind === "tab" && e.order !== undefined)
       || toolbarStates.value[view.id]?.items.some((item) => item.id === "menu:newTab"));
   const [workspaceApp, setWorkspaceApp] = useState<string>();

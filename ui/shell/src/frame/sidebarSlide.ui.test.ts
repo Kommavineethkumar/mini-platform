@@ -247,4 +247,27 @@ describe("useSidebarSlide synchronized 0-hop live glide", () => {
     expect(shell.classList.contains("sb-anim")).toBe(false);
     expect(sidebarGlidingOut.value).toBe(false);
   });
+
+  it("preserves sb-anim, sb-live, sb-sliding, and live --sbw across mid-flight Frame re-renders", () => {
+    const shell = root.querySelector<HTMLElement>(".shell")!;
+    act(() => toggleSidebar());
+    act(() => flushRaf(5000));
+    act(() => flushRaf(5000 + SLIDE_DURATION_MS / 2));
+    const midW = shell.style.getPropertyValue("--sbw");
+    expect(Number.parseInt(midW, 10)).toBeGreaterThan(0);
+    expect(Number.parseInt(midW, 10)).toBeLessThan(252);
+
+    // Mid-flight reversal forces <Frame /> to re-render with mode="full"; classes and --sbw must stay intact.
+    act(() => toggleSidebar());
+    expect(shell.classList.contains("sb-anim")).toBe(true);
+    expect(shell.classList.contains("sb-live")).toBe(true);
+    expect(shell.classList.contains("sb-sliding")).toBe(true);
+    expect(shell.style.getPropertyValue("--sbw")).toBe(midW);
+
+    act(() => flushRaf(5000 + SLIDE_DURATION_MS * 2 + 50));
+    expect(shell.classList.contains("sb-anim")).toBe(false);
+    expect(shell.classList.contains("sb-live")).toBe(false);
+    expect(shell.classList.contains("sb-sliding")).toBe(false);
+    expect(shell.style.getPropertyValue("--sbw")).toBe("252px");
+  });
 });

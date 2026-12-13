@@ -18,6 +18,7 @@ import { PaneMenu } from "./ViewActions";
 import { popOut, openBeside } from "../state/store";
 import type { ViewItem } from "../state/layout";
 import { sidebarCommand } from "./sidebar/commands";
+import { sidebarGlidingIn, sidebarGlidingOut, sidebarSliding } from "./sidebarSlide";
 import "./browserBand.css";
 
 // ---------------------------------------------------------------- room
@@ -29,7 +30,7 @@ export function useBandRooms(header: RefObject<HTMLElement>, on: boolean): { lef
     const h = header.current;
     if (!on || !h) return;
     const measure = () => {
-      if (h.parentElement?.classList.contains("sb-anim")) return;
+      if (sidebarSliding.peek() || sidebarGlidingOut.peek() || sidebarGlidingIn.peek() || h.parentElement?.classList.contains("sb-anim")) return;
       const hr = h.getBoundingClientRect();
       if (!hr.width) return; // not laid out (hidden, or no layout engine): keep what we had
       const isl = h.querySelector<HTMLElement>(".tb-center > *");

@@ -25,6 +25,7 @@ import { clearSeams, clipTo, fallbackSize, frameRadius, hasArea, hostTransform, 
 import { notifyPlaced } from "./placed";
 import "./layer.css";
 import { setFramePlacer, syncFrameLayerNow } from "./placeNow";
+import { sidebarSliding } from "../sidebarSlide";
 
 // ---------------------------------------------------------------- placeholders
 const slots = new Map<string, HTMLElement[]>();
@@ -317,7 +318,7 @@ function startLayer(layerEl: HTMLDivElement): () => void {
             // Native page surfaces do not inherit the host's CSS clip. Park fully clipped panes.
             offstage = !hasArea(shown);
             const cut = c ? { top: shown.y > at.y + 0.5, bottom: shown.y + shown.h < at.y + at.h - 0.5 } : undefined;
-            const rKey = `${stack}|${cut?.top ? 1 : 0}${cut?.bottom ? 1 : 0}|${pane?.hasAttribute("data-bare") ? 1 : 0}|${pane?.dataset.pos ?? ""}|${sheet ? sheet.radius : ""}`;
+            const rKey = `${stack}|${cut?.top ? 1 : 0}${cut?.bottom ? 1 : 0}|${pane?.hasAttribute("data-bare") ? 1 : 0}|${pane?.dataset.pos ?? ""}|${shellEl?.classList.contains("nosb") ? 1 : 0}|${sheet ? sheet.radius : ""}`;
             if (!sheet && host.radius !== undefined && host.radiusGen === radiusGen && host.radiusSlot === s.el && host.radiusKey === rKey) {
               radius = host.radius;
               radiusKey = rKey;
@@ -432,8 +433,8 @@ function startLayer(layerEl: HTMLDivElement): () => void {
     if (sbAnimTimer) { clearTimeout(sbAnimTimer); sbAnimTimer = null; }
     if (on) {
       sh.classList.add("sb-anim");
-      sbAnimTimer = setTimeout(() => { sbAnimTimer = null; sh.classList.remove("sb-anim"); }, 320);
-    } else {
+      sbAnimTimer = setTimeout(() => { sbAnimTimer = null; if (!sidebarSliding.peek()) sh.classList.remove("sb-anim"); }, 320);
+    } else if (!sidebarSliding.peek()) {
       sh.classList.remove("sb-anim");
     }
   };
