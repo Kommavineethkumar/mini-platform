@@ -148,8 +148,29 @@ export function BriefPanel({ open, kv, share, publishShare, onShareDone, onClose
   void state.peers; // re-rendered by the hook when presence changes
   const announce = (text: string) => setSaid(text);
 
+  const previousReadScope = useRef<{ room: BriefRoom | null; open: typeof open; kv: typeof kv }>();
+  const previous = previousReadScope.current;
+  const oldList = listRef.current;
+  const active = oldList?.ownerDocument.activeElement;
+  const oldRow = active?.closest<HTMLElement>(".brief-read[data-section]");
+  const removedReadRow = roomReadable && !edit && previous?.room === room && previous.open === open && previous.kv === kv &&
+    oldRow && oldList?.contains(oldRow) && !sections.some(s => s.id === oldRow.dataset.section) ? oldRow : null;
+  const removedIndex = removedReadRow && oldList
+    ? [...oldList.querySelectorAll(".brief-read[data-section]")].indexOf(removedReadRow) : -1;
+  useLayoutEffect(() => {
+    previousReadScope.current = { room, open, kv };
+    const list = listRef.current;
+    if (!list || !removedReadRow || removedReadRow.isConnected || removedIndex < 0 || closed.current) return;
+    const { activeElement, body } = list.ownerDocument;
+    if (activeElement && activeElement !== body && activeElement !== active) return;
+    const rows = list.querySelectorAll<HTMLElement>(".brief-read[data-section]");
+    rows[Math.min(removedIndex, rows.length - 1)]?.focus({ preventScroll: true });
+  });
+
   useEffect(() => {
-    if (!edit && !sections.some(s => s.id === sel)) setSel(sections[0]?.id ?? null);
+    if (!edit && !sections.some(s => s.id === sel)) {
+      setSel(current => sections.some(s => s.id === current) ? current : sections[0]?.id ?? null);
+    }
   }, [sections, sel, edit]);
 
   useEffect(() => {
