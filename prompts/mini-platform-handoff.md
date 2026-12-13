@@ -18128,3 +18128,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Give the folder control an accessible name that identifies its bookmark, so a screen-reader user can move the intended bookmark without guessing.
 
 **Verification:** Rendered baseline selectors had no distinguishable names. 74 Pages/BookmarkDialog tests and full Browser TypeScript passed, including a check that moving one leaves the other unchanged. No real bookmarks used.
+
+## Prompt 2118: Keep a Team Board reply attached to the right comment
+
+**Status:** Verified on main (528715998). Not deployed.
+
+**Prompt:** Once a reply has text or an input method is composing, prevent another row’s Reply button from silently changing its parent. Explicit Cancel reply remains available.
+
+**Verification:** Canonical regression caught the wrong parent before the fix. 25 tests passed, one live opt-in skipped, and scoped Team Board TypeScript passed. No real comments.
