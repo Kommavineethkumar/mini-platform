@@ -962,6 +962,7 @@ export function App() {
           audienceOf={audienceOf} chooseVisibility={chooseVisibility} readOnly={editing.readOnly} hour12={hour12}
           base={editing.value} occurrence={occurrenceDay} savedTiming={savedTiming()} selectedOccurrence={selectedSeriesTime()}
           protectPassiveDismiss={!editing.private && scope.kind !== "personal"}
+          preserveProjectClockDates={!editing.private && scope.kind === "project"}
           onSave={(value, visibility) => saveEdit(editing, open.seq, value, visibility)}
           onDelete={editing.readOnly ? undefined : (which) => removeEvent(editing, open.seq, which, open.day)}
           onClose={() => setOpen(null)}

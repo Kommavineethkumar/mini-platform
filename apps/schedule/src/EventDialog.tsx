@@ -4,8 +4,8 @@ import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { CollabConflictError } from "@mini/sdk";
 import { Button, Checkbox, Dialog, ErrorNote, Field, Icon, Segmented, Select, TextArea } from "@mini/kit";
-import { endsNextDay, eventOf, untilProblem, type Draft, type Visibility } from "./form";
-import { KINDS, KIND_ICON, KIND_LABEL, LIMITS, REPEATS, REPEAT_LABEL, dayKey, daysBetween, eventProblem, isJoinLink, rangeLabel, type Person, type ScheduleEvent, type Span } from "./model";
+import { endsNextDay, eventOf, minuteOfInput, untilProblem, type Draft, type Visibility } from "./form";
+import { KINDS, KIND_ICON, KIND_LABEL, LIMITS, REPEATS, REPEAT_LABEL, atMinute, dayKey, daysBetween, eventProblem, isJoinLink, minuteOfDay, rangeLabel, type Person, type ScheduleEvent, type Span } from "./model";
 
 export type SavedTiming = { before: Span; after: Span } | "unavailable";
 
@@ -38,6 +38,8 @@ export interface EventDialogProps {
   selectedOccurrence?: Span | "unavailable";
   /** Exit gestures on a changed shared event must not silently discard its private form. */
   protectPassiveDismiss?: boolean;
+  /** Existing timed project events can span several dates even though the editor shows only a start date. */
+  preserveProjectClockDates?: boolean;
   /** Resolves when the event is saved; a rejection is shown in the dialog, which stays open. */
   onSave: (value: ScheduleEvent, visibility: Visibility) => Promise<void>;
   /** `one`: only the occurrence that was opened; `all`: the event, or the whole series. */
@@ -53,7 +55,7 @@ const VISIBILITY_ITEMS: { value: Visibility; label: ComponentChildren }[] = [
 ];
 const explain = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
-export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisibility, readOnly, hour12, base, occurrence, savedTiming, selectedOccurrence, protectPassiveDismiss, onSave, onDelete, onClose }: EventDialogProps) {
+export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisibility, readOnly, hour12, base, occurrence, savedTiming, selectedOccurrence, protectPassiveDismiss, preserveProjectClockDates, onSave, onDelete, onClose }: EventDialogProps) {
   const [draft, setDraft] = useState(initial);
   const currentDraft = useRef(initial);
   const openingDraft = useRef(initial);
@@ -128,9 +130,24 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
 
   const keepsTimes = (d: Draft) => d.start === initial.start && d.end === initial.end &&
     (d.date === initial.date || (!!base && initial.repeat === "none" && d.repeat === "none" && dayKey(base.start) !== dayKey(base.end)));
+  const keepsClockDates = (d: Draft) => !!base && mode === "edit" && preserveProjectClockDates &&
+    initial.visibility === "everyone" && d.visibility === initial.visibility && d.date === initial.date &&
+    initial.repeat === "none" && d.repeat === "none" &&
+    (initial.start !== "00:00" || initial.end !== "00:00") && daysBetween(base.start, base.end) > 1;
+  const invalidClock = (d: Draft, value: Span) => keepsClockDates(d) &&
+    (minuteOfInput(d.start) !== minuteOfDay(value.start) || minuteOfInput(d.end) !== minuteOfDay(value.end));
   const eventFor = (d: Draft) => {
     const value = eventOf(d, host, known, base);
-    if (!value || !base || !keepsTimes(d)) return value;
+    if (!value || !base) return value;
+    if (keepsClockDates(d)) {
+      const start = minuteOfInput(d.start), end = minuteOfInput(d.end);
+      if (start === null || end === null) return null;
+      return { ...value,
+        start: d.start === initial.start ? base.start : atMinute(base.start, start),
+        end: d.end === initial.end ? base.end : atMinute(base.end, end),
+      };
+    }
+    if (!keepsTimes(d)) return value;
     if (d.date === initial.date) return { ...value, start: base.start, end: base.end };
     // Date alone moves a multi-day booking by calendar days, not elapsed 24-hour periods.
     const days = daysBetween(base.start, value.start);
@@ -143,7 +160,9 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
   const value = eventFor(draft);
   const linkProblem = draft.link.trim() && !isJoinLink(draft.link.trim()) ? "The join link must start with https://" : undefined;
   const repeatProblem = untilProblem(draft);
-  const problem = value ? eventProblem(value) : "Choose a date, a start and an end time.";
+  const clockGap = value && invalidClock(draft, value);
+  const problem = clockGap ? "That clock time does not exist on the event date."
+    : value ? eventProblem(value) : "Choose a date, a start and an end time.";
   const series = mode === "edit" && initial.repeat !== "none";
   const audience = audienceOf(draft.visibility);
   // Only an "Only me" event the person chose to keep private cannot be live: nobody else could join it.
@@ -178,15 +197,15 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
     setTried(true);
     const exact = currentDraft.current;
     const event = eventFor(exact);
-    if (event && !eventProblem(event)) void submit("save", () => onSave(event, exact.visibility));
+    if (event && !invalidClock(exact, event) && !eventProblem(event)) void submit("save", () => onSave(event, exact.visibility));
   };
   const remove = (which: "one" | "all") => {
     if (!composing.current && reviewingDeletion.current && onDelete) void submit("delete", () => onDelete(which));
   };
 
   const title = readOnly ? draft.title || "Event" : mode === "new" ? "New event" : series ? "Edit repeating event" : "Edit event";
-  const when = value ? rangeLabel(value.start, value.end, hour12) : null;
-  const endHint = value && keepsTimes(draft) && dayKey(value.end) !== dayKey(value.start)
+  const when = value && !clockGap ? rangeLabel(value.start, value.end, hour12) : null;
+  const endHint = value && (keepsTimes(draft) || keepsClockDates(draft)) && dayKey(value.end) !== dayKey(value.start)
     ? `Ends on ${dayKey(value.end)}`
     : endsNextDay(draft) ? "The next day" : undefined;
 

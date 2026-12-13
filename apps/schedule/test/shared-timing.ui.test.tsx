@@ -6,7 +6,7 @@ import { capabilitiesFor, collabScopeKey } from "@mini/types";
 import type { CollabRoom, MiniCollab } from "@mini/sdk";
 import { fakeCollab, relay, teamScope } from "../../canvas/test/teamNet";
 import { App } from "../src/App";
-import { rangeLabel, SCHEDULE_ROOM, validEvent, type ScheduleEvent } from "../src/model";
+import { rangeLabel, SCHEDULE_ROOM, validEvent, type ScheduleEvent, type Span } from "../src/model";
 
 const fx = vi.hoisted(() => ({
   collab: undefined as MiniCollab | undefined,
@@ -38,7 +38,7 @@ afterEach(async () => {
   vi.resetAllMocks();
 });
 
-async function setup() {
+async function setup(span?: Span) {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(local(9, 8, 0));
   const net = relay(SCHEDULE_ROOM);
@@ -56,7 +56,7 @@ async function setup() {
     return opened;
   }) as MiniCollab["room"] };
   fx.request.mockResolvedValue([]);
-  const original: ScheduleEvent = { title: "Design review", kind: "meeting", start: local(9, 10, 0), end: local(9, 10, 30),
+  const original: ScheduleEvent = { title: "Design review", kind: "meeting", start: local(9, 10, 0), end: local(9, 10, 30), ...span,
     host: { id: "b", name: "B" }, attendees: [] };
   const moved = { ...original, start: local(10, 23, 30), end: local(11, 0, 30) };
   const saved = await peer.update("first", original);
@@ -178,6 +178,73 @@ it("shows the exact teammate reschedule while preserving the Schedule draft and 
   expect(draft()).toBe(note);
   expect(draft().value).toBe("A’s unsent agenda");
   expect(net.log.filter(row => row.by === "a")).toEqual([]);
+});
+
+const multiday = (): Span => ({ start:local(8, 10, 0) + 23_456, end:local(11, 15, 30) + 42_321 });
+const timeField = (label: string) => [...root.querySelectorAll<HTMLInputElement>(".when-row input")]
+  .find(input => [...(input.labels ?? [])].some(l => l.textContent?.trim() === label))!;
+const setTimeField = (label: string, value: string) => act(() => {
+  const field = timeField(label);
+  field.value = value;
+  field.dispatchEvent(new Event("input", { bubbles:true }));
+});
+const endHint = () => root.querySelector(".when-row")?.textContent;
+
+it.each(["Starts", "Ends", "Date"] as const)("keeps the shared multi-day span when editing %s", async field => {
+  const { net, peer, source, original, saved } = await setup(multiday());
+  const update = vi.spyOn(source(), "update");
+  const requests = fx.request.mock.calls.length;
+  const neighbor = peer.get("decoy");
+  const expected = field === "Starts" ? { start:local(8, 9, 15), end:original.end }
+    : field === "Ends" ? { start:original.start, end:local(11, 16, 5) }
+    : { start:local(15, 10, 0) + 23_456, end:local(18, 15, 30) + 42_321 };
+  await setTimeField(field, field === "Starts" ? "09:15" : field === "Ends" ? "16:05" : "2030-03-15");
+  const shownEnd = endHint();
+  expect(draft().value).toBe("A’s unsent agenda");
+  expect(net.log.filter(op => op.by === "a")).toEqual([]);
+  await act(async () => { button("Save").click(); });
+  await vi.waitFor(() => expect(draft()).toBeNull());
+  const value = { ...original, ...expected, notes:"A’s unsent agenda" };
+  expect(peer.get("first")?.value).toEqual(value);
+  expect(shownEnd).toContain(field === "Date" ? "Ends on 2030-03-18" : "Ends on 2030-03-11");
+  expect(net.log.filter(op => op.by === "a")).toEqual([
+    expect.objectContaining({ id:"first", value }),
+  ]);
+  expect(update).toHaveBeenCalledExactlyOnceWith("first", value, { ifSeq:saved.seq });
+  expect(peer.get("decoy")).toEqual(neighbor);
+  expect(fx.request).toHaveBeenCalledTimes(requests);
+});
+
+it("keeps the multi-day clock edit and agenda in the original draft when a teammate saves first", async () => {
+  const { net, peer, original, saved } = await setup(multiday());
+  await setTimeField("Starts", "09:15");
+  const later = { ...original, notes:"B’s saved agenda" };
+  await act(async () => { await peer.update("first", later, { ifSeq:saved.seq }); });
+  await act(() => button("Save").click());
+  await vi.waitFor(() => expect(root.textContent).toContain("Someone else changed this event"));
+  expect(timeField("Starts").value).toBe("09:15");
+  expect(endHint()).toContain("Ends on 2030-03-11");
+  expect(draft().value).toBe("A’s unsent agenda");
+  expect(peer.get("first")?.value).toEqual(later);
+  expect(net.log.filter(op => op.by === "a")).toEqual([]);
+});
+
+it("refuses a nonexistent clock time on the stored end date of a shared multi-day event", async () => {
+  const prior = process.env.TZ;
+  process.env.TZ = "America/New_York";
+  try {
+    const { net, peer, original } = await setup({ ...multiday(), end:local(10, 15, 30) + 42_321 });
+    await setTimeField("Ends", "02:30");
+    await act(() => button("Save").click());
+    await vi.waitFor(() => expect(root.textContent).toContain("That clock time does not exist on the event date."));
+    expect(timeField("Ends").value).toBe("02:30");
+    expect(draft().value).toBe("A’s unsent agenda");
+    expect(peer.get("first")?.value).toEqual(original);
+    expect(net.log.filter(op => op.by === "a")).toEqual([]);
+  } finally {
+    if (prior === undefined) delete process.env.TZ;
+    else process.env.TZ = prior;
+  }
 });
 
 it.each(["Escape", "backdrop", "header close"] as const)("reviews dirty shared dismissal through %s without changing either teammate's work", async trigger => {
