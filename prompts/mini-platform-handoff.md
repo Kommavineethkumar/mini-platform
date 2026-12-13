@@ -20033,7 +20033,7 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2342: Refresh teammate comments without reopening a Reader review
 
-**Status:** Proposed. Not implemented.
+**Status:** In-place read shipped (b1a6440d5). Eight focused rendered tests and scoped TypeScript passed for the exact open review, normal account-qualified workspace, stale or refused response and preserved private draft. Real two-user Portal transport, installed behavior and broader phase acceptance remain open.
 
 **Prompt:** Let an authorized reviewer deliberately refresh discussion on the exact PDF already open. Today Reader refreshes metadata after your own send but has no way to check for a teammate’s reply without reopening the review, which also reads PDF bytes. Reuse the existing exact read-only `ReviewClient.view` and Portal’s owning-project permission check. Limit the first slice to the same active account, owning workspace/project, exact review ID, open revision and checksum, and current Reader document generation; recheck all of them before displaying anything. Coalesce rapid clicks and leave the open document, page, selection and private comment untouched. A newer revision is offered only by the existing explicit action. Don’t fetch PDF bytes, write or resend comments, or infer scope from title. If access is explicitly refused, hide remote discussion without claiming that an already-open PDF is revoked. A transient or unverifiable response is not a confirmed fresh or empty discussion.
 
