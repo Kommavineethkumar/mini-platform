@@ -293,6 +293,9 @@ export function App() {
     try {
       const result = await api.list(folder, true);
       if (!current()) return [];
+      if (typeof result?.path !== "string" || !Array.isArray(result.entries)) {
+        throw new Error("Files could not read this folder listing.");
+      }
       noFolderLookup.current++;
       setNoFolder(null);
       markFolderSeen();

@@ -56,6 +56,31 @@ it("retries an unreadable workspace folder without calling it empty", async () =
   }
 });
 
+it.each([
+  ["entries", { path: "" }],
+  ["path", { entries: [] }],
+] as const)("recovers an incomplete folder response missing %s", async (_field, reply) => {
+  sdk.workspace = "local:a";
+  api.list.mockReset().mockResolvedValueOnce(reply).mockResolvedValueOnce({ path: "", entries: [] });
+  api.read.mockClear();
+  const root = document.body.appendChild(document.createElement("div"));
+  try {
+    await act(async () => { render(<App />, root); });
+    await vi.waitFor(() => expect(root.textContent).toContain("Files could not read this folder listing."));
+    expect(root.textContent).not.toContain("Folder is empty");
+    const retry = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry folder");
+    if (!retry) throw new Error("missing Retry folder");
+    await act(() => { retry.click(); retry.click(); });
+    await vi.waitFor(() => expect(root.textContent).toContain("Folder is empty"));
+    expect(root.textContent).not.toContain("Files could not read this folder listing.");
+    expect(api.list.mock.calls).toEqual([["", true], ["", true]]);
+    expect(api.read).not.toHaveBeenCalled();
+  } finally {
+    act(() => render(null, root));
+    root.remove();
+  }
+});
+
 it.each([false, true])("ignores a previous workspace's pending folder response after switching (error=%s)", async (fails) => {
   sdk.workspace = "local:a";
   api.list.mockReset();
