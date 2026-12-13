@@ -475,3 +475,44 @@ it.each(["title", "notes"] as const)("waits for finished task %s before saving",
   await act(() => { save.click(); save.click(); });
   expect(updateTask).toHaveBeenCalledExactlyOnceWith(task.id, expect.objectContaining({ [fieldName]: "設計レビュー" }));
 });
+
+it.each(["confirmed", "lost"])("waits for fresh reaction state before another toggle when the response is %s", async outcome => {
+  const api = personalApi({ get: async () => undefined, set: async () => {} }, { workspace: "local:fixture" });
+  const base = await api.board(), task = must(base.tasks[0]);
+  const data = { ...base, board: { ...base.board, personal: false } };
+  const comment: Comment = { id: "fixture-comment", taskId: task.id, author: task.createdBy, via: null, body: "Fixture", createdAt: 1 };
+  const reacted = { ...comment, thread: { reactions: [{ emoji: "👍", userId: "me" }] } } as Comment;
+  let resolve!: (rows: Comment[]) => void;
+  const held = new Promise<Comment[]>(done => { resolve = done; });
+  const comments = vi.fn().mockResolvedValueOnce([comment]);
+  if (outcome === "lost") comments.mockRejectedValueOnce(new Error("Comments temporarily unavailable"));
+  comments.mockReturnValueOnce(held).mockResolvedValue([comment]);
+  if (outcome === "lost") portal.request.mockReset().mockRejectedValueOnce(new Error("Reaction reply lost")).mockResolvedValue({});
+  else portal.request.mockReset().mockResolvedValue({});
+  const react = () => must(root.querySelector<HTMLButtonElement>('[aria-label="React 👍"]'));
+  document.body.append(root);
+  try {
+    await act(() => render(<TaskSheet task={task} data={data} api={{ ...api, comments }} today="2026-12-12" meId="me" agents={[]}
+      onClose={() => {}} onSaved={() => {}} onCommented={() => {}} onDeleted={() => {}} />, root));
+    await vi.waitFor(() => expect(react().disabled).toBe(false));
+    await act(() => react().click());
+    expect(react().disabled).toBe(true);
+    await vi.waitFor(() => expect(comments).toHaveBeenCalledTimes(2));
+    if (outcome === "lost") {
+      expect(react().disabled).toBe(true);
+      await act(() => must(button("Retry comments")).click());
+      await vi.waitFor(() => expect(comments).toHaveBeenCalledTimes(3));
+      expect(react().disabled).toBe(true);
+    }
+    expect(react().getAttribute("aria-pressed")).not.toBe("true");
+    const other = must(root.querySelector<HTMLButtonElement>('[aria-label="React ❤️"]'));
+    expect(other.disabled).toBe(false);
+    await act(() => react().click());
+    expect(portal.request).toHaveBeenCalledTimes(1);
+    await act(async () => { resolve([reacted]); await held; });
+    expect(react().getAttribute("aria-pressed")).toBe("true");
+    expect(react().disabled).toBe(false);
+    await act(() => react().click());
+    expect(portal.request).toHaveBeenCalledTimes(2);
+  } finally { resolve([reacted]); portal.request.mockReset(); }
+});

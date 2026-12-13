@@ -203,6 +203,14 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   const [unfinishedComment, setUnfinishedComment] = useState(false);
   const composeComment = (next: boolean) => { composingComment.current = next; setUnfinishedComment(next); };
   const commentWrites = useRef(0);
+  const reactionPending = useMemo(() => new Set<string>(), [sheet]);
+  const reactionsUnverified = useMemo(() => new Set<string>(), [sheet]);
+  const [, paintReactions] = useState(0);
+  const reactionKey = (id: string, emoji: string) => JSON.stringify([id, emoji]);
+  const reactionLocked = (id: string, emoji: string) => {
+    const key = reactionKey(id, emoji);
+    return reactionPending.has(key) || reactionsUnverified.has(key);
+  };
   const listEnd = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -245,12 +253,16 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
       if ("rows" in result) {
         setComments(result.rows);
         setCommentLoadError(null);
+        if (reactionsUnverified.size) {
+          reactionsUnverified.clear();
+          paintReactions(version => version + 1);
+        }
       } else setCommentLoadError(result.error);
     };
     void refresh();
     const off = data.board.personal ? undefined : onTaskChanges(() => void refresh());
     return () => { live = false; off?.(); };
-  }, [api, task.id, task.commentCount, data.board.personal, commentRefresh]);
+  }, [api, task.id, task.commentCount, data.board.personal, commentRefresh, reactionsUnverified]);
 
   // everything that is not "unchanged" goes into one patch
   const patch = useMemo(() => {
@@ -415,9 +427,6 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
     finally { postingComment.current = false; if (sheet.open) setPosting(false); }
   };
 
-  const reactionPending = useMemo(() => new Set<string>(), [sheet]);
-  const [, paintReactions] = useState(0);
-  const reactionKey = (id: string, emoji: string) => JSON.stringify([id, emoji]);
   const chooseReply = (id: string) => {
     const { text, parent } = commentDraft.current;
     if (postingComment.current || currentDiscard.current || composingComment.current ||
@@ -426,18 +435,20 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   };
   const reactToComment = async (id: string, emoji: string) => {
     const key = reactionKey(id, emoji);
-    if (!sheet.open || !canEdit || reactionPending.has(key)) return;
+    if (!sheet.open || !canEdit || reactionLocked(id, emoji)) return;
     reactionPending.add(key);
     paintReactions(version => version + 1);
     try {
       await viewClient(account ?? "").request("POST", `/tasks/${encodeURIComponent(task.id)}/comments/${encodeURIComponent(id)}/reactions`, { emoji });
-      if (!sheet.open) return;
-      commentWrites.current++;
-      setCommentRefresh(value => value + 1);
     } catch (e) { if (sheet.open) setError(explain(e)); }
     finally {
       reactionPending.delete(key);
-      if (sheet.open) paintReactions(version => version + 1);
+      if (sheet.open) {
+        // A missing response may still have toggled the reaction. Read before allowing its inverse.
+        reactionsUnverified.add(key);
+        commentWrites.current++;
+        setCommentRefresh(value => value + 1);
+      }
     }
   };
 
@@ -669,7 +680,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
                   <div class="cm-head">{c.from && c.fromName ? <><b>{c.fromName}</b><span class="muted">bot of {c.author.name}</span></> : <b>{c.author.name}</b>}{c.via && <Pill kind="agent" icon="agent">via {c.via}</Pill>}<span class="muted">{ago(c.createdAt)}</span></div>
                   {c.thread?.parentId && <small class="muted">Reply to {comments?.find(parent=>parent.id===c.thread?.parentId)?.author.name ?? "a comment"}</small>}
                   <div class="cm-body">{c.body.replace(/@\{([^}]+)\}/g,(_,id)=>`@${data.people.find(p=>p.id===id)?.name??id}`)}</div>
-                  {!personal && canEdit && <div style={{display:"flex",gap:"var(--sp-1)"}}><button class="btn ghost sm" disabled={posting || !!discard || unfinishedComment || (!!replyTo && replyTo !== c.id && !!text.trim())} onClick={() => chooseReply(c.id)}>Reply</button>{["👍","❤️","🎉","👀","✅"].map(emoji=><button class="btn ghost sm" aria-label={`React ${emoji}`} disabled={reactionPending.has(reactionKey(c.id, emoji))} aria-pressed={c.thread?.reactions.some(r=>r.emoji===emoji&&r.userId===meId)} onClick={() => void reactToComment(c.id, emoji)}>{emoji} {c.thread?.reactions.filter(r=>r.emoji===emoji).length||""}</button>)}</div>}
+                  {!personal && canEdit && <div style={{display:"flex",gap:"var(--sp-1)"}}><button class="btn ghost sm" disabled={posting || !!discard || unfinishedComment || (!!replyTo && replyTo !== c.id && !!text.trim())} onClick={() => chooseReply(c.id)}>Reply</button>{["👍","❤️","🎉","👀","✅"].map(emoji=><button class="btn ghost sm" aria-label={`React ${emoji}`} disabled={reactionLocked(c.id, emoji)} aria-pressed={c.thread?.reactions.some(r=>r.emoji===emoji&&r.userId===meId)} onClick={() => void reactToComment(c.id, emoji)}>{emoji} {c.thread?.reactions.filter(r=>r.emoji===emoji).length||""}</button>)}</div>}
                 </div>
               </div>
             ))}
