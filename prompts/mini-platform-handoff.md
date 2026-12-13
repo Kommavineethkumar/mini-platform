@@ -21346,3 +21346,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Verification:** Sixty-six affected offline tests and Team Board TypeScript passed; two opt-ins skipped. Both fake participants see exactly two comments. Late acknowledgement no longer inflates the card; a refresh that preceded the commit catches up on its next ordinary read. No new request, live post, or native test.
 
 **Acceptance:** In a fake two-teammate Board, commit the author’s reply and hold its acknowledgement. Refresh after both replies and verify the badge stays at two when the hold releases, the thread has two exact rows, and a same-title neighbor stays unchanged. Cover acknowledgement without intervening refresh and refresh before commit. Run Team Board type checking.
+
+## Prompt 2475: Keep Canvas Chat’s keyboard-selected mention tied to the same teammate
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Once the author explicitly highlights a mention by keyboard, follow that exact address through a roster reorder. If it disappears, bare Enter or Tab must not pick another person or send the draft. Allow a fresh query or explicit selection to continue. Leave ordinary no-suggestion typing, initial suggestions, Shift+Tab, Escape and IME unchanged.
+
+**Acceptance:** Render a fake roster, choose the second teammate, reorder and then remove the choice. Verify the exact original teammate is inserted only when present; if missing, the draft stays unchanged and no message is sent. Cover zero matches and a fresh deliberate choice. Run Canvas type checking.
