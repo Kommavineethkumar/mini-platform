@@ -929,3 +929,44 @@ it("keeps an unsent sign-off item in its original milestone when switching", asy
   expect(field().value).toBe("");
   expect(mocks.beforeSet).not.toHaveBeenCalled();
 });
+
+it("restores a local milestone draft only in its workspace and rechecks the original lost reply", async () => {
+  const { field, add } = await milestoneForm(host, "Private Release A title");
+  mocks.afterMilestoneSet.mockImplementationOnce(() => { throw Error("Lost write response"); });
+  await act(() => add.click());
+  await vi.waitFor(() => expect(host.textContent).toContain("Mini could not confirm the milestone"));
+  const saved = mocks.store.get(localMilestoneKey);
+  expect(saved).toEqual([{ id: expect.any(String), title: "Private Release A title" }]);
+  expect(field.value).toBe("Private Release A title");
+  const other = { workspace: "local:two" };
+  const otherKey = key(other, "milestones");
+  mocks.store.set(otherKey, [{ id:"other", title:"Release B marker" }]);
+  await act(async () => listeners.get("context")?.(other));
+  await vi.waitFor(() => expect(host.textContent).toContain("Release B marker"));
+  expect(field.value).toBe("");
+  expect(add.disabled).toBe(true);
+  await act(() => { field.value = "Another private draft"; field.dispatchEvent(new Event("input", { bubbles:true })); });
+  await act(async () => listeners.get("context")?.({ workspace: "local:one" }));
+  await vi.waitFor(() => expect(field.value).toBe("Private Release A title"));
+  await vi.waitFor(() => expect(add.disabled).toBe(false));
+  await act(() => add.click());
+  await vi.waitFor(() => expect(field.value).toBe(""));
+  expect(mocks.store.get(localMilestoneKey)).toEqual(saved);
+  expect(mocks.store.get(otherKey)).toEqual([{ id:"other", title:"Release B marker" }]);
+  expect(mocks.beforeSet).toHaveBeenCalledTimes(1);
+});
+
+it("does not create a second local milestone when checking a lost reply after switching away and back", async () => {
+  const { field, add } = await milestoneForm(host, "Unconfirmed release title");
+  mocks.afterMilestoneSet.mockImplementationOnce(() => { throw Error("Lost write response"); });
+  await act(() => add.click());
+  await vi.waitFor(() => expect(host.textContent).toContain("Mini could not confirm the milestone"));
+  const saved = structuredClone(mocks.store.get(localMilestoneKey));
+  await act(async () => listeners.get("context")?.({ workspace:"local:two" }));
+  await act(async () => listeners.get("context")?.({ workspace:"local:one" }));
+  await vi.waitFor(() => expect(add.disabled).toBe(false));
+  await act(() => add.click());
+  await vi.waitFor(() => expect(field.value).toBe(""));
+  expect(mocks.store.get(localMilestoneKey)).toEqual(saved);
+  expect(mocks.beforeSet).toHaveBeenCalledTimes(1);
+});

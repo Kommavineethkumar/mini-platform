@@ -58,7 +58,15 @@ export function App() {
     currentPicked.current = typeof next === "function" ? next(currentPicked.current) : next;
     paintPicked(currentPicked.current);
   };
-  const [newMilestone, setNewMilestone] = useState("");
+  const [, paintMilestoneDrafts] = useState(0);
+  const milestoneDrafts = useRef(new Map<string, { text: string; pending?: Milestone }>());
+  const milestoneScope = key(ctx, "milestones");
+  const newMilestone = milestoneDrafts.current.get(milestoneScope)?.text ?? "";
+  const setNewMilestone = (text: string) => {
+    if (activeContext.current !== ctx || !personal(ctx)) return;
+    milestoneDrafts.current.set(milestoneScope, { ...milestoneDrafts.current.get(milestoneScope), text });
+    paintMilestoneDrafts(n => n + 1);
+  };
   const [, paintSignoffDrafts] = useState(0);
   const signoffDrafts = useRef(new Map<string, string>());
   const newItem = signoffDrafts.current.get(selected) ?? "";
@@ -81,7 +89,6 @@ export function App() {
   const [milestonesLoaded, setMilestonesLoaded] = useState(false);
   const confirmedMilestonesRead = useRef<number>();
   const addingMilestone = useRef(false);
-  const pendingMilestone = useRef<{ context: Context; milestone: Milestone }>();
   const confirmedGatesRead = useRef<number>();
   const client = useMemo(() => clientFor(ctx.account), [ctx.account]);
   const reload = useCallback(async () => {
@@ -434,20 +441,21 @@ export function App() {
       {feed?.map(u => <article class="entry" key={u.id}><div class="entry-head"><strong>{u.author?.name ?? u.title ?? "Check-in"}</strong><Pill kind={u.health === "on_track" ? "ok" : u.health === "at_risk" ? "warn" : "danger"}>{healthLabel(u.health)}</Pill></div><time class="muted num">{new Date(u.createdAt).toLocaleString()}</time><p class="body">{u.body}</p></article>)}
     </section> : <section class="stack">
       {personal(ctx) && <div class="actions"><Field label="Local milestone" value={newMilestone} onInput={setNewMilestone} /><Button disabled={busy || !milestonesLoaded || !newMilestone.trim()} onClick={() => {
-        if (!milestonesLoaded || confirmedMilestonesRead.current !== generation.current || activeContext.current !== ctx || addingMilestone.current) return;
+        const draft = milestoneDrafts.current.get(milestoneScope);
+        if (!draft?.text.trim() || !milestonesLoaded || confirmedMilestonesRead.current !== generation.current || activeContext.current !== ctx || addingMilestone.current) return;
         addingMilestone.current = true;
         void run(async () => {
           const isCurrent = () => activeContext.current === ctx && mini.context?.workspace === ctx.workspace;
-          const title = newMilestone.trim();
-          const held = pendingMilestone.current;
-          const m = held?.context === ctx && held.milestone.title === title ? held.milestone : { id: crypto.randomUUID(), title };
-          pendingMilestone.current = { context: ctx, milestone: m };
+          const title = draft.text.trim();
+          const m = draft.pending?.title === title ? draft.pending : { id: crypto.randomUUID(), title };
+          milestoneDrafts.current.set(milestoneScope, { ...draft, pending: m });
           try {
             const next = await addLocalMilestone(client, ctx, m, isCurrent);
             if (!next || !isCurrent()) return;
-            pendingMilestone.current = undefined;
             setList(next); setSelected(m.id);
-            setNewMilestone(current => current.trim() === m.title ? "" : current);
+            const latest = milestoneDrafts.current.get(milestoneScope)?.text ?? "";
+            milestoneDrafts.current.set(milestoneScope, { text: latest.trim() === m.title ? "" : latest });
+            paintMilestoneDrafts(n => n + 1);
           } catch (e) { if (isCurrent()) throw e; }
           finally { addingMilestone.current = false; }
         });
