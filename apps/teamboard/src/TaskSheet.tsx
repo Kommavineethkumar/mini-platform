@@ -290,8 +290,8 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
     return () => { if (blockFollowing.current === blocked) blockFollowing.current = null; };
   });
   const requestLeave = (then: () => void) => {
-    if (!sheet.open || savingTask.current || reviewDraft || showProposals || currentDiscard.current) return;
-    const unsentComment = !postingComment.current && (composingComment.current || !!commentDraft.current.text.trim());
+    if (!sheet.open || savingTask.current || postingComment.current || reviewDraft || showProposals || currentDiscard.current) return;
+    const unsentComment = composingComment.current || !!commentDraft.current.text.trim();
     if (unsentComment || decisionDraftDirty.current || ((dirty || !draftReviewed()) && canEdit)) setDiscard({ then }); else then();
   };
   const close = () => requestLeave(retire);
@@ -614,6 +614,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
               </div>
             ))}
             <div ref={listEnd} />
+            {posting && <p role="status">Posting comment…</p>}
             <ErrorNote error={postError} />
             {canEdit && (
               <div><div class="cm-new">
