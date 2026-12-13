@@ -21584,3 +21584,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When Use this code is invoked, validate the current local text even before repaint. Keep invalid text and its validation error in the editor. Do not apply unfinished text composition or change Save, Reset, validation, or permissions.
 
 **Verification:** Two offline rendered regressions reproduced staging the previous or provisional text. All 19 applicable App Settings tests and scoped Portal TypeScript passed; one opt-in skipped. The new tests made no settings writes.
+
+## Prompt 2502: Distinguish unavailable Library version history from the catalog listing
+
+**Status:** Verified on main (c3edea0204f956110f7878ec959384af9fe5815e). Not deployed.
+
+**Prompt:** When the current Portal version-history read fails, say that history couldn’t load and label the existing fallback as the listed version, not latest. Keep listing release notes and controls intact. Leave genuine history and bundled app behavior unchanged.
+
+**Verification:** A temporary fake read failure reproduced the misleading latest label. All 41 related offline checks and Shell TypeScript passed. No new reads, install actions, or deployment.
