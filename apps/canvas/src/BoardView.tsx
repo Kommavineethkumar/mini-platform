@@ -17,7 +17,7 @@ import type { Navigation } from "./navigation";
 import type { Picture, Target } from "./annotate";
 import type { Placed } from "./spatial";
 import { mini, type Kv, } from "@mini/sdk";
-import { Badge, Button, CollabStatusPill, DoorCursor, DoorwayStack, ErrorNote, IconButton, PeerCursor, Pill, PresenceStack, Segmented, Spinner, Toast, type useCollabRoom, type useDoorway } from "@mini/kit";
+import { AutoChunkSentinel, Badge, Button, CollabStatusPill, DoorCursor, DoorwayStack, ErrorNote, IconButton, PeerCursor, Pill, PresenceStack, Segmented, Spinner, Toast, useAutoChunk, type useCollabRoom, type useDoorway } from "@mini/kit";
 import { readSession, type Session, type WorkshopEntry } from "./workshop";
 import type { PortalRequest } from "./workshopIo";
 import type { Note } from "./feedback";
@@ -348,23 +348,9 @@ export function BoardView(p: BoardViewProps): JSX.Element {
           {room && rs.status !== "loading" && !count && <div class="hint">{readOnly ? "Nothing on this canvas yet." : "Pick a tool and drag on the canvas to draw."}</div>}
           </>}
         </div>
-        {!unavailable && layersOpen && (() => {
-          const selectedSet = new Set(selection);
-          return (
-          <ul ref={layersRef} class="layers" aria-label="Layers" data-mini-region="layers" data-mini-region-label="Layers">
-            {[...order].reverse().map((id) => {
-              const s = store.current.doc.get(id);
-              if (!s) return null;
-              const on = selectedSet.has(id);
-              return (
-                <li key={id} style={{ paddingLeft: 8 + depth(store.current.tree, id) * 12 }}>
-                  <button type="button" data-layer-id={id} aria-pressed={on} onClick={(e) => setSelection(e.shiftKey ? (on ? selection.filter((x) => x !== id) : [...selection, id]) : [id])}>{layerName(s)}</button>
-                </li>
-              );
-            })}
-          </ul>
-          );
-        })()}
+        {!unavailable && layersOpen && (
+          <LayersList layersRef={layersRef} order={order} selection={selection} store={store} setSelection={setSelection} />
+        )}
         {chatOpen && chat.status !== "off" && chatMod && <chatMod.ChatPanel key={JSON.stringify([chat.identity, chatDraftKey, draftWorkspace])} chat={chat} peers={rs.peers}
           draftStorage={kv?.compareExchange && draftWorkspace && chatDraftKey ? { kv, workspace: draftWorkspace, key: chatDraftKey } : undefined}
           onClose={() => setChatOpen(false)} />}
@@ -398,6 +384,40 @@ export function BoardView(p: BoardViewProps): JSX.Element {
       {past.overlay}
       {diagram.overlay}
     </div>
+  );
+}
+
+function LayersList({
+  layersRef,
+  order,
+  selection,
+  store,
+  setSelection,
+}: {
+  layersRef: RefObject<HTMLUListElement>;
+  order: ShapeId[];
+  selection: ShapeId[];
+  store: MutableRef<Layout>;
+  setSelection: (ids: ShapeId[]) => void;
+}) {
+  const reversed = order.length ? [...order].reverse() : order;
+  const chunk = useAutoChunk(reversed.length, { initial: 60, step: 60, resetKey: order.length });
+  const visible = chunk.hasMore ? reversed.slice(0, chunk.shown) : reversed;
+  const selectedSet = new Set(selection);
+  return (
+    <ul ref={layersRef} class="layers" aria-label="Layers" data-mini-region="layers" data-mini-region-label="Layers">
+      {visible.map((id) => {
+        const s = store.current.doc.get(id);
+        if (!s) return null;
+        const on = selectedSet.has(id);
+        return (
+          <li key={id} style={{ paddingLeft: 8 + depth(store.current.tree, id) * 12 }}>
+            <button type="button" data-layer-id={id} aria-pressed={on} onClick={(e) => setSelection(e.shiftKey ? (on ? selection.filter((x) => x !== id) : [...selection, id]) : [id])}>{layerName(s)}</button>
+          </li>
+        );
+      })}
+      {chunk.hasMore && <li aria-hidden="true" style={{ listStyle: "none", padding: 0, margin: 0 }}><AutoChunkSentinel enabled={chunk.hasMore} onReach={chunk.loadMore} /></li>}
+    </ul>
   );
 }
 

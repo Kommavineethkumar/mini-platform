@@ -72,6 +72,7 @@ fn redact(ev: &Event) -> Event {
 enum Scope {
     Page { app: Option<String>, id: String },
     Engine(String),
+    Collab { app: Option<String>, room: String },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -121,6 +122,23 @@ fn classify(ev: &Event) -> Class {
             }
         }
         "engine.changed" => Class::Ends(Ends::Engines),
+        "portal.collab.presence" => {
+            let Some(room) = field("room").or_else(|| ev.payload.get("targetId").and_then(Value::as_str)) else {
+                return Class::Other;
+            };
+            let data = ev.payload.get("data");
+            let session = data.and_then(|d| d.get("session")).and_then(Value::as_str).unwrap_or("");
+            if session.is_empty() {
+                return Class::Other;
+            }
+            let scope = Scope::Collab { app: ev.app_id.clone(), room: room.to_owned() };
+            let bye = data.and_then(|d| d.get("bye")).and_then(Value::as_bool) == Some(true);
+            if bye {
+                Class::Ends(Ends::Scope(scope))
+            } else {
+                Class::Latest(Key { scope, what: session.to_owned() })
+            }
+        }
         "webview.event" => {
             let Some(id) = field("id") else { return Class::Other };
             let scope = Scope::Page { app: ev.app_id.clone(), id: id.to_owned() };
@@ -567,5 +585,52 @@ mod tests {
         assert!(matches!(classify(&page("a", "p", "loading", json!({}))), Class::Ends(Ends::Scope(_))));
         assert!(matches!(classify(&page("a", "p", "audible", json!({}))), Class::Latest(_)));
         assert!(matches!(classify(&page("a", "p", "download", json!({ "state": "started", "downloadId": "d" }))), Class::Ends(_)));
+        let pres = |sess: &str, bye: bool| Event::new(
+            "portal.collab.presence",
+            json!({ "room": "canvas", "data": { "session": sess, "bye": bye, "live": { "x": 1 } } }),
+        ).for_app("dev.mini.canvas");
+        assert!(matches!(classify(&pres("s1", false)), Class::Latest(_)));
+        assert!(matches!(classify(&pres("s1", true)), Class::Ends(Ends::Scope(_))));
+    }
+
+    #[test]
+    fn wave7_collab_presence_coalesces_per_session_and_flushes_bye() {
+        let bus = bus();
+        let mut rx = bus.subscribe();
+        let t0 = Instant::now();
+        // 200 rapid presence updates across 4 peer sessions (50 each) in one burst
+        for i in 0..50 {
+            for s in 0..4 {
+                bus.publish(Arc::new(
+                    Event::new(
+                        "portal.collab.presence",
+                        json!({ "room": "canvas", "data": { "session": format!("s{s}"), "live": { "x": i } } }),
+                    )
+                    .for_app("dev.mini.canvas"),
+                ));
+            }
+        }
+        // Peer s0 disconnects immediately: must flush without waiting
+        bus.publish(Arc::new(
+            Event::new(
+                "portal.collab.presence",
+                json!({ "room": "canvas", "data": { "session": "s0", "bye": true } }),
+            )
+            .for_app("dev.mini.canvas"),
+        ));
+        let pub_us = t0.elapsed().as_secs_f64() * 1_000_000.0;
+        after_window();
+        let mut delivered = 0usize;
+        let mut saw_bye = false;
+        while let Ok(w) = rx.try_recv() {
+            delivered += 1;
+            if w.event.payload["data"]["bye"] == json!(true) {
+                saw_bye = true;
+            }
+        }
+        println!("[WAVE7 GUARD host/WireBus 201 presence burst] publish_total={pub_us:.0}us delivered={delivered} saw_bye={saw_bye}");
+        assert!(saw_bye, "bye presence must never be dropped");
+        // 4 leading-edge + at most 4 trailing-edge + 1 bye = at most 9 (vs 201 uncoalesced -> >95% reduction)
+        assert!(delivered <= 12, "presence burst did not coalesce: delivered={delivered}");
     }
 }

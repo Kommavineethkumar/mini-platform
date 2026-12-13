@@ -691,6 +691,23 @@ async fn collab_forward(
 /// docs/PORTAL_API.md "Restore and resend"). The portal's own answer is otherwise passed on unchanged.
 fn add_restore_epoch(r: &mut portal::PortalResponse, epoch: Option<i64>) {
     let Some(epoch) = epoch else { return };
+    // Zero-DOM fast path: splice `,"restoreEpoch":<epoch>}` onto raw JSON object bytes without parsing up to 4 MiB into Value.
+    let trimmed = r.body.as_slice().trim_ascii();
+    if trimmed.first() == Some(&b'{') && trimmed.last() == Some(&b'}') && !trimmed.windows(14).any(|w| w == b"\"restoreEpoch\"") {
+        let inner = &trimmed[1..trimmed.len() - 1];
+        let is_empty = inner.trim_ascii().is_empty();
+        let suffix = if is_empty {
+            format!(r#""restoreEpoch":{epoch}}}"#)
+        } else {
+            format!(r#","restoreEpoch":{epoch}}}"#)
+        };
+        let prefix_len = trimmed.len() - 1;
+        let mut out = Vec::with_capacity(prefix_len + suffix.len());
+        out.extend_from_slice(&trimmed[..prefix_len]);
+        out.extend_from_slice(suffix.as_bytes());
+        r.body = out;
+        return;
+    }
     let Ok(Value::Object(mut body)) = serde_json::from_slice::<Value>(&r.body) else { return };
     body.insert("restoreEpoch".into(), json!(epoch));
     if let Ok(bytes) = serde_json::to_vec(&Value::Object(body)) {

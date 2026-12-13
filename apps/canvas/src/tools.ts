@@ -199,7 +199,8 @@ export function step(mode: Mode, e: Input, c: Ctx): { mode: Mode; effects: Effec
       if (e.type === "move") {
         const next = { ...mode, to: e.at };
         const ids = [...new Set([...mode.base, ...c.within(rectFrom(mode.from, e.at))])];
-        return { mode: next, effects: [{ type: "select", ids }] };
+        const same = ids.length === c.selection.length && ids.every((id, i) => id === c.selection[i]);
+        return same ? none(next) : { mode: next, effects: [{ type: "select", ids }] };
       }
       if (e.type === "cancel") return { mode: idle, effects: [{ type: "select", ids: mode.base }] };
       return e.type === "up" ? none(idle) : none(mode);

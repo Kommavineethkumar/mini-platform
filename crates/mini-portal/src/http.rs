@@ -697,7 +697,7 @@ pub fn router(state: PortalState) -> Router {
         )
         .route(
             "/orgs/{org}/collab/{scope_kind}/{scope_id}/{app_id}/{room}/presence",
-            post(collab_presence),
+            post(collab_presence).layer(DefaultBodyLimit::max(16 * 1024)),
         )
         .route("/orgs/{org}/conversations", get(list_conversations).post(create_conversation))
         .route("/orgs/{org}/conversations/{id}", get(get_conversation))

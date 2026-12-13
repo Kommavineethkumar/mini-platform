@@ -110,16 +110,59 @@ function snapshot<T, A, R extends CollabRoomLike<T, A>>(room: R | null | undefin
  */
 export function useCollabRoom<T = unknown, A = unknown, R extends CollabRoomLike<T, A> = CollabRoomLike<T, A>>(room: R | null | undefined): CollabRoomState<T, A, R> {
   const [state, setState] = useState(() => snapshot<T, A, R>(room));
-  const first = useRef(true);
+  const lastRoom = useRef<R | null | undefined>(room);
   useEffect(() => {
-    // The first snapshot was taken during render; a later room replaces it.
-    if (first.current) first.current = false;
-    else setState(snapshot<T, A, R>(room));
+    if (lastRoom.current !== room) {
+      lastRoom.current = room;
+      setState(snapshot<T, A, R>(room));
+    }
     if (!room) return;
-    const read = () => setState(snapshot<T, A, R>(room));
-    const offs = (["change", "arrange", "presence", "access", "status"] as const).map((t) => room.subscribe(t, read));
-    // Anything that changed between the render and the subscription is picked up here.
-    read();
+    const onChange = () => setState((prev) => (prev.room === room ? { ...prev, entries: room.entries() } : snapshot<T, A, R>(room)));
+    const onArrange = () => setState((prev) => (prev.room === room ? { ...prev, arrangement: room.arrangement() } : snapshot<T, A, R>(room)));
+    const onPresence = () => setState((prev) => (prev.room === room ? { ...prev, peers: room.presence() } : snapshot<T, A, R>(room)));
+    const onAccess = () =>
+      setState((prev) =>
+        prev.room === room
+          ? { ...prev, readOnly: room.readOnly, entries: room.entries(), arrangement: room.arrangement() }
+          : snapshot<T, A, R>(room),
+      );
+    const onStatus = () =>
+      setState((prev) =>
+        prev.room === room
+          ? prev.status === room.status
+            ? prev
+            : { ...prev, status: room.status }
+          : snapshot<T, A, R>(room),
+      );
+    const offs = [
+      room.subscribe("change", onChange),
+      room.subscribe("arrange", onArrange),
+      room.subscribe("presence", onPresence),
+      room.subscribe("access", onAccess),
+      room.subscribe("status", onStatus),
+    ];
+    // Pick up any status/readOnly/peers/entries change that arrived between render and subscription without replacing unchanged arrays.
+    setState((prev) => {
+      if (prev.room !== room) return snapshot<T, A, R>(room);
+      const nextStatus = room.status;
+      const nextReadOnly = room.readOnly;
+      const nextEntries = room.entries();
+      const nextPeers = room.presence();
+      const sameEntries =
+        nextEntries.length === prev.entries.length &&
+        nextEntries.every((e, i) => e === prev.entries[i] || (e.id === prev.entries[i]?.id && e.seq === prev.entries[i]?.seq && e.value === prev.entries[i]?.value));
+      const samePeers =
+        nextPeers.length === prev.peers.length &&
+        nextPeers.every((p, i) => p === prev.peers[i] || (p.session === prev.peers[i]?.session && p.at === prev.peers[i]?.at && (p as { live?: unknown }).live === (prev.peers[i] as { live?: unknown } | undefined)?.live));
+      if (sameEntries && samePeers && nextStatus === prev.status && nextReadOnly === prev.readOnly) return prev;
+      return {
+        ...prev,
+        entries: sameEntries ? prev.entries : nextEntries,
+        peers: samePeers ? prev.peers : nextPeers,
+        readOnly: nextReadOnly,
+        status: nextStatus,
+      };
+    });
     return () => { for (const off of offs) off(); };
   }, [room]);
   return state.room === (room ?? undefined) ? state : snapshot<T, A, R>(room);

@@ -260,6 +260,8 @@ pub enum MembershipDelta {
 const KEEPALIVE_PHASES: usize = 64;
 /// Bounded per-stream push queue capacity; slower readers mark `lagged` and resume from replay.
 const CONN_QUEUE_CAPACITY: usize = 64;
+/// Bounded per-stream newest-wins ring for ephemeral presence frames; never overflows or lags durable events.
+const EPHEMERAL_QUEUE_CAPACITY: usize = 32;
 
 #[inline]
 pub(crate) fn hex_to_digest(hex_str: &str) -> Option<[u8; 32]> {
@@ -354,6 +356,7 @@ struct QueuedFrame {
 
 struct ConnQueue {
     frames: VecDeque<QueuedFrame>,
+    ephemeral: VecDeque<Bytes>,
     lagged: bool,
     last_pushed_seq: u64,
     last_pushed_ephemeral: u64,
@@ -483,6 +486,7 @@ impl StreamConn {
             flags: std::sync::atomic::AtomicU8::new(f),
             queue: Mutex::new(ConnQueue {
                 frames: VecDeque::new(),
+                ephemeral: VecDeque::new(),
                 lagged: false,
                 last_pushed_seq: head,
                 last_pushed_ephemeral: 0,
@@ -548,6 +552,7 @@ impl StreamConn {
     }
 
     /// Push a pre-encoded SSE frame; deduplicates in O(1) across overlapping topic sets.
+    /// Ephemeral presence frames go into a separate newest-wins ring so bursts can never lag or drop durable events.
     #[inline]
     fn push_frame(&self, seq: u64, ephemeral_id: u64, bytes: &Bytes) {
         let waker = {
@@ -560,21 +565,25 @@ impl StreamConn {
                     return;
                 }
                 q.last_pushed_ephemeral = ephemeral_id;
+                if q.ephemeral.len() >= EPHEMERAL_QUEUE_CAPACITY {
+                    q.ephemeral.pop_front();
+                }
+                q.ephemeral.push_back(bytes.clone());
             } else {
                 if seq <= q.last_pushed_seq {
                     return;
                 }
                 q.last_pushed_seq = seq;
-            }
-            if q.frames.len() >= CONN_QUEUE_CAPACITY {
-                q.lagged = true;
-                q.frames.clear();
-            } else {
-                q.frames.push_back(QueuedFrame {
-                    seq,
-                    ephemeral: ephemeral_id != 0,
-                    bytes: bytes.clone(),
-                });
+                if q.frames.len() >= CONN_QUEUE_CAPACITY {
+                    q.lagged = true;
+                    q.frames.clear();
+                } else {
+                    q.frames.push_back(QueuedFrame {
+                        seq,
+                        ephemeral: false,
+                        bytes: bytes.clone(),
+                    });
+                }
             }
             q.waker.take()
         };
@@ -1366,6 +1375,10 @@ impl OrgLog {
 struct OrgBus {
     log: Mutex<OrgLog>,
     topics: RwLock<OrgTopics>,
+    /// Lock-free mirror of `log.head()` so ephemeral presence publishes never lock `log`.
+    head: AtomicU64,
+    /// Lock-free mirror of `log.tx.is_some()` so presence skips locking `log` when no legacy broadcast listener exists.
+    has_legacy: std::sync::atomic::AtomicBool,
 }
 
 impl OrgBus {
@@ -1373,6 +1386,8 @@ impl OrgBus {
         Self {
             log: Mutex::new(OrgLog::resuming(head)),
             topics: RwLock::new(OrgTopics::default()),
+            head: AtomicU64::new(head),
+            has_legacy: std::sync::atomic::AtomicBool::new(false),
         }
     }
 }
@@ -1830,24 +1845,24 @@ impl EventHub {
     }
 
     /// `collab.presence`: sent to the open streams only. It gets no sequence number and is not kept, so
-    /// heartbeats cannot flush the replay buffer.
+    /// heartbeats cannot flush the replay buffer. Uses lock-free `OrgBus` atomics so presence storms never
+    /// contend with durable writes on `bus.log`.
     pub fn publish_collab_presence(&self, d: CollabDraft) {
         let has_scale = self.scale.get().is_some_and(|s| s.active_uplink_count() > 0);
         let live_bus = match self.slot(&d.org_id) {
             OrgSlot::Live(bus) => Some(bus),
             OrgSlot::Pruned(_) => None,
         };
-        let (head, has_topics, has_legacy) = if let Some(bus) = &live_bus {
-            let has_topics = bus.topics.read().map(|t| !t.conns.is_empty()).unwrap_or(false);
-            let (head, has_legacy) = {
-                let log = bus.log.lock().unwrap_or_else(|e| e.into_inner());
-                (log.head(), log.tx.is_some())
-            };
-            (head, has_topics, has_legacy)
-        } else {
-            (0, false, false)
-        };
-        if !has_topics && !has_legacy && !has_scale {
+        let (head, has_legacy) = live_bus
+            .as_ref()
+            .map(|bus| (bus.head.load(Ordering::Relaxed), bus.has_legacy.load(Ordering::Acquire)))
+            .unwrap_or((0, false));
+        // Acquire `bus.topics.read()` once instead of twice; short-circuit before allocating `Event` if nobody is listening.
+        let topics_guard = live_bus
+            .as_ref()
+            .and_then(|bus| bus.topics.read().ok())
+            .filter(|t| !t.conns.is_empty());
+        if topics_guard.is_none() && !has_legacy && !has_scale {
             return;
         }
         let d = d.into_draft("collab.presence");
@@ -1866,17 +1881,15 @@ impl EventHub {
             ephemeral: true,
             sse_frame: std::sync::OnceLock::new(),
         });
+        if let Some(topics) = topics_guard {
+            let eph_id = self.ephemeral_seq.fetch_add(1, Ordering::Relaxed);
+            topics.dispatch(&ev, eph_id);
+        }
         if has_scale {
             self.forward_to_scale(&ev);
         }
-        if let Some(bus) = live_bus {
-            if has_topics {
-                let eph_id = self.ephemeral_seq.fetch_add(1, Ordering::Relaxed);
-                if let Ok(topics) = bus.topics.read() {
-                    topics.dispatch(&ev, eph_id);
-                }
-            }
-            if has_legacy {
+        if has_legacy {
+            if let Some(bus) = &live_bus {
                 let log = bus.log.lock().unwrap_or_else(|e| e.into_inner());
                 if let Some(tx) = &log.tx {
                     let _ = tx.send(ev);
@@ -1889,9 +1902,10 @@ impl EventHub {
         let bus = self.org_log(&d.org_id);
         let ev = {
             let mut log = bus.log.lock().unwrap_or_else(|e| e.into_inner());
+            let seq = log.next;
             let ev = Arc::new(Event {
                 ephemeral: false,
-                seq: log.next,
+                seq,
                 org_id: d.org_id,
                 kind: d.kind.to_string(),
                 at: d.at,
@@ -1905,6 +1919,7 @@ impl EventHub {
                 sse_frame: std::sync::OnceLock::new(),
             });
             log.next += 1;
+            bus.head.store(seq, Ordering::Relaxed);
             log.last_active = now_ms();
             log.buf.push_back(ev.clone());
             while log.buf.len() > self.capacity {
@@ -1920,6 +1935,7 @@ impl EventHub {
             if let Some(tx) = &log.tx {
                 if tx.send(ev.clone()).is_err() {
                     log.tx = None;
+                    bus.has_legacy.store(false, Ordering::Release);
                 }
             }
             ev
@@ -2028,6 +2044,7 @@ impl EventHub {
         let mut log = bus.log.lock().unwrap_or_else(|e| e.into_inner());
         let head = log.head();
         let rx = log.tx.get_or_insert_with(|| broadcast::channel(CHANNEL_CAPACITY).0).subscribe();
+        bus.has_legacy.store(true, Ordering::Release);
         let Some(since) = since else {
             return Subscription {
                 replay: Vec::new(),
@@ -2937,23 +2954,35 @@ impl futures_util::Stream for EventStream {
                 {
                     let mut q = this.conn.queue.lock().unwrap_or_else(|e| e.into_inner());
                     q.frames.clear();
+                    q.ephemeral.clear();
                     q.lagged = false;
                 }
                 this.start_scopes_refresh();
                 continue;
             }
             // Check live push queue (O(1), zero allocations, zero SQLite queries).
+            // Durable numbered frames drain before ephemeral presence so presence bursts never delay or drop ops.
             let live_action = {
                 let mut q = this.conn.queue.lock().unwrap_or_else(|e| e.into_inner());
                 if q.lagged {
                     q.lagged = false;
                     q.frames.clear();
+                    q.ephemeral.clear();
                     Some(Err(()))
                 } else if let Some(item) = q.frames.pop_front() {
                     if q.frames.is_empty() && q.frames.capacity() > 8 {
                         q.frames.shrink_to_fit();
                     }
                     Some(Ok(item))
+                } else if let Some(bytes) = q.ephemeral.pop_front() {
+                    if q.ephemeral.is_empty() && q.ephemeral.capacity() > 8 {
+                        q.ephemeral.shrink_to_fit();
+                    }
+                    Some(Ok(QueuedFrame {
+                        seq: 0,
+                        ephemeral: true,
+                        bytes,
+                    }))
                 } else {
                     // Register waker before checking keepalive/shutdown/revocation to prevent lost wakeups.
                     q.waker = Some(cx.waker().clone());
@@ -3712,5 +3741,56 @@ mod tests {
         assert_eq!(scale.uplink(200).unwrap().delivered_count(), 2);
         assert_eq!(scale.uplink(19).unwrap().delivered_count(), 2);
         assert!(scale.uplink(0).is_none());
+    }
+
+    #[test]
+    fn wave7_presence_burst_never_lags_durable_events() {
+        let hub = EventHub::new();
+        let scopes = StreamScopes {
+            active: true,
+            is_admin: false,
+            is_approver: false,
+            workspaces: vec!["ws_canvas".into()],
+            projects: Vec::new(),
+            conversations: Vec::new(),
+        };
+        let (_conn_id, conn, _, _, _) = hub.register_stream("o", Arc::from("u1"), [7u8; 32], &scopes, None);
+
+        // Publish 10 durable collab.ops events.
+        for i in 1..=10 {
+            hub.publish_collab_ops(CollabDraft {
+                org_id: "o".into(),
+                actor_id: "u1".into(),
+                workspace_id: "ws_canvas".into(),
+                project_id: None,
+                target_id: "dev.mini.canvas/board".into(),
+                data: json!({"head": i, "ops": [{"op": "set", "id": format!("s_{i}")}]}),
+            });
+        }
+
+        // Flood 500 ephemeral presence heartbeats (nearly 8x CONN_QUEUE_CAPACITY=64).
+        let t0 = std::time::Instant::now();
+        for i in 0..500 {
+            hub.publish_collab_presence(CollabDraft {
+                org_id: "o".into(),
+                actor_id: "u2".into(),
+                workspace_id: "ws_canvas".into(),
+                project_id: None,
+                target_id: "dev.mini.canvas/board".into(),
+                data: json!({"session": format!("peer_{}", i % 10), "live": {"x": i, "y": i}}),
+            });
+        }
+        let us_per_presence = (t0.elapsed().as_secs_f64() * 1_000_000.0) / 500.0;
+
+        let q = conn.queue.lock().unwrap();
+        println!(
+            "[WAVE7 GUARD portal/EventHub 500 presence flood] avg={us_per_presence:.2}us/presence lagged={} durable_kept={} ephemeral_ring={}",
+            q.lagged,
+            q.frames.len(),
+            q.ephemeral.len()
+        );
+        assert!(!q.lagged, "ephemeral presence bursts must never mark durable stream as lagged");
+        assert_eq!(q.frames.len(), 10, "all 10 durable collab.ops frames must remain intact");
+        assert_eq!(q.ephemeral.len(), EPHEMERAL_QUEUE_CAPACITY, "ephemeral ring must stay strictly bounded");
     }
 }

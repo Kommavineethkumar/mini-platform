@@ -85,8 +85,15 @@ pub fn versions(previous: Option<&crate::model::CollabEntryRow>, value: &Value, 
         .collect();
     for key in keys {
         if old.and_then(|o| o.get(key)) != next.and_then(|o| o.get(key)) {
-            versions.insert(key.clone(), Value::from(seq));
+            if next.is_some_and(|n| n.contains_key(key)) {
+                versions.insert(key.clone(), Value::from(seq));
+            } else {
+                versions.remove(key);
+            }
         }
+    }
+    if let Some(next_obj) = next {
+        versions.retain(|k, _| next_obj.contains_key(k));
     }
     Value::Object(versions)
 }

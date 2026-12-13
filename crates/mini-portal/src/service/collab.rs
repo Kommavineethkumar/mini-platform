@@ -472,6 +472,7 @@ fn send_with_limit(
     let room_generation = generation(tx, &room.key)?;
     let mut head = tx.collab_room_head(&room.key)?;
     let (mut applied, mut rejected, mut numbered) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut batch_delta_count, mut batch_delta_bytes) = (0i64, 0i64);
     for (i, op) in ops.into_iter().enumerate() {
         let Some(op) = op else {
             rejected.push(json!({"i": i, "code": "invalid"}));
@@ -533,14 +534,20 @@ fn send_with_limit(
             }
         };
         head = Some(seq);
-        let prev_tomb = previous.as_ref().map(|r| r.tomb);
+        let old_live = previous.as_ref().is_some_and(|r| !r.tomb);
         let prev_bytes = previous
             .as_ref()
             .filter(|r| !r.tomb)
             .map_or(0, |r| (r.value.to_string().len() + r.field_versions.to_string().len()) as i64);
         let field_versions = collab_merge::versions(previous.as_ref(), &value, seq);
+        let val_json = serde_json::to_string(&value).unwrap_or_else(|_| "null".into());
+        let fv_json = serde_json::to_string(&field_versions).unwrap_or_else(|_| "{}".into());
+        let new_bytes = (val_json.len() + fv_json.len()) as i64;
+        let new_live = !tomb;
+        batch_delta_count += (new_live as i64) - (old_live as i64);
+        batch_delta_bytes += (if new_live { new_bytes } else { 0 }) - (if old_live { prev_bytes } else { 0 });
         let row = CollabEntryRow { ns: ns.into(), key, value, seq, by_user: user.id.clone(), at: now, tomb, field_versions };
-        tx.collab_put_entry_tracked(&room.key, &row, prev_tomb, prev_bytes)?;
+        tx.collab_put_entry_raw(&room.key, &row, &val_json, &fv_json)?;
         // `at` is the portal's clock: after a restore the writer compares it with the restored entry's `at` (same clock)
         // to tell a write of its own the backup lost from a newer one by someone else.
         let mut receipt = json!({"i": i, "seq": seq, "at": now});
@@ -553,11 +560,10 @@ fn send_with_limit(
     if numbered.is_empty() {
         return Ok((answer, None));
     }
-    tx.collab_room_set_head(&room.key, head)?;
+    let (count, bytes) = tx.collab_room_finish_batch(&room.key, head, batch_delta_count, batch_delta_bytes)?;
     if head % 64 == 0 || numbered.iter().any(|op| op["op"] == "del" || (op["op"] == "arr" && op["value"].is_null())) {
         tx.collab_purge_tombstones(&room.key, now - TOMBSTONE_MS)?;
     }
-    let (count, bytes) = tx.collab_room_usage(&room.key)?;
     if count > MAX_ROOM_ENTRIES || bytes > MAX_ROOM_BYTES {
         // The error rolls the whole request back.
         return Err(too_large(

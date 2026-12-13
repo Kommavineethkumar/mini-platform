@@ -7774,6 +7774,42 @@ impl Tx for SqliteTx<'_> {
         }
         Ok(())
     }
+    fn collab_put_entry_raw(
+        &mut self,
+        k: &CollabRoomKey,
+        e: &CollabEntryRow,
+        val_json: &str,
+        fv_json: &str,
+    ) -> MiniResult<()> {
+        self.exec(
+            "INSERT INTO collab_entries(org_id, scope_kind, scope_id, app_id, room, ns, key, value_json, seq, by_user, at, tomb, field_versions_json) \
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13) \
+             ON CONFLICT(org_id, scope_kind, scope_id, app_id, room, ns, key) DO UPDATE SET \
+             value_json = excluded.value_json, seq = excluded.seq, by_user = excluded.by_user, at = excluded.at, tomb = excluded.tomb, field_versions_json = excluded.field_versions_json",
+            params![k.org_id, k.scope_kind, k.scope_id, k.app_id, k.room, e.ns, e.key, val_json, e.seq, e.by_user, e.at, e.tomb as i64, fv_json],
+        )?;
+        Ok(())
+    }
+    fn collab_room_finish_batch(
+        &mut self,
+        k: &CollabRoomKey,
+        head: i64,
+        delta_count: i64,
+        delta_bytes: i64,
+    ) -> MiniResult<(i64, i64)> {
+        Ok(self
+            .one(
+                &format!(
+                    "UPDATE collab_rooms \
+                     SET head = ?6, live_count = MAX(0, live_count + ?7), live_bytes = MAX(0, live_bytes + ?8) \
+                     WHERE {COLLAB_ROOM_WHERE} \
+                     RETURNING live_count, live_bytes"
+                ),
+                params![k.org_id, k.scope_kind, k.scope_id, k.app_id, k.room, head, delta_count, delta_bytes],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?
+            .unwrap_or((0, 0)))
+    }
     fn collab_room_usage(&mut self, k: &CollabRoomKey) -> MiniResult<(i64, i64)> {
         Ok(self
             .one(

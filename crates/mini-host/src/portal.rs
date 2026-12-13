@@ -2545,9 +2545,23 @@ async fn handle_sse_frame(
     frame: SseFrame,
     ready_epoch: &mut Option<i64>,
 ) -> MiniResult<()> {
+    let me_id = acct.user["id"].as_str();
+    // Fast path for ephemeral collab.presence: never touches SQLite cursor/live_apps on the async SSE loop.
+    if frame.event == "collab.presence" {
+        if let Ok(mut payload) = serde_json::from_str::<Value>(&frame.data) {
+            if let Some(object) = payload.as_object_mut() {
+                if !object.contains_key("type") && !object.contains_key("action") {
+                    object.insert("type".into(), json!("collab.presence"));
+                }
+                if let Some(event) = OrgEvent::parse(&payload) {
+                    emit_collab(state, &event, &acct.id, org, me_id);
+                }
+            }
+        }
+        return Ok(());
+    }
     let live = live_apps(state);
     let cursor = event_cursor(state, &acct.id, org).unwrap_or(0);
-    let me_id = acct.user["id"].as_str();
     match frame.event.as_str() {
         "ready" => {
             let ready: Value = serde_json::from_str(&frame.data).unwrap_or(Value::Null);
