@@ -372,8 +372,9 @@ export function useNavigation(host: NavigationHost): Navigation {
   leaveRef.current = leave;
   useEffect(() => {
     if (!followed || leader) return;
+    const stillHere = live.current.peers?.some(peer => peer.session === followed.session);
     leaveRef.current();
-    live.current.say(`${followed.name} stopped presenting.`);
+    live.current.say(stillHere ? `${followed.name} stopped presenting.` : `Lost contact with ${followed.name}’s presentation.`);
   }, [followed, leader]);
   // A notice someone closed comes back the next time that person presents.
   const presentingNow = presenters.map((p) => p.session).join("\u0001");

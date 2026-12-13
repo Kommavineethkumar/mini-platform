@@ -193,20 +193,26 @@ describe("following a presenter", () => {
     await mount("member");
     await shows(asha, { slide: F1, index: 0 });
     await click("Follow");
+    const writes = net.log.length;
     await shows(asha, null);
     expect(view()).toBeNull();
     expect(notices()).toEqual([]);
+    expect(el.querySelector('.canvas-app > [aria-live="polite"]')?.textContent).toBe("Asha stopped presenting.");
+    expect(net.log).toHaveLength(writes);
   });
 
   it("ends when the presenter leaves", async () => {
     await mount("member");
     await shows(ben, { slide: F2, index: 1 });
     await click("Follow");
+    const writes = net.log.length;
     expect(said()).toBe("Slide 2 of 2: Plan");
     await act(async () => { net.leave("usr_ben"); });
     await cross();
     expect(view()).toBeNull();
     expect(notices()).toEqual([]);
+    expect(el.querySelector('.canvas-app > [aria-live="polite"]')?.textContent).toBe("Lost contact with Ben’s presentation.");
+    expect(net.log).toHaveLength(writes);
   });
 
   it("stays put when the presenter's frame is not on this board, and catches up when it arrives", async () => {
