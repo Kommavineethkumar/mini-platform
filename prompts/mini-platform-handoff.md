@@ -20574,3 +20574,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If the initial project or local receipt check cannot be confirmed, let the person retry those same reads inside the open review. Keep the exact answer, project, and opening; never send on Retry. Do not offer Retry for an unsupported or out-of-scope result. An existing share attempt must still offer Check Portal rather than a second Send.
 
 **Acceptance:** In a rendered fake share review, fail the first project or local receipt read. Two quick retries must yield one read sequence and no write. Confirm retry restores only the exact answer or existing Check Portal action, and late replies after cancel or replacement do nothing.
+
+## Prompt 2398: Verify Team Board backup review acceptance survives a lost reply and reopening
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Extend the existing two-person Review Coverage fixture. Commit one ordinary backup acceptance in the fake Portal but lose the reply, then recreate only the backup’s panel and client from saved server state. It should show the exact accepted offer without a new Accept; the lead’s own read-only check should see the same acceptance. Do not mark the task complete or change its assignment. This renderer slice does not prove a packaged restart.
+
+**Acceptance:** Use two distinct same-title task IDs, one real ReviewCoverage panel per fictional teammate, and one fake server ledger. Verify one acceptance, zero replay or completion/assignment writes, unchanged decoy, and the exact accepted state seen after the backup remount. A future packaged check needs matching isolated Mini and Portal artifacts.
