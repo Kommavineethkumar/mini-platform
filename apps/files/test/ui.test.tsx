@@ -759,6 +759,58 @@ describe("Checkpoints rewind", () => {
     }
   });
 
+  it("does not rename the active path while an earlier Files save is in flight", async () => {
+    apiMocks.write.mockClear();
+    apiMocks.rename.mockClear();
+    let release = () => {};
+    const held = new Promise<void>(done => { release = done; });
+    apiMocks.write.mockImplementationOnce(async (path, content) => {
+      await held;
+      return { path, bytes: content.length, revision: contentHash(content) };
+    });
+    await mount();
+    await click(byText("Edit"));
+    await type(host.querySelector("textarea")!, "# Pending save");
+    const rename = host.querySelector<HTMLButtonElement>('[aria-label="Rename file"]')!;
+    try {
+      await click(byText("Save file"));
+      expect(apiMocks.write).toHaveBeenCalledTimes(1);
+      await click(rename);
+      const stale = host.querySelector<HTMLInputElement>('input[aria-label="Name"]');
+      if (stale) { await type(stale, "stale.md"); await click(byText("Rename")); }
+      expect(apiMocks.rename).not.toHaveBeenCalled();
+    } finally { await act(async () => { release(); await held; }); }
+    await vi.waitFor(() => expect(host.querySelector("textarea")).toBeNull());
+    await click(host.querySelector('[aria-label="Rename file"]'));
+    await type(host.querySelector<HTMLInputElement>('input[aria-label="Name"]')!, "fresh.md");
+    await click(byText("Rename"));
+    expect(apiMocks.rename).toHaveBeenCalledExactlyOnceWith("README.md", "fresh.md");
+  });
+
+  it("does not save the old Files pathname while a rename is in flight", async () => {
+    apiMocks.write.mockClear();
+    apiMocks.rename.mockClear();
+    let release = () => {};
+    const held = new Promise<void>(done => { release = done; });
+    apiMocks.rename.mockImplementationOnce(async (from, path) => { await held; return { from, path }; });
+    await mount();
+    await click(byText("Edit"));
+    await type(host.querySelector("textarea")!, "# Keep my draft");
+    const save = byText("Save file");
+    try {
+      await click(host.querySelector('[aria-label="Rename file"]'));
+      await type(host.querySelector<HTMLInputElement>('input[aria-label="Name"]')!, "renamed.md");
+      await click(byText("Rename"));
+      expect(apiMocks.rename).toHaveBeenCalledTimes(1);
+      await click(save);
+      expect(apiMocks.write).not.toHaveBeenCalled();
+    } finally { await act(async () => { release(); await held; }); }
+    await vi.waitFor(() => expect(host.querySelector(".preview-path")?.textContent).toBe("renamed.md"));
+    expect(host.querySelector("textarea")?.value).toBe("# Keep my draft");
+    await click(byText("Save file"));
+    expect(apiMocks.write).toHaveBeenCalledExactlyOnceWith("renamed.md", "# Keep my draft", contentHash("# Welcome"));
+  });
+
   it("renames the selected file and surfaces a conflict from the worker", async () => {
     await mount();
     await click(host.querySelector('[aria-label="Rename file"]'));
