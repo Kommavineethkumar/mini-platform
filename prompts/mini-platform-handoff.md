@@ -18016,3 +18016,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Ignore a stale confirmation when the selected page changes. A fresh confirmation removes only the exact retained snapshot shown.
 
 **Verification:** In-memory rendered baseline removed the wrong snapshot. 30 focused tests and full Browser TypeScript passed. No live history records were touched.
+
+## Prompt 2104: Clear stale errors when an Agent Replay preview successfully reloads
+
+**Status:** Verified on main (7941c8d50). Not deployed.
+
+**Prompt:** Only the current checkpoint preview may display its result or failure. Retire prior file/error content while reloading, and remove the prior error on success.
+
+**Verification:** Rendered baseline showed an obsolete warning after a successful load. All 15 focused Replay tests and full Agent TypeScript passed. No live agent work.
