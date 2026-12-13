@@ -185,6 +185,8 @@ describe("a widget stops asking when its area is taken back", () => {
 
   it("keeps the line over an error the host had already sent", async () => {
     read.mockImplementation(async (appId: string, widget: string) => st(appId, widget, appId === SYS.id ? { status: "error", error: "dev.mini.sysmon is not granted host.metrics" } : {}));
+    // Still granted when the shell looks (round one hundred and twenty-one), so the host's error shows until the word comes.
+    vi.mocked(api.grants).mockResolvedValue([{ id: "g1", capability: "host.metrics", decision: "allow" }] as never);
     await mountSidebar([{ id: "a", app: SYS.id, widget: "summary" }]);
     expect(root.textContent).toContain("Could not refresh");
     await tellAccess(SYS.id, ["host.metrics"], [], 20);

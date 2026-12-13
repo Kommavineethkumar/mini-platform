@@ -94,7 +94,8 @@ describe("Open beside, from a pulled thread", () => {
     act(() => lastToast().onAction!());
     expect(shownCols()).toEqual(["b", "e"]);
     await Promise.resolve();
-    expect(politeText.value).toBe("Panes put back as they were.");
+    // Round one hundred and twenty: the tab moved out of view "b", whose frame is not up here, so it cannot be sent back.
+    expect(politeText.value).toBe("Panes put back as they were. Ring buffers could not be moved back, so the Browser keeps it open where it can.");
   });
 
   it("a relative further on goes on the right, and tabs already in two views keep their views", () => {

@@ -18,6 +18,12 @@
 // It only stops asking and shows. It never grants, revokes, widens or puts anything back. A widget that declares no `needs`
 // is not followed (the host lets it reach everything its app does, so Mini cannot tell which area it uses), and the
 // Dashboard's own frame watches its widgets itself.
+//
+// Round one hundred and twenty-one: access taken back with no word (in another window, by a policy) still reached the card as
+// the host's raw refusal. Now a refusal for want of a grant that names an area the widget declared in its `needs` makes the
+// shell read the app's grants once; when the app no longer holds that area, the same record is kept, marked as heard with no
+// word (so it says "earlier" in place of a time), and the widget stops asking exactly as above. Still granted, or an area the
+// widget did not declare: the ordinary error stays.
 import { computed, signal } from "@preact/signals";
 import type { Context, Grant } from "@mini/types";
 import { api } from "../api/client";
@@ -30,8 +36,11 @@ import { appById, contexts } from "./store";
 /** The most records the window keeps; the oldest go first. */
 export const WIDGETS_TAKEN_MAX = 50;
 
-/** One area the person took back from one app: when, and the context it was taken back in. */
-export interface WidgetTaken { appId: string; cap: string; at: number; where: Context | null }
+/**
+ * One area the person took back from one app: when, and the context it was taken back in. `noWord` (round one hundred and
+ * twenty-one): found from a refusal and the app's grants, with no word of when it was taken, so `at` is only when Mini noticed.
+ */
+export interface WidgetTaken { appId: string; cap: string; at: number; where: Context | null; noWord?: true }
 
 /** Every record in this window, newest last. */
 export const widgetsTaken = signal<readonly WidgetTaken[]>([]);
@@ -110,6 +119,72 @@ export async function recheckWidgetsTaken(read: (appId: string) => Promise<reado
   }
 }
 
+/** A refusal the host sent for a widget: its words, and its code and detail when the read itself was refused. */
+export interface WidgetRefusal { text?: string | null; code?: string; detail?: unknown }
+
+const REFUSED_WORDS = /capability_not_granted|\bnot (?:been )?(?:allowed|granted)\b/i;
+
+/**
+ * Round one hundred and twenty-one: the area of `needs` a refusal for want of a grant names, or undefined (another error, an
+ * area the widget did not declare, or a refusal that names none). The host's run says "System Monitor has not been allowed to
+ * use host.metrics."; a refused read carries the code and, sometimes, the capability in its detail.
+ */
+export function refusedNeed(needs: readonly string[], r: WidgetRefusal): string | undefined {
+  if (!needs.length) return undefined;
+  const text = typeof r.text === "string" ? r.text : "";
+  if (r.code !== "capability_not_granted" && !REFUSED_WORDS.test(text)) return undefined;
+  const named = (r.detail as { capability?: unknown } | null | undefined)?.capability;
+  if (typeof named === "string") return needs.includes(named) ? named : undefined;
+  const words = text.split(/[^\w.-]+/).map((t) => t.replace(/\.+$/, ""));
+  return needs.find((n) => words.includes(n));
+}
+
+/**
+ * Keep a record heard with no word: `cap` was found not held by `appId` after a refusal. A record already standing for it in
+ * this context (with its time) is left as it is. Nothing is kept with the switch off.
+ */
+export function noteWidgetRefused(appId: string, cap: string, now = Date.now()): void {
+  if (!labTouch.peek() || !appId || !cap) return;
+  const where = activeNow();
+  const before = widgetsTaken.peek();
+  if (before.some((t) => t.appId === appId && t.cap === cap && sameWhere(t.where, where))) return;
+  widgetsTaken.value = [...before, { appId, cap, at: now, where, noWord: true as const }].slice(-WIDGETS_TAKEN_MAX);
+}
+
+const checking = new Map<string, Promise<boolean>>();
+const whereKey = (c: Context | null): string => (c ? JSON.stringify([c.workspace, c.account ?? "", c.org ?? "", c.project ?? ""]) : "");
+
+/**
+ * Round one hundred and twenty-one: a widget's read was refused. When the refusal is for want of a grant for an area the widget
+ * declared, read the app's grants once (one read at a time for an app and area, however many of its widgets were refused) and,
+ * when the app no longer holds the area, keep the record so the widget stops asking. Resolves true when a record stands for the
+ * widget after it. A failed read, a context switch meanwhile or the area still held keep the ordinary error.
+ */
+export function checkWidgetRefusal(
+  w: { app: string; widget: string }, r: WidgetRefusal,
+  read: (appId: string) => Promise<readonly HeldGrant[]> = (id) => api.grants(id),
+): Promise<boolean> {
+  if (!labTouch.peek()) return Promise.resolve(false);
+  const cap = refusedNeed(widgetNeeds(w.app, w.widget), r);
+  if (!cap) return Promise.resolve(false);
+  const where = activeNow();
+  const key = `${whereKey(where)}|${w.app}|${cap}`;
+  const running = checking.get(key);
+  if (running) return running;
+  const started = Date.now();
+  const p = (async () => {
+    try {
+      const grants = await read(w.app);
+      if (!labTouch.peek() || !sameWhere(activeNow(), where)) return false;
+      if (grants.some((g) => g.capability === cap && g.decision !== "deny")) return false;
+      noteWidgetRefused(w.app, cap, started);
+      return true;
+    } catch { return false; } finally { checking.delete(key); }
+  })();
+  checking.set(key, p);
+  return p;
+}
+
 /** "today at 15:32", "yesterday at 09:05", "on Mon 3 Nov at 14:00". */
 function whenText(at: number, now: number): string {
   const day = dayHeading(at, now);
@@ -121,9 +196,12 @@ function whenText(at: number, now: number): string {
  * What the card says while the widget is stopped: "You took back Mini's resource use from System Monitor today at 15:32, so
  * this widget stopped asking. Not updated since 15:31." The last sentence only when it shows something read before.
  */
-export function takenWidgetText(t: Pick<WidgetTaken, "cap" | "at">, appName: string, updatedAt: number | null | undefined, now = Date.now()): string {
+export function takenWidgetText(t: Pick<WidgetTaken, "cap" | "at" | "noWord">, appName: string, updatedAt: number | null | undefined, now = Date.now()): string {
   const area = tileName(t.cap);
-  const first = `You took back ${area} from ${appName} ${whenText(t.at, now)}, so this widget stopped asking.`;
+  // Round one hundred and twenty-one: heard with no word, Mini does not know when, nor that the person's own press took it.
+  const first = t.noWord
+    ? `${area} was taken back from ${appName} earlier, so this widget stopped asking.`
+    : `You took back ${area} from ${appName} ${whenText(t.at, now)}, so this widget stopped asking.`;
   if (!updatedAt || updatedAt <= 0) return first;
   const since = dayHeading(updatedAt, now) === "Today" ? clock(updatedAt) : whenText(updatedAt, now);
   return `${first} Not updated since ${since}.`;
@@ -134,7 +212,12 @@ export function takenWidgetText(t: Pick<WidgetTaken, "cap" | "at">, appName: str
  * it last showed: "Stopped: you took back Mini's resource use from System Monitor today at 15:32." The row's title names the
  * widget. When a long app name would not fit the glance's line, the time is left out rather than cutting the sentence.
  */
-export function takenGlanceText(t: Pick<WidgetTaken, "cap" | "at">, appName: string, max: number, now = Date.now()): string {
+export function takenGlanceText(t: Pick<WidgetTaken, "cap" | "at" | "noWord">, appName: string, max: number, now = Date.now()): string {
+  if (t.noWord) { // round one hundred and twenty-one: no time to leave out
+    const head = `Stopped: ${tileName(t.cap)} was taken back from ${appName}`;
+    const full = `${head} earlier.`;
+    return full.length <= max ? full : `${head}.`;
+  }
   const head = `Stopped: you took back ${tileName(t.cap)} from ${appName}`;
   const full = `${head} ${whenText(t.at, now)}.`;
   return full.length <= max ? full : `${head}.`;
@@ -149,4 +232,5 @@ export const takenLibraryParams = (appId: string, now = Date.now()) => ({ appId,
 /** Tests: forget every record. */
 export function resetWidgetsTakenForTest(): void {
   widgetsTaken.value = [];
+  checking.clear();
 }

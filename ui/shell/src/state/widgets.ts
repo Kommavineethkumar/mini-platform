@@ -17,7 +17,7 @@ import {
 } from "./widgetsModel";
 import { visibleInterval } from "./visibleInterval";
 import { labTouch } from "./labSignals";
-import { recheckWidgetsTaken, widgetsTaken, widgetTakenNow } from "./widgetsTaken";
+import { checkWidgetRefusal, recheckWidgetsTaken, widgetsTaken, widgetTakenNow } from "./widgetsTaken";
 
 export const DASHBOARD_APP = "dev.mini.dashboard";
 
@@ -72,10 +72,19 @@ export async function readWidget(w: WidgetRef, force = false): Promise<WidgetSta
   try {
     const s = await api.widgetRead(w.app, w.widget, w.input, force);
     if (requests.get(k) !== request) return null;
+    // Round one hundred and twenty-one: a refusal for an area the widget declared, taken back with no word, stops it calmly.
+    if (s.status === "error") {
+      await checkWidgetRefusal(w, { text: s.error });
+      if (requests.get(k) !== request) return null;
+    }
     setState(k, s);
     return s;
   } catch (e) {
     if (requests.get(k) !== request) return null;
+    if (e instanceof HostError && e.code === "capability_not_granted") {
+      await checkWidgetRefusal(w, { text: e.message, code: e.code, detail: e.detail });
+      if (requests.get(k) !== request) return null;
+    }
     if (e instanceof HostError && e.status === 404) { // the app or the widget went away: show the "off" state
       const s = { key: k, appId: w.app, widget: w.widget, status: "off", data: null, updatedAt: null, refreshSec: 0, effectiveRefreshSec: 0, throttled: false, visible: false, reason: "no_widget" } as WidgetState;
       setState(k, s);
