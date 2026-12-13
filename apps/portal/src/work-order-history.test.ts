@@ -2053,3 +2053,23 @@ if (stewardshipPortal) it("distinguishes the live service listing from the exist
     await Promise.all(fixtures.map(fixture => fixture.close()));
   }
 }, 30000);
+
+it("refreshes the exact shared timeline when a teammate records a newer milestone", async () => {
+  let latest = timeline("fresh-sync", "initial-milestone");
+  fx.request.mockImplementation(async (_account, method, path) => {
+    expect(method).toBe("GET");
+    if (path.endsWith("/work-orders")) return { sent: [row("fresh-sync", "Shared review")], received: [] };
+    expect(path).toBe("/work-orders/fresh-sync/timeline");
+    return latest;
+  });
+  await show("fixture-timeline-refresh");
+  await click("View timeline for Shared review (fresh-sync)");
+  await vi.waitFor(() => expect(root.textContent).toContain("initial-milestone"));
+  latest = timeline("fresh-sync", "latest-milestone");
+  await click("Refresh timeline");
+  await vi.waitFor(() => expect(root.textContent).toContain("latest-milestone"));
+  expect(root.textContent).not.toContain("initial-milestone");
+  const reads = fx.request.mock.calls.filter(([, , path]) => path.endsWith("/timeline"));
+  expect(reads).toHaveLength(2);
+  expect(reads[1]).toEqual(reads[0]);
+});

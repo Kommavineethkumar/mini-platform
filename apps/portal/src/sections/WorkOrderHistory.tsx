@@ -39,7 +39,7 @@ const STATES = new Map([
   ["approval_historical", "Historical approval"], ["approval_expired", "Release expired"],
 ]);
 
-function useScopedRead<T>(account: string, record: string, read: () => Promise<T>, missing: string) {
+function useScopedRead<T>(account: string, record: string, read: () => Promise<T>, missing: string, refreshFresh = false) {
   const hostWorkspace = useRef(mini.context?.workspace).current;
   const [attempt, setAttempt] = useState(0);
   const activeAttempt = useRef(0);
@@ -50,7 +50,7 @@ function useScopedRead<T>(account: string, record: string, read: () => Promise<T
     if (!isCurrent()) return;
     let live = true;
     setResult(undefined);
-    void read().then(data => { if (live && isCurrent()) setResult({ data }); }, e => {
+    void (refreshFresh && attempt > 0 ? withFreshPortalReads(read) : read()).then(data => { if (live && isCurrent()) setResult({ data }); }, e => {
       if (!live || !isCurrent()) return;
       const failure = toPortalError(e);
       setResult({ error: failure.status === 404 || failure.code === "not_found" ? missing : failure.message,
@@ -75,7 +75,7 @@ export function WorkOrderHistory({ account, workspace, workspaceName, person, on
   const [selected, select] = useState<WorkOrderSummary>();
   const [comparing, setComparing] = useState(false);
   const list = useScopedRead(account, workspace, () => workOrderHistory.list(account, workspace),
-    "Work orders are unavailable for this workspace.");
+    "Work orders are unavailable for this workspace.", true);
   return <Dialog title="Work orders" sub={`${workspaceName} · Shared history between teams`} width={700} onClose={onClose}
     footer={<Button onClick={onClose}>Close</Button>}>
     {comparing && list.result?.data ? <>
@@ -502,7 +502,7 @@ function Timeline({ account, order, receiving, viewer }: { account: string; orde
   const [dispatchNotice, setDispatchNotice] = useState("");
   const [focus, setFocus] = useState<number>();
   const { result, reload } = useScopedRead(account, order.id, () => workOrderHistory.open(account, order.id),
-    "Timeline unavailable. This Portal may not support it, or you may no longer have access.");
+    "Timeline unavailable. This Portal may not support it, or you may no longer have access.", true);
   const timeline = result?.data;
   const revisions = timeline ? submittedRevisions(timeline.events) : [];
   const focusedRevision = focus !== undefined && revisions.length > 1 && revisions.includes(focus) ? focus : undefined;
