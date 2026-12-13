@@ -21429,8 +21429,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2483: Report blocked Context Reviews accurately
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (55510de1e73be496ac8223216c012861d12a183b). Not deployed.
 
 **Prompt:** For a blocked reviewed run, say this run sent nothing to the model and omit the Sent subsection. Preserve blocked reasons, omitted items and Review again; leave ordinary receipts unchanged.
+
+**Verification:** Two failures reproduced; ten focused renders passed, plus Agent and fixture TypeScript. Blocked receipts hide the Sent section; no action, model, provider, or runtime was invoked.
 
 **Acceptance:** Mock blocked historical receipts with and without inconsistent sent rows, plus ordinary message-only and sent-item receipts. Assert exact receipt wording and controls. No provider or action calls. Run Agent type checking.
