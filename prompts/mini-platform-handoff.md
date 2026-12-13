@@ -18352,3 +18352,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Prototype a default-off project Schedule action for an existing due Team Board task. Keep this separate from River’s private Plan here. In a project whose shared Schedule and task audience can be proven identical, let the organizer review the title, time and audience, then create one ordinary event carrying a bounded opaque project/task reference. A teammate opens that event and chooses Open task to see the exact original Board card. If audience equivalence cannot be established, stop the prototype rather than publish the link. Draft, cancel, and opening the task must not modify Team Board or widen access. No external calendar, invite, notifications or due-date changes.
 
 **Acceptance:** Use the existing Schedule reviewed-event UI harness and a synthetic two-member same-project room. Confirm zero writes before review, one event write on rapid confirm, zero Board writes, and that the second member opens only the exact reviewed task. A different project, removed access, and a deleted or restricted task must not navigate or reveal task details. Current Schedule overlays already provide exact task IDs; River only writes private blocks. No deployment in this experiment.
+
+## Prompt 2146: Retry the exact task read in Agent’s proposal screen
+
+**Status:** Verified on main (bba5d93ac). Not deployed.
+
+**Prompt:** Offer a local UI retry for the original task when its first read cannot load, without fetching models, generating or sharing anything. If the user switches projects, retire the retry and discard its late reply.
+
+**Verification:** Two rendered cases tested duplicate retry clicks and changed project scope. The retry sent one exact task GET; no model or share was called. Thirty-five proposal and handoff tests and Agent TypeScript passed.
