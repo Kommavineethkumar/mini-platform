@@ -18548,3 +18548,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Match the saved share attempt to the displayed answer’s digest before recovering a receipt. If the answer was revised under the same run ID, keep the original attempt intact and do not offer the old snapshot or resend.
 
 **Verification:** 15 offline rendered/journal tests and Agent TypeScript passed. Revised text produced no old receipt reads or writes; matching text still recovers. Live Portal opt-in skipped.
+
+## Prompt 2170: Recover the saved Portal counteroffer decision
+
+**Status:** Verified on main (4629fd14c). Not deployed.
+
+**Prompt:** After a lost reply, check the exact counteroffer decision against fresh Portal data, retaining the digest, revision and choice checks and never resubmitting.
+
+**Verification:** Focused rendered counteroffer regression failed before and passed after; Portal TypeScript passed. Broader partner suite not yet green.
