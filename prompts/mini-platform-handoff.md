@@ -2424,6 +2424,8 @@ The disposable installed-profile rehearsal entered $0.025001 against a smaller h
 **Disposable Portal rehearsal:** Signed `2e4d8fe4`. Rendered settings used a real localhost Portal with two projects named Mini 1.4 in separate workspaces. A stale Reset did not write. Two rapid clicks made one exact project save, and its response was held until after a switch to the other project. The other override and organisation default stayed unchanged, and a real read-only guest saw the saved setting without receiving an enabled editor. The audit confirmed one new write on the intended project. Ten Portal integration tests, 13 offline settings tests and typecheck passed. Failed/lost confirmation on the real connection and native UI remain open.
 
 
+**Latest edit follow-up (26a1c4761):** Save uses the latest accepted text or code edit, including an input event just before a click, and still submits once. The focused rendered regression and Portal TypeScript passed. The wider App Settings file had the same three failures before and after; no live settings were changed.
+
 ## Prompt 194: Verify Dashboard Agent handoffs and widget previews without running a model
 
 **Why now:** Dashboard could submit twice before the composer repainted, clear an unrelated draft when a suggestion was chosen, or fall back to a second handoff after an uncertain result. The widget builder could display old action data or errors after the selected action or input changed.
