@@ -6,7 +6,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabConflictError, mini, type CollabRoom, type MiniCollab } from "@mini/sdk";
 import { Banner, Button, CollabStatusPill, EmptyPanel, ErrorNote, Field, Icon, IconButton, Pill, PresenceStack, Segmented, Spinner, useCollabRoom } from "@mini/kit";
-import { EventDialog } from "./EventDialog";
+import { EventDialog, type SavedTiming } from "./EventDialog";
+import type { CollabScope } from "@mini/types";
 import { River } from "./RiverView";
 import { WeekGrid } from "./WeekGrid";
 import { usePortfolioWeek, type PortfolioWeekScope } from "./portfolioWeek";
@@ -28,7 +29,8 @@ type Room = CollabRoom<ScheduleEvent, never>;
 type View = "week" | "day" | "agenda" | "river";
 /** An edit names the stored event (and the room it is in) and the day that was opened, since a series has many. */
 type NewEvent = { mode: "new"; id: string; draft: Draft };
-type Open = NewEvent | { mode: "edit"; reviewed: Stored; day: string; seq: number };
+type TimingReview = { id: string; scope: string };
+type Open = NewEvent | { mode: "edit"; reviewed: Stored; day: string; seq: number; timing?: TimingReview };
 
 const eventFingerprint = (event: ScheduleEvent): string =>
   JSON.stringify(event, (_key, value) => value && typeof value === "object" && !Array.isArray(value)
@@ -121,6 +123,12 @@ const scheduleContext = () => {
   return JSON.stringify([context?.account, context?.org, context?.workspace, context?.project]);
 };
 
+const projectTimingScope = (s: CollabScope) =>
+  s.kind === "project" && s.account && s.orgId && s.projectId && s.self?.id
+    ? JSON.stringify([s.key, s.account, s.orgId, s.workspaceId, s.projectId, s.self.id, s.role]) : undefined;
+const oneOff = (e: ScheduleEvent) => (e.repeat ?? "none") === "none";
+const numbered = (entry: { seq: number; pending?: true }) => !entry.pending && Number.isSafeInteger(entry.seq) && entry.seq > 0;
+
 export function App() {
   const [room, setRoom] = useState<Room | null>(null);
   const [privateRoom, setPrivateRoom] = useState<Room | null>(null);
@@ -172,6 +180,28 @@ export function App() {
   const [, showUndoState] = useState(0);
   const rs = useCollabRoom<ScheduleEvent, never>(room);
   const ps = useCollabRoom<ScheduleEvent, never>(privateRoom);
+  const timingWatch = useRef<{ room: Room; review: TimingReview | undefined }>();
+  const [, invalidateTiming] = useState(0);
+  useLayoutEffect(() => {
+    const c = collabApi();
+    if (!c || typeof c.scope !== "function" || !room || !projectTimingScope(room.scope)) return;
+    const watch = { room, review: undefined as TimingReview | undefined };
+    timingWatch.current = watch;
+    const retire = () => {
+      if (!watch.review) return;
+      watch.review = undefined;
+      invalidateTiming(n => n + 1);
+    };
+    const offs = [
+      room.subscribe("replaced", retire),
+      room.subscribe("status", () => { if (room.status !== "live") retire(); }),
+      room.subscribe("access", () => { if (!room.capabilities.canRead) retire(); }),
+      room.subscribe("change", ({ removed }) => { if (watch.review && removed.includes(watch.review.id)) retire(); }),
+      c.onScope(s => { if (watch.review && projectTimingScope(s) !== watch.review.scope) retire(); }),
+    ];
+    return () => { timingWatch.current = undefined; for (const off of offs) off(); };
+  }, [room]);
+
 
   // A new scope key is another room: open it again (the old one closes itself). The personal room follows it.
   useEffect(() => {
@@ -448,16 +478,39 @@ export function App() {
     : undefined;
   const occurrenceDay = open?.mode === "edit" ? dayFromKeyLabel(open.day) : "";
   const firstJoinable = next.find((o) => (o.value.link || o.value.live) && statusOf(o.value, now) !== "upcoming")?.id;
+  const timingScope = () => {
+    const active = collabApi()?.scope?.();
+    const identity = projectTimingScope(room.scope);
+    return active && identity && projectTimingScope(active) === identity ? identity : undefined;
+  };
+  const savedTiming = (): SavedTiming | undefined => {
+    if (open?.mode !== "edit" || !open.timing || !editing) return;
+    const check = open.timing;
+    if (timingWatch.current?.room !== room || timingWatch.current.review !== check || roomFor(false) !== room ||
+        room.status !== "live" || !room.capabilities.canRead || timingScope() !== check.scope) return "unavailable";
+    const latest = room.get(check.id);
+    if (!latest || !numbered(latest) || latest.seq < open.seq || !oneOff(latest.value) || eventProblem(latest.value)) return "unavailable";
+    if (latest.seq === open.seq) return;
+    const before = open.reviewed.value, after = latest.value;
+    if (before.start !== after.start || before.end !== after.end) return { before, after };
+  };
   const openOccurrence = (o: Occurrence) => {
     const entry = (o.private ? ps : rs).entries.find(e => e.id === o.eventId);
-    const current = roomFor(o.private)?.get(o.eventId);
+    const source = roomFor(o.private);
+    const current = source?.get(o.eventId);
     if (!entry || !current || current.pending || current.seq !== entry.seq) {
       setNotice("Wait for the latest event to be confirmed, then open it again.");
       return;
     }
     setNotice(null);
+    const watch = timingWatch.current;
+    const identity = watch?.room === source && source === room && !o.private && !o.repeating &&
+      room.status === "live" && room.capabilities.canRead && numbered(current) && oneOff(current.value) &&
+      eventFingerprint(current.value) === eventFingerprint(entry.value) ? timingScope() : undefined;
+    const timing = identity ? { id: entry.id, scope: identity } : undefined;
+    if (watch) watch.review = timing;
     setOpen({ mode: "edit", day: o.day, seq: entry.seq,
-      reviewed: { id: entry.id, value: entry.value, private: o.private, readOnly: o.readOnly } });
+      reviewed: { id: entry.id, value: entry.value, private: o.private, readOnly: o.readOnly }, ...(timing ? { timing } : {}) });
   };
 
   /** An occurrence was moved or resized: a single event takes the change, a series shifts by the same amount. */
@@ -890,7 +943,7 @@ export function App() {
           key={`${editing.private ? "me:" : ""}${editing.id}`}
           mode="edit" initial={draftOf(editing.value, editing.private ? "me" : "everyone")} host={editing.value.host} known={known}
           audienceOf={audienceOf} chooseVisibility={chooseVisibility} readOnly={editing.readOnly} hour12={hour12}
-          base={editing.value} occurrence={occurrenceDay}
+          base={editing.value} occurrence={occurrenceDay} savedTiming={savedTiming()}
           onSave={(value, visibility) => saveEdit(editing, open.seq, value, visibility)}
           onDelete={editing.readOnly ? undefined : (which) => removeEvent(editing, open.seq, which, open.day)}
           onClose={() => setOpen(null)}

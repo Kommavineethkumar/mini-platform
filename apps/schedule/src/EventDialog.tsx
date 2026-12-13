@@ -5,7 +5,15 @@ import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { CollabConflictError } from "@mini/sdk";
 import { Button, Checkbox, Dialog, ErrorNote, Field, Icon, Segmented, Select, TextArea } from "@mini/kit";
 import { endsNextDay, eventOf, untilProblem, type Draft, type Visibility } from "./form";
-import { KINDS, KIND_ICON, KIND_LABEL, LIMITS, REPEATS, REPEAT_LABEL, dayKey, daysBetween, eventProblem, isJoinLink, rangeLabel, type Person, type ScheduleEvent } from "./model";
+import { KINDS, KIND_ICON, KIND_LABEL, LIMITS, REPEATS, REPEAT_LABEL, dayKey, daysBetween, eventProblem, isJoinLink, rangeLabel, type Person, type ScheduleEvent, type Span } from "./model";
+
+export type SavedTiming = { before: Span; after: Span } | "unavailable";
+
+function SavedTimeRange({ value, hour12 }: { value: Span; hour12: boolean }) {
+  const format = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short", hour12 });
+  return <><time dateTime={new Date(value.start).toISOString()}>{format.format(value.start)}</time>{" – "}
+    <time dateTime={new Date(value.end).toISOString()}>{format.format(value.end)}</time></>;
+}
 
 export interface EventDialogProps {
   /** "new" for an event that does not exist yet. */
@@ -25,6 +33,7 @@ export interface EventDialogProps {
   base?: ScheduleEvent;
   /** The occurrence that was opened ("Tue, Feb 6"), for a series: what "This one" means when deleting. */
   occurrence?: string;
+  savedTiming?: SavedTiming | undefined;
   /** Resolves when the event is saved; a rejection is shown in the dialog, which stays open. */
   onSave: (value: ScheduleEvent, visibility: Visibility) => Promise<void>;
   /** `one`: only the occurrence that was opened; `all`: the event, or the whole series. */
@@ -40,7 +49,7 @@ const VISIBILITY_ITEMS: { value: Visibility; label: ComponentChildren }[] = [
 ];
 const explain = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
-export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisibility, readOnly, hour12, base, occurrence, onSave, onDelete, onClose }: EventDialogProps) {
+export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisibility, readOnly, hour12, base, occurrence, savedTiming, onSave, onDelete, onClose }: EventDialogProps) {
   const [draft, setDraft] = useState(initial);
   const currentDraft = useRef(initial);
   const [tried, setTried] = useState(false);
@@ -212,6 +221,13 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
             <Field label="Ends" type="time" value={draft.end} onInput={(end) => patch({ end })} disabled={readOnly} hint={endHint} />
           </div>
           {when && <p class="when-said" aria-live="polite">{when}</p>}
+          {savedTiming && draft.visibility === initial.visibility && <section aria-label="Saved timing changes" class="when-said" role="status">
+            {savedTiming === "unavailable" ? <p>The latest saved time can’t be confirmed here.</p> : <>
+              <p>The shared time changed. Your draft hasn’t been changed.</p>
+              <div>When opened: <SavedTimeRange value={savedTiming.before} hour12={hour12} /></div>
+              <div>Latest seen in Schedule: <SavedTimeRange value={savedTiming.after} hour12={hour12} /></div>
+            </>}
+          </section>}
           <div class="repeat-row">
             <Select label="Repeat" value={draft.repeat} options={REPEAT_OPTIONS} onChange={(repeat) => patch({ repeat })} disabled={readOnly} />
             {draft.repeat !== "none" && (
