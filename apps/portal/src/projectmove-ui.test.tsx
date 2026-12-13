@@ -231,3 +231,27 @@ it.each(["matching", "workspace", "export"] as const)("reports only the matching
   }
   expect(mock.importProject).toHaveBeenCalledTimes(1);
 });
+
+it("waits for the latest project export preview before downloading", async () => {
+  const preview = (id: string) => ({ project: { id: "project-a", name: "Fixture project" }, counts: {},
+    artifacts: [{ id, title: id, kind: "canvas", eligible: true, selected: true }], identities: [], excluded: [], unavailableLinks: 0 });
+  let finish!: (v: unknown) => void;
+  mock.previewProjectExport.mockResolvedValueOnce(preview("old-artifact"))
+    .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  mock.exportProject.mockResolvedValue(JSON.parse(bundle("Fixture project")));
+  await act(() => { render(<ExportProjectDialog projectId="project-a" onClose={vi.fn()} />, root); });
+  await vi.waitFor(() => expect(button("Export").disabled).toBe(false));
+  const stale = button("Export");
+  await act(() => {
+    window.dispatchEvent(new CustomEvent("mini:portal.invalidate", { detail: { scopes: ["tree"] } }));
+    stale.click();
+  });
+  expect(mock.previewProjectExport).toHaveBeenCalledTimes(2);
+  expect(mock.exportProject).not.toHaveBeenCalled();
+  expect(downloadText).not.toHaveBeenCalled();
+  await act(() => { finish(preview("current-artifact")); });
+  await vi.waitFor(() => expect(button("Export").disabled).toBe(false));
+  await act(() => button("Export").click());
+  expect(mock.exportProject).toHaveBeenCalledExactlyOnceWith("project-a", ["current-artifact"]);
+  expect(downloadText).toHaveBeenCalledTimes(1);
+});

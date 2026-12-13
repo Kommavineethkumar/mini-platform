@@ -31,12 +31,15 @@ function Excluded({ items, title = "Stays behind" }: { items: MoveExcluded[]; ti
 
 /** Preview, choose shared artifacts, then download the bundle. */
 export function ExportProjectDialog({ projectId, onClose }: { projectId: string; onClose: () => void }) {
+  const currentPreview = useRef<ExportPreview>();
   const res = useResource<ExportPreview>(async () => {
+    currentPreview.current = undefined;
     const preview = await api.previewProjectExport(projectId);
     if (preview?.project?.id !== projectId) throw new Error("Portal did not return the export preview for the selected project.");
     return preview;
   }, [projectId]);
   const previewReady = res.data?.project.id === projectId && !res.loading && !res.error;
+  currentPreview.current = previewReady ? res.data : undefined;
   const [picked, setPicked] = useState<{ project: string; ids: Set<string> } | null>(null);
   const exactPick = useRef<typeof picked>(null);
   const [busy, wrap] = useBusy();
@@ -47,7 +50,7 @@ export function ExportProjectDialog({ projectId, onClose }: { projectId: string;
   const chosen = (p: ExportPreview, choice = picked) => choice?.project === p.project.id
     ? choice.ids : new Set(p.artifacts.filter((a) => a.selected).map((a) => a.id));
   const save = async (p: ExportPreview) => {
-    if (lifetime.signal.aborted || exporting.current || p.project.id !== projectId) return;
+    if (lifetime.signal.aborted || exporting.current || currentPreview.current !== p || p.project.id !== projectId) return;
     exporting.current = true;
     try {
       await wrap(() => run(
