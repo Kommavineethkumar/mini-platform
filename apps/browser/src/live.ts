@@ -164,18 +164,33 @@ export async function openDownloadInReader(d: Download): Promise<void> {
   finally { openingDownloads.value = openingDownloads.value.filter(id => id !== d.id); }
 }
 
+// Some older records have no URL. They still need an identifiable row and a real transfer state.
+type SavedDownload = Omit<Download, "url"> & { url?: string };
+function isSavedDownload(value: unknown): value is SavedDownload {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const d = value as Partial<Download>;
+  return typeof d.id === "string" && d.id.length > 0 && typeof d.name === "string" &&
+    (d.state === "started" || d.state === "completed" || d.state === "failed" || d.state === "cancelled") &&
+    Number.isFinite(d.startedAt) &&
+    [d.endedAt, d.receivedBytes, d.totalBytes].every(v => v === undefined || Number.isFinite(v)) &&
+    [d.url, d.path, d.downloadId, d.wvId, d.tabId, d.suggestedFilename].every(v => v === undefined || typeof v === "string") &&
+    [d.private, d.blocked].every(v => v === undefined || typeof v === "boolean");
+}
+
 export async function loadDownloads(): Promise<boolean> {
   const revision = historyRevision;
   try {
     // Reopening while a dismissal is saving must not read the old on-disk list.
     if (dismissalWrite) await dismissalWrite;
     if (revision !== historyRevision) return false;
-    const saved = await mini.kv.get<Download[]>(KV.downloads);
+    const saved = await mini.kv.get<unknown>(KV.downloads);
     if (revision !== historyRevision) return false;
     if (saved == null) return true;
-    if (!Array.isArray(saved)) return false;
+    // An incomplete snapshot is not an empty history. Keep live rows intact and let the UI offer a read-only retry.
+    if (!Array.isArray(saved) || !saved.every(isSavedDownload)) return false;
     const live = downloads.value;
-    const older = saved.filter((d) => d && typeof d.name === "string" && !live.some((row) => row.id === d.id || !!d.downloadId && row.downloadId === d.downloadId));
+    const older = saved.filter(d => !live.some(row => row.id === d.id || !!d.downloadId && row.downloadId === d.downloadId))
+      .map(d => ({ ...d, url: d.url ?? "" }));
     downloads.value = retainDownloads([...live, ...older]);
     return true;
   } catch { return false; }
