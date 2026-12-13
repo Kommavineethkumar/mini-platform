@@ -21324,3 +21324,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** For the primary remembered spot, bind the result to the exact tab, workspace/profile, pinned page and saved position that started it. Ignore a superseded response before state or notice, including if the reducer replays against newer storage. Keep ordinary restore, named spots and native behavior unchanged.
 
 **Acceptance:** Hold synthetic spot A’s final response, remember B on the same page, return A as moved, and verify B is unchanged with no stale toast. Check replay against B and normal A-only found/moved results. Run Browser type checking.
+
+## Prompt 2473: Keep an unsent Portal pilot report when another check is selected
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Do not silently replace a started pilot report containing unsent text, choices or active composition. Block another Start while that exact draft is dirty and offer a deliberate discard. An empty draft can still be replaced. Keep submitted recovery, report writes, permission checks and persistence unchanged.
+
+**Acceptance:** Using the two-rollout fixture, add a draft version and note, click both Start controls before and after repaint, and verify the draft stays and no requests are sent. Deliberate discard then permits a clean second draft. Cover ordinary empty replacement and run Portal type checking.
