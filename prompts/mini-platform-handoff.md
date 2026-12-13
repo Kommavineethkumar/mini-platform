@@ -21406,3 +21406,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Verification:** Thirty-eight mocked Inbox tests and Team Board TypeScript passed. A confirmed send retires its original button; a failed lookup can be retried only for the exact conversation and never resends. Closing or retiring scope stops retry. No real mail.
 
 **Acceptance:** In a fake Inbox, return a confirmed send and fail the first conversation read. Activate the old Send and verify zero additional sends, then retry the exact conversation read. Both failed and successful retry controls keep exactly one received message, no wrong conversation and no real mail. Run Team Board type checking.
+
+## Prompt 2481: Tie Canvas private draft status to the newest edit
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** A delayed local save or refusal must not report completion for newer typing, even if the text was changed and then retyped identically. Bind status only to the latest live edit generation. Do not change persistence order, stored bytes, send, discard, space or shared room behavior.
+
+**Acceptance:** In the existing local fake storage fixture, hold A, type B and retype A, settle the older writes while final A is still held, and verify status stays Saving. Settle the latest A, then verify exact bytes and a confirmed status. Cover an older rejection and scope retirement. Run Canvas type checking.
