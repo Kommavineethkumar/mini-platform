@@ -193,7 +193,7 @@ function InboxRows({ s, org, rows, extra }: { s: Session; org: string; rows: Res
       <BlockedEscalation org={org} routedToMe hideEmpty onCount={setDeciding} />
       {readError && <p role="alert">{readError}</p>}
       {(!loaded || rows.error) && <Async res={rows} rows={3}>{() => null}</Async>}
-      {loaded && merged.items.length === 0 && deciding === 0 && <NeedsEmpty />}
+      {loaded && !rows.loading && !rows.error && merged.items.length === 0 && deciding === 0 && <NeedsEmpty />}
       {chips.length > 0 && (
         <ChipGroup label="Show" class="pt-inbox-filters">
           {chips.map((f) => <Chip key={f} pressed={shown === f} count={counts[f] || undefined} onClick={() => setFilter(f)}>{NEED_FILTER_LABEL[f]}</Chip>)}
