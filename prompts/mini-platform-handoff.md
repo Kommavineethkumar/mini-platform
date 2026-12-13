@@ -17832,3 +17832,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** A user-triggered directory refresh should not reuse the old successful list. If the current read fails, show the failure and avoid leaving stale management controls enabled.
 
 **Verification:** Shipped `2b7c6fdec`. Existing mock regression reproduced stale cache behavior; 15 tests and strict scoped Portal TypeScript passed. No live calls.
+
+## Prompt 2081: Require a new choice when a selected Canvas bot disappears
+
+**Status:** Verified on main (33096c31b). Not deployed.
+
+**Prompt:** If an explicitly selected bot leaves the list before Add, keep the board unchanged and require the user to pick again. Do not substitute another bot.
+
+**Verification:** Shipped 33096c31b. Rendered baseline attached the wrong bot; 53 focused tests and Canvas TypeScript passed. No live bot or board was contacted.
