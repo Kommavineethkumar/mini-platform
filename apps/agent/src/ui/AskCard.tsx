@@ -310,6 +310,7 @@ const MAX_PARTS = 4;
 const PART_TEXT_MAX = 300;
 
 const partChoices = (q: AskQuestionPart) => (q.choices ?? []).filter((x) => x && typeof x.id === "string" && typeof x.label === "string").slice(0, 12);
+const partAllowsMultiple = (q: AskQuestionPart, choices = partChoices(q)) => q.multiSelect === true && choices.length > 1;
 const partAnswered = (q: AskQuestionPart, picks: Picks, texts: Texts) => (picks[q.id]?.length ?? 0) > 0 || !!texts[q.id]?.trim();
 
 /**
@@ -338,7 +339,7 @@ function QuestionPart({ q, n, total, picks, texts, busy, onPick, onText, onCompo
   onPick: (id: string) => void; onText: (t: string) => void; onCompose: (on: boolean) => void;
 }) {
   const choices = partChoices(q);
-  const multi = q.multiSelect === true && choices.length > 1;
+  const multi = partAllowsMultiple(q, choices);
   const labelId = `askq-${q.id}`;
   // Radios are one tab stop: the arrows move through them (and pick), as in a native group.
   const arrows = (e: KeyboardEvent) => {
@@ -433,10 +434,10 @@ export function AskCard({ step, c }: { step: Step; c: Controller }) {
   const busy = !!state.busy || !!state.done;
   const clearError = () => { if (state.error) setState({}); };
   const pick = (q: AskQuestionPart, id: string) => {
-    const multiPick = q.multiSelect === true;
     const prev = latest.current.picks;
     const had = prev[q.id] ?? [];
-    const next = { ...prev, [q.id]: had.includes(id) ? had.filter(x => x !== id) : multiPick ? [...had, id] : [id] };
+    const selected = !partAllowsMultiple(q) ? [id] : had.includes(id) ? had.filter(x => x !== id) : [...had, id];
+    const next = { ...prev, [q.id]: selected };
     latest.current.picks = next;
     setPicks(next);
     clearError();

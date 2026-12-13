@@ -822,6 +822,41 @@ describe("5 · Questions answered inline; requests reviewed over the pane", () =
     await act(async () => { reply(shell, sent(shell)[0].id, true); });
   });
 
+  it.each([false, true])("does not unanswer a checked radio in a grouped question, only one option: %s", async (onlyOne) => {
+    const shell = shellWindow();
+    const { c } = await setup();
+    const grouped = asking({ prompt: "Plan the review", allowText: true, questions: [
+      { id: "day", prompt: "Pick a day", choices: onlyOne ? choices.slice(0, 1) : choices, multiSelect: onlyOne },
+      { id: "topics", prompt: "Pick topics", multiSelect: true, choices: [{ id: "docs", label: "Docs" }, { id: "tests", label: "Tests" }] },
+    ] });
+    await act(() => render(<RunBody run={grouped} c={c} />, root));
+    const radios = [...root.querySelectorAll<HTMLButtonElement>('[role="radio"]')];
+    expect(radios).toHaveLength(onlyOne ? 1 : 2);
+    const tuesday = need(radios[0], "Tuesday");
+    await act(() => { tuesday.click(); tuesday.click(); });
+    expect(tuesday.getAttribute("aria-checked")).toBe("true");
+    expect(radios.filter((button) => button.tabIndex === 0)).toEqual([tuesday]);
+
+    const chosen = onlyOne ? tuesday : need(radios[1], "Wednesday");
+    tuesday.focus();
+    await act(() => { tuesday.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true })); });
+    expect(document.activeElement === chosen).toBe(true);
+    expect(chosen.getAttribute("aria-checked")).toBe("true");
+
+    const checks = [...root.querySelectorAll<HTMLButtonElement>('[role="checkbox"]')];
+    const docs = need(checks[0], "Docs");
+    const tests = need(checks[1], "Tests");
+    await act(() => { docs.click(); docs.click(); tests.click(); });
+    expect(docs.getAttribute("aria-checked")).toBe("false");
+    expect(tests.getAttribute("aria-checked")).toBe("true");
+    expect(sent(shell)).toEqual([]);
+    await act(() => { need(btn("Send answers"), "Send answers").click(); });
+    expect(sent(shell)).toEqual([expect.objectContaining({ requestId: "req_1", decision: "answer",
+      text: `1. Pick a day: ${onlyOne ? "Tuesday" : "Wednesday"}\n2. Pick topics: Tests`,
+    })]);
+    await act(async () => { reply(shell, sent(shell)[0].id, true); });
+  });
+
   it("locks a question reply before paint and allows an explicit retry after refusal", async () => {
     const shell = shellWindow();
     const { c } = await setup();
