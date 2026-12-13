@@ -3,7 +3,7 @@
 // button opens that app's own view of the row (the same way "Kept about this" opens one). Notes keeps no copy.
 import { Button, Empty, IconButton, Pill, Skeleton, ago, useDelayed } from "@mini/kit";
 import type { KeptFact, KeptItem } from "@mini/sdk/kept";
-import { keptIn, sameKey, type RailEntry } from "./model";
+import { keptIn, reasonWords, sameKey, type RailEntry } from "./model";
 import type { Shelf } from "./useShelf";
 
 type Kept = Extract<RailEntry, { kind: "kept" }>;
@@ -81,7 +81,10 @@ export function ShelfDetail({ shelf, entry, compact, onOpen }: { shelf: Shelf; e
             </dl>
           </div>
         )}
-        {d?.reason && d.reason !== "absent" && <p class="shelf-note">{`${app} did not give more about this one right now.`}</p>}
+        {d?.reason && d.reason !== "absent" && <div>
+          <p class="shelf-note">{`${app} did not give more about this one right now.`}</p>
+          {reasonWords(d.reason, app).retry && <Button size="sm" icon="refresh" onClick={() => shelf.retryDetail(d)}>Retry item details</Button>}
+        </div>}
         {entry.private && <p class="shelf-note">{handOverWords(app)}</p>}
         <p class="shelf-note">Notes shows this from {app} and keeps no copy of it.</p>
       </article>

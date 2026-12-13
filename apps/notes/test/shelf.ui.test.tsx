@@ -212,6 +212,34 @@ describe("another app's source, as the list", () => {
     expect(mini.ui.openView).toHaveBeenCalledWith({ app: "dev.mini.browser", view: "main", params: { url: "https://site2.example/" } });
   });
 
+  it("retries only the selected kept item's unavailable detail", async () => {
+    const a = agent();
+    let reads = 0;
+    let finish!: () => void;
+    const hold = new Promise<void>(resolve => { finish = resolve; });
+    use([agent({ item: async input => {
+      if (++reads === 1) return "malformed response";
+      await hold;
+      return a.item?.(input);
+    } })], 500);
+    await mount();
+    await click(entry(MEM));
+    await click(keptRow("The staging server is called Orion"));
+    expect(root.querySelector(".shelf-detail")?.textContent).toContain("Agent did not give more");
+    const retry = must(button("Retry item details"), "Retry item details");
+    const calls = host.calls.length;
+    await act(() => { retry.click(); retry.click(); });
+    await wait(20);
+    expect(reads).toBe(2);
+    expect(host.calls.slice(calls).map(c => c.action)).toEqual(["agent.kept.item.v1"]);
+    expect(host.calls.at(-1)?.input).toMatchObject({ source:"memory", id:"m_fact" });
+    await act(async () => { finish(); await hold; });
+    await vi.waitFor(() => expect(root.querySelector(".shelf-text")?.textContent).toBe("The staging server is called Orion"));
+    expect(button("Retry item details")).toBeUndefined();
+    expect(mini.ui.openView).not.toHaveBeenCalled();
+    expect(apiMocks.update).not.toHaveBeenCalled();
+  });
+
   it("Show more passes the cursor the app gave", async () => {
     use([agent(), browser({ list: (input: unknown) => browserList({ ...(input as object), limit: 3 }) })]);
     await mount();
