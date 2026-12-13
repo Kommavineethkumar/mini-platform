@@ -628,3 +628,30 @@ it.each(["Enter", "Tab"])("does not substitute a different comment Bot on %s aft
   expect(area.value).toBe("Thoughts @Alpha ");
   expect(room.update).not.toHaveBeenCalled();
 });
+
+it("does not attach a different personal bot when an explicitly selected bot disappears", async () => {
+  const el = document.createElement("div");
+  host = el;
+  document.body.append(el);
+  const alpha = { id: "alpha", title: "Alpha" };
+  const bravo = { id: "bravo", title: "Bravo" };
+  const add = vi.fn(async () => null);
+  const paint = (mine: [typeof alpha, ...typeof alpha[]]) => act(() => {
+    render(<BoardBotsBar view={view({ mine, add })} readOnly={false} />, el);
+  });
+  await paint([alpha, bravo]);
+  await act(() => must([...el.querySelectorAll("button")].find(b => b.textContent === "Add a bot")).click());
+  const select = must(el.querySelector("select"));
+  await act(() => { select.value = bravo.id; select.dispatchEvent(new Event("change", { bubbles: true })); });
+  expect(select.value).toBe(bravo.id);
+  await paint([alpha]);
+  const submit = () => act(() => {
+    must(el.querySelector("form")).dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  });
+  await submit();
+  expect(add).not.toHaveBeenCalled();
+  expect(el.textContent).toContain("Choose a bot");
+  await act(() => { select.value = alpha.id; select.dispatchEvent(new Event("change", { bubbles: true })); });
+  await submit();
+  expect(add).toHaveBeenCalledExactlyOnceWith(alpha, "");
+});
