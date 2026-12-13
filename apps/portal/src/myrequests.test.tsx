@@ -145,6 +145,19 @@ describe("All requests", () => {
     expect(state.posts).toEqual([]);
   });
 
+  it("labels a known waiting subtotal when access requests are unavailable", async () => {
+    state.failAccess = true;
+    act(() => render(h(Harness, {}), root));
+    await findText("Retry request lists");
+    expect(root.textContent).toContain("At least 1 waiting on an admin");
+    expect(root.textContent).toContain("Ledger");
+    state.failAccess = false;
+    press("Retry request lists");
+    await findText("2 waiting on an admin");
+    expect(root.textContent).not.toContain("At least");
+    expect(state.posts).toEqual([]);
+  });
+
   it("follows up by opening a message to a named decider, and never says anyone was nudged", async () => {
     navs.length = 0;
     act(() => render(h(Harness, {}), root));

@@ -34,9 +34,14 @@ function ScopedMyRequests() {
     return { access, devices };
   }, [s.account, org], false, ["members"]);
   const nameOf = usePackageNames((subs.data ?? []).filter((l) => !l.name).map((l) => l.packageId));
-  const accessWaiting = (asked.data?.access?.mine ?? []).filter(r =>
+  const accessFresh = !asked.loading && !asked.error && asked.data?.access;
+  const submitted = !subs.loading && !subs.error ? subs.data : undefined;
+  const agentRequests = !agent.loading && !agent.error ? agent.data : undefined;
+  const accessWaiting = (accessFresh ? accessFresh.mine : []).filter(r =>
     r.status === "pending" && !requestReceiptState(withdrawalChecks[workspaceCheckKey(r.workspaceId, r.id)])).length;
-  const waiting = (subs.data ?? []).filter((l) => l.status === "pending").length + (agent.data ?? []).filter((r) => r.status === "pending").length + accessWaiting;
+  const waiting = (submitted ?? []).filter(l => l.status === "pending").length
+    + (agentRequests ?? []).filter(r => r.status === "pending").length + accessWaiting;
+  const waitingComplete = !!accessFresh && submitted !== undefined && agentRequests !== undefined;
   const everything = (d: NonNullable<typeof asked.data>): MyRequest[] => newestFirst([
     ...fromAccess([...(d.access?.mine ?? []), ...(d.access?.recentWithdrawals ?? [])], (id) => d.access?.available.find((a) => a.workspaceId === id)?.approvers ?? []),
     ...fromListings(subs.data ?? [], (l) => l.name ?? nameOf(l.packageId)),
@@ -46,7 +51,7 @@ function ScopedMyRequests() {
 
   return (
     <Page>
-      <PageHead title="Requests" sub={waiting ? `${waiting} waiting on an admin` : "What you have sent to your organisation, and what came of it."}
+      <PageHead title="Requests" sub={waiting ? `${waitingComplete ? "" : "At least "}${waiting} waiting on an admin` : "What you have sent to your organisation, and what came of it."}
         right={<Segmented label="Kind" value={tab} onChange={setTab} items={[{ value: "all", label: "All requests" }, { value: "submissions", label: "My submissions" }, { value: "agent", label: "Agent requests" }, { value: "handoffs", label: "Run handoffs" }]} />} />
       <MyAiSpend org={org} />
       {tab === "all" ? (
