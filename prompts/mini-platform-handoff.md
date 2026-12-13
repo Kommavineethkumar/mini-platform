@@ -18000,3 +18000,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** While checking the same recorded feedback again, retain unsent private text and temporarily disable editing. Resume the draft only if the exact receipt still matches; close the editor if feedback changes or cannot be verified.
 
 **Verification:** Rendered baseline lost the draft before a matching response. All 15 assignment tests and scoped TypeScript passed. Mock reads only; no model execution or Portal change.
+
+## Prompt 2102: Return keyboard focus when a Canvas presentation ends
+
+**Status:** Verified on main (3b7bee885). Not deployed.
+
+**Prompt:** If focus was still inside following controls, return it to the Canvas when you stop following or the presenter stops. Leave focus alone if it has already moved elsewhere.
+
+**Verification:** Both baseline focus failures reproduced. 51 rendered navigation and synthetic two-member tests plus full Canvas TypeScript passed. No real board writes or native test.
