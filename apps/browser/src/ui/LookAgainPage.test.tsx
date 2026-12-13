@@ -99,6 +99,15 @@ describe("a kept page", () => {
     expect(await L.snapshots().read(URL1)).toBeDefined();
   });
 
+  it.each([{ private: true }, { agent: true }])("does not claim Forget succeeded after the tab becomes ineligible (%j)", async (changed) => {
+    await show();
+    await press("Forget this page");
+    tabs.value = { tabs: [tab(changed)], groups: [], activeId: "t1", rev: 2 };
+    await press("Forget");
+    expect(await L.snapshots().read(URL1)).toBeDefined();
+    expect(root.textContent).not.toContain("Mini forgot this page's text.");
+  });
+
   it("keeps the current page panel after forgetting a different page", async () => {
     const next = tab({ url: "https://other.example/story" });
     await L.snapshots().record({ url: next.url, text: "other kept page" });
