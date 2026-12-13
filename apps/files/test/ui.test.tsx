@@ -528,6 +528,31 @@ describe("Checkpoints rewind", () => {
     expect(editor.value).toBe("# Keep this draft");
   });
 
+  it.each(["wrong path", "wrong revision", "wrong bytes"] as const)("keeps the draft when a save returns %s", async issue => {
+    const draft = "# Préparation";
+    const bytes = new TextEncoder().encode(draft).byteLength;
+    apiMocks.write.mockClear().mockResolvedValueOnce({
+      path: issue === "wrong path" ? "different.md" : "README.md",
+      bytes: issue === "wrong bytes" ? draft.length : bytes,
+      revision: issue === "wrong revision" ? contentHash("# Earlier") : contentHash(draft),
+    });
+    sdkMocks.toast.mockClear();
+    await mount();
+    await click(byText("Edit"));
+    await type(host.querySelector("textarea")!, draft);
+    await click(byText("Save file"));
+    expect(apiMocks.write).toHaveBeenCalledExactlyOnceWith("README.md", draft, contentHash("# Welcome"));
+    expect(host.querySelector("textarea")?.value).toBe(draft);
+    expect(host.textContent).toContain("Files could not confirm this save.");
+    expect(host.querySelector(".preview-path")?.textContent).toBe("README.md");
+    expect(sdkMocks.toast).not.toHaveBeenCalled();
+    const reads = apiMocks.read.mock.calls.length;
+    await click(byText("Compare with disk"));
+    expect(apiMocks.read.mock.calls.slice(reads)).toEqual([["README.md"]]);
+    expect(apiMocks.write).toHaveBeenCalledTimes(1);
+    expect(host.querySelector("textarea")?.value).toBe(draft);
+  });
+
   it("keeps newer typing in the Files editor after an earlier save confirms", async () => {
     apiMocks.write.mockClear();
     let finish!: (saved: { path: string; bytes: number; revision?: string }) => void;
