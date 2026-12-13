@@ -20639,9 +20639,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2404: Show the recorded events when an Agent handoff is reopened
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (6544a170fd985e1e8fce3b37d0ab951ce9150ef5). Not deployed.
 
 **Prompt:** Add a read-only disclosure to the existing accepted handoff. From the already loaded Portal response, distinguish the current attempt’s recorded events from the one earlier closure it returns. Show only valid timestamps tied to each exact record. Do not infer that a model ran, a duration, or a complete timeline, and make no more requests.
+
+**Verification:** 12 selected offline handoff viewer tests and Agent TypeScript passed. The recorded events are scoped to the current step and one returned closed attempt. Opening the disclosure adds no calls or writes and does not claim execution. Other mutation and provider cases were not run.
 
 **Acceptance:** Reopen a fake completed handoff with a distinct earlier closed attempt. The disclosure shows only the supplied events tied to the correct attempt. Missing, conflicting, or old-scope values must not appear; expanding adds no request, write, or change to normal controls.
 
