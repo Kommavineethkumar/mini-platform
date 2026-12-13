@@ -18606,3 +18606,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When the Portal publication reply is missing, explicitly check the original and replacement identifiers against the latest saved result instead of a cached pre-publication read. Do not resubmit or confirm a different digest.
 
 **Verification:** Existing focused P126 rendered regression failed before and passed after; Portal TypeScript passed. Broader partner coverage and live Portal not verified.
+
+## Prompt 2177: Distinguish queued Browser walkthrough pages from confirmed shares
+
+**Status:** Verified on main (fbdd4f715). Not deployed.
+
+**Prompt:** On the live presenter bar, show when Portal has only queued the page or highlight. Keep the confirmed Shared feedback for acknowledged writes. Do not retry automatically.
+
+**Verification:** 70 offline Walkthrough tests and Browser TypeScript passed, with two opt-ins skipped. Rendered test verifies immediate feedback only, not later Portal delivery or native.
