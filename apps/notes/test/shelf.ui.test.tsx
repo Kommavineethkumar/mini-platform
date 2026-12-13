@@ -268,6 +268,28 @@ describe("another app's source, as the list", () => {
     expect(button("Retry item details")).toBeUndefined();
   });
 
+  it("stops on a repeated kept-source cursor and can retry the same page", async () => {
+    let repeat = true;
+    use([browser({ list: raw => {
+      const input = raw as FakeInput;
+      const page = browserList({ ...input, limit:3 });
+      return repeat && input?.cursor ? { ...page, nextCursor:input.cursor } : page;
+    } })]);
+    await mount();
+    await click(entry("kept:dev.mini.browser/bookmarks"));
+    expect(texts(".kept-row .title")).toEqual(["Bookmark 0", "Bookmark 1", "Bookmark 2"]);
+    await click(button("Show more"));
+    await vi.waitFor(() => expect(root.querySelector(".shelf-more")?.textContent).toContain("Could not read this from Browser"));
+    expect(texts(".kept-row .title")).toEqual(["Bookmark 0", "Bookmark 1", "Bookmark 2"]);
+    repeat = false;
+    const calls = host.calls.length;
+    await click(button("Show more"));
+    await vi.waitFor(() => expect(texts(".kept-row .title")).toHaveLength(6));
+    expect(host.calls.slice(calls).map(c => c.input)).toEqual([{source:"bookmarks", limit:50, cursor:"3"}]);
+    expect(root.querySelector(".shelf-more")?.textContent).not.toContain("Could not read this from Browser");
+    expect(mini.ui.openView).not.toHaveBeenCalled();
+  });
+
   it("Show more passes the cursor the app gave", async () => {
     use([agent(), browser({ list: (input: unknown) => browserList({ ...(input as object), limit: 3 }) })]);
     await mount();
