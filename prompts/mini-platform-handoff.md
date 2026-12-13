@@ -18232,3 +18232,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Show the exact returned outcome only to authorized senders and managers, including during read-only access where allowed. Keep the next-offer picker and its permissions unchanged.
 
 **Verification:** Two sender regressions reproduced and passed. Twenty-one synthetic tests and Team Board TypeScript passed, two opt-ins skipped. Unrelated viewers saw no decline; no Portal or local receipt writes.
+
+## Prompt 2131: Protect unfinished Canvas annotations for the Agent
+
+**Status:** Verified on main (daf62e4b2). Not deployed.
+
+**Prompt:** Keep unfinished input-method text in the composer. Escape must not close it during composition; only a fresh action may send, queue or add the finished text to chat.
+
+**Verification:** Five rendered regressions reproduced. All 51 focused annotation and reply tests plus Canvas TypeScript passed using mocked actions; no real Agent, model or native input used.
