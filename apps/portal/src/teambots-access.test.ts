@@ -4,7 +4,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { botAccessLine } from "./bots";
-import { BotCard, TeamBots } from "./sections/TeamBots";
+import { BotCard, BotSheet, TeamBots } from "./sections/TeamBots";
 import type { TeamBot } from "./types";
 
 import { ConfirmHost } from "./kitx";
@@ -124,6 +124,38 @@ it("keeps a reopened team's bot draft when the previous save completes", async (
     expect(request.mock.calls.filter(([, method]) => method === "PATCH")).toHaveLength(1);
   } finally {
     finish();
+    await act(() => render(null, root));
+    root.remove(); setAccount(""); request.mockReset();
+  }
+});
+
+
+it("cancels a team bot edit before a stale Save can change the shared bot", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const close = vi.fn();
+  const onSaved = vi.fn(async () => {});
+  const draft = bot({ instructions: "Review our team standup notes." });
+  const show = () => render(h(BotSheet, { org: "o", bot: draft, workspaces: [], onClose: close, onSaved }), root);
+  const button = (name: string) => {
+    const found = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(b => b.textContent?.trim() === name);
+    if (!found) throw new Error(`Missing button ${name}`);
+    return found;
+  };
+  request.mockImplementation(async () => ({ bot: draft }));
+  try {
+    setAccount("fixture");
+    await act(show);
+    const staleSave = button("Save bot");
+    await act(() => { button("Cancel").click(); staleSave.click(); });
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(request.mock.calls).toEqual([]);
+    await act(() => render(null, root));
+    await act(show);
+    const freshSave = button("Save bot");
+    await act(() => { freshSave.click(); freshSave.click(); });
+    expect(request.mock.calls.map(([account, method, path]) => [account, method, path])).toEqual([["fixture", "PATCH", "/orgs/o/bots/bot_1"]]);
+    await vi.waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+  } finally {
     await act(() => render(null, root));
     root.remove(); setAccount(""); request.mockReset();
   }

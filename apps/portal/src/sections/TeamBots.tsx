@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useState } from "preact/hooks";
+import { useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { BotAvatar, Button, Card, Field, IconButton, Pill, Range, Segmented, Select, Sheet, TextArea, botLook } from "@mini/kit";
 import { BOT_HUES } from "@mini/types";
 import * as api from "../portal";
@@ -132,23 +132,37 @@ export function BotSheet({ org, bot, workspaces, onClose, onSaved }: { org: stri
   const [f, setF] = useState<BotForm>(() => (bot ? formFromBot(bot) : blankBot()));
   const [show, setShow] = useState(false);
   const [busy, wrap] = useBusy();
+  const closed = useRef(false);
+  const saving = useRef(false);
+  useLayoutEffect(() => () => { closed.current = true; }, []);
+  const close = () => {
+    if (closed.current) return;
+    closed.current = true;
+    onClose();
+  };
   const errors = validateBot(f);
   const set = <K extends keyof BotForm>(k: K, v: BotForm[K]) => setF((x) => ({ ...x, [k]: v }));
   const e = (k: keyof typeof errors) => (show ? errors[k] : undefined);
   const hint = (k: keyof typeof errors, text: string) => (e(k) ? <span role="alert" style={{ color: "var(--danger-ink)" }}>{e(k)}</span> : text);
 
   const save = () => {
+    if (closed.current || saving.current) return;
     setShow(true);
     if (Object.keys(errors).length) return;
+    saving.current = true;
     return wrap(async () => {
-      const ok = await run({ done: bot ? "Bot saved" : "Bot published" }, () => (bot ? api.patchBot(org, bot.id, botInput(f, bot)) : api.createBot(org, botInput(f))));
-      if (ok) await onSaved();
+      try {
+        const ok = await run({ done: bot ? "Bot saved" : "Bot published" }, () => (bot ? api.patchBot(org, bot.id, botInput(f, bot)) : api.createBot(org, botInput(f))));
+        if (ok) await onSaved();
+      } finally {
+        saving.current = false;
+      }
     });
   };
 
   return (
-    <Sheet title={bot ? "Edit team bot" : "New team bot"} sub={bot ? bot.name : "Published to everyone in the organisation, or one workspace."} width={460} onClose={onClose}
-      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={busy} onClick={save}>{bot ? "Save bot" : "Publish bot"}</Button></>}>
+    <Sheet title={bot ? "Edit team bot" : "New team bot"} sub={bot ? bot.name : "Published to everyone in the organisation, or one workspace."} width={460} onClose={close}
+      footer={<><Button onClick={close}>Cancel</Button><Button kind="primary" disabled={busy} onClick={save}>{bot ? "Save bot" : "Publish bot"}</Button></>}>
       <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}>
         <Field label="Name" value={f.name} autoFocus onInput={(v) => set("name", v)} error={e("name")} hint={hint("name", "Shown on the card and as the bot's title in the agent.")} />
         <Field label="Role" value={f.role} placeholder="Release manager" onInput={(v) => set("role", v)} error={e("role")} hint={hint("role", "One line on what it is for.")} />
