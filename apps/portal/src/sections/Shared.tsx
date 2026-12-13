@@ -194,12 +194,17 @@ function SnapshotList({ kind, where, mine, takeLaunch }: { kind: KindFilter; whe
   );
 }
 
-export function SnapshotSheet({ id, onOpen, onClose, onDelete }: { id: string; onOpen: (id: string) => void; onClose: () => void; onDelete: (m: SnapshotMeta) => Promise<boolean> }) {
+type SnapshotSheetProps = { id: string; onOpen: (id: string) => void; onClose: () => void; onDelete: (m: SnapshotMeta) => Promise<boolean> };
+export function SnapshotSheet(props: SnapshotSheetProps) {
   const s = useSession();
-  const res = useResource(() => api.snapshot(id, s.account), [id, s.account], false, ["snapshots"]);
+  return <ScopedSnapshotSheet key={JSON.stringify([s.account, s.portalOrigin ?? s.portalHost, s.org.id, s.me.user.id, props.id])} {...props} />;
+}
+function ScopedSnapshotSheet({ id, onOpen, onClose, onDelete }: SnapshotSheetProps) {
+  const s = useSession();
+  const res = useResource(() => api.freshSnapshot(id, s.account), [id, s.account], false, ["snapshots"]);
   const snap = res.error ? undefined : res.data;
   const packet = snap ? packetOf(snap.body) : null;
-  const reviews = useResource(() => (packet && snap?.projectId ? api.packetReviews(s.org.id, snap.projectId, id) : Promise.resolve(new Map<number, ReviewView[]>())), [id, snap?.projectId, !!packet]);
+
   const [sharing, setSharing] = useState(false);
   // Partner review is for project snapshots, by whoever made one or an org admin; the portal checks again.
   const canShare = !!snap?.projectId && canDeleteSnapshot(snap, s.me.user.id, s.org);
@@ -223,12 +228,13 @@ export function SnapshotSheet({ id, onOpen, onClose, onDelete }: { id: string; o
               ...(snap.size ? [["Size", <span class="num">{fmtBytes(snap.size)}</span>] as [string, any]] : []),
             ]} />
             <Note icon="eye">A read-only copy of what was shared. Changes to the original do not show here.</Note>
-            {packet && snap.projectId && reviews.loading && <p role="status">Checking teammate reviews…</p>}
-            {packet && snap.projectId && reviews.error && <div role="alert">
-              Could not load teammate reviews. <Button size="sm" onClick={reviews.reload}>Retry teammate reviews</Button>
-            </div>}
-            <SnapshotBody view={viewOfSnapshot(snap.body)} reviews={reviews.error ? undefined : reviews.data}
-              reviewsUnavailable={!!snap.projectId && (reviews.loading || !!reviews.error)} />
+            {packet && snap.projectId && snap.orgId && bare(snap.orgId) === bare(s.org.id) && !res.loading
+              ? <PacketReviewBody key={JSON.stringify([snap.id, snap.projectId, snap.packetLineage?.revision ?? packet.revision])}
+                  account={s.account} org={bare(s.org.id)} project={bare(snap.projectId)} id={snap.id} packet={packet} />
+              : <>
+                  {packet && snap.projectId && !res.loading && <p role="status">Review history may be incomplete. Portal did not confirm the review scope.</p>}
+                  <SnapshotBody view={viewOfSnapshot(snap.body)} reviewsUnavailable />
+                </>}
             {packet && snap.projectId && snap.packetLineage && snap.packetCorrectionVersion === 1 &&
               <PacketCorrections key={JSON.stringify([s.account,s.org.id,s.me.user.id,snap.projectId,snap.id])}
                 account={s.account} person={s.me.user.id} author={snap.authorId}
@@ -243,6 +249,19 @@ export function SnapshotSheet({ id, onOpen, onClose, onDelete }: { id: string; o
         )}
     </Sheet>
   );
+}
+
+function PacketReviewBody({ account, org, project, id, packet }: { account: string; org: string; project: string; id: string; packet: NonNullable<ReturnType<typeof packetOf>> }) {
+  const lifetime = useMemo(() => new AbortController(), []);
+  useLayoutEffect(() => () => lifetime.abort(), [lifetime]);
+  const reviews = useResource(() => api.packetReviews(account, org, project, id, lifetime.signal), [account, org, project, id]);
+  const data = reviews.loading || reviews.error ? undefined : reviews.data;
+  return <>
+    {reviews.loading && <p role="status">Checking teammate reviews…</p>}
+    {reviews.error && <p role="alert">Could not load teammate reviews. <Button size="sm" onClick={reviews.reload}>Retry teammate reviews</Button></p>}
+    {data && <p role="status">{data.coverage === "partial" ? "Review history may be incomplete. Showing only the reviews Mini could check." : "Review history may be incomplete. Portal did not confirm the full history."}</p>}
+    <SnapshotBody view={packet} reviews={data?.entries} reviewsUnavailable />
+  </>;
 }
 
 export function SnapshotBody({ view, reviews, reviewsUnavailable }: { view: SnapshotView; reviews?: Map<number, ReviewView[]>; reviewsUnavailable?: boolean }) {

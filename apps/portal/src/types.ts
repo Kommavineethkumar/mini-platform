@@ -140,7 +140,7 @@ export interface OrgTask extends Partial<TaskAssignee> {
 export type SnapshotKind = "board" | "run" | "note" | "dashboard" | "report";
 export interface SnapshotMeta {
   id: string; kind: SnapshotKind | string; title: string; authorId: string; authorName?: string;
-  workspaceId?: string | null; projectId?: string | null; size?: number; createdAt: number; expiresAt?: number | null;
+  orgId?: string; workspaceId?: string | null; projectId?: string | null; size?: number; createdAt: number; expiresAt?: number | null;
   /** When it was pinned to its project's home; `null` when not pinned, absent from portals that predate pins. */
   pinnedAt?: number | null; pinnedBy?: string | null;
 }
