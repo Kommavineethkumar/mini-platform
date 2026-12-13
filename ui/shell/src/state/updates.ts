@@ -1,7 +1,7 @@
 // App updates in the shell (AK6, AK23): the offers the host lists, the one-click update, and the review when it adds permissions.
 import { signal } from "@preact/signals";
 import { api, explain, type InstallReview } from "../api/client";
-import { claimInstallReview, eventTaps, toast } from "./store";
+import { activeContext, claimInstallReview, eventTaps, toast } from "./store";
 import { parseOffers, type RecentUpdate, type UpdateOffer } from "./updatesModel";
 import { visibleInterval } from "./visibleInterval";
 import { wireAppUpdate } from "./appUpdate";
@@ -12,8 +12,17 @@ export { UPDATE_TIP } from "./updatesModel";
 export const updateOffers = signal<Record<string, UpdateOffer>>({});
 /** App ids being updated right now. */
 export const updatingApps = signal<Set<string>>(new Set());
-/** Why the last click failed, by app id (the icon shows an error chip). */
-export const updateFailures = signal<Record<string, string>>({});
+/** The last local click failure for each app, tied to the offer that was attempted. */
+type UpdateFailure = { key: string; message: string };
+export const updateFailures = signal<Record<string, UpdateFailure>>({});
+const attemptKey = (offer: UpdateOffer) => {
+  const c = activeContext.value;
+  return JSON.stringify([c?.account, c?.org, c?.workspace, c?.project, offer.appId, offer.from, offer.to, offer.source, offer.sha256]);
+};
+export function updateFailureFor(appId: string, offer: UpdateOffer | undefined): string | undefined {
+  const failure = updateFailures.value[appId];
+  return failure && offer && failure.key === attemptKey(offer) ? failure.message : undefined;
+}
 /** Updates that worked this session, by app id (LIB-08: the card says "Updated" for a while). */
 export const recentUpdates = signal<Record<string, RecentUpdate>>({});
 /** Note a successful update, so the app's card can say so. */
@@ -48,15 +57,16 @@ export function wireUpdates() {
 }
 
 const mark = (id: string, on: boolean) => { const s = new Set(updatingApps.value); on ? s.add(id) : s.delete(id); updatingApps.value = s; };
-const fail = (id: string, msg: string | undefined) => { const f = { ...updateFailures.value }; if (msg) f[id] = msg; else delete f[id]; updateFailures.value = f; };
+const fail = (id: string, failure?: UpdateFailure) => { const f = { ...updateFailures.value }; if (failure) f[id] = failure; else delete f[id]; updateFailures.value = f; };
 
 type UpdateAttempt = "updated" | "review" | "already-updating" | "unconfirmed" | "failed";
 
 /** Return what this invocation did; another update can already own the app. */
 export async function startUpdate(appId: string, offer: UpdateOffer): Promise<UpdateAttempt> {
   if (updatingApps.value.has(appId)) return "already-updating";
+  const key = attemptKey(offer);
   mark(appId, true);
-  fail(appId, undefined);
+  fail(appId);
   try {
     const r = await api.updateApp(appId, { version: offer.to,
       ...(offer.source ? { expectedSource: offer.source } : {}), ...(offer.sha256 ? { expectedSha256: offer.sha256 } : {}),
@@ -74,7 +84,7 @@ export async function startUpdate(appId: string, offer: UpdateOffer): Promise<Up
     noteUpdated(appId, offer.to, offer.from);
     return "updated";
   } catch (e) {
-    fail(appId, explain(e));
+    fail(appId, { key, message: explain(e) });
     return "failed";
   } finally {
     mark(appId, false);

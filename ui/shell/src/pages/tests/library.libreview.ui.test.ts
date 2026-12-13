@@ -9,13 +9,14 @@ import { act } from "preact/test-utils";
 import { closeAllPopups } from "@mini/kit";
 import { api } from "../../api/client";
 import { LibraryMenu, LIBRARY_MENU } from "../library/LibraryMenu";
+import { UpdateButton } from "../../frame/UpdateButton";
 import { CatalogSourcesDialog } from "../library/CatalogSources";
 import { UpdateStatus } from "../library/UpdateStatus";
 import { LibraryPage } from "../library";
 import type { SourceRow } from "../library/savedCatalog";
 import { noteUpdated, recentUpdates, updateFailures, updateOffers, updatingApps } from "../../state/updates";
 import { UPDATED_FOR_MS, updateStatus, type UpdateOffer } from "../../state/updatesModel";
-import { toasts } from "../../state/store";
+import { contexts, toasts } from "../../state/store";
 
 let root: HTMLElement;
 beforeEach(() => {
@@ -110,23 +111,93 @@ describe("what an update is doing, in words (LIB-08)", () => {
   });
 
   it("shows Update failed · Retry with the version kept, and Retry runs the same one-click update; then Updated", async () => {
-    updateFailures.value = { "dev.buddy": "The download could not be verified." };
-    const update = vi.spyOn(api, "updateApp").mockResolvedValue({ status: "updated", app: {} as never });
+    const update = vi.spyOn(api, "updateApp").mockRejectedValueOnce(new Error("The download could not be verified."))
+      .mockResolvedValueOnce({ status: "updated", app: {} as never });
     vi.spyOn(api, "updates").mockResolvedValue({ updates: [] });
-    act(() => { render(h(UpdateStatus, { appId: "dev.buddy", name: "Terminal Buddy", offer: offer() }), root); });
+    act(() => render(h("div", {},
+      h(UpdateButton, { appId: "dev.buddy", offer: offer() }),
+      h(UpdateStatus, { appId: "dev.buddy", name: "Terminal Buddy", offer: offer() })), root));
+    press("Update available - click to update: Terminal Buddy");
+    await flush();
     const status = () => root.querySelector<HTMLElement>('[data-testid="update-status"]');
     expect(status()?.dataset.state).toBe("failed");
     expect(button("Update failed · Retry")).toBeTruthy();
     expect(status()?.textContent).toContain("The download could not be verified. You are still on 0.9.2.");
     await act(async () => { must(button("Retry updating Terminal Buddy")).click(); });
     await flush();
-    expect(update).toHaveBeenCalledWith("dev.buddy", { version: "1.0.0" });
-    expect(updateFailures.value["dev.buddy"]).toBeUndefined();
+    expect(update.mock.calls).toEqual([["dev.buddy", { version: "1.0.0" }], ["dev.buddy", { version: "1.0.0" }]]);
+    expect(button("Retry updating Terminal Buddy")).toBeUndefined();
     expect(recentUpdates.value["dev.buddy"]).toMatchObject({ from: "0.9.2", to: "1.0.0" });
     act(() => { render(h(UpdateStatus, { appId: "dev.buddy", name: "Terminal Buddy" }), root); });
     expect(status()?.dataset.state).toBe("updated");
     expect(status()?.textContent).toContain("Updated");
     expect(status()?.textContent).toContain("0.9.2 → 1.0.0");
+  });
+
+  it.each([
+    { name: "a later release", change: { to: "1.1.0" } },
+    { name: "different bytes at the same version", change: { sha256: "b".repeat(64) } },
+    { name: "another source", change: { source: "portal:fixture-other" } },
+    { name: "a different installed version", change: { from: "0.9.3" } },
+    { name: "the same offer in a different workspace", change: {}, switchWorkspace: true },
+  ])("does not inherit a failed download for $name", async ({ change, switchWorkspace }) => {
+    const original = offer({ source: "portal:fixture", sha256: "a".repeat(64) });
+    const replacement = { ...original, ...change };
+    const previousTree = contexts.peek();
+    const workspaceA = "local:library-fixture-a", workspaceB = "local:library-fixture-b";
+    const local = [{ id: workspaceA, name: "Fixture A" }, { id: workspaceB, name: "Fixture B" }];
+    const activate = (workspace: string) => { contexts.value = { local, accounts: [], active: { workspace } }; };
+    let refuse!: (error: Error) => void;
+    const held = new Promise<Awaited<ReturnType<typeof api.updateApp>>>((_, reject) => { refuse = reject; });
+    const update = vi.spyOn(api, "updateApp").mockReturnValueOnce(held)
+      .mockResolvedValueOnce({ status: "updated", app: {} as never });
+    vi.spyOn(api, "updates").mockResolvedValue({ updates: [] });
+    const show = (value: UpdateOffer) => act(() => render(h("div", {},
+      h(UpdateButton, { appId: value.appId, offer: value }),
+      h(UpdateStatus, { appId: value.appId, name: value.name, offer: value })), root));
+    const status = () => root.querySelector('[data-testid="update-status"]');
+    const icon = () => must(root.querySelector<HTMLButtonElement>(".upd-btn"));
+    const request = (value: UpdateOffer) => [value.appId, {
+      version: value.to, expectedSource: value.source, expectedSha256: value.sha256,
+    }];
+    try {
+      activate(workspaceA);
+      show(original);
+      await act(() => { icon().click(); });
+      await act(() => { if (switchWorkspace) activate(workspaceB); });
+      show(replacement);
+      expect(icon().disabled).toBe(true);
+      act(() => { icon().click(); });
+      expect(update.mock.calls).toEqual([request(original)]);
+      await act(async () => {
+        refuse(new Error("The first download stopped."));
+        await held.catch(() => {});
+      });
+      await flush();
+      expect({
+        label: icon().getAttribute("aria-label"),
+        status: status()?.textContent,
+        retry: !!button("Retry updating Terminal Buddy"),
+      }).toEqual({
+        label: "Update available - click to update: Terminal Buddy",
+        status: undefined,
+        retry: false,
+      });
+      expect(update.mock.calls).toEqual([request(original)]);
+
+      await act(() => { activate(workspaceA); });
+      show(original);
+      expect(button("Retry updating Terminal Buddy")).toBeTruthy();
+      expect(status()?.textContent).toContain("The first download stopped.");
+
+      await act(() => { if (switchWorkspace) activate(workspaceB); });
+      show(replacement);
+      await act(() => { icon().click(); });
+      await flush();
+      expect(update.mock.calls).toEqual([request(original), request(replacement)]);
+    } finally {
+      await act(() => { render(null, root); contexts.value = previousTree; });
+    }
   });
 
   it("says Updating to the new version while the icon's update runs", () => {

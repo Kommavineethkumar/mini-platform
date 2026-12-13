@@ -199,7 +199,7 @@ describe("Updates tab (LIB-07)", () => {
       });
       await flush();
     }
-    expect(updateFailures.value[browser.packageId]).toBe("The independent download stopped.");
+    expect(individual.getAttribute("aria-label")).toContain("The independent download stopped.");
     expect(update).toHaveBeenCalledTimes(2);
     expect(toast).toHaveBeenCalledTimes(1);
   });
