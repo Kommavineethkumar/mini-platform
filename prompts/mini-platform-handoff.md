@@ -20686,3 +20686,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Verification:** 65 offline Canvas navigation and follow tests and Canvas TypeScript passed. Presenter Exit returns focus to the board only from inside the presentation. Outside focus and existing follower behavior remain. No native test.
 
 **Acceptance:** In the offline rendered app, present from the board, focus Exit and return. Verify the exact canvas receives focus and its previous selection and geometry remain. If focus was outside, it stays there. Keep the existing follower controls working.
+
+## Prompt 2409: Keep a confirmed walkthrough share separate from its local check
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** If Portal confirms the exact recorded share but the existing private check cannot be cleared, show those two outcomes separately. Offer a local-only retry for the same recorded check when exact conditional cleanup and readback can prove it. Never resend the share, retry Portal unnecessarily, or change a replacement marker.
+
+**Acceptance:** In the rendered fake Walkthrough, confirm the exact share and fail local cleanup. The shared step remains confirmed. A deliberate retry uses only the exact local operation and optional readback, with no new Portal calls. Scopes that change, malformed responses, or replacement markers cannot clear newer state.
