@@ -20172,3 +20172,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Verification:** 41 focused Browser tests and full Browser TypeScript passed. Combined field and Find regressions reproduced before the fix; synthetic composition and repeat handling are covered. Native IME and the installed app were not tested.
 
 **Acceptance:** In the combined Typeset and Find renderer, type an invalid page-number draft with an existing Find query, press Escape and verify the same query, current page and field focus remain. A repeat stays local; another explicit press on the clean field closes Find. Simulate missing composing flag while the local composition tracker is active; no default prevention or Find close. Existing localized page-jump and Find focus tests continue to pass. Native IME behavior is separately unverified.
+
+## Prompt 2358: Show the real next step when a revoked device needs to reconnect
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Replace Devices’ Approve again button on a revoked row with instructions to ask the teammate to sign in again in Mini; a new device request may need approval. The server refuses approvals on revoked IDs. Keep the revoked status and audit history intact and allow the existing approval handler to approve pending rows only. Preserve the normal pending per-device lock and ordinary Approve, Deny and Revoke paths. Do not add an app launch, invite, role, permission, automatic approval or sign-in.
+
+**Acceptance:** In rendered Portal fixtures, deny or revoke an ordinary synthetic pending device and assert the old row contains the reconnect instruction and no actionable approval or extra POST. Keep the duplicate/pending lock test. Add a same-name new pending device with a distinct ID alongside the historical revoked one; only the new request is actionable, one explicit mocked click sends the new exact ID, and the original audit row remains revoked. No real device, onboarding enrollment, deployment or native result is implied.
