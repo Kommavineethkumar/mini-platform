@@ -17759,6 +17759,8 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 **Verification:** Shipped `fa6ba7924`. The rendered baseline lacked a retry alert; 52 focused tests and full Reader TypeScript passed. Synthetic read-only recovery, not native.
 
+**Incomplete-response follow-up (65fb78429):** Missing document lists or invalid page/progress fields now offer the same scoped read-only retry instead of looking empty or rendering an unusable row. A valid empty list remains valid. Two rendered failures reproduced; 81 Reader checks and strict TypeScript passed. No PDF was opened and no native or live run occurred.
+
 ## Prompt 2069: Recover pilot reports and rollout receipts from current Portal data
 
 **Status:** Verified on main (f24d191b3). Not deployed.
