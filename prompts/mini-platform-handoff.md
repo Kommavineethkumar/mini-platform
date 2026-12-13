@@ -17504,3 +17504,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Offer Check project again for a failed preview only, preserve the draft and attachments, and require a separate confirmation to use the displayed project.
 
 **Verification:** 4d5107319; reproduced the missing retry, then 12 focused tests and full Agent TypeScript passed. One live Portal opt-in skipped.
+
+## Prompt 2040: Browser Forget confirms only actual saved-text removal
+
+**Status:** Verified on main (e12e48f61). Not deployed.
+
+**Prompt:** Recheck tab eligibility before Forget and show success only if the saved text was actually removed.
+
+**Verification:** e12e48f61; both false successes reproduced, then 15 mock tests and full Browser TypeScript passed. No real history or cache changed.
+
+## Prompt 2041: Portal People hides old results while the current search loads
+
+**Status:** Verified on main (00384cea9). Not deployed.
+
+**Prompt:** Bind the displayed rows and count to the current account, organisation and filters. Use a loading state, not old matches or a false empty result.
+
+**Verification:** 00384cea9; reproduced obsolete matches after typing a new query, then 11 focused mocks and strict Portal TypeScript passed. No real searches.
