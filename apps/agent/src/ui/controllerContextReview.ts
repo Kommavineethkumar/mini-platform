@@ -62,7 +62,7 @@ export async function openReview(h: ContextReviewHost, text: string): Promise<vo
 /** Take an item out of the run, or put it back. */
 export async function toggleItem(h: ContextReviewHost, id: string, expected?: ContextReviewState): Promise<void> {
   const r = h.state.contextReview;
-  if (!r || (expected && expected !== r) || launching.has(r) || !r.preview.items.some((x) => x.id === id)) return;
+  if (!r || (expected && expected !== r) || launching.has(r) || r.savedCheckFailed || !r.preview.items.some((x) => x.id === id)) return;
   const removed = r.removed.includes(id) ? r.removed.filter((x) => x !== id) : [...r.removed, id];
   const next = { ...r, removed };
   h.set({ contextReview: next });
@@ -70,15 +70,21 @@ export async function toggleItem(h: ContextReviewHost, id: string, expected?: Co
 }
 
 /** Review again against what a run would read now (the person accepts the changes by looking at them). */
-export async function refreshReview(h: ContextReviewHost, expected?: ContextReviewState): Promise<void> {
+export async function refreshReview(h: ContextReviewHost, expected?: ContextReviewState, live: () => boolean = () => true): Promise<void> {
   const r = h.state.contextReview;
-  if (!r || (expected && expected !== r) || launching.has(r) || refreshing.has(r)) return;
+  if (!live() || !r || (expected && expected !== r) || launching.has(r) || refreshing.has(r)) return;
   const conv = h.state.conv;
   if (conv?.id !== r.convId) return;
   refreshing.add(r);
   let shown = r;
-  const current = () => openId(h) === r.convId && h.state.contextReview === shown;
+  const current = () => live() && openId(h) === r.convId && h.state.contextReview === shown;
   try {
+    if (r.savedCheckFailed) {
+      // Recheck the saved revisions and exclusions, without accepting changes or writing a new draft.
+      const saved = persisted.get(r);
+      if (saved) await restoreReview(h, r.convId, saved, current);
+      return;
+    }
     const next = await build(h, r.text, r.attachments, conv, r.removed);
     if (!current()) return;
     shown = next;
@@ -143,7 +149,7 @@ export async function restoreReview(h: ContextReviewHost, convId: string | undef
   } catch (e) {
     // A check that failed for a chat since left says nothing about the one now shown.
     if (gone()) return;
-    const failed = { convId, text: draft.text, attachments: draft.attachments, preview: draft.preview, removed: draft.removed, error: `Could not check the saved review: ${errText(e)}` };
+    const failed = { convId, text: draft.text, attachments: draft.attachments, preview: draft.preview, removed: draft.removed, savedCheckFailed: true, error: `Could not check the saved review: ${errText(e)}` };
     persisted.set(failed, draft);
     h.set({ contextReview: failed });
   }

@@ -2167,7 +2167,11 @@ export class Controller {
   /** Take an item out of the reviewed run, or put it back. */
   toggleReviewItem(id: string, expected?: UiState["contextReview"]): Promise<void> { return this.reviewStep(undefined, (m, h) => m.toggleItem(h, id, expected)); }
   /** Review again against what a run would read now. */
-  refreshReview(expected?: UiState["contextReview"]): Promise<void> { return this.reviewStep(undefined, (m, h) => m.refreshReview(h, expected)); }
+  refreshReview(expected?: UiState["contextReview"]): Promise<void> {
+    const nav = this.navSeq, scope = this.goalWorkspaceScope();
+    const live = () => !this.disposed && nav === this.navSeq && scope === this.goalWorkspaceScope();
+    return this.reviewStep(undefined, (m, h) => m.refreshReview(h, expected, live));
+  }
   /** Launch the reviewed message; `omit` leaves out (and records) reviewed items that changed instead of blocking. */
   launchReview(onProblem?: ContextReview["onProblem"], expected?: UiState["contextReview"]): Promise<boolean> { return this.reviewStep(false, (m, h) => m.launchReview(h, onProblem, expected)); }
   /** Close the review and forget its saved draft. */
