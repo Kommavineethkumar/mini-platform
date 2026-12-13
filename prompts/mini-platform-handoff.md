@@ -21449,8 +21449,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2485: Show when Save Page to Notes cannot read the page
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (e2893d63c7c3b8010e2abaac942185653f4795ba). Not deployed.
 
 **Prompt:** If the existing Browser text extraction rejects or returns a non-string, explain that the page was not saved instead of opening a bookmark-only capture. Preserve the genuine empty-string fallback, page and workspace checks, selection capture, and private exclusions.
+
+**Verification:** Two intended failures reproduced; 94 targeted Browser tests and full Browser TypeScript passed. Failed or malformed extraction no longer opens capture; real empty strings retain the bookmark fallback. Notes source unchanged; no live capture, writes, or native verification.
 
 **Acceptance:** Use the Browser integration mock to verify rejected and malformed reads do not open Notes, stale source still produces the existing warning, and empty-string and valid text reads open the existing capture sheet. No live pages, writes, or extra reads.
