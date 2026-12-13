@@ -220,3 +220,27 @@ it("retains the current goal review page when an older page fails and retries it
     ["recipient-fixture", "GET", path], ["recipient-fixture", "GET", older], ["recipient-fixture", "GET", older],
   ]);
 });
+
+it("keeps the last goal review list through an unavailable Refresh", async () => {
+  const path = "/workspaces/support/goal-reviews";
+  let reads = 0;
+  let rejectRefresh!: (error: Error) => void;
+  request.mockImplementation(async () => {
+    if (++reads === 2) await new Promise<void>((_, reject) => { rejectRefresh = reject; });
+    return { workspaceId: "support", next: null, reviews: [{ shareId: "goal",
+      portfolioName: reads === 1 ? "Previous proposal" : "Latest proposal", requesterName: "Fixture team",
+      proposalRevision: 1, currentProposal: true, decision: null }] };
+  });
+  await show("support");
+  await vi.waitFor(() => expect(root.textContent).toContain("Previous proposal"));
+  await click("Refresh reviews");
+  expect(root.textContent).toContain("Previous proposal");
+  rejectRefresh(new Error("Goal reviews are temporarily unavailable"));
+  await vi.waitFor(() => expect(root.textContent).toContain("Goal reviews are temporarily unavailable"));
+  expect(root.textContent).toContain("Previous proposal");
+  expect(root.textContent).toContain("Showing the last loaded reviews.");
+  await click("Refresh reviews");
+  await vi.waitFor(() => expect(root.textContent).toContain("Latest proposal"));
+  expect(root.textContent).not.toContain("Showing the last loaded reviews.");
+  expect(request.mock.calls).toEqual(Array.from({ length: 3 }, () => ["recipient-fixture", "GET", path]));
+});
