@@ -729,18 +729,22 @@ interface Chip { address: Address; label: string }
 /** Chips plus what is being typed; `commit()` turns the typed text into a chip (or an error) before a submit. */
 function useRecipients(people: Person[], o: { outside: boolean; remote: boolean; orgName: string; single?: boolean }) {
   const [chips, setChips] = useState<Chip[]>([]);
-  const [text, setText] = useState("");
+  const [text, paintText] = useState("");
+  const currentText = useRef("");
+  const composing = useRef(false);
+  const setText = (value: string) => { currentText.current = value; paintText(value); setError(""); };
   const [error, setError] = useState("");
-  const add = (c: Chip) => { setChips((x) => (x.some((y) => y.address === c.address) ? x : o.single ? [c] : [...x, c])); setText(""); setError(""); };
+  const add = (c: Chip) => { if (composing.current) return; setChips((x) => (x.some((y) => y.address === c.address) ? x : o.single ? [c] : [...x, c])); setText(""); setError(""); };
   const commit = (): Chip[] | null => {
-    if (!text.trim()) return chips;
-    const r = resolveRecipient(text, people, o);
+    if (composing.current) return null;
+    if (!currentText.current.trim()) return chips;
+    const r = resolveRecipient(currentText.current, people, o);
     if ("error" in r) { setError(r.error); return null; }
     const next = chips.some((y) => y.address === r.address) ? chips : o.single ? [r] : [...chips, r];
     setChips(next); setText(""); setError("");
     return next;
   };
-  return { chips, text, error, setText: (t: string) => { setText(t); setError(""); }, add, commit, remove: (a: Address) => setChips((x) => x.filter((y) => y.address !== a)), people, o };
+  return { chips, text, error, setText, composing, add, commit, remove: (a: Address) => setChips((x) => x.filter((y) => y.address !== a)), people, o };
 }
 type Recipients = ReturnType<typeof useRecipients>;
 
@@ -749,7 +753,12 @@ function RecipientPicker({ r, label, id, hint }: { r: Recipients; label: string;
   const [focused, setFocused] = useState(false);
   const options = focused && r.text.trim() ? suggest(r.people.filter((p) => !r.chips.some((c) => c.address === p.address)), r.text) : [];
   const listId = `${id}-list`;
+  useEffect(() => () => { r.composing.current = false; }, [r.composing]);
   const onKey = (e: KeyboardEvent) => {
+    if (r.composing.current || e.isComposing || e.keyCode === 229) {
+      if (e.key === "Escape" || e.key === "Enter") e.stopPropagation();
+      return;
+    }
     if (options.length && (e.key === "ArrowDown" || e.key === "ArrowUp")) { e.preventDefault(); setActive((a) => (a + (e.key === "ArrowDown" ? 1 : options.length - 1)) % options.length); return; }
     if (e.key === "Enter" || e.key === "," || e.key === ";") {
       if (!r.text.trim()) return;
@@ -777,6 +786,8 @@ function RecipientPicker({ r, label, id, hint }: { r: Recipients; label: string;
           aria-activedescendant={options.length ? `${listId}-${active}` : undefined} aria-invalid={r.error ? true : undefined} aria-describedby={`${id}-hint`}
           placeholder={r.chips.length && r.o.single ? "" : "Name, email or address"}
           onInput={(e) => { r.setText((e.target as HTMLInputElement).value); setActive(0); }} onKeyDown={onKey}
+          onCompositionStart={() => { r.composing.current = true; }}
+          onCompositionEnd={(e) => { r.composing.current = false; r.setText(e.currentTarget.value); setActive(0); }}
           onFocus={() => setFocused(true)} onBlur={() => { setFocused(false); r.commit(); }} />
       </div>
       {options.length > 0 && (

@@ -218,6 +218,31 @@ describe("a personal workspace", () => {
     expect(document.querySelector(".tb-in-items")?.textContent).toContain("You");
   });
 
+  it("does not select or message a suggested recipient while the address is composing", async () => {
+    fake.identity = { account: "personal", org: "personal", personal: true, self: { id: "usr_me", name: "Me" } };
+    fake.bots = [
+      { id: "scout", title: "Scout", role: "", mode: "ask", enabled: true, paused: false, circuitState: "closed" },
+      { id: "pilot", title: "Pilot", role: "", mode: "ask", enabled: true, paused: false, circuitState: "closed" },
+    ];
+    await mount(PERSONAL);
+    await click(btn("New"));
+    const to = need(document.querySelector<HTMLInputElement>("#tb-in-new-dm"));
+    await focus(to);
+    await type(to, "Sco");
+    await act(() => { to.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })); });
+    await key(to, "Enter");
+    expect(document.querySelector(".tb-in-chip")).toBeNull();
+    expect(to.value).toBe("Sco");
+    await click(btn("Message"));
+    expect(fake.created).toEqual([]);
+    await act(() => {
+      to.value = "Pilot";
+      to.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+    });
+    await click(btn("Message"));
+    expect(fake.created).toEqual([{ kind: "dm", members: ["bot:usr_me/pilot"] }]);
+  });
+
   it("does not offer outside addresses", async () => {
     fake.identity = { account: "personal", org: "personal", personal: true, self: { id: "usr_me", name: "Me" } };
     await mount(PERSONAL);
