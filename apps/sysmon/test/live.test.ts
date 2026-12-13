@@ -57,15 +57,25 @@ describe("the live feed", () => {
     live.stop();
   });
 
-  it("explains a refusal in words and backs off, up to 30 seconds", async () => {
+  it("stops asking when the host refuses for want of a grant, instead of asking again every 30 seconds", async () => {
     const f = fakeDeps(() => Object.assign(new Error("no"), { code: "capability_not_granted" }));
     const live = new Live(f.deps);
     await live.start();
-    expect(live.error).toMatch(/Allow it in Library/);
+    expect(live.taken).toBe("refusal");
+    expect(live.error).toBeNull();
+    expect(f.pending()).toHaveLength(0);
+    live.stop();
+  });
+
+  it("explains another failure in words and backs off, up to 30 seconds", async () => {
+    const f = fakeDeps(() => Object.assign(new Error("Mini could not read it."), { code: "internal" }));
+    const live = new Live(f.deps);
+    await live.start();
+    expect(live.error).toBe("Mini could not read it.");
     let last = 0;
-    for (let i = 0; i < 8; i++) { last = f.pending()[0]!.ms; await f.fire(); }
+    for (let i = 0; i < 8; i++) { last = f.pending()[0]?.ms ?? 0; await f.fire(); }
     expect(last).toBeLessThanOrEqual(30_000);
-    expect(f.pending()[0]!.ms).toBe(30_000);
+    expect(f.pending()[0]?.ms).toBe(30_000);
     live.stop();
   });
 
@@ -119,6 +129,7 @@ it("keeps a disk measurement failure visible instead of clearing it with a snaps
 
 describe("explainError", () => {
   it("has plain words for each way the grant can fail", () => {
+    expect(explainError({ code: "capability_not_granted" })).toMatch(/Allow it in Library/);
     expect(explainError({ code: "capability_not_declared" })).toMatch(/latest version/);
     expect(explainError({ code: "unsupported_role" })).toMatch(/cannot report/);
     expect(explainError({ message: "boom" })).toBe("boom");

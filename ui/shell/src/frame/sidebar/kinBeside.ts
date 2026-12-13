@@ -10,6 +10,8 @@
 // a Terminal session and the chat it was started from) go in a pane of each app, and each pane is asked to show its own row.
 // Never a private row on either side. Round one hundred and two: three such rows at once (a chat, the note its run made and
 // the shell started from its folder), one press for the whole set, in three panes (`threeBesideFor`, `openThreeBeside`).
+// Round one hundred and five: the same from the palette for the row in front, without pulling its thread (`kinBesidePlan`,
+// `openKinBesidePlan`, run by `rooms.kinBeside` in `frame/roomsCommands.ts`).
 import { announce } from "../../state/announce";
 import { recordLabUse } from "../../state/labUse";
 import { columnSlots, type ViewItem } from "../../state/layout";
@@ -329,6 +331,38 @@ export function openThreeBeside(row: SbEntry, list: readonly KinRelative[]): boo
   undoToast(words, after);
   recordLabUse("kin");
   return true;
+}
+
+/** What "Open side by side from this thread" in the palette would do for a row (round one hundred and five). */
+export type KinBesidePlan =
+  | { kind: "three"; rows: SbEntry[] }
+  | { kind: "two"; rel: KinRelative; rows: [SbEntry, SbEntry] };
+
+/**
+ * Kin round one hundred and five: what the palette's "Open side by side from this thread" would put on screen for `row` (the
+ * row the focused pane shows) and its listed thread `list`, without pulling the thread. The thread's own "Open 3 side by
+ * side" when it would be offered (`threeBesideFor`); else the nearest listed relative its "Open beside" would be offered for
+ * (`canOpenBeside`: fewest steps from the row first, a relative listed earlier winning a tie), never one walled in another Room
+ * with Customs on, since the palette shows no thread to say where it is. Null when neither is offered (the lab off, a private
+ * row, no relative that can go beside it, too narrow). Only the links the apps published are read: nothing is inferred.
+ */
+export function kinBesidePlan(row: SbEntry, list: readonly KinRelative[]): KinBesidePlan | null {
+  if (!labKin.peek() || row.private || row.redacted) return null;
+  const rows = threeBesideFor(row, list);
+  if (rows) return { kind: "three", rows };
+  const near = list
+    .map((r, i) => ({ r, i }))
+    .filter(({ r }) => !walledHere(r) && canOpenBeside(row, r))
+    .sort((x, y) => (x.r.depth ?? 1) - (y.r.depth ?? 1) || x.i - y.i)[0]?.r;
+  const pair = near ? besideOrder(row, near) : null;
+  return near && pair ? { kind: "two", rel: near, rows: pair } : null;
+}
+
+/** Run a plan from `kinBesidePlan`: the same press as the thread's "Open 3 side by side", or its relative's "Open beside". */
+export function openKinBesidePlan(row: SbEntry, list: readonly KinRelative[]): boolean {
+  const plan = kinBesidePlan(row, list);
+  if (!plan) return false;
+  return plan.kind === "three" ? openThreeBeside(row, list) : openKinBeside(row, plan.rel);
 }
 
 function undoToast(words: string, after: string): void {

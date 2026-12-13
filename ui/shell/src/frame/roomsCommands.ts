@@ -10,6 +10,9 @@ import { setSidebarLayout, sidebarLayout } from "../state/sidebar";
 import { keyOf, type SbEntry } from "../state/sidebarModel";
 import { looseOfferLabels, looseOffersNow } from "./sidebar/kinLoose";
 import { stackLabel, stackPlanFor, stackTabs } from "./sidebar/kinStack";
+import { kinBesidePlan, openKinBesidePlan, type KinBesidePlan } from "./sidebar/kinBeside";
+import { threeNames } from "../state/kinThree";
+import { announce } from "../state/announce";
 import { focusedId, layout, maxPanes, paletteOpen, sidebarSheet, sidebarShown } from "../state/store";
 
 const hasPanes = () => layout.value.items.some((i) => i.slot === "pane" || i.slot === "dock");
@@ -41,6 +44,31 @@ export function kinTarget(): string | null {
 export function kinStackTarget(): KinStackPlan | null {
   const f = kinFront();
   return f ? stackPlanFor(f.entry, f.list) : null;
+}
+/**
+ * "Open 3 side by side from this thread" (round one hundred and five): what the pulled thread's own "Open 3 side by side", or
+ * else its nearest relative's "Open beside", would put on screen for the row in front, without pulling the thread first. Null
+ * when neither is offered (the lab off, another layout, a private row, no kin, nothing that can go beside it, too narrow).
+ */
+export function kinBesideTarget(): KinBesidePlan | null {
+  const f = kinFront();
+  return f ? kinBesidePlan(f.entry, f.list) : null;
+}
+/** The palette row's title for a plan, by how many rows it puts side by side. */
+export const kinBesideTitle = (p: KinBesidePlan | null): string => (p ? `Open ${p.rows.length} side by side from this thread` : "Open this thread side by side");
+/** Its second line: the rows by name, left first, as the toast will say them. */
+export const kinBesideSub = (p: KinBesidePlan | null): string =>
+  p ? `${threeNames(p.rows)}, each in a pane of its own, with Undo` : "What you are looking at and what it is related to, each in a pane of its own, with Undo";
+/**
+ * Run it for the row in front now, looked for again (so a press after the panes changed never acts on an older plan). A key
+ * recorded for it in Settings › Shortcuts runs it even when the palette would not list it: then it only says so (nothing at
+ * all with the lab off).
+ */
+function openKinBesideNow(): void {
+  close();
+  const f = kinFront();
+  if (f && kinBesidePlan(f.entry, f.list)) { openKinBesidePlan(f.entry, f.list); return; }
+  if (labKin.peek()) announce("Nothing related to what is in front can open side by side here.");
 }
 /**
  * "Stack 3 tabs from the … thread": the sets of loose tabs that came from one another (kinLoose.tsx `looseOffersNow`), in the
@@ -110,6 +138,7 @@ export const ROOMS_COMMANDS: Record<string, () => void> = {
   "rooms.classic": () => { close(); setSidebarLayout("thread", "window"); },
   "rooms.kin": showKinForFront,
   "rooms.kinHide": () => { close(); hideKin(); },
+  "rooms.kinBeside": openKinBesideNow,
   "rooms.kinStack": () => { close(); const p = kinStackTarget(); if (p) void stackTabs(p); },
   "rooms.kinLoose": () => { close(); const t = kinLooseTarget(); if (t) void stackTabs(t); },
   // Rooms that drift (labs.drift): the Room list's order, kept on this device.
@@ -130,6 +159,7 @@ export const ROOMS_PALETTE_COMMANDS: PaletteRow[] = [
   { name: "rooms.kin", title: "Show kin for this tab", sub: "Where the tab in front came from and what was opened from it, in the sidebar", keywords: ["kin", "thread", "related", "opened from", "where", "came from", "provenance", "tab", "rooms"], icon: "branch", available: () => { const k = kinTarget(); return !!k && kinShown.value !== k; } },
   { name: "rooms.kinHide", title: "Hide kin", sub: "Show all tabs in the sidebar again", keywords: ["kin", "thread", "related", "hide", "done", "all tabs"], icon: "branch", available: () => labKin.value && kinLayout() && kinShown.value !== null },
   { name: "rooms.kinStack", get title() { const p = kinStackTarget(); return p ? `${stackLabel(p)} from this thread` : "Stack tabs from this thread"; }, sub: "The tab in front with the tabs it came from and opened, in one new stack, with Undo", keywords: ["kin", "stack", "group", "thread", "related", "tidy", "tabs", "rooms"], icon: "layers", available: () => kinStackTarget() !== null },
+  { name: "rooms.kinBeside", get title() { return kinBesideTitle(kinBesideTarget()); }, get sub() { return kinBesideSub(kinBesideTarget()); }, keywords: ["kin", "related", "side by side", "beside", "split", "panes", "thread", "chat", "note", "terminal", "rooms"], icon: "beside", available: () => kinBesideTarget() !== null },
   { name: "rooms.allTabs", title: "All tabs of every room", sub: "Every room's tabs in one list in the sidebar, newest first", keywords: ["all tabs", "every tab", "flatten", "flat", "rooms", "list", "newest"], icon: "list", available: () => sidebarLayout.value === "rooms" && rooms.value.length > 0 && !roomsFlat.value },
   { name: "rooms.showRooms", title: "Show rooms again", sub: "Back from all tabs to the rooms in the sidebar", keywords: ["rooms", "back", "all tabs", "unflatten"], icon: "columns", available: () => sidebarLayout.value === "rooms" && roomsFlat.value },
   { name: "rooms.orderPull", title: "Order rooms by pull", sub: "Rooms that need you, or that you keep coming back to, first; each moved row says why", keywords: ["room", "rooms", "order", "sort", "pull", "drift", "needs me", "waiting", "why here"], icon: "columns", available: () => driftShown.value && sidebarLayout.value === "rooms" && driftSortPref.value !== "pull" },

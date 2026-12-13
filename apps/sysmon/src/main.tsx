@@ -8,6 +8,7 @@ import { addOnFocusFrom } from "./core/addOns";
 import { App, modeFor } from "./ui/App";
 import type { Actions } from "./ui/Diagnostics";
 import { watchPointParts } from "./pointParts";
+import { libraryTarget } from "./accessTaken";
 import "./styles.css";
 
 const root = document.getElementById("app")!;
@@ -35,12 +36,14 @@ mini.ready().then(() => {
     clearCaches: () => mini.call("sysmon.cache.clear.v1", {}),
   };
   const openDiagnostics = () => mini.ui.openView({ view: "diagnostics" });
+  // What it can touch (accessTaken.ts): only opens System Monitor's own page in the Library, where the person decides.
+  const openLibrary = () => { mini.ui.openView(libraryTarget()); };
   // Opened from the shell's Add-on performance warning: the add-ons to mark, at open and on each later hand-off.
   let addOns = addOnFocusFrom(mini.view.params);
   const renderView = () => {
     const mode = modeFor(mini.view.id, mini.view.slot);
     document.body.classList.toggle("compact-view", mode === "compact");
-    render(<App mode={mode} live={live} actions={actions} appVersion={mini.app.version} openDiagnostics={openDiagnostics} pond={pondLab(mini.settings)} addOns={addOns} />, root);
+    render(<App mode={mode} live={live} actions={actions} appVersion={mini.app.version} openDiagnostics={openDiagnostics} pond={pondLab(mini.settings)} addOns={addOns} openLibrary={openLibrary} />, root);
     try { mini.ui?.setTitle?.(mode === "compact" ? "System status" : "Diagnostics", "System Monitor"); } catch { /* the title is a nicety */ }
   };
   renderView();
@@ -54,6 +57,8 @@ mini.ready().then(() => {
   mini.on("visibility", (v) => live.setHidden(!v));
   mini.on("lifecycle", ({ state }) => live.setHidden(state !== "active"));
   document.addEventListener("visibilitychange", () => live.setHidden(document.visibilityState === "hidden"));
+  // What it can touch: the shell's word that the person took Mini's resource use back on the map, or put it back.
+  mini.on("access", (change) => live.access(change));
   void live.start();
   (window as unknown as { __sysmon?: Live }).__sysmon = live;
 }, (e) => { root.textContent = ""; const p = document.createElement("p"); p.className = "boot-error"; p.textContent = explainError(e); root.append(p); });

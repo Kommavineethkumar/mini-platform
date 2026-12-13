@@ -18,6 +18,11 @@
 // The clipboard is another (round seventy-seven, ./stain-clipboard.ts): a copy out of the Agent that holds marked values
 // carries them, with their sites, in a private clipboard flavour; a paste of it into the Agent's own composer keeps them as
 // gone into the Clipboard, and a run marks them again where the person's own messages hold them.
+//
+// Round one hundred and four: beside the apps, each entry keeps the notes and files it went into (`spots`: a note's id and
+// title, or a workspace file's path and the app that wrote it; at most three, newest first), so the memory sheet's list can
+// open the very note or file. Only ids, a short title and a path, never the text; they share the entry's 7 days, its
+// workspace and its Forget, and are never answered to another app.
 import { updateKv } from "./store";
 import { MAX_HISTORY_CHARS, MIN_ADDRESS, normalizeStain, sendsOut, toolResultTexts, type StainTable } from "./stain";
 import { amountOf, amountsIn, sameAmount } from "./stain-amount";
@@ -33,6 +38,16 @@ export const CARRY_KEEP_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_VALUE = 200;
 /** The most apps kept beside an entry's `via`, the newest first. */
 export const MAX_EARLIER = 7;
+/** The most notes and files kept for an entry (round one hundred and four), the newest first. */
+export const MAX_SPOTS = 3;
+/** The longest note title kept for a spot. */
+export const SPOT_TITLE_MAX = 60;
+
+/**
+ * One note or file a value went into (round one hundred and four): a note by its id, with its title when it had one, or a
+ * workspace file by its path, with the app whose own write put it there (the one that opens it again).
+ */
+export type CarriedSpot = { app: "notes"; note: string; title?: string } | { app: "editor" | "files"; path: string };
 
 export interface CarriedStain {
   /** The value as the agent wrote it, normalised. */
@@ -47,6 +62,11 @@ export interface CarriedStain {
    * the note does not leave it. An entry kept before this field existed went only into its `via`.
    */
   earlier?: string[];
+  /**
+   * The notes and files it went into (round one hundred and four), newest first, at most `MAX_SPOTS`, once each; absent when
+   * none is known (memory, a paste, another app, or an entry kept before this field existed).
+   */
+  spots?: CarriedSpot[];
   /** The workspace the write ran in: a value comes back marked only in its own workspace. */
   workspace: string;
   /** When the agent last wrote it into Mini. */
@@ -73,6 +93,64 @@ export const CLIPBOARD_VIA = "Clipboard";
 const keyOf = (e: Pick<CarriedStain, "workspace" | "value" | "origin"> & { via?: string }) =>
   `${e.workspace}\n${e.value.includes("@") ? e.value.toLowerCase() : e.value}\n${e.origin}${e.via === MEMORY_VIA ? "\nmemory" : e.via === CLIPBOARD_VIA ? "\nclipboard" : ""}`;
 
+/**
+ * A path relative to the workspace, or undefined: an absolute path, a drive, a `${…}` placeholder, a `..` part, an empty
+ * part or a control character is refused, as is a path past 1,024 characters. Backslashes read as `/`.
+ */
+export function workspacePath(path: string | undefined): string | undefined {
+  if (!path || path.length > 1_024 || /[\p{Cc}]/u.test(path)) return undefined;
+  if (/^[/\\]/.test(path) || /^[A-Za-z]:/.test(path) || path.includes("${")) return undefined;
+  const parts = path.split(/[/\\]/);
+  if (parts.some((p) => p === "" || p === ".." || p === ".")) return undefined;
+  return parts.join("/");
+}
+
+/**
+ * A note's title as a spot keeps it: the first line with text, without Markdown's heading marks, invisible and control
+ * characters taken out and white space collapsed, cut at `SPOT_TITLE_MAX` characters with "…". Undefined when nothing is left.
+ */
+export function spotTitle(text: unknown): string | undefined {
+  if (typeof text !== "string") return undefined;
+  for (const raw of text.slice(0, 4_000).split(/\r?\n/)) {
+    const line = raw.replace(/[\p{Cc}\p{Cf}]/gu, " ").replace(/^\s*#{1,6}\s+/, "").replace(/\s+/g, " ").trim();
+    if (!line) continue;
+    const chars = [...line];
+    return chars.length > SPOT_TITLE_MAX ? `${chars.slice(0, SPOT_TITLE_MAX - 1).join("").trimEnd()}…` : line;
+  }
+  return undefined;
+}
+
+const SPOT_NOTE = /^n_[a-z0-9]{1,64}$/;
+/** Two spots are one place: the same note, or the same file whichever app wrote it. */
+const spotKey = (s: CarriedSpot): string => (s.app === "notes" ? `note\n${s.note}` : `file\n${s.path}`);
+
+/** A well-formed spot, as kept, or undefined. */
+function spotOf(raw: unknown): CarriedSpot | undefined {
+  if (!isRecord(raw)) return undefined;
+  if (raw.app === "notes") {
+    if (typeof raw.note !== "string" || !SPOT_NOTE.test(raw.note)) return undefined;
+    const title = typeof raw.title === "string" ? spotTitle(raw.title) : undefined;
+    return title ? { app: "notes", note: raw.note, title } : { app: "notes", note: raw.note };
+  }
+  if (raw.app !== "editor" && raw.app !== "files") return undefined;
+  const path = typeof raw.path === "string" ? workspacePath(raw.path) : undefined;
+  return path && path === raw.path ? { app: raw.app, path } : undefined;
+}
+
+/** The well-formed spots of a list, newest first as given, once each, at most `MAX_SPOTS`. */
+export function spotsOf(raw: unknown): CarriedSpot[] {
+  const out: CarriedSpot[] = [];
+  const seen = new Set<string>();
+  for (const v of Array.isArray(raw) ? raw.slice(0, 50) : []) {
+    if (out.length >= MAX_SPOTS) break;
+    const spot = spotOf(v);
+    if (!spot || seen.has(spotKey(spot))) continue;
+    seen.add(spotKey(spot));
+    out.push(spot);
+  }
+  return out;
+}
+
 /** A value worth carrying: not cut short on a card, long enough to mean something, or an amount. */
 export function carryable(raw: unknown): string | undefined {
   // A value cut short on a card ends in "…" (which NFKC would turn into "...").
@@ -98,8 +176,10 @@ function earlierOf(raw: unknown, via: string): string[] {
 /** Two entries of one value and site: the newer one's app and time, with every app either went into. */
 function mergeCarried(older: CarriedStain, newer: CarriedStain): CarriedStain {
   const earlier = earlierOf([...(newer.earlier ?? []), older.via, ...(older.earlier ?? [])], newer.via);
+  const spots = spotsOf([...(newer.spots ?? []), ...(older.spots ?? [])]);
   const merged: CarriedStain = { value: newer.value, origin: newer.origin, via: newer.via, workspace: newer.workspace, at: newer.at };
   if (earlier.length) merged.earlier = earlier;
+  if (spots.length) merged.spots = spots;
   return merged;
 }
 
@@ -120,8 +200,11 @@ export function cleanCarried(raw: unknown, now: number): CarriedStain[] {
     // Ended, or dated in the future (an edited entry must not last longer than a write could make it).
     if (!(at <= now + 60_000) || now - at > CARRY_KEEP_MS) continue;
     // Memory and the Clipboard are their own entries (`keyOf`): nothing else is kept beside them.
-    const earlier = via === MEMORY_VIA || via === CLIPBOARD_VIA ? [] : earlierOf(e.earlier, via);
+    const own = via === MEMORY_VIA || via === CLIPBOARD_VIA;
+    const earlier = own ? [] : earlierOf(e.earlier, via);
+    const spots = own ? [] : spotsOf(e.spots);
     const entry: CarriedStain = earlier.length ? { value, origin, via, workspace, at, earlier } : { value, origin, via, workspace, at };
+    if (spots.length) entry.spots = spots;
     const had = by.get(keyOf(entry));
     by.set(keyOf(entry), !had ? entry : had.at <= at ? mergeCarried(had, entry) : mergeCarried(entry, had));
   }
@@ -157,20 +240,24 @@ function markedIn(table: StainTable, input: unknown): { value: string; origin: s
 }
 
 /**
- * Add the values a write carried into Mini (`via`, the app). Returns the new list, or undefined when nothing changed (a value
- * already kept is written again only when it last went into another app, or its entry is more than a day old, so a run's
- * every write does not touch storage). A value written into a second app keeps the first beside it (`earlier`).
+ * Add the values a write carried into Mini (`via`, the app; `spot`, the note or file it wrote, round one hundred and four).
+ * Returns the new list, or undefined when nothing changed (a value already kept is written again only when it last went into
+ * another app, went into a note or file not kept for it yet, or its entry is more than a day old, so a run's every write does
+ * not touch storage). A value written into a second app keeps the first beside it (`earlier`), and a second note or file the
+ * first (`spots`).
  */
-export function rememberCarried(list: readonly CarriedStain[], items: readonly { value: string; origin: string }[], via: string, workspace: string, now: number): CarriedStain[] | undefined {
+export function rememberCarried(list: readonly CarriedStain[], items: readonly { value: string; origin: string }[], via: string, workspace: string, now: number, spot?: CarriedSpot): CarriedStain[] | undefined {
   if (!items.length || !VIA.test(via)) return undefined;
   const have = new Map(list.map((e) => [keyOf(e), e] as const));
+  const spots = via === MEMORY_VIA || via === CLIPBOARD_VIA ? [] : spotsOf(spot ? [spot] : []);
   const fresh = items
     .map((i) => ({ value: carryable(i.value), origin: i.origin }))
     .filter((i): i is { value: string; origin: string } => !!i.value && ORIGIN.test(i.origin))
-    .map((i) => ({ ...i, via, workspace, at: now }))
+    .map((i): CarriedStain => (spots.length ? { ...i, via, workspace, at: now, spots } : { ...i, via, workspace, at: now }))
     .filter((e) => {
       const had = have.get(keyOf(e));
-      return !had || had.via !== via || now - had.at > 24 * 60 * 60 * 1000;
+      const newSpot = spots.some((s) => !had?.spots?.some((h) => spotKey(h) === spotKey(s)));
+      return !had || had.via !== via || newSpot || now - had.at > 24 * 60 * 60 * 1000;
     });
   return fresh.length ? cleanCarried([...list, ...fresh], now) : undefined;
 }
@@ -327,9 +414,12 @@ export class CarryBook {
     return filled.length ? this.markIn(filled, true) : 0;
   }
 
-  /** A call is about to write into Mini: remember the stained values it carries, with the app it writes into. */
-  noteWrite(actionId: string, input: unknown, risk: RiskClass | undefined, sideEffect: string | undefined): number {
-    return this.keep(carriedBy(this.table, actionId, input, risk, sideEffect), appLabel(actionId));
+  /**
+   * A call wrote into Mini: remember the stained values it carries, with the app it writes into and, when known, the note or
+   * file it wrote (`spot`, round one hundred and four; the caller reads it from the call, `writtenSpotOf`).
+   */
+  noteWrite(actionId: string, input: unknown, risk: RiskClass | undefined, sideEffect: string | undefined, spot?: CarriedSpot): number {
+    return this.keep(carriedBy(this.table, actionId, input, risk, sideEffect), appLabel(actionId), spot);
   }
 
   /**
@@ -340,15 +430,15 @@ export class CarryBook {
     return outcome.trim() ? this.keep(markedIn(this.table, { outcome }), MEMORY_VIA) : 0;
   }
 
-  private keep(items: readonly { value: string; origin: string }[], via: string): number {
+  private keep(items: readonly { value: string; origin: string }[], via: string, spot?: CarriedSpot): number {
     if (!items.length) return 0;
     const now = this.now();
-    const next = rememberCarried(this.list, items, via, this.workspace, now);
+    const next = rememberCarried(this.list, items, via, this.workspace, now, spot);
     if (!next) return 0;
     this.list = next;
     const kv = this.kv;
     if (kv) {
-      void updateKv<unknown>(kv, STAIN_CARRY_KEY, (cur) => rememberCarried(cleanCarried(cur, now), items, via, this.workspace, now)).catch(() => {
+      void updateKv<unknown>(kv, STAIN_CARRY_KEY, (cur) => rememberCarried(cleanCarried(cur, now), items, via, this.workspace, now, spot)).catch(() => {
         /* kept in memory for this task; the next write tries again */
       });
     }

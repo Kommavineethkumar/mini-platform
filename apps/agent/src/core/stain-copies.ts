@@ -22,7 +22,7 @@
 // Round seventy-one: the same for a file the run wrote with the Files app's own `files.write.v1` or `files.create.v1`
 // (`filesFileOf`, `fileCopyOf`): the controller reads it with `files.read.v1` (`filesReadText`) and writes it with
 // `files.write.v1` guarded by the revision it read (`expectedRevision`), keeping no checkpoint (`checkpoint: false`).
-import { appLabel, holdsValue, writesIntoMini } from "./stain-carry";
+import { appLabel, holdsValue, spotTitle, workspacePath, writesIntoMini, type CarriedSpot } from "./stain-carry";
 import { normalizeStain } from "./stain";
 import { sameMarkedValue, stainItems, washKey } from "./stain-wash";
 import type { Run, Step } from "./types";
@@ -181,18 +181,6 @@ export function noteOf(step: Pick<Step, "action" | "input" | "output" | "status"
 /** The largest file a swap reads and writes: anything larger is left as it is (1 MB, the Editor's own read limit). */
 export const FILE_SWAP_MAX_BYTES = 1_000_000;
 
-/**
- * A path a written copy names, when it is relative to the workspace: an absolute path, a drive, a `${…}` placeholder, a
- * `..` part, an empty part or a control character is refused, as is a path past 1,024 characters. Backslashes read as `/`.
- */
-function workspacePath(path: string | undefined): string | undefined {
-  if (!path || path.length > 1_024 || /[\p{Cc}]/u.test(path)) return undefined;
-  if (/^[/\\]/.test(path) || /^[A-Za-z]:/.test(path) || path.includes("${")) return undefined;
-  const parts = path.split(/[/\\]/);
-  if (parts.some((p) => p === "" || p === ".." || p === ".")) return undefined;
-  return parts.join("/");
-}
-
 /** The path a write's answer names (the app's own reading of it), else the path it was given. */
 function pathSaid(step: Pick<Step, "input" | "output">): string | undefined {
   const said = isRecord(step.output) && typeof step.output.path === "string" ? step.output.path : undefined;
@@ -227,6 +215,27 @@ export function fileCopyOf(step: Pick<Step, "action" | "input" | "output" | "sta
   if (editor) return { app: "editor", path: editor };
   const files = filesFileOf(step);
   return files ? { app: "files", path: files } : undefined;
+}
+
+/**
+ * Round one hundred and four: the note or file a write into Mini put its values in, for the memory sheet's list of values
+ * from web pages (ui/StainWritten.tsx), so the person can open it. Read as the copies are (`noteOf`, `fileCopyOf`) from the
+ * call that ran: a note Notes' own `notes.create.v1` made or `notes.update.v1` changed, with its title (the answer's, else the
+ * first line of the text written; at most 60 characters, `spotTitle`), or a workspace file the Editor's or Files' own write
+ * named. Undefined for any other call (memory, another app, a path outside the workspace). Pure.
+ */
+export function writtenSpotOf(action: string, input: unknown, output: unknown): CarriedSpot | undefined {
+  const step = { action, input, output, status: "ok" as const };
+  const note = noteOf(step);
+  if (note) {
+    const out = isRecord(output) ? output : {};
+    const said = typeof out.title === "string" ? out.title : isRecord(out.note) && typeof out.note.title === "string" ? out.note.title : undefined;
+    const text = isRecord(input) && typeof input.text === "string" ? input.text : undefined;
+    const title = spotTitle(said ?? text);
+    return title ? { app: "notes", note, title } : { app: "notes", note };
+  }
+  const file = fileCopyOf(step);
+  return file ? { app: file.app, path: file.path } : undefined;
 }
 
 /** What Files' `revision` looks like (`files.read.v1`, `files.write.v1`): 16 hex digits. */

@@ -10,6 +10,7 @@ export function modeFor(view: string, slot: string | undefined): Mode {
   return view === "status" || slot === "sidebar-panel" ? "compact" : "diagnostics";
 }
 
-export function App({ mode, live, actions, appVersion, openDiagnostics, pond = false, addOns = null }: { mode: Mode; live: Live; actions: Actions; appVersion: string; openDiagnostics: () => void; pond?: boolean; addOns?: AddOnFocus | null }) {
-  return mode === "compact" ? <Compact live={live} openDiagnostics={openDiagnostics} /> : <Diagnostics live={live} actions={actions} appVersion={appVersion} pond={pond} addOns={addOns} />;
+/** `openLibrary`: opens System Monitor's own page in the Library, offered while it may not see Mini's resource use. */
+export function App({ mode, live, actions, appVersion, openDiagnostics, pond = false, addOns = null, openLibrary }: { mode: Mode; live: Live; actions: Actions; appVersion: string; openDiagnostics: () => void; pond?: boolean; addOns?: AddOnFocus | null; openLibrary?: () => void }) {
+  return mode === "compact" ? <Compact live={live} openDiagnostics={openDiagnostics} openLibrary={openLibrary} /> : <Diagnostics live={live} actions={actions} appVersion={appVersion} pond={pond} addOns={addOns} openLibrary={openLibrary} />;
 }

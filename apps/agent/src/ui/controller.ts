@@ -123,7 +123,7 @@ import { DIRTY_MAIN_REFUSAL, UNSAVED_MOVE_NOTE, validBranch, worktreeBranchName,
 import { SETUP_OUTPUT_CHARS, WORKTREE_CONFIG_PATH, parseWorktreeConfig, readSeeded, setupCommand, setupHash, setupTrusted, withSetupTrusted, worktreeSeedOn, type WorktreeSeedChoice, type WorktreeSeedPlan } from "../core/worktree-config";
 import { MAX_PASTED, WASH_KEEP_MS, liveWashes, rootRunId, sentRecipients, stainItems, stainOn, swapChoices, takeBackWash, unwashValue, vouchPicked, vouchedForHost, washableBy, washedForHost, vouchValue, washKey, washShelf, washValue, type KnownRecipients, type ShelfAddress, type VouchSaid, type WashEntry, type WashRecord } from "../core/stain-wash";
 import { stainForHost } from "../core/stain";
-import { CLIPBOARD_VIA, STAIN_CARRY_KEY, cleanCarried, rememberCarried } from "../core/stain-carry";
+import { CLIPBOARD_VIA, STAIN_CARRY_KEY, cleanCarried, rememberCarried, type CarriedSpot } from "../core/stain-carry";
 import { forgetAllCarriedIn, forgetCarriedIn, writtenRows, type WrittenRow } from "../core/stain-notes";
 import { chatStainTable, clipFlavour, clipValues, readClipFlavour } from "../core/stain-clipboard";
 import { FILE_SWAP_MAX_BYTES, MAX_COPIES_ALL, NOTE_UNDO_MS, fileCopyOf, filesReadText, isFilesRevision, noteOf, stainCopies, swapInNote, sweepSaid, type StainCopies } from "../core/stain-copies";
@@ -131,6 +131,7 @@ import { STAIN_SENT_KEY, cleanStainSent, forgetStainSent, loadStainPeople, remem
 import { STAIN_KEPT_KEY, cleanStainKept, forgetStainKeptChat, keepRunStain, keptRecords, type StainKeptEntry } from "./stainKept";
 import { KeptStainList, pageStorage } from "./stainStorage";
 import { postToShell, tellStainForgot, type ShellPost } from "./stainForgotTell";
+import { spotView } from "./stainSpot";
 import { UNSENT_EVENT, UnsentStore, bothSignals, broadcastSignal, hostSignal, isEmpty, usable, type Fence, type LostRecord, type Resolve, type UnsentContent } from "./unsent";
 import { foreignLiveRun, foreignRunWords, usageLast7Days, type ForeignRun, type AgentFocus, type AttachSource, type ContextMeter, type DeleteChoices, type DeleteOutcome, type DeletePreview, type MemorySheetState, type ProjectChoice, type QueuedTask, type RecoveredDraft, type UiState, type SkillOfferUi, type BotCancelState, type BotStudioTab, type ChatFilter, type InspectorTab, type StainFileSwap } from "./uiState";
 import { chatKinFrom } from "./sidebar";
@@ -4466,6 +4467,22 @@ export class Controller {
     const forgot = row ? (await forgetCarriedIn(this.platform.store, ws, now, row.value, row.origin)).forgot : await forgetAllCarriedIn(this.platform.store, ws, now);
     if (forgot > 0 && stainOn(this.mini.settings)) tellStainForgot(this.stainShellPost);
     return forgot;
+  }
+
+  /**
+   * Stain (labs, round one hundred and four): open a note or file a value from a web page went into, the person's own press on
+   * its row in the memory sheet. It opens the app's own main view beside the chat with the params it already takes (Notes'
+   * `noteId`, the Editor's or Files' `path`; ui/stainSpot.ts), so it needs no permission; nothing is written, sent or asked.
+   * False with the lab off or when the shell would not open it.
+   */
+  openStainSpot(spot: CarriedSpot): boolean {
+    if (!stainOn(this.mini.settings) || this.disposed) return false;
+    try {
+      this.mini.ui.openView(spotView(spot) as never);
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   /**

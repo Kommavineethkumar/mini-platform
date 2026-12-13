@@ -4,11 +4,13 @@ import { Banner } from "@mini/kit";
 import { bytes, cpu as pct, clock } from "../core/format";
 import type { Live } from "../live";
 import { Spark } from "./Spark";
+import { TakenNote } from "./Taken";
 import { useLive } from "./useLive";
 
-export function Compact({ live, openDiagnostics }: { live: Live; openDiagnostics: () => void }) {
+export function Compact({ live, openDiagnostics, openLibrary }: { live: Live; openDiagnostics: () => void; openLibrary?: () => void }) {
   useLive(live);
   const s = live.snap;
+  if (!s && live.taken) return <main class="sm compact"><TakenNote live={live} compact openLibrary={openLibrary} /></main>;
   if (!s) return <main class="sm compact"><p class="muted t-meta" role={live.error ? "alert" : "status"}>{live.error ?? "Reading how much Mini uses…"}</p></main>;
   const tail = live.hist.slice(-30);
   const peak = (f: (p: (typeof tail)[number]) => number) => tail.reduce((m, p) => Math.max(m, f(p)), 0);
@@ -27,6 +29,7 @@ export function Compact({ live, openDiagnostics }: { live: Live; openDiagnostics
         <button type="button" class="btn sm ghost" onClick={openDiagnostics}>Details</button>
       </div>
       {live.error && <Banner tone="warn" role="alert">{live.error}</Banner>}
+      <TakenNote live={live} compact openLibrary={openLibrary} />
       <p class="t-meta muted">Mini only · {clock(s.t)}</p>
     </main>
   );
