@@ -20215,9 +20215,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2362: Recheck an open Portal Goal Review without losing unsent feedback
 
-**Status:** Proposed. Not implemented.
+**Status:** Open-review recheck verified on main (3db790a766391956f535364b43a3e5797eda4d90). Not deployed.
 
 **Prompt:** When a reviewer has a Goal Review open, replace the destructive generic refresh with a scoped read-only Recheck this review using the existing exact workspace/share read bypassing caches. Preserve the unsent reason only in its originating reviewer/account/org/workspace/review and in-memory view; never move or post it. Lock recheck and decision while pending. Keep a staged action ready only when the exact reviewed binding and revision are confirmed unchanged. If the binding changes, retire the old submission and require an explicit fresh review; keep the old private text only in the same authorized scope. On transient failure show Retry and leave decision blocked; on refusal hide remote contents. Do not change the list refresh/pagination or add permissions or automatic writes.
+
+**Verification:** All 14 focused Portal tests and scoped TypeScript passed. One explicit recheck preserves the in-memory unsent reason, blocks a changed binding until fresh review, and hides remote details on definitive refusal. No auto-submit, real Portal or installed verification.
 
 **Acceptance:** In the first-person review renderer, type a Changes requested reason; double Recheck during a held read of the same exact binding causes one authenticated GET and zero POSTs, and the reason remains. Transient failure, changed impact/binding, definitive refusal and account or reviewer change cannot trigger a stale decision or show old remote contents. Only a subsequent explicit currently authorized review can submit the current reason once. Recheck never assigns, approves or sends. Report live/installed results separately.
 
