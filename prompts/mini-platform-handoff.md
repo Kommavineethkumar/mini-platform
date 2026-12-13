@@ -20351,9 +20351,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2375: Open an earlier PDF review revision even if it has no comments
 
-**Status:** Proposed. Not implemented.
+**Status:** Clean-only earlier revision picker verified on main (eade2bc4ed945d2f3db1fe6414122cedac33e362). Not deployed.
 
 **Prompt:** Add a keyboard-accessible Earlier revisions disclosure to the exact already-open authorized Reader review. Show stored readability for numbered revisions and no open button for unavailable rows; opening disclosure reads nothing. A deliberate selection pins the exact review, account/org/workspace/project/visit, revision and existing authorized SHA. Before replacing the PDF, require the same readable row in fresh review metadata, the matching response metadata, and actual bytes verified against that selected digest. Reuse only the existing exact review and PDF reads. Drop results after another choice, close or scope change; never substitute another revision. Preserve current latest/original citation behavior and any draft in its original scope. If the existing return path cannot retain an unsent draft, require a deliberate safe choice instead of discarding or silently storing it. No writes, permissions or new endpoint.
+
+**Verification:** 120 focused Reader tests passed, two skipped, and full TypeScript passed. Disclosure makes no requests; a deliberate clean choice uses exactly two existing uncached reads and verifies the selected digest before replacement. Drafts and composition block the switch, including edits during a held read. If matching bytes cannot render after commitment, ordinary Reader error and Back remain; the old clean PDF is not automatically restored. This does not prove draft restoration, real Portal or native use.
 
 **Acceptance:** Synthetic A publishes three revisions; r1 has a comment, r2 does not, and B is on r3 page 2 with unsent text. B uses keyboard Earlier revisions to open exact r2; the existing return path restores r3 and its draft if proven safe. If no safe draft retention exists, the choice remains blocked until deliberately resolved. Disclosure makes zero calls; a successful choice makes only the existing exact GETs. Unreadable, withdrawn, wrong digest/revision, competing navigation and late replies never replace the open bytes. No actual Portal or installed app proof.
 
