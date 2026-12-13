@@ -23,7 +23,7 @@ vi.mock("@mini/kit", async load => ({
   CollabStatusPill: () => null,
 }));
 import { App } from "../src/App";
-import { dayKey } from "../src/model";
+import { addDays, atMinute, dayKey, startOfDay } from "../src/model";
 
 const root = document.createElement("div");
 const selected = () => root.querySelector<HTMLInputElement>('[placeholder="What is it?"]')!;
@@ -63,6 +63,53 @@ it("does not duplicate a Schedule event after its create was recorded but the re
   expect(update).toHaveBeenCalledTimes(1);
   expect(update).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ title: "One reviewed team event" }), { ifSeq: 0 });
   expect(fixture.entries).toHaveLength(1);
+});
+
+it.each([
+  ["Day", "Next day", 1],
+  ["Week", "Next week", 7],
+  ["Agenda", "Previous week", -7],
+] as const)("starts a new %s event in the period shown", async (view, navigation, shift) => {
+  const now = +new Date(2030, 0, 9, 10, 17);
+  const today = startOfDay(now);
+  const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+  const update = vi.fn(async (_id: string, _value: ScheduleEvent) => {});
+  const privateUpdate = vi.fn();
+  fixture.room.mockImplementation(async (name: string) => ({
+    name, scope: { key: name, kind: "workspace", label: { workspace: "Fixture" } }, status: "live",
+    close() {}, update: name === "schedule" ? update : privateUpdate, get: () => undefined,
+  }));
+  const dateField = () => selected().form?.querySelector<HTMLInputElement>('input[type="date"]');
+  document.body.append(root);
+  try {
+    await act(() => render(<App />, root));
+    await vi.waitFor(() => expect(button("New event")?.disabled).toBe(false));
+    await choose(view);
+    await act(() => root.querySelector<HTMLButtonElement>(`button[aria-label="${navigation}"]`)!.click());
+    await choose("New event");
+    const intendedDay = addDays(today, shift);
+    const shown = dateField()?.value;
+    expect(update).not.toHaveBeenCalled();
+    expect(privateUpdate).not.toHaveBeenCalled();
+    await fill("Reviewed calendar date");
+    await choose("Create event");
+    await vi.waitFor(() => expect(selected()).toBeNull());
+    expect({
+      date: shown,
+      payload: update.mock.calls.map(([, event]) => [event.title, event.start, event.end]),
+    }).toEqual({
+      date: dayKey(intendedDay),
+      payload: [["Reviewed calendar date", atMinute(intendedDay, 10 * 60 + 30), atMinute(intendedDay, 11 * 60 + 30)]],
+    });
+    expect(privateUpdate).not.toHaveBeenCalled();
+
+    await choose("Today");
+    await choose("New event");
+    expect(dateField()?.value).toBe(dayKey(today));
+    expect(update).toHaveBeenCalledTimes(1);
+  } finally {
+    clock.mockRestore();
+  }
 });
 
 it("keeps a queued team event unconfirmed until the original revision syncs", async () => {
