@@ -5,7 +5,7 @@ import { bare, composeDraft, mergeDraft, selectedByDefault, type Bucket, explain
 import { CheckPanel } from "./CheckPanel";
 import { checkReceipt, postReceipt, probeReceipt, receiptScope, type ReceiptScope } from "./checkinReceipt";
 import { checkinJournal, type PendingCheckin } from "./checkinJournal";
-import { board, gather, guardedInvoke, key, makeDraft, type Gathered, milestones, post, snapshot, updates, type Client } from "./service";
+import { addLocalMilestone, board, gather, guardedInvoke, key, makeDraft, type Gathered, milestones, post, snapshot, updates, type Client } from "./service";
 
 function clientFor(account?: string): Client {
   return {
@@ -68,6 +68,7 @@ export function App() {
   const [milestonesLoaded, setMilestonesLoaded] = useState(false);
   const confirmedMilestonesRead = useRef<number>();
   const addingMilestone = useRef(false);
+  const pendingMilestone = useRef<{ context: Context; milestone: Milestone }>();
   const confirmedGatesRead = useRef<number>();
   const client = useMemo(() => clientFor(ctx.account), [ctx.account]);
   const reload = useCallback(async () => {
@@ -416,14 +417,19 @@ export function App() {
         if (!milestonesLoaded || confirmedMilestonesRead.current !== generation.current || activeContext.current !== ctx || addingMilestone.current) return;
         addingMilestone.current = true;
         void run(async () => {
-          const m = { id: crypto.randomUUID(), title: newMilestone.trim() };
-          const next = [...list, m];
+          const isCurrent = () => activeContext.current === ctx && mini.context?.workspace === ctx.workspace;
+          const title = newMilestone.trim();
+          const held = pendingMilestone.current;
+          const m = held?.context === ctx && held.milestone.title === title ? held.milestone : { id: crypto.randomUUID(), title };
+          pendingMilestone.current = { context: ctx, milestone: m };
           try {
-            await client.set(key(ctx, "milestones"), next);
-            if (activeContext.current !== ctx) return;
+            const next = await addLocalMilestone(client, ctx, m, isCurrent);
+            if (!next || !isCurrent()) return;
+            pendingMilestone.current = undefined;
             setList(next); setSelected(m.id);
             setNewMilestone(current => current.trim() === m.title ? "" : current);
-          } finally { addingMilestone.current = false; }
+          } catch (e) { if (isCurrent()) throw e; }
+          finally { addingMilestone.current = false; }
         });
       }}>Add milestone</Button></div>}
       {list.length ? <Select label="Milestone" value={selected} onChange={value => { setSignsLoaded(false); setSelected(value); }} options={list.map(m => ({ value: m.id, label: m.title }))} /> : <p class="muted">No active milestones. {personal(ctx) ? "Add one above." : "Add one to this project or workspace first."}</p>}

@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 const listeners = vi.hoisted(() => new Map<string, (event: unknown) => void>());
-const mocks = vi.hoisted(() => ({ openView: vi.fn(), setTitle: vi.fn(), store: new Map<string, unknown>(), beforeSet: vi.fn<() => Promise<void>>(), beforeGet: vi.fn<(key: string) => Promise<void>>(), portalRequest: vi.fn<(account: string, method: string, path: string, body?: unknown) => Promise<unknown>>(), call: vi.fn(async () => ({ board: { columns: [{ id: "todo" }, { id: "done" }] }, tasks: [{ id: "1", title: "Done work", columnId: "done", column: "Done" }] })) }));
+const mocks = vi.hoisted(() => ({ openView: vi.fn(), setTitle: vi.fn(), store: new Map<string, unknown>(), afterMilestoneSet: vi.fn<() => void>(), beforeSet: vi.fn<() => Promise<void>>(), beforeGet: vi.fn<(key: string) => Promise<void>>(), portalRequest: vi.fn<(account: string, method: string, path: string, body?: unknown) => Promise<unknown>>(), call: vi.fn(async () => ({ board: { columns: [{ id: "todo" }, { id: "done" }] }, tasks: [{ id: "1", title: "Done work", columnId: "done", column: "Done" }] })) }));
 vi.mock("@mini/sdk", () => ({ mini: { context: { workspace: "local:one" }, on: (name: string, listener: (event: unknown) => void) => { listeners.set(name, listener); return () => { listeners.delete(name); }; }, ui: { setTitle: mocks.setTitle, openView: mocks.openView }, cap: async (capability: string, op: string, a: { key: string; keys: string[]; expectedWorkspace?: string; value?: unknown; expected?: { present: boolean; value?: unknown }; replacement?: { value?: unknown } }) => {
   if (capability === "actions.invoke" && op === "list") return { actions: [{ id: "teamboard.tasks.list.v1" }] };
   if (capability !== "storage.kv") throw new Error("Unexpected capability: " + capability);
@@ -13,13 +13,13 @@ vi.mock("@mini/sdk", () => ({ mini: { context: { workspace: "local:one" }, on: (
     return { values: Object.fromEntries(a.keys.filter(k => mocks.store.has(k)).map(k => [k, mocks.store.get(k)])) };
   }
   if (op === "get") { await mocks.beforeGet(a.key); return { value: mocks.store.get(a.key) }; }
-  if (op === "set") { await mocks.beforeSet(); mocks.store.set(a.key, a.value); return {}; }
+  if (op === "set") { await mocks.beforeSet(); mocks.store.set(a.key, a.value); if (a.key.endsWith(":milestones")) mocks.afterMilestoneSet(); return {}; }
   if (op === "compareExchange") {
-    if (a.key.endsWith(":updates")) expect(a.expectedWorkspace).toBe("local:one");
+    if (a.key.endsWith(":updates") || a.key.endsWith(":milestones")) expect(a.expectedWorkspace).toBe("local:one");
     await mocks.beforeSet();
     const had = mocks.store.has(a.key);
     const swapped = had === a.expected?.present && (!had || JSON.stringify(mocks.store.get(a.key)) === JSON.stringify(a.expected?.value));
-    if (swapped) mocks.store.set(a.key, a.replacement?.value);
+    if (swapped) { mocks.store.set(a.key, a.replacement?.value); if (a.key.endsWith(":milestones")) mocks.afterMilestoneSet(); }
     return { swapped };
   }
   throw new Error("Unexpected storage operation: " + op);
@@ -30,7 +30,7 @@ if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {}
 const host = document.createElement("div"); document.body.append(host);
 const realParent = Object.getOwnPropertyDescriptor(window, "parent");
 const hostInShell = (on: boolean) => Object.defineProperty(window, "parent", { configurable: true, get: () => (on ? ({} as Window) : window) });
-afterEach(() => { render(null, host); mocks.store.clear(); mocks.portalRequest.mockReset(); mocks.beforeGet.mockReset(); vi.clearAllMocks(); if (realParent) Object.defineProperty(window, "parent", realParent); else hostInShell(false); });
+afterEach(() => { render(null, host); mocks.store.clear(); mocks.portalRequest.mockReset(); mocks.beforeGet.mockReset(); mocks.afterMilestoneSet.mockReset(); vi.clearAllMocks(); if (realParent) Object.defineProperty(window, "parent", realParent); else hostInShell(false); });
 it("drafts and hands the live text to the Agent", async () => {
   await act(async () => { render(<App />, host); });
   await act(async () => { await Promise.resolve(); });
@@ -773,5 +773,66 @@ it("preserves existing local milestones when their list cannot be read", async (
   await act(() => listeners.get("visibility")?.(true));
   await vi.waitFor(() => expect(add.disabled).toBe(false));
   await act(() => add.click());
-  expect(mocks.store.get(milestonesKey)).toEqual([existing, expect.objectContaining({ title: "Follow-up launch" })]);
+  await vi.waitFor(() => expect(mocks.store.get(milestonesKey)).toEqual([existing, expect.objectContaining({ title: "Follow-up launch" })]));
+});
+
+const localMilestoneKey = key({ workspace: "local:one" }, "milestones");
+async function milestoneForm(root: HTMLElement, title: string) {
+  await act(async () => { render(<App />, root); });
+  const gates = root.querySelector<HTMLElement>('.viewbar [aria-label="Release gates"]')
+    ?? [...root.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === "Release gates");
+  if (!gates) throw new Error("Missing release gates");
+  await act(() => gates.click());
+  const field = [...root.querySelectorAll<HTMLInputElement>("input")].find(control => control.getAttribute("type") !== "checkbox");
+  const add = [...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === "Add milestone");
+  if (!field || !add) throw new Error("Missing milestone form");
+  await act(() => { field.value = title; field.dispatchEvent(new Event("input", { bubbles: true })); });
+  await vi.waitFor(() => expect(add.disabled).toBe(false));
+  return { add, field };
+}
+
+it("keeps exact milestones independently added in two Check-ins windows", async () => {
+  const peer = document.createElement("div");
+  document.body.append(peer);
+  mocks.store.set(localMilestoneKey, [{ id: "base", title: "Existing" }]);
+  try {
+    const a = await milestoneForm(host, "Window A"), b = await milestoneForm(peer, "Window B");
+    let release = () => {};
+    const held = new Promise<void>(resolve => { release = resolve; });
+    mocks.beforeSet.mockImplementationOnce(() => held).mockImplementationOnce(() => held);
+    try {
+      await act(() => { a.add.click(); b.add.click(); });
+      await vi.waitFor(() => expect(mocks.beforeSet).toHaveBeenCalledTimes(2));
+    } finally { await act(async () => { release(); await held; }); }
+    await vi.waitFor(() => { expect(a.field.value).toBe(""); expect(b.field.value).toBe(""); });
+    const observed = mocks.store.get(localMilestoneKey) as { id: string; title: string }[];
+    expect(observed.map(m => m.title).sort()).toEqual(["Existing", "Window A", "Window B"]);
+    expect(new Set(observed.map(m => m.id)).size).toBe(3);
+  } finally { await act(() => { render(null, peer); }); peer.remove(); }
+});
+
+it("keeps a local milestone draft when the write reply is lost and checks the same ID on deliberate retry", async () => {
+  const { add, field } = await milestoneForm(host, "Lost reply fixture");
+  mocks.afterMilestoneSet.mockImplementationOnce(() => { throw Error("Lost write response"); });
+  await act(async () => { add.click(); });
+  await vi.waitFor(() => expect(host.textContent).toContain("Mini could not confirm the milestone"));
+  const wrote = mocks.store.get(localMilestoneKey);
+  expect(wrote).toEqual([{ id: expect.any(String), title: "Lost reply fixture" }]);
+  expect(field.value).toBe("Lost reply fixture");
+  expect(mocks.beforeSet).toHaveBeenCalledTimes(1);
+  await act(async () => { add.click(); });
+  await vi.waitFor(() => expect(field.value).toBe(""));
+  expect(mocks.store.get(localMilestoneKey)).toEqual(wrote);
+  expect(mocks.beforeSet).toHaveBeenCalledTimes(1);
+});
+
+it.each(["unavailable", "malformed"])("leaves a local milestone draft alone when safe storage is %s", async (reason) => {
+  const { add, field } = await milestoneForm(host, "Still my draft");
+  if (reason === "unavailable") mocks.beforeGet.mockRejectedValueOnce(new Error("getMany unavailable"));
+  else mocks.store.set(localMilestoneKey, { invalid: true });
+  await act(async () => { add.click(); });
+  await vi.waitFor(() => expect(host.textContent).toContain(reason === "unavailable" ? "could not safely read local milestones" : "saved milestone list is invalid"));
+  expect(field.value).toBe("Still my draft");
+  expect(mocks.beforeSet).not.toHaveBeenCalled();
+  expect(mocks.store.get(localMilestoneKey)).toEqual(reason === "unavailable" ? undefined : { invalid: true });
 });

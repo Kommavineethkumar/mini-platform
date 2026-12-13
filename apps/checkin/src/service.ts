@@ -82,6 +82,35 @@ export async function post(client: Client, c: Context, d: { done: string; next: 
   }
   throw new Error("Check-ins changed while posting. Please try again.");
 }
+export async function addLocalMilestone(client: Client, c: Context, milestone: Milestone, current: () => boolean): Promise<Milestone[] | null> {
+  const expectedWorkspace = c.workspace, k = key(c, "milestones");
+  if (!personal(c) || !client.history || !expectedWorkspace) throw new Error("Mini cannot safely save milestones in this workspace.");
+  for (let attempt = 0; attempt < 5 && current(); attempt++) {
+    const read = await client.history("getMany", { keys: [k], expectedWorkspace }).catch(() => null);
+    if (!current()) return null;
+    const values = read?.values;
+    if (!values || typeof values !== "object" || Array.isArray(values)) throw new Error("Mini could not safely read local milestones. Nothing was changed.");
+    const present = Object.hasOwn(values, k), value = present ? values[k] : [];
+    if (!Array.isArray(value) || !value.every(row => row && typeof row.id === "string" && typeof row.title === "string")) {
+      throw new Error("The saved milestone list is invalid. Nothing was changed.");
+    }
+    const previous: Milestone[] = value;
+    const existing = previous.filter(row => row.id === milestone.id);
+    if (existing.length) {
+      if (existing.length === 1 && existing[0]?.title === milestone.title) return previous;
+      throw new Error("Mini found a different milestone with that ID. Nothing was changed.");
+    }
+    const next = [...previous, milestone];
+    const result = await client.history("compareExchange", {
+      key: k, expectedWorkspace, expected: present ? { present, value: previous } : { present },
+      replacement: { present: true, value: next },
+    }).catch(() => null);
+    if (result?.swapped === true) return next;
+    if (result?.swapped !== false) throw new Error("Mini could not confirm the milestone. Check the list before trying again.");
+  }
+  if (!current()) return null;
+  throw new Error("The milestone list kept changing. Try again.");
+}
 export async function milestones(client: Client, c: Context): Promise<Milestone[]> {
   if (personal(c)) return (await client.get<Milestone[]>(key(c, "milestones"))) ?? [];
   return (await client.request<{ milestones: Milestone[] }>("GET", `${base(c)}/milestones`)).milestones.filter(m => m.status !== "closed");
