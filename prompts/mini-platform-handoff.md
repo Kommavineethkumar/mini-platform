@@ -17600,3 +17600,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Ignore Add idea while text is composing. Save the completed wording only on a deliberate click, and share it with teammates only when voting opens.
 
 **Verification:** a378a1d09; reproduced saving a composing fragment, then 70 focused tests including a synthetic teammate and full Canvas TypeScript passed. Five installed or Portal opt-ins skipped.
+
+## Prompt 2052: Browser Typeset leaves note-editor scrolling alone
+
+**Status:** Verified on main (a72433671). Not deployed.
+
+**Prompt:** Do not turn a page on wheel events from an editor or interactive control that handles scrolling. Normal paged article navigation remains unchanged.
+
+**Verification:** a72433671; reproduced a parent page turn while over a note editor, then 23 focused layout tests and full Browser TypeScript passed. No native test.
