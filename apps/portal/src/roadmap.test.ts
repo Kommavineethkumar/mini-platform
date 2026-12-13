@@ -125,3 +125,50 @@ it("still loads later project milestones when the first batch has mixed read fai
     loadMilestones.mockReset();
   }
 });
+
+it("keeps a confirmed undated project visible while a same-name project’s milestones are unavailable", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const workspaces: MeWorkspace[] = [
+    { id: "acct/ws_design", name: "Design", role: "admin", projects: [{ id: "acct/p_confirmed", name: "Launch", role: "manager" }] },
+    { id: "acct/ws_product", name: "Product", role: "admin", projects: [{ id: "acct/p_unknown", name: "Launch", role: "manager" }] },
+  ];
+  const projects = rollupProjects({ workspaces, tasks: [], meId: "u", today: TODAY, orgAdmin: true });
+  const open = vi.fn();
+  let recovered = false;
+  loadMilestones.mockReset().mockImplementation(async (id: string) => {
+    if (id === "p_confirmed") return [];
+    if (id === "p_unknown") {
+      if (recovered) return [ms("restored target", "2026-12-01")];
+      throw new Error("Milestones unavailable");
+    }
+    throw new Error("Unexpected project read");
+  });
+  const named = (label: string) => [...root.querySelectorAll("button")].filter(b => b.textContent?.trim() === label);
+  try {
+    await act(() => render(h(Roadmap, { rows: projects, today: TODAY, onOpen: open }), root));
+    await vi.waitFor(() => expect(root.textContent).toContain("Could not load every project’s milestones"));
+    expect(root.textContent).toContain("Not on the roadmap yet:");
+    expect(root.textContent).not.toContain("No project here has a target date");
+    expect(named("Launch")).toHaveLength(1);
+    await act(() => named("Launch")[0].click());
+    expect(open.mock.calls).toEqual([["p_confirmed"]]);
+    expect(loadMilestones.mock.calls).toEqual([["p_confirmed"], ["p_unknown"]]);
+
+    recovered = true;
+    await act(() => named("Retry milestones")[0].click());
+    const restored = await vi.waitFor(() => {
+      const button = root.querySelector<HTMLButtonElement>('[aria-label*="RESTORED TARGET"]');
+      expect(button).not.toBeNull();
+      return button!;
+    });
+    await act(() => restored.click());
+    expect(open.mock.calls).toEqual([["p_confirmed"], ["p_unknown", "milestones"]]);
+    expect(named("Launch")).toHaveLength(1);
+    expect(root.textContent).not.toContain("Could not load every project’s milestones");
+    expect(loadMilestones.mock.calls).toEqual([["p_confirmed"], ["p_unknown"], ["p_confirmed"], ["p_unknown"]]);
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+    loadMilestones.mockReset();
+  }
+});
