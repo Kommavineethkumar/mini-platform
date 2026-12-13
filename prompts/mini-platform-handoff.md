@@ -18564,3 +18564,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** On the personal Task Sheet, show when the held report could not load, and allow one current-sheet read retry without posting, declining, or rerunning the report.
 
 **Verification:** 27 scoped tests and Team Board TypeScript passed; one live opt-in skipped. Retry clicked twice produced one read and no disposition.
+
+## Prompt 2172: Choose the Browser profile reached by quick keyboard navigation
+
+**Status:** Verified on main (bd391426e). Not deployed.
+
+**Prompt:** Track the keyboard cursor immediately by profile identity so Enter confirms the intended project when two Down presses precede a repaint. Keep held-key, IME, and removed-profile protections.
+
+**Verification:** 61 offline Browser tests and full Browser TypeScript passed, including rendered rapid navigation. Native app not exercised.
