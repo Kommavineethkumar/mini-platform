@@ -19382,3 +19382,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Detect saved changes in the current reply or owner heartbeat without reopening the conversation or scanning all past turns. Ignore late reads after a scope change.
 
 **Verification:** Three synthetic regressions cover growing tail text, text before a thinking segment, and renewed heartbeat. No-change polling stays a no-op. 21 offline checks and Agent TypeScript passed; two model cases filtered, no performance or live-provider claim.
+
+## Prompt 2271: Preserve Reader pinned places stored in an unreadable or newer format
+
+**Status:** Verified on main (e99bf1e07). Not deployed.
+
+**Prompt:** If the existing top-level pin record cannot be read by this build, refuse to change it. Do not treat it as empty, publish replacement sidebar state, or report success.
+
+**Verification:** Newer version and malformed pin-list fixtures preserve every original byte and issue no writes. One fresh retry after reading a compatible record retains the existing pin and adds the deliberate one. 37 focused tests and Reader TypeScript passed.
