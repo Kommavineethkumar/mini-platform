@@ -862,7 +862,11 @@ export function App() {
         // Only a checkpoint with exactly the version the person opened lets the card say the file can be got back.
         const opened = openedRevision;
         const checkpoint = await api.checkpoints(selection)
-          .then(({ checkpoints }) => checkpoints.some((c) => c.path === selection && c.hash === opened), () => false);
+          .then(result => {
+            const rows = result?.checkpoints;
+            return Array.isArray(rows) && rows.every(readableCheckpoint)
+              && rows.some(c => c.path === selection && c.hash === opened);
+          }, () => false);
         if (!canReport()) return;
         setSaveFail({ path: selection, text, card: filesSaveFailureCard({ name: basename(selection), error: e, checkpoint }) });
       }

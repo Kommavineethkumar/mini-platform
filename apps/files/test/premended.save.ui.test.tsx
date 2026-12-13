@@ -106,6 +106,24 @@ describe("a failed save in Files", () => {
     expect(fact(2)).toBe("Your edits are still open here.");
   });
 
+  it("shows the failed save without claiming a safety checkpoint from an unreadable list", async () => {
+    act(() => premended.setPremended(true));
+    apiMocks.checkpoints.mockResolvedValueOnce({ checkpoints: [
+      {id:"cp_1", path:"README.md", hash:contentHash("# Welcome"), contentKey:"k", label:"Before write", size:9, createdAt:1},
+      null,
+    ] });
+    apiMocks.write.mockRejectedValueOnce(coded("internal", "No space left on device"));
+    await editAndSave("# Draft worth keeping");
+    expect(card()?.dataset.failure).toBe("full");
+    expect(fact(2)).toBe("Your edits are still open here.");
+    expect(button("Compare with disk")).toBeTruthy();
+    expect(root.querySelector("textarea")?.value).toBe("# Draft worth keeping");
+    expect(apiMocks.write).toHaveBeenCalledTimes(1);
+    expect(apiMocks.checkpoints).toHaveBeenCalledExactlyOnceWith("README.md");
+    expect(apiMocks.createCheckpoint).not.toHaveBeenCalled();
+    expect(sdk.toast).not.toHaveBeenCalled();
+  });
+
   it("a file changed on disk offers only the read-only comparison, and nothing was written", async () => {
     act(() => premended.setPremended(true));
     apiMocks.write.mockRejectedValueOnce(coded("worker_error", "The file changed since you opened it. Review the current file before saving again."));
