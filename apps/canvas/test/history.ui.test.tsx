@@ -174,6 +174,32 @@ describe("opening the history view", () => {
     expect(view()).toBeNull();
     expect(await ids()).toEqual([F1, F2, R]);
   });
+  it.each(["Escape", "Close history", "external focus"] as const)("restores only the focus taken by Board history after %s", async how => {
+    await seed(THREE, [ONE, TWO, THREE]);
+    await mount();
+    const trigger = need(button("Board history"), "history toolbar button");
+    const outside = document.createElement("button");
+    outside.textContent = "Another control";
+    document.body.append(outside);
+    try {
+      trigger.focus();
+      await click("Board history");
+      expect(document.activeElement).toBe(view());
+      if (how === "Close history") {
+        need(button(how), "close control").focus();
+        await click(how);
+      } else {
+        const active = how === "external focus" ? outside : need(view()?.querySelector<HTMLInputElement>('input[type="range"]'), "moment slider");
+        active.focus();
+        await act(() => { active.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+      }
+      expect(view()).toBeNull();
+      expect(document.activeElement?.tagName).toBe("BUTTON");
+      expect(document.activeElement).toBe(how === "external focus" ? outside : trigger);
+      expect(await ids()).toEqual([F1, F2, R]);
+    } finally { outside.remove(); }
+  });
+
   it("opens from the command menu", async () => {
     await seed(THREE, [ONE, THREE]);
     await mount();

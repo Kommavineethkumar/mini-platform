@@ -60,6 +60,12 @@ export function HistoryMode({ timeline, state, problem, onRetry, live, readOnly,
   const [vp, setVp] = useState<Viewport>(viewport);
   const [size, setSize] = useState("");
   const root = useRef<HTMLElement>(null);
+  const previousFocus = useRef<HTMLElement | null>(null);
+  const exit = () => {
+    const pane = root.current, previous = previousFocus.current;
+    if (pane?.contains(pane.ownerDocument.activeElement) && previous?.isConnected) previous.focus({ preventScroll: true });
+    onExit();
+  };
   const stage = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const drag = useRef<{ x: number; y: number; vp: Viewport; moved: boolean } | null>(null);
@@ -79,8 +85,8 @@ export function HistoryMode({ timeline, state, problem, onRetry, live, readOnly,
   const chosen = picked.filter((id) => doc.has(id));
 
   const go = (i: number) => { const m = moments[Math.max(0, Math.min(moments.length - 1, i))]; if (m) setAt(m.id); };
-  const now = useRef({ index, count: moments.length, playing, go, onExit });
-  now.current = { index, count: moments.length, playing, go, onExit };
+  const now = useRef({ index, count: moments.length, playing, go, exit });
+  now.current = { index, count: moments.length, playing, go, exit };
   const toggle = () => {
     const n = now.current;
     if (!n.playing && n.count > 1 && n.index >= n.count - 1) n.go(0);
@@ -98,7 +104,12 @@ export function HistoryMode({ timeline, state, problem, onRetry, live, readOnly,
   }, [playing, playMs]);
   useEffect(() => { if (playing && index >= moments.length - 1) setPlaying(false); }, [playing, index, moments.length]);
 
-  useEffect(() => { root.current?.focus({ preventScroll: true }); }, []);
+  useEffect(() => {
+    const pane = root.current;
+    const previous = pane?.ownerDocument.activeElement;
+    if (pane && previous instanceof HTMLElement && previous !== pane.ownerDocument.body) previousFocus.current = previous;
+    pane?.focus({ preventScroll: true });
+  }, []);
   // Before the board's own keys, which listen on the window: none of them may act on the board underneath. The command
   // menu's two keys (Mod+J, and "/" away from a text field) are the exception and are left alone: the menu is meant to
   // work here, and while this view is open it offers no command that edits the board (App.tsx passes it `readOnly`).
@@ -111,7 +122,7 @@ export function HistoryMode({ timeline, state, problem, onRetry, live, readOnly,
       if (!mod && !e.altKey && e.key === "/" && t?.tagName !== "INPUT" && t?.tagName !== "TEXTAREA") return;
       e.stopPropagation();
       const control = !!t?.closest?.("button, input, select, a[href]");
-      if (e.key === "Escape") { e.preventDefault(); n.onExit(); return; }
+      if (e.key === "Escape") { e.preventDefault(); n.exit(); return; }
       if (e.metaKey || e.ctrlKey || e.altKey) { if (!control) e.preventDefault(); return; }
       if (e.key === " " && !control) { e.preventDefault(); toggle(); return; }
       if (t?.tagName === "INPUT") return;
@@ -218,7 +229,7 @@ export function HistoryMode({ timeline, state, problem, onRetry, live, readOnly,
             Restore this moment
           </Button>
         )}
-        <IconButton icon="x" label="Close history" onClick={onExit} />
+        <IconButton icon="x" label="Close history" onClick={exit} />
       </div>
       {newer && <p class="canvas-history-newer" role="note">{newer}</p>}
       <div class="canvas-history-stage" ref={stage}>
