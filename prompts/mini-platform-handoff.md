@@ -22008,3 +22008,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Don’t repaint the warning from an older list request after a newer list already succeeded. Keep genuine current warnings and the retained selection and rows, and let a subsequent success clear the warning.
 
 **Verification:** The old synthetic request order produced the obsolete warning; 41 related offline tests and full Terminal TypeScript passed. No commands, live sessions, native test or deployment.
+
+## Prompt 2555: Ignore held Reopen keys in the Browser document
+
+**Status:** Verified on main (e972ca73666fecec8822070f6e74815dd1c01fad). Not deployed.
+
+**Prompt:** In the Browser document, consume repeated Ctrl/Cmd+Shift+T without reopening more tabs. Keep a second deliberate press working and leave menu and undo behavior unchanged.
+
+**Verification:** Both old-source modifier tests restored too many synthetic tabs. All 44 related offline tests and full Browser TypeScript passed. Shell and native shortcut ownership are separate; no deployed or native checks.
