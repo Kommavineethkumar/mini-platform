@@ -20859,8 +20859,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2426: Keep a new Team Board task open when an older save finishes
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (3d4df0e21). Not deployed.
 
 **Prompt:** Apply post-save UI callbacks only to the exact still-active task sheet that sent the save. A legitimate save already dispatched must not be cancelled or replayed. Preserve normal success for the active sheet and keep its draft if it fails. Do not allow a late reply to close, update, or trigger optional callbacks on a replacement sheet.
+
+**Verification:** A rendered full-Board regression reproduced replacement draft loss after the original task save delayed and a refresh removed the original row. The replacement keeps exact notes and late UI callbacks are ignored, with exactly one original write. Active save control remained green. 32 focused offline tests and Team Board typechecking passed; one live Portal opt-in skipped.
 
 **Acceptance:** Hold task A’s synthetic save reply, apply an ordinary refreshed board that drops A, open same-title task B and type new notes, then release the reply. B remains open with exact unsent text; there is one original write and no stale close or callback.
