@@ -21166,3 +21166,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Dependency:** Do not use the form’s WriteTasks flag or an empty milestone list as proof of authority. Milestones require ManageProject or ManageWorkspace, and their list refresh is independent of the Board capability read. Bind a validated list to the current manager capability, actor and uninterrupted visit using the already paired parent reads; retire recovery on an explicit refusal. Use a parent-level two-member test that proves permitted removal and role loss separately. No source change or verification yet.
 
 **Acceptance:** Use the fake two-teammate fixture with a same-title decoy. The missing item’s unsent text remains copyable without Save or extra network work. Clean, outstanding-write, changed-access and changed-visit controls prevent stale recovery. Run Team Board type checking.
+
+## Prompt 2457: Clear only the failed Keep local draft message after a retry succeeds
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** When a teammate removes a Brief section and the author retries Keep local draft, clear the failure belonging to the same scoped local save attempt. Keep unrelated panel errors, the exact private draft bytes and existing confirmation behavior. Do not retry automatically or write to Portal.
+
+**Acceptance:** With fake local storage, fail the exact first save and confirm the editor and failure remain. Retry deliberately, then verify the same private draft is listed with no obsolete error, no new Portal write, and no visibility to a teammate. Run Notes type checking.
