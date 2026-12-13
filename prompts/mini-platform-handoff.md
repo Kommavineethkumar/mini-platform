@@ -18784,3 +18784,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Update the selected teammate synchronously so an already-queued presence event cannot take over the task after Stop following. An explicit refollow still opens their latest task.
 
 **Verification:** 41 offline collaboration tests and Team Board TypeScript passed, two opt-ins skipped. Rendered test reproduced an unexpected task switch and confirms no navigation after Stop.
+
+## Prompt 2199: Draft an assigned-task plan from the finished instruction and selected model
+
+**Status:** Verified on main (e5e94ea02). Not deployed.
+
+**Prompt:** Do not start admission while an input method is composing. On explicit Draft, bind the current completed instruction and current selected model/provider to the reviewed card before any asynchronous check.
+
+**Verification:** 41 offline Agent tests and scoped TypeScript passed. Two rendered regressions prove no early admission and the exact model with one synthetic text-only call, no tools, and no team send.
