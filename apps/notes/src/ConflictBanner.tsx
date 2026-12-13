@@ -10,7 +10,7 @@ export function ConflictBanner({ conflict, onChoose, error, readOnly }: { confli
       <p class="conflict-help">
         {conflict.deleted ? "Your text is still here and is not saved. Keep it to bring the note back, or accept the deletion." : "Your text is still in the editor and is not saved yet. Choose what the note should say."}
       </p>
-      {!conflict.deleted && conflict.theirs && <blockquote class="conflict-theirs" tabIndex={0} aria-label="Their version"><span class="sr-only">Their version: </span>{conflict.theirs}</blockquote>}
+      {!conflict.deleted && <blockquote class="conflict-theirs" tabIndex={0} aria-label="Their version"><span class="sr-only">Their version: </span>{conflict.theirs === "" ? <em>Empty note</em> : conflict.theirs}</blockquote>}
       {readOnly && <p class="conflict-help">You can copy your unsaved text, but you need edit access to keep it in the shared note.</p>}
       {error && <p class="conflict-error" role="status">{error}</p>}
       <div class="conflict-actions">
