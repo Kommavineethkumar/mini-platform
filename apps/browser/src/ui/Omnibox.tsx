@@ -216,9 +216,13 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside, on
 
   const onKey = (e: KeyboardEvent) => {
     if (composing.current || e.isComposing || e.keyCode === 229) return;
-    if (e.key === "ArrowDown") { e.preventDefault(); reviewRow(rows.length ? (selectedIndex(rows) + 1) % rows.length : 0); }
-    else if (e.key === "ArrowUp") { e.preventDefault(); reviewRow(rows.length ? (Math.max(0, selectedIndex(rows)) - 1 + rows.length) % rows.length : 0); }
-    else if (e.key === "Tab" && open && draft === "edited" && !suggestionsDismissed.current && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      // Only plain arrows navigate visible options; leave text editing and system shortcuts to the field.
+      if (!open || suggestionsDismissed.current || e.defaultPrevented || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) return;
+      e.preventDefault();
+      const index = selectedIndex(rows);
+      reviewRow(e.key === "ArrowDown" ? (index + 1) % rows.length : (Math.max(0, index) - 1 + rows.length) % rows.length);
+    } else if (e.key === "Tab" && open && draft === "edited" && !suggestionsDismissed.current && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
       const el = input.current;
       const value = el?.value ?? text;
       const now = rowsNow(value);

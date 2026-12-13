@@ -171,6 +171,46 @@ describe("Omnibox typing", () => {
     }
   });
 
+  it.each([
+    { label: "Shift+Up", key: "ArrowUp", shiftKey: true },
+    { label: "Option+Down", key: "ArrowDown", altKey: true },
+    { label: "Control+Up", key: "ArrowUp", ctrlKey: true },
+    { label: "Command+Down", key: "ArrowDown", metaKey: true },
+  ])("leaves $label to the address field instead of changing the highlighted suggestion", async ({ key, ...modifiers }) => {
+    const go = vi.fn();
+    const draft = "github.com/org/repo";
+    await show("https://fixture.invalid/", go);
+    await act(() => input().focus());
+    await type(draft);
+    await act(() => { vi.advanceTimersByTime(100); });
+    expect(shownRows().length).toBeGreaterThan(1);
+    const active = input().getAttribute("aria-activedescendant");
+    const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...modifiers });
+    await act(() => { input().dispatchEvent(event); });
+    expect(event.defaultPrevented).toBe(false);
+    expect(input().getAttribute("aria-activedescendant")).toBe(active);
+    expect(input().value).toBe(draft);
+    expect(document.activeElement).toBe(input());
+    expect(go).not.toHaveBeenCalled();
+  });
+
+  it("leaves plain up and down to the address field when a local tab search has no options", async () => {
+    const go = vi.fn();
+    await show("https://fixture.invalid/", go);
+    await act(() => input().focus());
+    await type("@tabs fixture-missing");
+    await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+    expect(root.querySelector('[role="status"]')?.textContent).toBe("No matching tabs");
+    for (const key of ["ArrowUp", "ArrowDown"]) {
+      const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+      await act(() => { input().dispatchEvent(event); });
+      expect(event.defaultPrevented).toBe(false);
+    }
+    expect(input().value).toBe("@tabs fixture-missing");
+    expect(document.activeElement).toBe(input());
+    expect(go).not.toHaveBeenCalled();
+  });
+
   it("keeps the typed address for modified Tab shortcuts", async () => {
     await show("https://example.com/path", vi.fn());
     await act(() => input().focus());
