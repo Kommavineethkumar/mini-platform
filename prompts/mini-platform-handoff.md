@@ -21256,3 +21256,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Verification:** Fifteen offline rendered tests and Agent TypeScript passed. Review below respects Full and Reduced motion while focusing the same review region. No approval, tool or provider was called, and no native test ran.
 
 **Acceptance:** Use existing offline rendered summary tests with explicit Reduced and Full. Assert the corresponding scroll behavior, exact review-region focus, and no controller action; restore the preferences after the test. Run Agent type checking.
+
+## Prompt 2466: Read the latest published summary when a Portal provider explicitly checks
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Use the current authenticated read of the exact work order and delivery revision when checking for a published summary. Do not reuse a cached empty response after the other team publishes. Keep the existing identity, version, outcome and refusal validation, with no review metadata, extra writes or permission changes.
+
+**Acceptance:** Render an exact fake delivery revision with no summary. Simulate the teammate publishing, press Check before the old cache expires, and verify the minimal confirmed outcome appears. Cover wrong revision or access refusal. Assert exact GETs and no writes, then run Portal type checking.
