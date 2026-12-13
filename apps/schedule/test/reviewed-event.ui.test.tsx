@@ -102,6 +102,57 @@ it("keeps a queued team event unconfirmed until the original revision syncs", as
   expect(privateUpdate).not.toHaveBeenCalled();
 });
 
+it.each([true, false])("only closes the existing team event editor for a confirmed update (pending: %s)", async pending => {
+  const start = new Date(); start.setHours(11, 0, 0, 0);
+  const original: CollabEntry<ScheduleEvent> = {
+    id: "scheduled-review", seq: 12, at: +start, by: "fixture",
+    value: { title: "Team review", kind: "meeting", start: +start, end: +start + 3600000,
+      host: { id: "fixture", name: "Fixture" }, attendees: [] },
+  };
+  fixture.entries = [original];
+  const title = "Team review with the revised agenda";
+  const update = vi.fn(async (id: string, value: ScheduleEvent) => {
+    const next: CollabEntry<ScheduleEvent> = { ...original, id, value, seq: pending ? 12.5 : 13,
+      ...(pending ? { pending: true as const } : {}) };
+    fixture.entries = [next];
+    return next;
+  });
+  const privateUpdate = vi.fn();
+  fixture.room.mockImplementation(async (name: string) => ({
+    name, scope: { key: name, kind: "workspace", label: { workspace: "Fixture" } }, status: pending ? "offline" : "live",
+    close() {}, update: name === "schedule" ? update : privateUpdate,
+    get: (id: string) => name === "schedule" ? fixture.entries.find(e => e.id === id) : undefined,
+  }));
+  document.body.append(root);
+  await act(() => render(<App />, root));
+  await vi.waitFor(() => expect(root.querySelector(".ev-body")).not.toBeNull());
+  await openEvent(original.value.title);
+  await fill(title);
+  await choose("Save");
+  expect(update).toHaveBeenCalledExactlyOnceWith(original.id, expect.objectContaining({ title }), { ifSeq: 12 });
+
+  if (pending) {
+    await vi.waitFor(() => expect(root.textContent).not.toContain("Saving…"));
+    expect(selected(), "Queueing an edit is not confirmation, so keep the editor open").not.toBeNull();
+    expect(selected().value).toBe(title);
+    expect(root.textContent).toContain("The event change is queued for syncing and has not been confirmed.");
+    await choose("Save");
+    await vi.waitFor(() => expect(root.textContent).toContain("Look at it again"));
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(selected().value).toBe(title);
+    await choose("Cancel");
+    const { pending: _pending, ...recorded } = fixture.entries[0]!;
+    fixture.entries = [{ ...recorded, seq: 13 }];
+    await act(() => render(<App />, root));
+    await openEvent(title);
+    expect(selected().value).toBe(title);
+    expect(update).toHaveBeenCalledTimes(1);
+  } else {
+    await vi.waitFor(() => expect(selected()).toBeNull());
+  }
+  expect(privateUpdate).not.toHaveBeenCalled();
+});
+
 it("leaves both copies alone when the new Schedule audience already has that event", async () => {
   const start = new Date(); start.setHours(11, 0, 0, 0);
   const original: CollabEntry<ScheduleEvent> = {

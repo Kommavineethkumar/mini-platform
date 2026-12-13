@@ -646,7 +646,7 @@ function flush() {
   }
 }
 
-function follow(ms = 240) { followUntil = Math.max(followUntil, performance.now() + ms); scheduleGlass(); }
+function follow(ms = 260) { followUntil = Math.max(followUntil, performance.now() + ms); scheduleGlass(); }
 
 // Resize observation: shell glass elements and app iframes. Created on first use (not in tests without a DOM).
 let ro: ResizeObserver | null = null;

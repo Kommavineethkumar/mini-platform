@@ -176,6 +176,11 @@ impl Registry {
         self.lock().get(id).cloned()
     }
 
+    /// Zero-allocation ownership check for high-frequency IPC bounds updates (`webview.bounds`).
+    pub fn owns_in_window(&self, id: &str, view_instance: &str, window: &str) -> bool {
+        self.lock().get(id).is_some_and(|e| e.view_instance == view_instance && e.window == window)
+    }
+
     pub fn is_empty(&self) -> bool {
         self.lock().is_empty()
     }

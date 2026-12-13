@@ -1808,3 +1808,23 @@ it("keeps an open milestone draft through a failed board refresh", async () => {
   expect(description.value).toBe("My unsent description");
   expect(sdk.mini.portal.request.mock.calls.filter(([, method]) => method === "POST" || method === "PATCH")).toEqual([]);
 });
+
+it("keeps last confirmed Team Board cards visible and reports a failed deliberate refresh", async () => {
+  await mount();
+  const original = must(sdk.mini.portal.request.getMockImplementation());
+  let unavailable = true;
+  sdk.mini.portal.request.mockImplementation(async (account, method, path, body) => {
+    if (method === "GET" && path.endsWith("/board") && unavailable) throw Error("Board temporarily unavailable");
+    return original(account, method, path, body);
+  });
+  const refresh = () => must(host.querySelector<HTMLButtonElement>('[aria-label="Refresh board"]'));
+  await act(() => refresh().click());
+  await vi.waitFor(() => expect(host.textContent).toContain("Board temporarily unavailable"));
+  expect(host.textContent).toContain("Showing the last confirmed board.");
+  expect(host.querySelector('[data-task="t1"]')).not.toBeNull();
+  unavailable = false;
+  await act(() => refresh().click());
+  await vi.waitFor(() => expect(host.textContent).not.toContain("Board temporarily unavailable"));
+  expect(host.querySelector('[data-task="t1"]')).not.toBeNull();
+  expect(sdk.mini.portal.request.mock.calls.filter(([, method]) => method === "POST")).toEqual([]);
+});

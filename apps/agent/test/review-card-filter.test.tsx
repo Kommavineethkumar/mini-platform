@@ -85,6 +85,35 @@ describe("review count chips", () => {
     expect(row?.contains(document.activeElement)).toBe(true);
   });
 
+  it("keeps keyboard focus in the filter row when Show all removes itself", async () => {
+    await act(() => render(<ReviewCard review={review} />, root));
+    const warnings = chip("2 warnings");
+    await act(() => warnings.click());
+    const all = root.querySelector<HTMLButtonElement>(".review-show-all")!;
+    all.focus();
+    expect(document.activeElement).toBe(all);
+    await act(() => all.click());
+    expect(root.querySelector(".review-show-all")).toBeNull();
+    expect(titles()).toHaveLength(6);
+    expect(warnings.getAttribute("aria-pressed")).toBe("false");
+    expect(document.activeElement === warnings).toBe(true);
+    await act(() => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })); });
+    expect(document.activeElement).toBe(chip("3 suggestions"));
+  });
+
+  it("does not move focus from a control outside the review when clearing a filter", async () => {
+    const other = root.parentElement!.appendChild(document.createElement("input"));
+    try {
+      await act(() => render(<ReviewCard review={review} />, root));
+      await act(() => chip("2 warnings").click());
+      other.focus();
+      const all = root.querySelector<HTMLButtonElement>(".review-show-all")!;
+      await act(() => all.click());
+      expect(titles()).toHaveLength(6);
+      expect(document.activeElement === other).toBe(true);
+    } finally { other.remove(); }
+  });
+
   it("a filtered finding still asks for its own fix, labelled Ask for the fix", async () => {
     const fix = vi.fn();
     await act(() => render(<ReviewCard review={review} onApplyFix={fix} />, root));

@@ -75,6 +75,9 @@ export function useNoteHistory(
       if (!sameNote() || !await flush() || !sameNote() || !currentOffer()) return;
       const note = await api.restoreRevision(id, revisionId, ws);
       if (!sameWorkspace()) return;
+      if (note?.id !== id || typeof note.text !== "string") {
+        throw new Error("Notes could not confirm this restore. Check the note before trying again.");
+      }
       upsert(note, true); // a more recent save may have finished while the restore reply was pending
       if (!sameNote()) return;
       batonSaved(id, note.text);

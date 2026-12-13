@@ -331,7 +331,10 @@ export function App() {
     setShownSources(next);
     mini.cap("storage.kv", "set", { key: SHOWN_KEY, value: next }).catch(() => { /* kept for this session only */ });
     if (!enabling) {
-      setGathered((prev) => (ownsOverlayRoom() && prev ? { ...prev, state: { ...prev.state, [s]: prev.state[s] === "missing" ? "missing" : "off" } } : prev));
+      setGathered((prev) => (ownsOverlayRoom() && prev ? {
+        items: prev.items.filter((item) => item.source !== s),
+        state: { ...prev.state, [s]: prev.state[s] === "missing" ? "missing" : "off" },
+      } : prev));
       return;
     }
     const single: Shown = { board: false, focus: false, capital: false, [s]: true };
@@ -485,7 +488,11 @@ export function App() {
   const saveEdit = async (s: Stored, seq: number, value: ScheduleEvent, visibility: Visibility) => {
     const toPrivate = chooseVisibility ? visibility === "me" : s.private;
     const source = reviewedRoom(s, seq);
-    if (toPrivate === s.private) { await source.update(s.id, value, { ifSeq: seq }); return; }
+    if (toPrivate === s.private) {
+      const saved = await source.update(s.id, value, { ifSeq: seq });
+      if (saved?.pending) throw new Error("The event change is queued for syncing and has not been confirmed. Closing the editor does not cancel it.");
+      return;
+    }
     const destination = roomFor(toPrivate);
     if (!destination) throw new Error("Your Only me events are not available right now.");
     if (destination.get(s.id)) throw new Error("That audience already has a copy of this event. Check both copies before moving it.");
@@ -581,7 +588,7 @@ export function App() {
       : null;
   const tasksNote = !shownSources.board
     ? "Team board tasks are hidden. Turn on Tasks due above to plan them."
-    : gathered === null ? "Looking for Team board tasks…"
+    : gathered === null || gathered.state.board === "off" ? "Looking for Team board tasks…"
     : gathered.state.board === "missing" ? "Team board is not installed here, so there are no tasks to plan."
     : gathered.state.board === "unavailable" ? "Team board did not answer, so its tasks cannot be listed right now."
     : null;

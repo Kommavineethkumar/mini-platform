@@ -79,6 +79,7 @@ export type AppMessage =
   /** Pointer tail (labs.pointertail): where the pointer or the caret is in the frame, or that it left, or Shift+Escape there; positions only (`@mini/types/tail`). */
   | TailAtMessage
   | { type: "requestRect"; id?: string }
+  | { type: "webview.bounds"; pageId: string; bounds: { x: number; y: number; w: number; h: number }; radius?: number }
   | { type: "occlude"; on: boolean }
   /** Living seams: something was pasted or dropped into the app from outside it, kinds only (`@mini/types/seam`, CONTRACT § 5). */
   | { type: "seam.crossed"; kind: SeamCrossedKind; via: SeamCrossedVia; landing?: string }
@@ -361,6 +362,15 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       return parseTailAt(d);
     case "requestRect":
       return { type: "requestRect", id };
+    case "webview.bounds": {
+      const pageId = typeof d.pageId === "string" && d.pageId.length > 0 && d.pageId.length <= 128 ? d.pageId : null;
+      const b = d.bounds as Record<string, unknown> | undefined;
+      if (!pageId || !b || typeof b !== "object") return null;
+      const x = Number(b.x), y = Number(b.y), w = Number(b.w), h = Number(b.h);
+      if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(w) || !Number.isFinite(h)) return null;
+      const radius = typeof d.radius === "number" && Number.isFinite(d.radius) ? d.radius : undefined;
+      return { type: "webview.bounds", pageId, bounds: { x, y, w, h }, ...(radius !== undefined ? { radius } : {}) };
+    }
     case "occlude": // pop-up room over the app's native pages (CONTRACT § 5)
       return typeof d.on === "boolean" ? { type: "occlude", on: d.on } : null;
     case "seam.crossed": { // Living seams: the kind of thing that arrived and how, never the thing (CONTRACT § 5, "Seam crossings")

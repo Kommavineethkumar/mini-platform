@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Card, Field, Pill, Select } from "@mini/kit";
 import * as api from "../portal";
 import { Async, EmptyState, Note, Page, PageHead, run, useBusy, useResource } from "../kitx";
@@ -57,6 +57,13 @@ function Propose({ account, workspaces, canSend, busy, awaitingReceipt, onSubmit
   const currentDraft = useRef(d);
   const currentRequester = useRef(requesting);
   const [show, setShow] = useState(false);
+  const closed = useRef(false);
+  useLayoutEffect(() => () => { closed.current = true; }, []);
+  const cancel = () => {
+    if (closed.current || busy) return;
+    closed.current = true;
+    onCancel();
+  };
   const locked = busy || awaitingReceipt;
   const orderRes = useResource(async () => ({
     requesting, sent: (await api.workOrderHistory.list(account, requesting)).sent,
@@ -76,6 +83,7 @@ function Propose({ account, workspaces, canSend, busy, awaitingReceipt, onSubmit
   };
   const err = (k: string) => (show ? errors[k] : undefined);
   const submit = () => {
+    if (closed.current) return;
     setShow(true);
     const draft = currentDraft.current;
     const order = orders.find(order => order.id === draft.workOrderId && order.from.id === currentRequester.current);
@@ -110,7 +118,7 @@ function Propose({ account, workspaces, canSend, busy, awaitingReceipt, onSubmit
       <Note icon="info">Only amounts and references go in. Prompts and customer inputs stay out of the receipt.</Note>
       {locked && <p role="status">{busy ? "Sending the reviewed proposal or checking its receipt…" : "Check the saved receipt before proposing again."}</p>}
       <div style={{ display: "flex", gap: "var(--sp-2)", justifyContent: "flex-end" }}>
-        <Button disabled={busy} onClick={onCancel}>Cancel</Button>
+        <Button disabled={busy} onClick={cancel}>Cancel</Button>
         <Button kind="primary" disabled={!canSend || !selected} onClick={submit}>Propose</Button>
       </div>
     </Card>

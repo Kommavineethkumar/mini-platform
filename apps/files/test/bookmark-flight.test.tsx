@@ -58,6 +58,34 @@ it("sends one folder bookmark change and flips the action only after confirmatio
   }
 });
 
+it("does not bookmark the old folder while the selected folder is opening", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const folder = { path:"research", name:"research", kind:"dir", size:0 };
+  let finish!: (listing: { path:string; entries:typeof folder[] }) => void;
+  const held = new Promise<{ path:string; entries:typeof folder[] }>(resolve => { finish = resolve; });
+  api.list.mockResolvedValueOnce({ path:"", entries:[folder] }).mockReturnValueOnce(held);
+  api.bookmarks.mockReset().mockResolvedValue({ bookmarks:[] });
+  api.addBookmark.mockReset().mockResolvedValue({ bookmarks:["research"] });
+  const button = () => required(root.querySelector<HTMLButtonElement>('[aria-label="Bookmark this folder"]'));
+  try {
+    await act(async () => { render(<App />, root); });
+    const row = await vi.waitFor(() => required(root.querySelector<HTMLButtonElement>('[role="option"]')));
+    const old = button();
+    expect(old.disabled).toBe(false);
+    await act(() => { row.click(); old.click(); });
+    expect(api.list).toHaveBeenLastCalledWith("research", true);
+    expect(api.addBookmark).not.toHaveBeenCalled();
+    await act(async () => { finish({path:"research", entries:[]}); await held; });
+    await act(() => button().click());
+    expect(api.addBookmark).toHaveBeenCalledExactlyOnceWith("research");
+    await vi.waitFor(() => expect(root.querySelector('[aria-label="Remove folder bookmark"]')).not.toBeNull());
+  } finally {
+    finish({path:"research", entries:[]});
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
 it("checks the saved Files bookmarks before offering an add or remove", async () => {
   const root = document.body.appendChild(document.createElement("div"));
   api.bookmarks.mockReset().mockRejectedValueOnce(new Error("Synthetic bookmarks unavailable")).mockResolvedValue({ bookmarks: [""] });

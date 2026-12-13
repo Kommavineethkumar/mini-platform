@@ -313,7 +313,11 @@ export function Main() {
     const offVis = mini.on("visibility", (v: boolean) => { visible.value = v; if (v) scheduleBounds(); });
     // Every layout change reports the page rect again: the shell's `rect` pushes (move, resize, slot, split), the
     // container's own ResizeObserver (in pages.ts), a slot change, and a coming back to visible.
-    const offRect = mini.on("rect", () => { shellSidebar.value = sidebarGuess(); onShellRect(); });
+    const offRect = mini.on("rect", () => {
+      const next = sidebarGuess();
+      if (shellSidebar.peek() !== next) shellSidebar.value = next;
+      onShellRect();
+    });
     const offSlot = onSlot(() => { void iframeRect().then(() => { shellSidebar.value = sidebarGuess(); scheduleBounds(); }); });
     void iframeRect().then(() => { shellSidebar.value = sidebarGuess(); scheduleBounds(); });
     const offCmd = mini.on("command", (c: { name: string }) => commandRef.current(c.name));
@@ -1284,7 +1288,8 @@ const permissionName = (p: string) => {
 function SitePanel({ tab, x, y, onClose }: { tab: { id: string; url: string; title: string; private: boolean; agent: boolean; profile?: string }; x: number; y: number; onClose(): void }) {
   const host = hostOf(tab.url);
   const sec = securityOf(tab.url);
-  const [logins, setLogins] = useState<{ id: string; title: string; username?: string }[] | null>(null);
+  type LoginRead = { host: string } & ({ rows: { id: string; title: string; username?: string }[] } | { problem: string });
+  const [loginRead, setLoginRead] = useState<LoginRead>();
   const [msg, setMsg] = useState<string | null>(null);
   // Only this tab's view id: other tabs' page events must not re-render the panel.
   const wvId = useComputed(() => pages.value[tab.id]?.wvId).value;
@@ -1293,11 +1298,19 @@ function SitePanel({ tab, x, y, onClose }: { tab: { id: string; url: string; tit
   const native = !!wvId;
   const origin = (() => { try { return new URL(tab.url).origin; } catch { return ""; } })();
   const remembered = tab.private || tab.agent ? [] : Object.entries(sitePerms.value[permissionSiteKey(origin, tab.profile)] ?? {});
+  const read = loginRead?.host === host ? loginRead : undefined;
+  const logins = read && "rows" in read ? read.rows : undefined;
   useEffect(() => {
     if (!native) return;
+    let live = true;
+    setLoginRead(undefined);
     mini.vault.list({ site: host }).then((arr) => {
-      setLogins(arr.map((i: any) => ({ id: String(i.id), title: String(i.title ?? i.name ?? host), username: i.username ? String(i.username) : undefined })));
-    }).catch((e: MiniApiError) => { setLogins([]); if (e.code !== "capability_not_granted") setMsg(e.message); });
+      if (live) setLoginRead({ host, rows: arr.map(i => ({ id: String(i.id), title: String(i.title ?? i.name ?? host), username: i.username ? String(i.username) : undefined })) });
+    }).catch((e: MiniApiError) => {
+      if (live) setLoginRead({ host, problem: e?.code === "capability_not_granted" ? "Browser can’t access saved logins."
+        : "Couldn’t check saved logins. Reopen Site information to try again." });
+    });
+    return () => { live = false; };
   }, [host, native]);
   const fill = async (id: string) => {
     const wv = pages.value[tab.id]?.wvId;
@@ -1338,7 +1351,8 @@ function SitePanel({ tab, x, y, onClose }: { tab: { id: string; url: string; tit
       {native && (
         <div style={{ borderTop: "1px solid var(--hair)", padding: "var(--sp-2) 0 var(--sp-15)" }}>
           <div class="sec-title">Saved logins</div>
-          {logins === null && <div class="muted" style={{ padding: "var(--sp-1) var(--sp-2)", fontSize: 12.5 }}>Looking…</div>}
+          {!read && <div class="muted" style={{ padding: "var(--sp-1) var(--sp-2)", fontSize: 12.5 }}>Looking…</div>}
+          {read && "problem" in read && <div role="alert" style={{ padding: "var(--sp-1) var(--sp-2)", fontSize: "var(--fs-sm)", color: "var(--danger-ink)" }}>{read.problem}</div>}
           {logins?.length === 0 && <div class="muted" style={{ padding: "var(--sp-1) var(--sp-2)", fontSize: 12.5 }}>No saved login for {host}.</div>}
           {logins?.map((l) => <MenuItem key={l.id} icon="key" sub={l.username} onClick={() => void fill(l.id)}>{l.title}</MenuItem>)}
           {msg && <div style={{ padding: "var(--sp-1) var(--sp-2)", fontSize: "var(--fs-sm)", color: "var(--danger-ink)" }}>{msg}</div>}

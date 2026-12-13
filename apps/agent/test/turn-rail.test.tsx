@@ -82,6 +82,39 @@ describe("TurnRail", () => {
     expect(root.querySelector(".ag-turnrail-pop")).toBeNull();
   });
 
+  it("keeps the focused message as newer messages shift the window", async () => {
+    await show(chat(TURN_RAIL_MAX));
+    const focused = dash(8);
+    await act(() => focused.focus());
+    expect(root.querySelector(".ag-turnrail-text")?.textContent).toBe("Question 9");
+
+    await show(chat(TURN_RAIL_MAX + 1));
+    expect(document.activeElement).toBe(focused);
+    expect(dashes().filter(button => button.tabIndex === 0).map(button => button.getAttribute("aria-label")))
+      .toEqual(["Message 9: Question 9"]);
+    expect(root.querySelector(".ag-turnrail-text")?.textContent).toBe("Question 9");
+
+    await act(() => { focused.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); });
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Message 10: Question 10");
+    expect(root.querySelector(".ag-turnrail-text")?.textContent).toBe("Question 10");
+  });
+
+  it("adds a keyboard tab stop when an initially empty chat grows", async () => {
+    await show([]);
+    expect(dashes()).toEqual([]);
+    await show(chat(2));
+    expect(dashes().map(button => button.tabIndex)).toEqual([-1, 0]);
+  });
+
+  it("does not preview a different message when the focused one leaves the rail", async () => {
+    await show(chat(TURN_RAIL_MAX));
+    await act(() => dash(0).focus());
+    expect(root.querySelector(".ag-turnrail-text")?.textContent).toBe("Question 1");
+    await show(chat(TURN_RAIL_MAX + 1));
+    expect(root.querySelector(".ag-turnrail-pop")).toBeNull();
+    expect(dashes().filter(button => button.tabIndex === 0)).toHaveLength(1);
+  });
+
   it("asks the thread to mount a turn it has windowed out, and scrolls to one it holds", async () => {
     await show(chat(3));
     const asked: string[] = [];

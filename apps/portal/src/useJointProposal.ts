@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { mini } from "./host";
-import { getAccount, jointRunReceipt, proposeJointRun } from "./portal";
+import { getAccount, jointRunReceipt, proposeJointRun, withFreshPortalReads } from "./portal";
 import type { JointRun, proposeBody } from "./jointRun";
 
 type Body = ReturnType<typeof proposeBody>;
@@ -78,7 +78,8 @@ export function useJointProposal({ account, person, org }: { account: string; pe
         setPending(record);
       }
       if (!record || !current(turn)) return false;
-      const result = body ? await proposeJointRun(account, org, body) : await jointRunReceipt(account, org, record.id);
+      const id = record.id;
+      const result = body ? await proposeJointRun(account, org, body) : await withFreshPortalReads(() => jointRunReceipt(account, org, id));
       if (!current(turn)) return false;
       if (result.id !== record.id || result.workOrder?.id !== record.order || result.requestingWorkspace?.id !== record.from ||
           result.producingWorkspace?.id !== record.to || result.sponsorWorkspace?.id !== record.sponsor ||

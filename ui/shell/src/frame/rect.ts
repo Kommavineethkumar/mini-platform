@@ -32,13 +32,91 @@ export function shellZoom(doc: Document = document): number {
   } catch { return 1; }
 }
 
+function parsePxRange(v: string, start: number, end: number): number {
+  while (start < end && v.charCodeAt(start) <= 32) start++;
+  while (end > start && v.charCodeAt(end - 1) <= 32) end--;
+  if (end - start < 3 || v.charCodeAt(end - 1) !== 120 /* 'x' */ || v.charCodeAt(end - 2) !== 112 /* 'p' */) return 0;
+  const numEnd = end - 2;
+  let intPart = 0;
+  let i = start;
+  let sawDigit = false;
+  while (i < numEnd) {
+    const c = v.charCodeAt(i);
+    if (c >= 48 && c <= 57) {
+      intPart = intPart * 10 + (c - 48);
+      sawDigit = true;
+      i++;
+    } else break;
+  }
+  if (i === numEnd) return sawDigit && intPart > 0 ? intPart : 0;
+  if (v.charCodeAt(i) === 46 /* '.' */) {
+    i++;
+    let frac = 0;
+    let scale = 1;
+    while (i < numEnd) {
+      const c = v.charCodeAt(i);
+      if (c >= 48 && c <= 57) {
+        frac = frac * 10 + (c - 48);
+        scale *= 10;
+        sawDigit = true;
+        i++;
+      } else break;
+    }
+    if (i === numEnd && sawDigit) {
+      const n = intPart + frac / scale;
+      return n > 0 ? n : 0;
+    }
+  }
+  const n = parseFloat(v.slice(start, numEnd));
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
 /**
  * The radius a native page needs at its bottom corners: the smaller of the two bottom radii of the frame's host box
  * (its `border-radius`, which the frame layer sets from the pane's computed corners; a split pane's tightened facing corner
  * lowers it), in the same window pixels as `toWindowRect`. 0 for a square or percentage-shaped box.
  */
 export function bottomRadius(style: Pick<CSSStyleDeclaration, "borderBottomLeftRadius" | "borderBottomRightRadius">, zoom = 1): number {
-  const px = (v: string) => { const n = /px\s*$/.test(v) ? parseFloat(v) : 0; return Number.isFinite(n) && n > 0 ? n : 0; };
+  const bl = style.borderBottomLeftRadius;
+  const l = parsePxRange(bl, 0, bl.length);
+  if (l === 0) return 0;
+  const br = style.borderBottomRightRadius;
+  const r = parsePxRange(br, 0, br.length);
+  if (r === 0) return 0;
   const z = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
-  return Math.round(Math.min(px(style.borderBottomLeftRadius), px(style.borderBottomRightRadius)) * z);
+  return Math.round((l < r ? l : r) * z);
+}
+
+/**
+ * Parse the bottom-corner radius directly from a `frameRadius()` CSS `border-radius` shorthand
+ * ("0", "14px", or "tl tr br bl") without calling `getComputedStyle` or allocating substrings.
+ */
+export function bottomRadiusFromCss(cssRadius: string | undefined, zoom = 1): number {
+  if (!cssRadius || cssRadius === "0") return 0;
+  const len = cssRadius.length;
+  const sp1 = cssRadius.indexOf(" ");
+  let l: number;
+  let r: number;
+  if (sp1 === -1) {
+    l = r = parsePxRange(cssRadius, 0, len);
+  } else {
+    const sp2 = cssRadius.indexOf(" ", sp1 + 1);
+    const sp3 = sp2 === -1 ? -1 : cssRadius.indexOf(" ", sp2 + 1);
+    if (sp2 === -1) {
+      // 2-value shorthand: tl+br tr+bl
+      r = parsePxRange(cssRadius, 0, sp1);
+      l = parsePxRange(cssRadius, sp1 + 1, len);
+    } else if (sp3 === -1) {
+      // 3-value shorthand: tl tr+bl br
+      l = parsePxRange(cssRadius, sp1 + 1, sp2);
+      r = parsePxRange(cssRadius, sp2 + 1, len);
+    } else {
+      // 4-value shorthand: tl tr br bl
+      r = parsePxRange(cssRadius, sp2 + 1, sp3);
+      l = parsePxRange(cssRadius, sp3 + 1, len);
+    }
+  }
+  if (l === 0 || r === 0) return 0;
+  const z = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
+  return Math.round((l < r ? l : r) * z);
 }

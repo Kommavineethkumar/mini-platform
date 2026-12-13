@@ -470,6 +470,9 @@ pub enum ShellIpc {
     /// `{type:"environment.switch", id}`: show this window's shell from another environment (`"local"` is the running
     /// host). The answer is `__MINI_SHELL__.environmentResult({ok, code?, message?})`.
     EnvironmentSwitch { id: String },
+    /// `{type:"webview.bounds", id, viewInstance, bounds:{x,y,w,h}, radius?}`: direct native placement fast-path
+    /// during 60-120fps sidebar/split transitions (validated against viewInstance + window ownership).
+    WebviewBounds { id: String, view_instance: String, bounds: crate::ops::Bounds, radius: Option<f64> },
 }
 
 /// The environment id of the running host itself.
@@ -508,6 +511,7 @@ pub fn allowed_in_remote(msg: &ShellIpc) -> bool {
         | ShellIpc::RuntimePull { .. }
         | ShellIpc::ViewClosed { .. }
         | ShellIpc::AppStopped { .. }
+        | ShellIpc::WebviewBounds { .. }
         | ShellIpc::Windows
         | ShellIpc::OpenExternal(_)
         | ShellIpc::Occlude { .. }
@@ -566,6 +570,7 @@ pub fn kind_of(msg: &ShellIpc) -> &'static str {
         ShellIpc::RuntimePull { .. } => "runtime.pull",
         ShellIpc::ViewClosed { .. } => "view.closed",
         ShellIpc::AppStopped { .. } => "app.stopped",
+        ShellIpc::WebviewBounds { .. } => "webview.bounds",
         ShellIpc::Windows => "windows",
         ShellIpc::OpenExternal(_) => "openExternal",
         ShellIpc::Occlude { .. } => "occlude",
@@ -1025,6 +1030,24 @@ pub fn parse(body: &str) -> MiniResult<ShellIpc> {
         Some("runtime.views") => {
             let list = v.get("views").and_then(|x| x.as_array()).filter(|l| l.len() <= MAX_TRANSFER_VIEWS).ok_or_else(|| MiniError::invalid(format!("views must hold at most {MAX_TRANSFER_VIEWS} views.")))?;
             Ok(ShellIpc::RuntimeViews(list.iter().map(parse_view_info).collect::<MiniResult<Vec<_>>>()?))
+        }
+        Some("webview.bounds") => {
+            let id = v.get("id").and_then(|x| x.as_str()).filter(|s| !s.is_empty() && is_id(s, false)).map(str::to_string).ok_or_else(|| MiniError::invalid("id is not a valid page id."))?;
+            let view_instance = parse_instance_id(&v, "viewInstance")?;
+            let b = v.get("bounds").and_then(|x| x.as_object()).ok_or_else(|| MiniError::invalid("bounds is required."))?;
+            let num = |k: &str| b.get(k).and_then(|x| x.as_f64()).filter(|x| x.is_finite() && x.abs() <= MAX_COORD).ok_or_else(|| MiniError::invalid(format!("bounds.{k} must be a finite number.")));
+            let x = num("x")?;
+            let y = num("y")?;
+            let w = num("w")?;
+            let h = num("h")?;
+            if w < 1.0 || h < 1.0 {
+                return Err(MiniError::invalid("bounds width and height must be positive."));
+            }
+            let radius = match v.get("radius") {
+                None | Some(Value::Null) => None,
+                Some(r) => Some(r.as_f64().filter(|n| n.is_finite() && *n >= 0.0 && *n <= 256.0).ok_or_else(|| MiniError::invalid("radius must be between 0 and 256."))?),
+            };
+            Ok(ShellIpc::WebviewBounds { id, view_instance, bounds: crate::ops::Bounds { x, y, w, h }, radius })
         }
         Some("runtime.send") => Ok(ShellIpc::RuntimeSend(parse_runtime_send(&v)?)),
         Some("runtime.absorbed") => parse_runtime_absorbed(&v),
@@ -1966,6 +1989,7 @@ mod tests {
             ShellIpc::RuntimePull { window_id: MAIN_WINDOW.into(), edge: AbsorbEdge::Left },
             ShellIpc::ViewClosed { view_instance: "v_1".into() },
             ShellIpc::AppStopped { app_id: "notes".into() },
+            ShellIpc::WebviewBounds { id: "wv_1".into(), view_instance: "v_1".into(), bounds: crate::ops::Bounds { x: 10.0, y: 20.0, w: 800.0, h: 600.0 }, radius: Some(14.0) },
             ShellIpc::Windows,
             ShellIpc::OpenExternal("https://example.com/".into()),
             ShellIpc::Occlude { on: true, lift: false, backdrop: false },
@@ -2184,5 +2208,22 @@ mod tests {
         assert!(!remote_link_allowed("https://user:pass@example.com/"));
         assert!(!remote_link_allowed("https://user@example.com/"));
         assert!(remote_link_allowed("https://example.com/a@b"));
+    }
+
+    #[test]
+    fn parses_and_validates_webview_bounds_fast_path() {
+        let ok = parse(r#"{"type":"webview.bounds","id":"wv_1","viewInstance":"v_abc","bounds":{"x":12,"y":48,"w":900,"h":700},"radius":14}"#).unwrap();
+        assert_eq!(
+            ok,
+            ShellIpc::WebviewBounds {
+                id: "wv_1".into(),
+                view_instance: "v_abc".into(),
+                bounds: crate::ops::Bounds { x: 12.0, y: 48.0, w: 900.0, h: 700.0 },
+                radius: Some(14.0),
+            }
+        );
+        // Reject zero/negative size or out-of-range radius
+        assert!(parse(r#"{"type":"webview.bounds","id":"wv_1","viewInstance":"v_abc","bounds":{"x":0,"y":0,"w":0,"h":100}}"#).is_err());
+        assert!(parse(r#"{"type":"webview.bounds","id":"wv_1","viewInstance":"v_abc","bounds":{"x":0,"y":0,"w":100,"h":100},"radius":999}"#).is_err());
     }
 }

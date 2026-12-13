@@ -136,6 +136,34 @@ export async function hostGet<T = unknown>(path: string): Promise<T | null> {
   } catch { return null; }
 }
 
+/** Synchronous read of the latest shell-pushed iframe rect (zero microtask overhead on the animation hot path). */
+export function cachedRect(): FrameRect | null {
+  return standalone ? null : lastRect;
+}
+
+/**
+ * Direct fire-and-forget bounds update through the shell's native IPC bridge (skips HTTP fetch round-trip).
+ * Returns true when sent via desktop IPC; false when caller should use `wv.setBounds()` over HTTP.
+ */
+export function fastSetBounds(pageId: string, bounds: { x: number; y: number; w: number; h: number }, radius?: number): boolean {
+  if (standalone || shellDesktop !== true || typeof window === "undefined" || window.parent === window) return false;
+  try {
+    window.parent.postMessage(
+      {
+        mini: 1,
+        type: "webview.bounds",
+        pageId,
+        bounds: { x: Math.round(bounds.x), y: Math.round(bounds.y), w: Math.max(1, Math.round(bounds.w)), h: Math.max(1, Math.round(bounds.h)) },
+        ...(radius !== undefined ? { radius: Math.round(radius) } : {}),
+      },
+      "*",
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Rect of this app's iframe in window coordinates; null when there is no shell (standalone) or it did not answer. */
 export async function iframeRect(): Promise<FrameRect | null> {
   if (standalone) return null;

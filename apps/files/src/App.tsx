@@ -941,9 +941,12 @@ export function App() {
   const copyPath = () => selection ? copyText(selection, () =>
     mounted.current && previewRequest.current === pathCopyPreview && mini.context?.workspace === pathCopyWorkspace) : false;
   const openCheckpoints = useCallback(() => { setCheckpointOpen(true); void loadCheckpointList(selection ?? undefined); }, [loadCheckpointList, selection]);
+  const canToggleFolderBookmark = !!renderedListing && renderedListing.workspace === folderActionWorkspace && !busy;
   const toggleBookmark = async () => {
     const current = bookmarkReadNow.current;
-    if (bookmarkFlight.current || current.kind !== "ready" || current.workspace !== mini.context?.workspace) return;
+    if (!mounted.current || !canToggleFolderBookmark || folderListing.current || renderedListing !== settledListing.current
+        || folderActionWorkspace !== mini.context?.workspace
+        || bookmarkFlight.current || current.kind !== "ready" || current.workspace !== folderActionWorkspace) return;
     bookmarkFlight.current = true;
     setBookmarkPending(true);
     const workspace = mini.context?.workspace;
@@ -1090,7 +1093,7 @@ export function App() {
     </main>;
   }
   const rootSwitch = <div class="root-switch"><Icon name="folder" size={14} /><Select popup ariaLabel="Workspace folder" value={bookmarks.includes(path) ? path : ""} onChange={(next) => { void loadFolder(next); }} options={[{ value: "", label: "Active workspace" }, ...bookmarks.map((b) => ({ value: b, label: b || "Workspace root" }))]} /></div>;
-  const folderActions = <><IconButton icon="plus" label="New file" onClick={() => openFolderName("create")} />{selection && <IconButton icon="edit" label="Rename file" disabled={savingFile || renamingFile.current} onClick={renameFile} />}{path && <IconButton icon="folder" label="Rename folder" disabled={savingFile || renamingFile.current} onClick={() => openFolderName("rename")} />}{selection && <IconButton icon="history" label="Create checkpoint" disabled={checkpointCreating} onClick={() => void createCheckpoint()} />}<IconButton icon="clock" label="Open checkpoints" onClick={openCheckpoints} /><IconButton icon="star" label={bookmarks.includes(path) ? "Remove folder bookmark" : "Bookmark this folder"} active={bookmarks.includes(path)} disabled={bookmarkPending || bookmarkRead.kind !== "ready" || bookmarkRead.workspace !== mini.context?.workspace} onClick={() => void toggleBookmark()} /></>;
+  const folderActions = <><IconButton icon="plus" label="New file" onClick={() => openFolderName("create")} />{selection && <IconButton icon="edit" label="Rename file" disabled={savingFile || renamingFile.current} onClick={renameFile} />}{path && <IconButton icon="folder" label="Rename folder" disabled={savingFile || renamingFile.current} onClick={() => openFolderName("rename")} />}{selection && <IconButton icon="history" label="Create checkpoint" disabled={checkpointCreating} onClick={() => void createCheckpoint()} />}<IconButton icon="clock" label="Open checkpoints" onClick={openCheckpoints} /><IconButton icon="star" label={bookmarks.includes(path) ? "Remove folder bookmark" : "Bookmark this folder"} active={bookmarks.includes(path)} disabled={!canToggleFolderBookmark || bookmarkPending || bookmarkRead.kind !== "ready" || bookmarkRead.workspace !== mini.context?.workspace} onClick={() => void toggleBookmark()} /></>;
   const crumbs = <><IconButton icon="left" label="Go to parent folder" onClick={goBack} disabled={!path} /><nav aria-label="Breadcrumbs"> <button onClick={() => void loadFolder("")}>Workspace</button>{path.split("/").filter(Boolean).map((part, index, all) => { const to = all.slice(0, index + 1).join("/"); return <span key={to} class="crumb"><span aria-hidden="true">/</span><button onClick={() => void loadFolder(to)}>{part}</button></span>; })}</nav></>;
   const count = <span class="location-count">{shown.length} items</span>;
   return <main class={`files${narrow ? " narrow" : ""}${shell ? " in-shell" : ""}`} ref={rootRef}>

@@ -198,3 +198,35 @@ it("retires an organisation template move when only project access remains", asy
     root.remove();
   }
 });
+
+it("recovers a failed template list in the open setup without applying anything", async () => {
+  const templates = vi.fn().mockRejectedValueOnce(new Error("Templates temporarily unavailable"))
+    .mockResolvedValue([{ id: "restored", name: "Sprint planning", columns: [], fields: [], builtin: true }]);
+  const applyTemplate = vi.fn().mockResolvedValue({});
+  const api = { templates, applyTemplate };
+  const board = { workspaceId: "fixture-ws", projectId: "fixture-project", project: { id: "fixture-project", name: "Board" } };
+  const can = { write: true, columns: true, delete: false, levels: { project: true, workspace: true, org: false } };
+  const root = document.body.appendChild(document.createElement("div"));
+  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent === label);
+  try {
+    await act(() => render(<TemplatePicker api={api as never} board={board as never} can={can} onApplied={vi.fn()} />, root));
+    await vi.waitFor(() => expect(root.textContent).toContain("Templates temporarily unavailable"));
+    const scope = root.querySelector("select")!;
+    await act(() => {
+      scope.value = "workspace";
+      scope.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    const retry = button("Retry templates");
+    expect(retry).toBeDefined();
+    await act(() => { retry!.click(); retry!.click(); });
+    await vi.waitFor(() => expect(root.textContent).toContain("Sprint planning"));
+    expect(root.textContent).not.toContain("Templates temporarily unavailable");
+    expect(templates).toHaveBeenCalledTimes(2);
+    expect(applyTemplate).not.toHaveBeenCalled();
+    await act(() => button("Use this template")?.click());
+    expect(applyTemplate).toHaveBeenCalledExactlyOnceWith("restored", expect.objectContaining({ level: "workspace", moveTasks: false }));
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});

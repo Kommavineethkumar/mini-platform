@@ -190,6 +190,41 @@ describe("the River in Schedule", () => {
     return { promise, resolve };
   };
 
+  it.each(["Week", "River"])("does not revive hidden Tasks due while reloading in %s", async view => {
+    const previous = "Task completed while hidden";
+    const current = "New task due today";
+    const held = holdTaskRead();
+    if (view === "Week") mock.installed.push({ id: "dev.mini.focus" });
+    const readTasks = vi.fn().mockResolvedValueOnce(dueTask("old", previous)).mockReturnValueOnce(held.promise);
+    const focus = { digests: [{ id: "f1", title: "Unrelated Focus notes", startedAt: new Date(at(8)).toISOString() }] };
+    mock.call.mockImplementation(async (action: string) => action === "teamboard.tasks.list.v1"
+      ? readTasks() : action === "focus.digest.list.v1" ? focus : {});
+    const openCurrent = () => view === "Week" ? button(current)
+      : root.querySelector<HTMLButtonElement>(`button[aria-label="Open ${current} in Team board"]`);
+    try {
+      await act(async () => render(<App />, root));
+      await vi.waitFor(() => expect(button("Tasks due")).toBeTruthy());
+      await act(() => need(button(view), view).click());
+      await vi.waitFor(() => expect(root.textContent).toContain(previous));
+      await act(() => need(button("Tasks due"), "Hide tasks").click());
+      expect(root.textContent).not.toContain(previous);
+
+      await act(() => need(button("Tasks due"), "Show tasks").click());
+      await vi.waitFor(() => expect(readTasks).toHaveBeenCalledTimes(2));
+      expect(root.textContent, "a hidden task must not return from cache while its new read is pending").not.toContain(previous);
+      expect(openCurrent()).toBeFalsy();
+      if (view === "Week") expect(root.textContent).toContain("Unrelated Focus notes");
+      else expect(root.textContent).toContain("Looking for Team board tasks");
+
+      await act(async () => { held.resolve(dueTask("new", current)); });
+      await vi.waitFor(() => expect(openCurrent()).toBeTruthy());
+      await act(() => need(openCurrent(), "current task").click());
+      expect(mock.openView).toHaveBeenCalledExactlyOnceWith({ app: "dev.mini.teamboard", view: "main", params: { task: "new" } });
+      expect(root.textContent).not.toContain(previous);
+      for (const write of [sharedUpdate, sharedRemove, mineUpdate, mineRemove]) expect(write).not.toHaveBeenCalled();
+    } finally { held.resolve(dueTask("new", current)); }
+  });
+
   it.each([
     { lane: "poll", workspace: "team:second", view: "Week" },
     { lane: "chip", workspace: "team:first", view: "River" },

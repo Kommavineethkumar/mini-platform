@@ -507,6 +507,8 @@ Start with 51, 52, 54 and 55: request the work, get the right approvals, pass on
 
 **Installed-profile restart:** Separate requester and sponsor profiles used a pinned headless Mini, an installed Portal app identity, real guarded storage, and real host-to-Portal requests. The requester restarted after a lost proposal reply; the sponsor restarted after lost approval and settlement replies. The current rendered controls restored only the owner’s saved check, made no automatic receipt call or repeat write, and recovered the exact reference and amounts after an explicit check. No native window, live provider, or deployment was tested.
 
+**Fresh receipt follow-up (dafe17a26):** A deliberate Check proposal receipt now reads the current exact receipt rather than a cached mismatch. It never resends the proposal and preserves identity, amount, basis, and local guards. Two focused tests and Portal TypeScript passed; the full file still has four failures also seen before the fix. No live proposal or payment.
+
 ## Prompt 59: Escalate a blocked cross-team job to a human who can resolve it
 
 **Build on:** Portal approvals and their SLA design, project leads and the collaboration inbox from Prompt 22. This is an agreed human escalation path, not a new feed or an approval bypass.
@@ -2425,6 +2427,8 @@ The disposable installed-profile rehearsal entered $0.025001 against a smaller h
 
 
 **Latest edit follow-up (26a1c4761):** Save uses the latest accepted text or code edit, including an input event just before a click, and still submits once. The focused rendered regression and Portal TypeScript passed. The wider App Settings file had the same three failures before and after; no live settings were changed.
+
+**Test-only follow-up (d86e29bd8):** The three wider failures were due to a fixture mock that omitted the real fresh-read helper. Retaining that helper with synthetic read and write replacements leaves assertions and production behavior unchanged. The full App Settings test file now passes 17 checks with one opt-in skipped; Portal TypeScript passed.
 
 ## Prompt 194: Verify Dashboard Agent handoffs and widget previews without running a model
 
@@ -6430,6 +6434,10 @@ Signed test `1458c0eb6`. Reproduce with `cargo test --offline --locked -p mini-p
 
 **Status:** Signed and verified on main (`f2668f85a`). The original code sent a partial mention and corrupted the new draft in the two regressions. 340 offline Canvas tests passed (eight opt-ins skipped), then 11 focused tests and typecheck passed after a test-only typing fix. No live chat messages, model call or deployment.
 
+**Caret movement follow-up (a868666c9):** Moving away from the active mention with the pointer or keyboard closes the old suggestion list without editing, choosing a person, or sending. Both rendered regressions reproduced. 21 focused Canvas tests and full TypeScript passed; a separate fade fixture also fails unchanged on baseline. No real chat or native run.
+
+**Test-only follow-up (448825b55):** The old fade test checked before Kit’s scheduled animation-frame update. It now verifies the initial edge and waits for both edges after scroll. All 22 Chat panel/helper tests and Canvas TypeScript passed without skips; product code was unchanged.
+
 ## Prompt 620: Keep unsaved Files edits visible while reviewing folder navigation
 
 **Goal:** Opening a folder from the Files list must not clear the file selection, preview or draft before the person approves discarding it.
@@ -8564,6 +8572,8 @@ Run sandbox test and Save test case must use the same current snapshot of trigge
 
 **Status:** Signed and pushed to main as `86d6e5cf3`. Both rendered regressions reproduced the old write; afterward, 21 focused tests and Notes typecheck passed and were repeated after an unrelated upstream refresh. Synthetic revisions only; no deployment.
 
+
+**Restore reply follow-up (966cf380f):** Require the returned note to match the exact selected note and contain readable text before updating the editor or reporting success. An uncertain reply leaves the draft and history preview intact, with no automatic retry. The rendered regression and 106 synthetic Notes checks passed with strict TypeScript. No live or native proof.
 
 ## Prompt 929: Distinguish unavailable task counts from empty Portal projects
 
@@ -11384,6 +11394,8 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Distinguish unreadable saved bookmarks from an empty list. Keep Add and Remove unavailable until the current workspace list is confirmed. Retry only the read and ignore a delayed list from another workspace.
 
 **Verification:** A failed startup read previously left an Add action available on a saved bookmark. Retry now does one read, recovers the saved state without changing it, and only a deliberate Remove writes once. A held response from another workspace stays hidden. Signed `3c3a9d81c`; 78 focused Files tests and typecheck passed. No actual folder or deployment.
+
+**Folder switch follow-up (f3ec58ee9):** A bookmark action from the old folder is refused while another folder is loading. After the exact new listing is confirmed, a deliberate click bookmarks that folder once. The stale root add reproduced before the fix; 81 synthetic checks and strict Files TypeScript passed. No real folder was bookmarked.
 
 ## Prompt 1277: Check saved Files bookmarks after an uncertain change
 
@@ -19149,6 +19161,8 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 **Verification:** Three synthetic modified/composing keys are not consumed and change neither scope nor focus. Plain Right continues to choose and focus the next scope. 88 focused tests and Browser TypeScript passed.
 
+**Dismissal follow-up (3bb712a90):** Escape or an outside press immediately retires the exact Search with chooser; an old provider option cannot change the next search. Reopening still permits a deliberate choice. Both rendered failures reproduced; 90 focused checks and Browser TypeScript passed. No real query was sent.
+
 ## Prompt 2239: Wait for finished text before sending a Portal pilot report
 
 **Status:** Verified on main (47faa3d4e). Not deployed.
@@ -19587,6 +19601,8 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 **First implementation slice (proposed):** Start with a separate Inbox view for a single same-workspace channel mention. Pass only IDs and expected context through the existing view handoff. Resolve and focus the exact stored message using current membership and history visibility, without the regular Inbox composer, queued sends, or conversation read behavior. Keep the mention unread in this slice. Add the separate one-mention receipt only after verifying the receiving view and preserving the first read time on retries. Recheck the current Portal message/read contract before integrating.
 
+**Read-only acceptance detail (proposed):** Do not initialize the normal messaging client in the first receiver: it can flush a persisted outbox at startup and combines queued sends with stored history. Start with the regular Inbox closed and a nonempty synthetic outbox. Opening an older stored mention must focus that exact message, leave the outbox unchanged, and issue zero sends, conversation-read requests or mention acknowledgements. If a bounded history search is used, distinguish its limit from exhausted authorized history and a temporary read failure. Source inspection only; the receiver is not implemented.
+
 ## Prompt 2293: Create the right Notes starter without a second write
 
 **Status:** Verified on main (5dce33a31). Not deployed.
@@ -19594,6 +19610,8 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Create recipe and notebook starters with their existing type in the first local worker request or room batch. Preserve normal Notes and Copy behavior; do not introduce a separate classification step.
 
 **Verification:** Rendered and room-store regressions reproduced an orphan plain note and a first plain record. 108 synthetic Notes checks and strict TypeScript passed, including existing copy and worker behavior. No deployed Portal or native check.
+
+**Repeated click follow-up (5f7e003c1):** Keep one starter creation in flight per workspace, store, and kind, even while a draft is being saved. If creation fails, allow a deliberate retry without doing so automatically. The rendered duplicate reproduced; 107 Notes checks and strict TypeScript passed. No actual notes or deployment.
 
 ## Prompt 2294: Let viewers refresh an empty Team Board portfolio
 
@@ -19634,3 +19652,67 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Confirm both the original file path and the reviewed sibling name before moving the editor, refreshing the listing, or announcing success. If the reply is uncertain, retain the draft and entered name and ask the user to check the folder before retrying.
 
 **Verification:** Two rendered regressions reproduced a wrongly moved draft or missing warning. 78 focused Files checks and strict TypeScript passed; no actual rename or deployment.
+
+## Prompt 2299: Keep stale tasks hidden while Schedule reloads a restored source
+
+**Status:** Verified on main (9c8453ab3). Not deployed.
+
+**Prompt:** When hiding a Schedule source, clear only that source’s old rows. When re-enabled, wait for its exact fresh request; leave other sources available and explain the wait.
+
+**Verification:** Week and River both reproduced stale rows before the fix. 94 focused tests and full Schedule TypeScript passed, with no calendar/shared writes and only the exact refreshed task opened. No integrated Shell or native run.
+
+## Prompt 2300: Keep Agent message-rail focus on the same message
+
+**Status:** Verified on main (5537dffe8). Not deployed.
+
+**Prompt:** Track the focused item by message ID as new turns move its position. A removed item must not preview another message, and an initially empty rail must gain one keyboard stop when messages arrive.
+
+**Verification:** Three rendered regressions reproduced. All 11 message rail checks and Agent TypeScript passed; no native keyboard or model run.
+
+## Prompt 2301: Distinguish unavailable Browser saved logins from an empty list
+
+**Status:** Verified on main (5f6470c49). Not deployed.
+
+**Prompt:** In Site information, report a denied or temporarily unavailable saved-login read without claiming none are saved. Reopening explicitly rechecks the same site; preserve the existing fill behavior.
+
+**Verification:** Two false-empty cases reproduced. 61 focused checks and full Browser TypeScript passed on a mocked vault; no credentials or real fill used.
+
+## Prompt 2302: Show when Team Board is displaying the last confirmed board
+
+**Status:** Verified on main (8bb8cf9a1). Not deployed.
+
+**Prompt:** Keep existing cards visible when a deliberate refresh fails, but show that they were not refreshed. Clear the warning after a successful exact read. Do not post or change a task.
+
+**Verification:** Rendered baseline reproduced hidden refresh failure. 43 synthetic checks and TypeScript passed, with two installed opt-ins skipped; no real task writes.
+
+## Prompt 2303: Honor Reduce Motion on Agent message jumps
+
+**Status:** Verified on main (bdd514df6). Not deployed.
+
+**Prompt:** Use Mini’s current motion preference for message jumps from Timeline and the rail. System Reduce Motion, Mini Reduced, and Mini Off must avoid smooth scrolling; Full keeps it. Retain the current target cue and reveal of earlier messages.
+
+**Verification:** Three cases reproduced hard-coded smooth scrolling. 21 selected rendered checks and Agent TypeScript passed; native animation and OS integration were not tested.
+
+## Prompt 2304: Retire canceled Joint Runs proposal forms before repaint
+
+**Status:** Verified on main (511e4b521). Not deployed.
+
+**Prompt:** Cancel must retire the exact form immediately. An old Propose control cannot create a proposal ID or request. Opening a new form still requires the current workspace, work order, and chosen ceiling.
+
+**Verification:** A rendered stale submission reproduced an unwanted ID; the fixed scenario starts no ID, check, or POST after Cancel and sends one deliberate valid synthetic proposal. The focused test and Portal TypeScript passed. Separate lost-reply fixture failed unchanged; no real proposal or payment.
+
+## Prompt 2305: Match Greek sigma forms in Agent Full output search
+
+**Status:** Verified on main (0c6af6b60). Not deployed.
+
+**Prompt:** A literal case-insensitive search for sigma should find uppercase, medial, and final forms while highlighting the exact original letters and jumping to the right line. Leave model tool regex and fallback behavior unchanged.
+
+**Verification:** Two rendered search failures reproduced. 32 focused checks and Agent TypeScript passed, including exact offsets around decomposed casing and model-tool compatibility; no real provider or tool run.
+
+## Prompt 2306: Retry Browser saved History without hiding known visits
+
+**Status:** Verified on main (0acf7fd69). Not deployed.
+
+**Prompt:** A failed Host history read is not empty history. Keep already known visits, show loading and an honest read failure, and repeat only the exact history read on deliberate Retry. Leave deletion, Downloads, and recently closed tabs unchanged.
+
+**Verification:** Two rendered regressions reproduced. 133 focused checks and full Browser TypeScript passed with one opt-in skipped; existing fixture mocks now reflect read status. No real browsing or native run.

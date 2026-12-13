@@ -15,7 +15,7 @@ import { bookmarkUrlKey, findBookmark } from "../core/bookmarks";
 import { hostOf, parseInput } from "../core/url";
 import { mini } from "../mini";
 import { peekLink } from "../peekLink";
-import { activeTab, allHistory, bm, bookmarks, clearHistory, clearHistorySince, history, hostHistory, loadHostHistory, mutateBookmarks, restoreHistory, settings, uid } from "../state";
+import { activeTab, allHistory, bm, bookmarks, clearHistory, clearHistorySince, history, hostHistory, hostHistoryStatus, loadHostHistory, mutateBookmarks, restoreHistory, settings, uid } from "../state";
 import { SiteBadge, SiteTile } from "./common";
 import { LookAgainForget } from "./LookAgainForget";
 import { LookAgainRowAsk, LookAgainRowForget } from "./LookAgainHistoryForget";
@@ -114,7 +114,20 @@ function StartMark({ privateTab }: { privateTab: boolean }) {
 function StartSearch({ onOpen, privateTab }: { onOpen(url: string): void; privateTab: boolean }) {
   const [text, setText] = useState("");
   const [scope, setScope] = useState<SearchScope>("web");
-  const [menu, setMenu] = useState(false);
+  const [menu, paintMenu] = useState<symbol>();
+  const activeMenu = useRef<symbol>();
+  useLayoutEffect(() => () => { activeMenu.current = undefined; }, []);
+  const dismiss = (expected: symbol) => {
+    if (activeMenu.current !== expected) return false;
+    activeMenu.current = undefined;
+    paintMenu(undefined);
+    return true;
+  };
+  const toggleMenu = () => {
+    const before = activeMenu.current;
+    if (before) dismiss(before);
+    else { activeMenu.current = Symbol(); paintMenu(activeMenu.current); }
+  };
   const input = useRef<HTMLInputElement>(null);
   const chip = useRef<HTMLButtonElement>(null);
   const field = useRef<HTMLDivElement>(null);
@@ -127,9 +140,9 @@ function StartSearch({ onOpen, privateTab }: { onOpen(url: string): void; privat
   useEffect(() => { input.current?.focus({ preventScroll: true }); }, []);
   // The scope list opens on its chosen row; a press outside it closes it.
   useEffect(() => {
-    if (!menu) return;
+    if (!menu || activeMenu.current !== menu) return;
     field.current?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]')?.focus();
-    const away = (e: PointerEvent) => { if (!field.current?.contains(e.target as Node)) setMenu(false); };
+    const away = (e: PointerEvent) => { if (!field.current?.contains(e.target as Node)) dismiss(menu); };
     document.addEventListener("pointerdown", away, true);
     return () => document.removeEventListener("pointerdown", away, true);
   }, [menu]);
@@ -140,9 +153,9 @@ function StartSearch({ onOpen, privateTab }: { onOpen(url: string): void; privat
     if (url) onOpen(url);
   };
   const stepScope = (e: KeyboardEvent) => {
-    if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
-    if (e.key === "Escape") { e.preventDefault(); setMenu(false); chip.current?.focus(); return; }
-    if (e.key === "Tab") { setMenu(false); return; }
+    if (!menu || activeMenu.current !== menu || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+    if (e.key === "Escape") { e.preventDefault(); dismiss(menu); chip.current?.focus(); return; }
+    if (e.key === "Tab") { dismiss(menu); return; }
     if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
     const i = SEARCH_SCOPES.findIndex((x) => x.value === currentScope.current);
     const n = e.key === "ArrowRight" || e.key === "ArrowDown" ? (i + 1) % SEARCH_SCOPES.length : e.key === "ArrowLeft" || e.key === "ArrowUp" ? (i - 1 + SEARCH_SCOPES.length) % SEARCH_SCOPES.length : -1;
@@ -163,7 +176,7 @@ function StartSearch({ onOpen, privateTab }: { onOpen(url: string): void; privat
           onCompositionEnd={e => { setText(e.currentTarget.value); composition(false); }}
           onInput={e => { if (e.isComposing) composition(true); setText(e.currentTarget.value); }} />
         <button type="submit" class="start-go" aria-label={scope === "web" ? "Go" : `Search ${label}`} disabled={unfinished || !text.trim()}><Icon name="right" size={14} /></button>
-        <button type="button" ref={chip} class="start-scope-chip" aria-haspopup="true" aria-expanded={menu} aria-label={`Search with: ${label}`} onClick={() => setMenu(!menu)}>
+        <button type="button" ref={chip} class="start-scope-chip" aria-haspopup="true" aria-expanded={!!menu} aria-label={`Search with: ${label}`} onClick={toggleMenu}>
           {label}<Icon name="down" size={12} />
         </button>
       </form>
@@ -171,7 +184,7 @@ function StartSearch({ onOpen, privateTab }: { onOpen(url: string): void; privat
         <div role="radiogroup" aria-label="Search with" class="start-scopes" onKeyDown={stepScope}>
           {SEARCH_SCOPES.map((x) => (
             <button type="button" role="radio" aria-checked={x.value === scope} tabIndex={x.value === scope ? 0 : -1} class="start-scope"
-              onClick={() => { chooseScope(x.value); setMenu(false); input.current?.focus(); }}>{x.label}</button>
+              onClick={() => { if (dismiss(menu)) { chooseScope(x.value); input.current?.focus(); } }}>{x.label}</button>
           ))}
         </div>
       )}
@@ -290,7 +303,11 @@ export function importSummary(added: number, folders: number, duplicates: number
 
 function StarterTile({ s, onOpen }: { s: (typeof STARTERS)[number]; onOpen(url: string): void }) {
   const saved = findBookmark(bookmarks.value, s.url);
-  const toggle = () => void mutateBookmarks((st) => (saved ? bm.remove(st, saved.id) : bm.add(st, { id: uid("b"), url: s.url, title: s.title, at: Date.now() })));
+  const toggle = () => void mutateBookmarks((st) => {
+    if (saved) return bm.remove(st, saved.id);
+    // Adding a suggestion must not rename an existing bookmark that another view saved meanwhile.
+    return findBookmark(st, s.url) ? st : bm.add(st, { id: uid("b"), url: s.url, title: s.title, at: Date.now() });
+  });
   return (
     <div class="qtile start-tile starter">
       <button type="button" class="starter-open" onClick={(e) => { if (!previewClick(e, s.url)) onOpen(s.url); }} title={`${s.url} · Shift-click to preview`} aria-label={`Open ${s.title}`}>
@@ -498,7 +515,16 @@ export function HistoryPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: st
       ? <fieldset aria-label="Delete history from" style={{ display: "flex", gap: "var(--sp-1)", alignItems: "center", border: 0, margin: 0, padding: 0 }}><span class="muted">Delete:</span>{HISTORY_RANGES.map((r) => <Button key={r.value} size="sm" disabled={busy || !rangeHasItems?.[r.value]} onClick={() => review(r.value)}>{r.label}</Button>)}<Button size="sm" kind="ghost" onClick={() => setChoosing(false)}>Cancel</Button></fieldset>
       : <Button size="sm" icon="trash" onClick={() => { if (!deleting.current && !activeConfirm.current) { setDone(undefined); setChoosing(true); } }} disabled={busy || !allHistory.value.length}>Clear history</Button>;
   // The host keeps who opened each page (and for the agent, which run): read it again whenever the page is opened.
-  useEffect(() => { void loadHostHistory(); }, []);
+  const historyWorkspace = mini.context?.workspace;
+  const hostRead = hostHistoryStatus.value;
+  const status = hostRead?.workspace === historyWorkspace ? hostRead?.kind : undefined;
+  useLayoutEffect(() => { void loadHostHistory(); }, [historyWorkspace]);
+  const retryHistory = () => {
+    const failed = hostHistoryStatus.peek();
+    if (failed?.kind === "unavailable" && failed.workspace === historyWorkspace && mini.context?.workspace === historyWorkspace) {
+      void loadHostHistory();
+    }
+  };
   const rows = useMemo(() => searchHistory(allHistory.value, q, 400, by === "all" ? undefined : by), [allHistory.value, q, by]);
   const groups = useMemo(() => groupByDay(rows), [rows]);
   // Look again: one local read per page shown, afresh each time the page is shown.
@@ -515,11 +541,16 @@ export function HistoryPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: st
       {busy && <p role="status">Deleting history…</p>}
       {done && !busy && <p role="status" style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>{done.text}{done.undo && <Button size="sm" kind="ghost" onClick={() => { if (done.undo) void undo(done.undo, done.workspace); }}>Undo</Button>}</p>}
       {deleteProblem && <p role="alert">Browser couldn’t confirm the deletion. Reopen History to check what remains before retrying.</p>}
+      {status === "loading" && <p role="status">Loading saved history…</p>}
+      {status === "unavailable" && <div>
+        <p role="alert">Browser couldn’t load Mini’s saved history.</p>
+        <Button size="sm" onClick={retryHistory}>Retry history</Button>
+      </div>}
       <div style={{ display: "flex", gap: "var(--sp-25)", alignItems: "center" }}>
         <div style={{ flex: 1, maxWidth: 320 }}><Field icon="search" value={q} onInput={setQ} placeholder="Search history" /></div>
         <Segmented label="Who opened it" value={by} onChange={setBy} items={[{ value: "all", label: "All" }, { value: "you", label: "You" }, { value: "agent", label: "Agent" }]} />
       </div>
-      {!rows.length && <Empty icon="history" title={q || by !== "all" ? "No matching pages" : "No history yet"} sub={q ? "Try fewer words." : "Pages you visit are listed here. Private tabs never appear."} />}
+      {!rows.length && !status && <Empty icon="history" title={q || by !== "all" ? "No matching pages" : "No history yet"} sub={q ? "Try fewer words." : "Pages you visit are listed here. Private tabs never appear."} />}
       {groups.map((g) => (
         <section key={g.label} aria-label={g.label}>
           <div class="start-sec" style={{ margin: "var(--sp-15) 0" }}>{g.label}</div>

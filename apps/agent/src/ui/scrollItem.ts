@@ -1,5 +1,6 @@
 // Scrolling the chat thread to one of its items, shared by the timeline and the thread (kept tiny: the thread is in the
 // entry bundle, the timeline is not).
+import { reducedMotion } from "@mini/kit";
 
 /** Asks the chat thread to mount an earlier item it windowed out (`detail` is the item id). */
 export const REVEAL_ITEM = "ag:reveal-item";
@@ -15,7 +16,7 @@ export function scrollToItem(itemId: string): boolean {
   }
   const target = (el && (el.firstElementChild as HTMLElement | null)) ?? el;
   if (!target) return false;
-  target.scrollIntoView({ block: "center", behavior: "smooth" });
+  target.scrollIntoView({ block: "center", behavior: reducedMotion() ? "auto" : "smooth" });
   target.classList.add("ag-flash");
   setTimeout(() => target.classList.remove("ag-flash"), 1200);
   return true;

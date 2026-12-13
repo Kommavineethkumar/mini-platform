@@ -328,8 +328,8 @@ button, input, textarea, select {
      pulses and shimmer (--dur-loop-fast 1200 ms, --dur-loop 1600 ms, --dur-loop-slow 2400 ms). No hard-coded durations outside this file. */
   --dur-slow: 240ms; --dur-loop-fast: 1200ms; --dur-loop: 1600ms; --dur-loop-slow: 2400ms;
   --ease: cubic-bezier(.2,.8,.2,1); --ease-pop: cubic-bezier(.3,1.2,.5,1); --ease-exit: cubic-bezier(.4,0,1,1); --ease-linear: linear;
-  /* The shell edge and Browser tab strip move together. */
-  --sb-motion: calc(2 * var(--dur-layout)) cubic-bezier(.35, 0, .3, 1);
+  /* The shell edge and Browser tab strip move together: instant start, crisp exponential landing. */
+  --sb-motion: calc(1.35 * var(--dur-layout)) cubic-bezier(.2, .9, .2, 1);
   /* older names (F3 · Motion), mapped onto the new scale; apps use them */
   --t-swap: 0ms; --t-quick: var(--dur-fast); --t-move: var(--dur-layout); --t-exit: var(--dur-exit); --t-glide: 950ms; --t-settle: var(--dur-base); --t-stagger: 14ms;
   --e-quick: var(--ease); --e-move: var(--ease); --e-exit: var(--ease-exit); --e-glide: cubic-bezier(.45,0,.15,1); --e-settle: var(--ease);

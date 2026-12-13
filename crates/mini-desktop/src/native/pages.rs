@@ -314,6 +314,18 @@ impl Native {
         Ok(())
     }
 
+    /// Direct IPC fast-path for `webview.bounds`: verifies that `view_instance` owns `id` in `win`, then places
+    /// the native container and updates its bottom radius on the main thread with zero HTTP overhead.
+    pub fn place_from_ipc(&mut self, win: &str, id: &str, view_instance: &str, bounds: Bounds, radius: Option<f64>) {
+        if !self.registry.owns_in_window(id, view_instance, win) {
+            return;
+        }
+        let _ = self.place(id, bounds);
+        if let Some(r) = radius {
+            self.set_bottom_radius(id, r);
+        }
+    }
+
     /// Tell each shell where its hidden pages moved since the last pass, in one script per window. A move made
     /// under an older occlusion generation is ignored by the shell (it checks `seq`). A lifted shell's mask and hit
     /// region follow its pages instead (moved, opened, closed, shown or hidden this pass; unchanged geometry is a

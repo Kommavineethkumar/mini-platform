@@ -301,6 +301,40 @@ it("publishes its state for the band once it is ready, and takes it back when it
   expect(posted.some((m) => m.type === "toolbar.state" && m.state === null)).toBe(true);
 });
 
+it.each([
+  ["capability_not_granted", "Browser can’t access saved logins."],
+  ["temporary_failure", "Couldn’t check saved logins. Reopen Site information to try again."],
+] as const)("does not call the Site information login list empty on %s", async (code, notice) => {
+  const { pages } = await import("../pages");
+  await call("toolbar.commit", { text: "https://login-fixture.invalid/", row: null, alt: false, meta: false });
+  const id = must(tabs.value.activeId);
+  const previous = pages.peek();
+  const list = vi.spyOn(mini.vault, "list")
+    .mockRejectedValueOnce(Object.assign(new Error("Fixture read problem"), { code }))
+    .mockResolvedValueOnce([]);
+  const fill = vi.spyOn(mini.vault, "fill").mockResolvedValue(undefined);
+  const popup = () => document.querySelector('[role="menu"][aria-label="Site information"]');
+  const dismiss = () => act(() => { document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+  try {
+    await act(() => { pages.value = { ...previous, [id]: { ...previous[id], wvId: "fixture-only" } }; });
+    await call("toolbar.item", { id: "site" });
+    expect(list).toHaveBeenCalledExactlyOnceWith({ site: "login-fixture.invalid" });
+    await vi.waitFor(() => expect(must(popup()).textContent).not.toContain("Looking…"));
+    expect(must(popup()).textContent).not.toContain("No saved login");
+    expect(popup()?.querySelector('[role="alert"]')?.textContent).toBe(notice);
+    expect(fill).not.toHaveBeenCalled();
+
+    // A fresh panel is a fresh list check; a confirmed empty reply can use the normal empty message.
+    await dismiss();
+    expect(popup()).toBeNull();
+    await call("toolbar.item", { id: "site" });
+    expect(list).toHaveBeenCalledTimes(2);
+    await vi.waitFor(() => expect(popup()?.textContent).toContain("No saved login for login-fixture.invalid."));
+    expect(popup()?.querySelector('[role="alert"]')).toBeNull();
+    expect(fill).not.toHaveBeenCalled();
+  } finally { await dismiss(); list.mockRestore(); fill.mockRestore(); pages.value = previous; }
+});
+
 it("does not find after the user closes Find during the debounce delay", async () => {
   await call("toolbar.commit", { text: "https://fixture.example/", row: null, alt: false, meta: false });
   await call("toolbar.item", { id: "menu:find" });

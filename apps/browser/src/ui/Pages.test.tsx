@@ -345,6 +345,27 @@ describe("StartPage", () => {
     expect(q(".start-scope-chip")?.textContent).toBe("Web");
   });
 
+  it.each(["Escape", "outside press"] as const)("ignores a provider option after dismissing Search with by %s", async (dismissal) => {
+    await mount();
+    await openScopes();
+    const web = must(radio("Web"), "Web scope");
+    const github = must(radio("GitHub"), "GitHub scope");
+    await act(() => {
+      if (dismissal === "Escape") web.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      else document.body.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, cancelable: true }));
+      github.click();
+    });
+    expect(q('[role="radiogroup"]')).toBeNull();
+    expect(q(".start-scope-chip")?.textContent).toBe("Web");
+    await type("current query");
+    expect(onOpen).toHaveBeenCalledExactlyOnceWith(P.resolveStartInput("current query", "web"));
+
+    await openScopes();
+    await act(() => { must(radio("GitHub"), "fresh GitHub scope").click(); });
+    await type("new query");
+    expect(onOpen).toHaveBeenLastCalledWith("https://github.com/search?type=repositories&q=new%20query");
+  });
+
   it("moves between scope pills with arrow keys", async () => {
     await mount();
     await openScopes();
@@ -384,6 +405,26 @@ describe("StartPage", () => {
     await act(async () => { pin.click(); });
     await flush();
     expect(S.bookmarks.value.items).toEqual([]);
+  });
+
+  it.each(["https://github.com/", "https://www.github.com/"])("keeps an already-saved suggested site’s name and folder (%s)", async (url) => {
+    await mount();
+    const add = must(byLabel("Add GitHub to bookmarks"), "suggested site's Add button");
+    const key = "browser.bookmarks";
+    const otherView = {
+      folders: [{ id: "fixture-folder", name: "My links" }],
+      items: [{ id: "fixture-bookmark", url, title: "My saved code directory", folder: "fixture-folder", addedAt: 8 }],
+    };
+    // Another view saves the address after this page drew its Add button.
+    store.set(key, otherView);
+    const write = vi.spyOn(mini.kv, "set");
+    try {
+      await act(async () => { add.click(); });
+      await vi.waitFor(() => expect(byLabel("Remove GitHub from bookmarks")?.getAttribute("aria-pressed")).toBe("true"));
+      expect(S.bookmarks.value).toEqual(otherView);
+      expect(store.get(key)).toEqual(otherView);
+      expect(write.mock.calls.filter(([name]) => name === key)).toEqual([]);
+    } finally { write.mockRestore(); }
   });
 
   it("hides suggestions and remembers it", async () => {
@@ -1120,6 +1161,48 @@ describe("BRW-17: rename and search in the Bookmarks manager", () => {
     await typeIn(search, "nothing like it");
     expect(root.textContent).toContain("No matching bookmarks");
   });
+});
+
+it.each([false, true])("distinguishes an unavailable History read from an empty list (cached visits: %s)", async (cached) => {
+  const row = { id: "fixture-history", url: "https://history.fixture.invalid/page", title: "Recovered fixture visit", visitedAt: Date.now() };
+  S.history.value = cached ? [{ url: "https://cached.fixture.invalid/", title: "Earlier local visit", visitedAt: Date.now() - 1, by: "you" }] : [];
+  S.hostHistory.value = [];
+  let fail!: (error: Error) => void;
+  let finish!: (value: { entries: typeof row[] }) => void;
+  const first = new Promise<never>((_, reject) => { fail = reject; });
+  const retryResult = new Promise<{ entries: typeof row[] }>((resolve) => { finish = resolve; });
+  let reads = 0;
+  const request = vi.spyOn(mini, "request").mockImplementation(async <T,>(method: string, route: string) => {
+    if (method !== "GET" || !route.startsWith("/api/v1/history?")) throw new Error("Unexpected History operation");
+    return await (++reads === 1 ? first : retryResult) as T;
+  });
+  try {
+    await act(() => { render(<P.HistoryPage onOpen={onOpen} />, root); });
+    const whileLoading = root.textContent;
+    await act(async () => { fail(new Error("Synthetic History read unavailable")); });
+    await vi.waitFor(() => expect(root.querySelector('[role="alert"]')?.textContent ?? "", root.textContent).toContain("couldn’t load Mini’s saved history"));
+    expect(root.textContent).not.toContain("No history yet");
+    expect(whileLoading).toContain("Loading saved history");
+    expect(whileLoading).not.toContain("No history yet");
+    if (cached) {
+      expect(whileLoading).toContain("Earlier local visit");
+      expect(root.textContent).toContain("Earlier local visit");
+    }
+    const retry = must(btn("Retry history"), "Retry history");
+    act(() => { retry.click(); retry.click(); });
+    expect(request).toHaveBeenCalledTimes(2);
+    await act(async () => { finish({ entries: [row] }); });
+    await vi.waitFor(() => expect(root.textContent).toContain(row.title));
+    expect(root.querySelector('[role="alert"]')).toBeNull();
+    expect(btn("Retry history")).toBeUndefined();
+  } finally {
+    // Resolve any fixture work even when an assertion fails on the unpatched Browser.
+    if (reads === 1) fail(new Error("Synthetic History read unavailable"));
+    finish({ entries: [] });
+    request.mockRestore();
+    S.history.value = [];
+    S.hostHistory.value = [];
+  }
 });
 
 it("keeps a History row’s saved page text until its deletion is confirmed", async () => {
