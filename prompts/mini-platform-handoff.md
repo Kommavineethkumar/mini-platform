@@ -17776,3 +17776,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When opening a comment in the same revision, offer accessible page text on an inexact match, then clear that view when the reader chooses a whole-page comment. Do not refetch or switch revisions.
 
 **Verification:** Shipped `6485cf904`. 25 rendered and race-focused tests plus strict Reader TypeScript passed. Synthetic document and mocked reads only.
+
+## Prompt 2074: Keep Canvas comment bot tags tied to the selected bot
+
+**Status:** Verified on main (d806d2cba). Not deployed.
+
+**Prompt:** If the highlighted bot disappears while typing a comment, Enter and Tab must not tag the bot that takes its place. A fresh navigation choice still works and composition stays uninterrupted.
+
+**Verification:** Shipped `d806d2cba`. Two rendered Enter/Tab regressions reproduced before the fix; 52 focused tests and Canvas TypeScript passed. No real bot was tagged or contacted.
