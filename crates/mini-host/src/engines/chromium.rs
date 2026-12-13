@@ -1710,19 +1710,40 @@ impl Chromium {
     }
 
     /// Zero-HTTP, fire-and-forget interactive input path invoked from the open frame WebSocket (`frame.input`).
-    /// Dispatches all events via `cdp.post` in strict FIFO order without waiting for CDP replies, HTTP overhead,
-    /// or `Page.startScreencast` capturer teardowns on scroll start/end.
+    /// Dispatches all events via `cdp.post_raw` / `cdp.post` in strict FIFO order without waiting for CDP replies,
+    /// HTTP overhead, `serde_json::Value` AST construction on wheel/mouse hot paths, or screencast capturer teardowns.
     pub(crate) fn input_fast(self: &Arc<Self>, id: &str, app: &str, instance: Option<&str>, events: &[Value], _scroll: Option<ScrollPhase>) -> MiniResult<usize> {
         if events.len() > MAX_INPUT_EVENTS {
             return Err(MiniError::invalid(format!("At most {MAX_INPUT_EVENTS} input events at a time.")));
         }
+        enum FastCmd {
+            Raw(&'static str, String),
+            Val(&'static str, Value),
+        }
         let mut cmds = Vec::with_capacity(events.len());
+        let mut acts = false;
+        let mut has_wheel = false;
         for e in events {
-            cmds.push(input_command(e)?);
+            if let Some(raw) = format_hot_input_raw(e) {
+                if raw.1 {
+                    has_wheel = true;
+                }
+                if raw.2 {
+                    acts = true;
+                }
+                cmds.push(FastCmd::Raw("Input.dispatchMouseEvent", raw.0));
+            } else {
+                let (m, p) = input_command(e)?;
+                if m != "Input.dispatchMouseEvent" || p["type"] == "mouseReleased" {
+                    acts = true;
+                }
+                if e["type"] == "wheel" {
+                    has_wheel = true;
+                }
+                cmds.push(FastCmd::Val(m, p));
+            }
         }
         let n = cmds.len();
-        let acts = cmds.iter().any(|(m, p)| *m != "Input.dispatchMouseEvent" || p["type"] == "mouseReleased");
-        let has_wheel = events.iter().any(|e| e["type"] == "wheel");
         let (cdp, session) = {
             let mut tabs = self.tabs.lock().unwrap();
             let Some(t) = tabs.get_mut(id) else {
@@ -1738,8 +1759,11 @@ impl Chromium {
             }
             (t.cdp.clone(), t.session.clone())
         };
-        for (method, params) in cmds {
-            cdp.post(method, params, Some(&session));
+        for cmd in cmds {
+            match cmd {
+                FastCmd::Raw(method, raw_params) => cdp.post_raw(method, &raw_params, Some(&session)),
+                FastCmd::Val(method, params) => cdp.post(method, params, Some(&session)),
+            }
         }
         if let Some(e) = events.iter().rev().find(|e| e["type"] == "mouse" && e["action"] == "move") {
             let should_probe = {
@@ -2004,8 +2028,17 @@ impl Chromium {
                 } else {
                     t.sent = None;
                 }
+                // Inline resting-frame deadline bump when watcher is already active (saves 1 mutex lock/frame at 60fps).
+                let need_spawn_resting = if !t.loading && !t.rested && t.streaming.is_some() && !t.restarting && t.seq - t.acked < FRAME_WINDOW {
+                    t.resting_deadline = Some(Instant::now() + Duration::from_millis(500));
+                    !(t.shot.is_none() && t.resting.as_ref().is_some_and(|job| !job.is_finished()))
+                } else {
+                    false
+                };
                 drop(tabs);
-                self.resting_frame(id);
+                if need_spawn_resting {
+                    self.resting_frame(id);
+                }
             }
         }
     }
@@ -2450,6 +2483,40 @@ async fn wait_guarded_answer(t: &Tab, issued: &mut cdp::Issued<'_>) -> MiniResul
     }
 }
 
+/// Zero-`serde_json::Value` formatter for the highest-frequency interactive input events (`wheel` and `mouse`).
+/// Returns `(raw_json_params, is_wheel, is_acting)` or `None` to fall back to `input_command`.
+fn format_hot_input_raw(e: &Value) -> Option<(String, bool, bool)> {
+    use std::fmt::Write as _;
+    match e.get("type").and_then(Value::as_str)? {
+        "wheel" => {
+            let (x, y, dx, dy, m) = (num(e, "x"), num(e, "y"), num(e, "deltaX"), num(e, "deltaY"), mods(e));
+            let mut out = String::with_capacity(112);
+            let _ = write!(out, r#"{{"type":"mouseWheel","x":{x},"y":{y},"deltaX":{dx},"deltaY":{dy},"modifiers":{m}}}"#);
+            Some((out, true, false))
+        }
+        "mouse" => {
+            let t = match e.get("action").and_then(Value::as_str).unwrap_or("") {
+                "down" | "pressed" | "mousePressed" => "mousePressed",
+                "up" | "released" | "mouseReleased" => "mouseReleased",
+                "move" | "moved" | "mouseMoved" => "mouseMoved",
+                _ => return None,
+            };
+            let moved = t == "mouseMoved";
+            let click = e.get("clickCount").and_then(Value::as_u64).unwrap_or(if moved { 0 } else { 1 }).min(3);
+            let btn = if moved && e.get("button").is_none() { "none" } else { button(e) };
+            let (x, y, m) = (num(e, "x"), num(e, "y"), mods(e));
+            let buttons = e.get("buttons").and_then(Value::as_u64).unwrap_or(0) & 0x1F;
+            let mut out = String::with_capacity(128);
+            let _ = write!(
+                out,
+                r#"{{"type":"{t}","x":{x},"y":{y},"modifiers":{m},"button":"{btn}","buttons":{buttons},"clickCount":{click}}}"#
+            );
+            Some((out, false, t == "mouseReleased"))
+        }
+        _ => None,
+    }
+}
+
 /// One `input` event → a CDP `Input.*` command (CONTRACT § 3.6):
 /// * `{type:"mouse", action:"down"|"up"|"move", x, y, button?, buttons?, clickCount?, modifiers?}`
 /// * `{type:"wheel", x, y, deltaX, deltaY, modifiers?}` (pixels)
@@ -2611,6 +2678,51 @@ mod tests {
         assert_eq!(m, "Input.insertText");
         assert!(input_command(&json!({ "type": "mouse", "action": "fly" })).is_err());
         assert!(input_command(&json!({ "type": "raw", "method": "Browser.close" })).is_err());
+    }
+
+    #[test]
+    fn bench_hot_input_raw_formatting() {
+        use std::hint::black_box;
+        use std::time::Instant;
+
+        let wheel = json!({ "type": "wheel", "x": 320, "y": 240, "deltaX": 0, "deltaY": 60, "modifiers": 0 });
+        let mv = json!({ "type": "mouse", "action": "move", "x": 320, "y": 240, "buttons": 0, "modifiers": 0 });
+        // Verify semantic equivalence with input_command (integer vs float JSON formatting are identical numbers)
+        let (raw_w, is_w, is_act) = format_hot_input_raw(&wheel).unwrap();
+        assert!(is_w && !is_act);
+        let parsed_w: Value = serde_json::from_str(&raw_w).unwrap();
+        let ref_w = input_command(&wheel).unwrap().1;
+        assert_eq!(parsed_w["type"], ref_w["type"]);
+        assert_eq!(parsed_w["x"].as_f64(), ref_w["x"].as_f64());
+        assert_eq!(parsed_w["y"].as_f64(), ref_w["y"].as_f64());
+        assert_eq!(parsed_w["deltaX"].as_f64(), ref_w["deltaX"].as_f64());
+        assert_eq!(parsed_w["deltaY"].as_f64(), ref_w["deltaY"].as_f64());
+        assert_eq!(parsed_w["modifiers"].as_u64(), ref_w["modifiers"].as_u64());
+        let (raw_m, is_w, is_act) = format_hot_input_raw(&mv).unwrap();
+        assert!(!is_w && !is_act);
+        let parsed_m: Value = serde_json::from_str(&raw_m).unwrap();
+        let ref_m = input_command(&mv).unwrap().1;
+        assert_eq!(parsed_m["type"], ref_m["type"]);
+        assert_eq!(parsed_m["x"].as_f64(), ref_m["x"].as_f64());
+        assert_eq!(parsed_m["y"].as_f64(), ref_m["y"].as_f64());
+        assert_eq!(parsed_m["button"], ref_m["button"]);
+        assert_eq!(parsed_m["clickCount"], ref_m["clickCount"]);
+
+        const N: u64 = 30_000;
+        let t0 = Instant::now();
+        for _ in 0..N {
+            let (_, p) = input_command(black_box(&wheel)).unwrap();
+            black_box(p.to_string());
+        }
+        let old_ns = t0.elapsed().as_nanos() as f64 / N as f64;
+
+        let t0 = Instant::now();
+        for _ in 0..N {
+            black_box(format_hot_input_raw(black_box(&wheel)).unwrap().0);
+        }
+        let new_ns = t0.elapsed().as_nanos() as f64 / N as f64;
+        eprintln!("HOT_INPUT_BENCH | wheel_cdp_format: {old_ns:.1} ns -> {new_ns:.1} ns ({:.1}x)", old_ns / new_ns.max(0.1));
+        assert!(new_ns < old_ns);
     }
 
     #[test]

@@ -114,7 +114,7 @@ export interface Surface {
   wvId: string;
   tabId: string;
   canvas: HTMLCanvasElement | null;
-  ctx?: CanvasRenderingContext2D | null;
+  ctx?: CanvasRenderingContext2D | ImageBitmapRenderingContext | null;
   cssW?: number;
   cssH?: number;
   cssCursor?: string;
@@ -145,7 +145,12 @@ export interface SurfaceDeps {
 export async function decodeFrame(f: FrameEvent): Promise<ImageBitmap> {
   if (f.mime && !["image/jpeg", "image/png", "image/webp"].includes(f.mime)) throw new Error("Unsupported frame format");
   const bytes = typeof f.data === "string" ? fromBase64(f.data) : f.data;
-  return createImageBitmap(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: f.mime || "image/jpeg" }));
+  const blob = new Blob([bytes as Uint8Array<ArrayBuffer>], { type: f.mime || "image/jpeg" });
+  try {
+    return await createImageBitmap(blob, { premultiplyAlpha: "none" });
+  } catch {
+    return createImageBitmap(blob);
+  }
 }
 
 /** Base64 -> bytes: the native decoder where the engine has one, else `atob` and a copy loop. */
@@ -190,17 +195,31 @@ function paint(s: Surface, img: ImageBitmap | HTMLImageElement | null, f: FrameE
   s.viewport = { width: f.width / s.scale, height: f.height / s.scale };
   if (f.cursor) s.cursor = cursorName(f.cursor);
   const c = s.canvas;
+  let transferred = false;
   try {
     if (c && img) {
-      // The backing store is in device pixels, the CSS size follows the box, so a 2x display stays sharp.
-      if (c.width !== f.width || c.height !== f.height) { c.width = f.width; c.height = f.height; }
+      // Prefer zero-copy GPU texture transfer (`bitmaprenderer`) when available; falls back to 2d canvas.
+      if (!s.ctx) {
+        const br = c.getContext("bitmaprenderer");
+        s.ctx = (br && "transferFromImageBitmap" in br)
+          ? br
+          : (c.getContext("2d", { alpha: false, desynchronized: true }) ?? c.getContext("2d", { alpha: false }) ?? c.getContext("2d"));
+      }
       if (s.cssW !== s.viewport.width) { s.cssW = s.viewport.width; c.style.width = `${s.viewport.width}px`; }
       if (s.cssH !== s.viewport.height) { s.cssH = s.viewport.height; c.style.height = `${s.viewport.height}px`; }
       if (s.cssCursor !== s.cursor) { s.cssCursor = s.cursor; c.style.cursor = s.cursor; }
-      s.ctx ??= c.getContext("2d", { alpha: false }) ?? c.getContext("2d");
-      s.ctx?.drawImage(img as CanvasImageSource, 0, 0);
+      if (s.ctx && "transferFromImageBitmap" in s.ctx && typeof ImageBitmap !== "undefined" && img instanceof ImageBitmap) {
+        s.ctx.transferFromImageBitmap(img);
+        transferred = true;
+      } else {
+        // 2d fallback: backing store is in device pixels, CSS size follows the box.
+        if (c.width !== f.width || c.height !== f.height) { c.width = f.width; c.height = f.height; }
+        (s.ctx as CanvasRenderingContext2D | null)?.drawImage(img as CanvasImageSource, 0, 0);
+      }
     }
-  } finally { (img as ImageBitmap | null)?.close?.(); }
+  } finally {
+    if (!transferred) (img as ImageBitmap | null)?.close?.();
+  }
   s.listeners.forEach((l) => l());
 }
 
