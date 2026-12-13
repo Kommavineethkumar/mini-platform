@@ -19125,7 +19125,7 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 **Prompt:** Block pilot report and stage action submission while optional note text is still composing. Read the finished note on composition end and retain the duplicate-flight guard.
 
-**Verification:** Synthetic partial Japanese sends nothing; deliberate repeats after composition send one report with the exact finished note. Two focused tests and Portal TypeScript passed. The broader run has the same four failures as pristine baseline. No live reports.
+**Verification:** Synthetic partial Japanese sends nothing; deliberate repeats after composition send one report with the exact finished note. Two focused tests and Portal TypeScript passed. The broader run initially had four pre-existing fixture failures. Test-only cache isolation (9f0c6ab6a) brought both rollout suites to 10/10 passing with unchanged assertions and no production code changes. No live reports.
 
 ## Prompt 2240: Retire Canvas Next Version drafts when the same board handle is replaced
 
