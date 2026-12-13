@@ -17912,3 +17912,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Separate a failed run-history read from a genuinely empty history. Retry should only reload history, show rows for the selected bot, and never start a run.
 
 **Verification:** The rendered controller fixture reproduced the false loading/empty state. 49 focused tests and scoped Agent TypeScript passed. No live provider call.
+
+## Prompt 2091: Navigate Browser’s compact tab strip with the keyboard
+
+**Status:** Verified on main (4b3f025ba). Not deployed.
+
+**Prompt:** Left/Right wrap between tabs of the current pane; Home/End focus its first or last tab. Focus does not activate a tab; Enter still does, and modified or composing keys are not intercepted.
+
+**Verification:** One new rendered regression failed at baseline. 70 focused tests and full Browser TypeScript passed. Not native address-bar verification.
