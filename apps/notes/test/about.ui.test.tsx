@@ -180,6 +180,44 @@ describe("jotting a note", () => {
     expect(host.querySelector('.about-foot [role="status"]')?.textContent).toBe("");
   });
 
+  it.each([false, true])("keeps new jot text after a pending save resolves (changed page: %s)", async moved => {
+    let release!: () => void;
+    const held = new Promise<object>(resolve => { release = () => resolve({}); });
+    sources.createJot.mockImplementationOnce(() => held);
+    try {
+      await mount();
+      await type("Earlier note");
+      await click(saveButton());
+      expect(sources.createJot).toHaveBeenCalledExactlyOnceWith(
+        {text:"Earlier note", kind:"note", url:README, sourceTitle:"Mini README"}, "local:ws_1");
+      if (moved) {
+        await act(() => said("command")({name:"view.params", args:{url:"https://fixture.invalid/next", title:"Next page"}}));
+        await tick();
+      }
+      await type("New words to keep");
+      const reads = sources.lookupAbout.mock.calls.length;
+      await act(async () => { release(); await held; });
+      await tick();
+      expect(field().value).toBe("New words to keep");
+      expect(sources.createJot).toHaveBeenCalledTimes(1);
+      expect(host.querySelector('.about-foot [role="status"]')?.textContent).toBe(
+        moved ? "" : "Earlier note saved. Your newer text is still here.");
+      expect(sources.lookupAbout.mock.calls.length).toBe(reads + (moved ? 0 : 1));
+    } finally { release(); }
+  });
+
+  it("does not use a stale Save button in the same turn the subject changes", async () => {
+    await mount();
+    await type("Words I am still reviewing");
+    const stale = saveButton();
+    await act(() => {
+      said("command")({name:"view.params", args:{url:"https://fixture.invalid/next", title:"Next page"}});
+      stale.click();
+    });
+    expect(sources.createJot).not.toHaveBeenCalled();
+    expect(field().value).toBe("Words I am still reviewing");
+  });
+
   it("does not save twice while a save is under way", async () => {
     let done!: () => void;
     sources.createJot.mockImplementationOnce(() => new Promise((r) => { done = () => r({}); }));

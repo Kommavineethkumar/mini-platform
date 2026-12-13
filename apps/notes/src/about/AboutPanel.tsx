@@ -50,17 +50,18 @@ type Loaded = { for: AboutSubject; sections: AboutSection[] } | null;
 type Kept = { for: AboutSubject; groups: KeptGroup[]; settled: boolean } | null;
 
 export function AboutPanel() {
-  const [subject, setSubject] = useState<AboutSubject | null>(() => viewSubject(mini.view?.params));
+  const [subject, paintSubject] = useState<AboutSubject | null>(() => viewSubject(mini.view?.params));
   const [loaded, setLoaded] = useState<Loaded>(null);
   const [kept, setKept] = useState<Kept>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [draft, setDraft] = useState("");
+  const draftEdit = useRef(0);
   const [saving, setSaving] = useState(false);
   const [said, setSaid] = useState("");
   const [jotError, setJotError] = useState<string | null>(null);
   const subjectRef = useRef(subject);
-  subjectRef.current = subject;
+  const setSubject = (next: AboutSubject) => { subjectRef.current = next; paintSubject(next); };
   /** Counts lookups, so an answer that comes back after a newer one was asked for is dropped. */
   const asked = useRef(0);
   const body = useRef<HTMLDivElement>(null);
@@ -144,14 +145,18 @@ export function AboutPanel() {
   const save = async () => {
     const s = subjectRef.current;
     const text = draft.trim();
-    if (!s || !text || saving) return;
+    if (!s || s !== subject || !text || saving) return;
+    const workspace = mini.context?.workspace, submittedEdit = draftEdit.current;
+    const current = () => s === subjectRef.current && workspace === mini.context?.workspace;
     setSaving(true); setSaid(""); setJotError(null);
     try {
-      await createJot(jotInput(s, text), mini.context?.workspace);
-      setDraft(""); setSaid(jotSaved(s));
+      await createJot(jotInput(s, text), workspace);
+      if (!current()) return;
+      if (draftEdit.current === submittedEdit) { setDraft(""); setSaid(jotSaved(s)); }
+      else setSaid("Earlier note saved. Your newer text is still here.");
       void load();
     } catch (e) {
-      setJotError(explain(e));
+      if (current()) setJotError(explain(e));
     } finally {
       setSaving(false);
     }
@@ -205,7 +210,7 @@ export function AboutPanel() {
       </div>
       <form class="about-foot" onSubmit={(e) => { e.preventDefault(); void save(); }}
         onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void save(); } }}>
-        <TextArea label="Jot a note about this" value={draft} onInput={(v) => { setDraft(v); if (said) setSaid(""); }} rows={2} maxLength={JOT_MAX} />
+        <TextArea label="Jot a note about this" value={draft} onInput={(v) => { draftEdit.current++; setDraft(v); if (said) setSaid(""); }} rows={2} maxLength={JOT_MAX} />
         <ErrorNote error={jotError} />
         <div class="about-acts">
           <span class="said" role="status">{said}</span>
