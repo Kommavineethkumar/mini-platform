@@ -19038,3 +19038,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Invalidate the previous export selection as soon as a project preview begins refreshing. Permit export only from the current rendered preview.
 
 **Verification:** A stale button clicked before repaint causes zero exports or downloads; the new preview exports only the newly reviewed artifact once. 12 focused rendered tests and Portal TypeScript passed without downloading a real bundle.
+
+## Prompt 2230: Recover Canvas Inspect version history before drafting the next version
+
+**Status:** Verified on main (65b387df3). Not deployed.
+
+**Prompt:** Show a failed version-history open in Inspect, offer explicit read-only Retry, and block drafting or placing until the matching board’s writable version history is available.
+
+**Verification:** In a modeled two-teammate session, Retry restores already-saved v1→v2 lineage and does not write to board, version history, or comments. 4 rendered integration/control and 59 version/review checks passed with Canvas TypeScript; no native or live data.
