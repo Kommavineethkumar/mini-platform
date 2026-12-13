@@ -18678,3 +18678,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Retain loaded messages, pause automatic paging after the failed read, and offer an explicit retry for the same page. Resume automatic paging only after a successful read.
 
 **Verification:** 25 offline Inbox tests and Team Board TypeScript passed. The rendered regression shows the inline failure, retries the same page, and preserves already visible history.
+
+## Prompt 2186: Restore keyboard focus after recovering a Browser packet check
+
+**Status:** Verified on main (cee2342e3). Not deployed.
+
+**Prompt:** If keyboard focus was on Retry before the saved check reloads, hand focus to the recovered action when the page would otherwise lose focus. Preserve focus the user moved elsewhere and don’t run the receipt check automatically.
+
+**Verification:** 61 offline Browser tests and full Browser TypeScript passed on the refreshed baseline. Focused red fell to body; no automatic check/send in either case. Native Browser address-bar focus is separate.
