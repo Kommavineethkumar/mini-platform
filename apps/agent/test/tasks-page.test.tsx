@@ -5,7 +5,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { K } from "../src/core/store";
-import type { Run } from "../src/core/types";
+import type { Conversation, Run } from "../src/core/types";
 import { Controller } from "../src/ui/controller";
 import { Tasks } from "../src/ui/Tasks";
 import { sevenDayUse, type DayUsage, type QueuedTask } from "../src/ui/uiState";
@@ -390,6 +390,68 @@ describe("AGT-11 · Remove a queued run", () => {
     expect(row.textContent).toContain("in another Agent pane");
     expect(btn("Remove", row)).toBeUndefined();
     expect(need(root.querySelector(".tasks-head"), "header").textContent).toContain("queued 1");
+  });
+});
+
+describe("Open chat from Agent Tasks", () => {
+  const conversation = (id: string, title: string): Conversation => ({
+    id, title, createdAt: 1, updatedAt: 2, items: [], history: [],
+  });
+  const task = "Finished task to open";
+  const openButton = () => need(btn("Open chat", rowWith(task)), "Open chat");
+  async function show(c: Controller, onOpenChat: () => void) {
+    await act(() => render(<Tasks c={c} onOpenChat={onOpenChat} />, root));
+    await until(() => expect(root.textContent).toContain(task));
+  }
+
+  it("does not change the selected chat after a delayed Tasks open is abandoned", async () => {
+    const { c, streams } = await setup();
+    const selected = conversation("conv_here", "Current chat");
+    const target = conversation("conv_target", "Finished task chat");
+    await c.store.saveConversation(selected);
+    await c.store.saveConversation(target);
+    await c.store.saveRun(run("r_done", { title: task, conversationId: target.id }));
+    await act(async () => { await c.open(selected.id); });
+    const read = c.store.getConversation.bind(c.store);
+    let finish!: (value: Conversation) => void;
+    const pending = new Promise<Conversation>((resolve) => { finish = resolve; });
+    const get = vi.spyOn(c.store, "getConversation").mockImplementation((id) => id === target.id ? pending : read(id));
+    const opened = vi.spyOn(c, "open");
+    const onOpenChat = vi.fn();
+    try {
+      await show(c, onOpenChat);
+      await click(openButton());
+      expect(get.mock.calls).toContainEqual([target.id]);
+      await act(() => render(<p>Another Agent surface</p>, root));
+      await act(async () => { finish(target); await opened.mock.results[0]?.value; });
+      expect(c.state.conv?.id).toBe(selected.id);
+      expect(onOpenChat).not.toHaveBeenCalled();
+      expect(root.textContent).toContain("Another Agent surface");
+      expect(streams()).toBe(0);
+    } finally { finish(target); }
+  });
+
+  it("keeps Tasks open when the chat cannot be loaded, then allows a deliberate retry", async () => {
+    const { c, streams } = await setup();
+    const target = conversation("conv_target", "Finished task chat");
+    await c.store.saveRun(run("r_done", { title: task, conversationId: target.id }));
+    const opened = vi.spyOn(c, "open");
+    const onOpenChat = vi.fn();
+    await show(c, onOpenChat);
+    await click(openButton());
+    await act(async () => { await opened.mock.results[0]?.value; });
+    expect(onOpenChat).not.toHaveBeenCalled();
+    expect(rowWith(task).querySelector('[role="alert"]')?.textContent).toContain("Could not open this run’s chat");
+    expect(openButton().disabled).toBe(false);
+
+    await c.store.saveConversation(target);
+    const retry = openButton();
+    await act(async () => { retry.click(); retry.click(); });
+    await until(() => expect(onOpenChat).toHaveBeenCalledTimes(1));
+    expect(opened.mock.calls.map(([id]) => id)).toEqual([target.id, target.id]);
+    expect(rowWith(task).querySelector('[role="alert"]')).toBeNull();
+    expect(c.state.conv?.id).toBe(target.id);
+    expect(streams()).toBe(0);
   });
 });
 
