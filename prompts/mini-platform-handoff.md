@@ -20451,9 +20451,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2385: Show what an Agent Research Report actually saved
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (e6bf2a1471431f205ebde40221fe3b61cd56d72e). Not deployed.
 
 **Prompt:** In the existing report, distinguish exact sources with page text already saved by this run from links with no saved text. Require a matching top-level completed page read and nonempty saved text; do not infer a read from a link, host name, or incomplete output. Keep original citation numbers, links, copy, and Notes behavior. Do not open pages, rerun tools, read extra files, or imply the saved text verifies any claim.
+
+**Verification:** 11 synthetic Research Report tests and Agent TypeScript passed. Labels distinguish exact saved page text from unconfirmed sources without showing excerpts or verifying claims. Original links, numbering, Copy and Notes are unchanged. No real requests, provider or browser runs.
 
 **Acceptance:** Use a fake report with a saved page, a same-domain link in its text, a search result, and incomplete and simulated or failed reads. Only the confirmed saved page may show that label. Preserve original numbering and exported text, emit no requests, and clear the disclosure when the report changes.
 
