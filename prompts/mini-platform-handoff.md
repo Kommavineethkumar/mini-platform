@@ -20749,8 +20749,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2415: Avoid blaming the previous teammate for an unidentified Notes conflict
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (c189c10b3). Not deployed.
 
 **Prompt:** In ordinary shared Notes, use only the current change event’s author when describing a concurrent edit or deletion of the open dirty note. Reconnect events without an author should say Someone. Preserve both exact versions and existing controls; do not change queued acknowledgements, identity access, or save behavior.
+
+**Verification:** Two targeted regressions reproduced an unrelated teammate name on actorless edit and deletion conflicts. Notes now attributes only to the current event, or says Someone; named control, draft text and conflict choices stayed intact. All 67 scoped offline checks and Notes typechecking passed. No live or native run.
 
 **Acceptance:** Offline rendered regression: a known teammate modifies a different note, then an authorless catch-up change conflicts with the open unsaved note. Show neutral attribution and exact local and remote texts, without an automatic author save. A later change with its own named author should still name that author.
