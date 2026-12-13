@@ -4,6 +4,7 @@ import * as api from "../portal";
 import { Async, EmptyState, Page, PageHead, confirmDialog, run, useBusy, useResource } from "../kitx";
 import { useSession } from "../session";
 import { bare } from "../util";
+import type { Workspace } from "../types";
 
 export function Rollouts() {
   const s = useSession();
@@ -32,6 +33,29 @@ function RolloutsView({ account, org, canManage, canReport }: { account: string;
       {(rows) => <div>{rows.map((r) => <RolloutCard key={r.id} rollout={r} canManage={canManage} canReport={canReport} reload={res.reload} />)}</div>}
     </Async>
   </Page>;
+}
+
+function pilotWorkspaceLabels(rows: Workspace[]): Map<string, string> {
+  const groups = new Map<string, Workspace[]>();
+  const labels = new Map<string, string>();
+  for (const row of rows) {
+    const name = row.name.trim().toLowerCase();
+    const group = groups.get(name) ?? [];
+    group.push(row);
+    groups.set(name, group);
+  }
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    // Order duplicate labels by exact identity, without displaying an internal ID.
+    group.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+    const slugs = group.map(row => typeof row.slug === "string" && row.slug.trim() !== row.id ? row.slug.trim() : "");
+    group.forEach((row, index) => {
+      const slug = slugs[index];
+      const unique = slug && slugs.filter(other => other.toLowerCase() === slug.toLowerCase()).length === 1;
+      labels.set(row.id, `${row.name} (${unique ? slug : `workspace ${index + 1} of ${group.length}`})`);
+    });
+  }
+  return labels;
 }
 
 function Create({ org, account, isCurrent, onCreated }: { org: string; account: string; isCurrent: () => boolean; onCreated: () => void }) {
@@ -77,7 +101,10 @@ function Create({ org, account, isCurrent, onCreated }: { org: string; account: 
     <label>New version <input class="inp" placeholder="1.2.0" value={to} readOnly={busy} onInput={(e) => edit({ to: e.currentTarget.value })} /></label>{" "}
     <label>Earlier version (optional) <input class="inp" placeholder="1.1.0" value={from} readOnly={busy} onInput={(e) => edit({ from: e.currentTarget.value })} /></label>
     <fieldset><legend>Pilot workspaces</legend><Async res={spaces} isEmpty={(w) => !w.length} empty={<p>No workspaces available.</p>}>
-      {(rows) => <>{rows.map((w) => <label key={w.id} style={{ display: "block" }}><input type="checkbox" checked={pilots.includes(w.id)} disabled={busy} onChange={(e) => selectPilot(w.id, e.currentTarget.checked)} /> {w.name}</label>)}</>}
+      {(rows) => {
+        const labels = pilotWorkspaceLabels(rows);
+        return <>{rows.map((w) => <label key={w.id} style={{ display: "block" }}><input type="checkbox" checked={pilots.includes(w.id)} disabled={busy} onChange={(e) => selectPilot(w.id, e.currentTarget.checked)} /> {labels.get(w.id) ?? w.name}</label>)}</>;
+      }}
     </Async></fieldset>
     {missingPilot && <div role="status">
       <p>A selected pilot workspace is no longer available. Choose the pilot workspaces again before starting.</p>

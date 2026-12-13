@@ -238,3 +238,44 @@ it("does not start a rollout while the selected pilot roster is refreshing or fa
     request.mockReset();
   }
 });
+
+it("distinguishes same-title pilots without exposing their IDs or losing selection on reorder", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const original = [
+    { id: "internal_d1", name: "Design", slug: "product-design" },
+    { id: "internal_d2", name: "Design", slug: "studio-design" },
+    { id: "internal_s2", name: "Studio", slug: "" },
+    { id: "internal_s1", name: "Studio", slug: "" },
+    { id: "internal_solo", name: "Operations", slug: "operations-short" },
+  ];
+  let workspaces = original;
+  request.mockImplementation(async (_account, method, route) => {
+    expect(method).toBe("GET");
+    return route.endsWith("/workspaces") ? { workspaces } : { rollouts: [] };
+  });
+  const controls = () => Array.from(root.querySelectorAll<HTMLInputElement>('fieldset input[type="checkbox"]'));
+  const names = () => controls().map(input => input.labels?.[0]?.textContent?.trim());
+  const selected = () => controls().filter(input => input.checked).map(input => input.labels?.[0]?.textContent?.trim());
+  setAccount("fixture");
+  try {
+    await act(async () => render(<Rollouts />, root));
+    const start = [...root.querySelectorAll("button")].find(b => b.textContent === "Start a rollout");
+    if (!start) throw new Error("Missing rollout setup");
+    await act(async () => { start.click(); });
+    await vi.waitFor(() => expect(controls()).toHaveLength(5));
+    const expected = ["Design (product-design)", "Design (studio-design)", "Studio (workspace 2 of 2)", "Studio (workspace 1 of 2)", "Operations"];
+    expect(names()).toEqual(expected);
+    expect(root.textContent).not.toContain("internal_");
+    await act(async () => { controls()[1]?.click(); controls()[2]?.click(); });
+    expect(selected()).toEqual([expected[1], expected[2]]);
+    workspaces = [...original].reverse();
+    await act(async () => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate")); });
+    await vi.waitFor(() => expect(names()).toEqual([...expected].reverse()));
+    expect(selected()).toEqual([expected[2], expected[1]]);
+    expect(root.textContent).not.toContain("internal_");
+    expect(request.mock.calls.every(([, method]) => method === "GET")).toBe(true);
+  } finally {
+    await act(async () => render(null, root));
+    root.remove(); setAccount(""); request.mockReset();
+  }
+});
