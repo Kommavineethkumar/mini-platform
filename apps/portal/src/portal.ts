@@ -1152,8 +1152,10 @@ export async function checkConnectedPilotPortal(accountId: string, org: string, 
   if (capability !== "canvasWorkshopPublicationV1" && capability !== "browserPacketRevisionsV1") {
     throw new Error("This workflow cannot be checked here.");
   }
-  const me = await req<{ user?: { id?: string }; orgs?: Array<{ id: string; workspaces?: { id: string }[] }>;
-    workshopPublication?: unknown; researchPacketRevisions?: unknown }>("GET", "/me", undefined, accountId);
+  // A user-requested capability check must not share a directory read started before a workspace change.
+  const me = await mini.portal.request<{ user?: { id?: string }; orgs?: Array<{ id: string; workspaces?: { id: string }[] }>;
+    workshopPublication?: unknown; researchPacketRevisions?: unknown }>(accountId, "GET", "/me", undefined)
+    .catch((error) => { throw toPortalError(error); });
   if (getAccount() !== accountId || typeof me?.user?.id !== "string" || !me.user.id ||
     !Array.isArray(me.orgs) || !me.orgs.some(row => row?.id === org && Array.isArray(row?.workspaces) &&
       row.workspaces.some(item => item?.id === workspace))) {

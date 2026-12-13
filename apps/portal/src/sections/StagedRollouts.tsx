@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, ErrorNote, Pill, Section, Table } from "@mini/kit";
-import { checkRecordedPromotion, getAccount, promoteReviewedRollout, promotionAttemptState, setRolloutPaused, stagedRollouts, type PromotionAttempt, type PromotionCheck, type StagedRollout } from "../portal";
+import { checkRecordedPromotion, getAccount, promoteReviewedRollout, promotionAttemptState, setRolloutPaused, stagedRollouts, withFreshPortalReads, type PromotionAttempt, type PromotionCheck, type StagedRollout } from "../portal";
 import { mini, toPortalError } from "../host";
 import { Async, EmptyState, Note, useResource } from "../kitx";
 import { PILOT_PILL, pilotGate, pilotState } from "../pilotGate";
@@ -116,7 +116,8 @@ export function StagedRollouts({ org, account }: { org: string; account: string 
     try {
       if (close && !(await readAttempts())?.some(row => sameAttempt(row, marker))) throw new Error("This pending attempt changed.");
       if (!active()) return;
-      const result = await promotionAttemptState(account, org, marker, close);
+      const result = close ? await promotionAttemptState(account, org, marker, true)
+        : await withFreshPortalReads(() => promotionAttemptState(account, org, marker, false));
       if (!active()) return;
       if (result === "unknown") {
         setUnknown(marker);
@@ -153,11 +154,13 @@ export function StagedRollouts({ org, account }: { org: string; account: string 
     sending.current = true;
     setBusy(true); setError(""); setNotice("");
     try {
-      await checkRecordedPromotion(account, org, saved);
+      await withFreshPortalReads(() => checkRecordedPromotion(account, org, saved));
       if (!active()) return;
       await exchange(saved, undefined);
       if (!active()) return;
       const stillPending = await readPending();
+      if (!active()) return;
+      await res.reload();
       if (active()) {
         setPending(stillPending);
         setNotice(`Promotion to ${saved.toVersion} was recorded. See the rollout below for the current offer.`);
