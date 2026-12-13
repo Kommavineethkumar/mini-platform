@@ -18032,3 +18032,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** A review must never export content from a newly selected board, even when shape IDs match. Close the stale view and require opening a new export review.
 
 **Verification:** Rendered baseline exported the wrong board’s synthetic SVG. 45 focused tests and strict Canvas TypeScript passed. Upstream moved before push but Canvas and its test dependencies were unchanged. No live exports.
+
+## Prompt 2106: Retry a temporary saved-login list failure without filling anything
+
+**Status:** Verified on main (698264a8d). Not deployed.
+
+**Prompt:** Keep the saved-login offer open, allow an explicit read-only retry once at a time, and preserve the existing permission refusal behavior. Retry must not fill the page.
+
+**Verification:** One rendered failure reproduced on baseline. 22 focused tests and full Browser TypeScript passed with a fixture vault only. No credentials or live sites used.
