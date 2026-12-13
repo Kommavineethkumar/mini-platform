@@ -18216,3 +18216,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** After saving a personal copy, resume Back to team only for the original copy, account and workspace. A late save must not close or reset the destination room; a fresh action still works.
 
 **Verification:** A held save failed on the old code by closing the new room. After the fix it made no destination changes; a fresh click transitioned once. All 26 collaboration tests and Notes TypeScript passed.
+
+## Prompt 2129: Retry loading workspaces in the Portal invite composer
+
+**Status:** Verified on main (b8995b462). Not deployed.
+
+**Prompt:** Offer a read-only Retry when the workspace list cannot load, without discarding the recipient or sending an invite. The current scoped list should reload once for rapid double-clicks.
+
+**Verification:** Two targeted UI tests and Portal TypeScript passed; the workspace retry failed on the old source. Two other invitation recovery assertions still fail identically before and after, including in isolation. No live invitation sent.
