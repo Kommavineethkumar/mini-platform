@@ -5,7 +5,7 @@ import { hostGlobals, workspaceOver } from "./workspace";
 import { loadSamplePages } from "./pages";
 import { kvOver } from "./store";
 import { isFolderHeld, libraryTarget } from "./accessTaken";
-import { FolderGate } from "./folderGate";
+import { FolderGate, passWord } from "./folderGate";
 import { listTools, syncTools } from "./tools";
 import type { Cap, Services } from "./services";
 
@@ -26,8 +26,10 @@ export async function makeServices(): Promise<Services> {
   const store = kvOver(cap);
   const raw = workspaceOver(cap);
   // What it can touch (accessTaken.ts): the shell's word that the person took the workspace folder back on the map, or put
-  // it back. While it is taken nothing reads the folder; shown again, Moldable looks once (a put-back that sent no word).
-  const gate = new FolderGate<unknown>({ context: () => mini.context?.workspace, same: (a, b) => a === b });
+  // it back. While it is taken nothing reads the folder; shown again, Moldable looks once (a put-back that sent no word). The
+  // word is passed on to the worker (an agent's action) in storage.kv while it holds, so it does not ask either.
+  const word = passWord(store, () => !gate.closed);
+  const gate = new FolderGate<unknown>({ context: () => mini.context?.workspace, same: (a, b) => a === b, tell: (w) => { void word.tell(w); } });
   mini.on("access", (change) => { gate.access(change); });
   mini.on("context", () => { gate.contextChanged(); });
   mini.on("visibility", (visible) => { if (visible) void gate.lookAgain(() => raw.list("")); });
@@ -35,7 +37,7 @@ export async function makeServices(): Promise<Services> {
   const folder = { gate, openLibrary: () => { mini.ui.openView(libraryTarget()); } };
   const [, tools] = await Promise.all([
     // A folder taken back is still there: the banner says why it is not read, in place of "No workspace folder available."
-    ws.list("").catch((e: unknown) => { if (!isFolderHeld(e)) ws.available = false; }),
+    ws.list("").then(() => word.forget(mini.context?.workspace), (e: unknown) => { if (!isFolderHeld(e)) ws.available = false; }),
     listTools(store),
   ]);
   const listActions: Services["listActions"] = async () =>

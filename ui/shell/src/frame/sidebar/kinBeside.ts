@@ -26,6 +26,10 @@
 // Round one hundred and twenty-six: the press is kept with its layout step (in memory, the last few), so Undo layout change
 // brings the tab back too once the toast is gone, or when it steps back to that press past later changes, while nothing
 // changed since (`stillAsPressed`).
+// Round one hundred and twenty-nine: the press also notes the tab's place in its pane's row of tabs, and Undo asks the Browser
+// to put it back there (`placeInRow`, the take-over params' `tabIndex`).
+// Round one hundred and thirty-two: when no row of that pane says which tab is in front, the press reads it from the tab the
+// Browser last showed among that pane's tabs (`frontOf`), and a pinned tab is put back among the pinned (`tabPinned`).
 import { announce } from "../../state/announce";
 import { recordLabUse } from "../../state/labUse";
 import { columnSlots, type ShellLayout, type ViewItem } from "../../state/layout";
@@ -461,13 +465,54 @@ interface MovedTab {
   home: ViewItem;
   /** The new Browser view it moved to. */
   to: string;
-  /** The tab `home` showed in front before the press, when its row said so. */
+  /**
+   * The tab `home` showed in front before the press, when its row said so; round one hundred and thirty-two: else the tab the
+   * Browser last showed among `home`'s tabs (`frontOf`).
+   */
   front: SbEntry | undefined;
+  /**
+   * Round one hundred and twenty-nine: where the tab was in `home`'s row of tabs before the press (0 first), when the row
+   * said so (every tab of that pane with its place in the Browser's list); Undo asks the Browser to put it back there.
+   */
+  place: number | undefined;
+  /** Round one hundred and thirty-two: the tab was pinned before the press; Undo asks the Browser to put it back among the pinned. */
+  pinned: boolean;
 }
 
-/** `tab` leaves the Browser pane `home` for the new view `to`: what Undo needs, with the tab `home` shows in front now. */
+/**
+ * Round one hundred and twenty-nine: the place of `tab` in the row of tabs the Browser pane `home` holds (the Browser's tab
+ * rows that name `home` as their view, in the Browser's own order), or undefined when the row does not say: a row of that
+ * pane without its place, or the tab not in it.
+ */
+function placeInRow(tab: SbEntry, home: ViewItem): number | undefined {
+  const row = entries.peek().filter((e) => e.appId === BROWSER_APP && e.kind === "tab" && e.ownerInstance === home.id);
+  if (!row.every((e) => typeof e.order === "number" && Number.isFinite(e.order))) return undefined;
+  const at = [...row].sort((x, y) => (x.order ?? 0) - (y.order ?? 0)).findIndex((e) => keyOf(e) === keyOf(tab));
+  return at >= 0 ? at : undefined;
+}
+
+/**
+ * The tab the Browser pane `home` shows in front: the one its row says is in front; round one hundred and thirty-two: when no
+ * row of that pane says so (each Browser view marks only its own front tab, and the last to publish wins), the one of its tabs
+ * the Browser showed last (`lastActiveAt`, which the Browser sets whenever a view brings a tab forward, so the newest of a
+ * view's tabs is the one it shows). Undefined when that does not say either (a row of that pane without the time, two with the
+ * same newest time), or when that tab is private.
+ */
+function frontOf(home: ViewItem): SbEntry | undefined {
+  const row = entries.peek().filter((e) => e.appId === BROWSER_APP && e.kind === "tab" && e.ownerInstance === home.id);
+  const said = row.find((e) => e.state?.active);
+  if (said) return isOpenTab(said) ? said : undefined;
+  if (!row.every((e) => typeof e.lastActiveAt === "number" && Number.isFinite(e.lastActiveAt))) return undefined;
+  const [last, next] = [...row].sort((x, y) => (y.lastActiveAt ?? 0) - (x.lastActiveAt ?? 0));
+  return last && next?.lastActiveAt !== last.lastActiveAt && isOpenTab(last) ? last : undefined;
+}
+
+/**
+ * `tab` leaves the Browser pane `home` for the new view `to`: what Undo needs, with the tab `home` shows in front now, the
+ * tab's place in its row, and whether it is pinned.
+ */
 const movedTab = (tab: SbEntry, home: ViewItem, to: string): MovedTab =>
-  ({ tab, home, to, front: entries.peek().find((e) => isOpenTab(e) && e.ownerInstance === home.id && e.state?.active) });
+  ({ tab, home, to, front: frontOf(home), place: placeInRow(tab, home), pinned: (entries.peek().find((e) => keyOf(e) === keyOf(tab)) ?? tab).pinned === true });
 
 /** How long Undo waits for the Browser to say the tab is back in its pane before it puts the panes back anyway. */
 export const TAB_BACK_WAIT_MS = 4000;
@@ -479,8 +524,10 @@ export const TAB_BACK_WAIT_MS = 4000;
  * plain `tabId`, which the Browser only brings forward). Both go to that pane's frame only, in order, and change no layout.
  * Once the tab's row says that pane holds it again (or after `TAB_BACK_WAIT_MS`), the panes are put back, only while they are
  * still the ones the press made. When the pane's frame is not up, nothing is sent and the toast says where the tab stays.
- * Round one hundred and twenty: also for Open beside's two tabs of one view, and from Undo layout change. True when the panes
- * were put back.
+ * Round one hundred and twenty: also for Open beside's two tabs of one view, and from Undo layout change. Round one hundred
+ * and twenty-nine: the take-over params also carry the tab's old place in that pane's row (`tabIndex`), when the row said it.
+ * Round one hundred and thirty-two: and `tabPinned: true` beside it when the tab was pinned; the tab in front is the one
+ * `frontOf` read on the press. True when the panes were put back.
  */
 async function bringTabBack(m: MovedTab, after: string): Promise<boolean> {
   const title = m.tab.title;
@@ -490,7 +537,11 @@ async function bringTabBack(m: MovedTab, after: string): Promise<boolean> {
     if (undone) announce(`Panes put back as they were. ${title} could not be moved back, so the Browser keeps it open where it can.`);
     return undone;
   }
-  deliverParams(m.home.id, tabAdoptParams({ tabId: m.tab.id, sourceInstance: m.to }));
+  // Round one hundred and twenty-nine: with the tab's old place in that pane's row when the row said it (`tabIndex`, which the
+  // Browser clamps to the row it has now; an older Browser ignores it and puts the tab where it puts a dropped one).
+  // Round one hundred and thirty-two: a pinned tab also says so (`tabPinned`), so the Browser puts it back among the pinned.
+  const adopt = tabAdoptParams({ tabId: m.tab.id, sourceInstance: m.to });
+  deliverParams(m.home.id, m.place === undefined ? adopt : m.pinned ? { ...adopt, tabIndex: m.place, tabPinned: true } : { ...adopt, tabIndex: m.place });
   if (m.front && keyOf(m.front) !== keyOf(m.tab)) deliverParams(m.home.id, { tabId: m.front.id });
   for (let i = 0; i < TAB_BACK_WAIT_MS / 50 && !isHome(); i++) await new Promise((r) => setTimeout(r, 50));
   const back = isHome();

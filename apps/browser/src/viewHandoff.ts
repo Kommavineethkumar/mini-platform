@@ -1,12 +1,13 @@
 import { owners, pages, takePageCommitted } from "./pages";
 import { activate, openTab } from "./tabActions";
-import { refreshTabs, tabs } from "./state";
+import { dispatch, refreshTabs, tabs } from "./state";
 import { isWebUrl } from "./core/url";
 import { STORE_PREFIX, validKey } from "./core/identity";
 import { ownerOf } from "./core/ownership";
 import { mini, openBrowserView, viewInstance } from "./mini";
 import { beginTransition, hostKv, storedOwners, type AtomicKv } from "./handoffClaim";
 import { elementView, validSelector } from "./elementView";
+import { rowOrder, tabIndexOf, tabPinnedOf } from "./core/tabPlace";
 
 /**
  * Which delivery this is (the SDK's `ViewHandoff`). `id`: a pop-out window's id for the hand-off; it can arrive again
@@ -172,10 +173,34 @@ async function applyViewParams(params: Record<string, unknown>, opts: HandoffMet
     } finally {
       await claim.abort(); // a no-op once committed
     }
+    await placeInRow(tab.id, params, me);
     return;
   }
   await activate(tab.id);
   const fallback = params.routedFallback === true;
-  if (move || (owner && params.routedTo === owner && (owner === me || fallback)) || (!pages.value[tab.id]?.wvId && !owner)) await takePageCommitted(tab.id);
+  if (move || (owner && params.routedTo === owner && (owner === me || fallback)) || (!pages.value[tab.id]?.wvId && !owner)) {
+    await takePageCommitted(tab.id);
+    if (move) await placeInRow(tab.id, params, me);
+  }
   else if (owner && owner !== me && !pages.value[tab.id]?.wvId && params.routedTo !== owner) openBrowserView({ view: "main", params: { tabId: tab.id, routedTo: owner }, instance: owner });
+}
+
+/**
+ * Kin round one hundred and twenty-nine (shell LABS-BUILT): a move that says where the tab goes in this view's row of tabs
+ * (`tabIndex`, 0 first) puts it there once it is taken, clamped to the row this view holds now; it changes only the tab's
+ * place in the list (its group, pin and front stay). Without a `tabIndex`, or one that is not a place, the tab stays where a
+ * taken tab stays, as before. Round one hundred and thirty-two: `tabPinned: true` beside it says the tab was pinned in this
+ * row; a tab no longer pinned is pinned again (not one the person put in a group meanwhile, which would leave it), and it goes
+ * among the row's pinned tabs at that place.
+ */
+async function placeInRow(tabId: string, params: Record<string, unknown>, me: string | undefined) {
+  const index = tabIndexOf(params.tabIndex);
+  if (index === null || !me) return;
+  const tab = tabs.value.tabs.find((t) => t.id === tabId);
+  if (tab && tabPinnedOf(params.tabPinned) && !tab.pinned && !tab.group && !tab.private && !tab.agent) {
+    await dispatch({ type: "pin", id: tabId, pinned: true });
+  }
+  const now = Date.now();
+  const order = rowOrder(tabs.value.tabs, tabId, index, (id) => ownerOf(owners.value, id, now) === me);
+  if (order !== null) await dispatch({ type: "moveTo", id: tabId, order });
 }
