@@ -55,6 +55,7 @@ export function BoardCollaboration({
 }) {
   const state = useCollabRoom(room);
   const [following, follow] = useState("");
+  const currentFollow = useRef("");
   const [activity, setActivity] = useState<string[]>([]);
   useEffect(
     () =>
@@ -66,11 +67,11 @@ export function BoardCollaboration({
             ...current,
           ].slice(0, 20),
         );
-        const peer = e.peers.find((p) => p.session === following);
+        const peer = e.peers.find((p) => p.session === currentFollow.current);
         const id = peer?.selection?.[0];
         if (id) onOpen(id);
       }),
-    [room, following],
+    [room, onOpen],
   );
   useEffect(
     () =>
@@ -127,6 +128,7 @@ export function BoardCollaboration({
         value={following}
         onChange={(e) => {
           const id = e.currentTarget.value;
+          currentFollow.current = id;
           follow(id);
           const peer = state.peers.find((p) => p.session === id);
           if (peer?.selection?.[0]) onOpen(peer.selection[0]);
