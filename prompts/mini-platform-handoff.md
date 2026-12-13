@@ -18574,3 +18574,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Track the keyboard cursor immediately by profile identity so Enter confirms the intended project when two Down presses precede a repaint. Keep held-key, IME, and removed-profile protections.
 
 **Verification:** 61 offline Browser tests and full Browser TypeScript passed, including rendered rapid navigation. Native app not exercised.
+
+## Prompt 2173: Check the exact revised Portal result decision
+
+**Status:** Verified on main (996414a90). Not deployed.
+
+**Prompt:** Fetch a fresh read-only decision for the original and replacement digests on each explicit Check. Never treat a mismatched revision or a result arriving after account switch as approval.
+
+**Verification:** Focused P127 regression failed before and passed after; four exact fixture GETs and zero writes. Portal TypeScript passed; broad suite and deployed Portal remain unverified.
