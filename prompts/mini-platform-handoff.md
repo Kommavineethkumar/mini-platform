@@ -20426,3 +20426,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** In Reader, offer a read-only view of the current locally typed comment when the same open review becomes unavailable. Limit it to text the current person typed in this opening and never tried to send. Never reveal the shared title, quoted text, or any teammate’s content; no new request, writes, persistence, or clipboard action. If origin or scope cannot be proved, leave the text hidden.
 
 **Acceptance:** Use a fictional draft and an ordinary failed review read in the existing rendered fixture. Confirm the explicit local-text button shows only the draft body, keeps all shared content hidden, and makes no further request. Control for a different opening, pending or uncertain send, and a successful refresh.
+
+## Prompt 2383: Keep a held Space or Enter from skipping Canvas slides
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** On the Canvas presentation stage, advance once per deliberate Space or Enter press and consume held-key repeats. Keep Shift+Space, existing arrow navigation, and native focused controls unchanged. Do not change sharing or presenter permissions.
+
+**Acceptance:** Use a rendered three-slide fixture. A deliberate press advances once; a repeated stage key must not change the slide or emit another slide update; the next deliberate press still advances. Check intentional backward navigation and that native controls keep their own behavior.
