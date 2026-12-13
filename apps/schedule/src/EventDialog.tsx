@@ -5,7 +5,7 @@ import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { CollabConflictError } from "@mini/sdk";
 import { Button, Checkbox, Dialog, ErrorNote, Field, Icon, Segmented, Select, TextArea } from "@mini/kit";
 import { endsNextDay, eventOf, minuteOfInput, untilProblem, type Draft, type Visibility } from "./form";
-import { KINDS, KIND_ICON, KIND_LABEL, LIMITS, REPEATS, REPEAT_LABEL, atMinute, dayKey, daysBetween, eventProblem, isJoinLink, minuteOfDay, rangeLabel, type Person, type ScheduleEvent, type Span } from "./model";
+import { KINDS, KIND_ICON, KIND_LABEL, LIMITS, REPEATS, REPEAT_LABEL, atMinute, dayFromKey, dayKey, daysBetween, eventProblem, isJoinLink, minuteOfDay, rangeLabel, type Person, type ScheduleEvent, type Span } from "./model";
 
 export type SavedTiming = { before: Span; after: Span } | "unavailable";
 export type QueuedEditCheck = { observe: () => (() => boolean) | undefined };
@@ -37,8 +37,8 @@ export interface EventDialogProps {
   savedTiming?: SavedTiming | undefined;
   /** Project viewers see the confirmed instance, separately from the series template. */
   selectedOccurrence?: Span | "unavailable";
-  /** Exit gestures on a changed shared event must not silently discard its private form. */
-  protectPassiveDismiss?: boolean;
+  /** The existing event is stored in the shared calendar rather than on this device. */
+  sharedEvent?: boolean;
   /** Existing timed project events can span several dates even though the editor shows only a start date. */
   preserveProjectClockDates?: boolean;
   /** A queued comparison or a refusal leaves the dialog open. */
@@ -56,7 +56,7 @@ const VISIBILITY_ITEMS: { value: Visibility; label: ComponentChildren }[] = [
 ];
 const explain = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
-export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisibility, readOnly, hour12, base, occurrence, savedTiming, selectedOccurrence, protectPassiveDismiss, preserveProjectClockDates, onSave, onDelete, onClose }: EventDialogProps) {
+export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisibility, readOnly, hour12, base, occurrence, savedTiming, selectedOccurrence, sharedEvent, preserveProjectClockDates, onSave, onDelete, onClose }: EventDialogProps) {
   const [draft, setDraft] = useState(initial);
   const currentDraft = useRef(initial);
   const openingDraft = useRef(initial);
@@ -75,7 +75,7 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
   const [discard, setDiscard] = useState<{ field: HTMLElement | null }>();
   const currentDiscard = useRef<typeof discard>();
   const protectDismiss = useRef(false);
-  protectDismiss.current = !!protectPassiveDismiss && !readOnly;
+  protectDismiss.current = !!sharedEvent && !readOnly;
   const reviewingDeletion = useRef(false);
   const focusedReview = useRef(false);
   const setDeleteReview = (open: boolean) => {
@@ -167,6 +167,15 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
   const problem = clockGap ? "That clock time does not exist on the event date."
     : value ? eventProblem(value) : "Choose a date, a start and an end time.";
   const series = mode === "edit" && initial.repeat !== "none";
+  const draftDay = dayFromKey(draft.date);
+  const leavesSkippedDates = sharedEvent && !readOnly && series && draft.visibility === "everyone" &&
+    draft.repeat === "weekly" && base?.repeat === "weekly" && draftDay !== null && daysBetween(base.start, draftDay) % 7 !== 0 &&
+    base.skipped?.some(key => {
+      const day = dayFromKey(key);
+      if (day === null || (base.until && key > base.until)) return false;
+      const offset = daysBetween(base.start, day);
+      return offset >= 0 && offset % 7 === 0;
+    });
   const audience = audienceOf(draft.visibility);
   // Only an "Only me" event the person chose to keep private cannot be live: nobody else could join it.
   const liveBlocked = chooseVisibility && draft.visibility === "me";
@@ -304,6 +313,9 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
           </div>
           {series && <p class="when-said">{readOnly && selectedOccurrence ? "The fields above describe the start of the whole series." :
             "This repeats, so a change here applies to the whole series. The date is its first day."}</p>}
+          {leavesSkippedDates && <p class="when-said" role="status" aria-label="Weekly cancellations">
+            Previously skipped dates stay on their original dates. They won’t move to the new weekday.
+          </p>}
           {chooseVisibility && (
             <div class="kind-row">
               <span class="lbl">Who can see it</span>
