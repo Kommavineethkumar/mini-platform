@@ -55,7 +55,9 @@ function RunTab({ c, s, run, conv, actions }: { c: Controller; s: UiState; run?:
   const [note, setNote] = useState("");
   const mounted = useRef(false);
   useLayoutEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-  if (!run) return empty("No run yet. Send a message and its steps, cost and checkpoints show here.");
+  if (!run) return empty(inspectorRunId(s)
+    ? "Details for this run aren’t available."
+    : "No run yet. Send a message and its steps, cost and checkpoints show here.");
   const [label, kind] = RUN_STATUS[run.status] ?? [run.status, "neutral"];
   const tools = run.steps.filter((x) => x.kind === "tool");
   const t = run.tokens;
