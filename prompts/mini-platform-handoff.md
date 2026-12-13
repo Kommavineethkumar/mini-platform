@@ -19672,3 +19672,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep existing cards visible when a deliberate refresh fails, but show that they were not refreshed. Clear the warning after a successful exact read. Do not post or change a task.
 
 **Verification:** Rendered baseline reproduced hidden refresh failure. 43 synthetic checks and TypeScript passed, with two installed opt-ins skipped; no real task writes.
+
+## Prompt 2303: Honor Reduce Motion on Agent message jumps
+
+**Status:** Verified on main (bdd514df6). Not deployed.
+
+**Prompt:** Use Mini’s current motion preference for message jumps from Timeline and the rail. System Reduce Motion, Mini Reduced, and Mini Off must avoid smooth scrolling; Full keeps it. Retain the current target cue and reveal of earlier messages.
+
+**Verification:** Three cases reproduced hard-coded smooth scrolling. 21 selected rendered checks and Agent TypeScript passed; native animation and OS integration were not tested.
