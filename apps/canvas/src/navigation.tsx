@@ -110,7 +110,13 @@ function linkAt(params: unknown, here: LinkPlace | null): LinkTarget | null {
 }
 
 export function useNavigation(host: NavigationHost): Navigation {
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [menu, showMenu] = useState<symbol>();
+  const activeMenu = useRef<symbol>();
+  const menuOpen = menu !== undefined;
+  const setMenuOpen = (open: boolean) => {
+    activeMenu.current = open ? activeMenu.current ?? Symbol() : undefined;
+    showMenu(activeMenu.current);
+  };
   const [show, setShow] = useState<{ from: ShapeId | null } | null>(null);
   const [recents, setRecents] = useState<string[]>([]);
   const [registered, setRegistered] = useState(0);
@@ -122,7 +128,7 @@ export function useNavigation(host: NavigationHost): Navigation {
   const [pending, setPending] = useState<LinkTarget | null>(null);
   /** Each arrival has its own identity, even before the effect runs or a dialog lets it proceed. */
   const latestLink = useRef(arrived);
-  useEffect(() => () => { latestLink.current = null; }, []);
+  useEffect(() => () => { latestLink.current = null; activeMenu.current = undefined; }, []);
   const copySeq = useRef(0);
   const [dialogs, setDialogs] = useState(0);
   const live = useRef(host);
@@ -248,6 +254,7 @@ export function useNavigation(host: NavigationHost): Navigation {
   const available = useMemo(() => (menuOpen ? commands.available(ctx) : []), [menuOpen, registered, host.selection, host.readOnly, doc, presenting, host.canUndo, host.canRedo, host.panels]);
 
   const run = (command: Command) => {
+    if (!menu || activeMenu.current !== menu) return;
     setMenuOpen(false);
     const next = pushRecent(recents, command.id);
     setRecents(next);
@@ -266,7 +273,7 @@ export function useNavigation(host: NavigationHost): Navigation {
       const slash = !mod && !e.altKey && e.key === "/" && !isTyping(t) && !t?.closest?.('[role="dialog"], [role="alertdialog"]');
       if (!chord && !slash) return;
       e.preventDefault(); e.stopPropagation();
-      setMenuOpen((open) => !open);
+      setMenuOpen(activeMenu.current === undefined);
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
@@ -387,7 +394,7 @@ export function useNavigation(host: NavigationHost): Navigation {
           ))}
         </ul>
       )}
-      {menuOpen && <CommandMenu commands={available} recents={recents} onRun={run} onClose={() => setMenuOpen(false)} />}
+      {menuOpen && <CommandMenu commands={available} recents={recents} onRun={run} onClose={() => { if (activeMenu.current === menu) setMenuOpen(false); }} />}
     </>
   );
   return { presenting, openParams, toolbar, overlay };

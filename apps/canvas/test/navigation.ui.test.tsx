@@ -179,6 +179,30 @@ describe("command menu", () => {
     expect(await kv.get(RECENTS_KEY)).toEqual([`frame.go:${F2}`, "edit.selectAll"]);
   });
 
+  it.each(["Enter", "Escape"] as const)("retires the command menu immediately after %s", async (first) => {
+    await seed();
+    await mount();
+    await key("a", { ctrlKey: true });
+    expect(canvasLabel()).toContain("3 selected");
+    await key("j", { ctrlKey: true });
+    await type("duplicate selection");
+    expect(rows()[0]).toBe("Duplicate selection");
+    const input = need(field(), "the open command menu");
+    const sendKey = (key: string) => input.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    await act(() => { sendKey(first); sendKey("Enter"); });
+    await tick(40);
+    expect(field()).toBeNull();
+    expect((await ids()).length, "only a live menu can duplicate these shapes").toBe(first === "Enter" ? 6 : 3);
+    if (first === "Escape") expect(await kv.get(RECENTS_KEY)).toBeUndefined();
+
+    // A fresh opening still works, with exactly one copy for this new deliberate choice.
+    await key("j", { ctrlKey: true });
+    await type("duplicate selection");
+    await key("Enter", {}, need(field(), "the freshly opened menu"));
+    await tick(40);
+    expect(await ids()).toHaveLength(first === "Enter" ? 9 : 6);
+  });
+
   it("deletes through the menu, as one undoable change", async () => {
     await seed();
     await mount();
