@@ -18272,3 +18272,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Explicit invitation checks should reread the current issuer and exact operation or replacement status instead of accepting recent cached results. Preserve permission and scope checks; do not resend or reveal invite codes.
 
 **Verification:** Both original invitation recovery tests failed against the previous source and passed without changing any fixture assertion. All 27 focused Members/invitation tests and Portal TypeScript passed; no live Portal test.
+
+## Prompt 2136: Keep Team Board replies when a pending post is refused
+
+**Status:** Verified on main (442a42446). Not deployed.
+
+**Prompt:** Show Posting comment and keep the task open while the original request settles. If Portal refuses it, retain the reply text and parent; once settled allow the ordinary explicit discard or keep editing.
+
+**Verification:** A rendered regression previously closed the task and lost the reply. Afterward a late refusal left both text and parent, with one original POST only. Twenty-six focused tests and TypeScript passed; one opt-in skipped.
