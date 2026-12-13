@@ -17528,3 +17528,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Use authored labels in thumbnails, Page view and Find when available, but keep actual navigation tied to the physical page index. Fall back to numbers while metadata is unavailable.
 
 **Verification:** d736c28fd; reproduced Page 2 instead of Page ii; 74 focused tests and full Reader TypeScript passed. No real PDF or native run.
+
+## Prompt 2043: Team Board asks before discarding an unsent goal proposal
+
+**Status:** Verified on main (9b3598db9). Not deployed.
+
+**Prompt:** Keep the reviewed goal draft when the user chooses Keep editing. Close only after Discard and block Record from the old controls while the confirmation is open.
+
+**Verification:** 9b3598db9; reproduced immediate draft loss, then all 23 focused Portfolio tests and strict Team Board TypeScript passed. No real goal action.
