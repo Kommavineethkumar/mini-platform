@@ -216,18 +216,38 @@ export function useFeedbackRoom(collab: MiniCollab | undefined, canvas: CanvasRo
 
 export type WorkshopRoom = CollabRoom<WorkshopEntry, never>;
 
-export function useWorkshopRoom(collab: MiniCollab | undefined, canvas: CanvasRoom | null): { room: WorkshopRoom | null; error: string | null } {
-  const [room, setRoom] = useState<WorkshopRoom | null>(null);
-  const [error, setError] = useState<string | null>(null);
+export interface WorkshopRoomView {
+  room: WorkshopRoom | null;
+  error: string | null;
+  retry: (() => void) | undefined;
+}
+
+export function useWorkshopRoom(collab: MiniCollab | undefined, canvas: CanvasRoom | null): WorkshopRoomView {
+  const [attempt, setAttempt] = useState(0);
+  const source = useMemo(() => collab && canvas && canvas.scope.kind !== "personal"
+    ? { collab, canvas, scope: canvas.scope, retrying: false } : null, [collab, canvas, attempt]);
+  const active = useRef(source);
+  active.current = source;
+  const [result, setResult] = useState<{ source: NonNullable<typeof source>; room: WorkshopRoom | null; error: string | null }>();
+  const current = () => {
+    if (!source || active.current !== source || source.canvas.status === "closed" || source.canvas.status === "access-removed") return false;
+    const scope = source.collab.scope();
+    return scope.key === source.scope.key && scope.self?.id === source.scope.self?.id && scope.role === source.scope.role;
+  };
   useEffect(() => {
-    setRoom(null); setError(null);
-    if (!collab || !canvas || canvas.scope.kind === "personal") return;
+    if (!source || !current()) return;
     let live = true, opened: WorkshopRoom | null = null;
-    collab.room<WorkshopEntry, never>(WORKSHOP_ROOM, { validate: validEntry, presenceMs: 0, notifySetConfirmation: true }).then(
-      (r) => { if (live) { opened = r; setRoom(r); } else r.close(); },
-      (e) => { if (live) setError(`The workshop could not be opened: ${explain(e)}`); },
+    source.collab.room<WorkshopEntry, never>(WORKSHOP_ROOM, { validate: validEntry, presenceMs: 0, notifySetConfirmation: true }).then(
+      (r) => { if (live && current()) { opened = r; setResult({ source, room: r, error: null }); } else r.close(); },
+      (e) => { if (live && current()) setResult({ source, room: null, error: `The workshop could not be opened: ${explain(e)}` }); },
     );
     return () => { live = false; opened?.close(); };
-  }, [collab, canvas]);
-  return { room, error };
+  }, [source]);
+  const shown = result?.source === source ? result : undefined;
+  const retry = source && shown?.error ? () => {
+    if (!current() || source.retrying) return;
+    source.retrying = true;
+    setAttempt(n => n + 1);
+  } : undefined;
+  return { room: shown?.room ?? null, error: shown?.error ?? null, retry };
 }

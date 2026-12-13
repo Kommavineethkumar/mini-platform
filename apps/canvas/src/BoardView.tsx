@@ -5,7 +5,7 @@ import { useLayoutEffect, useRef, type Dispatch, type MutableRef, type StateUpda
 import type { SurfaceState, SurfaceView } from "@mini/types/oneSurface";
 import type { BoardBotsView } from "./useBoardBots";
 import type { BoardHistory } from "./useBoardHistory";
-import type { CanvasChat, FeedbackRoomView, WorkshopRoom } from "./panelHooks";
+import type { CanvasChat, FeedbackRoomView, WorkshopRoomView } from "./panelHooks";
 import type { DiagramFeature } from "./diagram";
 import type { DocOp } from "./model";
 import type { FrameTally, ThreadView } from "./feedback";
@@ -172,7 +172,7 @@ export interface BoardViewProps {
   travel: (dir: "undo" | "redo") => void;
   views: ThreadView[];
   vp: Viewport;
-  workshop: { room: WorkshopRoom | null; error: string | null; };
+  workshop: WorkshopRoomView;
   workshopMod: typeof import("./WorkshopPanel") | null;
   workshopOpen: boolean;
   ws: ReturnType<typeof useCollabRoom<WorkshopEntry, never>>;
@@ -394,7 +394,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
           </reviewMod.ReviewPanel>
         )}
         {workshopOpen && team && workshopMod && (
-          <workshopMod.WorkshopPanel room={workshop.room} state={ws} error={workshop.error} me={me} people={workshopPeople(me, rs.peers, readSession(ws.entries))}
+          <workshopMod.WorkshopPanel room={workshop.room} state={ws} error={workshop.error} onRetryOpen={workshop.retry} me={me} people={workshopPeople(me, rs.peers, readSession(ws.entries))}
             kv={kv} storageWorkspace={mini.context?.workspace} request={request} roomRequest={(method, path, body) => mini.request(method, path, body)}
             onClose={() => setWorkshopOpen(false)} />
         )}

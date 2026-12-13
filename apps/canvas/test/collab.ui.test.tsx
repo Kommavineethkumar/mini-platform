@@ -47,6 +47,7 @@ import type { CanvasRoom } from "../src/collab";
 import type { BoxShape as Shape } from "../src/model";
 import { FEEDBACK_ROOM, newReply, newThread, noteId, resolution, validNote, type Note, type ThreadId } from "../src/feedback";
 import { VERSIONS_ROOM, validVersion, type Version } from "../src/nextVersion";
+import { WORKSHOP_ROOM, newSession, sessionId, validEntry, type WorkshopEntry } from "../src/workshop";
 const must = <T,>(v: T | undefined | null, what = "value"): T => {
   if (v == null) throw new Error(`missing ${what}`);
   return v;
@@ -3497,6 +3498,56 @@ describe("Comments on frames", () => {
     expect(shownThreads()).toHaveLength(1);
     expect(button("Retry opening comments")).toBeNull();
     expect(net.room(FEEDBACK_ROOM).log).toHaveLength(commentWrites);
+  });
+
+  it("reopens the same shared Workshop after a temporary room read failure", async () => {
+    const author = fakeCollab(teamScope("member", ASHA), net);
+    const room = await author.collab.room<WorkshopEntry, never>(WORKSHOP_ROOM, { validate: validEntry });
+    opened.push(room);
+    await room.update(sessionId(ASHA.id), newSession("archiveboard", "Asha's existing workshop", ASHA, 1));
+    const client = fakeCollab(teamScope("member"), net);
+    const open = client.collab.room.bind(client.collab);
+    let reads = 0;
+    let release = () => {};
+    const held = new Promise<void>(done => { release = done; });
+    client.collab.room = (async (name, opts) => {
+      if (name === WORKSHOP_ROOM) {
+        if (++reads === 1) throw new Error("Fixture Workshop connection unavailable");
+        await held;
+      }
+      return open(name, opts);
+    }) as MiniCollab["room"];
+    mocks.collab = client.collab;
+    const panel = () => host.querySelector("aside.workshop");
+    const retry = () => button("Retry opening workshop");
+    try {
+      await act(() => { render(<App />, host); });
+      await waitFor(() => expect(button("Workshop")).toBeTruthy());
+      await click(button("Workshop"));
+      await waitFor(() => expect(panel()?.textContent).toContain("Fixture Workshop connection unavailable"));
+      expect(reads).toBe(1);
+      expect(panel()?.textContent).not.toContain("Asha's existing workshop");
+      const writes = [net.log.length, net.room(WORKSHOP_ROOM).log.length];
+      expect(retry(), "a temporary Workshop read failure needs an explicit retry").toBeTruthy();
+      const old = must(retry(), "retry opening Workshop");
+      const close = must(button("Close workshop"), "close Workshop");
+      await act(() => { close.click(); old.click(); });
+      expect(panel()).toBeNull();
+      expect(reads).toBe(1);
+
+      await click(button("Workshop"));
+      await waitFor(() => expect(retry()).toBeTruthy());
+      const current = must(retry(), "current Workshop retry");
+      await act(() => { current.click(); current.click(); });
+      expect(reads).toBe(2);
+      expect(panel()?.textContent).toContain("Opening the workshop");
+      expect(panel()?.textContent).not.toContain("Fixture Workshop connection unavailable");
+      expect(panel()?.textContent).not.toContain("Asha's existing workshop");
+      await act(async () => { release(); await held; });
+      await waitFor(() => expect(panel()?.textContent).toContain("Asha's existing workshop"));
+      expect(retry()).toBeNull();
+      expect([net.log.length, net.room(WORKSHOP_ROOM).log.length]).toEqual(writes);
+    } finally { release(); }
   });
 
   it("does not call an offline Canvas comment list empty", async () => {

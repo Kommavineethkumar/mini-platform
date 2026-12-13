@@ -27,6 +27,7 @@ export interface WorkshopProps {
   room: WorkshopRoom | null;
   state: WorkshopState;
   error: string | null;
+  onRetryOpen?: (() => void) | undefined;
   me: Person;
   /** Who can own a follow-up: the people on the board now, and everyone who shared an idea. */
   people: readonly Person[];
@@ -109,6 +110,9 @@ function WorkshopPane(p: WorkshopProps) {
         </span>
       </header>
       <ErrorNote error={p.error ?? (accessEnded ? "Workshop is no longer available here." : problem)} />
+      {p.error && !accessEnded && p.onRetryOpen && <Button size="sm" kind="ghost" onClick={() => {
+        if (!closed.current) p.onRetryOpen?.();
+      }}>Retry opening workshop</Button>}
       {!room && !p.error && !accessEnded && <p class="chat-note"><Spinner /> Opening the workshop…</p>}
       {room && state.status === "loading" && <p class="chat-note"><Spinner /> Loading the workshop…</p>}
       {workshopVisible && room && (
