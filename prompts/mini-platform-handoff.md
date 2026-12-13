@@ -20669,16 +20669,20 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2407: Keep a failed PDF handoff distinct from a missing Reader
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (6b4c662d1aff96d5bb2d7a63fddfe0d876e6d4fa). Not deployed.
 
 **Prompt:** In Files, only a confirmed no-handler response should try the existing legacy PDF handoff. If the selected app failed or its response is unconfirmed, keep the preview and ask the person to check whether Reader opened before retrying. Keep existing pending, declined and cancelled behavior. Do not dispatch a second request on uncertainty.
+
+**Verification:** 101 offline Files tests and Files TypeScript passed. A confirmed absence is distinct from a failed or unconfirmed PDF handoff. The latter leaves the preview open and does not retry automatically. No actual PDF or Reader launch.
 
 **Acceptance:** Use the rendered fake PDF handoff to simulate error, timeout and confirmed no handler. Error or timeout must make one attempt and no installation claim. Only two confirmed absent results should show install guidance. A new deliberate click can recover.
 
 ## Prompt 2408: Return presenter keyboard focus to the same Canvas board
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (6cf8aee8c40b30167d5bcbb8291bc2e21c58d3f4). Not deployed.
 
 **Prompt:** When the presenter exits with focus inside the outgoing presentation, return it to the same board’s canvas. Leave outside focus alone. Reuse the existing presentation return path without changing the board’s view, selection, follower behavior, or shape data.
+
+**Verification:** 65 offline Canvas navigation and follow tests and Canvas TypeScript passed. Presenter Exit returns focus to the board only from inside the presentation. Outside focus and existing follower behavior remain. No native test.
 
 **Acceptance:** In the offline rendered app, present from the board, focus Exit and return. Verify the exact canvas receives focus and its previous selection and geometry remain. If focus was outside, it stays there. Keep the existing follower controls working.
