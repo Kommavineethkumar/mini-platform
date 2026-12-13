@@ -126,7 +126,12 @@ const NOOP: Actions = { open: () => {}, run: async () => false };
  */
 export function tileView(store: Store, inst: Instance, st: WState, act: Actions, retry?: () => void): { data?: WgData; body?: ComponentChildren; footer?: ComponentChildren; act?: ReturnType<typeof kitActions> } {
   const doRetry = retry ?? (() => store.refresh(inst.id));
-  const footer = <StateLines st={st} retry={doRetry} diagnose={() => store.openDiagnostics()} />;
+  // What it can touch: an area this tile needs was taken back. One calm line in place of Couldn't refresh and Retry.
+  const taken = store.takenText(inst, st);
+  if (taken && st.data === undefined) return { body: <Taken text={taken} open={() => store.openLibrary()} /> };
+  const footer = taken
+    ? <WidgetStateLine icon="pause" tone="muted" text={taken} action={{ label: "Open in Library", onClick: () => store.openLibrary() }} />
+    : <StateLines st={st} retry={doRetry} diagnose={() => store.openDiagnostics()} />;
   if (st.status === "loading" && st.data === undefined) return { body: <WidgetSkeleton /> };
   if (st.status === "error" && st.data === undefined) return { body: <Failed message={st.error ?? "Something went wrong."} retry={doRetry} /> };
   if (inst.ref.t === "builtin") return { body: <BuiltinView inst={inst} state={st} id={inst.ref.id} preview={inst.id === "preview"} />, footer };
@@ -156,6 +161,17 @@ export function Body({ inst, st, act, retry }: { inst: Instance; st: WState; act
 }
 
 export function Loading() { return <WidgetSkeleton />; }
+
+/** A tile that stopped asking because the person took back an area it needs, with nothing read before to show. */
+export function Taken({ text, open }: { text: string; open: () => void }) {
+  return (
+    <div class="failed taken" role="status">
+      <span class="e-ic"><Icon name="pause" size={16} /></span>
+      <div class="e-tx">{text}</div>
+      <button type="button" class="btn sm" onClick={open}>Open in Library</button>
+    </div>
+  );
+}
 
 export function Failed({ message, retry }: { message: string; retry: () => void }) {
   return (

@@ -28,6 +28,9 @@
 // and Files already take, and the sheet closes so the person sees it; where it could not open, the status line says so and
 // the keyboard stays on the button. A Forget (a row's, Forget this value, Forget all) takes that value's Opens away, and an
 // Undo that brought the value back asks again. From a stained card the sheet shows none: the card stays a decision.
+// Round one hundred and ten: a file the person renamed in Files since is shown and opened at its new path (its name and
+// tooltip say what it was), and a note in Notes' Trash reads "Note “Ferry refund” is in Trash": a press says so in the status
+// line and keeps the keyboard on the button, and nothing opens (../../state/stainPlaces.ts, ../../state/stainMoves.ts).
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { StainKept, StainKeptList } from "@mini/types";
 import { Button, Empty, ErrorNote, LinkButton, Portal, Sheet } from "@mini/kit";
@@ -38,7 +41,7 @@ import { Cap, ConfirmDialog, ListRow } from "../common/ui";
 import { agoText } from "./runningModel";
 import { closeStainKept, forgetAllMarksThenTell, forgetMarkThenTell, forgetValueMarks, restoreValueMarks, stainKeptAsk, stainLabOn } from "../../state/stainKeptAsk";
 import { amountOf, sameAmount } from "../../state/stainAmount";
-import { openStainPlace, placeButton, placeFailedSaid, placeLabel, placesAsks, placesKey, readStainPlaces, type PlacesAsk, type StainPlace } from "../../state/stainPlaces";
+import { openStainPlace, placeButton, placeFailedSaid, placeLabel, placeTitle, placeTrashSaid, placesAsks, placesKey, readStainPlaces, type PlacesAsk, type StainPlace } from "../../state/stainPlaces";
 
 type Kind = StainKept["kind"];
 
@@ -152,7 +155,7 @@ function PlacesLine({ places, busy, onOpen }: { places: readonly StainPlace[]; b
       <span>{PLACES_LEAD}</span>
       {places.map((p) => (
         <LinkButton key={p.app === "notes" ? p.note : p.path} tone="muted" size="sm" class="stain-open-place" disabled={busy} label={placeLabel(p)}
-          title={p.app === "notes" ? undefined : p.path} onClick={() => onOpen(p)}>{placeButton(p)}</LinkButton>
+          title={placeTitle(p)} onClick={() => onOpen(p)}>{placeButton(p)}</LinkButton>
       ))}
     </div>
   );
@@ -267,6 +270,8 @@ export function StainKeptSheet({ onClose, scrim = false, focus, labOn = stainLab
   };
   const onOpenPlace = (p: StainPlace) => {
     if (busy) return;
+    // A note in Trash is not opened: the status line says where it is, and the keyboard stays on the button.
+    if (p.app === "notes" && p.trashed) { setError(undefined); setSaid(placeTrashSaid(p)); return; }
     if (openPlace(p)) { onClose(); return; }
     setError(undefined);
     setSaid(placeFailedSaid(p));

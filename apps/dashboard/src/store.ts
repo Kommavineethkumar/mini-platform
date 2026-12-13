@@ -1,7 +1,8 @@
 // The Dashboard's state, held in signals so that a refresh redraws one widget and nothing else:
 // the document (layout), edit mode, the widget declarations, and one state signal per widget instance.
 import { batch, computed, signal, type Signal } from "@preact/signals";
-import { asDashError, type ActivityRow, type HostApi, type RequestsResult } from "./client";
+import { DashError, asDashError, type ActivityRow, type HostApi, type RequestsResult } from "./client";
+import { ACTIVITY_CAP, INVOKE_CAP, heard, libraryTarget, pressRefused, refusedAccess, stoppedPart, takenIn, takenLine, tileNeeds, type AccessWord, type FollowedCap, type Taken, type TakenRecord } from "./core/accessTaken";
 import { applyMap } from "./core/mapping";
 import { normalizeWidgetData, emptyData } from "./core/data";
 import { DOC_KEY, MAX_ITEMS, addInstance, appKey, defaultDoc, dropUnusedCustoms, newCustom, placeFromCatalog, reconcilePristine, removeInstance, sanitizeDoc, setInput, setOrder, setSize, setTileStyle, uid, upsertCustom } from "./core/doc";
@@ -48,6 +49,11 @@ export class Store {
   readonly inline = computed(() => resolveInline(this.policy.value.inlineApprovals, this.mine.value.inlineApprovals));
   /** The organization fixed this dashboard: members cannot change it. */
   readonly fixed = signal(false);
+  /**
+   * What it can touch (core/accessTaken.ts): the Dashboard's own areas the person took back on the map, heard as the shell's
+   * word (`mini.on("access")`). A tile that needs one stops asking and says so; the word that it is back reads it again.
+   */
+  readonly takenAreas = signal<TakenRecord>({});
   /** The dashboard on screen is the team's, not yet the person's own (it is not saved until they change something). */
   private fromTeam = false;
   private team: TeamLayout | null = null;
@@ -95,6 +101,8 @@ export class Store {
   }
 
   private cachedActivity(limit: number): Promise<ActivityRow[]> {
+    const stop = this.stopped(ACTIVITY_CAP);
+    if (stop) return Promise.reject(stop);
     const now = this.now();
     if (limit < 200) {
       const full = this.dedupeCache.get("activity:200");
@@ -106,6 +114,8 @@ export class Store {
   }
 
   private cachedAgentRuns(limit = 20): Promise<unknown> {
+    const stop = this.stopped(INVOKE_CAP);
+    if (stop) return Promise.reject(stop);
     return this.deduped(`agent.runs.list.v1:${limit}`, () => this.host.invokeRead("agent.runs.list.v1", { limit }));
   }
 
@@ -489,11 +499,14 @@ export class Store {
     for (const id of [...this.registered.keys()]) if (!live.has(id)) { this.scheduler.remove(id); this.registered.delete(id); this.states.delete(id); }
     for (const inst of doc.items) {
       // Re-register when what the widget loads changed (its settings, or its declaration arrived).
-      const sig = JSON.stringify([inst.ref, inst.input ?? null, this.refreshSecOf(inst), this.decl(inst)?.action ?? null, this.custom(inst) ?? null]);
+      const taken = !!this.stoppedTile(inst);
+      const sig = JSON.stringify([inst.ref, inst.input ?? null, this.refreshSecOf(inst), this.decl(inst)?.action ?? null, this.custom(inst) ?? null, taken]);
       if (this.registered.get(inst.id) === sig) continue;
       this.registered.set(inst.id, sig);
       // A pinned action has nothing to load: it is ready, and runs when pressed.
       if (inst.ref.t === "action") { this.state(inst.id).value = { status: "ok" }; continue; }
+      // What it can touch: a tile whose area was taken back is not scheduled, so nothing asks for it; what it showed stays.
+      if (taken) { this.scheduler.remove(inst.id); const st = this.state(inst.id); if (st.value.busy) st.value = { ...st.value, busy: false }; continue; }
       this.scheduler.add(inst.id, this.refreshSecOf(inst), () => this.load1(inst.id));
     }
     this.watchHost();
@@ -503,6 +516,9 @@ export class Store {
   private watchSig = "";
   private watchHost(): void {
     if (!this.host.widgetWatch) return;
+    // Watching needs other apps' actions: while it is taken back the host would refuse the list, so none is sent (and the
+    // whole list goes again once it is back).
+    if (this.stopped(INVOKE_CAP)) { this.watchSig = ""; return; }
     const list = this.hidden ? [] : (this.doc.value?.items ?? []).filter((i) => i.ref.t === "app").map((i) => ({ app: (i.ref as { app: string }).app, widget: (i.ref as { widget: string }).widget, input: i.input }));
     const sig = JSON.stringify(list);
     if (sig === this.watchSig) return;
@@ -512,7 +528,11 @@ export class Store {
 
   /** Instances whose next read was asked for by the person (Refresh, Retry): the host runs them now instead of answering from its cache. */
   private readonly forced = new Set<string>();
-  refresh(id: string): void { this.dedupeCache.clear(); this.forced.add(id); this.scheduler.refresh(id); }
+  refresh(id: string): void {
+    const inst = this.doc.value?.items.find((i) => i.id === id);
+    if (inst && this.stoppedTile(inst)) { void this.lookAgain(id); return; }
+    this.dedupeCache.clear(); this.forced.add(id); this.scheduler.refresh(id);
+  }
   refreshAll(): void { this.dedupeCache.clear(); for (const id of this.registered.keys()) this.forced.add(id); this.scheduler.refreshAll(); void this.pullInbox(); }
 
   private async load1(id: string): Promise<void> {
@@ -521,18 +541,22 @@ export class Store {
     st.value = { ...st.value, busy: true, status: st.value.data === undefined && st.value.status !== "error" ? "loading" : st.value.status };
     try {
       const data = await this.fetchData(inst);
+      // An answer to a read sent before the word never undoes the word.
+      if (this.stoppedTile(inst)) { st.value = { ...st.value, busy: false }; return; }
       const host = this.lastHost.get(id);
       st.value = { status: "ok", data, at: host?.updatedAt ?? this.now(), ...(host && (host.status === "stale" || host.status === "paused") ? { host: { status: host.status, reason: host.reason, updatedAt: host.updatedAt } } : {}) };
     } catch (e) {
+      if (this.stoppedTile(inst)) { st.value = { ...st.value, busy: false }; return; }
       const d = asDashError(e);
       st.value = { ...st.value, busy: false, status: "error", error: d.message, code: d.code };
       throw e;
     }
   }
 
-  private async fetchData(inst: Instance): Promise<unknown> {
+  private async fetchData(inst: Instance, look = false): Promise<unknown> {
     const r = inst.ref;
-    if (r.t === "builtin") return this.loadBuiltin(r.id);
+    // `look`: the person's own Refresh on a stopped tile asks once, past the stop, to see whether the area is back.
+    if (r.t === "builtin") return look && r.id === "activity" ? this.host.activity(30) : this.loadBuiltin(r.id);
     if (r.t === "app") {
       const d = this.decl(inst);
       if (!d) {
@@ -540,11 +564,11 @@ export class Store {
         throw new Error("Dashboard cannot see the apps' widgets right now. Try again in a moment.");
       }
       // The host's widget runtime fetches it (AK19: budgets, `source` widgets, pushes); an older host lacks it and the action is run here.
-      return this.readApp(d, inst.input, inst.id);
+      return this.readApp(d, inst.input, inst.id, look);
     }
     const c = this.custom(inst);
     if (!c) throw new Error("This widget's definition is missing. Remove it and build it again.");
-    const out = await this.host.invokeRead(c.source.action, c.source.input ?? {});
+    const out = await (look ? this.host.invokeRead(c.source.action, c.source.input ?? {}) : this.readOther(c.source.action, c.source.input ?? {}));
     const data = applyMap(c.template, c.map, out);
     return data.updatedAt ? data : { ...data, updatedAt: this.now() };
   }
@@ -553,7 +577,9 @@ export class Store {
    * Read one app widget. The host's widget runtime fetches it (AK19: `source` widgets, budgets, pushes) and says if it is stale or
    * paused; a host from before the runtime has no such route and the widget's action is run here instead.
    */
-  async readApp(d: WidgetDecl, input: Record<string, unknown> | undefined, instId?: string): Promise<unknown> {
+  async readApp(d: WidgetDecl, input: Record<string, unknown> | undefined, instId?: string, look = false): Promise<unknown> {
+    const stop = look ? null : this.stopped(INVOKE_CAP);
+    if (stop) throw stop;
     const viaHost = this.host.widgetRead && (d.action === "" || this.runtime !== "absent")
       ? await this.host.widgetRead(d.appId, d.id, input, instId ? this.forced.delete(instId) : false).catch((e) => {
         if (asDashError(e).code === "not_found" && d.action) { this.runtime = "absent"; return null; }
@@ -581,7 +607,7 @@ export class Store {
         const [requests, runs, conversations] = await Promise.all([
           this.cachedRequests(),
           this.cachedAgentRuns(20).catch(() => null),
-          this.host.invokeRead("agent.conversations.list.v1", { limit: 100 }).catch(() => null),
+          this.readOther("agent.conversations.list.v1", { limit: 100 }).catch(() => null),
         ]);
         return { ...requests, runs: (runs as { runs?: unknown[] } | null)?.runs ?? [], conversations: (conversations as { conversations?: unknown[] } | null)?.conversations ?? [] };
       }
@@ -612,7 +638,7 @@ export class Store {
         const org = this.inOrg();
         const [summary, activity, tasks] = await Promise.all([
           this.host.summary(), this.cachedActivity(200).catch(() => null),
-          org ? this.host.invokeRead("teamboard.tasks.list.v1", { assignee: "me" }).catch(() => null) : null,
+          org ? this.readOther("teamboard.tasks.list.v1", { assignee: "me" }).catch(() => null) : null,
         ]);
         const midnight = new Date(this.now()); midnight.setHours(0, 0, 0, 0);
         return { summary, widgets: this.decls.value.length, today: activity ? activity.filter((a) => a.at >= midnight.getTime()).length : null, capped: activity ? activity.length >= 200 : false, org, tasks: taskPulse(tasks, this.now()) };
@@ -642,6 +668,7 @@ export class Store {
 
   /** An item's button: the person pressed it, so approvals are waited for and the widget refreshes after. */
   async runAction(instId: string, a: ActionRef): Promise<boolean> {
+    if (this.stopped(INVOKE_CAP)) { this.say(pressRefused()); return false; }
     try {
       await this.host.invokePerson(a.id, a.input ?? {});
       this.refresh(instId);
@@ -660,6 +687,7 @@ export class Store {
     const workspace = this.workspace(), epoch = this.epoch;
     const r = this.doc.value?.items.find(i => i.id === instId)?.ref;
     if (workspace !== this.loadedWorkspace || r?.t !== "action") return;
+    if (this.stopped(INVOKE_CAP)) { this.setRan(instId, false, pressRefused()); return; }
     try { this.actionDefs ??= await this.host.actions(); } catch (e) { this.say(asDashError(e).message); return; }
     if (!this.exactTile(instId, r, workspace, epoch)) return;
     const def = this.actionDefs.find((a) => a.id === r.action && (!a.appId || a.appId === r.app));
@@ -682,6 +710,7 @@ export class Store {
     await this.invokeTile(review.id, review.ref);
   }
   private async invokeTile(instId: string, r: ActionTile): Promise<void> {
+    if (this.stopped(INVOKE_CAP)) { this.setRan(instId, false, pressRefused()); return; }
     this.setRan(instId, true, "Running");
     try {
       await this.host.invokePerson(r.action, r.input ?? {});
@@ -691,6 +720,79 @@ export class Store {
   private setRan(id: string, ok: boolean, text: string): void { this.ran.value = { ...this.ran.value, [id]: { ok, text } }; if (!ok) this.say(text); }
 
   empty(text: string): WidgetData { return emptyData(text); }
+
+  // ---------------------------------------------------------------- what it can touch (core/accessTaken.ts)
+  /**
+   * The shell's word that the person took one of the Dashboard's areas back on the map, or put it back (`mini.on("access")`).
+   * Tiles that need a lost area stop asking at once and keep what they showed; an area given back reads them again. It never
+   * asks for, grants or changes access. A word about an area the Dashboard does not follow changes nothing.
+   */
+  access(change: AccessWord): void {
+    const before = this.takenAreas.peek();
+    const next = heard(before, change, this.now(), this.workspace());
+    if (next === before) return;
+    this.takenAreas.value = next;
+    this.dedupeCache.clear();
+    this.sync();
+  }
+
+  /** The record standing for `cap` in the workspace on screen, without subscribing. */
+  private takenNow(cap: FollowedCap | null): Taken | undefined { return takenIn(this.takenAreas.peek(), cap, this.workspace()); }
+
+  /** A refusal in plain words for a read the Dashboard does not make because `cap` was taken back, or null when it may read. */
+  private stopped(cap: FollowedCap): DashError | null {
+    return this.takenNow(cap) ? new DashError("capability_not_granted", stoppedPart(cap)) : null;
+  }
+
+  /** The area taken back that stops this tile as a whole, without subscribing. */
+  private stoppedTile(inst: Instance): FollowedCap | null {
+    const cap = tileNeeds(inst.ref);
+    return cap && this.takenNow(cap) ? cap : null;
+  }
+
+  /** Another app's read-only action, unless other apps' actions were taken back. */
+  private readOther(action: string, input: unknown): Promise<unknown> {
+    const stop = this.stopped(INVOKE_CAP);
+    return stop ? Promise.reject(stop) : this.host.invokeRead(action, input);
+  }
+
+  /** For a tile: the line it shows while stopped, or undefined. Reads the record, so the tile redraws when it comes or goes. */
+  takenText(inst: Instance, st: WState): string | undefined {
+    const cap = tileNeeds(inst.ref);
+    const t = takenIn(this.takenAreas.value, cap, this.workspace());
+    return cap && t ? takenLine(cap, t, st.data !== undefined ? st.at : null, this.now()) : undefined;
+  }
+
+  /** Open in Library: the Dashboard's own page there, at what it can reach. It only opens the page. */
+  openLibrary(): void { this.open(libraryTarget(this.now())); }
+
+  /**
+   * The person pressed Refresh on a stopped tile: one read, past the stop, to see whether the area is back (a put-back that sent
+   * no word, such as a newer yes or a line put back from the Trust ledger). Allowed, the tile shows it and every tile that
+   * needs the area asks again; refused for want of the grant, the line says it looked again. Nothing asks on a timer.
+   */
+  private lookingFor = new Set<FollowedCap>();
+  async lookAgain(id: string): Promise<void> {
+    const inst = this.doc.value?.items.find((i) => i.id === id);
+    const cap = inst ? this.stoppedTile(inst) : null;
+    const t = cap ? this.takenNow(cap) : undefined;
+    if (!inst || !cap || !t || this.lookingFor.has(cap)) return;
+    const st = this.state(id);
+    this.lookingFor.add(cap);
+    st.value = { ...st.value, busy: true };
+    try {
+      const data = await this.fetchData(inst, true);
+      if (this.takenAreas.peek()[cap] !== t) return;
+      st.value = { status: "ok", data, at: this.now() };
+      this.access({ lost: [], back: [cap] });
+    } catch (e) {
+      if (this.takenAreas.peek()[cap] !== t || !refusedAccess(e)) return;
+      this.takenAreas.value = { ...this.takenAreas.peek(), [cap]: { ...t, lookedAt: this.now() } };
+    } finally {
+      this.lookingFor.delete(cap);
+      if (st.value.busy) st.value = { ...st.value, busy: false };
+    }
+  }
 
   // ---------------------------------------------------------------- visibility
   private hiddenBy = new Set<string>();

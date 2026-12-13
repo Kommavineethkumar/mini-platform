@@ -4,7 +4,9 @@
 // three (the chat, the note it made and the shell started from its folder), and pairing them took two presses that undid
 // each other. This picks them; `frame/sidebar/kinBeside.ts` `openThreeBeside` puts them on screen. Round one hundred and eight:
 // one of the three may be a Browser tab (a chat, the tab its run found and the note it made), never two (`once`), since one
-// Browser pane holds the tab and a second tab would have to leave its pane.
+// Browser pane holds the tab and a second tab would have to leave its pane. Round one hundred and eleven: two tabs may be
+// among the three (`onceMost`); when one Browser pane holds both, the one further left moves to a new Browser view
+// (`frame/sidebar/kinBeside.ts` `openThreeBeside`), as Open beside does for two tabs.
 //
 // Only the links the apps published are read (what `kinGraph(...).thread` lists): nothing is inferred from content or timing.
 // Pure: no signals, no host, so it is tested on its own.
@@ -22,6 +24,8 @@ export interface KinThreeOptions {
   canRow: (e: SbEntry) => boolean;
   /** Rows of which at most one is among the three, the row itself counted (round one hundred and eight: a Browser tab). */
   once?: (e: SbEntry) => boolean;
+  /** How many rows of the `once` kind may be among the three (default 1; round one hundred and eleven: two Browser tabs). */
+  onceMost?: number;
   /** A relative walled in another Room (Customs): never picked. */
   walled?: (r: KinRelative) => boolean;
 }
@@ -48,10 +52,11 @@ export function kinThreePlan(entry: SbEntry, list: readonly KinRelative[], o: Ki
   const near = [...cands].sort((x, y) => x.depth - y.depth);
   const apps = new Set<string>([entry.appId]);
   const picked: typeof cands = [];
-  // A row of the `once` kind is taken only while none is among the three yet (the row itself included).
-  let onceTaken = !!o.once?.(entry);
-  const fits = (c: (typeof cands)[number]) => !(onceTaken && o.once?.(c.e));
-  const take = (c: (typeof cands)[number]) => { picked.push(c); apps.add(c.e.appId); if (o.once?.(c.e)) onceTaken = true; };
+  // A row of the `once` kind is taken only while fewer than `onceMost` are among the three (the row itself included).
+  const most = Math.max(1, o.onceMost ?? 1);
+  let onceTaken = o.once?.(entry) ? 1 : 0;
+  const fits = (c: (typeof cands)[number]) => !(onceTaken >= most && o.once?.(c.e));
+  const take = (c: (typeof cands)[number]) => { picked.push(c); apps.add(c.e.appId); if (o.once?.(c.e)) onceTaken++; };
   for (const c of near) if (picked.length < KIN_THREE - 1 && !apps.has(c.e.appId) && fits(c)) take(c);
   for (const c of near) if (picked.length < KIN_THREE - 1 && !picked.includes(c) && fits(c)) take(c);
   if (picked.length < KIN_THREE - 1) return null;

@@ -52,7 +52,7 @@ describe("dashboard audience view", () => {
 // A tile the audience may see in full is composed by the card itself and never mounts AudienceView, so the card has to follow the
 // audience on its own: switching Presenting on must redraw a tile that was showing private text.
 describe("dashboard tile", () => {
-  const store = { decl: () => ({ privacy: "private" }), refresh: () => {} } as never;
+  const store = { decl: () => ({ privacy: "private" }), refresh: () => {}, takenText: () => undefined } as never;
   const inst = { id: "t1", size: "m", ref: { t: "app", app: "dev.mini.notes", widget: "pinned" } } as never;
   const st = { status: "ok", data } as never;
   function Tile() {

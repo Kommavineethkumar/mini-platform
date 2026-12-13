@@ -23,6 +23,10 @@
 // title, or a workspace file's path and the app that wrote it; at most three, newest first), so the memory sheet's list can
 // open the very note or file. Only ids, a short title and a path, never the text; they share the entry's 7 days, its
 // workspace and its Forget, and are never answered to another app.
+//
+// Round one hundred and ten: a kept file follows a rename a run of the agent made with Files' own `files.rename.v1`
+// (`renameOf`, `renameSpots`, `CarryBook.noteMove`), so the memory sheet and Mini's What Stain kept sheet open it where it is
+// now. A rename the person made in Files is heard by Mini's window, not here (ui/shell/src/state/stainMoves.ts).
 import { updateKv } from "./store";
 import { MAX_HISTORY_CHARS, MIN_ADDRESS, normalizeStain, sendsOut, toolResultTexts, type StainTable } from "./stain";
 import { amountOf, amountsIn, sameAmount } from "./stain-amount";
@@ -262,6 +266,48 @@ export function rememberCarried(list: readonly CarriedStain[], items: readonly {
   return fresh.length ? cleanCarried([...list, ...fresh], now) : undefined;
 }
 
+/** Files' own rename action, whose answer is `{path, from}` (apps/files/src/worker.ts). */
+export const FILES_RENAME_ACTION = "files.rename.v1";
+
+/**
+ * Round one hundred and ten: a file or folder a run of the agent renamed with Files' own `files.rename.v1`, read from the
+ * call's answer (`{path, from}`, two workspace paths that differ), or undefined for any other call or answer.
+ */
+export function renameOf(actionId: string, output: unknown): { from: string; to: string } | undefined {
+  if (actionId !== FILES_RENAME_ACTION || !isRecord(output)) return undefined;
+  const from = typeof output.from === "string" ? workspacePath(output.from) : undefined;
+  const to = typeof output.path === "string" ? workspacePath(output.path) : undefined;
+  return from && to && from === output.from && to === output.path && from !== to ? { from, to } : undefined;
+}
+
+/** A path after `from` became `to`: the renamed file itself, or anything inside a renamed folder; else as it was. */
+export const followRename = (path: string, from: string, to: string): string =>
+  path === from ? to : path.startsWith(`${from}/`) ? to + path.slice(from.length) : path;
+
+/**
+ * Round one hundred and ten: the kept files of `workspace` follow a rename a run of the agent made (`from` became `to`), so the
+ * memory sheet opens the file where it is now. Only the paths change: no entry gets a new time, app or value, and notes,
+ * other workspaces and other paths stay as they were. Undefined when no kept file was at `from` or inside it.
+ */
+export function renameSpots(list: readonly CarriedStain[], workspace: string, from: string, to: string): CarriedStain[] | undefined {
+  let changed = false;
+  const next = list.map((e) => {
+    if (e.workspace !== workspace || !e.spots?.length) return e;
+    let moved = false;
+    const spots = e.spots.map((s): CarriedSpot => {
+      if (s.app === "notes") return s;
+      const path = followRename(s.path, from, to);
+      if (path === s.path) return s;
+      moved = true;
+      return { app: s.app, path };
+    });
+    if (!moved) return e;
+    changed = true;
+    return { ...e, spots: spotsOf(spots) };
+  });
+  return changed ? next : undefined;
+}
+
 const WORD = /[\p{L}\p{N}]/u;
 const ADDRESS_PART = /[\p{L}\p{N}._%+-]/u;
 
@@ -420,6 +466,28 @@ export class CarryBook {
    */
   noteWrite(actionId: string, input: unknown, risk: RiskClass | undefined, sideEffect: string | undefined, spot?: CarriedSpot): number {
     return this.keep(carriedBy(this.table, actionId, input, risk, sideEffect), appLabel(actionId), spot);
+  }
+
+  /**
+   * Round one hundred and ten: a call of this task renamed a file or folder with Files' own `files.rename.v1` (`renameOf`
+   * reads its answer): the kept files of this workspace at that path, or inside it, follow it. Returns how many entries
+   * changed. Nothing else is kept, and a rename made outside the Agent (the person's, in Files) is not heard here.
+   */
+  noteMove(actionId: string, output: unknown): number {
+    const move = renameOf(actionId, output);
+    if (!move) return 0;
+    const next = renameSpots(this.list, this.workspace, move.from, move.to);
+    const changed = next ? next.filter((e, i) => e !== this.list[i]).length : 0;
+    if (next) this.list = next;
+    const kv = this.kv;
+    if (kv) {
+      // Storage is followed even when this task's copy had nothing there: another chat may have kept the file since it loaded.
+      const now = this.now();
+      void updateKv<unknown>(kv, STAIN_CARRY_KEY, (cur) => renameSpots(cleanCarried(cur, now), this.workspace, move.from, move.to)).catch(() => {
+        /* followed in memory for this task */
+      });
+    }
+    return changed;
   }
 
   /**

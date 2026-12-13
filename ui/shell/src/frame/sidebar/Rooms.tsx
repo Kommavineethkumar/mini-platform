@@ -28,7 +28,7 @@ import { focusedId, layout, maxPanes } from "../../state/store";
 import { sidebarCommand } from "./commands";
 import { endDrag, sbDrag } from "./dnd";
 import { Miniature, roomColor } from "./Miniature";
-import { canOpenBeside, openKinBeside, openThreeBeside, threeBesideFor } from "./kinBeside";
+import { canOpenBeside, openKinBeside, openThreeBeside, tabMovesFor, threeBesideFor } from "./kinBeside";
 import { threeNames } from "../../state/kinThree";
 import { besideWords, makeKinStack, stackLabel, stackPlanFor } from "./kinStack";
 import { KinLooseOffers } from "./kinLoose";
@@ -531,9 +531,10 @@ export function KinThread({ entry, list, more, all = false, here }: { entry: SbE
   // "Make a stack" (spec 3.8): the thread's Browser tabs in one new stack, on the person's press, with Undo.
   const stack = stackPlanFor(entry, list);
   // Round one hundred and two: the row and two relatives (a chat, its note and its shell; since round one hundred and eight
-  // also one Browser tab in a pane here) in three panes at once, on the person's press, with Undo. The button stays, so the
-  // keyboard stays on it.
+  // also one Browser tab in a pane here, since round one hundred and eleven two) in three panes at once, on the person's press,
+  // with Undo. The button stays, so the keyboard stays on it. Its tooltip says when a tab moves to a new Browser pane.
   const three = threeBesideFor(entry, list);
+  const threeMoves = three ? tabMovesFor(three) : null;
   const opener = list.find((r) => r.dir === "from" && r.rel === "opened" && (r.depth ?? 1) === 1);
   const back = list.filter((r) => r.dir === "from");
   const on = list.filter((r) => r.dir === "to");
@@ -597,7 +598,7 @@ export function KinThread({ entry, list, more, all = false, here }: { entry: SbE
           </button>
         )}
         {three && (
-          <button type="button" class="rm-ghost rm-kin-three" title={`Open ${threeNames(three)} side by side`}
+          <button type="button" class="rm-ghost rm-kin-three" title={`Open ${threeNames(three)} side by side${threeMoves ? `. ${threeMoves.title} moves to a new Browser pane` : ""}`}
             aria-label={`Open ${threeNames(three)} side by side`} onClick={() => { openThreeBeside(entry, list); }}>
             <Icon name="beside" size={12} />{`Open ${three.length} side by side`}
           </button>
