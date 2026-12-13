@@ -34,6 +34,8 @@ export interface EventDialogProps {
   /** The occurrence that was opened ("Tue, Feb 6"), for a series: what "This one" means when deleting. */
   occurrence?: string;
   savedTiming?: SavedTiming | undefined;
+  /** Project viewers see the confirmed instance, separately from the series template. */
+  selectedOccurrence?: Span | "unavailable";
   /** Exit gestures on a changed shared event must not silently discard its private form. */
   protectPassiveDismiss?: boolean;
   /** Resolves when the event is saved; a rejection is shown in the dialog, which stays open. */
@@ -51,7 +53,7 @@ const VISIBILITY_ITEMS: { value: Visibility; label: ComponentChildren }[] = [
 ];
 const explain = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
-export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisibility, readOnly, hour12, base, occurrence, savedTiming, protectPassiveDismiss, onSave, onDelete, onClose }: EventDialogProps) {
+export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisibility, readOnly, hour12, base, occurrence, savedTiming, selectedOccurrence, protectPassiveDismiss, onSave, onDelete, onClose }: EventDialogProps) {
   const [draft, setDraft] = useState(initial);
   const currentDraft = useRef(initial);
   const openingDraft = useRef(initial);
@@ -253,8 +255,12 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
               ? <span class="kind-item"><Icon name={KIND_ICON[draft.kind]} size={12} />{KIND_LABEL[draft.kind]}</span>
               : <Segmented label="Kind" items={KIND_ITEMS} value={draft.kind} onChange={(kind) => patch({ kind })} />}
           </div>
+          {readOnly && selectedOccurrence && <section aria-label="Selected occurrence" class="when-said" role="status">
+            {selectedOccurrence === "unavailable" ? "The selected occurrence’s time can’t be confirmed here." :
+              <>Selected occurrence: <SavedTimeRange value={selectedOccurrence} hour12={hour12} /></>}
+          </section>}
           <div class="when-row">
-            <Field label="Date" type="date" value={draft.date} onInput={(date) => patch({ date })} disabled={readOnly} />
+            <Field label={readOnly && selectedOccurrence ? "Series starts" : "Date"} type="date" value={draft.date} onInput={(date) => patch({ date })} disabled={readOnly} />
             <Field label="Starts" type="time" value={draft.start} onInput={(start) => patch({ start })} disabled={readOnly} />
             <Field label="Ends" type="time" value={draft.end} onInput={(end) => patch({ end })} disabled={readOnly} hint={endHint} />
           </div>
@@ -272,7 +278,8 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
               <Field label="Until" type="date" value={draft.until} onInput={(until) => patch({ until })} disabled={readOnly} error={repeatProblem} hint={draft.until ? undefined : "Leave empty to repeat for ever"} />
             )}
           </div>
-          {series && <p class="when-said">This repeats, so a change here applies to the whole series. The date is its first day.</p>}
+          {series && <p class="when-said">{readOnly && selectedOccurrence ? "The fields above describe the start of the whole series." :
+            "This repeats, so a change here applies to the whole series. The date is its first day."}</p>}
           {chooseVisibility && (
             <div class="kind-row">
               <span class="lbl">Who can see it</span>

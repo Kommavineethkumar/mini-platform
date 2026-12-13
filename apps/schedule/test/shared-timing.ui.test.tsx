@@ -78,6 +78,78 @@ async function setup() {
   return { a, project, net, peer, source: () => source, original, moved, saved };
 }
 
+async function recurringFixture(role: "member" | "viewer") {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(local(9, 8, 0));
+  const net = relay(SCHEDULE_ROOM);
+  const project = { ...teamScope(role, { id: "a", name: "A" }), kind: "project" as const,
+    projectId: "prj_1", capabilities: capabilitiesFor(role, "project") };
+  project.key = collabScopeKey("project", project);
+  const a = fakeCollab(project, net);
+  const b = fakeCollab({ ...project, role: "member", self: { id: "b", name: "B" },
+    capabilities: capabilitiesFor("member", "project") }, net);
+  fx.collab = a.collab;
+  fx.request.mockResolvedValue([]);
+  const peer = await b.collab.room<ScheduleEvent, never>(SCHEDULE_ROOM, { validate: validEvent, presenceMs: 0 });
+  played.push(peer);
+  const original: ScheduleEvent = { title: "Evening design review", kind: "meeting", repeat: "weekly",
+    start: local(2, 23, 30), end: local(3, 3, 30), host: { id: "b", name: "B" }, attendees: [] };
+  const saved = await peer.update("series", original);
+  await peer.update("decoy", { ...original, repeat: "none", start: local(9, 10, 0), end: local(9, 10, 30) });
+  document.body.appendChild(root);
+  await act(() => render(<App />, root));
+  const selectOccurrence = async (day: number) => {
+    const time = rangeLabel(local(day, 23, 30), local(day + 1, 3, 30),
+      new Intl.DateTimeFormat(undefined, { hour: "numeric" }).resolvedOptions().hour12 ?? true);
+    const exactDay = new Intl.DateTimeFormat(undefined, { weekday: "long", month: "long", day: "numeric" }).format(local(day, 23, 30));
+    const entry = () => [...root.querySelectorAll<HTMLButtonElement>('.ev-body[aria-label^="Evening design review,"]')]
+      .find(el => el.getAttribute("aria-label")?.includes(`${exactDay}, ${time}`));
+    await vi.waitFor(() => expect(entry()).toBeTruthy());
+    await act(() => entry()!.click());
+  };
+  return { net, peer, saved, original, selectOccurrence };
+}
+
+const selectedOccurrence = () => root.querySelector('[aria-label="Selected occurrence"]');
+const occurrenceTimes = () => [...(selectedOccurrence()?.querySelectorAll("time") ?? [])].map(node => node.dateTime);
+const occurrencePair = (day: number) => [local(day, 23, 30), local(day + 1, 3, 30)].map(value => new Date(value).toISOString());
+
+it("shows a viewer the selected recurring occurrence, retires a skipped date, and confirms a fresh selection", async () => {
+  const { net, peer, saved, original, selectOccurrence } = await recurringFixture("viewer");
+  await selectOccurrence(9);
+  expect(occurrenceTimes()).toEqual(occurrencePair(9));
+  expect(selectedOccurrence()?.textContent).toContain("Selected occurrence:");
+  const start = root.querySelector<HTMLInputElement>('.event-form input[type="date"]')!;
+  expect(start.value).toBe("2030-03-02");
+  expect(start.labels?.[0]?.textContent).toContain("Series starts");
+  expect(button("Save")).toBeUndefined();
+  const requests = fx.request.mock.calls.length;
+  await act(async () => { await peer.update("series", { ...original, skipped: ["2030-03-09"] }, { ifSeq: saved.seq }); });
+  await vi.waitFor(() => expect(selectedOccurrence()?.textContent).toContain("can’t be confirmed"));
+  expect(occurrenceTimes()).toEqual([]);
+  expect(start.value).toBe("2030-03-02");
+  await act(() => button("Close").click());
+  await act(() => root.querySelector<HTMLButtonElement>('button[aria-label="Next week"]')!.click());
+  await selectOccurrence(16);
+  expect(occurrenceTimes()).toEqual(occurrencePair(16));
+  await act(() => { net.replace(); });
+  await vi.waitFor(() => expect(occurrenceTimes()).toEqual([]));
+  expect(fx.request).toHaveBeenCalledTimes(requests);
+  expect(fx.openView).not.toHaveBeenCalled();
+  expect(net.log.filter(row => row.by === "a")).toEqual([]);
+});
+
+it("leaves the shared recurring event editor on its original series fields", async () => {
+  const { net, selectOccurrence } = await recurringFixture("member");
+  await selectOccurrence(9);
+  expect(selectedOccurrence()).toBeNull();
+  const start = root.querySelector<HTMLInputElement>('.event-form input[type="date"]')!;
+  expect(start.value).toBe("2030-03-02");
+  expect(start.labels?.[0]?.textContent).toContain("Date");
+  expect(button("Save")).toBeTruthy();
+  expect(net.log.filter(row => row.by === "a")).toEqual([]);
+});
+
 const expectTimes = (original: ScheduleEvent, moved: ScheduleEvent) => expect(times())
   .toEqual([original.start, original.end, moved.start, moved.end].map(t => new Date(t).toISOString()));
 
