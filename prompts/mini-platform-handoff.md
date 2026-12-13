@@ -19312,3 +19312,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Show previously verified worker records while checking again and label them if a retry fails. Retire previous controls and clear records on an exact project or workspace switch. Leave the plan locked.
 
 **Verification:** A failed recheck keeps older evidence visibly labeled; a successful one replaces it. Old controls after scope change send no reads and late replies do not repaint. 20 offline tests and Agent TypeScript passed; no model or worker restart.
+
+## Prompt 2263: Recover when Files search returns an unreadable result list
+
+**Status:** Verified on main (4a25b9872). Not deployed.
+
+**Prompt:** Validate the folder search response before treating it as settled. Preserve the exact query and folder, offer read-only Retry on malformed results, and only show No matches for a valid empty list.
+
+**Verification:** A fixture missing its result list shows Retry and keeps the query; retry makes the expected folder read, and a valid empty result still shows No matches. 78 focused tests and Files TypeScript passed.
