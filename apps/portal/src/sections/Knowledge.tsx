@@ -119,7 +119,7 @@ function ScopedKnowledge({ session: s }: { session: ReturnType<typeof useSession
 
   const body = () => {
     if (entryPath !== null) return <EntryView key={entryPath} org={org} path={entryPath} tick={tick} now={now} onBack={() => setEntryPath(null)} onFolder={() => openFolder(parentPath(entryPath))} />;
-    if (term !== null) return <Results key={term} org={org} term={term} tick={tick} now={now} labels={labels} onOpen={setEntryPath} />;
+    if (term !== null) return <Results key={term} org={org} term={term} settling={searchTerm(q) !== term} tick={tick} now={now} labels={labels} onOpen={setEntryPath} />;
     return (
       <Async res={currentRead(tree)}>
         {(t) => {
@@ -205,8 +205,9 @@ function EntryList({ entries, labels, onOpen, label }: { entries: (EntryHead & {
   );
 }
 
-function Results({ org, term, tick, now, labels, onOpen }: { org: string; term: string; tick: number; now: number; labels: Record<string, string>; onOpen: (path: string) => void }) {
+function Results({ org, term, settling, tick, now, labels, onOpen }: { org: string; term: string; settling: boolean; tick: number; now: number; labels: Record<string, string>; onOpen: (path: string) => void }) {
   const res = useResource(() => api.knowledgeSearch(org, term), [org, term, tick]);
+  if (settling) return <p class="muted" role="status">Preparing your search…</p>;
   return (
     <Async res={currentRead(res)} isEmpty={(r) => r.results.length === 0} empty={<EmptyState icon="search" title="No results" sub="Try other words." />}>
       {(r) => (

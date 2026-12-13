@@ -306,3 +306,35 @@ it("starts one Knowledge sync for a rapid double click and allows a later retry"
   await act(() => button()?.click());
   expect(fx.sync.mock.calls).toEqual([["org-1"], ["org-1"]]);
 });
+
+it("hides previous Knowledge hits as soon as the query changes, before the next debounced read", async () => {
+  fx.trees = [tree([entry("org/folder-note.md", 1)])];
+  let finish!: (reply: ReturnType<typeof normHits>) => void;
+  const held = new Promise<ReturnType<typeof normHits>>(resolve => { finish = resolve; });
+  const hits = (query: string) => normHits({ query, results: [{ ...entry(`org/${query}.md`, 1), snippet: `${query} fixture snippet` }] });
+  fx.search.mockResolvedValueOnce(hits("alpha")).mockReturnValueOnce(held);
+  await act(() => render(h(Knowledge, null), root));
+  const input = root.querySelector<HTMLInputElement>('input[placeholder="Search knowledge"]');
+  if (!input) throw new Error("Missing Knowledge search");
+  const type = async (value: string) => act(() => { input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  await type("alpha");
+  await vi.waitFor(() => expect(root.textContent).toContain("alpha fixture snippet"));
+  try {
+    await type("beta");
+    expect(fx.search.mock.calls).toEqual([["org-1", "alpha"]]);
+    expect(root.querySelector('ul[aria-label="Search results"]')).toBeNull();
+    expect(root.textContent).not.toContain("alpha fixture snippet");
+    expect(root.textContent).not.toContain("No results");
+    expect(root.querySelector('[role="status"]')?.textContent).toContain("Preparing your search");
+    await vi.waitFor(() => expect(fx.search.mock.calls).toEqual([["org-1", "alpha"], ["org-1", "beta"]]));
+    expect(root.textContent).not.toContain("alpha fixture snippet");
+    expect(root.textContent).not.toContain("No results");
+    await act(async () => { finish(hits("beta")); await held; });
+    await vi.waitFor(() => expect(root.textContent).toContain("beta fixture snippet"));
+    await type("");
+    expect(root.textContent).toContain("org/folder-note.md");
+    expect(root.textContent).not.toContain("beta fixture snippet");
+    expect(fx.search.mock.calls).toEqual([["org-1", "alpha"], ["org-1", "beta"]]);
+    expect(fx.readEntry).not.toHaveBeenCalled();
+  } finally { finish(hits("beta")); }
+});
