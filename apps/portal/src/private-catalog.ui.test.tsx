@@ -60,6 +60,9 @@ describe("Private catalog section", () => {
     const open = [...root.querySelectorAll("button")].find((b) => b.textContent?.includes("Import signed bundle"));
     await act(() => { open?.click(); });
     const cmd = () => document.querySelector('[aria-label="Command to run on the server"]')?.textContent;
+    const copy = () => [...document.querySelectorAll("button")].find(button => button.textContent?.trim() === "Copy command");
+    expect(copy()?.disabled).toBe(true);
+    expect(document.body.textContent).toContain("Complete all three fields before copying.");
     expect(cmd()).toBe("mini portal import-bundle BUNDLE_DIR --trusted-key TRUSTED_KEY_HEX --operator op@acme.test");
     const dir = [...document.querySelectorAll("input")].find((i) => i.getAttribute("placeholder")?.startsWith("/srv/")) as HTMLInputElement;
     await act(() => { dir.value = "/srv/bundles/b1"; dir.dispatchEvent(new Event("input", { bubbles: true })); });
@@ -67,9 +70,25 @@ describe("Private catalog section", () => {
     const key = [...document.querySelectorAll("input")].find((i) => i.getAttribute("placeholder")?.startsWith("64 hex")) as HTMLInputElement;
     await act(() => { key.value = "nothex"; key.dispatchEvent(new Event("input", { bubbles: true })); });
     expect(document.body.textContent).toContain("A trusted key is 64 hex characters.");
-    const copy = () => [...document.querySelectorAll("button")].find(button => button.textContent?.trim() === "Copy command");
     expect(copy()?.disabled).toBe(true);
     await act(() => { key.value = "ab".repeat(32); key.dispatchEvent(new Event("input", { bubbles: true })); });
     expect(copy()?.disabled).toBe(false);
+    const email = [...document.querySelectorAll("input")].find(i => i.value === "op@acme.test")!;
+    const fill = async (field: HTMLInputElement, value: string) => {
+      await act(() => { field.value = value; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    };
+    await fill(email, " ");
+    expect(copy()?.disabled).toBe(true);
+    expect(cmd()).toContain("--operator OPERATOR_EMAIL");
+    await fill(email, "op@acme.test");
+    expect(copy()?.disabled).toBe(false);
+    await fill(dir, "");
+    expect(copy()?.disabled).toBe(true);
+    await fill(dir, "/srv/my bundle");
+    expect(copy()?.disabled).toBe(false);
+    expect(cmd()).toContain("import-bundle '/srv/my bundle' ");
+    await fill(key, " ");
+    expect(copy()?.disabled).toBe(true);
+    expect(cmd()).toContain("--trusted-key TRUSTED_KEY_HEX");
   });
 });

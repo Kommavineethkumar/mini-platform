@@ -423,14 +423,16 @@ function ImportBundleDialog({ email, onClose }: { email: string; onClose: () => 
   const [who, setWho] = useState(email);
   const cmd = importCommand({ dir, key, email: who });
   const badKey = key.trim() !== "" && !keyLooksRight(key);
+  const ready = Boolean(dir.trim() && keyLooksRight(key) && who.trim());
   return <Dialog title="Import a signed bundle" sub="It runs on the server, where the portal keeps its data." width={600} onClose={onClose}
-    footer={<><Button onClick={onClose}>Done</Button>{badKey ? <Button disabled>Copy command</Button> : <CopyButton text={cmd} label="Copy command" />}</>}>
+    footer={<><Button onClick={onClose}>Done</Button>{ready ? <CopyButton text={cmd} label="Copy command" /> : <Button disabled>Copy command</Button>}</>}>
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
       <p style={{ margin: 0 }}>Carry the bundle folder (bundle.json, bundle.json.sig and packages/) to the server, stop the portal, then run this command there. Mini checks the signature, every package's sha256 and the versions before it imports anything, and imports the whole bundle or nothing.</p>
       <Field label="Bundle folder on the server" value={dir} onInput={setDir} placeholder="/srv/bundles/halcyon-2026-12" mono />
       <Field label="Trusted key" value={key} onInput={setKey} placeholder="64 hex characters: the Ed25519 public key that signs your bundles" mono error={badKey ? "A trusted key is 64 hex characters." : undefined} />
       <Field label="Operator email" value={who} onInput={setWho} mono />
       <figure aria-label="Command to run on the server" style={{ margin: 0 }}><pre class="mono pt-bundle-cmd">{cmd}</pre></figure>
+      {!ready && <p class="muted" style={{ margin: 0 }}>Preview only. Complete all three fields before copying.</p>}
       <p class="muted" style={{ margin: 0 }}>When it finishes, start the portal again: this section shows each check and the apps it imported. A bundle is imported once; send a newer bundle version to change the catalog.</p>
     </div>
   </Dialog>;
