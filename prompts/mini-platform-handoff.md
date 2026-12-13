@@ -18630,3 +18630,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Treat unsent private report edits as a draft when closing a task or following another. Offer Keep editing or Discard, and block stale Post or Turn down while confirmation is up.
 
 **Verification:** 28 offline Task Sheet tests and Team Board TypeScript passed, one opt-in skipped. The rendered regression preserved the draft on Keep editing and performed no post or decline.
+
+## Prompt 2180: Retry Reader’s local pending-reply check
+
+**Status:** Verified on main (13c04f206). Not deployed.
+
+**Prompt:** When a device read fails, offer a scoped read-only retry instead of leaving the reply box stuck until reopen. While pending state is unknown, keep the reply locked and coalesce repeat clicks.
+
+**Verification:** 48 rendered Review Panel tests and Reader TypeScript passed; two opt-ins skipped. Retry made no Portal requests or storage writes.
