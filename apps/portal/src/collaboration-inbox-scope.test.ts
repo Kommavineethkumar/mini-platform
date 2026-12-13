@@ -16,10 +16,19 @@ function need<T>(v: T | null | undefined, what: string): T {
 
 const world = vi.hoisted(() => ({
   request: vi.fn(),
+  fresh: vi.fn(),
   openBoard: vi.fn(),
   listeners: new Map<string, Set<(event: unknown) => void>>(),
 }));
-vi.mock("./host", async (original) => ({ ...await original<typeof import("./host")>(), mini: { portal: { request: world.request } } }));
+vi.mock("./host", async (original) => ({
+  ...await original<typeof import("./host")>(),
+  mini: { portal: { request: world.request }, request: (method: string, path: string, body: unknown, init: RequestInit) => {
+    world.fresh(method, path, body, init);
+    const route = /^\/api\/v1\/portal\/([^/]+)(\/orgs\/[^/]+\/notifications\/[^/]+\/assigned-plan-[^/]+)$/.exec(path);
+    if (!route || method !== "GET" || body !== undefined || init.cache !== "no-store") throw new Error("Unexpected exact notice request");
+    return world.request(decodeURIComponent(route[1]!), method, route[2]!, body);
+  } },
+}));
 vi.mock("@mini/sdk", async (original) => ({ ...await original<typeof import("@mini/sdk")>(), mini: {
   on(type: string, listener: (event: unknown) => void) {
     const handlers = world.listeners.get(type) ?? new Set();
@@ -63,6 +72,7 @@ const mount = async (account: string, org: string, ambient = account, viewer = a
 beforeEach(() => {
   clearPortalGetCache();
   world.request.mockReset();
+  world.fresh.mockReset();
   world.openBoard.mockClear();
   go.mockClear();
   world.listeners.clear();
@@ -474,4 +484,46 @@ it("does not say the teammate is caught up when refreshing an empty inbox fails"
   await vi.waitFor(() => expect(root.textContent).toContain("New teammate message"));
   expect(root.textContent).not.toContain("Fixture inbox refresh failed");
   expect(world.request.mock.calls).toEqual(Array.from({ length: 3 }, () => [account, "GET", "/orgs/empty-refresh-team/notifications", undefined]));
+});
+
+it("reopens the same feedback with a fresh exact read rather than inheriting a closed request", async () => {
+  const data: OrgNotification = { ...row("Feedback recovery"), id: "retry-feedback",
+    kind: "assigned_plan_changes", body: "", taskId: "exact-task" };
+  const reply = { kind: "assigned-plan-change-feedback", notificationId: data.id, orgId: "one",
+    authorId: "alpha", taskId: data.taskId, workspaceId: data.workspaceId, projectId: data.projectId, recordedAt: 400 };
+  const path = "/orgs/one/notifications/retry-feedback/assigned-plan-change";
+  let finish!: (value: unknown) => void;
+  let reads = 0;
+  const held = new Promise(resolve => { finish = resolve; });
+  const control = (label: string) => need([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label), label);
+  world.request.mockImplementation(async (account, method, requestedPath) => {
+    expect([account, method]).toEqual(["alpha", "GET"]);
+    if (requestedPath === "/orgs/one/notifications") return { notifications: [data] };
+    if (requestedPath !== path) throw new Error("Unexpected preview path");
+    return ++reads === 1 ? held : { ...reply, feedback: "Current feedback" };
+  });
+  try {
+    await mount("alpha", "one");
+    const original = control("Read feedback");
+    await act(async () => { original.click(); original.click(); });
+    expect(reads).toBe(1);
+    expect(root.textContent).toContain("Opening the feedback");
+    await act(async () => { control("Close feedback").click(); });
+    expect(reads).toBe(1);
+    const reopen = control("Read feedback");
+    await act(async () => { reopen.click(); reopen.click(); });
+    await vi.waitFor(() => expect(root.textContent).toContain("Current feedback"));
+    expect(reads).toBe(2);
+    await act(async () => { original.click(); });
+    expect(reads).toBe(2);
+    await act(async () => { finish({ ...reply, feedback: "Old feedback" }); });
+    expect(root.textContent).toContain("Current feedback");
+    expect(root.textContent).not.toContain("Old feedback");
+    expect(control("Mark as read")).toBeDefined();
+    expect(world.request.mock.calls.map(([, method, p]) => [method, p])).toEqual([
+      ["GET", "/orgs/one/notifications"], ["GET", path], ["GET", path],
+    ]);
+    expect(world.fresh.mock.calls).toEqual(Array.from({ length: 2 }, () =>
+      ["GET", `/api/v1/portal/alpha${path}`, undefined, { cache: "no-store" }]));
+  } finally { finish({ ...reply, feedback: "Old feedback" }); }
 });
