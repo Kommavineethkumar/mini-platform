@@ -877,12 +877,13 @@ export function App() {
     paintHandoffs(n => n + 1);
     setPopover("");
     setNotice("");
-    const unconfirmed = "Could not confirm the save. Check Notes before trying again.";
+    const unconfirmed = "Could not confirm the handoff. Check Notes or the app you chose before trying again.";
     try {
       const r = await mini.intents.send(handoff);
       if (s.generation !== session.state.generation || r.ok) return;
       if (r.status === "pending") setNotice("Saving to Notes is waiting for approval in Requests.");
       else if (r.status === "none") setNotice("No Notes app is installed to save this to.");
+      else if (r.status === "denied") setNotice("The handoff was declined.");
       else if (r.status !== "cancelled") setNotice(unconfirmed);
     } catch {
       if (s.generation === session.state.generation) setNotice(unconfirmed);
