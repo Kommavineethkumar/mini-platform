@@ -17816,3 +17816,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If Continue is activated immediately after input, send the live value instead of the previous/default text. Preserve non-text confirmation behavior.
 
 **Verification:** Shipped `4ad2aa5d8`. Rendered regression reproduced stale text at baseline; ten focused tests and full Browser TypeScript passed. No real page or native UI tested.
+
+## Prompt 2079: Open a typed Reader PDF path independently of recent files
+
+**Status:** Verified on main (7f8af5ded). Not deployed.
+
+**Prompt:** An explicit workspace PDF path should not wait for Continue reading. Recent-row clicks still require current recent-list data, and older workspace controls must stay blocked.
+
+**Verification:** Shipped `7f8af5ded`. 49 focused tests and strict Reader TypeScript passed; fixture verified the intended mock file stat while the recent list was pending. No real PDF opened.
