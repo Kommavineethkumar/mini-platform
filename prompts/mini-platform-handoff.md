@@ -20559,8 +20559,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2396: Return keyboard focus to the Canvas Inspect button on Close
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (2891fa50606a4ebd35ecd4e6f0fb50e57058374f). Not deployed.
 
 **Prompt:** When a person activates the focused Close Inspect control, return focus to the same mounted toolbar’s Inspect button. Do not move focus on automatic closure, when another control has focus, or on Inspect-to-Comments navigation. Leave any draft and panel behavior unchanged.
+
+**Verification:** 34 scoped Canvas Inspect and Comments tests and Canvas TypeScript passed. The focused Close button returns keyboard focus to the same toolbar’s Inspect button; focus elsewhere stays put. Other test cases were outside the scoped run. No native focus check.
 
 **Acceptance:** Use the existing Canvas render fixture. Focus Close, activate it, and verify the panel closes and the original toolbar button gets focus. Repeat while another mounted control owns focus and verify it keeps focus. No other UI or network actions.
