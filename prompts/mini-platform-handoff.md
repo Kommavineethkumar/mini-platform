@@ -20526,3 +20526,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Verification:** 145 focused checks passed with the candidate. The same five Browser TypeScript errors occur on unpatched main and the candidate after a separate Browser change; full validation has not passed. No source publication or native test for this change.
 
 **Acceptance:** Use fake regular tabs with two distinct IDs that share a group name. Reopen after the original group is removed; it restores the saved group and color without touching the other. Verify a same-ID renamed group is reused and a replay cannot duplicate it.
+
+## Prompt 2393: Restore Browser typechecking without changing the initial viewport
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Use an explicitly measured or fallback rectangle for webview creation and the existing bounds cache. Preserve the measured foreground behavior, hidden unmeasured fallback, replacement behavior and offscreen rules. Do not cast away null or change native code.
+
+**Acceptance:** Run Browser TypeScript against the current failing baseline and the repair. In the existing fake webview test, confirm measured and unmeasured creation use the same coordinates and visibility before and after the repair. No native behavior claim.
+
+## Prompt 2394: Let senders check proposal history when private drafts fail to load
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Keep the ordinary successful draft flow, but offer an explicit check of existing proposal history when drafts are unavailable. Show a confirmed history independently of the private composer and give history its own Retry. Use the same authorized route for the same sender; never resend or open an artifact implicitly.
+
+**Acceptance:** In the fake Portal, fail the draft read and confirm no automatic extra history request. Explicitly check twice quickly, verify one read and an existing accepted proposal appears. A failed history read must not say empty; Retry recovers without any write or opened artifact.
