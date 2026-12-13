@@ -21386,3 +21386,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Verification:** Six affected Portal tests and TypeScript passed. Unique labels stay concise, duplicate names use a distinct human slug or a stable local ordinal. Exact checked identities survive reordering. No raw identity in the label, extra requests, write or live rollout.
 
 **Acceptance:** Render two same-name fake workspaces and a unique control. Verify distinct accessible labels and exactly the same selected ID after reorder; unique labels stay concise. Only the existing deliberate submit can send a request. Run Portal type checking.
+
+## Prompt 2479: Do not put a replacement Browser page to sleep using an old form check
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Bind the in-flight ordinary sleep form check to the exact observed Host webview and load revision. If either changes, do not use the older result after the probe or at the existing pre-close check. Do not change the underlying sleep policy, the standalone path, or protections for navigation the Browser cannot observe.
+
+**Acceptance:** Use fake timers and synthetic views to hold a clean answer, replace the webview or reload the same URL, and verify no discard. Cover replacement during the existing scroll capture and the unchanged clean, dirty, and unknown controls. No new page scripts or native claims; run Browser type checking.
