@@ -177,6 +177,8 @@ Source check: local checkout `246fbc1`, November 21, 2026. These are feature pro
 
 **Delayed error follow-through:** Signed `5fdc5c62`. If a comment fails after the reviewer moves to another frame, its error no longer appears on that other frame. Both drafts remain, and a failure while reviewing the original frame is still shown. Five focused tests, 154 full Canvas tests (eight opt-ins skipped), and typecheck passed; no native or live Portal checked.
 
+**Reveal follow-through (9593be06e):** Opening a teammate comment now brings its off-screen frame into view for both members and viewers, keeps focus on Comments, and changes no board or comment data. Two rendered regressions reproduced; six focused checks and full Canvas TypeScript passed at the current SDK/Kit. One separate composer test fails on both baseline and candidate. Not deployed.
+
 ## Prompt 20: Decide what Mini's interface should make easier
 
 **Objective:** Produce one product recommendation for Mini’s default interface and layout controls, backed by usability and accessibility evidence. Identify which features to promote, simplify, hide by default, or defer. This is a research and product decision task, not permission to redesign or ship the interface.
