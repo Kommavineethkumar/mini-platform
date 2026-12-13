@@ -10,6 +10,7 @@ const NO_FOLDER = "";
 const TOAST_NAME_MAX = 28;
 
 export type BookmarkChoice = { title: string; folder: string | null };
+export type BookmarkSaveProblem = "folder-missing" | "bookmark-changed";
 
 /** The toast shown once a bookmark is saved, e.g. `Bookmarked “Ferry timetable” in Travel`. */
 export function bookmarkedToast(title: string, folderName: string | null): string {
@@ -18,7 +19,7 @@ export function bookmarkedToast(title: string, folderName: string | null): strin
 }
 
 export function BookmarkDialog(props: {
-  title: string; folders: BookmarkFolder[]; onSave: (choice: BookmarkChoice) => void | Promise<void | "folder-missing">; onClose: () => void;
+  title: string; folders: BookmarkFolder[]; onSave: (choice: BookmarkChoice) => void | Promise<void | BookmarkSaveProblem>; onClose: () => void;
   /** Editing a saved bookmark: its folder now, and Remove. */
   editing?: { folder: string | null; onRemove: () => void | Promise<void> };
 }) {
@@ -52,6 +53,7 @@ export function BookmarkDialog(props: {
     try {
       const result = await props.onSave({ title, folder: folder === NO_FOLDER ? null : folder });
       if (!retired.current && result === "folder-missing") setError("That bookmark folder no longer exists. Choose a current folder.");
+      if (!retired.current && result === "bookmark-changed") setError("This bookmark changed in another view. Reopen the bookmark dialog to review what’s saved.");
     } catch {
       if (!retired.current) setError("Could not confirm this bookmark. Check Bookmarks before trying again.");
     } finally {

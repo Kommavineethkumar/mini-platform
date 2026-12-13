@@ -31,7 +31,7 @@ import { dropWakeScheduleIfIdle, handleSidebarCommand, registerSidebarCommands, 
 import { activate, closedCount, closeTab, copyAndToast, loadClosed, newTab, openTab, reopenClosedTab, switchableTabs } from "../tabActions";
 import { elementView } from "../elementView";
 import { startSiteZoom, zoomTab } from "../siteZoom";
-import { BookmarkDialog, bookmarkedToast, type BookmarkChoice } from "./BookmarkDialog";
+import { BookmarkDialog, bookmarkedToast, type BookmarkChoice, type BookmarkSaveProblem } from "./BookmarkDialog";
 import { BookmarksPage, HistoryPage, StartPage } from "./Pages";
 import { IdentityChip } from "./IdentityChip";
 import { XraySection } from "./XraySection";
@@ -597,12 +597,15 @@ export function Main() {
     mini.ui.toast("Bookmark removed");
   }
   async function saveBookmark(ask: NonNullable<typeof bookmarkAsk>, choice: BookmarkChoice) {
-    let missing = false;
+    let problem: BookmarkSaveProblem | undefined;
     await mutateBookmarks((s) => {
-      missing = choice.folder !== null && !s.folders.some((folder) => folder.id === choice.folder);
-      return missing ? s : bm.add(s, { id: uid("b"), url: ask.url, title: choice.title, folder: choice.folder, at: Date.now(), private: !!ask.private });
+      const current = ask.edit && findBookmark(s, ask.url);
+      problem = ask.edit && (current?.id !== ask.edit.id || current.title !== ask.title || current.folder !== ask.edit.folder)
+        ? "bookmark-changed"
+        : choice.folder !== null && !s.folders.some((folder) => folder.id === choice.folder) ? "folder-missing" : undefined;
+      return problem ? s : bm.add(s, { id: uid("b"), url: ask.url, title: choice.title, folder: choice.folder, at: Date.now(), private: !!ask.private });
     });
-    if (missing) return "folder-missing" as const;
+    if (problem) return problem;
     const folder = choice.folder ? bookmarks.value.folders.find((f) => f.id === choice.folder)?.name ?? null : null;
     setBookmarkAsk((current) => current === ask ? null : current);
     mini.ui.toast(bookmarkedToast(choice.title, folder));

@@ -626,6 +626,52 @@ it("does not save a new bookmark to a folder another Browser view removed", asyn
   }
 });
 
+it.each(["renamed", "moved", "removed"] as const)("keeps an Edit Bookmark draft when the saved item was %s elsewhere", async change => {
+  const key = "browser.bookmarks";
+  const original = await mini.kv.get(key);
+  const url = "https://bookmark-conflict.fixture.invalid/page";
+  const earlier = { id: "fixture-bookmark", title: "Original title", url, folder: "first", addedAt: 1 };
+  const folders = [{ id: "first", name: "First" }, { id: "second", name: "Second" }];
+  const openEditor = () => call("toolbar.item", { id: "bookmark" });
+  const dialog = (label = "Edit bookmark") => root.querySelector(`[role="dialog"][aria-label="${label}"]`);
+  const press = (label: string, panel = "Edit bookmark") => act(async () => {
+    must([...must(dialog(panel)).querySelectorAll("button")].find(button => button.textContent?.trim() === label)).click();
+  });
+  try {
+    bookmarks.value = { folders, items: [earlier] };
+    await mini.kv.set(key, bookmarks.value);
+    await call("toolbar.commit", { text: url, row: null, alt: false, meta: false });
+    await openEditor();
+    const name = must(must(dialog()).querySelector("input"));
+    await act(() => { name.value = "Unapplied fixture name"; name.dispatchEvent(new Event("input", { bubbles: true })); });
+    const saved = change === "removed" ? [] : [{ ...earlier, ...(change === "renamed" ? { title: "Other view title" } : { folder: "second" }) }];
+    const latest = { folders, items: saved };
+    await mini.kv.set(key, latest);
+
+    await press("Save");
+    await vi.waitFor(() => expect(!dialog() || !!dialog()?.querySelector('[role="alert"]')).toBe(true));
+    expect(await mini.kv.get(key)).toEqual(latest);
+    expect(dialog()?.querySelector('[role="alert"]')?.textContent).toContain("Reopen the bookmark dialog");
+    expect(name.value).toBe("Unapplied fixture name");
+
+    await press("Cancel");
+    await openEditor();
+    const panel = saved.length ? "Edit bookmark" : "Add bookmark";
+    const fresh = must(must(dialog(panel)).querySelector("input"));
+    if (saved.length) expect(fresh.value).toBe(saved[0]?.title);
+    await act(() => { fresh.value = "Reviewed fixture name"; fresh.dispatchEvent(new Event("input", { bubbles: true })); });
+    await press("Save", panel);
+    await vi.waitFor(() => expect(dialog(panel)).toBeNull());
+    expect(await mini.kv.get(key)).toEqual({ folders, items: [
+      expect.objectContaining({ title: "Reviewed fixture name", folder: saved[0]?.folder ?? null, url }),
+    ] });
+  } finally {
+    if (original === undefined) await mini.kv.delete(key);
+    else await mini.kv.set(key, original);
+    bookmarks.value = { folders: [], items: [] };
+  }
+});
+
 it("the band's Look again does what the bar's own Look again does; its plain Reload only reloads", async () => {
   await call("toolbar.commit", { text: "https://look-again.example/", row: null, alt: false, meta: false });
   await call("toolbar.item", { id: "reload" });
