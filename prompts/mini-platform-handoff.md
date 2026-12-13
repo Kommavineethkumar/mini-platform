@@ -20936,3 +20936,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Verification:** A rendered baseline left a false failure after the browser handoff. Retry now clears only that PDF’s own prior failure. Repeat refusal and an unrelated notice with identical wording remain. Three focused tests and Reader typechecking passed. Across related files 156 passed and one pre-existing unrelated failure remained. No real download.
 
 **Acceptance:** In the rendered Reader fixture, fail one copy, then deliberately retry the same PDF. Assert one handoff with exact filename and bytes, and the preceding failure disappears. Hold another retry while a newer unrelated notice appears; the newer notice remains after success. No real browser download.
+
+## Prompt 2434: Show a teammate’s intentionally empty version in a shared Notes conflict
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** When a still-existing shared note was cleared by a teammate, the ordinary conflict comparison should label their version empty, not hide it as if no comparison were available. Keep the author’s exact unsent text and existing Keep theirs behavior. Leave deletion distinct and do not add shared reads or writes.
+
+**Acceptance:** With two synthetic teammates, edit one note locally without saving, then clear it on the other device without deleting. Show an explicitly empty teammate version and the local text; Keep theirs adopts empty text without a new shared operation. Separate deletion and nonempty controls retain existing behavior.
