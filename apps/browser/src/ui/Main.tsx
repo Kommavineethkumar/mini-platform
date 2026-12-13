@@ -949,6 +949,14 @@ export function Main() {
     if (!latest?.failed || latest.failed !== info?.failed || latest.failedEngine !== info.failedEngine) return;
     void run(failedSource.tabId).catch(toastErr);
   };
+  const engineQuestion = info?.askEngine;
+  const questionSource = engineQuestion && tab ? capturePageActionSource(tab.id) : undefined;
+  const answerEngineQuestion = (run: (id: string) => Promise<unknown>) => {
+    if (!engineQuestion || !questionSource || activeTab.peek()?.id !== questionSource.tabId || !isCurrentPageActionSource(questionSource)) return;
+    const current = pages.peek()[questionSource.tabId]?.askEngine;
+    if (current?.host !== engineQuestion.host || current.engine !== engineQuestion.engine) return;
+    void run(questionSource.tabId).catch(toastErr);
+  };
   const readerUrl = rd?.state === "ready" ? rd.article.url : "";
   const readerTitle = rd?.state === "ready" ? rd.article.title || tab?.title || "" : "";
   const readerOpenerId = tab?.parentId ?? null;
@@ -1096,7 +1104,7 @@ export function Main() {
           )}
           {info?.askEngine && web && !covered && tab && (
             <EngineAskNote host={info.askEngine.host} engineName={shortName(engineById(info.askEngine.engine))} privateTab={!!tab.private}
-              onOnce={() => void acceptEngine(tab.id)} onAlways={() => void alwaysEngine(tab.id)} onStay={() => void declineEngine(tab.id)} />
+              onOnce={() => answerEngineQuestion(acceptEngine)} onAlways={() => answerEngineQuestion(alwaysEngine)} onStay={() => answerEngineQuestion(declineEngine)} />
           )}
           {info?.elsewhere && web && !covered && tab && <PageNote icon="split" title="This tab is open in another Browser view" action={{ label: "Show it here", run: () => void takePage(tab.id) }}>A page can only be shown once. Move it here to use it in this view.</PageNote>}
           {!tab && <StartPage privateTab={false} onOpen={(u) => goFromStart(null, u)} />}
