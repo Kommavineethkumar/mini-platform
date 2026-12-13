@@ -141,6 +141,7 @@ function HandoffView({ mini, params }: { mini: HandoffMini; params: PreviewRef |
     showInstruction(value);
   };
   const [working, setWorking] = useState(false);
+  const [startPhase, setStartPhase] = useState<"pending" | "unconfirmed">();
   const [models, setModels] = useState<TextModel[] | null>(null);
   const [choice, showChoice] = useState("");
   const choiceRef = useRef("");
@@ -170,12 +171,12 @@ function HandoffView({ mini, params }: { mini: HandoffMini; params: PreviewRef |
       if (!live || current()) return;
       live = false;
       setModels(null); setChoice(""); setInstruction(""); setModelError(""); setMutationError(null);
-      setCloseReview(null); setUncertainClose(null);
+      setCloseReview(null); setUncertainClose(null); setStartPhase(undefined);
       setState({ error: "The active project changed. Reopen the handoff from Portal." });
     });
     setModels(null); setChoice(""); setModelError("");
     setComposing(false);
-    setState({}); setMutationError(null); setCloseReview(null); setUncertainClose(null);
+    setState({}); setMutationError(null); setCloseReview(null); setUncertainClose(null); setStartPhase(undefined);
     void loadHandoffPreview(mini, params).then((data) => { if (current()) setState({ data }); },
       (e) => { if (current()) setState({ error: e instanceof Error ? e.message : "Could not open the accepted handoff." }); });
     return () => { live = false; off(); };
@@ -234,7 +235,7 @@ function HandoffView({ mini, params }: { mini: HandoffMini; params: PreviewRef |
       if (!current()) return;
       const refreshed = await loadHandoffPreview(mini, params);
       if (!current()) return;
-      setState({ data: refreshed }); setMutationError(null); setUncertainClose(null);
+      setState({ data: refreshed }); setMutationError(null); setUncertainClose(null); setStartPhase(undefined);
       setModels(null); setChoice(""); setModelError("");
     } catch {
       if (!current()) return;
@@ -269,25 +270,30 @@ function HandoffView({ mini, params }: { mini: HandoffMini; params: PreviewRef |
     const data = state.data, model = picked ? models?.[Number(picked)] : undefined, current = viewIsCurrent.current;
     if (!current() || operating.current || !data || !model || data === submittedReview.current || mutationError !== null) return;
     submittedReview.current = data;
-    operating.current = true; setWorking(true); setModelError("");
+    operating.current = true; setWorking(true); setModelError(""); setStartPhase("pending");
     try {
       const preparation = await runHandoffText(mini, params, data, model, current);
-      if (current()) setState({ data: { ...data, preparation } });
+      if (current()) { setState({ data: { ...data, preparation } }); setStartPhase(undefined); }
     } catch {
-      if (current()) setMutationError("The start or result wasn't confirmed. Check Portal. Mini won't run this step again automatically.");
+      if (current()) {
+        setStartPhase("unconfirmed");
+        setMutationError("The start or result wasn't confirmed. Check Portal. Mini won't run this step again automatically.");
+      }
     } finally { operating.current = false; setWorking(false); }
   }
 
   const p = state.data?.preview;
   const preparation = state.data?.preparation;
   const closedAttempt = state.data?.closedAttempt;
+  const stepStatus = startPhase === "pending" ? "Waiting for the start or result to be confirmed."
+    : startPhase === "unconfirmed" || preparation?.state === "unconfirmed" ? "The outcome of this start is unconfirmed."
+    : closedAttempt ? "Nothing starts automatically." : "Nothing is running.";
   return (
     <main style={{ padding: "var(--sp-5)", display: "flex", flexDirection: "column", gap: "var(--sp-35)", overflowY: "auto" }}>
       {state.error ? <><Empty icon="agent" title="Handoff preview unavailable" sub={state.error} /><Button onClick={() => setAttempt((n) => n + 1)}>Check again</Button></>
         : !p ? <Spinner size={18} /> : (
           <Section title={p.task} sub="Accepted handoff · Nothing runs automatically" gap={10}>
-            <p>{preparation?.state === "unconfirmed" ? "The outcome of this start is unconfirmed." : closedAttempt
-              ? "Nothing starts automatically." : "Nothing is running."} This view does not copy the original chat, approvals or local work.</p>
+            <p><span role="status">{stepStatus}</span> This view does not copy the original chat, approvals or local work.</p>
             {closedAttempt && <p role="status">Previous attempt closed without a saved result. Mini cannot tell whether its model ran.</p>}
             {p.note && <div style={{ whiteSpace: "pre-wrap" }}>{p.note}</div>}
             {p.completedSteps.length > 0 && <div><b>Already completed</b><ul>{p.completedSteps.map((item) => <li key={item.id}>{item.title}</li>)}</ul></div>}
@@ -313,7 +319,7 @@ function HandoffView({ mini, params }: { mini: HandoffMini; params: PreviewRef |
                   </>
                 ) : (
                   <>
-                    <p>Saved in Portal. Nothing has started.</p>
+                    {!startPhase && <p>Saved in Portal. Nothing has started.</p>}
                     <Button disabled={working || mutationError !== null} onClick={() => void change("cancel")}>Discard preparation</Button>
                     {models === null ? <Button disabled={working || mutationError !== null} onClick={() => void chooseModel()}>Choose model for this step</Button>
                       : !models.length ? <>
