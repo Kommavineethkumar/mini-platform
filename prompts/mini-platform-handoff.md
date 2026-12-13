@@ -19142,3 +19142,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Offer a read-only Retry when the Issues list cannot load. Distinguish loading from failure, coalesce rapid clicks, and never clear issues or repeat triage.
 
 **Verification:** A failed local read shows Retry; two quick clicks start one read, and a later successful attempt restores saved issues without writes. 54 offline tests and Agent TypeScript passed.
+
+## Prompt 2242: Treat a malformed Files Recent response as unreadable, not empty
+
+**Status:** Verified on main (d8fd96ec6). Not deployed.
+
+**Prompt:** Validate the whole saved Recent list before applying it. Show the existing read-only Retry on an incomplete response while preserving genuine empty and legacy explicit-empty responses.
+
+**Verification:** Missing items and partially malformed lists both show Retry. The recovered empty response renders normally without opening any file. 67 rendered tests and Files TypeScript passed.
