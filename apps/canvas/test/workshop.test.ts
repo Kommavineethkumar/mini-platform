@@ -286,7 +286,7 @@ describe("private drafts", () => {
       await changeDrafts(kv, benDrafts, draftWorkspace, current => [...current, late]);
       return { id, value, by: ben.id, seq: 1, at: 1 };
     } };
-    expect(await revealDrafts(room, kv, benDrafts, draftWorkspace, at("vote"), ben)).toEqual([late]);
+    expect(await revealDrafts(room, kv, benDrafts, draftWorkspace, at("vote"), ben, () => true)).toEqual([late]);
     expect(await loadDrafts(kv, benDrafts, draftWorkspace)).toEqual([late]);
   });
 
@@ -299,7 +299,7 @@ describe("private drafts", () => {
     const room = { get: () => stored, update: vi.fn(async () => ({
       id, value, by: ben.id, seq: 1.5, at: 1, pending: true as const,
     })) };
-    const reveal = () => revealDrafts(room, kv, benDrafts, draftWorkspace, at("vote"), ben);
+    const reveal = () => revealDrafts(room, kv, benDrafts, draftWorkspace, at("vote"), ben, () => true);
     await expect(reveal()).rejects.toThrow(/has not confirmed/);
     expect(await loadDrafts(kv, benDrafts, draftWorkspace)).toEqual([{ ...draft, waiting: true }]);
     await expect(reveal()).rejects.toThrow(/has not confirmed/);
@@ -328,7 +328,7 @@ describe("private drafts", () => {
         return { id, value, by: ben.id, seq: 1, at: 1 };
       },
     };
-    await expect(revealDrafts(room, kv, benDrafts, draftWorkspace, at("vote"), ben)).rejects.toThrow("offline");
+    await expect(revealDrafts(room, kv, benDrafts, draftWorkspace, at("vote"), ben, () => true)).rejects.toThrow("offline");
     expect(writes.every(([, ifSeq]) => ifSeq === 0)).toBe(true);
     expect(writes.map(([id]) => id)).toEqual(drafts.map((d) => ideaId(S, d.id)));
     expect(await loadDrafts(kv, benDrafts, draftWorkspace)).toEqual([drafts[2]]);

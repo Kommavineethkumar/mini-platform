@@ -81,7 +81,8 @@ export interface IdeaWriter {
   update(id: string, value: Idea, o: { ifSeq: number }): Promise<CollabEntry<unknown>>;
 }
 
-export async function revealDrafts(room: IdeaWriter, kv: Kv, key: string, workspace: string, s: Session, me: Person): Promise<Draft[]> {
+export async function revealDrafts(room: IdeaWriter, kv: Kv, key: string, workspace: string, s: Session, me: Person,
+  canReveal: () => boolean): Promise<Draft[]> {
   const drafts = await loadDrafts(kv, key, workspace);
   const sent = new Set<string>(), waiting = new Set<string>();
   let firstError: unknown = null;
@@ -99,6 +100,8 @@ export async function revealDrafts(room: IdeaWriter, kv: Kv, key: string, worksp
     const existing = room.get(id);
     if (matches(existing)) { sent.add(d.id); continue; }
     if (existing?.pending || d.waiting) { keepWaiting(); continue; }
+    // Device reads and earlier sends can outlast the vote. Do not dispatch another private idea into a closed workshop.
+    if (!canReveal()) continue;
     try {
       const result = await room.update(id, { kind: "idea", session: s.id, author: me, text: d.text }, { ifSeq: 0 });
       if (matches(result)) sent.add(d.id);
