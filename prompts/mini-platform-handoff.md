@@ -21976,3 +21976,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Move focus from the activated file to the existing All files control. When returning, focus the exact same file path if still present, even after reordering. Leave newer outside focus and missing paths alone; no new reads or actions.
 
 **Verification:** Two intended regressions lost focus on the old component. Seven focused offline tests and full Agent TypeScript passed; 15 unrelated tests not selected. No real file access, native test or deployment.
+
+## Prompt 2551: Announce the current page for each newly opened PDF
+
+**Status:** Verified on main (f29d11fd59900b165324b985fbca9a1b3289182e). Not deployed.
+
+**Prompt:** In Reader’s existing polite live region, announce the ready document’s page and count, including when both old and new documents open at page one. Retire obsolete passive cues during replacement. Keep Find and review action cues ahead of the passive page they led to.
+
+**Verification:** Four pinned offline failures covered missing first-page feedback, shown and queued stale counts, and a Find cue overwritten by the old effect. 246 related tests, final six focused checks and Reader TypeScript passed. No speech, native UI or deployment tested.
