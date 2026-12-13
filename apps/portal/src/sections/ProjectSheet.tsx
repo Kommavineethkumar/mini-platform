@@ -152,6 +152,8 @@ function EditProject({ row, onClose, onSaved }: { row: ProjectRow; onClose: () =
   const currentDraft = useRef(draft);
   const live = useRef(true);
   const writing = useRef(false);
+  const composingDescription = useRef(false);
+  const [descriptionUnfinished, showDescriptionUnfinished] = useState(false);
   useLayoutEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   const edit = (next: Partial<typeof draft>) => {
     if (!live.current || writing.current) return;
@@ -168,7 +170,7 @@ function EditProject({ row, onClose, onSaved }: { row: ProjectRow; onClose: () =
   };
 
   const save = async () => {
-    if (!live.current || writing.current || !row.projectId) return;
+    if (!live.current || writing.current || composingDescription.current || !row.projectId) return;
     const patch = projectPatch(before, currentDraft.current);
     if (!Object.keys(patch).length) return;
     writing.current = true;
@@ -182,8 +184,21 @@ function EditProject({ row, onClose, onSaved }: { row: ProjectRow; onClose: () =
 
   return (
     <Dialog title={`Edit ${row.name}`} sub="Everyone who can see the project sees these." width={500} onClose={close}
-      footer={<><Button onClick={close} disabled={busy}>Cancel</Button><Button kind="primary" disabled={busy || !changed} onClick={save}>Save project</Button></>}>
-      <TextArea label="Description" rows={3} value={draft.description} disabled={busy} onInput={description => edit({ description })} placeholder="What this project delivers and for whom" />
+      footer={<><Button onClick={close} disabled={busy}>Cancel</Button><Button kind="primary" disabled={busy || descriptionUnfinished || !changed} onClick={save}>Save project</Button></>}>
+      <div onCompositionStart={event => {
+        if (!live.current || writing.current || !(event.target instanceof HTMLTextAreaElement)) return;
+        composingDescription.current = true;
+        showDescriptionUnfinished(true);
+      }} onCompositionEnd={event => {
+        if (!composingDescription.current || !(event.target instanceof HTMLTextAreaElement)) return;
+        composingDescription.current = false;
+        showDescriptionUnfinished(false);
+        edit({ description: event.target.value });
+      }}>
+        <TextArea label="Description" rows={3} value={draft.description} disabled={busy}
+          onInput={description => { if (!composingDescription.current) edit({ description }); }}
+          placeholder="What this project delivers and for whom" />
+      </div>
       <div class="portal-formgrid">
         <Select<ProjectStatus | ""> label="Status" value={draft.status} disabled={busy} onChange={status => edit({ status })}
           options={[...(row.status ? [] : [{ value: "" as const, label: "Not set" }]), ...PROJECT_STATUSES.map((v) => ({ value: v, label: STATUS_LABEL[v] }))]} />

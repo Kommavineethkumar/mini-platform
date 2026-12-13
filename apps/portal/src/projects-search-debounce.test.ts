@@ -516,3 +516,34 @@ it("closes a milestone once per deliberate action despite rapid repeat clicks", 
   await act(() => action("Reopen")?.click());
   expect(spy.patchMilestone.mock.calls).toEqual([["checkpoint", { status: "closed" }], ["checkpoint", { status: "open" }]]);
 });
+
+it("waits for a composed project description before saving shared metadata", async () => {
+  const workspaces: MeWorkspace[] = [{ id: "ws_1", name: "Engineering", role: "admin", projects: [{ id: "p1", name: "Payments", role: "manager" }] }];
+  const row = rollupProjects({ workspaces, tasks: [], meId: "u1", today: "2026-12-08", orgAdmin: true })[0];
+  if (!row) throw new Error("Missing project");
+  const button = (label: string) => {
+    const found = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+    if (!found) throw new Error(`Missing ${label}`);
+    return found;
+  };
+  await act(() => render(h(ProjectSheet, { row, initialTab: "overview", tasks: [], today: "2026-12-08", onClose: () => {}, onChanged: async () => {} }), root));
+  await act(() => button("Edit project").click());
+  const field = root.querySelector<HTMLTextAreaElement>('textarea[placeholder="What this project delivers and for whom"]');
+  if (!field) throw new Error("Missing project description");
+  const input = (description: string) => { field.value = description; field.dispatchEvent(new Event("input", { bubbles: true })); };
+  await act(() => input("Draft before composition"));
+  const save = button("Save project");
+  await act(() => {
+    field.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    input("設");
+    save.click();
+  });
+  expect(spy.patchProject).not.toHaveBeenCalled();
+  expect(save.disabled).toBe(true);
+  await act(() => {
+    field.value = "設計を確認済み";
+    field.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+  });
+  await act(() => { save.click(); save.click(); });
+  expect(spy.patchProject).toHaveBeenCalledExactlyOnceWith("p1", { description: "設計を確認済み" });
+});
