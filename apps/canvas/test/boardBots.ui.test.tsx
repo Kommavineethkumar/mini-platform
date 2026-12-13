@@ -588,3 +588,43 @@ it("retires Canvas feedback content while loading or after room access ends", as
   expect(el.textContent).toContain("Cached fixture feedback");
   expect(el.querySelector<HTMLTextAreaElement>("textarea[aria-label='Comment on Frame 1']")?.value).toBe("Private fixture draft");
 });
+
+
+it.each(["Enter", "Tab"])("does not substitute a different comment Bot on %s after teammate removal", async (activate) => {
+  const el = document.createElement("div");
+  host = el;
+  document.body.append(el);
+  const room = fakeRoom([]);
+  const a = { ...reviewer, title: "Alpha" };
+  const b = { ...reviewer, key: "k2", botId: "bot_b", title: "Bravo" };
+  const c = { ...reviewer, key: "k3", botId: "bot_c", title: "Charlie" };
+  const paint = (bots: BoardBot[]) => act(() => {
+    render(<FeedbackPanel room={room} state={{ entries: [], arrangement: {}, peers: [], readOnly: false, status: "live" } as unknown as FeedbackProps["state"]} error={null} views={[]}
+      focus={FRAME} frameName={() => "Frame 1"} frameExists={() => true} framesReady me={ME} composeRequest={0}
+      onShow={() => {}} onClose={() => {}} tagBots={view({ bots })} />, el);
+  });
+  await paint([a, b, c]);
+  const area = must(el.querySelector<HTMLTextAreaElement>("textarea[aria-label='Comment on Frame 1']"));
+  const key = (name: string, options: KeyboardEventInit = {}) => act(() => {
+    area.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true, ...options }));
+  });
+  const active = () => el.querySelector('[aria-label="Bots to tag"] [aria-current=true]')?.textContent;
+  await type(area, "Thoughts @");
+  await key("ArrowDown");
+  expect(active()).toBe("@Bravo");
+  await paint([a, c]);
+  await key(activate);
+  expect(area.value).toBe("Thoughts @");
+  expect(active()).toBeUndefined();
+  await paint([]);
+  await key(activate);
+  expect(room.update).not.toHaveBeenCalled();
+  await paint([a, c]);
+  await key("ArrowDown");
+  expect(active()).toBe("@Alpha");
+  await key(activate, { isComposing: true });
+  expect(area.value).toBe("Thoughts @");
+  await key(activate);
+  expect(area.value).toBe("Thoughts @Alpha ");
+  expect(room.update).not.toHaveBeenCalled();
+});
