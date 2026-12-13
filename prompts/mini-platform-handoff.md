@@ -21084,3 +21084,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** In Inspector → Context, record which field edit an explicit Pin submits. An earlier success must clear only that unchanged draft in the same chat and opening, never a newer edit or a draft in a reopened Inspector. Keep pin persistence and failure handling unchanged; send no extra pin.
 
 **Acceptance:** Use rendered offline tests with a deferred pin: newer text and a same-text retype both survive, the unchanged draft clears after success, and each case makes exactly one pin call. Check a chat or Inspector change, and run the Agent type check.
+
+## Prompt 2449: Reopen a Portal assigned-plan preview without waiting on its closed request
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Let a deliberate Close then Open of the same assigned-plan Inbox notice start its own fresh authorized read. Keep exact notice, task, participant, workspace and project checks. Coalesce opens only within the still-active attempt, ignore the retired response, and neither mark the notice read nor submit a decision.
+
+**Acceptance:** Hold the first fetch in a rendered fixture, close and reopen the same notice, and show its revised mock text from a new exact authorized GET before the old fetch resolves. Verify repeated Open within either attempt issues no duplicate GET, the old response cannot replace the panel, and unread state stays unchanged.
