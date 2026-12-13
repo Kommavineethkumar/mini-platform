@@ -535,7 +535,16 @@ export function App() {
     const run = () => {
       if (!wanted()) return;
       flight.running = true;
-      api.search(query, path).then((r) => wanted() && setSearchResult({ key: searchKey, rows: r.results, truncated: r.truncated }))
+      api.search(query, path).then((r) => {
+        if (!wanted()) return;
+        if (!Array.isArray(r?.results) || !r.results.every(row => typeof row?.path === "string" && !!row.path
+            && typeof row.kind === "string" && Number.isSafeInteger(row.size) && row.size >= 0)
+            || (r.truncated !== undefined && typeof r.truncated !== "boolean")) {
+          setSearchResult({ key: searchKey, error: "Files could not read these search results." });
+          return;
+        }
+        setSearchResult({ key: searchKey, rows: r.results, truncated: r.truncated });
+      })
         .catch((e) => wanted() && setSearchResult({ key: searchKey, error: explain(e) })).finally(() => {
         flight.running = false;
         const next = flight.next;

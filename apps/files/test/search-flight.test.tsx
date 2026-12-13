@@ -59,6 +59,24 @@ const hit = (path: string): Res => ({ results: [{ path, kind: "file", size: 1 }]
 const searched = () => apiMocks.search.mock.calls.map((c) => c[0]);
 
 describe("Files content search", () => {
+  it("offers a retry when the response omits search results", async () => {
+    await type("handoff");
+    await wait(300);
+    await act(async () => { pending[0]?.ok({ truncated:false } as Res); });
+    expect(host.textContent).toContain("Files could not read these search results.");
+    expect(host.textContent).not.toContain("No matches");
+    expect(input().value).toBe("handoff");
+    const readCount = apiMocks.read.mock.calls.length;
+    const retry = must([...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry search"));
+    await act(() => { retry.click(); retry.click(); });
+    await wait(300);
+    expect(apiMocks.search.mock.calls).toEqual([["handoff", ""], ["handoff", ""]]);
+    await act(async () => { pending[1]?.ok({ results:[], truncated:false }); });
+    expect(host.textContent).toContain("No matches");
+    expect(host.textContent).not.toContain("Files could not read these search results.");
+    expect(apiMocks.read.mock.calls).toHaveLength(readCount);
+  });
+
   it("runs one scan at a time and skips the queries typed while it ran, except the latest", async () => {
     for (const q of ["ref", "refa", "refac", "refactor"]) { await type(q); await wait(400); }
     expect(peak).toBe(1);
