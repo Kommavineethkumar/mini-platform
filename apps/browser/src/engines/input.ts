@@ -146,7 +146,7 @@ export class InputQueue {
   sent = 0;
   constructor(private send: Send, private max = 256, private delayMs = 4) {}
 
-  push(ev: InputEvent) {
+  push(ev: InputEvent, immediate = false) {
     if (ev.type === "wheel" && this.gesture.step()) {
       // The engine is still scrolling if its previous End has not been sent.
       if (this.endPending) this.endPending = false;
@@ -163,7 +163,8 @@ export class InputQueue {
         this.q.splice(i < 0 ? 0 : i, 1); // lose a move before anything the person typed
       }
     }
-    this.schedule();
+    if (immediate) void this.flush();
+    else this.schedule();
   }
 
   /** Send now (a click or a key should not wait for the timer). */

@@ -43,8 +43,10 @@ pub use automation::{FilePicker, PickRequest};
 
 pub const MAX_PER_APP: usize = 24;
 pub const MAX_TOTAL: usize = 64;
-/// Unacknowledged frames per page before the engine is paused.
+/// Unacknowledged frames per page before the engine is paused (legacy Value path).
 pub const FRAME_WINDOW: u64 = 2;
+/// Pipeline window for the live zero-copy raw screencast path so 120Hz streams never stall on transient decode/WS jitter.
+pub const RAW_FRAME_WINDOW: u64 = 4;
 pub const IDLE_DEFAULT: Duration = Duration::from_secs(300);
 /// Most pixels per CSS pixel a page renders and streams at, whatever the display reports.
 pub const MAX_STREAM_SCALE: f64 = 2.0;
@@ -205,6 +207,8 @@ struct Tab {
     /// True while a stream is being restarted: frames still in flight from the old stream are
     /// acked and dropped, so they neither reach the app nor use up the new stream's ack window.
     restarting: bool,
+    /// True once this page has received frames via the live zero-copy `screencast_frame_raw` path (uses `RAW_FRAME_WINDOW`).
+    raw_stream: bool,
     /// Automation state (CONTRACT § 3.1.1): logs, prompts, isolated worlds, out-of-process frames.
     auto: Arc<PageAuto>,
 }
@@ -1210,6 +1214,7 @@ impl Chromium {
                         scroll: Scroll::default(),
                         scroll_watch: None,
                         restarting: false,
+                        raw_stream: false,
                         auto: Arc::new(PageAuto::new(&nonce)),
                     },
                 );
@@ -1627,24 +1632,36 @@ impl Chromium {
 
     /// The app has drawn frame `seq`: let the engine send more.
     pub fn frame_ack(self: &Arc<Self>, id: &str, app: &str, seq: u64, generation: Option<u64>) -> MiniResult<()> {
-        let (t, b) = self.owned(id, app)?;
-        let (release, deferred, room_again) = {
+        let (cdp, session, release, deferred, room_again) = {
             let mut tabs = self.tabs.lock().unwrap();
-            let Some(tab) = tabs.get_mut(id) else { return Ok(()) };
-            if generation.is_some_and(|g| g != tab.generation) { return Ok(()); }
-            let had_room = tab.seq - tab.acked < FRAME_WINDOW;
+            let Some(tab) = tabs.get_mut(id) else {
+                return Err(MiniError::not_found("That page is not open."));
+            };
+            if tab.app_id != app {
+                return Err(MiniError::forbidden("That page belongs to another app."));
+            }
+            if generation.is_some_and(|g| g != tab.generation) {
+                return Ok(());
+            }
+            let win = if tab.raw_stream { RAW_FRAME_WINDOW } else { FRAME_WINDOW };
+            let had_room = tab.seq - tab.acked < win;
             if seq > tab.acked && seq <= tab.seq {
                 tab.acked = seq;
             }
-            if tab.seq - tab.acked < FRAME_WINDOW {
+            let (rel, def, room) = if tab.seq - tab.acked < win {
                 (std::mem::take(&mut tab.held_ack), tab.deferred.take(), !had_room)
             } else {
                 (Vec::new(), None, false)
-            }
+            };
+            (tab.cdp.clone(), tab.session.clone(), rel, def, room)
         };
         let resumed = !release.is_empty();
         for sid in release {
-            b.cdp.post("Page.screencastFrameAck", json!({ "sessionId": sid }), Some(&t.session));
+            if let Some(n) = sid.as_i64() {
+                cdp.post_screencast_ack(n, Some(&session));
+            } else {
+                cdp.post("Page.screencastFrameAck", json!({ "sessionId": sid }), Some(&session));
+            }
         }
         if let Some(frame) = deferred {
             // A change of the page that a resting capture held back and the window had no room for: it goes out now.
@@ -2067,11 +2084,12 @@ impl Chromium {
                 RawFate::Drop(t.cdp.clone())
             } else {
                 t.seq += 1;
+                t.raw_stream = true;
                 t.last_frame = Some(fp);
                 t.frame_size = raw_css.or(t.frame_size);
                 t.deferred = None;
                 t.rested = false;
-                let ack_now = t.seq - t.acked < FRAME_WINDOW;
+                let ack_now = t.seq - t.acked < RAW_FRAME_WINDOW;
                 if !ack_now {
                     t.held_ack.push(Value::from(raw.frame_session_id));
                 }

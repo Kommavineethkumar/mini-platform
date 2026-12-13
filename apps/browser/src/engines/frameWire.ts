@@ -15,6 +15,24 @@ const UTF8 = new TextDecoder();
 /** The frame as the Browser uses it, plus the metadata the text event also carries. */
 export type WireFrame = FrameEvent & { offsetTop?: number; pageScale?: number };
 
+// 1-entry cache for the active tab's id so 120Hz binary frames skip TextDecoder.decode on every frame.
+let lastIdBytes: Uint8Array | null = null;
+let lastIdStr = "";
+
+function decodeId(b: Uint8Array, start: number, len: number): string {
+  if (lastIdBytes && lastIdBytes.length === len) {
+    let same = true;
+    for (let i = 0; i < len; i++) {
+      if (b[start + i] !== lastIdBytes[i]) { same = false; break; }
+    }
+    if (same) return lastIdStr;
+  }
+  const slice = b.subarray(start, start + len);
+  lastIdBytes = slice.slice(); // copy only the tiny id bytes so we never retain the frame ArrayBuffer
+  lastIdStr = UTF8.decode(slice);
+  return lastIdStr;
+}
+
 /** True when `buf` starts with the binary frame magic (so a socket can route it without parsing JSON). */
 export function isWireFrame(buf: ArrayBuffer | ArrayBufferView): boolean {
   const b = bytesOf(buf);
@@ -23,15 +41,15 @@ export function isWireFrame(buf: ArrayBuffer | ArrayBufferView): boolean {
 
 /** Parse a binary frame; null when it is not one or is cut short. `data` is a view into `buf`, not a copy. */
 export function parseWireFrame(buf: ArrayBuffer | ArrayBufferView): WireFrame | null {
-  if (!isWireFrame(buf)) return null;
   const b = bytesOf(buf);
+  if (b.length < FRAME_HEADER_LEN || b[0] !== 0x4d || b[1] !== 0x57 || b[2] !== 0x46 || b[3] !== 0x31) return null;
   const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
-  const mime = MIMES[v.getUint8(4)];
-  const idLen = v.getUint8(6), cursorLen = v.getUint8(7);
+  const mime = MIMES[b[4]!];
+  const idLen = b[6]!, cursorLen = b[7]!;
   const idEnd = FRAME_HEADER_LEN + idLen, cursorEnd = idEnd + cursorLen;
   if (!mime || cursorEnd > b.length) return null;
   const f: WireFrame = {
-    id: UTF8.decode(b.subarray(FRAME_HEADER_LEN, idEnd)),
+    id: decodeId(b, FRAME_HEADER_LEN, idLen),
     seq: v.getUint32(8, true),
     mime,
     data: b.subarray(cursorEnd),
@@ -39,7 +57,7 @@ export function parseWireFrame(buf: ArrayBuffer | ArrayBufferView): WireFrame | 
     height: v.getUint32(20, true),
     scale: v.getFloat32(24, true),
   };
-  if (v.getUint8(5) & 1) f.generation = v.getUint32(12, true);
+  if (b[5]! & 1) f.generation = v.getUint32(12, true);
   if (cursorLen) f.cursor = UTF8.decode(b.subarray(idEnd, cursorEnd));
   const offsetTop = v.getFloat32(28, true), pageScale = v.getFloat32(32, true);
   if (!Number.isNaN(offsetTop)) f.offsetTop = offsetTop;

@@ -120,6 +120,69 @@ describe("frame pump", () => {
     await tick();
     expect(log).toEqual(["ack 1", "draw img1"]);
   });
+
+  it("decodes two frames in parallel with earlyAck and closes stale out-of-order frames without drawing backwards", async () => {
+    const log: string[] = [];
+    const closed: number[] = [];
+    const gates = new Map<number, () => void>();
+    const p = new O.FramePump<{ seq: number; close: () => void }>({
+      earlyAck: true,
+      decode: (f) => new Promise((r) => {
+        log.push(`start ${f.seq}`);
+        gates.set(f.seq, () => r({ seq: f.seq, close: () => closed.push(f.seq) }));
+      }),
+      draw: (d) => log.push(`draw ${d.seq}`),
+      ack: (s) => log.push(`ack ${s}`),
+    });
+    // Push 3 frames: slots 1 & 2 begin decoding concurrently; frame 3 waits in pending.
+    p.push(frame(1, { generation: 1 }));
+    p.push(frame(2, { generation: 1 }));
+    p.push(frame(3, { generation: 1 }));
+    await Promise.resolve();
+    expect(log).toEqual(["start 1", "start 2", "ack 1", "ack 2"]);
+    // Frame 2 finishes before frame 1 -> draws 2 immediately and starts frame 3 in the freed slot.
+    gates.get(2)!();
+    await tick();
+    expect(log).toContain("draw 2");
+    expect(log).toContain("start 3");
+    // Late frame 1 finishes after frame 2 already drew -> must be closed and dropped, never drawn.
+    gates.get(1)!();
+    await tick();
+    expect(closed).toEqual([1]);
+    expect(log).not.toContain("draw 1");
+    expect(p.dropped).toBe(1);
+    // Frame 3 finishes -> draws 3 and pump becomes idle.
+    gates.get(3)!();
+    await tick();
+    expect(log).toContain("draw 3");
+    expect(p.drawn).toBe(2);
+    expect(p.idle).toBe(true);
+  });
+
+  it("parses 120Hz binary wire frames with cached tab id and handles tab switches", async () => {
+    const { encodeWireFrame, parseWireFrame } = await import("./frameWire");
+    const payload = new Uint8Array(64 * 1024);
+    const bufA = encodeWireFrame({ id: "wv-tab-alpha", seq: 42, mime: "image/jpeg", data: "", width: 2560, height: 1440, scale: 2, generation: 3 }, payload).buffer;
+    const bufB = encodeWireFrame({ id: "wv-tab-beta", seq: 43, mime: "image/jpeg", data: "", width: 2560, height: 1440, scale: 2, generation: 3 }, payload).buffer;
+    const fA = parseWireFrame(bufA)!;
+    expect(fA.id).toBe("wv-tab-alpha");
+    expect(fA.seq).toBe(42);
+    expect(fA.generation).toBe(3);
+    expect((fA.data as Uint8Array).byteLength).toBe(payload.byteLength);
+    // Switching tabs invalidates the 1-entry cache cleanly.
+    expect(parseWireFrame(bufB)!.id).toBe("wv-tab-beta");
+    expect(parseWireFrame(bufA)!.id).toBe("wv-tab-alpha");
+    // Steady-state 120Hz benchmark on active tab (10,000 frames).
+    const iters = 10_000;
+    const t0 = performance.now();
+    let seqSum = 0;
+    for (let i = 0; i < iters; i++) seqSum += parseWireFrame(bufA)!.seq;
+    const elapsedMs = performance.now() - t0;
+    expect(seqSum).toBe(42 * iters);
+    const nsPerFrame = (elapsedMs * 1e6) / iters;
+    console.log(`[bench] parseWireFrame (cached tab id): ${nsPerFrame.toFixed(0)} ns/frame (${iters} frames in ${elapsedMs.toFixed(2)} ms)`);
+    expect(nsPerFrame).toBeLessThan(50_000);
+  });
 });
 
 describe("surfaces", () => {

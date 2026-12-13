@@ -26,15 +26,20 @@ export interface PumpOps<D> {
   coalesceRaf?: boolean;
   /** Acknowledge as soon as decode begins so Chromium encodes frame N+1 in parallel with decoding frame N (120Hz pipeline). */
   earlyAck?: boolean;
+  /** Maximum concurrent decode slots (defaults to 2 when `earlyAck` is true, 1 otherwise). */
+  maxInFlight?: number;
 }
 
 /**
- * Processes one frame at a time and acknowledges it after drawing or skipping it (or as soon as decode starts when
- * `earlyAck` is set, overlapping Chrome's capture/encode with the browser's decode for 120Hz throughput). While one is
- * decoding only the newest later frame is kept; a replaced frame is acknowledged at once.
+ * Processes incoming frames and acknowledges each one after drawing or skipping it (or as soon as decode starts when
+ * `earlyAck` is set, overlapping Chrome's capture/encode with parallel multi-core `createImageBitmap` decode for >120Hz
+ * throughput). When multiple decode slots are in flight, monotonic `(generation, seq)` ordering ensures a slower older
+ * decode is closed and discarded rather than drawing backwards. Excess frames coalesce to the single newest pending frame.
  */
 export class FramePump<D = ImageBitmap> {
-  private busy = false;
+  private inFlight = 0;
+  private lastDrawnGen = -1;
+  private lastDrawnSeq = -1;
   private pending: FrameEvent | null = null;
   private rafId: number | null = null;
   private rafQueued: { d: D; f: FrameEvent } | null = null;
@@ -43,8 +48,12 @@ export class FramePump<D = ImageBitmap> {
   failed = 0;
   constructor(private ops: PumpOps<D>) {}
 
+  private get maxInFlight(): number {
+    return this.ops.maxInFlight ?? (this.ops.earlyAck ? 2 : 1);
+  }
+
   push(f: FrameEvent) {
-    if (this.busy) {
+    if (this.inFlight >= this.maxInFlight) {
       if (this.pending) { this.dropped++; this.safeAck(this.pending.seq, this.pending.generation); }
       this.pending = f;
       return;
@@ -66,39 +75,53 @@ export class FramePump<D = ImageBitmap> {
   }
 
   private async run(f: FrameEvent) {
-    this.busy = true;
+    const limit = this.maxInFlight;
+    this.inFlight++;
     const early = !!this.ops.earlyAck;
     if (early) queueMicrotask(() => this.safeAck(f.seq, f.generation));
     try {
       const d = await this.ops.decode(f);
-      if (this.ops.coalesceRaf && typeof requestAnimationFrame === "function") {
-        if (this.rafId === null) {
-          // Leading edge: paint immediately for 0 ms interactive latency, then coalesce any burst until next vsync.
+      const gen = f.generation ?? 0;
+      if (limit > 1 && this.lastDrawnGen !== -1 && (gen < this.lastDrawnGen || (gen === this.lastDrawnGen && f.seq < this.lastDrawnSeq))) {
+        // A newer frame already finished decoding and drew first; close this stale bitmap to avoid visual rollback or GPU leaks.
+        (d as unknown as { close?: () => void } | null)?.close?.();
+        this.dropped++;
+      } else {
+        if (gen > this.lastDrawnGen || (gen === this.lastDrawnGen && f.seq > this.lastDrawnSeq)) {
+          this.lastDrawnGen = gen;
+          this.lastDrawnSeq = f.seq;
+        }
+        if (this.ops.coalesceRaf && typeof requestAnimationFrame === "function") {
+          if (this.rafId === null) {
+            // Leading edge: paint immediately for 0 ms interactive latency, then coalesce any burst until next vsync.
+            this.ops.draw(d, f);
+            this.drawn++;
+            this.scheduleRafWindow();
+          } else {
+            // Inside an active display frame: replace any queued unrendered bitmap and close it to prevent GPU leaks.
+            if (this.rafQueued) {
+              (this.rafQueued.d as unknown as { close?: () => void } | null)?.close?.();
+              this.dropped++;
+            }
+            this.rafQueued = { d, f };
+          }
+        } else {
           this.ops.draw(d, f);
           this.drawn++;
-          this.scheduleRafWindow();
-        } else {
-          // Inside an active display frame: replace any queued unrendered bitmap and close it to prevent GPU leaks.
-          if (this.rafQueued) {
-            (this.rafQueued.d as unknown as { close?: () => void } | null)?.close?.();
-            this.dropped++;
-          }
-          this.rafQueued = { d, f };
         }
-      } else {
-        this.ops.draw(d, f);
-        this.drawn++;
       }
     } catch { this.failed++; }
-    this.busy = false;
+    this.inFlight--;
     if (!early) this.safeAck(f.seq, f.generation);
-    const next = this.pending;
-    this.pending = null;
-    if (next) void this.run(next);
+    if (this.inFlight < this.maxInFlight && this.pending) {
+      const next = this.pending;
+      this.pending = null;
+      void this.run(next);
+    }
   }
 
   private safeAck(seq: number, generation?: number) { try { void Promise.resolve(this.ops.ack(seq, generation)).catch(() => {}); } catch { /* the host is gone */ } }
-  get idle() { return !this.busy && !this.pending && !this.rafQueued; }
+  get idle() { return this.inFlight === 0 && !this.pending && !this.rafQueued; }
 }
 
 // ---------------------------------------------------------------- surfaces
@@ -195,7 +218,8 @@ export function closeSurface(wvId: string) {
 function paint(s: Surface, img: ImageBitmap | HTMLImageElement | null, f: FrameEvent) {
   s.frames++;
   s.scale = f.scale > 0 ? f.scale : 1;
-  s.viewport = { width: f.width / s.scale, height: f.height / s.scale };
+  const vw = f.width / s.scale, vh = f.height / s.scale;
+  if (s.viewport.width !== vw || s.viewport.height !== vh) s.viewport = { width: vw, height: vh };
   if (f.cursor) s.cursor = cursorName(f.cursor);
   const c = s.canvas;
   let transferred = false;
@@ -314,7 +338,7 @@ export function bindInput(s: Surface, canvas: HTMLElement, ta: HTMLTextAreaEleme
     const vp = viewportOf();
     return { deltaX: dx * (r.width ? vp.width / r.width : 1), deltaY: dy * (r.height ? vp.height / r.height : 1) };
   };
-  const send = (ev: InputEvent, now = false) => { if (!interactive || surfaces.get(s.wvId) !== s) return; s.queue.push(ev); if (now) void s.queue.flush(); };
+  const send = (ev: InputEvent, now = false) => { if (!interactive || surfaces.get(s.wvId) !== s) return; s.queue.push(ev, now); };
   let composing = false;
   let handledBeforeInput: { inputType: string; data: string | null } | null = null;
   let justComposed = false;
