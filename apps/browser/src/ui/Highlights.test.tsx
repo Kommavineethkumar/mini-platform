@@ -356,6 +356,9 @@ describe("a thought beside a highlight", () => {
       box.dispatchEvent(new Event("compositionstart", { bubbles: true }));
       expect(pressKey("Escape", { isComposing: true }).defaultPrevented).toBe(false);
       expect(pressKey("Enter").defaultPrevented).toBe(false);
+      const cancel = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Cancel");
+      if (!cancel) throw new Error("Missing Cancel control");
+      cancel.click();
       box.dispatchEvent(new Event("compositionend", { bubbles: true }));
       pressKey("Enter", { repeat: true });
     });

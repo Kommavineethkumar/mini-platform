@@ -227,7 +227,7 @@ export function Thought({ note, editing, onSave, onCancel, label = "Your thought
     setWorking(false); setSaveFailed(failure);
   };
   const cancelEdit = async () => {
-    if (retired.current) return;
+    if (retired.current || composing.current) return;
     retired.current = true;
     if (!conflict.current) { onCancel(); return; }
     const current = ++attempt.current;
