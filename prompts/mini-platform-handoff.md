@@ -18670,3 +18670,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Share request freshness across periodic overlay and chip refreshes so an older Team Board response cannot roll back task wording in Week or River. Continue applying independent Focus results and leave shared records alone.
 
 **Verification:** 88 scoped Schedule tests and full TypeScript passed. Three rendered races failed before the fix and pass now; zero shared writes. This is not the separate #2145 linked-review event.
+
+## Prompt 2185: Keep Team Board Inbox history usable after an earlier page fails
+
+**Status:** Verified on main (73d4db4d2). Not deployed.
+
+**Prompt:** Retain loaded messages, pause automatic paging after the failed read, and offer an explicit retry for the same page. Resume automatic paging only after a successful read.
+
+**Verification:** 25 offline Inbox tests and Team Board TypeScript passed. The rendered regression shows the inline failure, retries the same page, and preserves already visible history.
