@@ -4,6 +4,7 @@
 // It reads the board when an item is chosen and never changes it, so it is there for someone who can only look, too.
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { IconButton, MenuItem, MenuSep, Popover } from "@mini/kit";
+import type { CanvasRoom } from "./collab";
 import { copyPng, downloadPng, downloadSvg, type ExportResult } from "./exportImage";
 import { exportName, type ExportScope } from "./exportScope";
 import { buildTree, textOf, type Doc, type ShapeId } from "./model";
@@ -13,6 +14,8 @@ import { FRAME_LABEL } from "./textLayout";
 export interface ExportMenuProps {
   /** Distinguishes boards even when their copied shape IDs are identical. */
   boardKey?: string;
+  /** A restore can replace the board while keeping its room handle and key. */
+  room?: Pick<CanvasRoom, "subscribe"> | null;
   /** The board as it is now; read when the menu opens and again when an item is chosen. */
   doc: () => Doc;
   selection: readonly ShapeId[];
@@ -51,11 +54,15 @@ export function ExportMenu(props: ExportMenuProps) {
   return <BoardExportMenu key={props.boardKey ?? ""} {...props} />;
 }
 
-function BoardExportMenu({ doc, selection, palette, say, onCopyMermaid }: ExportMenuProps) {
+function BoardExportMenu({ room, doc, selection, palette, say, onCopyMermaid }: ExportMenuProps) {
   const [at, setAt] = useState<{ x: number; y: number; id: symbol } | null>(null);
   const openReview = useRef<symbol>();
   const present = useRef(true);
   useLayoutEffect(() => () => { openReview.current = undefined; present.current = false; }, []);
+  useLayoutEffect(() => room?.subscribe("replaced", () => {
+    openReview.current = undefined;
+    setAt(null);
+  }), [room]);
   const [picked, showPicked] = useState<ReviewedScope>({ kind: "board", frame: null, ids: [] });
   const latestPick = useRef(picked);
   const setPicked = (kind: ScopeKind, frame: ShapeId | null = null, ids: readonly ShapeId[] = []) => {
