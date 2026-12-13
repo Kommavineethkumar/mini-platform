@@ -8,6 +8,7 @@ import { act } from "preact/test-utils";
 import type { TrustLine as HostTrustLine } from "@mini/types";
 import { api } from "../../api/client";
 import { TrustLedger } from "./TrustLedger";
+import { forgetLedgerPicks } from "./trustPick";
 import type { LedgerApp } from "./trustForApp";
 
 const DAY = 86_400_000;
@@ -24,6 +25,8 @@ const line = (id: string, o: Partial<HostTrustLine> = {}): HostTrustLine => ({
 });
 
 beforeEach(() => {
+  // Round two hundred and thirty-two: the tab and the search are remembered per place; each test starts with nothing picked.
+  forgetLedgerPicks();
   lines = [
     line("rule:n1"),
     line("req:t1", { ref: { store: "request", id: "t1" }, source: "task", action: "notes.*", expiresAt: Date.now() + 5 * DAY }),

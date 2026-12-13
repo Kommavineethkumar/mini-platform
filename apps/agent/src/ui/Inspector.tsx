@@ -32,6 +32,7 @@ import { AgentsPanel } from "./agents/AgentsPanel";
 import { agentsTabLabel, agentsTabWaiting, familyCounts, runFamily } from "./agents/family";
 import { issuesTabLabel } from "./runHealth";
 import { GraphProgressSenderReview } from "./GraphProgressSenderReview";
+import { NumbersMasked, shownMasked } from "./numbersShown";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const RUN_STATUS: Record<string, [string, "agent" | "ok" | "neutral" | "danger"]> = { running: ["Working", "agent"], waiting: ["Waiting for you", "agent"], done: ["Done", "ok"], stopped: ["Stopped", "neutral"], interrupted: ["Interrupted", "neutral"], error: ["Failed", "danger"] };
@@ -127,7 +128,7 @@ function RunTab({ c, s, run, conv, actions }: { c: Controller; s: UiState; run?:
             ))}
           </ul>
         )}
-        {note && <div class="muted" role="status" style={{ fontSize: "var(--fs-meta)", marginTop: "var(--sp-1)" }}>{note}</div>}
+        {note && <div class="muted" role="status" style={{ fontSize: "var(--fs-meta)", marginTop: "var(--sp-1)" }}>{shownMasked(note)}</div>}
       </div>
     </>
   );
@@ -390,7 +391,7 @@ function FilesTab({ c, s, run, conv, actions }: { c: Controller; s: UiState; run
         {empty("Could not read all saved snapshots.")}
         <Button size="sm" onClick={net.retry}>Retry saved snapshots</Button>
       </div>}
-      {net.diffs.length ? net.diffs.map((diff) => <div key={diff.path}><DiffView diff={diff} />{!diff.complete && <span>Incomplete: snapshots unavailable or too large.</span>}</div>)
+      {net.diffs.length ? net.diffs.map((diff) => <div key={diff.path}><DiffView diff={diff} maskNumbers />{!diff.complete && <span>Incomplete: snapshots unavailable or too large.</span>}</div>)
         : !net.checking && !net.retry && empty("No net changes in available snapshots.")}
       <details><summary>Individual step diffs</summary>
       {head("This run's edits")}
@@ -401,14 +402,14 @@ function FilesTab({ c, s, run, conv, actions }: { c: Controller; s: UiState; run
         const note = notes[path];
         return (
           <div key={st.id} class="ag-change" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)", minWidth: 0 }}>
-            <DiffView diff={diff} onOpenInEditor={(p, line) => void openInEditor(c, p, line, undefined, chatKinFrom(conv, s.runs, run))} />
+            <DiffView diff={diff} maskNumbers onOpenInEditor={(p, line) => void openInEditor(c, p, line, undefined, chatKinFrom(conv, s.runs, run))} />
             {kept(path) && (
               <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-15)", flexWrap: "wrap", fontSize: "var(--fs-meta)" }}>
-                {note && <span class="ag-change-note" role={note.conflict ? "alert" : "status"} style={{ flex: 1, minWidth: 0, color: note.conflict ? "var(--danger-ink)" : "var(--muted)" }}>{note.text}</span>}
+                {note && <span class="ag-change-note" role={note.conflict ? "alert" : "status"} style={{ flex: 1, minWidth: 0, color: note.conflict ? "var(--danger-ink)" : "var(--muted)" }}>{shownMasked(note.text)}</span>}
                 {!note && <span style={{ flex: 1 }} />}
                 {note?.conflict
-                  ? <Button size="sm" kind="ghost" disabled={actions.busy || s.session.running} label={`Revert ${path} anyway`} onClick={() => void revert(path, note.conflict)}>Revert anyway</Button>
-                  : <Button size="sm" kind="ghost" icon="history" disabled={actions.busy || s.session.running} label={`Revert ${path}`} onClick={() => void revert(path)}>{busy === path ? "Reverting…" : "Revert"}</Button>}
+                  ? <Button size="sm" kind="ghost" disabled={actions.busy || s.session.running} label={`Revert ${shownMasked(path)} anyway`} onClick={() => void revert(path, note.conflict)}>Revert anyway</Button>
+                  : <Button size="sm" kind="ghost" icon="history" disabled={actions.busy || s.session.running} label={`Revert ${shownMasked(path)}`} onClick={() => void revert(path)}>{busy === path ? "Reverting…" : "Revert"}</Button>}
               </div>
             )}
           </div>
@@ -419,7 +420,7 @@ function FilesTab({ c, s, run, conv, actions }: { c: Controller; s: UiState; run
           {others.map((f) => (
             <li style={{ display: "flex", alignItems: "center", gap: "var(--sp-15)", minWidth: 0 }}>
               <Icon name="file" size={12} />
-              <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>{f.path ?? f.title ?? f.id ?? f.action}</span>
+              <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>{shownMasked(f.path ?? f.title ?? f.id ?? f.action)}</span>
               <Pill kind={f.existed ? "neutral" : "ok"}>{f.existed ? "Replaced" : "New"}</Pill>
             </li>
           ))}
@@ -613,7 +614,7 @@ function RulesTab({ c, s, run, conv }: { c: Controller; s: UiState; run?: Run; c
         <div>
           {head("Stopped by a rule")}
           <ul aria-label="Calls a rule stopped" style={{ listStyle: "none", margin: "var(--sp-1) 0 0", padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-1)", fontSize: "var(--fs-sm)" }}>
-            {r.recordedDenials.map((d) => <li key={d.stepId} style={{ overflowWrap: "anywhere" }}>{d.text}</li>)}
+            {r.recordedDenials.map((d) => <li key={d.stepId} style={{ overflowWrap: "anywhere" }}>{shownMasked(d.text)}</li>)}
           </ul>
         </div>
       )}
@@ -866,8 +867,10 @@ export function Inspector({ c, s, sheet }: { c: Controller; s: UiState; sheet?: 
     release() { restorePending.current = false; setRestoreBusy(false); },
     busy:restoreBusy,
   };
+  // Round two hundred and thirty: every step the Inspector shows (its title, line, input, output and diff, the Agents
+  // tab's step lists included) shows a card or routing number masked (`NumbersMasked`); the steps are unchanged.
   return (
-    <>
+    <NumbersMasked.Provider value={true}>
       {sheet && <div class="ag-list-scrim" aria-hidden="true" style={{ display: "block" }} onClick={close} />}
       <aside class={`ag-inspector${sheet ? " ag-inspector-sheet" : ""}`} aria-label="Inspector" data-mini-region="inspector" data-mini-region-label="Inspector" onKeyDown={(e) => { if (e.key === "Escape" && sheet) { e.stopPropagation(); close(); } }}>
         <div data-mini-region="inspector/tabs" data-mini-region-label="Inspector tabs" style={{ display: "flex", alignItems: "center", gap: "var(--sp-15)", padding: "var(--sp-15) var(--sp-2) 0 var(--sp-25)", flex: "none" }}>
@@ -896,6 +899,6 @@ export function Inspector({ c, s, sheet }: { c: Controller; s: UiState; sheet?: 
           ) : tab === "tree" ? <FilesTree c={c} /> : tab === "timeline" ? <TimelinePane c={c} s={s} /> : tab === "context" ? <ContextTab c={c} s={s} conv={conv} /> : tab === "rules" ? <RulesTab c={c} s={s} run={run} conv={conv} /> : tab === "health" ? <HealthTab s={s} run={run} conv={conv} /> : tab === "issues" ? <IssuesTab c={c} s={s} /> : conv ? <BotTab c={c} s={s} conv={conv} /> : null}
         </div>
       </aside>
-    </>
+    </NumbersMasked.Provider>
   );
 }

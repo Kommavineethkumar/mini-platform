@@ -10,6 +10,7 @@ import type { StepTakeBack } from "../core/replay-step";
 import { LEASH_BEFORE } from "../core/replay-leash";
 import type { WorldStep } from "../core/replay-world";
 import type { Conversation, RewindFilesResult, RewindPlanStep } from "../core/types";
+import { shownMasked } from "./numbersShown";
 
 /** What the panel needs from the controller. */
 export interface TakeBackSource {
@@ -129,7 +130,9 @@ export function ReplayTakeBack({ c, conv, step }: { c: TakeBackSource; conv: Con
   const box = { display: "flex", flexDirection: "column", gap: "var(--sp-1)", padding: "var(--sp-15) var(--sp-2)", borderRadius: "var(--r-md)", background: "var(--wash)", minWidth: 0, margin: 0, border: 0 } as const;
   const row = { display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-15)" } as const;
   const list = { margin: 0, paddingLeft: "var(--sp-4)", display: "flex", flexDirection: "column", gap: "var(--sp-05)" } as const;
-  const title = `“${step.title}”`;
+  // Round two hundred and thirty: the step's title, each file's name, the lines and errors show a card or routing number
+  // masked; the take-back and its Undo still restore files by their real paths.
+  const title = `“${shownMasked(step.title)}”`;
 
   if (phase.at === "idle" || phase.at === "checking") {
     return (
@@ -141,7 +144,7 @@ export function ReplayTakeBack({ c, conv, step }: { c: TakeBackSource; conv: Con
           </Button>
           <span class="muted">Only this step's file changes; the chat and the other steps stay.</span>
         </div>
-        {error && <div role="alert" style={{ color: "var(--danger-ink)" }}>{error}</div>}
+        {error && <div role="alert" style={{ color: "var(--danger-ink)" }}>{shownMasked(error)}</div>}
       </div>
     );
   }
@@ -152,7 +155,7 @@ export function ReplayTakeBack({ c, conv, step }: { c: TakeBackSource; conv: Con
       {heading}
       {phase.at === "refused" && (
         <>
-          <span>{phase.reason}</span>
+          <span>{shownMasked(phase.reason)}</span>
           <div style={row}><Button size="sm" kind="ghost" onClick={close}>Done</Button></div>
         </>
       )}
@@ -160,9 +163,9 @@ export function ReplayTakeBack({ c, conv, step }: { c: TakeBackSource; conv: Con
         <>
           <span>Puts back what this step changed, as it was just before it. The chat and every other step stay as they are.</span>
           <ul aria-label="What would happen to each file" style={list}>
-            {phase.plan.plan.map((p) => <li key={p.path}>{planLine(p)}</li>)}
+            {phase.plan.plan.map((p) => <li key={p.path}>{shownMasked(planLine(p))}</li>)}
             {phase.scope.changedLater.map((l) => (
-              <li key={l.label}>{l.label}: stays as it is. “{l.by}” in turn {l.turn} changed it again; rewind to before that turn to take both back.</li>
+              <li key={l.label}>{shownMasked(l.label)}: stays as it is. “{shownMasked(l.by)}” in turn {l.turn} changed it again; rewind to before that turn to take both back.</li>
             ))}
           </ul>
           {going(phase.plan) === 0 && <span>Nothing this step changed can go back on its own.</span>}
@@ -180,15 +183,15 @@ export function ReplayTakeBack({ c, conv, step }: { c: TakeBackSource; conv: Con
       {(phase.at === "done" || phase.at === "undoing") && (
         <>
           <span role="status">
-            {phase.result.changed.length ? `Put back: ${phase.result.changed.join(", ")}.` : "Nothing was put back."}
+            {phase.result.changed.length ? `Put back: ${phase.result.changed.map(shownMasked).join(", ")}.` : "Nothing was put back."}
             {phase.result.skipped ? ` ${plural(phase.result.skipped, "file")} stayed as ${phase.result.skipped === 1 ? "it was" : "they were"}.` : ""}
           </span>
           {phase.result.plan.some((p) => p.op === "skip") && (
             <ul aria-label="Left as they are" style={list}>
-              {phase.result.plan.filter((p) => p.op === "skip").map((p) => <li key={p.path}>{planLine(p)}</li>)}
+              {phase.result.plan.filter((p) => p.op === "skip").map((p) => <li key={p.path}>{shownMasked(planLine(p))}</li>)}
             </ul>
           )}
-          {phase.result.errors.length > 0 && <div role="alert" style={{ color: "var(--danger-ink)" }}>{phase.result.errors.map(stepWords).join(" ")}</div>}
+          {phase.result.errors.length > 0 && <div role="alert" style={{ color: "var(--danger-ink)" }}>{shownMasked(phase.result.errors.map(stepWords).join(" "))}</div>}
           <div style={row}>
             {phase.result.changed.length > 0 && (
               <Button size="sm" kind="ghost" icon="history" disabled={phase.at === "undoing"} onClick={() => void undo()}
@@ -203,18 +206,18 @@ export function ReplayTakeBack({ c, conv, step }: { c: TakeBackSource; conv: Con
       {phase.at === "undone" && (
         <>
           <span role="status">
-            {phase.undo.changed.length ? `Undone: ${phase.undo.changed.join(", ")} ${phase.undo.changed.length === 1 ? "is" : "are"} as the step left ${phase.undo.changed.length === 1 ? "it" : "them"} again.` : "Nothing was written back."}
+            {phase.undo.changed.length ? `Undone: ${phase.undo.changed.map(shownMasked).join(", ")} ${phase.undo.changed.length === 1 ? "is" : "are"} as the step left ${phase.undo.changed.length === 1 ? "it" : "them"} again.` : "Nothing was written back."}
           </span>
           {phase.undo.skipped.length > 0 && (
             <ul aria-label="Not written back" style={list}>
-              {phase.undo.skipped.map((s) => <li key={s.path}>{s.path}: {stepWords(s.reason.replace("the rewind", "the take-back"))}</li>)}
+              {phase.undo.skipped.map((s) => <li key={s.path}>{shownMasked(s.path)}: {shownMasked(stepWords(s.reason.replace("the rewind", "the take-back")))}</li>)}
             </ul>
           )}
-          {phase.undo.errors.length > 0 && <div role="alert" style={{ color: "var(--danger-ink)" }}>{phase.undo.errors.join(" ")}</div>}
+          {phase.undo.errors.length > 0 && <div role="alert" style={{ color: "var(--danger-ink)" }}>{shownMasked(phase.undo.errors.join(" "))}</div>}
           <div style={row}><Button size="sm" kind="ghost" onClick={close}>Done</Button></div>
         </>
       )}
-      {error && <div role="alert" style={{ color: "var(--danger-ink)" }}>{error}</div>}
+      {error && <div role="alert" style={{ color: "var(--danger-ink)" }}>{shownMasked(error)}</div>}
     </fieldset>
   );
 }

@@ -28,6 +28,7 @@ import { reachLine, receiptRows, runReach, runReversibility } from "./runReach";
 import { RunClock, StatusPill, StepList, TodoList, dur, kTokens, openView, toast, useCtl } from "./parts";
 import { preciseDur, toastError } from "./common";
 import { ReplayTraceActions, useTraceReplay } from "./ReplayStepEntry";
+import { NumbersMasked, shownMasked } from "./numbersShown";
 import { CustomsCarrying } from "./CustomsCarrying";
 
 function fmtTime(ms: number) {
@@ -55,13 +56,14 @@ function Trace({ c, run }: { c: Controller; run: Run }) {
       {rows.map((s) => {
         const left = ((s.startedAt - t0) / span) * 100;
         const w = (((s.endedAt ?? end) - s.startedAt) / span) * 100;
-        const label = s.kind === "model" ? `model ${s.summary ?? ""}`.trim() : `${(s.action ?? "").replace(/\.v\d+$/, "")}${s.status === "waiting" ? " (waiting)" : ""}`;
+        const label = s.kind === "model" ? `model ${shownMasked(s.summary)}`.trim() : `${(s.action ?? "").replace(/\.v\d+$/, "")}${s.status === "waiting" ? " (waiting)" : ""}`;
         const cls = s.kind === "model" ? "model" : s.status === "waiting" ? "waiting" : s.status === "denied" || s.status === "error" ? s.status : "";
         const took = preciseDur((s.endedAt ?? end) - s.startedAt);
         const tokens = s.tokens ? `${kTokens(s.tokens.inputTokens)} in${s.tokens.cachedInputTokens ? ` (${kTokens(s.tokens.cachedInputTokens)} cached)` : ""} / ${kTokens(s.tokens.outputTokens)} out` : "";
         const at = s.kind === "model" ? undefined : replay?.(s.id);
         const open = !!at && opened === s.id;
-        const named = <>{label}{s.title && s.title !== label && <span class="visually-hidden"> ({s.title})</span>}</>;
+        const title = shownMasked(s.title);
+        const named = <>{label}{title && title !== label && <span class="visually-hidden"> ({title})</span>}</>;
         return (
           <Fragment key={s.id}>
           <div role="row" style={{ display: "contents" }}>
@@ -249,8 +251,12 @@ function RunReplyCopy({ reply, current }: { reply: string; current: () => boolea
     onClick={() => copyText(reply, () => mounted.current && current())}>Copy reply</IconSwapButton>;
 }
 
+/**
+ * Round two hundred and thirty: the run inspector shows every step's title, line, input, output and diff, the trace's names
+ * and the run's activity lines with a card or routing number masked (`NumbersMasked`); the run and its steps are unchanged.
+ */
 export function RunView(props: { c: Controller; runId?: string }) {
-  return <RunDetails key={props.runId} {...props} />;
+  return <NumbersMasked.Provider value={true}><RunDetails key={props.runId} {...props} /></NumbersMasked.Provider>;
 }
 
 function runActivityScope(c: Controller, runId?: string): string {
@@ -632,7 +638,7 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
             {events.slice(0, 8).map((e) => (
               <div style={{ display: "flex", gap: "var(--sp-2)", fontSize: "var(--fs-sm)" }}>
                 <span class="muted num" style={{ flex: "none" }}>{fmtTime(e.at)}</span>
-                <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={e.summary}>{e.summary}</span>
+                <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={shownMasked(e.summary)}>{shownMasked(e.summary)}</span>
                 <Pill kind={e.result === "ok" ? "ok" : e.result === "denied" || e.result === "error" ? "danger" : "agent"}>{e.result}</Pill>
               </div>
             ))}

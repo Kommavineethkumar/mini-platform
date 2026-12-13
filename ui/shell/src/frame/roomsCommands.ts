@@ -172,7 +172,7 @@ export function kinPagePaletteCommands(): PaletteRow[] {
     rows.push({
       name, title: m.words, sub: `A page ${ofFrontChat(e, ["found"]) ? "this" : "its"} chat cited${m.site ? `, on ${m.site}` : ""}`,
       keywords: ["kin", "related", "cited", "source", "page", "link", "found", "browser", "open", ...(m.site ? [m.site] : []), ...title],
-      icon: "globe", available: () => kinPageTargets().some((x) => kinPageName(x) === name),
+      icon: m.away ? "window" : "globe", available: () => kinPageTargets().some((x) => kinPageName(x) === name),
     });
   }
   return rows;

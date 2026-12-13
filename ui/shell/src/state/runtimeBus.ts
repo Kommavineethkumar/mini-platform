@@ -8,6 +8,8 @@
 //   desktop → source  __MINI_SHELL__.runtimeSent({nonce, accepted, reason?})
 //   any → desktop     {type:"runtime.views", views} · {type:"runtime.focus", windowId} · {type:"runtime.pull", windowId, edge}
 //   desktop → shell   __MINI_SHELL__.runtimeSendAll({to, edge})      (the other side of a pull)
+// Kin round two hundred and thirty-four: between browser windows only, `{t:"showTab", to, tab:{view, id}}` asks the window
+// that holds a Browser view to bring one of its tabs to the front (`showTab`, ids only); the desktop's IPC has no such message.
 // Browser (`mini serve`): the same conversation over BroadcastChannel("mini.runtimes"), plus window positions
 // (screenX/screenY/outerWidth/outerHeight) so the magnetic offer works without a desktop. Only a focused window that
 // really moved starts an offer; changing focus alone never starts or flips one.
@@ -35,6 +37,11 @@ export interface AbsorbMsg { from: string; edge: AbsorbEdge; nonce: string; view
  */
 export interface PeerView { appId: string; viewId: string; id?: string }
 export interface RuntimePeer { windowId: string; runtimeId?: string; title: string; views: PeerView[]; rect?: Rect; focusedAt: number; main?: boolean; hidden?: boolean }
+/**
+ * Kin round two hundred and thirty-four: a tab another window should bring to the front, by ids only: the Browser view that
+ * holds it (its item id in that window, the tab row's `ownerInstance`) and the tab row's own id. Never a title or an address.
+ */
+export interface ShowTab { view: string; id: string }
 /** What a window says about itself. */
 export interface SelfInfo { runtimeId?: string; title: string; views: PeerView[]; main?: boolean }
 
@@ -47,6 +54,12 @@ export interface RuntimeBus {
   onSendAll(fn: (m: { to: string; edge: AbsorbEdge }) => void): void;
   peers: ReadonlySignal<RuntimePeer[]>;
   focus(windowId: string): void;
+  /**
+   * Kin round two hundred and thirty-four: ask `windowId` to bring the tab `tab` to the front in the Browser view that holds
+   * it. Only where windows can tell each other (browser windows); the desktop's IPC carries a window id alone, so its bus and
+   * a bus that talks to nobody have none.
+   */
+  showTab?(windowId: string, tab: ShowTab): void;
   /** Ask `windowId` to send everything it holds here. */
   pull(windowId: string, edge?: AbsorbEdge): void;
   /** Tell the others what this window shows now. */
@@ -66,6 +79,20 @@ const indexes = (v: unknown): number[] => (Array.isArray(v) ? [...new Set(v.filt
 let seq = 0;
 const newNonce = () => `s${Date.now().toString(36)}${(++seq).toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 const NO_ANSWER = "The other window did not answer. Nothing was moved.";
+
+/** No control characters (the host refuses them in a row id). */
+const plain = (s: string): boolean => { for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); if (c < 32 || c === 127) return false; } return true; };
+/** The longest tab row id kept (the host refuses a sidebar row id longer than 200). */
+const TAB_ID_MAX = 200;
+/** Kin round two hundred and thirty-four: a `showTab` ask's tab, checked (a view id as peers tell it, a row id of 1–200 plain characters), or null. */
+export function parseShowTab(raw: unknown): ShowTab | null {
+  if (!isObj(raw)) return null;
+  const view = viewIdOf(raw.view);
+  const id = raw.id;
+  if (!view || !plain(view)) return null;
+  if (typeof id !== "string" || !id || id.length > TAB_ID_MAX || !plain(id)) return null;
+  return { view, id };
+}
 
 /** Validate an absorb message. */
 export function parseAbsorb(raw: unknown): AbsorbMsg | null {
@@ -175,6 +202,8 @@ export interface BrowserEnv {
   raise?: () => void;
   /** Where magnet offers go (state/magnet.ts `receiveMagnet`). */
   magnet?: (raw: unknown) => void;
+  /** Kin round two hundred and thirty-four: where another window's ask to bring a tab to the front goes, already checked. */
+  showTab?: (t: ShowTab) => void;
 }
 export interface BrowserBus extends RuntimeBus { /** One geometry sample (the bus runs it every SAMPLE_MS). */ sample(): void }
 
@@ -233,6 +262,12 @@ export function createBrowserBus(env: BrowserEnv): BrowserBus {
       case "absorbed": if (mine) c.answer(m); break;
       case "pull": if (mine) c.askAll({ to: m.from, edge: m.edge }); break;
       case "focus": if (mine) env.raise?.(); break;
+      case "showTab": {
+        if (!mine) break;
+        const t = parseShowTab(m.tab);
+        if (t) { try { env.showTab?.(t); } catch (e) { console.warn("[mini] showTab failed", e); } }
+        break;
+      }
       case "magnet": {
         if (!mine) break;
         if (m.msg === null) {
@@ -334,6 +369,7 @@ export function createBrowserBus(env: BrowserEnv): BrowserBus {
     },
     onAbsorb: c.onAbsorb, onSendAll: c.onSendAll,
     focus: (windowId) => say({ t: "focus", to: resolve(windowId) }),
+    showTab: (windowId, tab) => { const t = parseShowTab(tab); if (t) say({ t: "showTab", to: resolve(windowId), tab: t }); },
     pull: (windowId, e = "auto") => say({ t: "pull", to: resolve(windowId), edge: e }),
     publish(next) { const same = JSON.stringify(next) === JSON.stringify(info); info = next; if (!same) state(); },
     close() {
@@ -354,6 +390,10 @@ export const browserSelf = `browser:${Math.random().toString(36).slice(2, 10)}${
 export const selfWindowId = () => desktopWindowId() ?? browserSelf;
 
 let current: RuntimeBus | null = null;
+/** Kin round two hundred and thirty-four: what this window does with another window's `showTab` ask (frame/sidebar/kinShowTab.ts). */
+let showTabHere: (t: ShowTab) => void = () => {};
+/** Set what this window does with another window's ask to bring a tab to the front. Reads nothing; the handler checks the lab. */
+export function setShowTabHandler(fn: (t: ShowTab) => void): void { showTabHere = fn; }
 let desktop: DesktopBus | null = null;
 const inert = (): RuntimeBus => ({ self: selfWindowId(), peers: signal<RuntimePeer[]>([]), send: async () => ({ accepted: [], reason: "Windows cannot talk to each other in this browser." }), onAbsorb() {}, onSendAll() {}, focus() {}, pull() {}, publish() {}, close() {} });
 
@@ -374,6 +414,7 @@ export function runtimeBus(): RuntimeBus {
     focused: () => document.hasFocus?.() ?? true,
     raise: () => { try { window.focus(); } catch { /* the browser said no */ } },
     magnet: receiveMagnet,
+    showTab: (t) => showTabHere(t),
   });
   window.addEventListener("pagehide", () => bus.close());
   return (current = bus);

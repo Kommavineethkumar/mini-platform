@@ -12,6 +12,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { replayTurns } from "../core/replay";
 import { sizeText, type KeptCopies, type KeptRun, type LetGoBeforeScope, type LetGoDone, type LetGoResult, type LetGoScope, type LetGoUndo } from "../core/replay-copies";
 import type { Conversation } from "../core/types";
+import { shownMasked } from "./numbersShown";
 
 /** What the view needs from the controller. */
 export interface KeptSource {
@@ -53,8 +54,9 @@ const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 /** "from turn 2", "from before turn 3". */
 const whatOf = (d: LetGoDone) => (d.before ? `from before turn ${d.before}` : `from ${runName(d.undos[0] ?? {})}`);
 
+/** Round two hundred and thirty: each file's name with a card or routing number masked. */
 function names(labels: readonly string[]): string {
-  const shown = labels.slice(0, KEPT_NAMES_SHOWN).join(", ");
+  const shown = labels.slice(0, KEPT_NAMES_SHOWN).map(shownMasked).join(", ");
   return labels.length > KEPT_NAMES_SHOWN ? `${shown} and ${labels.length - KEPT_NAMES_SHOWN} more` : shown;
 }
 
@@ -236,8 +238,8 @@ export function ReplayKept({ c, conv }: { c: KeptSource; conv: Conversation }) {
             <span>Frees about {sizeText(ask.scope.bytes)}. The chat keeps every message, and nothing on disk changes.</span>
             {(ask.scope.lost.length > 0 || ask.scope.made.length > 0) && (
               <ul aria-label="What a rewind could still do" style={list}>
-                {ask.scope.lost.map((l) => <li key={l}>{l}: a rewind to {runName(r)} or earlier could no longer put it back.</li>)}
-                {ask.scope.made.map((l) => <li key={l}>{l}: a rewind still removes it, since this run made it.</li>)}
+                {ask.scope.lost.map((l) => <li key={l}>{shownMasked(l)}: a rewind to {runName(r)} or earlier could no longer put it back.</li>)}
+                {ask.scope.made.map((l) => <li key={l}>{shownMasked(l)}: a rewind still removes it, since this run made it.</li>)}
               </ul>
             )}
             <div style={row}>
@@ -256,8 +258,8 @@ export function ReplayKept({ c, conv }: { c: KeptSource; conv: Conversation }) {
     if (!bulk || bulk.at === "checking") return null;
     const n = bulk.before;
     const files = bulk.at === "refused" ? [] : [
-      ...bulk.scope.lost.map((l) => `${l}: a rewind to before turn ${n} could no longer put it back.`),
-      ...bulk.scope.made.map((l) => `${l}: a rewind still removes it, since a run made it.`),
+      ...bulk.scope.lost.map((l) => `${shownMasked(l)}: a rewind to before turn ${n} could no longer put it back.`),
+      ...bulk.scope.made.map((l) => `${shownMasked(l)}: a rewind still removes it, since a run made it.`),
     ];
     return (
       <fieldset class="ag-replay-kept-ask" aria-labelledby="ag-replay-kept-before-h" style={panel}>
@@ -300,7 +302,7 @@ export function ReplayKept({ c, conv }: { c: KeptSource; conv: Conversation }) {
         </Button>
       </div>
       <span class="muted">Copies of each file from before and after a run's changes, so a rewind can put them back.</span>
-      {error && <div role="alert" style={{ color: "var(--danger-ink)" }}>{error}</div>}
+      {error && <div role="alert" style={{ color: "var(--danger-ink)" }}>{shownMasked(error)}</div>}
       {open && readFailed && (
         <div style={row}>
           <span role="alert" style={{ color: "var(--danger-ink)" }}>Mini could not read what this chat keeps.</span>

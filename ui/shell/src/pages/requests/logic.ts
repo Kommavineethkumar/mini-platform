@@ -2,6 +2,7 @@
 import type { Actor, ApprovalRequest, Decision, QuestionAnswer, QuestionDetail, RequestKind, Risk } from "@mini/types";
 import { actorIcon, actorLabel, actorSub, type AppNames } from "../common/actors";
 import { dayHeading } from "../common/format";
+import { numbersMasked } from "../../state/stainNumber";
 
 export type PillKind = "ok" | "agent" | "warn" | "danger" | "progress" | "neutral";
 
@@ -169,8 +170,10 @@ export function chain(r: ApprovalRequest, apps: AppNames, appNameOf?: (id: strin
   if (a.kind !== "user") nodes.push({ icon: actorIcon(a), label: actorLabel(a, apps), sub: actorSub(a, apps) });
   const d = (r.detail ?? {}) as Record<string, any>;
   if (r.kind === "credential") {
+    // Round two hundred and thirty-three: the vault item's name is shown with a card or routing number in it masked
+    // (`numbersMasked`: "Vault · Visa •••• 4242"); the request and the item it fills are unchanged.
     const t = d.item?.title ?? d.item?.site ?? d.title;
-    nodes.push({ icon: "key", label: `Vault${t ? ` · ${t}` : ""}` });
+    nodes.push({ icon: "key", label: `Vault${t ? ` · ${numbersMasked(String(t))}` : ""}` });
   } else if (r.kind === "agent_connect") {
     nodes.push({ icon: "agent", label: "Mini host", sub: "gets an agent token" });
   } else if (r.kind === "install" || r.kind === "update") {

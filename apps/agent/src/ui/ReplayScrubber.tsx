@@ -27,6 +27,7 @@ import type { Controller } from "./controller";
 import { inverseLine } from "./ReplayInverse";
 import { ReplayWorld } from "./ReplayWorld";
 import type { UiState } from "./uiState";
+import { shownMasked } from "./numbersShown";
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const clip = (t: string, n = 48) => { const s = t.replace(/\s+/g, " ").trim(); return s.length > n ? `${s.slice(0, n - 1)}…` : s || "(no text)"; };
@@ -150,7 +151,9 @@ export function ReplayScrubber({ c, s, conv, locked, onPreview, onClose, focus }
     const again = replayScope(conv, rewindId, s.runs, { except: ids });
     return again.ok ? again.scope.outside : point.outside;
   }, [point, rewindId, checked, conv, s.runs]);
-  const value = cur ? turnText(k, total, cur.text) : "";
+  // Round two hundred and thirty: a turn's message, a file's name, a step's title and why it stays show a card or routing
+  // number masked, the message before it is cut; Rewind to here still keeps and restores files by their real names.
+  const value = cur ? turnText(k, total, shownMasked(cur.text)) : "";
 
   // The kit sorts by time; a strictly rising stand-in keeps the turns in thread order even when two share a clock time.
   const items = useMemo<RewindItem[]>(() => {
@@ -159,7 +162,7 @@ export function ReplayScrubber({ c, s, conv, locked, onPreview, onClose, focus }
       const ts = Math.max(t.at, prev + 1);
       prev = ts;
       const later = total - i - 1;
-      return { id: t.itemId, label: turnText(i + 1, total, t.text), ts, summary: later ? `Rewind keeps this turn and sets aside ${plural(later, "later turn")}.` : "The chat as it is now." };
+      return { id: t.itemId, label: turnText(i + 1, total, shownMasked(t.text)), ts, summary: later ? `Rewind keeps this turn and sets aside ${plural(later, "later turn")}.` : "The chat as it is now." };
     });
   }, [turns, total]);
 
@@ -272,7 +275,7 @@ export function ReplayScrubber({ c, s, conv, locked, onPreview, onClose, focus }
           onChange={(id) => pick(turns.findIndex((t) => t.itemId === id))} onRestore={() => void rewind()} />
         <div role="status" class="muted" style={{ fontSize: "var(--fs-sm)" }}>{status}</div>
         {point.rewindItemId && changing.length + takingBack > 0 && <div class="muted" data-leash-before style={{ fontSize: "var(--fs-sm)" }}>{LEASH_BEFORE}</div>}
-        {error && <div role="alert" style={{ color: "var(--danger-ink)", fontSize: "var(--fs-sm)" }}>{error}</div>}
+        {error && <div role="alert" style={{ color: "var(--danger-ink)", fontSize: "var(--fs-sm)" }}>{shownMasked(error)}</div>}
         <div style={{ display: "flex", justifyContent: "flex-end" }}>
           <Button size="sm" kind="ghost" disabled={busy} onClick={close} title="Close the replay (Escape); nothing was changed">Close</Button>
         </div>
@@ -282,7 +285,7 @@ export function ReplayScrubber({ c, s, conv, locked, onPreview, onClose, focus }
         {point.files.length ? (
           <ul aria-label="Files as they were" style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
             {point.files.slice(0, FILES_SHOWN).map((f) => {
-              const text = <span style={{ fontSize: "var(--fs-sm)" }}><span class="p">{f.label}</span> — {f.summary}</span>;
+              const text = <span style={{ fontSize: "var(--fs-sm)" }}><span class="p">{shownMasked(f.label)}</span> — {shownMasked(f.summary)}</span>;
               if (f.changedIn === undefined) return <li key={f.label} class="muted">{text}</li>;
               const back = !keep.has(f.label);
               return (
@@ -305,8 +308,8 @@ export function ReplayScrubber({ c, s, conv, locked, onPreview, onClose, focus }
               {appsReady.map((a) => (
                 <li key={a.id}>
                   <Checkbox checked={!leave.has(a.id)} disabled={busy} onChange={(on) => toggleStep(a.id, on)}
-                    label={<span style={{ fontSize: "var(--fs-sm)" }}>“{a.title}” in turn {a.turn}</span>}
-                    sub={`${inverseLine(a.scope)}${a.scope.destructive ? ` It removes or overwrites something in ${a.scope.appName}.` : ""}`} />
+                    label={<span style={{ fontSize: "var(--fs-sm)" }}>“{shownMasked(a.title)}” in turn {a.turn}</span>}
+                    sub={shownMasked(`${inverseLine(a.scope)}${a.scope.destructive ? ` It removes or overwrites something in ${a.scope.appName}.` : ""}`)} />
                 </li>
               ))}
             </ul>
@@ -315,12 +318,12 @@ export function ReplayScrubber({ c, s, conv, locked, onPreview, onClose, focus }
         )}
         {appsRefused.length > 0 && (
           <ul aria-label="Steps their apps can't take back" class="muted" style={{ margin: 0, paddingLeft: "var(--sp-4)" }}>
-            {appsRefused.map((a) => <li key={a.id}>“{a.title}” in turn {a.turn} stays: {a.reason}</li>)}
+            {appsRefused.map((a) => <li key={a.id}>“{shownMasked(a.title)}” in turn {a.turn} stays: {shownMasked(a.reason)}</li>)}
           </ul>
         )}
         {outside.length > 0 && (
           <div role="note" class="ag-replay-outside" style={{ padding: "var(--sp-15) var(--sp-2)", borderRadius: "var(--r-md)", background: "var(--warn-wash)", color: "var(--warn-ink)" }}>
-            <Icon name="warn" size={13} /> <b>Can't be taken back after this point:</b> {outside.slice(0, OUTSIDE_SHOWN).join(", ")}{outside.length > OUTSIDE_SHOWN ? `, and ${outside.length - OUTSIDE_SHOWN} more` : ""}.
+            <Icon name="warn" size={13} /> <b>Can't be taken back after this point:</b> {outside.slice(0, OUTSIDE_SHOWN).map(shownMasked).join(", ")}{outside.length > OUTSIDE_SHOWN ? `, and ${outside.length - OUTSIDE_SHOWN} more` : ""}.
           </div>
         )}
       </aside>

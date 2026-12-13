@@ -29,6 +29,15 @@
 // viewHandoff.ts, core/kinOpened.ts `openedByOfParams`), which then reads "opened from it" under the chat. Never for a
 // private, stand-in or missing chat, never to another browser app, never on a private tab (the Browser drops it there), and
 // a tab brought forward keeps what it had. Tested in rooms.kinFoundPageJoins.ui.test.ts.
+//
+// Round two hundred and twenty-eight: a found page already open in another window. The press used to "show its tab" when the
+// tab that showed the page was in a Browser view of another Mini window, so it focused (or opened) a Browser view here, asked
+// it for a tab it does not hold, and said "already open, so Mini showed its tab" while nothing the person could see changed.
+// Now `foundPageTab` prefers a tab held here, and otherwise takes one whose window the shell can bring forward (kinBeside.ts
+// `tabAwayOf`); the words say so ("Show Durable queues in the window Queues", by the title the window switcher shows, or "in
+// another window" when that title would not say which), and the press brings that window forward (`showTabWindow`), as the
+// thread's window button does. A tab in another window the shell cannot name is passed over, so the page opens here as
+// before. Tested in rooms.kinFoundPageAway.ui.test.ts.
 import { rowIsPrivate, sidebarRowsPrivate } from "@mini/types";
 import { announce } from "../../state/announce";
 import { pageKey } from "../../state/gravityResurface";
@@ -40,6 +49,7 @@ import { entries } from "../../state/sidebar";
 import type { SbEntry } from "../../state/sidebarModel";
 import { appById, launchable } from "../../state/store";
 import { sidebarCommand } from "./commands";
+import { showTabWindow, tabAwayOf, type TabAway } from "./kinBeside";
 
 /** The longest address the press opens (the Browser cuts a row's address at the same length). */
 export const KIN_PAGE_URL_MAX = 2000;
@@ -79,8 +89,47 @@ function inMiniBrowser(): boolean {
   return !!(own?.enabled || surfaceAppFor("browser", launchable.peek()));
 }
 
-/** What the button says and is named: "Open Durable queues in the Browser" (or "in your web browser" with no Browser). */
-export function foundPageWords(name: string): string {
+/** Where a found page's press goes when a tab already shows it (round two hundred and twenty-eight). */
+export interface FoundPageTab {
+  /** The open Browser tab that shows the page. */
+  tab: SbEntry;
+  /** Where that tab is when its Browser view is in another window the shell can bring forward (`tabAwayOf`), else null. */
+  away: TabAway | null;
+}
+
+/**
+ * The open tab a found page's press brings forward (round two hundred and twenty-eight), or null when the page should open:
+ * the most recently used tab held here that shows `url` (as `tabShowing`, so never a private tab or a stand-in); with none
+ * here, the most recently used one in another window that the shell can bring forward. A tab in another window that the shell
+ * cannot name is passed over. Reads the other windows only with the lab on.
+ */
+export function foundPageTab(url: string, rows: readonly SbEntry[] = entries.peek()): FoundPageTab | null {
+  const want = pageKey(url);
+  if (!want) return null;
+  const on = labKin.peek();
+  let here: SbEntry | null = null;
+  let far: FoundPageTab | null = null;
+  for (const e of rows) {
+    if (e.appId !== BROWSER_APP || e.kind !== "tab" || hidden(e) || pageKey(e.url) !== want) continue;
+    const away = on ? tabAwayOf(e) : null;
+    if (!away) { if (!here || (e.lastActiveAt ?? 0) > (here.lastActiveAt ?? 0)) here = e; continue; }
+    if (!away.window) continue;
+    if (!far || (e.lastActiveAt ?? 0) > (far.tab.lastActiveAt ?? 0)) far = { tab: e, away };
+  }
+  return here ? { tab: here, away: null } : far;
+}
+
+/** Round two hundred and twenty-eight: the other window that holds the tab a found page's press would bring forward, or null. */
+export const foundPageAway = (url: string): TabAway | null => foundPageTab(url)?.away ?? null;
+
+/**
+ * What the button says and is named: "Open Durable queues in the Browser" (or "in your web browser" with no Browser). Round
+ * two hundred and twenty-eight: with `url`, when the tab that shows the page is in another window, "Show Durable queues in
+ * the window Queues" (or "in another window" when its title would not say which).
+ */
+export function foundPageWords(name: string, url?: string): string {
+  const away = url ? foundPageAway(url) : null;
+  if (away) return `Show ${name} ${away.name ? `in the window ${away.name}` : "in another window"}`;
   return `Open ${name} ${inMiniBrowser() ? "in the Browser" : "in your web browser"}`;
 }
 
@@ -110,7 +159,10 @@ export function foundChatOf(e: SbEntry, rows: readonly SbEntry[] = entries.peek(
 export function openFoundPage(r: Pick<KinRelative, "entry" | "private">, name: string): boolean {
   const url = foundPageOf(r);
   if (!url) return false;
-  const tab = tabShowing(url);
+  const found = foundPageTab(url);
+  // Round two hundred and twenty-eight: open in another window, so that window comes forward, as the thread's window button does.
+  if (found?.away) return showTabWindow(found.tab, name);
+  const tab = found?.tab;
   if (tab) {
     void sidebarCommand(tab, "activate");
     announce(`${name} is already open, so Mini showed its tab.`);
@@ -124,8 +176,11 @@ export function openFoundPage(r: Pick<KinRelative, "entry" | "private">, name: s
   return true;
 }
 
-/** What the row's menu offers for a found page: the item's words, the site it goes to, and the press. */
-export interface FoundPageMenu { words: string; site: string; open: () => boolean }
+/**
+ * What the row's menu offers for a found page: the item's words, the site it goes to, and the press. `away` (round two hundred
+ * and twenty-eight): the tab that shows it is in another window, which the press brings forward.
+ */
+export interface FoundPageMenu { words: string; site: string; away: boolean; open: () => boolean }
 
 /**
  * The row's own menu entry for a page an Agent run cited (round one hundred and ninety-five), or null for any other row, a
@@ -137,7 +192,7 @@ export function foundPageMenu(e: SbEntry): FoundPageMenu | null {
   if (!url) return null;
   const site = foundPageSite(url);
   const name = (typeof e.title === "string" ? e.title.trim() : "") || site || "this page";
-  return { words: foundPageWords(name), site, open: () => openFoundPage(r, name) };
+  return { words: foundPageWords(name, url), site, away: !!foundPageAway(url), open: () => openFoundPage(r, name) };
 }
 
 /** The most pages the palette lists for the chat in front (the Agent publishes at most 3 per chat; this keeps the palette short). */

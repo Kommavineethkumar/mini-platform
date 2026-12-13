@@ -8,7 +8,8 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { TrustLine as HostTrustLine } from "@mini/types";
 import { api } from "../../api/client";
-import { TrustLedger } from "./TrustLedger";
+import { SUMMARY_SAY_MS, TrustLedger } from "./TrustLedger";
+import { forgetLedgerPicks } from "./trustPick";
 
 const DAY = 86_400_000;
 let root: HTMLElement;
@@ -23,6 +24,8 @@ const line = (o: Partial<HostTrustLine> = {}): HostTrustLine => ({
 });
 
 beforeEach(() => {
+  // Round two hundred and thirty-two: the tab and the search are remembered per place; each test starts with nothing picked.
+  forgetLedgerPicks();
   lines = [
     line(),
     line({ id: "rule:r2", ref: { store: "rule", id: "r2" }, decision: "deny", kind: "delete", action: "notes.delete.v1", where: "*", whereLabel: "Anywhere" }),
@@ -57,7 +60,10 @@ describe("a search that finds nothing in the list on screen", () => {
     typeSearch("notes");
     await flush();
     expect(rows()).toEqual([]);
-    expect(must(note()).getAttribute("role")).toBe("status");
+    // Round two hundred and thirty-five: the words beside the button are no longer a status line of their own (a screen reader
+    // heard them at every key); they are hidden from screen readers and an unseen polite twin says them once typing pauses.
+    expect(must(note()).getAttribute("role")).toBeNull();
+    expect(must(note()).querySelector(".muted")?.getAttribute("aria-hidden")).toBe("true");
     expect(must(note()).textContent).toContain("Nothing under Yeses matches “notes”. 2 blocks do.");
     expect(root.textContent).not.toContain("Nothing matches.");
     act(() => { must(button("Show blocks")).click(); });
@@ -292,5 +298,61 @@ describe("a search that matches struck or ended lines", () => {
     expect(said()).toBe("Showing 1 block that matches “purge”. It is struck.");
     expect(summaryText()).toBe("1 block matches “purge”. It is struck. Edit them in Rules below.");
     expect(restore).not.toHaveBeenCalled();
+  });
+});
+
+// Round two hundred and thirty-five: the words a search that finds nothing says (Nothing under Yeses matches “notes”. 2 blocks do.)
+// are shown at once beside their button, but what a screen reader hears comes from an unseen polite live region that waits for a
+// pause in typing, as the summary line's does since round two hundred and thirty-two; a press is heard at once.
+describe("the words for a search that finds nothing, while the person types", () => {
+  const heard = () => root.querySelector(".tl-elsewhere-said")?.textContent ?? "";
+  const typeSlowly = async (word: string) => {
+    for (let i = 1; i <= word.length; i++) { typeSearch(word.slice(0, i)); await flush(60); }
+  };
+
+  it("says them once typing pauses, never the words for a part of the word, from the same region", async () => {
+    await mount();
+    const region = must(root.querySelector<HTMLElement>(".tl-elsewhere-said"));
+    expect(region.getAttribute("aria-live")).toBe("polite");
+    expect(region.getAttribute("aria-atomic")).toBe("true");
+    expect(heard()).toBe("");
+    const said: string[] = [];
+    const watch = new MutationObserver(() => { said.push(heard()); });
+    watch.observe(region, { childList: true, characterData: true, subtree: true });
+    // Typed key by key, the words beside the button follow each key at once; the region waits for the pause.
+    await typeSlowly("notes");
+    expect(must(note()).textContent).toContain("Nothing under Yeses matches “notes”. 2 blocks do.");
+    expect(heard()).toBe("");
+    await flush(SUMMARY_SAY_MS + 50);
+    expect(heard()).toBe("Nothing under Yeses matches “notes”. 2 blocks do.");
+    expect(root.querySelector(".tl-elsewhere-said")).toBe(region);
+    watch.disconnect();
+    // Only the settled words were put in the region: nothing for "n", "no", "not" or "note".
+    expect(said.filter((t) => t)).toEqual(["Nothing under Yeses matches “notes”. 2 blocks do."]);
+    expect(revoke).not.toHaveBeenCalled();
+    expect(restore).not.toHaveBeenCalled();
+  });
+
+  it("goes quiet at once on a press that shows the matches", async () => {
+    await mount();
+    typeSearch("notes");
+    await flush(SUMMARY_SAY_MS + 50);
+    expect(heard()).toBe("Nothing under Yeses matches “notes”. 2 blocks do.");
+    act(() => { must(button("Show blocks")).click(); });
+    await flush();
+    expect(note()).toBeNull();
+    expect(heard()).toBe("");
+    expect(said()).toBe("Showing 2 blocks that match “notes”.");
+  });
+
+  it("says a press that leaves nothing at once: Yeses pressed with a search standing", async () => {
+    await mount();
+    act(() => { must(tab("Blocks")).click(); });
+    typeSearch("notes");
+    await flush(SUMMARY_SAY_MS + 50);
+    expect(heard()).toBe("");
+    act(() => { must(tab("Yeses")).click(); });
+    await flush();
+    expect(heard()).toBe("Nothing under Yeses matches “notes”. 2 blocks do.");
   });
 });

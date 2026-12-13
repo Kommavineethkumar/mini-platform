@@ -116,8 +116,9 @@ describe("the Trust ledger remembers the person's sort and source", () => {
     expect(must(sourceList()).value).toBe("task");
     expect(order()).toEqual(["tl-app-tl-line-req_t1"]);
     expect(said()).toBe("Showing 1 yes marked Task.");
-    expect(rememberedPick("settings")).toEqual({ sort: "expiry", source: "all" });
-    expect(rememberedPick("sheet")).toEqual({ sort: "newest", source: "task" });
+    // Round two hundred and thirty-two: a pick also holds the list and the search, untouched here.
+    expect(rememberedPick("settings")).toEqual({ sort: "expiry", source: "all", view: "yes", query: "" });
+    expect(rememberedPick("sheet")).toEqual({ sort: "newest", source: "task", view: "yes", query: "" });
     nothingChanged();
   });
 
@@ -151,7 +152,9 @@ describe("the Trust ledger remembers the person's sort and source", () => {
     nothingChanged();
   });
 
-  it("keeps a source picked under Blocks only while Yeses, where the ledger opens, holds it", async () => {
+  // Round two hundred and thirty-two: the list is remembered too, so the ledger now opens on Blocks after Blocks was pressed, and a
+  // remembered source is checked against the list it opens on (it was always Yeses before).
+  it("keeps a source only while the list the ledger opens on holds it, Blocks once that tab is remembered", async () => {
     lines = (lines ?? []).concat(line("grant:g1", { ref: { store: "grant", id: "g1" }, decision: "deny", kind: "delete", source: "app", action: "files.delete.v1" }));
     await mount();
     tab("Blocks").click();
@@ -159,17 +162,19 @@ describe("the Trust ledger remembers the person's sort and source", () => {
     choose(must(sourceList()), "app");
     await flush();
     await mount();
-    expect(must(sourceList()).value).toBe("all");
-    expect(order()).toHaveLength(4);
-    expect(rememberedPick("settings").source).toBe("app");
-    tab("Blocks").click();
-    await flush();
-    choose(must(sourceList()), "you");
+    expect(tab("Blocks").getAttribute("aria-selected")).toBe("true");
+    expect(must(sourceList()).value).toBe("app");
+    expect(order()).toEqual(["tl-line-grant_g1"]);
+    expect(said()).toBe("Showing 1 block marked App.");
+    tab("Yeses").click();
     await flush();
     await mount();
-    expect(must(sourceList()).value).toBe("you");
-    expect(order()).toEqual(["tl-line-rule_m1", "tl-line-rule_n1"]);
-    expect(said()).toBe("Showing 2 yeses marked You.");
+    // Yeses holds no App line: it opens whole, quietly, and the pick is kept for later.
+    expect(tab("Yeses").getAttribute("aria-selected")).toBe("true");
+    expect(must(sourceList()).value).toBe("all");
+    expect(order()).toHaveLength(4);
+    expect(said()).toBe("");
+    expect(rememberedPick("settings").source).toBe("app");
     nothingChanged();
   });
 
@@ -185,6 +190,106 @@ describe("the Trust ledger remembers the person's sort and source", () => {
     lines = [line("rule:n1")];
     await mount();
     expect(sortList().value).toBe("expiry");
+    nothingChanged();
+  });
+});
+
+// Round two hundred and thirty-two: the Yeses or Blocks tab and the search are remembered per place with the sort and source, and a
+// link that opens the ledger at a line still opens on that line's own list.
+describe("the Trust ledger remembers the person's tab and search", () => {
+  const search = () => must(root.querySelector<HTMLInputElement>('input[aria-label="Search the ledger"]'));
+  const typeSearch = (v: string) => act(() => { const el = search(); el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); });
+  const summaryLine = () => root.querySelector(".tl-summary")?.textContent ?? "";
+
+  it("opens Settings again on Blocks once the person pressed it, and on Yeses once they pressed that", async () => {
+    await mount();
+    expect(tab("Yeses").getAttribute("aria-selected")).toBe("true");
+    tab("Blocks").click();
+    await flush();
+    await mount();
+    expect(tab("Blocks").getAttribute("aria-selected")).toBe("true");
+    expect(order()).toEqual(["tl-line-rule_b1"]);
+    expect(summaryLine()).toBe("1 block. Edit them in Rules below.");
+    expect(said()).toBe("");
+    tab("Yeses").click();
+    await flush();
+    await mount();
+    expect(tab("Yeses").getAttribute("aria-selected")).toBe("true");
+    expect(order()).toHaveLength(4);
+    nothingChanged();
+  });
+
+  it("keeps Settings and a pane's sheet apart, and remembers Show blocks as a press", async () => {
+    await mount({ forApp: NOTES });
+    typeSearch("delete");
+    await flush();
+    // Nothing under Yeses matches; Show blocks is the person's press to the other list.
+    act(() => { must(button("Show blocks")).click(); });
+    await flush();
+    expect(tab("Blocks").getAttribute("aria-selected")).toBe("true");
+    await mount();
+    expect(tab("Yeses").getAttribute("aria-selected")).toBe("true");
+    expect(search().value).toBe("");
+    await mount({ forApp: NOTES });
+    expect(tab("Blocks").getAttribute("aria-selected")).toBe("true");
+    expect(search().value).toBe("delete");
+    expect(order()).toEqual(["tl-app-tl-line-rule_b1"]);
+    expect(rememberedPick("sheet")).toEqual({ sort: "expiry", source: "all", view: "blocks", query: "delete" });
+    expect(rememberedPick("settings")).toEqual({ sort: "expiry", source: "all", view: "yes", query: "" });
+    nothingChanged();
+  });
+
+  it("opens again with the search typed, its count under the bar, and forgets a cleared one", async () => {
+    await mount();
+    typeSearch("mail");
+    await flush();
+    await mount();
+    expect(search().value).toBe("mail");
+    expect(order()).toEqual(["tl-line-rule_m1", "tl-line-rule_m2"]);
+    expect(summaryLine()).toBe("2 yeses match “mail”.");
+    typeSearch("");
+    await flush();
+    await mount();
+    expect(search().value).toBe("");
+    expect(order()).toHaveLength(4);
+    nothingChanged();
+  });
+
+  it("opens with no search where the list it opens on holds no match, and keeps the search for later", async () => {
+    await mount({ forApp: NOTES });
+    typeSearch("task");
+    await flush();
+    expect(order()).toEqual(["tl-app-tl-line-req_t1"]);
+    // Mail's sheet holds no line that matches: it opens whole rather than "Nothing under Yeses or Blocks matches".
+    await mount({ forApp: MAIL });
+    expect(search().value).toBe("");
+    expect(order()).toEqual(["tl-app-tl-line-rule_m1", "tl-app-tl-line-rule_m2"]);
+    expect(rememberedPick("sheet").query).toBe("task");
+    await mount({ forApp: NOTES });
+    expect(search().value).toBe("task");
+    expect(order()).toEqual(["tl-app-tl-line-req_t1"]);
+    nothingChanged();
+  });
+
+  it("lets a link to a line open on that line's own list with no search, without forgetting the picks", async () => {
+    await mount();
+    typeSearch("mail");
+    await flush();
+    // A link to a block opens on Blocks, though Yeses and a search were remembered.
+    await mount({ focusLine: "rule:b1" });
+    expect(tab("Blocks").getAttribute("aria-selected")).toBe("true");
+    expect(search().value).toBe("");
+    expect(document.activeElement?.id).toBe("tl-line-rule_b1");
+    expect(rememberedPick("settings")).toEqual({ sort: "expiry", source: "all", view: "yes", query: "mail" });
+    tab("Blocks").click();
+    await flush();
+    // A link to a yes opens on Yeses, though Blocks is now remembered.
+    await mount({ focusLine: "rule:n1" });
+    expect(tab("Yeses").getAttribute("aria-selected")).toBe("true");
+    expect(document.activeElement?.id).toBe("tl-line-rule_n1");
+    expect(rememberedPick("settings").view).toBe("blocks");
+    await mount();
+    expect(tab("Blocks").getAttribute("aria-selected")).toBe("true");
     nothingChanged();
   });
 });

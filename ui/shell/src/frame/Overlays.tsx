@@ -37,7 +37,7 @@ import { glanceNotice, glanceRequest } from "../state/glanceSafe";
 import { stainLabOn } from "../state/stainLab";
 import { StainHint } from "../pages/common/StainHint";
 import { CLICK_GUARD_MS, KIND_TITLE, alwaysLimits, cardFor, cardKey, decideRefusal, detailMasked, inPlace, linesMasked, narrowForRefusal, ownAddressesOf, placeIsSite, requestStainHint, stainSwapsOf, swapRefusalText, swapsOnMiniCard, type DecideRefusal, type Offer } from "../state/trustModel";
-import { numbersMasked } from "../state/stainNumber";
+import { summaryShown } from "../state/summaryShown";
 import { redactSecrets } from "../pages/common/redact";
 import { activeBindings, shortcutOs } from "../state/shortcuts";
 import { ARRANGE_CHORDS, DEFAULT_KEYS, EXTRA_COMMANDS, formatChord } from "../state/shortcutsModel";
@@ -135,7 +135,7 @@ export function requestToasts(tide = false, now = Date.now(), cells = false): St
   return rows
     .map(([r, card, go]) => {
       const decide = async (d: Decision) => {
-        try { await decideShown(r, d); await refreshRequests(); toast(d === "deny" ? `Declined: ${numbersMasked(r.summary)}` : `Allowed once: ${numbersMasked(r.summary)}`, { icon: d === "deny" ? "x" : "check", private: true }); }
+        try { await decideShown(r, d); await refreshRequests(); toast(d === "deny" ? `Declined: ${summaryShown(r)}` : `Allowed once: ${summaryShown(r)}`, { icon: d === "deny" ? "x" : "check", private: true }); }
         catch (e) { const no = decideRefusal(e); if (no) toast(no.text, { icon: "warn" }); else failToast(e); }
       };
       const review = () => { reviewRequestId.value = r.id; };

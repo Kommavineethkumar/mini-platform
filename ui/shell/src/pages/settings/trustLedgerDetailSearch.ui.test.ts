@@ -8,7 +8,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { TrustLine as HostTrustLine } from "@mini/types";
 import { api } from "../../api/client";
-import { TrustLedger } from "./TrustLedger";
+import { SUMMARY_SAY_MS, TrustLedger } from "./TrustLedger";
 import type { LedgerApp } from "./trustForApp";
 import { forgetLedgerPicks } from "./trustPick";
 
@@ -144,5 +144,170 @@ describe("a search that finds a line only in its Details", () => {
     expect(rows()[0].id).toBe("tl-app-tl-line-rule_r2");
     expect(hits(rows()[0])).toEqual(["Given"]);
     expect(summaryLine()).toBe("1 yes matches “phone”. 1 matches only in its details, which are open.");
+  });
+});
+
+// Round two hundred and twenty-nine: the summary line is a polite live region, so a screen reader hears what a search found and
+// that Details opened; and a search that finds more than a handful of lines only in their Details leaves them shut, says how many,
+// and offers one press that opens them, with the keyboard on the first such row.
+describe("a search that finds many lines only in their Details", () => {
+  const openButton = () => [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Open their details");
+  const many = () => {
+    // r2, r5, r6 and r7 were given from the phone (only their Details say so); r8 from the island; r3's action names the phone.
+    lines = [
+      ...lines,
+      line("rule:r5", { action: "mail.send.v1", where: "*", whereLabel: "Anywhere", givenVia: "phone" }),
+      line("rule:r6", { action: "files.write.v1", givenVia: "phone" }),
+      line("rule:r7", { action: "calendar.add.v1", where: "*", whereLabel: "Anywhere", givenVia: "phone" }),
+      line("rule:r8", { action: "music.play.v1", where: "*", whereLabel: "Anywhere", givenVia: "island" }),
+    ];
+  };
+
+  // Round two hundred and thirty-two: the polite live region is now the summary line's unseen twin (`.tl-summary-said`), which says
+  // the count once typing pauses; the line people see (`.tl-summary`) shows it at once and is hidden from screen readers, so the
+  // words are read once. The assertions that were on `.tl-summary` moved to the twin.
+  it("makes the summary line a polite live region, with nothing else in it", async () => {
+    await mount();
+    const s = must(root.querySelector<HTMLElement>(".tl-summary-said"));
+    expect(s.getAttribute("aria-live")).toBe("polite");
+    expect(s.getAttribute("aria-atomic")).toBe("true");
+    expect(must(root.querySelector(".tl-summary")).getAttribute("aria-hidden")).toBe("true");
+    typeSearch("phone");
+    await flush(SUMMARY_SAY_MS + 50);
+    // The same element carries the new words, so the region is not mounted afresh (which a screen reader would not announce).
+    expect(root.querySelector(".tl-summary-said")).toBe(s);
+    expect(s.textContent).toBe("2 yeses match “phone”. 1 matches only in its details, which are open.");
+    expect(s.querySelector("button")).toBeNull();
+  });
+
+  it("leaves their Details shut, says how many, and opens them all on one press", async () => {
+    many();
+    await mount();
+    typeSearch("phone");
+    await flush();
+    expect(rows()).toHaveLength(5);
+    expect(rows().some((r) => detailsOf(r))).toBe(false);
+    expect(summaryLine()).toBe("5 yeses match “phone”. 4 match only in their details.");
+    const press = must(openButton());
+    // The button sits beside the live region, not in it, so its name is not read out with the count.
+    expect(must(root.querySelector(".tl-summary")).contains(press)).toBe(false);
+    act(() => { press.click(); });
+    await flush();
+    const opened = rows().filter((r) => detailsOf(r));
+    expect(opened.map((r) => r.querySelector(".tl-sentence")?.textContent?.includes("phone"))).toEqual([false, false, false, false]);
+    expect(opened).toHaveLength(4);
+    expect(opened.every((r) => hits(r).join() === "Given")).toBe(true);
+    expect(detailsOf(rowOf("phone"))).toBeNull();
+    expect(openButton()).toBeUndefined();
+    expect(summaryLine()).toBe("5 yeses match “phone”. 4 match only in their details, which are open.");
+    // The keyboard lands on the first row whose Details opened, never on the page.
+    expect(document.activeElement).toBe(opened[0]);
+    expect(revoke).not.toHaveBeenCalled();
+    expect(restore).not.toHaveBeenCalled();
+  });
+
+  it("opens a handful alone, and shuts them again for a new search that finds many", async () => {
+    many();
+    await mount();
+    typeSearch("island");
+    await flush();
+    expect(rows()).toHaveLength(1);
+    expect(detailsOf(rows()[0])).not.toBeNull();
+    expect(openButton()).toBeUndefined();
+    typeSearch("your phone");
+    await flush();
+    expect(rows()).toHaveLength(4);
+    expect(rows().some((r) => detailsOf(r))).toBe(false);
+    act(() => { must(openButton()).click(); });
+    await flush();
+    expect(rows().every((r) => detailsOf(r))).toBe(true);
+    typeSearch("phone");
+    await flush();
+    expect(rows().some((r) => detailsOf(r))).toBe(false);
+    expect(openButton()).toBeTruthy();
+    typeSearch("");
+    await flush();
+    expect(rows()).toHaveLength(8);
+    expect(rows().some((r) => detailsOf(r))).toBe(false);
+    expect(openButton()).toBeUndefined();
+  });
+
+  it("keeps Hide details and a row's own Details working once they are open, and the count says so", async () => {
+    many();
+    await mount();
+    typeSearch("phone");
+    await flush();
+    openMenu(rowOf("mail"));
+    act(() => { must(menuItem("Details")).click(); });
+    await flush();
+    expect(detailsOf(rowOf("mail"))).not.toBeNull();
+    expect(detailsOf(rowOf("files"))).toBeNull();
+    act(() => { must(openButton()).click(); });
+    await flush();
+    openMenu(rowOf("files"));
+    act(() => { must(menuItem("Hide details")).click(); });
+    await flush();
+    expect(detailsOf(rowOf("files"))).toBeNull();
+    expect(summaryLine()).toBe("5 yeses match “phone”. 3 match only in their details, which are open.");
+  });
+
+  it("does the same in the ledger's sheet over a pane, on the sheet's own rows", async () => {
+    lines = [
+      line("rule:n1", { action: "notes.create.v1", where: "*", whereLabel: "Anywhere", givenVia: "phone" }),
+      line("rule:n2", { action: "notes.delete.v1", kind: "delete", where: "*", whereLabel: "Anywhere", givenVia: "phone" }),
+      line("rule:n3", { action: "notes.*", kind: "edit", where: "*", whereLabel: "Anywhere", givenVia: "phone" }),
+      line("rule:n4", { action: "*", kind: "edit", where: "*", whereLabel: "Anywhere", givenVia: "phone" }),
+    ];
+    await mount(NOTES);
+    typeSearch("phone");
+    await flush();
+    expect(rows()).toHaveLength(4);
+    expect(rows().some((r) => detailsOf(r))).toBe(false);
+    expect(summaryLine()).toBe("4 yeses match “phone”. 4 match only in their details.");
+    act(() => { must(openButton()).click(); });
+    await flush();
+    expect(rows().every((r) => detailsOf(r))).toBe(true);
+    expect(document.activeElement?.id.startsWith("tl-app-")).toBe(true);
+  });
+});
+
+// Round two hundred and thirty-two: what a screen reader hears from the summary line waits for a pause in typing, so a word typed
+// key by key is heard once, as its own count; the line people see follows each key at once, and a press is heard at once.
+describe("the summary line's live region while the person types", () => {
+  const heard = () => root.querySelector(".tl-summary-said")?.textContent ?? "";
+  const typeSlowly = async (word: string) => {
+    for (let i = 1; i <= word.length; i++) { typeSearch(word.slice(0, i)); await flush(60); }
+  };
+
+  it("says the count once typing pauses, and never a count from the middle of the word", async () => {
+    await mount();
+    const before = heard();
+    expect(before).toBe(summaryLine());
+    const said: string[] = [];
+    const watch = new MutationObserver(() => { said.push(heard()); });
+    watch.observe(must(root.querySelector(".tl-summary-said")), { childList: true, characterData: true, subtree: true });
+    await typeSlowly("high");
+    // The line people see already reads the count for "high"; the live region still holds what it said before.
+    expect(summaryLine()).toBe("1 yes matches “high”. 1 matches only in its details, which are open.");
+    expect(heard()).toBe(before);
+    await flush(SUMMARY_SAY_MS + 50);
+    expect(heard()).toBe(summaryLine());
+    watch.disconnect();
+    // Only the settled count was put in the region: nothing for "h", "hi" or "hig".
+    expect(said.filter((t) => t)).toEqual(["1 yes matches “high”. 1 matches only in its details, which are open."]);
+  });
+
+  it("says a change no typing made at once, the same in a pane's sheet", async () => {
+    await mount(NOTES);
+    typeSearch("phone");
+    await flush(SUMMARY_SAY_MS + 50);
+    expect(heard()).toBe("1 yes matches “phone”. 1 matches only in its details, which are open.");
+    openMenu(rows()[0]);
+    act(() => { must(menuItem("Hide details")).click(); });
+    await flush();
+    expect(heard()).toBe("1 yes matches “phone”.");
+    expect(heard()).toBe(summaryLine());
+    expect(revoke).not.toHaveBeenCalled();
+    expect(restore).not.toHaveBeenCalled();
   });
 });

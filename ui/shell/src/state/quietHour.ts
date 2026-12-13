@@ -16,6 +16,7 @@ import {
   addEntry, dndCounts, dndDiff, dndForEarlyEnd, dndForStart, noticeVerdict, QUIET_DEFAULT_MINUTES, requestFrom, requestStateOf, requestVerdict,
   type DndBefore, type QuietAccount, type QuietEnd, type QuietEntry, type QuietRun, type RequestState,
 } from "./quietHourModel";
+import { summaryShown } from "./summaryShown";
 
 export const quietRun = signal<QuietRun | null>(null);
 /** What the running hour has taken in so far, oldest first. */
@@ -96,7 +97,7 @@ export function sortRequests(list: readonly ApprovalRequest[]): void {
     if (seen.has(r.id)) continue;
     seen.add(r.id);
     const v = requestVerdict(r, working, appName);
-    const e: QuietEntry = { id: `r${r.id}`, kind: "request", outcome: v.outcome, from: requestFrom(r, appName), text: r.summary, at: Date.now(), requestId: r.id, private: true, icon: "agent" };
+    const e: QuietEntry = { id: `r${r.id}`, kind: "request", outcome: v.outcome, from: requestFrom(r, appName), text: summaryShown(r), at: Date.now(), requestId: r.id, private: true, icon: "agent" };
     if (v.why) e.why = v.why;
     push(e);
     if (v.outcome === "held") { held.add(r.id); changed = true; }

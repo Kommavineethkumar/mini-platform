@@ -22,7 +22,7 @@ import { activityTick } from "../../state";
 import { Body, ErrorState, Loading, Page } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { whyFailed } from "./whyFailed";
-import { FALLBACK_POLL_MS, applyFilter, busiestWeekday, exportPayload, externalAgents, heatDays, kindLabel, readWho, resultView, ruleFromEvent, summarize, whoOptions, type ActorFilter, type RangeKey } from "./logic";
+import { FALLBACK_POLL_MS, applyFilter, busiestWeekday, eventSummaryShown, exportPayload, externalAgents, heatDays, kindLabel, readWho, resultView, ruleFromEvent, summarize, whoOptions, type ActorFilter, type RangeKey } from "./logic";
 
 const ACTIVITY_CHUNK_SIZE = 60;
 
@@ -176,10 +176,10 @@ export function ActivityPage(props: PageProps) {
                 } },
                 { key: "what", title: "What", render: (e) => {
                   const call = callsShown ? callOf(e) : null;
-                  if (!call) return <span title={e.summary}>{e.summary}</span>;
+                  if (!call) return <span title={eventSummaryShown(e)}>{eventSummaryShown(e)}</span>;
                   return (
                     <span style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
-                      <span title={e.summary}>{e.summary}</span>
+                      <span title={eventSummaryShown(e)}>{eventSummaryShown(e)}</span>
                       <code class="mono" data-testid="activity-call-line" style={{ fontSize: "var(--fs-meta)", color: "var(--ink)", wordBreak: "break-all", whiteSpace: "normal" }}>{call.line}</code>
                     </span>
                   );
@@ -197,7 +197,7 @@ export function ActivityPage(props: PageProps) {
       </Body>
 
       {selected && (
-        <Sheet title={selected.summary} sub={`${kindLabel(selected.kind)} · ${clock(selected.at)}`} width={440} onClose={() => setSel(undefined)}
+        <Sheet title={eventSummaryShown(selected)} sub={`${kindLabel(selected.kind)} · ${clock(selected.at)}`} width={440} onClose={() => setSel(undefined)}
           footer={<>
             <Button onClick={() => props.navigate("settings", { section: "agent", newRule: ruleFromEvent(selected) })}>Make a rule...</Button>
             {selected.task && <Button kind="primary" onClick={() => props.openApp("dev.mini.agent", "main", { run: selected.task })}>Open run</Button>}

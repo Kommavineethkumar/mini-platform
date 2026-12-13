@@ -11,6 +11,7 @@ import { openInEditor } from "./common";
 import { chatKinFrom } from "./sidebar";
 import type { Controller, UiState } from "./controller";
 import { DiffView } from "./DiffView";
+import { shownMasked } from "./numbersShown";
 import { ReviewNotes } from "./ReviewNotesList";
 import { addNote, applyStale, clearSent, clearUnsent, editNote, markSent, matchesNoteVersion, notePins, patchKey, pinLabel, pinsThatFit, removeNote, reviewNoteQueues, snapshotOf, stillPending, unsentNotes, type ReviewNote } from "./reviewNotes";
 
@@ -43,21 +44,25 @@ function FileRow({ f, scope, open, busy, onToggle, onStage, onDiscard, onOpen, l
     void read();
     return () => { alive = false; };
   }, [open, attempt]);
+  // Round two hundred and thirty: the row names the file with a card or routing number masked, in its label, its title and
+  // its buttons' names, as its diff does; staging, discarding and opening still use the real path.
+  const path = shownMasked(f.path);
+  const oldPath = f.oldPath ? shownMasked(f.oldPath) : undefined;
   return (
     <li class={`ag-change${open ? " open" : ""}`}>
       <div class="ag-change-row">
-        <button type="button" class="ag-change-name" aria-expanded={open} onClick={onToggle} title={f.oldPath ? `${f.oldPath} → ${f.path}` : f.path}>
+        <button type="button" class="ag-change-name" aria-expanded={open} onClick={onToggle} title={oldPath ? `${oldPath} → ${path}` : path}>
           <Icon name={open ? "down" : "right"} size={10} />
           <span class={`ag-change-letter k-${LETTER_KIND[f.letter] ?? "neutral"}`} role="img" aria-label={LETTER_WORD[f.letter] ?? f.state}>{f.letter}</span>
-          <span class="p">{f.path}</span>
+          <span class="p">{path}</span>
         </button>
         {!f.binary && (f.additions > 0 || f.deletions > 0) && <span class="ag-change-stat"><span class="add">+{f.additions}</span> <span class="del">−{f.deletions}</span></span>}
         {f.binary && <span class="muted ag-change-stat">binary</span>}
         <span class="ag-change-acts">
-          <IconButton icon="doc" size={12} label={`Open ${f.path} in Editor`} onClick={onOpen} />
-          {scope === "unstaged" && <IconButton icon="trash" size={12} label={`Discard changes to ${f.path}`} disabled={busy} onClick={onDiscard} />}
-          {scope === "unstaged" && <IconButton icon="plus" size={12} label={`Stage ${f.path}`} disabled={busy} onClick={() => onStage(true)} />}
-          {scope === "staged" && <IconButton icon="minus" size={12} label={`Unstage ${f.path}`} disabled={busy} onClick={() => onStage(false)} />}
+          <IconButton icon="doc" size={12} label={`Open ${path} in Editor`} onClick={onOpen} />
+          {scope === "unstaged" && <IconButton icon="trash" size={12} label={`Discard changes to ${path}`} disabled={busy} onClick={onDiscard} />}
+          {scope === "unstaged" && <IconButton icon="plus" size={12} label={`Stage ${path}`} disabled={busy} onClick={() => onStage(true)} />}
+          {scope === "staged" && <IconButton icon="minus" size={12} label={`Unstage ${path}`} disabled={busy} onClick={() => onStage(false)} />}
         </span>
       </div>
       {open && (patch?.patch
@@ -239,7 +244,7 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
     setDiscard(null);
     if (running || busy || currentScope.current !== "unstaged" || review.generation !== generation.current) return;
     const { file, repo } = review;
-    void act(() => c.gitDiscard([file.path], file.state === "untracked", { repo }), `Discarded ${file.path}.`);
+    void act(() => c.gitDiscard([file.path], file.state === "untracked", { repo }), `Discarded ${shownMasked(file.path)}.`);
   };
   const confirmRemoval = (token: symbol) => {
     const reviewed = activeRemoval.current;
@@ -326,8 +331,8 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
           </ul>
           {visible < files.length && <Button onClick={() => setVisible((n) => n + 50)}>Show 50 more files</Button>}
           {discard && (
-            <div class="ag-changes-confirm" role="alertdialog" aria-label={`Discard changes to ${discard.file.path}`}>
-              <span>{discard.file.state === "untracked" ? `Delete the new file ${discard.file.path}?` : `Throw away the changes to ${discard.file.path}?`} This cannot be undone.</span>
+            <div class="ag-changes-confirm" role="alertdialog" aria-label={`Discard changes to ${shownMasked(discard.file.path)}`}>
+              <span>{discard.file.state === "untracked" ? `Delete the new file ${shownMasked(discard.file.path)}?` : `Throw away the changes to ${shownMasked(discard.file.path)}?`} This cannot be undone.</span>
               <span style={{ flex: 1 }} />
               <Button size="sm" onClick={() => { if (activeDiscard.current === discard) setDiscard(null); }}>Cancel</Button>
               <Button size="sm" kind="danger" disabled={busy || running} onClick={() => discardReviewed(discard)}>Discard</Button>

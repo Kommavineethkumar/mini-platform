@@ -308,11 +308,15 @@ function olderPages(mine: readonly FoundSpot[], runs: readonly FoundRun[], room:
  * pages the older runs cited, at most `MAX_FOUND` (`foundSpots`). Each carries a Kin link from the chat's own row (same app, ids only): `made`
  * for a file or note a run created (its record says it did not exist before: a `x.create.v1` result, or a path the pre-write
  * check found free), so Rooms shows it as "made by it"; `found` for a file it changed or might have (on doubt it existed), a
- * note it changed and a page it cited, "found by it". Nothing for a newest run that may not share (`runMayShare`). Pure, tested.
+ * note it changed and a page it cited, "found by it". Nothing for a newest run that may not share (`runMayShare`). A file whose
+ * path is in `gone` (round two hundred and thirty-one, `goneHeld`) keeps its row but offers no Open in the Editor. Pure, tested.
  */
-export function foundEntries(conv: Pick<ConversationSummary, "id" | "title" | "updatedAt">, run: FoundRun | undefined, older: readonly FoundRun[] = []): SidebarEntry[] {
+export function foundEntries(conv: Pick<ConversationSummary, "id" | "title" | "updatedAt">, run: FoundRun | undefined, older: readonly FoundRun[] = [], gone?: ReadonlySet<string>): SidebarEntry[] {
   const chat = conv.title || "New chat";
-  return foundSpots(conv.id, run, older).map(({ run: from, key, title, url, rel, opens }) => ({
+  return foundSpots(conv.id, run, older).map(({ run: from, key, title, url, rel, path, opens: may }) => {
+    // Round two hundred and thirty-one: a file a press found gone (`gone`, by its path) is still listed, but no longer offered.
+    const opens = may === "file" && path && gone?.has(path) ? false : may;
+    return {
     // The row's id names its own run and its place there, never a note's id or a path.
     id: `found:${from.id}:${key}`,
     kind: "item",
@@ -328,7 +332,8 @@ export function foundEntries(conv: Pick<ConversationSummary, "id" | "title" | "u
     // Round two hundred and seven: a note a run created (round two hundred and ten: or changed) in Notes opens there the same
     // way (`openFoundNote`), by the action's id only, never the note's id.
     ...(opens === "note" ? { actions: [{ id: FOUND_OPEN_NOTE, label: "Open in Notes" }] } : {}),
-  }));
+    };
+  });
 }
 
 /** Kin, round two hundred and one: the action a found file's row offers, "Open in the Editor". */
@@ -370,14 +375,93 @@ export function foundFileOf(id: string, convs: readonly Pick<ConversationSummary
 }
 
 /**
+ * Kin, round two hundred and thirty-one: the files a press found gone from the workspace, by path, with when it found them so
+ * (`openFoundFile`). Kept in memory only, by one sidebar (`publishSidebar`), and never sent anywhere: only the row's action
+ * goes, and the path never leaves the Agent.
+ */
+export type FoundGone = Map<string, number>;
+
+/** The newest moment a run this view holds did anything it keeps a time for: started, ended, ran a step or wrote a file. */
+function lastDoneAt(r: FoundRun): number {
+  let at = Math.max(r.startedAt ?? 0, r.endedAt ?? 0);
+  for (const f of r.files ?? []) at = Math.max(at, f?.at ?? 0);
+  for (const step of r.steps ?? []) {
+    const s = step as { startedAt?: number; endedAt?: number } | undefined;
+    at = Math.max(at, s?.endedAt ?? 0, s?.startedAt ?? 0);
+  }
+  return at;
+}
+
+/**
+ * The paths of `gone` that still hold: a mark lapses as soon as any run this view holds did anything after the press found the
+ * file gone (it may have written or renamed it back), so the row offers Open in the Editor again and the next press checks
+ * again. Empty when nothing is marked. Pure, tested.
+ */
+export function goneHeld(gone: ReadonlyMap<string, number> | undefined, runs: Readonly<Record<string, FoundRun | undefined>> | undefined): Set<string> {
+  const out = new Set<string>();
+  if (!gone?.size) return out;
+  let since = 0;
+  for (const r of Object.values(runs ?? {})) if (r) since = Math.max(since, lastDoneAt(r));
+  for (const [path, at] of gone) if (at >= since) out.add(path);
+  return out;
+}
+
+/** How long a press waits for the host to say whether the file is there before it opens the Editor as before. */
+const GONE_CHECK_MS = 1_500;
+
+/**
+ * Kin, round two hundred and thirty-one: true only when the host says plainly that nothing is at `path` in the workspace
+ * (`host.fs` `stat`, the read-only, workspace-rooted check the Agent's manifest already declares and its views already use for
+ * symlinks; no new grant). On any doubt (no such check here, the person took the folder back, the host refused or did not answer
+ * in time, a path outside the workspace, the workspace changed meanwhile) false, so the Editor opens as before and says itself
+ * what it finds.
+ */
+export async function fileGone(c: { mini: Pick<Mini, "context"> & { cap?: unknown }; folderTaken?: () => boolean }, path: string): Promise<boolean> {
+  const cap = c.mini.cap;
+  if (typeof cap !== "function" || path.includes("${")) return false;
+  try { if (c.folderTaken?.()) return false; } catch { return false; }
+  const at = c.mini.context?.workspace;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const asked = Promise.resolve((cap as (id: string, op: string, args: unknown) => unknown).call(c.mini, "host.fs", "stat", { path }));
+    const late = new Promise<undefined>((resolve) => { timer = setTimeout(() => resolve(undefined), GONE_CHECK_MS); });
+    const st = await Promise.race([asked, late]);
+    if (c.mini.context?.workspace !== at) return false;
+    return !!st && typeof st === "object" && (st as { exists?: unknown }).exists === false;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
  * Kin, round two hundred and one: the person pressed "Open … in the Editor" on a found file's row. Open it in the Editor, the
  * way the run's own file list does, with the chat as where it was opened from (`chatKinFrom`), so its row joins the chat's
  * thread. Answers `{ done: false }` when the row no longer names a file the Editor can open.
+ *
+ * Round two hundred and thirty-one: first ask the host whether the file is still in the workspace (`fileGone`). When it plainly
+ * is not, nothing opens, the answer says so (`{ done: false, gone: true }`, no path), and the path is marked in `gone` with the
+ * time (`now`), so the row stops offering it (`goneHeld`); when it is there again its mark goes. On any doubt it opens as before.
  */
-export function openFoundFile(c: Pick<Controller, "mini" | "state">, id: string): { done: boolean } {
+export async function openFoundFile(
+  c: Pick<Controller, "mini" | "state"> & { folderTaken?: () => boolean },
+  id: string,
+  gone?: FoundGone,
+  now: () => number = Date.now,
+): Promise<{ done: boolean; gone?: true }> {
+  const first = foundFileOf(id, c.state.convs, c.state.runs);
+  if (!first) return { done: false };
+  const missing = await fileGone(c, first.path);
+  // The chats may have changed while the host answered: the row must still name the same file.
   const s = c.state;
   const hit = foundFileOf(id, s.convs, s.runs);
-  if (!hit) return { done: false };
+  if (!hit || hit.path !== first.path) return { done: false };
+  if (missing) {
+    gone?.set(hit.path, now());
+    return { done: false, gone: true };
+  }
+  gone?.delete(hit.path);
   const conv = s.convs.find((x) => x.id === hit.chat);
   return { done: openInEditor(c, hit.path, undefined, undefined, chatKinFrom(conv, s.runs, hit.run)) };
 }
@@ -470,8 +554,10 @@ export function chatKinFrom(
 }
 
 /** The chats' rows with each chat's found rows after it (and after its live run row), at most `MAX_FOUND_ALL` in all. */
-export function withFound(entries: readonly SidebarEntry[], convs: readonly ConversationSummary[], runs: Readonly<Record<string, FoundRun | undefined>> | undefined): SidebarEntry[] {
+export function withFound(entries: readonly SidebarEntry[], convs: readonly ConversationSummary[], runs: Readonly<Record<string, FoundRun | undefined>> | undefined, gone?: ReadonlyMap<string, number>): SidebarEntry[] {
   if (!runs) return [...entries];
+  // Round two hundred and thirty-one: the files a press found gone, while no run here did anything since.
+  const held = goneHeld(gone, runs);
   const byId = new Map(convs.map((c) => [c.id, c] as const));
   // Rounds two hundred and thirteen and sixteen: each chat's runs this view holds, for what its older runs wrote and cited.
   const byChat = new Map<string, FoundRun[]>();
@@ -485,7 +571,7 @@ export function withFound(entries: readonly SidebarEntry[], convs: readonly Conv
   const flush = (chatId: string | undefined) => {
     const c = chatId ? byId.get(chatId) : undefined;
     if (!c?.lastRunId || left <= 0) return;
-    const found = foundEntries(c, runs[c.lastRunId], byChat.get(c.id)).slice(0, left);
+    const found = foundEntries(c, runs[c.lastRunId], byChat.get(c.id), held).slice(0, left);
     left -= found.length;
     out.push(...found);
   };
@@ -553,11 +639,13 @@ export function publishSidebar(mini: Mini, c: Controller, marks: SidebarMarks = 
   // lab is on, and only when they change. From the same one read of each chat's items as its row's state.
   const teller = marksTeller(marks.lab ?? gravityLab, marks.post ?? postToShell);
   let listed = 0;
+  // Kin, round two hundred and thirty-one: the files a press found gone (`openFoundFile`), in memory only, for this sidebar.
+  const gone: FoundGone = new Map();
   const resetSent = () => { lastIds = null; lastById = new Map(); };
   const push = () => {
     const s = c.state;
     // A workspace switch empties the list first: the host's storage is per workspace, so read its spots again.
-    if (!s.convs.length && listed) { checked.clear(); resetSent(); void places.load(true); }
+    if (!s.convs.length && listed) { checked.clear(); gone.clear(); resetSent(); void places.load(true); }
     listed = s.convs.length;
     const shown = shownChats(s.convs);
     const byId = new Map(shown.map((cv) => [cv.id, cv]));
@@ -565,7 +653,7 @@ export function publishSidebar(mini: Mini, c: Controller, marks: SidebarMarks = 
       const cv = byId.get(id);
       return cv ? itemsOf(cv)?.map((i) => i.id) ?? null : null;
     }));
-    const entries = withFound(chatEntries(s.convs, s.conv?.id, c.runningConversations(), placeOf, s.runs, moreRows), s.convs, s.runs);
+    const entries = withFound(chatEntries(s.convs, s.conv?.id, c.runningConversations(), placeOf, s.runs, moreRows), s.convs, s.runs, gone);
     const nextById = new Map<string, string>();
     const nextIds: string[] = new Array(entries.length);
     const changed: SidebarEntry[] = [];
@@ -608,7 +696,13 @@ export function publishSidebar(mini: Mini, c: Controller, marks: SidebarMarks = 
       return { opened: !!conv };
     }),
     mini.sidebar.on("action", async ({ id, action }) => {
-      if (id.startsWith("found:")) return action === FOUND_OPEN_FILE ? openFoundFile(c, id) : action === FOUND_OPEN_NOTE ? openFoundNote(c, id) : { done: false };
+      if (id.startsWith("found:")) {
+        if (action !== FOUND_OPEN_FILE) return action === FOUND_OPEN_NOTE ? openFoundNote(c, id) : { done: false };
+        const answer = await openFoundFile(c, id, gone);
+        // A file found gone, or found there again: publish the rows again so its row stops offering it (or offers it again).
+        schedule();
+        return answer;
+      }
       const chat = !id.startsWith("run:");
       // A pinned chat's place actions (CONTRACT § 3.4), each the person's press: they only keep a spot or move the view.
       if (chat && action === "place") return goBack(c, id);

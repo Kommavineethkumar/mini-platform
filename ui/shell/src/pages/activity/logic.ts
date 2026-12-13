@@ -2,6 +2,7 @@
 import type { ActivityEvent } from "@mini/types";
 import { redactSecrets } from "../common/redact";
 import { actorGroup, actorLabel, type ActorGroup, type AppNames } from "../common/actors";
+import { summaryShown } from "../../state/summaryShown";
 
 export interface Stats { days: { date: string; count: number }[]; totals?: Record<string, number> }
 
@@ -129,6 +130,17 @@ export function resultView(e: ActivityEvent): { text: string; kind: "ok" | "dang
     case "pending": return { text: "Waiting", kind: "progress" };
     default: return { text: "Failed", kind: "danger" };
   }
+}
+
+/**
+ * Round two hundred and twenty-seven: an event's line as the list, its title and the sheet's heading show it. A request's
+ * (`request.created`, `request.decided`, …) names the request by its summary, so a card or routing number in it is masked
+ * (../../state/summaryShown.ts). Round two hundred and thirty-three: every other event's line is masked the same way (an
+ * action's or a capability's summary can name a card too). The search, Export JSON and the sheet's Detail are as the log
+ * holds them: what is exported is the person's own log.
+ */
+export function eventSummaryShown(e: Pick<ActivityEvent, "kind" | "summary">): string {
+  return summaryShown(typeof e.summary === "string" ? e.summary : "");
 }
 
 /** Plain name for an event kind such as `capability.call`. */

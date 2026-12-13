@@ -2,9 +2,11 @@
 // world panel only shows apps the run touched, so a Notes-only run shows one box". Each box lists that app's files as
 // they were at the cut, and what was done there that no rewind takes back: steps that left Mini, and changes made with no
 // kept copy. A box is marked when something in it changed after the cut. Apps the chat only read are named on one line.
-// It only shows: there is nothing to press here, so it can never run, send or write anything.
+// It only shows: there is nothing to press here, so it can never run, send or write anything. Round two hundred and thirty:
+// each line shows a card or routing number in a file's name or a step's title masked.
 import { Pill } from "@mini/kit";
 import type { StepUndo, WorldApp, WorldAt, WorldFile, WorldStep } from "../core/replay-world";
+import { shownMasked } from "./numbersShown";
 
 /** The mark beside a step in the world view's list: whether what it did can be taken back. `none` has no mark. */
 export const UNDO_MARK: Record<StepUndo, { text: string; kind: "ok" | "warn" | "neutral" } | undefined> = {
@@ -68,7 +70,7 @@ export function ReplayApps({ at }: { at: Pick<WorldAt, "apps" | "readOnly"> }) {
                 </div>
                 <ul style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: "var(--sp-05)" }}>
                   {lines.map((l, j) => (
-                    <li key={j} class={l.later ? undefined : "muted"} style={{ overflowWrap: "anywhere" }}>{l.text}</li>
+                    <li key={j} class={l.later ? undefined : "muted"} style={{ overflowWrap: "anywhere" }}>{shownMasked(l.text)}</li>
                   ))}
                 </ul>
               </li>

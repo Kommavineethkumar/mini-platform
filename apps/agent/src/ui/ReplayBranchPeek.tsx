@@ -12,6 +12,7 @@ import { PEEK_STEPS_SHOWN, PEEK_WORDS, peekBranch, peekSummary } from "../core/r
 import { PEEK_FILE_WORDS, type PeekFile, type PeekStepFiles } from "../core/replay-peek-files";
 import type { WorldCache } from "../core/replay-world";
 import type { Conversation } from "../core/types";
+import { linesMasked, shownMasked } from "./numbersShown";
 import type { Controller } from "./controller";
 import { DiffView } from "./DiffView";
 import { markOf } from "./ReplayApps";
@@ -30,10 +31,13 @@ function PeekFileRow({ f, id }: { f: PeekFile; id: string }) {
   const [open, setOpen] = useState<Open>(undefined);
   const toggle = (what: Open) => setOpen((v) => (v === what ? undefined : what));
   const differs = !!f.screenDiff || (f.existedThen !== f.onScreenExists && f.against !== "none");
+  // Round two hundred and thirty: the file's name, the file as it was and both differences show a card or routing number
+  // masked; nothing here writes.
+  const label = shownMasked(f.label);
   return (
     <li class="ag-replay-peek-file">
       <div class="ag-replay-peek-filehead">
-        <span id={`${id}-l`} class="ag-replay-peek-filename">{f.label}</span>
+        <span id={`${id}-l`} class="ag-replay-peek-filename">{label}</span>
         {differs ? <Pill kind="warn">{f.screenSummary}</Pill> : <span class="muted">{f.screenSummary}</span>}
       </div>
       <span class="muted">{f.branchSummary}.{f.against === "split" ? ` ${PEEK_FILE_WORDS.split}` : ""}</span>
@@ -57,17 +61,17 @@ function PeekFileRow({ f, id }: { f: PeekFile; id: string }) {
         </div>
       )}
       {open === "text" && f.after !== undefined && (
-        <textarea readOnly rows={8} aria-label={`${f.label} right after this step, read only`} class="ag-replay-peek-filetext" value={f.after || "(empty)"} />
+        <textarea readOnly rows={8} aria-label={`${label} right after this step, read only`} class="ag-replay-peek-filetext" value={f.after ? linesMasked(f.after) : "(empty)"} />
       )}
       {open === "screen" && f.screenDiff && (
-        <fieldset class="ag-replay-peek-diff" aria-label={`${f.label}: from the thread on screen to right after this step`}>
-          <DiffView diff={f.screenDiff} collapsedLines={12} />
+        <fieldset class="ag-replay-peek-diff" aria-label={`${label}: from the thread on screen to right after this step`}>
+          <DiffView diff={f.screenDiff} collapsedLines={12} maskNumbers />
           {f.screenDiff.complete === false && <span class="muted">Only part of the difference is shown.</span>}
         </fieldset>
       )}
       {open === "branch" && f.branchDiff && (
-        <fieldset class="ag-replay-peek-diff" aria-label={`${f.label}: from right after this step to where this branch ends`}>
-          <DiffView diff={f.branchDiff} collapsedLines={12} />
+        <fieldset class="ag-replay-peek-diff" aria-label={`${label}: from right after this step to where this branch ends`}>
+          <DiffView diff={f.branchDiff} collapsedLines={12} maskNumbers />
           {f.branchDiff.complete === false && <span class="muted">Only part of the change is shown.</span>}
         </fieldset>
       )}
@@ -94,7 +98,7 @@ function PeekStepFilesBox({ id, title, load }: { id: string; title: string; load
       <p class="muted ag-replay-peek-note">{PEEK_FILE_WORDS.readOnly} {PEEK_FILE_WORDS.thread}</p>
       <span role="status" class="sr-only">{busy ? "Reading the kept copies." : got ? `${plural(got.files.length, "file")} as they were right after “${title}”.` : ""}</span>
       {busy && <span class="muted">Reading the kept copies…</span>}
-      {error && <span role="alert" class="ag-replay-peek-fileerror">{error}</span>}
+      {error && <span role="alert" class="ag-replay-peek-fileerror">{shownMasked(error)}</span>}
       {!busy && !error && !got?.files.length && <span class="muted">{PEEK_FILE_WORDS.none}</span>}
       {got && got.files.length > 0 && (
         <ul class="ag-replay-peek-filelist" aria-label={`Files right after “${title}”`}>
@@ -164,21 +168,22 @@ export function ReplayBranchPeek({ c, s, conv, locked, onCompare }: {
             <li key={t.turn} class={t.focused ? "ag-replay-peek-turnrow is-focused" : "ag-replay-peek-turnrow"} aria-current={t.focused ? "true" : undefined}>
               <div class="ag-replay-peek-turn">
                 <b>Turn {t.turn}</b>
-                <span class="ag-replay-peek-text">‘{t.text}’</span>
+                <span class="ag-replay-peek-text">‘{shownMasked(t.text)}’</span>
                 {t.focused && <Pill kind="agent">The run you opened</Pill>}
               </div>
               {t.steps.length > 0 ? (
                 <ul class="ag-replay-peek-steps" aria-label={`Steps of turn ${t.turn}`}>
                   {t.steps.slice(0, PEEK_STEPS_SHOWN).map((st) => {
                     const mark = markOf(st);
-                    const named = st.files.slice(0, FILES_NAMED).join(", ");
+                    const named = st.files.slice(0, FILES_NAMED).map(shownMasked).join(", ");
+                    const title = shownMasked(st.title);
                     const more = st.files.length > FILES_NAMED ? `, and ${plural(st.files.length - FILES_NAMED, "more file")}` : "";
                     const load = st.files.length > 0 ? loaderOf(st.id) : undefined;
                     const shown = filesOf === st.id;
                     const boxId = `ag-replay-peek-files-${st.id.replace(/[^\w-]/g, "_")}`;
                     return (
                       <li key={st.id} class="ag-replay-peek-step">
-                        <span class="ag-replay-peek-step">{st.title}</span>
+                        <span class="ag-replay-peek-step">{title}</span>
                         {mark && <Pill kind={mark.kind}>{mark.text}</Pill>}
                         {st.files.length > 0 && <span class="ag-replay-peek-files">{named}{more}</span>}
                         {load && (
@@ -186,7 +191,7 @@ export function ReplayBranchPeek({ c, s, conv, locked, onCompare }: {
                             title="Read each file as it was right after this step, from the kept copies. Nothing is written."
                             onClick={() => setFilesOf(shown ? undefined : st.id)}>{shown ? "Hide its files" : "See its files"}</Button>
                         )}
-                        {load && shown && <PeekStepFilesBox id={boxId} title={st.title} load={load} />}
+                        {load && shown && <PeekStepFilesBox id={boxId} title={title} load={load} />}
                       </li>
                     );
                   })}

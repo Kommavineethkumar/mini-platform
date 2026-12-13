@@ -8,6 +8,7 @@
 import type { ApprovalRequest, OrgNotification } from "@mini/types";
 import type { ViewItem } from "./layout";
 import { minutesText, noticeVerdict, requestStateOf, type RequestState } from "./quietHourModel";
+import { summaryShown } from "./summaryShown";
 
 export { minutesText, hm, requestFrom } from "./quietHourModel";
 
@@ -133,7 +134,7 @@ export function focusNoticeVerdict(lastInputAt: number | null, now: number): { o
 /** A request arriving during the block waits for your answer, so it is never silent: a soft dot, never a toast or the island's
  *  banner, and never answered. A question is said as one. */
 export function requestEntry(r: Pick<ApprovalRequest, "id" | "summary" | "kind">, from: string, at: number): FocusEntry {
-  return { id: `r${r.id}`, kind: "request", outcome: "dot", from, text: r.summary, at, requestId: r.id, private: true, icon: "agent", why: r.kind === "question" ? "A question waiting for your answer." : "An approval waiting for you." };
+  return { id: `r${r.id}`, kind: "request", outcome: "dot", from, text: summaryShown(r), at, requestId: r.id, private: true, icon: "agent", why: r.kind === "question" ? "A question waiting for your answer." : "An approval waiting for you." };
 }
 
 /** How an inbox row passes a block: a mention of you, or an approval waiting for you, is a soft dot; anything else (an

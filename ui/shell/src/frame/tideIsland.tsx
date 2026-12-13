@@ -24,6 +24,7 @@ import { failToast, livePending, refreshRequests, toast } from "../state/store";
 import { cardFor, cardKey, decideRefusal, inPlace, type ApprovalCard } from "../state/trustModel";
 import { useClickGuard } from "./ApprovalCard";
 import { toastLine } from "./tideCells";
+import { summaryShown } from "../state/summaryShown";
 
 /** What the island's row shows when it may answer in place: the card it read and the two lines it draws. */
 export interface IslandAnswer { card: ApprovalCard; line: GlanceLine }
@@ -66,7 +67,7 @@ export async function islandDecide(id: string, key: string, d: Extract<Decision,
   try {
     await decideShown(r, d);
     await refreshRequests();
-    toast(d === "deny" ? `Declined: ${r.summary}` : `Allowed once: ${r.summary}`, { icon: d === "deny" ? "x" : "check", private: true });
+    toast(d === "deny" ? `Declined: ${summaryShown(r)}` : `Allowed once: ${summaryShown(r)}`, { icon: d === "deny" ? "x" : "check", private: true });
     return true;
   } catch (e) {
     const no = decideRefusal(e);

@@ -6,7 +6,7 @@
 // wires it.
 
 import { domainOf, type SbEntry } from "./sidebarModel";
-import { numbersMasked } from "./stainNumber";
+import { summaryShown } from "./summaryShown";
 
 /** Who might be looking, loudest first. */
 export type Audience = "you" | "beside" | "sharing" | "away";
@@ -81,9 +81,10 @@ export interface RequestOut { text: string; sub?: string; /** May it still be an
 
 /** A request waiting for you, as a notice or an island line. While anyone else may be looking it says only who asks and what kind;
  *  it is never answered in place, because you would be answering something the line does not show. Review opens the full card.
- *  Round two hundred and twenty-one: a card or routing number in the summary is masked (./stainNumber.ts `numbersMasked`). */
+ *  Round two hundred and twenty-one: a card or routing number in the summary is masked (./stainNumber.ts `numbersMasked`),
+ *  read through ./summaryShown.ts `summaryShown` since round two hundred and twenty-seven, as every line that names a request is. */
 export function glanceRequest(r: RequestIn, a: Audience): RequestOut {
-  if (!shields(a)) return { text: numbersMasked(r.summary), inPlace: true, reduced: false };
+  if (!shields(a)) return { text: summaryShown(r), inPlace: true, reduced: false };
   return { text: `${r.actor} is asking you something`, sub: a === "beside" ? r.kindLabel : undefined, inPlace: false, reduced: true };
 }
 

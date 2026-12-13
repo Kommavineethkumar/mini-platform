@@ -35,6 +35,7 @@ import { getPages } from "./pages";
 import { appById, eventTaps, layout, navigate, openView, pendingRequests, toast } from "./store";
 import { tellFromOneWindow, watchTideWindows } from "./tideOneWindow";
 import { clearSettled, noteSettled, settledShort } from "./tideSettled";
+import { summaryShown } from "./summaryShown";
 
 /** Mini's own Agent app and its steer action (apps/agent/manifest.json). */
 export const AGENT_APP = "dev.mini.agent";
@@ -79,7 +80,7 @@ export function lapsedOf(ev: MiniEvent, waiting: readonly Pick<ApprovalRequest, 
 export function lapsedText(r: Pick<ApprovalRequest, "actor" | "summary" | "kind">, appName: (id: string) => string | undefined): string {
   const who = askerName(r, appName);
   const lead = who === "you" ? "Your request expired" : `A request from ${who} expired`;
-  const summary = r.summary?.trim() ?? "";
+  const summary = summaryShown(r).trim();
   const what = summary ? `: ${summary}${/[.?!…]$/.test(summary) ? "" : "."}` : ".";
   const end = r.kind === "question" ? "Nobody answered in time." : "Nobody answered in time, so it was not allowed.";
   return `${lead}${what} ${end}`;

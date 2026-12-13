@@ -31,6 +31,7 @@ import { quietHeldRequests } from "../../state/quietSignals";
 import { focusHeldRequests, unionHeld } from "../../state/focusDimSignals";
 import { CLICK_GUARD_MS, UNDO_GLYPH, cardKey } from "../../state/trustModel";
 import { islandAnswerOf, islandDecide } from "../tideIsland";
+import { summaryShown } from "../../state/summaryShown";
 
 /** The waiting requests' entry (`requestEntry` in state/island.ts, as an old-style activity). */
 export const REQUESTS_KEY = "core.requests/@island";
@@ -118,7 +119,7 @@ export function tideAnswerItems(items: PresentedActivity[], now = Date.now()): P
   if (more > 0) rows.push({ label: "Also waiting", value: moreLine(more) });
   out[place] = {
     ...entry,
-    ...(more > 0 ? { title: cut(r.summary, 80) } : {}),
+    ...(more > 0 ? { title: cut(summaryShown(r), 80) } : {}),
     subtitle: cut(`${line.what} → ${line.where}`, 120),
     expanded: { rows },
     actions: [{ id: TIDE_DENY, label: "Deny" }, { id: TIDE_APPROVE, label: "Approve", ...(tideGuardArmed(now) ? {} : { disabled: true }) }],

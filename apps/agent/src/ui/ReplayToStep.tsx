@@ -17,6 +17,7 @@ import type { AppStop, AppTakeBackCheck, AppTakeBackDone, AppTakeBackRun, AppUnd
 import type { WorldStep } from "../core/replay-world";
 import type { Conversation, RewindFilesResult, RewindPlanStep } from "../core/types";
 import { inverseLine } from "./ReplayInverse";
+import { shownMasked } from "./numbersShown";
 
 /** What the panel needs from the controller. */
 export interface ToStepSource {
@@ -77,13 +78,13 @@ function Stays({ scope, apps }: { scope: RewindToStep; apps?: AppTakeBackCheck |
   return (
     <ul aria-label="What stays as it is" style={list}>
       {scope.outside.map((s, i) => (
-        <li key={`o${i}`} style={{ color: "var(--warn-ink)" }}>“{s.title}” in turn {s.turn} stays done: it left Mini, so no rewind can take it back.</li>
+        <li key={`o${i}`} style={{ color: "var(--warn-ink)" }}>“{shownMasked(s.title)}” in turn {s.turn} stays done: it left Mini, so no rewind can take it back.</li>
       ))}
       {uncopied.map((s, i) => (
-        <li key={`u${i}`}>“{s.title}” in turn {s.turn} stays: no copy was kept.{s.inverse ? " Its app can take it back; pick that step to do it on its own." : ""}</li>
+        <li key={`u${i}`}>“{shownMasked(s.title)}” in turn {s.turn} stays: no copy was kept.{s.inverse ? " Its app can take it back; pick that step to do it on its own." : ""}</li>
       ))}
       {refused.map((s) => (
-        <li key={`r${s.id}`}>“{s.title}” in turn {s.turn} stays: {s.reason}</li>
+        <li key={`r${s.id}`}>“{shownMasked(s.title)}” in turn {s.turn} stays: {shownMasked(s.reason)}</li>
       ))}
     </ul>
   );
@@ -213,17 +214,18 @@ export function ReplayToStep({ c, conv, step }: { c: ToStepSource; conv: Convers
           </Button>
           <span class="muted">Every file a later step changed goes back to right after this step; the chat stays.</span>
         </div>
-        {error && <div role="alert" style={{ color: "var(--danger-ink)" }}>{error}</div>}
+        {error && <div role="alert" style={{ color: "var(--danger-ink)" }}>{shownMasked(error)}</div>}
       </div>
     );
   }
 
   return (
     <fieldset ref={panel} class="ag-replay-tostep" aria-labelledby="ag-replay-tostep-h" style={box}>
-      <b id="ag-replay-tostep-h">Rewind files to right after “{step.title}”</b>
+      {/* Round two hundred and thirty: titles, files, lines and errors show a card or routing number masked; the rewind and its Undo use the real paths. */}
+      <b id="ag-replay-tostep-h">Rewind files to right after “{shownMasked(step.title)}”</b>
       {phase.at === "refused" && (
         <>
-          <span>{phase.reason}</span>
+          <span>{shownMasked(phase.reason)}</span>
           <div style={row}><Button size="sm" kind="ghost" onClick={close}>Done</Button></div>
         </>
       )}
@@ -234,7 +236,7 @@ export function ReplayToStep({ c, conv, step }: { c: ToStepSource; conv: Convers
           </span>
           {phase.plan.plan.length > 0 && (
             <ul aria-label="What would happen to each file" style={list}>
-              {phase.plan.plan.map((p) => <li key={p.path}>{toStepLine(p)}</li>)}
+              {phase.plan.plan.map((p) => <li key={p.path}>{shownMasked(toStepLine(p))}</li>)}
             </ul>
           )}
           {phase.apps && phase.apps.ready.length > 0 && (
@@ -244,8 +246,8 @@ export function ReplayToStep({ c, conv, step }: { c: ToStepSource; conv: Convers
                 {phase.apps.ready.map((a) => (
                   <li key={a.id}>
                     <Checkbox checked={picked.has(a.id)} disabled={phase.at === "doing"} onChange={(on) => pick(a.id, on)}
-                      label={<span>“{a.title}” in turn {a.turn}</span>}
-                      sub={`${inverseLine(a.scope)}${a.scope.destructive ? ` It removes or overwrites something in ${a.scope.appName}.` : ""}`} />
+                      label={<span>“{shownMasked(a.title)}” in turn {a.turn}</span>}
+                      sub={shownMasked(`${inverseLine(a.scope)}${a.scope.destructive ? ` It removes or overwrites something in ${a.scope.appName}.` : ""}`)} />
                   </li>
                 ))}
               </ul>
@@ -270,26 +272,26 @@ export function ReplayToStep({ c, conv, step }: { c: ToStepSource; conv: Convers
           <span role="status">
             {phase.result.plan.length || !phase.apps ? (
               <>
-                {phase.result.changed.length ? `Rewound: ${phase.result.changed.join(", ")}.` : "Nothing was put back."}
+                {phase.result.changed.length ? `Rewound: ${phase.result.changed.map(shownMasked).join(", ")}.` : "Nothing was put back."}
                 {phase.result.skipped ? ` ${plural(phase.result.skipped, "file")} stayed as ${phase.result.skipped === 1 ? "it was" : "they were"}.` : ""}
               </>
             ) : null}
-            {phase.apps ? ` ${appsDoneLine(phase.apps)}` : ""}
+            {phase.apps ? ` ${shownMasked(appsDoneLine(phase.apps))}` : ""}
           </span>
           {phase.apps && phase.apps.done.length > 0 && (
             <ul aria-label="Taken back through their apps" style={list}>
               {phase.apps.done.map((d) => (
-                <li key={d.id}>“{d.title}” in turn {d.turn}: {d.unchanged ? `${d.scope.appName} answered that nothing needed to change.` : `taken back by ${d.scope.appName}.`}{d.again ? "" : " No Undo for it."}</li>
+                <li key={d.id}>“{shownMasked(d.title)}” in turn {d.turn}: {d.unchanged ? `${d.scope.appName} answered that nothing needed to change.` : `taken back by ${d.scope.appName}.`}{d.again ? "" : " No Undo for it."}</li>
               ))}
             </ul>
           )}
-          {phase.apps?.stopped && <div role="alert" style={{ color: "var(--warn-ink)" }}>{stopLine(phase.apps.stopped, "take-back")}</div>}
+          {phase.apps?.stopped && <div role="alert" style={{ color: "var(--warn-ink)" }}>{shownMasked(stopLine(phase.apps.stopped, "take-back"))}</div>}
           {phase.result.plan.some((p) => p.op === "skip") && (
             <ul aria-label="Left as they are" style={list}>
-              {phase.result.plan.filter((p) => p.op === "skip").map((p) => <li key={p.path}>{toStepLine(p)}</li>)}
+              {phase.result.plan.filter((p) => p.op === "skip").map((p) => <li key={p.path}>{shownMasked(toStepLine(p))}</li>)}
             </ul>
           )}
-          {phase.result.errors.length > 0 && <div role="alert" style={{ color: "var(--danger-ink)" }}>{phase.result.errors.map(toStepWords).join(" ")}</div>}
+          {phase.result.errors.length > 0 && <div role="alert" style={{ color: "var(--danger-ink)" }}>{shownMasked(phase.result.errors.map(toStepWords).join(" "))}</div>}
           <div style={row}>
             {canUndo(phase.result, phase.apps) && (
               <Button size="sm" kind="ghost" icon="history" disabled={phase.at === "undoing"} onClick={() => void undo()}
@@ -304,25 +306,25 @@ export function ReplayToStep({ c, conv, step }: { c: ToStepSource; conv: Convers
       {phase.at === "undone" && (
         <>
           <span role="status">
-            {phase.files || !phase.apps ? (phase.undo.changed.length ? `Undone: ${phase.undo.changed.join(", ")} ${phase.undo.changed.length === 1 ? "is" : "are"} as the chat left ${phase.undo.changed.length === 1 ? "it" : "them"} again.` : "Nothing was written back.") : ""}
-            {phase.apps ? `${phase.files ? " " : ""}${appsUndoneLine(phase.apps)}` : ""}
+            {phase.files || !phase.apps ? (phase.undo.changed.length ? `Undone: ${phase.undo.changed.map(shownMasked).join(", ")} ${phase.undo.changed.length === 1 ? "is" : "are"} as the chat left ${phase.undo.changed.length === 1 ? "it" : "them"} again.` : "Nothing was written back.") : ""}
+            {phase.apps ? `${phase.files ? " " : ""}${shownMasked(appsUndoneLine(phase.apps))}` : ""}
           </span>
           {phase.apps && phase.apps.left.length > 0 && (
             <ul aria-label="Not put back through their apps" style={list}>
-              {phase.apps.left.map((l) => <li key={l.id}>“{l.title}” in turn {l.turn}: {l.reason}</li>)}
+              {phase.apps.left.map((l) => <li key={l.id}>“{shownMasked(l.title)}” in turn {l.turn}: {shownMasked(l.reason)}</li>)}
             </ul>
           )}
-          {phase.apps?.stopped && <div role="alert" style={{ color: "var(--warn-ink)" }}>{stopLine(phase.apps.stopped, "undo")}</div>}
+          {phase.apps?.stopped && <div role="alert" style={{ color: "var(--warn-ink)" }}>{shownMasked(stopLine(phase.apps.stopped, "undo"))}</div>}
           {phase.undo.skipped.length > 0 && (
             <ul aria-label="Not written back" style={list}>
-              {phase.undo.skipped.map((s) => <li key={s.path}>{s.path}: {toStepWords(s.reason)}</li>)}
+              {phase.undo.skipped.map((s) => <li key={s.path}>{shownMasked(s.path)}: {shownMasked(toStepWords(s.reason))}</li>)}
             </ul>
           )}
-          {phase.undo.errors.length > 0 && <div role="alert" style={{ color: "var(--danger-ink)" }}>{phase.undo.errors.join(" ")}</div>}
+          {phase.undo.errors.length > 0 && <div role="alert" style={{ color: "var(--danger-ink)" }}>{shownMasked(phase.undo.errors.join(" "))}</div>}
           <div style={row}><Button size="sm" kind="ghost" onClick={close}>Done</Button></div>
         </>
       )}
-      {error && <div role="alert" style={{ color: "var(--danger-ink)" }}>{error}</div>}
+      {error && <div role="alert" style={{ color: "var(--danger-ink)" }}>{shownMasked(error)}</div>}
     </fieldset>
   );
 }

@@ -154,6 +154,9 @@ function bootShell() {
       void import("./frame/Palette").catch(() => {});
     });
     if (isRuntimeWindow) void import("./frame/PopWindow").catch(() => {}); // the runtime window's panes, one hop sooner
+    // Kin (Labs): another window's ask to bring one of this window's tabs to the front (frame/sidebar/kinShowTab.ts). Its own
+    // chunk, once the window is quiet; it reads nothing until asked, and acts only while Kin is on here.
+    whenIdle(() => { void import("./frame/sidebar/kinShowTab").then((m) => { m.startShowTab(); }, () => {}); });
   }
   void init();
 

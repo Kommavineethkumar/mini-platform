@@ -13,6 +13,12 @@
 // Round two hundred and four: the same press from the palette (⌘K), for the files the chat in front made or changed,
 // `foundFilesOf` (frame/roomsCommands.ts lists one row each). Same rules, plus the chat itself must be a live, non-private chat
 // of Mini's Agent; tested in rooms.kinFoundFilePalette.ui.test.ts.
+//
+// Round two hundred and thirty-one: a file that is no longer in the workspace. The Agent checks on the press, with the read-only
+// check its manifest already declares, and answers `gone` (never the path) when the file is plainly not there; the status line
+// then says so ("queue.ts is no longer in the workspace, so nothing opened.") and the Agent publishes the row again without the
+// action, so the thread's button, the row's menu item and the palette row stop offering it. Tested in
+// rooms.kinFoundFileGone.ui.test.ts.
 import { rowIsPrivate, sidebarRowsPrivate } from "@mini/types";
 import { announce } from "../../state/announce";
 import { AGENT_APP, labKin } from "../../state/labs";
@@ -46,19 +52,31 @@ export function foundFileOf(r: Pick<KinRelative, "entry" | "private">): SbEntry 
 /** What the button and the menu item say: "Open queue.ts in the Editor". */
 export const foundFileWords = (name: string): string => `Open ${name} in the Editor`;
 
+/** What came of a press of "Open … in the Editor": opened, gone from the workspace, no longer listed, or null (no answer). */
+export type FoundFileOutcome = "opened" | "gone" | "unlisted" | null;
+
 /**
  * The person pressed "Open … in the Editor" on a found file: ask the Agent to open it. `name` is what the thread calls it. Says
- * what happened in the polite status line. False when the relative is not such a file (any more) or nothing opened.
+ * what happened in the polite status line: opened, no longer in the workspace (the Agent's `gone`, round two hundred and
+ * thirty-one), or no longer listed by its chat. Null when the relative is not such a file (any more) or the Agent was not reached.
  */
-export async function openFoundFile(r: Pick<KinRelative, "entry" | "private">, name: string): Promise<boolean> {
+export async function openFoundFileFor(r: Pick<KinRelative, "entry" | "private">, name: string): Promise<FoundFileOutcome> {
   const e = foundFileOf(r);
-  if (!e) return false;
+  if (!e) return null;
   const answer = await sidebarCommand(e, "action", { action: KIN_OPEN_FILE });
   // No answer: the Agent could not be reached, and `sidebarCommand` has said so where it had words to say.
-  if (answer === null || answer === undefined) return false;
-  const done = typeof answer === "object" && (answer as { done?: unknown }).done === true;
-  announce(done ? `Opened ${name} in the Editor.` : `${name} is no longer listed by its chat, so nothing opened.`);
-  return done;
+  if (answer === null || answer === undefined) return null;
+  const said: { done?: unknown; gone?: unknown } = typeof answer === "object" ? (answer as { done?: unknown; gone?: unknown }) : {};
+  const outcome: FoundFileOutcome = said.done === true ? "opened" : said.gone === true ? "gone" : "unlisted";
+  announce(outcome === "opened" ? `Opened ${name} in the Editor.`
+    : outcome === "gone" ? `${name} is no longer in the workspace, so nothing opened.`
+    : `${name} is no longer listed by its chat, so nothing opened.`);
+  return outcome;
+}
+
+/** The same press, true only when the file opened. */
+export async function openFoundFile(r: Pick<KinRelative, "entry" | "private">, name: string): Promise<boolean> {
+  return (await openFoundFileFor(r, name)) === "opened";
 }
 
 /** What the row's menu offers for a found file: the item's words, whether the run made it (rather than changed it), and the press. */
