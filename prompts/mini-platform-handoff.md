@@ -19470,3 +19470,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Check the intended sibling path and UTF-8 bytes of the submitted draft. If the reply doesn’t match, keep the draft and ask the user to check the folder before retrying. Never silently retry the create.
 
 **Verification:** Wrong path and byte count each reproduced false success. Exact receipt confirms once; 26 focused Files tests and strict TypeScript passed.
+
+## Prompt 2282: Keep a Browser region when Agent can’t open its draft
+
+**Status:** Verified on main (e52583f2a). Not deployed.
+
+**Prompt:** Preserve the exact selected crop on missing or refused draft handoff; prevent repeat activation while pending, and close only after successful opening or approval handoff. Keep the retry deliberate.
+
+**Verification:** Two rendered regressions reproduced. All 31 focused checks and Browser TypeScript passed with synthetic image payload and mock intent. No native capture, real draft or model call.
