@@ -20294,3 +20294,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** In the ordinary task reply composer, show the author and a short plain-text excerpt of the exact parent comment from the existing authorized task-comment list. Match both task and parent-comment IDs, never title, list position or person. The list and excerpt must belong to the same current actor, account, org, workspace, project, Board and mounted task. Show that parent context is unconfirmed while the list is pending or refused, if a row is missing or duplicated, or if scope cannot be proved. Do not move or clear the draft, add reads or writes, change reply authority, active links, scroll position, reactions, or the existing Post and Cancel actions. The preview is not a new permission check.
 
 **Acceptance:** B posts two same-author comments and a third during list invalidation. A replies to the older exact comment, types a draft and sees only that parent excerpt after fresh rows reorder, with the draft and parent unchanged. Optional separate explicit Post uses the original parent once. Pending, refusal, missing/duplicate parent, other task, and changed-scope cases show no stale excerpt and preserve available draft controls. Preview itself makes zero requests or writes. Native and live Portal remain separate.
+
+## Prompt 2370: Preserve magnification when duplicating a private Browser tab
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Seed a new private duplicate with the originating tab’s current finite normalized zoom in the existing open action. Private tabs deliberately ignore saved site preferences, so the duplicate currently falls back to default magnification. Do not write a shared preference, copy scroll position, page contents, credentials or history, or change normal New Tab or ordinary remembered site zoom.
+
+**Acceptance:** With two synthetic tabs, A is private at 175% and B is ordinary with a 125% preference. Duplicate A and verify the new exact private tab starts at 175%, with A and B unchanged. Site zoom storage receives no write and a normal new tab follows existing defaults. Invalid zoom receives the existing safe default. Report native magnification separately.
