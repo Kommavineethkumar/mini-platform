@@ -110,14 +110,19 @@ export function App() {
     if (mode === "check") { setError(null); return; }
     if (mode === "checkins") {
       const writes = feedWrites.current;
-      const current = () => generation.current === seq && feedWrites.current === writes;
+      const current = () => activeContext.current === ctx && generation.current === seq && feedWrites.current === writes;
       try {
         const u = await updates(client, ctx);
         if (!current()) return;
         setFeed(u);
         setFeedError(null);
         // Opening the project's updates here counts as seeing them (Prompt 34); the portal ignores the author's own.
-        if (!personal(ctx) && ctx.project) for (const x of u) if (!seenSent.current.has(x.id)) { seenSent.current.add(x.id); void client.request("POST", `project-updates/${encodeURIComponent(x.id)}/seen`, {}).catch(() => seenSent.current.delete(x.id)); }
+        if (!personal(ctx) && ctx.project) for (const x of u) {
+          const receipt = JSON.stringify([ctx.account, ctx.org, ctx.workspace, ctx.project, x.id]);
+          if (seenSent.current.has(receipt)) continue;
+          seenSent.current.add(receipt);
+          void client.request("POST", `project-updates/${encodeURIComponent(x.id)}/seen`, {}).catch(() => seenSent.current.delete(receipt));
+        }
       } catch (e) {
         if (current()) setFeedError(explain(e));
       }
