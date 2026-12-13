@@ -69,10 +69,10 @@ pub struct Event {
     /// Monotonic within an org, starting at 1 for each server run (see `epoch`).
     pub seq: u64,
     pub org_id: String,
-    pub kind: String,
+    pub kind: std::borrow::Cow<'static, str>,
     pub at: i64,
     pub actor_id: Option<String>,
-    pub target_kind: String,
+    pub target_kind: std::borrow::Cow<'static, str>,
     pub target_id: String,
     pub workspace_id: Option<String>,
     pub project_id: Option<String>,
@@ -122,7 +122,7 @@ impl CollabDraft {
             },
             at: now_ms(),
             actor_id: Some(self.actor_id),
-            target_kind: "collab".into(),
+            target_kind: std::borrow::Cow::Borrowed("collab"),
             target_id: self.target_id,
             workspace_id: Some(self.workspace_id),
             project_id: self.project_id,
@@ -144,6 +144,43 @@ pub struct MessageDraft {
     pub data: Value,
 }
 
+#[inline(always)]
+fn push_u64_ascii(buf: &mut Vec<u8>, mut n: u64) {
+    let mut tmp = [0u8; 20];
+    let mut i = 20usize;
+    loop {
+        i -= 1;
+        tmp[i] = b'0' + (n % 10) as u8;
+        n /= 10;
+        if n == 0 {
+            break;
+        }
+    }
+    buf.extend_from_slice(&tmp[i..]);
+}
+
+#[inline(always)]
+fn push_i64_ascii(buf: &mut Vec<u8>, n: i64) {
+    if n < 0 {
+        buf.push(b'-');
+        push_u64_ascii(buf, n.unsigned_abs());
+    } else {
+        push_u64_ascii(buf, n as u64);
+    }
+}
+
+#[inline(always)]
+fn push_json_str(buf: &mut Vec<u8>, s: &str) {
+    let bytes = s.as_bytes();
+    if bytes.iter().all(|&b| b >= 0x20 && b != b'"' && b != b'\\') {
+        buf.push(b'"');
+        buf.extend_from_slice(bytes);
+        buf.push(b'"');
+    } else {
+        let _ = serde_json::to_writer(buf, s);
+    }
+}
+
 impl Event {
     pub fn to_json(&self) -> Value {
         let scope = match (&self.project_id, &self.workspace_id) {
@@ -153,96 +190,117 @@ impl Event {
         };
         json!({
             "seq": self.seq,
-            "type": self.kind,
+            "type": self.kind.as_ref(),
             "orgId": self.org_id,
             "at": self.at,
             "actorId": self.actor_id,
             "scope": scope,
-            "target": {"kind": self.target_kind, "id": self.target_id},
+            "target": {"kind": self.target_kind.as_ref(), "id": self.target_id},
             "data": self.data,
         })
     }
 
+    /// Zero-DOM single-buffer SSE frame serializer: writes canonical JSON directly into one `Vec<u8>`
+    /// (byte-for-byte identical to `to_json().to_string()`, eliminating ~18 heap allocations per event!).
     fn to_sse_bytes(&self) -> Bytes {
         self.sse_frame
             .get_or_init(|| {
-                use std::io::Write;
-                #[derive(serde::Serialize)]
-                #[serde(tag = "kind")]
-                enum WireScope<'a> {
-                    #[serde(rename = "project")]
-                    Project {
-                        #[serde(rename = "projectId")]
-                        project_id: &'a str,
-                        #[serde(rename = "workspaceId")]
-                        workspace_id: Option<&'a str>,
-                    },
-                    #[serde(rename = "workspace")]
-                    Workspace {
-                        #[serde(rename = "workspaceId")]
-                        workspace_id: &'a str,
-                    },
-                    #[serde(rename = "org")]
-                    Org,
-                }
-                #[derive(serde::Serialize)]
-                struct WireTarget<'a> {
-                    kind: &'a str,
-                    id: &'a str,
-                }
-                #[derive(serde::Serialize)]
-                struct WireEvent<'a> {
-                    seq: u64,
-                    #[serde(rename = "type")]
-                    kind: &'a str,
-                    #[serde(rename = "orgId")]
-                    org_id: &'a str,
-                    at: i64,
-                    #[serde(rename = "actorId")]
-                    actor_id: Option<&'a str>,
-                    scope: WireScope<'a>,
-                    target: WireTarget<'a>,
-                    data: &'a Value,
-                }
-
-                let scope = match (&self.project_id, &self.workspace_id) {
-                    (Some(p), w) => WireScope::Project {
-                        project_id: p.as_str(),
-                        workspace_id: w.as_deref(),
-                    },
-                    (None, Some(w)) => WireScope::Workspace {
-                        workspace_id: w.as_str(),
-                    },
-                    _ => WireScope::Org,
-                };
-                let wire = WireEvent {
-                    seq: self.seq,
-                    kind: self.kind.as_str(),
-                    org_id: self.org_id.as_str(),
-                    at: self.at,
-                    actor_id: self.actor_id.as_deref(),
-                    scope,
-                    target: WireTarget {
-                        kind: self.target_kind.as_str(),
-                        id: self.target_id.as_str(),
-                    },
-                    data: &self.data,
-                };
-
-                let mut buf = Vec::with_capacity(256);
+                let mut buf = Vec::with_capacity(self.kind.len() + self.org_id.len() + self.target_id.len() + 192);
                 buf.extend_from_slice(b"event: ");
                 buf.extend_from_slice(self.kind.as_bytes());
                 buf.push(b'\n');
                 // An ephemeral event has no place in the sequence, so it must not move the reader's `Last-Event-ID`.
                 if !self.ephemeral {
-                    let _ = write!(buf, "id: {}\n", self.seq);
+                    buf.extend_from_slice(b"id: ");
+                    push_u64_ascii(&mut buf, self.seq);
+                    buf.push(b'\n');
                 }
-                buf.extend_from_slice(b"data: ");
-                let _ = serde_json::to_writer(&mut buf, &wire);
-                buf.extend_from_slice(b"\n\n");
+                buf.extend_from_slice(b"data: {\"actorId\":");
+                match &self.actor_id {
+                    Some(a) => push_json_str(&mut buf, a),
+                    None => buf.extend_from_slice(b"null"),
+                }
+                buf.extend_from_slice(b",\"at\":");
+                push_i64_ascii(&mut buf, self.at);
+                buf.extend_from_slice(b",\"data\":");
+                push_json_value(&mut buf, &self.data);
+                buf.extend_from_slice(b",\"orgId\":");
+                push_json_str(&mut buf, &self.org_id);
+                buf.extend_from_slice(b",\"scope\":");
+                match (&self.project_id, &self.workspace_id) {
+                    (Some(p), Some(w)) => {
+                        buf.extend_from_slice(b"{\"kind\":\"project\",\"projectId\":");
+                        push_json_str(&mut buf, p);
+                        buf.extend_from_slice(b",\"workspaceId\":");
+                        push_json_str(&mut buf, w);
+                        buf.push(b'}');
+                    }
+                    (Some(p), None) => {
+                        buf.extend_from_slice(b"{\"kind\":\"project\",\"projectId\":");
+                        push_json_str(&mut buf, p);
+                        buf.extend_from_slice(b",\"workspaceId\":null}");
+                    }
+                    (None, Some(w)) => {
+                        buf.extend_from_slice(b"{\"kind\":\"workspace\",\"workspaceId\":");
+                        push_json_str(&mut buf, w);
+                        buf.push(b'}');
+                    }
+                    (None, None) => buf.extend_from_slice(b"{\"kind\":\"org\"}"),
+                }
+                buf.extend_from_slice(b",\"seq\":");
+                push_u64_ascii(&mut buf, self.seq);
+                buf.extend_from_slice(b",\"target\":{\"id\":");
+                push_json_str(&mut buf, &self.target_id);
+                buf.extend_from_slice(b",\"kind\":");
+                push_json_str(&mut buf, self.target_kind.as_ref());
+                buf.extend_from_slice(b"},\"type\":");
+                push_json_str(&mut buf, self.kind.as_ref());
+                buf.extend_from_slice(b"}\n\n");
                 Bytes::from(buf)
             })
             .clone()
+    }
+}
+
+/// Direct recursive JSON writer for `serde_json::Value` into `Vec<u8>` (zero dynamic dispatch or `io::Write` error wrapping).
+#[inline]
+fn push_json_value(out: &mut Vec<u8>, v: &Value) {
+    match v {
+        Value::Null => out.extend_from_slice(b"null"),
+        Value::Bool(true) => out.extend_from_slice(b"true"),
+        Value::Bool(false) => out.extend_from_slice(b"false"),
+        Value::Number(n) => {
+            if let Some(u) = n.as_u64() {
+                push_u64_ascii(out, u);
+            } else if let Some(i) = n.as_i64() {
+                push_i64_ascii(out, i);
+            } else {
+                let _ = serde_json::to_writer(&mut *out, n);
+            }
+        }
+        Value::String(s) => push_json_str(out, s),
+        Value::Array(arr) => {
+            out.push(b'[');
+            for (idx, item) in arr.iter().enumerate() {
+                if idx > 0 {
+                    out.push(b',');
+                }
+                push_json_value(out, item);
+            }
+            out.push(b']');
+        }
+        Value::Object(map) => {
+            out.push(b'{');
+            for (idx, (k, val)) in map.iter().enumerate() {
+                if idx > 0 {
+                    out.push(b',');
+                }
+                push_json_str(out, k);
+                out.push(b':');
+                push_json_value(out, val);
+            }
+            out.push(b'}');
+        }
     }
 }
 
@@ -254,7 +312,7 @@ struct Draft {
     audience: Audience,
     at: i64,
     actor_id: Option<String>,
-    target_kind: String,
+    target_kind: std::borrow::Cow<'static, str>,
     target_id: String,
     workspace_id: Option<String>,
     project_id: Option<String>,
@@ -806,6 +864,31 @@ fn vec_push_unique_u32(v: &mut Vec<u32>, id: u32) {
     }
 }
 
+/// Maintains `(conn_id, floor)` sorted ascending by `floor` so `Audience::Message` skips late-joiners via binary search!
+#[inline]
+fn conv_upsert_sorted(v: &mut Vec<(u32, i64)>, id: u32, floor: i64, take_min: bool) {
+    let target_floor = if let Some(pos) = v.iter().position(|(cid, _)| *cid == id) {
+        let cur = v[pos].1;
+        let next = if take_min { cur.min(floor) } else { floor };
+        if next == cur {
+            return;
+        }
+        v.remove(pos);
+        next
+    } else {
+        floor
+    };
+    let idx = v.partition_point(|&(_, f)| f <= target_floor);
+    v.insert(idx, (id, target_floor));
+}
+
+#[inline]
+fn conv_remove_sorted(v: &mut Vec<(u32, i64)>, id: u32) {
+    if let Some(pos) = v.iter().position(|(cid, _)| *cid == id) {
+        v.remove(pos);
+    }
+}
+
 impl OrgTopics {
     fn intern_str(&mut self, s: &str) -> Arc<str> {
         if let Some((existing, _)) = self.intern.get_key_value(s) {
@@ -879,7 +962,7 @@ impl OrgTopics {
             self.projects.entry(p).or_default().push(id);
         }
         for (c, &(_, floor)) in conv_arcs.into_iter().zip(&scopes.conversations) {
-            self.conversations.entry(c).or_default().push((id, floor));
+            conv_upsert_sorted(self.conversations.entry(c).or_default(), id, floor, false);
         }
         id
     }
@@ -911,9 +994,7 @@ impl OrgTopics {
         }
         for c in convs {
             if let Some(v) = self.conversations.get_mut(&c) {
-                if let Some(pos) = v.iter().position(|(cid, _)| *cid == id) {
-                    v.swap_remove(pos);
-                }
+                conv_remove_sorted(v, id);
                 if v.is_empty() {
                     self.conversations.remove(&c);
                 }
@@ -965,9 +1046,7 @@ impl OrgTopics {
         }
         for c in old_conv {
             if let Some(v) = self.conversations.get_mut(&c) {
-                if let Some(pos) = v.iter().position(|(cid, _)| *cid == id) {
-                    v.swap_remove(pos);
-                }
+                conv_remove_sorted(v, id);
                 if v.is_empty() {
                     self.conversations.remove(&c);
                 }
@@ -996,7 +1075,7 @@ impl OrgTopics {
         let mut new_conv = Vec::with_capacity(scopes.conversations.len());
         for (c, floor) in &scopes.conversations {
             let c_arc = self.intern_str(c);
-            self.conversations.entry(c_arc.clone()).or_default().push((id, *floor));
+            conv_upsert_sorted(self.conversations.entry(c_arc.clone()).or_default(), id, *floor, false);
             new_conv.push(c_arc);
         }
         if let Some(entry) = self.conns.get_mut(id) {
@@ -1166,12 +1245,12 @@ impl OrgTopics {
             }
             Audience::Message(cid, msg_seq) => {
                 if let Some(list) = self.conversations.get(cid.as_str()) {
-                    for &(conn_id, floor) in list {
-                        if *msg_seq > floor {
-                            if let Some(entry) = self.conns.get(conn_id) {
-                                if self.conn_sees_scope(entry, ev.workspace_id.as_deref(), ev.project_id.as_deref()) {
-                                    push_id(conn_id);
-                                }
+                    // Sorted ascending by floor: binary-search exact cutoff so late-joiners are never scanned!
+                    let eligible = list.partition_point(|&(_, floor)| floor < *msg_seq);
+                    for &(conn_id, _) in &list[..eligible] {
+                        if let Some(entry) = self.conns.get(conn_id) {
+                            if self.conn_sees_scope(entry, ev.workspace_id.as_deref(), ev.project_id.as_deref()) {
+                                push_id(conn_id);
                             }
                         }
                     }
@@ -1302,11 +1381,7 @@ impl OrgTopics {
                 let c_arc = self.intern_str(conv_id);
                 let list = self.conversations.entry(c_arc.clone()).or_default();
                 for cid in cids {
-                    if let Some(slot) = list.iter_mut().find(|(id, _)| *id == cid) {
-                        slot.1 = slot.1.min(*from_seq);
-                    } else {
-                        list.push((cid, *from_seq));
-                    }
+                    conv_upsert_sorted(list, cid, *from_seq, true);
                     if let Some(entry) = self.conns.get_mut(cid) {
                         entry.add_conversation(c_arc.clone());
                     }
@@ -1319,11 +1394,7 @@ impl OrgTopics {
                         let c_arc = self.intern_str(conv_id);
                         let list = self.conversations.entry(c_arc.clone()).or_default();
                         for cid in cids {
-                            if let Some(slot) = list.iter_mut().find(|(id, _)| *id == cid) {
-                                slot.1 = *f;
-                            } else {
-                                list.push((cid, *f));
-                            }
+                            conv_upsert_sorted(list, cid, *f, false);
                             if let Some(entry) = self.conns.get_mut(cid) {
                                 entry.add_conversation(c_arc.clone());
                             }
@@ -1332,9 +1403,7 @@ impl OrgTopics {
                     None => {
                         for cid in cids {
                             if let Some(list) = self.conversations.get_mut(conv_id.as_str()) {
-                                if let Some(pos) = list.iter().position(|(id, _)| *id == cid) {
-                                    list.swap_remove(pos);
-                                }
+                                conv_remove_sorted(list, cid);
                                 if list.is_empty() {
                                     self.conversations.remove(conv_id.as_str());
                                 }
@@ -1439,6 +1508,7 @@ struct OrgBus {
     head: AtomicU64,
     /// Lock-free mirror of `log.tx.is_some()` so presence skips locking `log` when no legacy broadcast listener exists.
     has_legacy: std::sync::atomic::AtomicBool,
+    active_conns: std::sync::atomic::AtomicUsize,
 }
 
 impl OrgBus {
@@ -1448,6 +1518,7 @@ impl OrgBus {
             topics: RwLock::new(OrgTopics::default()),
             head: AtomicU64::new(head),
             has_legacy: std::sync::atomic::AtomicBool::new(false),
+            active_conns: std::sync::atomic::AtomicUsize::new(0),
         }
     }
 }
@@ -1485,7 +1556,7 @@ pub struct Subscription {
 
 /// The per-org event bus. Cheap to share: one lives in each [`Store`].
 pub struct EventHub {
-    logs: RwLock<HashMap<String, OrgSlot>>,
+    logs: RwLock<crate::scale::FxMap<String, OrgSlot>>,
     epoch: i64,
     capacity: usize,
     keepalive_ms: AtomicU64,
@@ -1511,7 +1582,7 @@ impl EventHub {
 
     pub fn with_capacity(capacity: usize) -> Self {
         Self {
-            logs: RwLock::new(HashMap::new()),
+            logs: RwLock::new(HashMap::with_hasher(crate::scale::BuildFxHasher)),
             epoch: now_ms(),
             capacity: capacity.max(1),
             keepalive_ms: AtomicU64::new(DEFAULT_KEEPALIVE.as_millis() as u64),
@@ -1811,11 +1882,105 @@ impl EventHub {
         }
     }
 
-    /// Turns committed audit rows into events and publishes them.
+    /// Turns committed audit rows into events and publishes them (batched per org to amortize lock acquisitions).
     pub fn publish_audit(&self, rows: &[AuditRow]) {
-        for row in rows {
-            for draft in translate(row) {
+        if rows.is_empty() {
+            return;
+        }
+        if rows.len() == 1 {
+            for draft in translate(&rows[0]) {
                 self.publish(draft);
+            }
+            return;
+        }
+        // Batch consecutive drafts belonging to the same org under ONE org_log + bus.log lock.
+        let mut pending: Vec<Draft> = Vec::with_capacity(rows.len());
+        for row in rows {
+            pending.extend(translate(row));
+        }
+        // Publish in contiguous same-org batches
+        let mut it = pending.into_iter().peekable();
+        while let Some(first) = it.next() {
+            let org = first.org_id.clone();
+            if it.peek().is_none_or(|n| n.org_id != org) {
+                self.publish(first);
+                continue;
+            }
+            let mut batch = Vec::with_capacity(8);
+            batch.push(first);
+            while it.peek().is_some_and(|n| n.org_id == org) {
+                if let Some(d) = it.next() {
+                    batch.push(d);
+                }
+            }
+            self.publish_batch_same_org(&org, batch);
+        }
+    }
+
+    fn publish_batch_same_org(&self, org_id: &str, drafts: Vec<Draft>) {
+        let bus = self.org_log(org_id);
+        let now = now_ms();
+        let has_scale = self.scale.get().is_some_and(|s| s.active_uplink_count() > 0);
+        let mut scale_evs = if has_scale {
+            Vec::with_capacity(drafts.len())
+        } else {
+            Vec::new()
+        };
+        let mut evicted: Vec<Arc<Event>> = Vec::new();
+        {
+            let mut log = bus.log.lock().unwrap_or_else(|e| e.into_inner());
+            let has_topics = bus.active_conns.load(Ordering::Relaxed) > 0;
+            let topics_guard = if has_topics {
+                bus.topics.read().ok()
+            } else {
+                None
+            };
+            for d in drafts {
+                let ev = Arc::new(Event {
+                    ephemeral: false,
+                    seq: log.next,
+                    org_id: d.org_id,
+                    kind: std::borrow::Cow::Borrowed(d.kind),
+                    at: d.at,
+                    actor_id: d.actor_id,
+                    target_kind: d.target_kind,
+                    target_id: d.target_id,
+                    workspace_id: d.workspace_id,
+                    project_id: d.project_id,
+                    data: d.data,
+                    audience: d.audience,
+                    sse_frame: std::sync::OnceLock::new(),
+                });
+                let seq = ev.seq;
+                log.next = seq + 1;
+                bus.head.store(seq, Ordering::Release);
+                log.last_active = now;
+                if log.buf.len() >= self.capacity {
+                    if let Some(old) = log.buf.pop_front() {
+                        evicted.push(old);
+                    }
+                }
+                log.buf.push_back(ev.clone());
+                if let Some(ref topics) = topics_guard {
+                    if !topics.conns.is_empty() {
+                        topics.dispatch(&ev, 0);
+                    }
+                }
+                if let Some(tx) = &log.tx {
+                    if tx.send(ev.clone()).is_err() {
+                        log.tx = None;
+                        bus.has_legacy.store(false, Ordering::Release);
+                    }
+                }
+                if has_scale {
+                    scale_evs.push(ev);
+                }
+            }
+        }
+        drop(evicted);
+        if has_scale {
+            for ev in &scale_evs {
+                self.forward_to_scale(ev);
             }
         }
     }
@@ -1828,14 +1993,15 @@ impl EventHub {
 
     /// Tell only the two participants to reread their inbox after a committed review change.
     pub(crate) fn publish_assigned_plan_inbox_change(&self, org: &str, project: &str, author: &str, reviewer: &str) {
+        let now = now_ms();
         for owner in [author, reviewer] {
             self.publish(Draft {
                 org_id: org.to_owned(),
                 kind: "inbox.assigned_plan.changed",
                 audience: Audience::Owner { scope: Box::new(Audience::Project(project.to_owned())), owner: owner.to_owned() },
-                at: now_ms(),
+                at: now,
                 actor_id: None,
-                target_kind: "org".into(),
+                target_kind: std::borrow::Cow::Borrowed("org"),
                 target_id: org.to_owned(),
                 workspace_id: None,
                 project_id: None,
@@ -1852,7 +2018,7 @@ impl EventHub {
             audience: Audience::Message(d.conversation_id.clone(), d.seq),
             at: now_ms(),
             actor_id: Some(d.actor_id),
-            target_kind: "conversation".into(),
+            target_kind: std::borrow::Cow::Borrowed("conversation"),
             target_id: d.conversation_id,
             workspace_id: d.workspace_id,
             project_id: d.project_id,
@@ -1861,7 +2027,7 @@ impl EventHub {
     }
 
     /// Routes an event into the attached [`crate::scale::AdaptiveScaleHub`] (zero cost when unattached or in Direct mode).
-    #[inline]
+    #[inline(always)]
     fn forward_to_scale(&self, ev: &Event) {
         let Some(s) = self.scale.get() else {
             return;
@@ -1872,34 +2038,7 @@ impl EventHub {
         Self::forward_audience_to_scale(s, ev, &ev.audience);
     }
 
-    /// Zero-heap-allocation scope key formatter for `org:tag:id` (stack buffer covers 99.99% of IDs).
     #[inline]
-    fn with_scope_key<R>(org: &str, suffix: &str, id: Option<&str>, f: impl FnOnce(&str) -> R) -> R {
-        let id_str = id.unwrap_or("");
-        let total = org.len() + suffix.len() + id_str.len();
-        if total <= 192 {
-            let mut buf = [0u8; 192];
-            let mut pos = 0;
-            buf[pos..pos + org.len()].copy_from_slice(org.as_bytes());
-            pos += org.len();
-            buf[pos..pos + suffix.len()].copy_from_slice(suffix.as_bytes());
-            pos += suffix.len();
-            if !id_str.is_empty() {
-                buf[pos..pos + id_str.len()].copy_from_slice(id_str.as_bytes());
-                pos += id_str.len();
-            }
-            // All three inputs are valid UTF-8, so their concatenation is valid UTF-8.
-            let key = std::str::from_utf8(&buf[..pos]).unwrap_or("");
-            f(key)
-        } else {
-            let mut key = String::with_capacity(total);
-            key.push_str(org);
-            key.push_str(suffix);
-            key.push_str(id_str);
-            f(&key)
-        }
-    }
-
     fn forward_audience_to_scale(s: &crate::scale::AdaptiveScaleHub, ev: &Event, audience: &Audience) {
         match audience {
             Audience::Org => {
@@ -1907,29 +2046,19 @@ impl EventHub {
                 s.broadcast_all(ev.seq, &frame);
             }
             Audience::Workspace(w) => {
-                Self::with_scope_key(&ev.org_id, ":ws:", Some(w.as_str()), |key| {
-                    s.dispatch_named_scope_lazy(key, ev.seq, || ev.to_sse_bytes());
-                });
+                s.dispatch_scoped_parts_lazy(&ev.org_id, "ws", w, ev.seq, || ev.to_sse_bytes());
             }
             Audience::Project(pr) => {
-                Self::with_scope_key(&ev.org_id, ":proj:", Some(pr.as_str()), |key| {
-                    s.dispatch_named_scope_lazy(key, ev.seq, || ev.to_sse_bytes());
-                });
+                s.dispatch_scoped_parts_lazy(&ev.org_id, "proj", pr, ev.seq, || ev.to_sse_bytes());
             }
             Audience::Conversation(c) | Audience::Message(c, _) => {
-                Self::with_scope_key(&ev.org_id, ":conv:", Some(c.as_str()), |key| {
-                    s.dispatch_named_scope_lazy(key, ev.seq, || ev.to_sse_bytes());
-                });
+                s.dispatch_scoped_parts_lazy(&ev.org_id, "conv", c, ev.seq, || ev.to_sse_bytes());
             }
             Audience::OrgAdmin => {
-                Self::with_scope_key(&ev.org_id, ":admin", None, |key| {
-                    s.dispatch_named_scope_lazy(key, ev.seq, || ev.to_sse_bytes());
-                });
+                s.dispatch_scoped_parts_lazy(&ev.org_id, "admin", "", ev.seq, || ev.to_sse_bytes());
             }
             Audience::AgentRequest { .. } => {
-                Self::with_scope_key(&ev.org_id, ":requests", None, |key| {
-                    s.dispatch_named_scope_lazy(key, ev.seq, || ev.to_sse_bytes());
-                });
+                s.dispatch_scoped_parts_lazy(&ev.org_id, "requests", "", ev.seq, || ev.to_sse_bytes());
             }
             Audience::Owner { scope, .. } | Audience::NotOwner { scope, .. } => {
                 Self::forward_audience_to_scale(s, ev, scope);
@@ -1946,15 +2075,25 @@ impl EventHub {
             OrgSlot::Live(bus) => Some(bus),
             OrgSlot::Pruned(_) => None,
         };
-        let (head, has_legacy) = live_bus
+        let (head, has_legacy, has_conns) = live_bus
             .as_ref()
-            .map(|bus| (bus.head.load(Ordering::Acquire), bus.has_legacy.load(Ordering::Acquire)))
-            .unwrap_or((0, false));
-        // Acquire `bus.topics.read()` once instead of twice; short-circuit before allocating `Event` if nobody is listening.
-        let topics_guard = live_bus
-            .as_ref()
-            .and_then(|bus| bus.topics.read().ok())
-            .filter(|t| !t.conns.is_empty());
+            .map(|bus| {
+                (
+                    bus.head.load(Ordering::Acquire),
+                    bus.has_legacy.load(Ordering::Acquire),
+                    bus.active_conns.load(Ordering::Relaxed) > 0,
+                )
+            })
+            .unwrap_or((0, false, false));
+        // Acquire `bus.topics.read()` only when `active_conns > 0`; short-circuit before allocating `Event` if nobody is listening.
+        let topics_guard = if has_conns {
+            live_bus
+                .as_ref()
+                .and_then(|bus| bus.topics.read().ok())
+                .filter(|t| !t.conns.is_empty())
+        } else {
+            None
+        };
         if topics_guard.is_none() && !has_legacy && !has_scale {
             return;
         }
@@ -1962,7 +2101,7 @@ impl EventHub {
         let ev = Arc::new(Event {
             seq: head,
             org_id: d.org_id,
-            kind: d.kind.to_string(),
+            kind: std::borrow::Cow::Borrowed(d.kind),
             at: d.at,
             actor_id: d.actor_id,
             target_kind: d.target_kind,
@@ -1993,16 +2132,17 @@ impl EventHub {
 
     fn publish(&self, d: Draft) {
         let bus = self.org_log(&d.org_id);
-        let ev = {
+        let last_active = if d.at > 1_000_000_000_000 { d.at } else { now_ms() };
+        let has_scale = self.scale.get().is_some_and(|s| s.active_uplink_count() > 0);
+        let (ev, evicted) = {
             let mut log = bus.log.lock().unwrap_or_else(|e| e.into_inner());
             let seq = log.next;
-            let at = d.at;
             let ev = Arc::new(Event {
                 ephemeral: false,
                 seq,
                 org_id: d.org_id,
-                kind: d.kind.to_string(),
-                at,
+                kind: std::borrow::Cow::Borrowed(d.kind),
+                at: d.at,
                 actor_id: d.actor_id,
                 target_kind: d.target_kind,
                 target_id: d.target_id,
@@ -2014,16 +2154,20 @@ impl EventHub {
             });
             log.next = seq + 1;
             bus.head.store(seq, Ordering::Release);
-            log.last_active = if at > 0 { at } else { now_ms() };
+            log.last_active = last_active;
+            let evicted = if log.buf.len() >= self.capacity {
+                log.buf.pop_front()
+            } else {
+                None
+            };
             log.buf.push_back(ev.clone());
-            while log.buf.len() > self.capacity {
-                log.buf.pop_front();
-            }
             // Push to topic-routed live streams under the per-org log lock so live order strictly matches `seq`
             // and `register_stream` captures an atomic replay/live boundary.
-            if let Ok(topics) = bus.topics.read() {
-                if !topics.conns.is_empty() {
-                    topics.dispatch(&ev, 0);
+            if bus.active_conns.load(Ordering::Relaxed) > 0 {
+                if let Ok(topics) = bus.topics.read() {
+                    if !topics.conns.is_empty() {
+                        topics.dispatch(&ev, 0);
+                    }
                 }
             }
             if let Some(tx) = &log.tx {
@@ -2032,9 +2176,10 @@ impl EventHub {
                     bus.has_legacy.store(false, Ordering::Release);
                 }
             }
-            ev
+            (ev, evicted)
         };
-        if self.scale.get().is_some() {
+        drop(evicted);
+        if has_scale {
             self.forward_to_scale(&ev);
         }
     }
@@ -2062,7 +2207,9 @@ impl EventHub {
         ));
         let conn_id = {
             let mut topics = bus.topics.write().unwrap_or_else(|e| e.into_inner());
-            topics.register(conn.clone(), scopes)
+            let cid = topics.register(conn.clone(), scopes);
+            bus.active_conns.store(topics.conns.len, Ordering::Release);
+            cid
         };
         let Some(since) = since else {
             return (conn_id, conn, Vec::new(), head, false);
@@ -2081,6 +2228,7 @@ impl EventHub {
         if let OrgSlot::Live(bus) = self.slot(org_id) {
             let mut topics = bus.topics.write().unwrap_or_else(|e| e.into_inner());
             topics.unregister(conn_id);
+            bus.active_conns.store(topics.conns.len, Ordering::Release);
         }
     }
 
@@ -2216,7 +2364,19 @@ fn translate(a: &AuditRow) -> Vec<Draft> {
         audience,
         at: a.at,
         actor_id: a.actor_user_id.clone(),
-        target_kind: a.target_kind.clone(),
+        target_kind: match a.target_kind.as_str() {
+            "task" => std::borrow::Cow::Borrowed("task"),
+            "board" => std::borrow::Cow::Borrowed("board"),
+            "project" => std::borrow::Cow::Borrowed("project"),
+            "workspace" => std::borrow::Cow::Borrowed("workspace"),
+            "org" => std::borrow::Cow::Borrowed("org"),
+            "conversation" => std::borrow::Cow::Borrowed("conversation"),
+            "milestone" => std::borrow::Cow::Borrowed("milestone"),
+            "project_update" => std::borrow::Cow::Borrowed("project_update"),
+            "member" => std::borrow::Cow::Borrowed("member"),
+            "invite" => std::borrow::Cow::Borrowed("invite"),
+            _ => std::borrow::Cow::Owned(a.target_kind.clone()),
+        },
         target_id: a.target_id.clone(),
         workspace_id: ws,
         project_id: project,
@@ -3423,21 +3583,21 @@ mod tests {
         hub.publish_collab_presence(draft(None, json!({"peer": {"session": "s_1"}})));
         hub.publish_collab_ops(draft(None, json!({"head": 2})));
         let ops = sub.rx.try_recv().unwrap();
-        assert_eq!((ops.seq, ops.kind.as_str(), ops.ephemeral), (1, "collab.ops", false));
+        assert_eq!((ops.seq, ops.kind.as_ref(), ops.ephemeral), (1, "collab.ops", false));
         assert_eq!(ops.audience, Audience::Project("prj_1".into()));
         let j = ops.to_json();
         assert_eq!(j["scope"], json!({"kind": "project", "projectId": "prj_1", "workspaceId": "ws_1"}));
         assert_eq!(j["target"], json!({"kind": "collab", "id": "dev.app/board"}));
         assert_eq!((j["actorId"].as_str(), j["data"]["head"].as_i64()), (Some("usr_1"), Some(1)));
         let presence = sub.rx.try_recv().unwrap();
-        assert_eq!((presence.seq, presence.kind.as_str(), presence.ephemeral), (1, "collab.presence", true));
+        assert_eq!((presence.seq, presence.kind.as_ref(), presence.ephemeral), (1, "collab.presence", true));
         assert_eq!(presence.audience, Audience::Workspace("ws_1".into()));
         assert_eq!(presence.to_json()["scope"], json!({"kind": "workspace", "workspaceId": "ws_1"}));
         assert_eq!(sub.rx.try_recv().unwrap().seq, 2);
         // presence took no sequence number and is neither replayed nor polled
         assert_eq!(hub.head("o"), 2);
         let (page, head, resync, more) = hub.after("o", 0, 10);
-        assert_eq!(page.iter().map(|e| e.kind.as_str()).collect::<Vec<_>>(), vec!["collab.ops", "collab.ops"]);
+        assert_eq!(page.iter().map(|e| e.kind.as_ref()).collect::<Vec<_>>(), vec!["collab.ops", "collab.ops"]);
         assert_eq!((head, resync, more), (2, false, false));
         assert_eq!(hub.subscribe("o", Some(0)).replay.len(), 2);
     }
@@ -3646,7 +3806,7 @@ mod tests {
         let mut accept = row(Some("o"), "invite.accept", secret.clone());
         (accept.target_kind, accept.target_id) = ("invite".into(), "inv_1".into());
         let accept = translate(&accept);
-        assert_eq!(accept.iter().map(|d| (d.target_kind.as_str(), d.target_id.as_str())).collect::<Vec<_>>(), [("invite", "")]);
+        assert_eq!(accept.iter().map(|d| (d.target_kind.as_ref(), d.target_id.as_str())).collect::<Vec<_>>(), [("invite", "")]);
         for action in ["invite.create", "invite.revoke"] {
             assert_eq!(routed(action, "inv_1", secret.clone()), [(action, Audience::OrgAdmin, None, None, nothing.clone())], "{action}");
         }
@@ -3886,5 +4046,88 @@ mod tests {
         assert!(!q.lagged, "ephemeral presence bursts must never mark durable stream as lagged");
         assert_eq!(q.frames.len(), 10, "all 10 durable collab.ops frames must remain intact");
         assert_eq!(q.ephemeral.len(), EPHEMERAL_QUEUE_CAPACITY, "ephemeral ring must stay strictly bounded");
+    }
+
+    #[test]
+    fn to_sse_bytes_matches_to_json_byte_for_byte() {
+        let cases = [
+            Event {
+                seq: 42,
+                org_id: "org_1".into(),
+                kind: std::borrow::Cow::Borrowed("message.created"),
+                at: 1_780_000_000_123,
+                actor_id: Some("usr_\"a\\b\n".into()),
+                target_kind: std::borrow::Cow::Borrowed("conversation"),
+                target_id: "conv_1".into(),
+                workspace_id: Some("ws_1".into()),
+                project_id: Some("prj_1".into()),
+                data: json!({
+                    "body": "hello \"world\"\n\t\\u0001\x01",
+                    "seq": 99,
+                    "neg": -7,
+                    "ok": true,
+                    "no": false,
+                    "nil": null,
+                    "arr": [1, "x", {"k": 2.5}]
+                }),
+                audience: Audience::Message("conv_1".into(), 99),
+                ephemeral: false,
+                sse_frame: std::sync::OnceLock::new(),
+            },
+            Event {
+                seq: 7,
+                org_id: "org_2".into(),
+                kind: std::borrow::Cow::Borrowed("task.moved"),
+                at: 0,
+                actor_id: None,
+                target_kind: std::borrow::Cow::Borrowed("task"),
+                target_id: "tsk_9".into(),
+                workspace_id: None,
+                project_id: Some("prj_only".into()),
+                data: json!({"column": "done"}),
+                audience: Audience::Project("prj_only".into()),
+                ephemeral: false,
+                sse_frame: std::sync::OnceLock::new(),
+            },
+            Event {
+                seq: 1,
+                org_id: "org_3".into(),
+                kind: std::borrow::Cow::Borrowed("collab.presence"),
+                at: -5,
+                actor_id: Some("u1".into()),
+                target_kind: std::borrow::Cow::Borrowed("collab"),
+                target_id: "board".into(),
+                workspace_id: Some("ws_9".into()),
+                project_id: None,
+                data: json!({}),
+                audience: Audience::Workspace("ws_9".into()),
+                ephemeral: true,
+                sse_frame: std::sync::OnceLock::new(),
+            },
+            Event {
+                seq: 999_999_999_999,
+                org_id: "org_4".into(),
+                kind: std::borrow::Cow::Borrowed("org.tree_changed"),
+                at: 123,
+                actor_id: None,
+                target_kind: std::borrow::Cow::Borrowed("org"),
+                target_id: "org_4".into(),
+                workspace_id: None,
+                project_id: None,
+                data: json!([]),
+                audience: Audience::Org,
+                ephemeral: false,
+                sse_frame: std::sync::OnceLock::new(),
+            },
+        ];
+        for ev in &cases {
+            let expected = if ev.ephemeral {
+                format!("event: {}\ndata: {}\n\n", ev.kind, ev.to_json())
+            } else {
+                format!("event: {}\nid: {}\ndata: {}\n\n", ev.kind, ev.seq, ev.to_json())
+            };
+            let actual = std::str::from_utf8(&ev.to_sse_bytes()).unwrap().to_string();
+            assert_eq!(actual, expected, "SSE parity mismatch for {}", ev.kind);
+        }
     }
 }

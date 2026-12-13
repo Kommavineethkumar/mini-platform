@@ -242,6 +242,20 @@ pub trait Tx: escalation::EscalationTx + check_digest::CheckDigestTx + external_
     fn orgs_for_user(&mut self, user_id: &str) -> MiniResult<Vec<(Org, OrgMember)>>;
     fn upsert_org_member(&mut self, m: &OrgMember) -> MiniResult<()>;
     fn org_member(&mut self, org_id: &str, user_id: &str) -> MiniResult<Option<OrgMember>>;
+    /// Batch check which of `user_ids` are currently active members of `org_id` (avoids N+1 reads in mailbox/list).
+    fn active_org_members_of(
+        &mut self,
+        org_id: &str,
+        user_ids: &[&str],
+    ) -> MiniResult<std::collections::HashSet<String>> {
+        let mut active = std::collections::HashSet::with_capacity(user_ids.len());
+        for &uid in user_ids {
+            if self.org_member(org_id, uid)?.is_some_and(|m| m.status == MemberStatus::Active) {
+                active.insert(uid.to_string());
+            }
+        }
+        Ok(active)
+    }
     fn org_members(&mut self, org_id: &str) -> MiniResult<Vec<(OrgMember, User)>>;
     /// A bounded, stable scan by user id. Callers must apply their own visibility filters.
     fn org_members_after(&mut self, org_id: &str, after: &str, limit: usize) -> MiniResult<Vec<(OrgMember, User)>>;

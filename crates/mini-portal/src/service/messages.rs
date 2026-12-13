@@ -492,30 +492,48 @@ pub fn message_json(m: &MessageRow) -> Value {
 
 /// Where each member is, as this portal knows it: `org` (an active member of the conversation's org, or one of their bots),
 /// `local` (another org on this portal) or the other portal's host. A reader decides by it whose words a thread holds (a bot's
-/// results rule); a member it does not name counts as from outside. `seen` keeps each address's answer for one request (a list
-/// or mailbox names the same people again and again): one membership read per person, not per conversation.
-fn member_origins(tx: &mut dyn Tx, org_id: &str, members: &[ConversationMember], seen: &mut BTreeMap<String, String>) -> MiniResult<Value> {
-    let mut out = serde_json::Map::new();
+/// results rule); a member it does not name counts as from outside.
+/// Prefetches active org membership for all local member addresses across a batch of conversations
+/// in ONE query, then resolves `origins` with zero DB round-trips per conversation.
+fn member_origins_from_active(
+    members: &[ConversationMember],
+    active_users: &std::collections::HashSet<String>,
+) -> Value {
+    let mut out = serde_json::Map::with_capacity(members.len());
     for m in members {
         if matches!(m.address, Address::System(_)) {
             continue;
         }
-        let key = format!("{org_id} {}", m.address);
-        let o = match seen.get(&key) {
-            Some(o) => o.clone(),
-            None => {
-                let o = match federation::reach(tx, org_id, &m.address)? {
-                    federation::Reach::Here => "org".to_string(),
-                    federation::Reach::Local => "local".to_string(),
-                    federation::Reach::Remote(h) => h.to_string(),
-                };
-                seen.insert(key, o.clone());
-                o
-            }
+        let origin = if let Some(h) = m.address.host() {
+            Value::String(h.to_string())
+        } else if active_users.contains(m.address.owner().as_ref()) {
+            Value::String("org".to_string())
+        } else {
+            Value::String("local".to_string())
         };
-        out.insert(m.address.to_string(), json!(o));
+        out.insert(m.address.to_string(), origin);
     }
-    Ok(Value::Object(out))
+    Value::Object(out)
+}
+
+fn prefetch_active_members<'a>(
+    tx: &mut dyn Tx,
+    org_id: &str,
+    member_lists: impl Iterator<Item = &'a [ConversationMember]>,
+) -> MiniResult<std::collections::HashSet<String>> {
+    let mut uniq: std::collections::HashSet<String> = std::collections::HashSet::new();
+    for list in member_lists {
+        for m in list {
+            if !matches!(m.address, Address::System(_)) && m.address.host().is_none() {
+                uniq.insert(m.address.owner().into_owned());
+            }
+        }
+    }
+    if uniq.is_empty() {
+        return Ok(std::collections::HashSet::new());
+    }
+    let refs: Vec<&str> = uniq.iter().map(String::as_str).collect();
+    tx.active_org_members_of(org_id, &refs)
 }
 
 /// One conversation, with `names`: what to call each member (a person's name, a bot's id), so a reader can show who wrote
@@ -523,7 +541,8 @@ fn member_origins(tx: &mut dyn Tx, org_id: &str, members: &[ConversationMember],
 fn answer(tx: &mut dyn Tx, user: &User, c: &ConversationRow) -> MiniResult<Value> {
     let members = tx.conversation_members(&c.id)?;
     let mut v = conversation_json(user, c, &members, None);
-    v["origins"] = member_origins(tx, &c.org_id, &members, &mut BTreeMap::new())?;
+    let active_users = prefetch_active_members(tx, &c.org_id, std::iter::once(members.as_slice()))?;
+    v["origins"] = member_origins_from_active(&members, &active_users);
     let mut names = serde_json::Map::new();
     let local_user_ids: Vec<&str> = members
         .iter()
@@ -560,8 +579,6 @@ fn answer(tx: &mut dyn Tx, user: &User, c: &ConversationRow) -> MiniResult<Value
 pub fn list(tx: &mut dyn Tx, user: &User, org_key: &str, q: ListQ) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
-    let mut out = Vec::new();
-    let mut seen = BTreeMap::new();
     // Each scope is checked once, and the members of every listed conversation come in one read.
     let mut sees: HashMap<String, bool> = HashMap::new();
     let mut listed = Vec::new();
@@ -588,10 +605,16 @@ pub fn list(tx: &mut dyn Tx, user: &User, org_key: &str, q: ListQ) -> MiniResult
     for (id, m) in tx.conversation_members_of(&ids)? {
         members.entry(id).or_default().push(m);
     }
+    let active_users = prefetch_active_members(
+        tx,
+        &org.id,
+        members.values().map(Vec::as_slice),
+    )?;
+    let mut out = Vec::with_capacity(listed.len());
     for c in &listed {
         let members = members.remove(&c.id).unwrap_or_default();
         let mut v = conversation_json(user, c, &members, None);
-        v["origins"] = member_origins(tx, &c.org_id, &members, &mut seen)?;
+        v["origins"] = member_origins_from_active(&members, &active_users);
         out.push(v);
     }
     Ok(json!({"conversations": out}))
@@ -841,11 +864,34 @@ pub fn history(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, q: History
     Ok(json!({"conversation": conv.id, "head": conv.head, "messages": messages, "more": more}))
 }
 
+/// Zero-allocation byte counter that short-circuits as soon as serialized JSON exceeds `limit`.
+struct LimitCounter {
+    bytes: usize,
+    limit: usize,
+}
+impl std::io::Write for LimitCounter {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.bytes += buf.len();
+        if self.bytes > self.limit {
+            return Err(std::io::Error::other("limit"));
+        }
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+fn exceeds_inline_bytes(v: &Value, limit: usize) -> bool {
+    let mut w = LimitCounter { bytes: 0, limit };
+    serde_json::to_writer(&mut w, v).is_err() || w.bytes > limit
+}
+
 /// `message.created` for message `message` (its JSON) in `conv`: the whole message while it is small enough.
 pub(crate) fn draft(conv: &ConversationRow, actor_id: &str, message: Value) -> MessageDraft {
     let seq = message["seq"].clone();
     let mut data = json!({"conversation": conv.id, "seq": seq, "kind": conv.kind, "message": message});
-    if data.to_string().len() > INLINE_EVENT_BYTES {
+    if exceeds_inline_bytes(&data, INLINE_EVENT_BYTES) {
         data = json!({"conversation": conv.id, "seq": seq, "kind": conv.kind});
     }
     let (workspace_id, project_id) = match &conv.scope {
@@ -1051,11 +1097,15 @@ pub fn mailbox(tx: &mut dyn Tx, user: &User, org_key: &str, q: MailboxQ, fed: &F
         .collect();
     let tail_ids: Vec<&str> = filtered.iter().map(|(c, _)| c.id.as_str()).collect();
     let mut tails: HashMap<String, MessageRow> = tx.messages_tail_of(&tail_ids)?.into_iter().collect();
+    let active_users = prefetch_active_members(
+        tx,
+        &org.id,
+        filtered.iter().map(|(_, members)| members.as_slice()),
+    )?;
     let mut items = Vec::with_capacity(filtered.len());
-    let mut seen = BTreeMap::new();
     for (c, members) in filtered {
         let mut v = conversation_json(user, &c, &members, q.as_address.as_ref());
-        v["origins"] = member_origins(tx, &c.org_id, &members, &mut seen)?;
+        v["origins"] = member_origins_from_active(&members, &active_users);
         let floor = floor(user, &members);
         if let Some(last) = tails.remove(&c.id).filter(|m| m.seq > floor) {
             let mut preview = json!({"id": last.id, "seq": last.seq, "from": last.from, "at": last.at, "preview": chars(&last.body, PREVIEW_CHARS)});
