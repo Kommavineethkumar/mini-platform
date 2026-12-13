@@ -19390,3 +19390,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If the existing top-level pin record cannot be read by this build, refuse to change it. Do not treat it as empty, publish replacement sidebar state, or report success.
 
 **Verification:** Newer version and malformed pin-list fixtures preserve every original byte and issue no writes. One fresh retry after reading a compatible record retains the existing pin and adds the deliberate one. 37 focused tests and Reader TypeScript passed.
+
+## Prompt 2272: Accept localized page numbers in Browser Typeset
+
+**Status:** Verified on main (b3f56f26b). Not deployed.
+
+**Prompt:** Normalize Arabic-Indic, Persian, Devanagari and fullwidth decimal digits for the article Typeset Go to page control. Preserve existing input validation, clamping and composition rules.
+
+**Verification:** Each rendered script-specific digit for 5 opens page 5 rather than staying on page 1. 71 focused tests and Browser TypeScript passed; no native smoke.
