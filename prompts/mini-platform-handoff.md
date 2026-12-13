@@ -18080,3 +18080,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep already loaded conversations visible when refresh fails. Offer an explicit read-only retry with one pending request; recovered results replace the stale list and clear the warning.
 
 **Verification:** The rendered baseline had no retry after a refresh failure. All 24 Inbox tests and scoped Team Board TypeScript passed. No message was sent or created.
+
+## Prompt 2112: Keep queued Canvas drag updates scoped to the original room
+
+**Status:** Verified on main (1933cc5bf). Not deployed.
+
+**Prompt:** When switching rooms, retire the earlier room’s drag and presentation timers. A new deliberate action may publish normally but must not include earlier drag state.
+
+**Verification:** Rendered baseline emitted a former board’s deferred update into the replacement fixture room. 26 focused tests and strict Canvas TypeScript passed. No real room messages.
