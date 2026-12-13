@@ -32,6 +32,59 @@ async function click(word: string) {
 }
 afterEach(() => render(null, root));
 
+it("lets the sender check whether a teammate accepted an outstanding offer", async () => {
+  const request = vi.fn(async (method: string, path: string) => {
+    if (method !== "GET") throw new Error("Unexpected write");
+    if (path.endsWith("/review-coverage")) return { reviewCoverage:2, offer };
+    if (path.endsWith("/offer")) return { offer:{ ...offer, status:"accepted" } };
+    throw new Error("Unexpected path");
+  });
+  await mount({ request:request as PortalClient["request"] }, "lead", task, "rule", {
+    reviewer:"lead", people:[{ id:"backup", name:"Backup teammate", email:"backup@fixture.test", role:"member" }],
+  });
+  await vi.waitFor(() => expect(root.textContent).toContain("Waiting for Backup teammate to accept this review."));
+  const check = find("Check review offer");
+  expect(check?.disabled).toBe(false);
+  await act(async () => { check?.click(); check?.click(); });
+  await vi.waitFor(() => expect(root.textContent).toContain("Backup teammate accepted coverage for this review."));
+  expect(request.mock.calls).toEqual([
+    ["GET", "/tasks/task/review-coverage"],
+    ["GET", "/tasks/task/review-coverage/offer"],
+  ]);
+});
+
+it.each([true, false])("shows an exact decline to the sender with writable=%s", async writable => {
+  const request = vi.fn(async (method: string, path: string) => {
+    if (method !== "GET") throw new Error("Unexpected write");
+    if (path.endsWith("/review-coverage")) return { reviewCoverage:2, offer };
+    if (path.endsWith("/offer")) return { offer:{ ...offer, status:"declined" } };
+    throw new Error("Unexpected path");
+  });
+  const storage: CoverageReceiptStore = { read: vi.fn().mockResolvedValue(undefined), save: vi.fn(), clear: vi.fn() };
+  await mount({ request:request as PortalClient["request"] }, "lead", task, "rule", {
+    reviewer:"lead", people:[{ id:"backup", name:"Backup teammate", email:"backup@fixture.test", role:"member" }],
+  }, storage, true, writable);
+  await vi.waitFor(() => expect(root.textContent).toContain("Waiting for Backup teammate to accept this review."));
+  await click("Check review offer");
+  await vi.waitFor(() => expect(root.textContent).toContain("Backup teammate declined this review offer."));
+  expect(root.textContent).not.toMatch(/Waiting for|accepted coverage/);
+  expect(root.querySelector("select")?.disabled).toBe(!writable);
+  expect(storage.save).not.toHaveBeenCalled();
+  expect(storage.clear).not.toHaveBeenCalled();
+  expect(request.mock.calls).toEqual([
+    ["GET", "/tasks/task/review-coverage"],
+    ["GET", "/tasks/task/review-coverage/offer"],
+  ]);
+});
+
+it("does not show another teammate's declined offer to a viewer outside the exact offer audience", async () => {
+  const request = vi.fn().mockResolvedValue({ reviewCoverage:2, offer:{ ...offer, status:"declined" } });
+  await mount({ request }, "unrelated", task, "rule");
+  expect(root.textContent).not.toContain("declined");
+  expect(find("Check review offer")).toBeUndefined();
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
 it("opens a fresh exact task, sends one acceptance, and recovers a lost response by reading its exact offer", async () => {
   let accepted = false;
   const request = vi.fn(async (method: string, path: string, body?: unknown) => {

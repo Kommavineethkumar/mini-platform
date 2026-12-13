@@ -287,6 +287,7 @@ function History({ c, commits, tidying, why, mode, onMode, open, onOpen }: { c: 
 
 export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
   const m = s.memory;
+  const available = !m.loading && !m.readFailed;
   // Notebook (labs): with the lab on, the sheet opens on the notebook.
   const notebookOn = readSettings(c.mini.settings).labsNotebook;
   const [tab, setTab] = useState<Tab>(notebookOn ? "notebook" : "items");
@@ -315,7 +316,7 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
   }, [c, exportScope]);
   const close = () => { exportFlight.current = undefined; c.closeMemory(); };
   const exportFile = async (format: "markdown" | "json") => {
-    if (exportFlight.current || !m.open || m.loading) return;
+    if (exportFlight.current || !m.open || !available) return;
     const flight = Symbol();
     exportFlight.current = flight;
     setExporting(true);
@@ -338,7 +339,7 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
     if (!notebookOn && tab === "notebook") setTab("items");
   }, [notebookOn, tab]);
   // Opened at a note (a row from Notes' shelf): the tab that lists it, all kinds shown.
-  const focusItem = m.focus && !m.loading ? m.items.find((i) => i.id === m.focus) : undefined;
+  const focusItem = m.focus && available ? m.items.find((i) => i.id === m.focus) : undefined;
   useEffect(() => {
     if (!focusItem) return;
     setTab(focusTab(focusItem));
@@ -356,11 +357,12 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
       : dream === "propose"
         ? { can: true, line: `The agent suggests tidy-ups ${often} and waits for your yes under Suggested.` }
         : { can: true, line: `The agent tidies its notes ${often}: it merges repeats and drops what is stale. Each tidy can be undone.` };
-  const proposed = m.items.filter((i) => i.status === "proposed");
-  const live = m.items.filter((i) => i.status === "active" && i.type !== "episode");
+  const items = available ? m.items : [];
+  const proposed = items.filter((i) => i.status === "proposed");
+  const live = items.filter((i) => i.status === "active" && i.type !== "episode");
   const shown = kind === "all" ? live : live.filter((i) => i.type === kind);
-  const tasks = m.items.filter((i) => i.type === "episode" && i.status !== "proposed");
-  const faded = m.items.filter((i) => i.status === "dormant" || i.status === "superseded");
+  const tasks = items.filter((i) => i.type === "episode" && i.status !== "proposed");
+  const faded = items.filter((i) => i.status === "dormant" || i.status === "superseded");
   // Customs (labs): in a Room, what is typed here is kept in that Room, so the field says so.
   const sheetRoom = typeof c.sheetRoom === "function" ? c.sheetRoom() : undefined;
   const addHint = sheetRoom ? `One short line, kept in ${sheetRoom.name ?? "this room"}. Passwords and keys are refused.` : "One short line. Passwords and keys are refused.";
@@ -416,17 +418,20 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
           { value: "history", label: "History" },
         ]}
       />
+      {m.readFailed && <Banner tone="warn" role="alert" action={<Button size="sm" disabled={m.loading} onClick={() => void c.retryMemoryRead()}>Retry memory</Button>}>
+        Could not load memory.
+      </Banner>}
       {m.error && <ErrorNote error={m.error} />}
       {exportError && <ErrorNote error={exportError} />}
-      {m.notice && (
+      {available && m.notice && (
         <Banner tone="ok" role="status" action={m.undo ? <Button size="sm" kind="ghost" onClick={() => void c.undoMemory()}>Undo</Button> : undefined}>{m.notice}</Banner>
       )}
-      {!m.notice && m.undo && (
+      {available && !m.notice && m.undo && (
         <Banner tone="ok" role="status" action={<Button size="sm" kind="ghost" onClick={() => void c.undoMemory()}>Undo</Button>}>Saved.</Banner>
       )}
       {m.loading ? (
         <div style={{ display: "flex", justifyContent: "center", padding: "var(--sp-6)" }}><Spinner size={16} /></div>
-      ) : tab === "notebook" && notebookOn ? (
+      ) : m.readFailed ? null : tab === "notebook" && notebookOn ? (
         <Notebook c={c} s={s} hold={cfg.memoryConfig.hold === true} />
       ) : tab === "items" || tab === "notebook" ? (
         <>
@@ -466,8 +471,8 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
           {m.personWide ? "Preferences you set in personal workspaces follow you. Organizations never see them." : "Memory stays in this workspace."}
         </span>
         <Button size="sm" kind="ghost" icon="popout" title="See memory beside your notes and other kept things. You still change it here." onClick={() => c.openMemoryInNotes(m.focus)}>Open in Notes</Button>
-        <Button size="sm" kind="ghost" icon="download" disabled={exporting || m.loading} onClick={() => void exportFile("markdown")}>Export</Button>
-        <Button size="sm" kind="ghost" disabled={exporting || m.loading} onClick={() => void exportFile("json")}>JSON</Button>
+        <Button size="sm" kind="ghost" icon="download" disabled={exporting || !available} onClick={() => void exportFile("markdown")}>Export</Button>
+        <Button size="sm" kind="ghost" disabled={exporting || !available} onClick={() => void exportFile("json")}>JSON</Button>
       </div>
     </Sheet>
   );

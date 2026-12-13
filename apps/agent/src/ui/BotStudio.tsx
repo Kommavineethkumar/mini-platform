@@ -547,13 +547,24 @@ function WakeupsCard({ c, conv }: { c: Controller; conv: Conversation }) {
   const [shown, setShown] = useState<{ on: boolean; list: BotWake[] } | undefined>();
   const [reads, setReads] = useState(0);
   const [error, setError] = useState("");
+  const [readError, setReadError] = useState("");
   useEffect(() => {
     let live = true;
     // a stand-in controller (tests, older builds) without wake-ups shows nothing
     if (typeof c.getBotWakes !== "function") return;
-    void c.getBotWakes(conv.id).then((v) => { if (live) setShown(v); }, (e) => { if (live) setError(errText(e)); });
+    void c.getBotWakes(conv.id).then(
+      (v) => { if (live) { setShown(v); setReadError(""); } },
+      (e) => { if (live) setReadError(errText(e) || "Wake-ups could not be read."); },
+    );
     return () => { live = false; };
-  }, [conv.id, reads]);
+  }, [c, conv.id, reads]);
+  if (readError) return (
+    <section class="bs-card" aria-label="Wake-ups it set">
+      <div class="bs-card-title">Wake-ups it set</div>
+      <div role="alert" class="bs-error">{readError}</div>
+      <Button size="sm" onClick={() => { setReadError(""); setShown(undefined); setReads((n) => n + 1); }}>Retry wake-ups</Button>
+    </section>
+  );
   if (!shown?.on) return null;
   const cancel = async (id: string) => {
     setError("");

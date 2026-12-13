@@ -211,8 +211,9 @@ describe("Canvas in a team workspace", () => {
     await pointer("pointerdown", 50, 50);
     await pointer("pointermove", 80, 50);
     await pointer("pointermove", 100, 60);
-    await tick(150);
-    expect(peerOf(asha, "usr_me")?.live).toEqual({ drag: { ids: ["asha1:1"], dx: 50, dy: 10 } });
+    // Canvas and the SDK throttle independently; wait for the actual peer payload, not their phase at test start.
+    await waitFor(() => expect(peerOf(asha, "usr_me")?.live).toEqual({ drag: { ids: ["asha1:1"], dx: 50, dy: 10 } }),
+      { timeout: 600, interval: 10 });
     expect(asha.get("asha1:1")?.value).toMatchObject({ x: 0, y: 0 });
     expect(net.log.length).toBe(sent); // nothing numbered while the drag is short
 
@@ -3143,6 +3144,83 @@ describe("Comments on frames", () => {
     await click(button("Resolve"));
     expect(relay.log).toHaveLength(before + 1);
     expect(notes.get(second)?.value).toMatchObject({ resolved: { by: { id: "usr_me" } } });
+  });
+
+  it("keeps keyboard focus in Comments when switching between a frame and all comments", async () => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    await notes.update(noteId("t"), newThread("asha1:1", ASHA, "Review first frame", 1), { ifSeq: 0 });
+    await notes.update(noteId("t"), newThread("asha1:2", ASHA, "Review second frame", 2), { ifSeq: 0 });
+    await mount(teamScope("member"));
+    await click(button("Comments"));
+    const visibleTitle = () => host.querySelector<HTMLElement>(".feedback .chat-title");
+    const entry = () => [...host.querySelectorAll<HTMLButtonElement>(".fb-frame button")].find(b => b.textContent?.trim() === "Frame 1");
+    await waitFor(() => expect(entry()).toBeDefined());
+    const first = must(entry(), "Frame 1 comments button");
+    const writes = net.room(FEEDBACK_ROOM).log.length;
+    first.focus();
+    await click(first);
+    await waitFor(() => expect(visibleTitle()?.textContent).toBe("Comments on Frame 1"));
+    expect(document.activeElement?.textContent, "focus must move to the frame comment heading").toBe("Comments on Frame 1");
+    expect(document.activeElement).toBe(visibleTitle());
+    expect(visibleTitle()?.getAttribute("role")).toBe("heading");
+    expect(host.querySelector(".feedback")?.textContent).not.toContain("Review second frame");
+
+    const all = must(button("All comments"), "All comments button");
+    all.focus();
+    await click(all);
+    expect(visibleTitle()?.textContent).toBe("Comments");
+    expect(document.activeElement).toBe(visibleTitle());
+    expect(host.querySelector(".feedback")?.textContent).toContain("Review second frame");
+
+    // A click that does not start with keyboard focus inside the panel should leave other focus alone.
+    canvas().focus();
+    await click(must(entry(), "Frame 1 comments button again"));
+    expect(visibleTitle()?.textContent).toBe("Comments on Frame 1");
+    expect(document.activeElement).toBe(canvas());
+    expect(net.room(FEEDBACK_ROOM).log).toHaveLength(writes);
+  });
+
+  it.each([
+    { name: "moves keyboard focus to the Comments heading", moved: false },
+    { name: "keeps focus moved elsewhere and does not replay an older Comment shortcut", moved: true },
+  ])("$name when opening Comments from Inspect", async ({ moved }) => {
+    mocks.settings = { labsReviewRound: true };
+    const asha = await teammate();
+    await twoFrames(asha);
+    await asha.update("asha1:3", rect({ parent: { id: "asha1:1", pos: "V" }, x: 30, y: 30 }));
+    const notes = await notesOf();
+    await notes.update(noteId("t"), newThread("asha1:1", ASHA, "Review the shape's contrast", 1, "asha1:3"), { ifSeq: 0 });
+    await mount(teamScope("member"));
+    const comment = net.room(FEEDBACK_ROOM);
+    const writes = comment.log.length;
+    const shapes = net.log.length;
+    const heading = () => host.querySelector<HTMLElement>(".feedback .chat-title");
+    if (moved) {
+      await pickFrame(1);
+      await click(commentButton());
+      await waitFor(() => expect(document.activeElement).toBe(must(field("Comment on Frame 1"))));
+    }
+
+    const marker = () => pins().find(pin => pin.dataset.frame === "asha1:3");
+    await waitFor(() => expect(marker()).toBeDefined());
+    await click(must(marker(), "pinned shape comment"));
+    await waitFor(() => expect(button("Reply in Comments")).toBeTruthy());
+    const reply = must(button("Reply in Comments"));
+    reply.focus();
+    expect(document.activeElement).toBe(reply);
+    // The focused button's native activation is delivered as a click.
+    await act(() => {
+      reply.click();
+      if (moved) canvas().focus();
+    });
+    await waitFor(() => expect(heading()?.textContent).toBe("Comments on Frame 1"));
+    expect(reply.isConnected).toBe(false);
+    expect(document.activeElement).toBe(moved ? canvas() : heading());
+    expect(host.querySelector(".feedback")?.textContent).toContain("Review the shape's contrast");
+    expect(comment.log).toHaveLength(writes);
+    expect(net.log).toHaveLength(shapes);
   });
 
   it("does not call an offline Canvas comment list empty", async () => {

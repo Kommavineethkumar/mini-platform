@@ -33,6 +33,7 @@ export interface FeedbackProps {
   me: Author;
   /** Bumped by "Comment on frame": the composer takes the focus. */
   composeRequest: number;
+  focusFromInspect?(heading: HTMLSpanElement): boolean;
   onShow(frame: ShapeId | null): void;
   onClose(): void;
   /** Tag a bot on the board (Labs): the board's bots, their status per thread, and adding or removing one. */
@@ -116,7 +117,25 @@ export function FeedbackPanel(p: FeedbackProps) {
   }
   const copyable = removal?.page?.drafts.filter(({ frame }) => !p.frameExists(frame));
 
-  useEffect(() => { if (p.composeRequest && composer.current) composer.current.focus(); }, [p.composeRequest, focus]);
+  const heading = useRef<HTMLSpanElement>(null);
+  const navigation = useRef<{ frame: ShapeId | null; room: FeedbackRoom | null; source: EventTarget | null; composeRequest: number }>();
+  const showComments = (frame: ShapeId | null, source: EventTarget | null) => {
+    if (closed.current || liveRoom.current !== room || liveFocus.current !== focus || frame === focus) return;
+    navigation.current = { frame, room, source: heading.current?.ownerDocument.activeElement === source ? source : null,
+      composeRequest: p.composeRequest };
+    p.onShow(frame);
+  };
+  useEffect(() => {
+    if (heading.current && p.focusFromInspect?.(heading.current)) return;
+    const moved = navigation.current;
+    navigation.current = undefined;
+    if (moved?.frame === focus && moved.room === liveRoom.current && moved.composeRequest === p.composeRequest) {
+      const title = heading.current, doc = title?.ownerDocument, active = doc?.activeElement;
+      if (moved.source && (!active || active === moved.source || active === doc?.body)) title?.focus({ preventScroll: true });
+      return;
+    }
+    if (p.composeRequest && composer.current) composer.current.focus();
+  }, [p.composeRequest, focus]);
   useEffect(() => { setReplying(null); setProblem(null); }, [focus, room]);
 
   /** One write. A refusal is said, never swallowed: a view-only member hears why. */
@@ -191,9 +210,9 @@ export function FeedbackPanel(p: FeedbackProps) {
   return (
     <aside class="chat feedback" aria-label={title} data-mini-region="feedback" data-mini-region-label="Comments">
       <header class="chat-head">
-        <span class="chat-title">{title}</span>
+        <span class="chat-title" role="heading" aria-level={2} tabIndex={-1} ref={heading}>{title}</span>
         <span class="group">
-          {focus && <Button size="sm" kind="ghost" class="flush" onClick={() => p.onShow(null)}>All comments</Button>}
+          {focus && <Button size="sm" kind="ghost" class="flush" onClick={e => showComments(null, e.currentTarget)}>All comments</Button>}
           <IconButton icon="x" label="Close comments" onClick={close} />
         </span>
       </header>
@@ -217,7 +236,7 @@ export function FeedbackPanel(p: FeedbackProps) {
                 canSend={() => canSend() && replying?.thread === v.id && liveReply.current === replying}
                 onReplying={(on) => { if (on || liveReply.current === replying) setReplying(on ? v.id : null); }}
                 onReply={(t) => replying?.thread === v.id && liveReply.current === replying ? addReply(v.id, t) : Promise.resolve(false)}
-                onResolve={(done) => setResolved(v, revisions.get(v.id)?.seq, done)} onShow={() => p.onShow(v.value.frame)} />
+                onResolve={(done) => setResolved(v, revisions.get(v.id)?.seq, done)} onShow={source => showComments(v.value.frame, source)} />
             ))}
           </ol>
         </div>
@@ -361,7 +380,7 @@ function ThreadItem(p: {
   localReply?: { room: FeedbackRoom; storage: { kv: Kv; workspace: string } };
   resolutionPending: boolean; resolutionReady: boolean;
   tags?: readonly BoardBot[]; tagStatus?: readonly TagStatus[]; pinned?: string | null;
-  canSend(): boolean; onReplying(on: boolean): void; onReply(text: string): Promise<boolean>; onResolve(done: boolean): Promise<void>; onShow(): void;
+  canSend(): boolean; onReplying(on: boolean): void; onReply(text: string): Promise<boolean>; onResolve(done: boolean): Promise<void>; onShow(source: EventTarget | null): void;
 }) {
   const { view: v } = p;
   const [draft, setDraft] = useState("");
@@ -378,7 +397,7 @@ function ThreadItem(p: {
     <li class="fb-thread" data-resolved={v.value.resolved && !p.resolutionPending ? "" : undefined} data-orphan={v.orphan ? "" : undefined}>
       {(p.overview || v.orphan) && (
         <div class="fb-frame">
-          {v.orphan ? <Pill kind="warn" icon="warn">Frame removed</Pill> : <Button size="sm" kind="ghost" class="flush" onClick={p.onShow}>{p.frameName(v.value.frame)}</Button>}
+          {v.orphan ? <Pill kind="warn" icon="warn">Frame removed</Pill> : <Button size="sm" kind="ghost" class="flush" onClick={e => p.onShow(e.currentTarget)}>{p.frameName(v.value.frame)}</Button>}
         </div>
       )}
       <div class="chat-msg">

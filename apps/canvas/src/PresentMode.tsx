@@ -90,11 +90,12 @@ export function PresentMode({ order, skipped, onSkip, name, from = null, follow,
     const el = root.current?.closest<HTMLElement>(".canvas-app") ?? null;
     const doc = el?.ownerDocument;
     if (!doc) return;
-    const onChange = () => setFull(!!doc.fullscreenElement);
+    const onChange = () => setFull(doc.fullscreenElement === el);
+    onChange();
     doc.addEventListener("fullscreenchange", onChange);
     return () => {
       doc.removeEventListener("fullscreenchange", onChange);
-      if (doc.fullscreenElement && typeof doc.exitFullscreen === "function") void Promise.resolve(doc.exitFullscreen()).catch(() => { /* already out */ });
+      if (doc.fullscreenElement === el && typeof doc.exitFullscreen === "function") void Promise.resolve(doc.exitFullscreen()).catch(() => { /* already out */ });
     };
   }, []);
   const app = (): HTMLElement | null => root.current?.closest<HTMLElement>(".canvas-app") ?? null;
@@ -104,7 +105,8 @@ export function PresentMode({ order, skipped, onSkip, name, from = null, follow,
     if (!canFullscreen(el)) return;
     const doc = el.ownerDocument;
     try {
-      const done = doc.fullscreenElement ? doc.exitFullscreen() : el.requestFullscreen();
+      if (doc.fullscreenElement && doc.fullscreenElement !== el) return;
+      const done = doc.fullscreenElement === el ? doc.exitFullscreen() : el.requestFullscreen();
       void Promise.resolve(done).catch(() => { /* refused by the sandbox: the stage stays as it is */ });
     } catch { /* refused */ }
   };

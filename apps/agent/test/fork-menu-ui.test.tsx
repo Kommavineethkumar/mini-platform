@@ -159,6 +159,42 @@ describe("The ⋯ menu on a message and an answer", () => {
     expect(toasts).toContain("Answer copied");
   });
 
+  it("lets a pending clipboard copy finish without closing a later Fork review or stealing focus", async () => {
+    const { c, toasts, sent } = await setup();
+    await seed(c, chat());
+    await show(c);
+    let finish!: () => void;
+    const pending = new Promise<void>(resolve => { finish = resolve; });
+    const write = vi.fn(() => pending);
+    const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: write }, configurable: true });
+    try {
+      const menu = root.querySelectorAll('[aria-label="More actions for this answer"]')[0];
+      await click(menu);
+      await click(btn("Copy"));
+      await vi.waitFor(() => expect(write).toHaveBeenCalledExactlyOnceWith("3 vendors over budget."));
+      expect(toasts).not.toContain("Answer copied");
+      await key("Escape");
+      await click(menu);
+      await click(btn("Fork from hereNew chat with the history up to this answer"));
+      const review = must(document.querySelector('[role="dialog"][aria-label="Fork from here"]'));
+      const cancel = must(btn("Cancel", review));
+      cancel.focus();
+
+      await act(async () => { finish(); await pending; });
+
+      expect(toasts).toContain("Answer copied");
+      expect(review.isConnected).toBe(true);
+      expect(document.activeElement).toBe(cancel);
+      expect(c.state.convs).toHaveLength(1);
+      expect(sent).toEqual([]);
+    } finally {
+      finish();
+      if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard);
+      else Reflect.deleteProperty(navigator, "clipboard");
+    }
+  });
+
   it("a copy that could not reach the clipboard says so as a failure, not with the success check", async () => {
     const { c, toasts, failures } = await setup();
     await seed(c, chat());

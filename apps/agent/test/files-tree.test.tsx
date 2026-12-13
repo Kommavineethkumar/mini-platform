@@ -108,6 +108,42 @@ describe("the inspector's Files tab", () => {
     expect(f.listed).toEqual(["", ""]);
   });
 
+  it.each(["root", "nested"] as const)("keeps keyboard focus in the %s file listing when Retry removes its button", async (level) => {
+    const path = level === "root" ? "" : "src";
+    const tree: Record<string, unknown> = level === "root" ? {} : { "": ok([{ name: "src", kind: "dir" }]) };
+    const f = fake(tree);
+    await act(() => { render(<FilesTree c={f.c} />, root); });
+    await settle();
+    const owner = root.querySelector<HTMLElement>(level === "root" ? '[aria-label="Workspace files"]' : ".ag-tree-row");
+    if (!owner) throw new Error("Missing the listing's focus owner");
+    if (level === "nested") {
+      await act(() => owner.click());
+      await settle();
+    }
+    const retry = root.querySelector<HTMLButtonElement>('[role="alert"] button');
+    if (!retry) throw new Error("Missing Retry");
+    let finish!: (output: unknown) => void;
+    tree[path] = new Promise<unknown>(resolve => { finish = resolve; });
+
+    retry.focus();
+    await act(() => retry.click());
+    expect(root.textContent).toContain("Loading…");
+    expect(document.activeElement === owner).toBe(true);
+    expect(f.listed).toEqual(level === "root" ? ["", ""] : ["", "src", "src"]);
+
+    const elsewhere = document.body.appendChild(document.createElement("button"));
+    try {
+      elsewhere.focus();
+      await act(async () => { finish(ok([{ name: "notes.txt", kind: "file" }])); });
+      await vi.waitFor(() => expect(rows()).toContain("notes.txt"));
+      expect(document.activeElement).toBe(elsewhere);
+      expect(f.opened).toEqual([]);
+    } finally {
+      finish(ok([]));
+      elsewhere.remove();
+    }
+  });
+
   it("says so for an empty folder", async () => {
     const f = fake({ "": ok([]) });
     await act(() => { render(<FilesTree c={f.c} />, root); });

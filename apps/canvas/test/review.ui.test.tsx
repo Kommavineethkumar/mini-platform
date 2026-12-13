@@ -423,7 +423,7 @@ describe("comments pinned in Inspect", () => {
     expect(el.textContent).toContain("Try a warmer greeting here");
     const reply = [...el.querySelectorAll("button")].find((b) => b.textContent === "Reply in Comments");
     await act(async () => { reply?.click(); });
-    expect(props.onOpenComments).toHaveBeenCalledWith(F);
+    expect(props.onOpenComments).toHaveBeenCalledWith(F, reply);
     render(null, el);
     const loose = mount({ selection: [LOOSE], frame: null });
     expect(loose.el.textContent).toContain("Put this shape in a frame to comment on it.");

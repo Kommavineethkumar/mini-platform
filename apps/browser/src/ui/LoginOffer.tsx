@@ -3,7 +3,6 @@
 // pick fills the page through the Vault (`vault.fill`): the login goes into the page, never into the Browser or to the model.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Chip, MenuItem } from "@mini/kit";
-import type { MiniApiError } from "@mini/sdk";
 import { LOGIN_FILLED, LOGIN_OFFER_LABEL, loginOfferTitle, type LoginOffer } from "../core/loginOffer";
 import { dismissLoginOffer, holdLoginOffer } from "../loginOffer";
 import { signedInThrough } from "../signIns";
@@ -19,6 +18,7 @@ export function LoginOfferChip({ offer, active, onOpen }: { offer: LoginOffer; a
 }
 
 type Login = { id: string; title: string; username?: string };
+const listAccessErrors = new Set(["capability_not_granted", "capability_not_declared", "denied_by_rule", "request_denied", "request_expired", "forbidden", "unauthenticated", "unsupported_role"]);
 
 type LoginOfferProps = { offer: LoginOffer; x: number; y: number; onClose(): void };
 
@@ -29,23 +29,33 @@ export function LoginOfferPanel(props: LoginOfferProps) {
 function LoginOfferReview({ offer, x, y, onClose }: LoginOfferProps) {
   const [logins, setLogins] = useState<Login[] | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
+  const [retryList, setRetryList] = useState(false);
+  const reading = useRef(false);
   const pending = useRef(false);
   const active = useRef(true);
   useLayoutEffect(() => () => { active.current = false; }, []);
   const [filling, setFilling] = useState(false);
   // The list covers the page; keep the offer as it was until the list closes.
   useEffect(() => holdLoginOffer(), []);
-  useEffect(() => {
-    let live = true;
-    mini.vault.list({ site: offer.host }).then((arr) => {
-      if (live) setLogins(arr.map((i) => ({ id: String(i.id), title: String(i.title ?? i.name ?? offer.host), username: i.username ? String(i.username) : undefined })));
-    }).catch((e: MiniApiError) => {
-      if (!live) return;
+  const readLogins = async () => {
+    if (!active.current || reading.current) return;
+    reading.current = true;
+    setLogins(null);
+    setMsg(null);
+    setRetryList(false);
+    try {
+      const arr = await mini.vault.list({ site: offer.host });
+      if (active.current) setLogins(arr.map((i) => ({ id: String(i.id), title: String(i.title ?? i.name ?? offer.host), username: i.username ? String(i.username) : undefined })));
+    } catch (e) {
+      if (!active.current) return;
+      const code = e instanceof Error && "code" in e && typeof e.code === "string" ? e.code : "";
       setLogins([]);
-      setMsg(e.code === "capability_not_granted" ? "The Browser may not use your Vault. Allow it in Settings, Apps, Browser." : e.message);
-    });
-    return () => { live = false; };
-  }, [offer.host]);
+      setMsg(code === "capability_not_granted" ? "The Browser may not use your Vault. Allow it in Settings, Apps, Browser."
+        : e instanceof Error && e.message ? e.message : "Couldn't load saved logins from Vault.");
+      setRetryList(!listAccessErrors.has(code));
+    } finally { reading.current = false; }
+  };
+  useEffect(() => { void readLogins(); }, [offer.host]);
   const close = () => {
     if (!active.current) return;
     active.current = false;
@@ -77,6 +87,7 @@ function LoginOfferReview({ offer, x, y, onClose }: LoginOfferProps) {
       {logins?.length === 0 && !msg && <div class="muted login-offer-note">No saved login for {offer.host}.</div>}
       {logins?.map((l) => <MenuItem key={l.id} icon="key" sub={l.username} disabled={filling} onClick={() => void fill(l.id)}>{l.title}</MenuItem>)}
       {msg && <div class="login-offer-note login-offer-error" role="alert">{msg}</div>}
+      {retryList && <Button size="sm" onClick={() => void readLogins()}>Retry saved logins</Button>}
       <div class="login-offer-acts">
         <span class="muted">The page gets the login. The Browser and the model never see it.</span>
         <Button size="sm" kind="ghost" onClick={notNow}>Not now</Button>

@@ -191,6 +191,20 @@ describe("usePointerInput", () => {
     expect(host.mode.current).toEqual({ kind: "idle" });
   });
 
+  it("does not let a deferred drag or old presentation leak into the next shared room", () => {
+    api.present({ slide: F, index: 0 });
+    api.onPointerDown(at(50, 50));
+    vi.advanceTimersByTime(1);
+    api.onPointerMove(at(90, 50));
+    expect(vi.getTimerCount()).toBeGreaterThan(0);
+    const next = vi.fn();
+    host.roomRef.current = { ...room, setPresence: next } as unknown as CanvasRoom;
+    vi.advanceTimersByTime(CURSOR_THROTTLE_MS + 1);
+    expect(next).not.toHaveBeenCalled();
+    api.present({ slide: R, index: 0 });
+    expect(next).toHaveBeenCalledExactlyOnceWith({ live: { present: { slide: R, index: 0 } } });
+  });
+
   it("a presentation is sent with the drag in flight, not instead of it", () => {
     const present = { slide: 0 } as unknown as Parameters<PointerApi["present"]>[0];
     api.present(present);

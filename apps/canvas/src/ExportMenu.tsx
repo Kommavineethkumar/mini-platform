@@ -11,6 +11,8 @@ import type { Palette } from "./render";
 import { FRAME_LABEL } from "./textLayout";
 
 export interface ExportMenuProps {
+  /** Distinguishes boards even when their copied shape IDs are identical. */
+  boardKey?: string;
   /** The board as it is now; read when the menu opens and again when an item is chosen. */
   doc: () => Doc;
   selection: readonly ShapeId[];
@@ -45,7 +47,11 @@ const SAID: Record<"png" | "svg" | "copy", Record<ExportResult, string>> = {
   copy: { ok: "Copied as PNG.", empty: "Nothing there to copy.", failed: "Could not copy the picture here. Download the PNG instead." },
 };
 
-export function ExportMenu({ doc, selection, palette, say, onCopyMermaid }: ExportMenuProps) {
+export function ExportMenu(props: ExportMenuProps) {
+  return <BoardExportMenu key={props.boardKey ?? ""} {...props} />;
+}
+
+function BoardExportMenu({ doc, selection, palette, say, onCopyMermaid }: ExportMenuProps) {
   const [at, setAt] = useState<{ x: number; y: number; id: symbol } | null>(null);
   const openReview = useRef<symbol>();
   const present = useRef(true);

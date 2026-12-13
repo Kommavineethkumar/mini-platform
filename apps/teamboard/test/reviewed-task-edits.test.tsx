@@ -118,6 +118,29 @@ it("retries an unavailable original Agent plan without leaving the task or makin
   expect(sdk.values.size).toBe(0);
 });
 
+it("rechecks an absent Agent plan without leaving the exact task or making a decision", async () => {
+  const plan = { id: "original", digest: first, output: "Newly published fixture plan", supportsChangeRequests: true };
+  const scope = { account: "a", workspace: "a/w1", reviewer: "reviewer", task: "task", workflow: "workflow", revision: first };
+  const read = vi.fn<() => Promise<AssignedAgentReviewPlan | null>>().mockResolvedValueOnce(null).mockResolvedValueOnce(plan);
+  const signoff = vi.fn(async (_method: "GET" | "POST", _plan: AssignedAgentReviewPlan) => false);
+  const changes = vi.fn(async (_method: "GET" | "POST", _plan: AssignedAgentReviewPlan) => null);
+  await act(() => render(<AssignedAgentPlanReview scope={scope} current={() => true} read={read}
+    signoff={signoff} changes={changes} readRevision={async () => null} decideRevision={async () => null} />, root));
+  await click("Open Agent text plan");
+  await vi.waitFor(() => expect(root.textContent).toContain("No Agent text plan is available for this exact task version."));
+  expect(read).toHaveBeenCalledTimes(1);
+  expect(signoff).not.toHaveBeenCalled();
+  const retry = must(button("Check again for Agent text plan"), "recheck absent plan");
+  await act(() => { retry.click(); retry.click(); });
+  await vi.waitFor(() => expect(button("Sign off on text plan")?.disabled).toBe(false));
+  expect(root.textContent).toContain(plan.output);
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(signoff.mock.calls).toEqual([["GET", plan]]);
+  expect(changes.mock.calls).toEqual([["GET", plan]]);
+  expect(sdk.values.size).toBe(0);
+});
+
+
 it("keeps cancelled feedback on the original Agent plan private", async () => {
   const plan = { id: "original", digest: first, output: "Original plan", supportsChangeRequests: true };
   const scope = { account: "a", workspace: "a/w1", reviewer: "reviewer", task: "task", workflow: "workflow", revision: first };

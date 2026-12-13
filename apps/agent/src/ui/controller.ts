@@ -3656,7 +3656,7 @@ export class Controller {
    */
   async openMemory(focus?: string) {
     const id = keptMemoryParam({ memory: focus });
-    this.set({ memory: { ...this.state.memory, open: true, loading: true, error: undefined, notice: undefined, focus: id } });
+    this.set({ memory: { ...this.state.memory, open: true, loading: true, readFailed: undefined, error: undefined, notice: undefined, focus: id } });
     await this.loadMemory();
   }
 
@@ -3671,6 +3671,13 @@ export class Controller {
   closeMemory() {
     this.memoryRead = undefined;
     this.set({ memory: { ...this.state.memory, open: false, focus: undefined } });
+  }
+
+  async retryMemoryRead() {
+    const memory = this.state.memory;
+    if (!memory.open || !memory.readFailed || memory.loading) return;
+    this.set({ memory: { ...memory, loading: true } });
+    await this.loadMemory();
   }
 
   async loadMemory() {
@@ -3695,9 +3702,11 @@ export class Controller {
     try {
       const { items: mine, others, files, commits } = await this.memory.sheet(ctx, { names });
       if (!isCurrent()) return;
-      this.set({ memory: { ...this.state.memory, loading: false, items: [...mine, ...others], files, commits, personWide: this.memory.hasPerson, ctx, error: undefined } });
+      this.set({ memory: { ...this.state.memory, loading: false, readFailed: undefined, items: [...mine, ...others], files, commits, personWide: this.memory.hasPerson, ctx, error: undefined } });
     } catch (e) {
-      if (isCurrent()) this.set({ memory: { ...this.state.memory, loading: false, error: errMessage(e) } });
+      if (!isCurrent()) return;
+      const memory = this.state.memory;
+      this.set({ memory: { ...memory, loading: false, ...(memory.loading ? { readFailed: true } : { error: errMessage(e) }) } });
     }
   }
 

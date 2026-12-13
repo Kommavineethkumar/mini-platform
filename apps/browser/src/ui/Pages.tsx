@@ -79,11 +79,14 @@ export const START_PICK_KEY = "browser.startPick";
 /** null until read; "none" when nothing is stored. */
 export const startPick = signal<StartPick | "none" | null>(null);
 async function loadStartPick() {
-  if (startPick.value !== null) return;
+  if (startPick.peek() !== null) return;
+  let saved: StartPick | "none" = "none";
   try {
     const v = await mini.kv.get<string>(START_PICK_KEY);
-    startPick.value = v === "recent" || v === "bookmarks" ? v : "none";
-  } catch { startPick.value = "none"; }
+    if (v === "recent" || v === "bookmarks") saved = v;
+  } catch { /* Start with the available list when the saved preference cannot be read. */ }
+  // The list switch is usable while storage loads; its newer choice wins.
+  if (startPick.peek() === null) startPick.value = saved;
 }
 function setStartPick(v: StartPick) {
   startPick.value = v;
@@ -681,7 +684,7 @@ export function BookmarksPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: 
                 ); })()}
               <IconButton icon="edit" label={`Rename bookmark ${x.title}`} size={13} onClick={() => setRenaming({ kind: "bookmark", id: x.id })} />
               {b.folders.length > 0 && (
-                <div style={{ width: 130 }}><Select value={x.folder ?? ""} onChange={(v) => void moveToFolder(x.id, v || null)} options={folderOptions} /></div>
+                <div style={{ width: 130 }}><Select ariaLabel={`Folder for ${x.title || hostOf(x.url) || x.url}`} value={x.folder ?? ""} onChange={(v) => void moveToFolder(x.id, v || null)} options={folderOptions} /></div>
               )}
               <IconButton icon="trash" label={`Remove bookmark ${x.title}`} size={13} disabled={removing.has(x.id)} onClick={() => void removeBookmark(x.id)} />
             </div>

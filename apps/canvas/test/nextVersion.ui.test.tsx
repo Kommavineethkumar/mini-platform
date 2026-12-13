@@ -6,7 +6,9 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { NextVersion, type NextVersionProps } from "../src/ReviewPanel";
 import type { Brief, Compare } from "../src/nextVersion";
-import { useNextVersion } from "../src/useVersions";
+import type { MiniCollab } from "@mini/sdk";
+import type { CanvasRoom } from "../src/collab";
+import { useNextVersion, useVersionsRoom, type VersionsRoom } from "../src/useVersions";
 import type { Doc, ShapeId } from "../src/model";
 
 const F = "c1:1" as ShapeId, V2 = "c1:5" as ShapeId;
@@ -220,4 +222,30 @@ it("ignores a stale next-version confirmation after its Canvas pane has unmounte
   await act(() => { render(null, el); });
   await act(async () => { confirm?.(); });
   expect(write).not.toHaveBeenCalled();
+});
+
+it("never renders a previous board's versions during a board switch", async () => {
+  const el = document.createElement("div");
+  host = el;
+  document.body.append(el);
+  const one = {} as CanvasRoom, two = {} as CanvasRoom;
+  const old = { close: vi.fn() } as unknown as VersionsRoom;
+  const next = { close: vi.fn() } as unknown as VersionsRoom;
+  let resolve: ((room: VersionsRoom) => void) | undefined;
+  const pending = new Promise<VersionsRoom>(done => { resolve = done; });
+  const collab = { room: vi.fn().mockResolvedValueOnce(old).mockReturnValueOnce(pending) } as unknown as MiniCollab;
+  const rendered: { canvas: CanvasRoom; room: VersionsRoom | null }[] = [];
+  function Probe({ canvas }: { canvas: CanvasRoom }) {
+    const { room } = useVersionsRoom(collab, canvas, true);
+    rendered.push({ canvas, room });
+    return <output>{room === old ? "Previous room" : room === next ? "Current room" : "Waiting"}</output>;
+  }
+  await act(async () => render(<Probe canvas={one} />, el));
+  await vi.waitFor(() => expect(el.textContent).toBe("Previous room"));
+  await act(async () => render(<Probe canvas={two} />, el));
+  expect(rendered.filter(x => x.canvas === two).map(x => x.room)).not.toContain(old);
+  expect(el.textContent).toBe("Waiting");
+  expect(old.close).toHaveBeenCalledTimes(1);
+  await act(async () => { resolve?.(next); await pending; });
+  expect(el.textContent).toBe("Current room");
 });

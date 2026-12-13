@@ -18,19 +18,19 @@ export type VersionsRoom = CollabRoom<Version, never>;
 
 /** The board's versions room: same scope and members as the board, opened only while the lab is on. */
 export function useVersionsRoom(collab: MiniCollab | undefined, canvas: CanvasRoom | null, on: boolean): { room: VersionsRoom | null; error: string | null } {
-  const [room, setRoom] = useState<VersionsRoom | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const source = useMemo(() => on && collab && canvas ? { collab, canvas } : null, [collab, canvas, on]);
+  const [result, setResult] = useState<{ source: NonNullable<typeof source>; room: VersionsRoom | null; error: string | null } | null>(null);
   useEffect(() => {
-    setRoom(null); setError(null);
-    if (!on || !collab || !canvas) return;
+    if (!source) return;
     let live = true, opened: VersionsRoom | null = null;
-    collab.room<Version, never>(VERSIONS_ROOM, { validate: validVersion, presenceMs: 0, notifySetConfirmation: true }).then(
-      (r) => { if (live) { opened = r; setRoom(r); } else r.close(); },
-      (e) => { if (live) setError(`Versions could not be opened: ${explain(e)}`); },
+    source.collab.room<Version, never>(VERSIONS_ROOM, { validate: validVersion, presenceMs: 0, notifySetConfirmation: true }).then(
+      (r) => { if (live) { opened = r; setResult({ source, room: r, error: null }); } else r.close(); },
+      (e) => { if (live) setResult({ source, room: null, error: `Versions could not be opened: ${explain(e)}` }); },
     );
     return () => { live = false; opened?.close(); };
-  }, [collab, canvas, on]);
-  return { room, error };
+  }, [source]);
+  // The effect closes the old room after render; no render of another board may return it or its error.
+  return result && result.source === source ? { room: result.room, error: result.error } : { room: null, error: null };
 }
 
 export type Draft =

@@ -294,6 +294,8 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
 }) {
   const org = bare(s.org.id);
   const wsRes = useResource(() => api.workspaces(org, s.account), [org, s.account], checkOnly);
+  const retryWorkspaceError = useRef(wsRes.error);
+  retryWorkspaceError.current = wsRes.error;
   const [emails, paintEmails] = useState<string[]>([]);
   const [draft, paintDraft] = useState("");
   const currentEmails = useRef<string[]>([]);
@@ -651,6 +653,12 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
   }
 
   const wsList = wsRes.data ?? [];
+  const wsFailure = wsRes.error;
+  const retryWorkspaces = () => {
+    if (!wsFailure || retryWorkspaceError.current !== wsFailure || !isCurrent() || running.current) return;
+    retryWorkspaceError.current = null;
+    void wsRes.reload();
+  };
   const pendingCount = emails.length + parseEmails(draft, emails).emails.length;
   return (
     <Dialog title={`Invite people to ${s.org.name}`} sub="Each person gets their own invitation." width={600} onClose={close}
@@ -702,7 +710,10 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
       </div>
       <div>
         <div class="lbl">Workspaces</div>
-        {wsRes.loading && !wsRes.data ? <div class="muted" style={{ fontSize: 12.5 }}>Loading workspaces…</div> : wsRes.error ? <div class="hint" style={{ color: "var(--danger-ink)" }}>{plainReason(wsRes.error)}</div> : wsList.length === 0 ? <div class="muted" style={{ fontSize: 12.5 }}>No workspaces yet. They join the organisation only.</div> : (
+        {wsRes.loading && !wsRes.data ? <div class="muted" style={{ fontSize: 12.5 }}>Loading workspaces…</div> : wsFailure ? <div>
+          <div class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>{plainReason(wsFailure)}</div>
+          <Button size="sm" disabled={busy} onClick={retryWorkspaces}>Retry workspaces</Button>
+        </div> : wsList.length === 0 ? <div class="muted" style={{ fontSize: 12.5 }}>No workspaces yet. They join the organisation only.</div> : (
           <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2) 18px" }}>{wsList.map((w) => <Checkbox key={w.id} disabled={busy} checked={wsIds.includes(bare(w.id))} label={w.name} onChange={(on) => selectAccess("wsIds", bare(w.id), on)} />)}</div>
         )}
       </div>

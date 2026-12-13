@@ -44,6 +44,15 @@ const conv = (cases: BotTestCase[]) => ({ id: "b1", title: "Scout", bot: true, b
 beforeEach(() => { vi.clearAllMocks(); mocked.readBotMemory.mockResolvedValue(memDoc); });
 afterEach(() => { document.body.innerHTML = ""; });
 
+it("retires confirmation when its dialog leaves the view", async () => {
+  const confirm = vi.fn();
+  const root = mount(<Confirm title="Review fixture" confirmLabel="Confirm fixture" onConfirm={confirm} onCancel={() => {}} />);
+  const old = buttonText("Confirm fixture");
+  await act(() => render(null, root));
+  await click(old);
+  expect(confirm).not.toHaveBeenCalled();
+});
+
 describe("deleting a memory key", () => {
   const open = async () => {
     mount(<MemoryInspector c={C} conv={conv([])} running={false} />);

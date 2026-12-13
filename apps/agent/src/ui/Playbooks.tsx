@@ -514,6 +514,7 @@ export function PlaybookRunForm({ c, index, onBack, onStarted, shared }: {
   shared?: SharedPlaybookSelection;
 }) {
   const [revision, setRevision] = useState(index.latest);
+  const [readAttempt, setReadAttempt] = useState(0);
   const [rev, setRev] = useState<PlaybookRevision | undefined>();
   const [inputs, setInputs] = useState<Record<string, PlaybookInputValue | undefined>>({});
   const [problems, setProblems] = useState<PlaybookProblem[]>([]);
@@ -532,9 +533,11 @@ export function PlaybookRunForm({ c, index, onBack, onStarted, shared }: {
     let live = true;
     setRev(undefined); setReady(undefined); setProblems([]); setError(undefined);
     const read = shared ? c.playbooks.loadPortalForCheck(shared.target, shared.entry, shared.recommendedFrom) : c.playbooks.load(index.id, revision);
-    read.then((r) => { if (live) { setRev(r); setInputs(initialInputs(r)); } }, (e) => live && setError(msg(e)));
+    read.then((r) => { if (live && inScope()) { setRev(r); setInputs(initialInputs(r)); } }, (e) => {
+      if (live && inScope()) setError(msg(e) || "Could not read this playbook revision.");
+    });
     return () => { live = false; };
-  }, [c, index.id, revision, shared?.entry, shared?.recommendedFrom]);
+  }, [c, index.id, revision, shared?.entry, shared?.recommendedFrom, readAttempt]);
 
   const setInput = (name: string, v: PlaybookInputValue | undefined) => { inputRevision.current++; setInputs((x) => ({ ...x, [name]: v })); setReady(undefined); setProblems([]); };
   /** One part of a brief, merged into the latest value (not the one this render saw) so quick edits never drop a part. */
@@ -599,7 +602,9 @@ export function PlaybookRunForm({ c, index, onBack, onStarted, shared }: {
         }} width={170} />}
       </div>
       <ErrorNote error={error} />
-      {!rev ? (!error && <Spinner />) : (
+      {!rev ? (error ? <div><Button size="sm" onClick={() => {
+        if (inScope() && renderedInputRevision === inputRevision.current) setReadAttempt(readAttempt + 1);
+      }}>Retry revision</Button></div> : <Spinner />) : (
         <>
           <div class="muted" style={{ fontSize: 12.5 }} data-pb="pinned">
             Revision {rev.revision} · {rev.hash.slice(0, 8)} · published {ago(rev.publishedAt)}{rev.note ? ` · ${rev.note}` : ""}

@@ -190,6 +190,23 @@ describe("pages", () => {
     expect(label()).toBe(`Page 1 of ${n}`);
   });
 
+  it("keeps distinct pager presses that arrive before the current view repaints", async () => {
+    await show();
+    const n = pageCountNow();
+    const next = button("Next page");
+    await act(() => { next.click(); next.click(); });
+    expect(label()).toBe(`Page 3 of ${n}`);
+    expect(shownAt()).toBe(2);
+    const previous = button("Previous page");
+    await act(() => {
+      reader().dispatchEvent(new KeyboardEvent("keydown", { key: "PageUp", bubbles: true, cancelable: true }));
+      previous.click();
+    });
+    expect(label()).toBe(`Page 1 of ${n}`);
+    expect(Math.abs(shownAt())).toBe(0);
+    expect(button("Previous page").disabled).toBe(true);
+  });
+
   it("leaves keys alone in the jump box and with a modifier held", async () => {
     await show();
     const n = pageCountNow();

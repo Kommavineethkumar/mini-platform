@@ -109,8 +109,9 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes }: Messa
     return () => { document.removeEventListener("keydown", key); document.removeEventListener("pointerdown", away, true); };
   }, [open?.kind, !!open]);
   const copy = async () => {
-    const ok = await copyText(text);
+    const copying = copyText(text);
     close();
+    const ok = await copying;
     if (ok) toast(c, what === "answer" ? "Answer copied" : "Message copied");
     else toastError(c, "Could not copy: the clipboard is not available here.");
   };

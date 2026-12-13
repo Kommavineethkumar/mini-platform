@@ -136,6 +136,36 @@ afterEach(() => { render(null, host); });
 const mount = async (ctx: Ctx) => { await act(async () => { render(h(Inbox, { ctx }), host); }); await flush(); };
 
 describe("the list", () => {
+  it("retries a failed refresh in place without clearing previously loaded conversations", async () => {
+    seedTeam();
+    const read = vi.spyOn(sdk.mini.messages, "conversations");
+    try {
+      await mount(TEAM);
+      expect(rowTitles()).toEqual(["# design", "Priya Raman", "Launch"]);
+      read.mockRejectedValueOnce(new Error("Inbox refresh unavailable"));
+      await emitHost("visibility", true);
+      await vi.waitFor(() => expect(host.textContent).toContain("Inbox refresh unavailable"));
+      expect(rowTitles()).toEqual(["# design", "Priya Raman", "Launch"]);
+
+      let finish!: () => void;
+      read.mockImplementationOnce(async () => {
+        await new Promise<void>(resolve => { finish = resolve; });
+        return fake.convs.map(c => ({ ...c }));
+      });
+      fake.convs = [conv({ id: "new", kind: "channel", title: "release" })];
+      const retry = need(btn("Try again"));
+      const before = read.mock.calls.length;
+      await act(async () => { retry.click(); retry.click(); });
+      expect(read.mock.calls.length - before).toBe(1);
+      expect(rowTitles()).toEqual(["# design", "Priya Raman", "Launch"]);
+      await act(async () => finish());
+      await vi.waitFor(() => expect(rowTitles()).toEqual(["# release"]));
+      expect(host.textContent).not.toContain("Inbox refresh unavailable");
+      expect(fake.sent).toEqual([]);
+      expect(fake.created).toEqual([]);
+    } finally { read.mockRestore(); }
+  });
+
   it("shows every conversation, most recent first, with unread counts and the last line, and filters by kind and search", async () => {
     seedTeam();
     await mount(TEAM);

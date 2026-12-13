@@ -470,9 +470,9 @@ export function TypesetView({ article, prefs, page, gathered, onOpenPage, pageZo
       </div>
       {paged && <nav class="ts-pager" aria-label="Pages">
         {lengthSwitch && <div class="ts-zoom">{lengthSwitch}</div>}
-        <IconButton icon="left" label={perView === 2 ? "Previous pages" : "Previous page"} disabled={!geom || at <= 0} onClick={() => goTo(at - perView)} />
+        <IconButton icon="left" label={perView === 2 ? "Previous pages" : "Previous page"} disabled={!geom || at <= 0} onClick={() => goTo(atRef.current - perView)} />
         <span class="ts-count" role="status" aria-live="polite">{geom ? label : "Laying out pages"}</span>
-        <IconButton icon="right" label={perView === 2 ? "Next pages" : "Next page"} disabled={!geom || at >= lastAt} onClick={() => goTo(at + perView)} />
+        <IconButton icon="right" label={perView === 2 ? "Next pages" : "Next page"} disabled={!geom || at >= lastAt} onClick={() => goTo(atRef.current + perView)} />
         <input class="inp ts-jump" type="text" inputMode="numeric" aria-label={`Go to page, 1 to ${count}`} placeholder={String(at + 1)} disabled={!geom}
           value={typed ?? ""} onInput={(e) => setTyped(e.currentTarget.value)}
           onCompositionStart={() => { jumpComposing.current = true; }}

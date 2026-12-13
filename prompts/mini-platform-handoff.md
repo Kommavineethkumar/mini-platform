@@ -18024,3 +18024,211 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Only the current checkpoint preview may display its result or failure. Retire prior file/error content while reloading, and remove the prior error on success.
 
 **Verification:** Rendered baseline showed an obsolete warning after a successful load. All 15 focused Replay tests and full Agent TypeScript passed. No live agent work.
+
+## Prompt 2105: Close a Canvas export review when the user switches boards
+
+**Status:** Verified on main (c8eb83460). Not deployed.
+
+**Prompt:** A review must never export content from a newly selected board, even when shape IDs match. Close the stale view and require opening a new export review.
+
+**Verification:** Rendered baseline exported the wrong board’s synthetic SVG. 45 focused tests and strict Canvas TypeScript passed. Upstream moved before push but Canvas and its test dependencies were unchanged. No live exports.
+
+## Prompt 2106: Retry a temporary saved-login list failure without filling anything
+
+**Status:** Verified on main (698264a8d). Not deployed.
+
+**Prompt:** Keep the saved-login offer open, allow an explicit read-only retry once at a time, and preserve the existing permission refusal behavior. Retry must not fill the page.
+
+**Verification:** One rendered failure reproduced on baseline. 22 focused tests and full Browser TypeScript passed with a fixture vault only. No credentials or live sites used.
+
+## Prompt 2107: Offer retry when Agent Bot Studio cannot load Wake-ups
+
+**Status:** Verified on main (eda46b104). Not deployed.
+
+**Prompt:** A first failed Wake-ups read should show an error and a read-only retry rather than hiding the card. A successful retry clears the error and must not cancel or schedule anything.
+
+**Verification:** Rendered baseline lacked an alert. 20 focused tests and full Agent TypeScript passed. Synthetic schedules only.
+
+## Prompt 2108: Let Team Board reviewers recheck for an Agent plan published later
+
+**Status:** Verified on main (847ba910c). Not deployed.
+
+**Prompt:** When the first check finds no plan, offer an explicit read-only Check again within the same task. Do not create a plan, send feedback, or submit a decision. A double-click should issue one read.
+
+**Verification:** Mounted baseline lacked the action. All 26 reviewed-task-edits tests and scoped Team Board TypeScript passed. No live Portal writes.
+
+## Prompt 2109: Leave unrelated fullscreen views alone when Canvas presentation stops
+
+**Status:** Verified on main (41c5687d9). Not deployed.
+
+**Prompt:** Track which element entered fullscreen for the Canvas presentation, and exit fullscreen only if that exact presentation still owns it.
+
+**Verification:** Rendered baseline exited someone else’s simulated fullscreen. 17 presentation/follow tests and strict Canvas TypeScript passed. No native fullscreen claim.
+
+## Prompt 2110: Keep a new Agent Fork confirmation open when an earlier Copy finishes
+
+**Status:** Verified on main (61f9cd83c). Not deployed.
+
+**Prompt:** Close the original menu at the copy click. Its deferred result may show feedback but must not close a newer confirmation or steal focus.
+
+**Verification:** The rendered baseline closed the new Fork dialog. 25 focused tests and scoped Agent TypeScript passed with an in-memory clipboard fixture. No system clipboard or real fork changed.
+
+## Prompt 2111: Offer retry after a Team Board Inbox refresh fails
+
+**Status:** Verified on main (a17b2b35e). Not deployed.
+
+**Prompt:** Keep already loaded conversations visible when refresh fails. Offer an explicit read-only retry with one pending request; recovered results replace the stale list and clear the warning.
+
+**Verification:** The rendered baseline had no retry after a refresh failure. All 24 Inbox tests and scoped Team Board TypeScript passed. No message was sent or created.
+
+## Prompt 2112: Keep queued Canvas drag updates scoped to the original room
+
+**Status:** Verified on main (1933cc5bf). Not deployed.
+
+**Prompt:** When switching rooms, retire the earlier room’s drag and presentation timers. A new deliberate action may publish normally but must not include earlier drag state.
+
+**Verification:** Rendered baseline emitted a former board’s deferred update into the replacement fixture room. 26 focused tests and strict Canvas TypeScript passed. No real room messages.
+
+## Prompt 2113: Keep the Browser New Tab choice while preferences load
+
+**Status:** Verified on main (4d656596a). Not deployed.
+
+**Prompt:** When you select Recent or Bookmarks during a stored preference read, keep that intentional choice. Neither an older success nor a late failure may reset it.
+
+**Verification:** Both mounted regressions failed at baseline. 68 Pages and Peek tests plus full Browser TypeScript passed. No live page.
+
+## Prompt 2114: Keep Agent Activity open after refreshing a run ledger
+
+**Status:** Verified on main (9daca1714). Not deployed.
+
+**Prompt:** Refresh supersedes a still-loading Test Bench preview. The earlier response must not switch tabs, launch a run or show a late notice.
+
+**Verification:** The mounted baseline switched from Activity to Test after Refresh. 12 focused ledger tests and full Agent TypeScript passed. No run or real provider.
+
+## Prompt 2115: Keep keyboard focus while opening or leaving a Canvas comment thread
+
+**Status:** Verified on main (f3ae6c2ff). Not deployed.
+
+**Prompt:** When the focused navigation button disappears, place focus on the new Comments heading, without taking focus from an outside control.
+
+**Verification:** One baseline rendered focus loss reproduced. 49 focused synthetic cases and Canvas TypeScript passed. A separate pre-existing drag timing failure was reproduced before and after an unrelated room fix; not part of this result.
+
+## Prompt 2116: Keep keyboard focus in Agent Inspector Files while retrying
+
+**Status:** Verified on main (374a3eb6d). Not deployed.
+
+**Prompt:** When the focused Retry button is replaced, move focus to that folder row or the root file group. Do not steal focus on async completion if the user has moved elsewhere.
+
+**Verification:** Both root and nested rendered failures reproduced. All 15 focused FilesTree and Inspector tests and scoped Agent TypeScript passed. No real file access.
+
+## Prompt 2117: Name each Browser bookmark’s folder picker
+
+**Status:** Verified on main (f2e65a7f6). Not deployed.
+
+**Prompt:** Give the folder control an accessible name that identifies its bookmark, so a screen-reader user can move the intended bookmark without guessing.
+
+**Verification:** Rendered baseline selectors had no distinguishable names. 74 Pages/BookmarkDialog tests and full Browser TypeScript passed, including a check that moving one leaves the other unchanged. No real bookmarks used.
+
+## Prompt 2118: Keep a Team Board reply attached to the right comment
+
+**Status:** Verified on main (528715998). Not deployed.
+
+**Prompt:** Once a reply has text or an input method is composing, prevent another row’s Reply button from silently changing its parent. Explicit Cancel reply remains available.
+
+**Verification:** Canonical regression caught the wrong parent before the fix. 25 tests passed, one live opt-in skipped, and scoped Team Board TypeScript passed. No real comments.
+
+## Prompt 2119: Keep new Canvas chat messages unread while reading earlier messages
+
+**Status:** Verified on main (88e0b0884). Not deployed.
+
+**Prompt:** Do not mark a new message read while the log is scrolled away from the end. When the visible reader returns to the end, record the latest read marker without repeatedly marking the same item.
+
+**Verification:** Baseline marked an unseen synthetic message. 20 complete chat UI/unit tests, 22 selected collaboration cases, and full Canvas TypeScript passed. A separate cold Comments fixture was not covered by this result.
+
+## Prompt 2120: Retry an initial failed read in Agent Memory
+
+**Status:** Verified on main (320cebfe3). Not deployed.
+
+**Prompt:** Show a read failure instead of a false empty sheet. Retry only the read, keep the selected tab, and leave export unavailable until the read succeeds.
+
+**Verification:** Rendered exact baseline showed a false empty state. All 19 focused Memory tests and scoped Agent TypeScript passed. No real memory accessed.
+
+## Prompt 2121: Show loading and retry in Browser Download Shelf
+
+**Status:** Verified on main (204416ee9). Not deployed.
+
+**Prompt:** Show loading or a read failure separately from an empty shelf. A deliberate retry reloads the list once even after a double-click, and never opens a download.
+
+**Verification:** Rendered baseline wrongly showed empty during a read. 66 Landing/Downloads tests and full Browser TypeScript passed, with one existing skip. No real downloads accessed.
+
+## Prompt 2122: Keep Canvas Next Version tied to the board you opened
+
+**Status:** Verified on main (abc4645b4). Not deployed.
+
+**Prompt:** Hide the former board’s room and read errors immediately when the board changes. Close a late old room and show only the replacement board’s versions.
+
+**Verification:** Rendered baseline reused the old room for a frame. All 29 focused tests and strict Canvas TypeScript passed. No real board data was read.
+
+## Prompt 2123: Retire a Bot Studio confirmation when its dialog closes
+
+**Status:** Verified on main (386c139df). Not deployed.
+
+**Prompt:** In Agent Bot Studio, discard approval intent when its dialog leaves the current view. A stale button must never start the previous operation; a pending reply must not reopen it.
+
+**Verification:** A rendered detached-button regression failed before the patch and passed afterward. All 20 focused confirmation tests and Agent TypeScript passed with mocked actions; no live Bot operation or deployment.
+
+## Prompt 2124: Check whether a teammate accepted a review offer
+
+**Status:** Verified on main (00f2d2cb0). Not deployed.
+
+**Prompt:** Give the sender a read-only Check review offer action while Team Board is waiting for a teammate. Keep Withdraw separate and do not resend or change the offer when checking.
+
+**Verification:** Rendered test: two rapid clicks made one exact offer lookup, no writes, then showed acceptance. Eighteen synthetic tests and Team Board TypeScript passed; two opt-in tests skipped.
+
+## Prompt 2125: Keep keyboard focus when replying from Canvas Inspect
+
+**Status:** Verified on main (c9192bd5a). Not deployed.
+
+**Prompt:** Move focus from Reply in Comments to the selected frame's Comments heading. Preserve newer focus elsewhere and do not reopen the composer from a previous action.
+
+**Verification:** Two rendered regressions failed before the fix, then passed without writes. Four targeted collaboration tests, 41 Review tests and Canvas TypeScript passed. No native or live testing.
+
+## Prompt 2126: Keep every rapid page turn in Browser Reader
+
+**Status:** Verified on main (2abf63274). Not deployed.
+
+**Prompt:** Make Previous and Next use the current page even if another keypress or click arrived before repaint. Retain page bounds and ordinary navigation.
+
+**Verification:** The rendered fixture previously dropped the second Next press. All 107 focused Typeset tests and the full Browser TypeScript check passed; no native or live testing.
+
+## Prompt 2127: Retry reading the exact selected Agent Playbook revision
+
+**Status:** Verified on main (582f5dcc6). Not deployed.
+
+**Prompt:** If the selected revision cannot load in the run form, offer Retry revision without preparing or starting a run. Keep the same account, project, publisher, Playbook and revision.
+
+**Verification:** Synthetic Portal failure reproduced the missing Retry; two quick Retry clicks made one exact GET and exposed Check only after fingerprint verification. 58 tests and scoped TypeScript passed; two opted-out tests skipped.
+
+## Prompt 2128: Keep Notes Back to team in the active workspace
+
+**Status:** Verified on main (a49bf1683). Not deployed.
+
+**Prompt:** After saving a personal copy, resume Back to team only for the original copy, account and workspace. A late save must not close or reset the destination room; a fresh action still works.
+
+**Verification:** A held save failed on the old code by closing the new room. After the fix it made no destination changes; a fresh click transitioned once. All 26 collaboration tests and Notes TypeScript passed.
+
+## Prompt 2129: Retry loading workspaces in the Portal invite composer
+
+**Status:** Verified on main (b8995b462). Not deployed.
+
+**Prompt:** Offer a read-only Retry when the workspace list cannot load, without discarding the recipient or sending an invite. The current scoped list should reload once for rapid double-clicks.
+
+**Verification:** Two targeted UI tests and Portal TypeScript passed; the workspace retry failed on the old source. Two other invitation recovery assertions still fail identically before and after, including in isolation. No live invitation sent.
+
+## Prompt 2130: Show Team Board senders when a review offer was declined
+
+**Status:** Verified on main (52b678f36). Not deployed.
+
+**Prompt:** Show the exact returned outcome only to authorized senders and managers, including during read-only access where allowed. Keep the next-offer picker and its permissions unchanged.
+
+**Verification:** Two sender regressions reproduced and passed. Twenty-one synthetic tests and Team Board TypeScript passed, two opt-ins skipped. Unrelated viewers saw no decline; no Portal or local receipt writes.

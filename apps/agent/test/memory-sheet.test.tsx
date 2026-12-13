@@ -5,7 +5,8 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Commit, MemoryFile } from "../src/core/memory";
-import type { Controller, UiState } from "../src/ui/controller";
+import { Controller, type UiState } from "../src/ui/controller";
+import { useCtl } from "../src/ui/common";
 import { MemorySheet } from "../src/ui/MemorySheet";
 
 
@@ -45,6 +46,45 @@ describe("the Memory sheet's Files and History tabs", () => {
   const click = (el: Element | null | undefined) => act(() => (el as HTMLElement).click());
   const button = (name: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === name);
   const tab = (name: string) => [...document.querySelectorAll<HTMLElement>('[role="tab"]')].find((b) => b.textContent?.trim() === name);
+
+  it("retries an unavailable Memory read without saying it is empty or changing tabs", async () => {
+    const set = vi.fn(async () => {});
+    const mini = {
+      context: { workspace: "fixture" }, settings: {}, on: () => () => {},
+      kv: { get: async () => undefined, set, delete: async () => {} },
+      model: { models: async () => [] }, cap: async () => ({}),
+      actions: { list: async () => [] }, ui: { setTitle() {}, island() {}, openView() {} },
+    };
+    const c = new Controller(mini as never, { settings: {}, token: "fixture", hostUrl: "http://invalid",
+      app: { id: "dev.mini.agent", version: "1" }, view: { id: "main", instance: "i", slot: "pane" }, context: mini.context, theme: "light" } as never);
+    type Reply = Awaited<ReturnType<Controller["memory"]["sheet"]>>;
+    let finish!: (value: Reply) => void;
+    const pending = new Promise<Reply>(resolve => { finish = resolve; });
+    const reads = vi.spyOn(await c.memory.ready(), "sheet").mockRejectedValueOnce(new Error("Fixture storage temporarily unavailable")).mockReturnValueOnce(pending);
+    const Fixture = () => <MemorySheet c={c} s={useCtl(c)} />;
+    try {
+      await c.openMemory();
+      await show(<Fixture />);
+      expect(root.textContent).toContain("Could not load memory.");
+      expect(root.textContent).not.toContain("Nothing remembered yet");
+      expect(button("Export")?.disabled).toBe(true);
+      await click(tab("Files"));
+      const retry = must(button("Retry memory"), "Retry memory");
+      await act(() => { retry.click(); retry.click(); });
+      expect(reads).toHaveBeenCalledTimes(2);
+      expect(button("Retry memory")?.disabled).toBe(true);
+      await act(async () => { finish({ items: [], others: [], files, commits: [] }); });
+      expect(tab("Files")?.getAttribute("aria-selected")).toBe("true");
+      expect(root.textContent).toContain("knowledge/staging.md");
+      expect(root.textContent).not.toContain("Could not load memory.");
+      expect(button("Retry memory")).toBeUndefined();
+      expect(button("Export")?.disabled).toBe(false);
+      expect(set).not.toHaveBeenCalled();
+    } finally {
+      finish({ items: [], others: [], files: [], commits: [] });
+      c.dispose();
+    }
+  });
 
   it("drops the pending private Memory export after the sheet is closed", async () => {
     const { c, ui } = make();

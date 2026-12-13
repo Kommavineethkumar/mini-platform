@@ -46,7 +46,16 @@ function Folder({ c, path, depth, current }: { c: Lister; path: string; depth: n
   if (listing.state === "loading") return <div class="ag-tree-note muted" style={pad}>Loading…</div>;
   if (listing.state === "error") return (
     <div class="ag-tree-note" style={pad} role="alert">
-      {listing.error} <button type="button" class="ag-look-reset" onClick={() => { if (current()) setAgain((n) => n + 1); }}>Retry</button>
+      {listing.error} <button type="button" class="ag-look-reset" onClick={(e) => {
+        if (!current()) return;
+        const button = e.currentTarget;
+        // This button disappears during the read. Leave keyboard focus at the folder it belongs to.
+        if (document.activeElement === button) {
+          const folder = button.closest("[data-ag-tree-folder]")?.querySelector<HTMLButtonElement>(":scope > .ag-tree-row");
+          (folder ?? button.closest<HTMLElement>(".ag-tree"))?.focus({ preventScroll: true });
+        }
+        setAgain((n) => n + 1);
+      }}>Retry</button>
     </div>
   );
   if (!listing.entries.length) return <div class="ag-tree-note muted" style={pad}>Empty folder.</div>;
@@ -55,7 +64,7 @@ function Folder({ c, path, depth, current }: { c: Lister; path: string; depth: n
       {listing.entries.map((e) => {
         const full = path ? `${path}/${e.name}` : e.name;
         return e.dir ? (
-          <div key={full}>
+          <div key={full} data-ag-tree-folder="">
             <button type="button" class="ag-tree-row" style={pad} aria-expanded={!!open[e.name]} onClick={() => { if (current()) setOpen((o) => ({ ...o, [e.name]: !o[e.name] })); }}>
               <Icon name={open[e.name] ? "down" : "right"} size={12} /><span class="ag-tree-name">{e.name}</span>
             </button>
@@ -94,5 +103,5 @@ export function FilesTree({ c }: { c: Lister }) {
   }, [c, owner]);
   const current = () => owner.active && generation.current === stamp && scopeOf(c) === scope;
   // biome-ignore lint/a11y/useSemanticElements: a list of folder and file buttons, not a form; a fieldset brings a form's box and disabled semantics
-  return <div class="ag-tree" role="group" aria-label="Workspace files"><Folder key={JSON.stringify([owner.id, scope, stamp])} c={c} path="" depth={0} current={current} /></div>;
+  return <div class="ag-tree" role="group" aria-label="Workspace files" tabIndex={-1}><Folder key={JSON.stringify([owner.id, scope, stamp])} c={c} path="" depth={0} current={current} /></div>;
 }

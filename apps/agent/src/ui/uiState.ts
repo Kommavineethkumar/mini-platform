@@ -159,6 +159,8 @@ export interface DayUsage {
 export interface MemorySheetState {
   open: boolean;
   loading: boolean;
+  /** The sheet could not confirm its data when opening or retrying. */
+  readFailed?: boolean;
   /** Everything the open chat can see (all states), plus other projects' items in this workspace. */
   items: MemoryItem[];
   /** Person-wide memory works on this host. */

@@ -386,6 +386,32 @@ describe("StartPage", () => {
     expect(btn("Bring your bookmarks from another browser")).toBeUndefined();
   });
 
+  it.each(["old preference", "read failure"])("keeps the selected new-tab list after a delayed %s", async (outcome) => {
+    P.startPick.value = null;
+    P.startersHidden.value = false;
+    S.history.value = [{ url: "https://recent.fixture.invalid/", title: "Recent page", visitedAt: 1, by: "you" }];
+    S.bookmarks.value = addBookmark(emptyBookmarks(), { id: "kept", url: "https://kept.fixture.invalid/", title: "Kept page", at: 1 });
+    let finish = () => {};
+    const pending = new Promise<string>((resolve, reject) => {
+      finish = () => outcome === "old preference" ? resolve("recent") : reject(new Error("Fixture preference unavailable"));
+    });
+    const read = vi.spyOn(mini.kv, "get").mockReturnValueOnce(pending);
+    try {
+      await mount();
+      expect(read).toHaveBeenCalledWith(P.START_PICK_KEY);
+      expect(q('section[aria-label="Recently visited"]')?.textContent).toContain("Recent page");
+      await act(() => { must(btn("Bookmarks"), "Bookmarks tab").click(); });
+      expect(q('section[aria-label="Bookmarks"]')?.textContent).toContain("Kept page");
+      await act(async () => { finish(); });
+      expect(q('section[aria-label="Bookmarks"]')?.textContent).toContain("Kept page");
+      expect(store.get(P.START_PICK_KEY)).toBe("bookmarks");
+    } finally {
+      finish();
+      read.mockRestore();
+      P.startPick.value = null;
+    }
+  });
+
   it("imports a bookmarks file and announces the count", async () => {
     await mount();
     const input = q<HTMLInputElement>('input[type="file"]')!;
@@ -805,6 +831,21 @@ describe("BRW-17: rename and search in the Bookmarks manager", () => {
   const key_ = async (el: HTMLElement, k: string) => act(() => { el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); });
   const statusText = () => [...root.querySelectorAll('[role="status"]')].map((e) => e.textContent).join(" | ");
   const typeIn = async (el: HTMLInputElement, text: string) => act(() => { el.value = text; el.dispatchEvent(new Event("input", { bubbles: true })); });
+
+  it("names each folder picker for its own bookmark", async () => {
+    await seed();
+    const ferry = must(q<HTMLSelectElement>('select[aria-label="Folder for Ferry timetable"]'), "Ferry folder picker");
+    const docs = must(q<HTMLSelectElement>('select[aria-label="Folder for Team docs"]'), "Docs folder picker");
+    expect(ferry.value).toBe("f1");
+    expect(docs.value).toBe("f2");
+    await act(async () => {
+      ferry.value = "f2";
+      ferry.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await vi.waitFor(() => {
+      expect(S.bookmarks.value.items.map(x => [x.id, x.folder])).toEqual([["b1", "f2"], ["b2", "f2"]]);
+    });
+  });
 
   it("renames a bookmark in place: the name opens selected, Enter saves, Undo puts it back", async () => {
     await seed();

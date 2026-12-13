@@ -442,3 +442,32 @@ describe("the font's measurements for the SVG", () => {
     expect(m.width("abcd", 10)).toBeCloseTo(22);
   });
 });
+
+it("retires an export review when a different board has the same shape IDs", async () => {
+  const w = world();
+  const into = document.createElement("div");
+  host = into;
+  document.body.appendChild(into);
+  const a = board(), b = new Map(board());
+  b.set(id(2), shape({ kind: "frame", text: "Replacement board frame" }));
+  const say = vi.fn();
+  const paint = (boardKey: string, doc: Doc) => act(async () => {
+    // Public prop is added by the candidate; spreading keeps this same fixture runnable on prior code.
+    const scope = { boardKey };
+    render(<ExportMenu {...scope} doc={() => doc} selection={[id(2)]} palette={() => palette} say={say} />, into);
+  });
+  await paint("team/board-a", a);
+  await click(button());
+  expect(button().getAttribute("aria-expanded")).toBe("true");
+  const previous = item("Download SVG");
+  await paint("team/board-b", b);
+  const current = items().find(b => b.textContent?.startsWith("Download SVG"));
+  if (current) await click(current);
+  await click(previous);
+  expect(w.downloads).toHaveLength(0);
+  expect(button().getAttribute("aria-expanded")).toBe("false");
+  await click(button());
+  await click(item("Download SVG"));
+  expect(w.downloads).toHaveLength(1);
+  expect(await w.file()).toContain("Replacement board frame");
+});
