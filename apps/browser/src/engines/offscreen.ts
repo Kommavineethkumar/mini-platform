@@ -221,6 +221,10 @@ export function closeSurface(wvId: string) {
   syncFramePages();
 }
 
+// WebKit/WKWebView has a known IOSurface partial-clipping bug with `bitmaprenderer` and `desynchronized: true`
+// when a canvas loses focus or transitions `display: none -> block` across tab switches.
+const IS_WEBKIT = typeof navigator !== "undefined" && /AppleWebKit/.test(navigator.userAgent) && !/Chrome|Chromium|Edg/.test(navigator.userAgent);
+
 function paint(s: Surface, img: ImageBitmap | HTMLImageElement | null, f: FrameEvent) {
   s.frames++;
   s.scale = f.scale > 0 ? f.scale : 1;
@@ -231,22 +235,24 @@ function paint(s: Surface, img: ImageBitmap | HTMLImageElement | null, f: FrameE
   let transferred = false;
   try {
     if (c && img) {
-      // Prefer zero-copy GPU texture transfer (`bitmaprenderer`) when available; falls back to 2d canvas.
       if (!s.ctx) {
-        const br = c.getContext("bitmaprenderer");
-        s.ctx = (br && "transferFromImageBitmap" in br)
-          ? br
-          : (c.getContext("2d", { alpha: false, desynchronized: true }) ?? c.getContext("2d", { alpha: false }) ?? c.getContext("2d"));
+        if (IS_WEBKIT) {
+          s.ctx = c.getContext("2d", { alpha: false }) ?? c.getContext("2d");
+        } else {
+          const br = c.getContext("bitmaprenderer");
+          s.ctx = (br && "transferFromImageBitmap" in br)
+            ? br
+            : (c.getContext("2d", { alpha: false, desynchronized: true }) ?? c.getContext("2d", { alpha: false }) ?? c.getContext("2d"));
+        }
       }
       if (s.cssW !== s.viewport.width) { s.cssW = s.viewport.width; c.style.width = `${s.viewport.width}px`; }
       if (s.cssH !== s.viewport.height) { s.cssH = s.viewport.height; c.style.height = `${s.viewport.height}px`; }
       if (s.cssCursor !== s.cursor) { s.cssCursor = s.cursor; c.style.cursor = s.cursor; }
+      if (c.width !== f.width || c.height !== f.height) { c.width = f.width; c.height = f.height; }
       if (s.ctx && "transferFromImageBitmap" in s.ctx && typeof ImageBitmap !== "undefined" && img instanceof ImageBitmap) {
         s.ctx.transferFromImageBitmap(img);
         transferred = true;
       } else {
-        // 2d fallback: backing store is in device pixels, CSS size follows the box.
-        if (c.width !== f.width || c.height !== f.height) { c.width = f.width; c.height = f.height; }
         (s.ctx as CanvasRenderingContext2D | null)?.drawImage(img as CanvasImageSource, 0, 0);
       }
     }
@@ -587,11 +593,26 @@ export function bindInput(s: Surface, canvas: HTMLElement, ta: HTMLTextAreaEleme
     ta.value = "";
   };
 
+  const onResume = () => {
+    if (typeof document !== "undefined" && document.hidden) return;
+    if (s.canvas !== canvas || !s.latest) return;
+    const latest = s.latest;
+    // Clear cached CSS size so any OS compositor purge/clip while unfocused is immediately corrected.
+    s.cssW = undefined;
+    s.cssH = undefined;
+    void s.decode(latest).then((img) => {
+      if (s.canvas === canvas && s.latest === latest) paint(s, img, latest);
+      else (img as ImageBitmap).close?.();
+    }).catch(() => {});
+  };
+
   canvas.addEventListener("mousedown", down as EventListener);
   canvas.addEventListener("mouseup", up);
   window.addEventListener("mouseup", up);
   window.addEventListener("mousemove", outsideMove);
   window.addEventListener("blur", release);
+  window.addEventListener("focus", onResume);
+  if (typeof document !== "undefined") document.addEventListener("visibilitychange", onResume);
   canvas.addEventListener("pointerdown", capture as EventListener);
   canvas.addEventListener("lostpointercapture", release);
   canvas.addEventListener("touchstart", touchStart as EventListener, { passive: false });
@@ -623,6 +644,8 @@ export function bindInput(s: Surface, canvas: HTMLElement, ta: HTMLTextAreaEleme
       window.removeEventListener("mouseup", up);
       window.removeEventListener("mousemove", outsideMove);
       window.removeEventListener("blur", release);
+      window.removeEventListener("focus", onResume);
+      if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onResume);
       canvas.removeEventListener("pointerdown", capture as EventListener);
       canvas.removeEventListener("lostpointercapture", release);
       canvas.removeEventListener("touchstart", touchStart as EventListener);

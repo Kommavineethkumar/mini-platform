@@ -1522,13 +1522,11 @@ impl Chromium {
         } else {
             json!({ "format": "jpeg", "quality": spec.quality, "everyNthFrame": 1 })
         };
-        // Stop even after a failed/cancelled start, when host bookkeeping may no longer reflect Chrome's stream.
-        let started = async {
-            if need_stop {
-                b.cdp.send("Page.stopScreencast", json!({}), Some(&t.session)).await?;
-            }
-            b.cdp.send("Page.startScreencast", sc_params, Some(&t.session)).await
-        }.await;
+        // Pipeline stopScreencast + startScreencast in FIFO order on the same CDP socket (saves 1 full round-trip on tab switch).
+        if need_stop {
+            b.cdp.post("Page.stopScreencast", json!({}), Some(&t.session));
+        }
+        let started = b.cdp.send("Page.startScreencast", sc_params, Some(&t.session)).await;
         // Messages on the CDP socket are ordered: every frame of the old stream came before this reply.
         if let Some(tab) = self.tabs.lock().unwrap().get_mut(id) {
             tab.stream_started_at = Instant::now();
@@ -1549,10 +1547,13 @@ impl Chromium {
         let t = self.tab_of(id, app)?;
         t.check_owner(instance, gen)?;
         let b = self.browser_of(&t)?;
+        let mut resume_metrics: Option<(u32, u32, f64)> = None;
         if let Some(t) = self.tabs.lock().unwrap().get_mut(id) {
             t.check_owner(instance, gen)?;
             t.visible = visible;
-            if !visible {
+            if visible {
+                resume_metrics = Some((t.width, t.height, stream_scale(t.scale)));
+            } else {
                 t.new_stream();
                 if let Some(job) = t.resting.take() { job.abort(); }
                 t.streaming = None;
@@ -1562,11 +1563,20 @@ impl Chromium {
             }
         }
         if visible {
-            // CDP messages on the same socket are processed in FIFO order; post activateTarget so it pipelines with startScreencast.
+            // CDP messages on the same socket are processed in FIFO order: pipeline activateTarget +
+            // setDeviceMetricsOverride so Chrome's compositor surface always matches the current bounds
+            // even if a resize raced with show or happened while hidden.
             b.cdp.post("Target.activateTarget", json!({ "targetId": t.target }), None);
+            if let Some((w, h, eff_scale)) = resume_metrics {
+                use std::fmt::Write as _;
+                let mut m = String::with_capacity(96);
+                let _ = write!(m, r#"{{"width":{w},"height":{h},"deviceScaleFactor":{eff_scale},"mobile":false}}"#);
+                b.cdp.post_raw("Emulation.setDeviceMetricsOverride", &m, Some(&t.session));
+            }
             self.start_screencast(id, true).await
         } else {
-            let _ = b.cdp.send("Page.stopScreencast", json!({}), Some(&t.session)).await;
+            // Fire-and-forget stopScreencast so hiding the old tab never blocks tab-switch latency.
+            b.cdp.post("Page.stopScreencast", json!({}), Some(&t.session));
             Ok(())
         }
     }
