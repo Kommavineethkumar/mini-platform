@@ -61,6 +61,7 @@ const TASK = /^\[([ xX])\]\s+(.*)$/;
 const MAX_DEPTH = 4;
 
 const indentOf = (ws: string) => ws.replace(/\t/g, "    ").length;
+const canContinueList = (line: string) => LIST.test(line) || /^\s{2,}\S/.test(line);
 
 /** The cells of a table row: split on `|`, but not inside inline code or after a backslash. */
 function cells(line: string): string[] {
@@ -269,6 +270,10 @@ function splitBlocksFrom(text: string, startOffset: number, startFenced: boolean
   const slice = startOffset > 0 ? text.slice(startOffset) : text;
   const normalized = slice.includes("\r") ? slice.replace(/\r\n/g, "\n") : slice;
   const lines = normalized.split("\n");
+  // The next line's shape justified the cached cut. An unfinished marker can become a list item as it grows.
+  if (startOffset > 0 && (!lines[0].trim() || canContinueList(lines[0]))) {
+    return splitBlocksFrom(text, 0, false, []);
+  }
   // Track exact line offsets in `text` (only when no \r\n conversion changed indices).
   const canCacheTail = !slice.includes("\r");
   const lineOffsets = canCacheTail ? new Int32Array(lines.length) : null;
@@ -290,7 +295,7 @@ function splitBlocksFrom(text: string, startOffset: number, startFenced: boolean
     if (fenced || lines[i].trim()) continue;
     let j = i + 1;
     while (j < lines.length && !lines[j].trim()) j++;
-    if (j >= lines.length || LIST.test(lines[j]) || /^\s{2,}\S/.test(lines[j])) continue;
+    if (j >= lines.length || canContinueList(lines[j])) continue;
     const block = lines.slice(from, i).join("\n").replace(/\n+$/, "");
     if (block.trim()) newCommitted.push(block);
     from = j;

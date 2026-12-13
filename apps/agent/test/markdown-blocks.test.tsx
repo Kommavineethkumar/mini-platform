@@ -49,6 +49,28 @@ describe("Markdown", () => {
     expect(el.querySelectorAll(".caret")).toHaveLength(1);
   });
 
+  it("keeps one ordered list when an incomplete marker finishes streaming after a blank line", () => {
+    const el = host();
+    act(() => render(<Markdown text={"1. Read the brief\n\n2."} caret />, el));
+    expect(el.querySelectorAll("ol li")).toHaveLength(1);
+
+    act(() => render(<Markdown text={"1. Read the brief\n\n2. Share feedback"} caret />, el));
+    expect(el.querySelectorAll("ol")).toHaveLength(1);
+    expect(Array.from(el.querySelectorAll("ol li"), (item) => item.textContent)).toEqual(["Read the brief", "Share feedback"]);
+  });
+
+  it("does not carry a paragraph boundary into another reply with a list continuation", () => {
+    const previous = host();
+    const next = host();
+    act(() => render(<Markdown text={"1. Review the timeline\n\nA separate note"} />, previous));
+    expect(previous.querySelector("p")?.textContent).toBe("A separate note");
+
+    act(() => render(<Markdown text={"1. Review the timeline\n\n2. Confirm the dates\r\n\r\nNext steps"} />, next));
+    expect(next.querySelectorAll("ol")).toHaveLength(1);
+    expect(Array.from(next.querySelectorAll("ol li"), (item) => item.textContent)).toEqual(["Review the timeline", "Confirm the dates"]);
+    expect(next.querySelector("p")?.textContent).toBe("Next steps");
+  });
+
   it("shows only the caret before any text arrives", () => {
     const el = host();
     act(() => render(<Markdown text="" caret />, el));
