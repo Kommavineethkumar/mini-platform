@@ -8,7 +8,7 @@ import { act } from "preact/test-utils";
 import { createCollabRoom, MiniApiError, type CollabHost } from "@mini/sdk";
 import { capabilitiesFor, collabScopeKey, type CollabScope } from "@mini/types";
 import { BriefPanel } from "../src/BriefPanel";
-import { BRIEF_ROOM, MAX_HEADING, MAX_SECTIONS, initializeSharedBrief, orderedSections, shareAsBrief, type BriefRoom, type BriefArrangement, type Section } from "../src/brief";
+import { BRIEF_ROOM, draftStore, MAX_HEADING, MAX_SECTIONS, initializeSharedBrief, orderedSections, shareAsBrief, type BriefRoom, type BriefArrangement, type Section } from "../src/brief";
 import { briefPortal } from "./brief-portal";
 const must = <T,>(v: T | undefined | null, what = "value"): T => {
   if (v == null) throw new Error(`missing ${what}`);
@@ -1138,6 +1138,41 @@ it("preserves the local comparison draft if the brief closes before Keep theirs"
   await vi.waitFor(() => expect(buttons(reopened.host, "Compare…")).toHaveLength(1));
   await act(() => button(reopened.host, "Compare…").click());
   expect(document.querySelector('[aria-label="Compare draft"]')?.textContent).toContain("Private text to keep.");
+  expect(portal.log).toHaveLength(before);
+});
+
+it("reloads only kept brief drafts after a private device read fails", async () => {
+  const { portal, ada, ben } = await team();
+  const authored = "Saved private recovery text, not shared";
+  const seed = await ada.open();
+  const goal = orderedSections(seed)[0]!;
+  await draftStore(ada.kv, seed.scope.key).put({
+    sectionId: goal.id, heading: goal.heading, body: authored, reason: "denied", savedAt: 1, theirs: null,
+  });
+  seed.close();
+  let finish!: () => void;
+  const pending = new Promise<void>(resolve => { finish = resolve; });
+  const list = vi.fn(ada.kv.list).mockRejectedValueOnce(Error("Local storage paused"))
+    .mockImplementationOnce(async (prefix) => { await pending; return ada.kv.list(prefix); });
+  const open = vi.fn(ada.open);
+  const a = await mount({ open, kv: { ...ada.kv, list } });
+  const b = await mount(ben);
+  const before = portal.log.length;
+  expect(open).toHaveBeenCalledTimes(1);
+  expect(orderedSections(a.room()).map(section => section.heading)).toEqual(["Goal", "Risks"]);
+  expect(a.host.textContent).toContain("Couldn't read kept drafts on this device.");
+  expect(a.host.textContent).not.toContain("Kept drafts");
+  const retry = button(a.host, "Retry kept drafts");
+  await act(() => { retry.click(); retry.click(); });
+  expect(list).toHaveBeenCalledTimes(2);
+  expect(buttons(a.host, "Retry kept drafts")).toHaveLength(0);
+  await act(async () => { finish(); await pending; });
+  await vi.waitFor(() => expect(a.host.textContent).toContain("Kept drafts"));
+  await act(() => button(a.host, "Compare…").click());
+  expect(must(a.host.querySelector('[aria-label="Compare draft"]')).textContent).toContain(authored);
+  expect(a.host.textContent).not.toContain("Couldn't read kept drafts");
+  expect(b.host.textContent).not.toContain(authored);
+  expect(open).toHaveBeenCalledTimes(1);
   expect(portal.log).toHaveLength(before);
 });
 

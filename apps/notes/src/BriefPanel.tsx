@@ -33,6 +33,9 @@ export function BriefPanel({ open, kv, share, publishShare, onShareDone, onClose
   const [error, setError] = useState<string | null>(null);
   const [openFailed, setOpenFailed] = useState(false);
   const retryOpen = useRef<() => void>(() => {});
+  const [draftReadFailure, setDraftReadFailure] = useState<{ open: typeof open; kv: typeof kv } | null>(null);
+  const retryDraftRead = useRef<() => void>(() => {});
+  useLayoutEffect(() => () => { retryDraftRead.current = () => {}; }, [open, kv]);
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [sel, setSel] = useState<string | null>(null);
   const [edit, setEdit] = useState<BriefEdit | null>(null);
@@ -79,6 +82,7 @@ export function BriefPanel({ open, kv, share, publishShare, onShareDone, onClose
     clearDelete();
     setComparison(null);
     setSharePending(false);
+    setDraftReadFailure(null);
     let r: BriefRoom | null = null, s: BriefSession | null = null, gone = false, off = () => {};
     let opening = false, failed = false;
     const load = async () => {
@@ -91,11 +95,21 @@ export function BriefPanel({ open, kv, share, publishShare, onShareDone, onClose
         const opened = await open();
         if (gone || closed.current) { opened.close(); return; }
         r = opened; const live = briefSession(opened, draftStore(kv, opened.scope.key)); s = live;
-        let draftRead = 0;
+        let draftRead = 0, draftFailed = false;
         const read = () => {
+          if (gone || closed.current) return;
           const request = ++draftRead;
-          void live.drafts().then((d) => { if (!gone && request === draftRead) setDrafts(d); });
+          draftFailed = false;
+          setDraftReadFailure(null);
+          void live.drafts().then(d => {
+            if (!gone && !closed.current && request === draftRead) setDrafts(d);
+          }, () => {
+            if (gone || closed.current || request !== draftRead) return;
+            draftFailed = true;
+            setDraftReadFailure({ open, kv });
+          });
         };
+        retryDraftRead.current = () => { if (draftFailed && opened.capabilities.canRead) read(); };
         off = s.onDraftsChanged(read); read();
         setRoom(opened); setSession(s);
       } catch (e) {
@@ -324,6 +338,7 @@ export function BriefPanel({ open, kv, share, publishShare, onShareDone, onClose
   }
 
   const draft = roomReadable && comparing ? drafts.find((d) => d.sectionId === comparing.sectionId) : undefined;
+  const reviewedDraftRetry = retryDraftRead.current;
   const scopeLabel = room ? (room.scope.label?.project ?? room.scope.label?.workspace ?? "this project") : "";
 
   return (
@@ -337,6 +352,10 @@ export function BriefPanel({ open, kv, share, publishShare, onShareDone, onClose
       <div class="sr-only" role="status" aria-live="polite">{said}</div>
       <ErrorNote error={error} />
       {openFailed && <Button size="sm" onClick={() => retryOpen.current()}>Retry opening brief</Button>}
+      {roomReadable && draftReadFailure?.open === open && draftReadFailure.kv === kv && <div>
+        <p class="brief-note" role="alert">Couldn't read kept drafts on this device.</p>
+        <Button size="sm" onClick={() => { if (retryDraftRead.current === reviewedDraftRetry) reviewedDraftRetry(); }}>Retry kept drafts</Button>
+      </div>}
       {sharePending && <p class="brief-note" role="status">Sharing is not confirmed yet. Check the project brief before trying again.</p>}
       {roomReadable && room && readOnly ? <p class="brief-note" role="note">You can read this brief but not edit it ({room.scope.role}).</p> : null}
 
