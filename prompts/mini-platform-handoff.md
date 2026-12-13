@@ -17768,3 +17768,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If a stale Restore button refers to an already-restored or discarded draft, leave the current chat open and show the existing notice instead of opening an empty composer.
 
 **Verification:** Shipped `2c7c9ce63`. Reproduced the chat switch on baseline; 35 focused controller tests and Agent TypeScript passed. No live provider calls.
+
+## Prompt 2073: Show page text when a Reader comment's exact passage cannot be placed
+
+**Status:** Verified on main (6485cf904). Not deployed.
+
+**Prompt:** When opening a comment in the same revision, offer accessible page text on an inexact match, then clear that view when the reader chooses a whole-page comment. Do not refetch or switch revisions.
+
+**Verification:** Shipped `6485cf904`. 25 rendered and race-focused tests plus strict Reader TypeScript passed. Synthetic document and mocked reads only.
