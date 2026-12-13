@@ -18878,3 +18878,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep last verified evidence readable but reject a click on a previously displayed pin control until a successful refresh verifies current state. Retire controls on unmount.
 
 **Verification:** 17 offline Project Home tests and Portal TypeScript passed. Strengthened rendered regression captured the prior Unpin button and verified zero mutations after failure; a successful retry restores normal controls.
+
+## Prompt 2210: Copy from Canvas History only while its board review is current
+
+**Status:** Verified on main (b799e801b). Not deployed.
+
+**Prompt:** Retire the exact Copy review on Close, confirmed board replacement, or first successful copy. Ignore stale and competing clicks while allowing a new deliberate review to copy once.
+
+**Verification:** 84 offline Canvas History tests and full TypeScript passed on the new baseline. Three two-editor regression cases reproduced before the fix; duplicate copy now makes one shared change in the synthetic room.
