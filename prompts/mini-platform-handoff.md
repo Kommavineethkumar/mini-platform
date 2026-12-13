@@ -19506,3 +19506,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Validate that the exact named place still exists before opening a PDF from a sidebar command. If it was forgotten, leave the current PDF and scroll position alone; keep the primary place fallback unchanged.
 
 **Verification:** Rendered regression reproduced the unwanted PDF switch. 38 Reader places tests and strict TypeScript passed, including the exact restored bookmark. No native PDF file or production storage used.
+
+## Prompt 2286: Keep article steps numbered in Browser Reader
+
+**Status:** Verified on main (982e121b3). Not deployed.
+
+**Prompt:** Use ordered or unordered HTML lists as appropriate and keep adjacent source lists separate. Keep each visible item’s original block identity for highlights. No Typeset, PDF, custom numbering or nesting change.
+
+**Verification:** The rendered extraction-to-Reader test reproduced separate unordered bullets before the fix. 93 focused checks and full Browser TypeScript passed.
