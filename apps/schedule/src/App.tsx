@@ -140,6 +140,8 @@ export function App() {
   shownRef.current = shownSources;
   const [shownLoaded, setShownLoaded] = useState(false);
   const [gathered, setGathered] = useState<Gathered | null>(null);
+  // Polls and chip reads share one freshness counter per source.
+  const overlayReads = useRef({ board: 0, focus: 0, capital: 0 });
   // The day as a river (Labs): Schedule's own `labsRiver` setting, followed live. Off, the River view is not offered.
   const [river, setRiver] = useState(() => { try { return riverLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   const riverRef = useRef(river);
@@ -262,13 +264,21 @@ export function App() {
     if (!shownLoaded) return;
     let alive = true;
     const ask = () => {
+      const reads = overlayReads.current;
+      for (const s of OVERLAY_SOURCES) reads[s]++;
+      const started = { ...reads };
       void gatherOverlays(overlayClient, shownRef.current).then((g) => {
         if (!alive) return;
-        setGathered({
-          items: g.items,
-          state: Object.fromEntries(
-            OVERLAY_SOURCES.map((s) => [s, g.state[s] === "missing" ? "missing" : shownRef.current[s] ? g.state[s] : "off"]),
-          ) as Gathered["state"],
+        setGathered((prev) => {
+          const current = OVERLAY_SOURCES.filter((s) => reads[s] === started[s]);
+          if (!current.length) return prev;
+          const state = { ...(prev?.state ?? g.state) };
+          for (const s of current) state[s] = g.state[s] === "missing" || shownRef.current[s] ? g.state[s] : "off";
+          return {
+            items: OVERLAY_SOURCES.flatMap((s) =>
+              (current.includes(s) ? g.items : prev?.items ?? []).filter((i) => i.source === s)),
+            state,
+          };
         });
       });
     };
@@ -281,6 +291,7 @@ export function App() {
 
   const toggleSource = (s: (typeof OVERLAY_SOURCES)[number]) => {
     const enabling = !shownSources[s];
+    const started = ++overlayReads.current[s];
     const next = { ...shownSources, [s]: enabling };
     shownRef.current = next;
     setShownSources(next);
@@ -291,8 +302,8 @@ export function App() {
     }
     const single: Shown = { board: false, focus: false, capital: false, [s]: true };
     void gatherOverlays({ invoke: overlayClient.invoke }, single).then((g) => {
-      if (!shownRef.current[s]) return;
       setGathered((prev) => {
+        if (overlayReads.current[s] !== started || !shownRef.current[s]) return prev;
         if (!prev) return g;
         return {
           items: [...prev.items.filter((i) => i.source !== s), ...g.items.filter((i) => i.source === s)],

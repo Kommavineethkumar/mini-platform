@@ -12,6 +12,8 @@ const mock = vi.hoisted(() => ({
   onSettings: undefined as ((s: Record<string, unknown>) => void) | undefined,
   room: vi.fn(),
   call: vi.fn(),
+  refreshOverlays: undefined as (() => void) | undefined,
+  installed: [{ id: "dev.mini.teamboard" }],
   openView: vi.fn(),
   cap: vi.fn(async (..._args: unknown[]): Promise<unknown> => ({})),
   shared: [] as { id: string; value: unknown; seq: number }[],
@@ -25,10 +27,14 @@ vi.mock("@mini/sdk", async (load) => ({
     on: (name: string, cb: (s: Record<string, unknown>) => void) => { if (name === "settings") mock.onSettings = cb; return () => { mock.onSettings = undefined; }; },
     collab: { room: mock.room, onScope: () => () => {} },
     ui: { setTitle: vi.fn(), openView: mock.openView },
-    activeInterval: (fn: () => void, _ms: number, o?: { immediate?: boolean }) => { if (o?.immediate) fn(); return () => {}; },
+    activeInterval: (fn: () => void, ms: number, o?: { immediate?: boolean }) => {
+      if (ms === 5 * 60_000) mock.refreshOverlays = fn;
+      if (o?.immediate) fn();
+      return () => {};
+    },
     cap: mock.cap,
     call: mock.call,
-    request: async () => [{ id: "dev.mini.teamboard" }],
+    request: async () => mock.installed,
   },
 }));
 vi.mock("@mini/kit", async (load) => ({
@@ -77,6 +83,8 @@ afterEach(async () => {
   mock.room.mockReset();
   mock.call.mockReset();
   mock.openView.mockReset();
+  mock.refreshOverlays = undefined;
+  mock.installed = [{ id: "dev.mini.teamboard" }];
   mock.cap.mockReset();
   mock.cap.mockImplementation(async () => ({}));
   mock.settings = { labsRiver: true };
@@ -109,6 +117,60 @@ describe("the River in Schedule", () => {
     mock.call.mockImplementation(async (action: string) => action === "teamboard.tasks.list.v1"
       ? { board: { columns: [{ id: "todo", name: "To do" }, { id: "done", name: "Done" }] }, tasks: [{ id: "t1", title: "Write the release notes", due: "2024-02-05", columnId: "todo" }] }
       : Promise.reject(new Error("not here")));
+  });
+
+  it.each([
+    ["poll", "poll", "River"],
+    ["poll", "chip", "Week"],
+    ["chip", "poll", "River"],
+  ] as const)("keeps the latest Tasks due result on %s → %s in %s", async (older, newer, view) => {
+    if (view === "Week") mock.installed.push({ id: "dev.mini.focus" });
+    const tasks = (title: string) => ({ tasks: [{ id: "t1", title, due: "2024-02-05", columnId: "todo" }] });
+    const focus = (title: string) => ({ digests: [{ id: "f1", title, startedAt: new Date(at(8)).toISOString() }] });
+    mock.call.mockImplementation(async (action: string) => action === "teamboard.tasks.list.v1"
+      ? tasks("Original due task")
+      : action === "focus.digest.list.v1" ? focus("Original focus notes") : {});
+    await act(async () => render(<App />, root));
+    await vi.waitFor(() => expect(button("Tasks due")).toBeTruthy());
+    await act(() => need(button(view), view).click());
+    await vi.waitFor(() => expect(root.textContent).toContain("Original due task"));
+
+    let finishOlder!: (value: ReturnType<typeof tasks>) => void;
+    const held = new Promise<ReturnType<typeof tasks>>(resolve => { finishOlder = resolve; });
+    const readBoard = vi.fn()
+      .mockReturnValueOnce(held)
+      .mockResolvedValueOnce(tasks("Renamed by teammate"));
+    mock.call.mockImplementation(async (action: string) => action === "teamboard.tasks.list.v1"
+      ? readBoard()
+      : action === "focus.digest.list.v1" ? focus("Refined focus notes") : {});
+    const trigger = async (kind: "poll" | "chip") => {
+      if (kind === "poll") {
+        await act(async () => need(mock.refreshOverlays, "overlay interval")());
+      } else {
+        // Hide then show: a new Tasks due read should not disturb installed Focus.
+        await act(() => need(button("Tasks due"), "Tasks due").click());
+        await act(() => need(button("Tasks due"), "Tasks due").click());
+      }
+    };
+    try {
+      await trigger(older);
+      await vi.waitFor(() => expect(readBoard).toHaveBeenCalledTimes(1));
+      await trigger(newer);
+      await vi.waitFor(() => expect(root.textContent).toContain("Renamed by teammate"));
+      expect(readBoard).toHaveBeenCalledTimes(2);
+    } finally {
+      await act(async () => {
+        finishOlder(tasks("Stale teammate title"));
+        // Let the nested gather promises settle before inspecting the next render.
+        await new Promise<void>(resolve => setTimeout(resolve, 0));
+      });
+    }
+    expect(root.textContent).not.toContain("Stale teammate title");
+    expect(root.textContent).toContain("Renamed by teammate");
+    if (view === "Week") expect(root.textContent).toContain("Refined focus notes");
+    expect(mock.call.mock.calls.every(([action]) =>
+      ["teamboard.tasks.list.v1", "focus.digest.list.v1", "focus.session.status.v1"].includes(action))).toBe(true);
+    for (const write of [sharedUpdate, sharedRemove, mineUpdate, mineRemove]) expect(write).not.toHaveBeenCalled();
   });
 
   it("offers the River only while the lab is on", async () => {
