@@ -19125,6 +19125,8 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 **Verification:** With one synthetic post attempt, a successful feed read preserves its warning and a failed read displays a separate history message without showing a false empty state. 39 rendered tests and Check-ins TypeScript passed.
 
+**In-place retry follow-up (4efa97d15):** Retry Recent check-ins without losing the private draft or submitting a check-in. A double click issued one synthetic local history read and restored the existing row. 43 UI tests and scoped TypeScript passed; no live Portal verification. Not deployed.
+
 ## Prompt 2238: Respect shortcuts and composing arrows in Browser New Tab Search with
 
 **Status:** Verified on main (f51779709). Not deployed.
