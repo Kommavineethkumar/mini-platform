@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Empty, Section, Select, Spinner, TextArea } from "@mini/kit";
 import { MiniApiError, type Mini } from "@mini/sdk";
+import { stableStringify } from "../core/stall";
 import { AssignedPlanRevision } from "./AssignedPlanRevision";
 
 type AssignedPlanMini = Pick<Mini, "context" | "portal" | "model" | "on" | "onViewParams" | "kv"> & Partial<Pick<Mini, "cap">>;
@@ -97,7 +98,9 @@ const recoveryKey = async (ref: Pick<Assignment, "account" | "orgId" | "hostWork
   `assigned-review-checks.v1.${await digest([ref.account, ref.orgId, ref.hostWorkspace, ref.projectId, ref.assigneeId])}`;
 const recoveryRef = (mini: Pick<Mini, "context">, candidate: unknown) => assignedRef(mini, { assignment: candidate });
 async function readRecoveryIndex(mini: CheckMini, index: string, workspace: string): Promise<Entry[] | undefined> {
-  const rows = await mini.kv.get<Entry[]>(index, workspace);
+  return recoveryRows(await mini.kv.get(index, workspace));
+}
+function recoveryRows(rows: unknown): Entry[] | undefined {
   if (rows === undefined) return undefined;
   if (!Array.isArray(rows) || rows.length > recoveryLimit ||
       !rows.every(row => row && typeof row.id === "string" && hex64.test(row.id) && Number.isSafeInteger(row.at) && row.at > 0 && row.at <= 8.64e15 && (row.tracked === undefined || row.tracked === true))) {
@@ -184,8 +187,48 @@ async function recoveryOwner(mini: CheckMini) {
   return { account, hostWorkspace, orgId, projectId: bare(ctx?.project) ?? null, assigneeId: me.user.id };
 }
 
+type SendCheck = { entry: Entry; ref: Assignment; confirmed?: PendingAdmission };
+
+/** The Portal receipt is already confirmed. Compare the immutable journal, but only change the discovery index. */
+async function clearCheckedSend(mini: CheckMini, row: SendCheck, pending: PendingAdmission, current: () => boolean): Promise<boolean> {
+  if (!mini.cap) return false;
+  try {
+    const { entry, ref } = row;
+    const [index, journal] = await Promise.all([recoveryKey(ref), pendingKey(ref)]);
+    const observe = async () => {
+      if (!current()) return;
+      // Read both keys together, bypassing the SDK cache. Omission of the whole index is not proof of a completed clear.
+      const reply = await mini.cap?.<{ values?: Record<string, unknown> }>("storage.kv", "getMany", {
+        keys: [index, journal], expectedWorkspace: ref.hostWorkspace,
+      });
+      const values = reply?.values;
+      if (!current() || !values || typeof values !== "object" || Array.isArray(values) ||
+          !Object.hasOwn(values, journal) || stableStringify(values[journal]) !== stableStringify(pending)) return;
+      const rows = recoveryRows(values[index]);
+      if (!rows) return;
+      const matches = rows.filter(saved => saved.id === entry.id);
+      if (matches.length === 0) return { absent: true } as const;
+      if (matches.length !== 1 || stableStringify(matches[0]) !== stableStringify(entry)) return;
+      return { absent: false, rows, next: rows.filter(saved => saved.id !== entry.id) } as const;
+    };
+    const found = await observe();
+    if (!current() || !found) return false;
+    if (found.absent) return true;
+    try {
+      const reply = await mini.cap<{ swapped?: unknown }>("storage.kv", "compareExchangeMany", {
+        expectedWorkspace: ref.hostWorkspace, checks: { [index]: expectation(found.rows), [journal]: expectation(pending) },
+        entries: { [index]: found.next }, agentReviewFact: agentReviewFact(ref, found.next),
+      });
+      if (reply?.swapped === true) return current();
+    } catch { /* A lost reply may have cleared it; check once without sending another write. */ }
+    return (await observe())?.absent === true && current();
+  } catch { return false; }
+}
+
 export function AgentSendChecks({ mini }: { mini: CheckMini }) {
-  const [rows, setRows] = useState<Entry[]>([]);
+  const [rows, paintRows] = useState<SendCheck[]>([]);
+  const currentRows = useRef<SendCheck[]>([]);
+  const setRows = (next: SendCheck[]) => { currentRows.current = next; paintRows(next); };
   const [listState, setListState] = useState<"loading" | "ready" | "failed" | "unavailable">("loading");
   const retryList = useRef<() => void>();
   const [notice, setNotice] = useState("");
@@ -220,15 +263,15 @@ export function AgentSendChecks({ mini }: { mini: CheckMini }) {
         if (!live()) return;
         if (!owner) { setListState("unavailable"); setNotice("Open a signed-in Portal workspace to find your checks."); return; }
         const entries = await readRecoveryIndex(mini, await recoveryKey(owner), owner.hostWorkspace);
-        const visible: Entry[] = [];
+        const visible: SendCheck[] = [];
         for (const row of entries ?? []) {
           if (!live()) return;
           let ref: Assignment;
           try { ref = recoveryRef(mini, row.ref); } catch { continue; }
           if (ref.assigneeId !== owner.assigneeId || await digest(ref) !== row.id) continue;
-          if ((await readPending(mini, ref))?.reviewSend) visible.push({ ...row, ref });
+          if ((await readPending(mini, ref))?.reviewSend) visible.push({ entry: row, ref });
         }
-        if (live()) { setRows(visible.sort((a, b) => b.at - a.at)); setListState("ready"); }
+        if (live()) { setRows(visible.sort((a, b) => b.entry.at - a.entry.at)); setListState("ready"); }
       } catch {
         if (live()) { setNotice("Agent could not load your checks."); setListState("failed"); }
       } finally { reading = false; }
@@ -238,28 +281,34 @@ export function AgentSendChecks({ mini }: { mini: CheckMini }) {
     return () => { active = false; retryList.current = undefined; off(); };
   }, [mini]);
 
-  async function check(row: Entry, button: EventTarget | null) {
+  async function check(row: SendCheck, button: EventTarget | null) {
     const focused = button !== null && document.activeElement === button;
     const live = current.current;
-    if (!live() || busy.current) return;
-    busy.current = true; setChecking(row.id); setNotice("");
+    if (!live() || busy.current || !currentRows.current.includes(row)) return;
+    busy.current = true; setChecking(row.entry.id); setNotice("");
     try {
       const ref = recoveryRef(mini, row.ref);
-      const owner = await recoveryOwner(mini);
+      let pending = row.confirmed;
+      if (!pending) {
+        const owner = await recoveryOwner(mini);
+        if (!live()) return;
+        if (owner?.assigneeId !== ref.assigneeId) throw new Error("The Portal account changed.");
+        pending = await readPending(mini, ref);
+        if (!live()) return;
+        if (!pending?.reviewSend) throw new Error("No original send to check.");
+        const receipt = await mini.portal.request<ReviewReply>(ref.account, "GET", planReviewPath(ref, pending));
+        if (!live()) return;
+        if (!matchesReviewReceipt(receipt, pending.reviewSend)) throw new Error("The receipt did not match.");
+      }
+      const cleared = await clearCheckedSend(mini, row, pending, live);
       if (!live()) return;
-      if (owner?.assigneeId !== ref.assigneeId) throw new Error("The Portal account changed.");
-      const pending = await readPending(mini, ref);
-      if (!live()) return;
-      if (!pending?.reviewSend) throw new Error("No original send to check.");
-      const receipt = await mini.portal.request<ReviewReply>(ref.account, "GET", planReviewPath(ref, pending));
-      if (!live()) return;
-      if (!matchesReviewReceipt(receipt, pending.reviewSend)) throw new Error("The receipt did not match.");
-      await updateRecoveryIndex(mini, ref, live, false).catch(() => {});
-      if (live()) {
+      if (cleared) {
         // Do not take focus back if the person moved to another control while the check ran.
         moveFocus.current = focused && (document.activeElement === button || document.activeElement === document.body);
-        setRows(prev => prev.filter(x => x.id !== row.id));
+        setRows(currentRows.current.filter(x => x !== row));
         setNotice("Portal recorded this plan’s send to Review. Nothing was sent again.");
+      } else {
+        setRows(currentRows.current.map(x => x === row ? { ...row, confirmed: pending } : x));
       }
     } catch {
       if (live()) setNotice("Agent could not confirm this send. Nothing was sent again.");
@@ -273,9 +322,12 @@ export function AgentSendChecks({ mini }: { mini: CheckMini }) {
       {notice && <p role="status">{notice}</p>}
       {listState === "failed" && <Button size="sm" onClick={() => retryList.current?.()}>Retry Agent send list</Button>}
       {listState === "ready" && !rows.length && <p ref={empty} tabIndex={-1}>No saved Agent sends to check here.</p>}
-      {rows.length > 0 && <ul ref={list}>{rows.map(row => <li key={row.id}>
-        Agent plan send · <time dateTime={new Date(row.at).toISOString()}>{new Date(row.at).toLocaleString()}</time>{" "}
-        <Button size="sm" disabled={!!checking} onClick={e => void check(row, e.currentTarget)}>{checking === row.id ? "Checking…" : "Check Agent send"}</Button>
+      {rows.length > 0 && <ul ref={list}>{rows.map(row => <li key={row.entry.id}>
+        Agent plan send · <time dateTime={new Date(row.entry.at).toISOString()}>{new Date(row.entry.at).toLocaleString()}</time>{" "}
+        {row.confirmed && <span role="status">Sent to Review · saved check not cleared.{" "}</span>}
+        <Button size="sm" disabled={!!checking} onClick={e => void check(row, e.currentTarget)}>
+          {checking === row.entry.id ? "Checking…" : row.confirmed ? "Retry local cleanup" : "Check Agent send"}
+        </Button>
       </li>)}</ul>}
     </Section>
   </div>;
