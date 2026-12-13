@@ -2073,3 +2073,34 @@ it("refreshes the exact shared timeline when a teammate records a newer mileston
   expect(reads).toHaveLength(2);
   expect(reads[1]).toEqual(reads[0]);
 });
+
+it("rechecks the exact selected assignee after another teammate resolves a blocker", async () => {
+  const { AssignmentNomineeReview } = await import("./sections/AssignmentNomineeReview");
+  const account = "assignment-refresh-account", order = "assignment-refresh-order", nominee = "fixture-colleague";
+  const endpoint = `/work-orders/${order}/assignment-preflight?nominee=${nominee}`;
+  setAccount(account);
+  let blocked = true;
+  fx.request.mockImplementation(async (acct, method, path) => {
+    expect(acct).toBe(account);
+    expect(method).toBe("GET");
+    if (path === endpoint) return { workOrderId: order, nomineeId: nominee, nomineeEligible: true,
+      agentExecution: "not_observed_by_portal", blockers: blocked ? ["fixture_dispatch_requires_review"] : [] };
+    expect(path).toBe(`/work-orders/${order}/assignment-nominees?q=Alex`);
+    return { workOrderId: order, query: "Alex", people: [{ id: nominee, name: "Alex" }], hasMore: false };
+  });
+  await act(() => render(h(AssignmentNomineeReview, { account, order }), root));
+  const search = need(root.querySelector<HTMLInputElement>('input[aria-label="Teammate name"]'), "teammate search");
+  await act(() => { search.value = "Alex"; search.dispatchEvent(new Event("input", { bubbles: true })); });
+  await click("Find teammate");
+  const select = await vi.waitFor(() => need(root.querySelector<HTMLSelectElement>('select[aria-label="Replacement teammate"]'), "replacement teammate"));
+  await act(() => { select.value = nominee; select.dispatchEvent(new Event("change", { bubbles: true })); });
+  await click("Check assignment");
+  await vi.waitFor(() => expect(root.textContent).toContain("Resolve the Portal test job before proceeding."));
+  blocked = false;
+  await click("Check assignment");
+  await vi.waitFor(() => expect(root.textContent).toContain("Alex: No Portal-recorded blockers found."));
+  expect(root.textContent).not.toContain("Resolve the Portal test job before proceeding.");
+  expect(fx.request.mock.calls.filter(([, , route]) => route === endpoint)).toEqual(Array.from({ length: 2 },
+    () => [account, "GET", endpoint, undefined]));
+  expect(fx.request.mock.calls.filter(([, method]) => method !== "GET")).toEqual([]);
+});
