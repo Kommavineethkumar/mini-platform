@@ -79,11 +79,14 @@ export const START_PICK_KEY = "browser.startPick";
 /** null until read; "none" when nothing is stored. */
 export const startPick = signal<StartPick | "none" | null>(null);
 async function loadStartPick() {
-  if (startPick.value !== null) return;
+  if (startPick.peek() !== null) return;
+  let saved: StartPick | "none" = "none";
   try {
     const v = await mini.kv.get<string>(START_PICK_KEY);
-    startPick.value = v === "recent" || v === "bookmarks" ? v : "none";
-  } catch { startPick.value = "none"; }
+    if (v === "recent" || v === "bookmarks") saved = v;
+  } catch { /* Start with the available list when the saved preference cannot be read. */ }
+  // The list switch is usable while storage loads; its newer choice wins.
+  if (startPick.peek() === null) startPick.value = saved;
 }
 function setStartPick(v: StartPick) {
   startPick.value = v;

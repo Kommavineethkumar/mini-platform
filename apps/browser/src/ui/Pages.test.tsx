@@ -386,6 +386,32 @@ describe("StartPage", () => {
     expect(btn("Bring your bookmarks from another browser")).toBeUndefined();
   });
 
+  it.each(["old preference", "read failure"])("keeps the selected new-tab list after a delayed %s", async (outcome) => {
+    P.startPick.value = null;
+    P.startersHidden.value = false;
+    S.history.value = [{ url: "https://recent.fixture.invalid/", title: "Recent page", visitedAt: 1, by: "you" }];
+    S.bookmarks.value = addBookmark(emptyBookmarks(), { id: "kept", url: "https://kept.fixture.invalid/", title: "Kept page", at: 1 });
+    let finish = () => {};
+    const pending = new Promise<string>((resolve, reject) => {
+      finish = () => outcome === "old preference" ? resolve("recent") : reject(new Error("Fixture preference unavailable"));
+    });
+    const read = vi.spyOn(mini.kv, "get").mockReturnValueOnce(pending);
+    try {
+      await mount();
+      expect(read).toHaveBeenCalledWith(P.START_PICK_KEY);
+      expect(q('section[aria-label="Recently visited"]')?.textContent).toContain("Recent page");
+      await act(() => { must(btn("Bookmarks"), "Bookmarks tab").click(); });
+      expect(q('section[aria-label="Bookmarks"]')?.textContent).toContain("Kept page");
+      await act(async () => { finish(); });
+      expect(q('section[aria-label="Bookmarks"]')?.textContent).toContain("Kept page");
+      expect(store.get(P.START_PICK_KEY)).toBe("bookmarks");
+    } finally {
+      finish();
+      read.mockRestore();
+      P.startPick.value = null;
+    }
+  });
+
   it("imports a bookmarks file and announces the count", async () => {
     await mount();
     const input = q<HTMLInputElement>('input[type="file"]')!;
