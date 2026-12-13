@@ -832,6 +832,7 @@ export function App() {
             now={now}
             hour12={hour12}
             readOnly={!canCreate}
+            draftAudience={defaultVisibility}
             onOpen={(id) => { const o = occurrences.find((x) => x.id === id); if (o) openOccurrence(o); }}
             onOpenItem={openItem}
             onCreate={(span) => setOpen({ mode: "new", id: crypto.randomUUID(), draft: newDraft(now, span, defaultVisibility) })}

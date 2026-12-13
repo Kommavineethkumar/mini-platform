@@ -23,11 +23,14 @@ vi.mock("@mini/sdk", async (load) => ({
 vi.mock("@mini/kit", async (load) => {
   const empty = { peers:[], readOnly:false, status:"connected" };
   return { ...await load<typeof import("@mini/kit")>(),
-    useCollabRoom: (room: { entries?: CollabEntry<ScheduleEvent>[] } | null) => ({ ...empty, entries: room?.entries ?? [] }),
+    useCollabRoom: (room: { entries?: CollabEntry<ScheduleEvent>[]; readOnly?: boolean } | null) => ({
+      ...empty, entries: room?.entries ?? [], readOnly: room?.readOnly ?? false,
+    }),
     CollabStatusPill:() => null };
 });
 import { App } from "../src/App";
 import { PRIVATE_ROOM } from "../src/model";
+import { HOUR_PX } from "../src/WeekGrid";
 
 it.each(["same workspace", "switch before retry", "switch during retry"] as const)("recovers a failed Schedule read with exact workspace ownership (%s)", async scenario => {
   mock.workspace = "team:first";
@@ -304,5 +307,62 @@ it("does not send event creation to the first workspace after the shell changes 
     await act(() => render(null, root));
     root.remove();
     mock.workspace = "team:first";
+  }
+});
+
+it.each([true, false])("retires a Schedule grid draft when team write access changes during the drag (private writable: %s)", async privateWritable => {
+  mock.workspace = "team:first";
+  mock.room.mockReset();
+  const host = document.body.appendChild(document.createElement("div"));
+  const makeRoom = (name: string, readOnly: boolean) => ({
+    scope: { key: name, label: { workspace: "Fixture" }, kind: name === PRIVATE_ROOM ? "personal" : "workspace" },
+    status: "live", close: vi.fn(), readOnly, update: vi.fn(async () => {}), get: () => undefined,
+  });
+  const shared = makeRoom("schedule", false), personal = makeRoom(PRIVATE_ROOM, !privateWritable);
+  mock.room.mockImplementation(async (name: string) => name === PRIVATE_ROOM ? personal : shared);
+  const fire = (target: EventTarget, type: string, y: number, pointerId = 41) => {
+    target.dispatchEvent(new PointerEvent(type, { pointerId, button: 0, clientX: 20, clientY: y * HOUR_PX, bubbles: true }));
+  };
+  const draw = async (pointerId: number) => {
+    const columns = host.querySelector(".cols"), first = host.querySelector(".col");
+    if (!columns || !first) throw new Error("Missing Schedule grid");
+    columns.getBoundingClientRect = () => new DOMRect(0, 0, 700, 24 * HOUR_PX);
+    await act(() => fire(first, "pointerdown", 9, pointerId));
+    await act(() => fire(window, "pointermove", 10, pointerId));
+    expect(host.querySelector(".ghost")).not.toBeNull();
+  };
+  const button = (label: string) => [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+  const title = () => host.querySelector<HTMLInputElement>('input[placeholder="What is it?"]');
+  try {
+    await act(() => render(<App />, host));
+    await vi.waitFor(() => expect(host.querySelector(".cols")).not.toBeNull());
+    await draw(41);
+    shared.readOnly = true;
+    await act(() => render(<App />, host));
+    const ghostAfterAccessChange = host.querySelector(".ghost");
+    await act(() => fire(window, "pointerup", 10));
+    expect(title(), "the old drag did not review the current audience").toBeNull();
+    expect(ghostAfterAccessChange).toBeNull();
+    expect(shared.update).not.toHaveBeenCalled();
+    expect(personal.update).not.toHaveBeenCalled();
+
+    if (!privateWritable) {
+      expect(button("New event")?.disabled).toBe(true);
+      shared.readOnly = false;
+      await act(() => render(<App />, host));
+    }
+    await draw(42);
+    await act(() => fire(window, "pointerup", 10, 42));
+    const input = title();
+    if (!input) throw new Error("Fresh drag did not open the editor");
+    expect(host.querySelector(".audience")?.textContent).toContain(privateWritable ? "Only you, on this device" : "Everyone in Fixture");
+    await act(() => { input.value = "Reviewed time block"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(() => button("Create event")?.click());
+    const exact = privateWritable ? personal : shared, other = privateWritable ? shared : personal;
+    expect(exact.update).toHaveBeenCalledExactlyOnceWith(expect.any(String), expect.objectContaining({ title: "Reviewed time block" }), { ifSeq: 0 });
+    expect(other.update).not.toHaveBeenCalled();
+  } finally {
+    await act(() => render(null, host));
+    host.remove();
   }
 });
