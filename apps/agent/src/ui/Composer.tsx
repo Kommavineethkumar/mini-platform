@@ -243,7 +243,7 @@ export function ContextMeter({ c, s }: { c: Controller; s: UiState }) {
 /** A run reached its token budget: continue for another budget's worth, or stop. */
 export function BudgetCard({ c, s }: { c: Controller; s: UiState }) {
   const q = s.budgetAsk;
-  if (!q) return null;
+  if (!q || !s.session.running || s.session.waiting || s.session.runId !== q.runId) return null;
   return (
     <div class="req" role="alertdialog" aria-label="Token budget reached">
       <Icon name="warn" size={16} color="var(--agent-ink)" />
@@ -251,8 +251,8 @@ export function BudgetCard({ c, s }: { c: Controller; s: UiState }) {
         <div class="q">This run has used {kTokens(q.used)} tokens</div>
         <div class="sub">Its budget is {kTokens(q.limit)}. Continue for another {kTokens(Math.max(1, c.budgetStep()))}, or stop here and keep what it found.</div>
         <div style={{ display: "flex", gap: "var(--sp-2)", marginTop: "var(--sp-2)" }}>
-          <Button size="sm" kind="primary" onClick={() => c.answerBudget("continue")}>Continue</Button>
-          <Button size="sm" onClick={() => c.answerBudget("stop")}>Stop</Button>
+          <Button size="sm" kind="primary" onClick={() => c.answerBudget("continue", q)}>Continue</Button>
+          <Button size="sm" onClick={() => c.answerBudget("stop", q)}>Stop</Button>
         </div>
       </div>
     </div>

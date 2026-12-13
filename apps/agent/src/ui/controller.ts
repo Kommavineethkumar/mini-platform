@@ -3831,7 +3831,10 @@ export class Controller {
     return readSettings(this.mini.settings).tokenBudget;
   }
 
-  answerBudget(a: "continue" | "stop") {
+  /** Only the budget challenge shown in the active run can be answered from its card. */
+  answerBudget(a: "continue" | "stop", shown: BudgetQuestion) {
+    const { session, budgetAsk } = this.state;
+    if (this.disposed || !shown || shown !== budgetAsk || !session.running || session.waiting || session.runId !== shown.runId) return;
     this.budgetResolve?.(a);
   }
 
