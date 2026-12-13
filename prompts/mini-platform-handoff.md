@@ -18734,3 +18734,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Implement in-memory draft recovery for existing Inbox conversations. Key each draft by the active account, workspace and exact conversation, and retain body, optional mail subject and explicit mentions. Keep drafts off Portal, discard them at the scope boundary, and never let a late send acknowledgement clear a newer edit or another conversation’s draft. Do not broaden to new-conversation drafts or promise persistence across restart.
 
 **Acceptance:** In a rendered fixture, switch A → B → A and recover A’s exact unsent text/mentions while B stays independent. Verify a late A send cannot clear a newer A draft or B, switching accounts reveals neither, and deliberate send still uses the current conversation exactly once. Source inspection only so far; reproduce on pristine before implementing.
+
+## Prompt 2193: Recover a saved Agent context check before launching
+
+**Status:** Verified on main (b044120b4). Not deployed.
+
+**Prompt:** When an existing private review’s context cannot be verified, hide unchecked items and keep Launch disabled. Allow a read-only Retry of the original saved review, retaining exclusions; any changed source still requires a separate Review again.
+
+**Verification:** 64 offline Agent tests and scoped TypeScript passed. Two rendered scenarios prove one recheck on double click, no draft writes or launch, and a continued block after source changes.
