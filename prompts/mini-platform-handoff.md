@@ -21872,3 +21872,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Design a read-only Library receipt that distinguishes the current installation from a historic rollback. Reuse the member's existing settings read after authorization. Only link the receipt when Host can match the exact app, distribution source, workspace scope, attempted rollout, restored package digest, and current installed copy; keep older app-ID-only history visible but explicitly unverified. Do not add a rollback or retry action.
 
 **Acceptance:** With two isolated synthetic teammates and independent pilot and control copies, verify the ordinary member sees an exact match only in the affected scope. A same-name or same-version copy with different digest, legacy row, later upgrade or failed read must not be presented as the restored installation. Use existing disposable release fixtures; record exact Host/Shell/app builds and member UI readback. This is a proposal; no current-package association or live rollback was proved.
+
+## Prompt 2538: Describe what Browser Look Again actually compared
+
+**Status:** Verified on main (2276fa36a0de1b50caf432e2f26834baf79582cd). Not deployed.
+
+**Prompt:** Say there are no text changes to show rather than claiming the whole page did not change when Look Again excludes dates and counters. Keep identical reads, reported text changes, and dismissal behavior intact.
+
+**Verification:** The ignored-timestamp fixture failed with the old status and passed after correction. 174 related offline tests and Browser TypeScript passed. No real reload, native test or deployment.
