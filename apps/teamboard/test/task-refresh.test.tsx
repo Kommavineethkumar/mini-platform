@@ -727,3 +727,41 @@ it.skipIf(!process.env.MINI_P187_PORTAL)("keeps one reply on a real Portal when 
     sdk.mini.context.org = "acct/org_1";
   }
 }, 12000);
+
+it("does not open a task or mark its mention read after the disclosure closes before repaint", async () => {
+  const item = { id: "m1", kind: "task", taskId: "t1", body: "Review the exact task", actor: { id: "p", name: "Priya" } };
+  let marked = false;
+  sdk.mini.portal.request.mockImplementation(async (_account, method) => {
+    if (method === "POST") { marked = true; return {}; }
+    return { notifications: [{ ...item, ...(marked ? { readAt: 20 } : {}) }] };
+  });
+  const navigated = vi.fn();
+  let release!: () => void;
+  let first = true;
+  const onOpen = async (taskId: string, active: () => boolean) => {
+    if (first) { first = false; await new Promise<void>(resolve => { release = resolve; }); }
+    if (!active()) return false;
+    navigated(taskId);
+    return true;
+  };
+  await act(() => render(<BoardMentions account="acct" org="org_1" onOpen={onOpen} />, root));
+  const details = root.querySelector("details")!;
+  const toggle = (open: boolean) => { details.open = open; details.dispatchEvent(new Event("toggle")); };
+  await act(() => toggle(true));
+  await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+  await act(() => root.querySelector("button")!.click());
+  await act(async () => {
+    details.open = false;
+    release();
+    await Promise.resolve(); // The DOM closes before its native toggle event is delivered.
+  });
+  expect(navigated).not.toHaveBeenCalled();
+  expect(marked).toBe(false);
+  await act(() => toggle(false));
+  await act(() => toggle(true));
+  await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+  expect(root.textContent).toContain("Unread");
+  await act(async () => { root.querySelector("button")!.click(); await vi.advanceTimersByTimeAsync(0); });
+  expect(navigated).toHaveBeenCalledExactlyOnceWith("t1");
+  expect(sdk.mini.portal.request.mock.calls.filter(([, method]) => method === "POST")).toHaveLength(1);
+});

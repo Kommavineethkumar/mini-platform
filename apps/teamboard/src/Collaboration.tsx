@@ -173,6 +173,7 @@ export function BoardMentions({
   const [error, setError] = useState("");
   const [open, setOpen] = useState(false);
   const [notice, setNotice] = useState("");
+  const disclosure = useRef<HTMLDetailsElement>(null);
   const scope = useMemo(() => ({ live: false, read: 0, marking: new Set<string>() }), [account, org, open]);
   const refresh = async () => {
     if (!scope.live) return;
@@ -195,13 +196,15 @@ export function BoardMentions({
     return () => { scope.live = false; off(); };
   }, [scope]);
   const openTask = async (item: OrgNotification) => {
-    if (!scope.live || item.kind === "message" || scope.marking.has(item.id)) return;
+    // The native details element closes before the toggle event and effect cleanup run.
+    const active = () => scope.live && disclosure.current?.open === true;
+    if (!active() || item.kind === "message" || scope.marking.has(item.id)) return;
     scope.marking.add(item.id);
     setNotice("");
     setError("");
     try {
-      const opened = await onOpen(item.taskId, () => scope.live);
-      if (!scope.live || opened === false) return;
+      const opened = await onOpen(item.taskId, active);
+      if (!active() || opened === false) return;
       if (opened === "routed") {
         if (!item.readAt) setNotice("Asked Mini to open the other board. This stays unread until you open the mention from that board.");
         return;
@@ -211,11 +214,11 @@ export function BoardMentions({
         `orgs/${encodeURIComponent(org)}/notifications/${encodeURIComponent(item.id)}/read`, {});
       await refresh();
     } catch (e) {
-      if (scope.live) setError(String(e));
+      if (active()) setError(String(e));
     } finally { scope.marking.delete(item.id); }
   };
   return (
-    <details class="collab-disclosure" onToggle={(e) => setOpen(e.currentTarget.open)}>
+    <details ref={disclosure} class="collab-disclosure" onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary>Mentions inbox</summary>
       {error && <p role="alert">{error}</p>}
       {notice && <p role="status">{notice}</p>}
