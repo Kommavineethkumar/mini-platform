@@ -19586,3 +19586,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Create recipe and notebook starters with their existing type in the first local worker request or room batch. Preserve normal Notes and Copy behavior; do not introduce a separate classification step.
 
 **Verification:** Rendered and room-store regressions reproduced an orphan plain note and a first plain record. 108 synthetic Notes checks and strict TypeScript passed, including existing copy and worker behavior. No deployed Portal or native check.
+
+## Prompt 2294: Let viewers refresh an empty Team Board portfolio
+
+**Status:** Verified on main (eb750b6a0). Not deployed.
+
+**Prompt:** Show Refresh portfolios when the available list is confirmed empty. A failed refresh shows a read error and Retry, not another empty result. Collapse repeated clicks and use the exact returned portfolio.
+
+**Verification:** One rendered regression reproduced missing Refresh. All 11 portfolio UI tests and scoped TypeScript passed; the viewer fixture loaded newly available data with GETs only. No real access change.
