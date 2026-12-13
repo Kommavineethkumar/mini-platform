@@ -18826,3 +18826,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Bind Approve and Don’t allow to the full displayed change set before any action. If another Agent pane rebuilt the proposal, even under the same run ID and timestamp, require a fresh review and leave the replacement untouched.
 
 **Verification:** 18 selected offline UI and Controller tests and scoped TypeScript passed. Two rendered regressions show stale decisions do not write or record a replacement action; fresh approval changes one mock file. Existing disk/Git fixture typechecked but not run.
+
+## Prompt 2204: Keep deferred Browser highlight copy in its original rail
+
+**Status:** Verified on main (3cf21e415). Not deployed.
+
+**Prompt:** If the first clipboard call refuses after closure or article change, do not perform a fallback write or show a late toast. Preserve copy in the current rail and do not claim to cancel a platform write already accepted.
+
+**Verification:** 76 offline Browser tests and full TypeScript passed, one opt-in skipped. Two stale rail red cases now have zero fallback calls; valid fixture copy still works. No actual clipboard or native app.
