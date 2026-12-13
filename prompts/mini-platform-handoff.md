@@ -21928,3 +21928,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Don’t infer a finished step duration from the end of the run or current wall clock. For an archived step with no recorded end, show that duration is unavailable and omit its measured bar. Keep recorded and live timing intact.
 
 **Verification:** Three intended red cases reproduced false recorded time or drift. All 9 selected offline checks and full Agent TypeScript passed; 28 unrelated fixture cases not selected. No tool/model actions, native test or deployment.
+
+## Prompt 2545: Keep keyboard focus in Portal Packet version history
+
+**Status:** Verified on main (87eeb650ae6585ec864d4ef3295868348d63cdef). Not deployed.
+
+**Prompt:** When a keyboard-focused Older or Newer revisions button is deliberately activated and may go away, move focus to the stable history heading immediately. Don’t move focus on pointer use with focus elsewhere or when a delayed response arrives. Leave paging and revision reads unchanged.
+
+**Verification:** The rendered regression reproduced missing focus on the old code. 29 offline Packet history tests and scoped TypeScript passed; 6 opt-in tests not run. Exactly the same mock GETs, no live/native verification or deployment.
