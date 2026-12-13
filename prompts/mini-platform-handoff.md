@@ -18818,3 +18818,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Claim the Add action before paint, ignore competing clicks while it runs, and release the action on success or failure so a deliberate retry remains available.
 
 **Verification:** Nine offline Team Bots tests and full Portal TypeScript passed. Two immediate fixture clicks produced one request; after failure a deliberate click performed one new request. No real Agent/model run.
+
+## Prompt 2203: Apply an Agent file decision only to the proposal shown
+
+**Status:** Verified on main (00967866e). Not deployed.
+
+**Prompt:** Bind Approve and Don’t allow to the full displayed change set before any action. If another Agent pane rebuilt the proposal, even under the same run ID and timestamp, require a fresh review and leave the replacement untouched.
+
+**Verification:** 18 selected offline UI and Controller tests and scoped TypeScript passed. Two rendered regressions show stale decisions do not write or record a replacement action; fresh approval changes one mock file. Existing disk/Git fixture typechecked but not run.
