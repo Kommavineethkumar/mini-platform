@@ -493,6 +493,103 @@ describe("Checkpoints rewind", () => {
     expect(host.querySelector("textarea")).toBeNull();
   });
 
+  it.each([
+    ["Cancel", "keep"],
+    ["another file", "keep"],
+    ["another file", "discard"],
+    ["Cancel", "refuse"],
+  ] as const)("protects a return to the opened text before %s (%s)", async (action, outcome) => {
+    const path = "README.md", anotherPath = "b.txt";
+    const opened = "# Original fixture", submitted = "# First submitted edit";
+    const { ctx, files } = fakeCtx({ [path]: opened, [anotherPath]: "Different fixture" });
+    const read = async (path: string) => worker["files.read.v1"]({ path }, ctx);
+    const write = async (path: string, content: string, expectedRevision: string) =>
+      worker["files.write.v1"]({ path, content, expectedRevision }, ctx);
+    const entry = (path: string) => ({ path, name: path, kind: "file", size: 15, mtime: 1, hidden: false, blocked: false });
+    apiMocks.list.mockResolvedValueOnce({ path: "", entries: [entry(path), entry(anotherPath)] });
+    apiMocks.read.mockImplementationOnce(read);
+    apiMocks.write.mockClear();
+    sdkMocks.toast.mockClear();
+    let release!: () => void;
+    const hold = new Promise<void>(resolve => { release = resolve; });
+    apiMocks.write.mockImplementationOnce(async (path, content, expectedRevision) => {
+      await hold;
+      if (outcome === "refuse") throw new Error("Fixture refused the earlier write before changing disk.");
+      return write(path, content, expectedRevision);
+    });
+    const settle = () => act(async () => {
+      release();
+      const result = apiMocks.write.mock.results[0]?.value;
+      if (result) await result.catch(() => {});
+    });
+    try {
+      await mount();
+      await vi.waitFor(() => expect(host.querySelector(".preview-content")?.textContent).toContain(opened));
+      await click(byText("Edit"));
+      const area = host.querySelector<HTMLTextAreaElement>("textarea");
+      if (!area) throw new Error("Missing Files editor");
+      await type(area, submitted);
+      await click(byText("Save file"));
+      expect(apiMocks.write).toHaveBeenCalledExactlyOnceWith(path, submitted, contentHash(opened));
+      const reads = apiMocks.read.mock.calls.length;
+      if (action === "Cancel") {
+        await act(() => {
+          area.value = opened;
+          area.dispatchEvent(new Event("input", { bubbles: true }));
+          byText("Cancel")?.click();
+        });
+      } else {
+        await type(area, opened);
+        await click([...host.querySelectorAll(".file-row")].find(row => row.querySelector(".file-name")?.textContent === anotherPath));
+      }
+      expect(host.textContent).toContain("Discard unsaved changes?");
+      expect(host.querySelector("textarea")?.value).toBe(opened);
+      expect(apiMocks.read.mock.calls).toHaveLength(reads);
+      expect(files.get(path)?.content).toBe(opened);
+      expect(apiMocks.write).toHaveBeenCalledTimes(1);
+
+      if (outcome === "discard") {
+        apiMocks.read.mockImplementationOnce(read);
+        await click(byText("Discard changes"));
+        await vi.waitFor(() => expect(host.querySelector(".preview-content")?.textContent).toContain("Different fixture"));
+        expect(host.querySelector(".preview-path")?.textContent).toBe(anotherPath);
+        expect(apiMocks.read.mock.calls.slice(reads)).toEqual([[anotherPath]]);
+        await click(byText("Edit"));
+        await click(byText("Cancel"));
+        expect(host.textContent).not.toContain("Discard unsaved changes?");
+        expect(host.querySelector("textarea")).toBeNull();
+        await settle();
+        expect(files.get(path)?.content).toBe(submitted);
+        expect(host.querySelector(".preview-path")?.textContent).toBe(anotherPath);
+        expect(apiMocks.write).toHaveBeenCalledTimes(1);
+        return;
+      }
+
+      await click(byText("Keep editing"));
+      await settle();
+      expect(host.querySelector("textarea")).toBe(area);
+      expect(area.value).toBe(opened);
+      expect(apiMocks.write).toHaveBeenCalledTimes(1);
+      if (outcome === "refuse") {
+        expect(host.textContent).toContain("Fixture refused the earlier write");
+        expect(files.get(path)?.content).toBe(opened);
+        await click(byText("Cancel"));
+        expect(host.textContent).not.toContain("Discard unsaved changes?");
+        expect(host.querySelector("textarea")).toBeNull();
+        expect(apiMocks.write).toHaveBeenCalledTimes(1);
+        return;
+      }
+      expect(files.get(path)?.content).toBe(submitted);
+      expect(sdkMocks.toast).toHaveBeenCalledWith("Earlier edit saved. Newer typing is still unsaved.");
+      apiMocks.write.mockImplementationOnce(write);
+      await click(byText("Save file"));
+      await vi.waitFor(() => expect(files.get(path)?.content).toBe(opened));
+      expect(apiMocks.write.mock.calls).toEqual([
+        [path, submitted, contentHash(opened)], [path, opened, contentHash(submitted)],
+      ]);
+    } finally { await settle(); }
+  });
+
   it("does not ask when nothing was changed", async () => {
     await mount();
     await click(byText("Edit"));
