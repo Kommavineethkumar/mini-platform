@@ -17760,3 +17760,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Filter delivered task activity to the current board’s exact account, organization, workspace, and project. Preserve workspace-level activity only on workspace-level boards; do not change event delivery or permissions.
 
 **Verification:** Shipped `b95e1ae82`. Synthetic mounted regression: activity from other boards no longer appears. 24 focused tests and strict TypeScript passed; one live opt-in skipped.
+
+## Prompt 2072: Keep the current Agent chat when a recovered draft is already gone
+
+**Status:** Verified on main (2c7c9ce63). Not deployed.
+
+**Prompt:** If a stale Restore button refers to an already-restored or discarded draft, leave the current chat open and show the existing notice instead of opening an empty composer.
+
+**Verification:** Shipped `2c7c9ce63`. Reproduced the chat switch on baseline; 35 focused controller tests and Agent TypeScript passed. No live provider calls.
