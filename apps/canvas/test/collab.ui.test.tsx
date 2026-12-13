@@ -3715,6 +3715,58 @@ describe("Comments on frames", () => {
     expect(net.room(FEEDBACK_ROOM).log).toHaveLength(commentWrites);
   });
 
+  it("lets Canvas Inspect retry the exact failed pinned-comments read without opening another panel", async () => {
+    mocks.settings = { labsReviewRound: true };
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    await notes.update(noteId("t"), newThread("asha1:1", ASHA, "Keep this pinned review", 1, "asha1:1"), { ifSeq: 0 });
+    const client = fakeCollab(teamScope("member"), net);
+    const open = client.collab.room.bind(client.collab);
+    let commentReads = 0;
+    let release = () => {};
+    const held = new Promise<void>(done => { release = done; });
+    client.collab.room = (async (name, opts) => {
+      if (name === FEEDBACK_ROOM) {
+        if (++commentReads === 1) throw new Error("Fixture comment room read failed");
+        await held;
+      }
+      return open(name, opts);
+    }) as MiniCollab["room"];
+    mocks.collab = client.collab;
+    const writes = net.room(FEEDBACK_ROOM).log.length;
+    const shapes = net.log.length;
+    const inspect = () => host.querySelector<HTMLElement>(".review");
+    const inspectButton = () => button("Inspect: edit the selected shape and comment on it");
+    const retry = () => [...(inspect()?.querySelectorAll("button") ?? [])].find(b => b.textContent?.trim() === "Retry opening comments");
+    try {
+      await act(() => render(<App />, host));
+      await waitFor(() => expect(inspectButton()).toBeTruthy());
+      await pickFrame(1);
+      await click(inspectButton());
+      await waitFor(() => expect(inspect()?.textContent).toContain("Fixture comment room read failed"));
+      expect(commentReads).toBe(1);
+      expect(inspect()?.textContent).not.toContain("Keep this pinned review");
+      const stale = retry();
+      expect(stale, "the source error should be retryable from this Inspect panel").toBeTruthy();
+      const close = must(button("Close Inspect"));
+      await act(() => { close.click(); stale?.click(); });
+      expect(commentReads).toBe(1);
+
+      await click(inspectButton());
+      const current = must(retry(), "current comments retry");
+      await act(() => { current.click(); current.click(); });
+      expect(commentReads).toBe(2);
+      expect(inspect()?.textContent).toContain("Loading comments");
+      await act(async () => { release(); await held; });
+      await waitFor(() => expect(inspect()?.textContent).toContain("Keep this pinned review"));
+      expect(retry()).toBeUndefined();
+      expect(host.querySelector(".feedback")).toBeNull();
+      expect(net.room(FEEDBACK_ROOM).log).toHaveLength(writes);
+      expect(net.log).toHaveLength(shapes);
+    } finally { release(); }
+  });
+
   it("reopens the same shared Workshop after a temporary room read failure", async () => {
     const author = fakeCollab(teamScope("member", ASHA), net);
     const room = await author.collab.room<WorkshopEntry, never>(WORKSHOP_ROOM, { validate: validEntry });
