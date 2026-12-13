@@ -741,7 +741,13 @@ export function App() {
         const workspace = nameDialog.workspace;
         if (workspace !== mini.context?.workspace) throw new Error("The workspace changed. Reopen New file in the folder you want.");
         const samePreview = () => workspace === mini.context?.workspace && originalPreview === previewRequest.current;
-        const created = await api.create(joinPath(folder, name));
+        const destination = joinPath(folder, name);
+        const created = await api.create(destination);
+        if (created?.path !== destination || created.bytes !== 0) {
+          if (workspace === mini.context?.workspace) setNameError("Files could not confirm this creation. Check the folder before trying again.");
+          else setNameDialog(null);
+          return;
+        }
         setNameDialog(null);
         if (folder !== path || originalFolder !== folderRequest.current || !samePreview()) {
           if (workspace === mini.context?.workspace) mini.ui.toast(`Created ${created.path}`);

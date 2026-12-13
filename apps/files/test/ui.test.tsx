@@ -682,6 +682,25 @@ describe("Checkpoints rewind", () => {
     expect(name.readOnly).toBe(false);
   });
 
+  it.each([{ path: "other.txt", bytes: 0 }, { path: "pending.txt", bytes: 1 }])(
+    "keeps New file open for an unconfirmed creation receipt %j", async receipt => {
+      await mount();
+      const before = apiMocks.list.mock.calls.length;
+      await click(host.querySelector('[aria-label="New file"]'));
+      const name = host.querySelector<HTMLInputElement>('input[aria-label="Name"]')!;
+      await type(name, "pending.txt");
+      apiMocks.create.mockResolvedValueOnce(receipt);
+      try {
+        await click(byText("Create file"));
+        expect(apiMocks.create).toHaveBeenCalledExactlyOnceWith("pending.txt");
+      } finally { apiMocks.create.mockClear(); }
+      expect(host.querySelector('[role="alert"]')?.textContent).toContain("Check the folder before trying again.");
+      expect(name.value).toBe("pending.txt");
+      expect(name.readOnly).toBe(false);
+      expect(apiMocks.list.mock.calls).toHaveLength(before);
+      expect(apiMocks.read).not.toHaveBeenCalledWith(receipt.path);
+    });
+
   it("creates a new file from the dialog and shows the validation error for a bad name", async () => {
     await mount();
     await click(host.querySelector('[aria-label="New file"]'));
@@ -693,6 +712,7 @@ describe("Checkpoints rewind", () => {
     await type(input, "todo.txt");
     await click(byText("Create file"));
     expect(apiMocks.create).toHaveBeenCalledWith("todo.txt");
+    expect(apiMocks.read).toHaveBeenCalledWith("todo.txt");
   });
 
   it("keeps the newer Files preview after an earlier rename finishes", async () => {
