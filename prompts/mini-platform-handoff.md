@@ -20979,8 +20979,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2438: Check a Team Board decision’s current approved version before submitting a draft
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (552be7f4c). Not deployed.
 
 **Prompt:** Add a deliberate Check current decision to the ordinary open decision draft using the existing fresh authorized read for the exact current task and viewer scope. Preserve all draft fields and block submission during uncertainty. If there is a newer confirmed version, present the existing explicit adoption choice; do not automatically rebase, submit, or change access.
+
+**Verification:** Five rendered regressions covered the absent Check and expected recovery paths. The explicit fresh read retains all draft fields and only deliberate adoption can change the base without submitting. Late, mismatched and refused results cannot permit submission. 71 offline checks and Team Board typechecking passed; one live opt-in skipped.
 
 **Acceptance:** With two synthetic teammates, hold the explicit check after A types a draft against version 2 and B approves version 3. Double-click produces one fresh exact read and no write. Confirm that A’s text remains and Submit is blocked until explicit adoption. A refused or late result from a retired scope cannot qualify.
