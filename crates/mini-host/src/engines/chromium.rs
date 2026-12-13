@@ -2197,8 +2197,8 @@ impl Chromium {
                 } else {
                     t.sent = None;
                 }
-                // Inline resting-frame deadline bump when watcher is already active (saves 1 mutex lock/frame at 60fps).
-                let need_spawn_resting = if !t.loading && !t.rested && t.streaming.is_some() && !t.restarting && t.seq - t.acked < FRAME_WINDOW {
+                // Inline resting-frame deadline bump when watcher is already active (saves 1 mutex lock/frame at 120fps).
+                let need_spawn_resting = if !t.loading && !t.rested && t.streaming.is_some() && !t.restarting && t.seq - t.acked < RAW_FRAME_WINDOW {
                     t.resting_deadline = Some(Instant::now() + Duration::from_millis(500));
                     !(t.shot.is_none() && t.resting.as_ref().is_some_and(|job| !job.is_finished()))
                 } else {
@@ -2515,8 +2515,6 @@ pub fn launch_args(user_data: &std::path::Path, store: Store, no_sandbox: bool) 
         "--disable-renderer-backgrounding".into(),
         // Prevent Chromium from throttling high-frequency 120Hz scroll, pointer, and live-resize CDP IPCs.
         "--disable-ipc-flooding-protection".into(),
-        // OS trackpad/wheel events are already smooth; disabling Chromium's extra easing curve eliminates scroll lag.
-        "--disable-smooth-scrolling".into(),
         // Rasterize scrolling tiles on GPU (Metal/Vulkan/GL) instead of CPU software raster.
         "--enable-gpu-rasterization".into(),
     ]);

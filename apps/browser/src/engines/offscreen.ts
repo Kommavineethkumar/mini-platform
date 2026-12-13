@@ -168,11 +168,11 @@ export interface SurfaceDeps {
 }
 
 export async function decodeFrame(f: FrameEvent): Promise<ImageBitmap> {
-  if (f.mime && !["image/jpeg", "image/png", "image/webp"].includes(f.mime)) throw new Error("Unsupported frame format");
+  if (f.mime && f.mime !== "image/jpeg" && f.mime !== "image/png" && f.mime !== "image/webp") throw new Error("Unsupported frame format");
   const bytes = typeof f.data === "string" ? fromBase64(f.data) : f.data;
   const blob = new Blob([bytes as Uint8Array<ArrayBuffer>], { type: f.mime || "image/jpeg" });
   try {
-    return await createImageBitmap(blob, { premultiplyAlpha: "none", colorSpaceConversion: "none" });
+    return await createImageBitmap(blob, { premultiplyAlpha: "none" });
   } catch {
     return createImageBitmap(blob);
   }
@@ -253,7 +253,7 @@ function paint(s: Surface, img: ImageBitmap | HTMLImageElement | null, f: FrameE
   } finally {
     if (!transferred) (img as ImageBitmap | null)?.close?.();
   }
-  s.listeners.forEach((l) => l());
+  if (s.listeners.size) s.listeners.forEach((l) => l());
 }
 
 /** Only the pane owning the surface may acknowledge its frames. */

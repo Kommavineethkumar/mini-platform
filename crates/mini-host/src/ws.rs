@@ -606,29 +606,41 @@ async fn events_loop(s: S, caller: Caller, delivery: Option<crate::delivery::Del
                             if frame_app != Some(frame.app_id.as_str()) || !wants(&topics, FRAME_EVENT) || !wants_page(frame_pages.as_deref(), &frame) {
                                 continue;
                             }
-                            // Coalesce queued frames per page_id so a burst on one page never drops another page's frame.
-                            let mut latest: Vec<std::sync::Arc<crate::state::Frame>> = vec![frame];
+                            // Coalesce queued frames per page_id with zero heap allocation on the common single-tab path.
+                            let mut first = frame;
+                            let mut extra: Option<Vec<std::sync::Arc<crate::state::Frame>>> = None;
                             if let Some(rx_f) = frames.as_mut() {
                                 while let Ok(newer) = rx_f.try_recv() {
                                     if frame_app != Some(newer.app_id.as_str()) || !wants_page(frame_pages.as_deref(), &newer) {
                                         continue;
                                     }
                                     if let Some(pid) = newer.page_id() {
-                                        if let Some(slot) = latest.iter_mut().find(|f| f.page_id() == Some(pid)) {
-                                            *slot = newer;
+                                        if first.page_id() == Some(pid) {
+                                            first = newer;
                                             continue;
                                         }
+                                        if let Some(list) = extra.as_mut() {
+                                            if let Some(slot) = list.iter_mut().find(|f| f.page_id() == Some(pid)) {
+                                                *slot = newer;
+                                                continue;
+                                            }
+                                        }
                                     }
-                                    latest.push(newer);
+                                    extra.get_or_insert_with(Vec::new).push(newer);
                                 }
                             }
                             // A token revoked or expired while this socket waited gets no picture.
                             if !live.is_live() {
                                 break;
                             }
-                            for f in latest {
-                                if !ws_send(&mut socket, frame_message(&f, binary)).await {
-                                    break 'events;
+                            if !ws_send(&mut socket, frame_message(&first, binary)).await {
+                                break;
+                            }
+                            if let Some(list) = extra {
+                                for f in list {
+                                    if !ws_send(&mut socket, frame_message(&f, binary)).await {
+                                        break 'events;
+                                    }
                                 }
                             }
                         }
