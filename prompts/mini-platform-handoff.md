@@ -21792,3 +21792,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Before switching away via a view tab or keyboard shortcut, protect the current unsent Quick Add title and fields. Keep editing preserves the same input and text; Discard and switch must belong to the exact latest draft and requested view. Keep normal clean and pending behavior and task creation unchanged.
 
 **Verification:** Two draft-loss cases failed on baseline. Eight focused planning and 85 broader offline checks plus full Team Board TypeScript passed. Known baseline and live opt-ins were omitted. No task creation or new preference writes.
+
+## Prompt 2528: Explain when on-device Browser Plainer selects no sentences
+
+**Status:** Verified on main (734521f68825c1c8a686eb6c8f2c263f7386b4e6). Not deployed.
+
+**Prompt:** If local Plainer yields no paragraphs, report that it found no sentences to keep and the original is unchanged. Don’t imply ungrounded output or claim that all text was included. Keep the original, Restore, selection and all other rewrite modes unchanged.
+
+**Verification:** Two synthetic articles reproduced misleading empty-result wording. All 92 related offline tests and Browser TypeScript passed, with zero model calls in new tests. No native or deployment check.
