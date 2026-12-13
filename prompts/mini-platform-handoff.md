@@ -18392,3 +18392,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If a notification links to an older message and its history page fails, retain the exact target and existing conversation. Offer Retry rather than claiming the message is gone; highlight it only after an exact match.
 
 **Verification:** The rendered baseline reported a false missing message. After the patch, an explicit retry found and highlighted it; 38 Messages tests and Portal TypeScript passed, one opt-in skipped, and nothing was sent.
+
+## Prompt 2151: Retry the exact shared Canvas Comments room after it fails to open
+
+**Status:** Verified on main (aad1f29d5). Not deployed.
+
+**Prompt:** When the initial room open fails, keep the same board and show an explicit Retry. Coalesce rapid presses, recover the original teammate feedback, and do not write a replacement comment or retry automatically on reopen.
+
+**Verification:** Two-member rendered relay reproduced the blocked room on unchanged source. After the fix Retry opened the room once and restored original feedback with no new writes. Forty-eight focused tests and Canvas TypeScript passed; no native or hosted Portal coverage.
