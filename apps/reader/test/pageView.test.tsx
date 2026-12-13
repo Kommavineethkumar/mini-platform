@@ -115,7 +115,7 @@ function slowDoc(rotate = 0) {
   return { doc, draws, size, getAnnotations, getTextContent, text };
 }
 
-interface At { rotation?: Rotation; gen?: number; doc?: PdfDocument; live?: boolean; shape?: Size; onLink?(t: LinkTarget): void; find?: PageFind | null }
+interface At { rotation?: Rotation; gen?: number; doc?: PdfDocument; live?: boolean; shape?: Size; onSize?(n: number, size: Size): void; onLink?(t: LinkTarget): void; find?: PageFind | null }
 
 /** Real `PageView` and `RenderQueue` over `slowDoc`, with a 2d context stub that inks its canvas and records copies. */
 function setup(rotate = 0) {
@@ -144,15 +144,25 @@ function setup(rotate = 0) {
     const w = (swap ? own.h : own.w) * scale, h = (swap ? own.w : own.h) * scale;
     const box: PageBox = { page: 1, row: 0, x: 0, y: 0, w, h, scale };
     render(<PageView doc={o.doc ?? doc} box={box} rotation={rotation} live={o.live ?? true} label="1" queue={queue}
-      gen={o.gen ?? 1} priority={0} onSize={() => {}} onLink={o.onLink} find={o.find} />, host);
+      gen={o.gen ?? 1} priority={0} onSize={o.onSize ?? (() => {})} onLink={o.onLink} find={o.find} />, host);
   };
   const el = () => host.querySelector(".page")!;
   const canvas = () => visible()!;
   const cssSize = () => [canvas().style.width, canvas().style.height];
-  return { at, el, canvas, drawn: isDrawn, draws, size, drawImage, cssSize, getAnnotations, getTextContent, text };
+  return { at, el, canvas, drawn: isDrawn, draws, size, drawImage, cssSize, getAnnotations, getTextContent, text, doc };
 }
 
 describe("PageView", () => {
+  it("reports the real page shape from a successful draw when the initial sizing read failed", async () => {
+    const { at, doc, size, draws } = setup();
+    const onSize = vi.fn();
+    const getPage = vi.fn(doc.getPage.bind(doc)).mockRejectedValueOnce(new Error("page size briefly unavailable"));
+    await act(async () => { at(2, { doc: { ...doc, getPage }, shape: { w: 400, h: 100 }, rotation: 90, onSize }); });
+    await flush();
+    expect(draws).toHaveLength(1);
+    expect(onSize).toHaveBeenCalledExactlyOnceWith(1, size);
+  });
+
   it("is never marked drawn over an uninked canvas, from the first draw through a redraw", async () => {
     const { at, canvas, drawn, draws } = setup();
 

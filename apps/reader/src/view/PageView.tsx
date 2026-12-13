@@ -135,13 +135,19 @@ export function PageView({ doc, box, rotation, live, label, queue, gen, priority
   const shownMarks = live && !failed && drawn ? marks : NO_MARKS;
 
   // The page's size at scale 1 (its own /Rotate applied, the person's rotation not), whether or not it is drawn.
+  const sized = useRef<{ doc: PdfDocument; gen: number; page: number } | null>(null);
+  const reportSize = (page: PdfPage) => {
+    const old = sized.current;
+    if (old?.doc === doc && old.gen === gen && old.page === n) return;
+    const v = page.getViewport({ scale: 1 });
+    sized.current = { doc, gen, page: n };
+    onSizeRef.current(n, { w: v.width, h: v.height });
+  };
   useEffect(() => {
     let stale = false;
-    doc.getPage(n).then((page) => {
-      if (stale) return;
-      const v = page.getViewport({ scale: 1 });
-      onSizeRef.current(n, { w: v.width, h: v.height });
-    }, () => { /* the render job reports a page that cannot be read */ });
+    void doc.getPage(n).then((page) => {
+      if (!stale) reportSize(page);
+    }).catch(() => { /* the render job can still learn the dimensions when the page becomes readable */ });
     return () => { stale = true; };
   }, [doc, n, gen]);
 
@@ -200,6 +206,8 @@ export function PageView({ doc, box, rotation, live, label, queue, gen, priority
         let pictured = false;
         try {
           const page = await doc.getPage(n);
+          if (cancelled) return;
+          reportSize(page);
           if (cancelled) return;
           const viewport = page.getViewport({ scale, rotation: (page.rotate + rotation) % 360 });
           const out = outputScale(viewport.width, viewport.height, window.devicePixelRatio || 1);
