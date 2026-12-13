@@ -307,9 +307,9 @@ describe("App keys act on the state the previous key left", () => {
     await act(() => { key("Escape", {repeat:true}); });
     expect(host.querySelector(".side")).not.toBeNull();
     tab.focus();
-    await act(() => tab.dispatchEvent(new KeyboardEvent("keydown", {key:"Escape", repeat:true, bubbles:true, cancelable:true})));
+    await act(() => { tab.dispatchEvent(new KeyboardEvent("keydown", {key:"Escape", repeat:true, bubbles:true, cancelable:true})); });
     expect(host.querySelector(".side")).not.toBeNull();
-    await act(() => tab.dispatchEvent(new KeyboardEvent("keydown", {key:"Escape", bubbles:true, cancelable:true})));
+    await act(() => { tab.dispatchEvent(new KeyboardEvent("keydown", {key:"Escape", bubbles:true, cancelable:true})); });
     expect(host.querySelector(".side")).toBeNull();
   });
 
