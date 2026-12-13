@@ -19336,3 +19336,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If the recipient’s local record cannot load, let them explicitly retry that exact read. Do not contact Portal, write to local storage, or send another correction.
 
 **Verification:** A failed initial read offers Retry; two clicks perform one local read and recover Check saved correction for the original record. Two rendered checks and Portal TypeScript passed.
+
+## Prompt 2266: Cancel the old Schedule drag when the date or layout changes
+
+**Status:** Verified on main (1b5177d66). Not deployed.
+
+**Prompt:** Retire a pending grid pointer and preview when the viewed range changes so releasing the old gesture cannot draft an event on the previous date.
+
+**Verification:** Next day and switching to Week suppress the old create callback. A new drag opens exactly one correct event draft. 80 offline tests and Schedule TypeScript passed.
