@@ -19100,3 +19100,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Offer a read-only retry for the exact private saved-reply list when it fails. Keep typed reply text and don't confuse a saved unsent reply with a pending delivery receipt.
 
 **Verification:** A first read failure displays Retry, two quick clicks issue one local read, and the saved reply reappears without overwriting typed text or posting. 50 rendered tests and Reader TypeScript passed; two opt-ins skipped.
+
+## Prompt 2237: Keep Check-ins post warnings independent of feed refresh errors
+
+**Status:** Verified on main (120004790). Not deployed.
+
+**Prompt:** Put feed read failures beside Recent check-ins. An automatic refresh, successful or not, must not clear or replace a warning about an unresolved post.
+
+**Verification:** With one synthetic post attempt, a successful feed read preserves its warning and a failed read displays a separate history message without showing a false empty state. 39 rendered tests and Check-ins TypeScript passed.
