@@ -705,6 +705,7 @@ export function CapturePlaybook({ c, run, onDone }: { c: PlaybookUi; run: Run; o
   const [reviewedIn, setReviewedIn] = useState<PlaybookPortalTarget>();
   const [error, setError] = useState<string | undefined>();
   const [published, setPublished] = useState<PlaybookRevision | undefined>();
+  const [savedWhileEditing, setSavedWhileEditing] = useState<PlaybookRevision>();
   const [savedIn, setSavedIn] = useState<PlaybookPortalTarget>();
   const [busy, setBusy] = useState(false);
   const [options, setOptions] = useState<SharedActionOptionPage>();
@@ -712,6 +713,7 @@ export function CapturePlaybook({ c, run, onDone }: { c: PlaybookUi; run: Run; o
   const [selected, setSelected] = useState<typeof candidate>();
   const generation = useRef(0);
   const saving = useRef(false);
+  const edits = useRef(0);
   const pendingPreview = useRef<number>();
   const reviewedDraft = useRef<PlaybookDraft>();
 
@@ -720,6 +722,7 @@ export function CapturePlaybook({ c, run, onDone }: { c: PlaybookUi; run: Run; o
     setDraft(undefined);
   };
   const draftEdited = () => {
+    edits.current++;
     clearDraft();
     // An unfinished capture belongs to the earlier form, not to the newly typed values.
     if (pendingPreview.current === generation.current) {
@@ -738,6 +741,7 @@ export function CapturePlaybook({ c, run, onDone }: { c: PlaybookUi; run: Run; o
       generation.current++;
       pendingPreview.current = undefined;
       clearDraft();
+      setSavedWhileEditing(undefined);
       setOptions(undefined); setCandidate(undefined); setSelected(undefined); setBusy(false);
     });
     return () => { generation.current++; reviewedDraft.current = undefined; off(); };
@@ -810,6 +814,7 @@ export function CapturePlaybook({ c, run, onDone }: { c: PlaybookUi; run: Run; o
   const publish = async () => {
     if (!draft || reviewedDraft.current !== draft || saving.current) return;
     const current = ++generation.current;
+    const reviewedEdit = edits.current;
     saving.current = true;
     setError(undefined); setBusy(true);
     try {
@@ -819,6 +824,12 @@ export function CapturePlaybook({ c, run, onDone }: { c: PlaybookUi; run: Run; o
       if (draft.sharedAction?.contractHash !== checked.sharedAction?.contractHash) throw new Error("Review the shared action again before saving.");
       const rev = await c.playbooks.publish(checked, { ...(target ? { id: target } : {}), ...(note.trim() ? { note } : {}) });
       if (current !== generation.current) return;
+      if (edits.current !== reviewedEdit) {
+        // The saved revision is real, but the author has a different draft on screen now.
+        clearDraft();
+        setSavedWhileEditing(rev);
+        return;
+      }
       setSavedIn(reviewedIn);
       setPublished(rev); onDone?.(rev);
     } catch (e) { if (current === generation.current) setError(msg(e)); }
@@ -832,8 +843,11 @@ export function CapturePlaybook({ c, run, onDone }: { c: PlaybookUi; run: Run; o
     </>;
   }
   const stepOpts = steps.map((s, i) => ({ value: s.id, label: `After step ${i + 1}: ${s.text.slice(0, 50)}` }));
+  const savedChoice = savedWhileEditing && !existing.some((item) => item.id === savedWhileEditing.id && item.latest >= savedWhileEditing.revision)
+    ? savedWhileEditing : undefined;
   return (
     <section aria-label="Save as playbook" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
+      {savedWhileEditing && <Banner tone="ok" role="status">Saved "{savedWhileEditing.title}" as revision {savedWhileEditing.revision}. Your newer edits are still here. Preview them before saving.</Banner>}
       <Section title="Save as playbook" sub="Only the method is kept: the approved plan, the inputs you mark, the tools it used and its review points. Not your chat, files or permissions.">
         <Field label="Title" value={title} onInput={(v) => { setTitle(v); draftEdited(); }} />
         <TextArea label="Summary" rows={2} value={summary} onInput={(v) => { setSummary(v); draftEdited(); }} />
@@ -901,8 +915,11 @@ export function CapturePlaybook({ c, run, onDone }: { c: PlaybookUi; run: Run; o
           <ol style={{ margin: 0, paddingLeft: "var(--sp-5)" }} data-pb="draft-steps">{draft.steps.map((s) => <li key={s.id}>{s.text}</li>)}</ol>
           <div class="muted" style={{ fontSize: 12.5 }}>Tools pinned: {draft.tools.map((t) => t.action).join(", ") || "none"}</div>
           {draft.sharedAction && <div>Shared action pinned: {selected?.option.ownerTeamName} · revision {draft.sharedAction.revision} · {draft.sharedAction.contractHash.slice(0, 8)}.</div>}
-          <Select ariaLabel="Save as" value={target} options={[{ value: "", label: "A new playbook" }, ...existing.map((p) => ({ value: p.id, label: `Revision ${p.latest + 1} of ${p.title}` }))]} onChange={setTarget} />
-          <Field label="What changed (optional)" value={note} onInput={setNote} />
+          <Select ariaLabel="Save as" value={target} options={[{ value: "", label: "A new playbook" },
+            ...existing.filter((p) => p.id !== savedChoice?.id).map((p) => ({ value: p.id, label: `Revision ${p.latest + 1} of ${p.title}` })),
+            ...(savedChoice ? [{ value: savedChoice.id, label: `New revision of ${savedChoice.title}` }] : []),
+          ]} onChange={(value) => { edits.current++; setTarget(value); }} />
+          <Field label="What changed (optional)" value={note} onInput={(value) => { edits.current++; setNote(value); }} />
         </Section>
       )}
       <div style={{ display: "flex", gap: "var(--sp-2)" }}>
