@@ -27,6 +27,9 @@ export function TaskTitleCopy({ source, readSource }: { source?: TaskTitleSource
   const chosen = useRef<number>();
   const busy = useRef(false);
   const mounted = useRef(false);
+  const section = useRef<HTMLElement>(null);
+  const chooser = useRef<HTMLSelectElement>(null);
+  const focus = useRef<{ review: Review; from: EventTarget; to: "open" | "chooser" }>();
   useLayoutEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const room = source?.room;
 
@@ -60,20 +63,32 @@ export function TaskTitleCopy({ source, readSource }: { source?: TaskTitleSource
     }
   }
 
+  const visible = source && review && active.current === review && same(source, review.source) ? review : undefined;
+  useLayoutEffect(() => {
+    const request = focus.current;
+    focus.current = undefined;
+    if (!request || !same(readSource(), request.review.source)) return;
+    const doc = section.current?.ownerDocument;
+    if (!doc || (doc.activeElement !== doc.body && doc.activeElement !== request.from)) return;
+    if (request.to === "chooser" && visible === request.review) chooser.current?.focus();
+    if (request.to === "open" && !visible && !active.current) section.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
+  });
   if (!source || !items.length) return null;
-  const visible = review && active.current === review && same(source, review.source) ? review : undefined;
   const selected = visible?.items.find(item => item.line === line);
-  return <section class="collaboration" aria-label="Team Board task title">
+  return <section ref={section} class="collaboration" aria-label="Team Board task title">
     {!visible ? (
-      <Button size="sm" disabled={working} onClick={() => {
+      <Button size="sm" disabled={working} onClick={event => {
         if (busy.current || !same(readSource(), source)) return;
         const next = { source, items: items.slice(0, MAX_CHOICES) };
+        if (event.currentTarget && section.current?.ownerDocument.activeElement === event.currentTarget) {
+          focus.current = { review: next, from: event.currentTarget, to: "chooser" };
+        }
         active.current = next; chosen.current = undefined; setLine(undefined); setStatus(undefined); show(next);
       }}>Review task title</Button>
     ) : <>
       <p>From the saved note revision you’re viewing. Copy one title to paste into Team Board.</p>
       {items.length > MAX_CHOICES && <p>Showing the first {MAX_CHOICES} titles that fit on Team Board.</p>}
-      <select aria-label="Unchecked item" style={{ maxWidth: "100%" }} value={line ?? ""} disabled={working} onChange={event => {
+      <select ref={chooser} aria-label="Unchecked item" style={{ maxWidth: "100%" }} value={line ?? ""} disabled={working} onChange={event => {
         if (busy.current || !current(visible)) return;
         const value = Number(event.currentTarget.value);
         chosen.current = visible.items.some(item => item.line === value) ? value : undefined;
@@ -84,7 +99,13 @@ export function TaskTitleCopy({ source, readSource }: { source?: TaskTitleSource
       </select>
       {selected && <p>{selected.text}</p>}
       <Button size="sm" disabled={!selected || working} onClick={() => void copy(visible, line)}>Copy task title</Button>
-      <Button size="sm" kind="ghost" onClick={() => { if (active.current === visible) retire(); }}>Close task title review</Button>
+      <Button size="sm" kind="ghost" onClick={event => {
+        if (active.current !== visible) return;
+        if (event.currentTarget && section.current?.ownerDocument.activeElement === event.currentTarget) {
+          focus.current = { review: visible, from: event.currentTarget, to: "open" };
+        }
+        retire();
+      }}>Close task title review</Button>
     </>}
     {status && same(source, status.source) && <p role="status">{status.text}</p>}
   </section>;

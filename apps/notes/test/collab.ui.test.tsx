@@ -653,6 +653,41 @@ describe("Notes in a team workspace", () => {
     } finally { clipboard.mockRestore(); }
   });
 
+  it("moves keyboard focus with explicit task title review open and close only", async () => {
+    mocks.state.context = { workspace: "ws_1", account: "acc_1", org: "org_1", project: "proj_1" };
+    const clipboard = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+    try {
+      const asha = await teammate();
+      const text = "Release plan\n- [ ] Check fixtures";
+      await asha.update("n_a", note("n_a", text));
+      await mount(teamScope("member"));
+      await click(host.querySelector(".item"));
+      const count = net.log.length;
+      const open = must(byText("Review task title"));
+      open.focus();
+      await click(open);
+      expect(document.activeElement).toBe(host.querySelector('select[aria-label="Unchecked item"]'));
+      const close = must(byText("Close task title review"));
+      close.focus();
+      await click(close);
+      expect(document.activeElement).toBe(byText("Review task title"));
+
+      textarea().focus();
+      await click(byText("Review task title"));
+      expect(document.activeElement).toBe(textarea());
+      await click(byText("Close task title review"));
+      expect(document.activeElement).toBe(textarea());
+      await click(byText("Review task title"));
+      await act(async () => { await asha.update("n_a", note("n_a", text + "\nRemote edit", false, 2)); });
+      await vi.waitFor(() => expect(byText("Review task title")).toBeTruthy());
+      expect(document.activeElement).toBe(textarea());
+      expect(clipboard).not.toHaveBeenCalled();
+      expect(mocks.openView).not.toHaveBeenCalled();
+      expect(mocks.request).not.toHaveBeenCalled();
+      expect(net.log).toHaveLength(count + 1); // only the teammate's deliberate synthetic update
+    } finally { clipboard.mockRestore(); }
+  });
+
   it("does not transfer a reviewed title after the active project changes or use a whole-note fallback", async () => {
     mocks.state.context = { workspace: "ws_1", account: "acc_1", org: "org_1", project: "proj_1" };
     const clipboard = vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new Error("Denied"));
