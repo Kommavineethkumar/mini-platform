@@ -44,6 +44,40 @@ beforeEach(() => {
 afterEach(() => { act(() => render(null, root)); root.remove(); on(false); vi.useRealTimers(); vi.clearAllMocks(); });
 
 describe("Downloads land: unhappy paths", () => {
+  it("shows loading and retry instead of an empty shelf when saved downloads cannot be read", async () => {
+    on(true);
+    await show();
+    storage.set("browser.downloads", [{ id: "saved", name: "kept.pdf", url: "", state: "completed", startedAt: Date.now() - 5000, endedAt: Date.now() - 4000, path: "/fixture/kept.pdf" }]);
+    const get = mini.kv.get.bind(mini.kv);
+    let fail = () => {};
+    const held = new Promise<never>((_resolve, reject) => { fail = () => reject(new Error("Fixture read failed")); });
+    let reads = 0;
+    const spy = vi.spyOn(mini.kv, "get").mockImplementation((key, workspace) => {
+      if (key === "browser.downloads" && ++reads === 1) return held;
+      return get(key, workspace);
+    });
+    let first: Promise<void> | undefined;
+    try {
+      await act(() => { first = L.openShelf(); });
+      expect(root.textContent).not.toContain("The shelf is empty");
+      expect(root.querySelector('[role="status"]')?.textContent).toContain("Loading the download shelf");
+      await act(async () => { fail(); await first; });
+      expect(root.textContent).not.toContain("The shelf is empty");
+      expect(root.querySelector('[role="alert"]')?.textContent).toContain("Couldn’t load the download shelf");
+
+      const retry = btn("Retry shelf");
+      await act(() => { retry.click(); retry.click(); });
+      await vi.waitFor(() => expect(cards().map(card => card.querySelector(".dll-name")?.textContent)).toEqual(["kept.pdf"]));
+      expect(reads).toBe(2);
+      expect(root.querySelector('[role="alert"]')).toBeNull();
+      expect(mini.intents.send).not.toHaveBeenCalled();
+    } finally {
+      fail();
+      await first;
+      spy.mockRestore();
+    }
+  });
+
   it("takes a private download off the shelf for the session, and never saves its id", async () => {
     on(true); await show();
     await finish("p", "secret.pdf", { private: true });

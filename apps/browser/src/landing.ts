@@ -17,6 +17,7 @@ export const downloadsLandOn = computed(() => settings.value.labsDownloads === t
 export const landedIds = signal<string[]>([]);
 /** The strip shows the shelf as well as the landed cards. */
 export const shelfOpen = signal(false);
+export const shelfHistory = signal<"loading" | "ready" | "unavailable">("loading");
 /** Downloads the person took off the shelf (ids only). */
 export const shelfHidden = signal<string[]>([]);
 
@@ -43,12 +44,14 @@ export function settle(id: string): void { landedIds.value = landedIds.peek().fi
 /** Every landed card settles, and the strip closes. */
 export function closeStrip(): void { landedIds.value = []; shelfOpen.value = false; }
 
-let hiddenLoaded: Promise<void> | null = null;
+let hiddenLoaded: Promise<boolean> | null = null;
+let shelfRead: Promise<void> | null = null;
 let hiddenWrites = Promise.resolve();
-function loadHidden(): Promise<void> {
+function loadHidden(): Promise<boolean> {
   hiddenLoaded ??= mini.kv.get<unknown>(KV.downloadShelf).then((raw) => {
     shelfHidden.value = [...new Set([...shelfHidden.peek(), ...readHidden(raw)])];
-  }, () => { hiddenLoaded = null; });
+    return true;
+  }, () => { hiddenLoaded = null; return false; });
   return hiddenLoaded;
 }
 
@@ -56,7 +59,15 @@ function loadHidden(): Promise<void> {
 export async function openShelf(): Promise<void> {
   if (!downloadsLandOn.peek()) return;
   shelfOpen.value = true;
-  await Promise.all([loadHidden(), loadDownloads()]);
+  if (shelfRead) return shelfRead;
+  shelfHistory.value = "loading";
+  const read = Promise.all([loadHidden(), loadDownloads()]).then(([hidden, items]) => {
+    if (shelfRead !== read) return;
+    shelfRead = null;
+    shelfHistory.value = hidden && items ? "ready" : "unavailable";
+  });
+  shelfRead = read;
+  return read;
 }
 
 /** Take a download off the shelf. It stays in the Downloads list and the file stays where it was saved. */
@@ -83,4 +94,4 @@ export function takeOffShelf(id: string): void {
 effect(() => { if (!downloadsLandOn.value) { landedIds.value = []; shelfOpen.value = false; } });
 
 /** Test hook. */
-export function resetLandingForTest(): void { landedIds.value = []; shelfOpen.value = false; shelfHidden.value = []; hiddenLoaded = null; }
+export function resetLandingForTest(): void { landedIds.value = []; shelfOpen.value = false; shelfHidden.value = []; hiddenLoaded = null; shelfRead = null; shelfHistory.value = "loading"; }

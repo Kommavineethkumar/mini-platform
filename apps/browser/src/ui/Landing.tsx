@@ -7,7 +7,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Icon, IconButton } from "@mini/kit";
 import { canOpenInReader, type Download } from "../core/downloads";
 import { SETTLE_MS, cardLine, dragPayload, kindOf } from "../core/landing";
-import { closeStrip, downloadsLandOn, landed, openShelf, settle, shelf, shelfOpen, takeOffShelf } from "../landing";
+import { closeStrip, downloadsLandOn, landed, openShelf, settle, shelf, shelfHistory, shelfOpen, takeOffShelf } from "../landing";
 import { openDownloadInReader, openingDownloads, reviewedDownload } from "../live";
 import { downloadOriginOf } from "../askWhere";
 import { downloadOriginLine } from "../core/askDownload";
@@ -19,6 +19,7 @@ export function DownloadLanding() {
   const cards = landed.value;
   const open = shelfOpen.value;
   const onShelf = shelf.value;
+  const history = shelfHistory.value;
   const [hovered, setHovered] = useState(false);
   const [focusWithin, setFocusWithin] = useState(false);
   const held = hovered || focusWithin;
@@ -46,7 +47,12 @@ export function DownloadLanding() {
       <div class="dll-row" role="list">
         {cards.map((d) => <LandCard key={d.id} d={d} fresh />)}
         {rest.map((d) => <LandCard key={d.id} d={d} />)}
-        {open && !cards.length && !rest.length && <span class="dll-empty">The shelf is empty. Finished downloads land here.</span>}
+        {open && history === "loading" && <span class="dll-empty" role="status">Loading the download shelf…</span>}
+        {open && history === "unavailable" && <div class="dll-empty">
+          <span role="alert">Couldn’t load the download shelf.</span>
+          <Button size="sm" kind="ghost" onClick={() => { if (shelfOpen.peek() && shelfHistory.peek() === "unavailable") void openShelf(); }}>Retry shelf</Button>
+        </div>}
+        {open && history === "ready" && !cards.length && !rest.length && <span class="dll-empty">The shelf is empty. Finished downloads land here.</span>}
       </div>
       <div class="dll-side">
         <Button size="sm" kind="ghost" icon="box" expanded={open} onClick={() => { if (open) shelfOpen.value = false; else void openShelf(); }}>{open ? "Hide shelf" : count ? `Shelf · ${count}` : "Shelf"}</Button>
