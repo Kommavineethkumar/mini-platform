@@ -62,3 +62,36 @@ it("keeps an immediate opposing pilot report from overriding the first click", a
     ["account", "POST", "/rollouts/r/checks", { workspaceId: "ws", ok: false }],
   ]);
 });
+
+it("waits for a finished pilot report note before sending the reviewed outcome", async () => {
+  const api = await import("./portal"); api.setAccount("rollout-note-fixture");
+  world.rows = [{ ...sample, pilots: [{ workspaceId: "ws", name: "Pilot", check: null }] }];
+  const session = { org: { id: "org/one", name: "Org" }, role: "member", isOperator: false } as Session;
+  document.body.append(root);
+  try {
+    await act(() => render(h(SessionProvider, { session }, h(Rollouts, {})), root));
+    await vi.waitFor(() => expect(root.querySelector("textarea")).toBeTruthy());
+    const note = root.querySelector("textarea");
+    const report = [...root.querySelectorAll("button")].find(b => b.textContent === "Report pass");
+    if (!note || !report) throw new Error("Missing report fixture controls");
+    await act(() => {
+      note.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+      note.value = "確";
+      note.dispatchEvent(new Event("input", { bubbles: true }));
+      report.click();
+    });
+    expect(world.calls.filter(([, method]) => method === "POST")).toEqual([]);
+    await act(() => {
+      note.value = "確認済み";
+      note.dispatchEvent(new Event("compositionend", { bubbles: true }));
+      report.click();
+      report.click();
+    });
+    expect(world.calls.filter(([, method]) => method === "POST")).toEqual([
+      ["rollout-note-fixture", "POST", "/rollouts/r/checks", { workspaceId: "ws", ok: true, note: "確認済み" }],
+    ]);
+  } finally {
+    api.clearPortalGetCache("rollout-note-fixture");
+    api.setAccount("");
+  }
+});

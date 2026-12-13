@@ -95,12 +95,13 @@ export function availableActions(r: api.Rollout): api.RolloutAction[] {
 function RolloutCard({ rollout: r, canManage, canReport, reload }: { rollout: api.Rollout; canManage: boolean; canReport: boolean; reload: () => Promise<void> }) {
   const [note, setNote] = useState("");
   const latestNote = useRef("");
+  const composingNote = useRef(false);
   const editNote = (next: string) => { latestNote.current = next; setNote(next); };
   const [busy, wrap] = useBusy();
   const active = r.stage === "pilot" || r.stage === "paused";
   const inFlight = useRef(false);
   const perform = async (work: () => Promise<void>) => {
-    if (inFlight.current) return;
+    if (inFlight.current || composingNote.current) return;
     inFlight.current = true;
     try { await wrap(work); } finally { inFlight.current = false; }
   };
@@ -123,7 +124,14 @@ function RolloutCard({ rollout: r, canManage, canReport, reload }: { rollout: ap
       {p.check && <> · {ago(p.check.at)} by {p.check.by}{p.check.note ? ` · ${p.check.note}` : ""}</>}
       {active && canReport && <div><Button size="sm" disabled={busy} onClick={() => report(p.workspaceId, true)}>Report pass</Button>{" "}<Button size="sm" disabled={busy} onClick={() => report(p.workspaceId, false)}>Report failure</Button></div>}
     </div>)}
-    {(active && canReport || canManage && availableActions(r).length > 0) && <TextArea label="Note for next report or action (optional)" value={note} disabled={busy} onInput={next => { if (!inFlight.current) editNote(next); }} />}
+    {(active && canReport || canManage && availableActions(r).length > 0) && <div
+      onCompositionStart={() => { if (!inFlight.current) composingNote.current = true; }}
+      onCompositionEnd={event => {
+        if (composingNote.current && event.target instanceof HTMLTextAreaElement) editNote(event.target.value);
+        composingNote.current = false;
+      }}>
+      <TextArea label="Note for next report or action (optional)" value={note} disabled={busy} onInput={next => { if (!inFlight.current) editNote(next); }} />
+    </div>}
     {canManage && <div>{availableActions(r).map((a) => <Button key={a} disabled={busy} onClick={() => act(a)}>{labels[a]}</Button>)}</div>}
     <details><summary>Stage history</summary>{r.history.map((h, i) => <div key={i}>{h.stage} · {ago(h.at)} by {h.by}{h.note ? ` · ${h.note}` : ""}</div>)}</details>
   </Section>;
