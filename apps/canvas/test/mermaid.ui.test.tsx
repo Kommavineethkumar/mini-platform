@@ -157,6 +157,42 @@ describe("pasting Mermaid onto the board", () => {
 });
 
 describe("the import dialog", () => {
+  it("keeps the board's Undo and Redo out of the focused import dialog", async () => {
+    await mount();
+    expect(await paste(FLOW)).toBe(true);
+    const before = await shapes();
+    expect(before).toHaveLength(5);
+    await openImport();
+    const cancel = button("Cancel", need(dialog(), "the modal"));
+    cancel.focus();
+    expect(document.activeElement).toBe(cancel);
+    await key("z", { ctrlKey: true }, cancel);
+    await tick(40);
+    expect((await shapes()).length, "Undo inside the modal must leave all board shapes alone").toBe(before.length);
+    expect(dialog()?.contains(cancel)).toBe(true);
+
+    await click(cancel);
+    expect(dialog()).toBeNull();
+    const canvas = need(el.querySelector("canvas"), "the active canvas");
+    canvas.focus();
+    await key("z", { ctrlKey: true }, canvas);
+    await tick(40);
+    expect(await shapes()).toHaveLength(0);
+
+    await openImport();
+    const cancelAgain = button("Cancel", need(dialog(), "the modal after Undo"));
+    cancelAgain.focus();
+    await key("z", { ctrlKey: true, shiftKey: true }, cancelAgain);
+    await key("y", { ctrlKey: true }, cancelAgain);
+    await tick(40);
+    expect(await shapes()).toHaveLength(0);
+    await click(cancelAgain);
+    canvas.focus();
+    await key("z", { ctrlKey: true, shiftKey: true }, canvas);
+    await tick(40);
+    expect(await shapes()).toEqual(before);
+  });
+
   it("opens from the command menu, counts what the text adds, lists what it could not read, and inserts", async () => {
     await mount();
     expect(dialog()).toBeNull();

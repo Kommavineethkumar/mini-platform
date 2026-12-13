@@ -23,12 +23,49 @@ import type { PageProps } from "../common/shell";
 import { whyFailed } from "./whyFailed";
 import { FALLBACK_POLL_MS, applyFilter, busiestWeekday, exportPayload, externalAgents, heatDays, kindLabel, readWho, resultView, ruleFromEvent, summarize, whoOptions, type ActorFilter, type RangeKey } from "./logic";
 
+const ACTIVITY_CHUNK_SIZE = 60;
+
 export function ActivityPage(props: PageProps) {
-  const events = useLoad(() => api.activity({ limit: 500 }), []);
-  const stats = useLoad(() => api.activityStats(20), []);
+  const events = useLoad(() => api.activity({ limit: ACTIVITY_CHUNK_SIZE }), [], { cacheKey: "activity:head" });
+  const stats = useLoad(() => api.activityStats(20), [], { cacheKey: "activity:stats:20" });
   const apps = useApps();
   // Who (AGT-56): Mini's agent and each external agent by name. The connected list only adds names; it is read once.
-  const connected = useLoad(() => api.agents().catch(() => []), []);
+  const connected = useLoad(() => api.agents().catch(() => []), [], { cacheKey: "activity:agents" });
+  const [older, setOlder] = useState<ActivityEvent[]>([]);
+  const [exhausted, setExhausted] = useState(false);
+  const loadingOlder = useRef(false);
+  const hasMoreOlder = !exhausted && (events.data?.length ?? 0) >= ACTIVITY_CHUNK_SIZE;
+  const all = useMemo(() => {
+    const head = events.data ?? [];
+    if (!older.length) return head;
+    const seen = new Set(head.map((e) => e.id));
+    const tail = older.filter((e) => !seen.has(e.id));
+    return tail.length ? [...head, ...tail] : head;
+  }, [events.data, older]);
+  const loadOlder = async () => {
+    if (loadingOlder.current || !hasMoreOlder || !all.length) return;
+    const last = all[all.length - 1];
+    if (!last) return;
+    loadingOlder.current = true;
+    try {
+      const next = await api.activity({ before: last.at, beforeId: last.id, limit: ACTIVITY_CHUNK_SIZE });
+      if (!next.length) {
+        setExhausted(true);
+        return;
+      }
+      setOlder((prev) => {
+        const seen = new Set(prev.map((e) => e.id));
+        const add = next.filter((e) => !seen.has(e.id));
+        return add.length ? [...prev, ...add] : prev;
+      });
+      if (next.length < ACTIVITY_CHUNK_SIZE) setExhausted(true);
+    } catch {
+      // Keep already-loaded rows intact; scrolling again retries automatically.
+    } finally {
+      loadingOlder.current = false;
+    }
+  };
+
   const routeWho = readWho(props.params?.who);
   const [actor, setActor] = useState<ActorFilter>(routeWho ?? "all");
   useEffect(() => { if (routeWho) setActor(routeWho); }, [routeWho]);
@@ -65,7 +102,6 @@ export function ActivityPage(props: PageProps) {
 
   const names = useMemo(() => appNames(apps.data), [apps.data]);
   const tree = useContexts();
-  const all = events.data ?? [];
   const rows = useMemo(() => applyFilter(all, { actor, app, q, range }), [all, actor, app, q, range]);
   const sum = useMemo(() => summarize(stats.data, all), [stats.data, all]);
   const grid = useMemo(() => heatDays(stats.data?.days ?? []), [stats.data?.days]);
@@ -128,7 +164,7 @@ export function ActivityPage(props: PageProps) {
 
         {events.error && !events.data ? <ErrorState error={events.error} cause={events.cause} onRetry={events.reload} title="Mini cannot load activity" safe="Nothing was changed. Mini was only reading the activity log." />
           : events.loading && !events.data ? <Loading rows={6} />
-          : <Table<ActivityEvent> rows={rows} rowKey={(e) => e.id} selected={(e) => e.id === sel} onRowClick={(e) => setSel(e.id)}
+          : <Table<ActivityEvent> rows={rows} rowKey={(e) => e.id} selected={(e) => e.id === sel} onRowClick={(e) => setSel(e.id)} hasMore={hasMoreOlder} onEndReached={loadOlder}
               empty={<Empty icon="chart" title={all.length ? "No events match" : "No activity yet"} sub={all.length ? "Try a wider time range or clear the search." : "Everything agents and apps do is recorded here."} action={all.length ? <Button onClick={() => { setQ(""); setActor("all"); setApp(""); setRange("90d"); }}>Clear filters</Button> : undefined} />}
               columns={[
                 { key: "t", title: "Time", width: 110, render: (e) => <span class="num muted" title={fullTime(e.at)}>{dayHeading(e.at) === "Today" ? clock(e.at) : `${dayHeading(e.at)} ${clock(e.at)}`}</span> },

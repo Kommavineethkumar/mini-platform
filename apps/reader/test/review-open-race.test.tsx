@@ -7,7 +7,7 @@ import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { App } from "../src/App";
 import { READING_LINE } from "../src/Reflow";
 import { hostPath } from "../src/policy";
-import type { RevisionPages, ReviewView } from "../src/review";
+import type { Note, RevisionPages, ReviewView } from "../src/review";
 import { synthPdf } from "./synth-pdf";
 
 const fx = vi.hoisted(() => ({
@@ -63,7 +63,9 @@ vi.mock("../src/session", async (load) => {
   }
   return { ...actual, ReaderSession: HeldReaderSession };
 });
-vi.mock("../src/view/PageScroller", () => ({ PageScroller: () => <div class="pages" /> }));
+vi.mock("../src/view/PageScroller", () => ({
+  PageScroller: () => <div class="pages"><p class="page" data-page="1">Confirm the date.</p></div>,
+}));
 vi.mock("../src/pdf", async (load) => {
   const actual = await load<typeof import("../src/pdf")>();
   const [{ pathToFileURL }, { resolve }, vendor] = await Promise.all([import("node:url"), import("node:path"), import("../vendor/pdfjs/pdf.min.mjs")]);
@@ -153,6 +155,66 @@ it("lands on a new workspace PDF's requested page when already in reading view",
     await vi.waitFor(() => expect(shared.scrollTop).toBe(1300 - READING_LINE), { timeout: 1500 });
   } finally { rect.mockRestore(); }
 }, 25_000);
+
+it("does not quote the previous page's selection in a new review comment", async () => {
+  const words = "Confirm the date.";
+  const bytes = synthPdf([{ lines: [words] }, { lines: [words] }]);
+  const revision: RevisionPages = {
+    ...second,
+    revision: { ...second.revision, bytes: bytes.byteLength, pages: 2, textPages: 2, sha256: createHash("sha256").update(bytes).digest("hex") },
+    pages: [1, 2].map(page => ({ page, text: words, hasText: true })),
+    pdf: Buffer.from(bytes).toString("base64"),
+  };
+  fx.request.mockImplementation(async (_account: string, method: string, path: string) => {
+    if (method !== "GET") throw new Error("Fixture only supports reads");
+    if (path === "/document-reviews/review") return { ...view, revisions: [first.revision, revision.revision] };
+    if (path.endsWith("/revisions/2?pdf=1")) return revision;
+    throw new Error(`Unexpected route ${path}`);
+  });
+  await act(async () => { render(<App />, host); });
+  await open(2);
+  await vi.waitFor(() => expect(host.querySelector(".note-form label")?.textContent).toBe("Comment on page 1"), { timeout: 8000 });
+  const text = host.querySelector(".pages .page")?.firstChild;
+  if (!text) throw new Error("Missing page 1 fixture text");
+  const selection = vi.spyOn(window, "getSelection").mockReturnValue({
+    anchorNode: text, focusNode: text, toString: () => words,
+  } as unknown as Selection);
+  try {
+    await act(() => { document.dispatchEvent(new Event("selectionchange")); });
+    await vi.waitFor(() => expect(host.querySelector(".note-form label")?.textContent).toBe("Comment on the selected passage"));
+    await act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "n", bubbles: true, cancelable: true })); });
+    expect(host.querySelector(".note-form label")?.textContent).toBe("Comment on page 2");
+    expect(host.querySelector(".note-form .note-quote")).toBeNull();
+  } finally { selection.mockRestore(); }
+});
+
+it("shows and clears the passage fallback for comments opened in the current review revision", async () => {
+  const note = (id: string, quote: string | null): Note => ({
+    id, revision: 2, contentHash: second.revision.sha256, author: second.revision.createdBy, body: id,
+    createdAt: 0, outdated: false, onLatest: { revision: 2, state: "current", pages: [1] },
+    anchor: { kind: quote ? "passage" : "page", page: 1, quote, prefix: null, suffix: null },
+    cites: { revision: 2, contentHash: second.revision.sha256, page: 1, quote, text: id },
+    reference: { reviewId: "review", revision: 2, page: 1, ...(quote ? { quote } : {}) }, replies: [],
+  });
+  const comments = [note("Missing passage", "No longer in the locally extracted text."), note("Whole page", null)];
+  fx.request.mockImplementation(async (_account: string, method: string, path: string) => {
+    if (method !== "GET") throw new Error("Fixture only supports reads");
+    if (path === "/document-reviews/review") return { ...view, comments };
+    if (path.endsWith("/revisions/2?pdf=1")) return second;
+    throw new Error(`Unexpected route ${path}`);
+  });
+  await act(async () => { render(<App />, host); });
+  await open(2);
+  const goTo = (title: string) => host.querySelector<HTMLButtonElement>(`button[aria-label="Go to ${title}"]`);
+  await vi.waitFor(() => expect(goTo("Missing passage")).not.toBeNull(), { timeout: 8000 });
+  expect(host.querySelector(".fallback")).toBeNull();
+  const count = fx.request.mock.calls.length;
+  await act(() => { goTo("Missing passage")?.click(); });
+  expect(host.querySelector(".fallback-text")?.textContent).toBe(second.pages[0]?.text);
+  await act(() => { goTo("Whole page")?.click(); });
+  expect(host.querySelector(".fallback")).toBeNull();
+  expect(fx.request).toHaveBeenCalledTimes(count);
+});
 
 it("keeps the last requested revision open when the first download arrives late", async () => {
   const held = await mountWithSlowFirst();

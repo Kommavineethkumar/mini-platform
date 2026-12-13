@@ -5,7 +5,7 @@
 //  * `?host=<url>&token=<token>` talks to a real or dev host with that token (same convention as the Portal);
 //  * otherwise kv lives in localStorage and every other capability answers `unsupported_role`.
 // Either way the Browser then shows pages in its own <iframe> (see pages.ts).
-import { createMini, mini as sdkMini, windowEnv, type Bounds, type InitInfo, type Mini, type Slot, type ViewParamsListener } from "@mini/sdk";
+import { createMini, mini as sdkMini, windowEnv, type FrameRect, type InitInfo, type Mini, type Slot, type ViewParamsListener } from "@mini/sdk";
 
 const query = typeof location !== "undefined" ? new URLSearchParams(location.search) : new URLSearchParams();
 const top = typeof window !== "undefined" && window.parent === window;
@@ -86,7 +86,7 @@ let visibleNow = true;
 mini.on("visibility", (v) => { visibleNow = v; });
 export const isVisible = () => visibleNow;
 
-let lastRect: Bounds | null = null;
+let lastRect: FrameRect | null = null;
 mini.on("rect", (r) => { lastRect = r; });
 
 // The shell also tells a view when it was moved to another slot (`slot`) and hands out a fresh app token (`token`).
@@ -130,14 +130,14 @@ export async function hostGet<T = unknown>(path: string): Promise<T | null> {
 }
 
 /** Rect of this app's iframe in window coordinates; null when there is no shell (standalone) or it did not answer. */
-export async function iframeRect(): Promise<Bounds | null> {
+export async function iframeRect(): Promise<FrameRect | null> {
   if (standalone) return null;
   if (lastRect) return lastRect;
   try { lastRect = await mini.ui.rect(); return lastRect; } catch { return null; }
 }
 
 /** Ask the shell again where the iframe is (a safety net next to its own `rect` pushes). */
-export async function refreshRect(): Promise<Bounds | null> {
+export async function refreshRect(): Promise<FrameRect | null> {
   if (standalone) return null;
   try { lastRect = await mini.ui.rect(); } catch { /* keep the last one */ }
   return lastRect;

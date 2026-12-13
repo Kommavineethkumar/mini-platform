@@ -143,7 +143,8 @@ export const wv = {
   },
   hitTest: (id: string, x: number, y: number) => call<HitTest>("hitTest", { id, x, y }),
   edit: (id: string, action: "copy" | "cut") => call<{ text?: string }>("edit", { id, command: action, action }),
-  setBounds: (id: string, b: Bounds, scale?: number) => call("setBounds", { id, bounds: toBounds(b), ...(scale ? { scale } : {}) }),
+  /** `radius`: bottom-corner radius of the page in shell CSS px (macOS rounds the page container; other hosts ignore it). Omitted when unknown, so an older host sees the same message as before. */
+  setBounds: (id: string, b: Bounds, scale?: number, radius?: number) => call("setBounds", { id, bounds: toBounds(b), ...(scale ? { scale } : {}), ...(radius !== undefined ? { radius } : {}) }),
   show: (id: string) => call("show", { id }),
   hide: (id: string) => call("hide", { id }),
   back: (id: string) => call<NavigationResult>("back", { id }),
@@ -161,7 +162,10 @@ export const wv = {
   /** The page as an image. Without options the host answers a PNG; `format`/`quality` ask for a smaller JPEG (CONTRACT § 3.1.1). */
   capture: (id: string, a: { format?: "png" | "jpeg"; quality?: number; thumbnail?: boolean } = {}) => call<CaptureResult>("capture", { id, ...a }),
   /** Off-screen engines: acknowledge a `webview.frame` so the host sends the next (CONTRACT § 3.6). */
-  frameAck: (id: string, seq: number, generation?: number) => call("frameAck", { id, seq, ...(generation !== undefined ? { generation } : {}) }),
+  frameAck: (id: string, seq: number, generation?: number) => {
+    if ((mini as { ackFrame?: (id: string, seq: number, generation?: number) => boolean }).ackFrame?.(id, seq, generation)) return Promise.resolve({});
+    return call("frameAck", { id, seq, ...(generation !== undefined ? { generation } : {}) });
+  },
   /** Off-screen engines: pointer, wheel, key, text and IME events for the page. */
   input: (id: string, events: unknown[], scroll?: "start" | "end") => call("input", { id, events, ...(scroll ? { scroll } : {}) }),
   // ---- Automation, prompts and inspection (CONTRACT § 3.1.1). An engine that cannot do one answers `unsupported`.

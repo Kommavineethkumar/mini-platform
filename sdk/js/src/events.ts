@@ -6,6 +6,7 @@ export type WSCtor = new (url: string) => WebSocket;
 
 export interface EventBus {
   subscribe(type: string, cb: (e: MiniEvent) => void): () => void;
+  sendFrameAck?(id: string, seq: number, generation?: number): boolean;
   readonly connected: boolean;
   reconnect(): void;
   close(): void;
@@ -133,6 +134,20 @@ export class EventsSocket implements EventBus {
     this.subs.get(FRAME_EVENT)?.forEach((cb) => { try { cb(e); } catch (err) { console.error("[mini] event handler failed", err); } });
   }
 
+  /** Send an off-screen frame ack directly on the open event socket, bypassing HTTP/RPC. */
+  sendFrameAck(id: string, seq: number, generation?: number): boolean {
+    const ws = this.ws;
+    if (!ws || ws.readyState !== 1) return false;
+    try {
+      ws.send(generation === undefined
+        ? `{"type":"frame.ack","id":${JSON.stringify(id)},"seq":${seq}}`
+        : `{"type":"frame.ack","id":${JSON.stringify(id)},"seq":${seq},"generation":${generation}}`);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   close() {
     if (this.timer) { clearTimeout(this.timer); this.timer = null; }
     this.retire();
@@ -226,6 +241,10 @@ export class MultiplexedEvents implements EventBus {
 
   get connected(): boolean {
     return this.muxConnected || (this.frameSocket?.connected ?? false);
+  }
+
+  sendFrameAck(id: string, seq: number, generation?: number): boolean {
+    return this.frameSocket?.sendFrameAck(id, seq, generation) ?? false;
   }
 
   reconnect() {

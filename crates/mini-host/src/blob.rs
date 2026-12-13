@@ -60,6 +60,18 @@ pub async fn get(
             .and_then(Value::as_u64)
             .unwrap_or_default()
     );
+    if headers
+        .get(header::IF_NONE_MATCH)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.split(',').any(|t| t.trim() == etag || t.trim() == "*"))
+    {
+        return Ok(Response::builder()
+            .status(StatusCode::NOT_MODIFIED)
+            .header(header::ETAG, &etag)
+            .header(header::CACHE_CONTROL, "private, no-cache")
+            .body(Body::empty())
+            .unwrap());
+    }
     let mut range_values = headers.get_all(header::RANGE).iter();
     let range = match (range_values.next(), range_values.next()) {
         (None, _) => None,

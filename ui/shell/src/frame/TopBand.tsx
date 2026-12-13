@@ -2,7 +2,7 @@ import { BandRim } from "./Rim";
 import { anchorOf, slowUse } from "../state/firstHints";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Icon, IconButton, MenuItem, MenuSep, Popover, formatShortcut, useTooltip } from "@mini/kit";
-import { sidebarMode, sidebarSheet, sidebarCollapsed, sidebarHidden, layout, focused, activeLabel, toggleAgentPanel, agentPanelOpen, connection, maxPanes, soloPane, islandEntries, islandOpen, peerWindows, winW } from "../state/store";
+import { sidebarMode, sidebarSheet, sidebarCollapsed, sidebarHidden, layout, focused, activeLabel, toggleAgentPanel, agentPanelOpen, connection, maxPanes, soloPane, islandEntries, islandOpen, peerWindows, winW, relaySessionId } from "../state/store";
 import { hasActivities } from "../state/islandActivities";
 import { micActive } from "./micRuntime";
 import { PaneHeader, startSoloMove } from "./Panes";
@@ -260,7 +260,7 @@ export function TopBand() {
     visibility();
     return () => document.removeEventListener("visibilitychange", visibility);
   }, []);
-  const relay = useRelayStatus(lockedNow.value || !windowVisible || covered || voiceUp, { idlePollMs: 60_000 });
+  const relay = useRelayStatus(lockedNow.value || !windowVisible || covered || voiceUp || relaySessionId.value !== null, { idlePollMs: 60_000 });
   // Idle Relay moves into Controls; the chip and menu share the band's single status request.
   const relayIdle = !lockedNow.value && !relay.unavailable && !relay.error
     && relay.data?.status.state === "running" && !(relay.data.status.sessions && relay.data.status.sessions > 0);
@@ -318,7 +318,8 @@ export function TopBand() {
     <header ref={headerRef} class="topband" data-mini-region="shell.topband" data-mini-region-label="Top bar" onMouseDown={windowDrag} aria-label="Window" data-voice={voiceUp ? "up" : undefined} aria-hidden={covered || voiceUp ? "true" : undefined} {...({ inert: covered || voiceUp } as object)}>
       {/* No box under Classic (display: contents); Liquid Glass makes it the band's leading capsule (liquid.css). */}
       <div class="tb-lead" data-glass="" data-glass-id="band-lead" data-glass-depth="1">
-        <IconButton icon="sidebar" size={18} label={sidebarMode.value === "full" ? "Hide sidebar" : "Show sidebar"} expanded={sidebarMode.value === "hidden" ? sidebarSheet.value : undefined} onClick={(e) => { toggleSidebar(); slowUse("sidebar", anchorOf(e.currentTarget as Element)); }} />
+        {/* With the sidebar full the toggle lives in the sidebar's own top row (Sidebar.tsx); here only for a rail or hidden sidebar. */}
+        {sidebarMode.value !== "full" && (<IconButton icon="sidebar" size={18} label="Show sidebar" expanded={sidebarMode.value === "hidden" ? sidebarSheet.value : undefined} onClick={(e) => { toggleSidebar(); slowUse("sidebar", anchorOf(e.currentTarget as Element)); }} />)}
         {/* Rooms on a tablet (labs.tabletrooms): the Rooms sheet's way in, only in the tablet mode. */}
         <TabletRoomsButton />
         {bv ? (

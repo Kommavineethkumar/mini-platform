@@ -4,9 +4,48 @@ import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
 import { ChatPanel, type CanvasChat } from "../src/ChatPanel";
 import { encodeMentions } from "../src/chat";
+import type { ChatMessage } from "@mini/types";
 
 const root = document.createElement("div");
 afterEach(() => { render(null, root); root.remove(); });
+
+it("does not take someone reading earlier Canvas chat messages back to the newest one", async () => {
+  const messages = (n: number): ChatMessage[] => Array.from({ length: n }, (_, i) => ({
+    id: `message-${i + 1}`, seq: i + 1, conversation: "fixture", from: "user:usr_reviewer",
+    body: `Teammate message ${i + 1}`, mentions: [], hops: 0, at: i + 1,
+  }));
+  const chat: CanvasChat = {
+    identity: "fixture", status: "ready", error: null, conversation: null, canWrite: false,
+    items: [], failed: {}, refusals: [], dismissRefusal: async () => false, names: {}, me: "user:usr_me",
+    unread: 0, send: vi.fn(async () => undefined), async readSendReceipt() { return undefined; }, markRead() {},
+  };
+  const paint = (n: number) => render(<ChatPanel chat={{ ...chat, items: messages(n) }} peers={[]} onClose={() => {}} />, root);
+  document.body.append(root);
+  await act(() => paint(5));
+  const list = root.querySelector<HTMLOListElement>('[role="log"] ol');
+  if (!list) throw new Error("Missing rendered conversation");
+  let top = 0;
+  const max = () => list.children.length * 100 - 200;
+  Object.defineProperties(list, {
+    clientHeight: { get: () => 200 },
+    scrollHeight: { get: () => max() + 200 },
+    scrollTop: { get: () => top, set: value => { top = Math.min(max(), Math.max(0, value)); } },
+  });
+  const scrollTo = (where: number) => {
+    list.scrollTop = where;
+    list.dispatchEvent(new Event("scroll"));
+  };
+  scrollTo(110);
+  await act(() => paint(6));
+  expect(list.textContent).toContain("Teammate message 6");
+  expect(list.scrollTop, "a teammate reply must not move an earlier reading position").toBe(110);
+
+  scrollTo(max());
+  await act(() => paint(7));
+  expect(list.textContent).toContain("Teammate message 7");
+  expect(list.scrollTop).toBe(max());
+  expect(chat.send).not.toHaveBeenCalled();
+});
 
 it.each(["typing", "choosing a teammate"])("sends exactly what is in the Canvas composer after %s before repaint", async (edit) => {
   const send = vi.fn(async () => undefined);

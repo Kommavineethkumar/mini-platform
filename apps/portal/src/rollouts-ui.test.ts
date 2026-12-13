@@ -3,7 +3,7 @@ import { request as httpRequest } from "node:http";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { setAccount } from "./portal";
+import { clearPortalGetCache, setAccount } from "./portal";
 import { Catalog } from "./sections/Catalog";
 
 const fx = vi.hoisted(() => ({ request: vi.fn(), tab: "rollouts", older: false, org: "org-1", account: "fixture", contextListeners: new Set<() => void>(), workspace: undefined as string | undefined, kv: new Map<string, unknown>() }));
@@ -24,6 +24,7 @@ const path = "/orgs/org-1/rollouts";
 let refreshFailed: boolean;
 let ready: boolean, stage: "pilot" | "paused" | "stopped", refuse: boolean;
 beforeEach(() => {
+  clearPortalGetCache();
   setAccount("fixture"); fx.account = "fixture";
   fx.workspace = undefined; fx.kv.clear();
   refreshFailed = false;

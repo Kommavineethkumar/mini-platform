@@ -31,3 +31,14 @@ export function shellZoom(doc: Document = document): number {
     return Number.isFinite(z) && z > 0 ? z : 1;
   } catch { return 1; }
 }
+
+/**
+ * The radius a native page needs at its bottom corners: the smaller of the two bottom radii of the frame's host box
+ * (its `border-radius`, which the frame layer sets from the pane's computed corners; a split pane's tightened facing corner
+ * lowers it), in the same window pixels as `toWindowRect`. 0 for a square or percentage-shaped box.
+ */
+export function bottomRadius(style: Pick<CSSStyleDeclaration, "borderBottomLeftRadius" | "borderBottomRightRadius">, zoom = 1): number {
+  const px = (v: string) => { const n = /px\s*$/.test(v) ? parseFloat(v) : 0; return Number.isFinite(n) && n > 0 ? n : 0; };
+  const z = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
+  return Math.round(Math.min(px(style.borderBottomLeftRadius), px(style.borderBottomRightRadius)) * z);
+}

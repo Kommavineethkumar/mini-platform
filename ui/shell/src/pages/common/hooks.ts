@@ -46,24 +46,77 @@ export function useRetryWhenBack(failing: boolean, retry: () => Promise<unknown>
   }, [failing]);
 }
 
+const LOAD_CACHE_MAX = 64;
+const LOAD_CACHE_DEFAULT_TTL_MS = 30_000;
+const loadCache = new Map<string, { data: unknown; at: number }>();
+
+/** Drop cached `useLoad` snapshots (all, or those starting with `prefix`). */
+export function invalidateLoadCache(prefix?: string): void {
+  if (!prefix) { loadCache.clear(); return; }
+  for (const k of loadCache.keys()) {
+    if (k.startsWith(prefix)) loadCache.delete(k);
+  }
+}
+
+function readLoadCache<T>(key: string | undefined, ttlMs: number): T | undefined {
+  if (!key) return undefined;
+  const hit = loadCache.get(key);
+  if (!hit) return undefined;
+  if (Date.now() - hit.at > ttlMs) { loadCache.delete(key); return undefined; }
+  // Refresh LRU order.
+  loadCache.delete(key);
+  loadCache.set(key, hit);
+  return hit.data as T;
+}
+
+function writeLoadCache(key: string | undefined, data: unknown): void {
+  if (!key) return;
+  if (loadCache.has(key)) loadCache.delete(key);
+  loadCache.set(key, { data, at: Date.now() });
+  while (loadCache.size > LOAD_CACHE_MAX) {
+    const oldest = loadCache.keys().next().value;
+    if (oldest === undefined) break;
+    loadCache.delete(oldest);
+  }
+}
+
+export interface LoadOptions {
+  /** Optional SWR cache key so revisiting a view paints cached data on frame 0 while revalidating. */
+  cacheKey?: string;
+  /** Maximum age in ms for cached data hydration (default 30s). */
+  ttlMs?: number;
+}
+
 /** Load async data on mount and when `deps` change. Late results from stale calls are dropped.
  *  A load that failed tries again by itself when the connection returns or the window is focused (`useRetryWhenBack`). */
-export function useLoad<T>(fn: () => Promise<T>, deps: unknown[] = []): Loaded<T> {
-  const [state, setState] = useState<{ data?: T; error?: string; cause?: unknown; loading: boolean }>({ loading: true });
+export function useLoad<T>(fn: () => Promise<T>, deps: unknown[] = [], opts?: LoadOptions): Loaded<T> {
+  const cacheKey = opts?.cacheKey;
+  const ttlMs = opts?.ttlMs ?? LOAD_CACHE_DEFAULT_TTL_MS;
+  const [state, setState] = useState<{ data?: T; error?: string; cause?: unknown; loading: boolean }>(() => {
+    const cached = readLoadCache<T>(cacheKey, ttlMs);
+    return cached !== undefined ? { data: cached, loading: true } : { loading: true };
+  });
   const seq = useRef(0);
   const fnRef = useRef(fn);
   fnRef.current = fn;
+  const keyRef = useRef(cacheKey);
+  keyRef.current = cacheKey;
   const run = useCallback(async () => {
     const id = ++seq.current;
     setState((s) => ({ ...s, loading: true }));
     try {
       const data = await fnRef.current();
+      writeLoadCache(keyRef.current, data);
       if (id === seq.current) setState({ data, loading: false });
     } catch (e) {
       if (id === seq.current) setState((s) => ({ data: s.data, error: humanError(e), cause: e, loading: false }));
     }
   }, []);
   useEffect(() => {
+    const cached = readLoadCache<T>(cacheKey, ttlMs);
+    if (cached !== undefined) {
+      setState((s) => (s.data === undefined ? { data: cached, loading: true } : s));
+    }
     void run();
     return () => { seq.current++; };
   }, deps);
@@ -72,11 +125,19 @@ export function useLoad<T>(fn: () => Promise<T>, deps: unknown[] = []): Loaded<T
     const id = ++seq.current;
     try {
       const data = await fnRef.current();
+      writeLoadCache(keyRef.current, data);
       if (id === seq.current) setState({ data, loading: false });
     } catch { /* still failing: the error already shown stays as it is */ }
   }, []);
   useRetryWhenBack(state.error !== undefined, quietly);
-  return { data: state.data, error: state.error, cause: state.cause, loading: state.loading, reload: run, set: (v: T) => setState({ data: v, loading: false }) };
+  return {
+    data: state.data,
+    error: state.error,
+    cause: state.cause,
+    loading: state.loading,
+    reload: run,
+    set: (v: T) => { writeLoadCache(keyRef.current, v); setState({ data: v, loading: false }); },
+  };
 }
 
 /** Run `cb` whenever `read()` (which reads one or more signals) changes. The first run is skipped. */

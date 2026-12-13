@@ -25,10 +25,105 @@ let account = "";
 export const setAccount = (id: string) => { account = id; };
 export const getAccount = () => account;
 
+const PORTAL_GET_FRESH_MS = 15_000;
+const PORTAL_GET_STALE_MS = 300_000;
+const PORTAL_GET_CACHE_MAX = 128;
+
+interface CachedPortalGet {
+  value: unknown;
+  at: number;
+}
+
+const portalGetCache = new Map<string, CachedPortalGet>();
+const portalInFlightGets = new Map<string, Promise<unknown>>();
+const portalBgRefreshing = new Set<string>();
+let freshReadDepth = 0;
+
+/** Drop cached portal GET responses (all, or for one account). Called on mutations and `mini:portal.invalidate`. */
+export function clearPortalGetCache(targetAccount?: string): void {
+  if (!targetAccount) {
+    portalGetCache.clear();
+    return;
+  }
+  const prefix = `${targetAccount}\0`;
+  for (const k of portalGetCache.keys()) {
+    if (k.startsWith(prefix)) portalGetCache.delete(k);
+  }
+}
+
+/** Run `fn` bypassing the fresh GET cache so explicit reloads always fetch live from the portal. */
+export async function withFreshPortalReads<T>(fn: () => Promise<T>): Promise<T> {
+  freshReadDepth++;
+  try {
+    return await fn();
+  } finally {
+    freshReadDepth = Math.max(0, freshReadDepth - 1);
+  }
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("mini:portal.invalidate", () => clearPortalGetCache());
+}
+
+function cacheSet(key: string, value: unknown): void {
+  if (portalGetCache.has(key)) portalGetCache.delete(key);
+  portalGetCache.set(key, { value, at: Date.now() });
+  while (portalGetCache.size > PORTAL_GET_CACHE_MAX) {
+    const oldest = portalGetCache.keys().next().value;
+    if (oldest === undefined) break;
+    portalGetCache.delete(oldest);
+  }
+}
+
+function fetchAndCache<T>(targetAccount: string, path: string, key: string): Promise<T> {
+  const existing = portalInFlightGets.get(key);
+  if (existing) return existing as Promise<T>;
+  const p = mini.portal
+    .request<T>(targetAccount, "GET", path, undefined)
+    .then((res) => {
+      cacheSet(key, res);
+      return res as T;
+    })
+    .catch((e) => {
+      throw toPortalError(e);
+    })
+    .finally(() => {
+      if (portalInFlightGets.get(key) === p) portalInFlightGets.delete(key);
+    });
+  portalInFlightGets.set(key, p);
+  return p;
+}
+
 async function req<T = unknown>(method: string, path: string, body?: unknown, targetAccount = account): Promise<T> {
   if (!targetAccount) throw toPortalError({ code: "not_found", message: "No portal account is active." });
+  const upper = method.toUpperCase();
+  if (upper === "GET" && body === undefined) {
+    const key = `${targetAccount}\0${path}`;
+    if (freshReadDepth === 0) {
+      const hit = portalGetCache.get(key);
+      if (hit) {
+        const age = Date.now() - hit.at;
+        if (age <= PORTAL_GET_FRESH_MS) {
+          return hit.value as T;
+        }
+        if (age <= PORTAL_GET_STALE_MS) {
+          if (!portalBgRefreshing.has(key)) {
+            portalBgRefreshing.add(key);
+            void fetchAndCache<T>(targetAccount, path, key)
+              .catch(() => { /* keep stale value until next live attempt */ })
+              .finally(() => portalBgRefreshing.delete(key));
+          }
+          return hit.value as T;
+        }
+        portalGetCache.delete(key);
+      }
+    }
+    return await fetchAndCache<T>(targetAccount, path, key);
+  }
   try {
-    return (await mini.portal.request<T>(targetAccount, method, path, body)) as T;
+    const res = (await mini.portal.request<T>(targetAccount, method, path, body)) as T;
+    clearPortalGetCache(targetAccount);
+    return res;
   } catch (e) {
     throw toPortalError(e);
   }
@@ -1057,8 +1152,10 @@ export async function checkConnectedPilotPortal(accountId: string, org: string, 
   if (capability !== "canvasWorkshopPublicationV1" && capability !== "browserPacketRevisionsV1") {
     throw new Error("This workflow cannot be checked here.");
   }
-  const me = await req<{ user?: { id?: string }; orgs?: Array<{ id: string; workspaces?: { id: string }[] }>;
-    workshopPublication?: unknown; researchPacketRevisions?: unknown }>("GET", "/me", undefined, accountId);
+  // A user-requested capability check must not share a directory read started before a workspace change.
+  const me = await mini.portal.request<{ user?: { id?: string }; orgs?: Array<{ id: string; workspaces?: { id: string }[] }>;
+    workshopPublication?: unknown; researchPacketRevisions?: unknown }>(accountId, "GET", "/me", undefined)
+    .catch((error) => { throw toPortalError(error); });
   if (getAccount() !== accountId || typeof me?.user?.id !== "string" || !me.user.id ||
     !Array.isArray(me.orgs) || !me.orgs.some(row => row?.id === org && Array.isArray(row?.workspaces) &&
       row.workspaces.some(item => item?.id === workspace))) {

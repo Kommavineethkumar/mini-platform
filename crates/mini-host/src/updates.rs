@@ -349,7 +349,10 @@ fn local_prepared() -> &'static [Value] {
     static CACHE: std::sync::OnceLock<Vec<Value>> = std::sync::OnceLock::new();
     CACHE.get_or_init(|| {
         let mut entries = local_entries();
-        entries.iter_mut().for_each(flatten_listing);
+        for e in &mut entries {
+            flatten_listing(e);
+            e["widgets"] = json!(mini_contract::widgets::catalog_widgets(&e["manifest"]));
+        }
         entries
     })
 }
@@ -455,7 +458,10 @@ fn decorate_flat(state: &HostState, eff: &policy::Effective, visible: &[Installe
     };
     v["permissionsAdded"] = json!(added);
     // The widgets an app offers, with previews, so the Widget Gallery can show them before install (AK8).
-    v["widgets"] = json!(mini_contract::widgets::catalog_widgets(&v["manifest"]));
+    // Local bundled entries precompute this once in `local_prepared()`.
+    if !v.get("widgets").is_some_and(Value::is_array) {
+        v["widgets"] = json!(mini_contract::widgets::catalog_widgets(&v["manifest"]));
+    }
     let failed = known.error(state, &pid).filter(|e| e["version"] == v["version"]);
     v["updateError"] = failed.map(|e| json!({ "message": e["message"], "at": e["at"] })).unwrap_or(Value::Null);
     v
@@ -537,7 +543,7 @@ fn offers_recorded(state: &HostState, entries: &[Value], now: i64) -> (Vec<Value
 /// `GET /api/v1/updates`: what is on offer now, and the new versions still on probation.
 pub async fn list(state: &S, ctx: &Context) -> MiniResult<Value> {
     let now = now_ms();
-    let entries = prepared(state, ctx, None, Want::Installed).await?;
+    let entries = prepared(state, ctx, None, Want::Installed, CatalogFetch::Live).await?;
     sweep(state, now);
     let (list, _) = offers_recorded(state, &entries, now);
     Ok(json!({ "updates": list, "probation": probation_list(state), "checkedAt": now }))
@@ -553,30 +559,76 @@ enum Want {
     Id(String),
 }
 
+/// How `/api/v1/catalog` should source remote portal entries.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CatalogFetch {
+    /// Strictly live portal check (concurrent across accounts; always refreshes SWR cache).
+    Live,
+    /// Stale-while-revalidate interactive read (serves cached portal snapshots in <1 ms, revalidates stale in background).
+    Swr,
+    /// Instant local-only bundled entries without waiting on remote portals.
+    LocalOnly,
+}
+
 /// The catalogue decorated for `ctx` (what `/catalog` serves, before its text filter): the bundled entries, then the portals'.
 pub async fn prepared_entries(state: &S, ctx: &Context, q: Option<&str>) -> MiniResult<Vec<Value>> {
-    prepared(state, ctx, q, Want::All).await
+    prepared(state, ctx, q, Want::All, CatalogFetch::Live).await
+}
+pub(crate) async fn prepared_entries_mode(state: &S, ctx: &Context, q: Option<&str>, mode: CatalogFetch) -> MiniResult<Vec<Value>> {
+    prepared(state, ctx, q, Want::All, mode).await
 }
 /// Update coverage for the visible installed apps, measured by the same catalogue reads that supply offers.
+#[allow(dead_code)]
 pub(crate) async fn prepared_entries_with_status(state: &S, ctx: &Context, q: Option<&str>) -> MiniResult<(Vec<Value>, Vec<Value>)> {
-    let mut read = portal::catalog(state, ctx, q).await;
-    add_listing_urls(&mut read.entries);
-    apply_rollout_rollbacks(state, ctx, &mut read.entries).await?;
+    prepared_entries_with_status_mode(state, ctx, q, CatalogFetch::Live).await
+}
+pub(crate) async fn prepared_entries_with_status_mode(state: &S, ctx: &Context, q: Option<&str>, mode: CatalogFetch) -> MiniResult<(Vec<Value>, Vec<Value>)> {
+    let mut read = match mode {
+        CatalogFetch::Live => portal::catalog(state, ctx, q).await,
+        CatalogFetch::Swr => portal::catalog_swr(state, ctx, q).await,
+        CatalogFetch::LocalOnly => portal::CatalogRead::default(),
+    };
+    if !read.entries.is_empty() {
+        add_listing_urls(&mut read.entries);
+        apply_rollout_rollbacks(state, ctx, &mut read.entries).await?;
+    }
     let (state, ctx) = (state.clone(), ctx.clone());
     tokio::task::spawn_blocking(move || {
         let visible = apps::visible_apps(&state, &ctx)?;
-        let unchecked = visible.iter().filter(|app| {
-            app.source.strip_prefix("portal:").is_some_and(|account| !read.checked_accounts.contains(account))
-        }).map(|app| json!({"id": app.id, "name": app.manifest.name})).collect();
+        let unchecked = if mode == CatalogFetch::LocalOnly {
+            Vec::new()
+        } else {
+            visible
+                .iter()
+                .filter(|app| {
+                    app.source
+                        .strip_prefix("portal:")
+                        .is_some_and(|account| !read.checked_accounts.contains(account))
+                })
+                .map(|app| json!({"id": app.id, "name": app.manifest.name}))
+                .collect()
+        };
         let entries = decorate_visible(&state, &ctx, read.entries, &Want::All, &visible)?;
         Ok((entries, unchecked))
-    }).await.map_err(|e| MiniError::new(ErrorCode::Internal, e.to_string()))?
+    })
+    .await
+    .map_err(|e| MiniError::new(ErrorCode::Internal, e.to_string()))?
 }
 /// [`prepared_entries`], keeping only what `want` asks for. The portal requests run here; the store reads, the clones of the
 /// cached local entries and the decoration run on the blocking pool, not on a tokio worker.
-async fn prepared(state: &S, ctx: &Context, q: Option<&str>, want: Want) -> MiniResult<Vec<Value>> {
-    let mut portal = portal_entries(state, ctx, q).await;
-    apply_rollout_rollbacks(state, ctx, &mut portal).await?;
+async fn prepared(state: &S, ctx: &Context, q: Option<&str>, want: Want, mode: CatalogFetch) -> MiniResult<Vec<Value>> {
+    let mut portal = match mode {
+        CatalogFetch::Live => portal_entries(state, ctx, q).await,
+        CatalogFetch::Swr => {
+            let mut entries = portal::catalog_swr(state, ctx, q).await.entries;
+            add_listing_urls(&mut entries);
+            entries
+        }
+        CatalogFetch::LocalOnly => Vec::new(),
+    };
+    if !portal.is_empty() {
+        apply_rollout_rollbacks(state, ctx, &mut portal).await?;
+    }
     let (state, ctx) = (state.clone(), ctx.clone());
     tokio::task::spawn_blocking(move || decorate_all(&state, &ctx, portal, &want)).await.map_err(|e| MiniError::new(ErrorCode::Internal, e.to_string()))?
 }
@@ -814,7 +866,7 @@ async fn fetch_update(state: &S, ctx: &Context, app: &InstalledApp, want: Option
             Ok::<_, MiniError>(rows)
         }).await.map_err(|e| MiniError::new(ErrorCode::Internal, e.to_string()))??
     } else {
-        prepared(state, ctx, None, only).await?
+        prepared(state, ctx, None, only, CatalogFetch::Live).await?
     };
     fetch_update_from(state, &eff, &entries, app, want).await
 }
@@ -925,7 +977,7 @@ pub async fn update_now(
 /// an engine, not a version that already failed. Returns the ids updated. `now` is a parameter so tests can move the clock.
 pub async fn auto_tick(state: &S, now: i64) -> Vec<String> {
     let Ok(ctx) = state.current_context() else { return Vec::new() };
-    let Ok(entries) = prepared(state, &ctx, None, Want::Installed).await else { return Vec::new() };
+    let Ok(entries) = prepared(state, &ctx, None, Want::Installed, CatalogFetch::Live).await else { return Vec::new() };
     sweep(state, now);
     let (list, seen) = offers_recorded(state, &entries, now);
     let eff = policy::effective(state, &ctx);
@@ -1731,7 +1783,7 @@ mod tests {
             }
         }
         let all = prepared_entries(&state, &ctx, None).await.unwrap();
-        let installed = prepared(&state, &ctx, None, Want::Installed).await.unwrap();
+        let installed = prepared(&state, &ctx, None, Want::Installed, CatalogFetch::Live).await.unwrap();
         assert_eq!(installed.iter().collect::<Vec<_>>(), all.iter().filter(|e| e["installed"] == json!(true)).collect::<Vec<_>>());
         assert_eq!(offers_seen(&installed, &Value::Null).len(), 1);
     }

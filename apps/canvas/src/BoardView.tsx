@@ -1,7 +1,7 @@
 // The board view: everything Canvas puts on screen, laid out from what `App` hands it. Nothing here
 // holds state or talks to the room; it is the markup and the few helpers only the markup uses.
 import type { JSX, RefObject } from "preact";
-import type { Dispatch, MutableRef, StateUpdater } from "preact/hooks";
+import { useLayoutEffect, type Dispatch, type MutableRef, type StateUpdater } from "preact/hooks";
 import type { SurfaceState, SurfaceView } from "@mini/types/oneSurface";
 import type { BoardBotsView } from "./useBoardBots";
 import type { BoardHistory } from "./useBoardHistory";
@@ -185,6 +185,24 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     annotPinsRef, annotateKey, annotateSentKey, annotating, canAnnotate, canComment, canPutHere, canvasRef, cap, chat, chatDraftKey, chatMod, chatOpen, chipAnchors, commentOnFrame, commenting, commit, composeFor, composeRequest, count, describeShape, diagram, dispatch, door, doorwayOn, draft, draftWorkspace, editShape, editing, error, feedback, feedbackMod, feedbackOpen, finishText, fit, focus, frameName, frameNo, fs, hasSel, historyLen, kv, layersOpen, layersRef, liveboard, me, mermaid, mind, moved, nav, nextVersionPanel, onDblClick, onPointerDown, onPointerMove, onWheel, onlySelected, openThreads, order, palette, past, pictureOf, pinName, pinnedNow, pins, pinsRef, placePins, putInNotes, readOnly, removeSelection, reorderSelection, request, reviewFrame, reviewMod, reviewOn, reviewOpen, retryOpen, room, rs, said, sayDone, selectedLink, selectedSticky, selection, sendCursor, separateSticky, setChatOpen, setCommenting, setComposeFor, setDraft, setFeedbackOpen, setLayersOpen, setReviewOpen, setSelection, setToast, setTool, setWorkshopOpen, shapeExists, stageRef, status, store, surf, surfaceApi, tagBots, team, tidy, toast, togglePin, tool, travel, views, vp, workshop, workshopMod, workshopOpen, ws, zoomBy,
   } = p;
   const unavailable = rs.status === "closed" || rs.status === "access-removed";
+
+  // A teammate can delete the focused row. Remember its position before the keyed DOM changes, then keep keyboard
+  // focus in the Layers list. Never select the fallback or replace focus that has already moved elsewhere.
+  const oldLayers = layersRef.current;
+  const active = oldLayers?.ownerDocument.activeElement;
+  const focused = active instanceof HTMLButtonElement && oldLayers?.contains(active) && active.dataset.layerId ? active : null;
+  const removed = focused && !order.includes(focused.dataset.layerId as ShapeId) ? focused : null;
+  const rowIndex = removed && oldLayers ? [...oldLayers.querySelectorAll("button[data-layer-id]")].indexOf(removed) : -1;
+  useLayoutEffect(() => {
+    const layers = layersRef.current;
+    if (!removed || removed.isConnected || rowIndex < 0 || !layers || !layersOpen || unavailable) return;
+    const doc = layers.ownerDocument;
+    if (doc.activeElement && doc.activeElement !== doc.body && doc.activeElement !== removed) return;
+    const rows = layers.querySelectorAll<HTMLButtonElement>("button[data-layer-id]");
+    const next = rows[Math.min(rowIndex, rows.length - 1)];
+    if (next) next.focus(); else canvasRef.current?.focus({ preventScroll: true });
+  });
+
   return (
     <div class="canvas-app mini-root" data-tool={tool} data-readonly={readOnly ? "" : undefined} data-annotating={annotating.current.picking ? "" : undefined} data-presenting={nav.presenting ? "" : undefined}>
       <header class="bar" data-mini-region="toolbar" data-mini-region-label="Toolbar">
@@ -332,7 +350,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
               const on = selectedSet.has(id);
               return (
                 <li key={id} style={{ paddingLeft: 8 + depth(store.current.tree, id) * 12 }}>
-                  <button type="button" aria-pressed={on} onClick={(e) => setSelection(e.shiftKey ? (on ? selection.filter((x) => x !== id) : [...selection, id]) : [id])}>{layerName(s)}</button>
+                  <button type="button" data-layer-id={id} aria-pressed={on} onClick={(e) => setSelection(e.shiftKey ? (on ? selection.filter((x) => x !== id) : [...selection, id]) : [id])}>{layerName(s)}</button>
                 </li>
               );
             })}

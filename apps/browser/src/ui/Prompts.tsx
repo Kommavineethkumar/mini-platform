@@ -503,10 +503,11 @@ export function PageDialog({ prompt, host }: { prompt: DialogPrompt; host: strin
   const words = DIALOG_WORDS[prompt.dialog];
   const from = prompt.agent ? dialogFromFor(prompt.requestId) : undefined;
   const [text, setText] = useState(prompt.defaultText);
+  const answer = useRef(text);
   useOcclusion(true, "page-dialog");
   const send = async (accept: boolean) => {
     settlePrompt(prompt.requestId, accept ? "accepted" : "dismissed");
-    await wv.answerDialog(prompt.wvId, prompt.requestId, accept, accept && prompt.dialog === "prompt" ? text : undefined).catch(failed("The page didn't get your answer."));
+    await wv.answerDialog(prompt.wvId, prompt.requestId, accept, accept && prompt.dialog === "prompt" ? answer.current : undefined).catch(failed("The page didn't get your answer."));
   };
   const message = prompt.dialog === "beforeunload" ? "Changes you made may not be saved." : prompt.message;
   return (
@@ -514,7 +515,7 @@ export function PageDialog({ prompt, host }: { prompt: DialogPrompt; host: strin
       footer={<>{words.cancel && <Button onClick={() => void send(false)}>{words.cancel}</Button>}<Button kind={prompt.dialog === "beforeunload" ? "danger" : "primary"} onClick={() => void send(true)}>{words.ok}</Button></>}>
       {from && <div class="br-dialog-from" data-known={"unknown" in from ? "no" : "yes"}><span class="br-dialog-from-ic"><Icon name="cursor" size={13} /></span><span>{dialogFromLine(from)}</span></div>}
       <div style={{ whiteSpace: "pre-wrap", wordBreak: "break-word", fontSize: "var(--fs-body)", maxHeight: 240, overflow: "auto" }}>{message}</div>
-      {prompt.dialog === "prompt" && <div style={{ marginTop: "var(--sp-25)" }}><Field label="Your answer" value={text} onInput={setText} autoFocus onEnter={() => void send(true)} /></div>}
+      {prompt.dialog === "prompt" && <div style={{ marginTop: "var(--sp-25)" }}><Field label="Your answer" value={text} onInput={next => { answer.current = next; setText(next); }} autoFocus onEnter={() => void send(true)} /></div>}
     </Dialog>
   );
 }

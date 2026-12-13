@@ -622,6 +622,20 @@ body { overscroll-behavior: none; }
 .panes[data-dock="first"][data-cols="1"] > .pane:not([data-dock]) { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
 .panes[data-dock="first"]:not([data-cols="1"]) > .pane[data-dock] { border-bottom-right-radius: 0; }
 .panes:not([data-cols="1"]) > .pane:not([data-focus="1"]), .panes[data-dock] > .pane:not([data-focus="1"]) { box-shadow: none; }
+/* The Agent panel as the rightmost column sits on the plane, not on a card (design brief D5). frame/agentPlane.ts sets `data-plane` on
+   the pane and `--card-right`; Panes.tsx marks `data-plane-edge` on the pane before it (it keeps the card's rounded corner) and
+   `data-plane-grip` on the grip between them; the rules below act on those only while the pane is clear. `--card-right` makes the
+   card behind the panes stop at the seam. None of this is set under reduced transparency, increased contrast, forced colours, a
+   platform without backdrop or a stage with no card: the panel is then the solid card. */
+@media (forced-colors: none) {
+  :root .shell .panes > .pane[data-plane] { background: transparent; box-shadow: none; border-radius: 0; }
+  :root .shell .panes > .pane[data-plane] > .pbody { background: transparent; }
+  :root .shell .panes > .pane[data-plane]:not([data-bare]) > .phead { background: transparent; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  /* `inherit` makes the frame's colour scheme the shell's, so the agent document's own transparent canvas is not given an opaque backdrop. */
+  .fl-host[data-plane] > iframe { background: transparent; color-scheme: inherit; }
+  :root .shell .panes:has(> .pane[data-plane]) > .pane[data-plane-edge] { border-top-right-radius: var(--pane-r); border-bottom-right-radius: var(--pane-r); }
+  .shell .panes:has(> .pane[data-plane]) > .grip.v[data-plane-grip]:not(:hover, :focus-visible, .on)::before { background: transparent; }
+}
 .shell[data-stage="full-skin"] .panes { border-radius: 0; background: none; }
 /* One view on the stage (store soloPane): the band names it and carries its controls while keeping the continuous shell
    plane (sidebar, top band and 10 px stage border) unified around the rounded inset pane card. */

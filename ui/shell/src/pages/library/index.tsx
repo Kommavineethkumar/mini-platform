@@ -1,7 +1,7 @@
 import { blockedHostNotice } from "../../state/hostCompatibility";
 // Library (L1): catalog of apps, installed apps, updates; install, review, settings, install from file, publish.
 import { useEffect, useMemo, useState } from "preact/hooks";
-import { Button, Empty, ErrorNote, Field, Icon, PageHead, Pill, Select, Table, Tabs, Toggle, useFieldId, useRovingGrid, textPx } from "@mini/kit";
+import { Button, Empty, ErrorNote, Field, Icon, PageHead, Pill, Select, Table, Tabs, Toggle, useAutoChunk, useFieldId, useRovingGrid, textPx } from "@mini/kit";
 import type { ContextsTree } from "@mini/types";
 import { api, type ShellApp } from "../../api/client";
 import { useApps, useContexts } from "../common/data";
@@ -53,7 +53,19 @@ const readGrowView = (): GrowView => { try { return localStorage.getItem(GROW_VI
 export function LibraryPage(props: PageProps) {
   const tree = useContexts();
   const apps = useApps();
+  const ctxKey = contextKey(activeContext.value);
   const catalog = useLoad(() => api.catalogWithStatus(), [catalogVersion.value, appsSignal.value]);
+  // Cold-start progressive fallback: when nothing is cached on disk yet and the live portal is slow,
+  // fetch local bundled entries immediately so the page paints in <5 ms instead of waiting on remote portals.
+  const [localPreview, setLocalPreview] = useState<RichEntry[] | null>(null);
+  useEffect(() => {
+    if (catalog.data || readSaved(ctxKey)) return;
+    let alive = true;
+    api.catalogWithStatus({ localOnly: true })
+      .then((res) => { if (alive && res?.entries?.length) setLocalPreview(res.entries as RichEntry[]); })
+      .catch(() => { /* best-effort fast local preview */ });
+    return () => { alive = false; };
+  }, [ctxKey, catalog.data]);
 
   const p = props.params ?? {};
   const sub = typeof p.sub === "string" ? p.sub : "";
@@ -84,7 +96,6 @@ export function LibraryPage(props: PageProps) {
 
   // LIB-27: the last good list of each source is saved on this device; an offline source shows it, marked with its date.
   const online = useOnline();
-  const ctxKey = contextKey(activeContext.value);
   // The connected portals; before the account list has loaded (or with no host), the ones saved here.
   const portals = useMemo(() => tree.data ? tree.data.accounts.map((a) => `portal:${a.id}`) : Object.keys(readSaved(ctxKey) ?? {}).filter((k) => k.startsWith("portal:")), [tree.data, ctxKey]);
   const hostDown = !!catalog.error && !catalog.data;
@@ -103,9 +114,16 @@ export function LibraryPage(props: PageProps) {
   const sources = useMemo(() => sourcesByPackage(catalog.data?.entries ?? []), [catalog.data]);
   const entries = useMemo(() => {
     const installedIds = new Set((apps.data ?? []).map((a) => a.id));
-    const saved = dedupeCatalog(withSaved((catalog.data?.entries ?? []) as RichEntry[], savedCat, offline, installedIds));
-    return catalog.error ? saved.map(e => e.updateAvailable ? { ...e, updateAvailable: false } : e) : saved;
-  }, [catalog.data, catalog.error, savedCat, offlineKey, apps.data]); // eslint-disable-line react-hooks/exhaustive-deps
+    const liveEntries = (catalog.data?.entries ?? localPreview ?? []) as RichEntry[];
+    // Disk-first progressive loading: while a live portal fetch is still pending, paint disk-saved entries immediately
+    // on frame 0 without marking online sources as offline (avoiding blank spinners on slow portals).
+    const hydratingSaved = !catalog.data && catalog.loading && savedCat ? new Set([...offline, ...Object.keys(savedCat)]) : offline;
+    const saved = dedupeCatalog(withSaved(liveEntries, savedCat, hydratingSaved, installedIds));
+    const ready = !catalog.data && catalog.loading
+      ? saved.map((e) => (e.savedAt && !offline.has(e.source) ? { ...e, savedAt: undefined } : e))
+      : saved;
+    return catalog.error ? ready.map((e) => (e.updateAvailable ? { ...e, updateAvailable: false } : e)) : ready;
+  }, [catalog.data, catalog.loading, catalog.error, localPreview, savedCat, offlineKey, apps.data]); // eslint-disable-line react-hooks/exhaustive-deps
   const unchecked = catalog.data?.uncheckedUpdates ?? [];
   const uncheckedNames = unchecked.slice(0, 2).map((app) => app.name).join(" and ");
   const filtersActive = !!query.trim() || scope !== "all" || kind !== "all";
@@ -188,7 +206,7 @@ export function LibraryPage(props: PageProps) {
       );
     }
     if (catalog.error && hostDown && !entries.length) return <ErrorState error={catalog.error} cause={catalog.cause} onRetry={catalog.reload} title="Mini cannot load the library" safe="Your installed apps were not changed." />;
-    if (catalog.loading && !catalog.data) return <Loading rows={5} />;
+    if (catalog.loading && !catalog.data && !entries.length) return <Loading rows={5} />;
     if (!shown.length) {
       if (tab === "updates") {
         if (catalog.loading) return <Loading />;
@@ -288,14 +306,20 @@ export function CatalogGrid({ entries, all, sources, tree, apps, selected, onOpe
   entries: RichEntry[]; sources?: Map<string, string[]>; tree: ContextsTree | undefined; apps?: ShellApp[]; selected?: string;
   onOpen: (e: RichEntry) => void; onGet: (e: RichEntry) => void; onUpdate: (e: RichEntry) => void;
 }) {
-  const grid = useRovingGrid(entries.length);
+  const selectedIdx = selected ? entries.findIndex((e) => catalogKey(e) === selected) : -1;
+  const chunk = useAutoChunk(entries.length, { initial: 48, step: 48, minShown: selectedIdx >= 0 ? selectedIdx + 1 : undefined });
+  const visible = chunk.shown < entries.length ? entries.slice(0, chunk.shown) : entries;
+  const grid = useRovingGrid(visible.length);
   return (
-    <div {...grid.props} class="lib-grid" role="list" aria-label="Apps">
-      {entries.map((e, i) => (
-        <CatalogCard key={catalogKey(e)} entry={e} all={all ?? entries} sources={sources ? cardSources(e, sources) : [e.source]} tree={tree} installedApp={apps?.find((a) => a.id === e.packageId)} selected={catalogKey(e) === selected}
-          tabIndex={grid.tabIndex(i)} onOpen={() => onOpen(e)} onGet={() => onGet(e)} onUpdate={() => onUpdate(e)} />
-      ))}
-    </div>
+    <>
+      <div {...grid.props} class="lib-grid" role="list" aria-label="Apps">
+        {visible.map((e, i) => (
+          <CatalogCard key={catalogKey(e)} entry={e} all={all ?? entries} sources={sources ? cardSources(e, sources) : [e.source]} tree={tree} installedApp={apps?.find((a) => a.id === e.packageId)} selected={catalogKey(e) === selected}
+            tabIndex={grid.tabIndex(i)} onOpen={() => onOpen(e)} onGet={() => onGet(e)} onUpdate={() => onUpdate(e)} />
+        ))}
+      </div>
+      {chunk.hasMore && <div ref={chunk.sentinelRef} aria-hidden="true" data-auto-chunk-sentinel="" style={{ height: 1, width: "100%", pointerEvents: "none" }} />}
+    </>
   );
 }
 

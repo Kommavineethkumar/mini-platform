@@ -17624,3 +17624,219 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Use Left, Right, Home and End to move between sidebar tabs while preserving their single keyboard tab stop. PDF navigation still works outside the tab strip.
 
 **Verification:** 875ffde96; reproduced a page turn from the sidebar, then 93 focused tests and full Reader TypeScript passed. No native or real document test.
+
+## Prompt 2055: Team Board custom tags wait for finished input
+
+**Status:** Verified on main (a5be8d64f). Not deployed.
+
+**Prompt:** Do not treat Enter or a comma used during text composition as a new custom tag. Accept the final chosen text only on a deliberate action.
+
+**Verification:** a5be8d64f; both premature tags reproduced, then 23 focused tests and strict Team Board TypeScript passed on the updated SDK and Kit. No live Save.
+
+## Prompt 2056: Agent can refresh an empty teammate list without sending the handoff
+
+**Status:** Verified on main (377928faa). Not deployed.
+
+**Prompt:** Add a read-only refresh for the exact open offer when no eligible teammate is listed. Keep the draft, don’t preselect anyone, and require separate confirmation to send.
+
+**Verification:** 377928faa; intended baseline failure, 27 focused mocks and full Agent TypeScript passed again on latest SDK/Kit; one installed Portal opt-in skipped.
+
+## Prompt 2057: Browser restores keyboard focus after closing a focused tab
+
+**Status:** Verified on main (76e83e427). Not deployed.
+
+**Prompt:** After a tab is confirmed removed, focus an active or remaining tab, or New tab if needed. Do not move focus away from another control the user chose.
+
+**Verification:** 76e83e427; reproduced focus loss, then 32 focused tests passed and full Browser TypeScript re-passed after Agent and SDK changes. No native test.
+
+## Prompt 2058: Portal Shared Action retry and confirmation read fresh data
+
+**Status:** Verified on main (0e368ae89). Not deployed.
+
+**Prompt:** Refresh incomplete previews on deliberate Retry. Recheck the current sharing audience before confirming, and do not reuse a cached audience for a pending confirmation.
+
+**Verification:** 0e368ae89; reproduced both failures independently and on baseline, then all five mock cases in the affected file and strict Portal TypeScript passed. One live opt-in skipped. Paging is separate.
+
+## Prompt 2059: Portal Shared Actions retries the failed listing page
+
+**Status:** Verified on main (fa9882599). Not deployed.
+
+**Prompt:** Re-read the failed page’s cursor on Retry without sending the user back to page one. Previous still returns to the expected page after recovery.
+
+**Verification:** fa9882599; tested again over the fresh-read repair, reproduced missing Retry, then all six affected mock tests and scoped strict TypeScript passed. One live opt-in skipped; read-only.
+
+## Prompt 2060: Reader sends pending preferences when hiding or discarding its frame
+
+**Status:** Verified on main (6d8f98093). Not deployed.
+
+**Prompt:** Start saving any pending changes at the frame or document lifecycle event, without waiting for the debounce or repeating it afterward.
+
+**Verification:** 6d8f98093; reproduced no save when discarded, then 49 focused tests and Reader TypeScript passed. This verifies the save request, not a native Host acknowledgement.
+
+## Prompt 2061: Team Board field type can be selected with arrow keys
+
+**Status:** Verified on main (43a1f0bda). Not deployed.
+
+**Prompt:** Move focus and selection through field types with the arrow keys, keeping only the selected type in the Tab sequence. Changing selection alone does not save settings.
+
+**Verification:** 43a1f0bda; reproduced blocked focus navigation, then 14 focused tests and strict TypeScript passed. No native screen-reader or live save.
+
+## Prompt 2062: Canvas Undo and Redo leave the board alone while a dialog has focus
+
+**Status:** Verified on main (fac6d0939). Not deployed.
+
+**Prompt:** Do not route the board's Undo or Redo shortcut through a focused dialog. Preserve ordinary board history behavior after closing it.
+
+**Verification:** fac6d0939; reproduced Undo removing five synthetic shapes under Import Mermaid, then 62 focused tests and Canvas TypeScript passed. No actual board data.
+
+## Prompt 2063: Browser Bookmark Edit waits for finished input before Remove
+
+**Status:** Verified on main (76fa6158f). Not deployed.
+
+**Prompt:** Block Remove while the name is still being composed. After composition ends, a deliberate Remove still works once.
+
+**Verification:** 76fa6158f; reproduced premature removal then 13 focused mock tests and full Browser TypeScript passed. No actual bookmarks removed.
+
+## Prompt 2064: Reader remembers review selections only on their original page
+
+**Status:** Verified on main (330b4bcf9). Not deployed.
+
+**Prompt:** Keep selection text when focus moves into the comment field, but never reuse another page or PDF generation’s selection, even if its wording repeats.
+
+**Verification:** 330b4bcf9; reproduced a stale passage being proposed on page 2, then 24 mock tests and full Reader TypeScript passed. No live comment or PDF.
+
+## Prompt 2065: Team Board Mentions distinguishes unavailable from empty
+
+**Status:** Verified on main (7f02b4793). Not deployed.
+
+**Prompt:** Show a read-only retry when the first read fails instead of saying there are no mentions. Label last confirmed rows after a later failure and don't mark anything read on Retry.
+
+**Verification:** 7f02b4793; reproduced the false empty state, then 23 mock tests and strict Team Board TypeScript passed. One live opt-in skipped.
+
+## Prompt 2066: Keep Canvas Inspect drafts when a teammate edits the same number
+
+**Status:** Verified on main (e447d8403). Not deployed.
+
+**Prompt:** Preserve the active numeric draft when the board value changes. Prevent Enter or blur from silently overwriting the newer value; let the user keep the board value or explicitly apply their draft.
+
+**Verification:** Shipped `e447d8403`. Baseline rendered regression dropped the draft; candidate passed 30 Canvas Inspect tests and Canvas TypeScript. Synthetic teammate update, not a native or deployed session.
+
+## Prompt 2067: Hide the ineffective grouping control in narrow Team Board Timeline
+
+**Status:** Verified on main (addba2634). Not deployed.
+
+**Prompt:** Keep the wide grid grouping control, but omit it from the narrow date-ordered agenda where it has no effect.
+
+**Verification:** Shipped `addba2634`. Three focused rendered tests and strict Team Board TypeScript passed. Broader diagnostic had a separate cold lazy-Table mount timing failure; no broader pass claimed.
+
+## Prompt 2068: Recover Reader’s Continue reading list after a failed load
+
+**Status:** Verified on main (fa6ba7924). Not deployed.
+
+**Prompt:** Show a scoped, accessible retry that reloads the recent-PDF list without opening a PDF or issuing duplicate requests on a double-click.
+
+**Verification:** Shipped `fa6ba7924`. The rendered baseline lacked a retry alert; 52 focused tests and full Reader TypeScript passed. Synthetic read-only recovery, not native.
+
+## Prompt 2069: Recover pilot reports and rollout receipts from current Portal data
+
+**Status:** Verified on main (f24d191b3). Not deployed.
+
+**Prompt:** Make explicit Pilot Checks and promotion recovery use current reads, refresh the offer after a confirmed receipt, and avoid carrying in-flight capability reads across the user’s workspace change.
+
+**Verification:** Shipped `f24d191b3`. The same cache-reset fixture had 23 passed, six failed and one skipped on baseline; patched 29 passed, one live opt-in skipped. Strict scoped Portal TypeScript passed. No live rollout or deployment.
+
+## Prompt 2070: Keep your place while reading earlier Canvas room chat
+
+**Status:** Verified on main (7619a4042). Not deployed.
+
+**Prompt:** New teammate messages must not jump the reader to the end. Follow the newest again when the reader returns to the bottom.
+
+**Verification:** Shipped `7619a4042`. Synthetic rendered regression reproduced the jump on baseline; 20 focused chat tests and Canvas TypeScript passed. No live chat or native verification.
+
+## Prompt 2071: Show only the open Team Board's activity
+
+**Status:** Verified on main (b95e1ae82). Not deployed.
+
+**Prompt:** Filter delivered task activity to the current board’s exact account, organization, workspace, and project. Preserve workspace-level activity only on workspace-level boards; do not change event delivery or permissions.
+
+**Verification:** Shipped `b95e1ae82`. Synthetic mounted regression: activity from other boards no longer appears. 24 focused tests and strict TypeScript passed; one live opt-in skipped.
+
+## Prompt 2072: Keep the current Agent chat when a recovered draft is already gone
+
+**Status:** Verified on main (2c7c9ce63). Not deployed.
+
+**Prompt:** If a stale Restore button refers to an already-restored or discarded draft, leave the current chat open and show the existing notice instead of opening an empty composer.
+
+**Verification:** Shipped `2c7c9ce63`. Reproduced the chat switch on baseline; 35 focused controller tests and Agent TypeScript passed. No live provider calls.
+
+## Prompt 2073: Show page text when a Reader comment's exact passage cannot be placed
+
+**Status:** Verified on main (6485cf904). Not deployed.
+
+**Prompt:** When opening a comment in the same revision, offer accessible page text on an inexact match, then clear that view when the reader chooses a whole-page comment. Do not refetch or switch revisions.
+
+**Verification:** Shipped `6485cf904`. 25 rendered and race-focused tests plus strict Reader TypeScript passed. Synthetic document and mocked reads only.
+
+## Prompt 2074: Keep Canvas comment bot tags tied to the selected bot
+
+**Status:** Verified on main (d806d2cba). Not deployed.
+
+**Prompt:** If the highlighted bot disappears while typing a comment, Enter and Tab must not tag the bot that takes its place. A fresh navigation choice still works and composition stays uninterrupted.
+
+**Verification:** Shipped `d806d2cba`. Two rendered Enter/Tab regressions reproduced before the fix; 52 focused tests and Canvas TypeScript passed. No real bot was tagged or contacted.
+
+## Prompt 2075: Refresh Portal Project Search when repeating the same query
+
+**Status:** Verified on main (2699de65e). Not deployed.
+
+**Prompt:** An explicit repeat of the same search should request current matches and show updated titles, not replay the previous cached list. Do not change handoff or access behavior.
+
+**Verification:** Shipped `2699de65e`. A mock regression reproduced only one request on baseline; four focused tests and strict scoped Portal TypeScript passed. No live search.
+
+## Prompt 2076: Keep unsaved Team Board drafts while following a teammate
+
+**Status:** Verified on main (febdf9c4d). Not deployed.
+
+**Prompt:** Passive teammate following should not leave a task with unsaved notes or an active edit. The next teammate selection should follow normally once the task is clean.
+
+**Verification:** Shipped `febdf9c4d`. A mounted collaboration fixture reproduced a same-frame draft loss before the fix; four focused tests and strict TypeScript passed, with zero task writes.
+
+## Prompt 2077: Preserve keyboard focus when teammates remove Canvas layers
+
+**Status:** Verified on main (7636d963e). Not deployed.
+
+**Prompt:** If the focused layer disappears, focus the adjacent surviving row or Canvas when empty, without changing selection or stealing focus from another control.
+
+**Verification:** Shipped `7636d963e`. Two synthetic SDK members exercised the update; 139 tests and strict Canvas TypeScript passed. Three installed or Portal opt-ins skipped.
+
+## Prompt 2078: Submit the latest typed text in Browser page prompts
+
+**Status:** Verified on main (4ad2aa5d8). Not deployed.
+
+**Prompt:** If Continue is activated immediately after input, send the live value instead of the previous/default text. Preserve non-text confirmation behavior.
+
+**Verification:** Shipped `4ad2aa5d8`. Rendered regression reproduced stale text at baseline; ten focused tests and full Browser TypeScript passed. No real page or native UI tested.
+
+## Prompt 2079: Open a typed Reader PDF path independently of recent files
+
+**Status:** Verified on main (7f8af5ded). Not deployed.
+
+**Prompt:** An explicit workspace PDF path should not wait for Continue reading. Recent-row clicks still require current recent-list data, and older workspace controls must stay blocked.
+
+**Verification:** Shipped `7f8af5ded`. 49 focused tests and strict Reader TypeScript passed; fixture verified the intended mock file stat while the recent list was pending. No real PDF opened.
+
+## Prompt 2080: Fetch current Agent Services on explicit directory refresh
+
+**Status:** Verified on main (2b7c6fdec). Not deployed.
+
+**Prompt:** A user-triggered directory refresh should not reuse the old successful list. If the current read fails, show the failure and avoid leaving stale management controls enabled.
+
+**Verification:** Shipped `2b7c6fdec`. Existing mock regression reproduced stale cache behavior; 15 tests and strict scoped Portal TypeScript passed. No live calls.
+
+## Prompt 2081: Require a new choice when a selected Canvas bot disappears
+
+**Status:** Verified on main (33096c31b). Not deployed.
+
+**Prompt:** If an explicitly selected bot leaves the list before Add, keep the board unchanged and require the user to pick again. Do not substitute another bot.
+
+**Verification:** Shipped 33096c31b. Rendered baseline attached the wrong bot; 53 focused tests and Canvas TypeScript passed. No live bot or board was contacted.

@@ -22,7 +22,7 @@ import { listenHand } from "./hand";
 import { makeDuplicate } from "./viewDuplicate";
 import { installSeamLift, makeSeam, type SeamUi } from "./seam";
 import { makeSurface } from "./oneSurface";
-import { type Bounds, makeWebview } from "./webview";
+import { type FrameRect, frameRect, makeWebview } from "./webview";
 import { makeSidebar, sidebarCommandOf } from "./sidebar";
 import { intentOf, makeIntents, type IntentDelivery } from "./intents";
 import { makeStatus } from "./status";
@@ -53,7 +53,7 @@ export interface MiniEventMap {
   theme: Theme;
   context: Context;
   visibility: boolean;
-  rect: Bounds;
+  rect: FrameRect;
   settings: Record<string, unknown>;
   command: { name: string; args?: unknown };
   params: Record<string, unknown>;
@@ -588,7 +588,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     });
     b.on("audience", (m) => { if (setAudience(m.audience)) emit("audience", audience); });
     b.on("room", (m) => { if (setRoom(m.room)) emit("room", room); });
-    b.on("rect", (m) => emit("rect", { x: Number(m.x), y: Number(m.y), w: Number(m.w), h: Number(m.h) }));
+    b.on("rect", (m) => emit("rect", frameRect(m)));
     b.on("settings", (m) => { if (isRecord(m.settings)) { settingsRevision++; need().settings = m.settings; emit("settings", m.settings); } });
     b.on("command", (m) => void onCommand(b, m));
     b.on("slot", (m) => {
@@ -944,12 +944,9 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     if (opts.context) body.context = opts.context;
     if (opts.stain) body.stain = opts.stain;
     // 200 ok / 202 pending / 403 denied all carry an InvokeResponse body: only other failures throw.
-    const r = await http().raw("POST", "/api/v1/actions/invoke", body);
-    const text = await r.text();
-    let data: any = null;
-    try { data = text ? JSON.parse(text) : null; } catch { data = text; }
+    const { status, statusText, data } = await http().requestJsonStatus("POST", "/api/v1/actions/invoke", body);
     if (isRecord(data) && (data.status === "ok" || data.status === "pending" || data.status === "denied")) return data as unknown as InvokeResponse;
-    throw errorFrom(r.status, r.statusText, data);
+    throw errorFrom(status, statusText, data);
   }
 
   async function invokeOrWait(action: string, input?: unknown, opts: InvokeOrWaitOptions = {}): Promise<InvokeResponse> {
@@ -1120,6 +1117,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     get hostUrl() { return need().hostUrl; },
     /** Whether the host event WebSocket is currently open. */
     get eventsConnected() { return events?.connected ?? false; },
+    /** Send an off-screen frame ack directly on the open frame WebSocket, bypassing HTTP/RPC; returns false if unavailable. */
+    ackFrame: (id: string, seq: number, generation?: number): boolean => events?.sendFrameAck?.(id, seq, generation) ?? false,
 
     cap, capStream, invoke, invokeOrWait, call, typed, on,
 

@@ -70,10 +70,11 @@ export function useBandRooms(header: RefObject<HTMLElement>, on: boolean): { lef
 
 /** The fit for this band: which controls show, from the measured room and the person's placement of the items. */
 export function useBandFit(view: BandView | null, room: { left: number; right: number }, itemsTier?: BandView["tier"]): Fit | null {
+  const held = useHeldChanges(view);
   const placed = view ? placedFor(view) : null;
   if (!view || !placed) return null;
-  // The change chip sits beside the pill, so the pill gives it room.
-  const left = room.left - (changesOf(view.state) ? CHANGES_W : 0);
+  // The change chip sits beside the pill, so the pill gives it room, and keeps giving it through a load (the pill must not resize).
+  const left = room.left - (held ? CHANGES_W : 0);
   const input = { tier: view.tier, leftRoom: left, rightRoom: room.right, band: placed.band, tabChip: view.tabChip };
   const fit = fitBand(input);
   // `itemsTier`: the page items fit as at that tier (a frame whose field has the room keeps them at a narrow width); the rest stays.
@@ -90,16 +91,36 @@ export const CHANGES_W = 58;
 /** What changed since the person last looked, when the band should show it: a web page, not loading, that the app says has changes. */
 export const changesOf = (s: BandView["state"]) => (s.web && !s.loading ? s.changes : undefined);
 
+type HeldChanges = { key: string; changes: NonNullable<BandView["state"]["changes"]> };
+
+/**
+ * The chip the band keeps room for: the one showing, or, through a load on the same tab, the one that showed as the load began.
+ * A reload must not move the band, so the chip stays in place unseen (`.bb-changes.held`) until the page says what it has now.
+ */
+export function holdChanges(prev: HeldChanges | null, view: BandView): HeldChanges | null {
+  const s = view.state;
+  const key = `${view.itemId}\n${s.tabId ?? ""}`;
+  const now = changesOf(s);
+  if (now) return { key, changes: now };
+  return prev && prev.key === key && s.web && s.loading ? prev : null;
+}
+
+function useHeldChanges(view: BandView | null) {
+  const held = useRef<HeldChanges | null>(null);
+  held.current = view ? holdChanges(held.current, view) : null;
+  return held.current?.changes;
+}
+
 /**
  * The Browser's "changed since you looked" chip, drawn by the pill because the bar it sits in stepped aside for the band. The count
  * shows; the app's whole sentence ("Changed since Tue: 2 paragraphs added, 1 removed") is its name and tooltip. A press sends the
  * app's own id: the app opens (or closes) its diff panel, as its own chip does.
  */
 function ChangesChip({ view }: { view: BandView }) {
-  const c = changesOf(view.state);
+  const c = useHeldChanges(view);
   if (!c) return null;
   return (
-    <span class="bb-it bb-changes">
+    <span class={`bb-it bb-changes${changesOf(view.state) ? "" : " held"}`}>
       <button type="button" class={`ib bb-btn chip${c.open ? " on" : ""}`} aria-label={c.label} title={c.label} aria-expanded={c.open ? "true" : "false"} data-testid="band-changes"
         onClick={(e) => press(view, c.id, e.currentTarget as Element)}>
         <Icon name="eye" size={12} />
@@ -235,11 +256,14 @@ export function BandLeft({ view, fit, hidden, variant = "filled", part = "all" }
         </div>}
         {part !== "nav" && <ChangesChip view={view} />}
       </div>
-      {part !== "nav" && <LoadLine key={viewTabKey} on={s.loading && s.web} />}
+      {/* Keyed on the tab and on `web`: another tab starts a fresh line, and a page that turns into a built-in one mid-load drops its line at once. */}
+      {part !== "nav" && <LoadLine key={`${viewTabKey}:${s.web ? "web" : "built-in"}`} on={s.loading && s.web} />}
       {open && part !== "nav" && <AddressPanel view={view} pill={pillRef} selectRequest={selectRequest} onClose={(focusPage) => { setOpen(false); if (focusPage) void toolbarCall(view.itemId, "toolbar.item", { id: "focusPage" }); }} />}
     </>
   );
 }
+
+type LoadPhase = "start" | "go" | "done";
 
 /** How long a finished line stays mounted: the fade is `--dur-slow` (240 ms), so this leaves it room before the line is taken out. */
 const LOAD_FADE_MS = 400;
@@ -251,17 +275,28 @@ const LOAD_FADE_MS = 400;
  * runs to the end and fades. Each load gets its own line (a new key), so one that starts while the last is still fading starts clean.
  */
 function LoadLine({ on }: { on: boolean }) {
-  const [run, setRun] = useState(0);
+  const [run, setRun] = useState<{ id: number; phase: LoadPhase } | null>(null);
   const seq = useRef(0);
+  const line = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
-    if (on) { setRun(++seq.current); return; }
-    if (!seq.current) return;
-    const timer = setTimeout(() => setRun(0), LOAD_FADE_MS);
-    return () => clearTimeout(timer);
+    if (on) setRun({ id: ++seq.current, phase: "start" });
+    else setRun((r) => (r && r.phase !== "done" ? { ...r, phase: "done" } : r));
   }, [on]);
+  const id = run?.id, phase = run?.phase;
+  useLayoutEffect(() => {
+    if (phase !== "start") return;
+    line.current?.getBoundingClientRect(); // settle the short start, so the move forward is a transition from it
+    setRun((r) => (r && r.id === id && r.phase === "start" ? { ...r, phase: "go" } : r));
+  }, [id, phase]);
+  useEffect(() => {
+    if (phase !== "done") return;
+    const t = setTimeout(() => setRun((r) => (r && r.id === id ? null : r)), LOAD_FADE_MS);
+    return () => clearTimeout(t);
+  }, [id, phase]);
+  const active = run !== null && run.phase !== "done";
   return (
-    <div class="bb-load" data-testid="band-loadline" {...(on ? { role: "progressbar", "aria-label": "Page loading" } : { "aria-hidden": "true" })}>
-      {!!run && <span key={run} class="bb-load-line" data-phase={on ? "go" : "done"} />}
+    <div class="bb-load" data-testid="band-loadline" {...(active ? { role: "progressbar", "aria-label": "Page loading" } : { "aria-hidden": "true" })}>
+      {run && <span key={run.id} ref={line} class="bb-load-line" data-phase={run.phase} />}
     </div>
   );
 }
@@ -316,15 +351,21 @@ const stageOf = (shell: Element | null) => shell?.querySelector<HTMLElement>(".p
 type ShieldBox = { top: number; left: number; width: number; height: number };
 
 /**
- * Where the address click shield sits: the whole panes stage from the bottom edge of the band down, so a click on the page (or a
- * wheel over it) closes the dropdown while every band control stays one click away. Never the band itself.
+ * Where the address click shield sits: the whole panes stage on the page side of the band, so a click on the page (or a wheel over
+ * it) closes the dropdown while every band control stays one click away. Never the band itself. A band in the upper half of the stage
+ * shields from its bottom edge down; one docked in the lower half (the sheet frame's bottom bar) shields from the stage top down to
+ * the band's top edge. `band` is the box that holds the address (the top band, or a pane's field); with none the top band stands in.
  */
-function shieldGeometry(anchor: Element | null, shell: Element | null): ShieldBox {
+function shieldGeometry(band: Element | null, shell: Element | null): ShieldBox {
   const stage = stageOf(shell)?.getBoundingClientRect();
-  const band = (anchor?.closest(".topband, .frame-field") ?? shell?.querySelector(".topband"))?.getBoundingClientRect();
+  const box = (band ?? shell?.querySelector(".topband"))?.getBoundingClientRect();
   const left = stage?.left ?? 0;
-  const top = Math.max(stage?.top ?? 0, band?.bottom ?? 0);
-  return { top, left, width: Math.max(0, (stage?.right ?? innerWidth) - left), height: Math.max(0, (stage?.bottom ?? innerHeight) - top) };
+  const stageTop = stage?.top ?? 0;
+  const stageBottom = stage?.bottom ?? innerHeight;
+  const dockedAt = box && stage && box.top + box.height / 2 > stageTop + (stageBottom - stageTop) / 2 ? box.top : undefined;
+  const top = dockedAt !== undefined ? stageTop : Math.max(stageTop, box?.bottom ?? 0);
+  const bottom = dockedAt !== undefined ? Math.min(stageBottom, dockedAt) : stageBottom;
+  return { top, left, width: Math.max(0, (stage?.right ?? innerWidth) - left), height: Math.max(0, bottom - top) };
 }
 
 /** Center the palette over the active pane, or anchor the inline editor to its pill. */
@@ -366,16 +407,18 @@ function AddressPanel({ view, pill, selectRequest, onClose }: { view: BandView; 
   useLayoutEffect(() => {
     const anchor = centered ? document.getElementById(`pane-${view.itemId}`) : pill.current;
     const shell = pill.current?.closest(".shell") ?? anchor?.closest(".shell") ?? null;
+    // The band is found from the pill (the address field's own box), not from the anchor: a centered palette anchors to the pane, which is no band.
+    const bandOf = () => (pill.current ?? anchor)?.closest(".topband, .frame-field") ?? null;
     const update = () => {
       setGeo(centered ? addressGeometry(null, anchor) : addressGeometry(anchor));
-      const next = shieldGeometry(anchor, shell);
+      const next = shieldGeometry(bandOf(), shell);
       setShield((prev) => prev && prev.top === next.top && prev.left === next.left && prev.width === next.width && prev.height === next.height ? prev : next);
     };
     update();
     if (!anchor) return;
     const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(update) : null;
     observer?.observe(anchor);
-    const band = anchor.closest(".topband, .frame-field, .panes");
+    const band = bandOf() ?? anchor.closest(".panes");
     if (band) observer?.observe(band);
     const stage = stageOf(shell);
     if (stage) observer?.observe(stage);

@@ -36,8 +36,18 @@ function activateStripTab(id: string) {
   if (currentStripTab(id)) void activate(id);
 }
 
-function closeStripTab(id: string) {
-  if (currentStripTab(id)) void closeTabWithUndo(id);
+function closeStripTab(id: string, trigger?: HTMLElement) {
+  if (!currentStripTab(id)) return;
+  const strip = trigger === document.activeElement ? trigger?.closest(".br-tabs-row") : null;
+  void closeTabWithUndo(id).then(closed => {
+    if (!closed || !strip) return;
+    setTimeout(() => {
+      if (!strip.isConnected || trigger?.isConnected || document.activeElement !== document.body) return;
+      (strip.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
+        ?? strip.querySelector<HTMLElement>('[role="tab"]')
+        ?? strip.querySelector<HTMLElement>('button[aria-label="New tab"]'))?.focus();
+    }, 0);
+  });
 }
 
 /**
@@ -120,7 +130,7 @@ const TabChip = memo(function TabChip({ tab: t, selected, group: g, asking, onMe
       {asking && <AskMark line={asking} />}
       <MuteButton tab={t} />
       {t.agent && <span style={{ color: "var(--agent)", display: "flex" }}><Icon name="agent" size={12} /></span>}
-      <button type="button" class="x" aria-label={t.private ? "Close private tab" : `Close ${titleOf(t)}`} onClick={(e) => { e.stopPropagation(); closeStripTab(t.id); }}><Icon name="x" size={10} /></button>
+      <button type="button" class="x" aria-label={t.private ? "Close private tab" : `Close ${titleOf(t)}`} onClick={(e) => { e.stopPropagation(); closeStripTab(t.id, e.currentTarget); }}><Icon name="x" size={10} /></button>
     </div>
   );
 });

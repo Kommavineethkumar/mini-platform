@@ -17,6 +17,8 @@ export type RelayJsonResult =
   | { kind: "response"; response: Response };
 
 const ENCODER = new TextEncoder();
+const MAX_CLIENT_IN_FLIGHT = 64;
+const MAX_BACKOFF_MS = 30_000;
 
 function wireExceedsMax(wire: string, maxBody: number): boolean {
   // Worst-case UTF-8 expansion is 3 bytes per UTF-16 code unit; skip TextEncoder allocation when guaranteed to fit.
@@ -25,44 +27,78 @@ function wireExceedsMax(wire: string, maxBody: number): boolean {
   return ENCODER.encode(wire).byteLength > maxBody;
 }
 
-function isRelayEligible(hostUrl: string): boolean {
-  if (!hostUrl.startsWith("https://")) return false;
+function buildRelayWsBase(hostUrl: string): string | null {
+  if (!hostUrl.startsWith("https://")) return null;
   try {
     const url = new URL(hostUrl);
-    if (url.protocol !== "https:" || url.username || url.password) return false;
+    if (url.protocol !== "https:" || url.username || url.password) return null;
     const hostname = url.hostname.toLowerCase().replace(/\.$/, "");
     if (hostname === "localhost" || hostname.endsWith(".localhost") || /^127\./.test(hostname)
-      || hostname === "[::1]" || hostname.startsWith("[::ffff:7f") || hostname === "0.0.0.0") return false;
-    return true;
-  } catch { return false; }
+      || hostname === "[::1]" || hostname.startsWith("[::ffff:7f") || hostname === "0.0.0.0") return null;
+    url.protocol = "wss:";
+    url.pathname = "/_relay/rpc";
+    url.search = "";
+    url.hash = "";
+    return url.toString();
+  } catch { return null; }
 }
 
 /** Opportunistic Relay JSON transport. `http` must perform the original request, including its signal and overrides. */
 export class RelayRpc {
   private state: State;
-  private eligible: boolean;
+  private wsBase: string | null;
   private failures = 0;
   private nextId = 0;
   private pending = new Map<string, (result: Result) => void>();
+  private inFlightGets = new Map<string, Promise<RelayJsonResult>>();
+  private onWake: (() => void) | null = null;
 
   constructor(private hostUrl: string, private token: string, private instance?: string) {
-    this.eligible = isRelayEligible(hostUrl);
-    this.state = this.eligible ? { kind: "idle", retryAt: 0 } : { kind: "disabled" };
+    this.wsBase = buildRelayWsBase(hostUrl);
+    this.state = this.wsBase ? { kind: "idle", retryAt: 0 } : { kind: "disabled" };
+    if (this.wsBase && typeof window !== "undefined") {
+      this.onWake = () => {
+        if (this.state.kind === "idle" && this.failures > 0) {
+          this.failures = 0;
+          this.state = { kind: "idle", retryAt: 0 };
+          this.connect();
+        }
+      };
+      window.addEventListener("online", this.onWake);
+      if (typeof document !== "undefined") {
+        document.addEventListener("visibilitychange", this.onWake);
+      }
+      // Eagerly warm the Relay RPC socket at construction so the startup burst hits WS instead of falling back to HTTP.
+      this.connect();
+    }
   }
 
   /** A socket authenticates once. Never send a renewed identity over the old socket. */
   setToken(token: string): void {
     if (token === this.token) return;
-    this.dispose();
+    const prev = this.state;
+    this.state = { kind: "disabled" };
+    this.close(prev);
+    this.inFlightGets.clear();
+    for (const finish of this.pending.values()) finish({ kind: "error", error: this.networkError() });
     this.token = token;
     this.failures = 0;
-    this.state = this.eligible ? { kind: "idle", retryAt: 0 } : { kind: "disabled" };
+    this.state = this.wsBase ? { kind: "idle", retryAt: 0 } : { kind: "disabled" };
+    if (this.wsBase) this.connect();
   }
 
   dispose(): void {
+    if (this.onWake && typeof window !== "undefined") {
+      window.removeEventListener("online", this.onWake);
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", this.onWake);
+      }
+      this.onWake = null;
+    }
     const state = this.state;
     this.state = { kind: "disabled" };
     this.close(state);
+    this.inFlightGets.clear();
     for (const finish of this.pending.values()) finish({ kind: "error", error: this.networkError() });
   }
 
@@ -92,6 +128,14 @@ export class RelayRpc {
     const state = this.state;
     if (state.kind !== "ready" || this.pending.size >= state.maxInFlight) return viaHttp();
     if (state.socket.readyState !== 1) { this.failed(state.socket); return viaHttp(); }
+
+    // Deduplicate concurrent identical GETs over high-RTT Relay so bursts share a single in-flight RPC frame.
+    const dedupKey = method === "GET" ? `${path}` : null;
+    if (dedupKey) {
+      const shared = this.inFlightGets.get(dedupKey);
+      if (shared) return await raceWithSignal(shared, signal);
+    }
+
     const id = String(++this.nextId);
     let wire: string | undefined;
     try {
@@ -107,16 +151,25 @@ export class RelayRpc {
     if (signal?.aborted) throw signal.reason;
     if (this.state !== state || this.pending.size >= state.maxInFlight) return viaHttp();
 
-    return new Promise<RelayJsonResult>((resolve, reject) => {
+    const p = new Promise<RelayJsonResult>((resolve, reject) => {
       let settled = false;
       const abort = () => {
         if (settled) return;
         settled = true;
         signal?.removeEventListener("abort", abort);
         reject(signal?.reason);
-        // Keep the slot until the server replies or the socket times out: abort cannot cancel dispatch.
+        // Keep the slot until the server replies or the call times out: abort cannot cancel dispatch.
       };
-      const timer = setTimeout(() => this.failed(state.socket), 30_000);
+      // Isolate per-call timeouts: one slow call must not kill the entire socket and abort sibling RPCs.
+      const timer = setTimeout(() => {
+        const finish = this.pending.get(id);
+        if (finish) {
+          finish({
+            kind: "error",
+            error: new MiniApiError("timeout", "Relay RPC call timed out before a response arrived."),
+          });
+        }
+      }, 30_000);
       this.pending.set(id, (result) => {
         clearTimeout(timer);
         signal?.removeEventListener("abort", abort);
@@ -132,29 +185,30 @@ export class RelayRpc {
           else resolve({ kind: "json", status: result.status, ok: result.status >= 200 && result.status < 300, body: result.empty ? null : result.body });
         } catch (error) { reject(error); }
       });
-      signal?.addEventListener("abort", abort, { once: true });
-      if (signal?.aborted) { abort(); this.pending.get(id)?.({ kind: "error", error: signal.reason }); return; }
+      if (!dedupKey) {
+        signal?.addEventListener("abort", abort, { once: true });
+        if (signal?.aborted) { abort(); this.pending.get(id)?.({ kind: "error", error: signal.reason }); return; }
+      }
       try { state.socket.send(wire); }
       catch { this.failed(state.socket); }
     });
+
+    if (dedupKey) {
+      this.inFlightGets.set(dedupKey, p);
+      void p.finally(() => {
+        if (this.inFlightGets.get(dedupKey) === p) this.inFlightGets.delete(dedupKey);
+      });
+      return await raceWithSignal(p, signal);
+    }
+    return await p;
   }
 
   private connect(): void {
     if (this.state.kind !== "idle" || Date.now() < this.state.retryAt
-      || !this.token || typeof window === "undefined" || typeof document === "undefined" || typeof WebSocket === "undefined") return;
-    let url: URL;
-    try { url = new URL(this.hostUrl); } catch { return; }
-    const hostname = url.hostname.toLowerCase().replace(/\.$/, "");
-    if (url.protocol !== "https:" || url.username || url.password
-      || hostname === "localhost" || hostname.endsWith(".localhost") || /^127\./.test(hostname)
-      || hostname === "[::1]" || hostname.startsWith("[::ffff:7f") || hostname === "0.0.0.0") return;
-    url.protocol = "wss:";
-    url.pathname = "/_relay/rpc";
-    url.search = "";
-    url.hash = "";
-    url.searchParams.set("token", this.token);
+      || !this.wsBase || !this.token || typeof window === "undefined" || typeof document === "undefined" || typeof WebSocket === "undefined") return;
+    const url = `${this.wsBase}?token=${encodeURIComponent(this.token)}`;
     try {
-      const socket = new WebSocket(url.toString());
+      const socket = new WebSocket(url);
       this.state = { kind: "connecting", socket, timer: setTimeout(() => this.failed(socket), 5_000) };
       socket.onmessage = (event) => this.message(socket, event.data);
       socket.onclose = socket.onerror = () => this.failed(socket);
@@ -174,7 +228,8 @@ export class RelayRpc {
         this.failed(socket, true); return;
       }
       clearTimeout(state.timer);
-      this.state = { kind: "ready", socket, maxInFlight: Math.min(16, frame.maxInFlight), maxBody: Math.min(1_048_576, frame.maxBody) };
+      this.failures = 0;
+      this.state = { kind: "ready", socket, maxInFlight: Math.min(MAX_CLIENT_IN_FLIGHT, frame.maxInFlight), maxBody: Math.min(1_048_576, frame.maxBody) };
       return;
     }
     if (typeof frame.id !== "string") { this.failed(socket, true); return; }
@@ -194,13 +249,18 @@ export class RelayRpc {
     if ((state.kind !== "connecting" && state.kind !== "ready") || state.socket !== socket) return;
     this.cooldown(unsupported);
     this.close(state);
+    this.inFlightGets.clear();
     for (const finish of this.pending.values()) finish({ kind: "disconnected" });
   }
 
   private cooldown(unsupported: boolean): void {
     this.failures++;
-    this.state = unsupported || this.failures >= 3 ? { kind: "disabled" }
-      : { kind: "idle", retryAt: Date.now() + 1_000 * 2 ** (this.failures - 1) * (0.5 + Math.random()) };
+    if (unsupported) {
+      this.state = { kind: "disabled" };
+      return;
+    }
+    const base = Math.min(MAX_BACKOFF_MS, 1_000 * 2 ** Math.min(5, this.failures - 1));
+    this.state = { kind: "idle", retryAt: Date.now() + base * (0.5 + Math.random() * 0.5) };
   }
 
   private close(state: State): void {
@@ -213,6 +273,19 @@ export class RelayRpc {
   private networkError(): MiniApiError {
     return new MiniApiError("network_error", "Relay connection ended before a response arrived. The request outcome is unknown.");
   }
+}
+
+function raceWithSignal<T>(promise: Promise<T>, signal?: AbortSignal | null): Promise<T> {
+  if (!signal) return promise;
+  if (signal.aborted) return Promise.reject(signal.reason);
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(signal.reason);
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (v) => { signal.removeEventListener("abort", onAbort); resolve(v); },
+      (e) => { signal.removeEventListener("abort", onAbort); reject(e); },
+    );
+  });
 }
 
 /** Paths outside the server's bounded grammar retain their original HTTP behavior. */

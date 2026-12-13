@@ -348,6 +348,8 @@ function startLayer(layerEl: HTMLDivElement): () => void {
         if (radius !== host.radius) {
           host.radius = radius;
           host.div.style.borderRadius = radius;
+          // A radius-only change (pane turning bare/solo/split, a skin) must still reach the native page, which rounds its own corners.
+          moved = true;
         }
       }
       if (geom && clip !== (host.clip ?? "")) {

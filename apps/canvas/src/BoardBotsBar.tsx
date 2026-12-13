@@ -24,11 +24,11 @@ export function BoardBotsBar({ view, readOnly, canEdit }: { view: BoardBotsView;
   const canWrite = () => !currentReadOnly.current && (canEdit?.() ?? true);
   const open = () => { if (!canWrite() || writing.current) return; editing.current = true; setAdding(true); setProblem(null); if (view.mine === null || view.mineError) view.listMine(); };
   const close = () => { compose(false); editing.current = false; setAdding(false); setProblem(null); };
-  const chosen = view.mine?.find((b) => b.id === pick) ?? view.mine?.find((b) => !botUnavailable(b));
+  const chosen = pick ? view.mine?.find((b) => b.id === pick && !botUnavailable(b)) : view.mine?.find((b) => !botUnavailable(b));
   const add = async () => {
     if (!canWrite() || !editing.current || writing.current || liveComposition.current) return;
     const selected = view.mine?.find(b => b.id === bot.current?.value);
-    if (!selected || botUnavailable(selected)) return;
+    if ((pick && !chosen) || !selected || botUnavailable(selected)) return;
     const submittedPurpose = reason.current?.value ?? "";
     writing.current = true;
     setPending(true); setProblem(null);
@@ -68,6 +68,7 @@ export function BoardBotsBar({ view, readOnly, canEdit }: { view: BoardBotsView;
           {!!view.mine?.length && <>
             <label class="chat-input">Bot
               <select ref={bot} disabled={pending} value={chosen?.id ?? ""} onChange={(e) => setPick((e.currentTarget as HTMLSelectElement).value)}>
+                {!chosen && <option value="" disabled>Choose a bot</option>}
                 {view.mine.map((b: MyBot) => {
                   const why = botUnavailable(b);
                   return <option key={b.id} value={b.id} disabled={!!why}>{b.title}{why ? ` (${why})` : ""}</option>;

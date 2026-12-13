@@ -264,6 +264,23 @@ pub struct HostCaches {
     pub sidebar: Mutex<HashMap<(String, String), crate::sidebar::SidebarBucket>>,
     /// This host's id on bot claims (`botwork::host_id`): made once, never changed.
     pub bot_host_id: std::sync::OnceLock<String>,
+    /// Bounded SWR cache of per-account portal catalog entries: `(account_id, path) -> (fetched_at, entries)`.
+    #[allow(clippy::type_complexity)]
+    pub portal_catalog: RwLock<HashMap<(String, String), (Instant, Vec<Value>)>>,
+    /// Keys currently undergoing background SWR refresh (deduplicates concurrent portal fetches).
+    pub portal_catalog_refreshing: Mutex<HashSet<(String, String)>>,
+    /// Monotonic generation bumped whenever `portal_catalog` changes or is invalidated.
+    pub portal_catalog_gen: std::sync::atomic::AtomicU64,
+    /// Pre-serialized and pre-gzipped `/api/v1/catalog` body (`?swr=1` / `?local=1`) keyed by mode + context + revisions.
+    pub catalog_swr_body: RwLock<Option<CachedCatalogBody>>,
+}
+
+pub struct CachedCatalogBody {
+    pub key: String,
+    pub at: Instant,
+    pub etag: String,
+    pub raw: axum::body::Bytes,
+    pub gz: Option<axum::body::Bytes>,
 }
 
 pub struct HostState {

@@ -23,7 +23,7 @@
 .shell input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), .shell textarea { cursor: text; }
 
 /* ---------------------------------------------------------------- macOS glass window
-   html.mini-vibrant is set by the desktop before the first paint: an NSVisualEffectView (UnderWindowBackground)
+   html.mini-vibrant is set by the desktop before the first paint: an NSVisualEffectView (the `Sidebar` material: wallpaper-tinted glass)
    shows through everything the shell does not paint, and .shell paints one unified tint + transparency wash across
    sidebar, top band and stage gutter so there is never a seam or colour split between them. */
 html.mini-vibrant, html.mini-vibrant body, html.mini-vibrant #root { background: transparent; }

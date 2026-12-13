@@ -64,7 +64,7 @@ function SearchView({ projectId, projectName }: Parameters<typeof ProjectSearch>
     const { text, revision } = query.current;
     setError(null); setDropped([]);
     try {
-      const r = await api.projectSearch(projectId, cleanQuery(text));
+      const r = await api.withFreshPortalReads(() => api.projectSearch(projectId, cleanQuery(text)));
       if (!current(revision)) return;
       resultRevision.current = revision;
       setData(r);

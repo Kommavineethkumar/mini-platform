@@ -1,6 +1,6 @@
 // A1 · Agent chat (full page / pane): conversation list, thread, composer.
 import { AgentBarDryRun } from "./BarDryRun";
-import { Button, Chip, EmptyPanel, FailureCard, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, Skeleton, ZoomControl, ZoomRegion, ago, useScrollEdges } from "@mini/kit";
+import { AutoChunkSentinel, Button, Chip, EmptyPanel, FailureCard, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, Skeleton, ZoomControl, ZoomRegion, ago, useScrollEdges } from "@mini/kit";
 import { createPortal, memo } from "preact/compat";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Conversation, ConversationSummary, ConvItem, Run } from "../core/types";
@@ -733,6 +733,22 @@ export function Chat({ c }: { c: Controller }) {
   const viewAgent = typeof c.openAgents === "function" && page === "chat" ? (runId: string, id: string) => c.openAgents({ runId, id }) : undefined;
   const tick = conv ? `${conv.items.length}:${Object.values(s.runs).map((r) => r.segments.length + ":" + (r.segments[r.segments.length - 1] as { text?: string })?.text?.length + r.status).join(",")}` : "";
   const { attach: attachScroll, el: scroll } = useStickToBottom(tick);
+  // Preserve viewport scroll anchor when auto-prepending earlier messages so scrolling up never jumps.
+  const earlierAnchor = useRef<{ h: number; top: number } | null>(null);
+  const loadEarlier = useCallback(() => {
+    if (!s.conv) return;
+    const el = scroll.current;
+    if (el) earlierAnchor.current = { h: el.scrollHeight, top: el.scrollTop };
+    setEarlier((prev) => ({ id: s.conv!.id, n: (prev.id === s.conv!.id ? prev.n : 0) + THREAD_WINDOW }));
+  }, [s.conv, scroll]);
+  useLayoutEffect(() => {
+    const a = earlierAnchor.current;
+    const el = scroll.current;
+    if (!a || !el) return;
+    earlierAnchor.current = null;
+    const delta = el.scrollHeight - a.h;
+    if (delta > 0) el.scrollTop = a.top + delta;
+  }, [start, scroll]);
   useScrollEdges(scroll, tick);
   // The turn rail sits in the gutter beside the 760px thread: it needs the pane itself (not the window) to be wide enough to leave that gutter.
   const [paneRoom, setPaneRoom] = useState(true);
@@ -936,7 +952,8 @@ export function Chat({ c }: { c: Controller }) {
               {conv.bot && !conv.items.length && <BotWelcome s={s} conv={conv} locked={noModels || !!s.failedSend} onSend={(text) => void c.send(text).catch(fail)} onProfile={() => c.openBotProfile(conv.id)} />}
               {start > 0 && (
                 <div class="ag-earlier">
-                  <Button size="sm" kind="ghost" onClick={() => setEarlier({ id: conv.id, n: extra + THREAD_WINDOW })}>Show earlier messages ({start})</Button>
+                  <AutoChunkSentinel enabled={start > 0} root={scroll.current} rootMargin="320px 0px" onReach={loadEarlier} />
+                  <Button size="sm" kind="ghost" onClick={loadEarlier}>Show earlier messages ({start})</Button>
                 </div>
               )}
               {conv.items.map((it, i) => i < start ? null :

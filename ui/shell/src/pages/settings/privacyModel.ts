@@ -144,11 +144,15 @@ export function restoreRows(r: RestoreReport): { label: "Added" | "Skipped" | "C
 // ---------------------------------------------------------------- bytes <-> base64 (no big strings in one call)
 
 export function bytesToBase64(bytes: Uint8Array): string {
+  const native = (bytes as Uint8Array & { toBase64?: () => string }).toBase64;
+  if (typeof native === "function") return native.call(bytes);
   let out = "";
   for (let i = 0; i < bytes.length; i += 0x8000) out += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(out);
 }
 export function base64ToBytes(b64: string): Uint8Array {
+  const fromB64 = (Uint8Array as unknown as { fromBase64?: (s: string) => Uint8Array }).fromBase64;
+  if (typeof fromB64 === "function") return fromB64(b64);
   const bin = atob(b64);
   const out = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);

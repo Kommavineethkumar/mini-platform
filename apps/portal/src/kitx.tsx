@@ -8,6 +8,7 @@ import type { LiveScope } from "./live";
 import { avatarLook, initialsOf } from "./avatar";
 import { missingRouteToast, premendedOn, usePremended } from "./premended";
 import { PremendedError } from "./premendedCard";
+import { withFreshPortalReads } from "./portal";
 
 // ---------------------------------------------------------------- toasts
 
@@ -115,23 +116,24 @@ export function useResource<T>(fn: () => Promise<T>, deps: unknown[], skip = fal
   fnRef.current = fn;
   const liveRef = useRef(live);
   liveRef.current = live;
-  const load = useCallback(async () => {
+  const loadInternal = useCallback(async (forceFresh: boolean) => {
     const mine = ++seq.current;
     setState((s) => ({ ...s, loading: true, error: null }));
     try {
-      const data = await fnRef.current();
+      const data = await (forceFresh ? withFreshPortalReads(() => fnRef.current()) : fnRef.current());
       if (mine === seq.current) setState({ data, error: null, loading: false, loadedAt: Date.now() });
     } catch (e) {
       if (mine === seq.current) setState((s) => ({ data: s.data, error: toPortalError(e), loading: false, loadedAt: s.loadedAt }));
     }
   }, []);
+  const reload = useCallback(() => loadInternal(true), [loadInternal]);
   useEffect(() => {
-    if (!skip) void load(); else setState((s) => ({ ...s, loading: false }));
-    const onPortalChange = (e: Event) => { if (!skip && flushReloads((e as CustomEvent).detail, liveRef.current)) void load(); };
+    if (!skip) void loadInternal(false); else setState((s) => ({ ...s, loading: false }));
+    const onPortalChange = (e: Event) => { if (!skip && flushReloads((e as CustomEvent).detail, liveRef.current)) void loadInternal(true); };
     window.addEventListener("mini:portal.invalidate", onPortalChange);
     return () => { window.removeEventListener("mini:portal.invalidate", onPortalChange); seq.current++; };
   }, [...deps, skip]);
-  return { data: state.data, error: state.error, loading: state.loading, loadedAt: state.loadedAt, reload: load, set: (v: T) => setState({ data: v, error: null, loading: false, loadedAt: Date.now() }) };
+  return { data: state.data, error: state.error, loading: state.loading, loadedAt: state.loadedAt, reload, set: (v: T) => setState({ data: v, error: null, loading: false, loadedAt: Date.now() }) };
 }
 
 /** Standard loading, error and empty handling around a resource. */

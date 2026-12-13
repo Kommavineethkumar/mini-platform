@@ -143,3 +143,18 @@ describe("where it never shows", () => {
     expect(D.agentStepOf("t1")).toBeUndefined();
   });
 });
+
+it("keeps the last text typed into a page prompt when Continue fires before repaint", async () => {
+  const p = dialog({ dialog: "prompt", agent: false, defaultText: "Original" });
+  Live.queuePrompt(p);
+  await show(p);
+  const field = root.querySelector("input");
+  const confirm = [...document.querySelectorAll("button")].find(b => b.textContent === "Continue");
+  if (!field || !confirm) throw new Error("Page prompt controls missing");
+  await act(async () => {
+    field.value = "Finished answer";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    confirm.click();
+  });
+  expect(wv.answerDialog).toHaveBeenCalledExactlyOnceWith("w1", p.requestId, true, "Finished answer");
+});

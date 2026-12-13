@@ -4,6 +4,7 @@
 // ("Browser"), Day and Stacks, then Tab Zero and Sites. Around them: the workspace switcher, search, apps, the sidebar
 // panel slot, the run card and the footer. Styles: sidebar.css.
 import { anchorOf, slowUse } from "../state/firstHints";
+import { toggleSidebar } from "./TopBand";
 import { batch } from "@preact/signals";
 import type { ComponentChildren } from "preact";
 import { UpdateButton } from "./UpdateButton";
@@ -17,7 +18,7 @@ import { sidePanelOf } from "../state/layout";
 import { sidePanelRoom } from "../state/agentPanel";
 import {
   activeLabel, badges, closeRuntimeWindow, contexts, isRuntimeWindow, dragging, focusView, focused, island, islands, layout, openCore,
-  paletteOpen, phoneMode, SIDEBAR_WIDTH_DEFAULT, sidebarCollapsed, sidebarHidden, sidebarResizing, sidebarSheet, sidebarTint, sidebarWidth, slotsOf, toggleAgentPanel as toAgent, winH,
+  paletteOpen, phoneMode, SIDEBAR_WIDTH_DEFAULT, sidebarCollapsed, sidebarHidden, sidebarMode, sidebarResizing, sidebarSheet, sidebarTint, sidebarWidth, slotsOf, toggleAgentPanel as toAgent, winH,
 } from "../state/store";
 import { appSlots, categoryIcon, launcher, launcherApps, launcherOpen, openLauncher, wireLauncher } from "../state/launcher";
 import { sidebarApps } from "../state/launcherModel";
@@ -196,7 +197,7 @@ function SidebarMenuButton({ open, onClick }: { open: boolean; onClick: (e: Mous
   const { anchor, tip } = useTooltip({ label: "Sidebar layout" });
   return (
     <>
-      <button type="button" class="sb-ib" aria-haspopup="menu" aria-expanded={open} aria-label="Sidebar menu: layout" {...anchor} onClick={onClick}><Icon name="more" size={15} /></button>
+      <button type="button" class="sb-ib" aria-haspopup="menu" aria-expanded={open} aria-label="Sidebar menu: layout" {...anchor} onClick={onClick}><Icon name="more" size={18} /></button>
       {tip}
     </>
   );
@@ -395,6 +396,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
             </button>
             <span class="grow window-drag-space" />
             <SidebarMenuButton open={menu?.kind === "layout"} onClick={(e) => setMenu({ kind: "layout", ...at(e as any, -230) })} />
+            {sidebarMode.value === "full" && <IconButton icon="sidebar" size={18} label="Hide sidebar" onClick={(e) => { toggleSidebar(); slowUse("sidebar", anchorOf(e.currentTarget as Element)); }} />}
           </>
         )}
       </div>
@@ -419,7 +421,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
               onKeyDown={(e) => {
                 if (e.key === "/" && !e.metaKey && !e.ctrlKey && !e.altKey && !e.isComposing) { e.preventDefault(); tabSearch.show(); }
               }}>
-              <Icon name="search" size={15} />
+              <Icon name="search" size={18} />
             </button>}
           </ThreadHeader>
           {tabPins.length > 0 && <div class="sb-pins" role="toolbar" aria-label="Pinned tabs">

@@ -43,8 +43,9 @@ const OffscreenPage = memo(function OffscreenPage({ wvId, tabId, label, shown, i
     const rect = canvas.current.getBoundingClientRect();
     const viewport = surfaceOf(wvId)?.viewport;
     const point = toPage(e.clientX, e.clientY, rect, viewport?.width && viewport.height ? viewport : { width: rect.width, height: rect.height });
+    const remote = typeof location !== "undefined" && location.protocol === "https:" && location.hostname !== "localhost" && !/^127\./.test(location.hostname);
     let timer: ReturnType<typeof setTimeout>;
-    const hit = await Promise.race([wv.hitTest(wvId, point.x, point.y).catch((): HitTest => ({})), new Promise<HitTest>((resolve) => { timer = setTimeout(() => resolve({}), 250); })]);
+    const hit = await Promise.race([wv.hitTest(wvId, point.x, point.y).catch((): HitTest => ({})), new Promise<HitTest>((resolve) => { timer = setTimeout(() => resolve({}), remote ? 800 : 250); })]);
     clearTimeout(timer!);
     if (sequence === contextSequence.current && tabs.peek().activeId === tabId && isCurrentPageActionSource(source)) onContextMenu({ tabId, source, x: e.clientX, y: e.clientY, pageX: point.x, pageY: point.y, hit });
   };

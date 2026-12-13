@@ -106,6 +106,11 @@ impl Relay {
             status_passes: Default::default(),
         })
     }
+
+    /// Mint or reuse a session-owned `/_relay/assets/{grant}/...` grant for a live Relay session token hash.
+    pub(crate) fn asset_grant_reusable_for_owner(&self, owner: &str, package: &str) -> Option<String> {
+        self.sessions.lock().ok()?.asset_grant_reusable_for_owner(owner, package)
+    }
 }
 
 struct Starting<'a>(&'a AtomicBool, &'a tokio::sync::Notify);
@@ -137,10 +142,7 @@ impl Transport {
 
     fn public_url(&self) -> Option<String> {
         match self {
-            Self::Tunnel(tunnel) => {
-                let (phase, url) = tunnel.status();
-                phase.is_up().then_some(url).flatten()
-            }
+            Self::Tunnel(tunnel) => tunnel.public_url_fast(),
             Self::Direct(origin) => Some(origin.clone()),
         }
     }

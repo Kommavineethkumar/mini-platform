@@ -1,8 +1,8 @@
-// Small helpers for the long lists: roving focus and the "Show more" cap.
+// Small helpers for the long lists: roving focus and automatic scroll-ahead chunking.
 import { useState } from "preact/hooks";
-import { Button } from "@mini/kit";
+import { AutoChunkSentinel, Button } from "@mini/kit";
 
-/** Rows shown before "Show more". */
+/** Rows shown per chunk before automatic scroll-ahead loads the next chunk. */
 export const LIMIT = 200;
 
 /** Roving tabindex: one item is the tab stop; arrows, Home and End move focus between the items matching `sel`. */
@@ -27,9 +27,15 @@ export const press = (fn: () => void) => ({
   onKeyDown: (e: KeyboardEvent) => { if ((e.key === "Enter" || e.key === " ") && e.target === e.currentTarget) { e.preventDefault(); fn(); } },
 });
 
-/** How many rows to show, and the button that shows more. */
+/** How many rows to show, with automatic scroll-ahead expansion and an accessible fallback button. */
 export function useLimit() {
   const [limit, setLimit] = useState(LIMIT);
-  const more = (total: number) => total > limit && <Button size="sm" onClick={() => setLimit(limit + LIMIT)}>Show more</Button>;
+  const expand = () => setLimit((n) => n + LIMIT);
+  const more = (total: number) => total > limit && (
+    <>
+      <AutoChunkSentinel enabled={total > limit} onReach={expand} />
+      <Button size="sm" onClick={expand}>Show more</Button>
+    </>
+  );
   return { limit, more };
 }

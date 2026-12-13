@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { intersects, sameRect, toWindowRect } from "./rect";
+import { bottomRadius, intersects, sameRect, toWindowRect } from "./rect";
 
 const box = (left: number, top: number, w: number, h: number) => ({ left, top, right: left + w, bottom: top + h });
 
@@ -23,5 +23,19 @@ describe("iframe rect → window rect", () => {
     expect(sameRect({ x: 1, y: 2, w: 3, h: 4 }, null)).toBe(false);
     expect(intersects({ x: 0, y: 0, w: 10, h: 10 }, { x: 9, y: 9, w: 10, h: 10 })).toBe(true);
     expect(intersects({ x: 0, y: 0, w: 10, h: 10 }, { x: 10, y: 0, w: 10, h: 10 })).toBe(false);
+  });
+});
+
+describe("bottomRadius", () => {
+  const st = (l: string, r: string) => ({ borderBottomLeftRadius: l, borderBottomRightRadius: r });
+  it("takes the smaller bottom corner, at the shell's zoom", () => {
+    expect(bottomRadius(st("16px", "16px"))).toBe(16);
+    expect(bottomRadius(st("16px", "4px"))).toBe(4);
+    expect(bottomRadius(st("16px", "16px"), 1.25)).toBe(20);
+  });
+  it("is 0 for a square, empty or percentage radius", () => {
+    expect(bottomRadius(st("0px", "16px"))).toBe(0);
+    expect(bottomRadius(st("", ""))).toBe(0);
+    expect(bottomRadius(st("50%", "50%"))).toBe(0);
   });
 });

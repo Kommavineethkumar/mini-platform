@@ -150,6 +150,41 @@ it.each([false, true])("shows a manually written preview and sends only after ex
   expect(posts(f.request)).toHaveLength(1);
 });
 
+it("finds a newly eligible teammate while the parked offer remains open", async () => {
+  const f = await fixture();
+  const original = need(f.request.getMockImplementation(), "fixture request");
+  const roster = "/projects/project/members";
+  let reads = 0;
+  let finish: (() => void) | undefined;
+  f.request.mockImplementation(async (account, method, path, body) => {
+    if (path === roster) {
+      reads++;
+      if (reads === 1) return { members: [
+        { userId: "sender", role: "manager", name: "Sender", email: "sender@fixture.test" },
+        { userId: "viewer", role: "viewer", name: "Viewer", email: "viewer@fixture.test" },
+      ] };
+      await new Promise<void>(resolve => { finish = resolve; });
+    }
+    return original(account, method, path, body);
+  });
+  const onSaved = vi.fn();
+  await act(() => render(<GraphHandoffOffer mini={f.mini} store={f.kv} graph={f.graph} onSaved={onSaved} />, panel));
+  const button = (label: string) => need([...panel.querySelectorAll("button")].find(b => b.textContent === label), label);
+  await act(() => button("Prepare teammate offer").click());
+  await vi.waitFor(() => expect(panel.textContent).toContain("There is no other member or manager"));
+  const retry = button("Check teammates again");
+  await act(() => { retry.click(); retry.click(); });
+  expect(reads).toBe(2);
+  expect(panel.textContent).toContain("Checking for project teammates");
+  await act(() => need(finish, "pending roster check")());
+  await vi.waitFor(() => expect(panel.querySelector("select option[value=recipient]")?.textContent).toContain("Recipient"));
+  expect(panel.querySelector("select option[value=viewer]")).toBeNull();
+  expect(panel.querySelector("select")?.value).toBe("");
+  expect(f.request.mock.calls.every(([account, method]) => account === ctx.account && method === "GET")).toBe(true);
+  expect(onSaved).not.toHaveBeenCalled();
+  expect(await f.read()).toEqual(f.graph);
+});
+
 it("does not send or reserve an offer from a closed Agent handoff panel", async () => {
   const f = await fixture();
   const view = (g: TaskGraph) => render(<GraphHandoffOffer mini={f.mini} store={f.kv} graph={g} onSaved={view} />, panel);

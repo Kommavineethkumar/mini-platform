@@ -2754,8 +2754,9 @@ export class Controller {
    *  sent (`UnsentStore.claim`); one whose admitting view never let it go (it may still run it) also needs
    *  `unresponsive`, the person's choice made under that warning. */
   async restoreRecovered(id: string, opts: Resolve = {}) {
-    const chat = this.state.recovered.find((r) => r.id === id)?.fromConv;
-    if (chat) return this.restoreToChat(id, chat, opts);
+    const kept = this.state.recovered.find((r) => r.id === id);
+    if (!kept) return this.claimRefused("gone");
+    if (kept.fromConv) return this.restoreToChat(id, kept.fromConv, opts);
     if (this.openId()) this.enterNewChat(false);
     if (!this.newChatEmpty()) {
       this.set({ error: "Empty the new chat's composer and remove its attachments before restoring a kept message." });

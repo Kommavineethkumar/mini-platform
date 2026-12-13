@@ -105,9 +105,21 @@ export function App() {
   // measured in. Display only: the zoom itself lives in prefs.
   const [measuredZoom, setMeasuredZoom] = useState<{ gen: number; zoom: number } | null>(null);
   const recentRequest = useRef<{ context: ReturnType<typeof activeContext> } | null>(null);
-  const [recentRead, setRecent] = useState<{ request: NonNullable<typeof recentRequest.current>; documents: DocRecord[] }>();
+  const [recentRead, setRecent] = useState<{ request: NonNullable<typeof recentRequest.current>; documents: DocRecord[] | null }>();
   const currentRecent = () => recentRead && recentRead.request === recentRequest.current && sameWorkspace(recentRead.request.context, activeContext());
   const recent = currentRecent() ? recentRead?.documents ?? [] : [];
+  const loadRecent = useCallback((context: ReturnType<typeof activeContext>) => {
+    const request = { context };
+    recentRequest.current = request;
+    setRecent(undefined);
+    const finish = (documents: DocRecord[] | null) => {
+      if (recentRequest.current === request && sameWorkspace(context, activeContext())) setRecent({ request, documents });
+    };
+    void api.library(undefined, context).then(({ documents }) => finish(documents), () => finish(null));
+  }, []);
+  const retryRecent = currentRecent() && recentRead?.documents === null ? () => {
+    if (currentRecent()) loadRecent(activeContext());
+  } : undefined;
   const [notice, setNotice] = useState("");
   const agentPending = useRef<number>();
   const notesPending = useRef<number>();
@@ -129,7 +141,7 @@ export function App() {
   const [, refreshReviewContext] = useState(0);
   const pendingReview = useRef<symbol | null>(null);
   /** The last text the person selected in the document (typing a comment moves focus and drops the live selection). */
-  const [picked, setPicked] = useState("");
+  const [picked, setPicked] = useState<{ generation: number; page: number; text: string } | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLElement | null>(null);
   /** The page view's scroller, while it is mounted. */
@@ -237,6 +249,14 @@ export function App() {
   const saveACopy = () => { setPopover(""); copy.start(); };
 
   // ---- preferences ------------------------------------------------------------------------------------------
+  const flushPrefs = useCallback(() => {
+    clearTimeout(saveTimer.current);
+    const toSave = pendingPrefEdits.current;
+    if (!Object.keys(toSave).length) return;
+    pendingPrefEdits.current = {};
+    void api.savePrefs(toSave).catch(() => {});
+  }, []);
+
   /** Changes compose against the latest value (not the last render), so a held key or a fast double press never drops a step. */
   const change = useCallback((patch: Partial<Prefs> | ((p: Prefs) => Partial<Prefs>)) => {
     const base = prefsRef.current;
@@ -248,12 +268,8 @@ export function App() {
     if (initialPrefEdits.current) Object.assign(initialPrefEdits.current, delta);
     Object.assign(pendingPrefEdits.current, delta);
     clearTimeout(saveTimer.current);
-    saveTimer.current = setTimeout(() => {
-      const toSave = pendingPrefEdits.current;
-      pendingPrefEdits.current = {};
-      void api.savePrefs(toSave).catch(() => {});
-    }, 400);
-  }, []);
+    saveTimer.current = setTimeout(flushPrefs, 400);
+  }, [flushPrefs]);
 
   // ---- chrome that gets out of the way while reading --------------------------------------------------------
   const reveal = useCallback((stay = false) => {
@@ -296,14 +312,6 @@ export function App() {
       prefsRef.current = next;
       setPrefs(next);
     }).catch(() => { if (live) initialPrefEdits.current = null; });
-    const loadRecent = (context: ReturnType<typeof activeContext>) => {
-      const request = { context };
-      recentRequest.current = request;
-      setRecent(undefined);
-      void api.library(undefined, context).then(({ documents }) => {
-        if (recentRequest.current === request && sameWorkspace(context, activeContext())) setRecent({ request, documents });
-      }).catch(() => {});
-    };
     loadRecent(activeContext());
     const offTheme = mini.on("theme", (t) => setMiniTheme(t === "dark" ? "dark" : "light"));
     const offContext = mini.on("context", () => {
@@ -348,7 +356,7 @@ export function App() {
     const offIntent = mini.on("intent", (d) => openParams({ intent: d.intent, data: d.data, from: d.from }));
     const offCmd = mini.on("command", ({ name, args }) => { if (name === "view.params") openParams(args); });
     return () => { live = false; pendingReview.current = null; recentRequest.current = null; offTheme(); offContext(); if (roRaf) cancelAnimationFrame(roRaf); ro.disconnect(); offIntent(); offCmd(); };
-  }, []);
+  }, [loadRecent]);
 
   // ---- the agent's actions ---------------------------------------------------------------------------------
   const ui = useRef({
@@ -387,18 +395,19 @@ export function App() {
 
   // ---- title, announcements, reading position ---------------------------------------------------------------
   useEffect(() => {
+    const flushReading = () => { session.flushSave(); flushPrefs(); };
     const off = mini.on("lifecycle", ({ state }) => {
-      if (state !== "active") session.flushSave();
+      if (state !== "active") flushReading();
     });
     const visibility = () => {
-      if (document.hidden) session.flushSave();
+      if (document.hidden) flushReading();
     };
     document.addEventListener("visibilitychange", visibility);
     return () => {
       off();
       document.removeEventListener("visibilitychange", visibility);
     };
-  }, []);
+  }, [flushPrefs]);
   useEffect(() => { try { mini.ui?.setTitle?.(...readerTitle(ready, s.title, s.page, s.pages)); } catch { /* not hosted */ } }, [ready, s.title, s.page, s.pages]);
   const announceTimer = useRef<ReturnType<typeof setTimeout>>();
   const say = useCallback((text: string) => { clearTimeout(announceTimer.current); announceTimer.current = setTimeout(() => setAnnounce(text), 250); }, []);
@@ -502,7 +511,7 @@ export function App() {
     try {
       const [rev, view] = await Promise.all([fetchRevision(client, ref), client.view(ref.reviewId)]);
       if (!current()) return;
-      setPicked("");
+      setPicked(null);
       const opening = session.openBytes(rev.bytes, rev.meta.fileName, ref.page);
       generation = session.state.generation; // openBytes starts a new document synchronously.
       await opening;
@@ -528,7 +537,11 @@ export function App() {
         const sel = window.getSelection?.();
         const stage = scroller.current;
         if (!sel || !stage || !sel.anchorNode || !stage.contains(sel.anchorNode)) return; // focus moved elsewhere: keep the last pick
-        setPicked(String(sel).trim());
+        const owningPage = (node: Node | null) => (node instanceof Element ? node : node?.parentElement)?.closest<HTMLElement>(".page[data-page], .rpage[data-page]");
+        const anchor = owningPage(sel.anchorNode);
+        const page = Number(anchor?.dataset.page);
+        const text = String(sel).trim();
+        setPicked(text && page > 0 && anchor === owningPage(sel.focusNode) ? { generation: session.state.generation, page, text } : null);
       }, 120);
     };
     document.addEventListener("selectionchange", onSel);
@@ -540,8 +553,11 @@ export function App() {
   const gotoNote = (n: Note) => {
     if (activeReview && n.revision === activeReview.revision) {
       const at = locate(session.state.model, n.reference);
-      if (at.blockId) blockTarget.current = at.blockId;
+      blockTarget.current = at.blockId ?? null;
       session.goto(at.page);
+      setReview((r) => r?.generation === activeReview.generation
+        ? { ...r, inexact: at.exact ? null : { page: at.page, reason: at.reason ?? "no_text" } }
+        : r);
     } else void openReview(n.reference);
   };
   const reviewChanged = (view: ReviewView) => setReview((r) => (r && r.view.review.id === view.review.id ? { ...r, view } : null) ?? null);
@@ -649,11 +665,13 @@ export function App() {
     if (!isPdfPath(file.name) && file.type !== "application/pdf") { setNotice(`${file.name} is not a PDF.`); return; }
     setNotice(""); setFindText(""); await session.openFile(file);
   };
+  const pathContext = activeContext();
   const openByPath = async (path: string) => {
-    if (!currentRecent()) return;
+    if (!sameWorkspace(pathContext, activeContext())) return;
     setNotice("");
-    try { await session.openPath(path); } catch (e) { if (currentRecent()) setNotice(explain(e)); }
+    try { await session.openPath(path); } catch (e) { if (sameWorkspace(pathContext, activeContext())) setNotice(explain(e)); }
   };
+  const openRecent = (path: string) => { if (currentRecent()) void openByPath(path); };
 
   const currentMenuPage = () => menuVisit.current === reviewedMenuVisit && s.generation === session.state.generation && s.page === session.state.page;
   const sendToAgent = async () => {
@@ -839,7 +857,7 @@ export function App() {
   const barHidden = !chrome && ready && !popover && !sidebar && !findOpen;
 
   const stageBody = () => {
-    if (s.status === "idle") return <Empty recent={recent} notice={notice} onPick={() => fileInput.current?.click()} onOpen={openByPath} onShortcuts={openShortcuts} />;
+    if (s.status === "idle") return <Empty recent={recent} onRetryRecent={retryRecent} notice={notice} onPick={() => fileInput.current?.click()} onOpen={openByPath} onOpenRecent={openRecent} onShortcuts={openShortcuts} />;
     if (s.status === "loading") return <div class="center" role="status"><Spinner size={18} /><p>Opening {s.name}…</p></div>;
     if (s.status === "error") return <div class="center err" role="alert">
       <Icon name="warn" size={22} /><p>{s.error}</p>
@@ -952,7 +970,7 @@ export function App() {
           draftKv={mini.kv} draftWorkspace={mini.context?.workspace ?? undefined}
           isDraftScopeCurrent={(account, workspace) => mini.context?.account === account && mini.context?.workspace === workspace}
           local={ready && !activeReview ? { name: s.name, bytes: session.wholeBytes(), texts: pageTexts(model, s.pages), title: s.title, textReady } : null}
-          projects={projectChoices} selection={() => picked} onOpen={(r) => void openReview(r)} onGoto={gotoNote}
+          projects={projectChoices} selection={() => picked?.generation === s.generation && picked.page === s.page ? picked.text : ""} onOpen={(r) => void openReview(r)} onGoto={gotoNote}
           onChanged={(v) => (activeReview ? reviewChanged(v) : sharedNow(v))} onClose={() => { reviewVisit.current += 1; setReviewOpen(false); }} />
       )}
       {propertiesOpen && (
@@ -995,7 +1013,7 @@ export function readerTitle(ready: boolean, title: string, page: number, pages: 
 }
 
 /** The open-a-PDF screen. Hosted in Mini's shell, which already shows the Reader's icon and name, it drops that banner. */
-export function Empty({ recent, notice, onPick, onOpen, onShortcuts }: { recent: DocRecord[]; notice: string; onPick: () => void; onOpen: (path: string) => void; onShortcuts?: () => void }) {
+export function Empty({ recent, notice, onPick, onOpen, onOpenRecent, onShortcuts, onRetryRecent }: { recent: DocRecord[]; notice: string; onPick: () => void; onOpen: (path: string) => void; onOpenRecent?: (path: string) => void; onShortcuts?: () => void; onRetryRecent?: () => void }) {
   const [path, setPath] = useState("");
   const pathField = useRef<HTMLInputElement>(null);
   const composingPath = useRef(false);
@@ -1021,10 +1039,15 @@ export function Empty({ recent, notice, onPick, onOpen, onShortcuts }: { recent:
         </form>
       </div>
       {notice && <p class="err-line" role="alert">{notice}</p>}
+      {onRetryRecent && <section aria-label="Continue reading">
+        <h2>Continue reading</h2>
+        <p class="err-line" role="alert">Could not load recent PDFs.</p>
+        <Button onClick={onRetryRecent}>Retry recent PDFs</Button>
+      </section>}
       {recent.length > 0 && (
         <section aria-label="Continue reading">
           <h2>Continue reading</h2>
-          <ul class="recent">{recent.map((d) => <li key={d.path}><button type="button" onClick={() => onOpen(d.path)}><span class="doc-badge" aria-hidden="true"><Icon name="doc" size={15} /></span><span class="rbody"><span class="rt">{d.title}</span><span class="rm">{d.path} · page {d.page} of {d.pages}</span><span class="bar" aria-hidden="true"><i style={{ width: `${Math.round(d.progress * 100)}%` }} /></span></span><span class="pct" aria-hidden="true">{Math.round(d.progress * 100)}%</span></button></li>)}</ul>
+          <ul class="recent">{recent.map((d) => <li key={d.path}><button type="button" onClick={() => (onOpenRecent ?? onOpen)(d.path)}><span class="doc-badge" aria-hidden="true"><Icon name="doc" size={15} /></span><span class="rbody"><span class="rt">{d.title}</span><span class="rm">{d.path} · page {d.page} of {d.pages}</span><span class="bar" aria-hidden="true"><i style={{ width: `${Math.round(d.progress * 100)}%` }} /></span></span><span class="pct" aria-hidden="true">{Math.round(d.progress * 100)}%</span></button></li>)}</ul>
         </section>
       )}
       {onShortcuts && <button type="button" class="shortcuts-open" onClick={onShortcuts}>Keyboard shortcuts{shownKeys("shortcuts").map((k) => <Kbd key={k}>{k}</Kbd>)}</button>}

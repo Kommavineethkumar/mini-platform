@@ -41,7 +41,15 @@ async function copyPng(p: RegionPicture): Promise<boolean> {
   try {
     const C = (globalThis as { ClipboardItem?: new (items: Record<string, Blob>) => ClipboardItem }).ClipboardItem;
     if (!C || !navigator.clipboard?.write) return false;
-    const bytes = Uint8Array.from(atob(p.data), (c) => c.charCodeAt(0));
+    const fromB64 = (Uint8Array as unknown as { fromBase64?: (s: string) => Uint8Array<ArrayBuffer> }).fromBase64;
+    let bytes: Uint8Array<ArrayBuffer>;
+    if (typeof fromB64 === "function") {
+      bytes = fromB64(p.data);
+    } else {
+      const bin = atob(p.data);
+      bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    }
     await navigator.clipboard.write([new C({ [p.mediaType]: new Blob([bytes], { type: p.mediaType }) })]);
     return true;
   } catch { return false; }

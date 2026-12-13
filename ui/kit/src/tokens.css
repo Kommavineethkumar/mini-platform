@@ -57,7 +57,7 @@
   --float-bg:var(--mat-thin);
   --accent:var(--sys-accent); --on-accent:#ffffff; --link:#1f5fd1; --ink-fill:#111216; --on-ink:#ffffff;
   /* Strong selection pill and its rim, a quiet focus/keyline, and the update tooltip (sidebar.css, native.css read these). */
-  --sel-strong:rgba(0,0,0,.08); --sel-strong-line:rgba(0,0,0,.11); --focus-line:rgba(0,0,0,.14); --upd-tip:#1d1e24; --on-upd-tip:#ffffff; --on-badge:#ffffff; --badge-red:#d92d20;
+  --sel-strong:rgba(0,0,0,.07); --sel-strong-line:rgba(0,0,0,.11); --focus-line:rgba(0,0,0,.14); --upd-tip:#1d1e24; --on-upd-tip:#ffffff; --on-badge:#ffffff; --badge-red:#d92d20;
   --agent:#db660f; --agent-ink:#9a4508; --agent-wash:rgba(219,102,15,.10); --agent-line:rgba(219,102,15,.38);
   --progress:#2f6fe4; --progress-ink:#1d55c4; --progress-wash:rgba(47,111,228,.10);
   --ok:#178542; --ok-ink:#126333; --ok-wash:rgba(23,133,66,.10);
@@ -114,7 +114,7 @@
   --mat-rim:inset 0 1px 0 var(--highlight),inset 0 0 0 .5px rgba(255,255,255,.05);
   --float-bg:var(--mat-thin);
   --accent:var(--sys-accent); --on-accent:#ffffff; --link:#7aa7ff; --ink-fill:#f5f5f7; --on-ink:#111216;
-  --sel-strong:rgba(255,255,255,.115); --sel-strong-line:rgba(255,255,255,.135); --focus-line:rgba(255,255,255,.2); --upd-tip:#f5f5f7; --on-upd-tip:#111216; --on-badge:#ffffff; --badge-red:#ff453a;
+  --sel-strong:rgba(255,255,255,.12); --sel-strong-line:rgba(255,255,255,.135); --focus-line:rgba(255,255,255,.2); --upd-tip:#f5f5f7; --on-upd-tip:#111216; --on-badge:#ffffff; --badge-red:#ff453a;
   --agent:#ff7a45; --agent-ink:#ff9466; --agent-wash:rgba(255,122,69,.12); --agent-line:rgba(255,122,69,.40);
   --progress:#6c98f8; --progress-ink:#8fb0ff; --progress-wash:rgba(108,152,248,.13);
   --ok:#4ade80; --ok-ink:#6ee79a; --ok-wash:rgba(74,222,128,.11);

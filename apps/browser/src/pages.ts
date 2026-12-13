@@ -130,7 +130,18 @@ const sleptAt = new Map<string, ScrollAt | null>();
 const waking = new Map<string, boolean>();
 /** The third-party cookie setting as the host spells it (CONTRACT § 3.1.1). */
 export const cookiePolicy = (): "allow" | "block" => (settings.value.blockThirdPartyCookies ? "block" : "allow");
-const dpr = () => Math.min(2, (typeof window !== "undefined" && window.devicePixelRatio) || 1);
+const isRemoteHost = (): boolean => {
+  try {
+    const h = typeof location !== "undefined" ? location.hostname.toLowerCase() : "";
+    if (h && h !== "localhost" && !h.endsWith(".localhost") && !/^127\./.test(h) && h !== "[::1]") return true;
+    const hu = mini.hostUrl;
+    if (!hu || !hu.startsWith("https://")) return false;
+    const u = new URL(hu);
+    const hn = u.hostname.toLowerCase();
+    return hn !== "localhost" && !hn.endsWith(".localhost") && !/^127\./.test(hn) && hn !== "[::1]";
+  } catch { return false; }
+};
+const dpr = () => (isRemoteHost() ? 1 : Math.min(2, (typeof window !== "undefined" && window.devicePixelRatio) || 1));
 /** What was last sent for each native view, so layout churn does not turn into host calls. */
 const sentBounds = new Map<string, string>();
 const sentVis = new Map<string, boolean>();
@@ -143,7 +154,8 @@ export function samePageInfo(a: PageInfo, b: PageInfo): boolean {
 }
 
 const writePage = (tabId: string, patch: Partial<PageInfo>) => {
-  if (patch.loading === true && !pages.value[tabId]?.loading) loads.begin(tabId);
+  // A load starting drops the old page's colour with it, so it never shows on the next site (brief D3).
+  if (patch.loading === true && !pages.value[tabId]?.loading) { loads.begin(tabId); patch = { ...patch, color: undefined }; }
   const prev = pages.value[tabId];
   const next: PageInfo = { ...prev, loading: prev?.loading ?? false, ...patch };
   if (next.loading || patch.loadCompletion !== undefined) next.color = undefined;
@@ -198,26 +210,44 @@ export function scheduleBounds() {
   boundsRaf = requestAnimationFrame(() => { boundsRaf = 0; void applyBounds(); });
 }
 
-async function measure(): Promise<Bounds | null> {
+/** Where a page goes, and the radius of its bottom corners (shell CSS px); `radius` is absent when the shell did not say. */
+type Placed = Bounds & { radius?: number };
+
+/**
+ * The radius the page's bottom corners need: the frame's own bottom radius, but only where the page actually reaches both
+ * bottom corners of the frame (a page inset from a side or the bottom, or a split pane, leaves them square).
+ */
+export function pageRadius(page: Bounds, frame: Bounds & { radius?: number }): number | undefined {
+  const r = frame.radius;
+  if (typeof r !== "number" || !Number.isFinite(r)) return undefined;
+  const flush = Math.abs(page.x - frame.x) <= 1 && Math.abs(page.x + page.w - (frame.x + frame.w)) <= 1 && Math.abs(page.y + page.h - (frame.y + frame.h)) <= 1;
+  return flush ? Math.max(0, Math.min(r, page.w / 2, page.h / 2)) : 0;
+}
+
+async function measure(): Promise<Placed | null> {
   const r = standalone ? null : await iframeRect();
   if (!container || (!standalone && !r)) return null;
   const box = container.getBoundingClientRect();
   if (!r) return { x: box.left, y: box.top, w: box.width, h: box.height };
   // During a split the shell can shrink the frame before the page box has reflowed.
   const left = Math.max(0, box.left), top = Math.max(0, box.top);
-  return {
+  const page = {
     x: r.x + left, y: r.y + top,
     w: Math.max(0, Math.min(r.w, box.left + box.width) - left),
     h: Math.max(0, Math.min(r.h, box.top + box.height) - top),
   };
+  const radius = pageRadius(page, r);
+  return radius === undefined ? page : { ...page, radius };
 }
 
-const boundsKey = (b: Bounds, scale?: number) => `${Math.round(b.x)},${Math.round(b.y)},${Math.round(b.w)},${Math.round(b.h)}${scale ? `@${scale}` : ""}`;
-async function place(id: string, b: Bounds, scale?: number) {
+const boundsKey = (b: Placed, scale?: number) => `${Math.round(b.x)},${Math.round(b.y)},${Math.round(b.w)},${Math.round(b.h)}${scale ? `@${scale}` : ""}${b.radius ? `r${Math.round(b.radius)}` : ""}`;
+async function place(id: string, b: Placed, scale?: number) {
   const k = boundsKey(b, scale);
   if (sentBounds.get(id) === k) return;
   sentBounds.set(id, k);
-  await (scale ? wv.setBounds(id, b, scale) : wv.setBounds(id, b)).catch(() => { sentBounds.delete(id); });
+  // An older shell sends no radius: the call is then exactly what it always was.
+  const sent = b.radius !== undefined ? wv.setBounds(id, b, scale, Math.round(b.radius)) : scale ? wv.setBounds(id, b, scale) : wv.setBounds(id, b);
+  await sent.catch(() => { sentBounds.delete(id); });
 }
 const isOff = (info?: PageInfo) => info?.adapter === "offscreen";
 // Visible hands (overlay.ts): the engine draws it in place on native pages; off-screen pages get the Browser's own layer.
@@ -1054,7 +1084,7 @@ async function createNative(tab: Tab, target: Target = targetFor(tab), replacing
     const offscreen = made.kind === "offscreen" || made.offscreen === true || (made.kind !== "native" && off);
     if (!offscreen && !externalBrowser() && mode.value !== "iframe") mode.value = "native";
     wvToTab.set(id, tab.id);
-    sentBounds.set(id, boundsKey(b, offscreen ? dpr() : undefined));
+    sentBounds.set(id, boundsKey({ x: b.x, y: b.y, w: b.w, h: b.h }, offscreen ? dpr() : undefined)); // `create` carries no radius: the first place sends it
     setPage(tab.id, { wvId: id, loading: made.loading ?? true, canBack: made.canGoBack, canForward: made.canGoForward, elsewhere: false, askEngine: undefined, loadStart: Date.now(), failed: undefined, failedEngine: undefined, starting: undefined, adapter: offscreen ? "offscreen" : "native", engine: made.engine ?? target.id });
     if (offscreen) { openSurface(id, tab.id); startFrames(); }
     loads.accepts(tab.id, made.loadVersion);

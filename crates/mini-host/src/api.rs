@@ -1233,9 +1233,13 @@ async fn app_token(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBo
         let parent = crate::auth::live_token(&s, &c.token_hash)?;
         let ttl = parent.expires_at.map(|expires| (expires - now_ms()).max(0)).unwrap_or(24 * 3600 * 1000).min(24 * 3600 * 1000);
         let (token, expires_at) = s.mint_token(TokenKind::App, Some(&id), None, json!({ "instance": instance, "surface": surface, "parentToken": c.token_hash, "viewAuthority": authority }), Some(ttl))?;
-        // A local shell gets its frame's grant path now, so the frame opens without the public name's 307 hop. A relayed
-        // or linked shell (Relay gateway, environment endpoint) does not: those serve app files under their own grants.
-        let entry_url = if c.relay_session.is_none() { assets::granted_entry_path(&s, &app) } else { None };
+        // A local shell gets its frame's grant path now (`/_grant/...`); a Relay session gets its session-owned
+        // reusable asset grant path (`/_relay/assets/...`) so app reopens and split panes skip the 307 redirect hop.
+        let entry_url = if c.relay_session.is_none() {
+            assets::granted_entry_path(&s, &app)
+        } else {
+            assets::granted_relay_entry_path(&s, &c.token_hash, &app)
+        };
         let mut out = json!({ "token": token, "expiresAt": expires_at, "context": authority.map(|binding| binding.context) });
         if let Some(entry_url) = entry_url {
             out["entryUrl"] = json!(entry_url);
@@ -1245,18 +1249,84 @@ async fn app_token(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBo
     .await?)
 }
 
-async fn catalog(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
+fn cached_catalog_response(headers: &axum::http::HeaderMap, entry: &crate::state::CachedCatalogBody) -> Response {
+    if assets::etag_matches(headers, &entry.etag) {
+        return axum::response::Response::builder()
+            .status(StatusCode::NOT_MODIFIED)
+            .header(axum::http::header::ETAG, &entry.etag)
+            .header(axum::http::header::VARY, "accept-encoding")
+            .body(axum::body::Body::empty())
+            .unwrap();
+    }
+    let builder = axum::response::Response::builder()
+        .status(StatusCode::OK)
+        .header(axum::http::header::CONTENT_TYPE, "application/json")
+        .header(axum::http::header::ETAG, &entry.etag)
+        .header(axum::http::header::VARY, "accept-encoding");
+    if assets::accepts_gzip(headers) {
+        if let Some(ref gz) = entry.gz {
+            return builder
+                .header(axum::http::header::CONTENT_ENCODING, "gzip")
+                .body(axum::body::Body::from(gz.clone()))
+                .unwrap();
+        }
+    }
+    builder.body(axum::body::Body::from(entry.raw.clone())).unwrap()
+}
+
+async fn catalog(State(s): State<S>, c: Caller, headers: axum::http::HeaderMap, Query(q): Q) -> ApiResult<Response> {
     c.need_sc()?;
     let ctx = ctx_from_query(&s, &q)?;
     let text = q.get("q").map(|t| t.to_lowercase()).filter(|t| !t.is_empty());
+    let include_status = q.get("includeStatus").is_some_and(|v| v == "1");
+    let mode = if q.get("local").is_some_and(|v| v == "1") {
+        updates::CatalogFetch::LocalOnly
+    } else if q.get("refresh").is_some_and(|v| v == "1") {
+        portal::invalidate_catalog_cache(&s);
+        updates::CatalogFetch::Live
+    } else if q.get("swr").is_some_and(|v| v == "1") {
+        updates::CatalogFetch::Swr
+    } else {
+        updates::CatalogFetch::Live
+    };
+    let cacheable = matches!(mode, updates::CatalogFetch::Swr | updates::CatalogFetch::LocalOnly) && text.is_none();
+    let mode_tag = match mode {
+        updates::CatalogFetch::LocalOnly => "local",
+        updates::CatalogFetch::Swr => "swr",
+        updates::CatalogFetch::Live => "live",
+    };
+    let make_key = || {
+        format!(
+            "{mode_tag}|{:?}|{:?}|{}|{:?}|{}|{}|{}|{}|{}",
+            ctx.account,
+            ctx.org,
+            ctx.workspace,
+            ctx.project,
+            include_status,
+            s.store.app_revision(),
+            s.store.account_revision(),
+            s.store.settings_revision(),
+            s.caches.portal_catalog_gen.load(std::sync::atomic::Ordering::SeqCst),
+        )
+    };
+    if cacheable {
+        let key = make_key();
+        if let Ok(guard) = s.caches.catalog_swr_body.read() {
+            if let Some(entry) = guard.as_ref() {
+                if entry.key == key && entry.at.elapsed() <= std::time::Duration::from_secs(15) {
+                    return Ok(cached_catalog_response(&headers, entry));
+                }
+            }
+        }
+    }
     // Local entries first, then the portals'; `kind`, `extends`, screenshots, `whatsNew`, `permissionsAdded` and the update
     // policy are added by updates.rs (AK5, AK6).
     let search = q.get("q").map(String::as_str);
-    let (mut out, unchecked) = if q.get("includeStatus").is_some_and(|v| v == "1") {
-        let (entries, unchecked) = updates::prepared_entries_with_status(&s, &ctx, search).await?;
+    let (mut out, unchecked) = if include_status {
+        let (entries, unchecked) = updates::prepared_entries_with_status_mode(&s, &ctx, search, mode).await?;
         (entries, Some(unchecked))
     } else {
-        (updates::prepared_entries(&s, &ctx, search).await?, None)
+        (updates::prepared_entries_mode(&s, &ctx, search, mode).await?, None)
     };
     if let Some(t) = text {
         out.retain(|v| {
@@ -1265,22 +1335,57 @@ async fn catalog(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<V
                 .any(|k| v[*k].as_str().map(|x| x.to_lowercase().contains(&t)).unwrap_or(false))
         });
     }
-    ok(match unchecked {
+    let payload = match unchecked {
         Some(unchecked) => json!({"entries": out, "uncheckedUpdates": unchecked}),
         None => Value::Array(out),
-    })
+    };
+    if cacheable {
+        let raw = axum::body::Bytes::from(serde_json::to_vec(&payload).unwrap_or_default());
+        let etag = format!("\"{}\"", &crate::state::sha256_hex(&raw)[..16]);
+        let gz = if raw.len() >= 1024 {
+            assets::gzip_maybe_offload(raw.clone()).await.filter(|g| g.len() < raw.len())
+        } else {
+            None
+        };
+        // Recompute key after fetch so portal_catalog_gen reflects any freshly fetched portals.
+        let post_key = make_key();
+        let entry = crate::state::CachedCatalogBody {
+            key: post_key,
+            at: std::time::Instant::now(),
+            etag,
+            raw,
+            gz,
+        };
+        let resp = cached_catalog_response(&headers, &entry);
+        if let Ok(mut guard) = s.caches.catalog_swr_body.write() {
+            *guard = Some(entry);
+        }
+        return Ok(resp);
+    }
+    Ok(Json(payload).into_response())
 }
 
 /// Which of the programs a catalogue entry says it needs (`?names=python3,npx`) are on this computer, found the way the
 /// programs Mini starts are (the shell's search path, not the bare one of an app opened from the desktop).
 async fn catalog_programs(c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
     c.need_sc()?;
-    let names: Vec<&str> = q.get("names").map(|n| n.split(',').filter(|n| !n.is_empty()).collect()).unwrap_or_default();
+    let names: Vec<String> = q.get("names").map(|n| n.split(',').filter(|n| !n.is_empty()).map(str::to_string).collect()).unwrap_or_default();
     if names.len() > crate::listing::NEEDS_MAX || names.iter().any(|n| !crate::listing::program_name_ok(n)) {
         return Err(err(ErrorCode::InvalidInput, "names must be up to 8 program names in lower case, separated by commas."));
     }
-    let found: serde_json::Map<String, Value> = names.into_iter().map(|n| (n.to_string(), json!(crate::acp_registration::find_executable(n).is_some()))).collect();
-    ok(json!({ "programs": found }))
+    // Scanning PATH on disk is blocking fs I/O: run off the Tokio worker thread.
+    let found = off_worker(move || {
+        let map: serde_json::Map<String, Value> = names
+            .into_iter()
+            .map(|n| {
+                let ok = crate::acp_registration::find_executable(&n).is_some();
+                (n, json!(ok))
+            })
+            .collect();
+        Ok(json!({ "programs": map }))
+    })
+    .await?;
+    ok(found)
 }
 
 /// `GET /api/v1/catalog/{packageId}/listing/screenshots/{name}`: a screenshot from the package (bundled catalogue first, then the
@@ -1293,10 +1398,16 @@ async fn listing_file(State(s): State<S>, Path((id, file)): Path<(String, String
     if ct.is_empty() || !ok_name || !id_ok {
         return StatusCode::NOT_FOUND.into_response();
     }
-    let bytes = apps::local_listing_file(&id, &file).or_else(|| {
-        let app = apps::find_app(&s, &id).ok()??;
-        std::fs::read(app.dir.join("listing").join(&file)).ok()
-    });
+    // Offload SQLite lookup + disk screenshot read from the Tokio worker pool.
+    let bytes = tokio::task::spawn_blocking(move || {
+        apps::local_listing_file(&id, &file).or_else(|| {
+            let app = apps::find_app(&s, &id).ok()??;
+            std::fs::read(app.dir.join("listing").join(&file)).ok()
+        })
+    })
+    .await
+    .ok()
+    .flatten();
     match bytes {
         Some(b) => (
             [
@@ -2279,15 +2390,18 @@ fn activity_json(s: &S, c: &Caller, q: &HashMap<String, String>) -> Result<Value
         let app = apps::find_app(s, &app_id)?.ok_or_else(|| forbidden("App not installed."))?;
         dispatch::grant_constraints(s, &app, "activity.read")?;
     }
+    let before = q.get("before").and_then(|v| v.parse().ok());
+    let before_id = q.get("beforeId").filter(|v| !v.is_empty()).map(String::as_str);
+    let before_row = before.zip(before_id);
     let query = mini_store::ActivityQuery {
         actor_kind: q.get("actor").cloned().filter(|v| !v.is_empty()),
         app_id: q.get("app").cloned().filter(|v| !v.is_empty()),
         q: q.get("q").cloned(),
         since: q.get("since").and_then(|v| v.parse().ok()),
-        before: q.get("before").and_then(|v| v.parse().ok()),
+        before: if before_row.is_some() { None } else { before },
         limit: q.get("limit").and_then(|v| v.parse().ok()).unwrap_or(100),
     };
-    Ok(to_value(&s.store.activity_query(&query)?))
+    Ok(to_value(&s.store.activity_query_page(&query, before_row)?))
 }
 
 /// Days since 1970-01-01 → (y, m, d) (Howard Hinnant's civil_from_days).

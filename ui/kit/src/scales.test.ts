@@ -129,6 +129,8 @@ describe("nothing declared before the scales has changed", () => {
       "--agent-ink: #a84d09",
       // The ok and danger light inks were 4.39-4.47:1 on their own wash over the Night and Pearl field surfaces.
       "--ok-ink: #146c37", "--danger-ink: #b4232a",
+      // The selected-row pill is a touch lighter in light and a touch stronger in dark (browser-chrome DESIGN.md D5: about 7% black, 12% white).
+      "--sel-strong: rgba(0,0,0,.08)", "--sel-strong: rgba(255,255,255,.115)",
       // The system font is the default text face; Google Sans is an explicit choice (textFont.ts), so --sans no longer starts with it.
       '--sans: "Google Sans", "Product Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif']);
     const lost = [...old].filter(([k, c]) => !changed.has(k) && (now.get(k) ?? 0) < c).map(([k]) => k);

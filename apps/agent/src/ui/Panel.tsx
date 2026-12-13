@@ -123,6 +123,19 @@ export function Panel({ c }: { c: Controller }) {
   // The shell's panel header already names the app: hosted, the switcher alone says which chat or bot this is.
   const [hosted] = useState(inShell);
   const title = s.conv?.title || "Agent";
+  // The shell says when this panel sits clear on the plane (the rightmost column, design brief D5); the document then drops its ground.
+  useEffect(() => {
+    const root = document.documentElement;
+    const onMessage = (e: MessageEvent) => {
+      const d = e.data as { type?: unknown; on?: unknown } | null;
+      if (e.source !== window.parent || d?.type !== "mini:plane") return;
+      if (d.on === true) root.dataset.plane = ""; else delete root.dataset.plane;
+    };
+    window.addEventListener("message", onMessage);
+    // Say the listener is attached: the shell may have spoken before this mounted, and answers with the current state.
+    if (window.parent !== window) window.parent.postMessage({ type: "mini:plane-ready" }, "*");
+    return () => { window.removeEventListener("message", onMessage); delete root.dataset.plane; };
+  }, []);
   useEffect(() => {
     if (!s.ready) return;
     try {

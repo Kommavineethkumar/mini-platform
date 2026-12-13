@@ -17,7 +17,7 @@ use axum::{
     Extension, Router,
 };
 use mini_store::TokenKind;
-use serde_json::{json, Value};
+use serde_json::Value;
 use std::{collections::HashSet, net::SocketAddr, sync::Arc, time::Duration};
 use tokio::{
     sync::{mpsc, OwnedSemaphorePermit, Semaphore},
@@ -130,16 +130,23 @@ async fn upgrade(
     ws.max_message_size(MAX_FRAME).max_frame_size(MAX_FRAME).on_upgrade(move |socket| serve(socket, state, hash, ctx))
 }
 
+struct RpcReply {
+    id: String,
+    frame: String,
+}
+
 async fn serve(mut socket: WebSocket, state: S, hash: String, ctx: Arc<Ctx>) {
-    let hello = json!({"type":"hello","protocol":1,"maxInFlight":MAX_IN_FLIGHT,"maxBody":MAX_BODY});
-    if send(&mut socket, &hello).await.is_err() {
+    let hello = format!(
+        r#"{{"type":"hello","protocol":1,"maxInFlight":{MAX_IN_FLIGHT},"maxBody":{MAX_BODY}}}"#
+    );
+    if send_raw(&mut socket, hello).await.is_err() {
         return;
     }
     let revoked = crate::auth::wait_until_invalid(&state, &hash);
     tokio::pin!(revoked);
     // Each running call holds a permit until its reply is queued, so neither the tasks nor the channel can grow past 16.
     let permits = Arc::new(Semaphore::new(MAX_IN_FLIGHT));
-    let (tx, mut rx) = mpsc::channel::<Value>(MAX_IN_FLIGHT);
+    let (tx, mut rx) = mpsc::channel::<RpcReply>(MAX_IN_FLIGHT);
     let mut calls = JoinSet::new();
     let mut ids = HashSet::new();
     let mut ping = tokio::time::interval_at(Instant::now() + PING_EVERY, PING_EVERY);
@@ -149,8 +156,8 @@ async fn serve(mut socket: WebSocket, state: S, hash: String, ctx: Arc<Ctx>) {
             biased;
             _ = &mut revoked => { close(&mut socket, 4401, "Relay session ended.").await; break; }
             Some(reply) = rx.recv() => {
-                if let Some(id) = reply["id"].as_str() { ids.remove(id); }
-                if send(&mut socket, &reply).await.is_err() { break; }
+                ids.remove(&reply.id);
+                if send_raw(&mut socket, reply.frame).await.is_err() { break; }
             }
             Some(_) = calls.join_next(), if !calls.is_empty() => {}
             _ = ping.tick() => {
@@ -171,7 +178,7 @@ async fn serve(mut socket: WebSocket, state: S, hash: String, ctx: Arc<Ctx>) {
                                 drop(permit);
                             });
                         }
-                        Err(reply) => if send(&mut socket, &reply).await.is_err() { break },
+                        Err(reply) => if send_raw(&mut socket, reply).await.is_err() { break },
                     },
                     Message::Binary(_) => { close(&mut socket, 1003, "Text frames only.").await; break; }
                     Message::Close(_) => break,
@@ -187,8 +194,8 @@ pub(super) async fn send_message(socket: &mut WebSocket, message: Message) -> Re
     tokio::time::timeout(SEND_LIMIT, socket.send(message)).await.map_err(|_| ())?.map_err(|_| ())
 }
 
-async fn send(socket: &mut WebSocket, value: &Value) -> Result<(), ()> {
-    send_message(socket, Message::Text(value.to_string().into())).await
+async fn send_raw(socket: &mut WebSocket, frame: String) -> Result<(), ()> {
+    send_message(socket, Message::Text(frame.into())).await
 }
 
 pub(super) async fn close(socket: &mut WebSocket, code: u16, reason: &'static str) {
@@ -208,35 +215,69 @@ enum Refuse {
     UseHttp,
 }
 
-fn refusal(id: &str, refuse: Refuse) -> Value {
+fn refusal_frame(id: &str, refuse: Refuse) -> String {
     match refuse {
-        Refuse::UseHttp => json!({"id":id,"status":0,"code":"use_http"}),
-        Refuse::Invalid => json!({"id":id,"status":400,"code":"invalid_request","body":{"error":{"message":"Invalid relay RPC request."}}}),
+        Refuse::UseHttp => format!(
+            r#"{{"id":{},"status":0,"code":"use_http"}}"#,
+            serde_json::to_string(id).unwrap_or_else(|_| "\"\"".into())
+        ),
+        Refuse::Invalid => format!(
+            r#"{{"id":{},"status":400,"code":"invalid_request","body":{{"error":{{"message":"Invalid relay RPC request."}}}}}}"#,
+            serde_json::to_string(id).unwrap_or_else(|_| "\"\"".into())
+        ),
     }
 }
 
-/// Parse and police one frame. Every refusal here happens before anything runs.
-fn accept(text: &str, ids: &mut HashSet<String>, permits: &Arc<Semaphore>) -> Result<(Call, OwnedSemaphorePermit), Value> {
-    let frame: Value = serde_json::from_str(text).unwrap_or_default();
-    let Some(id) = frame.get("id").and_then(Value::as_str).filter(|i| !i.is_empty() && i.len() <= 64 && !i.chars().any(char::is_control)) else {
-        return Err(json!({"id":null,"status":400,"code":"invalid_frame"}));
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct IncomingFrame<'a> {
+    id: &'a str,
+    method: &'a str,
+    path: &'a str,
+    #[serde(default)]
+    body: Option<&'a serde_json::value::RawValue>,
+    #[serde(default)]
+    instance: Option<&'a str>,
+}
+
+/// Extract valid `id` only when full strict parsing fails (to preserve exact error replies for malformed frames).
+fn extract_valid_id(text: &str) -> Option<String> {
+    let v: Value = serde_json::from_str(text).ok()?;
+    let id = v.get("id").and_then(Value::as_str)?;
+    if !id.is_empty() && id.len() <= 64 && !id.chars().any(char::is_control) {
+        Some(id.to_owned())
+    } else {
+        None
+    }
+}
+
+/// Parse and police one frame with zero `serde_json::Value` DOM allocation on valid frames.
+fn accept(text: &str, ids: &mut HashSet<String>, permits: &Arc<Semaphore>) -> Result<(Call, OwnedSemaphorePermit), String> {
+    let parsed: IncomingFrame<'_> = match serde_json::from_str(text) {
+        Ok(f) => f,
+        Err(_) => {
+            return Err(match extract_valid_id(text) {
+                Some(id) => refusal_frame(&id, Refuse::Invalid),
+                None => r#"{"id":null,"status":400,"code":"invalid_frame"}"#.to_owned(),
+            });
+        }
     };
-    let call = parse(&frame).map_err(|r| refusal(id, r))?;
+    let id = parsed.id;
+    if id.is_empty() || id.len() > 64 || id.chars().any(char::is_control) {
+        return Err(r#"{"id":null,"status":400,"code":"invalid_frame"}"#.to_owned());
+    }
+    let call = parse_incoming(&parsed).map_err(|r| refusal_frame(id, r))?;
     if ids.contains(id) {
-        return Err(refusal(id, Refuse::Invalid));
+        return Err(refusal_frame(id, Refuse::Invalid));
     }
     // Full: nothing ran, so plain HTTP is a safe place for this one.
-    let permit = permits.clone().try_acquire_owned().map_err(|_| refusal(id, Refuse::UseHttp))?;
+    let permit = permits.clone().try_acquire_owned().map_err(|_| refusal_frame(id, Refuse::UseHttp))?;
     ids.insert(id.to_owned());
     Ok((Call { id: id.to_owned(), ..call }, permit))
 }
 
-fn parse(frame: &Value) -> Result<Call, Refuse> {
-    let object = frame.as_object().ok_or(Refuse::Invalid)?;
-    if object.keys().any(|k| !matches!(k.as_str(), "id" | "method" | "path" | "body" | "instance")) {
-        return Err(Refuse::Invalid);
-    }
-    let method = match frame.get("method").and_then(Value::as_str).ok_or(Refuse::Invalid)? {
+fn parse_incoming(frame: &IncomingFrame<'_>) -> Result<Call, Refuse> {
+    let method = match frame.method {
         "GET" => Method::GET,
         "POST" => Method::POST,
         "PUT" => Method::PUT,
@@ -245,20 +286,19 @@ fn parse(frame: &Value) -> Result<Call, Refuse> {
         m if m.bytes().all(|b| b.is_ascii_uppercase()) && !m.is_empty() => return Err(Refuse::UseHttp),
         _ => return Err(Refuse::Invalid),
     };
-    let body = frame.get("body").filter(|b| !b.is_null());
-    if method == Method::GET && body.is_some() {
+    let raw_body = frame.body.map(|b| b.get().trim()).filter(|b| *b != "null");
+    if method == Method::GET && raw_body.is_some() {
         return Err(Refuse::Invalid);
     }
-    let path = frame.get("path").and_then(Value::as_str).ok_or(Refuse::Invalid)?;
-    let uri = route(&method, path)?;
-    let body = body.map(|b| serde_json::to_vec(b).unwrap_or_default());
+    let uri = route(&method, frame.path)?;
+    let body = raw_body.map(|b| b.as_bytes().to_vec());
     if body.as_ref().is_some_and(|b| b.len() > MAX_BODY) {
         return Err(Refuse::UseHttp);
     }
-    let instance = match frame.get("instance") {
+    let instance = match frame.instance {
         None => None,
         Some(v) => Some(
-            v.as_str()
+            Some(v)
                 .filter(|v| crate::auth::valid_instance(v))
                 .and_then(|v| HeaderValue::from_str(v).ok())
                 .ok_or(Refuse::Invalid)?,
@@ -316,11 +356,28 @@ fn route(method: &Method, raw: &str) -> Result<Uri, Refuse> {
     raw.parse().map_err(|_| Refuse::Invalid)
 }
 
-fn unknown(id: &str, status: u16, message: &str) -> Value {
-    json!({"id":id,"status":status,"code":"outcome_unknown","body":{"error":{"message":message}}})
+fn unknown_frame(id: &str, status: u16, message: &str) -> String {
+    format!(
+        r#"{{"id":{},"status":{status},"code":"outcome_unknown","body":{{"error":{{"message":{}}}}}}}"#,
+        serde_json::to_string(id).unwrap_or_else(|_| "\"\"".into()),
+        serde_json::to_string(message).unwrap_or_else(|_| "\"\"".into())
+    )
 }
 
-async fn dispatch(ctx: &Ctx, call: Call, permit: Arc<OwnedSemaphorePermit>) -> Value {
+fn splice_json_reply(id: &str, status: u16, raw_body: &str) -> String {
+    let id_json = serde_json::to_string(id).unwrap_or_else(|_| "\"\"".into());
+    let mut out = String::with_capacity(id_json.len() + raw_body.len() + 36);
+    out.push_str(r#"{"id":"#);
+    out.push_str(&id_json);
+    out.push_str(r#","status":"#);
+    out.push_str(&status.to_string());
+    out.push_str(r#","body":"#);
+    out.push_str(raw_body);
+    out.push('}');
+    out
+}
+
+async fn dispatch(ctx: &Ctx, call: Call, permit: Arc<OwnedSemaphorePermit>) -> RpcReply {
     let mut request = Request::builder()
         .method(call.method)
         .uri(call.uri)
@@ -338,7 +395,8 @@ async fn dispatch(ctx: &Ctx, call: Call, permit: Arc<OwnedSemaphorePermit>) -> V
         request = request.header(header::CONTENT_TYPE, "application/json");
     }
     let Ok(mut request) = request.body(Body::from(call.body.unwrap_or_default())) else {
-        return refusal(&call.id, Refuse::Invalid);
+        let frame = refusal_frame(&call.id, Refuse::Invalid);
+        return RpcReply { id: call.id, frame };
     };
     if let Some(connect) = ctx.connect {
         request.extensions_mut().insert(connect);
@@ -352,41 +410,49 @@ async fn dispatch(ctx: &Ctx, call: Call, permit: Arc<OwnedSemaphorePermit>) -> V
         let Ok(response) = inner.oneshot(request).await;
         collect(&reply_id, response).await
     });
-    match tokio::time::timeout(CALL_TIMEOUT, execution).await {
-        Ok(Ok(reply)) => reply,
-        Ok(Err(_)) => unknown(&id, 500, "The call ended without a response; its outcome is unknown."),
-        Err(_) => unknown(&id, 504, "The response deadline elapsed; the host operation may still complete."),
-    }
+    let frame = match tokio::time::timeout(CALL_TIMEOUT, execution).await {
+        Ok(Ok(frame)) => frame,
+        Ok(Err(_)) => unknown_frame(&id, 500, "The call ended without a response; its outcome is unknown."),
+        Err(_) => unknown_frame(&id, 504, "The response deadline elapsed; the host operation may still complete."),
+    };
+    RpcReply { id, frame }
 }
 
-async fn collect(id: &str, response: Response) -> Value {
+async fn collect(id: &str, response: Response) -> String {
     let status = response.status().as_u16();
     let kind = response.headers().get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or_default().to_ascii_lowercase();
     let json_body = kind.starts_with("application/json") || kind.contains("+json");
     let text_body = kind.starts_with("text/plain");
     if !(json_body || text_body || kind.is_empty()) {
         return if status >= 400 {
-            json!({"id":id,"status":status,"body":{"error":{"message":format!("HTTP {status}")}}})
+            let err_body = format!(r#"{{"error":{{"message":"HTTP {status}"}}}}"#);
+            splice_json_reply(id, status, &err_body)
         } else {
-            unknown(id, 502, "The call ran but its reply is not JSON; use HTTP for this call.")
+            unknown_frame(id, 502, "The call ran but its reply is not JSON; use HTTP for this call.")
         };
     }
     let Ok(bytes) = to_bytes(response.into_body(), MAX_BODY).await else {
-        return unknown(id, 502, "The call ran but its reply is larger than the relay RPC limit.");
+        return unknown_frame(id, 502, "The call ran but its reply is larger than the relay RPC limit.");
     };
-    let body = if bytes.is_empty() {
-        Value::Null
-    } else if json_body {
-        match serde_json::from_slice(&bytes) {
-            Ok(v) => v,
-            Err(_) => return unknown(id, 502, "The call ran but its reply is not valid JSON."),
+    if bytes.is_empty() {
+        return splice_json_reply(id, status, "null");
+    }
+    if json_body {
+        // Zero-DOM validation + raw UTF-8 splice: avoids allocating and re-serializing a serde_json::Value tree.
+        if serde_json::from_slice::<serde::de::IgnoredAny>(&bytes).is_err() {
+            return unknown_frame(id, 502, "The call ran but its reply is not valid JSON.");
         }
-    } else if status >= 400 {
-        json!({"error":{"message":String::from_utf8_lossy(&bytes)}})
-    } else {
-        return unknown(id, 502, "The call ran but its reply is not JSON; use HTTP for this call.");
-    };
-    json!({"id":id,"status":status,"body":body})
+        let Ok(raw) = std::str::from_utf8(&bytes) else {
+            return unknown_frame(id, 502, "The call ran but its reply is not valid JSON.");
+        };
+        return splice_json_reply(id, status, raw);
+    }
+    if status >= 400 {
+        let msg = serde_json::to_string(&*String::from_utf8_lossy(&bytes)).unwrap_or_else(|_| "\"\"".into());
+        let err_body = format!(r#"{{"error":{{"message":{msg}}}}}"#);
+        return splice_json_reply(id, status, &err_body);
+    }
+    unknown_frame(id, 502, "The call ran but its reply is not JSON; use HTTP for this call.")
 }
 
 #[cfg(test)]
@@ -396,6 +462,7 @@ pub(super) mod tests {
     use axum::routing::{get, post, put};
     use futures_util::{SinkExt, StreamExt};
     use std::sync::atomic::{AtomicUsize, Ordering};
+    use serde_json::json;
     use tokio_tungstenite::tungstenite::{client::IntoClientRequest, Message as M};
 
     pub(in crate::relay) type Socket =
@@ -707,6 +774,67 @@ pub(super) mod tests {
         }).await.expect("revocation closes the socket promptly");
         assert_eq!(closed, Some(4401));
         assert_eq!(call(&mut survivor, json!({"id":"s","method":"GET","path":"/api/v1/status"})).await["status"], 200);
+        f.host.stop().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn wave6_zero_dom_rpc_and_gateway_cache_guard() {
+        let f = fixture().await;
+        let full = paired(&f, Scope::Full);
+        let mut s = connect(&f, &full.token).await;
+
+        // 1) Measure 50 consecutive Zero-DOM Relay RPC calls over WS.
+        let t0 = std::time::Instant::now();
+        for i in 0..50 {
+            let reply = call(&mut s, json!({"id": format!("b{i}"), "method": "GET", "path": "/api/v1/status"})).await;
+            assert_eq!(reply["status"], 200);
+        }
+        let rpc_us = (t0.elapsed().as_secs_f64() * 1_000_000.0) / 50.0;
+
+        // 2) Verify signed-in Relay gateway preserves full caching on shared fonts, kit.css, and licenses.
+        let client = reqwest::Client::builder().no_gzip().no_brotli().no_deflate().build().unwrap();
+        let base = format!("http://{}", f.addr);
+        let cookie = format!("__Host-mini-relay={}", full.token);
+
+        let font = client
+            .get(format!("{base}/shared/v1/fonts/GoogleSans-Variable-Latin.woff2"))
+            .header("host", "relay.test")
+            .header("cookie", &cookie)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(font.status().as_u16(), 200);
+        let font_cc = font.headers().get("cache-control").and_then(|v| v.to_str().ok()).unwrap_or("");
+        assert!(font_cc.contains("max-age=31536000") && font_cc.contains("immutable"), "signed-in relay font Cache-Control regressed: {font_cc:?}");
+
+        let lic = client
+            .get(format!("{base}/licenses/third-party-licenses.json"))
+            .header("host", "relay.test")
+            .header("cookie", &cookie)
+            .header("accept-encoding", "gzip")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(lic.status().as_u16(), 200);
+        let lic_ce = lic.headers().get("content-encoding").and_then(|v| v.to_str().ok()).unwrap_or("none").to_string();
+        let lic_etag = lic.headers().get("etag").and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
+        let lic_bytes = lic.bytes().await.unwrap().len();
+        assert_eq!(lic_ce, "gzip");
+        assert!(!lic_etag.is_empty());
+        let lic_304 = client
+            .get(format!("{base}/licenses/third-party-licenses.json"))
+            .header("host", "relay.test")
+            .header("cookie", &cookie)
+            .header("accept-encoding", "gzip")
+            .header("if-none-match", &lic_etag)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(lic_304.status().as_u16(), 304);
+
+        println!(
+            "[WAVE6 GUARD relay/rpc+gateway] 50x_zero_dom_rpc_avg={rpc_us:.0}us | signed_in_font_cc={font_cc:?} | relay_licenses={lic_bytes}B (ce={lic_ce}) + 304"
+        );
         f.host.stop().await.unwrap();
     }
 }

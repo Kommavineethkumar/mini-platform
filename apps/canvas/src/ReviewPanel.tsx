@@ -2,7 +2,7 @@
 // comments pinned to it. Every edit is an ordinary canvas change (undoable, live for everyone on the board); a comment
 // is an ordinary thread in the board's comments room, pinned to the shape and shown on its frame for everyone else.
 import type { ComponentChildren } from "preact";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { isCollabPermissionError } from "@mini/sdk";
 import { Button, ErrorNote, IconButton, Pill, Segmented, Spinner } from "@mini/kit";
 import { clipChoice, clipOps } from "./clip";
@@ -140,7 +140,7 @@ export function ReviewPanel(p: ReviewPanelProps) {
           <Section title="Position and size">
             <div class="review-grid">
               {NUMBER_FIELDS.map(({ field, label, unit }) => (
-                <NumberEdit key={`${oneId}:${field}:${fieldValue(known, field)}`} field={field} label={label} unit={unit} value={fieldValue(known, field)} disabled={p.readOnly}
+                <NumberEdit key={`${oneId}:${field}`} field={field} label={label} unit={unit} value={fieldValue(known, field)} disabled={p.readOnly}
                   onCancel={() => setProblem(null)} onCommit={(raw) => {
                     if (!canCommit()) return "reset";
                     const r = numberPatch(field, raw);
@@ -188,43 +188,75 @@ function Section(p: { title: string; children: ComponentChildren }) {
 
 type NumberCommit = "applied" | "reset" | "refused";
 
-/** A number typed and written on Enter or when the field loses focus; Escape puts the shape's value back. */
+/** Ordinary edits commit on Enter or blur. A newer board value needs deliberate review first. */
 function NumberEdit(p: { field: NumberField; label: string; unit: string; value: number; disabled: boolean; onCancel(): void; onCommit(raw: string): NumberCommit }) {
-  const [text, setText] = useState(String(p.value));
-  const last = useRef<{ text: string; accepted: boolean } | null>(null);
+  type Draft = { text: string; base: number };
+  const [draft, paintDraft] = useState<Draft | null>(null);
+  const draftNow = useRef<Draft | null>(null);
+  const field = useRef<HTMLInputElement>(null);
+  const conflictId = useId();
+  const live = useRef(true);
+  const boardNow = useRef(p.value);
+  boardNow.current = p.value;
+  useLayoutEffect(() => () => { live.current = false; }, []);
+  const last = useRef<{ text: string; against: number; accepted: boolean } | null>(null);
   const composing = useRef(false);
-  const commit = (el: HTMLInputElement, explicit = false) => {
-    if (p.disabled || composing.current) return;
-    if (el.value.trim() === String(p.value) || (el.value === last.current?.text && (last.current.accepted || !explicit))) return;
+  const board = String(p.value);
+  const conflict = !!draft && draft.base !== p.value && draft.text.trim() !== board;
+  const setDraft = (next: Draft | null) => { draftNow.current = next; paintDraft(next); };
+  const update = (text: string) => setDraft({ text, base: draftNow.current?.base ?? p.value });
+  const reset = () => {
+    last.current = null;
+    setDraft(null);
+    if (field.current) field.current.value = board;
+  };
+  useLayoutEffect(() => {
+    if (!composing.current && draft?.text.trim() === board) reset();
+  }, [draft, board]);
+  const commit = (el: HTMLInputElement, explicit = false, reviewed?: Draft) => {
+    if (!live.current || boardNow.current !== p.value || p.disabled || composing.current) return;
+    const editing = draftNow.current;
+    if (editing && editing.base !== p.value && reviewed !== editing) return;
+    if (el.value.trim() === board || (el.value === last.current?.text && last.current.against === p.value &&
+        (last.current.accepted || !explicit))) return;
     const result = p.onCommit(el.value);
-    last.current = result === "reset" ? null : { text: el.value, accepted: result === "applied" };
-    if (result === "reset") setText(String(p.value));
+    if (result === "reset") reset();
+    else last.current = { text: el.value, against: p.value, accepted: result === "applied" };
   };
   return (
-    <label class="review-field">
-      <span>{p.label}</span>
-      <input type="text" inputMode="decimal" aria-label={`${p.label} in ${p.unit === "°" ? "degrees" : "pixels"}`} value={text} disabled={p.disabled} data-field={p.field}
-        onInput={(e) => setText((e.currentTarget as HTMLInputElement).value)}
-        onCompositionStart={() => { composing.current = true; }}
-        onCompositionEnd={() => { composing.current = false; }}
-        onBlur={(e) => commit(e.currentTarget as HTMLInputElement)}
-        onKeyDown={(e) => {
-          if (composing.current || e.isComposing || e.keyCode === 229) return;
-          const el = e.currentTarget as HTMLInputElement;
-          if (e.key === "Enter") {
-            e.preventDefault();
-            if (!e.repeat) commit(el, true);
-          }
-          if (e.key === "Escape") {
-            e.preventDefault();
-            el.value = String(p.value);
-            last.current = null;
-            setText(el.value);
-            p.onCancel();
-          }
-        }} />
-      <span class="review-unit" aria-hidden="true">{p.unit}</span>
-    </label>
+    <div>
+      <label class="review-field">
+        <span>{p.label}</span>
+        <input ref={field} type="text" inputMode="decimal" aria-label={`${p.label} in ${p.unit === "°" ? "degrees" : "pixels"}`}
+          aria-describedby={conflict ? conflictId : undefined} value={draft?.text ?? board} disabled={p.disabled} data-field={p.field}
+          onInput={(e) => update(e.currentTarget.value)}
+          onCompositionStart={(e) => { composing.current = true; update(e.currentTarget.value); }}
+          onCompositionEnd={(e) => { composing.current = false; update(e.currentTarget.value); }}
+          onBlur={(e) => commit(e.currentTarget)}
+          onKeyDown={(e) => {
+            if (composing.current || e.isComposing || e.keyCode === 229) return;
+            if (e.key === "Enter") {
+              e.preventDefault();
+              if (!e.repeat) commit(e.currentTarget, true);
+            }
+            if (e.key === "Escape") {
+              e.preventDefault();
+              reset();
+              p.onCancel();
+            }
+          }} />
+        <span class="review-unit" aria-hidden="true">{p.unit}</span>
+      </label>
+      {conflict && <div>
+        <p class="review-hint" id={conflictId} role="status">{p.label} changed on the board to {p.value}{p.unit}. Your edit was kept.</p>
+        <Button size="sm" kind="ghost" onClick={() => {
+          if (live.current && boardNow.current === p.value && draft === draftNow.current) { reset(); p.onCancel(); }
+        }}>Use board {p.label.toLowerCase()}</Button>
+        <Button size="sm" disabled={p.disabled} onClick={() => {
+          if (draft && draft === draftNow.current && field.current) commit(field.current, true, draft);
+        }}>Apply my {p.label.toLowerCase()}</Button>
+      </div>}
+    </div>
   );
 }
 

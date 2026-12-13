@@ -427,9 +427,9 @@ function Composer(p: {
 }) {
   const [busy, setBusy] = useState(false);
   const [caret, setCaret] = useState(0);
-  const [active, renderActive] = useState(0);
-  const selection = useRef(0);
-  const setActive = (index: number) => { selection.current = index; renderActive(index); };
+  const [active, renderActive] = useState<{ key: string; draft: string; caret: number } | null>(null);
+  const selection = useRef(active);
+  const setActive = (next: typeof active) => { selection.current = next; renderActive(next); };
   const pickedFrom = useRef<string | null>(null);
   const [dismissed, setDismissed] = useState<string | null>(null);
   const lastDismissed = useRef<string | null>(null);
@@ -440,7 +440,14 @@ function Composer(p: {
   useEffect(() => { if (p.autoFocus) ref.current?.focus(); }, []);
   const choices = p.readOnly ? null : tagChoices(p.tags, p.draft, caret);
   const listed = choices && dismissed !== `${choices.at.start}:${p.draft}` ? choices : null;
-  const at = (e: Event) => setCaret((e.currentTarget as HTMLTextAreaElement).selectionStart ?? 0);
+  const selected = (value: typeof active) => value?.draft === p.draft && value.caret === caret ? value : null;
+  const highlight = selected(active);
+  const highlightedIndex = highlight ? listed?.bots.findIndex(b => b.key === highlight.key) ?? -1 : 0;
+  const at = (e: Event) => {
+    const position = (e.currentTarget as HTMLTextAreaElement).selectionStart ?? 0;
+    if (selection.current && selection.current.caret !== position) setActive(null);
+    setCaret(position);
+  };
   const pickTag = (b: BoardBot) => {
     if (composing.current || !listed || lastDismissed.current === `${listed.at.start}:${p.draft}` ||
         pickedFrom.current === p.draft || ref.current?.value !== p.draft) return;
@@ -448,7 +455,7 @@ function Composer(p: {
     const next = insertTag(p.draft, listed.at, b);
     p.setDraft(next.text);
     setCaret(next.caret);
-    setActive(0);
+    setActive(null);
     queueMicrotask(() => { const el = ref.current; if (el) { el.focus(); el.setSelectionRange(next.caret, next.caret); } });
   };
   const go = async () => {
@@ -462,9 +469,9 @@ function Composer(p: {
   return (
     <form class="chat-compose" aria-label={p.label} onSubmit={(e) => { e.preventDefault(); void go(); }}>
       <div class="chat-input">
-        {listed && <TagList bots={listed.bots} active={Math.min(active, listed.bots.length - 1)} onPick={pickTag} />}
+        {listed && <TagList bots={listed.bots} active={highlightedIndex} onPick={pickTag} />}
         <textarea ref={ref} class="inp" rows={2} aria-label={p.label} placeholder={p.label} value={p.draft} readOnly={p.readOnly} maxLength={MAX_COMMENT}
-          onInput={(e) => { pickedFrom.current = null; p.setDraft(e.currentTarget.value); at(e); setActive(0); }}
+          onInput={(e) => { pickedFrom.current = null; p.setDraft(e.currentTarget.value); at(e); setActive(null); }}
           onKeyUp={at} onClick={at}
           onCompositionStart={() => { composing.current = true; }}
           onCompositionEnd={() => { composing.current = false; }}
@@ -472,14 +479,31 @@ function Composer(p: {
             if (composing.current || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
             if (listed) {
               const n = listed.bots.length;
-              if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setActive((Math.min(selection.current, n - 1) + (e.key === "ArrowDown" ? 1 : n - 1)) % n); return; }
-              if ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab") { e.preventDefault(); const b = listed.bots[Math.min(selection.current, n - 1)]; if (b && !e.repeat) pickTag(b); return; }
+              const explicit = selected(selection.current);
+              const index = explicit ? listed.bots.findIndex(b => b.key === explicit.key) : 0;
+              if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                e.preventDefault();
+                const next = index < 0 ? (e.key === "ArrowDown" ? 0 : n - 1) : (index + (e.key === "ArrowDown" ? 1 : n - 1)) % n;
+                const bot = listed.bots[next];
+                if (bot) setActive({ key: bot.key, draft: p.draft, caret });
+                return;
+              }
+              if ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab") {
+                e.preventDefault();
+                const bot = listed.bots[index];
+                if (bot && !e.repeat) pickTag(bot);
+                return;
+              }
               if (e.key === "Escape") {
                 e.preventDefault();
                 e.stopPropagation();
-                if (!e.repeat) { lastDismissed.current = `${listed.at.start}:${p.draft}`; setDismissed(lastDismissed.current); }
+                if (!e.repeat) { setActive(null); lastDismissed.current = `${listed.at.start}:${p.draft}`; setDismissed(lastDismissed.current); }
                 return;
               }
+            }
+            if (!p.readOnly && selected(selection.current)) {
+              if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); if (!e.repeat) setActive(null); return; }
+              if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); return; }
             }
             if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); if (!e.repeat) void go(); }
             else if (e.key === "Escape" && p.onCancel) { e.preventDefault(); e.stopPropagation(); if (!e.repeat) p.onCancel(); }

@@ -38,22 +38,25 @@ pub fn visible(caller: &Caller, ev: &Event) -> bool {
                 // `memoryPressure` carries only `{ level }`; apps (the Browser) use it to shed memory.
                 "context.changed" | "engine.changed" | "engine.progress" | "memoryPressure" => true,
                 "models.changed" => app_id == "dev.mini.agent",
-                "request.created" | "request.decided" => request_actor()
-                    .and_then(|a| serde_json::from_value::<Actor>(a.clone()).ok())
-                    .map(|a| match a {
-                        Actor::App { app_id: x } | Actor::Agent { app_id: x, .. } => &x == app_id,
+                "request.created" | "request.decided" => request_actor().is_some_and(|a| {
+                    let kind = a.get("kind").and_then(|v| v.as_str());
+                    let matches_kind = match kind {
+                        Some("app") => true,
+                        Some("agent") => a.get("runId").and_then(|v| v.as_str()).is_some(),
                         _ => false,
-                    })
-                    .unwrap_or(false),
+                    };
+                    matches_kind && a.get("appId").and_then(|v| v.as_str()) == Some(app_id.as_str())
+                }),
                 _ => false,
             }
         }
-        Actor::External { .. } => match ev.kind.as_str() {
+        Actor::External { agent_id, name } => match ev.kind.as_str() {
             "context.changed" | "apps.changed" => true,
-            "request.created" | "request.decided" => request_actor()
-                .and_then(|a| serde_json::from_value::<Actor>(a.clone()).ok())
-                .map(|a| a == caller.actor)
-                .unwrap_or(false),
+            "request.created" | "request.decided" => request_actor().is_some_and(|a| {
+                a.get("kind").and_then(|v| v.as_str()) == Some("external")
+                    && a.get("agentId").and_then(|v| v.as_str()) == Some(agent_id.as_str())
+                    && a.get("name").and_then(|v| v.as_str()) == Some(name.as_str())
+            }),
             _ => false,
         },
         _ => false,
@@ -168,6 +171,33 @@ fn wants(topics: &Topics, kind: &str) -> bool {
     }
 }
 
+/// Upper bound for writing a single WebSocket message before treating a remote peer as stalled.
+const WS_SEND_LIMIT: std::time::Duration = std::time::Duration::from_secs(10);
+/// Keepalive ping cadence so remote proxies and Cloudflare tunnels do not drop idle event or PTY sockets.
+const WS_PING_EVERY: std::time::Duration = std::time::Duration::from_secs(20);
+
+async fn ws_send(socket: &mut WebSocket, msg: Message) -> bool {
+    matches!(tokio::time::timeout(WS_SEND_LIMIT, socket.send(msg)).await, Ok(Ok(())))
+}
+
+#[derive(serde::Deserialize)]
+struct FrameAckMsg<'a> {
+    #[serde(rename = "type")]
+    kind: &'a str,
+    id: &'a str,
+    seq: u64,
+    #[serde(default)]
+    generation: Option<u64>,
+}
+
+fn frame_ack_ctl(t: &str) -> Option<(&str, u64, Option<u64>)> {
+    if !t.contains("\"frame.ack\"") {
+        return None;
+    }
+    let msg: FrameAckMsg<'_> = serde_json::from_str(t).ok()?;
+    (msg.kind == "frame.ack").then_some((msg.id, msg.seq, msg.generation))
+}
+
 async fn events_loop(s: S, caller: Caller, delivery: Option<crate::delivery::Delivery>, binary: bool, mut socket: WebSocket) {
     let _open = crate::metrics::ws_guard(crate::metrics::WsKind::Events);
     // Held while this stream is open, dropped with it however it ends.
@@ -190,19 +220,27 @@ async fn events_loop(s: S, caller: Caller, delivery: Option<crate::delivery::Del
             let mut binary_guard = binary.then(|| s.binary_frames());
             let mut live = crate::auth::LiveCheck::new(&s, &caller.token_hash);
             let hello = Event::new("hello", serde_json::json!({ "actor": caller.actor }));
-            if socket.send(Message::Text(serde_json::to_string(&hello).unwrap_or_default().into())).await.is_err() {
+            if !ws_send(&mut socket, Message::Text(serde_json::to_string(&hello).unwrap_or_default().into())).await {
                 return;
             }
+            let mut ping = tokio::time::interval(WS_PING_EVERY);
+            ping.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            ping.tick().await;
             'events: loop {
                 if !live.is_live() { break; }
                 tokio::select! {
+                    _ = ping.tick() => {
+                        if !ws_send(&mut socket, Message::Ping(axum::body::Bytes::new())).await {
+                            break;
+                        }
+                    }
                     frame = next_frame(&mut frames) => match frame {
                         Ok(frame) => {
                             if frame_app != Some(frame.app_id.as_str()) || !wants(&topics, FRAME_EVENT) {
                                 continue;
                             }
                             // A token revoked or expired while this socket waited gets no picture.
-                            if !live.is_live() || socket.send(frame_message(&frame, binary)).await.is_err() {
+                            if !live.is_live() || !ws_send(&mut socket, frame_message(&frame, binary)).await {
                                 break;
                             }
                         }
@@ -215,14 +253,14 @@ async fn events_loop(s: S, caller: Caller, delivery: Option<crate::delivery::Del
                                 continue;
                             }
                             let lag = Event::new("events.lagged", serde_json::json!({ "missed": n }));
-                            if socket.send(Message::Text(serde_json::to_string(&lag).unwrap_or_default().into())).await.is_err() {
+                            if !ws_send(&mut socket, Message::Text(serde_json::to_string(&lag).unwrap_or_default().into())).await {
                                 break;
                             }
                             // A frame missed may be a page's newest, which a viewer must draw and ack for the page to go on: the
                             // newest of each of the app's pages goes again in their place. Nothing is acked for the app.
                             let (Some(app), Some(rx)) = (frame_app, frames.as_mut()) else { continue };
                             for frame in s.frames_after_lag(app, rx) {
-                                if socket.send(frame_message(&frame, binary)).await.is_err() {
+                                if !ws_send(&mut socket, frame_message(&frame, binary)).await {
                                     break 'events;
                                 }
                             }
@@ -237,20 +275,28 @@ async fn events_loop(s: S, caller: Caller, delivery: Option<crate::delivery::Del
                             }
                             // Serialised once for every socket of this audience (redacted engine events for non-users).
                             let Some(text) = wire.text(caller.is_user()) else { continue };
-                            if socket.send(Message::Text(text)).await.is_err() {
+                            if !ws_send(&mut socket, Message::Text(text)).await {
                                 break;
                             }
                         }
                         Err(RecvError::Lagged(n)) => {
                             let lag = Event::new("events.lagged", serde_json::json!({ "missed": n }));
-                            let _ = socket.send(Message::Text(serde_json::to_string(&lag).unwrap_or_default().into())).await;
+                            if !ws_send(&mut socket, Message::Text(serde_json::to_string(&lag).unwrap_or_default().into())).await {
+                                break;
+                            }
                         }
                         Err(RecvError::Closed) => break,
                     },
                     msg = socket.recv() => match msg {
                         Some(Ok(Message::Close(_))) | None | Some(Err(_)) => break,
-                        Some(Ok(Message::Ping(p))) => { let _ = socket.send(Message::Pong(p)).await; }
+                        Some(Ok(Message::Ping(p))) => { if !ws_send(&mut socket, Message::Pong(p)).await { break; } }
                         Some(Ok(Message::Text(t))) => {
+                            if let (Some(app), Some((id, seq, generation))) = (frame_app, frame_ack_ctl(&t)) {
+                                if let Some(cr) = s.frame_source.get().and_then(std::sync::Weak::upgrade) {
+                                    let _ = cr.frame_ack(id, app, seq, generation);
+                                }
+                                continue;
+                            }
                             if let Some(asked) = events_sub(&t) {
                                 let had_frames = wants(&topics, FRAME_EVENT);
                                 topics = asked;
@@ -271,7 +317,7 @@ async fn events_loop(s: S, caller: Caller, delivery: Option<crate::delivery::Del
                                 if !had_frames && wants_frames {
                                     if let (Some(app), Some(rx)) = (frame_app, frames.as_mut()) {
                                         for frame in s.frames_after_lag(app, rx) {
-                                            if socket.send(frame_message(&frame, binary)).await.is_err() {
+                                            if !ws_send(&mut socket, frame_message(&frame, binary)).await {
                                                 break 'events;
                                             }
                                         }
@@ -294,7 +340,7 @@ async fn events_loop(s: S, caller: Caller, delivery: Option<crate::delivery::Del
                             remote_reader.get_or_insert_with(|| s.remote.state_reader());
                             // Refresh once after a pause or reconnect, including changes sent only to other readers.
                             let hint = crate::remote::remote_state_event("resumed");
-                            if socket.send(Message::Text(serde_json::to_string(&hint).unwrap_or_default().into())).await.is_err() {
+                            if !ws_send(&mut socket, Message::Text(serde_json::to_string(&hint).unwrap_or_default().into())).await {
                                 break;
                             }
                         }
@@ -404,30 +450,36 @@ pub async fn pty(State(s): State<S>, caller: Caller, Path(id): Path<String>, Raw
             biased;
             _ = crate::auth::wait_until_invalid(&s, &caller.token_hash) => {},
             _ = async {
-                if (flow.is_some() || resume.is_some()) && socket.send(Message::Text(pty_hello(flow.is_some(), resume).into())).await.is_err() {
+                if (flow.is_some() || resume.is_some()) && !ws_send(&mut socket, Message::Text(pty_hello(flow.is_some(), resume).into())).await {
                     return;
                 }
                 // Stream position after the last byte sent (`None`: the backend has no positions).
                 let mut sent = resume.map(|r| r.start + replay.len() as u64);
                 // The client asked for flow control, so a handle that replaces `flow` must gate too.
                 let mut flow_on = false;
-                if !replay.is_empty() && socket.send(Message::Binary(replay.into())).await.is_err() {
+                if !replay.is_empty() && !ws_send(&mut socket, Message::Binary(replay.into())).await {
                     return;
                 }
                 let mut live = crate::auth::LiveCheck::new(&s, &caller.token_hash);
+                let mut ping = tokio::time::interval(WS_PING_EVERY);
+                ping.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+                ping.tick().await;
                 loop {
                     if !live.is_live() { break; }
                     tokio::select! {
+                        _ = ping.tick() => {
+                            if !ws_send(&mut socket, Message::Ping(axum::body::Bytes::new())).await { break; }
+                        }
                         out = output.recv() => match out {
                             Ok(bytes) if !bytes.is_empty() => {
                                 let n = bytes.len() as u64;
-                                if socket.send(Message::Binary(bytes.into())).await.is_err() { break; }
+                                if !ws_send(&mut socket, Message::Binary(bytes.into())).await { break; }
                                 if let Some(p) = sent.as_mut() { *p += n; }
                             }
                             // Live receivers get an end marker. An attach after the final snapshot sees a closed receiver.
                             Ok(_) | Err(RecvError::Closed) => {
                                 let code = pty.exit_status(&id).flatten();
-                                let _ = socket.send(Message::Text(pty_exit_frame(code).into())).await;
+                                let _ = ws_send(&mut socket, Message::Text(pty_exit_frame(code).into())).await;
                                 break;
                             }
                             // This client fell behind and the channel dropped chunks it had not read. With positions,
@@ -438,7 +490,7 @@ pub async fn pty(State(s): State<S>, caller: Caller, Path(id): Path<String>, Raw
                                 match pty.attach_from(&id, Some(p)) {
                                     None => {
                                         let code = pty.exit_status(&id).flatten();
-                                        let _ = socket.send(Message::Text(pty_exit_frame(code).into())).await;
+                                        let _ = ws_send(&mut socket, Message::Text(pty_exit_frame(code).into())).await;
                                         break;
                                     }
                                     Some(((_, caught_up, replay), handle, Some(r))) => {
@@ -447,9 +499,9 @@ pub async fn pty(State(s): State<S>, caller: Caller, Path(id): Path<String>, Raw
                                         flow = handle;
                                         if flow_on { if let Some(f) = &flow { f.enable(); } }
                                         // Too far behind for the scrollback: the client starts over from a snapshot.
-                                        if !r.delta && socket.send(Message::Text(pty_reset_frame(r.start).into())).await.is_err() { break; }
+                                        if !r.delta && !ws_send(&mut socket, Message::Text(pty_reset_frame(r.start).into())).await { break; }
                                         sent = Some(r.start + replay.len() as u64);
-                                        if !replay.is_empty() && socket.send(Message::Binary(replay.into())).await.is_err() { break; }
+                                        if !replay.is_empty() && !ws_send(&mut socket, Message::Binary(replay.into())).await { break; }
                                     }
                                     Some((_, _, None)) => continue,
                                 }
@@ -467,7 +519,7 @@ pub async fn pty(State(s): State<S>, caller: Caller, Path(id): Path<String>, Raw
                                 };
                                 let _ = input.send(ev);
                             }
-                            Some(Ok(Message::Ping(p))) => { let _ = socket.send(Message::Pong(p)).await; }
+                            Some(Ok(Message::Ping(p))) => { if !ws_send(&mut socket, Message::Pong(p)).await { break; } }
                             Some(Ok(_)) => {}
                             Some(Err(_)) | None => break,
                         },

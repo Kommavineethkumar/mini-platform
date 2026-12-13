@@ -16,7 +16,7 @@ export interface Detent { id: "rail" | "compact" | "default" | "comfortable"; wi
 export const DETENTS: readonly Detent[] = [
   { id: "rail", width: SIDEBAR_RAIL, label: "Rail" },
   { id: "compact", width: 212, label: "Compact" },
-  { id: "default", width: 252, label: "Default" },
+  { id: "default", width: 274, label: "Default" },
   { id: "comfortable", width: 300, label: "Comfortable" },
 ];
 /** The detents a pointer drag is pulled to (everything but the rail). */
@@ -55,7 +55,7 @@ export function releaseAction(candidate: number): "hide" | "keep" {
 /** The detent exactly at this width, if any. */
 export const detentAt = (width: number): Detent | null => DETENTS.find((d) => d.width === width) ?? null;
 
-/** `aria-valuetext` for the grip: "252 pixels, Default". */
+/** `aria-valuetext` for the grip: "274 pixels, Default". */
 export function widthText(width: number): string {
   const d = detentAt(width);
   return d ? `${width} pixels, ${d.label}` : `${width} pixels`;

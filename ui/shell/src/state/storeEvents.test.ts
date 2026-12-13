@@ -255,10 +255,10 @@ describe("host events in the shell store", () => {
     expect(s.incomingReviews.value.map((r) => r.id)).not.toContain("rev_w");
   });
 
-  it("the sidebar is 252 px by default and is shown only as a full sidebar or an open sheet", async () => {
+  it("the sidebar is 274 px by default and is shown only as a full sidebar or an open sheet", async () => {
     const s = await import("./store");
-    expect(s.SIDEBAR_WIDTH_DEFAULT).toBe(252);
-    expect(s.sidebarWidth.value).toBe(252);
+    expect(s.SIDEBAR_WIDTH_DEFAULT).toBe(274);
+    expect(s.sidebarWidth.value).toBe(274);
     expect(s.sidebarShown.value).toBe(s.sidebarMode.value === "full" || s.sidebarSheet.value);
   });
 

@@ -2,7 +2,7 @@
 // cursor, or a quiet word on why there are none. A private source (the Agent's memory) is grouped by where each note
 // applies, with a filter by kind, as the Agent's Memory sheet shows it. Rows open their detail; the detail opens the app.
 import { useMemo, useRef, useState } from "preact/hooks";
-import { Button, Chip, Empty, Field, Icon, IconButton, Skeleton, ago, useDelayed } from "@mini/kit";
+import { AutoChunkSentinel, Button, Chip, Empty, Field, Icon, IconButton, Skeleton, ago, useDelayed } from "@mini/kit";
 import type { KeptItem } from "@mini/sdk/kept";
 import { badgeFilters, groupByScope, keptIn, reasonWords, sameKey, type RailEntry } from "./model";
 import { PRIVATE_WORDS, walkRows } from "./ShelfRail";
@@ -109,6 +109,7 @@ export function ShelfItems({ shelf, entry }: { shelf: Shelf; entry: Kept }) {
         : shown.map(row)}
       {(rows.next || rows.moreReason) && (
         <div class="shelf-more">
+          {rows.next && !rows.moreReason && <AutoChunkSentinel enabled={!rows.loading} rootMargin="360px 0px" onReach={shelf.more} />}
           {rows.moreReason && <span class="muted">{reasonWords(rows.moreReason, app).title}.</span>}
           <Button size="sm" kind="ghost" busy={rows.loading} disabled={rows.loading} onClick={shelf.more}>{rows.loading ? "Loading…" : "Show more"}</Button>
         </div>

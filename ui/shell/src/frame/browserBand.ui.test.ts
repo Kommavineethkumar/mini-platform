@@ -1118,6 +1118,48 @@ it("nothing in the band moves or resizes when a load starts or ends: same tree, 
   expect(css).toMatch(/:root:not\(\[data-motion="full"\]\) \.bb-load-line \{ transform: none; transition: none; \}/);
 });
 
+it("a page with a change chip keeps the chip's room through a reload: same tree, same pill width, the chip unseen", async () => {
+  show({ mode: 1, items: [web] });
+  publish("b1", state({ changes: CHANGES }));
+  const band = must(q(".topband"));
+  const pill = () => must(q<HTMLElement>('[data-testid="band-pill"]')).style.width;
+  const before = outline(band), width = pill();
+  const chip = must(q(".bb-changes"));
+  expect(chip.classList.contains("held")).toBe(false);
+  publish("b1", state({ loading: true })); // the app stops sending `changes` while the page loads
+  expect(outline(band)).toBe(before);
+  expect(pill()).toBe(width);
+  expect(q(".bb-changes")).toBe(chip);
+  expect(chip.classList.contains("held")).toBe(true);
+  expect(css).toMatch(/\.bb-changes\.held \{ visibility: hidden; \}/);
+  await stopDelay();
+  expect(outline(band)).toBe(before);
+  publish("b1", state({ changes: CHANGES }));
+  expect(outline(band)).toBe(before);
+  expect(pill()).toBe(width);
+  expect(q(".bb-changes")).toBe(chip);
+  expect(chip.classList.contains("held")).toBe(false);
+  // A load that ends with nothing changed, another tab, or a built-in page lets the room go.
+  publish("b1", state({ loading: true }));
+  publish("b1");
+  expect(q(".bb-changes")).toBeNull();
+  publish("b1", state({ changes: CHANGES }));
+  publish("b1", state({ loading: true, tabId: "t2" }));
+  expect(q(".bb-changes")).toBeNull();
+  publish("b1", state({ changes: CHANGES }));
+  publish("b1", state({ loading: true, web: false, url: "mini://history" }));
+  expect(q(".bb-changes")).toBeNull();
+});
+
+it("a loading page that turns into a built-in one drops its line at once, with no finish sweep", () => {
+  show({ mode: 1, items: [web] });
+  publish("b1", state({ loading: true }));
+  expect(must(q(".bb-load-line")).getAttribute("data-phase")).toBe("go");
+  publish("b1", state({ web: false, url: "mini://newtab", loading: true }));
+  expect(q(".bb-load-line")).toBeNull();
+  expect(must(q(".bb-load")).getAttribute("aria-hidden")).toBe("true");
+});
+
 it("Reload and Stop are one button: the same node before, during and after a load, focus stays, and its name follows the state", async () => {
   show({ mode: 1, items: [web] });
   publish("b1");
@@ -1270,4 +1312,50 @@ describe("the address dropdown keeps the page live: a backdrop hold and a click 
     expect(must(q(".topband")).contains(must(q('[aria-label="Back"]')))).toBe(true);
     expect(must(q(".topband")).contains(document.querySelector(".bb-shield"))).toBe(false);
   });
+
+  it("focus leaving the panel closes it and drops the hold", () => {
+    const input = open();
+    act(() => { input.dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget: must(q<HTMLButtonElement>('[aria-label="Back"]')) })); });
+    expect(q('[data-testid="band-address"]')).toBeNull();
+    expect(held()).toEqual([]);
+    expect(document.querySelector(".bb-shield")).toBeNull();
+  });
+
+  it("another tab taking the band, or the band going away, drops the hold and the shield while open", () => {
+    open();
+    publish("b1", state({ tabId: "t2" }));
+    expect(q('[data-testid="band-address"]')).toBeNull();
+    expect(held()).toEqual([]);
+    expect(document.querySelector(".bb-shield")).toBeNull();
+    open();
+    expect(held()).toEqual(["address-backdrop"]);
+    show({ mode: 1, items: [] });
+    expect(held()).toEqual([]);
+    expect(document.querySelector(".bb-shield")).toBeNull();
+  });
+
+  it("under a band docked in the lower half, the shield covers the stage above it and stops at the band's top", () => {
+    const rect = (left: number, top: number, right: number, bottom: number) => ({ left, top, right, bottom, x: left, y: top, width: right - left, height: bottom - top, toJSON: () => ({}) }) as DOMRect;
+    const spy = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      if (this.classList.contains("topband")) return rect(240, 752, 1400, 800);
+      if (this.classList.contains("panes")) return rect(240, 0, 1400, 800);
+      return rect(0, 0, 0, 0);
+    });
+    try {
+      open();
+      const shield = must(document.querySelector<HTMLElement>(".bb-shield"));
+      expect(shield.style.top).toBe("0px");
+      expect(shield.style.height).toBe("752px"); // its bottom is the band's top
+    } finally { spy.mockRestore(); }
+  });
+});
+
+it("writes the page's colour as three variables on the root while a Browser is hosted, and removes them after", () => {
+  const vars = ["--card-strip", "--card-ink", "--card-ink-muted"];
+  const read = () => vars.map((v) => document.documentElement.style.getPropertyValue(v));
+  show({ mode: 1, items: [web] });
+  publish("b1", state({ color: "#f1f3f4" }));
+  expect(read().every((v) => v !== "")).toBe(true);
+  show({ mode: 1, items: [notes] });
+  expect(read()).toEqual(["", "", ""]);
 });

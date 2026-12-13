@@ -14,21 +14,26 @@
 /* The page loading line (BrowserBand.tsx LoadLine): 2 px on the bottom edge of the strip, out of flow so it takes no room, no track and no wash,
    only the moving line in --progress. Only transform and opacity change. It eases forward once toward ~88% and holds (the state has no percent),
    then runs to the end and fades. Under reduced motion it is a still full-width line while loading, and gone at the end. */
+/* A hosted frame's field (FrameField.tsx) is the line's own box: nothing else in the field's wrappers is positioned, so without this the
+   line would pin to some farther ancestor, possibly the pane, and draw at the foot of the page. The field holds the address and the line. */
+.frame-field { position: relative; }
 .bb-load { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; overflow: hidden; pointer-events: none; }
-.bb-load-line { display: block; height: 100%; background: var(--progress); transform-origin: left; opacity: 1; }
+.bb-load-line { display: block; height: 100%; background: var(--progress); transform-origin: left; transform: scaleX(.06); opacity: 1; }
 @media (forced-colors: active) { .bb-load-line { background: Highlight; } }
 .bb-load-line[data-phase="go"] { transform: scaleX(.88); transition: transform 8s cubic-bezier(.1, .65, .25, 1); } /* style-ok: a slow ease toward a finish WebKit reports late */
-@starting-style { .bb-load-line[data-phase="go"] { transform: scaleX(.06); } }
 .bb-load-line[data-phase="done"] { transform: scaleX(1); opacity: 0; transition: transform var(--dur-layout) var(--ease), opacity var(--dur-slow) var(--ease); }
 :root[data-motion="reduced"] .bb-load-line { transform: none; transition: none; }
+:root[data-motion="reduced"] .bb-load-line[data-phase="go"] { transform: none; transition: none; }
+:root[data-motion="reduced"] .bb-load-line[data-phase="done"] { transform: none; transition: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .bb-load-line { transform: none; transition: none; } }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .bb-load-line[data-phase="go"] { transform: none; transition: none; } }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .bb-load-line[data-phase="done"] { transform: none; transition: none; } }
 
 /* The domain pill: what the page is, never the whole address. Pressing it (or ⌘L) opens the address field. */
 .bb-pill { display: flex; align-items: center; min-width: 0; flex: 0 1 auto; height: 28px; margin-left: var(--sp-1); border-radius: var(--c-field-r, var(--r-md)); background: transparent; box-shadow: none; color: var(--bb-ink);
   transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
 /* Flat at rest: the field is text on the strip. No fill at rest or on hover: the pointer becomes a text cursor and the title goes to full ink. A fill appears only while it is open. Keyboard focus keeps its outline. */
 .bb-pill.open { background: color-mix(in srgb, var(--bb-ink) 8%, transparent); }
-.bb-pill:hover .bb-title { color: var(--bb-ink); }
 /* Engine as a lens (the Browser's Labs switch): the pill wears the ring its address field wears while the band carries the bar.
    Peer hues, so each reads in light, dark and high contrast: green built-in, blue WebKit, orange Chromium. The private and agent
    outlines stay inside the ring, so the ring never hides who holds the tab. */
@@ -51,6 +56,7 @@
 /* Host, then a 1 px rule, then the page's title in muted ink; the title gives way first. */
 .bb-rule { flex: none; width: 1px; height: 14px; background: color-mix(in srgb, var(--bb-ink) 22%, transparent); }
 .bb-title { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--bb-ink-muted); }
+.bb-pill:hover .bb-title { color: var(--bb-ink); }
 .bb-ic { display: inline-flex; flex: none; color: var(--bb-ink-muted); }
 .bb-tag { flex: none; }
 /* The pill wears the address button's ring, for the keyboard only (a press with the mouse opens the address field instead); the lock
@@ -102,6 +108,8 @@
 
 /* Page items. A chip (zoom, reader) shows its text; a dot says something is in progress or unseen. */
 .bb-it { position: relative; display: inline-flex; }
+/* Through a load the change chip keeps its room but is not shown, read out or pressable, so the pill beside it never resizes. */
+.bb-changes.held { visibility: hidden; }
 .bb-btn { border-radius: var(--c-btn-r, var(--r-sm)); color: var(--ink2); }
 .bb-btn:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
 .bb-btn.on { background: var(--sel); color: var(--ink); }

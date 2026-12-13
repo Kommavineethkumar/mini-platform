@@ -56,6 +56,11 @@ export function GraphHandoffOffer({ mini, store, graph, onSaved }: {
     finally { operation.current = false; if (visible.current) setBusy(false); }
   }
 
+  const checkMembers = () => work(async () => {
+    const found = await handoffMembers(mini, scope);
+    if (visible.current) setMembers(found);
+  });
+
   const member = members?.find(m => m.userId === (reviewing?.to ?? draft.to));
   const text = reviewing?.text ?? draft.text;
   const ready = (candidate: Draft) => !!members?.some(m => m.userId === candidate.to) &&
@@ -86,9 +91,13 @@ export function GraphHandoffOffer({ mini, store, graph, onSaved }: {
           )}
         </>
       ) : !members ? (
-        <Button size="sm" disabled={busy} onClick={() => void work(async () => setMembers(await handoffMembers(mini, scope)))}>Prepare teammate offer</Button>
+        <Button size="sm" disabled={busy} onClick={() => void checkMembers()}>Prepare teammate offer</Button>
       ) : !members.length ? (
-        <p role="status">There is no other member or manager in this project to receive the offer.</p>
+        <>
+          <p role="status">{busy ? "Checking for project teammates…" : error ? "No eligible teammates were found in the last completed check."
+            : "There is no other member or manager in this project to receive the offer."}</p>
+          <Button size="sm" disabled={busy} onClick={() => void checkMembers()}>Check teammates again</Button>
+        </>
       ) : reviewing && member ? (
         <>
           <p>Review for {member.name} ({member.email}). Nothing from the run is copied automatically.</p>
