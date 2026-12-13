@@ -171,7 +171,7 @@ function PrivateDrafts({ account, org, author }: { account: string; org: string;
     }
   }
   async function checkCounterDecision(expected: CounterAttempt) {
-    const v = exactCounter(await api.partnerCounterReview(account, org, expected.requestId), expected.requestId);
+    const v = exactCounter(await api.withFreshPortalReads(() => api.partnerCounterReview(account, org, expected.requestId)), expected.requestId);
     if (!alive.current) return;
     if (v.withdrawal?.digest === expected.digest) {
       setCounterReview(v); setCounterAttempt(undefined);
