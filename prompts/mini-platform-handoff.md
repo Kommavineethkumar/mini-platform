@@ -21504,3 +21504,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Retire only the pending or failed preview from the workspace being left. Returning to that workspace must not revive the old answer. Keep the loaded editor and its draft intact, leave the new list usable, and read a file only when explicitly opened.
 
 **Verification:** Held, rejected, and switch-away-and-back regressions reproduced on baseline; 137 related offline tests and Files TypeScript passed. No actual file, native app, or deployment changes.
+
+## Prompt 2492: Return keyboard focus after leaving a narrow Team Board Inbox conversation
+
+**Status:** Verified on main (773b839ae2158862ddb41b79ed6bc5e801552590). Not deployed.
+
+**Prompt:** On explicit keyboard Back, focus the returned list’s exact conversation row by ID, or the existing search box if the row no longer exists. Do not select a row, open a thread, change the draft, or create new reads, marks, and sends. Preserve pointer navigation.
+
+**Verification:** Two intended lost-focus cases reproduced on baseline. All 41 Inbox offline rendered tests and Team Board TypeScript passed, with pointer and explicit draft reopen controls. No live/native verification.
