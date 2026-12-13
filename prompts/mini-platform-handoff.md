@@ -20839,8 +20839,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2424: Do not substitute an older Replay snapshot for unavailable current text
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (83790c312). Not deployed.
 
 **Prompt:** In Agent Replay’s read-only branch file preview, preserve the distinction between an exact current-branch record with missing text and a path that truly has no current-branch record. In the former case, show that current-branch text is unavailable and omit its diff or equality claim. Preserve readable set-aside snapshots and the valid split fallback where no record exists. Don’t read live disk, execute a tool, or alter switching, retry, restore or apply.
+
+**Verification:** Three baseline regressions reproduced false equality or a stale current diff. Recorded current paths with unavailable bytes are marked unavailable, while true split fallback and readable set-aside comparisons stay intact. 16 focused read-only tests and Agent typechecking passed; seven unrelated disk-adapter cases were filtered. No live file, restoral, command, or provider run.
 
 **Acceptance:** Use a synthetic matching path whose recorded current after-copy is missing or refused while a split copy and selected branch text are readable. Verify the UI makes no false Same/current diff claim and still shows known selected branch information. Known current bytes and true no-record fallback remain unchanged.
