@@ -20418,3 +20418,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Verification:** 28 rendered Run Details tests and 3 mocked clipboard tests passed; Agent TypeScript passed. Stops a fallback and late success after the run view, context or reply changes. A clipboard write already issued cannot be recalled. No native or real clipboard used.
 
 **Acceptance:** Use distinct fictional replies and a mocked Clipboard. Hold a copy request through close or scope change, then reject it; assert no fallback copies the stale reply and no late success appears. Verify a new explicit copy and a still-current fallback work.
+
+## Prompt 2382: Let a reviewer read their unsent private draft when a review is unavailable
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** In Reader, offer a read-only view of the current locally typed comment when the same open review becomes unavailable. Limit it to text the current person typed in this opening and never tried to send. Never reveal the shared title, quoted text, or any teammate’s content; no new request, writes, persistence, or clipboard action. If origin or scope cannot be proved, leave the text hidden.
+
+**Acceptance:** Use a fictional draft and an ordinary failed review read in the existing rendered fixture. Confirm the explicit local-text button shows only the draft body, keeps all shared content hidden, and makes no further request. Control for a different opening, pending or uncertain send, and a successful refresh.
