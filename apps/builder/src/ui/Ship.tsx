@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from "preact/hooks";
-import { Banner, ErrorNote, Icon, Pill } from "@mini/kit";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { Banner, Button, ErrorNote, Icon, Pill } from "@mini/kit";
 import { LIMITS, bundleText, byteLength, scaffoldFiles, slugify, totalBytes } from "../core/generate";
 import { zipFiles } from "../core/zip";
 import { canExport, validateDraft } from "../core/validate";
@@ -8,9 +8,11 @@ import { base64, installPackage } from "../core/package";
 import { CopyButton } from "./CopyButton";
 import { FirstLookEditor } from "./FirstLook";
 import { badFolder as isBadFolder, cleanFolder, writeAppFolder } from "../core/exportFolder";
+import { folderTakenBanner, stoppedLine, type Stopped } from "../core/accessTaken";
 
-/** Where the folder can be written. `ready`: host.fs works; the others say why a download is offered instead. */
-export type FsState = "probing" | "ready" | "denied" | "no-folder" | "standalone";
+/** Where the folder can be written. `ready`: host.fs works; the others say why a download is offered instead. `taken`: the
+ *  person took the folder back on Mini's map while Builder was open (core/accessTaken.ts). */
+export type FsState = "probing" | "ready" | "denied" | "no-folder" | "standalone" | "taken";
 
 export interface FsApi {
   stat(path: string): Promise<Record<string, unknown> | undefined>;
@@ -18,7 +20,7 @@ export interface FsApi {
   write(path: string, content: string, o?: { createDirs?: boolean }): Promise<void>;
 }
 
-const WHY: Record<Exclude<FsState, "ready" | "probing">, string> = {
+const WHY: Record<Exclude<FsState, "ready" | "probing" | "taken">, string> = {
   denied: "Builder was not given access to your files, so it offers a download.",
   "no-folder": "This workspace has no folder to write into, so it offers a download.",
   standalone: "Builder is running outside Mini, so it offers a download.",
@@ -35,7 +37,12 @@ export function download(name: string, bytes: Uint8Array) {
 /** `issues` and the file list follow `settled` (App's copy of the draft that catches up after a burst of typing); writing, the
  *  download and the copy always use the draft as it is now, checked again when it has moved on since. */
 /** `set`: given only while Builder's Labs switch First look is on, and then the note editor shows above the export. */
-export function Ship({ draft, settled = draft, issues, fs, fsState, set }: { draft: Draft; settled?: Draft; issues: Issue[]; fs: FsApi | null; fsState: FsState; set?: (d: Draft) => void }) {
+/** `onTaken`: a write found the folder taken back (the host refused it), so the studio stops offering it. `openLibrary` opens
+ *  Builder's page in the Library, where the person can allow it again; Builder never asks for the access itself. */
+export function Ship({ draft, settled = draft, issues, fs, fsState, set, onTaken, openLibrary }: {
+  draft: Draft; settled?: Draft; issues: Issue[]; fs: FsApi | null; fsState: FsState; set?: (d: Draft) => void;
+  onTaken?: () => void; openLibrary?: () => void;
+}) {
   const files = useMemo(() => scaffoldFiles(settled), [settled]);
   const current = () => (settled === draft ? { files, ok: canExport(issues) } : { files: scaffoldFiles(draft), ok: canExport(validateDraft(draft)) });
   const slug = slugify(draft.name);
@@ -47,6 +54,11 @@ export function Ship({ draft, settled = draft, issues, fs, fsState, set }: { dra
   const [done, setDone] = useState<{ n: number; folder: string } | null>(null);
   const [replace, setReplace] = useState(false);
   useEffect(() => { setReplace(false); setDone(null); }, [folder, draft.id]);
+  // A write the person's revoke stopped part-way: what it left in the folder, said until a write there finishes.
+  const [stopped, setStopped] = useState<Stopped | null>(null);
+  // Read before every file of a write under way, so a revoke stops it at the next file rather than when the host refuses one.
+  const state = useRef(fsState);
+  state.current = fsState;
 
   const ok = canExport(issues);
   const total = totalBytes(files);
@@ -60,9 +72,10 @@ export function Ship({ draft, settled = draft, issues, fs, fsState, set }: { dra
     if (!valid) return;
     setBusy(true); setError(null);
     try {
-      const r = await writeAppFolder(fs, clean, out, replace);
+      const r = await writeAppFolder(fs, clean, out, replace, () => state.current === "taken");
       if (r.status === "exists") { setReplace(true); setBusy(false); return; }
-      setDone({ n: r.n, folder: r.folder }); setReplace(false);
+      if (r.status === "stopped") { setStopped(r); setDone(null); setReplace(false); setBusy(false); onTaken?.(); return; }
+      setDone({ n: r.n, folder: r.folder }); setReplace(false); setStopped(null);
     } catch (e) { setError((e as Error).message || "Could not write the files."); }
     setBusy(false);
   };
@@ -91,10 +104,12 @@ export function Ship({ draft, settled = draft, issues, fs, fsState, set }: { dra
             <CopyButton text={copyAll} label="Copy all files as text" word="Copy all files" />
           </div>
           {replace && <Banner class="note" tone="warn" role="alert">{clean}/ already has a manifest.json. Press the button again to replace the files in it.</Banner>}
+          {stopped && stopped.n > 0 && !replace && <Banner class="note" tone="warn" role="status" attrs={{ "data-access-stopped": "" }}>{stoppedLine(stopped)} Write to workspace again to finish it.</Banner>}
         </div>
       ) : (
         <div class="stack">
-          {fsState !== "probing" && fsState !== "ready" && <p class="muted small">{WHY[fsState]}</p>}
+          {fsState === "taken" ? <TakenNote stopped={stopped} openLibrary={openLibrary} />
+            : fsState !== "probing" && fsState !== "ready" && <p class="muted small">{WHY[fsState]}</p>}
           <div class="row-gap">
             <button type="button" class="btn primary" onClick={downloadZip} disabled={!ok} aria-describedby={why ? "ship-why" : undefined}><Icon name="download" size={14} />Download .zip</button>
             <CopyButton text={copyAll} label="Copy all files as text" word="Copy all files" />
@@ -113,6 +128,17 @@ export function Ship({ draft, settled = draft, issues, fs, fsState, set }: { dra
       </div>
     </section>
     </>
+  );
+}
+
+/** The one banner while the workspace folder is taken back: the app stays, a download works, and the way to allow it again. */
+function TakenNote({ stopped, openLibrary }: { stopped: Stopped | null; openLibrary?: () => void }) {
+  const b = folderTakenBanner(stopped);
+  return (
+    <Banner class="access-taken" tone="warn" role="status" icon="lock" title={`${b.title}.`} attrs={{ "data-access-taken": "folder" }}
+      action={openLibrary ? <Button size="sm" onClick={openLibrary}>Open in Library</Button> : undefined}>
+      {b.stopped ? `${b.stopped} ${b.body}` : b.body}
+    </Banner>
   );
 }
 

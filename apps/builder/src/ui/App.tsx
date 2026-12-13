@@ -23,6 +23,7 @@ import { rapidOn } from "../core/rapid";
 import { setupTalkOn } from "../core/setupTalk";
 import { sentenceAppOn } from "../core/sentenceApp";
 import type { FsApi, FsState } from "./Ship";
+import { FOLDER_CAP, cameBack, libraryTarget, nextTaken, type AccessWord } from "../core/accessTaken";
 
 /** The Builder's tools, in the order of the side nav. */
 export const PANES = ["compose", "code", "widget", "visual", "problems", "readiness", "bot", "ship", "workshop"] as const;
@@ -109,6 +110,14 @@ export interface Host {
   onSettings?: (f: (s: Record<string, unknown>) => void) => void;
   /** A sentence Builder was opened with (a suggestion on the Dashboard). It starts in the sentence box and nothing is made from it until the person asks. */
   prefill?: string;
+  /** What it can touch: the person took one of Builder's areas back on Mini's map, or put it back (`mini.on("access")`). Returns a way to stop listening. */
+  onAccess?: (f: (change: AccessWord) => void) => () => void;
+  /** Whether the workspace folder can be written now: the same check Builder makes when it opens. */
+  probeFs?: () => Promise<FsState>;
+  /** Called when Builder's view is shown again after being hidden. Returns a way to stop listening. */
+  onShown?: (f: () => void) => () => void;
+  /** Open a view in Mini (Builder's page in the Library, from "Open in Library"). */
+  openView?: (target: ReturnType<typeof libraryTarget>) => void;
 }
 
 /** The studio. It is alive from the first frame: a blueprint is already open, the preview is running, and nothing waits on a permission. */
@@ -164,7 +173,43 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
     const rapid = rapidOn(s); setRapidLab(rapid); if (!rapid) { setRapiding(false); setPicked(""); }
   }); }, []);
 
-  useEffect(() => { host.onTheme(setTheme); host.fsState.then(setFsState); }, []);
+  // What it can touch (core/accessTaken.ts): the workspace folder the person took back on Mini's map. While it is taken Ship
+  // offers only the download and says why, and a write under way stops at the next file. Put back (or found allowed again when
+  // Builder is shown), the folder is checked again; nothing is written until the person presses Write to workspace.
+  const takenRef = useRef<string[]>([]);
+  const fsSeq = useRef(0);
+  const takeFolder = useCallback(() => {
+    takenRef.current = nextTaken(takenRef.current, { lost: [FOLDER_CAP], back: [] });
+    fsSeq.current += 1;
+    setFsState((s) => (s === "standalone" ? s : "taken"));
+  }, []);
+  const recheckFolder = useCallback((onlyIfReady: boolean) => {
+    const seq = ++fsSeq.current;
+    const probe = host.probeFs?.() ?? Promise.resolve<FsState>(host.fs ? "ready" : "denied");
+    void probe.then((s) => {
+      if (seq !== fsSeq.current || (onlyIfReady && s !== "ready")) return;
+      takenRef.current = [];
+      setFsState(s);
+    }, () => {});
+  }, [host]);
+  useEffect(() => {
+    host.onTheme(setTheme);
+    // The first check stands only if no word about the folder came while it ran.
+    void host.fsState.then((s) => { if (fsSeq.current === 0) setFsState(s); });
+  }, []);
+  useEffect(() => {
+    const offAccess = host.onAccess?.((c) => {
+      const prev = takenRef.current;
+      const next = nextTaken(prev, c);
+      if (next.includes(FOLDER_CAP)) { takeFolder(); return; }
+      takenRef.current = next;
+      if (cameBack(prev, c, FOLDER_CAP)) recheckFolder(false);
+    });
+    // Allowed again some way that sends no word (the lab off): looked at again only when Builder is shown and it is taken.
+    const offShown = host.onShown?.(() => { if (takenRef.current.includes(FOLDER_CAP)) recheckFolder(true); });
+    return () => { offAccess?.(); offShown?.(); };
+  }, [host, takeFolder, recheckFolder]);
+  const openLibrary = useMemo(() => (host.openView ? () => host.openView?.(libraryTarget()) : undefined), [host]);
   useEffect(() => {
     const sync = () =>
       setStorage((prev) =>
@@ -362,7 +407,7 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
               : <p class="muted pad" role="status">Loading…</p>)
             : sentenceLab && sentencing
             ? (sentenceMod
-              ? <sentenceMod.SentenceApp draft={draft} ask={host.ask ?? null} fs={host.fs} fsState={fsState} onApply={applyDrafted}
+              ? <sentenceMod.SentenceApp draft={draft} ask={host.ask ?? null} fs={host.fs} fsState={fsState} onApply={applyDrafted} onTaken={takeFolder}
                   onPublished={(said) => { setSentencing(false); setPublished(said); setPane("compose"); }} onClose={() => setSentencing(false)}
                   preview={previewMod ? (d) => <previewMod.PreviewPane draft={d} theme={theme} onTheme={setTheme} active /> : undefined} />
               : <p class="muted pad" role="status">Loading…</p>)
@@ -490,7 +535,8 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
           {showShip && (
             <div class="panel">
               {shipMod
-                ? <shipMod.Ship draft={draft} settled={settled} issues={issues} fs={host.fs} fsState={fsState} set={firstLook ? update : undefined} />
+                ? <shipMod.Ship draft={draft} settled={settled} issues={issues} fs={host.fs} fsState={fsState} set={firstLook ? update : undefined}
+                    onTaken={takeFolder} openLibrary={openLibrary} />
                 : <p class="muted pad" role="status">Loading export…</p>}
             </div>
           )}

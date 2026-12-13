@@ -17,6 +17,10 @@
 // list has the value (it takes the place of round eighty's "Forget this mark"). It asks only the Agent to forget that value
 // for its site, with the lab on, and the relay asks again only once that went through, so the marks leave the open note and
 // file and their text stays as it is. A row in the list stays: it is what the Agent read, with its own Forget.
+// Round ninety-five: once "Forget this value" went through, a quiet Undo takes its place, with the keyboard on it, for 10
+// seconds (longer while it has the keyboard, so it never goes from under it). Undo asks the Agent, with the lab on, to put the
+// value back, and the relay asks again only once it did, so the marks come back in the open note and file. A row's Forget for
+// that value, or Forget all, takes Undo away, since the value is forgotten again.
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { StainKept, StainKeptList } from "@mini/types";
 import { Button, Empty, ErrorNote, LinkButton, Portal, Sheet } from "@mini/kit";
@@ -25,7 +29,7 @@ import { humanError } from "../common/errors";
 import { useLoad } from "../common/hooks";
 import { Cap, ConfirmDialog, ListRow } from "../common/ui";
 import { agoText } from "./runningModel";
-import { closeStainKept, forgetAllMarksThenTell, forgetMarkThenTell, forgetValueMarks, stainKeptAsk, stainLabOn } from "../../state/stainKeptAsk";
+import { closeStainKept, forgetAllMarksThenTell, forgetMarkThenTell, forgetValueMarks, restoreValueMarks, stainKeptAsk, stainLabOn } from "../../state/stainKeptAsk";
 import { amountOf, sameAmount } from "../../state/stainAmount";
 
 type Kind = StainKept["kind"];
@@ -106,6 +110,18 @@ export const markForgotSaid = (origin: string, listed = false): string =>
 /** What the status line says when "Forget this value" is pressed while the lab is off: nothing is asked or changed. */
 export const markLabOffSaid = "Stain is off, so nothing was forgotten.";
 
+/** How long Undo stays after "Forget this value" went through, once it no longer has the keyboard (round ninety-five). */
+export const MARK_UNDO_MS = 10_000;
+
+/** What the status line says once Undo put the value back (round ninety-five). */
+export const markBackSaid = (origin: string): string => `Marked this value from ${origin} again in notes and files.`;
+
+/** What the status line says when Undo came too late: the Agent had nothing to put back any more. */
+export const markGoneSaid = "It can no longer be undone. The value stays forgotten.";
+
+/** What the status line says when Undo is pressed while the lab is off: nothing is asked or changed. */
+export const markUndoLabOffSaid = "Stain is off, so nothing was marked again.";
+
 /**
  * The value to ask the Agent to forget with a row: the pressed mark's own value for its row, else the row's shown value.
  * None for a card or routing number (listed masked) or an overflow (no value shown). Pure.
@@ -140,16 +156,17 @@ export function StainKeptSheet({ onClose, scrim = false, focus, labOn = stainLab
   const now = Date.now();
   const bySite = keptBySite(list.entries);
   // Where the keyboard goes after a forget: the `at`-th row's Forget, or the sheet's Close when `at` is below 0; "mark" is
-  // Forget this value, "row" the pressed value's row (each else Close). A passive effect, so it runs after the confirm's own
+  // Forget this value, "undo" its Undo, "row" the pressed value's row (each else Close). A passive effect, so it runs after the confirm's own
   // focus restore (to the Forget all a confirmed forget has just disabled) and after a busy button is enabled again.
   const box = useRef<HTMLDivElement>(null);
-  const [focusReq, setFocusReq] = useState<{ n: number; at: number | "mark" | "row" }>({ n: 0, at: -1 });
-  const askFocus = (at: number | "mark" | "row") => setFocusReq((x) => ({ n: x.n + 1, at }));
+  const [focusReq, setFocusReq] = useState<{ n: number; at: number | "mark" | "undo" | "row" }>({ n: 0, at: -1 });
+  const askFocus = (at: number | "mark" | "undo" | "row") => setFocusReq((x) => ({ n: x.n + 1, at }));
   useEffect(() => {
     if (!focusReq.n) return;
     const el = box.current;
     const at = focusReq.at;
     const target = at === "mark" ? el?.querySelector<HTMLElement>("button.stain-forget-mark")
+      : at === "undo" ? el?.querySelector<HTMLElement>("button.stain-undo-mark")
       : at === "row" ? el?.querySelector<HTMLElement>("[data-stain-row]")
       : at >= 0 ? el?.querySelectorAll<HTMLButtonElement>("button.stain-forget")[at] : undefined;
     (target ?? el?.closest(".mini-sheet")?.querySelector<HTMLButtonElement>("button.stain-kept-close"))?.focus();
@@ -160,6 +177,18 @@ export function StainKeptSheet({ onClose, scrim = false, focus, labOn = stainLab
   const [focusId, setFocusId] = useState<string | undefined>();
   // The pressed value, while "Forget this value" is offered for it; `listed` when the list has its row.
   const [mark, setMark] = useState<{ value: string; origin: string; listed: boolean } | undefined>();
+  // Round ninety-five: after Forget this value went through, the Undo that takes its place, with the id the Agent answered.
+  // `over`: its 10 seconds are up, so it goes as soon as it no longer has the keyboard.
+  const [undo, setUndo] = useState<{ id: string; value: string; origin: string; listed: boolean; n: number; over?: true } | undefined>();
+  const undoN = useRef(0);
+  useEffect(() => {
+    if (!undo || undo.over) return;
+    const t = setTimeout(() => {
+      const held = document.activeElement?.classList.contains("stain-undo-mark") && box.current?.contains(document.activeElement);
+      setUndo((u) => (u && u.n === undo.n ? (held ? { ...u, over: true } : undefined) : u));
+    }, MARK_UNDO_MS);
+    return () => clearTimeout(t);
+  }, [undo?.n, undo?.over]);
   const focusDone = useRef(false);
   useEffect(() => {
     if (!focus || focusDone.current || !load.data) return;
@@ -188,8 +217,9 @@ export function StainKeptSheet({ onClose, scrim = false, focus, labOn = stainLab
       // too, then the relay asks again. Not awaited, and its failure is not shown: what the sheet forgot stands either way.
       if (which === "all") void forgetAllMarksThenTell();
       else void forgetMarkThenTell(markValueOf(which, focus, focusId), which.site);
-      // That Forget already asked the Agent for the pressed value: Forget this value is not offered beside it any more.
-      if (which === "all" || which.id === focusId) setMark(undefined);
+      // That Forget already asked the Agent for the pressed value: Forget this value is not offered beside it any more, and
+      // an Undo of an earlier Forget this value goes, since the value is forgotten again.
+      if (which === "all" || which.id === focusId) { setMark(undefined); setUndo(undefined); }
       if (which === "all") {
         load.set({ entries: [], more: 0 });
         setSaid("Forgot everything Stain kept.");
@@ -217,7 +247,8 @@ export function StainKeptSheet({ onClose, scrim = false, focus, labOn = stainLab
     setBusy(true);
     setError(undefined);
     try {
-      if ((await forgetValueMarks(mark.value, mark.origin, labOn)) === "off") {
+      const done = await forgetValueMarks(mark.value, mark.origin, labOn);
+      if (done === "off") {
         setMark(undefined);
         setSaid(markLabOffSaid);
         askFocus(-1);
@@ -225,7 +256,11 @@ export function StainKeptSheet({ onClose, scrim = false, focus, labOn = stainLab
       }
       setMark(undefined);
       setSaid(markForgotSaid(mark.origin, mark.listed));
-      askFocus(mark.listed ? "row" : -1);
+      // Undo takes its place, with the keyboard on it; with no id from the Agent there is nothing to undo.
+      if (done.undo) {
+        setUndo({ id: done.undo, ...mark, n: ++undoN.current });
+        askFocus("undo");
+      } else askFocus(mark.listed ? "row" : -1);
     } catch (e) {
       setError(`It was not forgotten. ${humanError(e)}`);
       askFocus("mark");
@@ -233,6 +268,34 @@ export function StainKeptSheet({ onClose, scrim = false, focus, labOn = stainLab
       setBusy(false);
     }
   };
+
+  // Undo: only the Agent is asked, with the lab on, and the relay asks again only once the value is back. Forget this value
+  // is offered again in its place, with the keyboard on it.
+  const undoMark = async () => {
+    if (busy || !undo) return;
+    setBusy(true);
+    setError(undefined);
+    const was = undo;
+    try {
+      const done = await restoreValueMarks(was.id, labOn);
+      setUndo(undefined);
+      if (done === "back") {
+        setMark({ value: was.value, origin: was.origin, listed: was.listed });
+        setSaid(markBackSaid(was.origin));
+        askFocus("mark");
+        return;
+      }
+      setSaid(done === "off" ? markUndoLabOffSaid : markGoneSaid);
+      askFocus(was.listed ? "row" : -1);
+    } catch (e) {
+      setError(`It was not marked again. ${humanError(e)}`);
+      askFocus("undo");
+    } finally {
+      setBusy(false);
+    }
+  };
+  // Undo whose time is up goes once the keyboard leaves it (never from under it).
+  const undoBlur = () => { if (undo?.over && !busy) setUndo(undefined); };
 
   const empty = !load.loading && !load.error && list.entries.length === 0;
   return (
@@ -264,6 +327,11 @@ export function StainKeptSheet({ onClose, scrim = false, focus, labOn = stainLab
           {mark && (
             <div data-stain-mark-forget>
               <LinkButton tone="muted" size="sm" class="stain-forget-mark" disabled={busy} label={`Forget this value from ${mark.origin} in notes and files`} onClick={() => void forgetMark()}>Forget this value</LinkButton>
+            </div>
+          )}
+          {!mark && undo && (
+            <div data-stain-mark-undo onFocusOut={undoBlur}>
+              <LinkButton tone="muted" size="sm" class="stain-undo-mark" disabled={busy} label={`Undo: mark this value from ${undo.origin} again in notes and files`} onClick={() => void undoMark()}>Undo</LinkButton>
             </div>
           )}
         </div>

@@ -8,6 +8,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Banner, ErrorNote, Icon, Pill, Sheet } from "@mini/kit";
 import { blueprint } from "../core/blueprints";
+import { stoppedLine } from "../core/accessTaken";
 import { badFolder, writeAppFolder } from "../core/exportFolder";
 import { scaffoldFiles, slugify } from "../core/generate";
 import {
@@ -24,7 +25,7 @@ const ICON: Record<PartKind, string> = { page: "window", widget: "layers", comma
 /** What is lit right now: a phrase (and the parts it made), or a part (and the words that made it). */
 type Lit = { phrase: number } | { part: string } | null;
 
-export function SentenceApp({ draft, ask, fs, fsState, onApply, onPublished, onClose, preview, save = download }: {
+export function SentenceApp({ draft, ask, fs, fsState, onApply, onPublished, onClose, preview, save = download, onTaken }: {
   draft: Draft;
   ask: Ask | null;
   fs: FsApi | null;
@@ -38,6 +39,8 @@ export function SentenceApp({ draft, ask, fs, fsState, onApply, onPublished, onC
   preview?: (d: Draft) => ComponentChildren;
   /** Hand over a file (the .zip when files cannot be written). */
   save?: (name: string, bytes: Uint8Array) => void;
+  /** A Submit found the workspace folder taken back (the host refused a write), so the studio stops offering it. */
+  onTaken?: () => void;
 }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -133,7 +136,7 @@ export function SentenceApp({ draft, ask, fs, fsState, onApply, onPublished, onC
       </div>
 
       {sheet && formed && (
-        <ReviewSheet base={draft} formed={formed} fs={fs} fsState={fsState} onApply={onApply} save={save}
+        <ReviewSheet base={draft} formed={formed} fs={fs} fsState={fsState} onApply={onApply} save={save} onTaken={onTaken}
           onDone={(said) => { setSheet(false); onPublished(said); }} onCancel={() => setSheet(false)} />
       )}
     </section>
@@ -188,9 +191,9 @@ function AppParts({ draft, reading, lit, title, onLight, preview }: {
 }
 
 /** One review sheet: what it can touch, who gets it, and Submit. Nothing happens before Submit. */
-function ReviewSheet({ base, formed, fs, fsState, onApply, save, onDone, onCancel }: {
+function ReviewSheet({ base, formed, fs, fsState, onApply, save, onDone, onCancel, onTaken }: {
   base: Draft; formed: Formed; fs: FsApi | null; fsState: FsState; onApply: (next: Draft, base: Draft) => Promise<boolean>;
-  save: (name: string, bytes: Uint8Array) => void; onDone: (said: string) => void; onCancel: () => void;
+  save: (name: string, bytes: Uint8Array) => void; onDone: (said: string) => void; onCancel: () => void; onTaken?: () => void;
 }) {
   const d = formed.draft;
   const writable = fsState === "ready" && !!fs;
@@ -201,6 +204,10 @@ function ReviewSheet({ base, formed, fs, fsState, onApply, save, onDone, onCance
   const [replace, setReplace] = useState(false);
   const [stale, setStale] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // A Submit whose write the person's revoke stopped part-way (core/accessTaken.ts): what it left, and that nothing was opened.
+  const [stopped, setStopped] = useState<string | null>(null);
+  const state = useRef(fsState);
+  state.current = fsState;
   const lines = touchLines(d);
   const errors = useMemo(() => validateDraft(d).filter((i) => i.severity === "error"), [d]);
   const ok = canExport(errors) && !badFolder(folder);
@@ -208,13 +215,14 @@ function ReviewSheet({ base, formed, fs, fsState, onApply, save, onDone, onCance
 
   const submit = async () => {
     if (!ok || working || !chosen?.available) return;
-    setWorking(true); setError(null);
+    setWorking(true); setError(null); setStopped(null);
     try {
       const files = scaffoldFiles(d);
       let said: string;
       if (writable) {
-        const r = await writeAppFolder(fs, folder, files, replace);
+        const r = await writeAppFolder(fs, folder, files, replace, () => state.current === "taken");
         if (r.status === "exists") { setReplace(true); setWorking(false); return; }
+        if (r.status === "stopped") { setStopped(stoppedLine(r)); setReplace(false); setWorking(false); onTaken?.(); return; }
         said = `Wrote ${r.n} files to ${r.folder}/. Next: pnpm install, then build it (see README.md).`;
       } else {
         save(`${slugify(d.name)}.zip`, zipFiles(files, slugify(d.name)));
@@ -268,6 +276,7 @@ function ReviewSheet({ base, formed, fs, fsState, onApply, save, onDone, onCance
         {errors.length > 0 && <Banner class="note" tone="warn" role="status">Fix these in Builder first: {errors.map((e) => e.message).join(" ")}</Banner>}
         {replace && <Banner class="note" tone="warn" role="alert">{folder}/ already has a manifest.json. Press Replace and submit to write over it.</Banner>}
         {stale && <Banner class="note" tone="warn" role="status">{stale} The project you had open changed while this sheet was open, so {d.name} was not opened in Builder. Close the sheet and form it again to open it.</Banner>}
+        {stopped && <Banner class="note" tone="warn" role="status" icon="lock" attrs={{ "data-access-stopped": "" }}>{stopped} Nothing was opened in Builder. Submit again to save it as a .zip instead.</Banner>}
         <ErrorNote error={error} />
       </div>
     </Sheet>

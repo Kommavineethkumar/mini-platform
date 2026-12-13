@@ -19,7 +19,7 @@ vi.mock("../state/labs", async (orig) => {
 import { markReady, registerFrame, type FrameCtx } from "./bridge";
 import { NOTES_APP } from "./kinNotes";
 import { STAIN_COMMAND, STAIN_EDITOR_APP, createStainShow, resetStainNotesForTest, wireStainNotes, type NoteStain } from "./stainNotes";
-import { STAIN_FORGET_ACTION, closeStainKept, stainForgot, stainKeptAsk } from "../state/stainKeptAsk";
+import { STAIN_FORGET_ACTION, STAIN_RESTORE_ACTION, closeStainKept, stainForgot, stainKeptAsk } from "../state/stainKeptAsk";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { api } from "../api/client";
@@ -263,7 +263,7 @@ describe("wired to the bridge", () => {
       await flushUi();
       await flush();
       expect(forgetKept).not.toHaveBeenCalled();
-      expect(invoke).toHaveBeenCalledWith({ action: STAIN_FORGET_ACTION, input: LINK });
+      expect(invoke).toHaveBeenCalledWith({ action: STAIN_FORGET_ACTION, input: { ...LINK, undo: true } });
       expect(notes.heard().at(-1)).toEqual({ on: true, values: [ADDR] });
     });
   });
@@ -321,7 +321,7 @@ describe("wired to the bridge", () => {
         expect(editor.heard()).toHaveLength(editorTold);
         // Then it goes through: the value's marks leave the note and the file, the other value stays marked.
         await pressForgetValue();
-        expect(forgetCalls()).toEqual([[{ action: STAIN_FORGET_ACTION, input: ADDR }], [{ action: STAIN_FORGET_ACTION, input: ADDR }]]);
+        expect(forgetCalls()).toEqual([[{ action: STAIN_FORGET_ACTION, input: { ...ADDR, undo: true } }], [{ action: STAIN_FORGET_ACTION, input: { ...ADDR, undo: true } }]]);
         expect(forgetKept).not.toHaveBeenCalled();
         expect(notes.heard().at(-1)).toEqual({ on: true, values: [LINK] });
         expect(editor.heard().at(-1)).toEqual({ on: true, values: [] });
@@ -332,6 +332,60 @@ describe("wired to the bridge", () => {
         expect(asked()).toBeNull();
       });
     }
+
+    // Round ninety-five: Undo puts the value back with the Agent, and only then do the marks come back in the note and file.
+    it("Undo after Forget this value brings the marks back in the note and the file, only once the Agent put it back", async () => {
+      const gone: Record<string, NoteStain[]> = {};
+      let failUndo = true;
+      invoke.mockImplementation(async (req: { action: string; input: { app?: string; value?: string; origin?: string; undo?: string | boolean } }) => {
+        if (req.action === STAIN_FORGET_ACTION) {
+          for (const app of Object.keys(kept)) {
+            gone[app] = (kept[app] ?? []).filter((v) => v.value === req.input.value && v.origin === req.input.origin);
+            kept[app] = (kept[app] ?? []).filter((v) => !(v.value === req.input.value && v.origin === req.input.origin));
+          }
+          return { status: "ok", output: { forgot: 2, undo: "stu_0123456789abcdef01234567" } };
+        }
+        if (req.action === STAIN_RESTORE_ACTION) {
+          if (failUndo) { failUndo = false; return { status: "denied", error: { code: "internal", message: "Storage is busy." } }; }
+          for (const app of Object.keys(kept)) kept[app] = [...(gone[app] ?? []), ...(kept[app] ?? [])];
+          return { status: "ok", output: { restored: 2 } };
+        }
+        return { status: "ok", output: { values: kept[req.input.app ?? "notes"] } };
+      });
+      vi.spyOn(api, "stainKept").mockResolvedValue({ entries: [ROW], more: 0 });
+      wireStainNotes();
+      const notes = frame(NOTES_APP);
+      const editor = frame(STAIN_EDITOR_APP);
+      await flush();
+      notes.say({ type: "stain.show", ...ADDR });
+      await flush();
+      act(() => render(h(StainKeptAskSheet, {}), root));
+      await flushUi();
+      await pressForgetValue();
+      expect(notes.heard().at(-1)).toEqual({ on: true, values: [LINK] });
+      expect(editor.heard().at(-1)).toEqual({ on: true, values: [] });
+      const undo = () => document.querySelector<HTMLButtonElement>("button.stain-undo-mark");
+      expect(document.activeElement).toBe(undo());
+      // A failure says one line, tells no frame, and keeps Undo with the keyboard on it.
+      const told = [notes.heard().length, editor.heard().length];
+      act(() => undo()?.click());
+      await flushUi();
+      await flush();
+      expect(document.body.textContent).toContain("It was not marked again. Storage is busy.");
+      expect([notes.heard().length, editor.heard().length]).toEqual(told);
+      expect(document.activeElement).toBe(undo());
+      act(() => undo()?.click());
+      await flushUi();
+      await flush();
+      expect(invoke.mock.calls.filter(([r]) => (r as { action: string }).action === STAIN_RESTORE_ACTION)).toEqual([
+        [{ action: STAIN_RESTORE_ACTION, input: { undo: "stu_0123456789abcdef01234567" } }],
+        [{ action: STAIN_RESTORE_ACTION, input: { undo: "stu_0123456789abcdef01234567" } }],
+      ]);
+      expect(notes.heard().at(-1)).toEqual({ on: true, values: [ADDR, LINK] });
+      expect(editor.heard().at(-1)).toEqual({ on: true, values: [ADDR] });
+      expect(undo()).toBeNull();
+      expect(document.activeElement).toBe(document.querySelector("button.stain-forget-mark"));
+    });
 
     it("with the lab switched off after the press, it asks the Agent nothing and the marks stay", async () => {
       vi.spyOn(api, "stainKept").mockResolvedValue({ entries: [ROW], more: 0 });
