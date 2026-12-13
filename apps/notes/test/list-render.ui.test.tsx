@@ -240,12 +240,14 @@ describe("an open search while notes are saved", () => {
     expect(titles()).toEqual([]);
   });
 
-  it("retries the same failed search without refreshing notes or Trash", async () => {
+  it.each([false, true])("retries the same failed search without refreshing notes or Trash (missing result: %s)", async (missing) => {
     await mount();
     vi.useFakeTimers();
-    apiMocks.search.mockRejectedValueOnce(new Error("Search temporarily unavailable"));
+    const message = missing ? "Notes could not read these search results." : "Search temporarily unavailable";
+    if (missing) apiMocks.search.mockResolvedValueOnce(undefined as unknown as Awaited<ReturnType<typeof apiMocks.search>>);
+    else apiMocks.search.mockRejectedValueOnce(new Error(message));
     await searchFor("body");
-    expect(host.textContent).toContain("Search temporarily unavailable");
+    expect(host.textContent).toContain(message);
     expect(host.textContent).not.toContain("No matches");
     const before = [apiMocks.list.mock.calls.length, apiMocks.trash.mock.calls.length];
     const retry = [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry search");
@@ -256,7 +258,7 @@ describe("an open search while notes are saved", () => {
     expect(apiMocks.search.mock.calls).toEqual([["body"], ["body"]]);
     expect([apiMocks.list.mock.calls.length, apiMocks.trash.mock.calls.length]).toEqual(before);
     expect(titles()).toEqual(["Note 3"]);
-    expect(host.textContent).not.toContain("Search temporarily unavailable");
+    expect(host.textContent).not.toContain(message);
     await act(() => { retry?.click(); });
     await advance(); await tick();
     expect(apiMocks.search.mock.calls).toEqual([["body"], ["body"]]);

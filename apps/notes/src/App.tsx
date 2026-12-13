@@ -522,7 +522,11 @@ export function App() {
     const stillHere = () => live && from === store.current && ws === workspace.current && ws === mini.context?.workspace;
     const t = setTimeout(() => {
       // The kind filter goes with the query, so the store takes its best 100 among notes of that kind.
-      (kind ? from.search(query, kind) : from.search(query)).then((list) => { if (stillHere()) setHits({ query, kind, list }); })
+      (kind ? from.search(query, kind) : from.search(query)).then((list) => {
+          if (!stillHere()) return;
+          if (!Array.isArray(list)) throw new Error("Notes could not read these search results.");
+          setHits({ query, kind, list });
+        })
         .catch((e) => {
           if (!stillHere()) return;
           const failure = { query, kind, list: [], error: explain(e) };
