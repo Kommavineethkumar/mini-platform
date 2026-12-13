@@ -21076,3 +21076,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Verification:** Four rendered regressions reproduced draft loss or unintended repeat. An unconfirmed inline rename now leaves the exact name copyable with explicit Discard and no automatic resend; normal confirmed save, verified Undo and exact stale protection are unchanged. 208 offline checks and Browser typechecking passed after re-pinning upstream. No native verification.
 
 **Acceptance:** Hold and refuse a synthetic inline rename, then confirm one original attempt, exact unsent text retained, no confirmed rename or Undo, and repeated key/blur causes no resend. Explicit Cancel or deliberate retry through the existing confirmed-current path works. Include a different editor and competing stored name control.
+
+## Prompt 2448: Keep newer Agent Context drafts after a pin finishes
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** In Inspector → Context, record which field edit an explicit Pin submits. An earlier success must clear only that unchanged draft in the same chat and opening, never a newer edit or a draft in a reopened Inspector. Keep pin persistence and failure handling unchanged; send no extra pin.
+
+**Acceptance:** Use rendered offline tests with a deferred pin: newer text and a same-text retype both survive, the unchanged draft clears after success, and each case makes exactly one pin call. Check a chat or Inspector change, and run the Agent type check.
