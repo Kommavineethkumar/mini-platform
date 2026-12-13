@@ -21079,9 +21079,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2448: Keep newer Agent Context drafts after a pin finishes
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (7fd91fd1c). Not deployed.
 
 **Prompt:** In Inspector → Context, record which field edit an explicit Pin submits. An earlier success must clear only that unchanged draft in the same chat and opening, never a newer edit or a draft in a reopened Inspector. Keep pin persistence and failure handling unchanged; send no extra pin.
+
+**Verification:** Six focused mocked rendered tests and the Agent type check passed on the pinned inputs. Earlier success no longer clears a newer draft, even if the same words were retyped, or a draft from a different chat or Inspector opening. An untouched draft still clears on confirmation. No real Pin, provider, deploy, or native runtime test.
 
 **Acceptance:** Use rendered offline tests with a deferred pin: newer text and a same-text retype both survive, the unchanged draft clears after success, and each case makes exactly one pin call. Check a chat or Inspector change, and run the Agent type check.
 
