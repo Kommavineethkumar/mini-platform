@@ -19060,3 +19060,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Bind Inspector Pause and Clear to the displayed goal and chat. Check again during the saved edit; if another pane replaces the goal, show its current card and require a fresh choice.
 
 **Verification:** Two mounted Inspector tests prove old Pause and Clear leave the replacement and its revision unchanged. Fresh clicks work. 34 focused tests and Agent TypeScript passed; no live providers.
+
+## Prompt 2232: Announce Team Board Undo only after the board confirms it
+
+**Status:** Verified on main (dedcdb60b). Not deployed.
+
+**Prompt:** Keep Undo’s screen-reader success announcement tied to the exact confirmed task and destination in the same board. Preserve existing refusal refresh and avoid duplicate moves.
+
+**Verification:** A delayed or refused Undo never announces Move undone; a confirmed one still does. 42 synthetic collaboration tests and Team Board TypeScript passed; two opt-ins skipped.
