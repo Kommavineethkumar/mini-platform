@@ -741,7 +741,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
 
   /** Moves a card and keeps the way back: `at` counts the whole column, filters aside. */
   const applyMove = async (id: string, column: string, at: number | undefined, record = true, force = false,
-    reviewed?: CompletionReview) => {
+    reviewed?: CompletionReview, onConfirmed?: () => void) => {
     const cur = tasks.find((t) => t.id === id);
     if (!cur || !can.write || completing.current.has(id)) return;
     if (cur.column === column && at === undefined) return;
@@ -806,6 +806,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       replaceTask(done);
       if (cur.column !== column) void sync(true);
       if (plan) { setUndo(plan); say(moveAnnouncement(plan)); }
+      if (liveBoardApi.current === api && done.id === id && done.column === column) onConfirmed?.();
     } catch (e) {
       const code = typeof e === "object" && e !== null && "code" in e ? e.code : undefined;
       const gate = blockedGate(e);
@@ -855,8 +856,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       mini.ui.toast("This task has moved again. The earlier move was not undone.");
       return;
     }
-    say(undoAnnouncement(u));
-    void applyMove(u.id, u.fromColumn, u.fromIndex, false);
+    void applyMove(u.id, u.fromColumn, u.fromIndex, false, false, undefined, () => say(undoAnnouncement(u)));
   };
   // the undo bar goes by itself after eight seconds
   useEffect(() => {
