@@ -21952,3 +21952,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Let both deliberate image exports finish, but show only the latest export’s confirmation or failure. Preserve existing board-switch safety checks, image formats and clipboard behavior.
 
 **Verification:** The old source announced the delayed PNG after the newer SVG. The fixed fixture confirms both mock downloads and only the newer announcement. 89 scoped offline tests and Canvas TypeScript passed. No real file, clipboard, native test or deployment.
+
+## Prompt 2548: Explain same-position relative moves in Portal Packet comparisons
+
+**Status:** Verified on main (0a2e273470a02451d66ff883022d6aa3d4c41295). Not deployed.
+
+**Prompt:** If two exact packet revisions change an entry’s relative order without changing its numbered position, say that clearly. Keep numeric move text for actual changes in position; leave matching, comparison reads and added/removed rows unchanged.
+
+**Verification:** The old fixture reported position 2 to 2. All 30 offline Packet history tests and scoped TypeScript passed, with 6 opt-ins skipped. Exactly the same synthetic comparison reads; no live or native test or deployment.
