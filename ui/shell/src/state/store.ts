@@ -180,6 +180,10 @@ export const sidebarSheet = signal(false);
 export const sidebarCollapsed = signal<boolean>(ls.get("mini.sidebarCollapsed", false));
 export const sidebarHidden = signal<boolean>(ls.get("mini.sidebarHidden", false));
 export const hideSidebarOnCollapse = signal(ls.get<boolean>("mini.hideSidebarOnCollapse", true) !== false);
+export type SidebarToggleStyle = "instant" | "overlay" | "slide";
+const VALID_TOGGLE_STYLES = new Set<SidebarToggleStyle>(["instant", "overlay", "slide"]);
+const savedToggleStyle = ls.get<string>("mini.sidebarToggleStyle", "instant") as SidebarToggleStyle;
+export const sidebarToggleStyle = signal<SidebarToggleStyle>(VALID_TOGGLE_STYLES.has(savedToggleStyle) ? savedToggleStyle : "instant");
 
 /** Keep the preferred collapse behavior separate from the current position, including a manual drag to hide. */
 export function setSidebarCollapsed(collapsed: boolean) {
@@ -2351,6 +2355,7 @@ effect(() => { broadcast({ type: "sidebar", visible: sidebarShown.value }); });
 effect(() => { ls.set("mini.sidebarCollapsed", sidebarCollapsed.value); });
 effect(() => { ls.set("mini.sidebarHidden", sidebarHidden.value); });
 effect(() => { ls.set("mini.hideSidebarOnCollapse", hideSidebarOnCollapse.value); });
+effect(() => { ls.set("mini.sidebarToggleStyle", sidebarToggleStyle.value); });
 effect(() => { ls.set("mini.sidebarHoverReveal", sidebarHoverReveal.value); });
 effect(() => { ls.set(resumePreference, resumeStripEnabled.value); });
 effect(() => { ls.set("mini.topbar.search", topbarSearchEntry.value); });

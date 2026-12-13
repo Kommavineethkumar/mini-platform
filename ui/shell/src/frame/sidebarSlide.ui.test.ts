@@ -5,7 +5,7 @@ import { act } from "preact/test-utils";
 import { Frame } from "./Frame";
 import { toggleSidebar } from "./TopBand";
 import { planSidebarSlide, SLIDE_DURATION_MS } from "./sidebarSlide";
-import { hideSidebarOnCollapse, sidebarCollapsed, sidebarHidden, sidebarMode, sidebarWidth, winW } from "../state/store";
+import { hideSidebarOnCollapse, sidebarCollapsed, sidebarHidden, sidebarMode, sidebarSheet, sidebarToggleStyle, sidebarWidth, winW } from "../state/store";
 
 vi.mock("./sidebar/commands", () => ({ sidebarCommand: vi.fn() }));
 vi.mock("./Panes", () => ({ Panes: () => null, isInteracting: () => false, ViewBody: () => null, PaneHeader: () => null, dropHoverSignal: { value: null } }));
@@ -46,8 +46,10 @@ describe("useSidebarSlide GPU FLIP choreography", () => {
     winW.value = 1440;
     sidebarWidth.value = 252;
     hideSidebarOnCollapse.value = true;
+    sidebarToggleStyle.value = "slide";
     sidebarCollapsed.value = false;
     sidebarHidden.value = false;
+    sidebarSheet.value = false;
     root = document.createElement("div");
     document.body.appendChild(root);
     act(() => render(h(Frame, {}), root));
@@ -58,11 +60,38 @@ describe("useSidebarSlide GPU FLIP choreography", () => {
   afterEach(() => {
     act(() => render(null, root));
     root.remove();
+    sidebarToggleStyle.value = "instant";
+    sidebarSheet.value = false;
     document.documentElement.removeAttribute("data-motion");
     delete (Element.prototype as unknown as { animate?: unknown }).animate;
     delete (window as unknown as Record<string, unknown>).ipc;
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+  });
+
+  it("instant mode snaps in 1 frame with zero stage animations and zero webview.slide IPC", () => {
+    sidebarToggleStyle.value = "instant";
+    act(() => toggleSidebar());
+    expect(sidebarMode.value).toBe("hidden");
+    expect(animCalls.length).toBe(0);
+    expect(ipcMessages.filter((m) => m.type === "webview.slide")).toEqual([]);
+  });
+
+  it("overlay mode keeps the page hidden/full-width and toggles the floating glass sheet without resizing", () => {
+    sidebarToggleStyle.value = "overlay";
+    // First press hides docked sidebar to enter full-width page
+    act(() => toggleSidebar());
+    expect(sidebarMode.value).toBe("hidden");
+    expect(sidebarSheet.value).toBe(false);
+    // Second press floats the sheet over the full-width page (sidebarMode stays 'hidden')
+    act(() => toggleSidebar());
+    expect(sidebarMode.value).toBe("hidden");
+    expect(sidebarSheet.value).toBe(true);
+    expect(root.querySelector(".sidebar.sheet")).not.toBeNull();
+    // Third press closes the floating sheet
+    act(() => toggleSidebar());
+    expect(sidebarMode.value).toBe("hidden");
+    expect(sidebarSheet.value).toBe(false);
   });
 
   it("collapse (252 -> 0) commits wide layout immediately and runs GPU translate3d(+252 -> 0) + 1 native webview.slide", () => {

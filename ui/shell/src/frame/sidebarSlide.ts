@@ -14,7 +14,7 @@
 import { useLayoutEffect, useRef } from "preact/hooks";
 import type { RefObject } from "preact";
 import { isDesktop, postDesktop } from "../state/occlusion";
-import type { SidebarMode } from "../state/store";
+import { sidebarToggleStyle, type SidebarMode } from "../state/store";
 import { syncFrameLayerNow } from "./layer/placeNow";
 
 export const SLIDE_DURATION_MS = 190;
@@ -80,6 +80,12 @@ export function useSidebarSlide(
     if (activeRef.current) {
       activeRef.current.cancel();
       activeRef.current = null;
+    }
+
+    if (sidebarToggleStyle.peek() !== "slide") {
+      // Instant / Overlay mode: 0ms page animation, commit new frame bounds in 1 atomic frame.
+      syncFrameLayerNow();
+      return;
     }
 
     const plan = planSidebarSlide(prev.w, curW, liveDrag, reducedMotion());
