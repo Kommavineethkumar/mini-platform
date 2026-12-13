@@ -2,6 +2,7 @@
 // The run page says who started the run (the person, another app, a trigger of the bot by name, the bot that handed
 // the work over) and whose run it is; its activity list never shows another run's events (audit P10); and the mail
 // address's Copy button goes back to rest and says when copying failed (audit P9).
+import { MiniApiError } from "@mini/sdk";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -261,6 +262,38 @@ it("retries only the exact Agent run Activity read when its receipt is unavailab
   await vi.waitFor(() => expect(root.textContent).toContain("Recovered fixture event"));
   expect(root.textContent).not.toContain("Other run must stay hidden");
   expect(activity.mock.calls).toEqual([[{ actor: "agent:activity-retry", limit: 100 }], [{ actor: "agent:activity-retry", limit: 100 }]]);
+});
+
+it.each(["network_error", "forbidden"] as const)("qualifies earlier Activity evidence when a refresh returns %s", async (code) => {
+  const { c, id } = await setup();
+  const original = run("activity-retained", id);
+  const event = (summary: string, task = original.id) => ({ id: summary, summary, task, at: 5, result: "ok" as const });
+  const activity = vi.spyOn(c.mini.activity, "list")
+    .mockResolvedValueOnce([event("Earlier confirmed activity")] as never)
+    .mockRejectedValueOnce(new MiniApiError(code, "Fixture read failed", code === "forbidden" ? 403 : 0))
+    .mockResolvedValue([event("Latest confirmed activity"), event("Unrelated activity", "another-run")] as never);
+  await started(c, original);
+  await vi.waitFor(() => expect(root.textContent).toContain("Earlier confirmed activity"));
+
+  // The open run receives a new recorded step, so its existing activity reader refreshes.
+  const later: Run = { ...original, steps: [{ kind: "model", id: "new-step", title: "Observed step", status: "ok", startedAt: 2 }] };
+  await c.store.saveRun(later);
+  await act(() => { c.set({ runs: { ...c.state.runs, [later.id]: later } }); });
+  const retry = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry run activity");
+  await vi.waitFor(() => expect(retry()).toBeTruthy());
+  if (code === "forbidden") {
+    expect(root.textContent).not.toContain("Earlier confirmed activity");
+    expect(root.textContent).toContain("Could not load this run’s activity");
+    return;
+  }
+  expect(root.textContent).toContain("Earlier confirmed activity");
+  expect(root.textContent).toContain("Showing the last confirmed activity.");
+  await act(async () => { const retryButton = retry()!; retryButton.click(); retryButton.click(); });
+  await vi.waitFor(() => expect(root.textContent).toContain("Latest confirmed activity"));
+  expect(root.textContent).not.toContain("Earlier confirmed activity");
+  expect(root.textContent).not.toContain("Unrelated activity");
+  expect(retry()).toBeUndefined();
+  expect(activity.mock.calls).toEqual(Array.from({ length: 3 }, () => [{ actor: "agent:activity-retained", limit: 100 }]));
 });
 
 it("serializes competing recovery choices in the Agent Run details", async () => {

@@ -2,6 +2,7 @@ import { costLabel } from "../core/pricing";
 // A4 · Run inspector (AGT-08): big step count with where the steps reached, step list, trace on a shared time axis, what
 // it can touch, and the receipt (Reversible or not, a short table, then the Activity rows).
 import type { ActivityEvent } from "@mini/types";
+import { isMiniError } from "@mini/sdk";
 import { Banner, Button, Chip, Empty, EmptyPanel, ErrorNote, IconSwapButton, LinkButton, Pill, Skeleton, StepsBar, Tile } from "@mini/kit";
 import { Fragment } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
@@ -230,14 +231,19 @@ export function RunView(props: { c: Controller; runId?: string }) {
   return <RunDetails key={props.runId} {...props} />;
 }
 
+function runActivityScope(c: Controller, runId?: string): string {
+  const view = c.mini.context;
+  return JSON.stringify([runId, view?.account, view?.org, view?.workspace, view?.project]);
+}
+
 function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
   const s = useCtl(c);
   const [run, setRun] = useState<Run | null | undefined>(undefined);
   const [readFailed, setReadFailed] = useState(false);
   const retryRead = useRef<() => void>(() => {});
   // What was loaded is kept with the run (or chat) it was loaded for, so one run's page never shows another's.
-  const [activity, setActivity] = useState<{ of: string; events: ActivityEvent[] } | null>(null);
-  const [activityFailed, setActivityFailed] = useState(false);
+  const activityScope = runActivityScope(c, runId);
+  const [activity, setActivity] = useState<{ scope: string; controller: Controller; events: ActivityEvent[]; failed: boolean }>();
   const retryActivity = useRef<() => void>(() => {});
   const [triggers, setTriggers] = useState<{ of: string; list: RunStarterContext["triggers"] } | null>(null);
 
@@ -300,17 +306,24 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
   useEffect(() => {
     if (!runId || run?.id !== runId) return;
     let alive = true, reading = false, failed = false;
+    const active = () => alive && runActivityScope(c, runId) === activityScope;
     const load = async () => {
-      if (!alive || reading) return;
+      if (!active() || reading) return;
       reading = true;
       try {
         const events = await c.mini.activity.list({ actor: `agent:${runId}`, limit: 100 });
-        if (!alive) return;
+        if (!active()) return;
         failed = false;
-        setActivityFailed(false);
-        setActivity({ of: runId, events: events.filter(e => !e.task || e.task === runId) });
-      } catch {
-        if (alive) { failed = true; setActivityFailed(true); setActivity(null); }
+        setActivity({ scope: activityScope, controller: c, failed, events: events.filter(e => !e.task || e.task === runId) });
+      } catch (e) {
+        if (!active()) return;
+        failed = true;
+        // Only a transport failure can keep prior evidence; access refusals and unknown failures still clear it.
+        const keep = isMiniError(e) && (e.code === "network_error" || e.code === "timeout");
+        setActivity((prev) => ({
+          scope: activityScope, controller: c, failed: true,
+          events: keep && prev?.scope === activityScope && prev.controller === c ? prev.events : [],
+        }));
       } finally { reading = false; }
     };
     const retry = () => { if (failed) void load(); };
@@ -320,8 +333,9 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
       alive = false;
       if (retryActivity.current === retry) retryActivity.current = () => {};
     };
-  }, [c, runId, run?.id, run?.status, run?.steps.length]);
-  const events = activity && activity.of === runId ? activity.events : [];
+  }, [c, runId, run?.id, run?.status, run?.steps.length, activityScope]);
+  const shownActivity = activity?.scope === activityScope && activity.controller === c ? activity : undefined;
+  const events = shownActivity?.events ?? [];
 
   // A run that one of the bot's triggers started names that trigger, so the bot's triggers are read (only then).
   const triggersOf = run?.triggerSource?.startsWith("trigger:") ? run.conversationId : undefined;
@@ -490,8 +504,10 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
             {receipt.map(([k, v]) => <Fragment key={k}><dt class="muted">{k}</dt><dd style={{ margin: 0, overflowWrap: "anywhere" }}>{v}</dd></Fragment>)}
           </dl>
         )}
-        {activityFailed && <div>
-          <p class="muted" role="status">Could not load this run’s activity.</p>
+        {shownActivity?.failed && <div>
+          <p class="muted" role="status">{events.length
+            ? "Could not refresh this run’s activity. Showing the last confirmed activity."
+            : "Could not load this run’s activity."}</p>
           <Button size="sm" onClick={() => retryActivity.current()}>Retry run activity</Button>
         </div>}
         {events.length > 0 && (
