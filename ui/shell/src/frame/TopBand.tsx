@@ -1,6 +1,6 @@
 import { BandRim } from "./Rim";
 import { anchorOf, slowUse } from "../state/firstHints";
-import { batch } from "@preact/signals";
+import { batch, effect } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Icon, IconButton, MenuItem, MenuSep, Popover, formatShortcut, useTooltip } from "@mini/kit";
 import { hideSidebarOnCollapse, sidebarMode, sidebarSheet, setSidebarCollapsed, sidebarCollapsed, sidebarHidden, sidebarToggleStyle, layout, focused, activeLabel, toggleAgentPanel, agentPanelOpen, connection, maxPanes, soloPane, islandEntries, islandOpen, peerWindows, winW, relaySessionId } from "../state/store";
@@ -218,9 +218,16 @@ function EditLayoutButton() {
 }
 
 export function toggleSidebar() {
+  // Sub-microsecond Overlay hot path: when already in Overlay mode on Classic, flip the single signal
+  // directly (0 pack scans, 0 batch overhead, 0 Preact renders on Frame/TopBand/Sidebar/Panes/FrameLayer).
+  const pref = themePackPref.peek();
+  if ((!pref || pref === "classic") && sidebarToggleStyle.peek() === "overlay" && sidebarHidden.peek()) {
+    sidebarSheet.value = !sidebarSheet.peek();
+    return;
+  }
   // A theme pack's frame draws its own side surface and has no hidden state (frames/capabilities.ts): say so rather
   // than doing nothing, so Mod+\ and the palette command are never silent.
-  const pack = packById(themePackPref.value);
+  const pack = packById(pref);
   if (pack && pack.frame !== "classic" && !frameSupports(pack.frame, "collapse")) {
     toast(`${pack.name} keeps its sidebar in view. Switch to the Classic look to hide it.`, { icon: "sidebar" });
     return;
@@ -228,7 +235,7 @@ export function toggleSidebar() {
   batch(() => {
     const style = sidebarToggleStyle.peek();
     if (style === "overlay") {
-      if (!sidebarHidden.value) {
+      if (sidebarMode.value !== "hidden") {
         sidebarHidden.value = true;
         sidebarCollapsed.value = false;
         sidebarSheet.value = false;
@@ -238,11 +245,11 @@ export function toggleSidebar() {
       return;
     }
     if (sidebarHidden.value) {
-      if (style === "slide") sidebarGlidingIn.value = true;
+      if (style === "slide") { sidebarGlidingIn.value = true; sidebarGlidingOut.value = false; }
       sidebarHidden.value = false;
       sidebarSheet.value = sidebarMode.value === "hidden";
     } else if (sidebarMode.value === "full") {
-      if (style === "slide" && hideSidebarOnCollapse.peek()) sidebarGlidingOut.value = true;
+      if (style === "slide" && hideSidebarOnCollapse.peek()) { sidebarGlidingOut.value = true; sidebarGlidingIn.value = false; }
       setSidebarCollapsed(true);
     } else if (sidebarMode.value === "rail" && window.innerWidth >= 1100) {
       sidebarCollapsed.value = false;
@@ -250,6 +257,23 @@ export function toggleSidebar() {
       sidebarSheet.value = !sidebarSheet.value;
     }
   });
+}
+
+/** Isolated sidebar toggle button: syncs `aria-expanded` directly via signal effect so Overlay Cmd+S triggers 0 Preact renders. */
+function ShowSidebarButton({ hidden }: { hidden: boolean }) {
+  const slotRef = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!hidden) return;
+    return effect(() => {
+      const btn = slotRef.current?.firstElementChild;
+      if (btn) btn.setAttribute("aria-expanded", String(sidebarSheet.value));
+    });
+  }, [hidden]);
+  return (
+    <span ref={slotRef} class="tb-sb-slot">
+      <IconButton icon="sidebar" size={18} label="Show sidebar" expanded={hidden ? sidebarSheet.peek() : undefined} onClick={(e) => { toggleSidebar(); slowUse("sidebar", anchorOf(e.currentTarget as Element)); }} />
+    </span>
+  );
 }
 
 export function TopBand() {
@@ -335,11 +359,13 @@ export function TopBand() {
     write();
     // The measure leaves with the band: a theme whose frame draws no top band must not keep Classic's width on the root.
     const clear = () => { root.style.removeProperty("--tb-right-w"); band?.style.removeProperty("--tb-room-w"); };
-    if (typeof ResizeObserver === "undefined") return clear;
+    const onSettled = () => write();
+    window.addEventListener("mini:sidebar-settled", onSettled);
+    if (typeof ResizeObserver === "undefined") return () => { window.removeEventListener("mini:sidebar-settled", onSettled); clear(); };
     const ro = new ResizeObserver((entries) => write(entries));
     ro.observe(el);
     if (free) ro.observe(free);
-    return () => { ro.disconnect(); clear(); };
+    return () => { window.removeEventListener("mini:sidebar-settled", onSettled); ro.disconnect(); clear(); };
   }, []);
   return (
     <>
@@ -348,9 +374,7 @@ export function TopBand() {
       <div class="tb-lead" data-glass="" data-glass-id="band-lead" data-glass-depth="1">
         {/* With the sidebar full the toggle lives in the sidebar's own top row (Sidebar.tsx); here only for a rail or hidden sidebar (smoothly folded via --sb-p during Slide). */}
         {(sidebarMode.value !== "full" || sidebarGlidingIn.value) && (
-          <span class="tb-sb-slot">
-            <IconButton icon="sidebar" size={18} label="Show sidebar" expanded={sidebarMode.value === "hidden" ? sidebarSheet.value : undefined} onClick={(e) => { toggleSidebar(); slowUse("sidebar", anchorOf(e.currentTarget as Element)); }} />
-          </span>
+          <ShowSidebarButton hidden={sidebarMode.value === "hidden"} />
         )}
         {/* Rooms on a tablet (labs.tabletrooms): the Rooms sheet's way in, only in the tablet mode. */}
         <TabletRoomsButton />

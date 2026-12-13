@@ -612,8 +612,8 @@ body { overscroll-behavior: none; }
 /* Attached panes share the stage's outer curve while facing edges meet on the 1 px hairline seam the grip draws.
    `.panes` itself stays transparent so empty split slots and pane headers let the continuous shell plane shine through. */
 .pane { background: var(--ground); border-radius: var(--pane-r); }
-.panes[data-cols="1"] > .pane:not([data-dock]) { border-radius: var(--pane-r) 0 0 0; }
-.shell.nosb .panes[data-cols="1"] > .pane:not([data-dock]) { border-radius: 0; }
+.panes[data-cols="1"] > .pane:not([data-dock]) { border-radius: var(--pane-r) 0 var(--stage-r) var(--stage-r); }
+.shell.nosb .panes[data-cols="1"] > .pane:not([data-dock]) { border-radius: 0 0 var(--stage-r) var(--stage-r); }
 .pane > .pbody { background: var(--ground); }
 .panes:not([data-cols="1"]), .panes[data-dock] { background: transparent; border-radius: var(--pane-r); }
 .pane[data-pos="first"] { border-radius: var(--pane-r) 0 0 var(--pane-r); }

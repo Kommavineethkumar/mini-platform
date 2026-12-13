@@ -298,7 +298,8 @@
 .sidebar.sheet[data-edge="right"] { left: auto; right: calc(8px + var(--safe-right, 0px)); animation-name: sb-in-end; }
 @keyframes sb-in-end { from { opacity: 0; transform: translateX(16px) } to { opacity: 1; transform: none } }
 .sb-scrim { position: fixed; inset: 0; background: var(--scrim-modal); z-index: var(--z-sheet-scrim); animation: mini-fade var(--t-quick) var(--e-quick); }
-.sb-scrim.sb-scrim-clear { background: transparent; animation: none; }
+.sb-scrim.sb-scrim-clear { background: transparent; animation: none; pointer-events: none; visibility: hidden; }
+.sb-scrim.sb-scrim-clear.open { pointer-events: auto; visibility: visible; }
 /* Pre-mounted Overlay sidebar host: zero DOM mount/unmount stall on Cmd+S; pure GPU 120Hz slide in & out. */
 .sb-overlay-host { position: fixed; inset: 0; pointer-events: none; z-index: 45; }
 .sb-overlay-host > .sidebar.sheet {

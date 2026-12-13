@@ -515,7 +515,13 @@ export function App() {
     if (!delivered || delivered.pending || delivered.seq !== written.seq || roomFor(toPrivate) !== destination || roomFor(s.private) !== source) {
       throw new Error("The destination copy could not be confirmed. The original event was kept.");
     }
-    try { await source.remove(s.id, { ifSeq: seq }); } catch (e) { throw new Error(`The event was copied, but the old one could not be removed: ${explain(e)}`); }
+    let removed = false;
+    try {
+      await source.batch([{ op: "del", id: s.id, ifSeq: seq }], { onApplied: () => { removed = true; } });
+    } catch (e) {
+      throw new Error(`The event was copied, but the old one could not be removed: ${explain(e)}`);
+    }
+    if (!removed) throw new Error("The new copy was saved, but removal from the original calendar is not confirmed. It may still sync. Closing the editor does not cancel it.");
   };
 
   const removeEvent = async (s: Stored, seq: number, which: "one" | "all", day: string) => {
@@ -832,6 +838,7 @@ export function App() {
             now={now}
             hour12={hour12}
             readOnly={!canCreate}
+            draftAudience={defaultVisibility}
             onOpen={(id) => { const o = occurrences.find((x) => x.id === id); if (o) openOccurrence(o); }}
             onOpenItem={openItem}
             onCreate={(span) => setOpen({ mode: "new", id: crypto.randomUUID(), draft: newDraft(now, span, defaultVisibility) })}

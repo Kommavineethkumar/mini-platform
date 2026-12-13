@@ -760,7 +760,9 @@ describe("review panel", () => {
     await vi.waitFor(() => expect(field.value).toBe("Separate kept draft"));
   });
 
-  it.each(["comment", "reply"] as const)("keeps a confirmed %s separate from a failed review refresh", async (kind) => {
+  it.each([
+    ["comment", false], ["reply", false], ["comment", true], ["reply", true],
+  ] as const)("keeps a confirmed %s separate from a failed review refresh (incomplete reply: %s)", async (kind, incomplete) => {
     const comment: Note = { id:"note_refresh", revision:1, contentHash:meta.sha256, body:"Original figures",
       author:meta.createdBy, createdAt:1, anchor:{ kind:"page", page:2, quote:null, prefix:null, suffix:null },
       outdated:false, onLatest:{ revision:2, state:"same_page", pages:[2] },
@@ -768,6 +770,7 @@ describe("review panel", () => {
       reference:{ reviewId:"drv_1", revision:1, page:2 }, replies:[] };
     const request = vi.fn(async (_account: string, method: string, _path: string) => {
       if (method === "POST") return kind === "comment" ? { comment } : { reply:{ id:"reply_refresh", cites:comment.cites } };
+      if (incomplete) return {};
       throw new Error("Fixture cannot reload the review");
     });
     const c = new ReviewClient({ request } as unknown as PortalApi, "acct");

@@ -118,44 +118,52 @@ function heldWhy(conv: Conversation, cp: RunCheckpoint): string | undefined {
   return undefined;
 }
 
-async function sizeOf(store: CopyReader, f: FileSnapshot, read: Map<string, Promise<number>>): Promise<{ copies: number; bytes: number }> {
+// An absent key has no copy. A rejected read cannot say whether a copy is there.
+type CopySize = number | "unreadable";
+
+async function sizeOf(store: CopyReader, f: FileSnapshot, read: Map<string, Promise<CopySize>>) {
   let copies = 0;
   let bytes = 0;
+  let unreadable = false;
   for (const ref of snapshotRefs(f)) {
     let p = read.get(ref);
     if (!p) {
-      p = Promise.resolve().then(() => store.get<unknown>(ref)).then((v) => (typeof v === "string" ? byteSize(v) : -1), () => -1);
+      p = Promise.resolve().then(() => store.get<unknown>(ref)).then((v) => (typeof v === "string" ? byteSize(v) : -1), () => "unreadable" as const);
       read.set(ref, p);
     }
     const n = await p;
-    if (n >= 0) { copies++; bytes += n; }
+    if (n === "unreadable") unreadable = true;
+    else if (n >= 0) { copies++; bytes += n; }
   }
   if (f.beforeContent !== undefined) { bytes += byteSize(f.beforeContent); if (!f.contentRef) copies++; }
   if (f.afterContent !== undefined) { bytes += byteSize(f.afterContent); if (!f.afterRef) copies++; }
-  return { copies, bytes };
+  return { copies, bytes, unreadable };
 }
 
-async function measure(store: CopyReader, cp: RunCheckpoint, read = new Map<string, Promise<number>>()) {
+async function measure(store: CopyReader, cp: RunCheckpoint, read = new Map<string, Promise<CopySize>>()) {
   let copies = 0;
   let bytes = 0;
+  let unreadable = false;
   const labels: string[] = [];
   for (const f of cp.files) {
     const s = await sizeOf(store, f, read);
     copies += s.copies;
     bytes += s.bytes;
+    unreadable ||= s.unreadable;
     if (s.copies && (f.id || f.path)) labels.push(snapshotLabel(f));
   }
-  return { copies, bytes, labels: [...new Set(labels)] };
+  return { copies, bytes, unreadable, labels: [...new Set(labels)] };
 }
 
 /** Every run of the chat that kept copies, oldest first, with what they hold and their size. Reads only. */
 export async function keptCopies(store: CopyReader, conv: Conversation): Promise<KeptCopies> {
   const turns = turnOf(conv);
-  const read = new Map<string, Promise<number>>();
+  const read = new Map<string, Promise<CopySize>>();
   const runs: KeptRun[] = [];
   for (const cp of checkpointsOf(conv)) {
     if (!cp.files.length) continue;
     const m = await measure(store, cp, read);
+    if (m.unreadable) throw new Error("A saved copy could not be checked.");
     const letGo = cp.files.filter((f) => f.letGoAt !== undefined).length;
     if (!m.copies && !letGo) continue;
     const turn = turns.get(cp.runId);
@@ -220,7 +228,7 @@ async function letGoMany(h: CopyHost, conv: Conversation, ids: readonly string[]
     if (held) return { ok: false, reason: one ? held : `${cap(runOf(turnOf(conv).get(cp.runId)))}: ${held}` };
     cps.push(cp);
   }
-  const read = new Map<string, Promise<number>>();
+  const read = new Map<string, Promise<CopySize>>();
   const before = cps.map((cp) => ({ id: cp.id, runId: cp.runId, files: structuredClone(cp.files) }));
   let copies = 0;
   let bytes = 0;

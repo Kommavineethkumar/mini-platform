@@ -8,6 +8,7 @@ import {
   startOfDay, statusOf, type Block, type Entry, type Occurrence, type ScheduleEvent, type Span,
 } from "./model";
 import { OVERLAY_APP, OVERLAY_ICON, overlaysOnDay, type OverlayItem } from "./overlays";
+import type { Visibility } from "./form";
 
 export const HOUR_PX = 56;
 const STEP = 15;
@@ -34,6 +35,8 @@ export interface WeekGridProps {
   hour12: boolean;
   /** Nothing can be drawn on the days. Whether one event can be changed is its own `readOnly`. */
   readOnly: boolean;
+  /** The audience an empty-grid gesture would start reviewing. */
+  draftAudience?: Visibility;
   onOpen: (id: string) => void;
   /** An item from another app was clicked: open it in its own app. */
   onOpenItem: (item: OverlayItem) => void;
@@ -49,7 +52,7 @@ const dayName = (ts: number) => dayNameFmt.format(ts);
 const dayLabel = (ts: number) => dayLabelFmt.format(ts);
 const px = (minutes: number) => (minutes / 60) * HOUR_PX;
 
-export function WeekGrid({ days, entries, overlays, now, hour12, readOnly, onOpen, onOpenItem, onCreate, onChange }: WeekGridProps) {
+export function WeekGrid({ days, entries, overlays, now, hour12, readOnly, draftAudience, onOpen, onOpenItem, onCreate, onChange }: WeekGridProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const columns = useRef<HTMLDivElement>(null);
   const boxRef = useRef<DOMRect | null>(null);
@@ -58,16 +61,17 @@ export function WeekGrid({ days, entries, overlays, now, hour12, readOnly, onOpe
   const latestEntries = useRef(entries);
   latestEntries.current = entries;
   const today = startOfDay(now);
+  const clearGesture = () => { live.current = null; boxRef.current = null; setGesture(null); };
+
+  useLayoutEffect(() => {
+    if (live.current?.kind === "draw") clearGesture();
+  }, [readOnly, draftAudience]);
 
   // Open on the working day: an hour above now when today is showing, otherwise the morning.
   const firstDay = days[0];
   useLayoutEffect(() => {
     // A pointer started on the old columns must not use their date or geometry after navigation.
-    if (live.current) {
-      live.current = null;
-      boxRef.current = null;
-      setGesture(null);
-    }
+    if (live.current) clearGesture();
     const el = scroller.current;
     if (!el) return;
     const minute = days.includes(today) ? Math.max(0, minuteOfDay(now) - 90) : 8 * 60;
@@ -128,9 +132,7 @@ export function WeekGrid({ days, entries, overlays, now, hour12, readOnly, onOpe
     };
     const finish = (commit: boolean) => {
       const g = live.current;
-      live.current = null;
-      boxRef.current = null;
-      setGesture(null);
+      clearGesture();
       if (!g || !commit) return;
       if (g.kind === "draw") {
         // A click is an hour from where it landed; a drag is what was drawn, never shorter than a step.

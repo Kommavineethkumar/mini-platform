@@ -614,8 +614,12 @@ export function App() {
     creatingCheckpoint.current = true;
     setCheckpointCreating(true);
     try {
-      await api.createCheckpoint(file, "Manual checkpoint");
+      const result = await api.createCheckpoint(file, "Manual checkpoint");
       if (!current() || beforeList !== checkpointListRequest.current) return;
+      if (result?.checkpoint?.path !== file || typeof result.checkpoint.id !== "string" || !result.checkpoint.id.trim()) {
+        setError("Files could not confirm this checkpoint. Open checkpoints to check whether it was saved.");
+        return;
+      }
       const refreshed = checkpointListRequest.current + 1;
       await loadCheckpointList(file, current);
       if (current() && refreshed === checkpointListRequest.current) setCheckpointOpen(true);
@@ -675,7 +679,10 @@ export function App() {
       && previewRequest.current === expectedView && checkpointListRequest.current === expectedList && !activeRestoreTarget.current;
     const closeSpentConfirmation = () => { if (mounted.current && !activeRestoreTarget.current) setRestoreTarget(null); };
     try {
-      await api.restore(target.id, review);
+      const result = await api.restore(target.id, review);
+      if (result?.restored !== true || result.path !== target.path || result.checkpointId !== target.id) {
+        throw new Error("Files could not confirm this restore. Check the file on disk before trying again.");
+      }
       closeSpentConfirmation();
       if (!current(view, list)) return;
       // The confirmation discarded the old draft, not edits started while the worker was restoring the file.
@@ -741,7 +748,13 @@ export function App() {
         const workspace = nameDialog.workspace;
         if (workspace !== mini.context?.workspace) throw new Error("The workspace changed. Reopen New file in the folder you want.");
         const samePreview = () => workspace === mini.context?.workspace && originalPreview === previewRequest.current;
-        const created = await api.create(joinPath(folder, name));
+        const destination = joinPath(folder, name);
+        const created = await api.create(destination);
+        if (created?.path !== destination || created.bytes !== 0) {
+          if (workspace === mini.context?.workspace) setNameError("Files could not confirm this creation. Check the folder before trying again.");
+          else setNameDialog(null);
+          return;
+        }
         setNameDialog(null);
         if (folder !== path || originalFolder !== folderRequest.current || !samePreview()) {
           if (workspace === mini.context?.workspace) mini.ui.toast(`Created ${created.path}`);

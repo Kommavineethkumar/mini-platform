@@ -516,3 +516,27 @@ it.each(["confirmed", "lost"])("waits for fresh reaction state before another to
     expect(portal.request).toHaveBeenCalledTimes(2);
   } finally { resolve([reacted]); portal.request.mockReset(); }
 });
+
+it.each(["empty", "another task", "different decision"])("does not claim task approval when Portal returns %s", async reply => {
+  const baseApi = personalApi({ get: async () => undefined, set: async () => {} }, { workspace: "local:fixture" });
+  const base = await baseApi.board();
+  const task = { ...must(base.tasks[0]), approvalStatus: "pending" as const, risk: "high" as const, updatedAt: 40 };
+  const data = { ...base, board: { ...base.board, personal: false }, tasks: [task] };
+  const approved = { ...task, approvalStatus: "approved" as const, updatedAt: 41 };
+  const approveTask = vi.fn().mockResolvedValue(reply === "empty" ? null
+    : reply === "another task" ? { ...approved, id: "wrong-task" } : { ...approved, approvalStatus: "rejected" });
+  const api = { ...baseApi, comments: async () => [], approveTask };
+  const saved = vi.fn();
+  document.body.append(root);
+  await act(() => render(<TaskSheet task={task} data={data} api={api} today="2026-12-12" meId="me" agents={[]}
+    canApprove onClose={() => {}} onSaved={saved} onCommented={() => {}} onDeleted={() => {}} />, root));
+  const approve = must(button("Approve for Agent"));
+  await act(() => approve.click());
+  await vi.waitFor(() => expect(root.textContent).toContain("Portal did not confirm the approval decision"));
+  expect(saved).not.toHaveBeenCalled();
+  expect(root.textContent).not.toContain("Approved. An agent may run this task now.");
+  expect(approve.disabled).toBe(true);
+  expect(must(button("Reject")).disabled).toBe(true);
+  await act(() => { approve.click(); must(button("Reject")).click(); });
+  expect(approveTask).toHaveBeenCalledExactlyOnceWith(task.id, 40);
+});

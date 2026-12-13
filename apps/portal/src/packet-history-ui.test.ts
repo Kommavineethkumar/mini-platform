@@ -1089,3 +1089,35 @@ it("starts one deliberately submitted access review and none from a canceled sta
   await waitText("Quarterly fixture");
   clearPortalGetCache(fx.account);
 });
+
+it("does not call a research source unreviewed when the teammate review list fails", async () => {
+  const reviewList = "/orgs/org/snapshots?kind=note&project=project&limit=50";
+  let reads = 0;
+  fx.request.mockImplementation(async (_account, method, path) => {
+    expect(method).toBe("GET");
+    if (path === "/snapshots/snap_1") {
+      const found = snapshots(1);
+      const body = JSON.parse(found.content);
+      body.entries[0].kind = "quote";
+      return { ...found, content: JSON.stringify(body) };
+    }
+    if (path === history) return { packetId: packet, revisions: [item(1, true)], nextBefore: null };
+    if (path === reviewList) {
+      if (++reads === 1) throw new Error("Temporary reviewer directory outage");
+      return { snapshots: [{ id: "teammate", title: "Review", kind: "note", createdBy: { id: "colleague", name: "Teammate" }, createdAt: 2 }] };
+    }
+    if (path === "/snapshots/teammate") return { snapshot: { id: "teammate" }, content: {
+      type: "evidence-review", packetId: "snap_1", entry: 0, url: "https://example.test", verdict: "verified", note: "Checked the exact quote.",
+    } };
+    throw new Error("Unknown fixture route");
+  });
+  await act(() => render(h(Viewer, { initial: "snap_1" }), root));
+  await waitText("Could not load teammate reviews");
+  expect(root.textContent).toContain("Exact excerpt number 1");
+  expect(root.textContent).not.toContain("Not reviewed");
+  await click("Retry teammate reviews");
+  await waitText("Checked the exact quote.");
+  expect(root.textContent).toContain("Verified");
+  expect(root.textContent).toContain("Exact excerpt number 1");
+  expect(fx.request.mock.calls.filter(([, method, path]) => method === "GET" && path === reviewList)).toHaveLength(2);
+});

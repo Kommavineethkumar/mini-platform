@@ -481,6 +481,7 @@ it("sender attaches one reviewed existing result and recovers the receipt", asyn
   const firstDigest = "b".repeat(64);
   const artifact = { title: "Launch packet", kind: "report", recipient, expiresAt: 5 };
   let stored: Wire | null = null;
+  let recorded = false;
   const fallback = async (_a: string, m: string, p: string, body: Wire) => {
     if (p.endsWith("/drafts")) return { drafts: [], next: null };
     if (p.endsWith("/proposals")) return { proposals: [{ ...historyRow, requestId: id, accepted: true }], next: null };
@@ -490,7 +491,7 @@ it("sender attaches one reviewed existing result and recovers the receipt", asyn
         { ...share, id: "wrong-person", recipient: "user:different@fixture.test" },
         { ...share, id: "wrong-author", createdBy: { id: "another-author" } }] };
     }
-    if (p === path && m === "GET") return { requestId: id, result: stored };
+    if (p === path && m === "GET") return { requestId: id, result: recorded ? stored : null };
     if (p === `${path}-preview`) return { ...artifact, requestId: id, state: "resultPreviewOnly", agreement, workStarted: false,
       shareId: body.shareId, resultDigest: body.shareId === expectedShare ? firstDigest : "c".repeat(64) };
     if (p === path && m === "POST") {
@@ -553,11 +554,18 @@ it("sender attaches one reviewed existing result and recovers the receipt", asyn
   await click("Confirm result attachment");
   await vi.waitFor(() => expect(shown()).toContain("Portal did not confirm attachment."));
   expect(button("Attach reviewed result")).toBeUndefined();
+  if (!base) {
+    await click("Check that the result was attached");
+    await vi.waitFor(() => expect(shown()).toContain("Portal has not confirmed this exact attachment."));
+    expect(button("Attach reviewed result")).toBeUndefined();
+    recorded = true;
+  }
   await click("Check that the result was attached");
   await vi.waitFor(() => expect(shown()).toContain("Result attached to agreement revision 1. It has not been accepted."));
   expect(reviewedDigest).toMatch(/^[a-f0-9]{64}$/);
   expect(request.mock.calls.filter(([, , p]) => p === path).map(([a, m, , b]) => [a, m, b])).toEqual([
     ["author", "GET", undefined], ["author", "POST", { shareId: expectedShare, resultDigest: reviewedDigest }], ["author", "GET", undefined],
+    ...(base ? [] : [["author", "GET", undefined]]),
   ]);
   await click("Close result attachment");
   expect(shown()).not.toContain("Launch packet");

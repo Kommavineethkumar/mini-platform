@@ -1021,3 +1021,36 @@ it.each(["outcome", "rationale"] as const)("keeps unsent decision %s when choosi
   await act(() => { submit(); submit(); });
   expect(writes()).toEqual([["POST", "/tasks/t1/decision/versions", expect.objectContaining({ [field]: text })]]);
 });
+
+it.each([false, true])("keeps a reviewed field choice after a connection failure only at the same revision (changed: %s)", async changed => {
+  const f = fixture();
+  f.set("A teammate edited notes", first);
+  const original = must(f.request.getMockImplementation());
+  let firstWrite = true;
+  f.request.mockImplementation(async (method, path, body) => {
+    if (method === "PATCH" && path === "/tasks/t1" && firstWrite) {
+      firstWrite = false;
+      throw new Error("Portal connection temporarily unavailable");
+    }
+    return original(method, path, body);
+  });
+  await show(f.request as PortalClient["request"]);
+  await notes("My exact edited notes");
+  await click("Review edits");
+  const mine = () => must([...root.querySelectorAll("label")].find(label => label.textContent?.trim().startsWith("Use my notes"))?.querySelector<HTMLInputElement>("input"));
+  await vi.waitFor(() => expect(root.textContent).toContain("A teammate edited notes"));
+  await act(() => mine().click());
+  await click("Apply reviewed edits");
+  await vi.waitFor(() => expect(root.textContent).toContain("Portal connection temporarily unavailable"));
+  expect(f.patches()).toHaveLength(1);
+  if (changed) f.set("The teammate edited notes again", second);
+
+  await click("Load latest task");
+  await vi.waitFor(() => expect(mine().checked).toBe(!changed));
+  expect(must(button("Apply reviewed edits")).disabled).toBe(changed);
+  expect(f.patches()).toHaveLength(1);
+  if (changed) await act(() => mine().click());
+  await click("Apply reviewed edits");
+  expect(f.patches()).toHaveLength(2);
+  expect(f.patches()[1]?.[2]).toMatchObject({ notes: "My exact edited notes", reviewedRevision: changed ? second : first });
+});

@@ -18,16 +18,17 @@ import { appById, eventTaps, focusedId, isRuntimeWindow, layout, maxPanes, sideb
 export const toolbarStates = signal<Readonly<Record<string, ToolbarState>>>({});
 /** The app whose ordered tabs are visible in the persistent, focused sidebar. */
 export const sidebarTabsFor = signal<string | null>(null);
+import { sidebarGlidingOut } from "../frame/sidebarSlide";
 // Keep progress and title changes from invalidating the sidebar's entire row list.
 const horizontalIds = computed(() => {
   const l = layout.value;
   return columns(l).slice(0, Math.min(l.mode, maxPanes.value)).filter(({ id }) => {
     const mode = toolbarStates.value[id]?.tabStrip;
-    return mode === "always" || (mode === "auto" && !sidebarShown.value);
+    return mode === "always" || (mode === "auto" && !sidebarShown.value && !sidebarGlidingOut.value);
   }).map(({ appId }) => appId).join("\n");
 });
 export const horizontalTabApps = computed(() => new Set(horizontalIds.value.split("\n").filter(Boolean)));
-const needsTabChip = (appId: string) => sidebarMode.value !== "full" && !horizontalTabApps.value.has(appId);
+const needsTabChip = (appId: string) => sidebarMode.value !== "full" && !sidebarGlidingOut.value && !horizontalTabApps.value.has(appId);
 /** The view that owned the band last, so focus moving to another pane does not hand the band back (and resize the page). */
 const lastOwner = signal<string | null>(null);
 /** Bumped when an app asks the band to open its address field (⌘L where only the app hears it); `itemId` is the pane that should open, null in classic. */

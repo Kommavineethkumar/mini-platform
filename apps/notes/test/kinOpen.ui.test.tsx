@@ -166,9 +166,20 @@ describe("a thread's note older than the newest Notes lists (round seventy-five)
     sdk.stored.set("note:n_odd", { ...OLDER, id: "n_other" });
     expect(await command("activate", { id: "n_odd", kin: true })).toEqual({ opened: false });
     expect(host.textContent).toContain(KIN_OPEN_WORDS.gone);
-    sdk.kvGet.mockRejectedValueOnce(new Error("Workspace changed"));
+    expect(writes()).toBe(0);
+  });
+
+  it("does not report an older note gone when its storage read fails", async () => {
+    await mount();
+    await command("activate", { id: "n_old", kin: true });
+    sdk.kvGet.mockRejectedValueOnce(new Error("Synthetic saved-note read failed"));
     expect(await command("activate", { id: "n_older", kin: true })).toEqual({ opened: false });
-    expect(host.textContent).toContain(KIN_OPEN_WORDS.gone);
+    expect(host.textContent).toContain("Notes could not check this saved note. Try opening the link again.");
+    expect(host.textContent).not.toContain(KIN_OPEN_WORDS.gone);
+    expect(ta()?.value).toBe(UNPINNED.text);
+    expect(await command("activate", { id: "n_older", kin: true })).toEqual({ opened: true });
+    expect(ta()?.value).toBe(OLDER.text);
+    expect(noteReads()).toEqual([["note:n_older", "local:ws_1"], ["note:n_older", "local:ws_1"]]);
     expect(writes()).toBe(0);
   });
 

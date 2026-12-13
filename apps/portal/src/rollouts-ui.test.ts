@@ -1053,3 +1053,44 @@ it("retries the private promotion check without promoting or enabling a new revi
   expect(fx.readKv.mock.calls[1]).toEqual(fx.readKv.mock.calls[0]);
   expect(fx.request.mock.calls).toHaveLength(portalCalls);
 });
+
+it("shows a confirmed promotion attempt even if clearing its local check fails", async () => {
+  fx.workspace = "acct/eng";
+  const marker = { rolloutId: "fixture", attemptId: "00000000-0000-4000-8000-000000000001",
+    expectedReview: "a".repeat(64), toVersion: "2.0.0" };
+  let failCleanup = false;
+  let keyForAttempt = "";
+  fx.readKv.mockImplementation(key => {
+    if (!key.startsWith("rollout-promotion:v2:")) return undefined;
+    if (!keyForAttempt) { keyForAttempt = key; fx.kv.set(key, [marker]); }
+    if (failCleanup) { failCleanup = false; throw new Error("Temporary fixture storage failure"); }
+    return fx.kv.get(key);
+  });
+  const receipts: string[] = [];
+  fx.request.mockImplementation(async (_account, method, target) => {
+    expect(method).toBe("GET");
+    if (target === path) return { rollouts: [{ id: "fixture", orgId: "org-1", subject: { id: "fixture.canvas" }, toVersion: marker.toVersion,
+      stage: "pilot", promotionReceiptSupported: true, promotionAttemptClosureSupported: true, readyToPromote: true,
+      promotionReview: marker.expectedReview, pilots: [] }] };
+    if (target.includes("/promotion-attempt?")) {
+      receipts.push(target);
+      if (receipts.length === 1) failCleanup = true;
+      return { attempt: { ...marker, orgId: "org-1", state: "recorded", decidedAt: 101 } };
+    }
+    return { listings: [] };
+  });
+  await mount();
+  await vi.waitFor(() => expect(button("Check promotion attempt")?.disabled).toBe(false));
+  await act(() => button("Check promotion attempt").click());
+  await vi.waitFor(() => expect(root.textContent).toContain("Promotion to 2.0.0 was recorded."));
+  expect(root.textContent).toContain("couldn’t confirm that it cleared the saved check");
+  expect(root.textContent).not.toContain("Portal hasn’t confirmed");
+  expect(fx.kv.get(keyForAttempt)).toEqual([marker]);
+  expect(button("Review promotion…").disabled).toBe(true);
+  await act(() => button("Check promotion attempt").click());
+  await vi.waitFor(() => expect(fx.kv.get(keyForAttempt)).toEqual([]));
+  expect(root.textContent).not.toContain("couldn’t confirm that it cleared the saved check");
+  expect(receipts).toHaveLength(2);
+  expect(receipts[1]).toBe(receipts[0]);
+  expect(posts()).toHaveLength(0);
+});

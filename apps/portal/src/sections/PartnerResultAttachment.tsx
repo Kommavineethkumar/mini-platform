@@ -110,7 +110,7 @@ export function PartnerResultAttachment({ account, org, author, requestId, recip
     }
   }
   async function check(expected: api.PartnerResultPreview) {
-    const reply = await api.attachedPartnerResult(account, org, requestId);
+    const reply = await api.withFreshPortalReads(() => api.attachedPartnerResult(account, org, requestId));
     if (live.current) finish(receipt(reply), expected);
   }
 

@@ -6,7 +6,9 @@ import { act } from "preact/test-utils";
 
 const posted: Record<string, unknown>[] = [];
 const findIn = vi.hoisted(() => vi.fn(async () => ({ count: 2, index: 1 })));
-vi.mock("../pages", async (orig) => ({ ...(await orig<typeof import("../pages")>()), findIn }));
+const retryPage = vi.hoisted(() => vi.fn<(id: string) => Promise<void>>(async () => {}));
+const useBuiltIn = vi.hoisted(() => vi.fn<(id: string) => Promise<void>>(async () => {}));
+vi.mock("../pages", async (orig) => ({ ...(await orig<typeof import("../pages")>()), findIn, retryPage, useBuiltIn }));
 // Look again (Labs): what the page has kept and what a Look again found are set by each test; the real reload path is spied on.
 const look = vi.hoisted(() => ({ kept: false, found: undefined as undefined | { tabId: string; url: string; since: number; state: string; seq: number } }));
 const reloadOrLookAgain = vi.hoisted(() => vi.fn(async (_tabId: string, _reload: unknown, _plain?: boolean) => {}));
@@ -117,6 +119,55 @@ it.each(["same tab navigated", "selected another tab"] as const)("does not open 
     act(() => { openSystemItem().click(); });
     expect(outside).toHaveBeenCalledExactlyOnceWith(next, "_blank", "noopener");
   } finally { outside.mockRestore(); }
+});
+
+it.each(["before clicking Copy link", "after a pending clipboard write"] as const)("keeps More Copy link on the reviewed address when the tab changes %s", async (when) => {
+  await call("toolbar.hosted", { on: false, tabs: false });
+  const { openTab } = await import("../tabActions");
+  const from = "https://old-copy.fixture.invalid/article";
+  const to = "https://new-copy.fixture.invalid/article";
+  let oldId = "", newId = "";
+  await act(async () => {
+    oldId = await openTab(from);
+    newId = await openTab(to, { activate: false });
+  });
+  const copy = () => must([...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(action => action.textContent?.trim() === "Copy link"));
+  const before = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  const previousFallback = Object.getOwnPropertyDescriptor(document, "execCommand");
+  const write = vi.fn(async (_: string) => {});
+  const fallback = vi.fn(() => true);
+  let refuse!: (reason: Error) => void;
+  const pending = new Promise<void>((_, reject) => { refuse = reject; });
+  void pending.catch(() => {});
+  Object.defineProperty(navigator, "clipboard", { value: { writeText: write }, configurable: true });
+  Object.defineProperty(document, "execCommand", { value: fallback, configurable: true });
+  try {
+    expect(tabs.peek().activeId).toBe(oldId);
+    await openInPaneMore();
+    const stale = copy();
+    if (when === "after a pending clipboard write") {
+      write.mockReturnValueOnce(pending);
+      await act(() => { stale.click(); });
+      expect(write).toHaveBeenCalledExactlyOnceWith(from);
+    }
+    await act(() => {
+      tabs.value = { ...tabs.peek(), activeId: newId };
+      if (when === "before clicking Copy link") stale.click();
+    });
+    if (when === "before clicking Copy link") expect(write).not.toHaveBeenCalled();
+    else {
+      await act(async () => { refuse(new Error("Fixture platform refused write")); await pending.catch(() => {}); });
+      expect(fallback).not.toHaveBeenCalled();
+    }
+    await openInPaneMore();
+    await act(async () => { copy().click(); });
+    expect(write).toHaveBeenCalledTimes(when === "before clicking Copy link" ? 1 : 2);
+    expect(write).toHaveBeenLastCalledWith(to);
+  } finally {
+    refuse(new Error("Fixture cleanup"));
+    if (before) Object.defineProperty(navigator, "clipboard", before); else Reflect.deleteProperty(navigator, "clipboard");
+    if (previousFallback) Object.defineProperty(document, "execCommand", previousFallback); else Reflect.deleteProperty(document, "execCommand");
+  }
 });
 
 it("answers the band's commands", () => {
@@ -431,6 +482,42 @@ it.each(["held Escape", "legacy composing Escape"] as const)("keeps Peek open af
   expect(root.querySelector('[aria-label="Link preview"]')).toBeNull();
 });
 
+it.each([
+  ["Try again", "tab navigated"],
+  ["Try again", "another tab selected"],
+  ["Open in Built-in", "failed load replaced"],
+] as const)("keeps %s tied to the failed document that produced the card (%s)", async (label, changed) => {
+  const { openTab } = await import("../tabActions");
+  const { pages } = await import("../pages");
+  let id = "", other = "";
+  await act(async () => {
+    id = await openTab("https://failed-page.fixture.invalid/current");
+    other = await openTab("https://other-page.fixture.invalid/", { activate: false });
+  });
+  const failed = { failed: "Synthetic page could not load.", failedEngine: "chromium", loading: false, loadStart: 1 };
+  retryPage.mockClear();
+  useBuiltIn.mockClear();
+  const action = () => must([...root.querySelectorAll("button")].find(button => button.textContent?.trim() === label));
+  const savedPages = pages.peek();
+  try {
+    await act(() => { pages.value = { ...pages.peek(), [id]: failed }; });
+    const stale = action();
+    await act(() => {
+      const before = tabs.peek();
+      if (changed === "tab navigated") tabs.value = { ...before, tabs: before.tabs.map(tab => tab.id === id ? { ...tab, url: "https://failed-page.fixture.invalid/new" } : tab) };
+      else if (changed === "another tab selected") tabs.value = { ...before, activeId: other };
+      else pages.value = { ...pages.peek(), [id]: { loading: false, loadStart: 2, loadCompletion: 2 } };
+      stale.click();
+    });
+    expect(retryPage).not.toHaveBeenCalled();
+    expect(useBuiltIn).not.toHaveBeenCalled();
+    const current = must(tabs.peek().activeId);
+    await act(() => { pages.value = { ...pages.peek(), [current]: { ...failed, loadStart: 3 } }; });
+    await act(() => { action().click(); });
+    expect(label === "Try again" ? retryPage : useBuiltIn).toHaveBeenCalledExactlyOnceWith(current);
+  } finally { pages.value = savedPages; }
+});
+
 it("does not find after the user closes Find during the debounce delay", async () => {
   await call("toolbar.commit", { text: "https://fixture.example/", row: null, alt: false, meta: false });
   await call("toolbar.item", { id: "menu:find" });
@@ -473,6 +560,32 @@ it("announces an unavailable Find search and clears the alert after retry", asyn
   expect(alert()).toBe(announce);
   expect(alert()?.textContent).toBe("");
   expect(findIn.mock.calls.map((args: unknown[]) => args[1])).toEqual(["fixture passage", "fixture passage"]);
+});
+
+it.each(["Enter", "Shift+Enter", "Next match"] as const)("uses only the current Browser Find query before repaint (%s)", async (command) => {
+  await call("toolbar.commit", { text: "https://find-current.fixture.invalid/", row: null, alt: false, meta: false });
+  await call("toolbar.item", { id: "menu:find" });
+  const field = must(root.querySelector<HTMLInputElement>('input[aria-label="Find in page"]'));
+  const change = (text: string) => {
+    field.value = text;
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  const enter = (shiftKey = false) => field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, shiftKey }));
+  await act(() => { change("previous fixture query"); });
+  await act(() => { enter(); });
+  await vi.waitFor(() => expect(root.querySelector(".find-count")?.textContent).toBe("1 of 2"));
+  const next = must(root.querySelector<HTMLButtonElement>('[aria-label="Next match"]'));
+  expect(next.disabled).toBe(false);
+  findIn.mockClear();
+  await act(() => {
+    change("current fixture query");
+    if (command === "Next match") next.click();
+    else enter(command === "Shift+Enter");
+  });
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 175)); });
+  expect(findIn.mock.calls.map((args: unknown[]) => args.slice(1))).toEqual([["current fixture query", command === "Shift+Enter"]]);
+  expect(field.value).toBe("current fixture query");
+  expect(root.querySelector(".find-count")?.textContent).toBe("1 of 2");
 });
 
 it("ignores a late Find error and runs a new query once when Enter beats debounce", async () => {

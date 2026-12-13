@@ -72,6 +72,31 @@ it("moves focus through this pane's tabs without activating them, and leaves mod
 });
 
 describe("TabStrip keyboard activation", () => {
+  it.each([
+    { label: "Ctrl+Space", key: " ", ctrlKey: true },
+    { label: "Alt+Space", key: " ", altKey: true },
+    { label: "Cmd+Enter", key: "Enter", metaKey: true },
+    { label: "Shift+Enter", key: "Enter", shiftKey: true },
+  ])("leaves $label alone on a focused background tab", async ({ key, ...modifiers }) => {
+    tabs.value = { tabs: [tab("a"), tab("b")], groups: [] };
+    activeTab.value = tabs.value.tabs[0];
+    await show();
+    const target = chip("b");
+    target.focus();
+    const press = (init: KeyboardEventInit) => {
+      const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init });
+      target.dispatchEvent(event);
+      return event;
+    };
+    const modified = press(modifiers);
+    expect(activate).not.toHaveBeenCalled();
+    expect(modified.defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(target);
+
+    expect(press({}).defaultPrevented).toBe(true);
+    expect(activate).toHaveBeenCalledExactlyOnceWith("b");
+  });
+
   it.each(["Enter", " "])("keeps the %j shortcut from reactivating a tab while held", async (key) => {
     tabs.value = { tabs: [tab("a")], groups: [] };
     await show();

@@ -183,8 +183,8 @@ export const sidebarHidden = signal<boolean>(ls.get("mini.sidebarHidden", false)
 export const hideSidebarOnCollapse = signal(ls.get<boolean>("mini.hideSidebarOnCollapse", true) !== false);
 export type SidebarToggleStyle = "instant" | "overlay" | "slide";
 const VALID_TOGGLE_STYLES = new Set<SidebarToggleStyle>(["instant", "overlay", "slide"]);
-const savedToggleStyle = ls.get<string>("mini.sidebarToggleStyle", "instant") as SidebarToggleStyle;
-export const sidebarToggleStyle = signal<SidebarToggleStyle>(VALID_TOGGLE_STYLES.has(savedToggleStyle) ? savedToggleStyle : "instant");
+const savedToggleStyle = ls.get<string>("mini.sidebarToggleStyle", "overlay") as SidebarToggleStyle;
+export const sidebarToggleStyle = signal<SidebarToggleStyle>(VALID_TOGGLE_STYLES.has(savedToggleStyle) ? savedToggleStyle : "overlay");
 
 /** Keep the preferred collapse behavior separate from the current position, including a manual drag to hide. */
 export function setSidebarCollapsed(collapsed: boolean) {

@@ -63,7 +63,8 @@ export function ReplayKept({ c, conv }: { c: KeptSource; conv: Conversation }) {
   const [kept, setKept] = useState<KeptCopies | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [readError, setReadError] = useState("");
+  const [readFailed, setReadFailed] = useState(false);
+  const [readAttempt, setReadAttempt] = useState(0);
   const [ask, setAsk] = useState<Ask | undefined>(undefined);
   const [done, setDone] = useState<Done | undefined>(() => {
     const d = c.replayLetGoHeld?.(conv);
@@ -73,18 +74,17 @@ export function ReplayKept({ c, conv }: { c: KeptSource; conv: Conversation }) {
   const turnCount = replayTurns(conv).length;
   const [before, setBefore] = useState(turnCount);
   const box = useRef<HTMLElement>(null);
-  const seq = useRef(0);
-
   // Read again whenever the chat's checkpoints change (a let-go, its Undo, a new run), while the list is open.
   useEffect(() => {
     if (!open) return;
-    const n = ++seq.current;
+    let current = true;
     setBusy(true);
     c.replayKept(conv).then(
-      (k) => { if (n === seq.current) { setKept(k); setReadError(""); setBusy(false); } },
-      (e: unknown) => { if (n === seq.current) { setReadError(`Mini could not read what this chat keeps: ${errText(e)}`); setBusy(false); } },
+      (k) => { if (current) { setKept(k); setReadFailed(false); setBusy(false); } },
+      () => { if (current) { setKept(undefined); setReadFailed(true); setBusy(false); } },
     );
-  }, [open, conv.id, conv.checkpoints]);
+    return () => { current = false; };
+  }, [open, conv.id, conv.checkpoints, readAttempt]);
 
   const focus = (text: string) => {
     const raf = typeof requestAnimationFrame === "function" ? requestAnimationFrame : (f: () => void) => setTimeout(f, 0) as unknown as number;
@@ -259,7 +259,7 @@ export function ReplayKept({ c, conv }: { c: KeptSource; conv: Conversation }) {
   };
 
   return (
-    <section ref={box} class="ag-replay-kept" aria-labelledby="ag-replay-kept-h" aria-busy={busy}
+    <section ref={box} class="ag-replay-kept" aria-labelledby="ag-replay-kept-h" aria-busy={open && busy}
       style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)", minWidth: 0, paddingTop: "var(--sp-2)", borderTop: "var(--bw) solid var(--hair)" }}>
       <div style={row}>
         <b id="ag-replay-kept-h">What this chat keeps</b>
@@ -269,7 +269,13 @@ export function ReplayKept({ c, conv }: { c: KeptSource; conv: Conversation }) {
         </Button>
       </div>
       <span class="muted">Copies of each file from before and after a run's changes, so a rewind can put them back.</span>
-      {(error || readError) && <div role="alert" style={{ color: "var(--danger-ink)" }}>{error || readError}</div>}
+      {error && <div role="alert" style={{ color: "var(--danger-ink)" }}>{error}</div>}
+      {open && readFailed && (
+        <div style={row}>
+          <span role="alert" style={{ color: "var(--danger-ink)" }}>Mini could not read what this chat keeps.</span>
+          <Button size="sm" kind="ghost" disabled={busy} onClick={() => setReadAttempt((n) => n + 1)}>Retry reading copies</Button>
+        </div>
+      )}
       <div role="status">
         {done?.at === "done" || done?.at === "undoing"
           ? `Let go of ${plural(done.done.copies, "copy", "copies")} ${whatOf(done.done)}, about ${sizeText(done.done.bytes)} freed. Undo keeps them again ${until}.`
@@ -283,7 +289,7 @@ export function ReplayKept({ c, conv }: { c: KeptSource; conv: Conversation }) {
           </Button>
         </div>
       )}
-      {open && kept && (
+      {open && !busy && kept && (
         kept.runs.length ? (
           <>
             <span>{plural(kept.copies, "copy", "copies")}, about {sizeText(kept.bytes)}, from {plural(kept.runs.length, "run")}.</span>

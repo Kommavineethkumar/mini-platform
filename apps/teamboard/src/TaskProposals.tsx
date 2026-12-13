@@ -50,14 +50,27 @@ export function TaskProposals({ id, tools, writable, receiptStore, onClose, onAp
   const reset = () => { setPreview(undefined); setChoices({}); };
   const reload = () => run(async () => {
     reset();
-    setItems([]); setPair({ left: "", right: "" }); setSupportsReceipts(undefined);
+    setSupportsReceipts(undefined);
     const held = await receiptStore?.read();
     if (!current()) return;
     setPending(held);
-    const found = await tools.list(id);
-    if (!current()) return;
-    if (!Array.isArray(found?.proposals)) throw new Error("Portal did not return the proposals for this task.");
-    setItems(found.proposals); setSupportsReceipts(found.applyReceipts === true);
+    try {
+      const found = await tools.list(id);
+      if (!current()) return;
+      if (!Array.isArray(found?.proposals)) throw new Error("Portal did not return the proposals for this task.");
+      const choices = currentPair.current;
+      const present = new Set(found.proposals.map(proposal => proposal.id));
+      setPair({ left: present.has(choices.left) ? choices.left : "", right: present.has(choices.right) ? choices.right : "" });
+      setItems(found.proposals);
+      setSupportsReceipts(found.applyReceipts === true);
+    } catch (e) {
+      const failure = e as { code?: string; status?: number } | null;
+      if (current() && (failure?.code === "forbidden" || failure?.code === "not_found" || failure?.status === 401 || failure?.status === 403 || failure?.status === 404)) {
+        setItems([]);
+        setPair({ left: "", right: "" });
+      }
+      throw e;
+    }
   });
   useEffect(() => {
     alive.current = true;
@@ -69,7 +82,7 @@ export function TaskProposals({ id, tools, writable, receiptStore, onClose, onAp
   const compare = () => run(async () => {
     const pair = currentPair.current;
     const a = items.find(item => item.id === pair.left), b = items.find(item => item.id === pair.right);
-    if (!a || !b || a.createdBy.id === b.createdBy.id || pending || openCurrent) return;
+    if (supportsReceipts === undefined || !a || !b || a.createdBy.id === b.createdBy.id || pending || openCurrent) return;
     reset();
     const result = await tools.preview(id, pair.left, pair.right);
     if (!current() || pair !== currentPair.current) return;
@@ -200,7 +213,7 @@ export function TaskProposals({ id, tools, writable, receiptStore, onClose, onAp
     value: p.id, label: `${p.createdBy.name} · ${new Date(p.createdAt).toLocaleString()}`,
   }))];
   const select = (n: "left" | "right", value: string) => {
-    if (lock.current) return;
+    if (lock.current || supportsReceipts === undefined) return;
     reset(); setError(undefined); setNotice(undefined);
     setPair({ ...currentPair.current, [n]: value });
   };
@@ -213,11 +226,11 @@ export function TaskProposals({ id, tools, writable, receiptStore, onClose, onAp
     sub="Pick two proposals from different people, then review exactly what will be saved."
     footer={<>
       <Button disabled={busy || !!pending || openCurrent} onClick={() => void reload()}>Refresh proposals</Button>
-      <Button disabled={busy || !!pending || openCurrent || !a || !b || a.createdBy.id === b.createdBy.id} onClick={() => void compare()}>Compare</Button>
+      <Button disabled={busy || supportsReceipts === undefined || !!pending || openCurrent || !a || !b || a.createdBy.id === b.createdBy.id} onClick={() => void compare()}>Compare</Button>
       {writable && <Button kind="primary" disabled={busy || !canApply(choices)} onClick={() => void apply()}>Apply compared edits</Button>}
     </>}>
     <div aria-busy={busy}>
-      {error && <p role="alert">{error}</p>}
+      {error && <p role="alert">{error}{supportsReceipts === undefined && items.length > 0 ? " Showing the last confirmed picks; refresh before comparing." : ""}</p>}
       {notice && <p role="status">{notice}</p>}
       {pending && <p>
         <Button disabled={busy} onClick={() => void reconcile(pending)}>Check this exact merge</Button>{" "}
@@ -227,8 +240,8 @@ export function TaskProposals({ id, tools, writable, receiptStore, onClose, onAp
       {!pending && writable && supportsReceipts === false && <p>This Portal can apply reviewed edits but cannot recover a lost confirmation.</p>}
       {!busy && !error && items.length === 0 && <p>No current proposals for this task.</p>}
       <div style={{ display: "grid", gap: "var(--sp-2)" }}>
-        <Select label="First proposal" options={options} value={left} disabled={busy || !!pending || openCurrent} onChange={value => select("left", value)} />
-        <Select label="Second proposal" options={options} value={right} disabled={busy || !!pending || openCurrent} onChange={value => select("right", value)} />
+        <Select label="First proposal" options={options} value={left} disabled={busy || supportsReceipts === undefined || !!pending || openCurrent} onChange={value => select("left", value)} />
+        <Select label="Second proposal" options={options} value={right} disabled={busy || supportsReceipts === undefined || !!pending || openCurrent} onChange={value => select("right", value)} />
       </div>
       {a && b && a.createdBy.id === b.createdBy.id && <p>Choose proposals from two different people.</p>}
       {preview && !pending && !openCurrent && <>

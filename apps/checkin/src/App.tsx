@@ -105,7 +105,7 @@ export function App() {
   const draftRevision = useRef(0), contextRevision = useRef(0);
   const [signReadError, setSignReadError] = useState<string | null>(null);
   const [signReadAttempt, setSignReadAttempt] = useState(0);
-  const [heldCheckin, setHeldCheckin] = useState<{ scope: ReceiptScope; entry: PendingCheckin; canRetry?: boolean } | null>(null);
+  const [heldCheckin, setHeldCheckin] = useState<{ scope: ReceiptScope; entry: PendingCheckin; canRetry?: boolean; confirmed?: boolean } | null>(null);
   const posting = useRef(false);
   const capturingRelease = useRef(false);
   const seenSent = useRef(new Set<string>()), generation = useRef(0), visible = useRef(true), meCache = useRef<{ account?: string; name: string } | null>(null);
@@ -261,6 +261,7 @@ export function App() {
         if (revision !== contextRevision.current) return;
         let sent = false;
         if (receipt.state === "not_recorded") {
+          if (pending.confirmed) throw new Error("Portal could not recheck the confirmed outcome. Nothing was sent.");
           if (!retry) {
             setHeldCheckin({ scope, entry, canRetry: true });
             setNotice("Portal has not recorded this check-in. No new post was sent.");
@@ -274,13 +275,13 @@ export function App() {
           sent = true;
         }
         if (revision !== contextRevision.current || receipt.state === "not_recorded") return;
-        if (!await journal.clear(entry) || revision !== contextRevision.current) return;
-        setHeldCheckin(null);
+        setHeldCheckin({ scope, entry, confirmed: true });
         if (receipt.state === "recorded") {
-          const u = receipt.update;
-          showConfirmedCheckin(u);
+          showConfirmedCheckin(receipt.update);
           setNotice(sent ? "The reviewed check-in is recorded." : "Portal confirmed the original check-in. Nothing was sent again.");
         } else setNotice("Portal recorded this check-in, but it was removed. Nothing was posted again.");
+        const cleared = await journal.clear(entry).catch(() => false);
+        if (cleared && revision === contextRevision.current) setHeldCheckin(null);
       } catch (e) {
         if (revision === contextRevision.current) throw e;
       } finally { posting.current = false; }
@@ -414,7 +415,9 @@ export function App() {
       <Select<Health> label="Health" value={health} onChange={v => { draftRevision.current++; healthTouched.current = true; setHealth(v); }} options={(["on_track", "at_risk", "off_track"] as Health[]).map(value => ({ value, label: healthLabel(value) }))} />
       {!personal(ctx) && ctx.org && <Checkbox checked={share} onChange={setShare} label="Also share as snapshot" />}
       {heldCheckin && <div class="stack">
-        <p class="muted">A check-in is waiting to be verified. Checking it will not post again.</p>
+        <p class="muted">{heldCheckin.confirmed
+          ? "Portal confirmed the outcome. Check again to finish clearing the private recovery check without posting."
+          : "A check-in is waiting to be verified. Checking it will not post again."}</p>
         <Button disabled={busy} onClick={() => checkSavedCheckin()}>Check saved check-in</Button>
         {heldCheckin.canRetry && <>
           <p class="muted">Review the saved text before trying this same check-in again. Your new draft won't be used.</p>

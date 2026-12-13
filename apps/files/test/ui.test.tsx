@@ -682,6 +682,25 @@ describe("Checkpoints rewind", () => {
     expect(name.readOnly).toBe(false);
   });
 
+  it.each([{ path: "other.txt", bytes: 0 }, { path: "pending.txt", bytes: 1 }])(
+    "keeps New file open for an unconfirmed creation receipt %j", async receipt => {
+      await mount();
+      const before = apiMocks.list.mock.calls.length;
+      await click(host.querySelector('[aria-label="New file"]'));
+      const name = host.querySelector<HTMLInputElement>('input[aria-label="Name"]')!;
+      await type(name, "pending.txt");
+      apiMocks.create.mockResolvedValueOnce(receipt);
+      try {
+        await click(byText("Create file"));
+        expect(apiMocks.create).toHaveBeenCalledExactlyOnceWith("pending.txt");
+      } finally { apiMocks.create.mockClear(); }
+      expect(host.querySelector('[role="alert"]')?.textContent).toContain("Check the folder before trying again.");
+      expect(name.value).toBe("pending.txt");
+      expect(name.readOnly).toBe(false);
+      expect(apiMocks.list.mock.calls).toHaveLength(before);
+      expect(apiMocks.read).not.toHaveBeenCalledWith(receipt.path);
+    });
+
   it("creates a new file from the dialog and shows the validation error for a bad name", async () => {
     await mount();
     await click(host.querySelector('[aria-label="New file"]'));
@@ -693,6 +712,7 @@ describe("Checkpoints rewind", () => {
     await type(input, "todo.txt");
     await click(byText("Create file"));
     expect(apiMocks.create).toHaveBeenCalledWith("todo.txt");
+    expect(apiMocks.read).toHaveBeenCalledWith("todo.txt");
   });
 
   it("keeps the newer Files preview after an earlier rename finishes", async () => {
@@ -1097,6 +1117,28 @@ it("restores a checkpoint once on repeated confirmation before repaint", async (
   }
   await vi.waitFor(() => expect(host.textContent).not.toContain("Restore this checkpoint?"));
   await vi.waitFor(() => expect(sdkMocks.toast).toHaveBeenLastCalledWith("Checkpoint restored"));
+});
+
+it.each([
+  { restored: false, path: "README.md", checkpointId: "cp_a" },
+  { restored: true, path: "README.md", checkpointId: "cp_other" },
+])("does not claim an unconfirmed checkpoint restore %j", async receipt => {
+  apiMocks.checkpoints.mockResolvedValueOnce({ checkpoints: CPS });
+  apiMocks.restore.mockResolvedValueOnce(receipt);
+  await mount();
+  await act(async () => { host.querySelector<HTMLButtonElement>('[aria-label="Open checkpoints"]')!.click(); });
+  const restore = host.querySelector<HTMLButtonElement>(".checkpoint-card .checkpoint-main")!.parentElement!.querySelectorAll("button")[1]!;
+  await act(async () => { restore.click(); });
+  const confirm = [...host.querySelectorAll("button")].find(b => b.textContent === "Restore file")!;
+  const requests = apiMocks.restore.mock.calls.length;
+  const reads = apiMocks.read.mock.calls.length;
+  sdkMocks.toast.mockClear();
+  await act(async () => { confirm.click(); });
+  expect(apiMocks.restore.mock.calls.slice(requests)).toEqual([["cp_a", { path: "README.md", currentHash: "reviewed-cp_a" }]]);
+  expect(host.textContent).toContain("Check the file on disk before trying again.");
+  expect(host.textContent).not.toContain("Restore this checkpoint?");
+  expect(sdkMocks.toast).not.toHaveBeenCalledWith("Checkpoint restored");
+  expect(apiMocks.read.mock.calls).toHaveLength(reads);
 });
 
 it("will not confirm an old Files checkpoint after the preview changes", async () => {

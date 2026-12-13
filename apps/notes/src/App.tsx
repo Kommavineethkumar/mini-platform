@@ -556,7 +556,13 @@ export function App() {
       // Kin (kinOpen.ts): a thread's note older than the newest Notes lists is read by its id from this workspace's storage,
       // the key the worker keeps it under, guarded by the workspace. Reading only: it opens as it is, or says Trash.
       let stored: unknown = null;
-      try { stored = await mini.kv.get(`${KEY_PREFIX}${id}`, ws); } catch { stored = null; }
+      try { stored = await mini.kv.get(`${KEY_PREFIX}${id}`, ws); }
+      catch {
+        if (nav === navigation.current && ws === workspace.current && ws === mini.context?.workspace && store.current === api) {
+          setError("Notes could not check this saved note. Try opening the link again.");
+        }
+        return false;
+      }
       if (nav !== navigation.current || ws !== workspace.current || ws !== mini.context?.workspace || store.current !== api) return false;
       const found = kinStoredNote(stored, id);
       if (found === "trash") { setError(KIN_OPEN_WORDS.trash); return false; }

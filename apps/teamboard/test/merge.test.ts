@@ -102,3 +102,52 @@ it.each(["confirmed", "still missing"] as const)("rechecks the exact merge befor
     });
   } finally { await act(() => render(null, root)); root.remove(); context.mockRestore(); }
 });
+
+it("keeps proposal picks on a failed refresh but requires a new comparison before applying", async () => {
+  const left = { id: "p1", createdBy: { id: "one", name: "One" }, createdAt: 1 };
+  const right = { id: "p2", createdBy: { id: "two", name: "Two" }, createdAt: 2 };
+  const full = { proposals: [left, right], applyReceipts: false };
+  const tools = {
+    list: vi.fn().mockResolvedValueOnce(full).mockRejectedValueOnce(new Error("Proposals temporarily unavailable"))
+      .mockResolvedValueOnce(full).mockResolvedValueOnce({ ...full, proposals: [left] })
+      .mockRejectedValueOnce(Object.assign(new Error("Proposal access changed"), { status: 403 })),
+    preview: vi.fn().mockResolvedValue({ taskId: "task", left, right, mergeRevision: "a".repeat(64), safePatch: { title: "Reviewed title" }, conflicts: [] }),
+    apply: vi.fn(), receipt: vi.fn(), current: vi.fn(),
+  } satisfies ProposalTools;
+  const context = vi.spyOn(mini, "context", "get").mockReturnValue({ workspace: "acct/workspace" });
+  const root = document.body.appendChild(document.createElement("div"));
+  const button = (title: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === title)!;
+  const selectors = () => [...root.querySelectorAll("select")];
+  try {
+    await act(() => render(h(TaskProposals, { id: "task", tools, writable: true, receiptStore: null, onClose() {}, onApplied() {} }), root));
+    await vi.waitFor(() => expect(selectors()[0]?.options).toHaveLength(3));
+    await act(() => selectors().forEach((select, n) => { select.value = n ? "p2" : "p1"; select.dispatchEvent(new Event("change", { bubbles: true })); }));
+    await act(() => button("Compare").click());
+    await vi.waitFor(() => expect(button("Apply compared edits").disabled).toBe(false));
+    await act(() => button("Refresh proposals").click());
+    await vi.waitFor(() => expect(root.textContent).toContain("Proposals temporarily unavailable"));
+    expect(selectors().map(select => select.value)).toEqual(["p1", "p2"]);
+    expect(button("Compare").disabled).toBe(true);
+    expect(button("Apply compared edits").disabled).toBe(true);
+    await act(() => { button("Compare").click(); button("Apply compared edits").click(); });
+    expect(tools.preview).toHaveBeenCalledTimes(1);
+    expect(tools.apply).not.toHaveBeenCalled();
+
+    await act(() => button("Refresh proposals").click());
+    expect(selectors().map(select => select.value)).toEqual(["p1", "p2"]);
+    await vi.waitFor(() => expect(button("Compare").disabled).toBe(false));
+    expect(button("Apply compared edits").disabled).toBe(true);
+    await act(() => button("Compare").click());
+    await vi.waitFor(() => expect(tools.preview).toHaveBeenCalledTimes(2));
+    expect(tools.preview).toHaveBeenLastCalledWith("task", "p1", "p2");
+    await vi.waitFor(() => expect(button("Refresh proposals").disabled).toBe(false));
+    await act(() => button("Refresh proposals").click());
+    await vi.waitFor(() => expect(selectors().map(select => select.value)).toEqual(["p1", ""]));
+    expect(button("Compare").disabled).toBe(true);
+    expect(tools.apply).not.toHaveBeenCalled();
+    await act(() => button("Refresh proposals").click());
+    await vi.waitFor(() => expect(root.textContent).toContain("Proposal access changed"));
+    expect(selectors().map(select => select.value)).toEqual(["", ""]);
+    expect(selectors()[0]?.options).toHaveLength(1);
+  } finally { await act(() => render(null, root)); root.remove(); context.mockRestore(); }
+});

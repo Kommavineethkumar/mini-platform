@@ -232,15 +232,49 @@ describe("Changes pane: worktree setup", () => {
     expect(button("Show output")).toBeDefined();
   });
 
-  it("says so when the host no longer knows the script, or cannot be asked", async () => {
+  it("treats confirmed gone as terminal, but an unreadable setup status is retryable", async () => {
     await pane(setup({ taskId: "task-1" }), [{ state: "gone" }]);
     expect(statuses()).toContain("Setup status is no longer available.");
     expect(() => button("Show output")).toThrow();
+    expect(() => button("Retry setup status")).toThrow();
 
     await act(() => render(null, root));
-    const { worktreeSetupStatus } = await pane(setup({ taskId: "task-1" }));
+    const { worktreeSetupStatus, worktreeSetupOutput, stopWorktreeSetup } = await pane(setup({ taskId: "task-1" }));
     await expect(worktreeSetupStatus.mock.results[0].value).rejects.toThrow("host down");
-    expect(statuses()).toContain("Setup status is no longer available.");
+    expect(statuses()).toContain("Could not check setup status.");
+    expect(statuses()).not.toContain("Setup status is no longer available.");
+    worktreeSetupStatus.mockResolvedValueOnce({ state: "exited", exitCode: 0 });
+    await act(async () => {
+      const retry = button("Retry setup status");
+      retry.click();
+      retry.click();
+    });
+    expect(statuses()).toContain("Setup finished.");
+    expect(worktreeSetupStatus.mock.calls).toEqual([["chat"], ["chat"]]);
+    expect(worktreeSetupOutput).not.toHaveBeenCalled();
+    expect(stopWorktreeSetup).not.toHaveBeenCalled();
+  });
+
+  it("keeps last confirmed setup status and output when a poll fails", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const { worktreeSetupStatus, worktreeSetupOutput, stopWorktreeSetup } = await pane(setup({ taskId: "task-1" }), [{ state: "running" }]);
+    await act(async () => { button("Show output").click(); for (let turn = 0; turn < 5; turn++) await Promise.resolve(); });
+    worktreeSetupStatus.mockRejectedValueOnce(new Error("Fixture setup status unavailable"));
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    expect(statuses()).toContain("Could not check setup status.");
+    expect(root.textContent).toContain("Last confirmed: Setup is running…");
+    expect(button("Stop").disabled).toBe(true);
+    expect(root.querySelector('pre[aria-label="Setup output"]')?.textContent).toBe("installed 3 packages\n");
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    expect(worktreeSetupStatus).toHaveBeenCalledTimes(2);
+
+    worktreeSetupStatus.mockResolvedValueOnce({ state: "exited", exitCode: 0 });
+    await act(async () => { button("Retry setup status").click(); await vi.advanceTimersByTimeAsync(0); });
+    expect(statuses()).toContain("Setup finished.");
+    expect(statuses()).not.toContain("Could not check setup status.");
+    expect(worktreeSetupStatus.mock.calls).toEqual([["chat"], ["chat"], ["chat"]]);
+    expect(worktreeSetupOutput).toHaveBeenCalledExactlyOnceWith("chat");
+    expect(stopWorktreeSetup).not.toHaveBeenCalled();
   });
 
   it("stops a running script and stops asking once the pane is gone", async () => {

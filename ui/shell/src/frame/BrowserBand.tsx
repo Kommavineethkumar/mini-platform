@@ -18,6 +18,7 @@ import { PaneMenu } from "./ViewActions";
 import { popOut, openBeside } from "../state/store";
 import type { ViewItem } from "../state/layout";
 import { sidebarCommand } from "./sidebar/commands";
+import { sidebarGlidingIn, sidebarGlidingOut, sidebarSliding } from "./sidebarSlide";
 import "./browserBand.css";
 
 // ---------------------------------------------------------------- room
@@ -29,6 +30,7 @@ export function useBandRooms(header: RefObject<HTMLElement>, on: boolean): { lef
     const h = header.current;
     if (!on || !h) return;
     const measure = () => {
+      if (sidebarSliding.peek() || sidebarGlidingOut.peek() || sidebarGlidingIn.peek() || h.parentElement?.classList.contains("sb-anim")) return;
       const hr = h.getBoundingClientRect();
       if (!hr.width) return; // not laid out (hidden, or no layout engine): keep what we had
       const isl = h.querySelector<HTMLElement>(".tb-center > *");
@@ -56,6 +58,7 @@ export function useBandRooms(header: RefObject<HTMLElement>, on: boolean): { lef
       if (right) ro.observe(right);
     };
     watch();
+    window.addEventListener("mini:sidebar-settled", measure);
     let moRaf = 0;
     const mo = typeof MutationObserver !== "undefined" ? new MutationObserver(() => {
       if (moRaf) return;
@@ -63,7 +66,7 @@ export function useBandRooms(header: RefObject<HTMLElement>, on: boolean): { lef
     }) : null;
     const center = h.querySelector(".tb-center");
     if (mo && center) mo.observe(center, { childList: true, subtree: true });
-    return () => { ro.disconnect(); mo?.disconnect(); if (moRaf) cancelAnimationFrame(moRaf); };
+    return () => { window.removeEventListener("mini:sidebar-settled", measure); ro.disconnect(); mo?.disconnect(); if (moRaf) cancelAnimationFrame(moRaf); };
   }, [on]);
   return room;
 }

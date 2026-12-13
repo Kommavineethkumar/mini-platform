@@ -712,14 +712,35 @@ export function CapturePlaybook({ c, run, onDone }: { c: PlaybookUi; run: Run; o
   const [selected, setSelected] = useState<typeof candidate>();
   const generation = useRef(0);
   const saving = useRef(false);
+  const pendingPreview = useRef<number>();
+  const reviewedDraft = useRef<PlaybookDraft>();
+
+  const clearDraft = () => {
+    reviewedDraft.current = undefined;
+    setDraft(undefined);
+  };
+  const draftEdited = () => {
+    clearDraft();
+    // An unfinished capture belongs to the earlier form, not to the newly typed values.
+    if (pendingPreview.current === generation.current) {
+      generation.current++;
+      pendingPreview.current = undefined;
+      setBusy(false);
+    }
+  };
 
   useEffect(() => { c.playbooks.list().then(setExisting, () => setExisting([])); }, [c]);
   useEffect(() => {
     const off = c.playbooks.onPortalScopeChange(() => {
+      if (reviewedDraft.current || pendingPreview.current === generation.current) {
+        setError("The Portal account or project changed. Preview the method again before saving.");
+      }
       generation.current++;
-      setOptions(undefined); setCandidate(undefined); setSelected(undefined); setDraft(undefined); setBusy(false);
+      pendingPreview.current = undefined;
+      clearDraft();
+      setOptions(undefined); setCandidate(undefined); setSelected(undefined); setBusy(false);
     });
-    return () => { generation.current++; off(); };
+    return () => { generation.current++; reviewedDraft.current = undefined; off(); };
   }, [c]);
 
   const browse = async (cursor?: SharedActionCursor) => {
@@ -745,7 +766,7 @@ export function CapturePlaybook({ c, run, onDone }: { c: PlaybookUi; run: Run; o
     finally { if (current === generation.current) setBusy(false); }
   };
 
-  const edit = <T,>(set: (f: (x: T[]) => T[]) => void, i: number, patch: Partial<T>) => { set((xs) => xs.map((x, j) => (j === i ? { ...x, ...patch } : x))); setDraft(undefined); };
+  const edit = <T,>(set: (f: (x: T[]) => T[]) => void, i: number, patch: Partial<T>) => { set((xs) => xs.map((x, j) => (j === i ? { ...x, ...patch } : x))); draftEdited(); };
 
   const checkSelected = async (captured: PlaybookDraft, destination?: PlaybookPortalTarget) => {
     if (!selected) return captured;
@@ -760,8 +781,10 @@ export function CapturePlaybook({ c, run, onDone }: { c: PlaybookUi; run: Run; o
   };
 
   const preview = async () => {
+    if (saving.current) return;
     const current = ++generation.current;
-    setError(undefined); setBusy(true); setDraft(undefined);
+    pendingPreview.current = current;
+    setError(undefined); setBusy(true); clearDraft();
     const destination = c.playbooks.portalTarget();
     try {
       const captured = await c.playbooks.capture(run.id, {
@@ -771,23 +794,28 @@ export function CapturePlaybook({ c, run, onDone }: { c: PlaybookUi; run: Run; o
         ...(summary.trim() ? { summary: summary.trim() } : {}),
         ...(outcome.trim() ? { outcome: outcome.trim() } : {}),
       });
-      const method = await checkSelected(captured, destination);
-      if (destination) c.playbooks.requirePortalTarget(destination);
       if (current !== generation.current) return;
+      const method = await checkSelected(captured, destination);
+      if (current !== generation.current) return;
+      if (destination) c.playbooks.requirePortalTarget(destination);
+      reviewedDraft.current = method;
       setReviewedIn(destination);
       setDraft(method);
-    } catch (e) { if (current === generation.current) { setDraft(undefined); setError(msg(e)); } }
-    finally { if (current === generation.current) setBusy(false); }
+    } catch (e) { if (current === generation.current) setError(msg(e)); }
+    finally {
+      if (pendingPreview.current === current) pendingPreview.current = undefined;
+      if (current === generation.current) setBusy(false);
+    }
   };
   const publish = async () => {
-    if (!draft || saving.current) return;
+    if (!draft || reviewedDraft.current !== draft || saving.current) return;
     const current = ++generation.current;
     saving.current = true;
     setError(undefined); setBusy(true);
     try {
       if (reviewedIn) c.playbooks.requirePortalTarget(reviewedIn);
       const checked = draft.sharedAction ? await checkSelected(draft, reviewedIn) : draft;
-      if (current !== generation.current) return;
+      if (current !== generation.current || reviewedDraft.current !== draft) return;
       if (draft.sharedAction?.contractHash !== checked.sharedAction?.contractHash) throw new Error("Review the shared action again before saving.");
       const rev = await c.playbooks.publish(checked, { ...(target ? { id: target } : {}), ...(note.trim() ? { note } : {}) });
       if (current !== generation.current) return;
@@ -807,17 +835,17 @@ export function CapturePlaybook({ c, run, onDone }: { c: PlaybookUi; run: Run; o
   return (
     <section aria-label="Save as playbook" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
       <Section title="Save as playbook" sub="Only the method is kept: the approved plan, the inputs you mark, the tools it used and its review points. Not your chat, files or permissions.">
-        <Field label="Title" value={title} onInput={(v) => { setTitle(v); setDraft(undefined); }} />
-        <TextArea label="Summary" rows={2} value={summary} onInput={(v) => { setSummary(v); setDraft(undefined); }} />
-        <Field label="Result" placeholder="Leave the result as a draft for review. Do not publish, send or share it." value={outcome} onInput={(v) => { setOutcome(v); setDraft(undefined); }} />
+        <Field label="Title" value={title} onInput={(v) => { setTitle(v); draftEdited(); }} />
+        <TextArea label="Summary" rows={2} value={summary} onInput={(v) => { setSummary(v); draftEdited(); }} />
+        <Field label="Result" placeholder="Leave the result as a draft for review. Do not publish, send or share it." value={outcome} onInput={(v) => { setOutcome(v); draftEdited(); }} />
       </Section>
-      <Section title="Inputs" sub="Name each value someone should supply fresh. Where this run's value appears in a step it becomes a placeholder." right={<Button size="sm" icon="plus" onClick={() => { setParams((x) => [...x, blankParam()]); setDraft(undefined); }}>Add input</Button>}>
+      <Section title="Inputs" sub="Name each value someone should supply fresh. Where this run's value appears in a step it becomes a placeholder." right={<Button size="sm" icon="plus" onClick={() => { setParams((x) => [...x, blankParam()]); draftEdited(); }}>Add input</Button>}>
         {params.map((p, i) => (
           <fieldset key={i} aria-label={`Input ${i + 1}`} style={{ border: "1px solid var(--line)", borderRadius: "var(--r-md)", padding: "var(--sp-2)", display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
             <div style={{ display: "flex", gap: "var(--sp-15)" }}>
               <Field ariaLabel={`Input ${i + 1} name`} placeholder="name (brief_a)" value={p.name} onInput={(v) => edit(setParams, i, { name: v })} />
               <Select<PlaybookParamType> ariaLabel={`Input ${i + 1} type`} value={p.type} options={[{ value: "brief", label: "Brief" }, { value: "text", label: "Text" }, { value: "choice", label: "Choice" }]} onChange={(v) => edit(setParams, i, { type: v })} width={110} />
-              <Button size="sm" kind="ghost" icon="trash" label={`Remove input ${i + 1}`} onClick={() => { setParams((x) => x.filter((_, j) => j !== i)); setDraft(undefined); }} />
+              <Button size="sm" kind="ghost" icon="trash" label={`Remove input ${i + 1}`} onClick={() => { setParams((x) => x.filter((_, j) => j !== i)); draftEdited(); }} />
             </div>
             <Field ariaLabel={`Input ${i + 1} label`} placeholder="Label people see" value={p.label} onInput={(v) => edit(setParams, i, { label: v })} />
             {p.type === "brief" ? (
@@ -833,13 +861,13 @@ export function CapturePlaybook({ c, run, onDone }: { c: PlaybookUi; run: Run; o
           </fieldset>
         ))}
       </Section>
-      <Section title="Review points" sub="The run stops for the runner's approval here before any later step that changes something." right={steps.length > 0 && <Button size="sm" icon="plus" onClick={() => { setPoints((x) => [...x, { name: "", afterStep: steps[0]?.id ?? "", holds: ["external", "destructive"] }]); setDraft(undefined); }}>Add review point</Button>}>
+      <Section title="Review points" sub="The run stops for the runner's approval here before any later step that changes something." right={steps.length > 0 && <Button size="sm" icon="plus" onClick={() => { setPoints((x) => [...x, { name: "", afterStep: steps[0]?.id ?? "", holds: ["external", "destructive"] }]); draftEdited(); }}>Add review point</Button>}>
         {points.length === 0 && <div class="muted" style={{ fontSize: 12.5 }}>None. Add one after the step whose result someone should check.</div>}
         {points.map((p, i) => (
           <fieldset key={i} aria-label={`Review point ${i + 1}`} style={{ border: "1px solid var(--line)", borderRadius: "var(--r-md)", padding: "var(--sp-2)", display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
             <div style={{ display: "flex", gap: "var(--sp-15)" }}>
               <Field ariaLabel={`Review point ${i + 1} name`} placeholder="Review the decision note" value={p.name} onInput={(v) => edit(setPoints, i, { name: v })} />
-              <Button size="sm" kind="ghost" icon="trash" label={`Remove review point ${i + 1}`} onClick={() => { setPoints((x) => x.filter((_, j) => j !== i)); setDraft(undefined); }} />
+              <Button size="sm" kind="ghost" icon="trash" label={`Remove review point ${i + 1}`} onClick={() => { setPoints((x) => x.filter((_, j) => j !== i)); draftEdited(); }} />
             </div>
             <Select ariaLabel={`Review point ${i + 1} step`} value={p.afterStep} options={stepOpts} onChange={(v) => edit(setPoints, i, { afterStep: v })} />
             <div style={{ display: "flex", gap: "var(--sp-3)", flexWrap: "wrap" }}>
@@ -862,10 +890,10 @@ export function CapturePlaybook({ c, run, onDone }: { c: PlaybookUi; run: Run; o
           <strong>{candidate.option.ownerTeamName} · revision {candidate.option.revision}</strong>
           <p>{candidate.preview.contract.description} Input: {candidate.preview.contract.input}. Output: {candidate.preview.contract.output}.
             Side effect: {candidate.preview.contract.sideEffect}. Required permission: {candidate.preview.contract.scope}.</p>
-          <Button size="sm" disabled={busy} onClick={() => { setSelected(candidate); setDraft(undefined); setCandidate(undefined); }}>Pin this action revision</Button>
+          <Button size="sm" disabled={busy} onClick={() => { setSelected(candidate); draftEdited(); setCandidate(undefined); }}>Pin this action revision</Button>
         </div>}
         {selected && <div>Selected: {selected.option.ownerTeamName} · revision {selected.option.revision}{" "}
-          <Button size="sm" disabled={busy} onClick={() => { setSelected(undefined); setDraft(undefined); }}>Remove selected action</Button></div>}
+          <Button size="sm" disabled={busy} onClick={() => { setSelected(undefined); draftEdited(); }}>Remove selected action</Button></div>}
       </Section>}
       <ErrorNote error={error} />
       {draft && (

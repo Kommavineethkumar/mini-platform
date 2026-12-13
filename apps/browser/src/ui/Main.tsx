@@ -167,6 +167,12 @@ const hostedBar = signal<{ on: boolean; tabs: boolean }>({ on: false, tabs: fals
 
 type Menu = null | { kind: "more" | "site" | "cuts" | "reader" | "downloads" | "engine" | "lens" | "identity" | "exthole" | "login"; x: number; y: number; pageSource?: PageActionSource };
 
+function moreAddressCurrent(source: PageActionSource): boolean {
+  const tab = activeTab.peek(), scope = mini.context;
+  return tab?.id === source.tabId && tab.url === source.url && !!tab.private === source.private &&
+    scope?.account === source.account && scope?.workspace === source.workspace && scope?.project === source.project;
+}
+
 let markMounted!: () => void;
 /** Resolves once Main's page effects are running: hand-offs wait for it (main.tsx subscribes before the handshake). */
 export const mainMounted = new Promise<void>((resolve) => { markMounted = resolve; });
@@ -677,6 +683,10 @@ export function Main() {
       });
     } catch (e) { if (seq === findSeq.current && currentPage()) setFind((f) => ({ ...f, msg: (e as MiniApiError).message, count: 0, idx: 0, pending: false })); }
   }
+  function stepFind(backwards = false) {
+    // A match button can still show the previous results until the new input paints.
+    if (findInput.current?.value === find.text) void runFind(find.text, backwards);
+  }
   function clearFind() {
     findComposing.current = false;
     findSeq.current++;
@@ -926,6 +936,13 @@ export function Main() {
   }, (mini as unknown as { bar?: FillBarLike }).bar);
 
   const handlePageContextMenu = useCallback((m: PageMenu) => { setMenu(null); setPageMenu(m); }, []);
+  const failedSource = info?.failed && tab ? capturePageActionSource(tab.id) : undefined;
+  const recoverFailedPage = (run: (id: string) => Promise<unknown>) => {
+    if (!failedSource || activeTab.peek()?.id !== failedSource.tabId || !isCurrentPageActionSource(failedSource)) return;
+    const latest = pages.peek()[failedSource.tabId];
+    if (!latest?.failed || latest.failed !== info?.failed || latest.failedEngine !== info.failedEngine) return;
+    void run(failedSource.tabId).catch(toastErr);
+  };
   const readerUrl = rd?.state === "ready" ? rd.article.url : "";
   const readerTitle = rd?.state === "ready" ? rd.article.title || tab?.title || "" : "";
   const readerOpenerId = tab?.parentId ?? null;
@@ -989,12 +1006,12 @@ export function Main() {
             onInput={(e) => typeFind(e.currentTarget.value, findComposing.current || e.isComposing)}
             onKeyDown={(e) => {
               if (findComposing.current || e.isComposing || e.keyCode === 229) return;
-              if (e.key === "Enter") { e.preventDefault(); if (!e.repeat) void runFind(find.text, e.shiftKey); }
+              if (e.key === "Enter") { e.preventDefault(); if (!e.repeat) void runFind(e.currentTarget.value, e.shiftKey); }
               else if (e.key === "Escape") { e.stopPropagation(); closeFind(); }
             }} />
           <span class="num muted find-count" aria-live="polite">{find.msg || find.composing ? "" : find.pending ? "Searching…" : find.text ? (find.count ? `${find.idx} of ${find.count}` : "No matches") : ""}</span>
-          <IconButton icon="up" label="Previous match" onClick={() => void runFind(find.text, true)} disabled={!find.count} />
-          <IconButton icon="down" label="Next match" onClick={() => void runFind(find.text)} disabled={!find.count} />
+          <IconButton icon="up" label="Previous match" onClick={() => stepFind(true)} disabled={!find.count} />
+          <IconButton icon="down" label="Next match" onClick={() => stepFind()} disabled={!find.count} />
           <span class={find.msg ? "muted find-msg" : "sr-only"} role="alert">{find.msg ?? ""}</span>
           <span style={{ flex: 1 }} />
           <IconButton icon="x" label="Close find" onClick={closeFind} />
@@ -1069,7 +1086,7 @@ export function Main() {
           {info?.starting && !info.failed && !info.wvId && web && !covered && <StartingNote engineName={info.starting} />}
           {info?.failed && !blockedInfo && web && !covered && tab && (
             <FailedNote failed={info.failed} engineName={info.failedEngine ? shortName(engineById(info.failedEngine)) : undefined} url={tab.url} crashedAgain={crashedAgain(tab.id)}
-              offerBuiltIn={!!info.failedEngine && info.failedEngine !== "system"} onRetry={() => void retryPage(tab.id)} onBuiltIn={() => void useBuiltIn(tab.id)} />
+              offerBuiltIn={!!info.failedEngine && info.failedEngine !== "system"} onRetry={() => recoverFailedPage(retryPage)} onBuiltIn={() => recoverFailedPage(useBuiltIn)} />
           )}
           {info?.askEngine && web && !covered && tab && (
             <EngineAskNote host={info.askEngine.host} engineName={shortName(engineById(info.askEngine.engine))} privateTab={!!tab.private}
@@ -1146,7 +1163,14 @@ export function Main() {
               <IconButton icon="plus" label="Zoom in" onClick={() => changePageZoom("in")} />
             </div>
           )}
-          <MenuItem icon="link" onClick={async () => { setMenu(null); if (tab) await copyAndToast(tab.url, "Link copied", "Couldn't copy the link"); }}>Copy link</MenuItem>
+          <MenuItem icon="link" disabled={!menu.pageSource} onClick={() => {
+            setMenu(null);
+            const source = menu.pageSource;
+            if (!source) return;
+            const current = () => moreAddressCurrent(source);
+            if (!current()) { quietToast("The page or workspace changed. Reopen More to copy the current address."); return; }
+            void copyAndToast(source.url, "Link copied", "Couldn't copy the link", current);
+          }}>Copy link</MenuItem>
           {!standalone && <MenuItem icon="send" disabled={!menu.pageSource || !shareData(tab)} onClick={() => { setMenu(null); if (menu.pageSource) void sharePage(menu.pageSource); }}>Share page…</MenuItem>}
           {!standalone && <MenuItem icon="send" onClick={() => { setMenu(null); setPacketChecksOpen(false); setPacketOpen(true); }}>Send research packet…</MenuItem>}
           {!standalone && <MenuItem icon="clock" onClick={() => { setMenu(null); setPacketChecksOpen(true); }}>Packet send checks…</MenuItem>}
@@ -1155,9 +1179,7 @@ export function Main() {
             setMenu(null);
             const source = menu.pageSource;
             if (!source || !isWebUrl(source.url)) return;
-            const current = activeTab.peek(), scope = mini.context;
-            if (current?.id !== source.tabId || current.url !== source.url || !!current.private !== source.private ||
-                scope?.account !== source.account || scope?.workspace !== source.workspace || scope?.project !== source.project) {
+            if (!moreAddressCurrent(source)) {
               quietToast("The page or workspace changed. Reopen More to open the current address.");
               return;
             }

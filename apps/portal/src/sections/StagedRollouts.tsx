@@ -126,10 +126,11 @@ export function StagedRollouts({ org, account }: { org: string; account: string 
         setUnknown(marker);
         return;
       }
-      await saveAttempt(marker, false);
-      if (active()) setNotice(result === "closed"
+      const cleared = await saveAttempt(marker, false).catch(() => false);
+      const outcome = result === "closed"
         ? `Unconfirmed promotion to ${marker.toVersion} was closed. The offer did not change.`
-        : `Promotion to ${marker.toVersion} was recorded. See the rollout below for the current offer.`);
+        : `Promotion to ${marker.toVersion} was recorded. See the rollout below for the current offer.`;
+      if (active()) setNotice(cleared ? outcome : `${outcome} Mini couldn’t confirm that it cleared the saved check on this device.`);
     } catch {
       if (active()) setError("Portal hasn’t confirmed this exact attempt. Check its outcome without resending.");
     } finally {

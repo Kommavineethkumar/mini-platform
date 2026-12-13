@@ -6,7 +6,7 @@ import { effect } from "@preact/signals";
 import { Grip } from "./sidebar/Grip";
 import { Frame } from "./Frame";
 import { toggleSidebar } from "./TopBand";
-import { hideSidebarOnCollapse, sidebarCollapsed, sidebarHidden, sidebarHoverReveal, sidebarResizing, sidebarSheet, sidebarWidth, winW } from "../state/store";
+import { hideSidebarOnCollapse, sidebarCollapsed, sidebarHidden, sidebarHoverReveal, sidebarResizing, sidebarSheet, sidebarToggleStyle, sidebarWidth, winW } from "../state/store";
 import { layoutMode } from "../state/layoutModeModel";
 import { occlusionReasons } from "../state/occlusion";
 
@@ -15,10 +15,10 @@ vi.mock("./layer/FrameLayer", () => ({ FrameLayer: () => null }));
 let root: HTMLElement;
 beforeEach(() => {
   vi.useFakeTimers(); vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {}))); vi.stubGlobal("innerWidth", 1400);
-  winW.value = 1400; sidebarCollapsed.value = false; sidebarHidden.value = false; sidebarHoverReveal.value = true; sidebarSheet.value = false; sidebarWidth.value = 252;
+  winW.value = 1400; sidebarToggleStyle.value = "instant"; sidebarCollapsed.value = false; sidebarHidden.value = false; sidebarHoverReveal.value = true; sidebarSheet.value = false; sidebarWidth.value = 252;
   root = document.createElement("div"); document.body.appendChild(root); act(() => render(h(Frame, {}), root));
 });
-afterEach(() => { act(() => render(null, root)); root.remove(); sidebarHidden.value = false; sidebarHoverReveal.value = true; sidebarSheet.value = false; layoutMode.value = "shell"; vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+afterEach(() => { act(() => render(null, root)); root.remove(); sidebarToggleStyle.value = "overlay"; sidebarHidden.value = false; sidebarHoverReveal.value = true; sidebarSheet.value = false; layoutMode.value = "shell"; vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 function pointer(target: Element, type: string, x: number) { target.dispatchEvent(new PointerEvent(type, { bubbles: true, clientX: x, pointerId: 1 })); }
 
 it("coalesces 121 pointer moves into one width update per frame and persists the release coordinate once", () => {

@@ -109,6 +109,12 @@ export function ExportProjectDialog({ projectId, onClose }: { projectId: string;
 /** Choose a bundle, map every person, import, then show the receipt. */
 export function ImportProjectDialog({ org, workspaces, onClose, onImported }: { org: string; workspaces: { id: string; name: string }[]; onClose: () => void; onImported?: () => void }) {
   const people = useResource(() => api.members(org), [org]);
+  const retryingPeople = useRef(false);
+  const retryPeople = async () => {
+    if (retryingPeople.current || people.loading || !people.error) return;
+    retryingPeople.current = true;
+    try { await people.reload(); } finally { retryingPeople.current = false; }
+  };
   const [options, showOptions] = useState({ workspaceId: workspaces[0]?.id ?? "", name: "", choice: {} as IdentityChoice });
   const currentOptions = useRef(options);
   const editOptions = (edit: (previous: typeof options) => typeof options) => {
@@ -212,6 +218,10 @@ export function ImportProjectDialog({ org, workspaces, onClose, onImported }: { 
               }}
               placeholder={bundle.manifest.source.projectName} />
             <Section title="Who is who here" sub="Source access never carries over. Leave someone behind and their assignments are reported, not applied.">
+              {ids.length > 0 && people.loading && <p role="status">Checking destination people…</p>}
+              {ids.length > 0 && people.error && <div role="alert">
+                Could not load the people you can map to in this organisation. <Button size="sm" disabled={busy} onClick={() => void retryPeople()}>Retry people list</Button>
+              </div>}
               {ids.map((i) => (
                 <Select key={i.sourceUserId} label={`${i.name} (${usedAsText(i.usedAs)})`} disabled={busy} value={choice[i.sourceUserId] === undefined ? "" : choice[i.sourceUserId] ?? "-"}
                   options={[{ value: "", label: "Choose…" }, { value: "-", label: "Leave behind" }, ...opts]}

@@ -404,7 +404,7 @@ function ThreadItem(p: {
     closingFocus.current = null;
     const doc = row.current?.ownerDocument;
     if (!p.replying && from && doc && (!doc.activeElement || doc.activeElement === from || doc.activeElement === doc.body)) {
-      row.current?.querySelector<HTMLButtonElement>("button.fb-reply-trigger")?.focus({ preventScroll: true });
+      row.current?.querySelector<HTMLButtonElement>("button.fb-reply-trigger, button.fb-check-reply")?.focus({ preventScroll: true });
     }
   }, [p.replying]);
   const [draft, setDraft] = useState("");
@@ -449,7 +449,7 @@ function ThreadItem(p: {
         <div class="fb-actions">
           {!p.readOnly && !v.value.resolved && !p.replying && !checkingCopy && <Button size="sm" kind="ghost" class="flush fb-reply-trigger" onClick={() => p.onReplying(true)}>Reply</Button>}
           {!p.readOnly && <Button size="sm" kind="ghost" disabled={!p.resolutionReady || p.resolutionPending} onClick={() => void p.onResolve(!v.value.resolved)}>{v.value.resolved ? "Reopen" : "Resolve"}</Button>}
-          {offerCheck && <Button size="sm" kind="ghost" class="flush" aria-expanded={checkingCopy} onClick={() => {
+          {offerCheck && <Button size="sm" kind="ghost" class="flush fb-check-reply" aria-expanded={checkingCopy} onClick={() => {
             if (checkingCopy) setChecked(undefined);
             else if (p.canCheckReply() && editorKey && p.localReply) setChecked({ room: p.localReply.room, key: editorKey });
           }}>{checkingCopy ? "Hide saved reply" : "Check saved reply"}</Button>}

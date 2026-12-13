@@ -151,6 +151,7 @@ const TabChip = memo(function TabChip({ tab: t, selected, group: g, asking, onMe
           return;
         }
         if (e.key !== "Enter" && e.key !== " ") return;
+        if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
         e.preventDefault();
         if (!e.repeat) activateStripTab(t.id);
       }}

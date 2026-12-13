@@ -102,11 +102,12 @@ describe("useSidebarSlide synchronized 0-hop live glide", () => {
     expect(sidebarMode.value).toBe("hidden");
     expect(sidebarSheet.value).toBe(true);
     expect(root.querySelector(".sidebar.sheet")).not.toBeNull();
-    expect(root.querySelector(".sb-scrim.sb-scrim-clear")).not.toBeNull();
-    // Third press closes the floating sheet
+    expect(root.querySelector(".sb-scrim.sb-scrim-clear.open")).not.toBeNull();
+    // Third press closes the floating sheet (same pre-mounted scrim stays in DOM, .open removed)
     act(() => toggleSidebar());
     expect(sidebarMode.value).toBe("hidden");
     expect(sidebarSheet.value).toBe(false);
+    expect(root.querySelector(".sb-scrim.sb-scrim-clear.open")).toBeNull();
   });
 
   it("collapse (252 -> 0) keeps the SAME sidebar DOM node sliding & fading smoothly and unfolds .tb-sb-slot via --sb-p", () => {
@@ -178,17 +179,17 @@ describe("useSidebarSlide synchronized 0-hop live glide", () => {
     expect(root.querySelector(".topband .tb-sb-slot")).toBeNull();
   });
 
-  it("works on machines with Reduce Motion enabled (calm 130ms glide when Slide is explicitly selected)", () => {
+  it("works on machines with Reduce Motion enabled (smooth 180ms glide when Slide is explicitly selected)", () => {
     document.documentElement.setAttribute("data-motion", "reduced");
     act(() => toggleSidebar());
     const shell = root.querySelector<HTMLElement>(".shell")!;
     expect(shell.classList.contains("sb-anim")).toBe(true);
     act(() => flushRaf(3000));
-    act(() => flushRaf(3000 + 65));
+    act(() => flushRaf(3000 + 90));
     const midW = Number.parseInt(shell.style.getPropertyValue("--sbw"), 10);
     expect(midW).toBeGreaterThan(0);
     expect(midW).toBeLessThan(252);
-    act(() => flushRaf(3000 + 135));
+    act(() => flushRaf(3000 + SLIDE_DURATION_MS + 10));
     expect(shell.style.getPropertyValue("--sbw")).toBe("0px");
     expect(shell.classList.contains("sb-anim")).toBe(false);
   });
@@ -216,10 +217,57 @@ describe("useSidebarSlide synchronized 0-hop live glide", () => {
     expect(rafQueue.length).toBeLessThanOrEqual(2);
     expect(Number.parseFloat(shell.style.getPropertyValue("--sbw"))).toBeCloseTo(midBefore, 1);
 
-    // Finishes smoothly to the final target (full = 252px)
-    act(() => flushRaf(4200));
-    act(() => flushRaf(4200 + SLIDE_DURATION_MS + 10));
+    // Finishes smoothly to the final target (full = 252px) on the same synthetic rAF clock
+    act(() => flushRaf(4000 + SLIDE_DURATION_MS * 2 + 50));
     expect(shell.style.getPropertyValue("--sbw")).toBe("252px");
     expect(shell.classList.contains("sb-anim")).toBe(false);
+  });
+
+  it("never cancels out or leaves stuck state across 100 rapid mid-flight reversals and even bursts", () => {
+    const shell = root.querySelector<HTMLElement>(".shell")!;
+    // Even burst before any render (2 toggles -> stays full, no stuck signals)
+    act(() => { toggleSidebar(); toggleSidebar(); });
+    expect(sidebarMode.value).toBe("full");
+    expect(sidebarGlidingOut.value).toBe(false);
+    expect(shell.classList.contains("sb-anim")).toBe(false);
+
+    // 100 alternating mid-flight reversals spaced every 20ms
+    let clock = performance.now();
+    for (let i = 0; i < 100; i++) {
+      act(() => toggleSidebar());
+      clock += 20;
+      act(() => flushRaf(clock));
+      expect(rafQueue.length).toBeLessThanOrEqual(2);
+    }
+    // 100 toggles from full -> final mode is full (252px), glides smoothly to completion
+    clock += SLIDE_DURATION_MS + 50;
+    act(() => flushRaf(clock));
+    expect(sidebarMode.value).toBe("full");
+    expect(shell.style.getPropertyValue("--sbw")).toBe("252px");
+    expect(shell.classList.contains("sb-anim")).toBe(false);
+    expect(sidebarGlidingOut.value).toBe(false);
+  });
+
+  it("preserves sb-anim, sb-live, sb-sliding, and live --sbw across mid-flight Frame re-renders", () => {
+    const shell = root.querySelector<HTMLElement>(".shell")!;
+    act(() => toggleSidebar());
+    act(() => flushRaf(5000));
+    act(() => flushRaf(5000 + SLIDE_DURATION_MS / 2));
+    const midW = shell.style.getPropertyValue("--sbw");
+    expect(Number.parseInt(midW, 10)).toBeGreaterThan(0);
+    expect(Number.parseInt(midW, 10)).toBeLessThan(252);
+
+    // Mid-flight reversal forces <Frame /> to re-render with mode="full"; classes and --sbw must stay intact.
+    act(() => toggleSidebar());
+    expect(shell.classList.contains("sb-anim")).toBe(true);
+    expect(shell.classList.contains("sb-live")).toBe(true);
+    expect(shell.classList.contains("sb-sliding")).toBe(true);
+    expect(shell.style.getPropertyValue("--sbw")).toBe(midW);
+
+    act(() => flushRaf(5000 + SLIDE_DURATION_MS * 2 + 50));
+    expect(shell.classList.contains("sb-anim")).toBe(false);
+    expect(shell.classList.contains("sb-live")).toBe(false);
+    expect(shell.classList.contains("sb-sliding")).toBe(false);
+    expect(shell.style.getPropertyValue("--sbw")).toBe("252px");
   });
 });
