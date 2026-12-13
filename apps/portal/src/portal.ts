@@ -2311,6 +2311,8 @@ export type PartnerProposalReceipt = {
 export type PartnerProposalPage = { proposals: (PartnerProposalReceipt & { recipient: string })[]; next: string | null };
 export const partnerProposalHistory = (a: string, o: string, before?: string) =>
   req<PartnerProposalPage>("GET", `${partnerWorkPath(o)}/proposals${before ? `?before=${enc(before)}` : ""}`, undefined, a);
+export const checkPartnerProposalHistory = (a: string, o: string, before?: string) =>
+  readPortalReviewFresh<PartnerProposalPage>(a, `${partnerWorkPath(o)}/proposals${before ? `?before=${enc(before)}` : ""}`);
 export const previewPartnerProposal = (a: string, o: string, id: string) =>
   req<PartnerProposalPreview>("GET", `${partnerWorkPath(o)}/drafts/${enc(id)}/send-preview`, undefined, a);
 export const sendPartnerProposal = (a: string, o: string, id: string, sendDigest: string) =>
@@ -2342,6 +2344,8 @@ export const previewPartnerResult = (a: string, o: string, id: string, shareId: 
   req<PartnerResultPreview>("POST", `${partnerResultPath(o, id)}-preview`, { shareId }, a);
 export const attachedPartnerResult = (a: string, o: string, id: string) =>
   req<PartnerResultReceipt>("GET", partnerResultPath(o, id), undefined, a);
+export const checkAttachedPartnerResult = (a: string, o: string, id: string) =>
+  readPortalReviewFresh<PartnerResultReceipt>(a, partnerResultPath(o, id));
 export const attachPartnerResult = (a: string, o: string, id: string, shareId: string, resultDigest: string) =>
   req<PartnerResultReceipt>("POST", partnerResultPath(o, id), { shareId, resultDigest }, a);
 
