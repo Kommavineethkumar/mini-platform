@@ -21856,3 +21856,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep the exact selected project and typed query when the confirmed chat list no longer contains it; explain that scope without substituting a same-named project or implying lost access. Leave pending and unavailable reads unchanged, restore the exact project option if it returns, and widen only when the user deliberately chooses another filter.
 
 **Verification:** Both rendered regressions failed on the old source and passed with the fix; 5 scoped offline tests and full Agent TypeScript passed. No new actions or native/live verification.
+
+## Prompt 2536: Show the restored version in Library rollback history
+
+**Status:** Verified on main (a27bb365169032b44334a5ac5a2a962d198438dc). Not deployed.
+
+**Prompt:** Use the Host's attempted-to-restored ordering for historical rollback rows. Keep history separate from current installed version and avoid guessing the reason or a missing version.
+
+**Verification:** Seven intended old-code failures; 73 related offline tests and full Shell TypeScript passed. The rendered settings test confirms current 1.4.0 does not rewrite past 1.3.0 to 1.2.0 history. No update or rollback dispatched.
+
+## Prompt 2537: Verify the exact installed copy after a team pilot rollback
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Design a read-only Library receipt that distinguishes the current installation from a historic rollback. Reuse the member's existing settings read after authorization. Only link the receipt when Host can match the exact app, distribution source, workspace scope, attempted rollout, restored package digest, and current installed copy; keep older app-ID-only history visible but explicitly unverified. Do not add a rollback or retry action.
+
+**Acceptance:** With two isolated synthetic teammates and independent pilot and control copies, verify the ordinary member sees an exact match only in the affected scope. A same-name or same-version copy with different digest, legacy row, later upgrade or failed read must not be presented as the restored installation. Use existing disposable release fixtures; record exact Host/Shell/app builds and member UI readback. This is a proposal; no current-package association or live rollback was proved.
