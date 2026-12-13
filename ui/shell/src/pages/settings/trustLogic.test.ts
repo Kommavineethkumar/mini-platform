@@ -9,12 +9,14 @@ import {
   gaveMessage, keptEnd, keptLineMessage, canRenew, canStrike, renewDaysTo, renewRefusal, renewedMessage, isConnectionLine, sessionWords, RENEW_MISSING,
   SAID_QUERY_MAX, searchElsewhere, searchElsewhereButton, searchElsewhereSaid, searchElsewhereText,
   sortOptions, usedSortSaid, usedText,
+  expiringText, renewSoonLabel, renewingSaid, soonestToRenew,
   SOURCE_ALL_BUTTON, sourceChip, sourceEmptyText, sourceLabel, sourceOptions, sourceSaid,
   lineMatches, whoHeading,
   givenText, rowChipWords, scopeChips,
   goneCount, goneWords, searchMatchText,
   detailHits, detailOnlyText, detailSearchRows, matchesOnlyInDetails,
   DETAILS_OPEN_BUTTON, DETAILS_OPEN_MAX, detailsOpenAlone,
+  LOAD_FAILED_SAFE, LOAD_FAILED_TITLE, LOADED_AFTER_FAILING, STILL_FAILING, loadFailedText,
 } from "./trustLogic";
 
 const DAY = 86_400_000;
@@ -253,6 +255,24 @@ const host = (o: Partial<HostTrustLine> = {}): HostTrustLine => ({
   risk: "medium", givenAt: NOW - 20 * DAY, expiresAt: NOW + 2 * DAY, endsWith: "time", revocable: "now", status: "expiring", ...o,
 });
 const one = (o: Partial<HostTrustLine> = {}) => hostLedgerLines([host(o)], NOW)[0];
+
+describe("the expiring banner's Renew (round two hundred and forty-four)", () => {
+  const a = one({ id: "rule:a", expiresAt: NOW + 2 * DAY });
+  const b = one({ id: "rule:b", expiresAt: NOW + 5 * 3_600_000 });
+  const c = one({ id: "rule:c", expiresAt: NOW + 30 * 3_600_000 });
+  it("opens the yes that ends first, preferring one the list shows", () => {
+    expect(soonestToRenew([a, b, c], [a, b, c])?.id).toBe("rule:b");
+    expect(soonestToRenew([a, b, c], [a, c])?.id).toBe("rule:c");
+    expect(soonestToRenew([a, b, c], [])?.id).toBe("rule:b");
+    expect(soonestToRenew([], [a])).toBeUndefined();
+  });
+  it("says how many end within 3 days, and names the line it opens with its end", () => {
+    expect(expiringText(1)).toBe("1 yes ends within 3 days. Renew it if you still need it. Nothing renews on its own.");
+    expect(expiringText(3)).toBe("3 yeses end within 3 days. Renew any you still need, the soonest first. Nothing renews on its own.");
+    expect(renewSoonLabel(a, NOW)).toBe(`Renew: ${a.sentence}. Ends in 2 days`);
+    expect(renewingSaid(b, NOW)).toBe(`Renewing: ${b.sentence}. Ends in 1 day.`);
+  });
+});
 
 describe("Renew (renewed in place, TRUST-HOST.md Part 6)", () => {
   it("is offered for a yes that ends within 3 days, one that ended while struck, and one that ended", () => {
@@ -877,5 +897,27 @@ describe("a search reads what a row's Details shows (round two hundred and twent
 
   it("counts the other list's matches by Details too", () => {
     expect(must(searchElsewhere(lines(), "blocks", "phone", NOW))).toEqual({ view: "yes", count: 2, query: "phone", struck: 1 });
+  });
+});
+
+describe("the ledger when its first read fails (round two hundred and fifty)", () => {
+  const rule = (o: Partial<Rule> = {}): Rule => ({ id: "r1", actorKind: "agent", actionPattern: "notes.*", where: "*", decision: "allow", source: "local", createdAt: NOW - DAY, ...o });
+
+  it("says what the card says, in the words Settings' other failed reads use", () => {
+    expect(LOAD_FAILED_TITLE).toBe("Mini cannot load the Trust ledger");
+    expect(LOAD_FAILED_SAFE).toBe("Your yeses were not changed, and they still apply.");
+    expect(LOADED_AFTER_FAILING).toBe("The Trust ledger loaded. Every line is shown now.");
+    expect(STILL_FAILING).toBe("The Trust ledger still cannot load.");
+  });
+
+  it("counts only what the rules hold, and never says there are no lasting yeses", () => {
+    const one = ledgerLines([rule()], [], NOW);
+    expect(loadFailedText(one, "yes", NOW)).toBe("Until the ledger loads, only the 1 yes from your rules is shown.");
+    const two = ledgerLines([rule(), rule({ id: "r2", actionPattern: "mail.send.v1" }), rule({ id: "b", decision: "deny", actionPattern: "files.delete.v1" })], [], NOW);
+    expect(loadFailedText(two, "yes", NOW)).toBe("Until the ledger loads, only the 2 yeses from your rules are shown.");
+    expect(loadFailedText(two, "blocks", NOW)).toBe("Until the ledger loads, only the 1 block from your rules is shown.");
+    expect(loadFailedText([], "yes", NOW)).toBe("Until the ledger loads, only your rules can be read, and they hold no lasting yes.");
+    expect(loadFailedText([], "blocks", NOW)).toBe("Until the ledger loads, only your rules can be read, and they hold no block.");
+    expect(loadFailedText([], "yes", NOW)).not.toContain("No lasting yeses");
   });
 });

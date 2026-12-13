@@ -19,6 +19,20 @@
 // then says so ("queue.ts is no longer in the workspace, so nothing opened.") and the Agent publishes the row again without the
 // action, so the thread's button, the row's menu item and the palette row stop offering it. Tested in
 // rooms.kinFoundFileGone.ui.test.ts.
+//
+// Round two hundred and forty-three: a file deleted before any press. A file the person (or a Terminal command, or another
+// app) deleted after the run wrote it was still offered on the pulled thread, in its row's menu and in the palette until
+// someone pressed it. Now, as Kin is about to offer a chat's found files (the thread is pulled, a found row's menu opens, the
+// palette opens), the shell asks the Agent quietly (`checkFoundFiles`: `sidebar.action` `kin:there` with the rows' ids, never a
+// path), and the Agent checks them with the same read-only check a press makes and publishes a gone file's row again without
+// the action, so the offer goes before anyone presses it; a file put back is offered again on the next ask. Tested in
+// rooms.kinFoundFileChecked.ui.test.ts.
+//
+// Round two hundred and forty-six: a file moved in the Terminal with git (or by any tool, once git records the rename) read as
+// gone. The Agent now follows a rename git has recorded and publishes the row under the new name, so the thread, the menu and
+// the palette offer "Open ring.ts in the Editor" with no change here; a press that the Agent followed this way says so
+// ("Opened ring.ts in the Editor (renamed from queue.ts)."), with the new name from the Agent's answer (a title, never a path).
+// Tested in rooms.kinFoundFileGitMoved.ui.test.ts.
 import { rowIsPrivate, sidebarRowsPrivate } from "@mini/types";
 import { announce } from "../../state/announce";
 import { AGENT_APP, labKin } from "../../state/labs";
@@ -26,7 +40,7 @@ import type { KinRelative } from "../../state/rooms";
 import { entries } from "../../state/sidebar";
 import type { SbEntry } from "../../state/sidebarModel";
 import { appById } from "../../state/store";
-import { sidebarCommand } from "./commands";
+import { sidebarCommand, sidebarQuery } from "./commands";
 
 /** The action the Agent offers on a found file's row (apps/agent/src/ui/sidebar.ts `FOUND_OPEN_FILE`). */
 export const KIN_OPEN_FILE = "openFile";
@@ -52,6 +66,17 @@ export function foundFileOf(r: Pick<KinRelative, "entry" | "private">): SbEntry 
 /** What the button and the menu item say: "Open queue.ts in the Editor". */
 export const foundFileWords = (name: string): string => `Open ${name} in the Editor`;
 
+/**
+ * Round two hundred and forty-six: the name the Agent says a found file opened under, when it followed a rename git recorded
+ * (the moved row's title, never a path): a short plain name other than `name`, or undefined.
+ */
+export function renamedTitle(raw: unknown, name: string): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const t = raw.trim();
+  if (!t || t.length > 120 || t === name.trim() || /[\p{Cc}\p{Cf}/\\]/u.test(t)) return undefined;
+  return t;
+}
+
 /** What came of a press of "Open … in the Editor": opened, gone from the workspace, no longer listed, or null (no answer). */
 export type FoundFileOutcome = "opened" | "gone" | "unlisted" | null;
 
@@ -66,9 +91,14 @@ export async function openFoundFileFor(r: Pick<KinRelative, "entry" | "private">
   const answer = await sidebarCommand(e, "action", { action: KIN_OPEN_FILE });
   // No answer: the Agent could not be reached, and `sidebarCommand` has said so where it had words to say.
   if (answer === null || answer === undefined) return null;
-  const said: { done?: unknown; gone?: unknown } = typeof answer === "object" ? (answer as { done?: unknown; gone?: unknown }) : {};
+  const said: { done?: unknown; gone?: unknown; title?: unknown } = typeof answer === "object" ? (answer as { done?: unknown; gone?: unknown; title?: unknown }) : {};
   const outcome: FoundFileOutcome = said.done === true ? "opened" : said.gone === true ? "gone" : "unlisted";
-  announce(outcome === "opened" ? `Opened ${name} in the Editor.`
+  // Round two hundred and forty-three: a file found gone is asked about again (it may be put back); one that opened is not gone.
+  if (outcome === "gone") goneRows.add(e.id); else goneRows.delete(e.id);
+  // Round two hundred and forty-six: a file git records as renamed opened under its new name, which the Agent names.
+  const now = outcome === "opened" ? renamedTitle(said.title, name) : undefined;
+  announce(now ? `Opened ${now} in the Editor (renamed from ${name}).`
+    : outcome === "opened" ? `Opened ${name} in the Editor.`
     : outcome === "gone" ? `${name} is no longer in the workspace, so nothing opened.`
     : `${name} is no longer listed by its chat, so nothing opened.`);
   return outcome;
@@ -110,3 +140,62 @@ export function foundFilesOf(chat: SbEntry | null, rows: readonly SbEntry[] = en
   }
   return out;
 }
+
+/** The Agent's quiet question on found files (apps/agent/src/ui/sidebar.ts `FOUND_CHECK_FILES`). */
+export const KIN_FILES_THERE = "kin:there";
+/** The most rows one ask names (the Agent's `MAX_FOUND_CHECK`). */
+export const KIN_FILES_CHECK_MAX = 12;
+/** A row is not asked about again sooner than this after it was asked. */
+export const KIN_FILES_CHECK_AGAIN_MS = 15_000;
+/** How long an ask waits for the Agent, whose own check waits up to 1.5 seconds for the host. */
+const CHECK_WAIT_MS = 3_000;
+
+/** When each found row was last asked about, by its id, in memory only. */
+const askedAt = new Map<string, number>();
+/** The found rows the Agent last said are gone from the workspace, by id, in memory only. */
+const goneRows = new Set<string>();
+
+/** Whether the Agent last said this found row's file is gone (an ask or a press found it so). */
+export const foundFileGone = (id: string): boolean => labKin.peek() && goneRows.has(id);
+
+/**
+ * A row to ask the Agent about: a found file the Editor would open (`foundFileOf`), or one the Agent has said is gone, whose row
+ * offers nothing now, in case it is back. Never a private row or a stand-in, another app's row, a page, or with no Editor.
+ */
+function checkable(e: SbEntry): boolean {
+  if (foundFileOf({ entry: e, private: false })) return true;
+  if (!goneRows.has(e.id) || e.appId !== AGENT_APP || e.kind !== "item" || e.url || hidden(e) || (e.actions ?? []).length) return false;
+  return !!appById.peek().get(EDITOR_APP)?.enabled;
+}
+
+/**
+ * Kin, round two hundred and forty-three: ask the Agent whether the found files among `rows` are still in the workspace, as
+ * they are about to be offered. Only while Kin is on (with the lab off nothing is read but the switch and nothing is asked),
+ * only for rows `checkable` names, each at most once in `KIN_FILES_CHECK_AGAIN_MS`, at most `KIN_FILES_CHECK_MAX` at once, and
+ * only of a ready Agent view (`sidebarQuery`, no view is opened or focused and nothing is said). The Agent publishes a gone
+ * file's row again without its action. Resolves the asked rows' ids the Agent said are gone (empty on no answer).
+ */
+export async function checkFoundFiles(rows: readonly (SbEntry | null | undefined)[], now: number = Date.now()): Promise<string[]> {
+  if (!labKin.peek()) return [];
+  const ids: string[] = [];
+  for (const e of rows) {
+    if (ids.length >= KIN_FILES_CHECK_MAX) break;
+    if (!e || ids.includes(e.id) || now - (askedAt.get(e.id) ?? -Infinity) < KIN_FILES_CHECK_AGAIN_MS || !checkable(e)) continue;
+    ids.push(e.id);
+  }
+  const first = ids[0];
+  if (!first) return [];
+  if (askedAt.size > 200) for (const [id, at] of askedAt) if (now - at >= KIN_FILES_CHECK_AGAIN_MS) askedAt.delete(id);
+  for (const id of ids) askedAt.set(id, now);
+  let out: unknown = null;
+  try { out = await sidebarQuery(AGENT_APP, "action", { id: first, action: KIN_FILES_THERE, ids }, CHECK_WAIT_MS); }
+  catch { out = null; }
+  const said = out && typeof out === "object" ? (out as { gone?: unknown }).gone : undefined;
+  if (!Array.isArray(said)) return [];
+  const gone = ids.filter((id) => said.includes(id));
+  for (const id of ids) { if (gone.includes(id)) goneRows.add(id); else goneRows.delete(id); }
+  return gone;
+}
+
+/** Tests only: forget what was asked and heard. */
+export function resetFoundFilesChecked(): void { askedAt.clear(); goneRows.clear(); }

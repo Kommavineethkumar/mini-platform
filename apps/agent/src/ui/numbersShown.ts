@@ -67,6 +67,21 @@ export function childMasked<T extends Pick<FanoutChild, "task" | "summary" | "la
   };
 }
 
+/**
+ * Round two hundred and forty-two: a sub-agent as the Agents list and the strip above the composer show it (a piece of a
+ * run's family, agents/family.ts `AgentNode`): a copy with the task it was given and its one-line preview (its last action
+ * while going, its report or error once it ended) masked (`numbersMasked`), as a fan-out's child card shows the same child
+ * (`childMasked`). Its name, ids, state and children are kept; the piece given is never changed, and the task the sub-agent
+ * was sent, its report and its run stay as written.
+ */
+export function agentMasked<T extends { task: string; preview?: string }>(node: T): T {
+  return {
+    ...node,
+    task: numbersMasked(node.task),
+    ...(node.preview === undefined ? {} : { preview: numbersMasked(node.preview) }),
+  };
+}
+
 const plain = (v: object) => {
   const p = Object.getPrototypeOf(v);
   return p === Object.prototype || p === null;

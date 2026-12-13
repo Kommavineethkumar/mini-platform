@@ -12,7 +12,8 @@ import { forgetMore, forgetSpot, goBack, itemRefs, keepMore, keepSpot, pinChat, 
 import type { Controller } from "./controller";
 import { openInEditor } from "./common";
 import { gravityLab } from "./gravity";
-import type { HeardMove, KinMovesHeard } from "./kinMovedHeard";
+import { gitRenames } from "./kinGitMoves";
+import { KinMovesHeard, type HeardMove } from "./kinMovedHeard";
 import { liveRowTitle } from "./run/summary";
 
 const MAX_CHATS = 40;
@@ -563,19 +564,30 @@ const GONE_CHECK_MS = 1_500;
  * what it finds.
  */
 export async function fileGone(c: { mini: Pick<Mini, "context"> & { cap?: unknown }; folderTaken?: () => boolean }, path: string): Promise<boolean> {
+  return (await fileState(c, path)) === "gone";
+}
+
+/**
+ * Kin, round two hundred and forty-three: what the host says plainly of `path` in the workspace, with the same check, the same
+ * wait and the same doubts as `fileGone`: `gone` when nothing is there, `there` when it says something is, and null on any
+ * doubt (no such check here, the folder taken back, a refusal, no answer in time, an answer that does not say, a path with a
+ * placeholder, or the workspace changed meanwhile).
+ */
+export async function fileState(c: { mini: Pick<Mini, "context"> & { cap?: unknown }; folderTaken?: () => boolean }, path: string): Promise<"gone" | "there" | null> {
   const cap = c.mini.cap;
-  if (typeof cap !== "function" || path.includes("${")) return false;
-  try { if (c.folderTaken?.()) return false; } catch { return false; }
+  if (typeof cap !== "function" || path.includes("${")) return null;
+  try { if (c.folderTaken?.()) return null; } catch { return null; }
   const at = c.mini.context?.workspace;
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const asked = Promise.resolve((cap as (id: string, op: string, args: unknown) => unknown).call(c.mini, "host.fs", "stat", { path }));
     const late = new Promise<undefined>((resolve) => { timer = setTimeout(() => resolve(undefined), GONE_CHECK_MS); });
     const st = await Promise.race([asked, late]);
-    if (c.mini.context?.workspace !== at) return false;
-    return !!st && typeof st === "object" && (st as { exists?: unknown }).exists === false;
+    if (c.mini.context?.workspace !== at || !st || typeof st !== "object") return null;
+    const exists = (st as { exists?: unknown }).exists;
+    return exists === false ? "gone" : exists === true ? "there" : null;
   } catch {
-    return false;
+    return null;
   } finally {
     clearTimeout(timer);
   }
@@ -589,6 +601,9 @@ export async function fileGone(c: { mini: Pick<Mini, "context"> & { cap?: unknow
  * Round two hundred and thirty-one: first ask the host whether the file is still in the workspace (`fileGone`). When it plainly
  * is not, nothing opens, the answer says so (`{ done: false, gone: true }`, no path), and the path is marked in `gone` with the
  * time (`now`), so the row stops offering it (`goneHeld`); when it is there again its mark goes. On any doubt it opens as before.
+ *
+ * Round two hundred and forty-six: with `follow`, a gone file git records as renamed (`gitFollower`) opens where it is now, and
+ * the answer names it by its new name (`title`, the row's title from now on, never a path); nothing is marked gone.
  */
 export async function openFoundFile(
   c: Pick<Controller, "mini" | "state"> & { folderTaken?: () => boolean },
@@ -596,7 +611,8 @@ export async function openFoundFile(
   gone?: FoundGone,
   now: () => number = Date.now,
   heard: () => readonly HeardMove[] = () => [],
-): Promise<{ done: boolean; gone?: true }> {
+  follow?: GitFollow,
+): Promise<{ done: boolean; gone?: true; title?: string }> {
   const first = foundFileOf(id, c.state.convs, c.state.runs, heard());
   if (!first) return { done: false };
   const missing = await fileGone(c, first.path);
@@ -605,12 +621,137 @@ export async function openFoundFile(
   const hit = foundFileOf(id, s.convs, s.runs, heard());
   if (!hit || hit.path !== first.path) return { done: false };
   if (missing) {
-    gone?.set(hit.path, now());
+    // Round two hundred and forty-six: a file git records as renamed (moved in the Terminal, say) opens where it is now.
+    const at = now();
+    const to = follow ? (await follow([{ path: hit.path, since: hit.run.startedAt ?? 0 }], at)).get(hit.path) : undefined;
+    const t = c.state;
+    const moved = to ? foundFileOf(id, t.convs, t.runs, heard()) : undefined;
+    if (to && moved?.path === to) {
+      gone?.delete(to);
+      const conv = t.convs.find((x) => x.id === moved.chat);
+      const title = to.split("/").pop() ?? to;
+      return { done: openInEditor(c, to, undefined, undefined, chatKinFrom(conv, t.runs, moved.run)), title };
+    }
+    if (to) return { done: false };
+    gone?.set(hit.path, at);
     return { done: false, gone: true };
   }
   gone?.delete(hit.path);
   const conv = s.convs.find((x) => x.id === hit.chat);
   return { done: openInEditor(c, hit.path, undefined, undefined, chatKinFrom(conv, s.runs, hit.run)) };
+}
+
+/**
+ * Kin, round two hundred and forty-three: the shell's quiet question, asked as Kin is about to offer a chat's found files (a
+ * pulled thread, a found row's menu, the palette), never by the Agent itself: "are these files still there?". Its id only, sent
+ * as `sidebar.action` with the rows' ids in `ids`; never a button (no row lists it).
+ */
+export const FOUND_CHECK_FILES = "kin:there";
+/** The most rows one question checks (a pulled thread lists at most 12 relatives). */
+export const MAX_FOUND_CHECK = 12;
+
+/**
+ * Kin, round two hundred and forty-three: check the found rows `ids` (`found:<run>:f<n>`, at most `MAX_FOUND_CHECK`, each read
+ * back only while its chat still lists it, `foundFileOf`) with the same host check a press makes (`fileState`), once per path,
+ * all at once. A file the host says plainly is not there is marked in `gone` with the time (`now`), so its row stops offering
+ * Open in the Editor before anyone presses it (`goneHeld`); a marked file the host says is there again loses its mark, so its
+ * row offers it again. On any doubt nothing changes. Answers the asked rows whose file is marked gone now, by their ids only
+ * (never a path), and whether any mark changed.
+ *
+ * Round two hundred and forty-six: with `follow`, the files found gone are first offered to it, once for the whole question;
+ * one git records as renamed is followed to where it is now (its row is named and opened there, and is not answered as gone)
+ * rather than marked gone.
+ */
+export async function checkFoundFiles(
+  c: Pick<Controller, "mini" | "state"> & { folderTaken?: () => boolean },
+  ids: unknown,
+  gone: FoundGone,
+  now: () => number = Date.now,
+  heard: () => readonly HeardMove[] = () => [],
+  follow?: GitFollow,
+): Promise<{ gone: string[]; changed: boolean }> {
+  const asked = Array.isArray(ids)
+    ? [...new Set(ids.filter((x): x is string => typeof x === "string" && x.startsWith("found:") && x.length <= 200))].slice(0, MAX_FOUND_CHECK)
+    : [];
+  const byPath = new Map<string, string[]>();
+  for (const id of asked) {
+    const hit = foundFileOf(id, c.state.convs, c.state.runs, heard());
+    if (!hit) continue;
+    const list = byPath.get(hit.path);
+    if (list) list.push(id); else byPath.set(hit.path, [id]);
+  }
+  const states = await Promise.all([...byPath.keys()].map(async (path) => [path, await fileState(c, path)] as const));
+  let changed = false;
+  const goneNow: { path: string; since: number }[] = [];
+  for (const [path, state] of states) {
+    // The chats may have changed while the host answered: a row must still name the same file.
+    const rows = (byPath.get(path) ?? []).map((id) => foundFileOf(id, c.state.convs, c.state.runs, heard())).filter((h) => h?.path === path);
+    if (!rows.length || state === null) continue;
+    if (state === "gone") goneNow.push({ path, since: Math.min(...rows.map((h) => h?.run.startedAt ?? 0)) });
+    else if (gone.delete(path)) changed = true;
+  }
+  if (goneNow.length) {
+    // Round two hundred and forty-six: a gone file git records as renamed is followed to where it is now, not marked gone.
+    const at = now();
+    const moved = follow ? await follow(goneNow, at) : new Map<string, string>();
+    for (const { path } of goneNow) {
+      if (!moved.has(path)) gone.set(path, at);
+      changed = true;
+    }
+  }
+  const held = goneHeld(gone, c.state.runs, heard());
+  const out = asked.filter((id) => {
+    const hit = foundFileOf(id, c.state.convs, c.state.runs, heard());
+    return !!hit && held.has(hit.path);
+  });
+  return { gone: out, changed };
+}
+
+/**
+ * Kin, round two hundred and forty-six: follow files found gone that git records as renamed. Given the gone paths (each with
+ * the start of the earliest run that lists it, `since`), answers the new path of each one followed, and keeps each such move,
+ * made at `at`, so the rows name and open the file where it is now.
+ */
+export type GitFollow = (asks: readonly { path: string; since: number }[], at: number) => Promise<Map<string, string>>;
+
+/**
+ * Whether a run this view holds that may not share (`runMayShare`: Incognito, private, walled in a Room) did anything at or
+ * after `since`: it may have made the move itself, and its new name stays in that run, so nothing is followed. Pure.
+ */
+export function privateSince(runs: Readonly<Record<string, FoundRun | undefined>> | undefined, since: number): boolean {
+  for (const r of Object.values(runs ?? {})) if (r && !runMayShare(r) && lastDoneAt(r) >= since) return true;
+  return false;
+}
+
+/**
+ * Kin, round two hundred and forty-six: the `GitFollow` of one sidebar. Only for a file the host already says is gone, it asks
+ * git once (`gitRenames`: the renames git has recorded in its index, read-only, with every doubt of the host check) and follows
+ * a gone path git names as renamed from, only when the host says plainly that the new path is there (`fileState`), the
+ * workspace is still the same, and no run that may not share did anything since the file's run started (`privateSince`). Each
+ * move is kept in `moves` (memory only, with the person's renames' own bounds) and is followed like a rename the person made in
+ * Files: it moves a file written before it, whichever run wrote it. Nothing is written, sent or opened; no path leaves the Agent.
+ */
+export function gitFollower(c: Pick<Controller, "mini" | "state"> & { folderTaken?: () => boolean }, moves: KinMovesHeard): GitFollow {
+  return async (asks, at) => {
+    const out = new Map<string, string>();
+    const workspace = c.mini.context?.workspace;
+    if (!workspace) return out;
+    const open = asks.filter((a) => !privateSince(c.state.runs, a.since));
+    if (!open.length) return out;
+    // Round two hundred and forty-nine: the gone paths go along, so a plain `mv` not yet staged is followed where git still
+    // holds exactly the text the untracked file has (`gitRenames`' `exactMovesOf`).
+    const renames = await gitRenames(c, open.map((a) => a.path));
+    if (!renames?.size) return out;
+    for (const { path, since } of open) {
+      const to = renames.get(path);
+      if (!to || out.has(path)) continue;
+      if ((await fileState(c, to)) !== "there") continue;
+      if (c.mini.context?.workspace !== workspace || privateSince(c.state.runs, since)) continue;
+      moves.add({ workspace, from: path, to, at });
+      out.set(path, to);
+    }
+    return out;
+  };
 }
 
 /** Kin, round two hundred and seven: the action a found note's row offers, "Open in Notes". */
@@ -795,7 +936,15 @@ export function publishSidebar(mini: Mini, c: Controller, marks: SidebarMarks = 
   // Kin, round two hundred and thirty-one: the files a press found gone (`openFoundFile`), in memory only, for this sidebar.
   const gone: FoundGone = new Map();
   // Kin, round two hundred and thirty-seven: the person's renames in Files heard in this view's workspace, in memory only.
-  const heardNow = (): HeardMove[] => marks.kinMoves?.of(mini.context?.workspace ?? "") ?? [];
+  // Round two hundred and forty-six: and the renames git recorded for files found gone (`gitFollower`), in memory only too.
+  const gitMoves = new KinMovesHeard();
+  const follow = gitFollower(c, gitMoves);
+  const heardNow = (): HeardMove[] => {
+    const workspace = mini.context?.workspace ?? "";
+    const git = gitMoves.of(workspace);
+    const person = marks.kinMoves?.of(workspace) ?? [];
+    return git.length ? [...person, ...git].sort((a, b) => a.at - b.at) : person;
+  };
   const resetSent = () => { lastIds = null; lastById = new Map(); };
   const push = () => {
     const s = c.state;
@@ -854,10 +1003,18 @@ export function publishSidebar(mini: Mini, c: Controller, marks: SidebarMarks = 
       if (conv) await c.open(conv);
       return { opened: !!conv };
     }),
-    mini.sidebar.on("action", async ({ id, action }) => {
+    mini.sidebar.on("action", async (args) => {
+      const { id, action } = args;
       if (id.startsWith("found:")) {
+        // Round two hundred and forty-three: the shell asks, as Kin offers a chat's found files, whether they are still there.
+        if (action === FOUND_CHECK_FILES) {
+          const checked = await checkFoundFiles(c, (args as { ids?: unknown }).ids, gone, Date.now, heardNow, follow);
+          // A file found gone, or there again: publish the rows again so its row stops offering it (or offers it again).
+          if (checked.changed) schedule();
+          return { done: true, gone: checked.gone };
+        }
         if (action !== FOUND_OPEN_FILE) return action === FOUND_OPEN_NOTE ? openFoundNote(c, id, heardNow()) : { done: false };
-        const answer = await openFoundFile(c, id, gone, Date.now, heardNow);
+        const answer = await openFoundFile(c, id, gone, Date.now, heardNow, follow);
         // A file found gone, or found there again: publish the rows again so its row stops offering it (or offers it again).
         schedule();
         return answer;

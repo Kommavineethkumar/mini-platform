@@ -16,6 +16,7 @@
 // shell's bar never names a chat, a run or the message: names and text are drawn only inside the Agent's own pane.
 import type { RunStatus } from "../core/types";
 import { forkPreview } from "../core/branch";
+import { numbersMasked } from "../core/stain-number";
 
 /** A request as the SDK hands it over (`mini.bar.onPreview`). */
 export interface DryAsk { action: string; input: Readonly<Record<string, string | number | boolean>> }
@@ -99,12 +100,19 @@ const make = (kind: AgentDryKind, caption: string, detail: (string | false | und
 });
 const refuse = (kind: AgentDryKind, caption: string, detail: (string | false | undefined)[], label: string): Out => make(kind, caption, detail, label, { refused: true });
 
+/**
+ * Round two hundred and forty-eight: a run's title as the strip shows it. A sub-agent's run is titled with the task the
+ * model wrote for it, so a card or routing number in it is masked (`numbersMasked`), as the thread, the fan-out's cards and
+ * the Agents list show the same task; a run the person started is titled with their own words and shown as written.
+ */
+const runTitle = (r: KnownRun): string => (r.sub ? numbersMasked(r.title) : r.title);
 const chatTitle = (ctx: AgentDryContext, id: string): string | null => (ctx.open?.id === id ? ctx.open.title : ctx.chats.find((c) => c.id === id)?.title) ?? null;
 /** "“Fix the build” in “Ring buffers”, 3 steps so far." */
 function runWords(ctx: AgentDryContext, r: KnownRun): string {
   const chat = chatTitle(ctx, r.chatId);
-  const where = chat && short(chat) !== short(r.title) ? ` in ${quoted(chat)}` : "";
-  return `${quoted(r.title)}${where}, ${plural(r.steps, "step", "steps")} so far.`;
+  // A sub-agent's run has a chat of its own, titled with its task too, so its name is masked the same way.
+  const where = chat && short(chat) !== short(r.title) ? ` in ${quoted(r.sub ? numbersMasked(chat) : chat)}` : "";
+  return `${quoted(runTitle(r))}${where}, ${plural(r.steps, "step", "steps")} so far.`;
 }
 const FINISHED: Record<RunStatus, string> = { running: "is going", waiting: "is waiting", interrupted: "was interrupted", done: "has finished", stopped: "was stopped", error: "failed" };
 
@@ -120,8 +128,10 @@ function targetOf(ctx: AgentDryContext, task: string): Target {
   }
   const newest = ctx.runs.filter(going).sort((a, b) => b.startedAt - a.startedAt)[0];
   if (!newest) return { kind: "none", sure: ctx.listed };
-  // A sub-agent started after its parent, so while one goes it is the newest run, and the one the Agent would take.
-  return newest.subsGoing.length && !newest.sub ? { kind: "run", run: newest, named: false, sub: newest.subsGoing[0] } : { kind: "run", run: newest, named: false };
+  // A sub-agent started after its parent, so while one goes it is the newest run, and the one the Agent would take. Its task
+  // is the model's words, shown with a card or routing number masked before a line quotes or cuts it (round 248).
+  const sub = newest.sub ? undefined : newest.subsGoing[0];
+  return sub ? { kind: "run", run: newest, named: false, sub: numbersMasked(sub) } : { kind: "run", run: newest, named: false };
 }
 const ELSEWHERE = "A run started elsewhere since this view last looked (a routine, the CLI) could be newer, and that one would be taken instead.";
 const unknownLines = (id: string) => [`This view hasn't loaded the run ${quoted(id)}, so it can't say what it is.`, "If no such run exists, the Agent says so and nothing changes."];
@@ -138,13 +148,13 @@ function stop(ctx: AgentDryContext, input: DryAsk["input"]): Out {
   if (!going(r)) return refuse("stop", `Nothing would stop: that run ${FINISHED[r.status]}`, [runWords(ctx, r)], `Nothing would stop: that run ${FINISHED[r.status]}`);
   const when = r.headless ? "It has no view, so it stops at its next step." : "It stops within a couple of seconds.";
   if (t.sub) {
-    return make("stop", `Would stop a sub-task of ${quoted(r.title)}, not the run itself`, [
+    return make("stop", `Would stop a sub-task of ${quoted(runTitle(r))}, not the run itself`, [
       `With no run named, the Agent takes the newest run going: the sub-agent working on ${quoted(t.sub)}.`,
       runWords(ctx, r),
       "To stop the whole run, use Stop in its chat.",
     ], "Would stop the newest run going, a sub-agent's task");
   }
-  return make("stop", `Would stop ${quoted(r.title)}`, [
+  return make("stop", `Would stop ${quoted(runTitle(r))}`, [
     r.sub && !t.named ? `${runWords(ctx, r)} It is a sub-agent's task, not the run that started it.` : runWords(ctx, r),
     r.status === "waiting" ? `It is waiting on you now. ${when}` : `${when} Its steps so far stay in the chat.`,
     !t.named && !ctx.listed && ELSEWHERE,
@@ -167,16 +177,16 @@ function pause(ctx: AgentDryContext, input: DryAsk["input"]): Out {
   const subLine = t.sub ? `With no run named, the Agent takes the newest run going: the sub-agent working on ${quoted(t.sub)}, not the run itself.` : undefined;
   const elsewhere = !t.named && !ctx.listed && ELSEWHERE;
   if (resume) {
-    if (!r.paused && !r.pausing && !t.sub) return refuse("resume", `Nothing would change: ${quoted(r.title)} is not paused`, [runWords(ctx, r), elsewhere], "Nothing would change: that run is not paused");
-    return make("resume", t.sub ? `Would let a sub-task of ${quoted(r.title)} carry on` : `${quoted(r.title)} would carry on from where it stopped`, [
+    if (!r.paused && !r.pausing && !t.sub) return refuse("resume", `Nothing would change: ${quoted(runTitle(r))} is not paused`, [runWords(ctx, r), elsewhere], "Nothing would change: that run is not paused");
+    return make("resume", t.sub ? `Would let a sub-task of ${quoted(runTitle(r))} carry on` : `${quoted(runTitle(r))} would carry on from where it stopped`, [
       subLine ?? runWords(ctx, r),
       r.pausing && !r.paused ? "Its pause has not taken hold yet, so it would simply not stop." : "Messages you sent to steer it still wait for it.",
       elsewhere,
     ], t.sub ? "Would let a sub-agent's task carry on" : "The run would carry on from where it stopped");
   }
-  if (r.paused && !t.sub) return refuse("pause", `Nothing would change: ${quoted(r.title)} is already paused`, [runWords(ctx, r)], "Nothing would change: that run is already paused");
-  if (r.pausing && !t.sub) return refuse("pause", `Nothing would change: ${quoted(r.title)} is already pausing`, [runWords(ctx, r), "It holds at its next step."], "Nothing would change: that run is already pausing");
-  return make("pause", t.sub ? `Would pause a sub-task of ${quoted(r.title)}, not the run itself` : `${quoted(r.title)} would hold at its next step`, [
+  if (r.paused && !t.sub) return refuse("pause", `Nothing would change: ${quoted(runTitle(r))} is already paused`, [runWords(ctx, r)], "Nothing would change: that run is already paused");
+  if (r.pausing && !t.sub) return refuse("pause", `Nothing would change: ${quoted(runTitle(r))} is already pausing`, [runWords(ctx, r), "It holds at its next step."], "Nothing would change: that run is already pausing");
+  return make("pause", t.sub ? `Would pause a sub-task of ${quoted(runTitle(r))}, not the run itself` : `${quoted(runTitle(r))} would hold at its next step`, [
     subLine ?? runWords(ctx, r),
     r.headless ? "It has no view, so it can stay paused a few minutes at most, then it stops." : "Its steps so far and any steering messages are kept.",
     elsewhere,
@@ -193,7 +203,7 @@ function steer(ctx: AgentDryContext, input: DryAsk["input"]): Out {
   if (t.kind !== "run") return make("steer", "Would send this to that run, if it is still going", t.kind === "unknown" ? unknownLines(t.id) : [], "Would send the message to the named run, if it is still going", { quote });
   const r = t.run;
   if (!going(r)) return refuse("steer", `Nothing would be sent: that run ${FINISHED[r.status]}`, [runWords(ctx, r)], `Nothing would be sent: that run ${FINISHED[r.status]}`);
-  return make("steer", `${quoted(r.title)} would take this at its next step`, [
+  return make("steer", `${quoted(runTitle(r))} would take this at its next step`, [
     runWords(ctx, r),
     r.paused ? "It is paused, so it reads the message once it carries on." : "It reads it as if you had typed it in the chat.",
   ], `The run would take the message at its next step (${plural(text.length, "character", "characters")})`, { quote });

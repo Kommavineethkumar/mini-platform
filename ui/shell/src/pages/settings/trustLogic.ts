@@ -622,6 +622,28 @@ export const renewDaysTo = (expiresAt: number, now: number): number => Math.max(
 export const renewedMessage = (l: TrustLine, expiresAt: number | null | undefined): string =>
   `Renewed: ${l.sentence}.${typeof expiresAt === "number" ? ` It ends on ${dayWords(expiresAt)}.` : ""}`;
 
+/**
+ * Round two hundred and forty-four: the yes the expiring banner's Renew opens (spec 6.11 "a banner when any line ends within 3 days
+ * with Renew"). Of the yeses that end within 3 days and can be renewed here, the one that ends first, preferring one the list shows
+ * (a search or a source can hide the rest), so the press never jumps past a line the person can see.
+ */
+export function soonestToRenew(expiring: readonly TrustLine[], shown: readonly TrustLine[]): TrustLine | undefined {
+  const onScreen = new Set(shown.map((l) => l.id));
+  const byEnd = [...expiring].sort((a, b) => (a.expiresAt ?? Number.POSITIVE_INFINITY) - (b.expiresAt ?? Number.POSITIVE_INFINITY));
+  return byEnd.find((l) => onScreen.has(l.id)) ?? byEnd[0];
+}
+
+/** The expiring banner's words: how many yeses end within 3 days, and that Renew takes them one at a time, the soonest first. */
+export const expiringText = (n: number): string => (n === 1
+  ? "1 yes ends within 3 days. Renew it if you still need it. Nothing renews on its own."
+  : `${n} yeses end within 3 days. Renew any you still need, the soonest first. Nothing renews on its own.`);
+
+/** The banner's Renew, named by the line it opens ("Renew: Let the agent edit … Ends in 2 days"), its seen word first. */
+export const renewSoonLabel = (l: TrustLine, now: number): string => `Renew: ${l.sentence}. ${endText(l, now)}`;
+
+/** What the status line says as the banner's Renew opens a line's renewal, so a screen reader hears which line it is. */
+export const renewingSaid = (l: TrustLine, now: number): string => `Renewing: ${l.sentence}. ${endText(l, now)}.`;
+
 /** A refused renewal in plain words (TRUST-HOST.md Part 6); `undefined` for any other error (the usual message is shown). */
 export function renewRefusal(e: unknown): string | undefined {
   if ((e as { status?: number } | null)?.status === 404 && !reasonOf(e)) return RENEW_MISSING;
@@ -1127,3 +1149,26 @@ export function forgiveRefusal(e: unknown): { text: string; reload: boolean } | 
 
 /** An earned line is renewed only by a new proposal the person accepts (spec 6.12), never by the ledger's sheet. */
 export const isEarnedLine = (l: TrustLine): boolean => showsLeash(l) && (l.leash?.level ?? 1) > 1;
+
+/**
+ * Round two hundred and fifty: when the first read of the ledger fails (TRUST-SPEC 6.11 "Error": the standard `ErrorState` with
+ * retry), its title and what the failure did not change, in the words Settings' other failed reads use ("Mini cannot load the
+ * rules", "Your rules were not changed, and they still apply.").
+ */
+export const LOAD_FAILED_TITLE = "Mini cannot load the Trust ledger";
+export const LOAD_FAILED_SAFE = "Your yeses were not changed, and they still apply.";
+/** What the status line says once a read after a failed one has worked, and after a Try again that failed again. */
+export const LOADED_AFTER_FAILING = "The Trust ledger loaded. Every line is shown now.";
+export const STILL_FAILING = "The Trust ledger still cannot load.";
+
+/**
+ * Round two hundred and fifty: the summary line while the ledger cannot be read. Only the lines Mini can build from the rules it
+ * already has are shown (task, agent, guest and app yeses are not among them), so the line says so instead of counting them as
+ * the ledger: "Until the ledger loads, only the 2 yeses from your rules are shown." With none, it never says there are no
+ * lasting yeses, which nobody knows until the ledger loads.
+ */
+export function loadFailedText(lines: TrustLine[], view: LedgerView, now: number = Date.now()): string {
+  const n = viewLines(lines, view, "", "expiry", now).length;
+  if (!n) return `Until the ledger loads, only your rules can be read, and they hold no ${view === "yes" ? "lasting yes" : "block"}.`;
+  return `Until the ledger loads, only the ${countOf(view, n)} from your rules ${n === 1 ? "is" : "are"} shown.`;
+}

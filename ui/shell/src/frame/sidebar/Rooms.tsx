@@ -35,7 +35,7 @@ import { KinLooseOffers } from "./kinLoose";
 import { kinLooseTargets } from "../roomsCommands";
 import { EntryIcon, EntryRow, type MenuAt } from "./rows";
 import { askKinKept, browserRowsMark, canOpenNote, canReopen, closedBrowserIds, openKinNote, reopenKin } from "./kinReopen";
-import { foundFileOf, foundFileWords, openFoundFileFor } from "./kinFoundFile";
+import { checkFoundFiles, foundFileOf, foundFileWords, openFoundFileFor } from "./kinFoundFile";
 import { foundNoteOf, foundNoteWords, openFoundNote } from "./kinFoundNote";
 import { foundPageAway, foundPageOf, foundPageSite, foundPageWords, openFoundPage } from "./kinFoundPage";
 import { Lanes, LanesPeek } from "./Lanes";
@@ -533,6 +533,18 @@ export function KinThread({ entry, list, more, all = false, here }: { entry: SbE
     const li = btn.closest("li");
     keepPlace(btn, () => (li?.isConnected ? li.querySelector<HTMLElement>(".rm-kin-item") : null));
   };
+  // Round two hundred and forty-three: the found files on the thread, asked about as it is pulled (and when they change), so a
+  // file deleted since its run wrote it stops being offered before anyone presses it (kinFoundFile.ts `checkFoundFiles`).
+  const foundRows = list.flatMap((r) => (r.entry && !r.private && r.entry.id.startsWith("found:") ? [r.entry] : []));
+  const foundKey = foundRows.map((e) => e.id).join(",");
+  useEffect(() => {
+    if (!foundKey) return;
+    void checkFoundFiles(foundRows).then((gone) => {
+      // The keyboard on a file's button that is about to go moves to its line, as after a press that found it gone.
+      const a = document.activeElement;
+      if (a instanceof HTMLElement && a.classList.contains("rm-kin-file") && gone.includes(a.dataset.found ?? "")) toItem(a);
+    });
+  }, [foundKey]);
   const stackNow = async (btn: HTMLElement) => {
     if (await makeKinStack(entry, list)) keepPlace(btn, () => ref.current?.querySelector<HTMLElement>(".rm-kin-item"));
   };
@@ -617,7 +629,7 @@ export function KinThread({ entry, list, more, all = false, here }: { entry: SbE
         {file && (
           // Round two hundred and one: a file an Agent run made or changed. The row itself opens its chat, so the file is reached
           // here: the Agent opens it in the Editor (kinFoundFile.ts), on the person's press.
-          <button type="button" class="rm-kin-beside rm-kin-file" title={foundFileWords(kinName(r))}
+          <button type="button" class="rm-kin-beside rm-kin-file" title={foundFileWords(kinName(r))} data-found={file.id}
             aria-label={foundFileWords(kinName(r))} onClick={(ev) => { void openFile(ev.currentTarget); }}>
             <Icon name="file" size={13} />
           </button>

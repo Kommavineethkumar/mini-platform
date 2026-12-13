@@ -64,7 +64,7 @@ import { addOnReadFailed, READ_RETRY_MS, refreshAddOnHosts } from "../state/addO
 import { occlude } from "../state/occlusion";
 import { useFittingPlaceholder, useScrollCue, useVScrollCue } from "./paletteFit";
 import { paletteCommands, runCommand } from "./commands";
-import { kinFocusName } from "./roomsCommands";
+import { checkKinFileTargets, kinFocusName } from "./roomsCommands";
 import { KIN_FOCUS_GROUP_KEY, holdFoundFocus, releaseFoundFocus } from "./sidebar/kinFoundFocus";
 import { commandQuestion } from "./paneCommands";
 import { focusFrontView, focusOrigin, returnFocus } from "./focusReturn";
@@ -360,7 +360,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const [q, setQ] = useState(standalone ? "" : paletteSeed.value);
   // Kin (labs.kin, round two hundred and twenty-two): the found row the sidebar's focus is on as the palette opens, noted once,
   // before the field takes the focus and before the list is built; its open action leads the list (below). Nothing with the lab off.
-  useState(() => { if (!standalone) holdFoundFocus(focusOrigin()); return null; });
+  // Round two hundred and forty-three: then the Agent is asked whether the files the palette lists are still there.
+  useState(() => { if (!standalone) { holdFoundFocus(focusOrigin()); checkKinFileTargets(); } return null; });
   useEffect(() => () => { releaseFoundFocus(); }, []);
   const [scope, setScope] = useState<PaletteScope>("all");
   // Reel (labs.reel): where the search looks, and which way the word last rolled (for its motion).
