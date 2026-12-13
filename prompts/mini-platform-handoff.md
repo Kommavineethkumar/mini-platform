@@ -19190,3 +19190,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** A known message or turn is not a verified file preview. Withhold Rewind when the preview fails, and offer a same-target read-only retry. Do not replay any change automatically.
 
 **Verification:** A failed file check for a known turn cannot enable Rewind. Two retry clicks perform one read; success shows files before Rewind is enabled. 79 focused offline tests and Agent TypeScript passed.
+
+## Prompt 2248: Retry unavailable Notes shelf item details without touching the list
+
+**Status:** Verified on main (f9e358c4b). Not deployed.
+
+**Prompt:** For a visible retained item, offer read-only recovery from a transient or malformed detail reply. Retry the exact selection, preserve its list row, and don't offer retry for access refusal or missing app.
+
+**Verification:** Two clicks attempt one fresh scoped detail read without another list read, opening the app, or changing Notes. 36 focused tests and Notes TypeScript passed. Deep links without a listed row are not covered.
