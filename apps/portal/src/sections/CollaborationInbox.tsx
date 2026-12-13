@@ -228,7 +228,7 @@ function AssignedPlanPreview({ account, person, org, row }: {
     request.current = expected;
     setView({kind:"loading"});
     try {
-      const text = await openAssignedPlanNotice(account,org,person,row);
+      const text = await withFreshPortalReads(() => openAssignedPlanNotice(account,org,person,row));
       if (request.current === expected) setView({kind:"feedback",text});
     } catch {
       if (request.current === expected) setView({kind:"error"});
