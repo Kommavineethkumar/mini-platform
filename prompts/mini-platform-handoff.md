@@ -18500,3 +18500,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If a newer checkpoint or active branch arrives, hide previous completed or pending disk comparisons and offer a fresh exact Read the file now. Coalesce rapid presses; don't reread or write automatically.
 
 **Verification:** Two rendered regressions and the exact controller entry point passed with a fake filesystem. Twenty-three focused tests and scoped Agent TypeScript passed; no real disk or model was touched.
+
+## Prompt 2164: Retry a private Canvas comment or reply draft that couldn’t be read
+
+**Status:** Verified on main (e03cb2f9c). Not deployed.
+
+**Prompt:** When the shared room is healthy but this device cannot read the saved draft, offer a read-only retry for that exact comment or reply. Keep other local drafts untouched, teammate feedback visible, and never resend or write as part of Retry.
+
+**Verification:** Both rendered failure cases reproduced. Two rapid clicks produced one exact read, restored the draft, and made no local writes or shared posts. Forty-nine focused tests and Canvas TypeScript passed.
