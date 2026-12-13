@@ -20238,3 +20238,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Distinguish a clarification posted to Shell with no correlated reply from a confirmed local no-post. A timeout currently unlocks submission and automatically opens Requests, taking the person away from the answer even though Shell may have saved it. In the ordinary mounted Ask card, keep the exact current answer and choice visible, label delivery unconfirmed, and do not resend, cancel, navigate automatically or report success. A deliberate View this request opens only the exact existing request; absence of a list row is not proof of no send. Retire stale replies and controls on replacement. Preserve normal acknowledgement and genuine local no-post behavior. No provider, task execution, permission, new read, or durable restart/reconciliation claim.
 
 **Acceptance:** With a harmless scheduling question and synthetic Shell, record one explicit answer then drop the acknowledgement. The card keeps the text and choice after timeout, repeat Send and Cancel produce no additional request, and nothing opens automatically. Deliberate View opens the exact original request; a replacement question stays independently answerable and does not inherit old text or status. Matching acknowledgement and genuine local no-post are control cases. Native, installed and restart proof remain separate.
+
+## Prompt 2365: Reach later snoozed tabs from Browser’s More menu
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Keep six as the first batch of Browser More’s Snoozed section, but allow a keyboard-accessible Show more to reveal additional snoozed tabs in due-time order. Move focus to the first newly visible row only if the reveal button still owns focus. Reopening More starts with the initial batch. Revealing never wakes a tab, changes a reminder, navigates, or changes the separate hosted sidebar. Keep the existing explicit wake action on the exact current row.
+
+**Acceptance:** In the rendered More fixture, seed eight distinct synthetic tabs with future reminders. The eighth is initially hidden and becomes reachable by keyboard after Show more. No reveal wakes any tab; deliberate activation wakes only the eighth exact ID, and the other seven stay snoozed. Focus that has already moved elsewhere must not be stolen. Report native behavior separately.
