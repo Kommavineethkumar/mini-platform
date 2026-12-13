@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { MiniApiError } from "@mini/sdk";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
@@ -68,4 +69,68 @@ it("opens the branch comparison without settling an overdue child job", async ()
     await act(() => render(null, root));
     root.remove();
   }
+});
+
+it.each(["temporary outage", "access denied"] as const)("handles a saved answer read with %s without another action", async issue => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const kv = new MemoryKv();
+  const store = new AgentStore(kv);
+  const source: Conversation = { id: "source", title: "Release brief", createdAt: 1, updatedAt: 2, history: [],
+    items: [
+      { id: "source-reply", kind: "run", runId: "source-answer", at: 2 },
+      { id: "missing-reply", kind: "run", runId: "missing-answer", at: 3 },
+    ] };
+  const fork: Conversation = { id: "fork", title: "My working draft", createdAt: 3, updatedAt: 3, history: [],
+    items: [{ id: "working-reply", kind: "run", runId: "working-answer", at: 3 }],
+    forkOf: { conversationId: source.id, title: source.title, at: 3 } };
+  const run = (id: string, conversationId: string, text: string): Run => ({
+    id, conversationId, title: "Saved work", prompt: "Review notes", startedAt: 1, endedAt: 2,
+    status: "done", mode: "read", research: false, maxSteps: 3, steps: [], segments: [{ type: "text", text }],
+    tokens: { inputTokens: 1, outputTokens: 1 }, grantsUsed: [], sources: [], origin: "ui",
+  });
+  await store.saveConversation(source);
+  await kv.set(K.run("source-answer"), run("source-answer", source.id, "Recovered source answer"));
+  await kv.set(K.run("working-answer"), run("working-answer", fork.id, "Readable working answer"));
+  const before = structuredClone(kv.data);
+  const swap = vi.spyOn(kv, "compareExchange");
+  const original = store.getRun.bind(store);
+  let blocked = true;
+  const getRun = vi.spyOn(store, "getRun").mockImplementation(async (id, options) => {
+    if (blocked && id === "source-answer") throw issue === "temporary outage"
+      ? new MiniApiError("network_error", "The fixture lost its read reply.")
+      : new MiniApiError("forbidden", "The fixture denied access.", 403);
+    return original(id, options);
+  });
+  const compare = vi.fn((key: string) => loadBranchCompare(store, fork, [source], key));
+  const c = { loadBranchCompare: compare } as unknown as Controller;
+  try {
+    await act(() => render(<BranchCompare c={c} conv={fork} choices={compareChoices(fork, [source])} onBack={() => {}} />, root));
+    await vi.waitFor(() => expect(root.querySelector('[role="alert"]')).not.toBeNull());
+    expect(getRun.mock.calls.map(([id]) => id).sort()).toEqual(["missing-answer", "source-answer", "working-answer"]);
+    if (issue === "access denied") {
+      expect(root.textContent).toContain("Mini couldn’t read the comparison.");
+      expect(root.querySelector(".ag-cmp-cols")).toBeNull();
+      expect(root.textContent).not.toContain("Readable working answer");
+    } else {
+      const left = root.querySelector('[aria-label="My working draft"]');
+      const right = root.querySelector('[aria-label="Release brief"]');
+      expect(left?.textContent ?? "", "the readable branch stays visible").toContain("Readable working answer");
+      expect(right?.textContent).toContain("This saved answer could not be read.");
+      expect(right?.textContent).toContain("This answer is no longer kept.");
+      expect(root.querySelector('[role="alert"]')?.textContent).toContain("The comparison is incomplete.");
+      const retry = [...root.querySelectorAll("button")].find(button => button.textContent?.trim() === "Retry comparison");
+      if (!retry) throw Error("Missing comparison retry");
+      blocked = false;
+      await act(async () => { retry.click(); retry.click(); });
+      await vi.waitFor(() => expect(root.textContent).toContain("Recovered source answer"));
+      expect(root.textContent).toContain("Readable working answer");
+      expect(root.textContent).toContain("This answer is no longer kept.");
+      expect(root.querySelector('[role="alert"]')).toBeNull();
+      expect(compare.mock.calls).toEqual([["chat:source"], ["chat:source"]]);
+      expect(getRun).toHaveBeenCalledTimes(6);
+    }
+    expect(getRun.mock.calls.every(([, options]) => options?.readOnly === true)).toBe(true);
+    expect(swap).not.toHaveBeenCalled();
+    expect(kv.data).toEqual(before);
+  } finally { await act(() => render(null, root)); root.remove(); }
 });

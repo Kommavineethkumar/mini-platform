@@ -1,7 +1,7 @@
 // AGT-23 · Compare branches: the open thread and another one side by side from where they split, read-only, with the way
 // back to the chat. It only reads (ui/run/compare.ts): nothing here runs the agent, sends, switches or changes a branch.
 import { Button, Icon, Select } from "@mini/kit";
-import { useEffect, useLayoutEffect, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Conversation, ConvItem, Run } from "../core/types";
 import type { Controller } from "./controller";
 import { replyText } from "./copy";
@@ -11,12 +11,12 @@ const clip = (t: string, n: number) => (t.length > n ? `${t.slice(0, n - 1).trim
 const RUN_STATUS: Record<string, string> = { error: "The run failed.", stopped: "Stopped.", interrupted: "Interrupted.", waiting: "Waiting for you.", running: "Still running." };
 
 /** One item of a side, as text only: your message, the agent's answer, or a note. */
-function CompareItem({ it, runs }: { it: ConvItem; runs: Record<string, Run> }) {
+function CompareItem({ it, runs, unavailable }: { it: ConvItem; runs: Record<string, Run>; unavailable?: ReadonlySet<string> }) {
   if (it.kind === "user") return <li class="ag-cmp-item you"><span class="who">You</span><p class="ag-cmp-text ag-cmp-said">{it.text}</p></li>;
   if (it.kind === "note") return <li class="ag-cmp-item note"><p class="ag-cmp-text muted">{it.text}</p></li>;
   const run = runs[it.runId];
   const reply = run ? replyText(run) : "";
-  const status = run ? RUN_STATUS[run.status] : "This answer is no longer kept.";
+  const status = run ? RUN_STATUS[run.status] : unavailable?.has(it.runId) ? "This saved answer could not be read." : "This answer is no longer kept.";
   return (
     <li class="ag-cmp-item bot">
       <span class="who"><Icon name="agent" size={11} />Agent</span>
@@ -27,11 +27,11 @@ function CompareItem({ it, runs }: { it: ConvItem; runs: Record<string, Run> }) 
   );
 }
 
-function Side({ title, tag, items, runs, accent }: { title: string; tag: string; items: ConvItem[]; runs: Record<string, Run>; accent?: boolean }) {
+function Side({ title, tag, items, runs, unavailable, accent }: { title: string; tag: string; items: ConvItem[]; runs: Record<string, Run>; unavailable?: ReadonlySet<string>; accent?: boolean }) {
   return (
     <section class={`ag-cmp-col${accent ? " accent" : ""}`} aria-label={title}>
       <header><b>{title}</b><span class="muted">{tag}</span></header>
-      {items.length ? <ol>{items.map((it) => <CompareItem key={it.id} it={it} runs={runs} />)}</ol> : <p class="muted">Nothing after the split yet.</p>}
+      {items.length ? <ol>{items.map((it) => <CompareItem key={it.id} it={it} runs={runs} unavailable={unavailable} />)}</ol> : <p class="muted">Nothing after the split yet.</p>}
     </section>
   );
 }
@@ -52,6 +52,12 @@ export function BranchCompare({ c, conv, choices, initial, onBack }: { c: Contro
   const scope = JSON.stringify([conv.id, conv.activeBranchId, selected]);
   const [read, setRead] = useState<{ scope: string; result: Compare | { error: string } }>();
   const data = read?.scope === scope ? read.result : undefined;
+  const retried = useRef<typeof read>();
+  const retry = () => {
+    if (!read || read.scope !== scope || retried.current === read) return;
+    retried.current = read;
+    setAttempt((n) => n + 1);
+  };
   useLayoutEffect(() => { if (key !== selected) setKey(selected); }, [key, selected]);
   useLayoutEffect(() => {
     if (!selected) return;
@@ -76,13 +82,17 @@ export function BranchCompare({ c, conv, choices, initial, onBack }: { c: Contro
       </div>
       {!choices.length ? <p class="muted">This chat has no other branch or fork to compare with.</p>
         : !data ? <p class="muted" role="status">Reading both threads…</p>
-        : "error" in data ? <><p role="alert">{data.error}</p><Button size="sm" onClick={() => setAttempt((n) => n + 1)}>Try again</Button></>
+        : "error" in data ? <><p role="alert">{data.error}</p><Button size="sm" onClick={retry}>Try again</Button></>
         : (
           <>
             <p class="muted ag-compare-split">{splitLine(data)}</p>
+            {data.unavailableRuns?.size ? <div>
+              <p role="alert">Some saved answers could not be read. The comparison is incomplete.</p>
+              <Button size="sm" onClick={retry}>Retry comparison</Button>
+            </div> : null}
             <div class="ag-compare-cols">
-              <Side title={data.left.label} tag="The thread you are on" items={data.split.left} runs={data.runs} />
-              <Side title={data.right.label} tag={choice?.detail ?? ""} items={data.split.right} runs={data.runs} accent />
+              <Side title={data.left.label} tag="The thread you are on" items={data.split.left} runs={data.runs} unavailable={data.unavailableRuns} />
+              <Side title={data.right.label} tag={choice?.detail ?? ""} items={data.split.right} runs={data.runs} unavailable={data.unavailableRuns} accent />
             </div>
             <p class="muted ag-compare-note">Read-only: nothing here runs the agent or sends anything.</p>
           </>
