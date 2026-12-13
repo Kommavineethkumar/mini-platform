@@ -19796,3 +19796,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Acceptance:** Extend the rendered manual-run fixture with a local two-step recipe, Create note then Update note. Use a Notes fixture that lists Create but not Update; the Run attempt identifies Update note and makes zero run calls. A refused read leaves input untouched and says verification failed, not that Notes is missing. Restore the exact action and verify one deliberate Run with the original inputs, respecting the existing confirmation. No automatic update, execution retry, or production data.
 
 **Verification:** 55 focused tests and scoped Recipes TypeScript passed. Missing actions, unreadable action lists, and attempts abandoned after input or workspace change never call Run. One deliberate retry uses the saved inputs with the existing confirmation. No actual Recipe actions or scheduled runs were executed.
+
+## Prompt 2316: Let a teammate return an accepted Agent handoff before starting it
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Add an explicit Return action for the assigned teammate when they accepted an Agent plan but haven't prepared or started its continuation. Record the return on the existing Portal handoff and let the original sender reopen that exact saved plan for local review. Preserve the acceptance history. Do not run anything, reoffer the plan automatically, or treat an unknown start outcome as not started.
+
+**Acceptance:** On two disposable teammate sessions, Alice offers a parked plan and Bob accepts then explicitly returns it. Reopening after restart shows one durable return and keeps acceptance history; a repeat click does not create another transition. Alice gets the exact local plan back in review, with no automatic run or reoffer. Cover prepared, confirmed-started, and unknown-start cases as no-return controls. Use existing Portal and Agent fixtures without provider calls.
