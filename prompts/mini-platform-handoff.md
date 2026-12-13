@@ -20929,8 +20929,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2433: Clear a stale Reader copy failure when the same retry starts a download
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (8960480e8). Not deployed.
 
 **Prompt:** When an explicit Save a copy retry for the same current PDF successfully reaches the existing browser handoff, retire only that preceding failure notice. Leave newer or unrelated notices, repeat failures, cancellation, permission and Print fallback unchanged. Do not claim that a file reached disk.
+
+**Verification:** A rendered baseline left a false failure after the browser handoff. Retry now clears only that PDF’s own prior failure. Repeat refusal and an unrelated notice with identical wording remain. Three focused tests and Reader typechecking passed. Across related files 156 passed and one pre-existing unrelated failure remained. No real download.
 
 **Acceptance:** In the rendered Reader fixture, fail one copy, then deliberately retry the same PDF. Assert one handoff with exact filename and bytes, and the preceding failure disappears. Hold another retry while a newer unrelated notice appears; the newer notice remains after success. No real browser download.
