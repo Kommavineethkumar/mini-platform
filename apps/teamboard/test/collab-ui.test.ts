@@ -166,6 +166,48 @@ describe("organisation board", () => {
     expect(titles()).toEqual(["Write release notes"]);
   });
 
+  it.each(["ordinary", "configured"] as const)("shows a neutral target date for a completed Board card in a %s done column", async mode => {
+    const done = mode === "ordinary" ? "done" : "doing";
+    if (mode === "configured") reviewWorkflow = { reviewColumn:"review", doneColumn:done, reviewerId:"u1", revision:"workflow-dates", requireExactReview:true };
+    const historicalDue = offset(-30);
+    tasks = [
+      mk("completed", "Release follow-up", done, 0, { due:historicalDue }),
+      mk("open", "Release follow-up", mode === "ordinary" ? "doing" : "done", 1, { due:historicalDue }),
+      mk("completed-today", "Completed today target", done, 2, { due:today }),
+      mk("undated", "Completed without a target", done, 3),
+    ];
+    await mount();
+    const card = (id: string) => must(host.querySelector(`[data-task="${id}"]`));
+    const badge = (id: string) => card(id).querySelector(".due");
+    const writes = () => sdk.mini.portal.request.mock.calls.filter(([, method]) => method !== "GET");
+    expect(badge("completed")?.classList.contains("overdue")).toBe(false);
+    expect(badge("completed")?.textContent).toMatch(/^Target /);
+    expect(badge("completed")?.getAttribute("datetime")).toBe(historicalDue);
+    expect(badge("completed")?.textContent).not.toMatch(/overdue|on time|late/i);
+    expect(badge("open")?.classList.contains("overdue")).toBe(true);
+    expect(badge("open")?.textContent).toMatch(/^Overdue /);
+    expect(badge("completed-today")?.textContent).toMatch(/^Target /);
+    expect(badge("completed-today")?.classList.contains("today")).toBe(false);
+    expect(badge("undated")).toBeNull();
+    const overdue = [...host.querySelectorAll<HTMLButtonElement>('[aria-label="Quick filters"] button')]
+      .find(control => control.textContent?.startsWith("Overdue"));
+    expect(overdue?.textContent).toContain("1");
+    expect(writes()).toEqual([]);
+
+    const original = must(tasks.find(t => t.id === "completed"));
+    tasks = tasks.map(t => t === original ? { ...t, column:"todo", updatedAt:t.updatedAt + 1 } : t);
+    const reads = boardCalls;
+    await act(() => must(host.querySelector<HTMLButtonElement>('button[aria-label="Refresh board"]')).click());
+    await vi.waitFor(() => expect(badge("completed")?.classList.contains("overdue")).toBe(true));
+    expect(badge("completed")?.textContent).toMatch(/^Overdue /);
+    expect(badge("open")?.classList.contains("overdue")).toBe(true);
+    expect(badge("completed-today")?.getAttribute("datetime")).toBe(today);
+    expect(overdue?.textContent).toContain("2");
+    expect(boardCalls).toBe(reads + 1);
+    expect(tasks.find(t => t.id === "completed")?.due).toBe(historicalDue);
+    expect(writes()).toEqual([]);
+  });
+
   it("opens a blocker the reader can see from the blocked task's sheet, and leaves one off the board as plain text", async () => {
     tasks[2] = mk("t3", "Ship pricing page", "todo", 1, { blocked: true, blockedBy: [{ id: "t1", title: "Fix login redirect" }, { id: "x", title: "Legal review" }] });
     await mount();

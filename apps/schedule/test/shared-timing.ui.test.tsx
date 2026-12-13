@@ -6,7 +6,7 @@ import { capabilitiesFor, collabScopeKey } from "@mini/types";
 import type { CollabDriver, CollabDriverEvent, CollabRoom, MiniCollab } from "@mini/sdk";
 import { fakeCollab, relay, teamScope } from "../../canvas/test/teamNet";
 import { App } from "../src/App";
-import { rangeLabel, SCHEDULE_ROOM, validEvent, type ScheduleEvent, type Span } from "../src/model";
+import { clock, rangeLabel, SCHEDULE_ROOM, validEvent, type ScheduleEvent, type Span } from "../src/model";
 
 const fx = vi.hoisted(() => ({
   collab: undefined as MiniCollab | undefined,
@@ -608,6 +608,79 @@ it.each(["match", "different value", "room replacement", "role changes and retur
   } else expect(root.textContent).not.toContain(matched);
   expect(net.log.filter(op => op.by === "a")).toEqual(scenario === "conflicting recreation under the pending overlay"
     ? [] : [expect.objectContaining({ id:"first", value:submit })]);
+});
+
+it.each([
+  { name: "multiple days", end: local(8, 1, 15), expected: (hour12: boolean) => [
+    `Starts ${clock(local(6, 22, 30), hour12)} · continues`, "Continues all day", `Until ${clock(local(8, 1, 15), hour12)}`,
+  ] },
+  { name: "an exclusive midnight end", end: local(7, 0, 0), expected: (hour12: boolean) => [
+    `${clock(local(6, 22, 30), hour12)} – midnight`,
+  ] },
+])("shows only the shared event’s local-day segment with $name in Agenda", async ({ end, expected }) => {
+  const { net, source, roomLoads, queuedSends, original, saved } = await setup({ start: local(6, 22, 30), end }, true);
+  await act(() => button("Cancel").click());
+  const eventsBefore = [...net.log];
+  const loads = roomLoads.mock.calls.length;
+  const requests = fx.request.mock.calls.length;
+  await act(() => button("Agenda").click());
+  const rows = [...root.querySelectorAll<HTMLButtonElement>('[aria-label="Agenda"] .agenda-day .row-open')];
+  const times = rows.map(row => row.querySelector(".row-time")?.textContent);
+  const hour12 = new Intl.DateTimeFormat(undefined, { hour: "numeric" }).resolvedOptions().hour12 ?? true;
+  expect(rows.map(row => row.querySelector(".row-title .t")?.textContent)).toEqual(Array(expected(hour12).length + 1).fill("Design review"));
+  expect(times).toEqual([...expected(hour12), rangeLabel(local(9, 11, 0), local(9, 11, 30), hour12)]);
+  expect(new Set(rows.map(row => row.closest(".agenda-day"))).size).toBe(rows.length);
+  expect(source().get("first")).toMatchObject({ seq: saved.seq, value: original });
+  expect(net.log).toEqual(eventsBefore);
+  expect(queuedSends).not.toHaveBeenCalled();
+  expect(roomLoads).toHaveBeenCalledTimes(loads);
+  expect(fx.request).toHaveBeenCalledTimes(requests);
+});
+
+it.each(["empty week", "no matching events"] as const)("does not assert an offline shared Agenda has %s", async scenario => {
+  const { net, source, roomLoads, queuedSends } = await setup(undefined, true);
+  await act(() => button("Cancel").click());
+  await act(() => button("Agenda").click());
+  const agenda = () => root.querySelector('[aria-label="Agenda"]')!;
+  const rows = () => [...agenda().querySelectorAll(".row-title .t")].map(row => row.textContent);
+  await vi.waitFor(() => expect(rows()).toEqual(["Design review", "Design review"]));
+  const search = root.querySelector<HTMLInputElement>('input[aria-label="Search events"]')!;
+  const query = "Retention review";
+  const searchFor = (value: string) => act(() => {
+    search.value = value;
+    search.dispatchEvent(new Event("input", { bubbles:true }));
+  });
+  const week = (direction: "Previous" | "Next") =>
+    act(() => root.querySelector<HTMLButtonElement>(`button[aria-label="${direction} week"]`)!.click());
+  if (scenario === "empty week") await week("Next");
+  else await searchFor(query);
+  const liveMessage = scenario === "empty week" ? "Nothing is planned this week." : `Nothing this week matches “${query}”.`;
+  const unavailable = "Shared events can’t be confirmed while offline.";
+  expect(rows()).toEqual([]);
+  expect(agenda().textContent).toContain(liveMessage);
+  expect(source().status).toBe("live");
+  const calls = fx.request.mock.calls.length;
+  const loads = roomLoads.mock.calls.length;
+
+  await act(() => net.status("offline"));
+  expect(source().status).toBe("offline");
+  expect(agenda().textContent).not.toContain(liveMessage);
+  expect(agenda().textContent).toContain(unavailable);
+  expect(search.value).toBe(scenario === "empty week" ? "" : query);
+
+  await act(() => net.status("live"));
+  expect(agenda().textContent).toContain(liveMessage);
+  expect(agenda().textContent).not.toContain(unavailable);
+  if (scenario === "empty week") await week("Previous");
+  else await searchFor("");
+  await act(() => net.status("offline"));
+  expect(rows()).toEqual(["Design review", "Design review"]);
+  expect(agenda().textContent).not.toContain(unavailable);
+  expect(roomLoads).toHaveBeenCalledTimes(loads);
+  expect(fx.request).toHaveBeenCalledTimes(calls);
+  expect(fx.openView).not.toHaveBeenCalled();
+  expect(queuedSends).not.toHaveBeenCalled();
+  expect(net.log.filter(op => op.by === "a")).toEqual([]);
 });
 
 it.each(["room replacement", "role change", "offline", "lost access"] as const)("does not retain a Schedule time comparison after %s", async change => {

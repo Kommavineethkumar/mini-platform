@@ -21,7 +21,7 @@ import { runPersonalTask, stopPersonalTask } from "./bots";
 import type { KvStore } from "./personal";
 import { agentHandoff, runBlockedReason, sharedHandoffReason } from "./handoff";
 import type { HandoffContext } from "./handoff";
-import { adjustProgress, agentGate, applyMilestone, blockedGate, canApproveRuns, leavesFirstColumnBlocked, milestoneOption, milestoneProgress, orderMilestones, shortDay } from "./plan";
+import { adjustProgress, agentGate, applyMilestone, blockedGate, canApproveRuns, isDay, leavesFirstColumnBlocked, milestoneOption, milestoneProgress, orderMilestones, shortDay } from "./plan";
 import type { AgentGate } from "./plan";
 import { POLL_LIVE_MS, POLL_PLAIN_MS, useLiveSync } from "./live";
 import { QUICK_FILTERS, applyQuick, blockedByServer, openBlockers, quickCounts, searchTasks, toggleQuick } from "./triage";
@@ -128,6 +128,8 @@ const FOCUS_COOLDOWN_MS = 250;
 const SEARCH_DEBOUNCE_THRESHOLD = 100;
 const SEARCH_DEBOUNCE_MS = 120;
 
+type ReadQuickAddDraft = () => { version: symbol; input: HTMLInputElement | null } | "composing" | undefined;
+
 const VIEW_TITLES: Record<ViewMode, string> = { board: "Board", table: "Table", timeline: "Timeline" };
 
 /** The view's `storage.kv`, guarded by the workspace the board was opened in: a write never lands in another one. */
@@ -204,6 +206,13 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const [wantTick, setWantTick] = useState(0);
   const [quick, setQuick] = useState<Quick[]>([]);
   const [view, setView] = useState<ViewMode>(DEFAULT_PREFS.view);
+  type ViewDiscard = { api: typeof api; column: string; from: ViewMode; to: ViewMode; version: symbol; id: number };
+  const [viewDiscard, paintViewDiscard] = useState<ViewDiscard>();
+  const pendingViewDiscard = useRef<ViewDiscard>();
+  const viewDiscardSequence = useRef(0);
+  const quickAddDraft = useRef<ReadQuickAddDraft>();
+  const setViewDiscard = (review?: ViewDiscard) => { pendingViewDiscard.current = review; paintViewDiscard(review); };
+  const viewDiscardHere = viewDiscard?.api === api && viewDiscard.column === adding && viewDiscard.from === view ? viewDiscard : undefined;
   // Where columns are hidden past an edge of the board, that edge fades (CSS), so a cut-off column reads as "scroll".
   const colsRef = useRef<HTMLDivElement>(null);
   const colsCue = useCallback(() => {
@@ -491,11 +500,30 @@ export function Board({ ctx }: { ctx: Ctx }) {
     return true;
   };
   const startAdding = (column: string) => { if (!keepPendingAdd()) setAdding(column); };
-  const chooseView = (v: ViewMode) => {
-    if (v === view || keepPendingAdd()) return;
+  const switchView = (v: ViewMode) => {
     setView(v);
     if (prefsRead.pending) prefsRead.pending.view = v;
     else savePrefs({ view: v, sort });
+  };
+  const chooseView = (v: ViewMode) => {
+    if (v === view || keepPendingAdd()) return;
+    const draft = quickAddDraft.current?.();
+    if (draft === "composing") return;
+    if (draft && adding !== null) {
+      setViewDiscard({ api, column: adding, from: view, to: v, version: draft.version, id: ++viewDiscardSequence.current });
+    } else {
+      setViewDiscard();
+      switchView(v);
+    }
+  };
+  const settleViewDiscard = (review: ViewDiscard, discard: boolean) => {
+    if (review !== pendingViewDiscard.current || review.api !== liveBoardApi.current ||
+        review.from !== view || review.column !== adding) return;
+    setViewDiscard();
+    const draft = quickAddDraft.current?.();
+    if (!draft || draft === "composing" || draft.version !== review.version) return;
+    if (!discard) draft.input?.focus({ preventScroll: true });
+    else if (!keepPendingAdd()) switchView(review.to);
   };
   const chooseSort = (key: string) => {
     const s = nextSort(sort, key);
@@ -1184,6 +1212,11 @@ export function Board({ ctx }: { ctx: Ctx }) {
           <Segmented<ViewMode> label="View" value={view} onChange={chooseView}
             items={[{ value: "board", label: <><Icon name="kanban" size={13} /> Board</> }, { value: "table", label: <><Icon name="list" size={13} /> Table</> }, { value: "timeline", label: <><Icon name="cal" size={13} /> Timeline</> }]} />
         </div>
+        {viewDiscardHere && <div key={viewDiscardHere.id} class="tb-bar" role="group" aria-label="Switch view with an unsent task">
+          <span class="grow" role="status">Discard this task draft and switch to {VIEW_TITLES[viewDiscardHere.to]}?</span>
+          <Button size="sm" onClick={() => settleViewDiscard(viewDiscardHere, false)}>Keep editing</Button>
+          <Button size="sm" kind="danger" onClick={() => settleViewDiscard(viewDiscardHere, true)}>Discard and switch</Button>
+        </div>}
         <div class="tb-bar tb-bar2" data-mini-region="search-bar" data-mini-region-label="Search and quick filters">
           <span class="tb-ctl tb-find">
             <Icon name="search" size={13} />
@@ -1247,7 +1280,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       {data && !empty && view === "table" && (
         <TableView tasks={shown} columns={columns} defs={shownDefs} people={people} today={today} sort={sort} canWrite={can.write} selected={openId}
           filtered={filtering} total={tasks.length} milestones={milestones} personal={personal} alsoOn={surface.alsoOn} onSort={chooseSort} onOpen={(t) => setOpenId(t.id)} onStatus={(t, c) => void doMove(t.id, c)}
-          addSlot={adding !== null ? <div class="tv-add"><QuickAdd column={columns.find((c) => c.id === adding)?.name ?? "the first column"} defs={requiredDefs} people={people} agents={allAgents} meId={meId} onSubmit={(t, v) => quickAdd(adding, t, v)} onClose={() => setAdding(null)} /></div> : undefined} />
+          addSlot={adding !== null ? <div class="tv-add"><QuickAdd draftProbe={quickAddDraft} column={columns.find((c) => c.id === adding)?.name ?? "the first column"} defs={requiredDefs} people={people} agents={allAgents} meId={meId} onSubmit={(t, v) => quickAdd(adding, t, v)} onClose={() => setAdding(null)} /></div> : undefined} />
       )}
 
       {data && !empty && view === "timeline" && (
@@ -1258,7 +1291,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       {data && !empty && view === "board" && (
         <div ref={colsRef} class="tb-cols" role="list" aria-label="Board columns" data-mini-region="columns" data-mini-region-label="Board columns" onScroll={colsCue}>
           {columns.map((c) => (
-            <ColumnView key={c.id} column={c} tasks={groups[c.id] ?? []} total={(totalByColumn[c.id] ?? []).length} alsoOn={surface.alsoOn}
+            <ColumnView key={c.id} draftProbe={quickAddDraft} column={c} completed={c.id === doneColumn} tasks={groups[c.id] ?? []} total={(totalByColumn[c.id] ?? []).length} alsoOn={surface.alsoOn}
               heads={heads} cardDefs={cardDefs} people={people} msTitles={msTitles} personal={personal} requiredDefs={requiredDefs} agents={allAgents} meId={meId}
               filtered={filtering} today={today} selected={openId} drag={drag} dropIndex={dropAt?.column === c.id ? dropAt.index : null}
               canWrite={can.write} allowAdd={c.id !== reviewWorkflow?.doneColumn} adding={adding === c.id} onAdd={() => startAdding(c.id)} onCloseAdd={() => setAdding(null)} onQuickAdd={(t, v) => quickAdd(c.id, t, v)}
@@ -1452,7 +1485,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
 }
 
 function ColumnView(p: {
-  column: Column; tasks: Task[]; total: number; filtered: boolean; today: string; selected: string | null; drag: { id: string } | null; dropIndex: number | null;
+  column: Column; completed: boolean; draftProbe: { current: ReadQuickAddDraft | undefined }; tasks: Task[]; total: number; filtered: boolean; today: string; selected: string | null; drag: { id: string } | null; dropIndex: number | null;
   heads: Map<string, TaskGroup>; cardDefs: FieldDef[]; people: Person[]; requiredDefs: FieldDef[]; agents: string[]; meId: string; msTitles: Map<string, string>; personal: boolean;
   /** One surface (labs): "Also on: Notes, Launch canvas" for a linked card, else "". */
   alsoOn: (taskId: string) => string;
@@ -1467,7 +1500,7 @@ function ColumnView(p: {
     const head = p.heads.get(t.id);
     if (head) items.push(<div key={`g-${head.key}`} class="grp-h"><span>{head.label}</span><span class="num">{head.tasks.length}</span></div>);
     if (!dragged) { if (p.dropIndex === k) items.push(line); k++; }
-    items.push(<Card key={t.id} task={t} alsoOn={p.alsoOn(t.id)} cardDefs={p.cardDefs} people={p.people} today={p.today} milestone={t.milestoneId ? p.msTitles.get(t.milestoneId) ?? null : null} personal={p.personal} selected={p.selected === t.id} dragging={dragged} canWrite={p.canWrite} onOpen={p.onOpen} onRun={p.onRun} onDragStart={p.onDragStart} onDragEnd={p.onDragEnd} onKey={p.onKey} />);
+    items.push(<Card key={t.id} task={t} completed={p.completed} alsoOn={p.alsoOn(t.id)} cardDefs={p.cardDefs} people={p.people} today={p.today} milestone={t.milestoneId ? p.msTitles.get(t.milestoneId) ?? null : null} personal={p.personal} selected={p.selected === t.id} dragging={dragged} canWrite={p.canWrite} onOpen={p.onOpen} onRun={p.onRun} onDragStart={p.onDragStart} onDragEnd={p.onDragEnd} onKey={p.onKey} />);
   }
   if (p.dropIndex !== null && p.dropIndex >= k) items.push(line);
   return (
@@ -1482,14 +1515,15 @@ function ColumnView(p: {
       <div class="col-body">
         {items}
         {p.tasks.length === 0 && p.dropIndex === null && !p.adding && <EmptyPanel size="inline" icon={null} class="col-empty" title={p.filtered && p.total > 0 ? "None match the filter" : "No tasks"} />}
-        {p.adding && <QuickAdd column={p.column.name} defs={p.requiredDefs} people={p.people} agents={p.agents} meId={p.meId} onSubmit={p.onQuickAdd} onClose={p.onCloseAdd} />}
+        {p.adding && <QuickAdd draftProbe={p.draftProbe} column={p.column.name} defs={p.requiredDefs} people={p.people} agents={p.agents} meId={p.meId} onSubmit={p.onQuickAdd} onClose={p.onCloseAdd} />}
       </div>
     </section>
   );
 }
 
-function QuickAdd({ column, defs, people, agents, meId, onSubmit, onClose }: {
+function QuickAdd({ column, defs, people, agents, meId, onSubmit, onClose, draftProbe }: {
   column: string; defs: FieldDef[]; people: Person[]; agents: string[]; meId: string; onSubmit: (title: string, values: FieldValues) => Promise<boolean>; onClose: () => void;
+  draftProbe: { current: ReadQuickAddDraft | undefined };
 }) {
   const [text, setText] = useState("");
   const [values, setValues] = useState<FieldValues>({});
@@ -1499,8 +1533,23 @@ function QuickAdd({ column, defs, people, agents, meId, onSubmit, onClose }: {
   const submitting = useRef(false);
   const composingTitle = useRef(false);
   const [titleComposing, setTitleComposing] = useState(false);
-  const updateTitle = (title: string) => { currentTitle.current = title; setText(title); };
+  const draftVersion = useRef(Symbol());
+  const updateTitle = (title: string) => {
+    if (title !== currentTitle.current) draftVersion.current = Symbol();
+    currentTitle.current = title;
+    setText(title);
+  };
   const ref = useRef<HTMLInputElement>(null);
+  useLayoutEffect(() => {
+    const read: ReadQuickAddDraft = () => {
+      if (composingTitle.current) return "composing";
+      if (currentTitle.current || Object.values(currentValues.current).some(value => !isEmptyValue(value))) {
+        return { version: draftVersion.current, input: ref.current };
+      }
+    };
+    draftProbe.current = read;
+    return () => { if (draftProbe.current === read) draftProbe.current = undefined; };
+  }, [draftProbe]);
   useEffect(() => { ref.current?.focus(); ref.current?.scrollIntoView({ block: "nearest" }); }, []);
   const missing = missingRequired(defs, values);
   const ready = !!text.trim() && missing.length === 0;
@@ -1545,6 +1594,7 @@ function QuickAdd({ column, defs, people, agents, meId, onSubmit, onClose }: {
             <label id={`${id}-l`} for={id} class="lbl">{d.name} <span class="req" aria-label="required">*</span></label>
             <FieldControl def={d} value={values[d.id]} onChange={(v) => {
               if (submitting.current) return;
+              draftVersion.current = Symbol();
               currentValues.current = { ...currentValues.current, [d.id]: v };
               setValues(currentValues.current);
             }} people={people} agents={agents} meId={meId} id={id} disabled={sending} />
@@ -1559,11 +1609,12 @@ function QuickAdd({ column, defs, people, agents, meId, onSubmit, onClose }: {
   );
 }
 
-function Card({ task, alsoOn = "", cardDefs, people, today, milestone, personal, selected, dragging, canWrite, onOpen, onRun, onDragStart, onDragEnd, onKey }: {
-  task: Task; alsoOn?: string; cardDefs: FieldDef[]; people: Person[]; today: string; milestone: string | null; personal: boolean; selected: boolean; dragging: boolean; canWrite: boolean;
+function Card({ task, completed, alsoOn = "", cardDefs, people, today, milestone, personal, selected, dragging, canWrite, onOpen, onRun, onDragStart, onDragEnd, onKey }: {
+  task: Task; completed: boolean; alsoOn?: string; cardDefs: FieldDef[]; people: Person[]; today: string; milestone: string | null; personal: boolean; selected: boolean; dragging: boolean; canWrite: boolean;
   onOpen: (t: Task) => void; onRun: (t: Task) => void; onDragStart: (e: DragEvent, t: Task) => void; onDragEnd: () => void; onKey: (e: KeyboardEvent, t: Task) => void;
 }) {
-  const due = dueInfo(task.due, today);
+  const due = completed ? null : dueInfo(task.due, today);
+  const targetDate = completed && isDay(task.due) ? task.due : null;
   const who = assigneeName(task);
   const titleId = `t-title-${task.id}`;
   const gate: AgentGate = agentGate(task, personal);
@@ -1583,7 +1634,8 @@ function Card({ task, alsoOn = "", cardDefs, people, today, milestone, personal,
         <AssigneeMark task={task} />
         <span class="who">{isBotTask(task) ? `Bot · ${who}` : who}</span>
         {task.work && <WorkPill work={task.work} />}
-        {due && <span class={`due ${due.tone}`}>{due.label}</span>}
+        {targetDate ? <time class="due" dateTime={targetDate} title={`Target date ${targetDate}`}>Target {shortDay(targetDate)}</time>
+          : due && <span class={`due ${due.tone}`}>{due.label}</span>}
         {task.commentCount > 0 && <span class="cc" title={`${task.commentCount} comments`}><Icon name="note" size={12} /> {task.commentCount}</span>}
       </span>
     </button>

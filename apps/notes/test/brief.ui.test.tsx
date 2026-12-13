@@ -579,10 +579,18 @@ describe("brief screen", () => {
     await act(() => { button(b.host, "Compare…").click(); });
     const compare = must(b.host.querySelector('[aria-label="Compare draft"]'));
     const headings = compare.querySelector('[aria-label="Heading differences"]');
-    if (current === mine) expect(headings).toBeNull();
+    if (current === mine) {
+      expect(headings).toBeNull();
+      expect(buttons(compare as HTMLElement, "Keep both texts")).toHaveLength(0);
+      expect(button(compare as HTMLElement, "Keep both").hasAttribute("aria-describedby")).toBe(false);
+    }
     else {
       expect([...must(headings).querySelectorAll("dt, dd")].map(row => row.textContent))
         .toEqual(["Your heading", mine, "Shared heading", current || "Untitled section"]);
+      const keepTexts = button(compare as HTMLElement, "Keep both texts");
+      const description = must(keepTexts.getAttribute("aria-describedby"), "description ID");
+      expect(compare.ownerDocument.getElementById(description)?.textContent).toContain("keeps only the shared heading");
+      expect(buttons(compare as HTMLElement, "Keep both")).toHaveLength(0);
     }
     expect(compare.textContent).toContain("Yours: My private section version.");
     expect(compare.textContent).toContain("Shared: Shared section version.");
@@ -633,6 +641,27 @@ describe("brief screen", () => {
       await vi.waitFor(async () => expect(await store.get(goal.id)).toBeUndefined());
       expect(portal.log).toHaveLength(writes + 1);
     } finally { release(); }
+  });
+
+  it("keeps a failed Brief edit without guessing that a teammate changed the text", async () => {
+    const { portal, ada, ben } = await team();
+    const a = await mount(ada), b = await mount(ben);
+    const refusal = vi.spyOn(a.room(), "patch").mockRejectedValueOnce(new Error("Device connection refused this edit."));
+    const before = portal.log.length;
+    const text = "Private wording after an ordinary refusal.";
+    await act(() => { button(a.host, "Edit Goal").click(); });
+    await type(must(a.host.querySelector<HTMLTextAreaElement>(".brief-editor textarea")), text);
+    await act(() => { button(a.host, "Save").click(); });
+    await vi.waitFor(() => expect(a.host.querySelector('[aria-label="Kept drafts"]')).not.toBeNull());
+    expect(a.host.querySelector('[aria-live="polite"]')?.textContent).toContain("Could not confirm the shared edit.");
+    expect(a.host.querySelector('[aria-label="Kept drafts"]')?.textContent).toContain("the shared edit could not be confirmed");
+    expect(a.host.textContent).not.toContain("changed the same lines");
+    expect(refusal).toHaveBeenCalledTimes(1);
+    expect(orderedSections(b.room())[0]?.body).toBe("Ship the beta.");
+    await act(() => { button(a.host, "Compare…").click(); });
+    expect(a.host.querySelector('[aria-label="Compare draft"]')?.textContent).toContain(text);
+    expect(b.host.textContent).not.toContain(text);
+    expect(portal.log).toHaveLength(before);
   });
 
   it("keeps a same-lines clash as a draft and recovers it with Keep both", async () => {

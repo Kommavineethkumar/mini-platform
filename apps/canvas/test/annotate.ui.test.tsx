@@ -232,6 +232,47 @@ describe("Comments to the Agent, switched on", () => {
     expect(pill()).toBeNull();
   });
 
+  it("reports only the latest annotation queue write and preserves text if it fails", async () => {
+    await mount(true);
+    await enterComments();
+    const key = queueKey(SCOPE.key, SCOPE.self?.id ?? "me");
+    const set = kv.set.bind(kv);
+    let finishOld!: () => void, failNew!: () => void;
+    const oldest = new Promise<void>(resolve => { finishOld = resolve; });
+    const newest = new Promise<void>(resolve => { failNew = resolve; });
+    let calls = 0;
+    vi.spyOn(kv, "set").mockImplementation(async (name, value) => {
+      if (name === key) {
+        const call = ++calls;
+        if (call === 1) await oldest;
+        if (call === 2) { await newest; throw new Error("Fixture device write refused"); }
+      }
+      return set(name, value);
+    });
+    const tray = () => host.querySelector('[aria-label="Annotations for the Agent"]');
+    const note = () => tray()?.querySelector('[role="status"]')?.textContent;
+    try {
+      await comment(150, 120, "Earlier local annotation", { metaKey: true });
+      await comment(450, 150, "Newer local annotation", { metaKey: true });
+      await click(pill());
+      expect(note() ?? "").toContain("Saving this queue on this device");
+      expect(calls).toBe(1);
+      await act(async () => { finishOld(); await oldest; });
+      await vi.waitFor(() => expect(calls).toBe(2));
+      expect(note() ?? "").toContain("Saving this queue on this device");
+      await act(async () => { failNew(); await newest; });
+      await vi.waitFor(() => expect(note()).toContain("Could not confirm this queue was saved"));
+      expect(tray()?.textContent).toContain("Newer local annotation");
+      expect((kv.store.get(key) as { items: { text: string }[] }).items.map(item => item.text)).toEqual(["Earlier local annotation"]);
+      const checkbox = tray()?.querySelector('input[type="checkbox"], button[role="checkbox"]');
+      await click(checkbox ?? null);
+      await vi.waitFor(() => expect(note()).toBeUndefined());
+      expect((kv.store.get(key) as { items: { text: string }[] }).items.map(item => item.text)).toEqual(["Earlier local annotation", "Newer local annotation"]);
+      expect(calls).toBe(3);
+      expect(mocks.openView).not.toHaveBeenCalled();
+    } finally { finishOld(); failNew(); }
+  });
+
   it("recovers the saved annotations without overwriting them after the queue read fails", async () => {
     await mount(true);
     await enterComments();

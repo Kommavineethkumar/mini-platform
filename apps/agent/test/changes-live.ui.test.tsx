@@ -128,6 +128,91 @@ it("queues the current diff comment once, and never queues one after Cancel", as
   }
 });
 
+const mountDiffComment = () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const onComment = vi.fn();
+  return {
+    root, onComment,
+    show(path = "fixture.txt", diffRepo = repo, patchHash = "fixture-patch") {
+      return act(() => render(
+        <DiffView diff={{ path, unified: "@@ -1 +1 @@\n-old wording\n+new wording" }} review={{ repo: diffRepo, patchHash }} onComment={onComment} />,
+        root,
+      ));
+    },
+    pick(side: "old" | "new") {
+      root.querySelector<HTMLButtonElement>('[aria-label="Comment on ' + side + ' line 1"]')!.click();
+    },
+    field: () => root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Line comment"]'),
+    notice: () => root.querySelector("form [role=status]")?.textContent,
+    async dispose() {
+      await act(() => render(null, root));
+      root.remove();
+    },
+  };
+};
+
+it.each([
+  ["same line", "new", "  Keep this wording  "],
+  ["other line", "old", "  Keep this wording  "],
+  ["other line during composition", "old", ""],
+] as const)("keeps the unsent diff comment when choosing the %s", async (_case, side, words) => {
+  const fixture = mountDiffComment();
+  try {
+    await fixture.show();
+    await act(() => fixture.pick("new"));
+    const input = fixture.field()!;
+    await act(() => {
+      if (words) {
+        input.value = words;
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      } else {
+        input.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+      }
+      fixture.pick(side);
+    });
+    expect(fixture.field()).toBe(input);
+    expect(input.value).toBe(words);
+    expect(fixture.notice()).toBe("Finish or cancel this line comment before choosing a line.");
+    expect(fixture.onComment).not.toHaveBeenCalled();
+
+    const cancel = [...input.form!.querySelectorAll("button")].find(b => b.textContent === "Cancel")!;
+    await act(() => cancel.click());
+    expect(fixture.field()).toBeNull();
+    await act(() => fixture.pick("old"));
+    expect(fixture.field()).not.toBe(input);
+    expect(fixture.field()?.value).toBe("");
+    expect(fixture.notice()).toBeUndefined();
+    expect(fixture.onComment).not.toHaveBeenCalled();
+  } finally {
+    await fixture.dispose();
+  }
+});
+
+it.each([
+  ["different file", "other.txt", repo, "fixture-patch"],
+  ["different patch", "fixture.txt", repo, "later-patch"],
+  ["different repository", "fixture.txt", "/other-fixture-repo", "fixture-patch"],
+] as const)("does not transfer an unsent diff comment to a %s", async (_case, path, diffRepo, patchHash) => {
+  const fixture = mountDiffComment();
+  try {
+    await fixture.show();
+    await act(() => fixture.pick("new"));
+    const input = fixture.field()!;
+    await act(() => {
+      input.value = "Only the original diff";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await fixture.show(path, diffRepo, patchHash);
+    expect(fixture.field()).toBeNull();
+    await act(() => fixture.pick("old"));
+    expect(fixture.field()?.value).toBe("");
+    expect(fixture.notice()).toBeUndefined();
+    expect(fixture.onComment).not.toHaveBeenCalled();
+  } finally {
+    await fixture.dispose();
+  }
+});
+
 function patchFixture() {
   const gitChanges = vi.fn(async () => ({
     status: { repo, branch: "b", ahead: 0, behind: 0, files: ["a.txt", "b.txt"].map((path) => ({ path, index: ".", worktree: "M", unstaged: true })) },

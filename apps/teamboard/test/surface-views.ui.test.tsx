@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import type { Task } from "../src/core";
+import type { FieldDef, Task } from "../src/core";
 import { TableView } from "../src/TableView";
 import { lazyView } from "../src/App";
 import { TimelineView } from "../src/TimelineView";
@@ -57,6 +57,54 @@ describe("One surface in the Table and Timeline views", () => {
     expect(host.querySelector(".tl-also")).toBeNull();
     expect(host.querySelector('[data-unscheduled="c"]')?.getAttribute("aria-label")).toBeNull();
   });
+});
+
+describe("Team Board Table sort and visible columns", () => {
+  afterEach(() => { render(null, host); });
+
+  it.each(["moved past the visible columns", "hidden with a same-name field still visible"] as const)
+    ("uses board order when an active custom sort is %s", async changed => {
+      const priority: FieldDef = { id:"priority", name:"Priority", type:"number" };
+      const extra: FieldDef[] = ["Size", "Cost", "Effort", "Points"].map(name => ({ id:name.toLowerCase(), name, type:"number" }));
+      const replacement: FieldDef = { ...priority, id:"other-priority" };
+      const sorted = Object.freeze({ key:"field:priority", dir:"asc" as const });
+      const rows = [
+        mk("first", "Release notes", { order:0, fields:{ priority:20, "other-priority":3 } }),
+        mk("second", "Release notes", { order:1, fields:{ priority:10, "other-priority":1 } }),
+        mk("third", "Alpha", { order:2, fields:{ priority:30, "other-priority":2 } }),
+      ];
+      const onSort = vi.fn(), onOpen = vi.fn(), onStatus = vi.fn();
+      const show = (defs: FieldDef[], sort: { key:string; dir:"asc" } = sorted) =>
+        act(() => render(h(TableView, { tasks:rows, columns, defs, people:[], today, sort, canWrite:false, selected:null,
+          filtered:false, total:rows.length, onSort, onOpen, onStatus }), host));
+      const order = () => [...host.querySelectorAll("tbody [data-task]")].map(row => row.getAttribute("data-task"));
+      const caption = () => host.querySelector("caption")?.textContent;
+      const ascending = () => host.querySelector('th[aria-sort="ascending"]')?.textContent;
+      const shown = [priority, ...extra];
+      await show(shown);
+      expect(order()).toEqual(["second", "first", "third"]);
+      expect(caption()).toBe("Tasks, sorted by Priority ascending");
+      expect(ascending()).toBe("Priority");
+
+      const withoutExact = changed === "moved past the visible columns" ? [...extra, priority] : [replacement, ...extra];
+      await show(withoutExact);
+      expect(order()).toEqual(["first", "second", "third"]);
+      expect(caption()).toBe("Tasks");
+      expect(ascending()).toBeUndefined();
+
+      await show(shown);
+      expect(order()).toEqual(["second", "first", "third"]);
+      expect(caption()).toBe("Tasks, sorted by Priority ascending");
+      expect(ascending()).toBe("Priority");
+
+      await show(withoutExact, { key:"title", dir:"asc" });
+      expect(order()).toEqual(["third", "first", "second"]);
+      expect(caption()).toBe("Tasks, sorted by title ascending");
+      expect(ascending()).toBe("Title");
+      expect(onSort).not.toHaveBeenCalled();
+      expect(onOpen).not.toHaveBeenCalled();
+      expect(onStatus).not.toHaveBeenCalled();
+    });
 });
 
 it("can recover a Team Board pane when loading the view fails once", async () => {

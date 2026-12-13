@@ -75,6 +75,17 @@ describe("search and titles", () => {
     expect(searchHistory(list, "", 10, "agent").map((h) => h.title)).toEqual(["Beta page"]);
     expect(searchHistory(list, "", 1)).toHaveLength(1);
   });
+  it("folds Greek sigma only for History matching and still applies the actor filter and limit", () => {
+    const rows: HistoryEntry[] = [
+      { url: "https://person.fixture.invalid/Case", title: "ΚΌΣΜΟΣ", visitedAt: 1, by: "you" },
+      { url: "https://agent.fixture.invalid/page", title: "κόσμος", visitedAt: 2, by: "agent" },
+    ];
+    expect(searchHistory(rows, "κόσμοσ")).toEqual([rows[1], rows[0]]);
+    expect(searchHistory(rows, "κόσμοσ", 1)).toEqual([rows[1]]);
+    expect(searchHistory(rows, "κόσμοσ", 10, "you")).toEqual([rows[0]]);
+    expect(searchHistory(rows, "κοσμοσ")).toEqual([]);
+  });
+
   it("fills in a late title", () => {
     const l = recordVisit([], { url: "https://a.com/", at: 1 });
     expect(updateTitle(l, "https://a.com/", "Late")[0]!.title).toBe("Late");

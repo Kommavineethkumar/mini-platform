@@ -156,6 +156,8 @@ export function LibraryPage(props: PageProps) {
   }, [catalog.data, catalog.loading, catalog.error, localPreview, savedCat, offlineKey, apps.data, browserUpdate]); // eslint-disable-line react-hooks/exhaustive-deps
   const unchecked = catalog.data?.uncheckedUpdates ?? [];
   const uncheckedNames = unchecked.slice(0, 2).map((app) => app.name).join(" and ");
+  const scopeOptions = scopeFilterOptions(tree.data);
+  const scopeUnavailable = !!tree.data && scope.startsWith("org:") && !scopeOptions.some(o => o.value === scope);
   const filtersActive = !!query.trim() || scope !== "all" || kind !== "all";
   const updates = useMemo(() => entries.filter(e => e.packageId === BROWSER_ID ? !!browserUpdate : e.updateAvailable)
     .map(e => e.packageId === BROWSER_ID && browserUpdate ? browserUpdate : e), [entries, browserUpdate]);
@@ -245,14 +247,17 @@ export function LibraryPage(props: PageProps) {
     if (catalog.error && hostDown && !entries.length) return <ErrorState error={catalog.error} cause={catalog.cause} onRetry={catalog.reload} title="Mini cannot load the library" safe="Your installed apps were not changed." />;
     if (catalog.loading && !catalog.data && !entries.length) return <Loading rows={5} />;
     if (!shown.length) {
+      const unavailable = scopeUnavailable ? <Empty icon="search" title="Selected organization is unavailable" sub="Choose another scope to see results." /> : undefined;
       if (tab === "updates") {
         if (catalog.loading) return <Loading />;
         if (catalog.error) return <ErrorState error={catalog.error} cause={catalog.cause} onRetry={catalog.reload} title="Mini couldn’t check for updates" safe="Your installed apps were not changed." />;
         if (checkingContext) return <Loading />;
+        if (unavailable) return unavailable;
         if (filtersActive) return <Empty icon="search" title="No updates match" sub="Try another search, scope or kind." />;
         if (browserUnverified || unchecked.length || !catalog.data?.uncheckedUpdates) return <Empty icon="grid" title="No confirmed updates to show" />;
         return <Empty icon="check" title="Everything is up to date" sub="When an app has a new version, it shows here with any new permissions." />;
       }
+      if (unavailable) return unavailable;
       return <Empty icon="search" title={query || scope !== "all" || kind !== "all" ? "Nothing matches" : "The catalog is empty"} sub={query || scope !== "all" || kind !== "all" ? "Try another search, scope or kind." : "No apps are available in this context yet."}
             action={(query || scope !== "all" || kind !== "all") ? <Button onClick={() => { setQuery(""); setScope("all"); setKind("all"); }}>Clear filters</Button> : undefined} />;
     }
@@ -281,7 +286,8 @@ export function LibraryPage(props: PageProps) {
             { value: "updates", label: `Updates${updates.length ? ` · ${updates.length}` : ""}` },
           ]} />
           <span style={{ flex: 1 }} />
-          {tab !== "installed" && <Select width={190} value={scope} onChange={setScope} options={scopeFilterOptions(tree.data)} />}
+          {tab !== "installed" && <Select width={190} ariaLabel="Library scope" value={scope} onChange={setScope}
+            options={scopeUnavailable ? [...scopeOptions, { value: scope, label: "Organization unavailable" }] : scopeOptions} />}
           <Field width={240} icon="search" value={query} onInput={setQuery} placeholder="Search library" />
           <LibraryMenu installFile={() => setFileDlg(true)} publish={() => setPublishDlg(true)} sources={() => setSourcesDlg(true)}
             listings={() => setListings({})} developer={() => props.navigate("settings", { section: "developer" })} />

@@ -57,6 +57,32 @@ it("re-reads quietly: an error already on screen stays when something else chang
   }
 });
 
+it("keeps the last folder listing during an incomplete quiet refresh", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const firstRow = () => root.querySelector('[role="option"][title="a.txt"]');
+  try {
+    await act(async () => render(<App />, root));
+    await vi.waitFor(() => expect(firstRow()).not.toBeNull());
+    const selected = firstRow();
+    const listings = api.list.mock.calls.length, previews = api.read.mock.calls.length;
+    api.list.mockResolvedValueOnce({ path: "" } as Awaited<ReturnType<typeof api.list>>);
+    await act(() => { fs.cb?.([{ name: "other.txt", kind: "created" }]); });
+    await vi.waitFor(() => expect(api.list.mock.calls.slice(listings)).toEqual([["", true]]));
+    await act(async () => { await api.list.mock.results.at(-1)?.value; });
+    expect(firstRow()).toBe(selected);
+    expect(root.querySelector(".preview-path")?.textContent).toBe("a.txt");
+    expect(root.textContent).not.toContain("Files could not read this folder listing.");
+    api.list.mockResolvedValueOnce({ path: "", entries: [{ path: "other.txt", name: "other.txt", kind: "file", size: 1 }] });
+    await act(() => { fs.cb?.([{ name: "other.txt", kind: "created" }]); });
+    await vi.waitFor(() => expect(root.querySelector('[role="option"][title="other.txt"]')).not.toBeNull());
+    expect(api.list.mock.calls.slice(listings)).toEqual([["", true], ["", true]]);
+    expect(api.read).toHaveBeenCalledTimes(previews);
+  } finally {
+    act(() => render(null, root));
+    root.remove();
+  }
+});
+
 it("refreshes a changed folder once the draft is clean, without needing another host event", async () => {
   const root = document.body.appendChild(document.createElement("div"));
   const button = (name: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === name);

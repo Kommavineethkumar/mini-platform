@@ -759,6 +759,7 @@ export function BookmarksPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: 
   const b = bookmarks.value;
   const read = bookmarksRead.value;
   const readStatus = read?.workspace === mini.context?.workspace ? read?.kind : undefined;
+  const showCounts = !readStatus;
   const retryBookmarks = () => {
     if (read?.kind === "unavailable" && bookmarksRead.peek() === read && mini.context?.workspace === read.workspace) {
       void loadBookmarks().catch(() => {});
@@ -846,7 +847,7 @@ export function BookmarksPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: 
   );
   const nav = (id: string | "all" | "none", label: string, count: number) => (
     <button type="button" class="row" aria-current={folder === id ? "page" : undefined} onClick={() => setFolder(id)} style={{ border: 0, textAlign: "left", width: "100%", background: folder === id ? "var(--sel)" : "transparent", fontWeight: folder === id ? 600 : 400 }}>
-      <Icon name={id === "all" ? "bookmark" : "folder"} size={14} /><span class="t">{label}</span><span class="muted" style={{ fontSize: 11.5 }}>{count}</span>
+      <Icon name={id === "all" ? "bookmark" : "folder"} size={14} /><span class="t">{label}</span>{showCounts && <span class="muted" style={{ fontSize: 11.5 }}>{count}</span>}
     </button>
   );
   const addFolder = async () => {
@@ -909,7 +910,7 @@ export function BookmarksPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: 
   const now = Date.now();
   return (
     <div class="int"><div class="int-in" style={{ maxWidth: 960 }}>
-      <PageHead icon="bookmark" title="Bookmarks" count={b.items.length} sub="mini://bookmarks" right={<ImportBookmarksButton />} />
+      <PageHead icon="bookmark" title="Bookmarks" count={showCounts ? b.items.length : undefined} sub="mini://bookmarks" right={<ImportBookmarksButton />} />
       {readStatus === "loading" && <p role="status">Loading saved bookmarks…</p>}
       {readStatus === "unavailable" && <div>
         <p role="alert">Couldn’t load saved bookmarks.</p>

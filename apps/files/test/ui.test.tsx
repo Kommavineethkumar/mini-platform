@@ -531,6 +531,59 @@ describe("Checkpoints rewind", () => {
     expect(host.querySelector("textarea")).toBeNull();
   });
 
+  it.each(["keyboard", "pointer", "other workspace"] as const)("only resumes the same loaded narrow Files draft (%s)", async route => {
+    const workspace = sdkMocks.currentWorkspace;
+    sdkMocks.slot = "sidebar-panel";
+    apiMocks.list.mockResolvedValueOnce({ path: "", entries: [
+      { path: "README.md", name: "README.md", kind: "file", size: 11, mtime: 1, hidden: false, blocked: false },
+      { path: "second.md", name: "second.md", kind: "file", size: 6, mtime: 1, hidden: false, blocked: false },
+    ] });
+    const file = () => host.querySelector('[role="option"][title="README.md"]');
+    const different = () => host.querySelector('[role="option"][title="second.md"]');
+    const list = () => host.querySelector<HTMLDivElement>('[role="listbox"][aria-label="Files and folders"]')!;
+    const hidden = () => host.querySelector('[aria-label="File preview"]')?.classList.contains("hidden-narrow");
+    const editor = () => host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Edit README.md"]')!;
+    const draft = "# A fictional unsaved Files draft";
+
+    try {
+      await mount();
+      await click(file());
+      await click(byText("Edit"));
+      const original = editor();
+      await type(original, draft);
+      const reads = apiMocks.read.mock.calls.length, writes = apiMocks.write.mock.calls.length;
+      await click(host.querySelector('[aria-label="Back to files"]'));
+      expect(hidden()).toBe(true);
+      expect(document.activeElement).toBe(list());
+
+      if (route === "other workspace") {
+        await switchPreviewWorkspace("fixture-two", "README.md");
+        await click(file());
+        expect(hidden()).toBe(true);
+        expect(byText("Keep editing")).toBeTruthy();
+      } else {
+        const listings = apiMocks.list.mock.calls.length;
+        await click(different());
+        expect(hidden()).toBe(true);
+        expect(byText("Keep editing")).toBeTruthy();
+        expect(apiMocks.read).toHaveBeenCalledTimes(reads);
+        await click(byText("Keep editing"));
+        if (route === "keyboard") {
+          list().focus();
+          expect(document.activeElement).toBe(list());
+          await act(() => { document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+        } else await click(file());
+        expect(byText("Keep editing")).toBeNull();
+        expect(hidden()).toBe(false);
+        expect(apiMocks.list).toHaveBeenCalledTimes(listings);
+      }
+      expect(editor()).toBe(original);
+      expect(original.value).toBe(draft);
+      expect(apiMocks.read).toHaveBeenCalledTimes(reads);
+      expect(apiMocks.write).toHaveBeenCalledTimes(writes);
+    } finally { sdkMocks.currentWorkspace = workspace; }
+  });
+
   it.each([false, true])("keeps edits when an old discard confirmation is clicked during a workspace switch (notified: %s)", async notified => {
     const initial = { path: "", entries: [
       { path: "README.md", name: "README.md", kind: "file", size: 11, mtime: 1, hidden: false, blocked: false },
@@ -1505,6 +1558,56 @@ it("does not replace the selected checkpoint comparison with a slower one", asyn
   expect(host.textContent).not.toContain("Outdated older comparison");
 });
 
+
+it.each(["result", "error"] as const)("keeps the current checkpoint comparison pending after an older %s", async outcome => {
+  apiMocks.checkpoints.mockResolvedValueOnce({ checkpoints: CPS });
+  const diffCount = apiMocks.diff.mock.calls.length;
+  const writeCount = apiMocks.write.mock.calls.length;
+  const restoreCount = apiMocks.restore.mock.calls.length;
+  const reading = () => [...host.querySelectorAll('[role="status"]')]
+    .find(node => node.textContent === "Reading checkpoint comparison…");
+  const diff = () => host.querySelector('[aria-label="Checkpoint difference"]');
+  const card = (label: string) => [...host.querySelectorAll<HTMLButtonElement>(".checkpoint-main")].find(button => button.textContent?.includes(label))!;
+  const reply = (id: string) => ({ diff: `Comparison for ${id}`, checkpoint: {}, currentExists: true, review: { path: "README.md", currentHash: `reviewed-${id}` } });
+  let finishA!: (value: ReturnType<typeof reply>) => void, failA!: (reason: Error) => void;
+  let finishB!: (value: ReturnType<typeof reply>) => void, failB!: (reason: Error) => void;
+
+  await mount();
+  await act(async () => { host.querySelector<HTMLButtonElement>('[aria-label="Open checkpoints"]')!.click(); });
+  expect(reading()).toBeUndefined();
+  apiMocks.diff.mockImplementationOnce(() => new Promise((resolve, reject) => { finishA = resolve; failA = reject; }));
+  try {
+    await act(async () => { card("Before write").click(); });
+    expect(reading()).toBeDefined();
+    expect(diff()).toBeNull();
+    apiMocks.diff.mockImplementationOnce(() => new Promise((resolve, reject) => { finishB = resolve; failB = reject; }));
+    await act(async () => { card("Manual checkpoint").click(); });
+    expect(card("Manual checkpoint").getAttribute("aria-pressed")).toBe("true");
+    expect(reading()).toBeDefined();
+
+    await act(async () => {
+      if (outcome === "result") finishA(reply("cp_a"));
+      else failA(new Error("Older comparison failed"));
+    });
+    expect(reading()).toBeDefined();
+    expect(diff()).toBeNull();
+    expect(host.textContent).not.toContain("Older comparison failed");
+
+    await act(async () => {
+      if (outcome === "result") finishB(reply("cp_b"));
+      else failB(new Error("Current comparison failed"));
+    });
+    expect(reading()).toBeUndefined();
+    if (outcome === "result") expect(diff()?.textContent).toContain("Comparison for cp_b");
+    else expect(host.querySelector('[role="alert"]')?.textContent).toContain("Current comparison failed");
+    expect(apiMocks.diff.mock.calls.slice(diffCount)).toEqual([["cp_a"], ["cp_b"]]);
+    expect(apiMocks.restore).toHaveBeenCalledTimes(restoreCount);
+    expect(apiMocks.write).toHaveBeenCalledTimes(writeCount);
+  } finally {
+    await act(async () => { finishA?.(reply("cp_a")); finishB?.(reply("cp_b")); });
+  }
+});
+
 it.each(["Current file", "Close and reopen"])("discards an old checkpoint response after %s", async action => {
   apiMocks.checkpoints.mockResolvedValueOnce({ checkpoints: CPS });
   if (action === "Close and reopen") apiMocks.checkpoints.mockResolvedValueOnce({ checkpoints: CPS });
@@ -1514,16 +1617,26 @@ it.each(["Current file", "Close and reopen"])("discards an old checkpoint respon
   const open = () => host.querySelector<HTMLButtonElement>('[aria-label="Open checkpoints"]')!;
   await act(async () => { open().click(); });
   await act(async () => { host.querySelector<HTMLButtonElement>(".checkpoint-main")!.click(); });
-  if (action === "Current file") {
-    const slider = host.querySelector('.mk-rewind [role="slider"]')!;
-    await act(async () => { slider.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true })); });
-  } else {
-    const close = host.querySelector<HTMLButtonElement>('[role="dialog"] [aria-label="Close"]')!;
-    await act(async () => { close.click(); });
-    expect(host.querySelector(".mk-rewind")).toBeNull();
-    await act(async () => { open().click(); });
+  const reading = () => [...host.querySelectorAll('[role="status"]')]
+    .find(node => node.textContent === "Reading checkpoint comparison…");
+  const diffCount = apiMocks.diff.mock.calls.length;
+  try {
+    expect(reading()).toBeDefined();
+    if (action === "Current file") {
+      const slider = host.querySelector('.mk-rewind [role="slider"]')!;
+      await act(async () => { slider.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true })); });
+    } else {
+      const close = host.querySelector<HTMLButtonElement>('[role="dialog"] [aria-label="Close"]')!;
+      await act(async () => { close.click(); });
+      expect(host.querySelector(".mk-rewind")).toBeNull();
+      await act(async () => { open().click(); });
+    }
+    expect(reading()).toBeUndefined();
+    expect(apiMocks.diff).toHaveBeenCalledTimes(diffCount);
+  } finally {
+    await act(async () => { reject(new Error("Outdated checkpoint error")); });
   }
-  await act(async () => { reject(new Error("Outdated checkpoint error")); });
+  expect(reading()).toBeUndefined();
   expect(host.querySelector('[aria-label="Checkpoint difference"]')).toBeNull();
   expect(host.textContent).not.toContain("Outdated checkpoint error");
 });

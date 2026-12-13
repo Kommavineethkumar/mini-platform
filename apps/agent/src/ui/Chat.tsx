@@ -553,6 +553,13 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
   const { projects, active, bots, pinned, archived, eligible, eligibleKey, groups, byId } = list;
   const running = Object.values(s.sessions).filter((x) => x.running).length;
   const listRead = s.convs.length === 0 ? s.chatListRead : undefined;
+  const missingProject = s.ready && !s.chatListRead && !!project && !projects.some(([key]) => key === project);
+  let unlistedOption = "project-not-listed";
+  if (missingProject) {
+    // Keep the exact filter in state, not in the generic option. Legacy project keys can be plain names.
+    const keys = new Set(projects.map(([key]) => key));
+    while (keys.has(unlistedOption)) unlistedOption += "-";
+  }
   useEffect(() => {
     if (listRead || composing) return;
     timer.current = setTimeout(() => { if (!composingNow.current) void c.runSearch(q, eligible); }, 200);
@@ -588,10 +595,15 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
           onInput={(e) => onSearch(e.currentTarget.value)}
           onCompositionStart={() => { composingNow.current = true; clearTimeout(timer.current); setComposing(true); }}
           onCompositionEnd={(e) => { composingNow.current = false; onSearch(e.currentTarget.value); setComposing(false); }} />
-        {projects.length > 0 && (
-          <select class="inp" aria-label="Project" value={project} onChange={(e) => setProject((e.target as HTMLSelectElement).value)} style={{ width: "100%", height: 26, marginTop: "var(--sp-1)" }}>
+        {(projects.length > 0 || missingProject) && (
+          <select class="inp" aria-label="Project" value={missingProject ? unlistedOption : project}
+            onChange={(e) => {
+              const value = e.currentTarget.value;
+              if (!missingProject || value !== unlistedOption) setProject(value);
+            }} style={{ width: "100%", height: 26, marginTop: "var(--sp-1)" }}>
             <option value="">All projects</option>
             {projects.map(([key, label]) => <option value={key}>{label}</option>)}
+            {missingProject && <option value={unlistedOption} disabled>Selected project not in list</option>}
           </select>
         )}
         {canFilter && (
@@ -611,6 +623,8 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
               <Button size="sm" onClick={() => void c.retryChatList(listRead)}>Retry chat list</Button>
             </>}
           </div>
+        ) : missingProject ? (
+          <div class="muted" role="status" style={{ fontSize: 12.5, padding: "var(--sp-15) var(--sp-35)" }}>No chats from the selected project are in this list.</div>
         ) : composing ? null : query ? (
           search?.failed ? (
             <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "var(--sp-1)", padding: "var(--sp-15) var(--sp-35)" }}>

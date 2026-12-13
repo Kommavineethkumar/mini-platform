@@ -20,10 +20,12 @@ export function StrategyRehearsal({ onClose }: { onClose: () => void }) {
   const [report, setReport] = useState<ReturnType<typeof parseRehearsal> | null>(null);
   const [error, setError] = useState("");
   const [reading, setReading] = useState(false);
+  const [fileName, setFileName] = useState<string>();
   const generation = useRef(0);
   useEffect(() => () => { generation.current++; }, []);
   const load = async (file?: File) => {
     const request = ++generation.current;
+    setFileName(file?.name);
     setReport(null); setError(""); setReading(false);
     if (!file) return;
     if (file.size > maxRehearsalBytes) { setError("Choose a rehearsal file smaller than 32 KB."); return; }
@@ -39,7 +41,7 @@ export function StrategyRehearsal({ onClose }: { onClose: () => void }) {
   };
   return <Dialog title="Agent strategy rehearsal" sub="Open an offline rehearsal file to compare fixture results. Nothing is sent, saved to Portal, or promoted." width={700}
     onClose={onClose} footer={<Button onClick={onClose}>Close</Button>}>
-    <FilePicker label="Rehearsal JSON file" accept=".json,application/json" onFiles={(fs) => void load(fs[0])} />
+    <FilePicker label="Rehearsal JSON file" accept=".json,application/json" fileNames={fileName ? [fileName] : undefined} onFiles={(fs) => void load(fs[0])} />
     {reading && <p role="status">Reading rehearsal…</p>}
     {error && <p role="alert">{error}</p>}
     {report && <div>

@@ -518,6 +518,8 @@ type GlassSlot = ();
 /// One window: its shell webview, the overlay (Linux) holding that and the pages, and the per-window
 /// occlusion and viewport state. Fields drop in order: the glass, the view, the layer, then the window.
 struct WinCtx {
+    #[cfg(target_os = "macos")]
+    _lights: Option<objc2::rc::Retained<crate::macos::TrafficLights>>,
     glass: GlassSlot,
     main: WebView,
     /// Linux: the overlay holding the shell view and the pages. Elsewhere nothing.
@@ -1015,8 +1017,16 @@ impl Native {
         let mut windows = BTreeMap::new();
         windows.insert(
             MAIN_WINDOW.to_string(),
-            WinCtx { glass: Default::default(), main, layer, window, kind: WinKind::Main, occlusion: Occlusion::with_mode(window_occlusion_mode()), viewport: Viewport::default(), full_width: None, binding, remembered: Remembered::new(environment), generation: Generation::default(), refused: HashSet::new(), full_screen: false, last_logical_size: None },
+            WinCtx {
+                #[cfg(target_os = "macos")]
+                _lights: crate::macos::watch_traffic_lights(&window, false),
+                glass: Default::default(), main, layer, window, kind: WinKind::Main, occlusion: Occlusion::with_mode(window_occlusion_mode()), viewport: Viewport::default(), full_width: None, binding, remembered: Remembered::new(environment), generation: Generation::default(), refused: HashSet::new(), full_screen: false, last_logical_size: None },
         );
+
+        #[cfg(all(target_os = "macos", feature = "desktop-rehearsal"))]
+        if !desktop_services {
+            crate::macos::check_traffic_lights(&windows[MAIN_WINDOW].window)?;
+        }
 
         let shared = Shared::new(profile, registry.clone(), sink.clone());
         Ok(Native {
@@ -1479,7 +1489,13 @@ impl Native {
             state: geometry,
             dirty: false,
         };
-        self.windows.insert(id.clone(), WinCtx { glass: Default::default(), main, layer, window, kind: WinKind::Pop(Box::new(pop)), occlusion: Occlusion::with_mode(window_occlusion_mode()), viewport: Viewport::default(), full_width: None, binding, remembered, generation: Generation::default(), refused: HashSet::new(), full_screen: false, last_logical_size: None });
+        self.windows.insert(
+            id.clone(),
+            WinCtx {
+                #[cfg(target_os = "macos")]
+                _lights: crate::macos::watch_traffic_lights(&window, true),
+                glass: Default::default(), main, layer, window, kind: WinKind::Pop(Box::new(pop)), occlusion: Occlusion::with_mode(window_occlusion_mode()), viewport: Viewport::default(), full_width: None, binding, remembered, generation: Generation::default(), refused: HashSet::new(), full_screen: false, last_logical_size: None },
+        );
         // A new window opens in front.
         self.focused(&id);
         tracing::debug!(window = %id, app = %req.app_id, view = %req.view_id, "pop-out window opened");

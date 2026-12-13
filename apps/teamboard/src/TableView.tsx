@@ -21,17 +21,21 @@ export function TableView(p: {
   onSort: (key: string) => void; onOpen: (t: Task) => void; onStatus: (t: Task, column: string) => void;
 }) {
   const defs = p.defs.slice(0, MAX_FIELD_COLUMNS);
-  const rows = useMemo(() => sortTasks(p.tasks, p.sort, { columns: p.columns, defs: p.defs, people: p.people, milestones: p.milestones }), [p.tasks, p.sort, p.columns, p.defs, p.people, p.milestones]);
+  const customSortKey = p.sort?.key.startsWith("field:") ? p.sort.key : undefined;
+  const sortedField = customSortKey ? defs.find(d => `field:${d.id}` === customSortKey) : undefined;
+  // Pause the sort while its column is absent without overwriting the board's remembered preference.
+  const sort = customSortKey && !sortedField ? null : p.sort;
+  const rows = useMemo(() => sortTasks(p.tasks, sort, { columns: p.columns, defs: p.defs, people: p.people, milestones: p.milestones }), [p.tasks, sort, p.columns, p.defs, p.people, p.milestones]);
   const msName = (t: Task) => (t.milestoneId ? p.milestones?.find((m) => m.id === t.milestoneId)?.title ?? null : null);
   const showMs = (p.milestones?.length ?? 0) > 0 || p.tasks.some((t) => t.milestoneId);
   const colName = (id: string) => p.columns.find((c) => c.id === id)?.name ?? id;
   const head = (key: string, title: string, cls = "") => {
-    const on = p.sort?.key === key;
+    const direction = sort?.key === key ? sort.dir : undefined;
     return (
-      <th scope="col" class={cls} aria-sort={on ? (p.sort!.dir === "asc" ? "ascending" : "descending") : "none"}>
-        <button type="button" class={`tv-sort${on ? " on" : ""}`} onClick={() => p.onSort(key)}>
+      <th scope="col" class={cls} aria-sort={direction ? (direction === "asc" ? "ascending" : "descending") : "none"}>
+        <button type="button" class={`tv-sort${direction ? " on" : ""}`} onClick={() => p.onSort(key)}>
           <span>{title}</span>
-          <span class="tv-arrow" aria-hidden="true">{on && <Icon name={p.sort!.dir === "asc" ? "up" : "down"} size={11} />}</span>
+          <span class="tv-arrow" aria-hidden="true">{direction && <Icon name={direction === "asc" ? "up" : "down"} size={11} />}</span>
         </button>
       </th>
     );
@@ -40,7 +44,7 @@ export function TableView(p: {
     <div class="tv-wrap">
       {p.addSlot}
       <table class="tv">
-        <caption class="tb-sr">Tasks{p.sort ? `, sorted by ${p.sort.key.startsWith("field:") ? defs.find((d) => `field:${d.id}` === p.sort!.key)?.name ?? "field" : p.sort.key} ${p.sort.dir === "asc" ? "ascending" : "descending"}` : ""}</caption>
+        <caption class="tb-sr">Tasks{sort ? `, sorted by ${sortedField?.name ?? sort.key} ${sort.dir === "asc" ? "ascending" : "descending"}` : ""}</caption>
         <thead>
           <tr>
             {head("title", "Title", "tv-c-title")}

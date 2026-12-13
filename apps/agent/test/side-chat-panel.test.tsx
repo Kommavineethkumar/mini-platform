@@ -16,7 +16,79 @@ const type = async (text: string) => {
   await act(async () => { (root.querySelector("form") as HTMLFormElement).dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
 };
 
+const mountTranscriptSideQuestion = async () => {
+  const askAside = vi.fn(async (): Promise<SideAnswer> => ({ ok: true, text: "Unused fixture answer" }));
+  const closed = vi.fn(), threadPointer = vi.fn();
+  function Panel() {
+    const [open, setOpen] = useState(true);
+    return <div>
+      <main data-mini-region="main">
+        {open && <SideChat c={{ askAside }} onClose={() => { closed(); setOpen(false); }} />}
+        <div data-mini-region="thread" onPointerDown={threadPointer}><span data-test="current-transcript">Earlier reply</span></div>
+        <div data-test="outside-transcript">Chat header</div>
+      </main>
+      <main data-mini-region="main">
+        <div data-mini-region="thread"><span data-test="other-transcript">Other reply</span></div>
+      </main>
+    </div>;
+  }
+  await act(() => render(<Panel />, root));
+  return {
+    box: root.querySelector("textarea")!, askAside, closed, threadPointer,
+    pointer(target: string) {
+      const event = new Event("pointerdown", { bubbles: true, cancelable: true });
+      root.querySelector('[data-test="' + target + '"]')!.dispatchEvent(event);
+      return event;
+    },
+  };
+};
+
 describe("the side chat panel", () => {
+  it.each(["live draft", "active composition"] as const)(
+    "keeps the unsent Side Question %s while using the owning transcript",
+    async (kind) => {
+      const { box, askAside, closed, threadPointer, pointer } = await mountTranscriptSideQuestion();
+      const words = kind === "live draft" ? "  Which task needs review? " : "";
+      let event: Event | undefined;
+      await act(() => {
+        if (kind === "active composition") box.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+        box.value = words;
+        box.dispatchEvent(new Event("input", { bubbles: true }));
+        event = pointer("current-transcript");
+      });
+      expect(closed).not.toHaveBeenCalled();
+      expect(root.querySelector("textarea")).toBe(box);
+      expect(box.value).toBe(words);
+      expect(threadPointer).toHaveBeenCalledTimes(1);
+      expect(event?.defaultPrevented).toBe(false);
+      expect(askAside).not.toHaveBeenCalled();
+
+      await act(() => {
+        if (kind === "active composition") box.dispatchEvent(new Event("compositionend", { bubbles: true }));
+        box.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      });
+      expect(closed).toHaveBeenCalledTimes(1);
+      expect(root.querySelector("textarea")).toBeNull();
+      expect(askAside).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ["current-transcript", "   "],
+    ["outside-transcript", "Unsent question"],
+    ["other-transcript", "Unsent question"],
+  ])("still closes the Side Question for a %s pointer outside draft retention", async (target, words) => {
+    const { box, askAside, closed, pointer } = await mountTranscriptSideQuestion();
+    await act(() => {
+      box.value = words;
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+      expect(pointer(target).defaultPrevented).toBe(false);
+    });
+    expect(closed).toHaveBeenCalledTimes(1);
+    expect(root.querySelector("textarea")).toBeNull();
+    expect(askAside).not.toHaveBeenCalled();
+  });
+
   it("shows the question and its answer as it arrives, and clears the box", async () => {
     const asked: string[] = [];
     let finish!: (a: SideAnswer) => void;

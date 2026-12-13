@@ -7,6 +7,7 @@ import { EmptyPanel, Icon, Toggle } from "@mini/kit";
 import { FONT_MAX, FONT_MIN, FONT_STEP, LINE_STEPS, ZOOM_MAX, ZOOM_MIN, type Fit, type Prefs, type ReadingMode, type ScrollMode, type SpreadMode } from "./core";
 import { ariaKeys, shownKeys, type CommandId } from "./keys";
 import type { OutlineItem } from "./reading/queries";
+import type { DocState } from "./session";
 
 // `root` reaches the outer element (Preact keeps `ref` itself from a function component); callers without it render as before.
 export function Glass({ children, hidden, class: cls = "", root, ...rest }: { children: ComponentChildren; hidden?: boolean; class?: string; root?: Ref<HTMLDivElement>; [k: string]: unknown }) {
@@ -276,6 +277,8 @@ export interface SidebarProps<H extends ResultHit> {
   tab: SidebarTab;
   onTab: (t: SidebarTab) => void;
   outline: OutlineItem[];
+  outlineRead?: DocState["outlineRead"];
+  textFailed?: boolean;
   chapter: OutlineItem | null;
   hits: H[];
   totalHits: number;
@@ -296,6 +299,11 @@ export interface SidebarProps<H extends ResultHit> {
 export function Sidebar<H extends ResultHit>(p: SidebarProps<H>) {
   const hasPages = p.pagesPanel !== undefined && p.pagesPanel !== null;
   const tab: SidebarTab = p.tab === "pages" && !hasPages ? "outline" : p.tab;
+  const contentsMessage = !p.textReady ? p.progress
+    : p.outlineRead === "pending" ? "Checking PDF bookmarks…"
+    : p.outlineRead === "unavailable" ? "Couldn’t read this PDF’s bookmarks."
+    : p.textFailed ? "No usable PDF bookmarks. Reader couldn’t check the text for headings."
+    : "This PDF has no outline and no headings could be found.";
   const onTabKey = (e: KeyboardEvent) => {
     if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.altKey || e.ctrlKey || e.metaKey) return;
     if (e.key !== "ArrowLeft" && e.key !== "ArrowRight" && e.key !== "Home" && e.key !== "End") return;
@@ -335,7 +343,7 @@ export function Sidebar<H extends ResultHit>(p: SidebarProps<H>) {
                 </li>
               ))}
             </ul>
-          ) : <EmptyPanel size="compact" icon={null} title={p.textReady ? "This PDF has no outline and no headings could be found." : p.progress} />
+          ) : <EmptyPanel size="compact" icon={null} title={contentsMessage} />
         ) : !p.query ? <EmptyPanel size="compact" icon={null} title="Search the PDF with Find (Ctrl+F)." />
           : !p.textReady ? <EmptyPanel size="compact" icon={null} title={p.progress} />
           : p.hits.length ? (

@@ -43,6 +43,7 @@ export interface Shelf {
   railLoading: boolean;
   key: ShelfKey | null;
   query: string;
+  queryVisit: number;
   rows: ShelfRows | null;
   /** The row opened (its detail), by id. */
   selected: string | null;
@@ -50,6 +51,8 @@ export interface Shelf {
   open(key: ShelfKey, item?: string | null): void;
   leave(): void;
   setQuery(q: string): void;
+  startQueryComposition(): void;
+  endQueryComposition(q: string): void;
   more(): void;
   retry(): void;
   retryDetail(failed: ShelfDetailState): void;
@@ -77,12 +80,36 @@ function stillOffered(key: ShelfKey, rail: readonly RailProvider[]): boolean {
   return !!p && (p.sources === null || p.sources.some((s) => s.id === key.source));
 }
 
+function queryContext() {
+  const c = mini.context;
+  return JSON.stringify([c?.account, c?.org, c?.workspace, c?.project]);
+}
+
 export function useShelf(clientOf: () => KeptClient = keptClient): Shelf {
   const [rail, setRail] = useState<RailProvider[] | null>(null);
   const [railLoading, setRailLoading] = useState(false);
-  const [key, setKey] = useState<ShelfKey | null>(null);
+  const [key, setKeyState] = useState<ShelfKey | null>(null);
   const [query, setQueryState] = useState("");
   const [asked, setAsked] = useState("");
+  const askedRef = useRef(asked); askedRef.current = asked;
+  const [queryComposing, setQueryComposing] = useState(false);
+  const queryComposition = useRef(false);
+  const stopQueryComposition = () => { queryComposition.current = false; setQueryComposing(false); };
+  const queryVisitRef = useRef(0);
+  const [queryVisit, setQueryVisit] = useState(0);
+  const sourceForQuery = useRef<ShelfKey | null>(null);
+  const contextForQuery = useRef(queryContext());
+  const retireQueryVisit = () => {
+    setQueryVisit(++queryVisitRef.current);
+    stopQueryComposition();
+  };
+  const setKey = (next: ShelfKey | null) => {
+    if ((sourceForQuery.current || next) && !sameKey(sourceForQuery.current, next)) {
+      sourceForQuery.current = next;
+      retireQueryVisit();
+    }
+    setKeyState(next);
+  };
   const [rows, setRows] = useState<ShelfRows | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [detail, setDetail] = useState<ShelfDetailState | null>(null);
@@ -151,10 +178,10 @@ export function useShelf(clientOf: () => KeptClient = keptClient): Shelf {
 
   // The search box asks the app a moment after the person stops typing.
   useEffect(() => {
-    if (query === asked) return;
-    const t = setTimeout(() => setAsked(query), SHELF_QUERY_MS);
+    if (queryComposing || query === asked) return;
+    const t = setTimeout(() => { if (queryVisit === queryVisitRef.current && !queryComposition.current) setAsked(query); }, SHELF_QUERY_MS);
     return () => clearTimeout(t);
-  }, [query, asked]);
+  }, [query, asked, queryComposing, queryVisit]);
 
   // A source's first page, for this key and query.
   useEffect(() => {
@@ -251,7 +278,12 @@ export function useShelf(clientOf: () => KeptClient = keptClient): Shelf {
 
   // Another workspace: forget every answer and look again.
   useEffect(() => {
-    const off = mini.on?.("context", () => { clientOf().forget(); setRows(null); detailAsk.current++; detailRef.current = null; setDetail(null); setSelected(null); refreshRail(); }) ?? (() => {});
+    const off = mini.on?.("context", () => { clientOf().forget(); const now = queryContext();
+      if (now !== contextForQuery.current) {
+        contextForQuery.current = now;
+        if (queryComposition.current) setQueryState(askedRef.current);
+        retireQueryVisit();
+      } setRows(null); detailAsk.current++; detailRef.current = null; setDetail(null); setSelected(null); refreshRail(); }) ?? (() => {});
     const offVis = mini.on?.("visibility", (v: boolean) => { if (v) wake(); }) ?? (() => {});
     const onFocus = () => wake();
     window.addEventListener("focus", onFocus);
@@ -261,10 +293,16 @@ export function useShelf(clientOf: () => KeptClient = keptClient): Shelf {
   }, []);
 
   return {
-    rail, railLoading, key, query, rows, selected, detail,
+    rail, railLoading, key, query, queryVisit, rows, selected, detail,
     open, leave, want, more, refreshRail, refresh, retryDetail,
     opened: (appId) => { away.current = appId; },
-    setQuery: setQueryState,
+    setQuery: (value) => { if (queryVisit === queryVisitRef.current) setQueryState(value); },
+    startQueryComposition: () => { if (queryVisit !== queryVisitRef.current) return; queryComposition.current = true; setQueryComposing(true); },
+    endQueryComposition: (value) => {
+      if (queryVisit !== queryVisitRef.current || !queryComposition.current) return;
+      setQueryState(value);
+      stopQueryComposition();
+    },
     retry: () => setAttempt((n) => n + 1),
     select: (id) => setSelected(id),
     provider: providerOf,

@@ -135,8 +135,7 @@ export async function extractModel(doc: PdfDocument, opts: ExtractOptions = {}):
 
 /** The PDF's bookmarks with destinations resolved to 1-based pages (null when a destination cannot be resolved). */
 export async function loadOutline(doc: PdfDocument, limit = 600): Promise<PdfOutlineNode[]> {
-  let raw: Awaited<ReturnType<PdfDocument["getOutline"]>> = null;
-  try { raw = await doc.getOutline(); } catch { return []; }
+  const raw = await doc.getOutline();
   let budget = limit;
   const walk = async (nodes: NonNullable<typeof raw>): Promise<PdfOutlineNode[]> => {
     const out: PdfOutlineNode[] = [];

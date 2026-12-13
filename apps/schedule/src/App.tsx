@@ -14,7 +14,7 @@ import { usePortfolioWeek, type PortfolioWeekScope } from "./portfolioWeek";
 import { draftOf, newDraft, type Draft, type Visibility } from "./form";
 import { APPS_PATH, joinInMini } from "./live";
 import {
-  KIND_ICON, KIND_LABEL, MINUTE, PRIVATE_ROOM, SCHEDULE_ROOM, addDays, dayKey, daysBetween, eventProblem, expandEvents, ignoresDayChange, rangeLabel,
+  KIND_ICON, KIND_LABEL, MINUTE, PRIVATE_ROOM, SCHEDULE_ROOM, addDays, clock, dayKey, daysBetween, eventProblem, expandEvents, ignoresDayChange, rangeLabel,
   repeatSaid, shiftSeries, skipDay, startOfDay, statusOf, upNext, validEvent, weekDays,
   type Occurrence, type Person, type ScheduleEvent, type Span, type Stored, type WeekStart,
 } from "./model";
@@ -82,6 +82,15 @@ function rangeTitle(days: number[]): string {
   if (first === last) return new Date(first).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric" });
   const format = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
   return format.formatRange(new Date(first), new Date(last));
+}
+
+/** The Agenda groups one occurrence into each day it occupies; describe just this day's portion. */
+function agendaTime({ start, end }: Span, day: number, hour12: boolean): string {
+  const nextDay = addDays(day, 1);
+  if (start < day) return end >= nextDay ? "Continues all day" : `Until ${clock(end, hour12)}`;
+  if (end > nextDay) return `Starts ${clock(start, hour12)} · continues`;
+  if (end === nextDay) return `${clock(start, hour12)} – midnight`;
+  return rangeLabel(start, end, hour12);
 }
 
 const matches = (e: ScheduleEvent, q: string): boolean =>
@@ -804,6 +813,10 @@ export function App() {
     })
     .filter((g) => g.items.length > 0 || g.allDay.length > 0 || g.timed.length > 0);
 
+  const agendaEmptyTitle = scope.kind !== "personal" && room.status === "offline"
+    ? "Shared events can’t be confirmed while offline."
+    : q ? `Nothing this week matches “${query.trim()}”.` : "Nothing is planned this week.";
+
   const chooseView = (next: View) => {
     if (next !== view) portfolio.close();
     setView(next);
@@ -914,7 +927,7 @@ export function App() {
         />
       ) : view === "agenda" ? (
         <section class="agenda" aria-label="Agenda">
-          {agenda.length === 0 && <EmptyPanel size="compact" icon={null} title={q ? `Nothing this week matches “${query.trim()}”.` : "Nothing is planned this week."} />}
+          {agenda.length === 0 && <EmptyPanel size="compact" icon={null} title={agendaEmptyTitle} />}
           {agenda.map((g) => (
             <div key={g.day} class="agenda-day">
               <h2>{dayWord(g.day, now)}{todayStart === g.day || addDays(todayStart, 1) === g.day ? ` · ${new Date(g.day).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}` : ""}</h2>
@@ -947,7 +960,7 @@ export function App() {
                   return (
                     <li key={o.id} class={`row ${v.kind} ${status}`}>
                       <button type="button" class="row-open" onClick={() => openOccurrence(o)}>
-                        <span class="row-time">{rangeLabel(v.start, v.end, hour12)}</span>
+                        <span class="row-time">{agendaTime(v, g.day, hour12)}</span>
                         <span class="row-title"><Icon name={KIND_ICON[v.kind]} size={13} /><span class="t">{v.title}</span><Marks occ={o} /></span>
                         <span class="row-who">{v.host.name}{v.attendees.length ? ` + ${v.attendees.length}` : ""}</span>
                       </button>

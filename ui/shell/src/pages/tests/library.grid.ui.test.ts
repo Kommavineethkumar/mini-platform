@@ -150,6 +150,71 @@ describe("Library update accuracy", () => {
     await act(async () => button!.click());
   };
 
+
+  it.each(["apps", "updates"] as const)("keeps an unavailable organization selected in Library %s until another scope is chosen", async (tab) => {
+    const prior = contexts.peek();
+    const orgA = { id: "fixture-alpha", name: "Alpha", role: "member", workspaces: [] };
+    const orgB = { id: "fixture-beta", name: "Beta", role: "member", workspaces: [] };
+    const workspace = "local:fixture-library-scope";
+    const activate = (orgs: (typeof orgA)[]) => {
+      contexts.value = {
+        local: [{ id: workspace, name: "Local" }], active: { workspace },
+        accounts: [{ id: "fixture", portalUrl: "https://portal.example.invalid",
+          user: { id: "fixture", email: "member@example.invalid", name: "Member" }, orgs }],
+      };
+    };
+    const listed = (name: string, scopeId: string) => entry(name, {
+      source: "portal:fixture", scopeKind: "org", scopeId, installed: tab === "updates", updateAvailable: tab === "updates",
+    });
+    const first = listed("Planning", orgA.id), second = listed("Planner", orgB.id), filteredOut = listed("Metrics", orgB.id);
+    const catalogue = vi.spyOn(api, "catalogWithStatus").mockResolvedValue({ ...verified, entries: [first, second, filteredOut] });
+    const install = vi.spyOn(api, "install").mockRejectedValue(new Error("No installation expected"));
+    const update = vi.spyOn(api, "updateApp").mockRejectedValue(new Error("No update expected"));
+    const control = () => root.querySelector<HTMLSelectElement>(".lib-bar select")!;
+    const choose = async (id: string) => { await act(async () => {
+      control().value = `org:${id}`;
+      control().dispatchEvent(new Event("change", { bubbles: true }));
+    }); };
+    const shown = (offer: RichEntry) => tab === "apps" ? !!open(offer.name)
+      : !!root.querySelector(`[data-update-row="${offer.packageId}"]`);
+
+    activate([orgA, orgB]);
+    try {
+      await show(tab);
+      await vi.waitFor(() => expect(shown(first)).toBe(true));
+      await choose(orgA.id);
+      const query = root.querySelector<HTMLInputElement>('input[placeholder="Search library"]')!;
+      await act(async () => { query.value = "plan"; query.dispatchEvent(new Event("input", { bubbles: true })); });
+      expect(control().selectedOptions[0]?.textContent).toBe("Scope: Alpha");
+      expect(shown(first)).toBe(true);
+      expect(shown(second)).toBe(false);
+      const readCount = catalogue.mock.calls.length;
+
+      await act(async () => activate([orgB]));
+      expect(root.textContent).toContain("Selected organization is unavailable");
+      expect(control().getAttribute("aria-label")).toBe("Library scope");
+      expect(control().value).toBe(`org:${orgA.id}`);
+      expect(control().selectedOptions[0]?.textContent).toBe("Organization unavailable");
+      expect(root.textContent).not.toContain(tab === "apps" ? "Nothing matches" : "No updates match");
+      expect(shown(first)).toBe(false);
+      expect(shown(second)).toBe(false);
+      expect(query.value).toBe("plan");
+
+      await choose(orgB.id);
+      expect(control().selectedOptions[0]?.textContent).toBe("Scope: Beta");
+      expect([...control().options].some(o => o.value === `org:${orgA.id}`)).toBe(false);
+      expect(root.textContent).not.toContain("Selected organization is unavailable");
+      expect(shown(second)).toBe(true);
+      expect(shown(filteredOut)).toBe(false);
+      expect(query.value).toBe("plan");
+      expect(catalogue).toHaveBeenCalledTimes(readCount);
+      expect(install).not.toHaveBeenCalled();
+      expect(update).not.toHaveBeenCalled();
+    } finally {
+      await act(async () => { render(null, root); contexts.value = prior; });
+    }
+  });
+
   it("does not tell a person they are up to date when their installed app's Portal could not be checked", async () => {
     vi.spyOn(api, "catalogWithStatus").mockResolvedValueOnce(pending).mockResolvedValue(verified);
     await show();

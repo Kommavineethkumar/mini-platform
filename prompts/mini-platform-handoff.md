@@ -21616,3 +21616,307 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When a settled draft check finds no exact saved copy of the text and mentions, ask before header Close. Keep open preserves the exact draft. A dismissed confirmation stays invalid even if reopened with unchanged text. Leave Escape, sending and draft persistence unchanged.
 
 **Verification:** Two dirty-close regressions and two stale-reopen cases reproduced. All 30 related offline Chat checks and Canvas TypeScript passed. No extra device reads, writes, sends, or deployment.
+
+## Prompt 2506: Keep focus when an active download naturally completes or fails
+
+**Status:** Verified on main (65d97634662595e53d4f6facfddc1f2d086f7537). Not deployed.
+
+**Prompt:** If the focused Cancel button disappears on the same finished or failed download, move focus to its surviving row, not to another action. Respect deliberate focus movement and a replaced row. Preserve Cancel, Clear, and Remove behavior.
+
+**Verification:** Two synthetic cases dropped focus to the body on baseline. All 83 applicable offline checks and Browser TypeScript passed. One opt-in Host test was not run. No real download operations.
+
+## Prompt 2507: Show starter apps are still loading for a single Portal workspace
+
+**Status:** Verified on main (8774b146a96cf20884bb55c3be6ba29b3150d9a2). Not deployed.
+
+**Prompt:** Show a polite loading state for the existing check while a single-workspace user waits for starter apps. Preserve the confirmed-empty behavior and normal Required rows. Do not add requests, launch an app, or change routes or access.
+
+**Verification:** Two rendered cases failed on the fresh baseline. All six targeted Home checks and scoped Portal TypeScript passed. No live requests or deployment.
+
+## Prompt 2508: Explain which heading survives Brief’s Keep both choice
+
+**Status:** Verified on main (e9265bedd0e3c64caea282e358a774cb333d86a1). Not deployed.
+
+**Prompt:** When the private and shared headings differ, say before the existing recovery choice that both texts are kept and only the shared heading survives. Associate the explanation with the button. Keep the same-heading and deleted-section flows and recovery behavior unchanged.
+
+**Verification:** Two heading cases reproduced ambiguous wording on baseline; the same-heading control, 79 applicable offline tests, and Notes TypeScript passed. Four opt-ins were skipped. The comparison alone did not write anything.
+
+## Prompt 2509: Separate missing Reader Contents from pending or unavailable bookmarks
+
+**Status:** Verified on main (eaf7839bd0c1aa7b722d6c473b18fec5b1f590cd). Not deployed.
+
+**Prompt:** In Reader Contents, distinguish a genuine empty outline from bookmarks still loading, a failed bookmark read, and unavailable heading extraction. Keep existing valid bookmark and heading links, navigation, Find and Reflow independent. Do not add reads or retries.
+
+**Verification:** Three full rendered false-empty cases failed before the fix. All 247 related offline checks and Reader TypeScript passed, including true-empty and existing generation controls. No native run or deployment.
+
+## Prompt 2510: Do not claim a shared Schedule Agenda is empty while offline
+
+**Status:** Verified on main (bd85b8f0b1eb9efa0e03feed307caea79ba6982e). Not deployed.
+
+**Prompt:** In an offline shared Agenda with no rows to show, say that current shared events can’t be confirmed. Keep cached matching rows and the query. Restore normal empty and no-match results when live. Leave personal Schedule and all actions unchanged.
+
+**Verification:** Two offline two-client fixtures reproduced misleading empty or no-match text. All 129 related checks and Schedule TypeScript passed. No added requests or real Calendar operations.
+
+## Prompt 2511: Match both Greek sigma forms in Browser History search
+
+**Status:** Verified on main (7912b079a10b8592e505d02263690feaf0890748). Not deployed.
+
+**Prompt:** Apply the same Greek sigma equivalence as Bookmarks to History matching. Preserve the exact titles and URLs displayed and stored, accents, partial matching, time order, filters and limits.
+
+**Verification:** Four intended missing-result cases failed before the fix. All 169 related offline tests and full Browser TypeScript passed. No navigation, writes, native run, or deployment.
+
+## Prompt 2512: Keep each rapid keyboard move in Portal Roadmap
+
+**Status:** Verified on main (f68c83090ec199e460ac6166b77bea40122373c1). Not deployed.
+
+**Prompt:** Use the latest logical focused milestone for consecutive arrow events, even before the view repaints. Preserve one keyboard tab stop, Home and End, existing milestone details navigation and the current read.
+
+**Verification:** The new rendered test lost its second ArrowRight on baseline. All 12 Roadmap checks and scoped TypeScript passed. One existing fake read and no item-open call. No deployed or native check.
+
+## Prompt 2513: Keep an unsent Side Question when consulting the same chat
+
+**Status:** Verified on main (79dcaf5e041de016d1df7d4a25d3a7f1c1c2dc54). Not deployed.
+
+**Prompt:** Do not dismiss an idle Side Question draft when the person points into the exact owning transcript to reread or select text. Keep typing and unfinished composition intact, let the pointer event continue, and leave blank and other chat clicks, Escape, and running behavior unchanged.
+
+**Verification:** Two draft-loss cases failed on baseline. All 13 offline Side Question tests and Agent TypeScript passed. Zero Ask calls in new tests; no native or deployment proof.
+
+## Prompt 2514: Resume the exact unsaved Files draft from the narrow file list
+
+**Status:** Verified on main (528adacff3ab659ee218ec44d84270c4139f7834). Not deployed.
+
+**Prompt:** If Back to files only hid a loaded unsaved preview, deliberately selecting the same file in the same current workspace should reveal the exact editor without reopening. Keep the existing discard decision for any other file or workspace. Do not reread or save.
+
+**Verification:** Keyboard and pointer regressions failed before the fix. All 151 related offline tests and Files TypeScript passed. The same textarea and exact text were retained, with no list, read, or write for reveal. No native or deployment proof.
+
+## Prompt 2515: Show when the current Canvas annotation queue isn’t confirmed saved
+
+**Status:** Verified on main (b1ae83d511daad482e7530bf3b59fc3ef677a0cf). Not deployed.
+
+**Prompt:** Show pending and failed-device-save status for the exact current annotation queue without clearing its visible text. An older completion must not settle a newer change. Preserve existing persistence, ordering, and Agent actions.
+
+**Verification:** A held and rejected mock write reproduced missing feedback. All 43 offline annotation checks and Canvas TypeScript passed, with exact saved bytes and zero Agent calls. No native or deployment check.
+
+## Prompt 2516: Pause Team Board Table sort when its custom column isn’t visible
+
+**Status:** Verified on main (e8ea5fc2e43c2bc46aabd32b4d3c09658dd53eec). Not deployed.
+
+**Prompt:** Use normal board order and omit the announced sort when the remembered custom column is hidden or outside the visible columns. Restore the prior sort only when that exact column returns. Preserve built-in sorts and do not overwrite the saved choice.
+
+**Verification:** Two custom-column cases reproduced the mismatch before the fix. All 43 focused checks and Team Board TypeScript passed. A legacy Milestone control did not render on either version and was excluded. No writes or real Portal actions.
+
+## Prompt 2517: Keep modified Enter from switching tabs in Browser sidebar search
+
+**Status:** Verified on main (8f81c7438cb7be6379dbf9f6325c6ee82fbdc954). Not deployed.
+
+**Prompt:** Apply the existing keyboard and composition guard to Browser Search tabs. Modified or composing Enter must preserve focus and text; a held plain key should do nothing. A fresh plain Enter selects the existing first result exactly once. Leave other apps and search matching unchanged.
+
+**Verification:** Eight docked and sheet cases reproduced unintended switches. All 64 related offline tests and full Shell TypeScript passed. No native or real Browser tab activity.
+
+## Prompt 2518: Protect unsaved Portal milestone edits from accidental dismissal
+
+**Status:** Verified on main (0bc979a77307fbc43accad18478409b8fae2bfc1). Not deployed.
+
+**Prompt:** Keep the current new or existing milestone draft when the user dismisses through Escape, the backdrop, or the close icon while changes or text composition are present. Explain how to save or cancel. Explicit Cancel and clean dismissal still close normally.
+
+**Verification:** Two rendered draft-loss cases reproduced, including clearing a saved title. All 21 applicable offline checks and scoped Portal TypeScript passed; one opt-in was skipped. No real or mocked milestone mutation in the new cases.
+
+## Prompt 2519: Say when a drawn PDF page has no available text selection
+
+**Status:** Verified on main (80caaaa9100b756dcf44ab1720d1897cf66d9596). Not deployed.
+
+**Prompt:** If Reader has drawn the current page’s image but the current text layer fails, show a noninteractive status for that exact draw. Don’t imply the source has no text or change reading, copying, links, focus, or selection. Remove the notice when the draw or PDF changes.
+
+**Verification:** A fake layer failure reproduced missing feedback while the image remained visible. All 337 related offline checks and Reader TypeScript passed, including pending, healthy, failed image, and late prior document cases. Native placement has not been verified.
+
+## Prompt 2520: Separate Canvas version placement from unconfirmed review history
+
+**Status:** Verified on main (b38574106cf84a0583c23842b9a69e72b7fa87f9). Not deployed.
+
+**Prompt:** When placement is confirmed but the existing exact version-history check cannot confirm its write result, explain both facts. Do not claim history failed or change receipt matching, placement, linking, comments, or retries.
+
+**Verification:** Four mismatched history receipts reproduced the missing warning. All 65 related offline Canvas checks and full TypeScript passed. No real board writes or deployment.
+
+## Prompt 2521: Show completed Team Board card target dates without marking them overdue
+
+**Status:** Verified on main (66fad0deaedee949e6fa9ade8abe69eb397c4343). Not deployed.
+
+**Prompt:** Use the exact configured completion column. Show a neutral stored target date on completed Board cards and preserve ordinary due status for open or reopened cards. Don’t infer whether completion was on time or change task filters, other views, or dates.
+
+**Verification:** Two rendered cases reproduced overdue styling on completed cards. All 85 related tests and Team Board TypeScript passed. A known baseline fixture and two live opt-ins were excluded. No real task edits or deployment.
+
+## Prompt 2522: Protect a Browser Highlights thought while switching reading views
+
+**Status:** Verified on main (9695e699149002d33431154301be4544754059f8). Not deployed.
+
+**Prompt:** If the exact current thought is open, keep that editor mounted when This page or All reading would change the view, and explain how to finish. After explicit Save or Cancel, a new switch proceeds normally. Do not introduce storage or change tab navigation.
+
+**Verification:** Pointer and keyboard cases reproduced lost text before the fix. All 188 related offline tests and full Browser TypeScript passed. New cases preserved the exact textarea and made no writes or intents. No native verification.
+
+## Prompt 2523: Label the current Portal People results without implying an organization total
+
+**Status:** Verified on main (3a20ac434902c8b89bc2f7843a58b13bc029ad77). Not deployed.
+
+**Prompt:** Show settled current rows as people shown or matching people shown in List. Pending, failed and independent Chart or Network views must not inherit the list count. Leave search, filters and directory reads unchanged.
+
+**Verification:** The old rendered heading described one filtered row as an organization count. All 24 applicable offline tests and scoped Portal TypeScript passed; one opt-in skipped. No added calls, writes, or deployment.
+
+## Prompt 2524: Keep unfinished Agent diff comments when clicking another line
+
+**Status:** Verified on main (1df01d0dbd8bf3dbfd5e122c4ed60ae1addcd077). Not deployed.
+
+**Prompt:** Keep the exact new inline draft in the same repo, file and patch while it contains unsent text or composition. Explain how to finish or cancel before picking another line. Leave explicit Add and Cancel and cross-diff retirement alone.
+
+**Verification:** Three offline cases reproduced the draft loss on baseline. All 13 Changes tests and Agent TypeScript passed. No new tests submitted a comment; no native or deployment check.
+
+## Prompt 2525: Offer the existing Files Retry if a folder listing is incomplete
+
+**Status:** Verified on main (21968f29d5336e6885d8eb6b128581aed4b33195). Not deployed.
+
+**Prompt:** If a current foreground read does not include its top-level path or entries list, treat it as a failed read before updating the view. Keep the last confirmed listing on quiet refresh and preserve valid empty folders. Do not change folder operations or paths.
+
+**Verification:** Two offline missing-field cases reproduced the broken view. All 162 related tests and Files TypeScript passed with no unhandled errors. A deliberate Retry reached valid empty without opening a file. No real filesystem action or deployment.
+
+## Prompt 2526: Avoid attributing an unconfirmed Brief save to a teammate
+
+**Status:** Verified on main (bf1e5bdb38773a99f9f8938913d1a9d97c06c430). Not deployed.
+
+**Prompt:** If a kept draft has a shared comparison but its save is unconfirmed, say that the edit could not be confirmed and offer the existing comparison. Keep the exact private text and the existing clear messages for access loss or removed sections. Do not change writes or recovery.
+
+**Verification:** A two-client offline fixture reproduced mistaken blame after a mocked author save refusal. All 80 applicable Brief tests and Notes TypeScript passed, four opt-ins skipped. The shared text did not change. No native or production verification.
+
+## Prompt 2527: Protect an unfinished Quick Add task when switching Team Board views
+
+**Status:** Verified on main (0dc1d43616737c6069d33cb73ff72186b7a24b10). Not deployed.
+
+**Prompt:** Before switching away via a view tab or keyboard shortcut, protect the current unsent Quick Add title and fields. Keep editing preserves the same input and text; Discard and switch must belong to the exact latest draft and requested view. Keep normal clean and pending behavior and task creation unchanged.
+
+**Verification:** Two draft-loss cases failed on baseline. Eight focused planning and 85 broader offline checks plus full Team Board TypeScript passed. Known baseline and live opt-ins were omitted. No task creation or new preference writes.
+
+## Prompt 2528: Explain when on-device Browser Plainer selects no sentences
+
+**Status:** Verified on main (734521f68825c1c8a686eb6c8f2c263f7386b4e6). Not deployed.
+
+**Prompt:** If local Plainer yields no paragraphs, report that it found no sentences to keep and the original is unchanged. Don’t imply ungrounded output or claim that all text was included. Keep the original, Restore, selection and all other rewrite modes unchanged.
+
+**Verification:** Two synthetic articles reproduced misleading empty-result wording. All 92 related offline tests and Browser TypeScript passed, with zero model calls in new tests. No native or deployment check.
+
+## Prompt 2529: Confirm the result of checking older Portal Shared snapshots
+
+**Status:** Verified on main (a15ebcdfddc0e5f85f9ce095f2af4d3e19594868). Not deployed.
+
+**Prompt:** After an exact current older-snapshot read, say whether the check added rows or had nothing additional to show. Keep the current list, filters, and paging unchanged. Do not imply a complete history; discard stale feedback on any filter or read change.
+
+**Verification:** Three rendered cases reproduced missing feedback for accepted empty, duplicate-only and appended replies. Reverified against the updated baseline: 28 offline tests and scoped Portal TypeScript passed, six opt-ins skipped. No extra reads or real actions.
+
+## Prompt 2530: Explain when the selected Library organization is unavailable
+
+**Status:** Verified on main (82b244b187426d097ec46299a1012c79042ae78c). Not deployed.
+
+**Prompt:** If the current organization filter is missing from the settled list of available scopes, label it generically as unavailable. Keep the current query and scope selection rather than widening results. Let the person deliberately choose another scope. Don’t change catalog reads, available offers, or actions.
+
+**Verification:** Both Apps and Updates regression cases failed on baseline and passed after the fix. Shell TypeScript passed. The broader run had 60 passes and the same pre-existing Calendar fixture failure on both versions; it is not claimed green.
+
+## Prompt 2531: Distinguish lost Canvas presentation contact from an explicit stop
+
+**Status:** Verified on main (4479dcf670b0c15a9c71aba39de045dc1e00a6ab). Not deployed.
+
+**Prompt:** If the exact presenter session disappears, say contact was lost. If it remains present and stops showing, keep the ordinary stopped message. Don’t change how following ends, focus, the viewport, or board data.
+
+**Verification:** The offline two-person fixture reproduced the misleading message. All 65 related tests and Canvas TypeScript passed, including the explicit-stop control. No actual presentation, native, or deployment proof.
+
+## Prompt 2532: Show the relevant time on each Agenda day for a multi-day event
+
+**Status:** Verified on main (2856a0dc4aba582c280344e33a598389593b2624). Not deployed.
+
+**Prompt:** Use the existing local day grouping. Label starts and continuation on the first day, all-day continuation in between, and the actual end on the final day. An exact midnight end must not create a next-day row. Keep other Agenda rows, clicks, recurrence, and event data unchanged.
+
+**Verification:** Two two-member offline fixtures reproduced ambiguous labels. All 327 applicable Schedule tests and full TypeScript passed in America/New_York; one opt-in Portal test skipped. No real requests, event changes, or deployment.
+
+## Prompt 2533: Hide Browser Bookmark counts until the current list is confirmed
+
+**Status:** Verified on main (02d3d2373e8d26e277474a0bb23bc4a2e4c40b5d). Not deployed.
+
+**Prompt:** While an existing saved-list read is pending or unavailable, do not show its heading or folder numbers as current. Keep cached rows, selected folder and typed filter visible. Restore the exact counts, including zero, once an existing Retry confirms the list.
+
+**Verification:** Cold and cached regressions reproduced misleading counts. All 243 related offline tests and full Browser TypeScript passed. The new cases made no writes or opens. No native verification or deployment.
+
+## Prompt 2534: Hide previous Portal Knowledge results while a new query is preparing
+
+**Status:** Verified on main (142db352c8bd01bd568d12b2f809108c89f59e06). Not deployed.
+
+**Prompt:** When the typed query no longer matches the current search, show a local polite status instead of previous snippets and open controls. Keep the existing debounce, request keys, folder return, and data behaviors unchanged.
+
+**Verification:** The rendered test reproduced obsolete snippets before the next request. All 70 offline Knowledge checks and scoped TypeScript passed. Exactly two existing mocked reads and zero document opens. No native or deployment verification.
+
+## Prompt 2535: Explain an unlisted project in Agent Chats
+
+**Status:** Verified on main (3fd5385c804ef194ab3106b5ea0410c8a6af8079). Not deployed.
+
+**Prompt:** Keep the exact selected project and typed query when the confirmed chat list no longer contains it; explain that scope without substituting a same-named project or implying lost access. Leave pending and unavailable reads unchanged, restore the exact project option if it returns, and widen only when the user deliberately chooses another filter.
+
+**Verification:** Both rendered regressions failed on the old source and passed with the fix; 5 scoped offline tests and full Agent TypeScript passed. No new actions or native/live verification.
+
+## Prompt 2536: Show the restored version in Library rollback history
+
+**Status:** Verified on main (a27bb365169032b44334a5ac5a2a962d198438dc). Not deployed.
+
+**Prompt:** Use the Host's attempted-to-restored ordering for historical rollback rows. Keep history separate from current installed version and avoid guessing the reason or a missing version.
+
+**Verification:** Seven intended old-code failures; 73 related offline tests and full Shell TypeScript passed. The rendered settings test confirms current 1.4.0 does not rewrite past 1.3.0 to 1.2.0 history. No update or rollback dispatched.
+
+## Prompt 2537: Verify the exact installed copy after a team pilot rollback
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Design a read-only Library receipt that distinguishes the current installation from a historic rollback. Reuse the member's existing settings read after authorization. Only link the receipt when Host can match the exact app, distribution source, workspace scope, attempted rollout, restored package digest, and current installed copy; keep older app-ID-only history visible but explicitly unverified. Do not add a rollback or retry action.
+
+**Acceptance:** With two isolated synthetic teammates and independent pilot and control copies, verify the ordinary member sees an exact match only in the affected scope. A same-name or same-version copy with different digest, legacy row, later upgrade or failed read must not be presented as the restored installation. Use existing disposable release fixtures; record exact Host/Shell/app builds and member UI readback. This is a proposal; no current-package association or live rollback was proved.
+
+## Prompt 2538: Describe what Browser Look Again actually compared
+
+**Status:** Verified on main (2276fa36a0de1b50caf432e2f26834baf79582cd). Not deployed.
+
+**Prompt:** Say there are no text changes to show rather than claiming the whole page did not change when Look Again excludes dates and counters. Keep identical reads, reported text changes, and dismissal behavior intact.
+
+**Verification:** The ignored-timestamp fixture failed with the old status and passed after correction. 174 related offline tests and Browser TypeScript passed. No real reload, native test or deployment.
+
+## Prompt 2539: Keep Team Board Portfolio risk counts honest during refresh
+
+**Status:** Verified on main (8b5d291072ce1afeeee0ed6282f1d9c19b2fb469). Not deployed.
+
+**Prompt:** Keep the last confirmed commitments readable when the exact selected Portfolio refresh is pending or fails, but don’t continue showing the old risk and change counts as current. Restore them only after an accepted read; don’t change the review gates.
+
+**Verification:** Both intended offline rendered regressions failed on old code; 33 focused tests and Team Board TypeScript passed. Existing GETs unchanged; no live/native or deployment.
+
+## Prompt 2540: Name the current offline rehearsal file in Portal
+
+**Status:** Verified on main (cdfc740dbaea6514d4072b74ae1d30694defc21c). Not deployed.
+
+**Prompt:** Show only the selected local rehearsal filename, not its path, while its preview loads or fails. Keep the current selection and verdict through an older read or picker cancellation. Don’t change parsing, scoring or Portal calls.
+
+**Verification:** The old UI reported no file during a held selection; regression now passes along with all 7 related offline tests and scoped TypeScript. No real file picker, service request or deployment.
+
+## Prompt 2541: Wait for finished typing in Notes Sources search
+
+**Status:** Verified on main (b20834f964d8d8692443d50e95359d77c46bc74b). Not deployed.
+
+**Prompt:** Keep the last displayed results while an input method is composing a Sources search. Run the existing debounced query once on completion. Retire old events and timers when the source or workspace changes, without changing provider behavior or ordinary typing.
+
+**Verification:** Old code sent an unfinished query, and the earlier fix let late events send across source/workspace changes. All 44 scoped offline tests and Notes TypeScript passed after fencing both cases. No live provider, native test or deployment.
+
+## Prompt 2542: Keep late Browser Reader failure notices off other tabs
+
+**Status:** Verified on main (c75ca632ddb5ee057b5d8498c5ac9dbf76737c06). Not deployed.
+
+**Prompt:** Let a delayed Reader rejection or non-article result settle only its existing request. Show the notification only if the owning exact tab is still active, without disturbing foreground notice behavior or successful background Reader results.
+
+**Verification:** Both wrong-tab notices reproduced on the old source. 60 related offline tests and Browser TypeScript passed, including foreground failures and return to successful background extraction. No real pages, native test or deployment.
+
+## Prompt 2543: Show when a Files checkpoint comparison is loading
+
+**Status:** Verified on main (d40e732bfd10a03eae66055db087d25ca75d8fd0). Not deployed.
+
+**Prompt:** Show a quiet loading status for the exact selected checkpoint comparison. An older result or refusal must not clear the current status. Clear it when the current comparison settles, Current file is chosen, or Rewind closes; leave Restore behavior unchanged.
+
+**Verification:** Four focused cases failed on the old source. 178 related offline tests and full Files TypeScript passed. Existing synthetic diff calls are unchanged; no test writes, native test or deployment.

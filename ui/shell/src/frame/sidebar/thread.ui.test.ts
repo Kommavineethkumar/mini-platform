@@ -355,6 +355,51 @@ describe("the Tabs lens filter (TAB-14)", () => {
     }
   });
 
+  describe.each([false, true])("Browser sidebar Search tabs Enter (sheet %s)", (sheet) => {
+    const cases: [string, KeyboardEventInit, boolean][] = [
+      ["Shift", { shiftKey: true }, false],
+      ["Alt", { altKey: true }, false],
+      ["Control", { ctrlKey: true }, false],
+      ["Command", { metaKey: true }, false],
+      ["composition", { isComposing: true }, false],
+      ["repeat", { repeat: true }, true],
+    ];
+    it.each(cases)("leaves %s Enter out of tab selection", (_name, init, consumed) => {
+      vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
+      const appId = "dev.mini.browser";
+      const width = winW.peek();
+      try {
+        winW.value = sheet ? 800 : 1440;
+        apps.value = apps.value.map((app) => app.id === "browser" ? { ...app, id: appId } : app);
+        layout.value = { mode: 1, items: [{ ...one[0], appId }] };
+        sidebarLayout.value = "thread";
+        sidebarSheet.value = sheet;
+        sidebarEntries.value = sidebarEntries.value.map((entry, order) => ({ ...entry, appId, order }));
+        act(() => render(h(Sidebar, { sheet }), root));
+        const trigger = must(root.querySelector<HTMLButtonElement>('button[aria-label="Search tabs"]'), "Search tabs");
+        act(() => trigger.click());
+        const input = field();
+        type("github");
+        expect(shown()).toEqual(["Pull requests"]);
+        const event = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...init });
+        act(() => { input.dispatchEvent(event); });
+        expect(event.defaultPrevented).toBe(consumed);
+        expect(sidebarCommand).not.toHaveBeenCalled();
+        expect(trigger.getAttribute("aria-expanded")).toBe("true");
+        expect(field()).toBe(input);
+        expect(document.activeElement).toBe(input);
+        expect(input.value).toBe("github");
+        key(input, "Enter");
+        expect(sidebarCommand).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "Pull requests" }), "activate");
+        expect(trigger.getAttribute("aria-expanded")).toBe("false");
+      } finally {
+        winW.value = width;
+        sidebarSheet.value = false;
+        vi.unstubAllGlobals();
+      }
+    });
+  });
+
   it("finds rows by title or site, ignoring case and accents, and keeps their order", () => {
     act(() => render(h(Both, {}), root));
     expect(shown()).toEqual(["Docs", "Pull requests", "Mail"]);

@@ -730,12 +730,17 @@ export function Main() {
       const article = settings.peek().labsTypeset ? await fetchArticle(t.id, { typeset: true }) : await fetchArticle(t.id);
       if (readerFor(t.id) !== request) return;
       if (!sameDoc(article.url, t.url)) { setReader(t.id, null); return; }
-      if (!isReadable(article)) { setReader(t.id, null); setNote("This page doesn't look like an article, so there's nothing to simplify."); return; }
+      if (!isReadable(article)) {
+        setReader(t.id, null);
+        // A background result can settle its own Reader request, not the notice on the tab in front.
+        if (activeTab.peek()?.id === t.id) setNote("This page doesn't look like an article, so there's nothing to simplify.");
+        return;
+      }
       setReader(t.id, { state: "ready", article, source: request.source });
     } catch (e) {
       if (readerFor(t.id) !== request) return;
       setReader(t.id, null);
-      setNote((e as Error).message);
+      if (activeTab.peek()?.id === t.id) setNote((e as Error).message);
     }
   }
 

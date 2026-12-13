@@ -71,17 +71,25 @@ function Legend() {
 }
 
 function Timeline({ map, today, onOpen }: { map: ReturnType<typeof buildRoadmap>; today: string; onOpen: (key: string, tab?: "overview" | "milestones") => void }) {
-  const [focus, setFocus] = useState({ lane: 0, mark: 0 });
+  const [focus, paintFocus] = useState({ lane: 0, mark: 0 });
+  const currentFocus = useRef(focus);
+  const setFocus = (next: typeof focus) => {
+    currentFocus.current = next;
+    paintFocus(next);
+  };
   const box = useRef<HTMLDivElement>(null);
   const moved = useRef(false);
-  useEffect(() => { if (!map.lanes[focus.lane]?.marks[focus.mark]) setFocus({ lane: 0, mark: 0 }); }, [map]);
+  useEffect(() => {
+    const at = currentFocus.current;
+    if (!map.lanes[at.lane]?.marks[at.mark]) setFocus({ lane: 0, mark: 0 });
+  }, [map]);
   useEffect(() => {
     if (!moved.current) return;
     moved.current = false;
     box.current?.querySelector<HTMLButtonElement>(`[data-at="${focus.lane}:${focus.mark}"]`)?.focus();
   }, [focus]);
   const onKey = (e: KeyboardEvent) => {
-    const next = moveFocus(map, focus, e.key);
+    const next = moveFocus(map, currentFocus.current, e.key);
     if (!next) return;
     e.preventDefault();
     moved.current = true;

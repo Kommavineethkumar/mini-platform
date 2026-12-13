@@ -237,22 +237,35 @@ it("does not present previous People list matches under a changed search", async
     me: { user: { id: "me", name: "Me", email: "me@acme.test" }, orgs: [] }, people: [],
     nav: { section: "people", params: {} }, nameOf: (id: string) => id,
   } as unknown as Session;
+  const subtitle = () => root.querySelector(".mini-pagehead-title > .muted")?.textContent;
   let finishBeta = () => {};
   calls.members.mockReset().mockImplementation(async (_org: string, filter: { q: string }) =>
     filter.q ? new Promise(resolve => { finishBeta = () => resolve([{ userId: "bea", name: "Bea", email: "bea@acme.test", role: "member", status: "active", joinedAt: 1 }]); })
-      : [{ userId: "amy", name: "Amy", email: "amy@acme.test", role: "member", status: "active", joinedAt: 1 }]);
+      : [
+        { userId: "amy", name: "Amy", email: "amy@acme.test", role: "member", status: "active", joinedAt: 1 },
+        { userId: "cal", name: "Cal", email: "cal@acme.test", role: "member", status: "active", joinedAt: 1 },
+      ]);
   try {
     await act(() => render(h(SessionProvider, { session }, h(People, {})), root));
     await vi.waitFor(() => expect(root.textContent).toContain("Amy"));
+    const unfiltered = subtitle();
     const search = root.querySelector<HTMLInputElement>('input[type="search"]');
     if (!search) throw new Error("Missing People search");
     await act(() => { search.value = "Bea"; search.dispatchEvent(new Event("input", { bubbles: true })); });
     expect(root.textContent).not.toContain("Amy");
     await vi.waitFor(() => expect(calls.members).toHaveBeenCalledWith("org1", { q: "Bea", role: "" }));
     expect(root.textContent).not.toContain("Nobody matches");
+    expect(subtitle()).toBe("Acme");
     expect(root.textContent).not.toContain("Amy");
     await act(async () => { finishBeta(); });
     await vi.waitFor(() => expect(root.textContent).toContain("Bea"));
+    expect(subtitle()).toBe("Acme · 1 matching person shown");
+    expect(unfiltered).toBe("Acme · 2 people shown");
+    await act(() => button(/^Org chart$/).click());
+    expect(subtitle()).toBe("Acme");
+    expect(calls.members.mock.calls).toEqual([["org1", { q: "", role: "" }], ["org1", { q: "Bea", role: "" }]]);
+    expect(calls.patch).toEqual([]);
+    expect(calls.staffing).toEqual([]);
   } finally {
     await act(async () => { finishBeta(); render(null, root); });
     calls.members.mockReset();

@@ -1,7 +1,7 @@
 // The project brief screen (handoff Prompt 31): one shared document of sections, a section editor that shows who
 // else is editing, and a panel to compare and recover drafts kept when a write could not land. Everything here is
 // keyboard-reachable: ↑/↓ choose a section, Enter edits it, Ctrl/⌘+Enter saves, Escape cancels.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Empty, ErrorNote, PresenceStack, Spinner, useCollabRoom } from "@mini/kit";
 import { briefSession, briefShareProblem, diffLines, draftStore, editorsOf, MAX_HEADING, orderedSections, splitSections, BriefShareRefused, type BriefArrangement, type BriefPublisher, type BriefRoom, type BriefSession, type Draft, type DraftKv, type Section } from "./brief";
 
@@ -223,7 +223,7 @@ export function BriefPanel({ open, kv, share, publishShare, onShareDone, onClose
         if (r.ok) announce(r.pending ? "Queued for sync." : r.merged ? "Saved. A teammate's edit to other lines was merged in." : "Saved.");
         else if (r.draft.reason === "denied") announce("Not saved: you can no longer edit this brief. Your text is kept as a draft on this device.");
         else if (!r.draft.theirs) announce("The section is gone. Your text is kept as a draft on this device.");
-        else announce("Not saved: someone changed the same lines. Your text is kept as a draft; compare it below.");
+        else announce("Could not confirm the shared edit. Your text is kept on this device; compare it below.");
       }
       stopEdit(edit.id);
     } catch (e) {
@@ -370,6 +370,8 @@ export function BriefPanel({ open, kv, share, publishShare, onShareDone, onClose
   }
 
   const draft = roomReadable && comparing ? drafts.find((d) => d.sectionId === comparing.sectionId) : undefined;
+  const headingNote = useId();
+  const headingsDiffer = !!draft?.theirs && draft.heading !== draft.theirs.heading;
   const reviewedDraftRetry = retryDraftRead.current;
   const scopeLabel = room ? (room.scope.label?.project ?? room.scope.label?.workspace ?? "this project") : "";
 
@@ -397,7 +399,7 @@ export function BriefPanel({ open, kv, share, publishShare, onShareDone, onClose
           <ul>
             {drafts.map((d) => (
               <li key={d.sectionId}>
-                <span>{d.heading || "Untitled section"}: {d.reason === "denied" ? "not saved because your edit access ended" : d.theirs ? `${d.theirs.by === room?.scope.self?.id ? "you" : "someone"} changed the same lines` : "the section was deleted"}</span>
+                <span>{d.heading || "Untitled section"}: {d.reason === "denied" ? "not saved because your edit access ended" : d.theirs ? "the shared edit could not be confirmed" : "the section was deleted"}</span>
                 <Button size="sm" disabled={busy} onClick={() => { if (!recovering.current) setComparison({ sectionId: d.sectionId }); }}>Compare…</Button>
               </li>
             ))}
@@ -473,7 +475,7 @@ export function BriefPanel({ open, kv, share, publishShare, onShareDone, onClose
           sub={draft.theirs ? "Lines marked “Yours” are only in your draft; lines marked “Shared” are only in the brief." : "This section was deleted from the brief after you started editing."}
           footer={<>
             <Button onClick={() => void recover(draft, "theirs")} disabled={busy}>{draft.theirs ? "Keep theirs" : "Discard my draft"}</Button>
-            {!readOnly && draft.theirs ? <Button onClick={() => void recover(draft, "both")} disabled={busy || room?.status !== "live"}>Keep both</Button> : null}
+            {!readOnly && draft.theirs ? <Button onClick={() => void recover(draft, "both")} disabled={busy || room?.status !== "live"} describedBy={headingsDiffer ? headingNote : undefined}>{headingsDiffer ? "Keep both texts" : "Keep both"}</Button> : null}
             {!readOnly ? <Button kind="primary" onClick={() => void recover(draft, "mine")} disabled={busy || room?.status !== "live"}>{draft.theirs ? "Keep mine" : "Restore as shared section"}</Button> : null}
           </>}>
           {readOnly ? <p class="brief-note">You cannot write to this brief now, so your draft can only be read or discarded. Copy what you need first.</p> : null}
@@ -484,6 +486,7 @@ export function BriefPanel({ open, kv, share, publishShare, onShareDone, onClose
               <dt>Shared heading</dt><dd>{draft.theirs.heading || "Untitled section"}</dd>
             </dl>
           )}
+          {!readOnly && headingsDiffer && <p id={headingNote} class="brief-note">Keep both texts combines the two bodies and keeps only the shared heading.</p>}
           <ol class="brief-diff" aria-label="Differences">
             {diffLines(draft.body, draft.theirs?.body ?? "").map((l, i) => (
               <li key={i} class={`d-${l.kind}`}><span class="d-tag">{l.kind === "mine" ? "Yours: " : l.kind === "theirs" ? "Shared: " : ""}</span>{l.text}</li>

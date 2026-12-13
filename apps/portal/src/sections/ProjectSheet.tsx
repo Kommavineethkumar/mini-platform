@@ -484,6 +484,17 @@ function MilestoneDialog({ row, m, onClose, onSaved }: { row: ProjectRow; m?: Mi
   const composingName = useRef(false);
   const composingDescription = useRef(false);
   const [descriptionUnfinished, showDescriptionUnfinished] = useState(false);
+  const [dismissBlocked, setDismissBlocked] = useState(false);
+  const dismiss = () => {
+    if (!live.current || writing.current) return;
+    const { title, description, dueDate } = currentDraft.current;
+    if (composingName.current || composingDescription.current ||
+        title !== (m?.title ?? "") || description !== (m?.description ?? "") || dueDate !== (m?.dueDate ?? "")) {
+      setDismissBlocked(true);
+      return;
+    }
+    close();
+  };
   const save = async () => {
     if (!live.current || writing.current || composingName.current || composingDescription.current || !row.projectId) return;
     setShow(true);
@@ -504,8 +515,9 @@ function MilestoneDialog({ row, m, onClose, onSaved }: { row: ProjectRow; m?: Mi
     } finally { writing.current = false; }
   };
   return (
-    <Dialog title={m ? `Edit ${m.title}` : `New milestone in ${row.name}`} width={460} onClose={close}
+    <Dialog title={m ? `Edit ${m.title}` : `New milestone in ${row.name}`} width={460} onClose={dismiss}
       footer={<><Button onClick={close} disabled={busy}>Cancel</Button><Button kind="primary" disabled={busy || descriptionUnfinished} onClick={save}>{m ? "Save milestone" : "Add milestone"}</Button></>}>
+      <div role="status">{dismissBlocked && `Unsaved milestone changes. Choose ${m ? "Save milestone" : "Add milestone"} or Cancel.`}</div>
       <Field label="Name" value={draft.title} autoFocus disabled={busy} onInput={title => edit({ title })}
         onCompositionStart={() => { composingName.current = true; }}
         onCompositionEnd={title => { edit({ title }); composingName.current = false; }}

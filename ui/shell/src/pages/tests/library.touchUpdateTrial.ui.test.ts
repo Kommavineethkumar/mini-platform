@@ -9,6 +9,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { Grant } from "@mini/types";
 import { api } from "../../api/client";
+import { apps } from "../../state";
 import { heldLines, tileStatus, touchAreas } from "../common/touchMap";
 import { AppSettings } from "../library/AppSettings";
 import { recentUpdate, updateNote, withUpdateMarks } from "../library/trialTouch";
@@ -107,17 +108,53 @@ describe("updateNote", () => {
 });
 
 describe("the Library page", () => {
-  const app = (grants: Grant[], history: unknown[]) => ({
-    ...APP, enabled: true, required: false, source: "local", sha256: "x", installedAt: 1, dir: "/x",
-    manifest: { id: APP.id, name: "Terminal Buddy", version: "1.3.0", publisher: { name: "Lantern" }, views: [], actions: [], capabilities: [{ id: "host.pty" }, { id: "net.fetch" }, { id: "storage.kv" }], settings: [] },
+  const app = (grants: Grant[], history: unknown[], version = APP.version) => ({
+    ...APP, version, enabled: true, required: false, source: "local", sha256: "x", installedAt: 1, dir: "/x",
+    manifest: { id: APP.id, name: "Terminal Buddy", version, publisher: { name: "Lantern" }, views: [], actions: [], capabilities: [{ id: "host.pty" }, { id: "net.fetch" }, { id: "storage.kv" }], settings: [] },
     grants, settings: {}, updateHistory: history,
   });
-  const mount = async (history: unknown[]) => {
-    vi.spyOn(api, "app").mockResolvedValue(app([grant("g1", "host.pty"), grant("g2", "net.fetch")], history) as never);
+  const mount = async (history: unknown[], version = APP.version) => {
+    const read = vi.spyOn(api, "app").mockResolvedValue(app([grant("g1", "host.pty"), grant("g2", "net.fetch")], history, version) as never);
     vi.spyOn(api, "activity").mockResolvedValue([]);
     act(() => render(h(AppSettings, { appId: APP.id, tree: undefined, onBack: () => {}, openApp: () => {}, toast: () => {}, onGone: () => {} }), root));
     await flush(); await flush();
+    return read;
   };
+
+
+  it("names the Host's restored version in history without claiming it is still installed after a later update", async () => {
+    // updates.rs records the attempted version in from and the restored version in to, even for a Portal rollback.
+    const rollback = { from: "1.3.0", to: "1.2.0", at: NOW, via: "click", result: "rolled-back", added: [],
+      error: "the Portal rolled back the rollout" };
+    const previousApps = apps.peek();
+    const started = vi.spyOn(api, "started");
+    const update = vi.spyOn(api, "updateApp");
+    const installedHeading = () => root.querySelector("h1")?.nextElementSibling?.textContent;
+    const history = () => root.querySelector('[data-testid="update-history"]')?.textContent;
+    const read = await mount([rollback, updated()], "1.2.0");
+    try {
+      expect(installedHeading()).toContain("1.2.0");
+      expect(history()).toContain("Rolled back from 1.3.0 to 1.2.0.");
+      expect(history()).not.toMatch(/did not start|is back|the Portal rolled back/);
+
+      read.mockResolvedValue(app([], [updated({ from: "1.2.0", to: "1.4.0", at: NOW + HOUR }), rollback], "1.4.0") as never);
+      await act(async () => { apps.value = [...previousApps]; });
+      await vi.waitFor(() => expect(installedHeading()).toContain("1.4.0"));
+      expect(history()).toContain("1.2.0 to 1.4.0");
+      expect(history()).toContain("Rolled back from 1.3.0 to 1.2.0.");
+      expect(history()).not.toMatch(/did not start|is back/);
+      expect(read).toHaveBeenCalledTimes(2);
+      expect(started).not.toHaveBeenCalled();
+      expect(update).not.toHaveBeenCalled();
+    } finally {
+      await act(async () => { render(null, root); apps.value = previousApps; });
+    }
+  });
+
+  it("shows incomplete rollback history without borrowing the current installed version", async () => {
+    await mount([{ from: "1.3.0", result: "rolled-back" }], "1.2.0");
+    expect(root.querySelector('[data-testid="update-history"]')?.textContent).toBe("Update historyRollback recorded.");
+  });
 
   it("with the lab off: no note and no marks", async () => {
     probation.value = [onTrial({ at: Date.now() - HOUR })];

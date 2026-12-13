@@ -130,6 +130,32 @@ it("keeps a local ask on this device and says so; Plainer never calls the model"
   expect(root.querySelector(".rw-by")?.textContent).toBe("On this device");
 });
 
+it.each([
+  { label: "complex prose", block: { t: "p", text: "The review is open; the draft is ready; the team can read it." }, canRestore: true },
+  { label: "a heading only", block: { t: "h", text: "Project review", level: 2 }, canRestore: false },
+] satisfies { label: string; block: Article["blocks"][number]; canRestore: boolean }[])(
+  "reports no passages selected by Plainer for $label", async ({ block, canRestore }) => {
+    const source = { ...article, blocks: [block] };
+    const c = condenser("This condenser should not run.");
+    resetRewritesForTest();
+    openRewrite("t1", source, false);
+    await act(async () => { render(h(RewriteView, { tabId: "t1", article: source, prefs: DEFAULT_READER, condenser: c, isPrivate: false }), root); });
+    await press(byText("button", "Plainer"));
+    await rewriteNow();
+    expect(c.text).not.toHaveBeenCalled();
+    expect(root.querySelector(".rw-by")?.textContent).toBe("On this device");
+    expect(root.querySelector('.rw-src[aria-label="The original"]')?.textContent).toContain(block.text);
+    expect(root.querySelector(".rw-out .rw-s")).toBeNull();
+    expect(!!root.querySelector('.rw-drops button[aria-label^="Restore:"]')).toBe(canRestore);
+    if (!canRestore) expect(root.querySelector(".rw-drops .rw-empty")?.textContent).toBe("Nothing was rewritten.");
+    const status = must(root.querySelector(".rw-status")).textContent ?? "";
+    expect(status).toContain("Plainer didn’t find any sentences to keep. The original is unchanged.");
+    expect(status).not.toContain("could be found");
+    expect(status).not.toContain("This page has no text");
+    expect(root.querySelector(".rw-drops")?.textContent).not.toContain("Every passage");
+  },
+);
+
 it("needs a goal before it rewrites for one, and keeps the goal's matching passages", async () => {
   const c = condenser("Boil the spaghetti for 9 minutes, then toss it with the tomatoes and a ladle of pasta water.");
   await show(c);

@@ -1035,13 +1035,13 @@ pub fn set_dock_badge(label: Option<&str>) {
 
 // ---------------------------------------------------------------- window chrome, page frames, snapshots
 
-use crate::geometry::{self, from_appkit_frame};
+use crate::geometry::from_appkit_frame;
 use crate::ipc::Appearance;
 use crate::ops::Bounds;
 use objc2_app_kit::{
     NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSAutoresizingMaskOptions, NSBitmapImageFileType,
     NSBitmapImageRep, NSImage, NSUserInterfaceItemIdentification, NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState,
-    NSVisualEffectView, NSWindow, NSWindowButton, NSWindowOcclusionState, NSWindowOrderingMode, NSWindowStyleMask,
+    NSVisualEffectView, NSWindow, NSWindowOcclusionState, NSWindowOrderingMode, NSWindowStyleMask,
 };
 use objc2_foundation::{NSDictionary, NSError, NSPoint, NSRect, NSSize};
 use objc2_foundation::{NSNumber, NSUserDefaults};
@@ -1308,39 +1308,21 @@ fn launch_defaults() -> [(&'static str, bool); 2] {
     [("NSAutoFillHeuristicControllerEnabled", false), ("WebContinuousSpellCheckingEnabled", true)]
 }
 
-/// Put the traffic lights on the sidebar's first row (`pop`: on a pop-out's slim title bar): grow the title bar
-/// container to twice the centre line and move the three buttons to it. AppKit resets them on some changes, so
-/// this runs again on every resize. Skipped in full screen (the title bar lives in its own window there).
+mod traffic_lights;
+pub(crate) use traffic_lights::TrafficLights;
+
+#[cfg(feature = "desktop-rehearsal")]
+pub fn check_traffic_lights(window: &Window) -> anyhow::Result<()> {
+    traffic_lights::check(ns_window(window).ok_or_else(|| anyhow::anyhow!("Missing rehearsal window"))?)
+}
+
+pub(crate) fn watch_traffic_lights(window: &Window, pop: bool) -> Option<Retained<TrafficLights>> {
+    ns_window(window).map(|win| TrafficLights::watch(win, pop))
+}
+
 pub fn place_traffic_lights(window: &Window, pop: bool) {
-    let (centre, x0) = if pop { (POP_LIGHTS_CENTRE_Y, POP_LIGHTS_X) } else { (LIGHTS_CENTRE_Y, LIGHTS_X) };
-    let Some(win) = ns_window(window) else { return };
-    if win.styleMask().contains(NSWindowStyleMask::FullScreen) {
-        return;
-    }
-    let (Some(close), Some(mini), Some(zoom)) =
-        (win.standardWindowButton(NSWindowButton::CloseButton), win.standardWindowButton(NSWindowButton::MiniaturizeButton), win.standardWindowButton(NSWindowButton::ZoomButton))
-    else {
-        return;
-    };
-    // SAFETY: plain view-hierarchy getters on the main thread.
-    let Some(titlebar) = (unsafe { close.superview() }) else { return };
-    let Some(container) = (unsafe { titlebar.superview() }) else { return };
-    let bh = close.frame().size.height;
-    let spacing = {
-        let d = mini.frame().origin.x - close.frame().origin.x;
-        if d > 0.0 { d } else { 20.0 }
-    };
-    let height = (centre * 2.0).max(container.frame().size.height);
-    let win_h = win.frame().size.height;
-    let mut cf = container.frame();
-    cf.size.height = height;
-    cf.origin.y = win_h - height;
-    container.setFrame(cf);
-    titlebar.setFrame(container.bounds());
-    let origins = geometry::traffic_light_origins(height, bh, centre, x0, spacing);
-    for (button, (x, y)) in [close, mini, zoom].iter().zip(origins) {
-        let y = if titlebar.isFlipped() { centre - bh / 2.0 } else { y };
-        button.setFrameOrigin(NSPoint::new(x, y));
+    if let Some(win) = ns_window(window) {
+        traffic_lights::place(win, pop);
     }
 }
 

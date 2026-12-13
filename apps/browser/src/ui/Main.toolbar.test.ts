@@ -861,9 +861,9 @@ it("while the band carries the bar, what a Look again found is said in a toast, 
   const tabId = must(tabs.value.activeId);
   look.found = { tabId, url: "https://look-again.example/", since: Date.now() - 60_000, state: "same", seq: 7 };
   await call("toolbar.hosted", { on: false, tabs: false });
-  expect(toasts.value.some((t) => t.text.startsWith("Nothing changed since"))).toBe(false); // the bar's own chip says it
+  expect(toasts.value.some((t) => t.text.startsWith("No text changes to show since"))).toBe(false); // the bar's own chip says it
   await call("toolbar.hosted", { on: true, tabs: false });
-  expect(toasts.value.filter((t) => t.text.startsWith("Nothing changed since"))).toHaveLength(1);
+  expect(toasts.value.filter((t) => t.text.startsWith("No text changes to show since"))).toHaveLength(1);
   look.found = { ...look.found, state: "reading", seq: 8 };
   await call("toolbar.hosted", { on: true, tabs: true });
   expect(toasts.value.some((t) => t.text === "Looking again…")).toBe(false);

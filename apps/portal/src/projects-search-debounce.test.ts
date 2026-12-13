@@ -580,3 +580,43 @@ it("adds a milestone only after its description finishes composing", async () =>
   await act(() => { add.click(); add.click(); });
   expect(spy.createMilestone).toHaveBeenCalledExactlyOnceWith("p1", { title: "Design review", description: "確認をお願いします" });
 });
+
+it.each(["new", "existing"] as const)("keeps an unsaved %s milestone on incidental close", async kind => {
+  const workspaces: MeWorkspace[] = [{ id: "ws_1", name: "Studio", role: "admin", projects: [{ id: "p1", name: "Planning", role: "manager" }] }];
+  const today = "2026-12-08";
+  const row = rollupProjects({ workspaces, tasks: [], meId: "u1", today, orgAdmin: true }).find(r => r.projectId === "p1");
+  if (!row) throw new Error("Missing milestone project");
+  spy.getMilestones.mockResolvedValue([{ id: "checkpoint", title: "Design review", status: "open", totalTasks: 0, doneTasks: 0 }]);
+  await act(() => render(h(ProjectSheet, { row, initialTab: "milestones", tasks: [], today, onClose: () => {}, onChanged: async () => {} }), root));
+  const editor = () => [...root.querySelectorAll('[role="dialog"]')].find(el => el.getAttribute("aria-label") === (kind === "new" ? "New milestone in Planning" : "Edit Design review"));
+  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+  const opener = () => kind === "new" ? button("New milestone") : root.querySelector<HTMLButtonElement>('button[aria-label="Edit Design review"]');
+  const scrim = () => editor()?.previousElementSibling as HTMLElement | null;
+  await vi.waitFor(() => expect(opener()).toBeTruthy());
+  await act(() => { opener()?.click(); });
+  const name = editor()?.querySelector<HTMLInputElement>('input[placeholder="Beta"]');
+  const backdrop = scrim();
+  const close = editor()?.querySelector<HTMLButtonElement>('button[aria-label="Close"]');
+  if (!name || !backdrop?.classList.contains("mini-scrim") || !close) throw new Error("Missing milestone controls");
+  const draft = kind === "new" ? "Unsent date plan" : "";
+  await act(() => {
+    name.value = draft;
+    name.dispatchEvent(new Event("input", { bubbles: true }));
+    backdrop.click();
+  });
+  expect(editor()?.querySelector('input[placeholder="Beta"]')).toBe(name);
+  expect(editor()?.querySelector('[role="status"]')?.textContent).toContain("Unsaved milestone changes");
+  expect(name.value).toBe(draft);
+  await act(() => { close.click(); });
+  await act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+  expect(editor()?.querySelector('input[placeholder="Beta"]')).toBe(name);
+  await act(() => { button("Cancel")?.click(); });
+  expect(editor()).toBeUndefined();
+  await act(() => { opener()?.click(); });
+  expect(editor()?.querySelector<HTMLInputElement>('input[placeholder="Beta"]')?.value).toBe(kind === "new" ? "" : "Design review");
+  await act(() => { scrim()?.click(); });
+  expect(editor()).toBeUndefined();
+  expect(spy.createMilestone).not.toHaveBeenCalled();
+  expect(spy.patchMilestone).not.toHaveBeenCalled();
+  expect(spy.deleteMilestone).not.toHaveBeenCalled();
+});

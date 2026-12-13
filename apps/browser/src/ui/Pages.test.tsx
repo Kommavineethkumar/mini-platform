@@ -1275,6 +1275,75 @@ it.each([false, true])("retries an unavailable saved Bookmarks list without hidi
   }
 });
 
+it.each([false, true])("does not present unconfirmed Bookmarks totals (cached: %s)", async (cached) => {
+  const key = "browser.bookmarks";
+  const folder = { id: "research", name: "Research" };
+  const old = { id: "old", title: "Draft research", url: "https://bookmarks-count.fixture.invalid/old", addedAt: 1, folder: folder.id };
+  const another = { ...old, id: "another", title: "Another research note", url: "https://bookmarks-count.fixture.invalid/another" };
+  const unfiled = { ...old, id: "unfiled", title: "Draft outside folder", url: "https://bookmarks-count.fixture.invalid/unfiled", folder: null };
+  const accepted = cached ? { folders: [folder], items: [old, another, unfiled] } : emptyBookmarks();
+  S.bookmarks.value = cached ? { folders: [folder], items: [old, unfiled] } : emptyBookmarks();
+  store.set(key, accepted);
+  let fail!: (error: Error) => void;
+  let finish!: (value: typeof accepted) => void;
+  const first = new Promise<never>((_, reject) => { fail = reject; });
+  const retry = new Promise<typeof accepted>((resolve) => { finish = resolve; });
+  let reads = 0;
+  const read = vi.spyOn(mini.kv, "get").mockImplementation(async <T,>(name: string) => {
+    if (name !== key) return store.get(name) as T;
+    return await (++reads === 1 ? first : retry) as T;
+  });
+  const write = vi.spyOn(mini.kv, "set");
+  const totals = () => ({
+    heading: q(".mini-pagehead .mini-badge")?.textContent,
+    folders: [...root.querySelectorAll('nav[aria-label="Folders"] button.row .muted')].map(el => el.textContent),
+  });
+  const noTotals = { heading: undefined, folders: [] };
+  const search = () => must(q<HTMLInputElement>('input[placeholder="Search bookmarks"]'), "search field");
+  try {
+    await act(() => { void S.loadBookmarks().catch(() => {}); render(<P.BookmarksPage onOpen={onOpen} />, root); });
+    if (cached) {
+      const label = [...root.querySelectorAll<HTMLButtonElement>('nav[aria-label="Folders"] button.row')]
+        .find(button => button.querySelector(".t")?.textContent === folder.name);
+      await act(() => { must(label, "Research folder").click(); });
+      await act(() => { search().value = "Draft"; search().dispatchEvent(new Event("input", { bubbles: true })); });
+      expect(q('[data-bookmark-id="old"]')).not.toBeNull();
+      expect(q('[data-bookmark-id="unfiled"]')).toBeNull();
+    }
+    expect(root.textContent).toContain("Loading saved bookmarks");
+    const pendingTotals = totals();
+    if (!cached) expect(pendingTotals).toEqual(noTotals);
+    await act(async () => { fail(new Error("Synthetic bookmark count read unavailable")); });
+    await vi.waitFor(() => expect(q('[role="alert"]')?.textContent).toContain("Couldn’t load saved bookmarks"));
+    expect(totals()).toEqual(noTotals);
+    expect(pendingTotals).toEqual(noTotals);
+    if (cached) expect(q('[data-bookmark-id="old"]')).not.toBeNull();
+    await act(() => { must(btn("Retry bookmarks"), "Retry").click(); });
+    expect(totals()).toEqual(noTotals);
+    await act(async () => { finish(accepted); });
+    await vi.waitFor(() => expect(totals()).toEqual(cached
+      ? { heading: "3", folders: ["3", "1", "2"] }
+      : { heading: "0", folders: ["0", "0"] }));
+    if (cached) {
+      expect(search().value).toBe("Draft");
+      expect(q('nav[aria-label="Folders"] [aria-current="page"] .t')?.textContent).toBe("Research");
+      expect(q('[data-bookmark-id="old"]')).not.toBeNull();
+      expect(q('[data-bookmark-id="another"]')).toBeNull();
+      expect(q('[data-bookmark-id="unfiled"]')).toBeNull();
+    } else expect(root.textContent).toContain("No bookmarks here");
+    expect(reads).toBe(2);
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(write).not.toHaveBeenCalled();
+    expect(store.get(key)).toEqual(accepted);
+  } finally {
+    fail(new Error("Synthetic bookmark count read unavailable"));
+    finish(accepted);
+    await flush();
+    read.mockRestore(); write.mockRestore();
+    S.bookmarksRead.value = undefined;
+  }
+});
+
 it.each([201, 401, "newer focus"] as const)("keeps keyboard orientation when revealing more bookmarks (%s)", async count => {
   const total = typeof count === "number" ? count : 201;
   const items = Array.from({ length: total }, (_, i) => ({
@@ -1700,6 +1769,32 @@ it.each([
     expect(root.textContent).not.toContain("Cafe unaccented");
     expect(S.history.value).toEqual(original);
   } finally { S.history.value = []; }
+});
+
+it.each([
+  ["κόσμος", "κόσμοσ"],
+  ["κόσμοσ", "κόσμος"],
+  ["ΟΔΗΓΟΣ ΧΡΗΣΤΗ", "οδηγοσ"],
+] as const)("finds the original History title %s with equivalent Greek sigma", async (title, query) => {
+  const key = "browser.history";
+  const now = Date.now();
+  const row = { url: "https://sigma.fixture.invalid/Case", title, visitedAt: now - 1, by: "you" as const };
+  const other = { url: "https://other.fixture.invalid/", title: "Unrelated fixture visit", visitedAt: now, by: "you" as const };
+  const original = [row, other];
+  store.set(key, original);
+  S.history.value = original;
+  S.hostHistory.value = [];
+  const write = vi.spyOn(mini.kv, "set");
+  try {
+    await act(() => render(<P.HistoryPage onOpen={onOpen} />, root));
+    const search = must(q<HTMLInputElement>('input[placeholder="Search history"]'));
+    await act(() => { search.value = query; search.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect([...root.querySelectorAll(".hist-row .ti")].map(node => node.textContent)).toEqual([title]);
+    expect(S.history.value).toEqual(original);
+    expect(store.get(key)).toEqual(original);
+    expect(write.mock.calls.filter(([name]) => name === key)).toHaveLength(0);
+    expect(onOpen).not.toHaveBeenCalled();
+  } finally { write.mockRestore(); S.history.value = []; }
 });
 
 it.each([false, true])("distinguishes an unavailable History read from an empty list (cached visits: %s)", async (cached) => {

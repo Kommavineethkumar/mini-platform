@@ -83,8 +83,16 @@ describe("update offers and the icon (AK6, AK23)", () => {
     expect(policyText({ value: "auto-safe", source: "person", locked: false })).toMatch(/12 hours.*no new permission/);
     expect(policyText({ value: "off", source: "org", locked: true })).toMatch(/^Your organisation sets this\./);
     expect(historyText({ from: "1.0.0", to: "1.0.1", via: "auto", result: "updated" })).toBe("1.0.0 to 1.0.1 (automatic)");
-    expect(historyText({ from: "1.0.0", to: "1.0.2", result: "rolled-back" })).toBe("1.0.0 to 1.0.2: did not start, 1.0.0 is back");
   });
+  it("describes a Host rollback from the attempted version to the restored version", () => {
+    expect(historyText({ from: "1.0.2", to: "1.0.0", result: "rolled-back", error: "the Portal rolled back the rollout" }))
+      .toBe("Rolled back from 1.0.2 to 1.0.0.");
+  });
+
+  it.each([{}, { from: "1.0.2" }, { to: "1.0.0" }, { from: " ", to: "1.0.0" }])("describes an incomplete Host rollback without guessing versions: %j", versions => {
+    expect(historyText({ ...versions, result: "rolled-back" })).toBe("Rollback recorded.");
+  });
+
 });
 
 describe("the review of an update (AK6)", () => {

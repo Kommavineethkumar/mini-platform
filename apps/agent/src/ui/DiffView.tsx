@@ -153,10 +153,24 @@ export function DiffView({ diff, collapsedLines = DIFF_COLLAPSED_LINES, defaultE
   type CommentDraft = Omit<LineComment, "text">;
   const [draft, showComment] = useState<CommentDraft>();
   const activeComment = useRef<CommentDraft>();
+  const commentBox = useRef<HTMLTextAreaElement>(null);
+  const composing = useRef(false);
   const [text, setText] = useState("");
-  const setComment = (next?: CommentDraft) => { activeComment.current = next; showComment(next); };
+  const [kept, setKept] = useState(false);
+  const setComment = (next?: CommentDraft) => {
+    activeComment.current = next;
+    composing.current = false;
+    showComment(next);
+    setKept(false);
+  };
   const startComment = (side: "old" | "new", line: number | undefined, excerpt: string) => {
     if (!review || line === undefined) return;
+    const current = activeComment.current;
+    if (current && current.path === diff.path && current.repo === review.repo && current.patchHash === review.patchHash &&
+      (composing.current || commentBox.current?.value.trim())) {
+      setKept(true);
+      return;
+    }
     setComment({ ...review, path: diff.path, side, line, excerpt });
     setText("");
   };
@@ -237,7 +251,9 @@ export function DiffView({ diff, collapsedLines = DIFF_COLLAPSED_LINES, defaultE
         setComment();
         onComment({ ...comment, text: value });
       }}>
-        <textarea aria-label="Line comment" name="line-comment" value={text} onInput={(e) => setText(e.currentTarget.value)} />
+        <textarea ref={commentBox} aria-label="Line comment" name="line-comment" value={text} onInput={(e) => setText(e.currentTarget.value)}
+          onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }} />
+        {kept && <div class="muted" role="status">Finish or cancel this line comment before choosing a line.</div>}
         <button type="button" onClick={() => { if (activeComment.current === comment) setComment(); }}>Cancel</button>
         <button type="submit" disabled={!text.trim()}>Add comment</button>
       </form>}

@@ -829,7 +829,11 @@ export function ThreadList({ onMenu, tabScope, search }: {
     /** Escape clears the field, then leaves it. Down starts at the first row and Up at the last. */
     fieldKeys.current = (ev: KeyboardEvent) => {
       if (!(ev.target as HTMLElement).matches?.("input")) return;
-      if (ev.key === "Escape") {
+      if (search?.open && ev.key === "Enter") {
+        // Keep Browser Search tabs behind the same modifier and composition guard as the rest of its keys.
+        if (ev.repeat) ev.preventDefault();
+        else openFirst();
+      } else if (ev.key === "Escape") {
         ev.preventDefault(); ev.stopImmediatePropagation();
         if (tabQuery) { setTabQuery(""); return; }
         const rows = rowButtons();
@@ -849,7 +853,7 @@ export function ThreadList({ onMenu, tabScope, search }: {
     return (
       <>
         {(search ? search.open : tools) && <div class="sb-filter">
-          <Field type="search" icon="search" ariaLabel={fieldLabel} placeholder={fieldLabel} value={tabQuery} onInput={setTabQuery} onEnter={openFirst}
+          <Field type="search" icon="search" ariaLabel={fieldLabel} placeholder={fieldLabel} value={tabQuery} onInput={setTabQuery} onEnter={search ? undefined : openFirst}
             trailing={tabQuery ? <button type="button" class="sb-filter-x" aria-label="Clear filter" title="Clear filter" onClick={clearFilter}><Icon name="x" size={11} stroke={1.7} /></button> : undefined} />
         </div>}
         {/* The count, and "No tabs match": one polite live region that is always there (empty and unseen with no query), so a
