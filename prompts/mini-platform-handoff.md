@@ -17448,3 +17448,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Only claim an exact review highlight for a unique match within a single text block. Use the reviewed page text for repeated or cross-block quotes.
 
 **Verification:** e22811917; reproduced two false exact highlights, then 23 focused tests and full Reader TypeScript passed with no new lint diagnostics. No live document or Portal.
+
+## Prompt 2033: Team Board retires a stale Move anyway confirmation
+
+**Status:** Verified on main (565e296d4). Not deployed.
+
+**Prompt:** If the board already shows that a teammate moved the task to another column, close the earlier confirmation and ask the user to review the current state. Do not send the old move.
+
+**Verification:** 565e296d4; reproduced a stale mock force Move, then 12 focused tests and strict Team Board TypeScript passed. This guards observed changes, not server-side concurrent writes; no live Portal.
