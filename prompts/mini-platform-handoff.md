@@ -20264,3 +20264,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** For a view-only teammate in an ordinary already-open project Notes room, offer an explicit View changes since opening when the same authorized live room delivers different confirmed numbered text for the exact selected note. Keep only one exact in-memory opening text and compare it with the deliberately selected confirmed update. Label Before and After or a bounded plain-text comparison; this is not stored History, Restore or Save. Freeze the examined pair when another change arrives and offer explicit Recheck. Clear on note selection, actor/account/org/workspace/project change, removal, room replacement, access loss or uncertain status. Do not add history reads, streaming, storage, grants, edits, export or cross-app traffic.
 
 **Acceptance:** With two synthetic SDK teammates, A edits one of two same-title notes from Alpha to Beta while B is reading it. B views the exact pair in place, then A edits to Gamma and B’s current comparison stays stable until explicit Recheck. Pending, metadata-only and neighboring note changes never offer the comparison. Same-ID room replacement and read loss remove it. B makes zero writes, History or KV reads and external calls. No native conclusion.
+
+## Prompt 2367: Keep an incomplete Private Catalog import command as preview only
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Keep the existing placeholder preview and command escaping. Do not enable the ordinary Copy control until the operator fills in a bundle folder, a valid 64-character hexadecimal public key, and their operator email. Explain which information is missing before they stop Portal. Enabling Copy is not proof the bundle or import will work. Do not infer OS path rules, alter trust or package checks, read private keys, run anything, contact a server or change the command.
+
+**Acceptance:** In the rendered Private Catalog fixture, the initial preview remains visible but Copy is disabled. Fill the folder and key, leave operator empty, and verify Copy still cannot be used. All inputs present enable it; clearing any turns it back off. Verify the exact existing escaping without clipboard access, command execution, Portal requests, deployment or a real import.
