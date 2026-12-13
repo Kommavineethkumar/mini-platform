@@ -17656,3 +17656,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Refresh incomplete previews on deliberate Retry. Recheck the current sharing audience before confirming, and do not reuse a cached audience for a pending confirmation.
 
 **Verification:** 0e368ae89; reproduced both failures independently and on baseline, then all five mock cases in the affected file and strict Portal TypeScript passed. One live opt-in skipped. Paging is separate.
+
+## Prompt 2059: Portal Shared Actions retries the failed listing page
+
+**Status:** Verified on main (fa9882599). Not deployed.
+
+**Prompt:** Re-read the failed page’s cursor on Retry without sending the user back to page one. Previous still returns to the expected page after recovery.
+
+**Verification:** fa9882599; tested again over the fresh-read repair, reproduced missing Retry, then all six affected mock tests and scoped strict TypeScript passed. One live opt-in skipped; read-only.
