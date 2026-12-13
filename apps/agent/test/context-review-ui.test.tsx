@@ -259,14 +259,29 @@ describe("what this run received (Prompt 35)", () => {
     expect(left).toContain("CLAUDE.md: access lost");
   });
 
-  it("a blocked run says why and offers to review it again", async () => {
+  it("keeps the message-only receipt for an ordinary run with no extra context", async () => {
+    await act(() => { render(<ConsumedContextView c={controller() as never} run={{} as never} consumed={{ ...consumed, sent: [] }} />, root); });
+    expect(root.querySelector("h4")?.textContent).toBe("Sent (0)");
+    expect(root.textContent).toContain("Nothing beyond the message.");
+    expect(root.textContent).not.toContain("Nothing was sent to the model.");
+  });
+
+  it.each([
+    { history: "no sent rows", sent: [] },
+    { history: "inconsistent historical sent rows", sent: consumed.sent },
+  ])("a blocked run with $history says nothing was sent and offers to review it again", async ({ sent }) => {
     const c = controller();
     const run = { id: "r1" } as Run;
-    await act(() => { render(<ConsumedContextView c={c as never} run={run} consumed={{ ...consumed, sent: [], blocked: { problems: [{ id: "a", label: "AGENTS.md", reason: "changed" }] } }} />, root); });
+    await act(() => { render(<ConsumedContextView c={c as never} run={run} consumed={{ ...consumed, sent, blocked: { problems: [{ id: "a", label: "AGENTS.md", reason: "changed" }] } }} />, root); });
     expect(root.textContent).toContain("The run did not start.");
     expect(root.textContent).toContain("AGENTS.md: changed since review");
+    expect(root.querySelector("[role='status']")?.textContent).toContain("Nothing was sent to the model.");
+    expect(root.querySelector('[aria-label="Sent items"]')).toBeNull();
+    expect(root.textContent).not.toMatch(/Sent \(\d+\)|Nothing beyond the message/);
+    expect(root.querySelector('[aria-label="Left out items"]')?.textContent).toContain("Draft: removed by you");
+    expect(c.reviewRunAgain).not.toHaveBeenCalled();
     await act(() => { [...root.querySelectorAll("button")].find((b) => b.textContent === "Review again")!.click(); });
-    expect(c.reviewRunAgain).toHaveBeenCalledWith(run);
+    expect(c.reviewRunAgain).toHaveBeenCalledExactlyOnceWith(run);
   });
 });
 
