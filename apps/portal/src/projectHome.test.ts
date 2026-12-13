@@ -196,11 +196,13 @@ it("does not let members change pins until a failed evidence refresh is retried 
   try {
     await act(() => render(h(ProjectHome, { row, tasks: [], today: TODAY }), root));
     await vi.waitFor(() => expect(action("Unpin")).toBeDefined());
+    const staleUnpin = action("Unpin");
+    if (!staleUnpin) throw new Error("Missing original Unpin button");
     read.mockRejectedValueOnce(new Error("Evidence refresh failed"));
     await refresh();
     await vi.waitFor(() => expect(root.textContent).toContain("Evidence refresh failed"));
     expect(root.textContent).toContain("Last verified evidence");
-    await act(async () => action("Unpin")?.click());
+    await act(() => staleUnpin.click());
     expect(pin).not.toHaveBeenCalled();
     expect(action("Unpin")).toBeUndefined();
     expect(action("Pin")).toBeUndefined();

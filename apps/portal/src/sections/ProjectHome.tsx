@@ -3,7 +3,7 @@
 // snapshots shared to it — and opens in the app that owns it: tasks and reviews in Team Board on
 // the card, evidence in Shared. Personal boards, chats and files never reach this view: the tasks
 // are the project's own and the server only lists snapshots the caller may see in this project.
-import { useMemo, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Pill, Section, Select, Tile, ago } from "@mini/kit";
 import * as api from "../portal";
 import { Async, Note, run, useBusy, useResource } from "../kitx";
@@ -141,12 +141,15 @@ function Pinned({ row, list, pinned, pinsKnown, onChanged }: { row: ProjectRow; 
   const [pick, setPick] = useState("");
   const currentPick = useRef("");
   const writing = useRef(false);
+  const pinsWritable = useRef(false);
+  pinsWritable.current = pinsKnown && list !== null;
+  useLayoutEffect(() => () => { pinsWritable.current = false; }, []);
   const choose = (id: string) => { currentPick.current = id; setPick(id); };
   if (list === null) return <div class="muted" style={{ fontSize: 12.5 }}>Shared items are not available on this portal.</div>;
   const mayPin = (m: SnapshotMeta) => pinsKnown && canPin(m, s.me.user.id, row.manages);
   const candidates = pinsKnown ? pinCandidates(ofProject(list, row.projectId ?? "")).filter(mayPin) : [];
   const setPin = async (id: string, on: boolean) => {
-    if (writing.current || !(on ? candidates : pinned).some(m => m.id === id && mayPin(m))) return;
+    if (!pinsWritable.current || writing.current || !(on ? candidates : pinned).some(m => m.id === id && mayPin(m))) return;
     writing.current = true;
     try {
       await wrap(() => run(
