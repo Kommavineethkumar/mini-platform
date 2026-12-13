@@ -20949,8 +20949,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2435: Close one Browser tab per deliberate Ctrl or Cmd plus W press
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (e751fb3e0). Not deployed.
 
 **Prompt:** In Browser’s document keyboard handler, consume the existing Ctrl/Cmd+W chord but do not dispatch another close for an auto-repeat. Keep deliberate press behavior, existing menus, privacy, undo and host/native handlers unchanged.
+
+**Verification:** Ctrl and Cmd baseline regressions each showed repeated keydowns closing more tabs. Browser document now consumes repeats without closing another, and fresh separate presses still work. 105 offline checks and Browser typechecking passed. Native and Shell shortcuts were unchanged and not tested.
 
 **Acceptance:** Render two synthetic private tabs and a regular sentinel. A fresh press closes the selected first tab, a repeated keydown is prevented and leaves the second selected tab alive, and a second deliberate press closes it. Confirm the existing absence of private Undo. Synthetic DOM only.
