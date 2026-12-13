@@ -7,7 +7,7 @@
 //! offset size field
 //!      0    4 magic "MWF1"
 //!      4    1 mime         1 = image/jpeg, 2 = image/png
-//!      5    1 flags        bit 0: `generation` is present
+//!      5    1 flags        bit 0: `generation` is present; bit 1: `scrollX`/`scrollY` f32 pair follows `cursor`
 //!      6    1 id length    bytes of UTF-8
 //!      7    1 cursor length bytes of UTF-8 (0 = none)
 //!      8    4 seq          u32
@@ -17,13 +17,15 @@
 //!     24    4 scale        f32, pixels per CSS pixel
 //!     28    4 offsetTop    f32 (NaN when absent)
 //!     32    4 pageScale    f32 (NaN when absent)
-//!     36    … id, cursor, image bytes
+//!     36    … id, cursor, [optional scrollX f32, scrollY f32 when flags & 2], image bytes
 //! ```
 use base64::Engine as _;
 use serde_json::{Map, Value};
 
 pub const MAGIC: &[u8; 4] = b"MWF1";
 pub const HEADER_LEN: usize = 36;
+pub const FLAG_GENERATION: u8 = 1 << 0;
+pub const FLAG_SCROLL: u8 = 1 << 1;
 
 fn mime_code(mime: &str) -> Option<u8> {
     match mime {
@@ -84,16 +86,20 @@ pub fn encode_raw_frame(
     asked_scale: f64,
     offset_top: Option<f64>,
     page_scale: Option<f64>,
+    scroll_x: Option<f64>,
+    scroll_y: Option<f64>,
 ) -> Option<Vec<u8>> {
     let id_len = u8::try_from(id.len()).ok()?;
     let seq_u32 = u32::try_from(seq).ok()?;
     let gen_u32 = u32::try_from(generation).ok()?;
+    let has_scroll = scroll_x.is_some() || scroll_y.is_some();
+    let scroll_extra = if has_scroll { 8 } else { 0 };
     let decoded_est = (b64_data.len() / 4).saturating_mul(3).saturating_add(3);
-    let img_off = HEADER_LEN + id.len();
+    let img_off = HEADER_LEN + id.len() + scroll_extra;
     let mut out = Vec::with_capacity(img_off + decoded_est);
     out.extend_from_slice(MAGIC);
     out.push(mime_code);
-    out.push(1); // flags: generation present
+    out.push(FLAG_GENERATION | if has_scroll { FLAG_SCROLL } else { 0 });
     out.push(id_len);
     out.push(0); // cursor_len: 0
     out.extend_from_slice(&seq_u32.to_le_bytes());
@@ -102,6 +108,10 @@ pub fn encode_raw_frame(
     out.extend_from_slice(&offset_top.map_or(f32::NAN, |v| v as f32).to_le_bytes());
     out.extend_from_slice(&page_scale.map_or(f32::NAN, |v| v as f32).to_le_bytes());
     out.extend_from_slice(id.as_bytes());
+    if has_scroll {
+        out.extend_from_slice(&(scroll_x.unwrap_or(0.0) as f32).to_le_bytes());
+        out.extend_from_slice(&(scroll_y.unwrap_or(0.0) as f32).to_le_bytes());
+    }
     base64::engine::general_purpose::STANDARD.decode_vec(b64_data, &mut out).ok()?;
 
     let img_bytes = &out[img_off..];
@@ -132,12 +142,14 @@ pub fn binary_to_text_event(app_id: &str, b: &[u8]) -> Option<String> {
         2 => "image/png",
         _ => return None,
     };
-    let has_gen = (b[5] & 1) != 0;
+    let has_gen = (b[5] & FLAG_GENERATION) != 0;
+    let has_scroll = (b[5] & FLAG_SCROLL) != 0;
     let id_len = b[6] as usize;
     let cursor_len = b[7] as usize;
     let id_end = HEADER_LEN + id_len;
     let cursor_end = id_end + cursor_len;
-    if cursor_end > b.len() {
+    let img_start = cursor_end + if has_scroll { 8 } else { 0 };
+    if img_start > b.len() {
         return None;
     }
     let id = std::str::from_utf8(&b[HEADER_LEN..id_end]).ok()?;
@@ -149,7 +161,14 @@ pub fn binary_to_text_event(app_id: &str, b: &[u8]) -> Option<String> {
     let scale = f32::from_le_bytes(b[24..28].try_into().ok()?);
     let offset_top = f32::from_le_bytes(b[28..32].try_into().ok()?);
     let page_scale = f32::from_le_bytes(b[32..36].try_into().ok()?);
-    let data = base64::engine::general_purpose::STANDARD.encode(&b[cursor_end..]);
+    let scroll = if has_scroll {
+        let sx = f32::from_le_bytes(b[cursor_end..cursor_end + 4].try_into().ok()?);
+        let sy = f32::from_le_bytes(b[cursor_end + 4..cursor_end + 8].try_into().ok()?);
+        Some((sx, sy))
+    } else {
+        None
+    };
+    let data = base64::engine::general_purpose::STANDARD.encode(&b[img_start..]);
 
     let mut payload = serde_json::Map::new();
     payload.insert("id".into(), Value::String(id.to_owned()));
@@ -170,6 +189,14 @@ pub fn binary_to_text_event(app_id: &str, b: &[u8]) -> Option<String> {
     }
     if !page_scale.is_nan() {
         payload.insert("pageScale".into(), Value::from(f64::from(page_scale)));
+    }
+    if let Some((sx, sy)) = scroll {
+        if !sx.is_nan() {
+            payload.insert("scrollX".into(), Value::from(f64::from(sx)));
+        }
+        if !sy.is_nan() {
+            payload.insert("scrollY".into(), Value::from(f64::from(sy)));
+        }
     }
     let ev = mini_contract::Event::new(crate::state::FRAME_EVENT, Value::Object(payload)).for_app(app_id);
     serde_json::to_string(&ev).ok()
@@ -244,13 +271,22 @@ mod tests {
         jpeg.extend([3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1, 0xFF, 0xD9]);
         let b64 = base64::engine::general_purpose::STANDARD.encode(&jpeg);
 
-        let raw = encode_raw_frame("cr_7", 42, 3, 1, &b64, Some(800.0), Some(600.0), 2.0, Some(0.0), Some(1.0)).unwrap();
+        let raw = encode_raw_frame("cr_7", 42, 3, 1, &b64, Some(800.0), Some(600.0), 2.0, Some(0.0), Some(1.0), None, None).unwrap();
         let fields = encode_fields(&json!({
             "id": "cr_7", "seq": 42, "generation": 3, "mime": "image/jpeg", "data": b64,
             "width": 1600, "height": 1200, "scale": 2.0, "offsetTop": 0.0, "pageScale": 1.0,
         }))
         .unwrap();
         assert_eq!(raw, fields);
+
+        // With scroll offsets: FLAG_SCROLL bit is set and scrollX/scrollY round-trip cleanly.
+        let scrolled = encode_raw_frame("cr_7", 43, 3, 1, &b64, Some(800.0), Some(600.0), 2.0, Some(0.0), Some(1.0), Some(12.5), Some(480.25)).unwrap();
+        assert_eq!(scrolled[5], FLAG_GENERATION | FLAG_SCROLL);
+        let text_s = binary_to_text_event("dev.mini.browser", &scrolled).unwrap();
+        let vs: Value = serde_json::from_str(&text_s).unwrap();
+        assert_eq!(vs["scrollX"], 12.5);
+        assert_eq!(vs["scrollY"], 480.25);
+        assert_eq!(vs["data"], b64);
 
         // Legacy text reconstruction from binary bytes produces a valid webview.frame JSON event
         let text = binary_to_text_event("dev.mini.browser", &raw).unwrap();
@@ -292,7 +328,7 @@ mod tests {
 
         let t0 = Instant::now();
         for seq in 1..=N {
-            black_box(encode_raw_frame("cr_bench", seq, 1, 1, black_box(&b64), Some(800.0), Some(600.0), 2.0, Some(0.0), Some(1.0)).unwrap());
+            black_box(encode_raw_frame("cr_bench", seq, 1, 1, black_box(&b64), Some(800.0), Some(600.0), 2.0, Some(0.0), Some(1.0), Some(0.0), Some(seq as f64 * 10.0)).unwrap());
         }
         let new_us = t0.elapsed().as_nanos() as f64 / (N as f64 * 1000.0);
 

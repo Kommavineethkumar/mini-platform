@@ -2144,6 +2144,8 @@ impl Chromium {
                         scale,
                         raw.offset_top,
                         raw.page_scale_factor,
+                        raw.scroll_x,
+                        raw.scroll_y,
                     )?;
                     state.encode_binary_frame(&app_id, bytes::Bytes::from(bin))
                 });
@@ -2156,8 +2158,8 @@ impl Chromium {
                 } else {
                     t.sent = None;
                 }
-                // Inline resting-frame deadline bump when watcher is already active (saves 1 mutex lock/frame at 60fps).
-                let need_spawn_resting = if !t.loading && !t.rested && t.streaming.is_some() && !t.restarting && t.seq - t.acked < FRAME_WINDOW {
+                // Inline resting-frame deadline bump when watcher is already active (saves 1 mutex lock/frame at 120fps).
+                let need_spawn_resting = if !t.loading && !t.rested && t.streaming.is_some() && !t.restarting && t.seq - t.acked < RAW_FRAME_WINDOW {
                     t.resting_deadline = Some(Instant::now() + Duration::from_millis(500));
                     !(t.shot.is_none() && t.resting.as_ref().is_some_and(|job| !job.is_finished()))
                 } else {
