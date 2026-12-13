@@ -17,6 +17,8 @@ import { stainLabOn } from "../state/stainLab";
 import { requestStainHint, stainOf } from "../state/trustModel";
 import { StainHint } from "../pages/common/StainHint";
 import { useStainCopies } from "./useStainCopies";
+import { useStainPlaces } from "./useStainPlaces";
+import { placesCountLine } from "../state/stainPlaces";
 import { glanceAudience } from "../state/glanceSafeStore";
 import { presenter } from "../state/islandWire";
 import { appById, dismissedRequests, islandEntries, islandOpen, launchable, livePending, reviewRequestId, navigate, topbarVoiceButton } from "../state/store";
@@ -93,6 +95,19 @@ function IslandStainCopies({ r }: { r: ApprovalRequest }) {
   const lines = useStainCopies(r, values, values.length > 0);
   const shown = lines ? [...new Set(lines.values())].slice(0, ISLAND_COPIES_MAX) : [];
   return <>{shown.map((line) => <span key={line} class="isl-need-copies" data-stain-copies="">{line}</span>)}</>;
+}
+
+/**
+ * Stain (Labs, round one hundred and sixteen): under a stained request's hint, how many notes and files the Agent had put
+ * the request's marked values into ("Went into 2 notes"), read once for the request with the same read-only ask as Mini's
+ * own card (frame/useStainPlaces.ts). It names no value, note or file, as the hint names none; words only, never a control.
+ * Mini's own card, from Review, shows the Opens.
+ */
+function IslandStainPlaces({ r }: { r: ApprovalRequest }) {
+  const values = useMemo(() => stainOf(r)?.values ?? [], [r]);
+  const places = useStainPlaces(r.id, values, values.length > 0);
+  const line = places ? placesCountLine(places) : undefined;
+  return line ? <span class="isl-need-copies" data-stain-places="">{line}</span> : null;
 }
 
 function openRequests() {
@@ -194,6 +209,7 @@ function Card() {
               {quick && <TideCells line={quick.line} />}
               {hint && <StainHint text={hint} class="isl-need-stain" />}
               {hint && <IslandStainCopies r={r} />}
+              {hint && <IslandStainPlaces r={r} />}
             </span>
             {go && <Button size="sm" kind="ghost" class="isl-need-goto" onClick={() => { if (askGoToPress(r.id)) islandOpen.value = false; }}>{go.label}</Button>}
             {asks
