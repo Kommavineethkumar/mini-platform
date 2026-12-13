@@ -98,6 +98,15 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   // a personal board's report that waits for my yes, as it will be posted (I may edit it)
   const [heldText, setHeldText] = useState<string | undefined>(undefined);
   const [heldReview, setHeldReview] = useState<PersonalHeld>();
+  const [heldReadError, setHeldReadError] = useState(false);
+  const [heldReadAttempt, setHeldReadAttempt] = useState(0);
+  const canRetryHeld = useRef(false);
+  const retryHeld = () => {
+    if (!sheet.open || !canRetryHeld.current) return;
+    canRetryHeld.current = false;
+    setHeldReadError(false);
+    setHeldReadAttempt(n => n + 1);
+  };
   const heldInput = useRef<HTMLTextAreaElement>(null);
   const composingHeld = useRef(false);
   useEffect(() => {
@@ -105,11 +114,20 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
     composingHeld.current = false;
     setHeldText(undefined);
     setHeldReview(undefined);
+    setHeldReadError(false);
+    canRetryHeld.current = false;
+    const failed = () => {
+      if (!live || !sheet.open) return;
+      canRetryHeld.current = true;
+      setHeldReadError(true);
+    };
     if (heldReport && task.work?.state === "waiting_owner" && task.work.wait === "result") void heldReport(task).then((h) => {
-      if (live) { setHeldReview(h); setHeldText(h?.text); }
-    }).catch(() => {});
+      if (!live || !sheet.open) return;
+      if (!h) { failed(); return; }
+      setHeldReview(h); setHeldText(h.text);
+    }).catch(failed);
     return () => { live = false; };
-  }, [task.id, task.work?.state, task.work?.wait]);
+  }, [sheet, task.id, task.work?.state, task.work?.wait, heldReadAttempt]);
   const [agentName, setAgentName] = useState("");
   const [due, setDue] = useState(task.due ?? "");
   const [labels, setLabels] = useState(task.labels.join(", "));
@@ -513,6 +531,13 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
                   {onStartWork && task.work.state === "waiting_owner" && task.work.wait === "start" ? <> <Button size="sm" kind="primary" onClick={() => onStartWork(task)} title="Read the task first: the bot runs on it as it is">Start</Button></> : null}
                   {onDeclineWork && task.work.state === "waiting_owner" && task.work.wait !== "result" ? <> <Button size="sm" onClick={() => onDeclineWork(task)}>Turn down</Button></> : null}
                 </span>
+                {heldReadError && task.work.state === "waiting_owner" && task.work.wait === "result" && <>
+                  <span class="k">Report</span>
+                  <div class="stack">
+                    <p role="alert">Mini could not load the private bot report.</p>
+                    <Button size="sm" onClick={retryHeld}>Retry reading report</Button>
+                  </div>
+                </>}
                 {heldText !== undefined && task.work.state === "waiting_owner" && task.work.wait === "result" && (
                   <>
                     <label class="k" for="ts-held">Report</label>
