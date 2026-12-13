@@ -188,3 +188,38 @@ it("does not carry Catalog rows from one status filter into another", async () =
     root.remove();
   }
 });
+
+it("closes the confirmed publish while the Catalog still refreshes its read-only counts", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  let finish!: () => void;
+  fixture.refreshBadges.mockReset().mockImplementation(() => new Promise<void>(resolve => { finish = resolve; }));
+  fixture.publish.mockResolvedValue({ listing: { status: "approved" } });
+  const button = (label: string) => {
+    const node = [...document.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+    if (!node) throw new Error(`Missing ${label} button`);
+    return node;
+  };
+  try {
+    await act(() => render(<Catalog />, root));
+    await act(() => button("Publish…").click());
+    await act(() => button("Use a file path").click());
+    const path = document.querySelector<HTMLInputElement>("input[placeholder='/path/to/app.minipkg']");
+    if (!path) throw new Error("Missing package path");
+    await act(() => {
+      path.value = "/fixture/mock.minipkg";
+      path.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(() => button("Publish").click());
+    await vi.waitFor(() => expect(fixture.refreshBadges).toHaveBeenCalledTimes(1));
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(fixture.publish).toHaveBeenCalledTimes(1);
+    await act(async () => finish());
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(fixture.publish).toHaveBeenCalledTimes(1);
+  } finally {
+    finish?.();
+    await act(() => render(null, root));
+    root.remove();
+    fixture.refreshBadges.mockReset();
+  }
+});

@@ -294,10 +294,9 @@ function PublishDialog({ onClose, onDone }: { onClose: () => void; onDone: () =>
       if (!publishing()) return;
       const st = String(r?.listing?.status ?? r?.status ?? "");
       toast(kind === "user" ? "Published for you only" : st === "approved" ? "Published and approved" : "Sent for review. An approver will decide.");
-      await onDone();
-      if (!publishing()) return;
       phase.current = "closed";
       onClose();
+      await onDone();
     } catch (e) {
       if (publishing()) setErr((e as Error).message);
     } finally {
