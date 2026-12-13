@@ -17704,3 +17704,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep selection text when focus moves into the comment field, but never reuse another page or PDF generation’s selection, even if its wording repeats.
 
 **Verification:** 330b4bcf9; reproduced a stale passage being proposed on page 2, then 24 mock tests and full Reader TypeScript passed. No live comment or PDF.
+
+## Prompt 2065: Team Board Mentions distinguishes unavailable from empty
+
+**Status:** Verified on main (7f02b4793). Not deployed.
+
+**Prompt:** Show a read-only retry when the first read fails instead of saying there are no mentions. Label last confirmed rows after a later failure and don't mark anything read on Retry.
+
+**Verification:** 7f02b4793; reproduced the false empty state, then 23 mock tests and strict Team Board TypeScript passed. One live opt-in skipped.
