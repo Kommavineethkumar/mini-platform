@@ -20826,3 +20826,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Verification:** Five rendered regressions reproduced misattribution across target, source, digest, installed base, and workspace. Exact offer Retry now remains separate from an untouched replacement. 60 focused tests and Shell typechecking passed; an expanded suite retained the same pre-existing unrelated Calendar read-count failure. No live update or install.
 
 **Acceptance:** Hold a synthetic failure for 1.1 while the list replaces it with 1.2 or the same version with a different digest. The replacement shows its ordinary Update or Needs review, never Retry or a claim that it failed. The same original offer retains Retry. Verify no automatic POST and an explicit replacement click uses its own tuple.
+
+## Prompt 2423: Keep snoozed tab reminders when opening Browser History or Bookmarks
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** In the ordinary internal History and Bookmarks shortcut/helper, do not reuse a still-snoozed matching tab. Reuse a visible eligible matching tab, or create the normal internal tab if none exists. Preserve the snoozed tab’s exact reminder and existing privacy/explicit Bring Back behavior. Do not change schedules, native chrome, or tab view handoffs.
+
+**Acceptance:** Render a snoozed History row ahead of an eligible same-URL row and use the real History shortcut. Verify the visible row activates, no duplicate is opened, and the snoozed row’s due timestamp is unchanged. With no eligible visible match verify the usual new internal tab; keep the reminder intact.
