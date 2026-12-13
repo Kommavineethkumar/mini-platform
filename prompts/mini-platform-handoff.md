@@ -18436,3 +18436,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Compare the current stored name with the one originally displayed. If the title has since changed, keep it and tell the user why, without writing or offering a misleading Undo. Ordinary rename and untouched blur should still behave normally.
 
 **Verification:** Two rendered cases reproduced old editors overwriting newer bookmark and folder names. All 77 focused tests and Browser TypeScript passed; synthetic storage only, no native or live writes.
+
+## Prompt 2156: Preserve unsaved Agent Review Notes when another Edit is pressed
+
+**Status:** Verified on main (f5f591997). Not deployed.
+
+**Prompt:** Do not replace a dirty or composing review comment draft when the same or another Edit is clicked. Keep exact private wording and let Save or Cancel return to normal navigation. No automatic send.
+
+**Verification:** Both same-comment and different-comment rendered cases failed before the patch. All 50 related tests and scoped Agent TypeScript passed after reproof on current upstream with the latest SDK; no live action.
