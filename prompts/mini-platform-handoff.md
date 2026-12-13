@@ -18120,3 +18120,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When the focused Retry button is replaced, move focus to that folder row or the root file group. Do not steal focus on async completion if the user has moved elsewhere.
 
 **Verification:** Both root and nested rendered failures reproduced. All 15 focused FilesTree and Inspector tests and scoped Agent TypeScript passed. No real file access.
+
+## Prompt 2117: Name each Browser bookmark’s folder picker
+
+**Status:** Verified on main (f2e65a7f6). Not deployed.
+
+**Prompt:** Give the folder control an accessible name that identifies its bookmark, so a screen-reader user can move the intended bookmark without guessing.
+
+**Verification:** Rendered baseline selectors had no distinguishable names. 74 Pages/BookmarkDialog tests and full Browser TypeScript passed, including a check that moving one leaves the other unchanged. No real bookmarks used.
