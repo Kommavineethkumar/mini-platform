@@ -20276,3 +20276,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Verification:** Seven focused tests and scoped Portal TypeScript passed. Missing folder, operator or valid public key keep the command a preview. Existing escaping and trust checks are unchanged. No copy, execution, server contact or import was tested.
 
 **Acceptance:** In the rendered Private Catalog fixture, the initial preview remains visible but Copy is disabled. Fill the folder and key, leave operator empty, and verify Copy still cannot be used. All inputs present enable it; clearing any turns it back off. Verify the exact existing escaping without clipboard access, command execution, Portal requests, deployment or a real import.
+
+## Prompt 2368: Honor Cancel and Hide before removing one run’s Replay recovery copies
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Make Cancel and Hide synchronously retire the current single-run Replay retention review and any unfinished validation behind it. The painted form state alone currently allows an already-rendered stale confirmation to call the existing release path before repaint. Bind each opening to its exact chat, reviewed run and visible review instance; claim explicit Confirm at most once. Reopening requires a fresh review; an old reply cannot restore the hidden form. Keep already-dispatched actions, normal Undo, bulk controls and existing storage/read authority unchanged. Do not claim a new storage-version contract or disk file behavior.
+
+**Acceptance:** In the existing in-memory Replay renderer fixture, retain a single run’s old Confirm button, Cancel or Hide, and activate it before repaint. Neither private recovery copy nor chat changes. Hold a validation across Hide and reopen; the old result cannot restore confirmation. A new explicit review can confirm exactly once despite a duplicate activation, and Undo retains its existing behavior. Run no real disk actions or external commands.
