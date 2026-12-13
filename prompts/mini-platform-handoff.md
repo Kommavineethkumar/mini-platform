@@ -21306,3 +21306,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Verification:** Sixty-five focused Library tests and Shell TypeScript passed. Continue and Enter no longer open the old package during or after an unresolved replacement drop; an explicit fresh selection re-enables review. No real files or installations used.
 
 **Acceptance:** Use a fake valid path A and a held drop B without a usable path. Verify Continue and Enter open no review during or after B, with no stale Ready hint. Selecting fresh C opens C only. Keep stale B-after-C and normal valid-drop controls, then run Shell type checking.
+
+## Prompt 2471: Distinguish skipped and failed files in Agent’s Undo receipt
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Keep the confirmed restored count, separately report files changed since the run versus files with no usable restore information, and still show action errors and any chat-record warning. Reconcile exact duplicate reviewed and resulting conflict records. This is display only; do not change review targets, selection, execution, permissions or storage.
+
+**Acceptance:** Using the existing mocked Undo dialog, select safe fake files alongside changed and unavailable items. Return one success, one refusal, and typed skipped entries; verify each truthful count and warning without double counting or changing callback targets. An unavailable-only result must not say those files changed. Run Agent type checking.
