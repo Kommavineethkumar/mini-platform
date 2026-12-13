@@ -21396,3 +21396,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Verification:** Two hundred forty-nine Browser tests and full TypeScript passed. Synthetic Host loading and fake view checks verified that an observed replacement or reload is not discarded on an old form result. No new scripts or requests, standalone unchanged, and native or unobserved navigation not verified.
 
 **Acceptance:** Use fake timers and synthetic views to hold a clean answer, replace the webview or reload the same URL, and verify no discard. Cover replacement during the existing scroll capture and the unchanged clean, dirty, and unknown controls. No new page scripts or native claims; run Browser type checking.
+
+## Prompt 2480: Do not offer Send again when Team Board mail was already sent
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** After an exact successful mail receipt, retire that Send control before reading the conversation. If opening it fails, say the mail was sent and offer a deliberate read-only action for that exact conversation. Do not send again or change existing pending, refused, direct-message or scope behavior.
+
+**Acceptance:** In a fake Inbox, return a confirmed send and fail the first conversation read. Activate the old Send and verify zero additional sends, then retry the exact conversation read. Both failed and successful retry controls keep exactly one received message, no wrong conversation and no real mail. Run Team Board type checking.
