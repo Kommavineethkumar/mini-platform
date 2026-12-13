@@ -64,3 +64,103 @@ it.each(["editing", "composing"] as const)("retires a Navigator chat hit before 
   expect(open).toHaveBeenCalledExactlyOnceWith("fixture");
   expect(picked).toHaveBeenCalledOnce();
 });
+
+const projectPicker = () => root.querySelector<HTMLSelectElement>('select[aria-label="Project"]')!;
+const chooseProject = (value: string) => {
+  const picker = projectPicker();
+  picker.value = value;
+  picker.dispatchEvent(new Event("change", { bubbles: true }));
+};
+const projectNotListed = "No chats from the selected project are in this list.";
+
+function projectList() {
+  const left = { id: "left", title: "Original chat", updatedAt: 1, project: "Design", projectId: "design", projectWorkspace: "first" };
+  const right = { id: "right", title: "Other chat", updatedAt: 1, project: "Design", projectId: "design", projectWorkspace: "other" };
+  const selected = JSON.stringify([left.projectWorkspace, left.projectId]);
+  const read = (scope: string, ...rows: typeof left[]): UiState["search"] => ({
+    query: "review", scopeKey: scope, hits: rows.map(({ id, title }) => ({ id, title })),
+  });
+  let s = { ready: true, convs: [left, right], sessions: {}, runs: {}, search: read("left", left) } as UiState;
+  const runSearch = vi.fn<Controller["runSearch"]>().mockResolvedValue(undefined);
+  const open = vi.fn<Controller["open"]>().mockResolvedValue(true);
+  const retryChatList = vi.fn<Controller["retryChatList"]>().mockResolvedValue(undefined);
+  const c = { mini: {}, get state() { return s; }, runSearch, open, retryChatList } as unknown as Controller;
+  const show = () => render(<ConvList c={c} s={s} />, root);
+  const update = (next: Partial<Pick<UiState, "chatListRead" | "convs" | "search">>) => {
+    s = { ...s, ...next };
+    show();
+  };
+  return { left, right, selected, read, runSearch, open, retryChatList, show, update };
+}
+
+it("keeps the exact project scope and query when that confirmed chat list drops the project", async () => {
+  const { left, right, selected, read, runSearch, open, retryChatList, show, update } = projectList();
+  await act(() => show());
+  await act(() => { chooseProject(selected); type("  review  "); });
+  const query = field();
+  expect(root.querySelector("button.hit")?.textContent).toBe(left.title);
+  await advance();
+  runSearch.mockClear();
+
+  await act(() => update({ convs: [right], search: read("") }));
+  expect(root.querySelector('[role="status"]')?.textContent).toBe(projectNotListed);
+  expect(root.textContent).not.toContain("No chat matches");
+  expect(root.textContent).not.toContain(right.title);
+  expect(field()).toBe(query);
+  expect(query.value).toBe("  review  ");
+  const option = projectPicker().selectedOptions.item(0);
+  expect(option?.textContent).toBe("Selected project not in list");
+  expect(option?.disabled).toBe(true);
+  expect(projectPicker().outerHTML).not.toContain(left.projectWorkspace);
+  await advance();
+  expect(runSearch).toHaveBeenCalledExactlyOnceWith("  review  ", []);
+  runSearch.mockClear();
+
+  await act(() => chooseProject(""));
+  await advance();
+  expect(runSearch).toHaveBeenCalledExactlyOnceWith("  review  ", [right.id]);
+  await act(() => update({ search: read("right", right) }));
+  expect(root.querySelector("button.hit")?.textContent).toBe(right.title);
+  expect(root.textContent).not.toContain(projectNotListed);
+  expect(projectPicker().value).toBe("");
+  expect(query.value).toBe("  review  ");
+  expect(open).not.toHaveBeenCalled();
+  expect(retryChatList).not.toHaveBeenCalled();
+});
+
+it("distinguishes pending and failed chat-list reads from a confirmed absent project and restores its exact option", async () => {
+  const { left, right, selected, read, runSearch, open, retryChatList, show, update } = projectList();
+  await act(() => show());
+  await act(() => { chooseProject(selected); type("review"); });
+  await advance();
+  runSearch.mockClear();
+  const query = field();
+
+  await act(() => update({ convs: [], chatListRead: { phase: "checking" } }));
+  expect(root.textContent).toContain("Reading saved chats");
+  expect(root.textContent).not.toContain(projectNotListed);
+  expect(root.textContent).not.toContain("Selected project not in list");
+  await advance();
+  expect(runSearch).not.toHaveBeenCalled();
+  await act(() => update({ chatListRead: { phase: "unavailable" } }));
+  expect(root.textContent).toContain("Could not read saved chats");
+  expect(root.textContent).not.toContain(projectNotListed);
+  expect(root.textContent).not.toContain("Selected project not in list");
+  await advance();
+  expect(runSearch).not.toHaveBeenCalled();
+
+  await act(() => update({ chatListRead: undefined, search: read("") }));
+  expect(root.querySelector('[role="status"]')?.textContent).toBe(projectNotListed);
+  expect(projectPicker().selectedOptions.item(0)?.textContent).toBe("Selected project not in list");
+  expect([...projectPicker().options].some(option => option.value === "" && !option.disabled)).toBe(true);
+
+  await act(() => update({ convs: [right, left], search: read("left", left) }));
+  expect(root.textContent).not.toContain(projectNotListed);
+  expect(projectPicker().value).toBe(selected);
+  expect(root.querySelector("button.hit")?.textContent).toBe(left.title);
+  expect(root.textContent).not.toContain(right.title);
+  expect(field()).toBe(query);
+  expect(query.value).toBe("review");
+  expect(open).not.toHaveBeenCalled();
+  expect(retryChatList).not.toHaveBeenCalled();
+});
