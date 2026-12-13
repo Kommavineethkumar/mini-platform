@@ -9,7 +9,8 @@ import { useCanvasChat, useFeedbackRoom, useWorkshopRoom } from "./panelHooks";
 import { wantsChat } from "./chat";
 import type { WorkshopEntry } from "./workshop";
 import type { PortalRequest } from "./workshopIo";
-import { tally, threads, type Note } from "./feedback";
+import { FEEDBACK_ROOM, tally, threads, type Note } from "./feedback";
+import type { CollabScope } from "@mini/types";
 import { useBoardBots, useTagBotsSwitch } from "./useBoardBots";
 import { frameBoard } from "./boardBots";
 import { frameOf, pinTally, shapeName, } from "./review";
@@ -76,6 +77,8 @@ const handleAction = (action: string, fn: (input: never) => unknown): (() => voi
 };
 const tell = (text: string) => { try { mini.ui.toast(text); } catch { /* a host without toasts */ } };
 const explain = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+const reviewIdentity = (s: CollabScope) => s.kind !== "personal" && s.account && s.orgId && s.self?.id
+  ? JSON.stringify([s.kind, s.key, s.account, s.orgId, s.workspaceId, s.projectId, s.self.id, s.role]) : undefined;
 
 
 const TOOLS = TOOL_ENTRIES;
@@ -830,6 +833,13 @@ export function App() {
         placing={nextVersion.placing} onDraft={() => draftNextVersion(frame)} onPlace={() => void placeNextVersion()} onDiscard={nextVersion.discard} onShow={showFrame} />
     );
   };
+  const queueScope = room && reviewIdentity(room.scope);
+  const queueEpoch = boardEpoch.current, queueComments = feedback.room;
+  const reviewQueueCurrent = () => !!queueScope && !!collab && !!room && !!queueComments &&
+    roomBoard === null && copyBoard === null && roomRef.current === room && reviewRooms.current.feedback === queueComments &&
+    boardEpoch.current === queueEpoch && room.name === CANVAS_ROOM && queueComments.name === FEEDBACK_ROOM &&
+    room.status === "live" && queueComments.status === "live" && room.capabilities.canRead && queueComments.capabilities.canRead &&
+    reviewIdentity(room.scope) === queueScope && reviewIdentity(queueComments.scope) === queueScope && reviewIdentity(collab.scope()) === queueScope;
   const textConflict = conflictingText && room && conflictingText.room === room && roomRef.current === room &&
     conflictingText.epoch === boardEpoch.current && room.capabilities.canRead && (rs.status === "live" || rs.status === "offline")
     ? { text: conflictingText.text, dismiss: () => setConflictingText(current => current === conflictingText ? null : current) }
@@ -837,7 +847,7 @@ export function App() {
   return (
     <BoardView incomplete={incomplete} setIncomplete={setIncomplete} textConflict={textConflict}
       {...{
-        annotPinsRef, annotateKey, annotateSentKey, annotating, canAnnotate, canComment, canPutHere, canvasRef, cap, chat, chatDraftKey, chatMod, chatOpen, chipAnchors, commentOnFrame, commenting, commit, composeFor, composeRequest, count, describeShape, diagram, dispatch, door, doorwayOn, draft, draftWorkspace, editShape, editing, error, feedback, feedbackMod, feedbackOpen, finishText, fit, focus, frameName, frameNo, fs, hasSel, historyLen, kv, layersOpen, layersRef, liveboard, me, mermaid, mind, moved, nav, nextVersionPanel, onDblClick, onPointerDown, onPointerMove, onPointerUp, onWheel, onlySelected, openThreads, order, palette, past, pictureOf, pinName, pinnedNow, pins, pinsRef, placePins, putInNotes, readOnly, removeSelection, reorderSelection, request, reviewFrame, reviewMod, reviewOn, reviewOpen, retryOpen, room, rs, said, sayDone, selectedLink, selectedSticky, selection, sendCursor, separateSticky, setChatOpen, setCommenting, setComposeFor, setDraft, setFeedbackOpen, setLayersOpen, setReviewOpen, setSelection, setToast, setTool, setWorkshopOpen, shapeExists, showFrame, stageRef, status, store, surf, surfaceApi, tagBots, team, tidy, toast, togglePin, tool, travel, views, vp, workshop, workshopMod, workshopOpen, ws, zoomBy,
+        annotPinsRef, annotateKey, annotateSentKey, annotating, canAnnotate, canComment, canPutHere, canvasRef, cap, chat, chatDraftKey, chatMod, chatOpen, chipAnchors, commentOnFrame, commenting, commit, composeFor, composeRequest, count, describeShape, diagram, dispatch, door, doorwayOn, draft, draftWorkspace, editShape, editing, error, feedback, feedbackMod, feedbackOpen, finishText, fit, focus, frameName, frameNo, fs, hasSel, historyLen, kv, layersOpen, layersRef, liveboard, me, mermaid, mind, moved, nav, nextVersionPanel, onDblClick, onPointerDown, onPointerMove, onPointerUp, onWheel, onlySelected, openThreads, order, palette, past, pictureOf, pinName, pinnedNow, pins, pinsRef, placePins, putInNotes, readOnly, removeSelection, reorderSelection, request, reviewFrame, reviewMod, reviewOn, reviewOpen, retryOpen, reviewQueueCurrent, room, rs, said, sayDone, selectedLink, selectedSticky, selection, sendCursor, separateSticky, setChatOpen, setCommenting, setComposeFor, setDraft, setFeedbackOpen, setLayersOpen, setReviewOpen, setSelection, setToast, setTool, setWorkshopOpen, shapeExists, showFrame, stageRef, status, store, surf, surfaceApi, tagBots, team, tidy, toast, togglePin, tool, travel, views, vp, workshop, workshopMod, workshopOpen, ws, zoomBy,
       }}
     />
   );
