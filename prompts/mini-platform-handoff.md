@@ -19414,3 +19414,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Use the same account, organisation, workspace and project identity as the room writer. Match a qualified room exactly; retain Only me reminders without guessing another shared room.
 
 **Verification:** Synthetic Up next and River show only this scope’s events and personal reminders. Exact qualified IDs never fall back. 91 focused checks and Schedule TypeScript passed; no real data exposure observed or tested.
+
+## Prompt 2275: Keep Agent’s streamed numbered lists together
+
+**Status:** Verified on main (64c471c99). Not deployed.
+
+**Prompt:** When a streamed marker becomes a list item, recheck the cached block boundary. Keep separate replies and CRLF continuations correct without discarding a valid cache cut.
+
+**Verification:** Two rendered failures reproduced; 10 Markdown tests and Agent TypeScript passed. No provider or native run.
+
+## Prompt 2276: Keep unsaved task notes when opening a sidebar assignment
+
+**Status:** Verified on main (f52d0a364). Not deployed.
+
+**Prompt:** Use the existing unsaved task guard for Shell sidebar navigation before opening another task or changing project after assignment lookup. Preserve the current draft and explain what to do.
+
+**Verification:** 58 Team Board planning tests and TypeScript passed; exact dependencies checked against integration base.
