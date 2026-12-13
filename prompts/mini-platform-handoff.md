@@ -21944,3 +21944,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Close a new milestone draft only when the existing reply confirms the saved title, description and target date. If the reply is incomplete or mismatched, keep the exact draft and advise checking the milestone list before trying again. Don’t retry automatically or add a call.
 
 **Verification:** Five intended old-code failures. 72 focused offline tests, 1 rendered ordinary-create control and full Team Board TypeScript passed. Broader planning still has unrelated baseline Timeline and missing mock failures. No live write, native test or deployment.
+
+## Prompt 2547: Keep the latest Canvas image export feedback
+
+**Status:** Verified on main (3b99cd9ca566aa064fc7837b70d16b05f84e091c). Not deployed.
+
+**Prompt:** Let both deliberate image exports finish, but show only the latest export’s confirmation or failure. Preserve existing board-switch safety checks, image formats and clipboard behavior.
+
+**Verification:** The old source announced the delayed PNG after the newer SVG. The fixed fixture confirms both mock downloads and only the newer announcement. 89 scoped offline tests and Canvas TypeScript passed. No real file, clipboard, native test or deployment.
