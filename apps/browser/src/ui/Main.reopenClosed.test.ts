@@ -53,6 +53,57 @@ it("Cmd+W then Shift+Cmd+T brings the tab back in front with the same id and ope
   } finally { render(null, root); root.remove(); }
 });
 
+it.each(["Ctrl", "Cmd"] as const)("held %s+Shift+T restores only one tab until a fresh keydown", async (modifier) => {
+  await init(); await boot({ wipePrivate: false });
+  const root = document.createElement("div"); document.body.appendChild(root);
+  const now = Date.now();
+  const rows = ["newest", "older"].map((name, i) => ({
+    tabId: `t_reopen_held_${modifier.toLowerCase()}_${name}`,
+    title: `Fixture ${name}`,
+    url: `https://reopen.fixture.invalid/${name}`,
+    closedAt: now - i * 1000,
+  }));
+  const [newest, older] = rows;
+  const previous = await mini.kv.get(KV.closed);
+  await mini.kv.set(KV.closed, rows);
+  const shortcut = (repeat: boolean) => {
+    const event = new KeyboardEvent("keydown", {
+      key: "T", shiftKey: true, ctrlKey: modifier === "Ctrl", metaKey: modifier === "Cmd", repeat, cancelable: true,
+    });
+    window.dispatchEvent(event);
+    return event;
+  };
+  try {
+    await act(async () => { render(h(Main, {}), root); await wait(); });
+    const reader = vi.spyOn(mini.kv, "get");
+    const writer = vi.spyOn(mini.kv, "set");
+    try {
+      await act(async () => {
+        for (const repeat of [false, true, true]) expect(shortcut(repeat).defaultPrevented).toBe(true);
+        await wait();
+      });
+      await vi.waitFor(() => expect(tabs.peek().tabs.some(t => t.id === newest.tabId)).toBe(true));
+      expect(tabs.peek().tabs.some(t => t.id === older.tabId), "a held shortcut must not restore the older tab").toBe(false);
+      expect(tabs.peek().activeId).toBe(newest.tabId);
+      expect(reader.mock.calls.filter(([key]) => key === KV.closed)).toHaveLength(1);
+      expect(writer.mock.calls.filter(([key]) => key === KV.closed).map(([, value]) => value)).toEqual([[older]]);
+
+      await act(() => { expect(shortcut(false).defaultPrevented).toBe(true); });
+      await vi.waitFor(() => expect(tabs.peek().activeId).toBe(older.tabId));
+      expect(tabs.peek().tabs.filter(t => t.id === newest.tabId)).toHaveLength(1);
+      expect(tabs.peek().tabs.filter(t => t.id === older.tabId)).toHaveLength(1);
+      expect(reader.mock.calls.filter(([key]) => key === KV.closed)).toHaveLength(2);
+      expect(writer.mock.calls.filter(([key]) => key === KV.closed).map(([, value]) => value)).toEqual([[older], []]);
+    } finally { reader.mockRestore(); writer.mockRestore(); }
+  } finally {
+    render(null, root); root.remove();
+    for (const { tabId } of rows) {
+      if (tabs.peek().tabs.some(t => t.id === tabId)) await dispatch({ type: "close", id: tabId });
+    }
+    await mini.kv.set(KV.closed, previous ?? []);
+  }
+});
+
 it("a private tab closed with Cmd+W is not what Shift+Cmd+T brings back", async () => {
   await init(); await boot({ wipePrivate: false });
   const root = document.createElement("div"); document.body.appendChild(root);
