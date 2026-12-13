@@ -507,9 +507,24 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   const knownIds = new Set(people.map((p) => p.id));
   const current = assigneeValue(task);
   const kind = assigneeKind(task);
+  const humanAssignees = people.flatMap((p) => {
+    const value = userAddress(p.id);
+    return value ? [{ value, label: p.id === meId ? `${p.name} (you)` : p.name, email: typeof p.email === "string" ? p.email.trim() : "" }] : [];
+  });
+  const labelKey = (label: string) => label.trim().toLowerCase();
+  const contactsByLabel = new Map<string, string[]>();
+  if (canEdit && !data.board.personal) for (const { label, email } of humanAssignees) {
+    const key = labelKey(label);
+    const contacts = contactsByLabel.get(key) ?? [];
+    contacts.push(email.toLowerCase());
+    contactsByLabel.set(key, contacts);
+  }
+  const distinctLabels = new Set([...contactsByLabel]
+    .filter(([, contacts]) => contacts.length > 1 && contacts.every(Boolean) && new Set(contacts).size === contacts.length)
+    .map(([key]) => key));
   const assigneeOptions = [
     { value: "", label: "Unassigned" },
-    ...people.flatMap((p) => { const v = userAddress(p.id); return v ? [{ value: v, label: p.id === meId ? `${p.name} (you)` : p.name }] : []; }),
+    ...humanAssignees.map(({ value, label, email }) => ({ value, label: distinctLabels.has(labelKey(label)) ? `${label} · ${email}` : label })),
     // a person who left the board (or is not on it any more) stays selectable so saving does not drop them silently
     ...(kind === "user" && !knownIds.has(assignedUserId(task) ?? "") ? [{ value: current, label: `${assigneeName(task)} (no longer on this board)` }] : []),
     ...bots.flatMap((b) => { const v = myBotAddress(meId, b); return v ? [{ value: v, label: botLabel(b, bots), lead: <BotAvatar {...botLookOf(b.look, b.id)} src={pictures[b.id]} size="sm" /> }] : []; }),
