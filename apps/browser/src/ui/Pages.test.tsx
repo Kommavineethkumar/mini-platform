@@ -1394,6 +1394,45 @@ it.each(["Last hour", "Today"])("keeps the text from an unconfirmed History rang
   } finally { forget.mockRestore(); request.mockRestore(); S.hostHistory.value = []; }
 });
 
+it("cannot restore a deleted History visit from an Undo just dismissed by Clear history", async () => {
+  const key = "browser.history";
+  const older = { url: "https://older-undo.fixture.invalid/", title: "Older fixture visit", visitedAt: Date.now() - 2 * 86_400_000, by: "you" as const };
+  const first = { url: "https://first-undo.fixture.invalid/", title: "First deleted visit", visitedAt: Date.now(), by: "you" as const };
+  const outside = { url: "https://fresh-undo.fixture.invalid/", title: "New fixture visit", visitedAt: Date.now() + 1, by: "you" as const };
+  const seed = (list: typeof first[]) => { store.set(key, list); S.history.value = list; };
+  seed([older, first]);
+  S.hostHistory.value = [];
+  const request = vi.spyOn(mini, "request").mockImplementation(async <T,>(method: string, path: string) =>
+    (method === "POST" && path === "/api/v1/data/clear-browsing" ? { host: 0 } : { entries: [] }) as T);
+  const write = vi.spyOn(mini.kv, "set");
+  const click = (label: string) => act(async () => { must(btn(label), label).click(); });
+  const clearRecent = async () => { await click("Clear history"); await click("Last hour"); await click("Delete"); };
+  try {
+    await act(() => { render(<P.HistoryPage onOpen={onOpen} />, root); });
+    await clearRecent();
+    await vi.waitFor(() => expect(btn("Undo")).toBeDefined());
+    expect(store.get(key)).toEqual([older]);
+
+    const undo = must(btn("Undo"));
+    write.mockClear();
+    const clear = must(btn("Clear history"));
+    await act(async () => { clear.click(); undo.click(); });
+    await vi.waitFor(() => expect(btn("Last hour")).toBeDefined());
+    expect(write.mock.calls.filter(([name]) => name === key)).toHaveLength(0);
+    expect(store.get(key)).toEqual([older]);
+    expect(root.textContent).not.toContain(first.title);
+
+    await click("Cancel");
+    await act(() => seed([older, outside]));
+    await clearRecent();
+    await vi.waitFor(() => expect(btn("Undo")).toBeDefined());
+    await click("Undo");
+    await vi.waitFor(() => expect(root.textContent).toContain(outside.title));
+    expect(store.get(key)).toEqual([older, outside]);
+    expect(root.textContent).not.toContain(first.title);
+  } finally { write.mockRestore(); request.mockRestore(); S.history.value = []; S.hostHistory.value = []; }
+});
+
 it("lets the user retry History Undo after an unconfirmed restore without duplicating a visit", async () => {
   const key = "browser.history";
   const row = { url: "https://fixture.example/visit", title: "Kept fixture page", visitedAt: Date.now(), by: "you" as const };

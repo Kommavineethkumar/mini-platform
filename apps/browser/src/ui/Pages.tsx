@@ -441,7 +441,14 @@ export function HistoryPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: st
   const [busy, setBusy] = useState(false);
   const [deleteProblem, setDeleteProblem] = useState(false);
   /** What the last range deletion did, with what Undo can put back (only entries the host never held). */
-  const [done, setDone] = useState<{ text: string; workspace: string | undefined; undo?: HistoryEntry[] }>();
+  type HistoryClearReceipt = { text: string; workspace: string | undefined; undo?: HistoryEntry[] };
+  const [done, paintDone] = useState<HistoryClearReceipt>();
+  const activeReceipt = useRef<HistoryClearReceipt>();
+  const setDone = (receipt?: HistoryClearReceipt) => {
+    activeReceipt.current = receipt;
+    paintDone(receipt);
+  };
+  useLayoutEffect(() => () => { activeReceipt.current = undefined; }, []);
   const remove = async (row?: HistoryEntry) => {
     if (deleting.current) return;
     deleting.current = true;
@@ -492,14 +499,14 @@ export function HistoryPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: st
     catch { setDeleteProblem(true); }
     finally { deleting.current = false; setBusy(false); setConfirm(); }
   };
-  const undo = async (back: HistoryEntry[], workspace: string | undefined) => {
-    if (deleting.current) return;
-    if (mini.context?.workspace !== workspace) { setDone(undefined); return; }
+  const undo = async (receipt: HistoryClearReceipt) => {
+    if (deleting.current || activeReceipt.current !== receipt || !receipt.undo) return;
+    if (mini.context?.workspace !== receipt.workspace) { setDone(undefined); return; }
     deleting.current = true;
     setBusy(true);
-    try { await restoreHistory(back, workspace); setDone(undefined); }
+    try { await restoreHistory(receipt.undo, receipt.workspace); setDone(undefined); }
     catch {
-      setDone(current => current?.undo === back ? { ...current, text: "Couldn’t put those pages back. You can try Undo again." } : current);
+      if (activeReceipt.current === receipt) setDone({ ...receipt, text: "Couldn’t put those pages back. You can try Undo again." });
     }
     finally { deleting.current = false; setBusy(false); }
   };
@@ -540,7 +547,7 @@ export function HistoryPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: st
         right={headRight} />
       <LookAgainForget />
       {busy && <p role="status">Deleting history…</p>}
-      {done && !busy && <p role="status" style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>{done.text}{done.undo && <Button size="sm" kind="ghost" onClick={() => { if (done.undo) void undo(done.undo, done.workspace); }}>Undo</Button>}</p>}
+      {done && !busy && <p role="status" style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>{done.text}{done.undo && <Button size="sm" kind="ghost" onClick={() => void undo(done)}>Undo</Button>}</p>}
       {deleteProblem && <p role="alert">Browser couldn’t confirm the deletion. Reopen History to check what remains before retrying.</p>}
       {status === "loading" && <p role="status">Loading saved history…</p>}
       {status === "unavailable" && <div>
