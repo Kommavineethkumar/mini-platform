@@ -739,9 +739,11 @@ it("keeps the exact workspace label and drops a stale rules response after leavi
     orgs: [{ id: "org_rules", name: "Team", slug: "team", role: "member", workspaces: [
       { id: "acct_rules/ws_design", name: "General", slug: "design" },
       { id: "acct_rules/ws_delivery", name: "General", slug: "delivery" },
+      { id: "acct_rules/ws_support", name: "General", slug: "support" },
     ] }] };
   const design = { account: account.id, org: "org_rules", workspace: "acct_rules/ws_design" };
   const delivery = { ...design, workspace: "acct_rules/ws_delivery" };
+  const support = { ...design, workspace: "acct_rules/ws_support" };
   let active = design;
   vi.mocked(api.contexts).mockImplementation(async () => ({ local: [], accounts: [account], active }) as never);
   const set = vi.spyOn(api, "setActive").mockImplementation(async (target) => { active = target as typeof design; return target; });
@@ -759,12 +761,14 @@ it("keeps the exact workspace label and drops a stale rules response after leavi
   expect(root.textContent).not.toContain("No organisation rules yet");
   expect(readRules).toHaveBeenCalledTimes(1);
   expect(set).not.toHaveBeenCalled();
-  active = delivery;
+  // Switch elsewhere externally so selecting Delivery still needs an actual activation.
+  active = support;
   await act(async () => { await refreshContexts(); });
   await vi.waitFor(() => expect(root.textContent).toContain("Choose your team workspace"));
   await act(async () => { release([{ id: "design-rule", source: "org" }] as Awaited<ReturnType<typeof api.rules>>); });
   expect(root.textContent).not.toContain("1 rule");
   expect(root.textContent).not.toContain("Workspace in use:");
+  expect(set).not.toHaveBeenCalled();
   const choice = need(root.querySelector("select"), "workspace chooser");
   const chosen = need([...choice.options].find(o => o.text === "Team · General · team/delivery"), "delivery option");
   await act(() => { choice.value = chosen.value; choice.dispatchEvent(new Event("change", { bubbles: true })); });
