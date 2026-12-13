@@ -179,18 +179,28 @@ export function useCopyActions(
     finally { setSwitching(false); }
   };
   const backToTeam = async () => {
-    const c = collabApi();
-    if (!c || !copyRef.current || switching) return;
+    const c = collabApi(), copy = roomRef.current;
+    if (!c || !copy || !copyRef.current || switching) return;
+    const generation = connectGen.current, ws = workspace.current, account = mini.context?.account;
+    const sameContext = () => workspace.current === ws && mini.context?.workspace === ws && mini.context?.account === account;
+    const sameCopy = () => sameContext() && generation === connectGen.current && copyRef.current && roomRef.current === copy;
+    if (!sameCopy()) return;
     setSwitching(true);
     try {
-      if (!await flush()) return;
-      roomRef.current?.close();
+      if (!await flush() || !sameCopy()) return;
+      copy.close();
       copyRef.current = false; setPersonalCopy(false);
       resetView();
       try { c.setMode("team"); } catch { /* an older shell */ }
+      if (!sameContext() || generation !== connectGen.current) return;
       const t = teamRoom.current;
-      if (t && t.status !== "closed") { use(t); await load(); } else await connect();
-      if (scopeRef.current) announce(modeSentence(scopeRef.current));
+      if (t && t.status !== "closed") use(t);
+      const opened = t && t.status !== "closed" ? load() : connect();
+      const openedGeneration = connectGen.current;
+      await opened;
+      if (sameContext() && openedGeneration === connectGen.current && !copyRef.current && scopeRef.current) {
+        announce(modeSentence(scopeRef.current));
+      }
     } finally { setSwitching(false); }
   };
   /** My own sort of the list: kept in `room.personal`, so it works for every role and is never shared. */

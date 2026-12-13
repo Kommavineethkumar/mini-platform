@@ -32,6 +32,7 @@ vi.mock("@mini/sdk", async (actual) => ({
   },
 }));
 import { createCollabRoom, type CollabDriver, type CollabDriverContext, type CollabDriverEvent, type CollabHost, type CollabRoomOptions, type MiniCollab } from "@mini/sdk";
+import { useCopyActions, type CollabRefs } from "../src/ui/useCollabSession";
 import { App } from "../src/App";
 import { BRIEF_ROOM, validSection, type BriefArrangement, type Section } from "../src/brief";
 import { NOTE_ENTRY_BYTES, type NotesArrangement, type NotesRoom } from "../src/collab";
@@ -794,4 +795,54 @@ it("does not put a privately unpinned sidebar note in the active team list", asy
   });
   expect(titles()).toEqual(["Team plan"]);
   expect(asha.get("n_local")).toBeUndefined();
+});
+
+it("does not return to team from an old personal copy after the active workspace changes", async () => {
+  let release = (_ok: boolean) => {};
+  const held = new Promise<boolean>(resolve => { release = resolve; });
+  const flush = vi.fn().mockReturnValueOnce(held).mockResolvedValue(true);
+  const setMode = vi.fn();
+  mocks.state.collab = { setMode };
+  const oldClose = vi.fn(), nextClose = vi.fn();
+  const old = { close: oldClose } as unknown as NotesRoom;
+  const next = { close: nextClose } as unknown as NotesRoom;
+  const currentTeam = { status: "live" } as NotesRoom;
+  const scope = teamScope("member");
+  const refs: CollabRefs = {
+    roomRef: { current: old }, teamRoom: { current: { status: "live" } as NotesRoom },
+    scopeRef: { current: scope }, copyRef: { current: true }, connectGen: { current: 0 }, lastBy: { current: undefined },
+  };
+  const workspace = { current: "ws_1" };
+  const resetView = vi.fn(), use = vi.fn(), connect = vi.fn(async () => {}), load = vi.fn(async () => {});
+  const announce = vi.fn(), setPersonalCopy = vi.fn(), setError = vi.fn();
+  function Probe() {
+    const { backToTeam } = useCopyActions(refs, { workspace, flush, resetView, use, connect, load, announce,
+      setPersonalCopy, setError, sortBy: () => "recent" });
+    return <button type="button" onClick={() => void backToTeam()}>Back to team fixture</button>;
+  }
+  await act(() => render(<Probe />, host));
+  await click(byText("Back to team fixture"));
+  expect(flush).toHaveBeenCalledTimes(1);
+  await act(async () => {
+    mocks.state.context = { account: "acc_2", workspace: "ws_2" };
+    workspace.current = "ws_2";
+    refs.connectGen.current++;
+    refs.roomRef.current = next;
+    refs.teamRoom.current = currentTeam;
+    refs.scopeRef.current = { ...scope, key: "ws_2", workspaceId: "ws_2", account: "acc_2" };
+    release(true); await held;
+  });
+  expect(nextClose).not.toHaveBeenCalled();
+  expect(oldClose).not.toHaveBeenCalled();
+  expect(resetView).not.toHaveBeenCalled();
+  expect(setMode).not.toHaveBeenCalled();
+  expect(use).not.toHaveBeenCalled();
+  expect(load).not.toHaveBeenCalled();
+  expect(connect).not.toHaveBeenCalled();
+  expect(refs.copyRef.current).toBe(true);
+  await click(byText("Back to team fixture"));
+  expect(nextClose).toHaveBeenCalledTimes(1);
+  expect(setMode).toHaveBeenCalledExactlyOnceWith("team");
+  expect(use).toHaveBeenCalledExactlyOnceWith(currentTeam);
+  expect(load).toHaveBeenCalledTimes(1);
 });
