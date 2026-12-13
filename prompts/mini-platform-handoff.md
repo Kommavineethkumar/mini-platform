@@ -20409,8 +20409,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2381: Keep Run Details Copy reply tied to the open run
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (27bbf3b46d85799bdce2bee36278e7c65618588e). Not deployed.
 
 **Prompt:** Scope Copy reply to the exact mounted Run Details view and reply. Before starting or falling back, confirm the same open run/reply and context generation. Do not try to undo a clipboard write already sent, and leave sharing and ordinary chat copy unchanged.
+
+**Verification:** 28 rendered Run Details tests and 3 mocked clipboard tests passed; Agent TypeScript passed. Stops a fallback and late success after the run view, context or reply changes. A clipboard write already issued cannot be recalled. No native or real clipboard used.
 
 **Acceptance:** Use distinct fictional replies and a mocked Clipboard. Hold a copy request through close or scope change, then reject it; assert no fallback copies the stale reply and no late success appears. Verify a new explicit copy and a still-current fallback work.
