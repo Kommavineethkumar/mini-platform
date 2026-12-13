@@ -93,11 +93,11 @@ export function useNoteHistory(
     [historyOpen, revisions, draft, current?.updatedAt, heldNamed],
   );
   const previewing = historyOpen ? revisions?.find((r) => r.id === revSel) : undefined;
-  return { historyOpen, historyView, historyRequest, revisions, historyError, revSel, setRevSel, restoring, loadRevisions, toggleHistory, restoreRevision, timeline, previewing };
+  return { historyOpen, historyView, historyRequest, revisions, historyError, waitingForSave: save === "error" && revisions === null, revSel, setRevSel, restoring, loadRevisions, toggleHistory, restoreRevision, timeline, previewing };
 }
 export type NoteHistory = ReturnType<typeof useNoteHistory>;
 
-export function HistoryPanel({ history: { historyOpen, historyView, historyRequest, revisions, historyError, revSel, setRevSel, restoring, loadRevisions, restoreRevision, timeline }, workspace }: { history: NoteHistory; workspace: NotesRefs["workspace"] }) {
+export function HistoryPanel({ history: { historyOpen, historyView, historyRequest, revisions, historyError, waitingForSave, revSel, setRevSel, restoring, loadRevisions, restoreRevision, timeline }, workspace }: { history: NoteHistory; workspace: NotesRefs["workspace"] }) {
   if (!historyOpen) return null;
   return (
     <div class="history" id="note-history" aria-label="Note history" data-mini-region="editor/history" data-mini-region-label="Note history">
@@ -107,6 +107,8 @@ export function HistoryPanel({ history: { historyOpen, historyView, historyReque
           if (historyView.current.open && request === historyRequest.current && ws === workspace.current &&
               ws === mini.context?.workspace) void loadRevisions(id);
         } }} />
+        : waitingForSave ? <EmptyPanel size="compact" kind="error" title="Save your edits to see earlier versions"
+          body="Your unsaved edits are still open. Resolve the save error to load history." />
         : revisions === null ? <div class="history-load"><Spinner /> Loading earlier versions…</div>
         : revisions.length === 0 ? <EmptyPanel size="compact" icon="history" title="No earlier versions yet." body="Notes keeps one each time you come back and change this note, up to 10." />
         : <RewindScrubber items={timeline} value={revSel} onChange={setRevSel} onRestore={(id) => void restoreRevision(id)} label="Note versions" restoreLabel={restoring ? "Restoring…" : "Restore"} />}

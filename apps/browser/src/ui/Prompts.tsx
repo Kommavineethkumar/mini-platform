@@ -18,7 +18,7 @@ import { authFromLines } from "../core/askAuth";
 import { dialogFromLine } from "../core/askDialog";
 import { ASK_WHERE_UNKNOWN, FILE_UNDO_CELL, askCostCell, askUndoCell, askWhatCell, fileCostCell, fileKinds, fileWhatCell } from "../core/askCells";
 import { authHost } from "../core/url";
-import { askedFromOf, grantFor, rememberAnswer, settlePrompt } from "../live";
+import { askedFromOf, grantFor, prompts, rememberAnswer, settlePrompt } from "../live";
 import { wv, type AnchorArgs } from "../webview";
 import { mini } from "../mini";
 import { useOcclusion } from "../tabActions";
@@ -506,6 +506,9 @@ export function PageDialog({ prompt, host }: { prompt: DialogPrompt; host: strin
   const answer = useRef(text);
   useOcclusion(true, "page-dialog");
   const send = async (accept: boolean) => {
+    // The first answer takes the request out of the queue before paint or the engine reply.
+    if (!prompts.peek().some(p => p.kind === "dialog" && p.requestId === prompt.requestId
+        && p.wvId === prompt.wvId && p.tabId === prompt.tabId)) return;
     settlePrompt(prompt.requestId, accept ? "accepted" : "dismissed");
     await wv.answerDialog(prompt.wvId, prompt.requestId, accept, accept && prompt.dialog === "prompt" ? answer.current : undefined).catch(failed("The page didn't get your answer."));
   };

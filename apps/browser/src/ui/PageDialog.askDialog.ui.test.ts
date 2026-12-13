@@ -158,3 +158,21 @@ it("keeps the last text typed into a page prompt when Continue fires before repa
   });
   expect(wv.answerDialog).toHaveBeenCalledExactlyOnceWith("w1", p.requestId, true, "Finished answer");
 });
+
+it.each(["Continue", "Cancel", "already closed"] as const)("ignores a competing answer to a page prompt (%s)", async (first) => {
+  const p = dialog({ dialog: "prompt", agent: false, defaultText: "Fixture response" });
+  Live.queuePrompt(p);
+  await show(p);
+  const confirm = [...document.querySelectorAll("button")].find(b => b.textContent === "Continue");
+  const cancel = [...document.querySelectorAll("button")].find(b => b.textContent === "Cancel");
+  if (!confirm || !cancel) throw new Error("Page prompt controls missing");
+  await act(() => {
+    if (first === "Continue") { confirm.click(); cancel.click(); }
+    else if (first === "Cancel") { cancel.click(); confirm.click(); }
+    else { Live.settlePrompt(p.requestId); confirm.click(); }
+  });
+  if (first === "already closed") expect(wv.answerDialog).not.toHaveBeenCalled();
+  else expect(wv.answerDialog).toHaveBeenCalledExactlyOnceWith("w1", p.requestId, first === "Continue",
+    first === "Continue" ? "Fixture response" : undefined);
+  expect(Live.prompts.value).toEqual([]);
+});

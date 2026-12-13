@@ -347,7 +347,7 @@ function Templates() {
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}>
       <div style={{ display: "flex", gap: "var(--sp-3)", alignItems: "flex-end", flexWrap: "wrap" }}>
         <Select label="Template for" width={260} value={target} options={targets} onChange={next => { setOpened(undefined); setTarget(next); }} />
-        <div class="muted" style={{ fontSize: 12.5, flex: 1, minWidth: 220 }}>Apps installed for members when they join, or when they are added to a workspace. Required apps cannot be removed by members; suggested ones are offered.</div>
+        <div class="muted" style={{ fontSize: 12.5, flex: 1, minWidth: 220 }}>Choose the required and suggested apps for people joining an organisation or workspace. A template does not confirm which apps a teammate can receive or has installed.</div>
       </div>
       <Async res={tpls} rows={3}>
         {() => <Async res={cat} rows={1}>{(items) => <TemplateEditor target={target} targetName={targetName} existing={existing} catalog={items.map((c) => ({ id: c.packageId, name: c.name }))} onSaved={tpls.reload} onCreated={id => setOpened({ target, id })} />}</Async>}
@@ -530,13 +530,13 @@ function ScopedTemplateEditor({ target, targetName, existing: incoming, catalog,
       {items.length === 0 ? <div class="muted" style={{ fontSize: 12.5 }}>{existing ? "This template has no apps." : "No template yet. Add apps below and save to create one."}</div> : (
         <Table rows={items} columns={[
           { key: "app", title: "App", render: (i) => <span style={{ display: "inline-flex", gap: "var(--sp-2)", alignItems: "center" }}><Tile icon="box" size={24} /><b style={{ fontWeight: "var(--fw-semibold)" }}>{nameOf(i.packageId)}</b></span> },
-          { key: "req", title: "Members get it", width: 210, render: (i) => <Segmented label={`${nameOf(i.packageId)} availability`} value={i.required ? "required" : "suggested"} onChange={(v) => { if (!editLocked()) setItems(activeItems.current.map((x) => (x.packageId === i.packageId ? { ...x, required: v === "required" } : x))); }} items={[{ value: "required", label: "Required" }, { value: "suggested", label: "Suggested" }]} /> },
+          { key: "req", title: "Template setting", width: 210, render: (i) => <Segmented label={`${nameOf(i.packageId)} availability`} value={i.required ? "required" : "suggested"} onChange={(v) => { if (!editLocked()) setItems(activeItems.current.map((x) => (x.packageId === i.packageId ? { ...x, required: v === "required" } : x))); }} items={[{ value: "required", label: "Required" }, { value: "suggested", label: "Suggested" }]} /> },
           { key: "rm", title: "", width: 50, align: "right", render: (i) => <Button size="sm" kind="ghost" label={`Remove ${nameOf(i.packageId)}`} disabled={busy} onClick={() => { if (!editLocked()) setItems(activeItems.current.filter((x) => x.packageId !== i.packageId)); }}>Remove</Button> },
         ]} />
       )}
       {items.length > 0 && (
-        <Section title="A new member gets" sub="What this template installs or offers, as it is set above.">
-          <ul class="portal-list" aria-label="A new member gets">
+        <Section title="App settings for new members" sub="This preview does not check whether a teammate can receive or install these apps.">
+          <ul class="portal-list" aria-label="App settings for new members">
             {templatePreview(items, nameOf).map((r) => (
               <li key={r.packageId}><ListRow icon="box" title={r.name} sub={r.line} trail={<Pill kind={r.required ? "progress" : "neutral"}>{r.pill}</Pill>} /></li>
             ))}

@@ -2680,6 +2680,8 @@ The disposable installed-profile rehearsal entered $0.025001 against a smaller h
 
 **Follow-up verification:** A refused restore waits for a new click and does not retry on its own. A second note can restore while the first waits; the first reply does not replace the second note in the editor. All 14 focused Notes tests and typecheck passed.
 
+**Retry status fix (5037908e6):** A deliberate retry clears the earlier Restore failure immediately. Two fast clicks still start only one retry, and success restores the exact note. Two rendered checks and scoped Notes TypeScript passed; no native or live data.
+
 **Worker proof:** With the Notes UI wired to the real Notes worker and fixture storage, a double-click reached the worker once and produced one guarded write. The note was absent from Trash and present in the live list before the delayed reply; the UI showed success only after delivery. 30 focused tests and typecheck passed. This is not a packaged Host test.
 
 
@@ -18878,3 +18880,199 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep last verified evidence readable but reject a click on a previously displayed pin control until a successful refresh verifies current state. Retire controls on unmount.
 
 **Verification:** 17 offline Project Home tests and Portal TypeScript passed. Strengthened rendered regression captured the prior Unpin button and verified zero mutations after failure; a successful retry restores normal controls.
+
+## Prompt 2210: Copy from Canvas History only while its board review is current
+
+**Status:** Verified on main (b799e801b). Not deployed.
+
+**Prompt:** Retire the exact Copy review on Close, confirmed board replacement, or first successful copy. Ignore stale and competing clicks while allowing a new deliberate review to copy once.
+
+**Verification:** 84 offline Canvas History tests and full TypeScript passed on the new baseline. Three two-editor regression cases reproduced before the fix; duplicate copy now makes one shared change in the synthetic room.
+
+## Prompt 2211: Accept only one answer to the exact Browser page dialog
+
+**Status:** Verified on main (18914f7a5). Not deployed.
+
+**Prompt:** Remove the current request from the prompt queue before dispatching its first answer. Ignore a competing Continue or Cancel before repaint and a retired request.
+
+**Verification:** 70 offline Browser tests and full TypeScript passed after reproof against the updated Shell and Agent baseline. Three rendered cases now dispatch one, one, and zero fixture answers respectively. No native engine.
+
+## Prompt 2212: Explain why Notes History is waiting for a draft save
+
+**Status:** Verified on main (3683b5b48). Not deployed.
+
+**Prompt:** If the open note refuses its pending save, replace the endless History spinner with the specific save prerequisite. Preserve the draft and existing save Retry. Do not add a new write or restore.
+
+**Verification:** 12 offline History UI tests and scoped TypeScript passed. Rendered refusal read no history; normal explicit save retry read the exact note once without restoring it.
+
+## Prompt 2213: Open newly listed Portal document revisions without stale details
+
+**Status:** Verified on main (8429e325a). Not deployed.
+
+**Prompt:** Fetch fresh details when a person expands a document review. Retain exact review, project, and minimum revision validation so cached older details cannot block the revision already listed.
+
+**Verification:** 17 offline Portal document review tests and full TypeScript passed. A seeded old GET result reproduced the failure; the updated fixture sent the exact latest Reader intent without opening a real Reader.
+
+## Prompt 2214: Keep the exact Agent proposal wording copyable after an unconfirmed share
+
+**Status:** Verified on main (c0bb529bd). Not deployed.
+
+**Prompt:** Freeze the exact submitted title and notes, including omissions, and show them read-only in the same view if Portal does not confirm. Preserve the existing no-resend outcome, and hide the text on scope change.
+
+**Verification:** 41 offline Agent proposal and handoff tests and scoped TypeScript passed. Two rendered scenarios cover lost and wrong-project replies; neither permits another share or changes the attempted text.
+
+## Prompt 2215: Return keyboard focus after closing a Browser tab that offers no Undo
+
+**Status:** Verified on main (c1279106f). Not deployed.
+
+**Prompt:** Use actual removal of the focused tab to determine whether focus needs repair. Private and blank tab close keep their no-Undo behavior while focus returns to a remaining tab or New tab; do not steal focus the user already moved.
+
+**Verification:** 66 offline Browser tests and full TypeScript passed. Private and blank tab focus loss reproduced; ordinary tab close still works. This is not the native address-bar click-away test.
+
+## Prompt 2216: Leave an old Canvas ballot refusal in its original workshop
+
+**Status:** Verified on main (c4b63a939). Not deployed.
+
+**Prompt:** Show a ballot failure only if the panel still belongs to the exact workshop round. Keep the current round’s feedback intact and allow a separate deliberate retry.
+
+**Verification:** 74 offline Workshop tests and Canvas TypeScript passed, five opt-ins skipped. Two synthetic teammates verified that a delayed old refusal cannot replace the current message and a fresh retry records one ballot.
+
+## Prompt 2217: Keep Portal access notices visible if refreshing them fails
+
+**Status:** Verified on main (4090c57d2). Not deployed.
+
+**Prompt:** Treat a failed read distinctly from a verified empty list. Retain the last known notices and offer a read-only Retry from Home; clear them only when a successful read confirms none.
+
+**Verification:** Four offline access-notice and Projects tests plus Portal TypeScript passed. Rendered outage and recovery used synthetic reads only; no access mutation.
+
+## Prompt 2218: Keep the confirmed Agent checkpoint receipt while changing the private preview
+
+**Status:** Verified on main (4465917ab). Not deployed.
+
+**Prompt:** In the same open Plan, preserve the exact confirmed checkpoint receipt and its controls when the private preview closes or refreshes. A fresh preview needs a fresh recipient review. Clear the retained receipt on context change.
+
+**Verification:** 22 selected offline Agent tests and scoped TypeScript passed. No automatic send or receipt action; this does not persist across a Plan close or app restart.
+
+## Prompt 2219: Keep a Browser Peek tab without forcing a stale split
+
+**Status:** Verified on main (2082fbfc3). Not deployed.
+
+**Prompt:** After saving the preview, verify the original source tab is still selected and the kept preview still has the reviewed URL. If either changed, keep the ordinary tab but do not split it.
+
+**Verification:** 82 offline Browser tests and full TypeScript passed. Rendered tests reproduced a late split after another tab selection and after a preview navigation; ordinary explicit split remains covered.
+
+## Prompt 2220: Keep recent Focus history visible until a retry succeeds
+
+**Status:** Verified on main (f885bf907). Not deployed.
+
+**Prompt:** Keep the last confirmed focus sessions when history fails to load, offer a retry beside them, and prevent late replies from another workspace from replacing them.
+
+**Verification:** A failed history refresh keeps the previous rows; retry reads only history, coalesces duplicate presses, and clears the message when newer rows arrive. All 40 rendered Focus tests and scoped TypeScript passed. No live accounts or native testing.
+
+## Prompt 2221: Preserve saved page text when a history deletion fails
+
+**Status:** Verified on main (bba65873c). Not deployed.
+
+**Prompt:** Tie a single Browser History row’s Look Again cleanup to confirmed deletion of that row in the same workspace and exact URL/profile. Leave explicit Forget and bulk clearing unchanged.
+
+**Verification:** A failed local delete leaves the row and saved text intact; a successful retry forgets exactly one URL/profile. 103 focused Browser tests and TypeScript passed; one opt-in test skipped. No native or real browsing.
+
+## Prompt 2222: Retry an unavailable Portal project access check
+
+**Status:** Verified on main (5b61ba651). Not deployed.
+
+**Prompt:** Distinguish a temporary error opening a project link from a confirmed access refusal. Offer a read-only retry against the same project and coalesce repeated clicks.
+
+**Verification:** A simulated 503 shows Retry rather than access lost; a successful retry clears the warning and sends one exact project probe, no writes. Five focused rendered checks and Portal TypeScript passed.
+
+## Prompt 2223: Keep Canvas Remember this spot tied to the reviewed pin
+
+**Status:** Verified on main (81aa69c6c). Not deployed.
+
+**Prompt:** If another pane removes, recreates, or changes the pin during Remember this spot, refresh the sidebar and ask the user to review again rather than overwriting the newer pin.
+
+**Verification:** Three exact fixture races preserve the peer pin and its neighbor, report no false save, and allow a fresh save of current zoom and selection. 34 rendered/model tests and Canvas TypeScript passed; no live board or native app tested.
+
+## Prompt 2224: Bind pinned Playbook rehearsal actions to the exact check
+
+**Status:** Verified on main (b16cdf725). Not deployed.
+
+**Prompt:** An old pane cannot check or dismiss a newer rehearsal receipt after local status changes. Offer a read-only refresh before acting on the new receipt.
+
+**Verification:** Two isolated rendered regressions prove stale Check and Confirm leave the replacement alone. A deliberate refresh allows a fresh decision. 54 tests and Agent TypeScript passed, two opt-ins skipped; no live Portal or providers.
+
+## Prompt 2225: Recover Reader’s local first-comment draft list in place
+
+**Status:** Verified on main (cdbe78f92). Not deployed.
+
+**Prompt:** Offer an explicit read-only retry when Reader cannot load its local draft list. Keep typed feedback, block receipt-aware posting while the list is unknown, and coalesce duplicate Retry clicks.
+
+**Verification:** With local storage read failure, typed text remains available and no comment posts. Retry reads once and restores Add comment after recovery. 49 rendered tests and Reader TypeScript passed; two opt-ins skipped.
+
+## Prompt 2226: Keep a confirmed Check-in visible through a stale feed refresh
+
+**Status:** Verified on main (d34bec614). Not deployed.
+
+**Prompt:** Ignore older feed responses after recording a new check-in or recovering its receipt. Do not resend or add a background read.
+
+**Verification:** A held empty refresh can no longer remove the newly confirmed check-in. Exactly one post, 38 rendered tests and Check-ins TypeScript passed.
+
+## Prompt 2227: Reject stale Browser engine switches
+
+**Status:** Verified on main (13d30dc0c). Not deployed.
+
+**Prompt:** Bind per-tab Engine options to the rendered tab, URL, privacy state, and live Agent control. If the tab changed, ask the user to reopen options instead of sending the switch.
+
+**Verification:** Synthetic page-change and Agent-takeover cases send zero engine requests; unchanged tab still sends one. 101 focused Browser tests and TypeScript passed; no native engine switch.
+
+## Prompt 2228: Preview whether a new teammate can receive required apps before publishing an onboarding template
+
+**Status:** Preview and save-message wording fixed on main (0fa4e6151), not deployed. Target eligibility and publish-time revalidation remain proposed.
+
+**Prompt:** Portal’s template editor sees the admin’s catalog. It no longer says required apps are installed, but it still cannot check a teammate’s eligibility. An ordinary teammate may not have the same approved listing or rollout entitlement. Add a read-only preview for the exact destination org/workspace, ordinary member role, app and version, separating eligible, unavailable and unknown. Recheck on Publish; do not grant access, download, install, or assume an eligible app has been installed. This is separate from #2200, which checks already-installed apps on the teammate’s Mini.
+
+**Acceptance:** With two same-name fixture workspaces and an admin-visible app/version that only workspace A can receive, A shows eligible and B shows unavailable. A release visibility change after preview prevents publication under a stale eligibility result, rather than claiming success. No downloads, installs or access grants. The 20 focused Portal preview, edit and create tests cover the wording fix only. They do not prove the proposed eligibility check.
+
+**Implementation boundary:** First add an admin-only read-only check for a pinned, non-bundled release and an exact org or workspace target. Use standard org membership and only the intended workspace grant; exclude personal listings and publisher, reviewer, or admin exceptions. Reuse the pure rollout rule for that target; do not call download authorization, which records an audit event. Report whether the target offers the release, not whether a particular person or device can install or launch it. Unpinned or bundled resolution and recipient-specific eligibility remain Unknown. Do not silently pin legacy rows.
+
+**Publish follow-up:** Reuse the check in versioned reviewed create/update transactions before writing; preserve already-recorded create receipts. Seed tests with ordinary-member template visibility, private catalog listings, pilot/nonpilot rollout and paused phases, and stale reviewed writes. A separate actual-member test can confirm the target preview with synthetic accounts; no live impersonation, grants, downloads, or installs.
+
+## Prompt 2229: Export only the currently reviewed Portal project preview
+
+**Status:** Verified on main (176c96528). Not deployed.
+
+**Prompt:** Invalidate the previous export selection as soon as a project preview begins refreshing. Permit export only from the current rendered preview.
+
+**Verification:** A stale button clicked before repaint causes zero exports or downloads; the new preview exports only the newly reviewed artifact once. 12 focused rendered tests and Portal TypeScript passed without downloading a real bundle.
+
+## Prompt 2230: Recover Canvas Inspect version history before drafting the next version
+
+**Status:** Verified on main (65b387df3). Not deployed.
+
+**Prompt:** Show a failed version-history open in Inspect, offer explicit read-only Retry, and block drafting or placing until the matching board’s writable version history is available.
+
+**Verification:** In a modeled two-teammate session, Retry restores already-saved v1→v2 lineage and does not write to board, version history, or comments. 4 rendered integration/control and 59 version/review checks passed with Canvas TypeScript; no native or live data.
+
+## Prompt 2231: Keep stale Agent Goal card controls from editing a replacement
+
+**Status:** Verified on main (973f7783f). Not deployed.
+
+**Prompt:** Bind Inspector Pause and Clear to the displayed goal and chat. Check again during the saved edit; if another pane replaces the goal, show its current card and require a fresh choice.
+
+**Verification:** Two mounted Inspector tests prove old Pause and Clear leave the replacement and its revision unchanged. Fresh clicks work. 34 focused tests and Agent TypeScript passed; no live providers.
+
+## Prompt 2232: Announce Team Board Undo only after the board confirms it
+
+**Status:** Verified on main (dedcdb60b). Not deployed.
+
+**Prompt:** Keep Undo’s screen-reader success announcement tied to the exact confirmed task and destination in the same board. Preserve existing refusal refresh and avoid duplicate moves.
+
+**Verification:** A delayed or refused Undo never announces Move undone; a confirmed one still does. 42 synthetic collaboration tests and Team Board TypeScript passed; two opt-ins skipped.
+
+## Prompt 2233: Honor Hide suggestions after an older New Tab settings read finishes
+
+**Status:** Verified on main (f291d82d2). Not deployed.
+
+**Prompt:** Do not let an earlier New Tab read overwrite the current Hide or Show choice, whether it succeeds late or fails.
+
+**Verification:** Both old success and old failure leave a deliberate Hide in effect after reopening. 80 focused offline tests and Browser TypeScript passed; no native test.

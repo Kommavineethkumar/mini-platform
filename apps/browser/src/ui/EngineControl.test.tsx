@@ -15,8 +15,9 @@ vi.mock("../state", () => ({ tabs }));
 vi.mock("../pages", () => ({ pages, evalIn: vi.fn(), reopenTab, engineOfTab: () => "system" }));
 const siteRules = signal<Record<string, string>>({});
 const engineLoad = signal<typeof engine & { download?: { error?: string } }>(engine);
+const offered = signal([engine]);
 vi.mock("../engines/registry", () => ({
-  currentEngine: signal("system"), engines: signal([engine]), siteRules, saveRule,
+  currentEngine: signal("system"), engines: offered, siteRules, saveRule,
   engineAction: vi.fn(), engineBusy: () => false, engineById: () => engineLoad.value,
 }));
 vi.mock("../engines/switch", () => ({ pendingSwitches: signal({}), requestEngine: vi.fn(), cancelEngineSwitch: vi.fn(), dismissEngineProgress: vi.fn() }));
@@ -31,6 +32,7 @@ beforeEach(() => {
   tabs.value = { tabs: [tab] };
   workspace.workspace = "work-one";
   engineLoad.value = engine;
+  offered.value = [engine];
   siteRules.value = {};
   saveRule.mockReset(); reopenTab.mockReset().mockResolvedValue();
   switches.pendingSwitches.value = {};
@@ -53,6 +55,20 @@ it.each(["new page", "new workspace", "agent takes control", "same page"])("reop
   await act(async () => { saved(); });
   if (change === "same page") expect(reopenTab).toHaveBeenCalledExactlyOnceWith("a", { engine: null });
   else expect(reopenTab).not.toHaveBeenCalled();
+});
+
+it.each(["page changed", "Agent took control", "same tab"] as const)("only switches the engine for a tab that still matches its menu (%s)", async change => {
+  offered.value = [engine, { ...engine, id: "alternate", label: "Fixture engine", builtIn: false, family: "chromium" }];
+  await act(() => render(h(EngineItems, { tab, onDone: () => {} }), root));
+  const switchButton = [...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === "Switch to Chromium");
+  if (!switchButton) throw new Error("Missing engine switch");
+  await act(() => {
+    if (change === "page changed") tabs.value = { tabs: [{ ...tab, url: "https://replacement.invalid/" }] };
+    if (change === "Agent took control") tabs.value = { tabs: [{ ...tab, agent: true, control: "agent" }] };
+    switchButton.click();
+  });
+  if (change === "same tab") expect(switches.requestEngine).toHaveBeenCalledExactlyOnceWith("a", "alternate");
+  else expect(switches.requestEngine).not.toHaveBeenCalled();
 });
 
 it("does not clear a site rule from a tab the agent is driving", async () => {
@@ -119,6 +135,7 @@ it("does not retry after the engine recovers and the same request starts switchi
   if (!retry) throw new Error("Missing Retry button");
   await act(() => {
     engineLoad.value = engine;
+  offered.value = [engine];
   siteRules.value = {};
     switches.pendingSwitches.value = { a: { token: 1, engineId: "system", phase: "switching" } };
     retry.click();

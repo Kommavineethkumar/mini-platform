@@ -7,7 +7,26 @@ import { RevokeAgentProgressAccess } from "./RevokeAgentProgressAccess";
 
 export type ProgressRecipient = {userId: string; name: string; email: string; role: string};
 
-export function GraphProgressSenderReview({ c, snapshot }: { c: Controller; snapshot?: GraphProgressObservation }) {
+/** The confirmed receipt is separate from the private status preview that led to it. */
+export function SavedGraphProgressReceipt({ c, checkpointId, current }: { c: Controller; checkpointId: string; current: () => boolean }) {
+  const [copyResult, setCopyResult] = useState("");
+  const instructions = `In Mini Agent, open Plan, enter ${checkpointId}, and choose Check saved status.`;
+  const active = () => current() && c.canPreviewTaskGraphProgress();
+  return <section aria-label="Saved progress handoff">
+    <RevokeAgentProgressAccess key={checkpointId} c={c} checkpointId={checkpointId} current={current}>
+      <p role="status">Portal confirmed the exact saved progress.</p>
+      <p>{instructions}</p>
+      <Button size="sm" onClick={() => void copyText(instructions, active).then(ok => {
+        if (active()) setCopyResult(ok ? "Checkpoint instructions copied." : "Select the checkpoint instructions to copy them.");
+      })}>Copy checkpoint instructions</Button>
+      {copyResult && <p role="status">{copyResult}</p>}
+    </RevokeAgentProgressAccess>
+  </section>;
+}
+
+export function GraphProgressSenderReview({ c, snapshot, onReceipt }: {
+  c: Controller; snapshot?: GraphProgressObservation; onReceipt?: (checkpointId: string) => void;
+}) {
   const [people, setPeople] = useState<ProgressRecipient[]>();
   const [to, paintTo] = useState("");
   const currentRecipient = useRef("");
@@ -21,7 +40,6 @@ export function GraphProgressSenderReview({ c, snapshot }: { c: Controller; snap
   const [unconfirmed, setUnconfirmed] = useState<boolean>();
   const [receipt, setReceipt] = useState<string>();
   const [ended, setEnded] = useState<"revoked" | "expired">();
-  const [copyResult, setCopyResult] = useState("");
   const sequence = useRef(0);
   const pending = useRef(false);
   const readPending = async (seq: number) => {
@@ -47,7 +65,7 @@ export function GraphProgressSenderReview({ c, snapshot }: { c: Controller; snap
       const seq = ++sequence.current;
       pending.current = false;
       setPeople(undefined); setTo(""); setReviewed(undefined); setBusy(false); setError("");
-      setReceipt(undefined); setEnded(undefined); setCopyResult(""); setUnconfirmed(undefined);
+      setReceipt(undefined); setEnded(undefined); setUnconfirmed(undefined);
       if (!c.canPreviewTaskGraphProgress()) return;
       void readPending(seq);
     };
@@ -78,14 +96,17 @@ export function GraphProgressSenderReview({ c, snapshot }: { c: Controller; snap
       if (sequence.current === seq) { pending.current = false; setBusy(false); }
     }
   };
+  const confirmReceipt = (id: string) => {
+    setUnconfirmed(false);
+    if (onReceipt) onReceipt(id);
+    else setReceipt(id);
+  };
   const send = (review: Review) => {
     if (snapshot !== review.snapshot || ended || unconfirmed !== false || pending.current || currentReview.current !== review) return;
     currentReview.current = undefined;
-    void work(active => c.sendAgentProgress(review.snapshot, review.recipient, active), id => { setUnconfirmed(false); setReceipt(id); });
+    void work(active => c.sendAgentProgress(review.snapshot, review.recipient, active), confirmReceipt);
   };
-  const check = () => void work(active => c.checkAgentProgressSend(active), id => {
-    setUnconfirmed(false); setReceipt(id);
-  });
+  const check = () => void work(active => c.checkAgentProgressSend(active), confirmReceipt);
   const checkEnded = () => void work(active => c.checkAgentProgressTerminal(active), state => {
     setUnconfirmed(false); setEnded(state);
   });
@@ -94,20 +115,7 @@ export function GraphProgressSenderReview({ c, snapshot }: { c: Controller; snap
     <p>Preview current progress before starting a new share.</p>
   </section>;
   const receiptSequence = sequence.current;
-  if (receipt) {
-    const instructions = `In Mini Agent, open Plan, enter ${receipt}, and choose Check saved status.`;
-    const current = () => sequence.current === receiptSequence && c.canPreviewTaskGraphProgress();
-    return <section aria-label="Saved progress handoff">
-      <RevokeAgentProgressAccess key={receipt} c={c} checkpointId={receipt} current={() => sequence.current === receiptSequence}>
-        <p role="status">Portal confirmed the exact saved progress.</p>
-        <p>{instructions}</p>
-        <Button size="sm" onClick={() => void copyText(instructions, current).then(ok => {
-          if (current()) setCopyResult(ok ? "Checkpoint instructions copied." : "Select the checkpoint instructions to copy them.");
-        })}>Copy checkpoint instructions</Button>
-        {copyResult && <p role="status">{copyResult}</p>}
-      </RevokeAgentProgressAccess>
-    </section>;
-  }
+  if (receipt) return <SavedGraphProgressReceipt key={receipt} c={c} checkpointId={receipt} current={() => sequence.current === receiptSequence} />;
   if (unconfirmed === true) return <section aria-label="Pending progress send">
     <p role="status">This send needs checking. Mini won’t send it again.</p>
     <Button size="sm" disabled={busy} onClick={check}>Check sent progress</Button>

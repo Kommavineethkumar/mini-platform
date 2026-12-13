@@ -226,6 +226,57 @@ it.each(["confirmed", "reply lost"] as const)("does not repeat an Agent proposal
   else expect(root.textContent).toContain("Check the task’s proposals before reopening this view.");
 });
 
+it.each(["reply lost", "wrong receipt"] as const)("preserves only the exact submitted proposal wording after a %s", async outcome => {
+  const f = fixture();
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  f.request.mockImplementation(async (_account, method) => {
+    if (method === "GET") return { task, reviewedRevision: rev };
+    await held;
+    if (outcome === "reply lost") throw Error("Fixture share reply unavailable");
+    return { proposal: { id: "unrelated", projectId: "other" } };
+  });
+  try {
+    await show(f.mini);
+    await draft();
+    await vi.waitFor(() => expect(root.querySelector("textarea")).not.toBeNull());
+    if (outcome === "reply lost") await click("Omit title");
+    const text = "Reviewed first line.\nReviewed second line.";
+    await editNotes(text);
+    const field = need(root.querySelector("textarea"), "original notes");
+    const share = need(button("Share reviewed proposal"), "share");
+    const oldDraft = need(button("Draft edits"), "draft");
+    await act(() => {
+      share.click();
+      field.value = "Too late to replace what was submitted.";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      share.click();
+    });
+    expect(root.querySelector('[aria-label="Text from this proposal attempt"]')).toBeNull();
+    await act(async () => { release(); await held; });
+    await vi.waitFor(() => expect(root.textContent).toContain("Check the task’s proposals before reopening this view."));
+    const attempted = need(root.querySelector('[aria-label="Text from this proposal attempt"]'), "recoverable wording after an unconfirmed share");
+    const savedNotes = need(attempted.querySelector("textarea"), "submitted notes");
+    expect(savedNotes.value).toBe(text);
+    expect(savedNotes.readOnly).toBe(true);
+    const savedTitle = attempted.querySelector("input");
+    expect(savedTitle?.value).toBe(outcome === "reply lost" ? undefined : "Draft title");
+    if (savedTitle) expect(savedTitle.readOnly).toBe(true);
+    expect(button("Share reviewed proposal")).toBeUndefined();
+    expect(button("Draft edits")).toBeUndefined();
+    await act(() => { share.click(); oldDraft.click(); });
+    expect(f.request.mock.calls).toEqual([
+      ["fixture", "GET", "/tasks/t1"], ["fixture", "GET", "/tasks/t1"],
+      ["fixture", "POST", "/tasks/t1/edit-proposals", { reviewedRevision: rev, notes: text, ...(savedTitle ? { title: "Draft title" } : {}) }],
+    ]);
+    expect(f.complete).toHaveBeenCalledTimes(1);
+    await act(() => { f.context.project = "fixture/p2"; f.contextChanged(); });
+    expect(root.querySelector('[aria-label="Text from this proposal attempt"]')).toBeNull();
+    expect(root.textContent).not.toContain("Reviewed first line.");
+    expect(f.request.mock.calls).toHaveLength(3);
+  } finally { release(); }
+});
+
 it("does not send the previous proposal while the replacement task is loading", async () => {
   const f = fixture();
   f.request.mockImplementation(async (_account, method, path) => method === "GET"

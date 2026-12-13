@@ -36,3 +36,66 @@ it("can close a private progress preview while refreshing without showing the la
     render(null, root);
   }
 });
+
+it.each(["refresh", "close"] as const)(
+  "keeps the exact confirmed progress instructions when you %s the private preview", async action => {
+    const root = document.createElement("div");
+    const listeners = new Set<() => void>();
+    const receiptId = "agp_" + "a".repeat(32);
+    let pending = true;
+    const c = {
+      mini: { context: { account: "fixture", org: "org", workspace: "fixture/work", project: "project" },
+        on: (_name: string, fn: () => void) => { listeners.add(fn); return () => listeners.delete(fn); } },
+      canPreviewTaskGraphProgress: () => true,
+      hasPendingAgentProgressSend: async () => pending,
+      checkAgentProgressSend: vi.fn(async () => { pending = false; return receiptId; }),
+      sendAgentProgress: vi.fn(), revokeAgentProgress: vi.fn(),
+    };
+    let finish!: (snapshot: GraphProgressObservation) => void;
+    const observe = vi.fn<() => Promise<GraphProgressObservation>>()
+      .mockResolvedValueOnce({ status: "running", observedAt: 1 })
+      .mockImplementationOnce(() => action === "refresh" ? new Promise(resolve => { finish = resolve; })
+        : Promise.resolve({ status: "waiting-for-review", observedAt: 2 }));
+    const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+    const click = async (label: string) => {
+      const found = await vi.waitFor(() => {
+        const el = button(label);
+        if (!el || el.disabled) throw Error("Missing active " + label);
+        return el;
+      });
+      await act(() => found.click());
+    };
+    const receipt = () => root.querySelector('[aria-label="Saved progress handoff"]');
+    const preview = () => root.querySelector('[aria-label="Private progress preview"]');
+    try {
+      await act(() => render(<GraphProgressPreview c={c as unknown as Controller} observe={observe} />, root));
+      await click("Preview progress");
+      await click("Check sent progress");
+      await vi.waitFor(() => expect(receipt()?.textContent).toContain(receiptId));
+      await click(action === "refresh" ? "Refresh preview" : "Close preview");
+      expect(receipt()?.textContent ?? "", "changing a private preview must not discard a confirmed receipt").toContain(receiptId);
+      expect(button("Copy checkpoint instructions")?.disabled).toBe(false);
+      expect(button("Revoke checkpoint access")?.disabled).toBe(false);
+      if (action === "refresh") {
+        await act(async () => finish({ status: "waiting-for-review", observedAt: 2 }));
+      } else {
+        expect(preview()).toBeNull();
+        await click("Preview progress");
+      }
+      expect(receipt()?.textContent).toContain(receiptId);
+      await vi.waitFor(() => expect(preview()?.textContent).toContain("Waiting for review"));
+      await vi.waitFor(() => expect(button("Choose progress recipient")?.disabled).toBe(false));
+      expect(button("Send progress checkpoint")).toBeUndefined();
+      expect(c.checkAgentProgressSend).toHaveBeenCalledTimes(1);
+      expect(c.sendAgentProgress).not.toHaveBeenCalled();
+      expect(c.revokeAgentProgress).not.toHaveBeenCalled();
+      await act(() => { c.mini.context.project = "another"; listeners.forEach(fn => fn()); });
+      expect(receipt()).toBeNull();
+      expect(preview()).toBeNull();
+      expect(root.textContent).not.toContain(receiptId);
+    } finally {
+      finish?.({ status: "not-running", observedAt: 4 });
+      await act(() => render(null, root));
+    }
+  },
+);

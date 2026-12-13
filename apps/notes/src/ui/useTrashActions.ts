@@ -48,6 +48,7 @@ export function useTrashActions(
     const key = JSON.stringify([account, ws, id]);
     if (restoringTrash.current.has(key)) return;
     restoringTrash.current.add(key);
+    setError(null);
     const nav = navigation.current;
     try {
       const note = await api.restore(id, ws);

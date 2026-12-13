@@ -708,3 +708,26 @@ it.each(["start", "pause"] as const)("requires a confirmed Focus timer status be
   await act(() => cta.click());
   expect(writes()).toHaveLength(1);
 });
+
+it("keeps the last Focus history visible and retries a failed history read without touching the timer", async () => {
+  const action = "focus.digest.list.v1";
+  const stored = (id: string, title: string) => ({ id, title, focusedMin: 25, completedAt: "2026-12-12T10:30:00Z" });
+  mocks.digests = [stored("old", "Last confirmed block")];
+  await mount();
+  expect(host.textContent).toContain("Last confirmed block");
+  mocks.refusals.set(action, new Error("History unavailable"));
+  await act(async () => {
+    mocks.listeners.get("storage.changed")?.({ appId:"dev.mini.focus", workspace:"local:one", key:"focus.digests" });
+    await Promise.resolve();
+  });
+  await vi.waitFor(() => expect(host.querySelector(".recent [role=alert]")?.textContent).toContain("History unavailable"));
+  expect(host.textContent).toContain("Last confirmed block");
+  const retry = need([...host.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent === "Retry recent focus"), "history retry");
+  mocks.refusals.delete(action);
+  mocks.digests = [stored("new", "Recovered latest block")];
+  mocks.calls = [];
+  await act(async () => { retry.click(); retry.click(); await Promise.resolve(); });
+  await vi.waitFor(() => expect(host.textContent).toContain("Recovered latest block"));
+  expect(host.textContent).not.toContain("History unavailable");
+  expect(mocks.calls).toEqual([action]);
+});

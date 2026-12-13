@@ -134,13 +134,24 @@ export function App() {
   const controlInFlight = useRef<number>();
   const [controllingAt, setControllingAt] = useState<number>();
   const controlling = controllingAt === generation.current;
+  const [digestError, setDigestError] = useState("");
+  const [checkingDigest, setCheckingDigest] = useState(false);
+  const refreshDigests = useRef<() => void>(() => {});
   async function loadDigest() {
-    const version = generation.current;
+    const version = generation.current, at = workspace.current;
+    const current = () => alive.current && version === generation.current && at === workspace.current && at === mini.context?.workspace;
+    if (!current()) return;
+    setCheckingDigest(true);
     try {
-      const at = workspace.current;
       const r = await mini.call<{ digests?: Digest[] }>("focus.digest.list.v1", { sinceDays: 7, limit: 5 });
-      if (alive.current && version === generation.current && at === workspace.current && at === mini.context?.workspace) setRecent(Array.isArray(r?.digests) ? r.digests : []);
-    } catch (e) { if (alive.current && version === generation.current) setError(errorText(e)); }
+      if (!current()) return;
+      setRecent(Array.isArray(r?.digests) ? r.digests : []);
+      setDigestError("");
+    } catch (e) {
+      if (current()) setDigestError(errorText(e) || "Recent focus is unavailable.");
+    } finally {
+      if (current()) setCheckingDigest(false);
+    }
   }
   async function refresh() {
     const version = generation.current;
@@ -251,7 +262,7 @@ export function App() {
   }
   useEffect(() => {
     alive.current = true;
-    let running = false, needStatus = false, needPresets = false, needDigests = false;
+    let running = false, needStatus = false, needPresets = false, needDigests = false, readingDigests = false;
     const request = (opts: { status?: boolean; presets?: boolean; digests?: boolean } = { status: true, presets: true, digests: true }) => {
       if (opts.status) {
         needStatus = true;
@@ -268,7 +279,10 @@ export function App() {
           const tasks: Promise<void>[] = [];
           if (needStatus) { needStatus = false; tasks.push(refresh()); }
           if (needPresets) { needPresets = false; tasks.push(loadPresets()); }
-          if (needDigests) { needDigests = false; tasks.push(loadDigest()); }
+          if (needDigests) {
+            needDigests = false; readingDigests = true;
+            tasks.push(loadDigest().finally(() => { readingDigests = false; }));
+          }
           await Promise.all(tasks);
         }
         running = false;
@@ -277,6 +291,9 @@ export function App() {
     invalidate.current = () => request();
     refreshPresets.current = () => request({ presets: true });
     refreshStatus.current = () => request({ status: true });
+    refreshDigests.current = () => {
+      if (!needDigests && !readingDigests) request({ digests: true });
+    };
     const offStorage = mini.on("storage.changed", event => {
       if (event.appId !== "dev.mini.focus" || event.workspace !== workspace.current || typeof event.key !== "string") return;
       // The host sends events to a parked frame too. Nothing is read for one nobody sees: showing the app asks for everything again (the visibility handlers below).
@@ -293,7 +310,7 @@ export function App() {
         workspace.current = mini.context?.workspace; generation.current++;
         setDraftWorkspace(workspace.current);
         setState(undefined); setDeadline(undefined); setRecent([]); setPresets([]); setPresetStatus("loading");
-        setAnnouncement(""); setCelebration(""); setError(""); setStatusError(""); request();
+        setAnnouncement(""); setCelebration(""); setError(""); setStatusError(""); setDigestError(""); setCheckingDigest(false); request();
       }
     });
     const onVisibility = () => { if (!document.hidden) request(); };
@@ -306,7 +323,7 @@ export function App() {
       midnight = setTimeout(() => { request(); armMidnight(); }, next.getTime() - Date.now());
     };
     armMidnight(); request();
-    return () => { alive.current = false; invalidate.current = () => {}; refreshPresets.current = () => {}; refreshStatus.current = () => {}; offStorage(); offHello(); offLag(); offVis(); offContext(); document.removeEventListener("visibilitychange", onVisibility); stopFallback(); clearTimeout(midnight); };
+    return () => { alive.current = false; invalidate.current = () => {}; refreshPresets.current = () => {}; refreshStatus.current = () => {}; refreshDigests.current = () => {}; offStorage(); offHello(); offLag(); offVis(); offContext(); document.removeEventListener("visibilitychange", onVisibility); stopFallback(); clearTimeout(midnight); };
   }, []);
   const heading = focusTitle(state);
   useEffect(() => { setTitle(heading); }, [heading]);
@@ -465,11 +482,17 @@ export function App() {
       <span class="sep" aria-hidden="true">·</span>
       <span class="stat"><b>{active ? state?.session?.durationMin ?? minutes : minutes}m</b> target</span>
     </p>
-    {recent.length > 0 && <section class="recent" aria-labelledby="recent-h" data-mini-region="recent" data-mini-region-label="Recent focus">
+    {(recent.length > 0 || digestError) && <section class="recent" aria-labelledby="recent-h" data-mini-region="recent" data-mini-region-label="Recent focus">
       <h2 id="recent-h">Recent focus</h2>
-      <ul>
+      {digestError && <div>
+        <p role="alert" class="error">{recent.length ? "Last confirmed history shown. " : ""}Could not load recent focus: {digestError}</p>
+        <button type="button" class="sec-btn" disabled={checkingDigest} onClick={() => refreshDigests.current()}>
+          {checkingDigest ? "Checking…" : "Retry recent focus"}
+        </button>
+      </div>}
+      {recent.length > 0 && <ul>
         {recent.map(d => <li key={d.id}><strong>{d.title || "Focus block"}</strong> · {d.focusedMin} min{d.category ? ` · ${d.category}` : ""} · <time dateTime={d.completedAt}>{new Date(d.completedAt).toLocaleString()}</time></li>)}
-      </ul>
+      </ul>}
     </section>}
     {dryRun && <BarDryRunView run={dryRun} timeOf={timeOfDay} />}
   </main>;

@@ -531,7 +531,11 @@ function Vote(p: { isOpen(): boolean; room: WorkshopRoom; state: WorkshopState; 
     if (!next) { p.onProblem(`You have used your ${LIMITS.votes} votes. Take one back to vote for this.`); return; }
     p.onProblem(null);
     try { await p.room.update(ballotId(s.id, me.id), { kind: "ballot", session: s.id, ideas: next }); }
-    catch (e) { if (p.isOpen()) p.onProblem(isCollabPermissionError(e) ? "Your role here is view-only, so you cannot vote." : `Your vote was not saved: ${explain(e)}`); }
+    catch (e) {
+      // The panel can stay open while the facilitator starts a different workshop.
+      if (!p.isOpen() || readSession(p.room.entries())?.id !== s.id) return;
+      p.onProblem(isCollabPermissionError(e) ? "Your role here is view-only, so you cannot vote." : `Your vote was not saved: ${explain(e)}`);
+    }
   };
   return (
     <section class="wk-section" aria-labelledby="wk-ideas">

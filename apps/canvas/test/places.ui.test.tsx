@@ -25,7 +25,7 @@ vi.mock("@mini/sdk", async (actual) => ({
 }));
 import { createCollabRoom, type CollabHost, type CollabRoomOptions, type MiniCollab } from "@mini/sdk";
 import { App } from "../src/App";
-import { placesKey, type BoardSpot } from "../src/place";
+import { placesKey, type BoardSpot, type Places } from "../src/place";
 import { validShape, type BoxShape as Shape } from "../src/model";
 
 const must = <T,>(v: T | undefined | null, what = "value"): T => {
@@ -88,7 +88,7 @@ const clickAt = async (wx: number, wy: number) => { await pointer("pointerdown",
 const button = (label: string) => host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
 const click = async (b: Element | null) => { expect(b).toBeTruthy(); await act(async () => { (b as HTMLElement).click(); }); await tick(60); };
 const zoomLabel = () => host.querySelector<HTMLButtonElement>('button[aria-label^="Zoom to fit"]')?.getAttribute("aria-label");
-const kept = () => appKv.store.get(placesKey("local:ws_1")) as { pins: { key: string; spot?: BoardSpot }[] } | undefined;
+const kept = () => appKv.store.get(placesKey("local:ws_1")) as Places | undefined;
 const lastRows = () => must(mocks.set.mock.calls.at(-1), "a publish")[0] as { id: string; title: string; subtitle?: string; actions: { id: string }[] }[];
 const command = async (cmd: string, args: { id: string; action?: string }) => {
   let out: unknown;
@@ -339,6 +339,49 @@ it("keeps the spot saved by another pane that pins the same board first", async 
   expect(toasts()).toContain("This board was already pinned. Nothing was changed.");
   expect(await command("action", { id: SCOPE.key, action: "place" })).toEqual({ done: true, found: "exact" });
   expect(zoomLabel()).toBe("Zoom to fit, now 200%");
+});
+
+it.each(["removed", "replaced", "updated"] as const)("does not claim to remember a spot on a pin another pane %s", async change => {
+  await pinOnRight();
+  await clickAt(-20, 500);
+  const original = must(kept()?.pins[0], "the reviewed pin");
+  const key = placesKey("local:ws_1");
+  const other = { key: "j:acc/org/ws/other", title: "Other board", kind: "project", at: original.at + 1 };
+  const peerSpot = { ...must(original.spot, "the original spot"), zoom: 2, at: original.at + 2 };
+  const nextPin = { ...original, at: change === "updated" ? original.at : original.at + 2, spot: peerSpot };
+  const peerPins = change === "removed" ? [other] : [other, nextPin];
+  const shared = appKv as typeof appKv & { compareExchange?: (key: string, expected: unknown, next: unknown, ws?: string) => Promise<boolean> };
+  const save = vi.spyOn(shared, "set");
+  let raced = false;
+  const swap = vi.fn(async (where: string, expected: unknown, next: unknown) => {
+    if (!raced && where === key) {
+      raced = true;
+      shared.store.set(key, { v: 1, pins: peerPins });
+    }
+    if (JSON.stringify(shared.store.get(where)) !== JSON.stringify(expected)) return false;
+    await shared.set(where, next);
+    return true;
+  });
+  shared.compareExchange = swap;
+  const before = roomState();
+  const remember = () => command("action", { id: SCOPE.key, action: "spot" });
+  try {
+    expect(await remember(), "a stale Remember this spot control must not confirm or overwrite a changed pin").toEqual({ done: false });
+    expect(swap).toHaveBeenCalledTimes(1); // First attempt loses atomic compare; the newer pin state is refreshed without another write.
+    expect(save).not.toHaveBeenCalled();
+    expect(kept()?.pins).toEqual(peerPins);
+    expect(lastRows().map(row => row.id)).toEqual(peerPins.map(pin => pin.key).reverse());
+    expect(host.textContent).toContain("This board's pin changed in another pane.");
+    expect(toasts().join(" ")).not.toContain("Mini will bring you back");
+    expect(roomState()).toBe(before);
+
+    if (change === "removed") await click(button("Pin this board"));
+    expect(await remember()).toEqual({ done: true });
+    expect(kept()?.pins.find(pin => pin.key === SCOPE.key)?.spot).toMatchObject({ zoom: 1.25, sel: [] });
+    expect(kept()?.pins).toContainEqual(other);
+    expect(toasts().join(" ")).toContain("Mini will bring you back");
+    expect(roomState()).toBe(before);
+  } finally { save.mockRestore(); }
 });
 
 it("does not replace saved pins when an atomic write returns no confirmation", async () => {

@@ -25,6 +25,10 @@ type RemotePreview = {
 export type FixtureCheckLocator = Pick<PortalPlaybookEntry, "publisherId" | "playbookId" | "revision" | "methodHash">;
 type FixtureIndexRow = FixtureCheckLocator & { requestId: string };
 export type FixtureCheckItem = FixtureCheckLocator & { checkId: string };
+export const fixtureCheckId = (requestId: string) => schemaHash(requestId);
+export class FixtureCheckChangedError extends Error {
+  constructor() { super("This rehearsal check changed. Check the current status before continuing."); }
+}
 const indexLimit = 24;
 const identity = (workspace: string | undefined, target: PlaybookPortalTarget) =>
   [workspace ?? null, target.key, target.account, target.author, target.projectId];
@@ -70,7 +74,7 @@ export async function listFixtureChecks(host: PlaybookHost, target: PlaybookPort
   const live = await liveRows(host, workspace, target, rows ?? []);
   checkScope();
   return live.map(({ publisherId, playbookId, revision, methodHash, requestId }) =>
-    ({ publisherId, playbookId, revision, methodHash, checkId: schemaHash(requestId) }));
+    ({ publisherId, playbookId, revision, methodHash, checkId: fixtureCheckId(requestId) }));
 }
 
 export function fixtureRehearsal(
@@ -101,6 +105,11 @@ export function fixtureRehearsal(
     checkScope();
     if (saved == null) return undefined;
     if (!validPending(saved)) throw new Error("Mini could not read the saved rehearsal check.");
+    return saved;
+  };
+  const exactPending = async (checkId: string) => {
+    const saved = await pending();
+    if (!saved || fixtureCheckId(saved.requestId) !== checkId) throw new FixtureCheckChangedError();
     return saved;
   };
   const verified = (response: RemoteReceipt | undefined, saved: FixturePending): FixtureRunReceipt => {
@@ -213,17 +222,14 @@ export function fixtureRehearsal(
       await clear(saved);
       return result;
     },
-    async check(checkId?: string) {
-      const saved = await pending();
-      if (checkId && (!saved || schemaHash(saved.requestId) !== checkId)) throw new Error("This rehearsal check changed. Reopen Playbooks.");
-      if (!saved) return undefined;
+    async check(checkId: string) {
+      const saved = await exactPending(checkId);
       const result = await lookup(saved);
       if (result) await clear(saved);
       return result;
     },
-    async dismiss() {
-      const saved = await pending();
-      if (!saved) return undefined;
+    async dismiss(checkId: string) {
+      const saved = await exactPending(checkId);
       const result = await lookup(saved);
       await clear(saved);
       return result;

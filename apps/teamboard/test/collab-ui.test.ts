@@ -626,6 +626,30 @@ describe("organisation board", () => {
     expect(sdk.mini.portal.request).toHaveBeenLastCalledWith("acct", "POST", "tasks/t2/move", { column: "todo", index: 0 });
   });
 
+  it("does not announce an Undo as confirmed when the board refuses the move", async () => {
+    await mount();
+    const card = must(host.querySelector<HTMLElement>('[data-task="t2"]'));
+    await key("ArrowRight", card, { altKey: true });
+    await flush();
+    const request = must(sdk.mini.portal.request.getMockImplementation());
+    let refuse!: () => void;
+    sdk.mini.portal.request.mockImplementation(async (account, method, path, body) => {
+      if (method === "POST" && path === "tasks/t2/move" && body.column === "todo") {
+        return new Promise((_resolve, reject) => { refuse = () => reject(new Error("Undo was refused")); });
+      }
+      return request(account, method, path, body);
+    });
+    await act(() => must(button("Undo", host)).click());
+    await vi.waitFor(() => expect(refuse).toBeTypeOf("function"));
+    const announcement = () => host.querySelector("[aria-live]")?.textContent;
+    expect(announcement()).not.toContain("Move undone");
+    await act(async () => { refuse(); });
+    await flush();
+    expect(sdk.mini.ui.toastError).toHaveBeenCalledWith("Undo was refused");
+    expect(announcement()).not.toContain("Move undone");
+    expect(sdk.mini.portal.request.mock.calls.filter(([, method, path]) => method === "POST" && path === "tasks/t2/move")).toHaveLength(2);
+  });
+
   it("the undo bar disappears after eight seconds", async () => {
     await mount();
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });

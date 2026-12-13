@@ -133,7 +133,7 @@ function RunTab({ c, s, run, conv, actions }: { c: Controller; s: UiState; run?:
   );
 }
 
-function GoalCard({ goal, c }: { goal: Goal; c: Controller }) {
+function GoalCard({ goal, c, chatId }: { goal: Goal; c: Controller; chatId: string }) {
   const [review, paintReview] = useState<GoalModelReview>();
   const currentReview = useRef<GoalModelReview>();
   const changePending = useRef(false);
@@ -158,6 +158,9 @@ function GoalCard({ goal, c }: { goal: Goal; c: Controller }) {
     changePending.current = true;
     setReview();
     void c.goalCommand("resume", review).finally(() => { changePending.current = false; });
+  };
+  const editGoal = (action: "pause" | "clear") => {
+    if (mounted.current) void c.goalCommand(action, undefined, { chatId, goalId: goal.id });
   };
   const kind = goal.status === "complete" ? "ok" : goal.status === "blocked" ? "danger" : goal.status === "active" ? "agent" : "neutral";
   const reasons: Record<string, string> = { max_tokens: "Token limit reached", max_minutes: "Time limit reached", max_continuations: "Continuation limit reached", cancelled: "Run cancelled", stalled: "Repeated answer" };
@@ -185,12 +188,12 @@ function GoalCard({ goal, c }: { goal: Goal; c: Controller }) {
       <div class="muted" style={{ fontSize: "var(--fs-meta)", display: "flex", flexDirection: "column", gap: "var(--sp-05)" }}>{usage.map((line) => <div key={line}>{line}</div>)}</div>
       {reason && <div class="muted" style={{ fontSize: "var(--fs-meta)", overflowWrap: "anywhere" }}>{reason}</div>}
       <div style={{ display: "flex", gap: "var(--sp-15)", flexWrap: "wrap" }}>
-        {goal.status === "active" && <Button size="sm" onClick={() => void c.goalCommand("pause")}>Pause</Button>}
+        {goal.status === "active" && <Button size="sm" onClick={() => editGoal("pause")}>Pause</Button>}
         {(goal.status === "paused" || goal.status === "blocked") && <>
           <Button size="sm" onClick={() => void c.goalCommand("resume")}>Resume</Button>
           <Button size="sm" onClick={() => void reviewChange()}>Review model change</Button>
         </>}
-        <Button size="sm" kind="ghost" onClick={() => void c.goalCommand("clear")}>Clear</Button>
+        <Button size="sm" kind="ghost" onClick={() => editGoal("clear")}>Clear</Button>
       </div>
       {review && <Dialog title="Review goal model change" onClose={cancelChange}
         footer={<><Button onClick={cancelChange}>Cancel</Button><Button kind="primary" onClick={confirmChange}>Resume with reviewed model</Button></>}>
@@ -264,7 +267,7 @@ function PlanTab({ c, s, conv }: { c: Controller; s: UiState; conv?: Conversatio
   }
   return (
     <>
-      {goal && <GoalCard key={`${conv?.id}:${goal.id}`} goal={goal} c={c} />}
+      {conv && goal && <GoalCard key={`${conv.id}:${goal.id}`} goal={goal} c={c} chatId={conv.id} />}
       {unreadable && empty("Could not refresh this plan. It may have changed in another pane.")}
       {graph && (
         <TaskGraphCard

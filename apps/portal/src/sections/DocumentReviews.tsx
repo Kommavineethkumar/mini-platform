@@ -51,7 +51,7 @@ function ProjectReviews({ projectId, workspace }: { projectId: string; workspace
 
 function ReviewNotes({ id, projectId, listedRevision, isOpen }: { id: string; projectId: string; listedRevision: number; isOpen(): boolean }) {
   const detail = useResource(async () => {
-    const result = await api.documentReview(id);
+    const result = await api.withFreshPortalReads(() => api.documentReview(id));
     if (result.review?.id !== id || result.review.projectId !== projectId) throw new Error("Portal returned a different document review.");
     if (!Number.isSafeInteger(result.review.latestRevision) || result.review.latestRevision < listedRevision) {
       throw new Error("Portal returned older document review details.");

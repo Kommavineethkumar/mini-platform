@@ -378,6 +378,36 @@ describe("StartPage", () => {
     expect(root.querySelector('section[aria-label="Suggested sites"]')).toBeNull();
   });
 
+  it.each(["old reply", "old failure"] as const)("keeps suggestions hidden after the earlier start page returns an %s", async (result) => {
+    let resolve!: (v: boolean) => void;
+    let reject!: (e: Error) => void;
+    const held = new Promise<boolean>((done, fail) => { resolve = done; reject = fail; });
+    void held.catch(() => {});
+    const get = mini.kv.get.bind(mini.kv);
+    let reads = 0;
+    const read = vi.spyOn(mini.kv, "get").mockImplementation(async <T,>(key: string) => {
+      if (key !== P.HIDE_STARTERS_KEY) return get<T>(key);
+      return (await (++reads === 1 ? held : Promise.resolve(false))) as T;
+    });
+    try {
+      await mount();
+      expect(reads).toBe(1);
+      await act(() => { render(null, root); });
+      await mount();
+      expect(reads).toBe(2);
+      expect(q('[aria-label="Suggested sites"]')).toBeTruthy();
+      await act(() => { must(btn("Hide suggestions")).click(); });
+      expect(q('[aria-label="Suggested sites"]')).toBeNull();
+      await act(async () => {
+        if (result === "old failure") reject(new Error("Fixture read refused")); else resolve(false);
+        await held.catch(() => {});
+      });
+      expect(q('[aria-label="Suggested sites"]')).toBeNull();
+      expect(btn("Show suggestions")).toBeDefined();
+      expect(store.get(P.HIDE_STARTERS_KEY)).toBe(true);
+    } finally { read.mockRestore(); }
+  });
+
   it("shows recent pages instead of suggestions once there is history", async () => {
     S.history.value = [{ url: "https://a.example/", title: "A site", visitedAt: 1 } as any];
     await mount();
@@ -1052,6 +1082,33 @@ describe("BRW-17: rename and search in the Bookmarks manager", () => {
     await typeIn(search, "nothing like it");
     expect(root.textContent).toContain("No matching bookmarks");
   });
+});
+
+it("keeps a History row’s saved page text until its deletion is confirmed", async () => {
+  const { snapshots } = await import("../lookAgain");
+  const key = "browser.history";
+  const row = { url: "https://row.invalid/page", title: "Fixture row", visitedAt: Date.now(), by: "you" as const, profile: "project-fixture" };
+  store.set(key, [row]);
+  S.history.value = [row];
+  const retained = vi.spyOn(snapshots(), "forgetPage").mockResolvedValue(undefined);
+  const save = mini.kv.set.bind(mini.kv);
+  let refuse = true;
+  const write = vi.spyOn(mini.kv, "set").mockImplementation(async (name, value, workspace) => {
+    if (name === key && refuse) throw new Error("Fixture refused history write");
+    await save(name, value, workspace);
+  });
+  const remove = () => act(() => { must(byLabel("Remove Fixture row from history")).click(); });
+  try {
+    await act(() => { render(<P.HistoryPage onOpen={onOpen} />, root); });
+    await remove();
+    await vi.waitFor(() => expect(root.textContent).toContain("Browser couldn’t confirm the deletion"));
+    expect(store.get(key)).toEqual([row]);
+    expect(retained).not.toHaveBeenCalled();
+    refuse = false;
+    await remove();
+    await vi.waitFor(() => expect(retained).toHaveBeenCalledExactlyOnceWith(row.url, row.profile));
+    expect(store.get(key)).toEqual([]);
+  } finally { retained.mockRestore(); write.mockRestore(); }
 });
 
 it("lets the user retry History Undo after an unconfirmed restore without duplicating a visit", async () => {

@@ -5486,7 +5486,7 @@ export class Controller {
   }
 
   /** Set, inspect or control the goal belonging to the open chat. */
-  async goalCommand(arg: string, replacement?: GoalModelReview): Promise<boolean> {
+  async goalCommand(arg: string, replacement?: GoalModelReview, displayedGoal?: Pick<GoalModelReview, "chatId" | "goalId">): Promise<boolean> {
     const command = parseGoalCommand(`/goal${arg ? ` ${arg}` : ""}`);
     if (!command) return false;
     try {
@@ -5525,6 +5525,10 @@ export class Controller {
         this.set({ inspectorOpen: true, inspectorTab: "plan", info: "Goal set. The agent will propose success criteria." });
         if (this.state.conv?.id === id && this.state.models.length) await this.send(command.objective, { literal: true });
         return true;
+      }
+      const goalChanged = "The goal changed. Review the current goal before trying again.";
+      if (displayedGoal && (displayedGoal.chatId !== id || displayedGoal.goalId !== this.state.conv?.goal?.id)) {
+        throw new Error(goalChanged);
       }
       if (!id) throw new Error("There is no goal in this chat.");
       if (command.kind === "resume") {
@@ -5591,18 +5595,32 @@ export class Controller {
         });
         return true;
       }
+      const navigation = this.navSeq, scope = this.goalWorkspaceScope();
+      const samePane = () => !this.disposed && this.navSeq === navigation &&
+        this.state.conv?.id === id && this.goalWorkspaceScope() === scope;
+      const editRevision = globalThis.crypto.randomUUID();
       const saved = await this.store.modifyConversation(id, (conv) => {
         const goal = conv.goal;
+        // This runs again after a competing write. Never transfer the painted control to another goal.
+        if (displayedGoal && (!samePane() || goal?.id !== displayedGoal.goalId)) return false;
         if (!goal) throw new Error("There is no goal in this chat.");
         if (command.kind === "clear") delete conv.goal;
         else {
           if (goal.status !== "active" && goal.status !== "paused") throw new Error(`A ${goal.status} goal cannot be paused.`);
           conv.goal = { ...goal, status: "paused", updatedAt: Date.now(), stopReason: "paused" };
         }
-        conv.goalRevision = globalThis.crypto.randomUUID();
+        conv.goalRevision = editRevision;
       });
       if (!saved) throw new Error("This chat no longer exists.");
-      if (this.state.conv?.id === id) this.set({ conv: this.withListFields(saved), inspectorOpen: true, inspectorTab: "plan", info: `Goal ${command.kind === "clear" ? "cleared" : "paused"}.` });
+      if (saved.goalRevision !== editRevision) {
+        if (samePane()) this.set({ conv: this.withListFields(saved), error: goalChanged });
+        return false;
+      }
+      if (displayedGoal ? samePane() : this.state.conv?.id === id) {
+        this.set({ conv: this.withListFields(saved), inspectorOpen: true, inspectorTab: "plan",
+          info: `Goal ${command.kind === "clear" ? "cleared" : "paused"}.`,
+          ...(displayedGoal && this.state.error === goalChanged ? { error: undefined } : {}) });
+      }
       this.announce();
       return true;
     } catch (e) {

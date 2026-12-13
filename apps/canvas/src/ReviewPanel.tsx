@@ -469,6 +469,8 @@ export interface NextVersionProps {
   busyElsewhere: boolean;
   /** Why a round cannot start now, or null when it can. */
   blocked: string | null;
+  historyError?: string | null;
+  onRetryHistory?: (() => void) | undefined;
   /** The ready draft, or this round beside the one before, for the picture. */
   compare: Compare | null;
   /** The ready draft's answers, with the comment each one answers. */
@@ -487,6 +489,8 @@ export function NextVersion(p: NextVersionProps) {
   return (
     <>
       <Section title="Next version">
+        {p.historyError && <ErrorNote error={p.historyError} />}
+        {p.onRetryHistory && <Button size="sm" kind="ghost" onClick={p.onRetryHistory}>Retry opening version history</Button>}
         {p.draft?.status === "drafting" && (
           <p class="chat-note review-drafting" role="status"><Spinner /> Mini is drawing the next version from {plural(p.open, "comment")}…</p>
         )}

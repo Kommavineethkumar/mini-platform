@@ -225,13 +225,24 @@ export function usePins(host: PinsHost): PinsApi {
       return { done: true, found: at.found };
     }
     if (action === "spot") {
-      const r = roomRef.current;
-      if (!placeBoardIn(r, workspaceNow())) return { done: false };
+      const r = roomRef.current, ws = workspaceNow();
+      if (!placeBoardIn(r, ws)) return { done: false };
       if (r.scope.key !== id) throw new Error("Open this board first, then remember a spot on it.");
-      if (!pinnedKeys.has(id)) throw new Error("Pin this board first: a pin is a place.");
-      const spot = spotHere(), board = boardOf(r);
-      const current = await changePlaces((p) => (p.pins.some((x) => x.key === id) ? withPin(p, board, spot) : p));
-      if (current && roomRef.current === r) tell(spot.sel.length ? `Mini will bring you back to this selection on ${board.title}` : `Mini will bring you back here on ${board.title}`);
+      const reviewed = placesWorkspace.current === ws && placesRef.current?.pins.find((p) => p.key === id);
+      if (!reviewed) throw new Error("Pin this board first: a pin is a place.");
+      const spot = spotHere(), board = boardOf(r), expected = JSON.stringify(reviewed);
+      let saved = false;
+      const current = await changePlaces((p) => {
+        // A lost compare can mean another pane removed or recreated this very pin.
+        saved = JSON.stringify(p.pins.find((x) => x.key === id)) === expected;
+        return saved ? withPin(p, board, spot) : p;
+      });
+      if (!current || roomRef.current !== r) return { done: false };
+      if (!saved) {
+        setToast("This board's pin changed in another pane. Check the pin before remembering this spot.");
+        return { done: false };
+      }
+      tell(spot.sel.length ? `Mini will bring you back to this selection on ${board.title}` : `Mini will bring you back here on ${board.title}`);
       return { done: true };
     }
     if (action === "forgetSpot") { await changePlaces((p) => withoutSpot(p, id)); return { done: true }; }

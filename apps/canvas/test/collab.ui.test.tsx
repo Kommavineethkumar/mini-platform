@@ -46,6 +46,7 @@ import * as canvasRules from "../src/collab";
 import type { CanvasRoom } from "../src/collab";
 import type { BoxShape as Shape } from "../src/model";
 import { FEEDBACK_ROOM, newReply, newThread, noteId, resolution, validNote, type Note, type ThreadId } from "../src/feedback";
+import { VERSIONS_ROOM, validVersion, type Version } from "../src/nextVersion";
 const must = <T,>(v: T | undefined | null, what = "value"): T => {
   if (v == null) throw new Error(`missing ${what}`);
   return v;
@@ -3394,6 +3395,65 @@ describe("Comments on frames", () => {
     await waitFor(() => expect(asha.get(id)?.value.text).toBe(privateNote));
     expect(net.log).toHaveLength(secondChange + 1);
     expect(button("Apply my text")).toBeNull();
+  });
+
+  it("recovers the exact version history in Inspect without placing or sharing anything", async () => {
+    mocks.settings = { labsReviewRound: true };
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    await notes.update(noteId("t"), newThread("asha1:2", ASHA, "Review this latest frame", 1), { ifSeq: 0 });
+    const peer = fakeCollab(teamScope("member", ASHA), net);
+    const lineage = await peer.collab.room<Version, never>(VERSIONS_ROOM, { validate: validVersion });
+    opened.push(lineage);
+    await lineage.update("v:aaaaaaaaaaaa", {
+      kind: "version", frame: "asha1:2", of: "asha1:1", by: ASHA, at: 1,
+      summary: "Teammate's saved second round", answered: [], from: [],
+    }, { ifSeq: 0 });
+    const writes = () => [net.log.length, net.room(VERSIONS_ROOM).log.length, net.room(FEEDBACK_ROOM).log.length];
+    const before = writes();
+    const client = fakeCollab(teamScope("member"), net);
+    const original = client.collab.room.bind(client.collab);
+    let reads = 0;
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    client.collab.room = (async (name, options) => {
+      if (name === VERSIONS_ROOM) {
+        if (++reads === 1) throw new Error("Fixture version history unavailable.");
+        await held;
+      }
+      return original(name, options);
+    }) as MiniCollab["room"];
+    mocks.collab = client.collab;
+    await act(() => render(<App />, host));
+    await waitFor(() => expect(canvas().getAttribute("aria-label")).toContain("2 shapes"));
+    await pointer("pointerdown", 600, 230);
+    await pointer("pointerup", 600, 230);
+    await click(button("Inspect"));
+    await waitFor(() => expect(button("Draft next version")).toBeTruthy());
+    try {
+      expect(reads).toBe(1);
+      const retry = button("Retry opening version history");
+      expect(retry, "Inspect must offer an explicit recovery when the exact version room cannot open").toBeTruthy();
+      expect(host.textContent).toContain("Fixture version history unavailable.");
+      expect(button("Draft next version")?.disabled).toBe(true);
+      expect(host.querySelector(".review-chain")).toBeNull();
+      await click(button("Close Inspect"));
+      await click(button("Inspect"));
+      expect(reads).toBe(1);
+
+      const retryAgain = must(button("Retry opening version history"), "reopened version history retry");
+      await act(() => { retryAgain.click(); retryAgain.click(); });
+      expect(reads).toBe(2);
+      expect(button("Draft next version")?.disabled).toBe(true);
+      expect(writes()).toEqual(before);
+      await act(async () => { release(); await held; });
+      await waitFor(() => expect([...host.querySelectorAll(".review-round")].map(el => el.textContent)).toEqual(["v1", "v2"]));
+      expect(host.querySelector('.review-round[aria-current="true"]')?.textContent).toBe("v2");
+      expect(button("Draft next version")?.disabled).toBe(false);
+      expect(button("Retry opening version history")).toBeNull();
+      expect(writes()).toEqual(before);
+    } finally { release(); }
   });
 
   it("recovers the exact shared Comments room after an initial read failure", async () => {

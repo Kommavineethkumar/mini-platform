@@ -60,6 +60,30 @@ const mount = async () => { await act(async () => { render(<App />, host); }); a
 const click = async (el: Element | null | undefined) => { expect(el).toBeTruthy(); await act(async () => { (el as HTMLElement).click(); }); await tick(); };
 
 describe("the list header across Trash", () => {
+  it("clears the old Trash Restore failure when the person explicitly retries", async () => {
+    sdk.params = { trash: true };
+    library = [IDEA];
+    apiMocks.trash.mockResolvedValue([{ ...PLAN, trashedAt: 6000 }]);
+    apiMocks.restore.mockRejectedValueOnce(new Error("Fixture Trash Restore refused"));
+    let restored!: (value: Row) => void;
+    const pending = new Promise<Row>(resolve => { restored = resolve; });
+    apiMocks.restore.mockReturnValueOnce(pending);
+    const button = () => [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Restore");
+    await mount();
+    await click([...host.querySelectorAll("button")].find(b => b.textContent?.includes("Plan")));
+    await click(button());
+    expect(apiMocks.restore).toHaveBeenCalledExactlyOnceWith("n_1", "local:ws_1");
+    expect(host.textContent).toContain("Fixture Trash Restore refused");
+    const retry = must(button());
+    await act(() => { retry.click(); retry.click(); });
+    expect(apiMocks.restore).toHaveBeenCalledTimes(2);
+    expect(host.textContent).not.toContain("Fixture Trash Restore refused");
+    await act(async () => { restored(PLAN); await pending; });
+    await tick();
+    expect(host.querySelector("textarea")?.value).toBe(PLAN.text);
+    expect(host.textContent).not.toContain("Fixture Trash Restore refused");
+  });
+
   it("keeps keyboard focus on the header button when leaving Trash", async () => {
     sdk.params = { trash: true };
     await mount();

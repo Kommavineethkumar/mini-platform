@@ -19,6 +19,15 @@ export function EngineItems({ tab, onDone }: { tab: Pick<Tab, "id" | "url" | "pr
     const current = tabs.peek().tabs.find(item => item.id === tab.id);
     return !!current && !(current.agent && current.control !== "person");
   };
+  const switchThisTab = (engine: string) => {
+    const current = tabs.peek().tabs.find(item => item.id === tab.id);
+    if (!current || current.url !== tab.url || !!current.private !== !!tab.private ||
+        (current.agent && current.control !== "person")) {
+      quietToast("The page or tab controls changed. Reopen Engine options.");
+      return;
+    }
+    void requestEngine(tab.id, engine).catch(report);
+  };
   const setSiteEngine = (engine: string | null) => {
     if (driving || !canEditSite()) return;
     const source = capturePageActionSource(tab.id);
@@ -31,7 +40,7 @@ export function EngineItems({ tab, onDone }: { tab: Pick<Tab, "id" | "url" | "pr
   return <>
     <div class="sec-title">This tab · {shortName(engineById(here))}</div>
     {engines.value.map((engine) => <MenuItem key={engine.id} icon="cpu" disabled={!engine.available || driving || engine.id === here}
-      onClick={() => { void requestEngine(tab.id, engine.id).catch(report); }}>
+      onClick={() => switchThisTab(engine.id)}>
       {engineBusy(engine) ? `${shortName(engine)} · ${engine.download?.phase}` : usable(engine) ? `Switch to ${shortName(engine)}` : `Download & Switch to ${shortName(engine)} (${bytes(engine.downloadBytes)})`}
     </MenuItem>)}
     <EngineProgress tabId={tab.id} inline />

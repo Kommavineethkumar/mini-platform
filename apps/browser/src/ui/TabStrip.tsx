@@ -53,10 +53,12 @@ function moveStripFocus(from: HTMLElement, key: "ArrowLeft" | "ArrowRight" | "Ho
 function closeStripTab(id: string, trigger?: HTMLElement) {
   if (!currentStripTab(id)) return;
   const strip = trigger === document.activeElement ? trigger?.closest(".br-tabs-row") : null;
-  void closeTabWithUndo(id).then(closed => {
-    if (!closed || !strip) return;
+  void closeTabWithUndo(id).then(() => {
+    if (!strip) return;
     setTimeout(() => {
-      if (!strip.isConnected || trigger?.isConnected || document.activeElement !== document.body) return;
+      // Private, agent and blank tabs can close without offering Undo.
+      if (tabs.peek().tabs.some(t => t.id === id) || !strip.isConnected || trigger?.isConnected ||
+        document.activeElement !== document.body) return;
       (strip.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
         ?? strip.querySelector<HTMLElement>('[role="tab"]')
         ?? strip.querySelector<HTMLElement>('button[aria-label="New tab"]'))?.focus();

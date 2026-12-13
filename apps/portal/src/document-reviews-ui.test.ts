@@ -5,14 +5,20 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const world = vi.hoisted(() => ({ sent: [] as unknown[], list: "reviews" as "reviews" | "empty" | "unsupported" | "failed", listReads: 0, context: { workspace: "review-workspace" }, reader: true, reply: null as Promise<{ ok: boolean; status: string }> | null, fallbackReads: 0, latestListed: 2, latestDetail: 2, notePage: null as number | null, detail: { id: "drv_1", projectId: "p1" }, fallback: { id: "drv_1", projectId: "p1", page: 1 } }));
+const world = vi.hoisted(() => ({ sent: [] as unknown[], list: "reviews" as "reviews" | "empty" | "unsupported" | "failed", listReads: 0, context: { workspace: "review-workspace" }, reader: true, reply: null as Promise<{ ok: boolean; status: string }> | null, fallbackReads: 0, latestListed: 2, latestDetail: 2, useDetailCache: false, detailReads: 0, notePage: null as number | null, detail: { id: "drv_1", projectId: "p1" }, fallback: { id: "drv_1", projectId: "p1", page: 1 } }));
 
 vi.mock("@mini/sdk", async (orig) => ({
   ...(await orig<typeof import("@mini/sdk")>()),
-  mini: { context: world.context, intents: { send: async (req: unknown) => { world.sent.push(req); if (world.reply) return world.reply; if (!world.reader) return { ok: false, status: "none" }; return { ok: true }; } } },
+  mini: { context: world.context, portal: { request: async (_account: string, method: string, path: string) => {
+    if (method !== "GET" || path !== "/document-reviews/drv_1") throw new Error("Unexpected review fixture request");
+    world.detailReads++;
+    return { review: { ...world.detail, title: "Vendor plan", latestRevision: world.latestDetail }, comments: [] };
+  } }, intents: { send: async (req: unknown) => { world.sent.push(req); if (world.reply) return world.reply; if (!world.reader) return { ok: false, status: "none" }; return { ok: true }; } } },
 }));
-vi.mock("./portal", async (orig) => ({
-  ...(await orig<typeof import("./portal")>()),
+vi.mock("./portal", async (orig) => {
+  const actual = await orig<typeof import("./portal")>();
+  return {
+  ...actual,
   orMissing: async (p: Promise<unknown>) => p,
   documentReviews: async () => {
     world.listReads++;
@@ -20,7 +26,7 @@ vi.mock("./portal", async (orig) => ({
     if (world.list === "unsupported") return null;
     return world.list === "empty" ? [] : [{ id: "drv_1", title: "Vendor plan", latestRevision: world.latestListed, comments: 0, onOlderRevisions: 0 }];
   },
-  documentReview: async () => ({ review: { ...world.detail, title: "Vendor plan", latestRevision: world.latestDetail }, comments: world.notePage === null ? [] : [{
+  documentReview: async (id: string) => world.useDetailCache ? actual.documentReview(id) : ({ review: { ...world.detail, title: "Vendor plan", latestRevision: world.latestDetail }, comments: world.notePage === null ? [] : [{
     id: "note_1", revision: 2, body: "Fixture review note", author: { name: "Reviewer" }, outdated: false,
     anchor: { kind: "page", page: 1, quote: null }, onLatest: { revision: 2, state: "current", pages: [1] },
     cites: { text: "rev 2, p. 1" }, reference: { reviewId: "drv_1", revision: 2, page: world.notePage, commentId: "note_1" }, replies: [],
@@ -29,7 +35,7 @@ vi.mock("./portal", async (orig) => ({
     world.fallbackReads++;
     return { review: { id: world.fallback.id, projectId: world.fallback.projectId }, revision: { revision: 2, fileName: "plan.pdf" }, textLayer: true, pages: [{ page: world.fallback.page, text: "Launch plan. Budget revised.", hasText: true }] };
   },
-}));
+}; });
 
 const root = document.createElement("div");
 afterEach(() => { render(null, root); world.list = "reviews"; world.listReads = 0; world.context.workspace = "review-workspace"; world.sent.length = 0; world.reader = true; world.reply = null; world.fallbackReads = 0; world.latestListed = 2; world.latestDetail = 2; world.notePage = null; world.detail = { id: "drv_1", projectId: "p1" }; world.fallback = { id: "drv_1", projectId: "p1", page: 1 }; });
@@ -207,4 +213,24 @@ it.each(["empty", "unsupported"] as const)("offers a read-only retry after an ea
   expect(world.listReads).toBe(3);
   expect(world.sent).toEqual([]);
   expect(world.fallbackReads).toBe(0);
+});
+
+it("opens the latest listed revision without being blocked by cached older details", async () => {
+  const { clearPortalGetCache, documentReview, setAccount } = await import("./portal");
+  world.useDetailCache = true;
+  world.detailReads = 0;
+  setAccount("document-review-fixture");
+  try {
+    expect((await documentReview("drv_1")).review.latestRevision).toBe(2);
+    world.latestListed = 3;
+    world.latestDetail = 3;
+    const button = await open();
+    await act(() => button.click());
+    expect(world.sent).toEqual([{ intent: "open.review", data: { review: { reviewId: "drv_1", revision: 3, page: 1 } } }]);
+    expect(world.detailReads).toBe(2);
+  } finally {
+    world.useDetailCache = false;
+    clearPortalGetCache("document-review-fixture");
+    setAccount("");
+  }
 });
