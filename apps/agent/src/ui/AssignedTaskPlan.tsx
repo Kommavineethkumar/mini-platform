@@ -344,7 +344,7 @@ async function draftPlan(mini: AssignedPlanMini, request: ReturnType<typeof plan
 
 /** No Controller, tools, chat history or automatic task writes. Sharing needs a separate confirmation. */
 export function AssignedTaskPlan({ mini, params }: { mini: AssignedPlanMini; params: unknown }) {
-  const [state, setState] = useState<{ card?: ReviewedCard; models?: TextModel[]; modelsState?: "loading" | "failed" | "ready"; error?: string }>({});
+  const [state, setState] = useState<{ card?: ReviewedCard; models?: TextModel[]; modelsState?: "loading" | "failed" | "ready"; error?: string; retryAssignment?: () => void }>({});
   const [instruction, paintInstruction] = useState("Draft a short plan for this task and how I can verify it.");
   const [choice, paintChoice] = useState("");
   const input = useRef({ instruction, choice });
@@ -383,7 +383,14 @@ export function AssignedTaskPlan({ mini, params }: { mini: AssignedPlanMini; par
     const offContext = mini.on("context", () => { if (active && !current()) hide(); });
     const offParams = mini.onViewParams((_next, handoff) => { if (active && !handoff.initial) hide(); });
     setState({}); setComposing(false); setResult(""); setNeedsAssignmentCheck(false); setHold(""); setChoice(""); setPending(undefined); setAdmittedId(undefined); setSavedPlan(undefined); setPreview(undefined); setSent(false); setSentRevision(undefined); setFeedback(undefined);
-    void (async () => {
+    let mayRetryAssignment = false;
+    const retryAssignment = () => {
+      if (!current() || !mayRetryAssignment) return;
+      mayRetryAssignment = false;
+      setState({});
+      void loadAssignment();
+    };
+    const loadAssignment = async () => {
       try {
         const ref = assignedRef(mini, params);
         const saved = await readPending(mini, ref);
@@ -423,8 +430,17 @@ export function AssignedTaskPlan({ mini, params }: { mini: AssignedPlanMini; par
         };
         retryModels.current = () => void loadModels();
         await loadModels();
-      } catch { if (current()) setState({ error: reopen }); }
-    })();
+      } catch (error) {
+        if (!current()) return;
+        // A known temporary read failure is not proof that this exact assignment changed.
+        mayRetryAssignment = error instanceof MiniApiError && (error.code === "network_error" || error.code === "timeout"
+          || (error.code === "internal" && [502, 503, 504].includes(error.status)));
+        setState(mayRetryAssignment
+          ? { error: "Mini could not check the reviewed assignment. Nothing was changed.", retryAssignment }
+          : { error: reopen });
+      }
+    };
+    void loadAssignment();
     return () => { active = false; offContext(); offParams(); };
   }, [mini, params]);
   async function start() {
@@ -681,7 +697,8 @@ export function AssignedTaskPlan({ mini, params }: { mini: AssignedPlanMini; par
       {!savedPlan && <Button disabled={busy} onClick={() => void checkPlan()}>{busy ? "Checking…" : "Check saved plan"}</Button>}
     </Section>
   </div>;
-  if (state.error) return <Empty icon="agent" title="Assignment unavailable" sub={state.error} />;
+  if (state.error) return <Empty icon="agent" title="Assignment unavailable" sub={state.error}
+    action={state.retryAssignment ? <Button onClick={state.retryAssignment}>Retry assignment check</Button> : undefined} />;
   if (!state.card) return <div role="status"><Spinner size={16} /> Checking the reviewed assignment…</div>;
   return <div class="ag-main" style={{ overflow: "auto", padding: "var(--sp-4)", gap: "var(--sp-3)" }}>
     <Section title="Plan an assigned task">

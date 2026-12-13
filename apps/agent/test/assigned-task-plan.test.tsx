@@ -59,6 +59,88 @@ const start = () => act(async () => {
   expect(b).toBeDefined(); b?.click();
 });
 
+describe("initial assigned-plan recovery", () => {
+  const preflight = "/tasks/task/assigned-agent/preflight";
+  const readCard = "/tasks/task";
+  const reply = { reviewedRevision: seed.reviewedRevision, task: {
+    id: seed.taskId, orgId: seed.orgId, workspaceId: seed.workspaceId, projectId: seed.projectId, boardId: seed.boardId,
+    assignee: "user:alice", title: "Recovered reviewed card", notes: "Original task notes",
+  } };
+  const retry = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry assignment check");
+  const expectedProof = { orgId: seed.orgId, workspaceId: seed.workspaceId, projectId: seed.projectId,
+    boardId: seed.boardId, assigneeId: seed.assigneeId, reviewedRevision: seed.reviewedRevision };
+  const requestShape = (portal: ReturnType<typeof vi.fn>) => portal.mock.calls.map(([account, method, path]) => [account, method, path]);
+
+  it.each(["preflight", "task read"] as const)("can retry a transient %s without changing the reviewed assignment", async where => {
+    let failed = false;
+    const portal = vi.fn(async (_account: string, method: string, path: string, _body?: unknown) => {
+      if (!failed && path === (where === "preflight" ? preflight : readCard)) {
+        failed = true;
+        throw where === "preflight" ? new MiniApiError("network_error", "Fixture cannot connect")
+          : new MiniApiError("internal", "Fixture temporarily unavailable", 503);
+      }
+      if (method === "POST" && path === preflight) return { verified: true };
+      if (method === "GET" && path === readCard) return reply;
+      throw new Error("Unexpected fixture operation");
+    });
+    const f = fixture(seed, portal);
+    await mount(f.mini, seed);
+    await waitText("Assignment unavailable");
+    expect(retry(), "a recoverable failed check has a retry").toBeDefined();
+    expect(root.textContent).not.toContain(reply.task.notes);
+    expect(root.textContent).not.toContain("Draft plan");
+    expect(f.mini.model.catalog).not.toHaveBeenCalled();
+    const button = need(retry(), "retry");
+    await act(async () => { button.click(); button.click(); });
+    await waitText(reply.task.title);
+    await waitText("Fixture model (fixture)");
+    expect(retry()).toBeUndefined();
+    const pre = ["fixture", "POST", preflight], get = ["fixture", "GET", readCard];
+    expect(requestShape(portal)).toEqual(where === "preflight" ? [pre, pre, get] : [pre, get, pre, get]);
+    expect(portal.mock.calls.filter(([, , path]) => path === preflight).map(([, , , body]) => body)).toEqual([expectedProof, expectedProof]);
+    expect(f.complete).not.toHaveBeenCalled();
+    expect(f.journal.size).toBe(0);
+  });
+
+  it("does not offer the old retry after permission was denied or the reviewed revision changed", async () => {
+    for (const changed of [false, true]) {
+      const portal = vi.fn(async (_account: string, method: string) => {
+        if (method === "POST" && !changed) throw new MiniApiError("forbidden", "Fixture refused", 403);
+        if (method === "POST") return { verified: true };
+        return { ...reply, reviewedRevision: "b".repeat(64) };
+      });
+      const f = fixture(seed, portal);
+      await mount(f.mini, seed);
+      await waitText("Assignment unavailable");
+      expect(retry()).toBeUndefined();
+      expect(root.textContent).not.toContain(reply.task.notes);
+      expect(f.mini.model.catalog).not.toHaveBeenCalled();
+      expect(f.complete).not.toHaveBeenCalled();
+      expect(f.journal.size).toBe(0);
+    }
+  });
+
+  it("does not read a task after a pending assignment retry leaves its workspace", async () => {
+    let finish!: (value: { verified: true }) => void;
+    const pending = new Promise<{ verified: true }>(resolve => { finish = resolve; });
+    const portal = vi.fn().mockRejectedValueOnce(new MiniApiError("timeout", "Fixture timed out")).mockReturnValueOnce(pending);
+    const f = fixture(seed, portal);
+    try {
+      await mount(f.mini, seed);
+      await waitText("Assignment unavailable");
+      await act(async () => { need(retry(), "retry").click(); });
+      await vi.waitFor(() => expect(portal).toHaveBeenCalledTimes(2));
+      await act(async () => { f.switchWorkspace(); finish({ verified: true }); await pending; });
+      expect(root.textContent).toContain("Assignment unavailable");
+      expect(retry()).toBeUndefined();
+      expect(requestShape(portal)).toEqual([["fixture", "POST", preflight], ["fixture", "POST", preflight]]);
+      expect(f.mini.model.catalog).not.toHaveBeenCalled();
+      expect(f.complete).not.toHaveBeenCalled();
+      expect(f.journal.size).toBe(0);
+    } finally { finish({ verified: true }); }
+  });
+});
+
 it("keeps the verified assignment and private instructions when retrying the model list", async () => {
   const portal = vi.fn(async (_account: string, method: string, path: string) => {
     if (method === "POST" && path.endsWith("/preflight")) return { verified: true };
