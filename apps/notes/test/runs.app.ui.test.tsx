@@ -99,6 +99,36 @@ describe("a note that runs, in Notes", () => {
     expect(host.querySelector<HTMLTextAreaElement>(".editor textarea")?.value).toBe(RECIPE.text);
   });
 
+  it("keeps the latest saved title when an earlier kind change replies late", async () => {
+    sdk.params = { noteId:RECIPE.id };
+    const classified = {...RECIPE, kind:"note", updatedAt:10_000};
+    const newer = {...classified, text:"Updated title\nLatest draft", title:"Updated title", updatedAt:11_000};
+    let finish!: () => void;
+    const held = new Promise<typeof classified>(resolve => { finish = () => resolve(classified); });
+    apiMocks.update.mockImplementationOnce(() => held).mockResolvedValueOnce(newer);
+    const titles = () => [...host.querySelectorAll(".item .title")].map(el => el.textContent);
+    try {
+      await mount();
+      await click(kindButton());
+      await click(menuItem("Note"));
+      expect(apiMocks.update).toHaveBeenCalledExactlyOnceWith(RECIPE.id, {kind:"note"}, "local:ws_1");
+      const box = host.querySelector<HTMLTextAreaElement>(".editor textarea")!;
+      await act(() => {
+        box.focus();
+        box.value = newer.text;
+        box.dispatchEvent(new Event("input", {bubbles:true}));
+        box.blur();
+      });
+      await vi.waitFor(() => expect(titles()).toContain(newer.title));
+      await act(async () => { finish(); await held; });
+      await tick();
+      expect(titles()).toContain(newer.title);
+      expect(titles()).not.toContain(RECIPE.title);
+      expect(host.querySelector<HTMLTextAreaElement>(".editor textarea")?.value).toBe(newer.text);
+      expect(apiMocks.update).toHaveBeenCalledTimes(2);
+    } finally { finish(); }
+  });
+
   it("New recipe and New notebook make a note of that kind holding a starter, and open it", async () => {
     await mount();
     await click(button("New recipe"));
