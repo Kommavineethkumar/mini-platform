@@ -20306,3 +20306,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Verification:** 57 focused Browser tests and full TypeScript passed. The exact private duplicate preserves normal or capped source magnification in private tab storage without updating site preferences. Ordinary Duplicate and New Tab are unchanged. Native magnification and real sites were not tested.
 
 **Acceptance:** With two synthetic tabs, A is private at 175% and B is ordinary with a 125% preference. Duplicate A and verify the new exact private tab starts at 175%, with A and B unchanged. Site zoom storage receives no write and a normal new tab follows existing defaults. Invalid zoom receives the existing safe default. Report native magnification separately.
+
+## Prompt 2371: Keep confirmed undated projects visible when another Roadmap read fails
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Portal Roadmap already tracks which individual milestone reads succeeded, but one failure hides the entire not-yet-placed section. Keep a confirmed unplaced row only when the existing response for that exact visible project is known and has no dated or already-classified entry. Leave unread projects unclassified; do not tell the user they lack dates or hide a previously confirmed current visible target merely because another project failed. Keep the existing partial warning and Retry, bounded reads, project navigation, permissions and write behavior unchanged.
+
+**Acceptance:** Use two visible same-name projects with distinct workspace and project IDs. A returns an empty milestone list and B’s request fails; confirmed unplaced shows A only. On explicit Retry B returns a dated milestone, then B opens the exact milestone tab and A still opens the original project. All-failed retains the warning without a claimed empty roadmap. No additional requests, writes, live Portal or native verification.
