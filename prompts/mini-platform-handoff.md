@@ -21299,8 +21299,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2470: Do not open Library’s previous package after a replacement drop fails
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (016f5aab9). Not deployed.
 
 **Prompt:** A new package drop retires the previous ready selection immediately. Keep the old path editable, but block Continue and Enter during a pending or unresolved replacement. Only a deliberate path edit or valid newer drop can re-enable review. Keep existing package validation; never install automatically.
+
+**Verification:** Sixty-five focused Library tests and Shell TypeScript passed. Continue and Enter no longer open the old package during or after an unresolved replacement drop; an explicit fresh selection re-enables review. No real files or installations used.
 
 **Acceptance:** Use a fake valid path A and a held drop B without a usable path. Verify Continue and Enter open no review during or after B, with no stale Ready hint. Selecting fresh C opens C only. Keep stale B-after-C and normal valid-drop controls, then run Shell type checking.
