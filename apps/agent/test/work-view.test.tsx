@@ -458,6 +458,39 @@ it("keeps edited held report text private when a same-text replacement run arriv
   expect(workAct.mock.calls).toEqual([["post", "t1", "Same report text", { run: "run_2", hash: "x" }]]);
 });
 
+it("keeps both private Work report edits across consecutive review replacements", async () => {
+  const original = task();
+  const { root, workAct, recover } = page(original, "Report A");
+  const current = () => must(root.querySelector<HTMLTextAreaElement>("#work-report-t1"), "current report");
+  const earlier = () => [...root.querySelectorAll<HTMLTextAreaElement>("textarea")].filter(box => box !== current());
+  const edit = (next: string) => {
+    const box = current();
+    box.value = next;
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  const replacement = (run: string, hash = "x") => task({ work: { ...original.work!, held: { run, hash } } });
+  await act(() => edit("My private first edit"));
+  recover(replacement("run_2"), "Report B");
+  expect(earlier().map(box => box.value)).toEqual(["My private first edit"]);
+  await act(() => must(button(root, "Review current report"), "review B").click());
+
+  await act(() => edit("My private second edit"));
+  recover(replacement("run_2", "y"), "Report C");
+  expect(current().value).toBe("Report C");
+  expect(current().readOnly).toBe(true);
+  expect(button(root, "Post report")?.disabled).toBe(true);
+  expect(earlier().map(box => box.value)).toEqual(["My private first edit", "My private second edit"]);
+  expect(earlier().every(box => box.readOnly)).toBe(true);
+  expect(workAct).not.toHaveBeenCalled();
+
+  await act(() => must(button(root, "Review current report"), "review C").click());
+  expect(current().readOnly).toBe(false);
+  expect(earlier().map(box => box.value)).toEqual(["My private first edit", "My private second edit"]);
+  expect(workAct).not.toHaveBeenCalled();
+  await act(async () => { must(button(root, "Post report"), "post C").click(); });
+  expect(workAct.mock.calls).toEqual([["post", "t1", "Report C", { run: "run_2", hash: "y" }]]);
+});
+
 it("sends one reviewed report when Post is clicked twice before repaint", async () => {
   const { root, workAct } = page(task(), "Reviewed report");
   const post = button(root, "Post report")!;

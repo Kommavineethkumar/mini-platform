@@ -249,8 +249,10 @@ function tone(t: WorkTask): "ok" | "warn" | "neutral" | "danger" | "agent" {
 function TaskActions({ c, t, held, current, ready }: { c: Controller; t: WorkTask; held?: string; current(): boolean; ready: boolean }) {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<{ report?: string; text: string } | null>(null);
-  const [editing, setEditing] = useState<{ key: string; text: string } | null>(null);
-  const [priorDraft, setPriorDraft] = useState("");
+  type ReportEdit = { key: string; text: string };
+  const [editing, setEditing] = useState<ReportEdit | null>(null);
+  const [priorDrafts, setPriorDrafts] = useState<ReportEdit[]>([]);
+  const keep = (drafts: ReportEdit[], edit: ReportEdit) => [...drafts.filter(draft => draft.key !== edit.key), edit];
   const running = useRef(false);
   const composing = useRef<string>();
   const reportBox = useRef<HTMLTextAreaElement>(null);
@@ -258,7 +260,8 @@ function TaskActions({ c, t, held, current, ready }: { c: Controller; t: WorkTas
   useLayoutEffect(() => () => { activePost.current = undefined; }, []);
   const revision = t.work?.held;
   const key = revision ? JSON.stringify([revision.run, revision.hash]) : "";
-  const previousEdit = editing && editing.key !== key ? editing.text : "";
+  const previousEdit = editing?.text && editing.key !== key ? editing : undefined;
+  const privateDrafts = previousEdit ? keep(priorDrafts, previousEdit) : priorDrafts;
   const draft = editing?.key === key ? editing.text : held ?? "";
   const heldDecision = t.work?.wait === "result";
   const cannotDecline = heldDecision && (!revision || held === undefined || !!previousEdit);
@@ -296,12 +299,16 @@ function TaskActions({ c, t, held, current, ready }: { c: Controller; t: WorkTas
             onCompositionEnd={e => { if (composing.current === key) { composing.current = undefined; editReport(e.currentTarget.value); } }} />
         </span>
       )}
-      {(previousEdit || priorDraft) && <span class="ag-work-report">
-        <label for={id + "-private"}>Your unsent edits to an earlier report</label>
-        <textarea id={id + "-private"} class="inp" rows={3} readOnly value={previousEdit || priorDraft} />
-      </span>}
-      {showReport && previousEdit && <Button size="sm" disabled={busy} onClick={() => {
-        setPriorDraft(previousEdit);
+      {privateDrafts.map((old, i) => {
+        const label = i === 0 ? `${id}-private` : `${id}-private-${i}`;
+        return <span class="ag-work-report" key={old.key}>
+          <label for={label}>Your unsent edits to an earlier report{privateDrafts.length > 1 ? ` (${i + 1} of ${privateDrafts.length})` : ""}</label>
+          <textarea id={label} class="inp" rows={3} readOnly value={old.text} />
+        </span>;
+      })}
+      {showReport && previousEdit && <Button size="sm" disabled={busy || !ready} onClick={() => {
+        if (!current() || running.current) return;
+        setPriorDrafts((saved) => keep(saved, previousEdit));
         setEditing(null);
       }}>Review current report</Button>}
       {w?.state === "waiting_owner" && w.wait !== "result" && <Button size="sm" kind="primary" disabled={busy || !ready} onClick={() => void act("start")}>{busy ? "Working…" : "Start"}</Button>}
