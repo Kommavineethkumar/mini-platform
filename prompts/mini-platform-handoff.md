@@ -19815,6 +19815,8 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 **Acceptance:** Record both Mini package checksums, verified client versions, Team Board and Portal build IDs, and browser/display surface. The original teammate reopens the same account/workspace/task and posts one uniquely identifiable comment; a teammate on the unchanged client sees it once on that exact task, with the same author, and a similarly named decoy remains unchanged. This tests continuity, not push delivery, rollback or new enrollment. If no compatible candidate pair or visible isolated desktop is available, mark it unverified rather than substituting a headless restart.
 
+**Preflight:** Keep the unchanged teammate on a separate installed OS or VM that can relaunch the old client. Two local user profiles on one Ubuntu install share the system-wide Debian package. Verify the checksum of the active Team Board package before and after the desktop update; startup can refresh bundled app bytes without a version bump. If the checksum changes, report a combined desktop-and-app upgrade, not desktop-only continuity.
+
 ## Prompt 2318: Show which onboarding templates require this exact release
 
 **Status:** Verified on main (c98a2facb). Not deployed.
