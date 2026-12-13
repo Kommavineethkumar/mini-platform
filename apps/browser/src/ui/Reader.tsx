@@ -14,6 +14,8 @@ import { HighlightBar, HighlightRail, jumpTo, useHighlightBar, type RailTab } fr
  */
 export interface ReaderPrefs { font: "sans" | "serif" | "mono"; size: number; theme: "light" | "sepia" | "dark"; justify?: boolean; paged?: boolean }
 export const DEFAULT_READER: ReaderPrefs = { font: "serif", size: 19, theme: "light" };
+// Reader renders its own article title; source headings are subsections of it.
+const SECTION_HEADINGS = ["h2", "h2", "h3", "h4", "h5", "h6"] as const;
 
 /** One block's text, with the highlights in it drawn as marks. */
 function text(b: Block, marks: ReturnType<typeof marksByBlock> | null, i: number) {
@@ -65,7 +67,10 @@ export function ReaderView({ article, prefs, gather, onOpenPage, zoom, tab }: { 
   const keep = useMemo(() => items.flatMap((h) => h.parts.map((p) => p.text)), [items]);
   const blocks = useMemo(() => article.blocks.map((b, i, all) => {
     switch (b.t) {
-      case "h": return b.level <= 2 ? <h2 key={i} data-b={i}>{text(b, marks, i)}</h2> : <h3 key={i} data-b={i}>{text(b, marks, i)}</h3>;
+      case "h": {
+        const Tag = SECTION_HEADINGS[b.level - 1] ?? "h2";
+        return <Tag key={i} data-b={i}>{text(b, marks, i)}</Tag>;
+      }
       case "quote": return <blockquote key={i} data-b={i}>{text(b, marks, i)}</blockquote>;
       case "code": return <pre key={i} data-b={i}>{text(b, marks, i)}</pre>;
       case "li": {

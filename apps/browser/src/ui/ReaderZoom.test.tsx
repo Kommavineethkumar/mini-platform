@@ -82,6 +82,28 @@ it("keeps article steps numbered and bullets together in ordinary Reader", async
   );
 });
 
+it("preserves the deeper heading outline in ordinary Reader", async () => {
+  const html = `<!doctype html><html><head><title>Mill instructions</title></head><body><article>
+    <h1>Mill instructions</h1><p>${long} ${long}</p>
+    <h2>Maintenance</h2><p>${long}</p>
+    <h3>Gate assembly</h3><p>${long}</p>
+    <h4>Gate fittings</h4><p>${long}</p>
+    <h5>Fasteners</h5><p>${long}</p>
+    <h6>Locking pin</h6><p>${long}</p>
+  </article></body></html>`;
+  const extracted = extractFromHtml(html);
+  if (!extracted) throw new Error("Expected readable fixture article");
+  await act(() => render(h(ReaderView, { article: { ...extracted, url: article.url }, prefs: DEFAULT_READER }), root));
+  const outline = [...root.querySelectorAll(".reader-in :is(h1,h2,h3,h4,h5,h6)")];
+  expect(outline.filter(heading => heading.localName === "h1").map(heading => heading.textContent)).toEqual(["Mill instructions"]);
+  expect(outline.filter(heading => heading.textContent !== "Mill instructions").map(heading => [heading.localName, heading.textContent])).toEqual([
+    ["h2", "Maintenance"], ["h3", "Gate assembly"], ["h4", "Gate fittings"], ["h5", "Fasteners"], ["h6", "Locking pin"],
+  ]);
+  expect(outline.flatMap(heading => heading.hasAttribute("data-b") ? [Number(heading.getAttribute("data-b"))] : [])).toEqual(
+    extracted.blocks.flatMap((block, index) => block.t === "h" ? [index] : []),
+  );
+});
+
 describe("Reader: Pinch to shorten", () => {
   it("adds nothing with the switch off", async () => {
     await show();
