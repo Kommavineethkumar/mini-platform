@@ -385,6 +385,75 @@ describe("Canvas in a team workspace", () => {
     expect(asha.entries().find((e) => e.value.kind === "text")?.value).toMatchObject({ parent: { id: "asha1:1" }, x: 100, y: 120, text: "Inside" });
   });
 
+  it.each([
+    ["existing label", "First shared label", "rect"],
+    ["existing blank text", "", "text"],
+  ] as const)("does not restore untouched on-canvas %s over a teammate's edit", async (_name, initial, kind) => {
+    const asha = await teammate();
+    const id = "asha1:1";
+    const original = rect({ kind, text: initial });
+    await asha.update(id, original);
+    const client = fakeCollab(teamScope("member"), net);
+    const open = client.collab.room.bind(client.collab);
+    let mine: CanvasRoom | undefined;
+    client.collab.room = (async (name, opts) => {
+      const room = await open(name, opts);
+      if (name === "canvas") mine = room as unknown as CanvasRoom;
+      return room;
+    }) as MiniCollab["room"];
+    mocks.collab = client.collab;
+    await act(() => { render(<App />, host); });
+    await waitFor(() => expect(canvas().getAttribute("aria-label")).toBe("Canvas with 1 shape"));
+
+    const editor = () => host.querySelector<HTMLTextAreaElement>("textarea.text-edit");
+    const edit = async () => {
+      await act(() => { canvas().dispatchEvent(new MouseEvent("dblclick", { clientX: 90, clientY: 90, bubbles: true })); });
+      return must(editor(), "on-canvas Text editor");
+    };
+    const first = await edit();
+    expect(first.value).toBe(initial);
+    await act(async () => { await asha.update(id, { ...original, text: "Asha’s newer wording" }); });
+    await waitFor(() => expect(mine?.get(id)?.value).toMatchObject({ text: "Asha’s newer wording" }));
+    expect(first.value).toBe(initial);
+    const writes = net.log.length;
+
+    await act(() => { first.dispatchEvent(new FocusEvent("blur")); });
+    await tick(60);
+    expect(editor()).toBeNull();
+    expect(net.log, "leaving an untouched text editor must not send a write").toHaveLength(writes);
+    expect(asha.get(id)?.value).toMatchObject({ text: "Asha’s newer wording" });
+
+    const fresh = await edit();
+    expect(fresh.value).toBe("Asha’s newer wording");
+    await act(() => {
+      fresh.value = kind === "text" ? "" : "My deliberate wording";
+      fresh.dispatchEvent(new Event("input", { bubbles: true }));
+      fresh.dispatchEvent(new FocusEvent("blur"));
+    });
+    if (kind === "text") await waitFor(() => expect(asha.get(id)).toBeUndefined());
+    else await waitFor(() => expect(asha.get(id)?.value).toMatchObject({ text: "My deliberate wording" }));
+    expect(net.log).toHaveLength(writes + 1);
+  });
+
+  it("still removes a new blank on-canvas text shape when its editor closes untouched", async () => {
+    const asha = await teammate();
+    await mount(teamScope("member"));
+    const writes = net.log.length;
+    await click(tab("Text"));
+    await pointer("pointerdown", 80, 60); await pointer("pointerup", 80, 60);
+    await waitFor(() => expect(asha.entries()).toHaveLength(1));
+    const entry = must(asha.entries()[0], "fresh blank text shape");
+    expect(entry.value).toMatchObject({ kind: "text", text: "" });
+    const field = must(host.querySelector<HTMLTextAreaElement>("textarea.text-edit"), "new text editor");
+    expect(field.value).toBe("");
+    await act(() => { field.dispatchEvent(new FocusEvent("blur")); });
+    await waitFor(() => expect(asha.entries()).toHaveLength(0));
+    expect(net.log.slice(writes)).toEqual([
+      expect.objectContaining({ op: "set", id: entry.id }),
+      expect.objectContaining({ op: "del", id: entry.id }),
+    ]);
+  });
+
   it("concurrent edits of different properties merge; the same property shows a conflict toast", async () => {
     const asha = await teammate();
     await asha.batch([{ op: "set", id: "asha1:1", value: rect(), ifSeq: 0 }]);

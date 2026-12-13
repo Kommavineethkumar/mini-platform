@@ -69,6 +69,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
   // The latest host: a handler kept from an earlier render still acts on today's board.
   const hostRef = useRef(host);
   hostRef.current = host;
+  const textStart = useRef<{ room: CanvasRoom | null; id: ShapeId; value: string } | null>(null);
   const cursorThrottle = useRef<{ room: CanvasRoom | null; last: number; timer: ReturnType<typeof setTimeout> | null; pending: { x: number; y: number } | null }>({
     room: null, last: 0, timer: null, pending: null,
   });
@@ -143,28 +144,42 @@ export function usePointerInput(host: PointerHost): PointerApi {
     // A mind map node is dragged with its branch.
     mode.current = r.mode.kind === "dragging" && before.kind !== "dragging" ? { ...r.mode, ids: mind.carried(r.mode.ids) } : r.mode;
     if (r.mode.kind !== "dragging" && r.mode.kind !== "resizing") snapper.end();
-    if (before.kind !== "editingText" && r.mode.kind === "editingText") { setDraft(textOf(store.current.doc.get(r.mode.id)) ?? ""); setEditing(r.mode.id); }
-    else if (before.kind === "editingText" && r.mode.kind !== "editingText") setEditing(null);
+    if (before.kind !== "editingText" && r.mode.kind === "editingText") {
+      const { id } = r.mode;
+      const value = textOf(store.current.doc.get(id)) ?? "";
+      textStart.current = { room: roomRef.current, id, value };
+      setDraft(value); setEditing(id);
+    } else if (before.kind === "editingText" && r.mode.kind !== "editingText") {
+      textStart.current = null;
+      setEditing(null);
+    }
     for (const e of r.effects) apply(e);
     // A node let go: it hangs from the node it was dropped on, in the same undo step as the move.
     if (before.kind === "dragging" && before.moved && input.type === "up") mind.drop(before.ids, { x: before.from.x + before.dx, y: before.from.y + before.dy });
     invalidate();
   };
   const finishText = (id: ShapeId, text: string) => {
-    const { store, mode, mind, fresh, commit } = hostRef.current;
+    const { store, mode, mind, fresh, roomRef, commit } = hostRef.current;
+    const started = textStart.current;
+    if (!started || started.id !== id || started.room !== roomRef.current || mode.current.kind !== "editingText" || mode.current.id !== id) return;
     const s = store.current.doc.get(id);
-    // A mind map node makes room for its text, and its map is laid out again around it.
-    const mindOps = s && mind.text(id, text);
-    if (mindOps) { if (mindOps.length) commit(mindOps, fresh.current === id); }
-    else if (isKnown(s)) {
-      const lines = text.split("\n").length;
-      // Only a text shape is its text: emptied it goes, and it grows to hold what was typed. Elsewhere text is a label.
-      if (s.kind !== "text") { if (text !== (s.text ?? "")) commit([{ op: "update", id, patch: { text } }]); }
-      else if (!text.trim()) commit(removeOps(store.current.doc, store.current.tree, [id]), fresh.current === id);
-      else if (text !== s.text) commit([{ op: "update", id, patch: { text, h: Math.max(s.h, Math.ceil(lines * TEXT_SIZE * 1.3) + 8) } }], fresh.current === id);
+    // With no local edit, preserve any teammate wording received while this editor was open.
+    // A newly created, still-blank text shape is the exception: leaving it empty cleans it up.
+    const blankNew = fresh.current === id && isKnown(s) && s.kind === "text" && !text.trim() && s.text === started.value;
+    if (text !== started.value || blankNew) {
+      // A mind map node makes room for its text, and its map is laid out again around it.
+      const mindOps = s && mind.text(id, text);
+      if (mindOps) { if (mindOps.length) commit(mindOps, fresh.current === id); }
+      else if (isKnown(s)) {
+        const lines = text.split("\n").length;
+        // Only a text shape is its text: emptied it goes, and it grows to hold what was typed. Elsewhere text is a label.
+        if (s.kind !== "text") { if (text !== (s.text ?? "")) commit([{ op: "update", id, patch: { text } }]); }
+        else if (!text.trim()) commit(removeOps(store.current.doc, store.current.tree, [id]), fresh.current === id);
+        else if (text !== s.text) commit([{ op: "update", id, patch: { text, h: Math.max(s.h, Math.ceil(lines * TEXT_SIZE * 1.3) + 8) } }], fresh.current === id);
+      }
     }
     fresh.current = null;
-    if (mode.current.kind === "editingText" && mode.current.id === id) dispatch({ type: "editDone" });
+    dispatch({ type: "editDone" });
   };
 
   const readCanvasRect = () => {
