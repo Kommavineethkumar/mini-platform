@@ -90,7 +90,7 @@ export function ReloadControl({ tab, loading, disabled, reload, stop, onError }:
 /** What a Look again says, in words: reading, or why there is nothing to show. */
 export function lookingText(look: LookingAgain, now: number): string {
   return look.state === "reading" ? "Looking again…"
-    : look.state === "same" ? `Nothing changed since ${sinceWord(look.since, now)}.`
+    : look.state === "same" ? `No text changes to show since ${sinceWord(look.since, now)}.`
     : look.state === "churn" ? "This page changes on every visit, so Mini doesn’t show its changes."
     : look.state === "sealed" ? "This page now asks not to be kept, so Mini forgot what it said before."
     : "Mini couldn’t read this page again, so it can’t say what changed.";

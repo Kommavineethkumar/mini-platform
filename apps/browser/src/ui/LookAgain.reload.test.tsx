@@ -207,7 +207,7 @@ describe("with the switch on", () => {
     t += 60_000;
     await click(reloadButton() as HTMLButtonElement);
     expect(panel()).toBeNull();
-    expect(status()).toMatch(/^Nothing changed since /);
+    expect(status()).toMatch(/^No text changes to show since /);
   });
 
   it("Look again on a page whose only change is a removal goes to where it was removed, sending the page no removed text", async () => {
@@ -232,7 +232,7 @@ describe("with the switch on", () => {
     expect(root.querySelector(".la-looking")?.getAttribute("role")).toBe("status");
     await act(async () => { await new Promise((r) => setTimeout(r, 260)); });
     await settle();
-    expect(status()).toMatch(/^Nothing changed since 10:00/);
+    expect(status()).toMatch(/^No text changes to show since 10:00/);
   });
 
   it("with nothing changed it says so, and Dismiss puts it away", async () => {
@@ -242,7 +242,20 @@ describe("with the switch on", () => {
     await click(reloadButton() as HTMLButtonElement);
     expect(reload).toHaveBeenCalledTimes(1);
     expect(panel()).toBeNull();
-    expect(status()).toMatch(/^Nothing changed since 10:00/);
+    expect(status()).toMatch(/^No text changes to show since 10:00/);
+    await click(button("Dismiss")!);
+    expect(status()).toBe("");
+  });
+
+  it("limits the Look again status to reportable text when only an ignored update stamp changed", async () => {
+    await visit(P("Alpha"), `Updated 5 minutes ago on 8 Dec 2026, ${filler}`);
+    t += 3_600_000;
+    afterReload = html(P("Alpha"), `Updated 3 hours ago on 9 Dec 2026, ${filler}`);
+    await click(reloadButton() as HTMLButtonElement);
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(panel()).toBeNull();
+    expect(marks).toEqual([]);
+    expect(status()).toMatch(/^No text changes to show since 10:00/);
     await click(button("Dismiss")!);
     expect(status()).toBe("");
   });
