@@ -16,6 +16,12 @@ import { pressTopbarAction } from "../state/topbarActions";
 import { visibleFrames } from "../state/frames";
 import { orderFrames } from "../state/uiFrames";
 import type { SbEntry } from "../state/sidebarModel";
+import { parseToolbarState } from "@mini/types/toolbar";
+import { toolbarStates } from "../state/toolbar";
+import { layoutMode } from "../state/layoutModeModel";
+
+vi.mock("./Panes", () => ({ Panes: () => null, isInteracting: () => false, ViewBody: () => null, PaneHeader: () => null, dropHoverSignal: { value: null }, arrange: vi.fn() }));
+vi.mock("./layer/FrameLayer", () => ({ FrameLayer: () => null }));
 const appId = "dev.mini.browser";
 const app = { id: appId, enabled: true, manifest: { name: "Browser", entry: { ui: "ui/index.html" }, views: [{ id: "main", slots: ["pane"] }], actions: [{ id: "browser.new", handler: "ui", title: "New tab", input: {}, sideEffect: "none" }] } } as unknown as InstalledApp;
 let registrations: ReturnType<typeof bridge.registerFrame>[];
@@ -297,5 +303,53 @@ it("closes the frame's own view on closeView, and hands ifOpen params only to a 
     vi.unstubAllGlobals();
     render(null, root);
     if (original) Object.defineProperty(HTMLIFrameElement.prototype, "contentWindow", original);
+  }
+});
+
+it("consumes held Reopen on the Shell toolbar without dispatching more than two deliberate presses", async () => {
+  const previousToolbars = toolbarStates.value, previousMode = layoutMode.value, previousApps = apps.value;
+  vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
+  try {
+    const { Frame } = await import("./Frame");
+    const state = parseToolbarState({
+      v: 1, url: "https://focused.example/page", text: "focused.example", security: "secure", web: true,
+      private: false, agent: false, canBack: false, canForward: false, loading: false, tabs: 1, items: [], menu: [],
+    });
+    if (!state) throw new Error("Invalid Browser toolbar fixture");
+    act(() => {
+      focusedId.value = "b";
+      toolbarStates.value = { b: state };
+      apps.value = [{ ...app, scope: { kind: "user" }, version: "1.0.0", required: false }];
+      layoutMode.value = "shell";
+      render(h(Frame, {}), root);
+    });
+    const address = root.querySelector<HTMLButtonElement>(".topband button.bb-text");
+    expect(address?.getAttribute("aria-label")).toContain("focused.example");
+    address!.focus();
+    expect(document.activeElement).toBe(address);
+
+    const mac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+    const key = { key: "T", code: "KeyT", shiftKey: true, metaKey: mac, ctrlKey: !mac };
+    const press = (init: KeyboardEventInit, repeat = false) => {
+      const event = new KeyboardEvent("keydown", { ...init, repeat, bubbles: true, cancelable: true });
+      act(() => { address!.dispatchEvent(event); });
+      expect(event.defaultPrevented).toBe(true);
+    };
+    const commands = (index: number) => vi.mocked(registrations[index]!.ctx.win.postMessage).mock.calls
+      .flatMap(([msg]) => msg?.type === "command" && typeof msg.name === "string" && msg.name.startsWith("browser.") ? [msg.name] : []);
+    press(key);
+    press(key, true);
+    press(key, true);
+    act(() => { address!.dispatchEvent(new KeyboardEvent("keyup", { ...key, bubbles: true })); });
+    press(key);
+    expect(commands(1)).toEqual(["browser.reopenClosedTab", "browser.reopenClosedTab"]);
+    expect(commands(0)).toEqual([]);
+
+    press({ key: "Tab", code: "Tab", ctrlKey: true }, true);
+    expect(commands(1)).toEqual(["browser.reopenClosedTab", "browser.reopenClosedTab", "browser.nextTab"]);
+    expect(commands(0)).toEqual([]);
+  } finally {
+    act(() => { render(null, root); toolbarStates.value = previousToolbars; layoutMode.value = previousMode; apps.value = previousApps; });
+    vi.unstubAllGlobals();
   }
 });
