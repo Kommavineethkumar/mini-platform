@@ -74,7 +74,53 @@ export function viewLines(lines: TrustLine[], view: LedgerView, query = "", sort
 export function lineMatches(l: TrustLine, query: string, now: number = Date.now(), sort: LedgerSort = "expiry"): boolean {
   const q = query.trim().toLowerCase();
   if (!q) return true;
-  return [l.sentence, l.action, whoHeading(l), ...rowChipWords(l, now, sort)].some((t) => t.toLowerCase().includes(q));
+  // Round two hundred and twenty-six: and what its Details shows (`detailSearchRows`).
+  return rowMatches(l, q, now, sort) || detailSearchRows(l, now).some(([, words]) => holds(words, q));
+}
+
+const holds = (words: readonly string[], q: string): boolean => words.some((t) => t.toLowerCase().includes(q));
+/** What a search reads on the row itself, with its Details shut: the sentence, the action, the heading and the chips. */
+const rowMatches = (l: TrustLine, q: string, now: number, sort: LedgerSort): boolean =>
+  holds([l.sentence, l.action, whoHeading(l), ...rowChipWords(l, now, sort)], q);
+
+/**
+ * Round two hundred and twenty-six: whether a search finds a line only in what its Details shows (its kind, risk, where it
+ * applies, the day and the place it was given from, its uses, a payment's cap, the agent's name...), not in anything the row
+ * shows with its Details shut. The ledger opens that row's Details while the search stands, so the person sees why it matched.
+ */
+export function matchesOnlyInDetails(l: TrustLine, query: string, now: number = Date.now(), sort: LedgerSort = "expiry"): boolean {
+  const q = query.trim().toLowerCase();
+  return !!q && !rowMatches(l, q, now, sort) && detailSearchRows(l, now).some(([, words]) => holds(words, q));
+}
+
+/** The labels of the Details rows a search finds words in ("Kind", "Given"), so the open Details can mark them. */
+export function detailHits(l: TrustLine, query: string, now: number = Date.now()): string[] {
+  const q = query.trim().toLowerCase();
+  return q ? detailSearchRows(l, now).filter(([, words]) => holds(words, q)).map(([k]) => k) : [];
+}
+
+/**
+ * Round two hundred and twenty-six: each Details row with the words a search reads in it. The values as Details shows them,
+ * never the labels (every row has them, so "used" would find every line), and never an id: an external agent's row reads its
+ * name and not the id beside it, an MCP session's row reads when it started and ends and not its id, and Recent IDs is not read,
+ * as round two hundred and five keeps a session's id out of the search.
+ */
+export function detailSearchRows(l: TrustLine, now: number): [string, string[]][] {
+  return detailRows(l, now).flatMap(([k, v]): [string, string[]][] => {
+    if (k === "Recent IDs") return [];
+    if (k === "Agent") return [[k, [l.who.name]]];
+    if (k === "MCP session") return l.session ? [[k, [sessionWords(l.session, now, false)]]] : [];
+    return [[k, [v]]];
+  });
+}
+
+/**
+ * Round two hundred and twenty-six: the summary line's words for the matches found only in Details, after the count: "1 matches
+ * only in its details, which are open." Empty when there are none.
+ */
+export function detailOnlyText(n: number): string {
+  if (n <= 0) return "";
+  return n === 1 ? " 1 matches only in its details, which are open." : ` ${n} match only in their details, which are open.`;
 }
 
 /**
@@ -215,12 +261,49 @@ export const SOURCE_ALL_BUTTON = "Show all sources";
  * searched for under Blocks, or a block under Yeses, used to read only "Nothing matches.", as if the ledger did not hold it.
  * `undefined` with no search or when the list on screen has a match; a count of 0 when neither list has one.
  */
-export interface SearchElsewhere { view: LedgerView; count: number; query: string }
+export interface SearchElsewhere { view: LedgerView; count: number; query: string; struck?: number; ended?: number }
 export function searchElsewhere(lines: TrustLine[], view: LedgerView, query: string, now: number = Date.now(), sort: LedgerSort = "expiry"): SearchElsewhere | undefined {
   const q = query.trim();
   if (!q || viewLines(lines, view, q, sort, now).length) return undefined;
   const other: LedgerView = view === "yes" ? "blocks" : "yes";
-  return { view: other, count: viewLines(lines, other, q, sort, now).length, query: q };
+  const found = viewLines(lines, other, q, sort, now);
+  // Round two hundred and twenty-three: the struck and ended lines among them, only when there are some.
+  const { struck, ended } = goneCount(found);
+  return { view: other, count: found.length, query: q, ...(struck ? { struck } : {}), ...(ended ? { ended } : {}) };
+}
+
+/**
+ * Round two hundred and twenty-three: how many of the lines a search found are struck or ended. They match like any other line
+ * (a person may search for one to restore or renew it), but they no longer apply, so a count that took them for live yeses
+ * said more was allowed than is. Struck is a struck line (one that ended while struck too), ended is a line that ended, the
+ * same words a group's count uses ("1 · 1 struck").
+ */
+export interface GoneCount { struck: number; ended: number }
+export function goneCount(lines: readonly Pick<TrustLine, "status">[]): GoneCount {
+  return { struck: lines.filter((l) => l.status === "revoked").length, ended: lines.filter((l) => l.status === "expired").length };
+}
+
+/**
+ * The words after a count of matches that say how many no longer apply: ", 1 of them struck", ", 2 of them struck and 1 ended",
+ * or for one match ". It is struck" or ". It has ended". Empty when every match is live. The caller ends the sentence.
+ */
+export function goneWords(count: number, g: Partial<GoneCount>): string {
+  const struck = g.struck ?? 0;
+  const ended = g.ended ?? 0;
+  if (!struck && !ended) return "";
+  if (count === 1) return struck ? ". It is struck" : ". It has ended";
+  if (struck && ended) return `, ${struck} of them struck and ${ended} ended`;
+  return struck ? `, ${struck} of them struck` : `, ${ended} of them ended`;
+}
+
+/**
+ * Round two hundred and twenty-three: the summary line under the bar while a search has matches, in place of the whole ledger's
+ * count, which said nothing of the search: "3 yeses match “notes”, 1 of them struck." The struck and ended matches already sort
+ * after the live ones, in the sort picked, so the count and the order agree. `shown` is the list on screen.
+ */
+export function searchMatchText(shown: readonly TrustLine[], view: LedgerView, query: string): string {
+  const n = shown.length;
+  return `${countOf(view, n)} ${n === 1 ? "matches" : "match"} “${saidQuery(query.trim())}”${goneWords(n, goneCount(shown))}.`;
 }
 
 const VIEW_NAME: Record<LedgerView, string> = { yes: "Yeses", blocks: "Blocks" };
@@ -235,7 +318,7 @@ export function searchElsewhereText(e: SearchElsewhere): string {
   const here: LedgerView = e.view === "yes" ? "blocks" : "yes";
   const q = saidQuery(e.query);
   if (!e.count) return `Nothing under ${VIEW_NAME.yes} or ${VIEW_NAME.blocks} matches “${q}”.`;
-  return `Nothing under ${VIEW_NAME[here]} matches “${q}”. ${countOf(e.view, e.count)} ${e.count === 1 ? "does" : "do"}.`;
+  return `Nothing under ${VIEW_NAME[here]} matches “${q}”. ${countOf(e.view, e.count)} ${e.count === 1 ? "does" : "do"}${goneWords(e.count, e)}.`;
 }
 
 /** The one button beside those words: to the other list ("Show blocks"), or Clear search when neither has a match. */
@@ -245,7 +328,7 @@ export function searchElsewhereButton(e: SearchElsewhere): string {
 
 /** The status line once the button is pressed: "Showing 2 blocks that match “notes”." or "Search cleared." */
 export function searchElsewhereSaid(e: SearchElsewhere): string {
-  return e.count ? `Showing ${countOf(e.view, e.count)} that ${e.count === 1 ? "matches" : "match"} “${saidQuery(e.query)}”.` : "Search cleared.";
+  return e.count ? `Showing ${countOf(e.view, e.count)} that ${e.count === 1 ? "matches" : "match"} “${saidQuery(e.query)}”${goneWords(e.count, e)}.` : "Search cleared.";
 }
 
 /** A line that no longer applies: struck, or ended (TRUST-HOST.md Part 6 lists ended lines for 30 days). It sorts last. */
@@ -594,9 +677,9 @@ export function agentIdWords(a: NonNullable<TrustLine["agentIds"]>, now: number)
   return [count, recent.length ? recent.join("; ") : undefined];
 }
 
-/** An MCP session in words: its id, how long ago Mini first saw it, and when the yes ends with it. */
-export function sessionWords(s: NonNullable<TrustLine["session"]>, now: number): string {
-  const parts = [s.id];
+/** An MCP session in words: its id, how long ago Mini first saw it, and when the yes ends with it. The search reads it without the id. */
+export function sessionWords(s: NonNullable<TrustLine["session"]>, now: number, withId = true): string {
+  const parts = withId ? [s.id] : [];
   if (s.startedAt !== undefined) parts.push(`started ${agoWords(now - s.startedAt)}`);
   if (s.endsAt !== undefined) parts.push(s.endsAt > now ? `ends ${new Date(s.endsAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "ended");
   return parts.join(", ");

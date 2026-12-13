@@ -49,6 +49,10 @@
 .tl-details > div { display: contents; }
 .tl-details dt { color: var(--muted); }
 .tl-details dd { margin: 0; overflow-wrap: anywhere; }
+/* Round two hundred and twenty-six: a row's Details opened by a search marks the rows that hold the words; the dt turns ink, so
+   the mark is not only a wash. */
+.tl-details > .hit > dt, .tl-details > .hit > dd { background: var(--sel); }
+.tl-details > .hit > dt { color: var(--ink); }
 /* Earned leash (TRUST-SPEC.md 6.12): the beads, the level and the end under the sentence, then the because sentence. A line a
    rewind or an end took back to asking stays among the yeses for a while, muted. */
 .tl-leash { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); font-size: var(--fs-meta); }

@@ -9,6 +9,7 @@ import { act } from "preact/test-utils";
 import type { Rule, TrustLine as HostTrustLine } from "@mini/types";
 import { api } from "../../api/client";
 import { TrustLedger } from "./TrustLedger";
+import { forgetLedgerPicks } from "./trustPick";
 
 const DAY = 86_400_000;
 let root: HTMLElement;
@@ -23,6 +24,8 @@ const line = (o: Partial<HostTrustLine> = {}): HostTrustLine => ({
 });
 
 beforeEach(() => {
+  // Round two hundred and twenty: each test opens the ledger with nothing picked yet this session.
+  forgetLedgerPicks();
   lines = [
     line({ uses: 4, lastUsedAt: Date.now() - 9 * DAY }),
     line({ id: "rule:r2", ref: { store: "rule", id: "r2" }, action: "mail.*", where: "*", whereLabel: "Anywhere", expiresAt: Date.now() + 5 * DAY }),

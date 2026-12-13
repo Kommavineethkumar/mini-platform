@@ -81,7 +81,7 @@ describe("a page the chat in front cited, from the palette", () => {
     paletteOpen.value = true;
     expect(runCommand(kinPageName(PAGE))).toBe(true);
     expect(paletteOpen.value).toBe(false);
-    expect(vi.mocked(openUrl)).toHaveBeenCalledWith(URL_DQ, B);
+    expect(vi.mocked(openUrl)).toHaveBeenCalledWith(URL_DQ, B, { appId: A, id: "c1" }); // the chat it was found by (round 225)
     expect(vi.mocked(sidebarCommand)).not.toHaveBeenCalled();
     expect(await said()).toBe("Opened Durable queues in the Browser.");
   });

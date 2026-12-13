@@ -64,6 +64,8 @@ import { addOnReadFailed, READ_RETRY_MS, refreshAddOnHosts } from "../state/addO
 import { occlude } from "../state/occlusion";
 import { useFittingPlaceholder, useScrollCue, useVScrollCue } from "./paletteFit";
 import { paletteCommands, runCommand } from "./commands";
+import { kinFocusName } from "./roomsCommands";
+import { KIN_FOCUS_GROUP_KEY, holdFoundFocus, releaseFoundFocus } from "./sidebar/kinFoundFocus";
 import { commandQuestion } from "./paneCommands";
 import { focusFrontView, focusOrigin, returnFocus } from "./focusReturn";
 import { calculate, type CalcResult } from "../state/calc";
@@ -356,6 +358,10 @@ function PreviewText({ p }: { p: AppPreview }) {
 
 export function Palette({ standalone = false }: import("preact").RenderableProps<{ standalone?: boolean }>) {
   const [q, setQ] = useState(standalone ? "" : paletteSeed.value);
+  // Kin (labs.kin, round two hundred and twenty-two): the found row the sidebar's focus is on as the palette opens, noted once,
+  // before the field takes the focus and before the list is built; its open action leads the list (below). Nothing with the lab off.
+  useState(() => { if (!standalone) holdFoundFocus(focusOrigin()); return null; });
+  useEffect(() => () => { releaseFoundFocus(); }, []);
   const [scope, setScope] = useState<PaletteScope>("all");
   // Reel (labs.reel): where the search looks, and which way the word last rolled (for its motion).
   const [reel, setReel] = useState<ReelSource>("everywhere");
@@ -824,8 +830,16 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     // Opened from the toast's Undo: that undo leads, so it is the row the bar opens on.
     const asked = undoAsk !== null ? out.findIndex((g) => g.key === UNDO_GROUP_KEY && g.items[0]?.id === `${UNDO_PREFIX}${undoAsk}`) : -1;
     const first = asked > 0 ? out[asked] : undefined;
-    return first ? [first, ...out.slice(0, asked), ...out.slice(asked + 1)] : out;
-  }, [ranked, q, ownLead, paneApp, usage, reelFocus, pastedRow, linkItem, undoAsk, scopedOn, installedApps, wsName]);
+    const ordered = first ? [first, ...out.slice(0, asked), ...out.slice(asked + 1)] : out;
+    // Kin (labs.kin, round two hundred and twenty-two): opened while a found row had the sidebar's focus, that row's open action
+    // leads with nothing typed (after an undo the toast asked for), so Return opens it; it is listed once.
+    const kinName = !q.trim() && scope === "all" && !locked && !standalone && !reelFocus ? kinFocusName() : null;
+    const kinItem = kinName ? all.find((i) => i.id === `command:${kinName}`) : undefined;
+    if (!kinItem) return ordered;
+    const rest = ordered.map((g) => ({ ...g, items: g.items.filter((i) => i.id !== kinItem.id) })).filter((g) => g.items.length);
+    const kinGroup: PaletteGroup = { kind: kinItem.kind, key: KIN_FOCUS_GROUP_KEY, title: "From the sidebar", items: [kinItem] };
+    return first ? [rest[0] ?? first, kinGroup, ...rest.slice(1)] : [kinGroup, ...rest];
+  }, [ranked, q, ownLead, paneApp, usage, reelFocus, pastedRow, linkItem, undoAsk, scopedOn, installedApps, wsName, all, scope, locked, standalone]);
 
   // Where the bar opens (lab on): over the focused pane, read from its box on screen; window-centred (null) without a
   // pane on screen or when the pane is too narrow (`BAR_MIN_PANE`). It follows focus, layout and window size.

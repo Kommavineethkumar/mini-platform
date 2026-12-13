@@ -94,6 +94,25 @@ it("focuses an existing URL or opens a new personal tab", async () => {
   await handleViewParams({ url: "https://new.example/" }); expect(openTab).toHaveBeenCalledWith("https://new.example/");
 });
 
+// Kin, round two hundred and twenty-five: the row stamped params name (the Agent chat a cited page was found by) goes on the new tab.
+it("keeps the row stamped params name on the tab it opens, and nothing else", async () => {
+  const kinFrom = { id: "c1", appId: "dev.mini.agent" };
+  await handleViewParams({ url: "https://new.example/", kinFrom });
+  expect(openTab).toHaveBeenLastCalledWith("https://new.example/", { openedBy: { appId: "dev.mini.agent", id: "c1" } });
+  await handleViewParams({ url: "https://new.example/", kinFrom: "c1" }); // a bare id names nobody's row
+  expect(openTab).toHaveBeenLastCalledWith("https://new.example/");
+  await handleViewParams({ url: "https://new.example/", kinFrom: { id: "t1", appId: "dev.mini.browser" } }); // never its own row
+  expect(openTab).toHaveBeenLastCalledWith("https://new.example/");
+  await handleViewParams({ url: "https://new.example/", kinFrom, historyProfile: null });
+  expect(openTab).toHaveBeenLastCalledWith("https://new.example/", { profile: null, openedBy: { appId: "dev.mini.agent", id: "c1" } });
+  openTab.mockClear();
+  // A tab that already shows the address is brought forward as it was; a resume opens nothing.
+  await handleViewParams({ url: "https://a.example/", kinFrom });
+  expect(activate).toHaveBeenCalledWith("a");
+  await handleViewParams({ url: "https://new.example/", kinFrom }, { resume: true });
+  expect(openTab).not.toHaveBeenCalled();
+});
+
 it.each(["open", "reuse", "resume", "explicit"] as const)("honors the snooze when processing a URL hand-off (%s)", async mode => {
   const before = tabs.peek();
   const url = "https://fixture.example/later";

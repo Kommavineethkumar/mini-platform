@@ -14,6 +14,7 @@ import { PLACES_LEAD, StainKeptCardOpener } from "../pages/settings/StainKept";
 import { PLACES_GONE_LINE } from "../pages/requests/RequestStainPlaces";
 import { useOpenFocusKept } from "./useStainPlaces";
 import { openStainPlace, placeButton, placeFailedSaid, placeLabel, placeOpenedSaid, placeTitle, placeTrashSaid, type StainPlace } from "../state/stainPlaces";
+import { numbersMasked } from "../state/stainNumber";
 
 const FLAG_TEXT: Record<string, string> = {
   injection: "A page asked the agent to do this. Only a one-time yes is possible during this task.",
@@ -377,7 +378,7 @@ export function ApprovalCardButtons({ card, busy, armed, onPick }: { card: Appro
           <Button kind={o.primary ? "primary" : o.id === "deny" && card.risk === "high" ? "danger" : undefined}
             class={`trust-offer trust-${o.id}${o.primary ? " trust-primary" : ""}`}
             disabled={busy || (o.id !== "deny" && !armed)} onClick={() => onPick(o)}
-            title={o.id === "once" ? "Covers exactly what you see." : o.bound ? `Only ${o.bound}, until the task ends.` : undefined}>
+            title={o.id === "once" ? "Covers exactly what you see." : o.bound ? `Only ${numbersMasked(o.bound)}, until the task ends.` : undefined}>
             {o.label}
           </Button>
         </span>
@@ -407,7 +408,9 @@ export function ScopeSheet({ card, offer, action, place, isSite, busy, onConfirm
   // yes lets every external agent (CLI, MCP) do the same.
   const external = card.who.kind === "external";
   const who = card.who.kind === "agent" ? "the agent" : external && !card.guest ? "external agents" : card.who.name;
-  const said = card.guest ? { kind: "guest" as const, action: card.guest.pattern, whereLabel: "Anywhere" } : { kind: card.kind, action, whereLabel: where };
+  // Round two hundred and twenty-one: a place from the call is shown with a card or routing number masked; the place the
+  // decision binds to (`onConfirm`) is the place as asked.
+  const said = card.guest ? { kind: "guest" as const, action: card.guest.pattern, whereLabel: "Anywhere" } : { kind: card.kind, action, whereLabel: numbersMasked(where) };
   const sentence = `${sentenceFor({ decision: "allow", who, ...said })}, until ${until} (${days} ${days === 1 ? "day" : "days"}).`;
   const parent = places.length && where !== places[0] ? where : undefined;
   return (
@@ -416,8 +419,8 @@ export function ScopeSheet({ card, offer, action, place, isSite, busy, onConfirm
       {places.length > 1 && (
         <div class="ac-chips" role="radiogroup" aria-label="Where">
           {places.map((p, i) => (
-            <button key={p} type="button" role="radio" aria-checked={p === where} class={`ac-chip${p === where ? " on" : ""}`} title={p}
-              aria-label={i === 0 ? `${p}, only here` : `${p}, and everything in it`} onClick={() => setWhere(p)}>{middleEllipsis(p, 32)}</button>
+            <button key={p} type="button" role="radio" aria-checked={p === where} class={`ac-chip${p === where ? " on" : ""}`} title={numbersMasked(p)}
+              aria-label={i === 0 ? `${numbersMasked(p)}, only here` : `${numbersMasked(p)}, and everything in it`} onClick={() => setWhere(p)}>{middleEllipsis(numbersMasked(p), 32)}</button>
           ))}
         </div>
       )}

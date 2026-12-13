@@ -61,7 +61,7 @@ function FileRow({ f, scope, open, busy, onToggle, onStage, onDiscard, onOpen, l
         </span>
       </div>
       {open && (patch?.patch
-        ? <DiffView diff={{ path: f.path, unified: patch.patch, additions: patch.additions, deletions: patch.deletions, complete: !patch.truncated }} defaultExpanded collapsedLines={400}
+        ? <DiffView diff={{ path: f.path, unified: patch.patch, additions: patch.additions, deletions: patch.deletions, complete: !patch.truncated }} defaultExpanded collapsedLines={400} maskNumbers
             review={patch.patchHash ? {repo, patchHash: patch.patchHash} : undefined} onComment={onComment}
             hunkAction={scope === "staged" ? "Unstage hunk" : "Stage hunk"}
             onStageHunk={scope !== "base" && !busy && !patch.truncated && patch.patchHash && f.state !== "conflicted" ? (header) => onStageHunk(header, patch.patchHash!) : undefined} />

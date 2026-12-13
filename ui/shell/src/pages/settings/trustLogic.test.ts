@@ -12,6 +12,8 @@ import {
   SOURCE_ALL_BUTTON, sourceChip, sourceEmptyText, sourceLabel, sourceOptions, sourceSaid,
   lineMatches, whoHeading,
   givenText, rowChipWords, scopeChips,
+  goneCount, goneWords, searchMatchText,
+  detailHits, detailOnlyText, detailSearchRows, matchesOnlyInDetails,
 } from "./trustLogic";
 
 const DAY = 86_400_000;
@@ -735,5 +737,133 @@ describe("filter by source (round one hundred and ninety-three)", () => {
     expect(sourceEmptyText("yes", "Task", " northwind ")).toBe("Nothing marked Task under Yeses matches “northwind”.");
     expect(sourceEmptyText("yes", "Task", "x".repeat(SAID_QUERY_MAX + 5))).toBe(`Nothing marked Task under Yeses matches “${"x".repeat(SAID_QUERY_MAX - 1)}…”.`);
     expect(SOURCE_ALL_BUTTON).toBe("Show all sources");
+  });
+});
+
+// Round two hundred and twenty-three: a search that matches struck or ended lines says how many, wherever it counts matches, and
+// those lines come after the live ones in the sort picked.
+describe("struck and ended matches (round two hundred and twenty-three)", () => {
+  const host = (o: Partial<HostTrustLine>): HostTrustLine => ({
+    id: "x", ref: { store: "rule", id: "x" }, source: "you", decision: "allow", who: { kind: "agent", name: "the agent" }, kind: "edit",
+    action: "notes.write.v1", where: "*", whereLabel: "Anywhere", scope: { kind: "everywhere", label: "Everywhere" }, risk: "medium",
+    givenAt: NOW - 5 * DAY, expiresAt: NOW + 20 * DAY, endsWith: "time", revocable: "now", status: "active", ...o,
+  });
+  const lines = () => hostLedgerLines([
+    host({ id: "live1", givenAt: NOW - 9 * DAY }),
+    host({ id: "live2", action: "notes.create.v1", givenAt: NOW - 8 * DAY }),
+    host({ id: "struck1", action: "notes.move.v1", givenAt: NOW - DAY, status: "revoked", revokedAt: NOW - 60_000 }),
+    host({ id: "ended1", action: "notes.share.v1", givenAt: NOW - 2 * DAY, expiresAt: NOW - DAY, status: "ended" }),
+    host({ id: "block1", decision: "deny", kind: "delete", action: "notes.delete.v1" }),
+    host({ id: "block2", decision: "deny", kind: "delete", action: "notes.purge.v1", status: "revoked", revokedAt: NOW - 60_000 }),
+  ], NOW);
+
+  it("counts struck and ended lines apart", () => {
+    expect(goneCount(lines())).toEqual({ struck: 2, ended: 1 });
+    expect(goneCount([])).toEqual({ struck: 0, ended: 0 });
+  });
+
+  it("says nothing more when every match is live, and names one, some or both kinds", () => {
+    expect(goneWords(3, {})).toBe("");
+    expect(goneWords(3, { struck: 0, ended: 0 })).toBe("");
+    expect(goneWords(3, { struck: 1 })).toBe(", 1 of them struck");
+    expect(goneWords(3, { ended: 2 })).toBe(", 2 of them ended");
+    expect(goneWords(4, { struck: 2, ended: 1 })).toBe(", 2 of them struck and 1 ended");
+    expect(goneWords(1, { struck: 1 })).toBe(". It is struck");
+    expect(goneWords(1, { ended: 1 })).toBe(". It has ended");
+  });
+
+  it("counts a search's matches on screen, struck and ended ones named", () => {
+    const yes = viewLines(lines(), "yes", "notes", "expiry", NOW);
+    expect(searchMatchText(yes, "yes", " notes ")).toBe("4 yeses match “notes”, 1 of them struck and 1 ended.");
+    expect(searchMatchText(viewLines(lines(), "yes", "notes.write", "expiry", NOW), "yes", "notes.write")).toBe("1 yes matches “notes.write”.");
+    expect(searchMatchText(viewLines(lines(), "yes", "notes.move", "expiry", NOW), "yes", "notes.move")).toBe("1 yes matches “notes.move”. It is struck.");
+    expect(searchMatchText(viewLines(lines(), "blocks", "notes", "expiry", NOW), "blocks", "notes")).toBe("2 blocks match “notes”, 1 of them struck.");
+    const long = "x".repeat(SAID_QUERY_MAX + 5);
+    expect(searchMatchText([], "yes", long)).toBe(`0 yeses match “${"x".repeat(SAID_QUERY_MAX - 1)}…”.`);
+  });
+
+  it("puts the struck and ended matches after the live ones in every sort, even when they are newer", () => {
+    for (const sort of ["expiry", "newest", "used"] as const) {
+      const ids = viewLines(lines(), "yes", "notes", sort, NOW).map((l) => l.id);
+      expect(ids.slice(0, 2).sort()).toEqual(["live1", "live2"]);
+      expect(ids.slice(2).sort()).toEqual(["ended1", "struck1"]);
+    }
+    expect(viewLines(lines(), "yes", "notes", "newest", NOW).map((l) => l.id)).toEqual(["live2", "live1", "struck1", "ended1"]);
+  });
+
+  it("names them in what the other list holds, and in the status line once it is shown", () => {
+    const blocks = must(searchElsewhere(lines(), "yes", "notes.purge", NOW));
+    expect(blocks).toEqual({ view: "blocks", count: 1, query: "notes.purge", struck: 1 });
+    expect(searchElsewhereText(blocks)).toBe("Nothing under Yeses matches “notes.purge”. 1 block does. It is struck.");
+    expect(searchElsewhereSaid(blocks)).toBe("Showing 1 block that matches “notes.purge”. It is struck.");
+    const yes = must(searchElsewhere(lines().filter((l) => l.decision === "allow"), "blocks", "notes", NOW));
+    expect(yes).toEqual({ view: "yes", count: 4, query: "notes", struck: 1, ended: 1 });
+    expect(searchElsewhereText(yes)).toBe("Nothing under Blocks matches “notes”. 4 yeses do, 1 of them struck and 1 ended.");
+    expect(searchElsewhereSaid(yes)).toBe("Showing 4 yeses that match “notes”, 1 of them struck and 1 ended.");
+  });
+});
+
+describe("a search reads what a row's Details shows (round two hundred and twenty-six)", () => {
+  const host = (o: Partial<HostTrustLine>): HostTrustLine => ({
+    id: "x", ref: { store: "rule", id: "x" }, source: "you", decision: "allow", who: { kind: "agent", name: "the agent" }, kind: "edit",
+    action: "editor.write.v1", where: "*", whereLabel: "Anywhere", scope: { kind: "everywhere", label: "Everywhere" }, risk: "medium",
+    givenAt: NOW - 5 * DAY, expiresAt: NOW + 20 * DAY, endsWith: "time", revocable: "now", status: "active", ...o,
+  });
+  const lines = () => hostLedgerLines([
+    host({ id: "phone1", givenVia: "phone", uses: 3, lastUsedAt: NOW - DAY }),
+    host({ id: "pay1", kind: "pay", action: "shop.pay.v1", risk: "high", constraints: { amountMax: { value: 50, currency: "EUR" } } }),
+    host({ id: "guest1", source: "guest", who: { kind: "external", id: "ext_cc42", name: "Claude Code" }, action: "notes.create.v1", via: "mcp",
+      session: { id: "mcp_s9", startedAt: NOW - 600_000, endsAt: NOW + 3_600_000 } }),
+    host({ id: "struck1", givenVia: "phone", action: "sheets.write.v1", status: "revoked", revokedAt: NOW - 60_000 }),
+  ], NOW);
+  const ids = (q: string, view: "yes" | "blocks" = "yes") => viewLines(lines(), view, q, "expiry", NOW).map((l) => l.id);
+  const one = (id: string) => must(lines().find((l) => l.id === id));
+
+  it("finds a line by the place it was given from, its kind, its risk and a payment's cap, in any case", () => {
+    expect(ids("phone")).toEqual(["phone1", "struck1"]);
+    expect(ids(" FROM YOUR PHONE ")).toEqual(["phone1", "struck1"]);
+    expect(ids("pay")).toContain("pay1");
+    expect(ids("high")).toEqual(["pay1"]);
+    expect(ids("50.00 eur")).toEqual(["pay1"]);
+    expect(ids("3 times")).toEqual(["phone1"]);
+    expect(ids("over mcp")).toEqual(["guest1"]);
+  });
+
+  it("never reads a Details row's label, nor an agent's or a session's id", () => {
+    expect(ids("most per payment")).toEqual([]);
+    expect(ids("risk")).toEqual([]);
+    expect(ids("ext_cc42")).toEqual([]);
+    expect(ids("mcp_s9")).toEqual([]);
+    const rows = detailSearchRows(one("guest1"), NOW);
+    expect(rows.find(([k]) => k === "Agent")?.[1]).toEqual(["Claude Code"]);
+    expect(rows.find(([k]) => k === "MCP session")?.[1].join(" ")).not.toContain("mcp_s9");
+    expect(rows.find(([k]) => k === "MCP session")?.[1].join(" ")).toContain("started");
+    expect(sessionWords(must(one("guest1").session), NOW)).toContain("mcp_s9");
+  });
+
+  it("tells a match only in Details from one the row shows", () => {
+    expect(matchesOnlyInDetails(one("phone1"), "phone", NOW)).toBe(true);
+    expect(matchesOnlyInDetails(one("pay1"), "high", NOW)).toBe(true);
+    // The row shows the action in its sentence, and Anywhere on its place chip.
+    expect(matchesOnlyInDetails(one("pay1"), "shop", NOW)).toBe(false);
+    expect(matchesOnlyInDetails(one("phone1"), "anywhere", NOW)).toBe(false);
+    expect(matchesOnlyInDetails(one("phone1"), "northwind", NOW)).toBe(false);
+    expect(matchesOnlyInDetails(one("phone1"), "  ", NOW)).toBe(false);
+  });
+
+  it("names the Details rows that hold the search", () => {
+    expect(detailHits(one("phone1"), "phone", NOW)).toEqual(["Given"]);
+    expect(detailHits(one("pay1"), "EUR", NOW)).toEqual(["Most per payment"]);
+    expect(detailHits(one("pay1"), "", NOW)).toEqual([]);
+  });
+
+  it("says how many matches are open only for their details", () => {
+    expect(detailOnlyText(0)).toBe("");
+    expect(detailOnlyText(1)).toBe(" 1 matches only in its details, which are open.");
+    expect(detailOnlyText(2)).toBe(" 2 match only in their details, which are open.");
+  });
+
+  it("counts the other list's matches by Details too", () => {
+    expect(must(searchElsewhere(lines(), "blocks", "phone", NOW))).toEqual({ view: "yes", count: 2, query: "phone", struck: 1 });
   });
 });

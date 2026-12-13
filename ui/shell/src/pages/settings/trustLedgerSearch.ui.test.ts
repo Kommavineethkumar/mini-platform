@@ -232,3 +232,65 @@ describe("a search for the other chips on a row", () => {
     expect(note()).toBeNull();
   });
 });
+
+// Round two hundred and twenty-three: while a search has matches, the summary line counts them and names the struck and ended
+// ones, which come after the live ones in the sort picked; the words for what the other list holds name them too. It only
+// changes what is said: nothing is struck, restored or stored.
+describe("a search that matches struck or ended lines", () => {
+  const struck = line({ id: "rule:s1", ref: { store: "rule", id: "s1" }, action: "editor.move.v1", givenAt: Date.now() - 3_600_000, status: "revoked", revokedAt: Date.now() - 3 * 60_000 });
+  const ended = line({ id: "rule:e1", ref: { store: "rule", id: "e1" }, action: "editor.share.v1", givenAt: Date.now() - DAY, expiresAt: Date.now() - 3_600_000, status: "ended" });
+  const summaryText = () => root.querySelector(".tl-summary")?.textContent ?? "";
+  const rowIds = () => [...root.querySelectorAll<HTMLElement>("li.tl-row:not(.static)")].map((r) => r.id);
+  const sortBy = (value: string) => act(() => {
+    const el = must(root.querySelector<HTMLSelectElement>('select[aria-label="Sort"]'));
+    el.value = value; el.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+
+  it("counts the matches, names the struck and ended ones and lists them after the live one", async () => {
+    lines = [...lines, struck, ended];
+    await mount();
+    expect(summaryText()).toBe("1 yes");
+    typeSearch("editor");
+    await flush();
+    expect(summaryText()).toBe("3 yeses match “editor”, 1 of them struck and 1 ended.");
+    // Ends soonest among them too: the line that ended comes before the struck one, whose end is still ahead.
+    expect(rowIds()).toEqual(["tl-line-rule_r1", "tl-line-rule_e1", "tl-line-rule_s1"]);
+    sortBy("newest");
+    await flush();
+    expect(rowIds()).toEqual(["tl-line-rule_r1", "tl-line-rule_s1", "tl-line-rule_e1"]);
+    expect(summaryText()).toBe("3 yeses match “editor”, 1 of them struck and 1 ended.");
+    typeSearch("editor.move");
+    await flush();
+    expect(summaryText()).toBe("1 yes matches “editor.move”. It is struck.");
+    expect(button("Restore")).toBeTruthy();
+    typeSearch("");
+    await flush();
+    expect(summaryText()).toBe("1 yes");
+    expect(revoke).not.toHaveBeenCalled();
+    expect(restore).not.toHaveBeenCalled();
+  });
+
+  it("says only the count when every match is live, and keeps Rules below under Blocks", async () => {
+    await mount();
+    typeSearch("mini-docs");
+    await flush();
+    expect(summaryText()).toBe("1 yes matches “mini-docs”.");
+    act(() => { must(tab("Blocks")).click(); });
+    typeSearch("notes");
+    await flush();
+    expect(summaryText()).toBe("2 blocks match “notes”. Edit them in Rules below.");
+  });
+
+  it("names a struck block found from Yeses, and once Show blocks is pressed", async () => {
+    lines = [line({ id: "rule:b1", ref: { store: "rule", id: "b1" }, decision: "deny", kind: "delete", action: "notes.purge.v1", where: "*", whereLabel: "Anywhere", status: "revoked", revokedAt: Date.now() - 60_000 })];
+    await mount();
+    typeSearch("purge");
+    await flush();
+    expect(must(note()).textContent).toContain("Nothing under Yeses matches “purge”. 1 block does. It is struck.");
+    act(() => { must(button("Show blocks")).click(); });
+    await flush();
+    expect(said()).toBe("Showing 1 block that matches “purge”. It is struck.");
+    expect(summaryText()).toBe("1 block matches “purge”. It is struck. Edit them in Rules below.");
+    expect(restore).not.toHaveBeenCalled();
+  });
+});

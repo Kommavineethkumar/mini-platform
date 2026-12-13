@@ -37,3 +37,16 @@ export function openedByLinkOf(t: Pick<Tab, "openedBy" | "private" | "agent">): 
   const o = !t.private && !t.agent ? t.openedBy : undefined;
   return o && isOpenedBy(o) ? { rel: "opened", id: o.id, appId: o.appId } : undefined;
 }
+
+/**
+ * The row a view hand-off's params name (`{ url, kinFrom: { id, appId } }`, as Mini stamps it: the shell sets the sender's own
+ * app id on params an app sends, and its Kin press on a page an Agent run cited names the chat that found it, round two hundred
+ * and twenty-five), or undefined. Only the stamped form (a bare id names nobody's row), never the Browser's own row, and never
+ * an intent (an `open.url` goes through `openedByOf`, where the host stamps the sender). Pure.
+ */
+export function openedByOfParams(params: unknown, selfAppId: string): OpenedBy | undefined {
+  const p = rec(params);
+  if (!p || "intent" in p || !("kinFrom" in p)) return undefined;
+  const link = kinSourceOf({ kinFrom: p.kinFrom });
+  return link?.appId && link.appId !== selfAppId ? { appId: link.appId, id: link.id } : undefined;
+}

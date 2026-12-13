@@ -1,7 +1,7 @@
 // Kin, a link from another app: a tab opened by `open.url` names the row it was followed from (core/kinOpened.ts).
 import { describe, expect, it } from "vitest";
 import { checkEntryKin } from "@mini/types";
-import { isOpenedBy, openedByLinkOf, openedByOf } from "./kinOpened";
+import { isOpenedBy, openedByLinkOf, openedByOf, openedByOfParams } from "./kinOpened";
 import { buildEntries } from "./sidebar";
 import { emptyTabs, restoreTabs, tabsReducer as r, type TabAction } from "./tabs";
 import type { TabsState } from "./types";
@@ -77,5 +77,35 @@ describe("the row says where it came from", () => {
     const s = restoreTabs(raw, "private");
     expect(openedByLinkOf(must(s.tabs[0]))).toBeUndefined();
     expect(must(buildEntries(s, { now: 1000 }).find((x) => x.id === "p1")).from).toBeUndefined();
+  });
+});
+
+// Round two hundred and twenty-five: a view hand-off's params name the row the page was opened from, as Mini stamps them
+// (the shell's press on a page an Agent run cited names the chat that found it), so the new tab joins that chat's thread.
+describe("which row a view hand-off names", () => {
+  const AGENT = "dev.mini.agent";
+  const chat = { appId: AGENT, id: "c1" };
+
+  it("takes only the stamped form, ids only", () => {
+    expect(openedByOfParams({ url: "https://a.example/", kinFrom: { id: "c1", appId: AGENT } }, SELF)).toEqual(chat);
+    expect(openedByOfParams({ url: "https://a.example/", kinFrom: "c1" }, SELF)).toBeUndefined(); // a bare id names nobody's row
+    expect(openedByOfParams({ url: "https://a.example/" }, SELF)).toBeUndefined();
+    expect(openedByOfParams({ url: "https://a.example/", kinFrom: { id: "c1" } }, SELF)).toBeUndefined();
+  });
+
+  it("never the Browser's own row, an id the contract refuses, or an intent's data", () => {
+    expect(openedByOfParams({ url: "https://a.example/", kinFrom: { id: "t1", appId: SELF } }, SELF)).toBeUndefined();
+    expect(openedByOfParams({ url: "https://a.example/", kinFrom: { id: "x".repeat(201), appId: AGENT } }, SELF)).toBeUndefined();
+    expect(openedByOfParams({ url: "https://a.example/", kinFrom: { id: 5, appId: AGENT } }, SELF)).toBeUndefined();
+    expect(openedByOfParams({ intent: "open.url", data: { url: "https://a.example/" }, kinFrom: { id: "c1", appId: AGENT } }, SELF)).toBeUndefined();
+    expect(openedByOfParams(null, SELF)).toBeUndefined();
+    expect(openedByOfParams("c1", SELF)).toBeUndefined();
+  });
+
+  it("is published as an opened link on the tab it opens, never on a private one", () => {
+    const by = must(openedByOfParams({ url: "https://a.example/", kinFrom: { id: "c1", appId: AGENT } }, SELF));
+    const s = open(emptyTabs(), "t1", { openedBy: by });
+    expect(openedByLinkOf(must(s.tabs[0]))).toEqual({ rel: "opened", id: "c1", appId: AGENT });
+    expect(must(open(emptyTabs(), "t1", { openedBy: by, private: true }).tabs[0]).openedBy).toBeUndefined();
   });
 });

@@ -109,7 +109,7 @@ describe("a found page's own row menu", () => {
     onClose.mockClear();
     act(() => { must(itemNamed("Open Durable queues in the Browser"), "page item").click(); });
     expect(onClose).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(openUrl)).toHaveBeenCalledWith(URL_DQ, B);
+    expect(vi.mocked(openUrl)).toHaveBeenCalledWith(URL_DQ, B, { appId: A, id: "c1" }); // the chat it was found by (round 225)
     expect(vi.mocked(sidebarCommand)).not.toHaveBeenCalled();
     expect(await said()).toBe("Opened Durable queues in the Browser.");
   });
@@ -173,6 +173,6 @@ describe("a found page's own row menu", () => {
     act(() => render(h(ThreadList, { onMenu }), root));
     drawMenu(menuOf(PAGE));
     act(() => { must(itemNamed("Open Durable queues in the Browser"), "page item in Thread + Lens").click(); });
-    expect(vi.mocked(openUrl)).toHaveBeenCalledWith(URL_DQ, B);
+    expect(vi.mocked(openUrl)).toHaveBeenCalledWith(URL_DQ, B, { appId: A, id: "c1" }); // the chat it was found by (round 225)
   });
 });

@@ -2,6 +2,7 @@
 // lines and the Undo glyph, then Review. The cells are the host's (`detail.card`, TRUST-HOST.md Part 2): Mini states them, so
 // this reads them and never builds its own in their place. The Agent app only shows the card and opens the review
 // (`request.review`); it never decides, so nothing here offers a yes. Pure, except `fetchThreadCard`, which only reads.
+import { numbersMasked } from "../core/stain-number";
 import type { RiskClass } from "../core/types";
 
 export type CardRisk = "low" | "medium" | "high";
@@ -41,9 +42,14 @@ export const SECRET_HIDDEN = "(looks like a secret, hidden)";
 
 const isRec = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
+/**
+ * A cell's words as the thread shows them: a secret hidden, and (round two hundred and eighteen) a card or routing number
+ * masked before the words are cut (`numbersMasked`), so a cut never leaves one whole or a part of one showing.
+ */
 function shown(text: string, max: number): string {
-  const t = text.replace(/\s+/g, " ").trim();
-  if (SECRET_RE.test(t)) return SECRET_HIDDEN;
+  const n = text.replace(/\s+/g, " ").trim();
+  if (SECRET_RE.test(n)) return SECRET_HIDDEN;
+  const t = numbersMasked(n);
   if (t.length <= max) return t;
   const half = Math.floor((max - 1) / 2);
   return `${t.slice(0, half)}…${t.slice(t.length - (max - 1 - half))}`;

@@ -17,6 +17,16 @@
 // Round two hundred and fifteen: the same rule in free text (`cardNumbersIn`), for the checks outside Stain that keep a card
 // number out of a recording, the bar's answers, words, fills and previews, and an undo hint (./recdo.ts
 // `looksLikeCardNumber`, `hasCardNumberIn`). Pure, no I/O.
+//
+// Round two hundred and eighteen: a separator in free text may have white space on either side (`4242 - 4242 - …`), as in
+// the Agent's copy.
+//
+// Round two hundred and twenty-one: the review dialog, the approval card, the request toasts and the Requests page show a
+// value from the call with a card or routing number masked (`numberMasked`, `numbersMasked`, the Agent's own), never
+// changing what the call sends (./trustModel.ts `cardFor`, `detailMasked`).
+//
+// Round two hundred and twenty-four: a routing number inside other words is found where a label introduces it
+// (`routingNumbersIn`, `abaValid`), as in the Agent's copy, and `numbersMasked` masks it by its last three.
 
 /** A Unicode decimal digit (any script). */
 const OTHER_DIGIT = /\p{Nd}/u;
@@ -95,11 +105,20 @@ export const cardMasked = (value: string): string => `•••• ${numberDigit
 /** One separator in free text, before `asciiNumber`: as `SEP`, its fullwidth forms too, and white space on one line only. */
 const TEXT_SEP = "[\\t \\u00A0\\u1680\\u2000-\\u200A\\u202F\\u205F\\u3000._/\\-\\u2010-\\u2015\\u2212\\uFF0D\\uFF0E\\uFF0F\\uFF3F]";
 
-/** Groups of digits (any script) in free text, one separator between two groups. */
-const TEXT_RUN = new RegExp(`\\p{Nd}+(?:${TEXT_SEP}\\p{Nd}+)*`, "gu");
+/** White space on one line, as a regular expression class (`TEXT_GAP`). */
+const TEXT_SPACE = "[\\t \\u00A0\\u1680\\u2000-\\u200A\\u202F\\u205F\\u3000]";
+
+/**
+ * Groups of digits (any script) in free text, one separator between two groups, which may have white space on either side
+ * (round two hundred and eighteen: `4242 - 4242 - 4242 - 4242`, `4242 / 4242`, two spaces), so at most one sign between them.
+ */
+const TEXT_RUN = new RegExp(`\\p{Nd}+(?:${TEXT_SPACE}?${TEXT_SEP}${TEXT_SPACE}?\\p{Nd}+)*`, "gu");
 
 /** White space on one line, which may end a number in free text (`4242.4242.4242.4242 12/28`). */
 const TEXT_GAP = /[\t \u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]/u;
+
+/** A group of digits (any script), kept by `split` with what lies between the groups. */
+const TEXT_GROUP = /(\p{Nd}+)/u;
 
 /**
  * Do the group lengths read as a card number is printed: all in one, or groups of four with a shorter or full last group
@@ -122,28 +141,36 @@ export interface NumberSpan {
 /**
  * Round two hundred and fifteen: every card number in free text, by `numberKind`'s rule, so one written with dots, slashes,
  * underscores, fullwidth signs or mixed separators is found as one with spaces is. A number is groups of digits with one
- * separator between two groups; it may start or stop at a space between groups (a reference before it, an expiry after
- * it), never inside groups another separator joins; its groups are printed as a card's are (`cardGroups`), and it has 13 to
- * 19 digits that pass the Luhn check. The longest such number from each place is taken. Dates, times, phone numbers, IP
- * addresses and version strings are not (their groups and length keep them out). Offsets are into `text` as given, look-
- * alike digits and all.
+ * separator between two groups, white space on either side of it or not (round two hundred and eighteen: `4242 - 4242`);
+ * it may start or stop at white space between groups (a reference before it, an expiry after it), never inside groups
+ * another separator joins; its groups are printed as a card's are (`cardGroups`), and it has 13 to 19 digits that pass
+ * the Luhn check. The longest such number from each place is taken. Dates, times, phone numbers, IP addresses and version
+ * strings are not (their groups and length keep them out). Offsets are into `text` as given, look-alike digits and all.
  */
 export function cardNumbersIn(text: string): NumberSpan[] {
   const t = String(text ?? "");
   const out: NumberSpan[] = [];
   for (const m of t.matchAll(TEXT_RUN)) {
     const at = m.index ?? 0;
-    // The run's words (split by white space), each with its digits and its groups' lengths.
+    // The run's words (groups joined by a separator with no white space in it), each with its digits and its groups'
+    // lengths; a separator with white space in it (` `, ` - `) ends a word, and a number may start or stop there.
     const words: { index: number; end: number; digits: number; lens: number[] }[] = [];
-    let start = 0;
-    const run = m[0];
-    for (let i = 0; i <= run.length; i++) {
-      if (i < run.length && !TEXT_GAP.test(run[i] ?? "")) continue;
-      const word = run.slice(start, i);
-      const lens = word.split(new RegExp(TEXT_SEP, "u")).map((g) => numberDigits(g).length);
-      words.push({ index: at + start, end: at + i, digits: lens.reduce((a, b) => a + b, 0), lens });
-      start = i + 1;
-    }
+    let word: { index: number; end: number; digits: number; lens: number[] } | undefined;
+    let off = at;
+    m[0].split(TEXT_GROUP).forEach((part, k) => {
+      if (k % 2) {
+        const len = numberDigits(part).length;
+        word ??= { index: off, end: off, digits: 0, lens: [] };
+        word.end = off + part.length;
+        word.digits += len;
+        word.lens.push(len);
+      } else if (word && TEXT_GAP.test(part)) {
+        words.push(word);
+        word = undefined;
+      }
+      off += part.length;
+    });
+    if (word) words.push(word);
     let i = 0;
     while (i < words.length) {
       let found = -1;
@@ -167,4 +194,123 @@ export function cardNumbersIn(text: string): NumberSpan[] {
     }
   }
   return out;
+}
+
+/**
+ * Round two hundred and twenty-four: is `d` a US ABA routing number as free text must hold one, as the host reads it
+ * (crates/mini-host/src/stain_origins.rs `aba_valid`): nine digits passing `abaCheck`, not all zero, the first two 00 to 12,
+ * 21 to 32, 61 to 72 or 80. Stricter than a whole value's reading, since free text holds many nine-digit numbers.
+ */
+export function abaValid(d: string): boolean {
+  if (!abaCheck(d) || /^0+$/.test(d)) return false;
+  const p = Number(d.slice(0, 2));
+  return p <= 12 || (p >= 21 && p <= 32) || (p >= 61 && p <= 72) || p === 80;
+}
+
+/** How many characters may stand between a routing number's label and the number, none of them a digit (the host's `ROUTING_LABEL_GAP`). */
+const ROUTING_LABEL_GAP = 40;
+
+/**
+ * A routing label, in any case, as the host reads one (`routing_label_at`): `routing` (which may run on: `routingNumber`,
+ * `routing_number`), `ABA`, `RTN` and `transit number` (`transit no`, `transit num`), the last three whole words.
+ */
+const ROUTING_LABEL = /routing|aba|rtn|transit[ _\- ]?(?:number|num|no)/giu;
+
+/** A letter or digit of any script. */
+const ALNUM = /[\p{L}\p{Nd}]/u;
+
+/** Does a word start at offset `p` of `t`: nothing alphanumeric before it, or a camel-case join (`bankRouting`). */
+function labelStarts(t: string, p: number): boolean {
+  const before = t[p - 1];
+  if (before === undefined || !ALNUM.test(before)) return true;
+  return /[a-z]/.test(before) && /[A-Z]/.test(t[p] ?? "");
+}
+
+/** Does a word end at offset `e` of `t`: nothing alphanumeric after it, or a join to a capitalised word (`abaNumber`, `ABANumber`; not `ABACUS`). */
+function labelEnds(t: string, e: number): boolean {
+  const after = t[e];
+  if (after === undefined || !ALNUM.test(after)) return true;
+  return /[A-Z]/.test(after) && /[a-z]/.test(t[e + 1] ?? "");
+}
+
+/** Does a routing label end at most `ROUTING_LABEL_GAP` characters before offset `start` of `t`, with no digit between. */
+function routingLabelled(t: string, start: number): boolean {
+  const from = Math.max(0, start - ROUTING_LABEL_GAP - 24);
+  const before = t.slice(from, start);
+  for (const m of before.matchAll(ROUTING_LABEL)) {
+    const p = from + (m.index ?? 0);
+    const e = p + m[0].length;
+    const word = m[0].toLowerCase();
+    const whole = !word.startsWith("routing") && !word.endsWith("number");
+    if (!labelStarts(t, p) || (whole && !labelEnds(t, e))) continue;
+    const gap = t.slice(e, start);
+    if (gap.length <= ROUTING_LABEL_GAP && !OTHER_DIGIT.test(gap)) return true;
+  }
+  return false;
+}
+
+/**
+ * Nine digits in one, or three groups of three with one separator between two groups (`021 000 021`, `021.000-021`), never
+ * glued to a letter, a digit, `_`, `/` or `+` before it, nor to a letter, a digit, `_`, `/` or `%` after it, nor joined to
+ * more digits by a `,`, `.` or `-`, as the host reads one (`aba_at`, `three_groups_at`).
+ */
+const ROUTING_RUN = new RegExp(
+  `(?<![\\p{L}\\p{Nd}_/+\\uFF0F\\uFF3F])(?<!\\p{Nd}[,.\\-])(?:\\p{Nd}{9}|\\p{Nd}{3}${TEXT_SEP}\\p{Nd}{3}${TEXT_SEP}\\p{Nd}{3}(?!${TEXT_SEP}\\p{Nd}))(?![\\p{L}\\p{Nd}_/%\\uFF0F\\uFF3F])(?![,.\\-]\\p{Nd})`,
+  "gu",
+);
+
+/**
+ * Round two hundred and twenty-four: every US routing number in free text that a label introduces, as the host reads one in
+ * page text (crates/mini-host/src/stain_origins.rs `scan_routings`) and memory refuses one (core/memory/safety.ts, the
+ * labelled number in `SECRET_PATTERNS`): nine digits in one or in three groups of three (`ROUTING_RUN`), passing the ABA
+ * check (`abaValid`), with a routing label (`routing`, `ABA`, `RTN`, `transit number`) at most forty characters before it
+ * and no digit between (`"routing": "021000021"`, `ABA 021-000-021`, `Routing number is 021.000.021`; in `Routing
+ * 021000021, account 123456789` only the first). A nine-digit number with no label near it (an order number, a zip+4, a
+ * phone number) is never one. Offsets are into `text` as given, look-alike digits and all.
+ */
+export function routingNumbersIn(text: string): NumberSpan[] {
+  const t = String(text ?? "");
+  const out: NumberSpan[] = [];
+  for (const m of t.matchAll(ROUTING_RUN)) {
+    const index = m.index ?? 0;
+    const end = index + m[0].length;
+    if (/[.．]/.test(m[0]) && (/[.．]$/.test(t.slice(0, index)) || /^[-+][\p{L}\p{Nd}]/u.test(t.slice(end)))) continue;
+    if (abaValid(numberDigits(m[0])) && routingLabelled(t, index)) out.push({ index, end });
+  }
+  return out;
+}
+
+/**
+ * Round two hundred and eighteen: a whole value that is a card or routing number as a card shows it where room is tight,
+ * masked as the host masks one (`•••• 4242`, `•••••• 021`); undefined for anything else.
+ */
+export function numberMasked(value: string): string | undefined {
+  const kind = numberKind(value);
+  const digits = numberDigits(value);
+  if (kind === "card") return `•••• ${digits.slice(-4)}`;
+  if (kind === "routing") return `•••••• ${digits.slice(-3)}`;
+  return undefined;
+}
+
+/**
+ * Round two hundred and eighteen: text as the request card shows it. A whole value that is a card or routing number is
+ * masked (`numberMasked`); otherwise each card number `cardNumbersIn` finds is shown as `•••• 4242`, each labelled routing
+ * number `routingNumbersIn` finds (round two hundred and twenty-four) as `•••••• 021`, and the rest as written.
+ * Only for what is shown: what a call sends is never read through this.
+ */
+export function numbersMasked(text: string): string {
+  const t = String(text ?? "");
+  const whole = numberMasked(t);
+  if (whole) return whole;
+  const spans = [...cardNumbersIn(t).map((s) => ({ ...s, keep: 4 })), ...routingNumbersIn(t).map((s) => ({ ...s, keep: 3 }))].sort((a, b) => a.index - b.index);
+  if (!spans.length) return t;
+  let out = "";
+  let at = 0;
+  for (const s of spans) {
+    if (s.index < at) continue;
+    const mask = s.keep === 4 ? "••••" : "••••••";
+    out += `${t.slice(at, s.index)}${mask} ${numberDigits(t.slice(s.index, s.end)).slice(-s.keep)}`;
+    at = s.end;
+  }
+  return out + t.slice(at);
 }

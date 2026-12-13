@@ -83,7 +83,7 @@ describe("a page an Agent run cited, on a pulled thread", () => {
   it("opens the page in the Browser on the person's press and says so", async () => {
     roomWithChat();
     act(() => { must(pageBtnOf("Durable queues"), "page button").click(); });
-    expect(vi.mocked(openUrl)).toHaveBeenCalledWith(URL_DQ, B);
+    expect(vi.mocked(openUrl)).toHaveBeenCalledWith(URL_DQ, B, { appId: A, id: "c1" }); // the chat it was found by (round 225)
     expect(vi.mocked(sidebarCommand)).not.toHaveBeenCalled();
     expect(await said()).toBe("Opened Durable queues in the Browser.");
   });
@@ -105,7 +105,7 @@ describe("a page an Agent run cited, on a pulled thread", () => {
     roomWithChat();
     act(() => { must(pageBtnOf("Durable queues"), "page button").click(); });
     expect(vi.mocked(sidebarCommand)).not.toHaveBeenCalled();
-    expect(vi.mocked(openUrl)).toHaveBeenCalledWith(URL_DQ, B);
+    expect(vi.mocked(openUrl)).toHaveBeenCalledWith(URL_DQ, B, { appId: A, id: "c1" }); // the chat it was found by (round 225)
     // Nor a tab of a Browser whose rows are private.
     apps.value = [app(A, "Agent"), app(B, "Browser", true), app(N, "Notes")];
     expect(tabShowing(URL_DQ, [tab("t4", { url: URL_DQ })])).toBeNull();
@@ -170,6 +170,6 @@ describe("a page an Agent run cited, on a pulled thread", () => {
     const btn = must(root.querySelector<HTMLButtonElement>(".rm-kin-page"), "page button in Thread + Lens");
     expect(btn.getAttribute("aria-label")).toBe("Open Durable queues in the Browser");
     act(() => { btn.click(); });
-    expect(vi.mocked(openUrl)).toHaveBeenCalledWith(URL_DQ, B);
+    expect(vi.mocked(openUrl)).toHaveBeenCalledWith(URL_DQ, B, { appId: A, id: "c1" }); // the chat it was found by (round 225)
   });
 });

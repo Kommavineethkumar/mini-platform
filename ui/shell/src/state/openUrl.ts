@@ -36,12 +36,23 @@ async function openLinkAt(place: LinkPlace, req: OpenRequest): Promise<void> {
   openView({ ...req, context: target });
 }
 
-export function openUrl(url: string, appId?: string): boolean {
+/**
+ * The row a link is opened from, for Kin (round two hundred and twenty-five): its app's id and its own sidebar id. It goes
+ * only to the app `openUrl` was asked for (Mini's own Browser), as view params stamped the way the shell stamps an app's own
+ * hand-off (`kinFrom: { id, appId }`), so the new tab reads "Opened from" that row. Ids only.
+ */
+export interface OpenedFrom { appId: string; id: string }
+
+export function openUrl(url: string, appId?: string, from?: OpenedFrom): boolean {
   if (looksLikeMiniLink(url)) return openLink(url);
   if (!safeUrl(url)) { toast("Mini only opens web and mail links from here.", { icon: "warn" }); return false; }
   const own = appId ? appById.value.get(appId) : undefined;
   const browser = own?.enabled ? own : surfaceAppFor("browser", launchable.value);
-  if (browser && /^https?:/i.test(url)) { openView({ appId: browser.id, params: { url } }); return true; }
+  if (browser && /^https?:/i.test(url)) {
+    const kin = from && browser === own ? { kinFrom: { id: from.id, appId: from.appId } } : {};
+    openView({ appId: browser.id, params: { url, ...kin } });
+    return true;
+  }
   window.open(url, "_blank", "noopener,noreferrer");
   return true;
 }

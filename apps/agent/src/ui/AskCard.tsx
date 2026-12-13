@@ -3,6 +3,7 @@
 import { ApprovalCard, Button, Icon, LinkButton, Pill, Spinner, type ApprovalCell, type ApprovalKind, type ApprovalRisk, type ApprovalUndoState } from "@mini/kit";
 import type { JSX } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { numbersMasked } from "../core/stain-number";
 import type { AskQuestionPart, RiskClass, Step } from "../core/types";
 import { ANSWER_TEXT_MAX, answerQuestion, inShell, reviewRequest, type QuestionReply } from "./askBridge";
 import { openRequests, reviewFor, sendReviewToEditor, type ReviewSent } from "./common";
@@ -17,12 +18,16 @@ function expiresIn(at?: number): string {
   return m <= 0 ? "Expires soon." : `Expires in ${m} min.`;
 }
 
-function inputHint(input: unknown): string {
+/**
+ * The call's input in a word, under the card's What line. Round two hundred and eighteen: a card or routing number in it is
+ * masked before it is cut (`numbersMasked`), so the card never shows one as the model wrote it; the call itself is unchanged.
+ */
+export function inputHint(input: unknown): string {
   if (!input || typeof input !== "object") return "";
   const o = input as Record<string, unknown>;
   const v = o.text ?? o.url ?? o.path ?? o.title ?? o.query ?? o.id;
   if (typeof v !== "string") return "";
-  const t = v.replace(/\s+/g, " ").trim();
+  const t = numbersMasked(v.replace(/\s+/g, " ").trim());
   return t.length > 90 ? `“${t.slice(0, 89)}…”` : `“${t}”`;
 }
 
@@ -66,10 +71,15 @@ export function RiskPill({ risk }: { risk?: RiskClass }) {
 
 const previewBox: JSX.CSSProperties = { margin: 0, padding: "var(--sp-15) var(--sp-2)", borderRadius: "var(--r-md)", background: "var(--raised)", boxShadow: "inset 0 0 0 1px var(--hair)", fontFamily: "var(--mono)", fontSize: "var(--fs-meta)", lineHeight: 1.45, whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: 132, overflow: "auto" };
 
-function inputPreview(input: unknown): string {
+/**
+ * What the call would send, a line for each field, under the card. Round two hundred and eighteen: a field that is a card or
+ * routing number, or holds a card number in its words, shows it masked (`numbersMasked`), before any line is cut; the call
+ * itself is unchanged.
+ */
+export function inputPreview(input: unknown): string {
   if (input === undefined || input === null) return "";
-  if (typeof input === "string") return input.slice(0, 600);
-  if (typeof input !== "object") return String(input);
+  if (typeof input === "string") return numbersMasked(input).slice(0, 600);
+  if (typeof input !== "object") return numbersMasked(String(input));
   const rows = Object.entries(input as Record<string, unknown>).filter(([, v]) => v !== undefined && v !== null && v !== "");
   if (!rows.length) return "";
   return rows.slice(0, 8).map(([k, v]) => {
@@ -79,7 +89,7 @@ function inputPreview(input: unknown): string {
     } catch {
       s = String(v);
     }
-    s = s.replace(/\s+/g, " ").trim();
+    s = numbersMasked(s.replace(/\s+/g, " ").trim());
     return `${k}: ${s.length > 160 ? s.slice(0, 159) + "…" : s}`;
   }).join("\n") + (rows.length > 8 ? `\n… ${rows.length - 8} more` : "");
 }
@@ -170,7 +180,9 @@ export function RequestCard({ step, c, runId, source }: { step: Step; c: Control
   };
   const [text, setText] = useState("");
   const [said, setSaid] = useState("");
-  const what = step.title.split(" · ")[0].replace(/^./, (x) => x.toLowerCase());
+  // Round two hundred and eighteen: the step's title as the card shows it, a card or routing number in it masked.
+  const stepTitle = numbersMasked(step.title);
+  const what = stepTitle.split(" · ")[0].replace(/^./, (x) => x.toLowerCase());
   const preview = step.diff ? "" : swaps ? (swapped === undefined ? "" : inputPreview(swapped)) : inputPreview(step.input);
   // "Review in Editor": the proposed change with where the request came from, shown read-only in the Editor.
   // One send at a time (a double click sends once); the Editor also shows a step id only once.
@@ -248,13 +260,14 @@ export function RequestCard({ step, c, runId, source }: { step: Step; c: Control
   // Without the host's card the cells carry only what the step already says; a cell without data is left out, never guessed.
   const hint = inputHint(swaps ? swapped : step.input);
   const app = step.action && step.kind === "tool" ? step.action.split(".")[0] : undefined;
-  const place = review?.path ?? step.diff?.path;
+  const placed = review?.path ?? step.diff?.path;
+  const place = placed === undefined ? undefined : numbersMasked(placed);
   const where: ApprovalCell | undefined = place ? (app ? { text: place, sub: app } : place) : app;
   const undo = (step.risk ? RISK_UNDO[step.risk] : undefined) ?? NO_UNDO;
   const expires = expiresIn(step.requestExpiresAt);
   const riskClass = card?.riskClass ?? step.risk;
-  const title = card?.title ?? step.title.split(" · ")[0];
-  const whatCell: ApprovalCell = card ? card.what.text : hint ? { text: step.title, sub: hint } : step.title;
+  const title = card?.title ?? stepTitle.split(" · ")[0];
+  const whatCell: ApprovalCell = card ? card.what.text : hint ? { text: stepTitle, sub: hint } : stepTitle;
   return (
     <div class="req-thread req-card">
       <ApprovalCard class="req" variant="compact" who="agent" source={requestSource(c, source)} title={title}
@@ -277,11 +290,12 @@ export function RequestCard({ step, c, runId, source }: { step: Step; c: Control
           <Button size="sm" kind="ghost" expanded={steering} onClick={() => setSteering(!steerOpen.current)}>Deny & steer…</Button>
           {canBlock && <Button size="sm" kind="ghost" label={`Block ${what} for the rest of this chat`} onClick={() => void block()}>Block in this chat</Button>}
         </> : undefined} />
-      {step.diff && <DiffView diff={step.diff} collapsedLines={12} />}
+      {/* Round two hundred and twenty-one: the diff is what the call would write; a card or routing number in it is shown masked. */}
+      {step.diff && <DiffView diff={step.diff} collapsedLines={12} maskNumbers />}
       <StainValues step={step} c={c} runId={runId} />
       {review && (
         <div class="ask-acts" style={{ alignItems: "center" }}>
-          <Button size="sm" kind="ghost" icon="code" disabled={sending} label={`Show the proposed change to ${review.path} in the Editor (read-only)`} onClick={() => void toEditor()}>
+          <Button size="sm" kind="ghost" icon="code" disabled={sending} label={`Show the proposed change to ${numbersMasked(review.path)} in the Editor (read-only)`} onClick={() => void toEditor()}>
             {sending ? "Sending…" : "Review in Editor"}
           </Button>
           {sent && <span role={sent.ok ? "status" : "alert"} class="muted" style={{ fontSize: "var(--fs-meta)" }}>
