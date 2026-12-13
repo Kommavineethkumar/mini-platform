@@ -294,6 +294,23 @@ describe("downloading", () => {
     expect(fresh.say).toHaveBeenCalledExactlyOnceWith("PNG downloaded.", true);
   });
 
+  it("finishes an older PNG download without announcing over a newer export", async () => {
+    const queued: ((blob: Blob | null) => void)[] = [];
+    const w = world(complete => queued.push(complete));
+    const { say } = mount(board(), [id(3)]);
+    await click(button());
+    await click(item("Download PNG"));
+    const finishPng = found(queued.shift(), "the first PNG encode");
+    await click(button());
+    await click(item("Download SVG"));
+    await settle();
+    expect(say).toHaveBeenCalledExactlyOnceWith("SVG downloaded.", true);
+    finishPng(new Blob(["picture"], { type: "image/png" }));
+    await settle();
+    expect(w.downloads.map(d => d.name)).toEqual(["canvas-selection.svg", "canvas-selection.png"]);
+    expect(say).toHaveBeenCalledExactlyOnceWith("SVG downloaded.", true);
+  });
+
   it("a frame's file is named after the frame, and a see-through picture has no ground", async () => {
     const w = world();
     mount(board(), [id(3)]);
