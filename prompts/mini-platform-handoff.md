@@ -20904,3 +20904,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** In Full output, transfer focus from the activated search result to the exact highlighted line once its page is ready, only if the result still owns focus when the jump succeeds. The line should not add a Tab stop. Respect newer focus or a newer jump, and preserve reading, scrolling, Retry behavior, Copy and authorization unchanged.
 
 **Acceptance:** Render a far result with a held page. Activate with focus on the result and verify the exact highlighted line receives focus without an extra tab stop. In a held control move focus to Search or Close, then resolve and verify the newer control retains focus. Keep the same read count.
+
+## Prompt 2431: Retry checking an unconfirmed Portal Goal Review decision without resending
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** When the original Goal Review decision reply and first read both remain uncertain, keep its exact share, revision, account and workspace open for an explicit read-only Check. Lock new decision sends; coalesce repeated checks and suppress results from obsolete scope. Show only the currently recorded team response, not a success receipt for the original send. Keep private text local in memory and hide remote details on confirmed refusal. No new writes, grants, persistence or workflows.
+
+**Acceptance:** With a synthetic one-time POST whose reply is lost and a first GET that fails, check that the same review stays open and decisions cannot be resent. Repeated Check while held yields one fresh exact GET; recorded response is labeled as such, no response stays unconfirmed, and late data after a scope switch never appears.
