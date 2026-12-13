@@ -13,7 +13,7 @@ import { documentCapture, keptAboutView, shareText } from "./notesHandoff";
 import { chapterAt, citation, searchModel, type SearchHit } from "./reading/queries";
 import { Reflow, reflowPageAt, useReflowScroll } from "./Reflow";
 import { ariaKeys, matchKey, shownKeys, type CommandId } from "./keys";
-import { CopySourceError, ReaderSession } from "./session";
+import { CopySourceError, ReaderSession, type DocState } from "./session";
 import { copyHeld, libraryTarget } from "./accessTaken";
 import { TakenNote } from "./Taken";
 import { blockIdAt, blockOrdinal, DocRefs, placeSeams, readerCite, readerPlace, SEAM_CITE, SEAM_GONE, seamTarget, selectionSpot } from "./seams";
@@ -59,6 +59,10 @@ const Shortcuts = lazyPanel(() => import("./Shortcuts").then((m) => m.Shortcuts)
 const ReviewPanel = lazyPanel(() => import("./ReviewPanel").then((m) => m.ReviewPanel));
 
 const session = new ReaderSession();
+
+type PageCue = Pick<DocState, "generation" | "page" | "pages">;
+const cueMatches = (cue: PageCue, doc: DocState) => doc.status === "ready" &&
+  cue.generation === doc.generation && cue.page === doc.page && cue.pages === doc.pages;
 
 /** Re-render when the session changes. */
 function useSession() {
@@ -137,7 +141,7 @@ export function App() {
   const [, paintHandoffs] = useState(0);
   const sendingToAgent = agentPending.current === s.generation;
   const savingToNotes = notesPending.current === s.generation;
-  const [announce, setAnnounce] = useState("");
+  const [announce, setAnnounce] = useState<{ text: string; position?: PageCue }>();
   const [dragging, setDragging] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
   const reviewVisit = useRef(0);
@@ -466,9 +470,22 @@ export function App() {
     };
   }, [flushPrefs]);
   useEffect(() => { try { mini.ui?.setTitle?.(...readerTitle(ready, s.title, s.page, s.pages)); } catch { /* not hosted */ } }, [ready, s.title, s.page, s.pages]);
-  const announceTimer = useRef<ReturnType<typeof setTimeout>>();
-  const say = useCallback((text: string) => { clearTimeout(announceTimer.current); announceTimer.current = setTimeout(() => setAnnounce(text), 250); }, []);
-  useEffect(() => { if (ready) say(`Page ${s.page} of ${s.pages}`); }, [s.page]);
+  const announceTimer = useRef<{ timer: ReturnType<typeof setTimeout>; actionGeneration?: number }>();
+  const say = useCallback((text: string, position?: PageCue) => {
+    clearTimeout(announceTimer.current?.timer);
+    const timer = setTimeout(() => {
+      announceTimer.current = undefined;
+      if (!position || cueMatches(position, session.state)) setAnnounce({ text, position });
+    }, 250);
+    announceTimer.current = { timer, actionGeneration: position ? undefined : session.state.generation };
+  }, []);
+  useEffect(() => {
+    // An explicit cue (for example Find or opening a review) outranks the position it led to.
+    if (!ready || announceTimer.current?.actionGeneration === s.generation) return;
+    say(`Page ${s.page} of ${s.pages}`, { generation: s.generation, page: s.page, pages: s.pages });
+  }, [ready, s.generation, s.page, s.pages, say]);
+  useEffect(() => () => clearTimeout(announceTimer.current?.timer), []);
+  const spoken = announce && (!announce.position || cueMatches(announce.position, s)) ? announce.text : "";
 
   // ---- going to a page (the view scrolls; scrolling reports the page back) -----------------------------------
   const seq = session.gotoSeq;
@@ -1181,7 +1198,7 @@ export function App() {
       )}
       {dryRun && !presenting && <BarDryRunView run={dryRun} />}
       {dragging && <div class="drop" aria-hidden="true">Drop a PDF to open it</div>}
-      <div class="sr" role="status" aria-live="polite">{announce}</div>
+      <div class="sr" role="status" aria-live="polite">{spoken}</div>
     </div>
   );
 }
