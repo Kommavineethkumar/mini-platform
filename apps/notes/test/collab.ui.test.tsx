@@ -62,6 +62,7 @@ function relay() {
   const log: WireOp[] = [];
   const traffic = { loads: 0, sends: 0 };
   let refuseNext = false;
+  let actorless = false;
   let generation = 0;
   let setHold: { id: string; enter: () => void; wait: Promise<void> } | undefined;
   return {
@@ -75,6 +76,7 @@ function relay() {
     },
     setStatus(status: "offline" | "live") { for (const member of members) member.deliver({ k: "status", status }); },
     refuseNextWrite() { refuseNext = true; },
+    replayNextWithoutSession() { actorless = true; },
     replaceWithSameRows() { generation++; for (const member of members) member.deliver({ k: "resync" }); },
     driver: (ctx: CollabDriverContext): CollabDriver => {
       const listeners = new Set<(m: CollabDriverEvent) => void>();
@@ -98,7 +100,9 @@ function relay() {
           }
           const numbered = ops.map((op) => ({ ...copy(op), seq: ++head }) as WireOp);
           log.push(...numbered);
-          others({ k: "ops", head, session: ctx.session, ops: numbered, origin: "remote" });
+          const session = actorless ? "" : ctx.session;
+          actorless = false;
+          others({ k: "ops", head, session, ops: numbered, origin: "remote" });
           return { head, applied: numbered.map((op, i) => ({ i, seq: must(op.seq) })), rejected: [] };
         },
         presence(p: WirePresence) { others({ k: "presence", peer: p }); },
@@ -274,6 +278,37 @@ describe("Notes in a team workspace", () => {
     expect(textarea().value).toBe("Teammate current revision");
     expect(asha.get("n_a")?.value.text).toBe("Teammate current revision");
     expect(net.log).toHaveLength(writes);
+  });
+
+  it.each(["edit", "delete", "named edit"] as const)("attributes a shared Notes conflict to the current event only: %s", async change => {
+    const asha = await teammate();
+    const bea = await teammate("Bea");
+    await asha.update("n_a", note("n_a", "Base note"));
+    await mount(teamScope("member"));
+    await click(host.querySelector(".item"));
+    asha.setPresence({ selection: ["n_other"], editing: "n_other" });
+    await vi.waitFor(() => expect(host.querySelector(".presence-stack")?.textContent).toContain("A"));
+    await asha.update("n_other", note("n_other", "Unrelated note"));
+    await vi.waitFor(() => expect(polite()).toContain("Asha changed 1 note"));
+
+    await act(() => {
+      const ta = textarea();
+      ta.value = "Keep my unsaved note";
+      ta.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const current = asha.get("n_a");
+    if (!current) throw new Error("Missing original note");
+    if (change !== "named edit") net.replayNextWithoutSession();
+    if (change === "delete") await bea.remove("n_a");
+    else await (change === "named edit" ? asha : bea).update("n_a", note("n_a", "Current remote note"));
+    const conflict = () => host.querySelector('[data-testid="conflict-banner"]');
+    await vi.waitFor(() => expect(conflict()).not.toBeNull());
+    expect(conflict()?.textContent).toContain(change === "delete" ? "Someone deleted this note" : change === "named edit" ? "Asha edited this note" : "Someone edited this note");
+    expect(textarea().value).toBe("Keep my unsaved note");
+    if (change !== "delete") expect(conflict()?.querySelector('[aria-label="Their version"]')?.textContent).toContain("Current remote note");
+    expect(byText("Keep mine")).toBeTruthy();
+    expect(byText(change === "delete" ? "Accept deletion" : "Keep theirs")).toBeTruthy();
+    expect(net.log).toHaveLength(3);
   });
 
   it("keeps the Notes conflict draft and review when edit access is lost", async () => {

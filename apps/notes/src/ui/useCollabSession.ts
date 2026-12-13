@@ -79,7 +79,7 @@ export function useRoomSync(
         const open = s.kind === "note" ? s.id : null;
         if (e.by?.name) lastBy.current = e.by.name;
         if (open && e.removed.includes(open) && unsynced(open)) {
-          showConflict({ id: open, mine: draftRef.current, theirs: "", deleted: true, sentence: conflictSentence(lastBy.current, true, false) });
+          showConflict({ id: open, mine: draftRef.current, theirs: "", deleted: true, sentence: conflictSentence(e.by?.name, true, false) });
           return;
         }
         if (open && e.removed.includes(open)) {
@@ -91,7 +91,7 @@ export function useRoomSync(
         const mine = open ? e.entries.find((x) => x.id === open) : undefined;
         // What a teammate typed replaces the text only while nothing of mine is waiting to be saved.
         if (mine) {
-          const remote: Remote = { seq: mine.seq, text: mine.value.text, ...(mine.pending ? { pending: true } : {}), ...(lastBy.current ? { by: lastBy.current } : {}) };
+          const remote: Remote = { seq: mine.seq, text: mine.value.text, ...(mine.pending ? { pending: true } : {}), ...(e.by?.name ? { by: e.by.name } : {}) };
           if (conflictRef.current?.id === mine.id && !remote.pending) {
             showConflict({ id: mine.id, mine: pending.current ?? draftRef.current, theirs: remote.text, deleted: false,
               sentence: conflictSentence(remote.by, false, wasOffline), theirsSeq: remote.seq });
