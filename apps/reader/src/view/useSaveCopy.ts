@@ -99,5 +99,7 @@ export function useSaveCopy(input: SaveCopyInput): SaveCopy {
     return () => { mounted.current = false; stop(); };
   }, []);
 
-  return { preparing, start, cancel: () => { if (sameDocument()) stop(); } };
+  // A Cancel belongs to the attempt shown in its strip, not a later read of the same document.
+  const shown = running.current;
+  return { preparing, start, cancel: () => { if (shown && running.current === shown && sameDocument()) stop(); } };
 }
