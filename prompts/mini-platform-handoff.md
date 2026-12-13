@@ -20539,9 +20539,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2394: Let senders check proposal history when private drafts fail to load
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (53572d9311b7443f7704f10ffb98ab4dc54c7c7c). Not deployed.
 
 **Prompt:** Keep the ordinary successful draft flow, but offer an explicit check of existing proposal history when drafts are unavailable. Show a confirmed history independently of the private composer and give history its own Retry. Use the same authorized route for the same sender; never resend or open an artifact implicitly.
+
+**Verification:** 23 rendered synthetic tests and Portal TypeScript passed. Fallback shows confirmed recorded agreements only. A deliberate selection checks the exact attachment receipt without opening the result or changing anything. A failed refresh does not show stale empty history. No live Portal.
 
 **Acceptance:** In the fake Portal, fail the draft read and confirm no automatic extra history request. Explicitly check twice quickly, verify one read and an existing accepted proposal appears. A failed history read must not say empty; Retry recovers without any write or opened artifact.
 
