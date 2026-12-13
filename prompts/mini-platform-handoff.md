@@ -20764,3 +20764,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Give Reader’s existing SDK listener sole ownership of a cold open.review intent that also appears in startup parameters/accessors. Preserve standalone boot parameters without an intent, direct command behavior and later explicit same-review opens. Do not globally deduplicate payloads or change what a user may open, sender requests, or receipt contracts.
 
 **Acceptance:** In an offline rendered fixture, present the same cold envelope through view params, the initial accessor and the SDK’s queued event. Hold the reads and assert one review metadata request and one PDF read, then verify the intended PDF becomes ready. Deliver the same envelope in a later deliberate open and assert one additional pair. Direct params with no startup intent still work.
+
+## Prompt 2417: Make the compact Browser tab strip faster to cross by keyboard
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Use one sequential tab-chip entry per compact Browser tab strip, with only the currently focused chip’s Close and audio controls in the sequence when available. Preserve exact-pane arrow navigation without activation, Enter/Space activation, all mouse controls, and a safe fallback when a focused candidate disappears. Do not steal focus from another pane or alter the sidebar.
+
+**Acceptance:** Render selected A, actionable B, and a different-pane decoy. Confirm entry via A and only its controls, arrow focus on B without selection changes, keyboard access to B’s own controls, and safe reset on disappearance/exit. Keep the other pane untouched. Distinguish DOM keyboard tests from native and assistive-technology testing.
