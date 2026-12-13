@@ -775,8 +775,8 @@ export class Store {
   async lookAgain(id: string): Promise<void> {
     const inst = this.doc.value?.items.find((i) => i.id === id);
     const cap = inst ? this.stoppedTile(inst) : null;
-    if (!inst || !cap || this.lookingFor.has(cap)) return;
-    const t = this.takenNow(cap)!;
+    const t = cap ? this.takenNow(cap) : undefined;
+    if (!inst || !cap || !t || this.lookingFor.has(cap)) return;
     const st = this.state(id);
     this.lookingFor.add(cap);
     st.value = { ...st.value, busy: true };

@@ -36,7 +36,8 @@ function host(over: Partial<HostApi> = {}) {
   return Object.assign(h, { reads, answerWith(f: typeof answer) { answer = f; } });
 }
 const settle = async () => { for (let i = 0; i < 6; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
-const tile = (id: string) => root.querySelector<HTMLElement>(`section[data-id="${id}"]`)!;
+const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("missing"); return v; };
+const tile = (id: string) => must(root.querySelector<HTMLElement>(`section[data-id="${id}"]`));
 const button = (el: HTMLElement, text: string) => [...el.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
 
 async function mount(items: Doc["items"], h = host()) {
@@ -62,7 +63,7 @@ describe("a tile whose area was taken back", () => {
     expect(t.textContent).not.toContain("Couldn't refresh");
     expect(button(t, "Retry")).toBeUndefined();
     expect(t.querySelector('[role="alert"]')).toBeNull();
-    await act(async () => { button(t, "Open in Library")!.click(); });
+    await act(async () => { must(button(t, "Open in Library")).click(); });
     expect(h.openView).toHaveBeenCalledWith({ app: "core", view: "library", params: { appId: "dev.mini.dashboard", section: "granted", n: NOW } });
     s.dispose();
   });
@@ -95,7 +96,7 @@ describe("a tile whose area was taken back", () => {
     const { s, h } = await mount([sysUse]);
     await act(async () => { s.access({ lost: [INVOKE_CAP], back: [] }); });
     h.answerWith(async () => { throw refused(); });
-    await act(async () => { tile("a").querySelector<HTMLButtonElement>('button[aria-label="Refresh System use"]')!.click(); });
+    await act(async () => { must(tile("a").querySelector<HTMLButtonElement>('button[aria-label="Refresh System use"]')).click(); });
     await settle();
     expect(h.reads).toHaveLength(2);
     expect(tile("a").textContent).toContain("It looked again at 15:32 and it is still not allowed.");

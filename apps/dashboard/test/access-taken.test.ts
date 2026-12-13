@@ -7,6 +7,7 @@ import { ACTIVITY_CAP, INVOKE_CAP, capBack, capLost, heard, libraryTarget, press
 import type { HostApi, HostWidget } from "../src/client";
 import type { Doc, WidgetDecl } from "../src/core/types";
 
+const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("missing"); return v; };
 const AT = new Date(2026, 11, 13, 15, 32).getTime();
 const MIN = 60_000;
 
@@ -100,8 +101,8 @@ function host(over: Partial<HostApi> = {}, decls: WidgetDecl[] = [decl("cpu"), d
   const h: HostApi = {
     async widgets() { return { decls, source: "widgets" }; },
     async actions() { calls.push("actions"); return [{ id: "notes.sync.v1", appId: "dev.mini.notes", title: "Sync", sideEffect: "local" }]; },
-    async invokeRead(a) { calls.push("read:" + a); return { runs: [], conversations: [] }; },
-    async invokePerson(a) { calls.push("person:" + a); return {}; },
+    async invokeRead(a) { calls.push(`read:${a}`); return { runs: [], conversations: [] }; },
+    async invokePerson(a) { calls.push(`person:${a}`); return {}; },
     async activity() { calls.push("activity"); return []; },
     async requests() { return { ok: true, requests: [] }; },
     async summary() { return { count: 0, apps: [], sessions: null, source: "actions" }; },
@@ -135,7 +136,7 @@ describe("the Dashboard's tiles when other apps' actions are taken back", () => 
     expect(h.watched).toHaveLength(watches);
     expect(s.scheduler.has("a") || s.scheduler.has("b")).toBe(false);
     expect(s.state("a").value).toMatchObject({ status: "ok", data: { value: 42 } });
-    expect(s.takenText(s.doc.value!.items[0]!, s.state("a").value)).toBe("You took back other apps' actions from the Dashboard today at 15:30, so this widget stopped asking. Not updated since 15:29.");
+    expect(s.takenText(must(s.doc.value?.items[0]), s.state("a").value)).toBe("You took back other apps' actions from the Dashboard today at 15:30, so this widget stopped asking. Not updated since 15:29.");
     s.dispose();
   });
 
@@ -150,7 +151,7 @@ describe("the Dashboard's tiles when other apps' actions are taken back", () => 
     await settle();
     expect(s.state("a").value.status).not.toBe("error");
     expect(s.state("a").value.busy).toBe(false);
-    expect(s.takenText(s.doc.value!.items[0]!, s.state("a").value)).toContain("stopped asking.");
+    expect(s.takenText(must(s.doc.value?.items[0]), s.state("a").value)).toContain("stopped asking.");
     s.dispose();
   });
 
@@ -163,7 +164,7 @@ describe("the Dashboard's tiles when other apps' actions are taken back", () => 
     expect(h.reads).toHaveLength(4);
     expect(h.watched.at(-1)).toEqual(["cpu", "top"]);
     expect(s.state("a").value).toMatchObject({ status: "ok", data: { value: 7 } });
-    expect(s.takenText(s.doc.value!.items[0]!, s.state("a").value)).toBeUndefined();
+    expect(s.takenText(must(s.doc.value?.items[0]), s.state("a").value)).toBeUndefined();
     s.dispose();
   });
 
@@ -185,7 +186,7 @@ describe("the Dashboard's tiles when other apps' actions are taken back", () => 
     await settle();
     expect(h.reads).toHaveLength(3);
     expect(s.state("a").value.status).toBe("ok");
-    expect(s.takenText(s.doc.value!.items[0]!, s.state("a").value)).toContain("It looked again at 15:38 and it is still not allowed.");
+    expect(s.takenText(must(s.doc.value?.items[0]), s.state("a").value)).toContain("It looked again at 15:38 and it is still not allowed.");
     await c.advance(30 * MIN);
     expect(h.reads).toHaveLength(3);
     h.answerWith(async () => ({ status: "ok", data: { kind: "metric", value: 3 }, updatedAt: AT }));
@@ -232,7 +233,7 @@ describe("the Dashboard's tiles when other apps' actions are taken back", () => 
     workspace.at = "w1";
     await s.load(); await settle();
     expect(h.reads).toHaveLength(2);
-    expect(s.takenText(s.doc.value!.items[0]!, s.state("a").value)).toBe("You took back other apps' actions from the Dashboard today at 15:30, so this widget stopped asking.");
+    expect(s.takenText(must(s.doc.value?.items[0]), s.state("a").value)).toBe("You took back other apps' actions from the Dashboard today at 15:30, so this widget stopped asking.");
     s.dispose();
   });
 });
