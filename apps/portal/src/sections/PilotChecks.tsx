@@ -13,6 +13,7 @@ type Draft = {
   review: symbol; rollout: StagedRollout; revision: number; capability: string;
   status: "" | "supported" | "unsupported"; result: "" | "passed" | "failed"; version: string; note: string;
 };
+const hasDraftInput = (draft?: Draft) => Boolean(draft && (draft.result || draft.status || draft.version || draft.note));
 
 export function PilotChecks({ account, org, workspace, workspaceName, onClose }: {
   account: string; org: string; workspace: string; workspaceName: string; onClose: () => void;
@@ -126,6 +127,13 @@ export function PilotChecks({ account, org, workspace, workspaceName, onClose }:
       if (active()) setBusy(false);
     }
   };
+  const protectDraft = !needsRefresh && (unfinished || hasDraftInput(draft));
+  const discardDraft = (review: symbol) => {
+    if (!active() || sending.current || checkingReport.current || needsRefresh || composing.current ||
+        currentDraft.current?.review !== review || !hasDraftInput(currentDraft.current)) return;
+    resetProbe();
+    setDraft(undefined);
+  };
   const dismiss = () => {
     if (!live.current || sending.current) return;
     live.current = false;
@@ -152,8 +160,9 @@ export function PilotChecks({ account, org, workspace, workspaceName, onClose }:
           {pilots.map(({r, p, label}) => <li key={r.id}>
             <strong>{r.subject.id} · {r.toVersion}</strong>
             <p>{label} · {p.check?.portalObservation?.status ?? "Not checked"}</p>
-            {p.canReport === true && <Button size="sm" disabled={!fresh || busy} onClick={() => {
-              if (!canReview() || sending.current || checkingReport.current || !r.portalRequirement) return;
+            {p.canReport === true && <Button size="sm" disabled={!fresh || busy || protectDraft} onClick={() => {
+              if (!canReview() || sending.current || checkingReport.current || !r.portalRequirement ||
+                  (!needsRefresh && (composing.current || hasDraftInput(currentDraft.current)))) return;
               resetProbe(); compose(false); lockDraft(false); setNotice(""); setRetryRead(undefined); setDraft({ review: Symbol(), rollout: r, revision: p.check?.revision ?? 0,
                 capability: r.portalRequirement, result: "", status: "", version: "", note: "" });
             }}>Start pilot check</Button>}
@@ -190,6 +199,10 @@ export function PilotChecks({ account, org, workspace, workspaceName, onClose }:
             onCompositionStart={() => compose(true)} onCompositionEnd={e => { patch({ note: e.currentTarget.value }); compose(false); }} />
         </label>
         {!draftCurrent && <p role="status">The pilot check changed. Start a new check to report fresh results.</p>}
+        {protectDraft && <>
+          <p>Discard this draft before starting another pilot check.</p>
+          <Button type="button" size="sm" disabled={busy || unfinished} onClick={() => discardDraft(draft.review)}>Discard unsent draft</Button>
+        </>}
         <Button kind="primary" type="submit" onClick={event => { event.preventDefault(); void submit(); }} disabled={unfinished || busy || needsRefresh || !fresh || !draftCurrent || !draft.result
           || !draft.status || !isVersion(draft.version.trim())}>Submit pilot check</Button>
       </form>}
