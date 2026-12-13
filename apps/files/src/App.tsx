@@ -614,8 +614,12 @@ export function App() {
     creatingCheckpoint.current = true;
     setCheckpointCreating(true);
     try {
-      await api.createCheckpoint(file, "Manual checkpoint");
+      const result = await api.createCheckpoint(file, "Manual checkpoint");
       if (!current() || beforeList !== checkpointListRequest.current) return;
+      if (result?.checkpoint?.path !== file || typeof result.checkpoint.id !== "string" || !result.checkpoint.id.trim()) {
+        setError("Files could not confirm this checkpoint. Open checkpoints to check whether it was saved.");
+        return;
+      }
       const refreshed = checkpointListRequest.current + 1;
       await loadCheckpointList(file, current);
       if (current() && refreshed === checkpointListRequest.current) setCheckpointOpen(true);

@@ -146,3 +146,23 @@ it.each(["loaded", "pending"])("retires a %s Rewind sheet when switching workspa
     root.remove();
   }
 });
+
+
+it.each([{}, { checkpoint: { id: "cp_other", path: "second.txt" } }])(
+  "does not open Rewind after an unconfirmed manual checkpoint %j", async receipt => {
+    const root = document.body.appendChild(document.createElement("div"));
+    api.createCheckpoint.mockReset().mockResolvedValue(receipt);
+    api.checkpoints.mockReset().mockResolvedValue({ checkpoints: [] });
+    try {
+      await act(async () => render(<App />, root));
+      await vi.waitFor(() => expect(root.textContent).toContain("Fixture"));
+      await act(async () => { root.querySelector<HTMLButtonElement>('[aria-label="Create checkpoint"]')?.click(); });
+      expect(api.createCheckpoint).toHaveBeenCalledExactlyOnceWith("first.txt", "Manual checkpoint");
+      expect(root.textContent).toContain("Open checkpoints to check whether it was saved.");
+      expect(root.textContent).not.toContain("Checkpoints / Rewind");
+      expect(api.checkpoints).not.toHaveBeenCalled();
+    } finally {
+      await act(() => render(null, root));
+      root.remove();
+    }
+  });
