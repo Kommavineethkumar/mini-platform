@@ -18160,3 +18160,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Show loading or a read failure separately from an empty shelf. A deliberate retry reloads the list once even after a double-click, and never opens a download.
 
 **Verification:** Rendered baseline wrongly showed empty during a read. 66 Landing/Downloads tests and full Browser TypeScript passed, with one existing skip. No real downloads accessed.
+
+## Prompt 2122: Keep Canvas Next Version tied to the board you opened
+
+**Status:** Verified on main (abc4645b4). Not deployed.
+
+**Prompt:** Hide the former board’s room and read errors immediately when the board changes. Close a late old room and show only the replacement board’s versions.
+
+**Verification:** Rendered baseline reused the old room for a frame. All 29 focused tests and strict Canvas TypeScript passed. No real board data was read.
