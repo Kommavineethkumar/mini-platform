@@ -20986,3 +20986,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Verification:** Five rendered regressions covered the absent Check and expected recovery paths. The explicit fresh read retains all draft fields and only deliberate adoption can change the base without submitting. Late, mismatched and refused results cannot permit submission. 71 offline checks and Team Board typechecking passed; one live opt-in skipped.
 
 **Acceptance:** With two synthetic teammates, hold the explicit check after A types a draft against version 2 and B approves version 3. Double-click produces one fresh exact read and no write. Confirm that A’s text remains and Submit is blocked until explicit adoption. A refused or late result from a retired scope cannot qualify.
+
+## Prompt 2439: Stop Reader’s ranged copy when the opened workspace PDF has detectably changed
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** For a deliberate Save a copy of a workspace PDF read in ranges, use the existing stat route for the exact current authorized path before reading and before handoff. Refuse confirmed size or known modification-time changes, keep the document open and advise reopening it. Do not call missing information a confirmed change or claim that equal metadata proves atomic content. Preserve generation cancellation, other source types, permissions and regular rendering.
+
+**Acceptance:** With a synthetic large PDF, replace its range data with a same-size different-stamp version before or during a held copy. Verify an actionable refusal and zero handoffs. Unchanged stamp/bytes still export and a closed or inaccessible scope cannot continue. Use no real files or download.
