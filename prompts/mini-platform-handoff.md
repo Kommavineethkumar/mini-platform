@@ -18328,3 +18328,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Distinguish failed local receipt storage from an empty list. Offer a same-scope retry that only rereads completion checks without resending the move, contacting Portal, or rewriting the marker.
 
 **Verification:** A rendered read failure previously hid the exact check. Double Retry used one extra read, exposed the check, and left all mutations untouched. Both focused tests and Team Board TypeScript passed.
+
+## Prompt 2143: Preserve Canvas Inspect text when a teammate edits the same shape
+
+**Status:** Verified on main (dd3bdffe4). Not deployed.
+
+**Prompt:** Keep the private multi-line draft next to the latest shared text. Blur must not replace a teammate's update. Let the user choose Use board text or explicitly Apply my text; keep shape and room fences.
+
+**Verification:** Two-member synthetic relay reproduced draft loss. After the patch Use board made zero writes and Apply mine posted one exact change that the teammate saw. Forty-five focused tests and Canvas TypeScript passed; native or hosted Portal untested.
