@@ -21369,8 +21369,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2477: Keep verified Agent capture previews when one attachment check fails
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (6b223ca10). Not deployed.
 
 **Prompt:** Isolate display-preview failures for individually reviewed captures. Show each preview only if its own exact revision matches and existing filtering succeeds. A failed or mismatched capture stays unreadable while a verified sibling may render. Preserve scope retirement, approvals, commands, dispatch and tools.
+
+**Verification:** Forty-seven focused tests and Agent TypeScript passed. A local fingerprint failure hides only its own preview; independently verified preview text remains available and existing redaction, exact identity and scope checks stay in place. Nothing was launched or sent.
 
 **Acceptance:** Use the fake two-capture review fixture, reject one local digest after creating exact reviewed descriptors and verify only the healthy preview appears. Cover mismatch, all unavailable and scope changes; assert no launch actions and run Agent type checking.
