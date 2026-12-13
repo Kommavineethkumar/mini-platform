@@ -3,7 +3,7 @@
 // shared through the Portal, a local workspace never leaves this device. "Only me" events live in a second room opened
 // with personal scope, which never leaves the device in any workspace. The views draw occurrences (a series expanded
 // into the days it falls on), with other apps' dates beside them.
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabConflictError, mini, type CollabRoom, type MiniCollab } from "@mini/sdk";
 import { Banner, Button, CollabStatusPill, EmptyPanel, ErrorNote, Field, Icon, IconButton, Pill, PresenceStack, Segmented, Spinner, useCollabRoom } from "@mini/kit";
 import { EventDialog } from "./EventDialog";
@@ -139,6 +139,13 @@ export function App() {
   const [anchor, setAnchor] = useState(() => startOfDay(Date.now()));
   const [view, setView] = useState<View>(() => (typeof window !== "undefined" && window.innerWidth < 640 ? "day" : "week"));
   const [query, setQuery] = useState("");
+  const searchRegion = useRef<HTMLDivElement>(null);
+  const focusAgendaSearch = useRef(false);
+  useLayoutEffect(() => {
+    if (!focusAgendaSearch.current) return;
+    focusAgendaSearch.current = false;
+    if (view === "agenda") searchRegion.current?.querySelector("input")?.focus();
+  }, [view]);
   const [open, setOpen] = useState<Open | null>(null);
   const createAttempts = useRef(new WeakMap<NewEvent, Room>());
   const [hour12] = useState(localeHour12);
@@ -693,6 +700,11 @@ export function App() {
     })
     .filter((g) => g.items.length > 0 || g.allDay.length > 0 || g.timed.length > 0);
 
+  const chooseView = (next: View) => {
+    if (next !== view) portfolio.close();
+    setView(next);
+  };
+
   return (
     <main class="schedule-app">
       <header class="bar">
@@ -703,8 +715,11 @@ export function App() {
         </div>
         <h1 class="range" aria-live="polite">{rangeTitle(days)}</h1>
         <span class="grow" />
-        <Field ariaLabel="Search events" value={query} onInput={setQuery} placeholder="Search" icon="search" width={170} />
-        <Segmented label="View" items={river ? RIVER_VIEWS : VIEWS} value={view} onChange={next => { if (next !== view) portfolio.close(); setView(next); }} />
+        {/* River needs the full timeline to show actual free time. Search in the event list instead. */}
+        {view === "river"
+          ? <Button size="sm" icon="search" onClick={() => { focusAgendaSearch.current = true; chooseView("agenda"); }}>Search in Agenda</Button>
+          : <div ref={searchRegion}><Field ariaLabel="Search events" value={query} onInput={setQuery} placeholder="Search" icon="search" width={170} /></div>}
+        <Segmented label="View" items={river ? RIVER_VIEWS : VIEWS} value={view} onChange={chooseView} />
         <PresenceStack peers={rs.peers} />
         <CollabStatusPill scope={scope} peers={rs.peers} status={rs.status} compact />
         <Button kind="primary" size="sm" icon="plus" disabled={!canCreate} title={!canCreate ? "You can see this schedule, but your role cannot change it" : undefined} onClick={() => setOpen({ mode: "new", id: crypto.randomUUID(), draft: newDraft(now, undefined, defaultVisibility, newEventDay) })}>New event</Button>
