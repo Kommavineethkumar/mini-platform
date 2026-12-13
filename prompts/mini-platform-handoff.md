@@ -17736,3 +17736,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Show a scoped, accessible retry that reloads the recent-PDF list without opening a PDF or issuing duplicate requests on a double-click.
 
 **Verification:** Shipped `fa6ba7924`. The rendered baseline lacked a retry alert; 52 focused tests and full Reader TypeScript passed. Synthetic read-only recovery, not native.
+
+## Prompt 2069: Recover pilot reports and rollout receipts from current Portal data
+
+**Status:** Verified on main (f24d191b3). Not deployed.
+
+**Prompt:** Make explicit Pilot Checks and promotion recovery use current reads, refresh the offer after a confirmed receipt, and avoid carrying in-flight capability reads across the user’s workspace change.
+
+**Verification:** Shipped `f24d191b3`. The same cache-reset fixture had 23 passed, six failed and one skipped on baseline; patched 29 passed, one live opt-in skipped. Strict scoped Portal TypeScript passed. No live rollout or deployment.
