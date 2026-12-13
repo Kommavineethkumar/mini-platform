@@ -45,10 +45,12 @@ describe("matching a paste (pure)", () => {
     expect(new PasteProbe("Atlas renews soon").shares("Atlas renews soon")).toBe(false);
   });
 
-  it("takes the paste out where it last stands, and puts it back there", () => {
-    expect(withoutPaste("Hi there. X Y Z.", "X Y Z")).toEqual({ text: "Hi there. .", at: 10 });
-    expect(withoutPaste("abc", "zz")).toBeUndefined();
-    expect(withoutPaste("abc", "")).toBeUndefined();
+  it("takes the paste out only at its captured position, and puts it back there", () => {
+    expect(withoutPaste("Hi there. X Y Z.", "X Y Z", 10)).toEqual({ text: "Hi there. .", at: 10 });
+    expect(withoutPaste("abc", "zz", 0)).toBeUndefined();
+    expect(withoutPaste("abc", "", 0)).toBeUndefined();
+    expect(withoutPaste("X Y Z and X Y Z", "X Y Z", 0)).toEqual({ text: " and X Y Z", at: 0 });
+    expect(withoutPaste("X Y Z and X Y Z", "X Y Z", 1)).toBeUndefined();
     expect(withPasteBack("Hi there. .", "X Y Z", 10)).toBe("Hi there. X Y Z.");
     expect(withPasteBack("Hi", "X", 10)).toBe("HiX");
   });
@@ -152,12 +154,13 @@ async function setup(room?: { id: string; name: string }) {
   await c.memory.save({ text: BIRCH_NOTE }, IN_BIRCH, person);
   await act(async () => { render(<View c={c} />, root); });
   const box = () => must(root.querySelector("textarea"), "message box");
-  const paste = async (words: string) => {
+  const paste = async (words: string, at = box().value.length, end = at) => {
     const e = new Event("paste", { bubbles: true, cancelable: true });
     Object.defineProperty(e, "clipboardData", { value: { types: ["text/plain"], files: [], items: [], getData: (k: string) => (k === "text/plain" ? words : "") } });
     await act(async () => {
+      box().setSelectionRange(at, end);
       box().dispatchEvent(e);
-      box().value = `${box().value}${words}`;
+      box().setRangeText(words, at, end, "end");
       box().dispatchEvent(new Event("input", { bubbles: true }));
     });
     for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
@@ -189,6 +192,43 @@ describe("the message box (controller and Composer)", () => {
     expect(box().value).toBe(`Hello. ${PASTE}`);
     expect(sent).toHaveLength(0);
     c.dispose();
+  });
+
+  it("removes only the exact new paste before identical words already in the draft", async () => {
+    const { c, sent, box, paste, press, line } = await setup({ id: ATLAS, name: "Client Atlas" });
+    const head = "Please check: ";
+    const tail = ` Notes already in the draft: ${PASTE}`;
+    const before = `${head}[replace]${tail}`;
+    await act(async () => { box().value = before; box().dispatchEvent(new Event("input", { bubbles: true })); });
+    try {
+      await paste(PASTE, head.length, head.length + "[replace]".length);
+      expect(box().value).toBe(`${head}${PASTE}${tail}`);
+      expect(line()).not.toBeNull();
+      await press("Take it out");
+      expect(box().value).toBe(`${head}${tail}`);
+      await press("Put it back");
+      expect(box().value).toBe(`${head}${PASTE}${tail}`);
+      expect(sent).toHaveLength(0);
+    } finally { c.dispose(); }
+  });
+
+  it("offers no automatic removal after editing the reviewed paste draft", async () => {
+    const { c, sent, box, paste, line } = await setup({ id: ATLAS, name: "Client Atlas" });
+    try {
+      await paste(PASTE);
+      const oldRemove = must([...must(line(), "line").querySelectorAll("button")].find(b => b.textContent === "Take it out"));
+      const draft = `A later edit: ${PASTE}`;
+      await act(async () => {
+        box().value = draft;
+        box().dispatchEvent(new Event("input", { bubbles: true }));
+        oldRemove.click();
+      });
+      expect(box().value).toBe(draft);
+      expect(must(line(), "line").textContent).toContain("Remove the pasted words manually.");
+      expect([...must(line(), "line").querySelectorAll("button")].map(b => b.textContent)).toEqual(["Keep it"]);
+      expect(box().value).toBe(draft);
+      expect(sent).toHaveLength(0);
+    } finally { c.dispose(); }
   });
 
   it("goes once the person edits the paste away, and says nothing for a paste that matches nothing kept elsewhere", async () => {

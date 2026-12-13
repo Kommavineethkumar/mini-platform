@@ -106,7 +106,7 @@ export function SideChat({ c, onClose }: { c: SideAsker; onClose: () => void }) 
           onCompositionEnd={(e) => { setComposition(false); setQ(e.currentTarget.value); }}
           onPaste={(e) => {
             const words = e.clipboardData?.getData("text/plain");
-            if (words) pasteCheck.check(words);
+            if (words) pasteCheck.check(words, e.currentTarget);
           }}
           onKeyDown={(e) => {
             if (e.key !== "Enter" || e.shiftKey || e.isComposing || e.keyCode === 229 || composingNow.current) return;

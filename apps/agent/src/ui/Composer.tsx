@@ -1377,7 +1377,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
               // sites, in a private flavour; the values the pasted words hold stay marked "by way of the clipboard".
               const flavour = words ? stainFlavourOf(e.clipboardData) : "";
               if (words && flavour) c.noteClipboardStain?.(words, flavour);
-              if (words) pasteCheck.check(words);
+              if (words) pasteCheck.check(words, e.currentTarget);
               const files = imageFiles(e.clipboardData);
               if (!files.length) return;
               // A copied picture has no text to paste; a copied page with pictures keeps its text in the box.

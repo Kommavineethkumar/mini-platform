@@ -207,11 +207,9 @@ export function pasteLine(c: Pick<PasteCrossing, "roomName" | "notes" | "turns" 
   return `${lead} ${tail}`;
 }
 
-/** Take the pasted words out of the message box: the last place they stand (the paste is usually the newest), and where. */
-export function withoutPaste(text: string, paste: string): { text: string; at: number } | undefined {
-  if (!paste) return undefined;
-  const at = text.lastIndexOf(paste);
-  if (at < 0) return undefined;
+/** Take out only the paste at its recorded position, never an identical phrase somewhere else. */
+export function withoutPaste(text: string, paste: string, at: number): { text: string; at: number } | undefined {
+  if (!paste || at < 0 || !text.startsWith(paste, at)) return undefined;
   return { text: `${text.slice(0, at)}${text.slice(at + paste.length)}`, at };
 }
 

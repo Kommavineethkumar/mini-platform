@@ -72,12 +72,13 @@ const press = async (label: string) => {
   const b = must([...root.querySelectorAll("[data-customs-paste] button")].find((x) => x.textContent === label), label) as HTMLButtonElement;
   await act(async () => { b.click(); });
 };
-const paste = async (words: string) => {
+const paste = async (words: string, at = box().value.length, end = at) => {
   const e = new Event("paste", { bubbles: true, cancelable: true });
   Object.defineProperty(e, "clipboardData", { value: { types: ["text/plain"], files: [], items: [], getData: (k: string) => (k === "text/plain" ? words : "") } });
   await act(async () => {
+    box().setSelectionRange(at, end);
     box().dispatchEvent(e);
-    box().value = `${box().value}${words}`;
+    box().setRangeText(words, at, end, "end");
     box().dispatchEvent(new Event("input", { bubbles: true }));
   });
   await settle();
@@ -115,6 +116,24 @@ describe("the side chat's question box (controller and SideChat)", () => {
     // The check itself asks no model.
     expect(sent).toHaveLength(0);
     c.dispose();
+  });
+
+  it("removes only the exact new paste before identical words already in the draft", async () => {
+    const { c, sent } = await setup({ id: ATLAS, name: "Client Atlas" });
+    const head = "Please check: ";
+    const tail = ` Notes already in the draft: ${PASTE}`;
+    const before = `${head}[replace]${tail}`;
+    await typeIn(before);
+    try {
+      await paste(PASTE, head.length, head.length + "[replace]".length);
+      expect(box().value).toBe(`${head}${PASTE}${tail}`);
+      expect(line()).not.toBeNull();
+      await press("Take it out");
+      expect(box().value).toBe(`${head}${tail}`);
+      await press("Put it back");
+      expect(box().value).toBe(`${head}${PASTE}${tail}`);
+      expect(sent).toHaveLength(0);
+    } finally { c.dispose(); }
   });
 
   it("goes once the person edits the paste away or asks, and the question is never held back", async () => {

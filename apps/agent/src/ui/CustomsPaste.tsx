@@ -12,13 +12,17 @@ import { pasteLine, withPasteBack, withoutPaste, type PasteBox, type PasteCrossi
 interface PasteState {
   words: string;
   crossing: PasteCrossing;
-  /** The person took it out: where it stood, and the box's text right after, so the line goes once they edit on. */
-  taken?: { at: number; after: string };
+  seq: number;
+  field: HTMLTextAreaElement;
+  at: number;
+  pasted: string;
+  /** The box's text right after removal, so the put-back line goes once they edit on. */
+  taken?: string;
 }
 
 export interface PasteCheck {
   /** Ask about the words just pasted. Does nothing with the lab off. */
-  check: (words: string) => void;
+  check: (words: string, field: HTMLTextAreaElement) => void;
   /** The line to show under the box, or null. */
   line: JSX.Element | null;
   /** Forget the latest paste (the box was sent or emptied by its owner). */
@@ -36,31 +40,48 @@ export function useCustomsPaste(on: boolean, chat: string | undefined, text: str
     seq.current++;
     setSt(undefined);
   }, [chat, on]);
-  const check = (words: string) => {
-    if (!on || !words.trim()) return;
-    const n = ++seq.current;
-    ask(words).then((crossing) => {
-      if (n === seq.current) setSt(crossing ? { words, crossing } : undefined);
-    }).catch(() => undefined);
-  };
-  let line: JSX.Element | null = null;
-  if (on && st?.taken && text === st.taken.after) {
-    const { at } = st.taken;
-    line = (
-      <CustomsPasteLine text={box === "aside" ? "Taken out of your question." : "Taken out of your message."} actions={[{ label: "Put it back", onClick: () => { apply(withPasteBack(text, st.words, at)); setSt({ words: st.words, crossing: st.crossing }); } }]} />
-    );
-  } else if (on && st && !st.taken && text.includes(st.words)) {
-    line = (
-      <CustomsPasteLine text={pasteLine(st.crossing, box)} actions={[
-        { label: "Take it out", onClick: () => { const r = withoutPaste(text, st.words); if (!r) return; apply(r.text); setSt({ ...st, taken: { at: r.at, after: r.text } }); } },
-        { label: "Keep it", onClick: () => setSt(undefined) },
-      ]} />
-    );
-  }
   const clear = () => {
     seq.current++;
     setSt(undefined);
   };
+  const check = (raw: string, field: HTMLTextAreaElement) => {
+    const words = raw.replace(/\r\n?/g, "\n");
+    if (!on || !words.trim()) return;
+    const n = ++seq.current;
+    // Paste fires before the textarea changes. Keep the exact selection it will replace, not the last matching words.
+    const at = field.selectionStart;
+    const pasted = withPasteBack(field.value.slice(0, at) + field.value.slice(field.selectionEnd), words, at);
+    ask(words).then((crossing) => {
+      if (n === seq.current) setSt(crossing ? { words, crossing, seq: n, field, at, pasted } : undefined);
+    }).catch(() => undefined);
+  };
+  let line: JSX.Element | null = null;
+  if (on && st && st.seq === seq.current) {
+    const { taken, ...paste } = st;
+    const current = (reviewed: string) => seq.current === st.seq && st.field.isConnected && st.field.value === reviewed;
+    if (taken !== undefined && text === taken) {
+      const putBack = () => {
+        if (!current(taken)) return;
+        apply(st.pasted);
+        setSt(paste);
+      };
+      line = <CustomsPasteLine text={box === "aside" ? "Taken out of your question." : "Taken out of your message."} actions={[{ label: "Put it back", onClick: putBack }]} />;
+    } else if (taken === undefined && text.includes(st.words)) {
+      const message = pasteLine(st.crossing, box);
+      const exact = text === st.pasted;
+      const takeOut = () => {
+        if (!current(st.pasted)) return;
+        const removed = withoutPaste(st.pasted, st.words, st.at);
+        if (!removed) return;
+        apply(removed.text);
+        setSt({ ...paste, taken: removed.text });
+      };
+      line = <CustomsPasteLine text={exact ? message : `${message} The draft changed. Remove the pasted words manually.`} actions={[
+        ...(exact ? [{ label: "Take it out", onClick: takeOut }] : []),
+        { label: "Keep it", onClick: clear },
+      ]} />;
+    }
+  }
   return { check, line, clear };
 }
 
