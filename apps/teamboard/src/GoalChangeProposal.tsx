@@ -50,7 +50,7 @@ export function GoalChangeProposal({ ctx, portfolio, owner, onClose }: { ctx: Ct
     showReview(next);
   };
   const [pending, setPending] = useState<Pending>();
-  const [result, setResult] = useState<Proposal>();
+  const [result, setResult] = useState<{ kind: "submitted" | "existing"; proposal: Proposal }>();
   const [missing, setMissing] = useState(false);
   const [dismiss, setDismiss] = useState(false);
   const [ready, setReady] = useState(false);
@@ -115,7 +115,7 @@ export function GoalChangeProposal({ ctx, portfolio, owner, onClose }: { ctx: Ct
     await mini.kv.compareExchange?.(slot, r, undefined, ctx.workspace);
     checkScope();
     if (await readPending()) throw new Error("Mini could not clear the local check. Check the saved proposal again without resubmitting.");
-    setPending(undefined); setResult(v); setReview(undefined); setMissing(false); setDismiss(false);
+    setPending(undefined); setResult({ kind:"submitted", proposal:v }); setReview(undefined); setMissing(false); setDismiss(false);
   };
   const lookup = async (r: Pending) => {
     const path = `${proposals}/${encodeURIComponent(workspace)}/receipts/${encodeURIComponent(r.requestId)}?reviewBinding=${r.binding}`;
@@ -165,17 +165,26 @@ export function GoalChangeProposal({ ctx, portfolio, owner, onClose }: { ctx: Ct
   };
   const close = () => {
     if (lock.current || !live.current || discardReview.current) return;
-    if (!pending && !result && (currentText.current.trim() || currentSelection.current.length || composing.current)) {
+    if (!pending && result?.kind !== "submitted" && (currentText.current.trim() || currentSelection.current.length || composing.current)) {
       setDiscard(Symbol());
       return;
     }
     leave();
   };
 
+  const returnToDraft = () => {
+    if (!current() || lock.current || discardReview.current || result?.kind !== "existing") return;
+    setResult(shown => shown === result ? undefined : shown);
+  };
+
   return <Dialog title="Propose a goal change" sub="Review selected work orders for this workspace before recording a proposal." width={720}
     onClose={close} footer={discard ? <>
       <span role="status">Discard your unsent goal proposal?</span>
-      <Button onClick={() => { if (discardReview.current === discard) setDiscard(); }}>Keep editing</Button>
+      <Button onClick={() => {
+      if (discardReview.current !== discard) return;
+      setDiscard();
+      returnToDraft();
+    }}>Keep editing</Button>
       <Button kind="danger" onClick={() => { if (discardReview.current === discard) leave(); }}>Discard proposal</Button>
     </> : <Button disabled={busy} onClick={close}>Close</Button>}>
     <p>Saving a proposal does not change the goal, pause work, or carry approvals forward.</p>
@@ -183,9 +192,10 @@ export function GoalChangeProposal({ ctx, portfolio, owner, onClose }: { ctx: Ct
     {busy && <p role="status">Checking Portal…</p>}
     {!ready && error && <Button disabled={busy} onClick={loadInitial}>Retry saved proposal check</Button>}
     {result ? <>
-        <p role="status">Proposal revision {result.proposalRevision} recorded: {result.preview.proposedGoal}</p>
-        <GoalProposalSharing key={result.proposalRevision} account={account} portfolio={portfolio} workspace={workspace}
-          revision={result.proposalRevision} goal={result.preview.proposedGoal} checkScope={checkScope} />
+        <p role="status">Proposal revision {result.proposal.proposalRevision} recorded: {result.proposal.preview.proposedGoal}</p>
+        {result.kind === "existing" && <Button disabled={!!discard} onClick={returnToDraft}>Return to goal draft</Button>}
+        <GoalProposalSharing key={result.proposal.proposalRevision} account={account} portfolio={portfolio} workspace={workspace}
+          revision={result.proposal.proposalRevision} goal={result.proposal.preview.proposedGoal} checkScope={checkScope} />
       </>
       : pending ? <>
         <Button disabled={busy} onClick={() => void run(async () => {
@@ -219,7 +229,7 @@ export function GoalChangeProposal({ ctx, portfolio, owner, onClose }: { ctx: Ct
           if (!saved || !Number.isSafeInteger(saved.proposalRevision) || saved.proposalRevision < 1 ||
               !/^[a-zA-Z0-9_-]{16,80}$/.test(saved.requestId) || !hash(saved.preview?.reviewBinding) ||
               !matches(saved, { requestId: saved.requestId, binding: saved.preview.reviewBinding, revision: saved.proposalRevision })) throw new Error("Portal did not return the latest proposal for this workspace.");
-          setResult(saved);
+          setResult({ kind:"existing", proposal:saved });
         })}>Open latest proposal</Button>
         <div onCompositionStart={() => { composing.current = true; setGoalComposing(true); }}
           onCompositionEnd={(e) => {
