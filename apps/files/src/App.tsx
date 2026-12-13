@@ -185,6 +185,7 @@ export function App() {
     error: string; file?: string; workspace?: string; request: number; preview: number;
   }>("loading");
   const [diffText, setDiffText] = useState("");
+  const [comparisonPending, setComparisonPending] = useState<CheckpointScope & { request: number }>();
   const [comparisonError, setComparisonError] = useState("");
   const [inspectId, setInspectId] = useState<string>(CURRENT_ID);
   const [restoreTarget, paintRestoreTarget] = useState<RestoreChoice | null>(null);
@@ -455,6 +456,7 @@ export function App() {
     const current = () => mounted.current && currentCheckpointScope(scope) && relevant();
     setCheckpointList("loading");
     diffRequest.current++;
+    setComparisonPending(undefined);
     restoreComparison.current = null;
     setCheckpointRows([]);
     setDiffText("");
@@ -476,6 +478,7 @@ export function App() {
   const closeCheckpoints = () => {
     checkpointListRequest.current++;
     diffRequest.current++;
+    setComparisonPending(undefined);
     restoreComparison.current = null;
     setRestoreTarget(null);
     setDiffText("");
@@ -973,14 +976,16 @@ export function App() {
     if (!listScope || !currentCheckpointScope(listScope)) return;
     const scope = { ...listScope, preview: previewRequest.current };
     const request = ++diffRequest.current;
+    const current = () => request === diffRequest.current && currentCheckpointScope(scope);
     restoreComparison.current = null;
     setInspectId(id);
     setDiffText("");
     setComparisonError("");
+    setComparisonPending(id === CURRENT_ID ? undefined : { ...scope, request });
     if (id === CURRENT_ID) return;
     try {
       const result = await api.diff(id);
-      if (request !== diffRequest.current || !currentCheckpointScope(scope)) return;
+      if (!current()) return;
       const checkpoint = checkpointRows.find(row => row.id === id);
       const review = result?.review;
       if (!checkpoint || typeof result?.diff !== "string" || review?.path !== checkpoint.path ||
@@ -993,7 +998,9 @@ export function App() {
       restoreComparison.current = choice;
       if (forRestore) setRestoreTarget(choice);
     } catch (e) {
-      if (request === diffRequest.current && currentCheckpointScope(scope)) setComparisonError(explain(e));
+      if (current()) setComparisonError(explain(e));
+    } finally {
+      if (mounted.current && current()) setComparisonPending(undefined);
     }
   };
   const askRestore = (id: string) => {
@@ -1265,6 +1272,7 @@ export function App() {
               (!file || preview === previewRequest.current)) void loadCheckpointList(file);
         }}>Retry checkpoints</Button>
       </div>}
+      {comparisonPending?.request === diffRequest.current && currentCheckpointScope(comparisonPending) && <p role="status">Reading checkpoint comparison…</p>}
       {comparisonError && <p class="error-note" role="alert">{comparisonError}</p>}
       {diffText && <section class="diff-panel" aria-label="Checkpoint difference"><strong>Checkpoint comparison</strong><pre>{diffText}</pre></section>}
     </Sheet>}
