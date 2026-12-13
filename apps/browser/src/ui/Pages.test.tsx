@@ -685,6 +685,50 @@ it("finishes the selected bookmarks import before accepting another file", async
   expect(readSecond).toHaveBeenCalledTimes(1);
 });
 
+it.each(["unread file", "open review", "switch back"] as const)("keeps the bookmark import in the workspace that chose it (%s)", async (phase) => {
+  context.workspace = "first";
+  let changed: (() => void) | undefined;
+  const subscribe = vi.spyOn(mini, "on").mockImplementation((name, callback) => {
+    if (name === "context") changed = () => callback(context as never);
+    return () => {};
+  });
+  await mount();
+  const storageKey = "browser.bookmarks";
+  const input = must(q<HTMLInputElement>('input[type="file"]'));
+  const pick = (file: File) => {
+    Object.defineProperty(input, "files", { value: [file], configurable: true });
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  let finish!: (html: string) => void;
+  const reading = new Promise<string>(resolve => { finish = resolve; });
+  const old = new File([CHROME], "first.html");
+  if (phase !== "open review") vi.spyOn(old, "text").mockReturnValue(reading);
+  await act(() => { pick(old); });
+  const oldImport = phase === "open review"
+    ? await vi.waitFor(() => must(dlgBtn("Import"), "old import review"))
+    : undefined;
+  const destination = addBookmark(emptyBookmarks(), { id: "existing", title: "Keep me", url: "https://existing.invalid/", at: 1 });
+  store.set(storageKey, destination);
+  const write = vi.spyOn(mini.kv, "set");
+  try {
+    await act(async () => {
+      context.workspace = "second";
+      if (phase === "switch back") { changed?.(); context.workspace = "first"; changed?.(); }
+      oldImport?.click();
+      finish(CHROME);
+    });
+    await flush();
+    expect(write).not.toHaveBeenCalled();
+    expect(store.get(storageKey)).toEqual(destination);
+    expect(dlgBtn("Import")).toBeUndefined();
+    expect(q(".imp-status")?.textContent).toContain("Choose the bookmark file again");
+    const current = new File(['<!DOCTYPE NETSCAPE-Bookmark-file-1><DL><DT><A HREF="https://fixture.invalid/new">New</A></DL>'], "second.html");
+    await act(() => { pick(current); });
+    await importNow();
+    expect(S.bookmarks.value.items.map(row => row.url).sort()).toEqual(["https://existing.invalid/", "https://fixture.invalid/new"]);
+  } finally { write.mockRestore(); subscribe.mockRestore(); }
+});
+
 it("does not overwrite saved bookmarks from the cached list when storage cannot be read", async () => {
   const key = "browser.bookmarks";
   const saved = { folders: [], items: [{ id: "other-pane", url: "https://fixture.test/keep", title: "Another pane saved this", folder: null, addedAt: 1 }] };

@@ -203,40 +203,64 @@ function PrivateNote() {
  */
 export function ImportBookmarksButton({ size = "sm", kind, label = "Import bookmarks…" }: { size?: "" | "sm"; kind?: "" | "ghost" | "primary"; label?: string }) {
   const input = useRef<HTMLInputElement>(null);
-  const importing = useRef(false);
+  type Pick = { workspace: string | undefined };
+  const activePick = useRef<Pick>();
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
-  const [preview, setPreview] = useState<{ file: string; imp: BookmarkImport } | null>(null);
-  // Held from the file pick until the preview is answered, so a second pick cannot start a second import.
+  const [preview, setPreview] = useState<{ file: string; imp: BookmarkImport; pick: Pick } | null>(null);
+  // Keep the workspace from the file pick through the preview; a new workspace requires a fresh pick.
   const previewing = useRef(false);
-  const showPreview = (p: { file: string; imp: BookmarkImport } | null) => { previewing.current = !!p; setPreview(p); };
+  const current = (pick: Pick) => activePick.current === pick && mini.context?.workspace === pick.workspace;
+  const finishPick = (pick: Pick, message: string) => {
+    if (activePick.current !== pick) return;
+    activePick.current = undefined;
+    previewing.current = false;
+    setPreview(null);
+    setBusy(false);
+    setStatus(message);
+    if (input.current) input.current.value = "";
+  };
+  const changed = (pick: Pick) => finishPick(pick, "The bookmarks workspace changed. Choose the bookmark file again.");
+  useLayoutEffect(() => {
+    const off = mini.on("context", () => {
+      const pick = activePick.current;
+      if (pick && !current(pick)) changed(pick);
+    });
+    return () => { activePick.current = undefined; off(); };
+  }, []);
   const onFile = async (e: Event) => {
     const el = e.currentTarget as HTMLInputElement;
     const file = el.files?.[0];
-    if (!file || importing.current || previewing.current) { if (file && previewing.current) el.value = ""; return; }
-    importing.current = true;
+    if (!file || activePick.current) { if (file && previewing.current) el.value = ""; return; }
+    const pick: Pick = { workspace: mini.context?.workspace };
+    activePick.current = pick;
     setBusy(true);
     try {
       const html = await file.text();
+      if (!current(pick)) { changed(pick); return; }
       // No cap yet: the preview counts every new bookmark, and the cap applies to what is left ticked (selectImport).
       const imp = parseBookmarkHtml(html, { existing: bookmarks.value.items.map((b) => b.url), max: Number.POSITIVE_INFINITY });
       if (!imp.recognized) { setStatus("No bookmarks found in that file"); return; }
       if (!imp.items.length) { setStatus(importSummary(0, 0, imp.skipped.duplicate, 0)); return; }
       setStatus("");
-      showPreview({ file: file.name || "bookmarks.html", imp });
+      previewing.current = true;
+      setPreview({ file: file.name || "bookmarks.html", imp, pick });
     } catch {
-      setStatus("Couldn't import that file");
+      if (current(pick)) setStatus("Couldn't import that file"); else changed(pick);
     } finally {
-      importing.current = false;
-      setBusy(false);
-      el.value = "";
+      if (activePick.current === pick) {
+        if (!previewing.current) activePick.current = undefined;
+        setBusy(false);
+        el.value = "";
+      }
     }
   };
-  const doImport = async (imp: BookmarkImport) => {
+  const doImport = async (pick: Pick, imp: BookmarkImport) => {
+    if (!current(pick)) { changed(pick); return; }
     let added = 0, foldersAdded = 0;
     await mutateBookmarks((s) => { const r = mergeBookmarkImport(s, imp, uid); added = r.added; foldersAdded = r.foldersAdded; return r.state; });
-    setStatus(importSummary(added, foldersAdded, imp.skipped.duplicate + imp.items.length - added, imp.skipped.overCap));
-    showPreview(null);
+    if (!current(pick)) { changed(pick); return; }
+    finishPick(pick, importSummary(added, foldersAdded, imp.skipped.duplicate + imp.items.length - added, imp.skipped.overCap));
   };
   return (
     <span class="imp">
@@ -244,7 +268,9 @@ export function ImportBookmarksButton({ size = "sm", kind, label = "Import bookm
       <input ref={input} type="file" accept=".html,.htm,text/html" class="imp-file" tabIndex={-1} aria-hidden="true" onChange={onFile} />
       <span class="imp-status" role="status" aria-live="polite">{busy ? "Reading the file…" : status}</span>
       {/* On the page's body, not in here: a header can be a containing block that would trap a fixed dialog. */}
-      {preview && createPortal(<ImportPreviewDialog file={preview.file} imp={preview.imp} onImport={doImport} onClose={() => { showPreview(null); setStatus("Nothing imported"); }} />, document.body)}
+      {preview && createPortal(<ImportPreviewDialog file={preview.file} imp={preview.imp} onImport={(imp) => doImport(preview.pick, imp)} onClose={() => {
+        if (current(preview.pick)) finishPick(preview.pick, "Nothing imported"); else changed(preview.pick);
+      }} />, document.body)}
     </span>
   );
 }
