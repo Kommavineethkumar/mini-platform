@@ -21419,8 +21419,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2482: Do not claim a Library removal unless the Host confirms the exact reviewed result
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (b453d77740fb4dec626bbe2e19e18713ceab81bc). Not deployed.
 
 **Prompt:** Require the guarded removal response to match the exact app, reviewed scope and expected keep/delete-data flag before claiming success. If the response is malformed or mismatched, keep the dialog with the existing read-only Check installation affordance. Do not retry, fall back, navigate away or claim anything about data. Preserve existing scope and refusal guards.
+
+**Verification:** 65 offline Library tests and Shell type checking passed; two live-Host opt-ins skipped. Six malformed or mismatched receipts cannot trigger completion, and checking is read-only. No real uninstall or purge.
 
 **Acceptance:** Mock valid Keep and Delete responses plus malformed and wrong-app, scope or purge responses. Only exact matches get normal success. Others stay unconfirmed and can use the existing one read-only check without a new mutation. No real packages or files touched. Run Shell type checking.
