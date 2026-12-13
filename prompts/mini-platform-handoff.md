@@ -20819,8 +20819,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2422: Keep a failed Library update attached to the exact offer attempted
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (7e3beb6e1). Not deployed.
 
 **Prompt:** Bind a local one-click update failure to the exact offer identity actually submitted. Sidebar and Library must not borrow that local error for a replacement version, source or package digest of the same app. Preserve same-offer Retry, app-level in-flight lock, explicit update/review behavior, genuine Host errors, policies and dispatch contracts.
+
+**Verification:** Five rendered regressions reproduced misattribution across target, source, digest, installed base, and workspace. Exact offer Retry now remains separate from an untouched replacement. 60 focused tests and Shell typechecking passed; an expanded suite retained the same pre-existing unrelated Calendar read-count failure. No live update or install.
 
 **Acceptance:** Hold a synthetic failure for 1.1 while the list replaces it with 1.2 or the same version with a different digest. The replacement shows its ordinary Update or Needs review, never Retry or a claim that it failed. The same original offer retains Retry. Verify no automatic POST and an explicit replacement click uses its own tuple.
