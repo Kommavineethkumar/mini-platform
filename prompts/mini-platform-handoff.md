@@ -20866,3 +20866,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Verification:** A rendered full-Board regression reproduced replacement draft loss after the original task save delayed and a refresh removed the original row. The replacement keeps exact notes and late UI callbacks are ignored, with exactly one original write. Active save control remained green. 32 focused offline tests and Team Board typechecking passed; one live Portal opt-in skipped.
 
 **Acceptance:** Hold task A’s synthetic save reply, apply an ordinary refreshed board that drops A, open same-title task B and type new notes, then release the reply. B remains open with exact unsent text; there is one original write and no stale close or callback.
+
+## Prompt 2427: Preserve a Files draft reverted while an earlier save is pending
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** When the open preview’s pending submission differs from the text now in the editor, keep the draft protected by the existing Cancel and navigation discard review even if it equals the original opened bytes. Limit the additional comparison to the exact same preview while that save is pending. Preserve existing revision checks, file writes, destination and subsequent deliberate Save; do not add I/O or cancel the already dispatched save.
+
+**Acceptance:** Open A, submit B while holding the reply, return editor text to A, and press Cancel. The existing Keep editing option should preserve A with only one write so far. Resolve B, verify B is saved while A remains open, and deliberately save A against B’s revision. Include a refused first save and ordinary clean Cancel controls.
