@@ -18200,3 +18200,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Make Previous and Next use the current page even if another keypress or click arrived before repaint. Retain page bounds and ordinary navigation.
 
 **Verification:** The rendered fixture previously dropped the second Next press. All 107 focused Typeset tests and the full Browser TypeScript check passed; no native or live testing.
+
+## Prompt 2127: Retry reading the exact selected Agent Playbook revision
+
+**Status:** Verified on main (582f5dcc6). Not deployed.
+
+**Prompt:** If the selected revision cannot load in the run form, offer Retry revision without preparing or starting a run. Keep the same account, project, publisher, Playbook and revision.
+
+**Verification:** Synthetic Portal failure reproduced the missing Retry; two quick Retry clicks made one exact GET and exposed Check only after fingerprint verification. 58 tests and scoped TypeScript passed; two opted-out tests skipped.
