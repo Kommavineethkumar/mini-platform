@@ -607,17 +607,23 @@ export function App() {
     onInput(text);
     setTimeout(() => { const ta = taRef.current; if (ta) { ta.focus(); ta.setSelectionRange(text.length, text.length); } }, 0);
   };
+  const pendingStarters = useRef(new Set<{ source: NotesStore; ws?: string; kind: NoteKind }>());
   /** "New recipe" / "New notebook" (runs/starters.ts): a new note of that kind holding a starter, saved at once and opened. */
   const startKind = async (kind: NoteKind, text: string) => {
     if (readOnlyRef.current) { denied(); return; }
     const ws = workspace.current, source = store.current;
-    if (!await flush() || ws !== workspace.current || source !== store.current) return;
+    const starters = pendingStarters.current;
+    if ([...starters].some(pending => pending.source === source && pending.ws === ws && pending.kind === kind)) return;
+    const request = { source, ws, kind };
+    starters.add(request);
     try {
+      if (!await flush() || ws !== workspace.current || source !== store.current) return;
       const r = await source.create(text, false, ws, undefined, kind);
       if (ws !== workspace.current || source !== store.current) return;
       upsert(r.note);
       await openNote(r.id);
-    } catch (e) { if (ws === workspace.current) setError(explain(e)); }
+    } catch (e) { if (ws === workspace.current && source === store.current) setError(explain(e)); }
+    finally { starters.delete(request); }
   };
   const focusSearch = () => { const f = rootRef.current?.querySelector<HTMLInputElement>(".list-head input"); f?.focus(); f?.select(); };
   const back = async () => { const ws = workspace.current; const nav = ++navigation.current; if (!await flush() || nav !== navigation.current || ws !== workspace.current || ws !== mini.context?.workspace) return false; setSel({ kind: "none" }); selRef.current = { kind: "none" }; return true; };

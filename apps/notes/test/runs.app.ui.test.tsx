@@ -128,6 +128,30 @@ describe("a note that runs, in Notes", () => {
     apiMocks.update.mockReset();
   });
 
+  it("does not create two Recipes when the first starter creation is pending", async () => {
+    let refuse!: (error: Error) => void;
+    const held = new Promise<never>((_, reject) => { refuse = reject; });
+    void held.catch(() => {});
+    apiMocks.create.mockImplementationOnce(() => held);
+    try {
+      await mount();
+      const create = button("New recipe")!;
+      await act(() => { create.click(); create.click(); });
+      await tick();
+      expect(apiMocks.create).toHaveBeenCalledExactlyOnceWith(RECIPE_STARTER, false, "local:ws_1", undefined, "recipe");
+      expect(library.filter(row => row.text === RECIPE_STARTER)).toHaveLength(0);
+    } finally {
+      await act(async () => { refuse(new Error("Fixture starter refused")); await held.catch(() => {}); });
+    }
+    await tick();
+    expect(host.textContent).toContain("Fixture starter refused");
+    expect(apiMocks.create).toHaveBeenCalledTimes(1);
+    await click(button("New recipe"));
+    expect(apiMocks.create).toHaveBeenCalledTimes(2);
+    expect(library.filter(row => row.text === RECIPE_STARTER)).toHaveLength(1);
+    expect(block()?.getAttribute("aria-label")).toBe("Recipe: run");
+  });
+
   it("a failed create says why and leaves no half-made note open", async () => {
     apiMocks.create.mockRejectedValueOnce(new Error("Workspace changed; return to the original workspace to save."));
     await mount();
