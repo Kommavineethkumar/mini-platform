@@ -20481,8 +20481,18 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2388: Keep Notes Split-view checklist clicks tied to the text shown
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (e5f3cd839dda92ac9f9e5563c7141a89cec0c84a). Not deployed.
 
 **Prompt:** A teammate can reorder a checklist while Split view is still painting the previous text. Require the same note opening and rendered text before applying a preview click. If the preview has not caught up, leave the draft and shared note untouched. Keep normal save and read-only behavior.
 
+**Verification:** 95 Notes tests and Notes TypeScript passed. In the offline two-member fixture, a stale Split click sends nothing after the checklist moves; a fresh click updates only the intended item. No deployed or native tests.
+
 **Acceptance:** In the existing two-member fake room, insert a new item above the other member’s rendered checklist and hold the preview update. Clicking the old preview must send nothing and check neither item. After repaint, a deliberate click must send one update to the intended item only.
+
+## Prompt 2389: Announce both versions in the Canvas comparison slider
+
+**Status:** Verified on main (c7c3b374a06574154ea34a403e1b7708755be406). Not deployed.
+
+**Prompt:** Give the version comparison slider an accessible value describing the visible version at each endpoint and both percentages in between. Preserve native slider interaction and existing opacity.
+
+**Verification:** Both accessibility cases failed on baseline. 41 offline Canvas review tests and Canvas TypeScript passed after the change. Tests confirm the accessible value at both endpoints and in between; no real screen reader or native app was tested.
