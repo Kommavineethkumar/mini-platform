@@ -19650,3 +19650,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Track the focused item by message ID as new turns move its position. A removed item must not preview another message, and an initially empty rail must gain one keyboard stop when messages arrive.
 
 **Verification:** Three rendered regressions reproduced. All 11 message rail checks and Agent TypeScript passed; no native keyboard or model run.
+
+## Prompt 2301: Distinguish unavailable Browser saved logins from an empty list
+
+**Status:** Verified on main (5f6470c49). Not deployed.
+
+**Prompt:** In Site information, report a denied or temporarily unavailable saved-login read without claiming none are saved. Reopening explicitly rechecks the same site; preserve the existing fill behavior.
+
+**Verification:** Two false-empty cases reproduced. 61 focused checks and full Browser TypeScript passed on a mocked vault; no credentials or real fill used.
