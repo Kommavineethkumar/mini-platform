@@ -19272,3 +19272,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Guard Save against the inspected note version. If another pane updated it, preserve the newer saved wording and your private draft. Keep my draft allows a separate deliberate Save, not a send or pin.
 
 **Verification:** Old Save before and after repaint cannot overwrite a concurrent edit. Choosing Keep my draft preserves it for a fresh Save. 52 focused tests and Agent TypeScript passed.
+
+## Prompt 2258: Distinguish an unreadable Notes shelf link from a removed item
+
+**Status:** Verified on main (0347af70b). Not deployed.
+
+**Prompt:** For a shelf link outside the loaded list, show unavailable and Retry if its detail read failed. Only show gone when the provider actually returns no item.
+
+**Verification:** A failed detail read never claims removal; a single retry loads the exact linked item with no write. An explicit null fixture still reports removal. 38 focused tests and Notes TypeScript passed.
