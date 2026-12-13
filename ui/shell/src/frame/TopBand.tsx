@@ -238,11 +238,11 @@ export function toggleSidebar() {
       return;
     }
     if (sidebarHidden.value) {
-      if (style === "slide") sidebarGlidingIn.value = true;
+      if (style === "slide") { sidebarGlidingIn.value = true; sidebarGlidingOut.value = false; }
       sidebarHidden.value = false;
       sidebarSheet.value = sidebarMode.value === "hidden";
     } else if (sidebarMode.value === "full") {
-      if (style === "slide" && hideSidebarOnCollapse.peek()) sidebarGlidingOut.value = true;
+      if (style === "slide" && hideSidebarOnCollapse.peek()) { sidebarGlidingOut.value = true; sidebarGlidingIn.value = false; }
       setSidebarCollapsed(true);
     } else if (sidebarMode.value === "rail" && window.innerWidth >= 1100) {
       sidebarCollapsed.value = false;
@@ -335,11 +335,13 @@ export function TopBand() {
     write();
     // The measure leaves with the band: a theme whose frame draws no top band must not keep Classic's width on the root.
     const clear = () => { root.style.removeProperty("--tb-right-w"); band?.style.removeProperty("--tb-room-w"); };
-    if (typeof ResizeObserver === "undefined") return clear;
+    const onSettled = () => write();
+    window.addEventListener("mini:sidebar-settled", onSettled);
+    if (typeof ResizeObserver === "undefined") return () => { window.removeEventListener("mini:sidebar-settled", onSettled); clear(); };
     const ro = new ResizeObserver((entries) => write(entries));
     ro.observe(el);
     if (free) ro.observe(free);
-    return () => { ro.disconnect(); clear(); };
+    return () => { window.removeEventListener("mini:sidebar-settled", onSettled); ro.disconnect(); clear(); };
   }, []);
   return (
     <>

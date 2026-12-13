@@ -261,12 +261,22 @@ export function pageRadius(page: Bounds, frame: Bounds & { radius?: number }): n
 function measureWithRect(r: Bounds & { radius?: number }): Placed | null {
   if (!container) return null;
   const box = container.getBoundingClientRect();
-  // During a split the shell can shrink the frame before the page box has reflowed.
   const left = Math.max(0, box.left), top = Math.max(0, box.top);
+  const boxRight = box.left + box.width;
+  const boxBottom = box.top + box.height;
+  // When the shell widens the frame (sidebar collapse or window maximize) before the iframe has
+  // reflowed, a container that was flush with the iframe's old viewport (`innerWidth`/`innerHeight`)
+  // should immediately fill `r.w`/`r.h` instead of clamping to stale `box.width` (white strip on right).
+  const vw = typeof window !== "undefined" ? window.innerWidth : 0;
+  const vh = typeof window !== "undefined" ? window.innerHeight : 0;
+  const flushRight = vw > 0 && Math.abs(vw - boxRight) <= 2 && r.w > vw + 1;
+  const flushBottom = vh > 0 && Math.abs(vh - boxBottom) <= 2 && r.h > vh + 1;
+  const rightEdge = flushRight ? r.w : Math.min(r.w, boxRight);
+  const bottomEdge = flushBottom ? r.h : Math.min(r.h, boxBottom);
   const page = {
     x: r.x + left, y: r.y + top,
-    w: Math.max(0, Math.min(r.w, box.left + box.width) - left),
-    h: Math.max(0, Math.min(r.h, box.top + box.height) - top),
+    w: Math.max(0, rightEdge - left),
+    h: Math.max(0, bottomEdge - top),
   };
   const radius = pageRadius(page, r);
   return radius === undefined ? page : { ...page, radius };

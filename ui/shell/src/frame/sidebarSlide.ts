@@ -91,7 +91,16 @@ export function useSidebarSlide(
     const prev = prevRef.current;
     prevRef.current = { mode, w: curW };
 
-    if (!enabled || !el || !prev || prev.mode === mode) return;
+    if (!enabled || !el || !prev) return;
+    if (prev.mode === mode) {
+      // Even number of rapid toggles in the same microtask returned to the original mode before render:
+      // ensure glide signals never stay stuck if no animation is active.
+      if (!glideRef.current) {
+        if (sidebarGlidingOut.peek()) sidebarGlidingOut.value = false;
+        if (sidebarGlidingIn.peek()) sidebarGlidingIn.value = false;
+      }
+      return;
+    }
 
     if (sidebarToggleStyle.peek() !== "slide") {
       // Instant / Overlay mode: 0ms page animation, commit new frame bounds in 1 atomic frame.
@@ -105,13 +114,13 @@ export function useSidebarSlide(
     const baseDuration = isReducedMotion() ? SLIDE_REDUCED_DURATION_MS : SLIDE_DURATION_MS;
     const active = glideRef.current;
     if (active) {
-      // O(1) continuous mid-flight reversal: never snap to the old target or spawn a second rAF.
-      // Handles 1,000+ Cmd+S toggles/second smoothly from the exact current pixel position.
+      // O(1) continuous mid-flight reversal: never snap to the old target, never stall a dead frame,
+      // and never spawn a second rAF. Handles 1,000+ Cmd+S toggles/second from the exact current pixel.
       const fullW = Math.max(active.fullW, fullWidth, curW, 1);
       active.fromW = active.currentW;
       active.toW = curW;
       active.fullW = fullW;
-      active.startAt = 0;
+      active.startAt = typeof performance !== "undefined" ? performance.now() : 0;
       const frac = Math.abs(curW - active.fromW) / fullW;
       active.duration = Math.max(16, baseDuration * frac);
       // Restore current in-flight --sbw synchronously before paint (Frame's JSX style prop resets --sbw on mode re-render).
@@ -188,6 +197,7 @@ export function useSidebarSlide(
       if (sidebarGlidingOut.peek()) sidebarGlidingOut.value = false;
       if (sidebarGlidingIn.peek()) sidebarGlidingIn.value = false;
       syncFrameLayerNow(true);
+      if (typeof window !== "undefined") window.dispatchEvent(new Event("mini:sidebar-settled"));
     };
 
     glideRef.current = state;

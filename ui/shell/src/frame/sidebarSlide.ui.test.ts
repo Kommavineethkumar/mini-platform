@@ -217,9 +217,34 @@ describe("useSidebarSlide synchronized 0-hop live glide", () => {
     expect(Number.parseFloat(shell.style.getPropertyValue("--sbw"))).toBeCloseTo(midBefore, 1);
 
     // Finishes smoothly to the final target (full = 252px)
-    act(() => flushRaf(4200));
-    act(() => flushRaf(4200 + SLIDE_DURATION_MS + 10));
+    const afterNow = performance.now() + SLIDE_DURATION_MS + 50;
+    act(() => flushRaf(afterNow));
     expect(shell.style.getPropertyValue("--sbw")).toBe("252px");
     expect(shell.classList.contains("sb-anim")).toBe(false);
+  });
+
+  it("never cancels out or leaves stuck state across 100 rapid mid-flight reversals and even bursts", () => {
+    const shell = root.querySelector<HTMLElement>(".shell")!;
+    // Even burst before any render (2 toggles -> stays full, no stuck signals)
+    act(() => { toggleSidebar(); toggleSidebar(); });
+    expect(sidebarMode.value).toBe("full");
+    expect(sidebarGlidingOut.value).toBe(false);
+    expect(shell.classList.contains("sb-anim")).toBe(false);
+
+    // 100 alternating mid-flight reversals spaced every 20ms
+    let clock = performance.now();
+    for (let i = 0; i < 100; i++) {
+      act(() => toggleSidebar());
+      clock += 20;
+      act(() => flushRaf(clock));
+      expect(rafQueue.length).toBeLessThanOrEqual(2);
+    }
+    // 100 toggles from full -> final mode is full (252px), glides smoothly to completion
+    clock += SLIDE_DURATION_MS + 50;
+    act(() => flushRaf(clock));
+    expect(sidebarMode.value).toBe("full");
+    expect(shell.style.getPropertyValue("--sbw")).toBe("252px");
+    expect(shell.classList.contains("sb-anim")).toBe(false);
+    expect(sidebarGlidingOut.value).toBe(false);
   });
 });
