@@ -21704,3 +21704,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Use normal board order and omit the announced sort when the remembered custom column is hidden or outside the visible columns. Restore the prior sort only when that exact column returns. Preserve built-in sorts and do not overwrite the saved choice.
 
 **Verification:** Two custom-column cases reproduced the mismatch before the fix. All 43 focused checks and Team Board TypeScript passed. A legacy Milestone control did not render on either version and was excluded. No writes or real Portal actions.
+
+## Prompt 2517: Keep modified Enter from switching tabs in Browser sidebar search
+
+**Status:** Verified on main (8f81c7438cb7be6379dbf9f6325c6ee82fbdc954). Not deployed.
+
+**Prompt:** Apply the existing keyboard and composition guard to Browser Search tabs. Modified or composing Enter must preserve focus and text; a held plain key should do nothing. A fresh plain Enter selects the existing first result exactly once. Leave other apps and search matching unchanged.
+
+**Verification:** Eight docked and sheet cases reproduced unintended switches. All 64 related offline tests and full Shell TypeScript passed. No native or real Browser tab activity.
