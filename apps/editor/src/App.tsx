@@ -11,7 +11,7 @@ import { premendedOn, usePremended } from "./premended";
 import { saveFailureCard, type SaveFailureCard } from "./saveFailure";
 import { baseRevision, HostDraftStore } from "./hostDrafts";
 import { EditorCoreError, loadEditorCore, loadedEditorCore, type EditorCore } from "./editorCoreLazy";
-import { explain, fsx, indexFiles, isNoWorkspace, isNotText, sortEntries, walkFiles } from "./files";
+import { explain, fsx, indexFiles, isNoWorkspace, isNotText, isTemporaryFolderRead, sortEntries, walkFiles } from "./files";
 import { Flights } from "./flights";
 import { loadLang } from "./lang";
 import { followSet, watchFolders } from "./liveWatch";
@@ -405,12 +405,12 @@ export function App() {
       try {
         const entries = sortEntries(await fsx.list(rel));
         if (seq !== contextSeq.current) return;
-        setDirs((d) => sameEntries(d[rel]?.entries, entries) ? d : { ...d, [rel]: { entries } });
+        setDirs((d) => sameEntries(d[rel]?.entries, entries) && !d[rel]?.error ? d : { ...d, [rel]: { entries } });
         if (rel === "") { setNoWorkspace(false); setFatal(null); }
       } catch (e) {
         if (seq !== contextSeq.current) return;
         if (rel === "") { if (isNoWorkspace(e)) setNoWorkspace(true); else setFatal(explain(e)); }
-        setDirs((d) => ({ ...d, [rel]: { error: explain(e) } }));
+        setDirs((d) => ({ ...d, [rel]: { ...(rel && isTemporaryFolderRead(e) && d[rel]?.entries ? { entries:d[rel].entries } : {}), error: explain(e) } }));
       }
     }, { fresh, stale: () => seq !== contextSeq.current });
   }, [flights]);
@@ -1816,7 +1816,7 @@ export function App() {
             <IconButton icon="plus" label="New file" onClick={openNewFile} size={14} />
             <IconButton icon="refresh" label="Refresh files" onClick={refreshTree} size={14} />
           </div>
-          {dirs[""]?.entries ? <Tree dirs={dirs} expanded={expanded} active={active} dirty={dirtyPaths} selectedDir={selectedDir} onToggle={toggle} onOpen={onTreeOpen} onSelectDir={setSelectedDir} /> : <div class="tree-note" style={{ padding: "var(--sp-3)" }}><Spinner /> Loading files…</div>}
+          {dirs[""]?.entries ? <Tree dirs={dirs} expanded={expanded} active={active} dirty={dirtyPaths} selectedDir={selectedDir} onToggle={toggle} onRetry={loadDir} onOpen={onTreeOpen} onSelectDir={setSelectedDir} /> : <div class="tree-note" style={{ padding: "var(--sp-3)" }}><Spinner /> Loading files…</div>}
         </aside>
       )}
 

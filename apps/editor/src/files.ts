@@ -59,6 +59,12 @@ export async function walkFiles(limit = 4000, maxDepth = 10, isCurrent: () => bo
   return { files, truncated };
 }
 
+/** Only explicit temporary Host outcomes can keep a previous folder listing on-screen. */
+export function isTemporaryFolderRead(e: unknown): boolean {
+  const code = (e as { code?: unknown } | null)?.code;
+  return code === "network_error" || code === "not_ready" || code === "timeout";
+}
+
 /** The host says there is no workspace folder, as plainly as it can. */
 export function isNoWorkspace(e: unknown): boolean {
   const x = e as { code?: string; message?: string; detail?: { reason?: string } };

@@ -145,6 +145,43 @@ it("lists a folder one at a time and shows the newest listing", async () => {
   expect(root.querySelector('.trow[title="stale.txt"]')).toBeNull();
 });
 
+it("keeps focused files visible when an expanded folder refresh fails", async () => {
+  const child = root.querySelector<HTMLButtonElement>('.trow[title="d1/x.txt"]')!;
+  await act(() => child.focus());
+  const previous = mocks.list.getMockImplementation()!;
+  let reads = 0;
+  mocks.list.mockImplementation(async (path: string) => {
+    if (path.endsWith("/d1") && ++reads === 1) throw Object.assign(new Error("Synthetic folder read failed"), { code:"timeout" });
+    return previous(path);
+  });
+  await emit("visibility", true);
+  await vi.waitFor(() => expect(root.textContent).toContain("Synthetic folder read failed"));
+  expect(root.querySelector('.trow[title="d1/x.txt"]')).toBe(child);
+  expect(document.activeElement).toBe(child);
+  expect(root.textContent).toContain("Showing last loaded files.");
+  const before = mocks.list.mock.calls.length;
+  const retry = root.querySelector<HTMLButtonElement>('[aria-label="Retry reading d1"]')!;
+  await act(async () => { retry.click(); retry.click(); });
+  await vi.waitFor(() => expect(root.textContent).not.toContain("Synthetic folder read failed"));
+  expect(mocks.list.mock.calls.slice(before).map(([path]) => String(path).split("/").pop())).toEqual(["d1"]);
+  expect(root.querySelector('.trow[title="d1/x.txt"]')).toBe(child);
+  expect(mocks.write).not.toHaveBeenCalled();
+});
+
+it.each(["capability_not_granted", "forbidden", "not_found", undefined])("clears old folder rows on a non-transient read failure: %s", async code => {
+  const previous = mocks.list.getMockImplementation()!;
+  mocks.list.mockImplementation(async (path: string) => {
+    if (path.endsWith("/d1")) throw Object.assign(new Error("Could not read the folder"), { code });
+    return previous(path);
+  });
+  await emit("visibility", true);
+  await vi.waitFor(() => expect(root.querySelector('[aria-label="Retry reading d1"]')).not.toBeNull());
+  expect(root.querySelector('.trow[title="d1/x.txt"]')).toBeNull();
+  expect(root.querySelector('.trow[title="d2/y.txt"]')).not.toBeNull();
+  expect(root.textContent).not.toContain("Showing last loaded files.");
+  expect(mocks.write).not.toHaveBeenCalled();
+});
+
 it("drops a listing that finishes after the workspace changed", async () => {
   const slow = deferred<unknown[]>();
   mocks.list.mockImplementationOnce(() => slow.promise);

@@ -1,5 +1,5 @@
 import { FsEntry } from "@mini/sdk";
-import { Icon, Spinner } from "@mini/kit";
+import { Button, Icon, Spinner } from "@mini/kit";
 import type { JSX } from "preact";
 import { memo } from "preact/compat";
 import { dirname, join } from "./paths";
@@ -13,6 +13,7 @@ interface Props {
   dirty: Set<string>;
   selectedDir: string;
   onToggle(path: string): void;
+  onRetry?(path: string): void;
   onOpen(path: string): void;
   onSelectDir(path: string): void;
 }
@@ -20,11 +21,14 @@ interface Props {
 function Level({ dir, depth, p }: { dir: string; depth: number; p: Props }) {
   const st = p.dirs[dir];
   if (!st) return null;
-  if (st.error) return <div class="tree-note" style={{ paddingLeft: 12 + depth * 14 }}>{st.error}</div>;
-  if (!st.entries) return <div class="tree-note" style={{ paddingLeft: 12 + depth * 14 }}><Spinner /></div>;
+  if (!st.entries && !st.error) return <div class="tree-note" style={{ paddingLeft: 12 + depth * 14 }}><Spinner /></div>;
   return (
     <>
-      {st.entries.map((e) => {
+      {st.error && <div class="tree-note" style={{ paddingLeft: 12 + depth * 14 }}>
+        <span role="status">{st.entries ? "Showing last loaded files. " : ""}{st.error}</span>
+        {dir && p.onRetry && <Button size="sm" kind="ghost" label={`Retry reading ${dir}`} onClick={() => p.onRetry?.(dir)}>Retry</Button>}
+      </div>}
+      {st.entries?.map((e) => {
         const path = join(dir, e.name);
         const isDir = e.kind === "dir";
         const open = isDir && p.expanded.has(path);
@@ -41,7 +45,7 @@ function Level({ dir, depth, p }: { dir: string; depth: number; p: Props }) {
           </div>
         );
       })}
-      {st.entries.length === 0 && <div class="tree-note" style={{ paddingLeft: 12 + depth * 14 }}>Empty folder</div>}
+      {!st.error && st.entries?.length === 0 && <div class="tree-note" style={{ paddingLeft: 12 + depth * 14 }}>Empty folder</div>}
     </>
   );
 }
