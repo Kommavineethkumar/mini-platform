@@ -18998,3 +18998,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** An old pane cannot check or dismiss a newer rehearsal receipt after local status changes. Offer a read-only refresh before acting on the new receipt.
 
 **Verification:** Two isolated rendered regressions prove stale Check and Confirm leave the replacement alone. A deliberate refresh allows a fresh decision. 54 tests and Agent TypeScript passed, two opt-ins skipped; no live Portal or providers.
+
+## Prompt 2225: Recover Reader’s local first-comment draft list in place
+
+**Status:** Verified on main (cdbe78f92). Not deployed.
+
+**Prompt:** Offer an explicit read-only retry when Reader cannot load its local draft list. Keep typed feedback, block receipt-aware posting while the list is unknown, and coalesce duplicate Retry clicks.
+
+**Verification:** With local storage read failure, typed text remains available and no comment posts. Retry reads once and restores Add comment after recovery. 49 rendered tests and Reader TypeScript passed; two opt-ins skipped.
