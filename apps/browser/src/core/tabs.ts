@@ -83,6 +83,12 @@ export function restoreTabs(raw: unknown, kind: "shared" | "private"): TabsState
   return settleHomes({ tabs, groups, activeId, rev: num(raw.rev) && raw.rev >= 0 ? raw.rev : 0 });
 }
 
+type SnoozeReview = Pick<Tab, "url" | "profile" | "openedAt" | "snoozedUntil">;
+
+export const sameSnooze = (tab: Tab | undefined, expected: SnoozeReview): boolean =>
+  !!tab?.snoozedUntil && tab.snoozedUntil === expected.snoozedUntil &&
+  tab.url === expected.url && tab.profile === expected.profile && tab.openedAt === expected.openedAt;
+
 export type TabAction =
   | { type: "open"; peek?: true; id: string; url: string; title?: string; private?: boolean; agent?: boolean; group?: string | null; pinned?: boolean; home?: Tab["home"]; activate?: boolean; now: number; after?: string; parentId?: string | null; run?: Tab["run"]; profile?: string; openedBy?: Tab["openedBy"]; forkedFrom?: string }
   | { type: "close"; id: string }
@@ -114,7 +120,7 @@ export type TabAction =
   | { type: "control"; id: string; control: "agent" | "person"; paused?: boolean }
   | { type: "release"; id: string }
   | { type: "snooze"; id: string; until: number; now: number }
-  | { type: "unsnooze"; id: string; now: number }
+  | { type: "unsnooze"; id: string; now: number; expected?: SnoozeReview }
   | { type: "wakeDue"; now: number }
   /** Sidebar drag: `groupId` string = into that group (made when missing), null = out of any group, undefined = unchanged; `order` = index in the tab list. */
   | { type: "moveTo"; id: string; groupId?: string | null; order?: number; now?: number }
@@ -273,7 +279,8 @@ function reduce(s: TabsState, a: TabAction): TabsState {
       return bump(hidden, { activeId });
     }
     case "unsnooze": {
-      if (!s.tabs.some((x) => x.id === a.id && x.snoozedUntil)) return s;
+      const tab = s.tabs.find((x) => x.id === a.id);
+      if (!tab?.snoozedUntil || (a.expected && !sameSnooze(tab, a.expected))) return s;
       return bump(s, { tabs: s.tabs.map((x) => (x.id === a.id ? { ...x, snoozedUntil: null, lastActive: a.now } : x)) });
     }
     case "wakeDue": {
