@@ -19454,3 +19454,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Key the required/suggested and Catalog read states to the selected account, organization and workspace. Switching must never leave the previous workspace’s app rows under the new selection; expose retry for the new read without changing data.
 
 **Verification:** Synthetic workspace switch showed wrong rows before the fix. Held read, failure, independent exact retries, zero writes and existing Home retry check passed; full Portal TypeScript passed.
+
+## Prompt 2280: Refresh a teammate offer without losing the draft
+
+**Status:** Verified on main (604d22dbe). Not deployed.
+
+**Prompt:** After a recipient refusal, let the sender recheck the project roster without resending. Keep the title, note and question, retire the old review, and require explicit recipient selection and review.
+
+**Verification:** One rendered recovery failure reproduced; 11 offline tests and full Agent scoped TypeScript passed; one opt-in live proof skipped. No real offer sent.
