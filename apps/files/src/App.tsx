@@ -226,6 +226,13 @@ export function App() {
   const rootRef = useRef<HTMLDivElement>(null);
   const checkpointAction = useRef<() => Promise<void>>(async () => {});
   const folderRequest = useRef(0);
+  type FolderFailure = { folder: string; workspace?: string; message: string };
+  const [folderFailure, paintFolderFailure] = useState<FolderFailure>();
+  const folderFailureNow = useRef<FolderFailure>();
+  const setFolderFailure = useCallback((failure?: FolderFailure) => {
+    folderFailureNow.current = failure;
+    paintFolderFailure(failure);
+  }, []);
   const folderListing = useRef(false);
   const settledListing = useRef<{ entries: FileEntry[]; workspace?: string }>();
   const previewRequest = useRef(0);
@@ -275,7 +282,7 @@ export function App() {
     const workspace = mini.context?.workspace;
     const current = () => request === folderRequest.current && workspace === mini.context?.workspace;
     folderListing.current = true;
-    if (!quiet) { setBusy(true); setError(""); }
+    if (!quiet) { setBusy(true); setError(""); setFolderFailure(); }
     try {
       const result = await api.list(folder, true);
       if (!current()) return [];
@@ -287,10 +294,10 @@ export function App() {
     } catch (e) {
       if (!current()) return [];
       const reason = noFolderReason(e);
-      if (reason) void showNoFolder(reason); else if (!quiet) setError(explain(e));
+      if (reason) void showNoFolder(reason); else if (!quiet) setFolderFailure({ folder, workspace, message: explain(e) });
       return [];
     } finally { if (current()) { folderListing.current = false; if (!quiet) setBusy(false); } }
-  }, [guard]);
+  }, [guard, setFolderFailure]);
   const openFile = useCallback(async (file: string, force = false) => {
     if (!force && dirtyRef.current) { guard(() => void openFile(file, true)); return; }
     const workspace = mini.context?.workspace;
@@ -520,6 +527,7 @@ export function App() {
   // a query that settles while a scan runs waits, only the latest waiting one runs next, and a superseded scan's
   // results or error are dropped.
   const searching = !!query.trim();
+  const unreadableFolder = folderFailure?.workspace === mini.context?.workspace ? folderFailure : undefined;
   const showingRecent = !searching && filter === "recent";
   const recentUnavailable = recentRead.kind === "error" && recentRead.workspace === mini.context?.workspace;
   const searchWorkspace = mini.context?.workspace;
@@ -1102,6 +1110,12 @@ export function App() {
         </Banner>}
         {takenView && <Banner class="access-taken" tone="warn" role="status" icon="lock" title={`${takenView.title}.`} attrs={{ "data-access-taken": "folder" }} action={<Button size="sm" onClick={openLibrary}>Open in Library</Button>}>{takenView.body}</Banner>}
         {storageLine && <Banner class="access-taken" tone="warn" role="status" icon="lock" attrs={{ "data-access-taken": "storage" }} action={<Button size="sm" onClick={openLibrary}>Open in Library</Button>}>{storageLine}</Banner>}
+        {unreadableFolder && <Banner class="error-note" tone="danger"
+          action={<Button size="sm" onClick={() => {
+            if (!mounted.current || folderFailureNow.current !== unreadableFolder
+                || unreadableFolder.workspace !== mini.context?.workspace || folderListing.current) return;
+            void loadFolder(unreadableFolder.folder);
+          }}>Retry folder</Button>}>{unreadableFolder.message}</Banner>}
         {error && <Banner class="error-note" tone="danger" dismissLabel="Dismiss message" onDismiss={() => setError("")}>{error}</Banner>}
         {listLoading ? <div class="loading"><Spinner/> {searching ? "Loading folder…" : "Loading workspace"}</div> : <div class="file-list mini-scroll-fade" ref={listRef} role="listbox" aria-label="Files and folders" aria-activedescendant={selectedIndex < 0 ? undefined : rowId(selectedIndex)} data-mini-region="file-column/list" data-mini-region-label="File list" tabIndex={0} onKeyDown={onListKey}>
           {dryMark?.ghost && dryMark.name && <div class="file-row dry-ghost" aria-hidden="true" data-dry-row="new"><span class={`ficon tone-${fileTone({ kind: "file", name: dryMark.name })}`}><Icon name={fileIcon({ kind: "file", name: dryMark.name })} size={14}/></span><span class="file-name">{dryMark.name}</span><span class="row-meta">New</span></div>}
@@ -1116,7 +1130,7 @@ export function App() {
           })}
           {searching && !result && <p class="muted" role="status">{searchComposing ? "Finish typing to search." : "Searching files…"}</p>}
           {showingRecent && recentRead.kind === "loading" && <p class="muted" role="status">Checking saved recent files…</p>}
-          {!shown.length && (!showingRecent || recentRead.kind === "ready") && (!searching || result?.rows !== undefined) && <EmptyPanel size="compact" fill icon="folder" title={searching ? (result?.truncated ? "No matches in the files checked" : "No matches") : filter === "blocked" ? "No blocked paths here" : showingRecent ? "No recent files in this folder" : "Folder is empty"} body={searching ? (result?.truncated ? undefined : "Try a shorter name or phrase.") : "Files in this workspace directory will appear here."} />}
+          {!shown.length && (!unreadableFolder || searching) && (!showingRecent || recentRead.kind === "ready") && (!searching || result?.rows !== undefined) && <EmptyPanel size="compact" fill icon="folder" title={searching ? (result?.truncated ? "No matches in the files checked" : "No matches") : filter === "blocked" ? "No blocked paths here" : showingRecent ? "No recent files in this folder" : "Folder is empty"} body={searching ? (result?.truncated ? undefined : "Try a shorter name or phrase.") : "Files in this workspace directory will appear here."} />}
         </div>}
         {searching && result?.truncated && <p class="muted" role="status">Search was incomplete. Try searching a smaller folder.</p>}
         {searching && result?.error && <div class="error-note">
