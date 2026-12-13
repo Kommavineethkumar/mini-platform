@@ -21880,3 +21880,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Say there are no text changes to show rather than claiming the whole page did not change when Look Again excludes dates and counters. Keep identical reads, reported text changes, and dismissal behavior intact.
 
 **Verification:** The ignored-timestamp fixture failed with the old status and passed after correction. 174 related offline tests and Browser TypeScript passed. No real reload, native test or deployment.
+
+## Prompt 2539: Keep Team Board Portfolio risk counts honest during refresh
+
+**Status:** Verified on main (8b5d291072ce1afeeee0ed6282f1d9c19b2fb469). Not deployed.
+
+**Prompt:** Keep the last confirmed commitments readable when the exact selected Portfolio refresh is pending or fails, but don’t continue showing the old risk and change counts as current. Restore them only after an accepted read; don’t change the review gates.
+
+**Verification:** Both intended offline rendered regressions failed on old code; 33 focused tests and Team Board TypeScript passed. Existing GETs unchanged; no live/native or deployment.
