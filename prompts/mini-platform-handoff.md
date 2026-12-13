@@ -18918,3 +18918,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Freeze the exact submitted title and notes, including omissions, and show them read-only in the same view if Portal does not confirm. Preserve the existing no-resend outcome, and hide the text on scope change.
 
 **Verification:** 41 offline Agent proposal and handoff tests and scoped TypeScript passed. Two rendered scenarios cover lost and wrong-project replies; neither permits another share or changes the attempted text.
+
+## Prompt 2215: Return keyboard focus after closing a Browser tab that offers no Undo
+
+**Status:** Verified on main (c1279106f). Not deployed.
+
+**Prompt:** Use actual removal of the focused tab to determine whether focus needs repair. Private and blank tab close keep their no-Undo behavior while focus returns to a remaining tab or New tab; do not steal focus the user already moved.
+
+**Verification:** 66 offline Browser tests and full TypeScript passed. Private and blank tab focus loss reproduced; ordinary tab close still works. This is not the native address-bar click-away test.
