@@ -11,6 +11,8 @@ const host = vi.hoisted(() => ({
   layouts: new Map<string, unknown>(),
   switched: [] as string[],
   kits: new Map<string, { version: number; description: string; body: unknown }[]>(),
+  reads: [] as [string, string, RequestInit | undefined][],
+  hold: null as Promise<void> | null,
   posts: [] as { name: string; description: string; body: unknown }[],
 }));
 vi.mock("../state/store", async (importOriginal) => {
@@ -24,7 +26,7 @@ vi.mock("../state/store", async (importOriginal) => {
 });
 vi.mock("../api/client", async (importOriginal) => {
   const real = await importOriginal<typeof import("../api/client")>();
-  const portal = async (_a: string, method: string, path: string, body?: { name: string; description: string; body: unknown }) => {
+  const portal = async (_a: string, method: string, path: string, body?: { name: string; description: string; body: unknown }, init?: RequestInit) => {
     const [route, q] = path.split("?");
     const parts = route.split("/");
     const name = decodeURIComponent(parts[parts.indexOf("kits") + 1] ?? "");
@@ -40,6 +42,8 @@ vi.mock("../api/client", async (importOriginal) => {
     if (!name) {
       return { kits: [...host.kits].map(([n, l]) => ({ name: n, ...l[l.length - 1], body: undefined, bytes: 1, publishedBy: { name: "Dana" }, publishedAt: 0 })) };
     }
+    host.reads.push([_a, path, init]);
+    await host.hold;
     const list = host.kits.get(name) ?? [];
     const want = Number(new URLSearchParams(q ?? "").get("version")) || list.length;
     const row = list.find((r) => r.version === want);
@@ -50,7 +54,7 @@ vi.mock("../api/client", async (importOriginal) => {
     ...real,
     api: new Proxy(real.api, {
       get: (t, k) => k === "createLocalWorkspace" ? async (name: string) => { const w = { id: `local:ws_${host.created.length + 1}`, name }; host.created.push(w); return w; }
-        : k === "portal" ? portal : Reflect.get(t, k),
+        : k === "portal" ? portal : k === "saveLayout" ? vi.fn(async () => ({})) : Reflect.get(t, k),
     }),
   };
 });
@@ -138,7 +142,7 @@ const publishV2 = () => publishKit(T, "review", "How we review", {
 
 beforeEach(() => {
   document.body.appendChild(root);
-  host.created.length = 0; host.layouts.clear(); host.switched.length = 0; host.kits.clear(); host.posts.length = 0;
+  host.created.length = 0; host.layouts.clear(); host.switched.length = 0; host.kits.clear(); host.posts.length = 0; host.reads.length = 0; host.hold = null;
   localStorage.clear(); kitAdoptions.value = {}; toasts.value = [];
   kitPublishOpen.value = false; kitBrowseOpen.value = false; kitUpdateFor.value = null;
   install(ALL); winW.value = 1400; status.value = { version: "1.4.0" } as never;
@@ -328,7 +332,7 @@ describe("browse and preview", () => {
     await click("Create workspace");
     expect(host.created).toHaveLength(1);
     const ws = host.created[0].id;
-    const written = host.layouts.get(ws) as { items: { appId: string }[] };
+    const written = layout.value;
     expect(written.items.map((i) => i.appId)).not.toContain(AGENT);
     expect(host.switched).toEqual([ws]);
     expect(JSON.stringify(layout.value)).toBe(before);
@@ -352,23 +356,108 @@ describe("update dialog", () => {
     const k = await fetchKit(T, "review");
     const r = await applyKit(T, k, { workspace: "From kit", declined: { apps: declinedApps } }, async () => true);
     if (!r.ok || !r.workspace) throw new Error("apply failed");
+    contexts.value = { ...contexts.peek()!, active: { workspace: r.workspace } };
     return r.workspace;
   };
 
   it("shows the diff first, and the workspace is unchanged until Adopt", async () => {
     const ws = await adoptV1();
     await publishV2();
-    const stored = JSON.stringify(host.layouts.get(ws));
+    const before = layout.value;
     await mount(h(KitUpdateDialog, { workspace: ws }));
     expect(text()).toContain("Version 2 is available");
     expect(text()).toContain("stays exactly as it is until you adopt it");
     expect(text()).toMatch(/dev\.mini\.notes/);
-    expect(JSON.stringify(host.layouts.get(ws))).toBe(stored);
+    expect(layout.value).toBe(before);
     expect(adoptionOf(ws)?.version).toBe(1);
     await click(/Adopt version 2/);
     expect(adoptionOf(ws)?.version).toBe(2);
-    expect(JSON.stringify(host.layouts.get(ws))).not.toBe(stored);
+    expect(layout.value).not.toBe(before);
     expect(kitUpdateFor.value).toBe(null);
+  });
+
+  it("refuses a superseded preview and only applies after the member reviews the new version", async () => {
+    const ws = await adoptV1();
+    await publishV2();
+    kitUpdateFor.value = ws;
+    await mount(h(KitUpdateDialog, { workspace: ws }));
+    const before = layout.value;
+    await publishKit(T, "review", "A new team release", { layout: work() });
+    host.reads.length = 0;
+
+    await click("Adopt version 2");
+    expect(layout.value).toBe(before);
+    expect(adoptionOf(ws)?.version).toBe(1);
+    expect(host.reads).toEqual([[T.account, "orgs/acme/kits/review", { cache: "no-store" }]]);
+    expect(button("Adopt version 3")).toBeUndefined();
+    expect(text()).toContain("Review the latest kit before adopting it.");
+
+    await click("Try again");
+    expect(text()).toContain("Version 3 is available");
+    expect(adoptionOf(ws)?.version).toBe(1);
+    await click("Adopt version 3");
+    expect(adoptionOf(ws)?.version).toBe(3);
+    expect(layout.value).not.toBe(before);
+  });
+
+  it.each(["retracted", "different body", "different name"] as const)("refuses an unavailable review: %s", async (change) => {
+    const ws = await adoptV1();
+    await publishV2();
+    await mount(h(KitUpdateDialog, { workspace: ws }));
+    const before = layout.value;
+    const versions = host.kits.get("review")!;
+    if (change === "retracted") host.kits.delete("review");
+    else if (change === "different body") versions[1].body = versions[0].body;
+    else Object.assign(versions[1], { name: "another-kit" });
+    await click("Adopt version 2");
+    expect(layout.value).toBe(before);
+    expect(adoptionOf(ws)?.version).toBe(1);
+    expect(button("Try again")).toBeDefined();
+  });
+
+  it("cannot adopt from an old review notification after switching workspaces", async () => {
+    const ws = await adoptV1();
+    await publishV2();
+    tree("member", "local:other");
+    const before = layout.value;
+    const saved = host.layouts.get(ws);
+    kitUpdateFor.value = ws;
+    await mount(h(KitUpdateDialog, { workspace: ws }));
+    host.reads.length = 0;
+    await click("Adopt version 2");
+    expect(text()).toContain("Switch back to the kit’s workspace");
+    expect(host.reads).toEqual([]);
+    expect(host.layouts.get(ws)).toBe(saved);
+    expect(layout.value).toBe(before);
+    expect(adoptionOf(ws)?.version).toBe(1);
+  });
+
+  it.each(["close", "switch workspace", "replace adoption"] as const)("does not apply a held read after %s", async (change) => {
+    const ws = await adoptV1();
+    await publishV2();
+    tree("member", ws);
+    kitUpdateFor.value = ws;
+    await mount(h(KitUpdateDialog, { workspace: ws }));
+    const before = layout.value;
+    const stored = host.layouts.get(ws);
+    let resolve!: () => void;
+    host.hold = new Promise<void>((r) => { resolve = r; });
+    host.reads.length = 0;
+
+    button("Adopt version 2")!.click();
+    button("Adopt version 2")!.click();
+    expect(host.reads).toEqual([[T.account, "orgs/acme/kits/review", { cache: "no-store" }]]);
+    if (change === "close") {
+      kitUpdateFor.value = null;
+      render(null, root);
+    } else if (change === "switch workspace") tree("member", "local:other");
+    else kitAdoptions.value = { [ws]: { ...adoptionOf(ws)!, skippedVersion: 2 } };
+    resolve();
+    await settle();
+
+    expect(layout.value).toBe(before);
+    expect(host.layouts.get(ws)).toBe(stored);
+    expect(adoptionOf(ws)?.version).toBe(1);
   });
 
   it("Keep current changes nothing and the skipped version is not offered again", async () => {
@@ -393,7 +482,7 @@ describe("update dialog", () => {
     expect(text()).toContain("Agent");
     await click(/Adopt version 2/);
     expect(adoptionOf(ws)?.declined.apps).toEqual([AGENT]);
-    const written = host.layouts.get(ws) as { items: { appId: string }[] };
+    const written = layout.value;
     expect(written.items.map((i) => i.appId)).not.toContain(AGENT);
   });
 
@@ -412,6 +501,7 @@ describe("update dialog", () => {
     await mount(h(KitUpdateDialog, { workspace: ws }));
     expect(text()).toContain("Up to date");
     render(null, root);
+    tree("member", "local:plain");
     await mount(h(KitUpdateDialog, { workspace: "local:plain" }));
     expect(text()).toContain("not made from a kit");
   });

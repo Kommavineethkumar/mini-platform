@@ -6,7 +6,8 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { Banner, Button, Checkbox, Dialog, ErrorNote, Field, Select, Spinner, TextArea } from "@mini/kit";
 import { explain } from "../api/client";
 import { captureLayout, type SavedLayout } from "../state/savedLayouts";
-import { activeWorkspaceId, appById, layout, maxPanes, toast } from "../state/store";
+import { sameContext } from "../state/contextSwitch";
+import { activeContext, activeWorkspaceId, appById, layout, maxPanes, toast } from "../state/store";
 import {
   adoptKitUpdate, adoptionOf, applyKit, checkKitUpdate, fetchKit, kitAdoptions, kitVersionText, listKits, nextKitVersion, previewKit, publishableLayouts, publishKit, skipKitUpdate,
   type KitSummary, type KitUpdate, type KitVersion,
@@ -252,20 +253,43 @@ type Load = { state: "loading" } | { state: "error"; message: string } | { state
 export function KitUpdateDialog({ workspace }: { workspace: string }) {
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [busy, setBusy] = useState(false);
-  const close = () => { kitUpdateFor.value = null; };
+  const pending = useRef(false);
+  const review = useRef(0);
+  const reviewContext = useRef(activeContext.peek());
+  const close = () => { review.current++; kitUpdateFor.value = null; };
   const run = () => {
+    const id = ++review.current;
+    reviewContext.current = activeContext.peek();
     setLoad({ state: "loading" });
-    checkKitUpdate(workspace).then((update) => setLoad({ state: "done", update }), (e) => setLoad({ state: "error", message: explain(e) }));
+    checkKitUpdate(workspace).then(
+      (update) => { if (review.current === id) setLoad({ state: "done", update }); },
+      (e) => { if (review.current === id) setLoad({ state: "error", message: explain(e) }); },
+    );
   };
-  useEffect(run, [workspace]);
+  useEffect(() => { run(); return () => { review.current++; }; }, [workspace]);
 
   const adoption = adoptionOf(workspace);
   const update = load.state === "done" ? load.update : null;
   const live = update?.available ? update : null;
   const adopt = async () => {
-    if (!live) return;
+    if (!live || pending.current) return;
+    const source = reviewContext.current;
+    if (source?.workspace !== workspace || !sameContext(source, activeContext.peek())) {
+      setLoad({ state: "error", message: "Switch back to the kit’s workspace and review the update again." });
+      return;
+    }
+    pending.current = true;
     setBusy(true);
-    const ok = await adoptKitUpdate(workspace, live);
+    const id = review.current;
+    const target = kitUpdateFor.peek();
+    let sameScope = true;
+    const unsubscribe = activeContext.subscribe((context) => { if (!sameContext(context, source)) sameScope = false; });
+    const open = () => review.current === id && kitUpdateFor.peek() === target;
+    const ok = await adoptKitUpdate(workspace, live, () => open() && sameScope, () => {
+      if (open()) setLoad({ state: "error", message: "Review the latest kit before adopting it." });
+    }).finally(unsubscribe);
+    pending.current = false;
+    if (!open()) return;
     if (ok) close(); else setBusy(false);
   };
   const keep = () => {
