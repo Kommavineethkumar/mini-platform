@@ -20249,9 +20249,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2365: Reach later snoozed tabs from Browser’s More menu
 
-**Status:** Proposed. Not implemented.
+**Status:** Browser More overflow verified on main (d387061b6e70d2a0efa2b5f5fe5b312ab36535c0). Not deployed.
 
 **Prompt:** Keep six as the first batch of Browser More’s Snoozed section, but allow a keyboard-accessible Show more to reveal additional snoozed tabs in due-time order. Move focus to the first newly visible row only if the reveal button still owns focus. Reopening More starts with the initial batch. Revealing never wakes a tab, changes a reminder, navigates, or changes the separate hosted sidebar. Keep the existing explicit wake action on the exact current row.
+
+**Verification:** All 58 focused Browser tests and full TypeScript passed. Reveal is read-only, yields keyboard focus to the first new item only when appropriate, and does not wake tabs. The one explicit wake checks the exact still-snoozed reminder, including a delayed reschedule. The hosted sidebar is unchanged. No native or real navigation.
 
 **Acceptance:** In the rendered More fixture, seed eight distinct synthetic tabs with future reminders. The eighth is initially hidden and becomes reachable by keyboard after Show more. No reveal wakes any tab; deliberate activation wakes only the eighth exact ID, and the other seven stay snoozed. Focus that has already moved elsewhere must not be stolen. Report native behavior separately.
 
