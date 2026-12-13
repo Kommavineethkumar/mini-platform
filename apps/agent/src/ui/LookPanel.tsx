@@ -1,6 +1,6 @@
 // The look, changed where it is seen: an Appearance panel off the top bar, and a drag handle on the edge of each side
 // column. Both write the app's `look*` settings (ui/look.ts), so Settings and this panel always agree.
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { DEFAULT_LOOK, LOOK_ACCENTS, LOOK_BACKDROPS, LOOK_COLUMNS, LOOK_DENSITIES, LOOK_DICTATION, LOOK_MESSAGES, LOOK_SIDES, LOOK_STEPS, LOOK_WIDTHS, type Look, type LookColumn, clampColumn } from "../core/look";
 import { type LookMini, defaultLookPatch, lookColumnWidth, openThemeSettings, previewColumn, saveLook, useLook } from "./look";
 
@@ -20,8 +20,13 @@ const name = (v: string) => v[0].toUpperCase() + v.slice(1);
 export function LookPanel({ mini, onClose }: { mini: LookMini; onClose: () => void }) {
   const look = useLook();
   const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
+  const opener = useRef<HTMLElement>();
+  useLayoutEffect(() => {
+    const from = document.activeElement;
+    if (from instanceof HTMLElement && from !== document.body) opener.current = from;
     ref.current?.focus();
+  }, []);
+  useEffect(() => {
     const out = (e: Event) => {
       const t = e.target as Element | null;
       if (ref.current?.contains(t) || t?.closest?.('[aria-label="Appearance"]')) return;
@@ -32,7 +37,12 @@ export function LookPanel({ mini, onClose }: { mini: LookMini; onClose: () => vo
   }, [onClose]);
   const isDefault = CHOICES.every((ch) => look[ch.field] === DEFAULT_LOOK[ch.field]) && look.listWidth === DEFAULT_LOOK.listWidth && look.inspectorWidth === DEFAULT_LOOK.inspectorWidth;
   return (
-    <div ref={ref} class="ag-look-pop" role="dialog" aria-label="Appearance" tabIndex={-1} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } }}>
+    <div ref={ref} class="ag-look-pop" role="dialog" aria-label="Appearance" tabIndex={-1} onKeyDown={(e) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      onClose();
+      if (opener.current?.isConnected) opener.current.focus({ preventScroll: true });
+    }}>
       {CHOICES.map((ch) => (
         <fieldset key={ch.key} class="ag-look-row">
           <legend class="ag-look-title">{ch.title}</legend>
