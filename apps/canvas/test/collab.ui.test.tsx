@@ -2661,7 +2661,7 @@ describe("Comments on frames", () => {
     expect(wire.log).toHaveLength(before);
   });
 
-  it("keeps an open saved reply copyable when a teammate resolves the thread", async () => {
+  it.each(["return to draft check", "keep outside focus"] as const)("keeps an open saved reply copyable after teammate resolution: %s", async action => {
     const asha = await teammate();
     await twoFrames(asha);
     const notes = await notesOf();
@@ -2672,7 +2672,7 @@ describe("Comments on frames", () => {
     await tick(40);
     await pickFrame(1);
     await click(commentButton());
-    await click(button("Reply"));
+    await openReply();
     const editor = field("Reply to Asha");
     if (!editor) throw new Error("Missing reply editor");
     await act(async () => { editor.value = "Keep this private reply."; editor.dispatchEvent(new Event("input", { bubbles: true })); });
@@ -2690,13 +2690,22 @@ describe("Comments on frames", () => {
     expect(changedThread?.querySelector('button[type="submit"]')).toBeNull();
     expect(notes.entries().filter((entry) => entry.value.kind === "reply")).toEqual([]);
 
-    await click(button("Close reply"));
-    expect(changedThread?.querySelector("textarea")).toBeNull();
+    const close = must(button("Close reply"), "close read-only saved reply");
+    close.focus();
+    const writes = net.room(FEEDBACK_ROOM).log.length;
+    await act(() => {
+      close.click();
+      if (action === "keep outside focus") canvas().focus();
+    });
+    await waitFor(() => expect(changedThread?.querySelector("textarea")).toBeNull());
+    const check = [...(changedThread?.querySelectorAll("button") ?? [])].find(b => b.textContent?.trim() === "Check saved reply");
+    expect(document.activeElement).toBe(action === "keep outside focus" ? canvas() : must(check, "exact resolved thread's saved reply check"));
+    expect(net.room(FEEDBACK_ROOM).log).toHaveLength(writes);
     const current = notes.get(thread);
     if (!current) throw new Error("Missing resolved thread");
     await notes.patch(thread, resolution(null, 3), current.value);
     await tick(40);
-    await click(button("Reply"));
+    await openReply();
     expect(field("Reply to Asha")?.value).toBe("Keep this private reply.");
     expect(notes.entries().filter((entry) => entry.value.kind === "reply")).toEqual([]);
   });
