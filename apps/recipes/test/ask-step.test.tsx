@@ -4,9 +4,9 @@
 // The editor keeps the mark, and the person can change it.
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mini } from "@mini/sdk";
-import type { Recipe, RunOutput } from "../src/core";
+import { AGENT_APP, type Recipe, type RunOutput } from "../src/core";
 import { api } from "../src/ui/api";
 import { Detail } from "../src/ui/Detail";
 import { Sidebar } from "../src/ui/Sidebar";
@@ -52,8 +52,8 @@ afterEach(async () => {
 });
 const byText = (t: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === t);
 
-const showNoteRecipe = (recipe = TWO_STEP) => act(() => render(
-  <Detail recipe={recipe} installed={new Set([NOTES])} onClose={() => {}} onEdit={() => {}} onRoutine={() => {}} />, root,
+const showNoteRecipe = (recipe = TWO_STEP, installed = new Set([NOTES])) => act(() => render(
+  <Detail recipe={recipe} installed={installed} onClose={() => {}} onEdit={() => {}} onRoutine={() => {}} />, root,
 ));
 const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 const press = async (label: string) => act(async () => {
@@ -374,4 +374,213 @@ it("does not open routine setup from an already closed recipe sheet", async () =
   await act(() => { close.click(); routine.click(); });
   expect(onClose).toHaveBeenCalledOnce();
   expect(onRoutine).not.toHaveBeenCalled();
+});
+
+const BOARD_SCOPE = { account: "test-account", org: "test-account/org", workspace: "test-account/work", project: "test-account/project" };
+const BOARD_RUN_AT = Date.UTC(2026, 11, 13, 9, 15);
+const BOARD_RECIPE: Recipe = { ...RECIPE, title: "PRIVATE_TITLE", steps: [], apps: [], actions: [] };
+const BOARD_RESULT: RunOutput = {
+  ...OUT, id: "PRIVATE_RUN_ID", at: BOARD_RUN_AT, status: "partial", summary: "PRIVATE_SUMMARY",
+  error: "PRIVATE_ERROR", text: "PRIVATE_RESULT", prompt: "PRIVATE_PROMPT",
+  steps: [{ action: "private.action", label: "PRIVATE_STEP", status: "error", output: "PRIVATE_OUTPUT", error: "PRIVATE_PATH", ms: 1 }],
+};
+
+describe("reviewing a manual Recipe result for Team Board", () => {
+  let ctx: { account?: string; org?: string; workspace: string; project?: string };
+  let contextChanged: (() => void) | undefined;
+  let visibilityChanged: ((showing: boolean) => void) | undefined;
+  let writeText: ReturnType<typeof vi.fn<(text: string) => Promise<void>>>;
+  let oldClipboard: PropertyDescriptor | undefined;
+  const openView = vi.fn();
+  const toast = vi.fn();
+  const toastError = vi.fn();
+  const changeContext = (next: typeof ctx) => {
+    ctx = next;
+    contextChanged?.();
+  };
+  const noteField = () => {
+    const field = root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Board update note"]');
+    if (!field) throw new Error("Missing Board update note");
+    return field;
+  };
+  const typeNote = (text: string) => {
+    const field = noteField();
+    field.value = text;
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  const showAndRun = async (out = BOARD_RESULT, recipe = BOARD_RECIPE) => {
+    const run = vi.spyOn(api, "run").mockResolvedValue(out);
+    await showNoteRecipe(recipe);
+    await press("Run");
+    expect(run).toHaveBeenCalledTimes(1);
+    return run;
+  };
+
+  beforeEach(() => {
+    ctx = BOARD_SCOPE;
+    contextChanged = undefined;
+    visibilityChanged = undefined;
+    vi.spyOn(mini, "isReady", "get").mockReturnValue(true);
+    vi.spyOn(mini, "context", "get").mockImplementation(() => ctx);
+    vi.spyOn(mini, "visible", "get").mockReturnValue(true);
+    vi.spyOn(mini, "on").mockImplementation((event, receive) => {
+      if (event === "context") contextChanged = receive as () => void;
+      return () => {};
+    });
+    vi.spyOn(mini, "onActive").mockImplementation(receive => {
+      visibilityChanged = receive;
+      receive(true);
+      return () => {};
+    });
+    writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined);
+    oldClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    openView.mockClear();
+    toast.mockClear();
+    toastError.mockClear();
+    Object.defineProperty(mini, "ui", { configurable: true, value: { openView, toast, toastError } });
+  });
+  afterEach(() => {
+    if (oldClipboard) Object.defineProperty(navigator, "clipboard", oldClipboard);
+    else Reflect.deleteProperty(navigator, "clipboard");
+  });
+
+  it.each([
+    ["partial", "Partially completed"],
+    ["ok", "Completed"],
+    ["error", "Failed"],
+  ] as const)("copies only the reviewed %s outcome, time and human note", async (status, words) => {
+    const run = await showAndRun({ ...BOARD_RESULT, status });
+    expect(writeText).not.toHaveBeenCalled();
+    await press("Prepare Board update");
+    expect(writeText).not.toHaveBeenCalled();
+    await act(() => typeNote("A teammate can review the remaining item."));
+    const expected = "Manual Recipe check: " + words + "\nStarted: 2026-12-13T09:15:00.000Z\nNote: A teammate can review the remaining item.";
+    expect(root.querySelector('fieldset[aria-label="Board update preview"] pre')?.textContent).toBe(expected);
+    await press("Copy update");
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(expected);
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(openView).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["a skipped run", { status: "skipped" }],
+    ["a stopped run", { stopped: true }],
+    ["an Agent handoff", { status: "handoff" }],
+    ["an Agent run", { via: "agent" }],
+    ["a scheduled run", { via: "schedule" }],
+    ["a different recipe", { recipeId: "different" }],
+    ["an invalid run time", { at: Infinity }],
+  ] as [string, Partial<RunOutput>][])("does not offer an update for %s", async (_label, change) => {
+    await showAndRun({ ...BOARD_RESULT, ...change });
+    expect(byText("Prepare Board update")).toBeUndefined();
+    expect(writeText).not.toHaveBeenCalled();
+  });
+
+  it("does not prepare reporting without an exact team project, or for the background run", async () => {
+    changeContext({ ...BOARD_SCOPE, project: undefined });
+    const run = await showAndRun();
+    expect(byText("Prepare Board update")).toBeUndefined();
+    await act(() => changeContext(BOARD_SCOPE));
+    expect(byText("Prepare Board update")).toBeUndefined();
+    await act(() => render(null, root));
+    await showNoteRecipe({ ...BOARD_RECIPE, prompt: "Synthetic check" }, new Set([NOTES, AGENT_APP]));
+    const background = root.querySelector<HTMLInputElement>('input[type="checkbox"]');
+    if (!background) throw new Error("Missing background choice");
+    await act(() => background.click());
+    await press("Run");
+    expect(run).toHaveBeenLastCalledWith("tidy", {}, true);
+    expect(byText("Prepare Board update")).toBeUndefined();
+    expect(writeText).not.toHaveBeenCalled();
+  });
+
+  it("retires stale review/copy after Cancel or after switching projects away and back", async () => {
+    const run = await showAndRun();
+    await press("Prepare Board update");
+    await act(() => typeNote("Unsent draft"));
+    const firstCopy = byText("Copy update")!;
+    const cancel = byText("Cancel update")!;
+    await act(() => { cancel.click(); firstCopy.click(); });
+    expect(writeText).not.toHaveBeenCalled();
+    await press("Prepare Board update");
+    expect(noteField().value).toBe("");
+    await act(() => typeNote("Do not carry this across projects"));
+    const lastCopy = byText("Copy update")!;
+    await act(() => {
+      changeContext({ ...BOARD_SCOPE, project: "test-account/other" });
+      changeContext(BOARD_SCOPE);
+      lastCopy.click();
+    });
+    expect(byText("Prepare Board update")).toBeUndefined();
+    expect(root.textContent).not.toContain("Do not carry this across projects");
+    expect(writeText).not.toHaveBeenCalled();
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it("never adopts a result that was still held when the source scope changed", async () => {
+    const run = vi.spyOn(api, "run");
+    let finish!: (out: RunOutput) => void;
+    const held = new Promise<RunOutput>(resolve => { finish = resolve; });
+    run.mockReturnValueOnce(held);
+    await showNoteRecipe(BOARD_RECIPE);
+    await press("Run");
+    await act(async () => {
+      changeContext({ ...BOARD_SCOPE, account: "other" });
+      changeContext(BOARD_SCOPE);
+      finish(BOARD_RESULT);
+      await held;
+    });
+    expect(byText("Prepare Board update")).toBeUndefined();
+    expect(writeText).not.toHaveBeenCalled();
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it("never carries the old handwritten note to a new foreground result", async () => {
+    const run = await showAndRun();
+    await press("Prepare Board update");
+    await act(() => typeNote("For the first result only"));
+    const oldCopy = byText("Copy update")!;
+    const nextRun = byText("Run")!;
+    run.mockResolvedValueOnce({ ...BOARD_RESULT, id: "next-result", at: BOARD_RUN_AT + 60_000, status: "ok" });
+    await act(async () => { nextRun.click(); oldCopy.click(); await settle(); });
+    expect(writeText).not.toHaveBeenCalled();
+    await press("Prepare Board update");
+    expect(noteField().value).toBe("");
+    expect(root.querySelector('fieldset[aria-label="Board update preview"] pre')?.textContent)
+      .toBe("Manual Recipe check: Completed\nStarted: 2026-12-13T09:16:00.000Z");
+    expect(run).toHaveBeenCalledTimes(2);
+  });
+
+  it("requires finished note composition and retires the review when the pane hides", async () => {
+    await showAndRun();
+    await press("Prepare Board update");
+    const field = noteField();
+    const oldCopy = byText("Copy update")!;
+    await act(() => {
+      field.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+      typeNote("Unfinished composition");
+      oldCopy.click();
+    });
+    expect(writeText).not.toHaveBeenCalled();
+    await act(() => {
+      field.value = "Finished note";
+      field.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+      visibilityChanged?.(false);
+      oldCopy.click();
+    });
+    expect(byText("Prepare Board update")).toBeUndefined();
+    expect(writeText).not.toHaveBeenCalled();
+  });
+
+  it("keeps the visible reviewed text on clipboard refusal without reporting it copied", async () => {
+    writeText.mockRejectedValueOnce(new Error("Clipboard unavailable"));
+    await showAndRun();
+    await press("Prepare Board update");
+    await act(() => typeNote("Keep my report visible."));
+    await press("Copy update");
+    expect(root.textContent).toContain("Could not copy the update");
+    expect(root.querySelector('fieldset[aria-label="Board update preview"] pre')?.textContent).toContain("Keep my report visible.");
+    expect(toast).not.toHaveBeenCalled();
+    expect(openView).not.toHaveBeenCalled();
+  });
 });
