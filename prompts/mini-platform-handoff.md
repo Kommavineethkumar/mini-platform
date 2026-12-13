@@ -21089,8 +21089,298 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2449: Reopen a Portal assigned-plan preview without waiting on its closed request
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (3cfce1f53). Not deployed.
 
 **Prompt:** Let a deliberate Close then Open of the same assigned-plan Inbox notice start its own fresh authorized read. Keep exact notice, task, participant, workspace and project checks. Coalesce opens only within the still-active attempt, ignore the retired response, and neither mark the notice read nor submit a decision.
 
+**Verification:** Eighteen focused Portal fixtures passed (one opt-in skipped), including exact fresh preview read, no stale overwrite or duplicate request in a visit, and unchanged unread state. Portal type checking passed. No live Portal or native client.
+
 **Acceptance:** Hold the first fetch in a rendered fixture, close and reopen the same notice, and show its revised mock text from a new exact authorized GET before the old fetch resolves. Verify repeated Open within either attempt issues no duplicate GET, the old response cannot replace the panel, and unread state stays unchanged.
+
+## Prompt 2450: Say when moving a daily Schedule event did not change it
+
+**Status:** Verified on main (f25ba152e). Not deployed.
+
+**Prompt:** In Schedule’s recurring timing editor, a teammate moving a Daily or Weekdays occurrence to another day at the same clock time should see that nothing changed. Change only the no-op message; preserve actual time shifts, weekly moves, access checks and compare-before-save behavior.
+
+**Verification:** Both Daily and Weekdays test cases confirm no write and the correct unchanged status. A deliberate time nudge still writes once. Ninety-seven affected offline tests and Schedule TypeScript passed against the updated SDK; one live opt-in test was skipped.
+
+**Acceptance:** Use two fake SDK clients: press Alt+Right on a teammate’s Daily occurrence, verify honest status and no write or team revision change, then apply a real time nudge and confirm it saves to that same series. Run Schedule type checks.
+
+## Prompt 2451: Focus the ready Canvas bot selector after keyboard activation
+
+**Status:** Verified on main (b69ea1beb). Not deployed.
+
+**Prompt:** In Canvas Comments, when the directory is already loaded and the focused Add a bot button opens the form, move focus to its visible enabled Bot selector. Do not take focus from a different control or change directory loading, permissions or attachment.
+
+**Verification:** Sixty-one focused rendered and unit tests plus Canvas TypeScript passed. Keyboard activation from the focused Add a bot control focuses the ready selector. Existing or newer outside focus stays put; there is no attach or extra directory request. No native or live test.
+
+**Acceptance:** With cached directory in the rendered fixture, activate the focused trigger and assert the exact selector gets focus and no bot is attached or extra listing fetched. Control: opening with focus already somewhere else keeps that focus. Run Canvas type checking.
+
+## Prompt 2452: Keep keyboard focus after clearing finished Browser downloads
+
+**Status:** Verified on main (ce68dbdb5). Not deployed.
+
+**Prompt:** When the focused Clear button disappears after the last finished entries are removed, restore focus to the Downloads heading only if focus fell away. Leave a surviving Clear button and newer deliberate focus alone. Never remove files or affect active transfers.
+
+**Verification:** Seventy affected offline tests and Browser TypeScript passed against the newer Browser and SDK. Clearing the last finished rows returns lost focus to Downloads without moving newer focus or touching active transfers. On-disk Host opt-in skipped; no real files or native test.
+
+**Acceptance:** Activate focused Clear with one mock finished and one mock in-progress row. Assert the heading gets focus, the transfer stays, and no file or capability calls occur. Check a surviving Clear and deliberate outside focus, then run Browser type checking.
+
+## Prompt 2453: Keep a newer Files draft open when a different file finishes creating
+
+**Status:** Verified on main (d02243139). Not deployed.
+
+**Prompt:** After a confirmed create, keep the normal folder refresh and listed new file. If the current preview acquired unsaved text or an active composition during the refresh, do not auto-open the newly created file. Keep the draft intact and show the confirmed creation in the original workspace. Preserve the normal clean-create path.
+
+**Verification:** One hundred thirty focused offline tests and Files TypeScript passed. Dirty and composing preview tests keep the exact editor, list the created file and perform no new-file read; clean create still opens normally. No real files or live services touched.
+
+**Acceptance:** Hold the existing folder refresh after the mocked create returns and type in the old preview, with a separate IME-only control. Verify the exact old editor remains, the new row appears, no new-file read occurs, and only one create was sent. Also verify clean create still auto-opens and run Files type checking.
+
+## Prompt 2454: Keep keyboard focus in the same Agent review note when editing or cancelling
+
+**Status:** Verified on main (073cf872f). Not deployed.
+
+**Prompt:** Opening inline Edit from a focused review comment button should focus its own textarea. Cancelling from the focused Cancel control should restore the exact same comment’s Edit control when it is still live. Do not steal a newer focus, target a replacement comment, or change writes, draft handling or conflict recovery.
+
+**Verification:** Fifty-four offline Review Notes tests and Agent TypeScript passed. Edit focuses the selected comment’s textarea and Cancel returns to the same row. Deliberate outside focus is unchanged and no save or send occurs. No native or live test.
+
+**Acceptance:** Render at least two comments; Edit the second by keyboard, verify the matching textarea, then Cancel and verify focus returns to the second comment. Cover deliberate outside focus or a vanished trigger and assert zero saves, sends or real actions. Run Agent type checking.
+
+## Prompt 2455: Do not let Portal listing refresh erase a delivery report draft
+
+**Status:** Verified on main (4a5f0cad0). Not deployed.
+
+**Prompt:** In Work Order History for a listing-origin order, disable Refresh listing status while the report composer is open. Guard a pending activation of that same control before the UI catches up. Keep authorization checks, submission, and normal fetch and close behavior unchanged; do not persist or post draft content.
+
+**Verification:** Three focused Portal tests and TypeScript passed. Refresh listing status cannot reset an open draft, including a click before the control repaints. The existing refresh still works after intentional close. No real submission or live Portal test.
+
+**Acceptance:** Open a mocked receiving-order report, type a title, and try refreshing the listing from the mounted or just-retired control. Verify no refresh or write occurs and the exact title remains visible. Deliberately close the editor and confirm the existing listing refresh becomes available again. Run Portal type checking.
+
+## Prompt 2456: Keep unsent Team Board milestone edits when the row disappears
+
+**Status:** Held for authorization design. Not implemented.
+
+**Prompt:** If a successful ordinary refresh no longer lists the exact milestone, preserve only the author’s changed title or description in ephemeral, read-only recovery within the same continuously authorized board visit. Do not claim deletion, expose untouched metadata, reattach, save or start a read. Access refusal or scope change retires recovery; clean edits and in-flight writes keep their existing path.
+
+**Dependency:** Do not use the form’s WriteTasks flag or an empty milestone list as proof of authority. Milestones require ManageProject or ManageWorkspace, and their list refresh is independent of the Board capability read. Bind a validated list to the current manager capability, actor and uninterrupted visit using the already paired parent reads; retire recovery on an explicit refusal. Use a parent-level two-member test that proves permitted removal and role loss separately. No source change or verification yet.
+
+**Acceptance:** Use the fake two-teammate fixture with a same-title decoy. The missing item’s unsent text remains copyable without Save or extra network work. Clean, outstanding-write, changed-access and changed-visit controls prevent stale recovery. Run Team Board type checking.
+
+## Prompt 2457: Clear only the failed Keep local draft message after a retry succeeds
+
+**Status:** Verified on main (0a86b9581). Not deployed.
+
+**Prompt:** When a teammate removes a Brief section and the author retries Keep local draft, clear the failure belonging to the same scoped local save attempt. Keep unrelated panel errors, the exact private draft bytes and existing confirmation behavior. Do not retry automatically or write to Portal.
+
+**Verification:** Seventy-five offline Brief tests and Notes TypeScript passed, four opt-ins skipped. First failed write leaves exact text in the editor; successful deliberate retry removes only its obsolete failure and preserves a device-only copy. No additional shared writes or teammate visibility in the two-client fixture.
+
+**Acceptance:** With fake local storage, fail the exact first save and confirm the editor and failure remain. Retry deliberately, then verify the same private draft is listed with no obsolete error, no new Portal write, and no visibility to a teammate. Run Notes type checking.
+
+## Prompt 2458: Show Reader pin status as unknown when the current workspace list cannot be read
+
+**Status:** Verified on main (e6507f657). Not deployed.
+
+**Prompt:** In Reader’s More menu, show loading or an unavailable status until the current workspace’s pin-list read has succeeded. A failed read offers a coalesced read-only retry. Withhold Pin, Unpin and saved-spot changes while unconfirmed, and never show another workspace’s pin data. Keep normal storage and PDF behavior unchanged.
+
+**Verification:** One hundred thirty-three offline Reader tests and TypeScript passed. The original mock showed A’s Unpin action in B. B now shows an unknown state until its exact read succeeds. Rapid Retry performs one read with no sidebar publication, PDF reopen, or storage write. No real PDFs or native test.
+
+**Acceptance:** Use fake workspaces with the same PDF path and different pin states. Reject the current workspace’s exact list read, verify there is no stale label or action, retry once and show only the confirmed workspace’s result. No storage writes, PDF reopen, or teammate data. Run Reader type checking.
+
+## Prompt 2459: Report only confirmed passing checks in Agent Test Bench
+
+**Status:** Verified on main (969dc6056). Not deployed.
+
+**Prompt:** In the Run all summary for manually started Test Bench cases, count only completed tests with explicit passing assertions as passes. Distinguish execution errors, assertion failures and checks that ran without a verdict. Keep case storage, execution, Stop, permissions and providers unchanged.
+
+**Verification:** Six focused mocked receipt tests and Agent TypeScript passed. Errors or failed assertions count as failures; stopped or absent verdicts are unverified. All-passed requires completed cases with explicit passes. Existing Stop, sandbox and case behavior unchanged; no real tools or providers ran.
+
+**Acceptance:** Mock existing Run all results with an explicit pass, returned error and no-assertion completion. Assert exact truthful totals and no all-passed message, then verify all-explicit-pass and Stop controls. Do not run a provider or real tools. Run Agent type checking.
+
+## Prompt 2460: Remember explicit mute when reopening an ordinary closed Browser tab
+
+**Status:** Verified on main (180ecdbaf). Not deployed.
+
+**Prompt:** Ordinary Reopen and Undo should seed the new tab with the exact local mute choice recorded at close. Store only literal muted true on existing eligible closed records. Old/unmuted records remain compatible; never record private or agent tabs or change a pre-existing colliding tab. Do not change site settings, engine audio or native behavior.
+
+**Verification:** One hundred seventeen offline Browser checks passed. Reopen and Undo preserve explicit mute state on the new ordinary tab only, with private, agent, legacy, malformed and colliding-tab controls. Type checking passed for all changed inputs; full Browser type checking reproduced four byte-identical pre-existing errors in the unrelated offscreen test. No native acoustic or engine confirmation.
+
+**Acceptance:** Use in-memory state and rendered Reopen and Undo. Mute a synthetic tab, close it, then verify its new tab and Unmute control before any page opens. Verify legacy/unmuted, ID collision, and private/agent controls. Run Browser type checking; do not claim an audible native result.
+
+## Prompt 2461: Show confirmed pending Portal workspace requests during a directory outage
+
+**Status:** Verified on main (dba2b8621). Not deployed.
+
+**Prompt:** When the general Workspaces directory fails, show a passive list only from the current member and organization’s independently confirmed pending access requests. Require the exact pending request ID; do not use optimistic, denied, missing or stale rows. No new action, read, grant, or claim of membership. Normal directory Retry still works.
+
+**Verification:** Three focused Portal tests and TypeScript passed. A confirmed pending request stays visible only during the current directory outage; refusal or scope change hides it. Ordinary Retry restores the list without duplication, additional access read, or writes. Broader suite has the same 13 baseline failures; no live Portal.
+
+**Acceptance:** Mock successful access options with one pending and one available item while directory GET fails. Show only the confirmed pending row, then restore ordinary rows with no duplicate on Retry. An access failure or member/organization switch hides the fallback; assert no writes. Run Portal type checking.
+
+## Prompt 2462: Keep the exact time when moving a one-off Schedule event by a day
+
+**Status:** Verified on main (66d87b5ea). Not deployed.
+
+**Prompt:** For the one-off horizontal keyboard move only, preserve the exact local start clock, including seconds and milliseconds, and preserve elapsed duration on the adjacent local day. If that clock time does not exist there, do not snap or write. Keep pointer, vertical-key, recurring and compare-before-save behavior unchanged.
+
+**Verification:** One hundred one Schedule tests and TypeScript passed. Both day keys preserve the teammate’s exact clock and duration with one compare-and-set and no decoy change. A missing local clock time and viewer actions send no writes. One live opt-in skipped; other input paths unchanged.
+
+**Acceptance:** Use two fake SDK clients with a teammate’s exact 10:07:21.123 event and same-title decoy. Confirm one exact compare-and-set changes only the intended day. Verify the clock-gap, viewer/refusal and established pointer/vertical controls. Run Schedule type checking.
+
+## Prompt 2463: Keep private Brief recovery drafts while the room is offline
+
+**Status:** Verified on main (dfa9cac4d). Not deployed.
+
+**Prompt:** Keep mine and Keep both are shared recovery actions. Require the room to be live before accepting the action and again immediately before dispatch, so an offline attempt neither queues a recovery nor removes the private draft. Keep local copy, compare and discard available; reconnect must not automatically submit. Recovery that loses its receipt after dispatch is a separate case.
+
+**Verification:** Seventy-seven offline Brief tests and Notes TypeScript passed, four opt-ins skipped. Both already-offline and disconnect-during-private-read paths retain the local draft without any shared write. Reconnect alone is inert; one deliberate live recovery sends once. A disconnect after dispatch remains separate.
+
+**Acceptance:** Use two fake Notes clients: create exact kept text, take one room offline, verify no shared operation, preserved private draft, and no teammate change. Reconnect without a write, then use one fresh deliberate live attempt and confirm one shared change and cleanup. Run Notes type checking.
+
+## Prompt 2464: Keep composing in Files when another Mini file link arrives
+
+**Status:** Verified on main (55f64f90f). Not deployed.
+
+**Prompt:** Before the ordinary Shell file-link handler acts on a different target, detect unfinished IME composition in the current Files editor. Leave the same editor open, ask for a fresh open after typing, and do no target reads, navigation or checkpoint work. Do not queue the link. Preserve existing dirty discard and clean open behavior.
+
+**Verification:** One hundred thirty-three offline Files tests and TypeScript passed. Both file-link variants leave the exact composing editor open before any path-bound work. A fresh request after composition uses the existing discard review, and a clean editor still opens the target. No real files or native tests.
+
+**Acceptance:** Start composition before final input in a fake Files textarea. Send a Mini link to a different exact path with checkpoint intent, verify same editor and no new list/read/checkpoint/write. Finish typing, then explicitly open again to trigger normal discard review. Cover normal clean links and run Files type checking.
+
+## Prompt 2465: Honor reduced motion when Agent opens the review below a run summary
+
+**Status:** Verified on main (95d2533d3). Not deployed.
+
+**Prompt:** Use Mini’s existing resolved motion preference for the Review below scroll. Reduced motion navigates without animation, while Full keeps the smooth scroll. Focus the same exact review region without triggering another scroll. Do not alter review state, submissions, approvals, tools or providers.
+
+**Verification:** Fifteen offline rendered tests and Agent TypeScript passed. Review below respects Full and Reduced motion while focusing the same review region. No approval, tool or provider was called, and no native test ran.
+
+**Acceptance:** Use existing offline rendered summary tests with explicit Reduced and Full. Assert the corresponding scroll behavior, exact review-region focus, and no controller action; restore the preferences after the test. Run Agent type checking.
+
+## Prompt 2466: Read the latest published summary when a Portal provider explicitly checks
+
+**Status:** Verified on main (dbf4d1d68). Not deployed.
+
+**Prompt:** Use the current authenticated read of the exact work order and delivery revision when checking for a published summary. Do not reuse a cached empty response after the other team publishes. Keep the existing identity, version, outcome and refusal validation, with no review metadata, extra writes or permission changes.
+
+**Verification:** Three targeted Portal tests and TypeScript passed. Explicit checking reads the exact current revision rather than a cached empty response. Refusal and a mismatched revision do not display an earlier summary. Twenty-four unrelated cases filtered; no live service, authority change or write.
+
+**Acceptance:** Render an exact fake delivery revision with no summary. Simulate the teammate publishing, press Check before the old cache expires, and verify the minimal confirmed outcome appears. Cover wrong revision or access refusal. Assert exact GETs and no writes, then run Portal type checking.
+
+## Prompt 2467: Restore full Browser type checking for the existing offscreen fixture
+
+**Status:** Verified on main (01e5b6be3). Not deployed.
+
+**Prompt:** In the synthetic offscreen wire fixture only, pass the already allocated typed-array views into the parser so their existing byte window and valid type are preserved. Do not change production, timing thresholds or assertions, and stop if already fixed upstream. This is test maintenance, not a product fix.
+
+**Verification:** Test maintenance only. Complete Browser TypeScript cleared five baseline errors, and the same 48 offline tests passed before and after. Production code and timing assertions are unchanged. No claim about native performance or runtime behavior.
+
+**Acceptance:** Capture exact full Browser TypeScript failure before edits, run unchanged offscreen and wire fixture assertions on both versions, and verify complete Browser type checking afterward. Do not claim native output or performance.
+
+## Prompt 2468: Keep an unsent Team Board goal proposal while viewing the last recorded one
+
+**Status:** Verified on main (7cbde56c0). Not deployed.
+
+**Prompt:** Distinguish a read-only view of the latest recorded proposal from a confirmed submission of the current draft. Preserve the exact unsent text and selected work orders. Add a local return to the draft and keep normal Close/Discard protection; neither action should read, send, save or replace the draft. Preserve exact scope and confirmed-send behavior.
+
+**Verification:** Thirty-one offline Team Board tests and TypeScript passed. Return and Close then Keep editing preserve the exact text and work-order selections without another read or any write. The existing recorded proposal and confirmed-submission behavior stay unchanged. Tested against the updated SDK.
+
+**Acceptance:** In the fake Portal fixture, edit a newer proposal and select the exact work-order rows. Open the previous record once, choose Close then Keep, and return to editing. Verify every draft value and selection, no extra GET or writes, plus clean and submitted close behavior. Run Team Board type checking.
+
+## Prompt 2469: Confirm the exact private Workshop idea when an Add reply is lost
+
+**Status:** Verified on main (5603b71c0). Not deployed.
+
+**Prompt:** On the existing scoped readback after a private Add failure, accept confirmation only if the exact attempted ID, text and timestamp match. Clear only the submitted input while the scope still applies; never clear newer input or treat same-text entries as the same idea. Absent or refused readback stays unconfirmed, with no new read, write, retry or share.
+
+**Verification:** Ninety applicable Workshop tests and Canvas TypeScript passed, five opt-ins skipped. The same readback confirms only the exact stored draft. Missing or mismatched results retain the input, and newer text stays intact. No extra local save, shared write, or teammate visibility.
+
+**Acceptance:** In the two-actor fake Workshop, commit the exact local compare-and-set then reject its reply. Check one confirmed saved idea, no duplicate submission or shared write, and no teammate visibility. A refusal with same-text/different ID keeps the input. Run Canvas type checking.
+
+## Prompt 2470: Do not open Library’s previous package after a replacement drop fails
+
+**Status:** Verified on main (016f5aab9). Not deployed.
+
+**Prompt:** A new package drop retires the previous ready selection immediately. Keep the old path editable, but block Continue and Enter during a pending or unresolved replacement. Only a deliberate path edit or valid newer drop can re-enable review. Keep existing package validation; never install automatically.
+
+**Verification:** Sixty-five focused Library tests and Shell TypeScript passed. Continue and Enter no longer open the old package during or after an unresolved replacement drop; an explicit fresh selection re-enables review. No real files or installations used.
+
+**Acceptance:** Use a fake valid path A and a held drop B without a usable path. Verify Continue and Enter open no review during or after B, with no stale Ready hint. Selecting fresh C opens C only. Keep stale B-after-C and normal valid-drop controls, then run Shell type checking.
+
+## Prompt 2471: Distinguish skipped and failed files in Agent’s Undo receipt
+
+**Status:** Verified on main (261220f73). Not deployed.
+
+**Prompt:** Keep the confirmed restored count, separately report files changed since the run versus files with no usable restore information, and still show action errors and any chat-record warning. Reconcile exact duplicate reviewed and resulting conflict records. This is display only; do not change review targets, selection, execution, permissions or storage.
+
+**Verification:** Eight mocked Undo UI checks, four matching receipt tests and Agent TypeScript passed. Restored, changed-since, unavailable and error details stay visible and exact duplicated conflict rows count once. No real file restore, tool, provider or action ran.
+
+**Acceptance:** Using the existing mocked Undo dialog, select safe fake files alongside changed and unavailable items. Return one success, one refusal, and typed skipped entries; verify each truthful count and warning without double counting or changing callback targets. An unavailable-only result must not say those files changed. Run Agent type checking.
+
+## Prompt 2472: Ignore an older Browser Back to Spot result after a new passage is saved
+
+**Status:** Verified on main (e3860e1ec). Not deployed.
+
+**Prompt:** For the primary remembered spot, bind the result to the exact tab, workspace/profile, pinned page and saved position that started it. Ignore a superseded response before state or notice, including if the reducer replays against newer storage. Keep ordinary restore, named spots and native behavior unchanged.
+
+**Verification:** Two hundred forty-four affected offline Browser checks and full TypeScript passed against the updated engine inputs. A late response cannot mark a replacement spot or show a stale warning, including on replay. Ordinary primary and named-spot behavior stayed covered; no native scroll was tested.
+
+**Acceptance:** Hold synthetic spot A’s final response, remember B on the same page, return A as moved, and verify B is unchanged with no stale toast. Check replay against B and normal A-only found/moved results. Run Browser type checking.
+
+## Prompt 2473: Keep an unsent Portal pilot report when another check is selected
+
+**Status:** Verified on main (379d061cb). Not deployed.
+
+**Prompt:** Do not silently replace a started pilot report containing unsent text, choices or active composition. Block another Start while that exact draft is dirty and offer a deliberate discard. An empty draft can still be replaced. Keep submitted recovery, report writes, permission checks and persistence unchanged.
+
+**Verification:** Thirty-three offline rollout tests and Portal TypeScript passed; one opt-in skipped. Typed or composing drafts survive old and current Start controls; only deliberate local discard clears them. Empty starts and submitted receipt recovery remain intact, with no extra calls or writes.
+
+**Acceptance:** Using the two-rollout fixture, add a draft version and note, click both Start controls before and after repaint, and verify the draft stays and no requests are sent. Deliberate discard then permits a clean second draft. Cover ordinary empty replacement and run Portal type checking.
+
+## Prompt 2474: Keep Team Board comment badges from counting an acknowledged reply twice
+
+**Status:** Verified on main (8a6e858bd). Not deployed.
+
+**Prompt:** When an ordinary refresh has published a newer same-board count, a delayed reply acknowledgement must not add blindly to that count. Preserve immediate feedback on the original unchanged snapshot; rely on the existing refresh for eventual correction when the newer read preceded the commit. Keep exact scope, thread dedup and write paths unchanged.
+
+**Verification:** Sixty-six affected offline tests and Team Board TypeScript passed; two opt-ins skipped. Both fake participants see exactly two comments. Late acknowledgement no longer inflates the card; a refresh that preceded the commit catches up on its next ordinary read. No new request, live post, or native test.
+
+**Acceptance:** In a fake two-teammate Board, commit the author’s reply and hold its acknowledgement. Refresh after both replies and verify the badge stays at two when the hold releases, the thread has two exact rows, and a same-title neighbor stays unchanged. Cover acknowledgement without intervening refresh and refresh before commit. Run Team Board type checking.
+
+## Prompt 2475: Keep Canvas Chat’s keyboard-selected mention tied to the same teammate
+
+**Status:** Verified on main (fad52ba8b). Not deployed.
+
+**Prompt:** Once the author explicitly highlights a mention by keyboard, follow that exact address through a roster reorder. If it disappears, bare Enter or Tab must not pick another person or send the draft. Allow a fresh query or explicit selection to continue. Leave ordinary no-suggestion typing, initial suggestions, Shift+Tab, Escape and IME unchanged.
+
+**Verification:** Twenty-seven Canvas Chat tests and TypeScript passed. The explicit keyboard choice follows its address across roster reorder. If it disappears, Enter and Tab neither substitute another person nor send the draft. Fresh deliberate selection still works. No real message or native testing.
+
+**Acceptance:** Render a fake roster, choose the second teammate, reorder and then remove the choice. Verify the exact original teammate is inserted only when present; if missing, the draft stays unchanged and no message is sent. Cover zero matches and a fresh deliberate choice. Run Canvas type checking.
+
+## Prompt 2476: Distinguish a declined Reader handoff from an unconfirmed delivery
+
+**Status:** Verified on main (bdc260147). Not deployed.
+
+**Prompt:** Reader opens an app handoff; it cannot confirm a note was saved. Say when the exact handoff was declined without blaming a particular app. For uncertain delivery, suggest checking the chosen app before trying again. Keep pending Requests, cancellation, success, document scope and dispatch unchanged.
+
+**Verification:** Seventy-four Reader tests and TypeScript passed. A confirmed refusal is labeled declined, uncertain delivery is not described as a saved note, and pending, cancellation and success behavior stay unchanged. Synthetic dispatch only; no real handoff.
+
+**Acceptance:** Use only a fake intent controller. Verify declined, uncertain, pending, cancellation and success feedback, and exactly one original handoff call in each case. Do not resend or change any payload. Run Reader type checking.
+
+## Prompt 2477: Keep verified Agent capture previews when one attachment check fails
+
+**Status:** Verified on main (6b223ca10). Not deployed.
+
+**Prompt:** Isolate display-preview failures for individually reviewed captures. Show each preview only if its own exact revision matches and existing filtering succeeds. A failed or mismatched capture stays unreadable while a verified sibling may render. Preserve scope retirement, approvals, commands, dispatch and tools.
+
+**Verification:** Forty-seven focused tests and Agent TypeScript passed. A local fingerprint failure hides only its own preview; independently verified preview text remains available and existing redaction, exact identity and scope checks stay in place. Nothing was launched or sent.
+
+**Acceptance:** Use the fake two-capture review fixture, reject one local digest after creating exact reviewed descriptors and verify only the healthy preview appears. Cover mismatch, all unavailable and scope changes; assert no launch actions and run Agent type checking.
+
+## Prompt 2478: Distinguish same-named workspaces when choosing rollout pilots
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** In the pilot selection UI, keep unique workspace names concise and append an existing human-readable slug where names collide. If labels are still identical, use a local ordinal stable under roster reorder rather than exposing a raw ID. Do not change exact selection, access, defaults, network requests or rollout semantics.
+
+**Acceptance:** Render two same-name fake workspaces and a unique control. Verify distinct accessible labels and exactly the same selected ID after reorder; unique labels stay concise. Only the existing deliberate submit can send a request. Run Portal type checking.

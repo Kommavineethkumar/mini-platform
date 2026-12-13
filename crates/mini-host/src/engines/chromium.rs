@@ -43,8 +43,10 @@ pub use automation::{FilePicker, PickRequest};
 
 pub const MAX_PER_APP: usize = 24;
 pub const MAX_TOTAL: usize = 64;
-/// Unacknowledged frames per page before the engine is paused.
+/// Unacknowledged frames per page before the engine is paused (legacy Value path).
 pub const FRAME_WINDOW: u64 = 2;
+/// Pipeline window for the live zero-copy raw screencast path so 120Hz streams never stall on transient decode/WS jitter.
+pub const RAW_FRAME_WINDOW: u64 = 4;
 pub const IDLE_DEFAULT: Duration = Duration::from_secs(300);
 /// Most pixels per CSS pixel a page renders and streams at, whatever the display reports.
 pub const MAX_STREAM_SCALE: f64 = 2.0;
@@ -82,6 +84,8 @@ struct Browser {
     last_used: Mutex<Instant>,
     /// Set once a stop has been asked for: the process may live on for its grace time, but no new page may use it.
     stopping: AtomicBool,
+    /// One prewarmed `about:blank` `(target_id, session_id)` ready for immediate allocation on the next `create`.
+    warm_target: Mutex<Option<(String, String)>>,
     kill: Mutex<Option<oneshot::Sender<bool>>>,
     done: watch::Receiver<bool>,
 }
@@ -205,6 +209,8 @@ struct Tab {
     /// True while a stream is being restarted: frames still in flight from the old stream are
     /// acked and dropped, so they neither reach the app nor use up the new stream's ack window.
     restarting: bool,
+    /// True once this page has received frames via the live zero-copy `screencast_frame_raw` path (uses `RAW_FRAME_WINDOW`).
+    raw_stream: bool,
     /// Automation state (CONTRACT § 3.1.1): logs, prompts, isolated worlds, out-of-process frames.
     auto: Arc<PageAuto>,
 }
@@ -746,6 +752,7 @@ impl Chromium {
             launch: launch.clone(),
             last_used: Mutex::new(Instant::now()),
             stopping: AtomicBool::new(false),
+            warm_target: Mutex::new(None),
             kill: Mutex::new(Some(kill_tx)),
             done: done_rx,
         });
@@ -1143,10 +1150,48 @@ impl Chromium {
     async fn open_tab(self: &Arc<Self>, b: &Arc<Browser>, id: String, seed: TabSeed) -> MiniResult<(String, Option<String>)> {
         let TabSeed { app_id: app, view_instance, context: ctx, store, pack, size, scale, quality, visible, url } = seed;
         let app = app.as_str();
-        let r = b.cdp.send("Target.createTarget", json!({ "url": "about:blank" }), None).await?;
-        let target = r["targetId"].as_str().ok_or_else(|| upstream("The engine did not open a page."))?.to_string();
-        let r = b.cdp.send("Target.attachToTarget", json!({ "targetId": target, "flatten": true }), None).await?;
-        let session = r["sessionId"].as_str().ok_or_else(|| upstream("The engine did not attach to the page."))?.to_string();
+        let prewarmed = b.warm_target.lock().unwrap().take();
+        let (target, session) = if let Some(pair) = prewarmed {
+            pair
+        } else {
+            let r = b.cdp.send("Target.createTarget", json!({ "url": "about:blank" }), None).await?;
+            let target = r["targetId"].as_str().ok_or_else(|| upstream("The engine did not open a page."))?.to_string();
+            let r = b.cdp.send("Target.attachToTarget", json!({ "targetId": target, "flatten": true }), None).await?;
+            let session = r["sessionId"].as_str().ok_or_else(|| upstream("The engine did not attach to the page."))?.to_string();
+            (target, session)
+        };
+        // Refill one prewarmed blank target asynchronously after navigation settles (deferred so it never competes with first paint).
+        if b.pid.is_some() && b.warm_target.lock().unwrap().is_none() && b.running() {
+            let b_warm = b.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(Duration::from_millis(120)).await;
+                if !b_warm.running() || b_warm.warm_target.lock().unwrap().is_some() {
+                    return;
+                }
+                let Ok(r) = b_warm.cdp.send("Target.createTarget", json!({ "url": "about:blank" }), None).await else { return };
+                let Some(tid) = r["targetId"].as_str().map(String::from) else { return };
+                let Ok(r) = b_warm.cdp.send("Target.attachToTarget", json!({ "targetId": tid, "flatten": true }), None).await else {
+                    b_warm.cdp.post("Target.closeTarget", json!({ "targetId": tid }), None);
+                    return;
+                };
+                let Some(sid) = r["sessionId"].as_str().map(String::from) else {
+                    b_warm.cdp.post("Target.closeTarget", json!({ "targetId": tid }), None);
+                    return;
+                };
+                let discard = {
+                    let mut slot = b_warm.warm_target.lock().unwrap();
+                    if b_warm.running() && slot.is_none() {
+                        *slot = Some((tid.clone(), sid));
+                        false
+                    } else {
+                        true
+                    }
+                };
+                if discard {
+                    b_warm.cdp.post("Target.closeTarget", json!({ "targetId": tid }), None);
+                }
+            });
+        }
         let nonce: String = new_id("n").chars().filter(|c| c.is_ascii_alphanumeric()).rev().take(14).collect();
         // `reap_idle` marks a browser stopping under this same lock, so a page lands either before (and keeps the
         // browser busy) or after (and is refused here, and `create` retries on a fresh browser), never inside a stop.
@@ -1210,6 +1255,7 @@ impl Chromium {
                         scroll: Scroll::default(),
                         scroll_watch: None,
                         restarting: false,
+                        raw_stream: false,
                         auto: Arc::new(PageAuto::new(&nonce)),
                     },
                 );
@@ -1476,13 +1522,11 @@ impl Chromium {
         } else {
             json!({ "format": "jpeg", "quality": spec.quality, "everyNthFrame": 1 })
         };
-        // Stop even after a failed/cancelled start, when host bookkeeping may no longer reflect Chrome's stream.
-        let started = async {
-            if need_stop {
-                b.cdp.send("Page.stopScreencast", json!({}), Some(&t.session)).await?;
-            }
-            b.cdp.send("Page.startScreencast", sc_params, Some(&t.session)).await
-        }.await;
+        // Pipeline stopScreencast + startScreencast in FIFO order on the same CDP socket (saves 1 full round-trip on tab switch).
+        if need_stop {
+            b.cdp.post("Page.stopScreencast", json!({}), Some(&t.session));
+        }
+        let started = b.cdp.send("Page.startScreencast", sc_params, Some(&t.session)).await;
         // Messages on the CDP socket are ordered: every frame of the old stream came before this reply.
         if let Some(tab) = self.tabs.lock().unwrap().get_mut(id) {
             tab.stream_started_at = Instant::now();
@@ -1503,10 +1547,13 @@ impl Chromium {
         let t = self.tab_of(id, app)?;
         t.check_owner(instance, gen)?;
         let b = self.browser_of(&t)?;
+        let mut resume_metrics: Option<(u32, u32, f64)> = None;
         if let Some(t) = self.tabs.lock().unwrap().get_mut(id) {
             t.check_owner(instance, gen)?;
             t.visible = visible;
-            if !visible {
+            if visible {
+                resume_metrics = Some((t.width, t.height, stream_scale(t.scale)));
+            } else {
                 t.new_stream();
                 if let Some(job) = t.resting.take() { job.abort(); }
                 t.streaming = None;
@@ -1516,11 +1563,20 @@ impl Chromium {
             }
         }
         if visible {
-            // CDP messages on the same socket are processed in FIFO order; post activateTarget so it pipelines with startScreencast.
+            // CDP messages on the same socket are processed in FIFO order: pipeline activateTarget +
+            // setDeviceMetricsOverride so Chrome's compositor surface always matches the current bounds
+            // even if a resize raced with show or happened while hidden.
             b.cdp.post("Target.activateTarget", json!({ "targetId": t.target }), None);
+            if let Some((w, h, eff_scale)) = resume_metrics {
+                use std::fmt::Write as _;
+                let mut m = String::with_capacity(96);
+                let _ = write!(m, r#"{{"width":{w},"height":{h},"deviceScaleFactor":{eff_scale},"mobile":false}}"#);
+                b.cdp.post_raw("Emulation.setDeviceMetricsOverride", &m, Some(&t.session));
+            }
             self.start_screencast(id, true).await
         } else {
-            let _ = b.cdp.send("Page.stopScreencast", json!({}), Some(&t.session)).await;
+            // Fire-and-forget stopScreencast so hiding the old tab never blocks tab-switch latency.
+            b.cdp.post("Page.stopScreencast", json!({}), Some(&t.session));
             Ok(())
         }
     }
@@ -1627,24 +1683,36 @@ impl Chromium {
 
     /// The app has drawn frame `seq`: let the engine send more.
     pub fn frame_ack(self: &Arc<Self>, id: &str, app: &str, seq: u64, generation: Option<u64>) -> MiniResult<()> {
-        let (t, b) = self.owned(id, app)?;
-        let (release, deferred, room_again) = {
+        let (cdp, session, release, deferred, room_again) = {
             let mut tabs = self.tabs.lock().unwrap();
-            let Some(tab) = tabs.get_mut(id) else { return Ok(()) };
-            if generation.is_some_and(|g| g != tab.generation) { return Ok(()); }
-            let had_room = tab.seq - tab.acked < FRAME_WINDOW;
+            let Some(tab) = tabs.get_mut(id) else {
+                return Err(MiniError::not_found("That page is not open."));
+            };
+            if tab.app_id != app {
+                return Err(MiniError::forbidden("That page belongs to another app."));
+            }
+            if generation.is_some_and(|g| g != tab.generation) {
+                return Ok(());
+            }
+            let win = if tab.raw_stream { RAW_FRAME_WINDOW } else { FRAME_WINDOW };
+            let had_room = tab.seq - tab.acked < win;
             if seq > tab.acked && seq <= tab.seq {
                 tab.acked = seq;
             }
-            if tab.seq - tab.acked < FRAME_WINDOW {
+            let (rel, def, room) = if tab.seq - tab.acked < win {
                 (std::mem::take(&mut tab.held_ack), tab.deferred.take(), !had_room)
             } else {
                 (Vec::new(), None, false)
-            }
+            };
+            (tab.cdp.clone(), tab.session.clone(), rel, def, room)
         };
         let resumed = !release.is_empty();
         for sid in release {
-            b.cdp.post("Page.screencastFrameAck", json!({ "sessionId": sid }), Some(&t.session));
+            if let Some(n) = sid.as_i64() {
+                cdp.post_screencast_ack(n, Some(&session));
+            } else {
+                cdp.post("Page.screencastFrameAck", json!({ "sessionId": sid }), Some(&session));
+            }
         }
         if let Some(frame) = deferred {
             // A change of the page that a resting capture held back and the window had no room for: it goes out now.
@@ -1787,6 +1855,116 @@ impl Chromium {
             self.later_title(id);
         }
         Ok(n)
+    }
+
+    /// Zero-`serde_json::Value`, sub-microsecond wheel dispatch for single-wheel `frame.input` WS messages.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn input_wheel_fast(
+        self: &Arc<Self>,
+        id: &str,
+        app: &str,
+        instance: Option<&str>,
+        x: f64,
+        y: f64,
+        dx: f64,
+        dy: f64,
+        modifiers: u64,
+    ) -> MiniResult<()> {
+        use std::fmt::Write as _;
+        let (cdp, session) = {
+            let mut tabs = self.tabs.lock().unwrap();
+            let Some(t) = tabs.get_mut(id) else {
+                return Err(MiniError::not_found("That page is not open."));
+            };
+            if t.app_id != app {
+                return Err(MiniError::forbidden("That page belongs to another app."));
+            }
+            t.check_instance(instance)?;
+            if t.resting_deadline.is_some() {
+                t.resting_deadline = Some(Instant::now() + Duration::from_millis(500));
+            }
+            (t.cdp.clone(), t.session.clone())
+        };
+        let x = if x.is_finite() { x.clamp(-1e6, 1e6) } else { 0.0 };
+        let y = if y.is_finite() { y.clamp(-1e6, 1e6) } else { 0.0 };
+        let dx = if dx.is_finite() { dx.clamp(-1e6, 1e6) } else { 0.0 };
+        let dy = if dy.is_finite() { dy.clamp(-1e6, 1e6) } else { 0.0 };
+        let m = modifiers & 0xF;
+        let mut raw = String::with_capacity(112);
+        let _ = write!(raw, r#"{{"type":"mouseWheel","x":{x},"y":{y},"deltaX":{dx},"deltaY":{dy},"modifiers":{m}}}"#);
+        cdp.post_raw("Input.dispatchMouseEvent", &raw, Some(&session));
+        Ok(())
+    }
+
+    /// Zero-`serde_json::Value`, sub-microsecond mouse dispatch for single-mouse `frame.input` WS messages.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn input_mouse_fast(
+        self: &Arc<Self>,
+        id: &str,
+        app: &str,
+        instance: Option<&str>,
+        action: &str,
+        x: f64,
+        y: f64,
+        btn_raw: &str,
+        buttons: u64,
+        click_count: u64,
+        modifiers: u64,
+    ) -> MiniResult<()> {
+        use std::fmt::Write as _;
+        let t = match action {
+            "down" | "pressed" | "mousePressed" => "mousePressed",
+            "up" | "released" | "mouseReleased" => "mouseReleased",
+            "move" | "moved" | "mouseMoved" => "mouseMoved",
+            _ => return Err(MiniError::invalid("mouse action must be down, up or move.")),
+        };
+        let moved = t == "mouseMoved";
+        let btn = match btn_raw {
+            "left" => "left",
+            "middle" => "middle",
+            "right" => "right",
+            "back" => "back",
+            "forward" => "forward",
+            _ => "none",
+        };
+        let (cdp, session, should_probe) = {
+            let mut tabs = self.tabs.lock().unwrap();
+            let Some(tab) = tabs.get_mut(id) else {
+                return Err(MiniError::not_found("That page is not open."));
+            };
+            if tab.app_id != app {
+                return Err(MiniError::forbidden("That page belongs to another app."));
+            }
+            tab.check_instance(instance)?;
+            let probe = if moved && !tab.cursor_busy && tab.cursor_at.is_none_or(|at| at.elapsed() >= Duration::from_millis(33)) {
+                tab.cursor_busy = true;
+                true
+            } else {
+                false
+            };
+            (tab.cdp.clone(), tab.session.clone(), probe)
+        };
+        let x = if x.is_finite() { x.clamp(-1e6, 1e6) } else { 0.0 };
+        let y = if y.is_finite() { y.clamp(-1e6, 1e6) } else { 0.0 };
+        let m = modifiers & 0xF;
+        let btns = buttons & 0x1F;
+        let cc = click_count.min(3);
+        let mut raw = String::with_capacity(128);
+        let _ = write!(
+            raw,
+            r#"{{"type":"{t}","x":{x},"y":{y},"modifiers":{m},"button":"{btn}","buttons":{btns},"clickCount":{cc}}}"#
+        );
+        cdp.post_raw("Input.dispatchMouseEvent", &raw, Some(&session));
+        if should_probe {
+            let (me, id, app) = (self.clone(), id.to_owned(), app.to_owned());
+            tokio::spawn(async move {
+                me.update_cursor(&id, &app, x, y).await;
+            });
+        }
+        if t == "mouseReleased" {
+            self.later_title(id);
+        }
+        Ok(())
     }
 
     pub(super) fn later_title(self: &Arc<Self>, id: &str) {
@@ -1957,11 +2135,12 @@ impl Chromium {
                 RawFate::Drop(t.cdp.clone())
             } else {
                 t.seq += 1;
+                t.raw_stream = true;
                 t.last_frame = Some(fp);
                 t.frame_size = raw_css.or(t.frame_size);
                 t.deferred = None;
                 t.rested = false;
-                let ack_now = t.seq - t.acked < FRAME_WINDOW;
+                let ack_now = t.seq - t.acked < RAW_FRAME_WINDOW;
                 if !ack_now {
                     t.held_ack.push(Value::from(raw.frame_session_id));
                 }
@@ -2028,8 +2207,8 @@ impl Chromium {
                 } else {
                     t.sent = None;
                 }
-                // Inline resting-frame deadline bump when watcher is already active (saves 1 mutex lock/frame at 60fps).
-                let need_spawn_resting = if !t.loading && !t.rested && t.streaming.is_some() && !t.restarting && t.seq - t.acked < FRAME_WINDOW {
+                // Inline resting-frame deadline bump when watcher is already active (saves 1 mutex lock/frame at 120fps).
+                let need_spawn_resting = if !t.loading && !t.rested && t.streaming.is_some() && !t.restarting && t.seq - t.acked < RAW_FRAME_WINDOW {
                     t.resting_deadline = Some(Instant::now() + Duration::from_millis(500));
                     !(t.shot.is_none() && t.resting.as_ref().is_some_and(|job| !job.is_finished()))
                 } else {
@@ -2344,6 +2523,10 @@ pub fn launch_args(user_data: &std::path::Path, store: Store, no_sandbox: bool) 
         "--disable-background-timer-throttling".into(),
         "--disable-backgrounding-occluded-windows".into(),
         "--disable-renderer-backgrounding".into(),
+        // Prevent Chromium from throttling high-frequency 120Hz scroll, pointer, and live-resize CDP IPCs.
+        "--disable-ipc-flooding-protection".into(),
+        // Rasterize scrolling tiles on GPU (Metal/Vulkan/GL) instead of CPU software raster.
+        "--enable-gpu-rasterization".into(),
     ]);
     if std::env::var_os("MINI_TEST_MUTE_AUDIO").is_some() { args.push("--mute-audio".into()); }
     if store == Store::Private {

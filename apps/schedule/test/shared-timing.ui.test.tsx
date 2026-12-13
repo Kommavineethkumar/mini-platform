@@ -103,10 +103,18 @@ async function setup(span?: Span, queueFirst = false) {
   return { a, project, net, peer, source: () => source, original, moved, saved, flush, queuedSends, roomLoads };
 }
 
-async function recurringFixture(role: "member" | "viewer", dates: Pick<ScheduleEvent, "skipped" | "until"> = {}) {
+async function recurringFixture(role: "member" | "viewer",
+  details: Partial<Pick<ScheduleEvent, "skipped" | "until" | "repeat" | "start" | "end">> = {}) {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(local(9, 8, 0));
   const net = relay(SCHEDULE_ROOM);
+  const driver = net.driver;
+  const sent = vi.fn<(ops: Parameters<CollabDriver["send"]>[0]) => void>();
+  net.driver = ctx => {
+    const real = driver(ctx);
+    return ctx.scope.self?.id === "a" && ctx.room === SCHEDULE_ROOM
+      ? { ...real, send: ops => { sent(ops); return real.send(ops); } } : real;
+  };
   const project = { ...teamScope(role, { id: "a", name: "A" }), kind: "project" as const,
     projectId: "prj_1", capabilities: capabilitiesFor(role, "project") };
   project.key = collabScopeKey("project", project);
@@ -118,7 +126,7 @@ async function recurringFixture(role: "member" | "viewer", dates: Pick<ScheduleE
   const peer = await b.collab.room<ScheduleEvent, never>(SCHEDULE_ROOM, { validate: validEvent, presenceMs: 0 });
   played.push(peer);
   const original: ScheduleEvent = { title: "Evening design review", kind: "meeting", repeat: "weekly",
-    start: local(2, 23, 30), end: local(3, 3, 30), host: { id: "b", name: "B" }, attendees: [], ...dates };
+    start: local(2, 23, 30), end: local(3, 3, 30), host: { id: "b", name: "B" }, attendees: [], ...details };
   const saved = await peer.update("series", original);
   await peer.update("decoy", { ...original, repeat: "none", start: local(9, 10, 0), end: local(9, 10, 30) });
   document.body.appendChild(root);
@@ -132,7 +140,7 @@ async function recurringFixture(role: "member" | "viewer", dates: Pick<ScheduleE
     await vi.waitFor(() => expect(entry()).toBeTruthy());
     await act(() => entry()!.click());
   };
-  return { net, peer, saved, original, selectOccurrence };
+  return { net, peer, saved, original, selectOccurrence, sent };
 }
 
 const selectedOccurrence = () => root.querySelector('[aria-label="Selected occurrence"]');
@@ -216,6 +224,103 @@ it.each([
   }
   expect(peer.get("decoy")).toEqual(decoy);
   expect(fx.request).toHaveBeenCalledTimes(requests);
+});
+
+it.each([
+  ["daily", "day"],
+  ["weekdays", "weekday"],
+] as const)("explains a same-clock day move without changing a teammate’s %s series", async (repeat, cadence) => {
+  const { net, peer, saved, original, sent } = await recurringFixture("member", {
+    repeat, start:local(1, 10, 0), end:local(1, 10, 30),
+  });
+  const day = new Intl.DateTimeFormat(undefined, { weekday:"long", month:"long", day:"numeric" }).format(local(8, 10, 0));
+  const findOccurrence = () => [...root.querySelectorAll<HTMLButtonElement>('.ev-body[aria-label^="Evening design review,"]')]
+    .find(el => el.getAttribute("aria-label")?.includes(day) && el.getAttribute("aria-label")?.includes(`Repeats every ${cadence}`));
+  await vi.waitFor(() => expect(findOccurrence()).toBeTruthy());
+  const before = peer.get("series");
+  const decoy = peer.get("decoy");
+  const nudge = (key: "ArrowRight" | "ArrowDown") => act(() => {
+    findOccurrence()!.dispatchEvent(new KeyboardEvent("keydown", { key, altKey:true, bubbles:true, cancelable:true }));
+  });
+
+  const status = () => root.querySelector('.notice [aria-live="polite"] .mini-banner-body');
+  await nudge("ArrowRight");
+  expect(sent).not.toHaveBeenCalled();
+  expect(peer.get("series")).toEqual(before);
+  await vi.waitFor(() => expect(status()?.textContent).toBeTruthy());
+  expect.soft(status()?.textContent).toContain(
+    `This event repeats every ${cadence}. Moving it to another day without changing its time didn’t change the schedule.`,
+  );
+
+  await nudge("ArrowDown");
+  const moved = { ...original, start:local(1, 10, 15), end:local(1, 10, 45) };
+  await vi.waitFor(() => expect(peer.get("series")?.value).toEqual(moved));
+  expect(sent).toHaveBeenCalledExactlyOnceWith([expect.objectContaining({ op:"set", id:"series", ifSeq:saved.seq, value:moved })]);
+  expect(net.log.filter(op => op.by === "a")).toEqual([expect.objectContaining({ id:"series", value:moved })]);
+  expect(peer.get("decoy")).toEqual(decoy);
+  expect(status()).toBeNull();
+});
+
+const nudgeOneOffDay = async (span: Span, key: "ArrowLeft" | "ArrowRight") => {
+  const date = new Intl.DateTimeFormat(undefined, { weekday:"long", month:"long", day:"numeric" }).format(span.start);
+  const time = rangeLabel(span.start, span.end,
+    new Intl.DateTimeFormat(undefined, { hour:"numeric" }).resolvedOptions().hour12 ?? true);
+  const field = () => [...root.querySelectorAll<HTMLButtonElement>('.ev-body[aria-label^="Evening design review,"]')]
+    .find(el => el.getAttribute("aria-label")?.includes(`${date}, ${time}`));
+  await vi.waitFor(() => expect(field()).toBeTruthy());
+  await act(async () => {
+    field()!.dispatchEvent(new KeyboardEvent("keydown", { key, altKey:true, bubbles:true, cancelable:true }));
+  });
+};
+
+it.each([
+  ["ArrowLeft", 7],
+  ["ArrowRight", 9],
+] as const)("preserves the exact shared one-off event clock and duration on %s", async (key, nextDay) => {
+  const start = local(8, 10, 7) + 21_123;
+  const end = local(8, 10, 39) + 45_678;
+  const { net, peer, saved, original, sent } = await recurringFixture("member", { repeat:"none", start, end });
+  const neighbor = peer.get("decoy");
+  const requests = fx.request.mock.calls.length;
+  await nudgeOneOffDay(original, key);
+  const nextStart = local(nextDay, 10, 7) + 21_123;
+  const value = { ...original, start:nextStart, end:nextStart + (end - start) };
+  expect(sent).toHaveBeenCalledExactlyOnceWith([
+    expect.objectContaining({ op:"set", id:"series", ifSeq:saved.seq, value }),
+  ]);
+  await vi.waitFor(() => expect(peer.get("series")?.value).toEqual(value));
+  expect(net.log.filter(op => op.by === "a")).toEqual([expect.objectContaining({ id:"series", value })]);
+  expect(peer.get("decoy")).toEqual(neighbor);
+  expect(fx.request).toHaveBeenCalledTimes(requests);
+});
+
+it("does not move a shared one-off event into a nonexistent local clock time", async () => {
+  const prior = process.env.TZ;
+  process.env.TZ = "America/New_York";
+  try {
+    expect(new Date(local(10, 2, 7)).getHours()).toBe(3);
+    const { net, peer, original, sent } = await recurringFixture("member", {
+      repeat:"none", start:local(9, 2, 7) + 21_123, end:local(9, 2, 39) + 45_678,
+    });
+    const before = peer.get("series");
+    await nudgeOneOffDay(original, "ArrowRight");
+    expect(sent).not.toHaveBeenCalled();
+    expect(net.log.filter(op => op.by === "a")).toEqual([]);
+    expect(peer.get("series")).toEqual(before);
+  } finally {
+    if (prior === undefined) delete process.env.TZ;
+    else process.env.TZ = prior;
+  }
+});
+
+it("does not nudge a shared one-off event as a viewer", async () => {
+  const { peer, original, sent } = await recurringFixture("viewer", {
+    repeat:"none", start:local(8, 10, 7) + 21_123, end:local(8, 10, 39) + 45_678,
+  });
+  const before = peer.get("series");
+  await nudgeOneOffDay(original, "ArrowRight");
+  expect(sent).not.toHaveBeenCalled();
+  expect(peer.get("series")).toEqual(before);
 });
 
 const expectTimes = (original: ScheduleEvent, moved: ScheduleEvent) => expect(times())

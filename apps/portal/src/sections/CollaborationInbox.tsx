@@ -13,7 +13,7 @@ import {
 } from "@mini/kit";
 import type { CollabRoom } from "@mini/sdk";
 import { notificationWords, type OrgNotification } from "@mini/types";
-import { isAssignedPlanNotice, notifications, openAssignedPlanNotice, readNotification, refreshExternalReview, withFreshPortalReads, type AssignedPlanNotice } from "../portal";
+import { isAssignedPlanNotice, notifications, openAssignedPlanNotice, readNotification, refreshExternalReview, type AssignedPlanNotice } from "../portal";
 import { externalReviewWords } from "../externalReview";
 import { useLive, useSession, type Session } from "../session";
 import { bare } from "../util";
@@ -219,19 +219,32 @@ function AssignedPlanPreview({ account, person, org, row }: {
 }) {
   const [view,setView] = useState<{ kind:"loading" | "error" } | { kind:"feedback"; text:string }>();
   const request = useRef<object>();
+  const active = useRef(false);
+  const generation = useRef(0);
+  const openedGeneration = generation.current;
   const revision = row.kind === "assigned_plan_revision_ready" || row.kind === "assigned_plan_successor_ready";
   const outcome = row.kind === "assigned_plan_revision_decided" || row.kind === "assigned_plan_successor_decided";
   const version = row.kind === "assigned_plan_successor_ready" || row.kind === "assigned_plan_successor_decided" ? 3 : 2;
-  useLayoutEffect(() => () => { request.current = undefined; }, []);
+  useLayoutEffect(() => {
+    active.current = true;
+    return () => { active.current = false; request.current = undefined; };
+  }, []);
+  const close = () => {
+    if (!active.current || generation.current !== openedGeneration) return;
+    generation.current++;
+    request.current = undefined;
+    setView(undefined);
+  };
   const open = async () => {
+    if (!active.current || generation.current !== openedGeneration || request.current) return;
     const expected = {};
     request.current = expected;
     setView({kind:"loading"});
     try {
-      const text = await withFreshPortalReads(() => openAssignedPlanNotice(account,org,person,row));
+      const text = await openAssignedPlanNotice(account,org,person,row);
       if (request.current === expected) setView({kind:"feedback",text});
     } catch {
-      if (request.current === expected) setView({kind:"error"});
+      if (request.current === expected) { request.current = undefined; setView({kind:"error"}); }
     }
   };
   // One name per thing, used on the button, the label and the error: the feedback, the revised plan (version 2), plan version 3.
@@ -243,7 +256,7 @@ function AssignedPlanPreview({ account, person, org, row }: {
     {view?.kind === "error" && <p role="alert">Mini could not open the {what}. The review may have changed. Try again, or open the task on the board.</p>}
     {view?.kind === "feedback" && revision && <p>Version {version} · Read-only preview. Open the review in Team Board to record a decision.</p>}
     {view?.kind === "feedback" && <p style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{view.text}</p>}
-    {view && <Button size="sm" onClick={() => { request.current = undefined; setView(undefined); }}>{outcome ? "Close decision" : revision ? "Close preview" : "Close feedback"}</Button>}
+    {view && <Button size="sm" onClick={close}>{outcome ? "Close decision" : revision ? "Close preview" : "Close feedback"}</Button>}
   </section>;
 }
 

@@ -31,6 +31,7 @@ export function BriefPanel({ open, kv, share, publishShare, onShareDone, onClose
   const [room, setRoom] = useState<BriefRoom | null>(null);
   const [session, setSession] = useState<BriefSession | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [localDraftError, setLocalDraftError] = useState<string | null>(null);
   const [openFailed, setOpenFailed] = useState(false);
   const retryOpen = useRef<() => void>(() => {});
   const [draftReadFailure, setDraftReadFailure] = useState<{ open: typeof open; kv: typeof kv } | null>(null);
@@ -43,7 +44,11 @@ export function BriefPanel({ open, kv, share, publishShare, onShareDone, onClose
   const composition = useRef(false);
   const [unfinished, setUnfinished] = useState(false);
   const compose = (next: boolean) => { composition.current = next; setUnfinished(next); };
-  const writeEdit = (next: BriefEdit | null) => { currentEdit.current = next; setEdit(next); };
+  const writeEdit = (next: BriefEdit | null) => {
+    if (!next || next.id !== currentEdit.current?.id) setLocalDraftError(null);
+    currentEdit.current = next;
+    setEdit(next);
+  };
   const restoringEdit = useRef(initialEdit);
   const [busy, setBusy] = useState(false);
   const sharing = useRef(false);
@@ -186,6 +191,7 @@ export function BriefPanel({ open, kv, share, publishShare, onShareDone, onClose
     const edit = currentEdit.current;
     if (closed.current || !session || !edit || !readable() || busy || savingEdit.current || composition.current) return;
     savingEdit.current = true;
+    if (deletedEdit) setLocalDraftError(null);
     setBusy(true);
     try {
       if (deletedEdit) {
@@ -199,7 +205,10 @@ export function BriefPanel({ open, kv, share, publishShare, onShareDone, onClose
         else announce("Not saved: someone changed the same lines. Your text is kept as a draft; compare it below.");
       }
       stopEdit(edit.id);
-    } catch (e) { setError(msg(e)); } finally { savingEdit.current = false; setBusy(false); }
+    } catch (e) {
+      if (!deletedEdit) setError(msg(e));
+      else if (!closed.current && currentEdit.current === edit) setLocalDraftError(msg(e));
+    } finally { savingEdit.current = false; setBusy(false); }
   }
 
   async function add() {
@@ -250,11 +259,13 @@ export function BriefPanel({ open, kv, share, publishShare, onShareDone, onClose
 
   async function recover(draft: Draft, choice: "mine" | "both" | "theirs") {
     if (closed.current || !readable() || !session || busy || recovering.current || !comparing || activeComparison.current !== comparing || comparing.sectionId !== draft.sectionId) return;
+    if (choice !== "theirs" && room?.status !== "live") return;
     recovering.current = true;
     setBusy(true);
     try {
       const r = await session.recover(draft.sectionId, choice, draft);
       if (r.ok) { setComparison(null); announce(choice === "theirs" ? "Draft discarded; the shared text is kept." : "Draft recovered into the brief."); }
+      else if (choice !== "theirs" && room?.status !== "live") announce("Reconnect to recover this draft into the shared brief.");
       else announce("The brief or your draft changed. Your draft is still kept; compare again.");
     } catch (e) { setError(msg(e)); } finally { recovering.current = false; setBusy(false); }
   }
@@ -394,6 +405,7 @@ export function BriefPanel({ open, kv, share, publishShare, onShareDone, onClose
                   <label>Heading <input value={edit.heading} maxLength={MAX_HEADING} autoFocus readOnly={busy} onInput={(e) => { updateEdit({ heading: (e.target as HTMLInputElement).value }); }} /></label>
                   <label>Text <textarea rows={6} value={edit.body} readOnly={busy} onInput={(e) => { updateEdit({ body: (e.target as HTMLTextAreaElement).value }); }} /></label>
                   {busy ? <p class="brief-note" role="status">{deletedEdit ? "Keeping your draft on this device…" : "Saving this version…"}</p> : null}
+                  {deletedEdit && <ErrorNote error={localDraftError} />}
                   {deletedEdit ? <p class="brief-note" role="status">This section was deleted from the shared brief. You can keep your text as a draft on this device.</p> : null}
                   {!deletedEdit && editing.length ? <p class="brief-note" role="note">{names(editing)} {editing.length === 1 ? "is" : "are"} editing this section too. Edits to the same lines will not overwrite each other: the later one is kept as a draft.</p> : null}
                   <div class="brief-actions">
@@ -440,10 +452,11 @@ export function BriefPanel({ open, kv, share, publishShare, onShareDone, onClose
           sub={draft.theirs ? "Lines marked “Yours” are only in your draft; lines marked “Shared” are only in the brief." : "This section was deleted from the brief after you started editing."}
           footer={<>
             <Button onClick={() => void recover(draft, "theirs")} disabled={busy}>{draft.theirs ? "Keep theirs" : "Discard my draft"}</Button>
-            {!readOnly && draft.theirs ? <Button onClick={() => void recover(draft, "both")} disabled={busy}>Keep both</Button> : null}
-            {!readOnly ? <Button kind="primary" onClick={() => void recover(draft, "mine")} disabled={busy}>{draft.theirs ? "Keep mine" : "Restore as shared section"}</Button> : null}
+            {!readOnly && draft.theirs ? <Button onClick={() => void recover(draft, "both")} disabled={busy || room?.status !== "live"}>Keep both</Button> : null}
+            {!readOnly ? <Button kind="primary" onClick={() => void recover(draft, "mine")} disabled={busy || room?.status !== "live"}>{draft.theirs ? "Keep mine" : "Restore as shared section"}</Button> : null}
           </>}>
           {readOnly ? <p class="brief-note">You cannot write to this brief now, so your draft can only be read or discarded. Copy what you need first.</p> : null}
+          {!readOnly && room?.status !== "live" && <p class="brief-note" role="status">Reconnect to recover this draft into the shared brief.</p>}
           {draft.theirs && draft.heading !== draft.theirs.heading && (
             <dl aria-label="Heading differences">
               <dt>Your heading</dt><dd>{draft.heading || "Untitled section"}</dd>

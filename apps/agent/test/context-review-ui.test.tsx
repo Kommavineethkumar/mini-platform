@@ -163,6 +163,24 @@ describe("context review panel (Prompt 35)", () => {
     expect(root.textContent).not.toContain("CHARLIE");
   });
 
+  it("keeps an independently verified capture visible if another fingerprint read fails", async () => {
+    const captures: ContextAttachment[] = [
+      { kind: "page", label: "First capture", url: "https://fixture.test/first", text: "Unreadable material", excerpt: "Unreadable material" },
+      { kind: "page", label: "Second capture", url: "https://fixture.test/second", text: "Confirmed material", excerpt: "Confirmed material" },
+    ];
+    const items = await contextItems({ scope: ALPHA, attachments: captures });
+    const shown = review({ attachments: captures, preview: { ...review().preview, items } });
+    const c = controller();
+    const digest = vi.spyOn(globalThis.crypto.subtle, "digest").mockRejectedValueOnce(new Error("Fixture fingerprint read failed"));
+    try {
+      await act(() => { render(<ContextReviewPanel c={c as never} s={{ contextReview: shown } as never} />, root); });
+      await vi.waitFor(() => expect(root.querySelector("details")?.textContent ?? "").toContain("Confirmed material"));
+      expect(root.querySelectorAll("details")).toHaveLength(1);
+      expect(root.textContent).not.toContain("Unreadable material");
+      expect(c.launchReview).not.toHaveBeenCalled();
+    } finally { digest.mockRestore(); }
+  });
+
   it("keeps an open captured-page preview while changing which other items are sent", async () => {
     const captures: ContextAttachment[] = [
       { kind: "page", label: "Release notes", url: "https://fixture.test/releases", text: "First excerpt", excerpt: "First excerpt" },

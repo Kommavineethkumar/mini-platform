@@ -642,6 +642,15 @@ export function Board({ ctx }: { ctx: Ctx }) {
     void sync(true);
     if (old && (old.column !== t.column || (old.milestoneId ?? null) !== (t.milestoneId ?? null))) reloadMilestones(); // its counts changed
   };
+  const afterComment = (id: string) => {
+    if (liveBoardApi.current !== api || open?.id !== id) return;
+    setData(d => {
+      const card = d?.tasks.find(t => t.id === id);
+      // A newer shared row might already include the comment. Keep its count until the usual Board refresh.
+      if (!d || !card || (!personal && card !== open)) return d;
+      return { ...d, tasks: d.tasks.map(t => t === card ? { ...t, commentCount: t.commentCount + 1 } : t) };
+    });
+  };
   const onRun = async (t: Task) => {
     const why = runBlockedReason(t, data?.board);
     if (why) { handoffRead.current = undefined; setOpenId(t.id); mini.ui.toast(why); return; } // the sheet is where approval is asked for
@@ -1237,7 +1246,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
             if (reason) { mini.ui.toast(reason); return; }
             setOpenId(null);
             void applyMove(open.id, column, undefined);
-          }} onOpenTask={setOpenId} onRunWithAgent={onRun} onBotAssigned={() => void drive()} {...(local ? { onStartWork: (t: Task) => void startWork(t), heldReport: (t: Task) => local.work.held(t.id), onPostReport: (t: Task, text: string, reviewed: PersonalHeld) => void postReport(t, text, reviewed), onDeclineWork: (t: Task, reviewed?: PersonalHeld) => void declineWork(t, reviewed) } : {})} onCommented={(id) => setData((d) => (d ? { ...d, tasks: d.tasks.map((x) => (x.id === id ? { ...x, commentCount: x.commentCount + 1 } : x)) } : d))}
+          }} onOpenTask={setOpenId} onRunWithAgent={onRun} onBotAssigned={() => void drive()} {...(local ? { onStartWork: (t: Task) => void startWork(t), heldReport: (t: Task) => local.work.held(t.id), onPostReport: (t: Task, text: string, reviewed: PersonalHeld) => void postReport(t, text, reviewed), onDeclineWork: (t: Task, reviewed?: PersonalHeld) => void declineWork(t, reviewed) } : {})} onCommented={afterComment}
           onDeleted={(id) => { setOpenId(null); setData((d) => (d ? { ...d, tasks: d.tasks.filter((x) => x.id !== id) } : d)); mini.ui.toast(surface.deleted(id)); void sync(true); }} />
       )}
       {data && settingsOpen && <BoardSettings api={api} data={data} today={today} onClose={() => setSettingsOpen(false)} onSaved={() => void load()} />}

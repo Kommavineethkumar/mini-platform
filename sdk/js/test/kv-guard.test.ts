@@ -51,3 +51,45 @@ it("never serves a guarded read without checking the active workspace", async ()
   active = false;
   await expect(kv.get("thread", "first")).rejects.toThrow("Workspace changed");
 });
+
+it("never pins a stale guarded read in inflight when the key is invalidated mid-flight", async () => {
+  let release = () => {};
+  const held = new Promise<void>(resolve => { release = resolve; });
+  let calls = 0;
+  const kv = makeKv({ cap: async <T>(_cap: string, op: string) => {
+    expect(op).toBe("getGuarded");
+    const n = ++calls;
+    if (n === 1) {
+      await held;
+      return { value: { at: 1 } } as T;
+    }
+    return { value: { at: 2 } } as T;
+  } } as CapCaller);
+  const first = kv.get<{ at: number }>("browser.owners", "ws-1");
+  await Promise.resolve();
+  expect(calls).toBe(1);
+  // Key-scoped invalidation while the guarded read is in flight (e.g., storage.changed after compareExchange).
+  kv.invalidate?.("browser.owners");
+  release();
+  expect(await first).toEqual({ at: 1 });
+  // The next guarded read must fetch the current value rather than returning the stale inflight promise.
+  expect(await kv.get<{ at: number }>("browser.owners", "ws-1")).toEqual({ at: 2 });
+  expect(calls).toBe(2);
+});
+
+it("clears a rejected guarded read from inflight even after key invalidation", async () => {
+  let rejectFirst!: (e: Error) => void;
+  let calls = 0;
+  const kv = makeKv({ cap: async <T>() => {
+    if (++calls === 1) return await new Promise<T>((_res, rej) => { rejectFirst = rej; });
+    return { value: "recovered" } as T;
+  } } as unknown as CapCaller);
+  const first = kv.get<string>("browser.owners", "ws-1");
+  await Promise.resolve();
+  kv.invalidate?.("browser.owners");
+  rejectFirst(new Error("transient"));
+  await expect(first).rejects.toThrow("transient");
+  expect(await kv.get<string>("browser.owners", "ws-1")).toBe("recovered");
+  expect(calls).toBe(2);
+});
+

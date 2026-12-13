@@ -18,10 +18,16 @@ function need<T>(v: T | null | undefined, what: string): T {
   return v;
 }
 
-const fx = vi.hoisted(() => ({ request: vi.fn(), context: { workspace: "fixture-host", account: undefined as string | undefined, org: undefined as string | undefined }, contextListeners: new Set<() => void>(), saved: new Map<string, unknown>(), failSave: false,
+const fx = vi.hoisted(() => ({ request: vi.fn(), freshSummary: vi.fn(), context: { workspace: "fixture-host", account: undefined as string | undefined, org: undefined as string | undefined }, contextListeners: new Set<() => void>(), saved: new Map<string, unknown>(), failSave: false,
   device: {} as { kv?: Pick<Kv, "get" | "compareExchange">; key?: string } }));
 vi.mock("@mini/sdk", async orig => ({
   ...(await orig<object>()), mini: { context: fx.context, portal: { request: fx.request },
+    request: (method: string, path: string, body: unknown, init: RequestInit) => {
+      fx.freshSummary(method, path, body, init);
+      const route = /^\/api\/v1\/portal\/([^/]+)(\/work-orders\/[^/]+\/recommendation-summary\?revision=\d+)$/.exec(path);
+      if (!route || method !== "GET" || body !== undefined || init.cache !== "no-store") throw new Error("Unexpected exact summary request");
+      return fx.request(decodeURIComponent(route[1]!), method, route[2]!, body);
+    },
     kv: {
       get: async (key: string, ws: string) => fx.device.kv ? fx.device.kv.get(key, ws) : fx.saved.get(`${ws}/${key}`),
       compareExchange: async (key: string, before: unknown, after: unknown, ws: string) => {
@@ -38,7 +44,7 @@ vi.mock("@mini/sdk", async orig => ({
 }));
 const root = document.createElement("div");
 document.body.append(root);
-afterEach(() => { render(null, root); setAccount(""); fx.request.mockReset(); Object.assign(fx.context, { workspace: "fixture-host", account: undefined, org: undefined }); fx.device = {}; fx.contextListeners.clear(); fx.saved.clear(); fx.failSave = false; });
+afterEach(() => { render(null, root); setAccount(""); fx.request.mockReset(); fx.freshSummary.mockReset(); Object.assign(fx.context, { workspace: "fixture-host", account: undefined, org: undefined }); fx.device = {}; fx.contextListeners.clear(); fx.saved.clear(); fx.failSave = false; });
 const show = async (account = "fixture", workspace = "eng", person?: string) => {
   setAccount(account);
   await act(async () => { render(h(WorkOrderHistory, { key: [account, workspace, person].join("/"), account, workspace,
@@ -1025,7 +1031,7 @@ it("checks the same open provider revision after a reviewer publishes it", async
   let published = false;
   const reads: string[] = [];
   fx.request.mockImplementation(async (account, method, path: string) => {
-    expect(account).toBe("provider");
+    expect(account).toBe("provider-refresh");
     expect(method).toBe("GET");
     if (path.endsWith("/work-orders")) return { sent: [], received: [order] };
     if (path === "/work-orders/provider-order/recommendation-summary?revision=3") {
@@ -1036,7 +1042,7 @@ it("checks the same open provider revision after a reviewer publishes it", async
     const initial = timeline(order.id, "submitted");
     return { ...initial, events: [{ ...initial.events[0], step: "delivery_submitted", certainty: "recorded", revision: 3 }] };
   });
-  await show("provider", "support");
+  await show("provider-refresh", "support");
   await click("View timeline for Provider refresh fixture (provider-order)");
   await choose("Published summary revision", "3");
   await click("View published summary");
@@ -2156,4 +2162,44 @@ it("rechecks the exact selected assignee after another teammate resolves a block
   expect(fx.request.mock.calls.filter(([, , route]) => route === endpoint)).toEqual(Array.from({ length: 2 },
     () => [account, "GET", endpoint, undefined]));
   expect(fx.request.mock.calls.filter(([, method]) => method !== "GET")).toEqual([]);
+});
+
+it("keeps a refused or mismatched provider summary from replacing the exact published result", async () => {
+  const account = "provider-summary-exact", orderId = "provider-exact-order";
+  const order = row(orderId, "Provider exact fixture");
+  const route = `/work-orders/${orderId}/recommendation-summary?revision=3`;
+  const initial = timeline(order.id, "submitted");
+  const published = { workOrderId: order.id, revision: 3, outcome: "preferred", publishedAt: 3 };
+  let stage: "current" | "refused" | "wrong" = "current";
+  fx.request.mockImplementation(async (a, method, path) => {
+    expect([a, method]).toEqual([account, "GET"]);
+    if (path === "/workspaces/support/work-orders") return { sent: [], received: [order] };
+    if (path === `/work-orders/${orderId}/timeline`) {
+      return { ...initial, events: [{ ...initial.events[0], step: "delivery_submitted", revision: 3 }] };
+    }
+    if (path !== route) throw new Error("Unexpected summary endpoint");
+    if (stage === "refused") throw { status: 403, code: "forbidden" };
+    if (stage === "wrong") return { summary: { ...published, revision: 2, outcome: "combine" } };
+    return { summary: published };
+  });
+  await show(account, "support");
+  await click(`View timeline for Provider exact fixture (${orderId})`);
+  await choose("Published summary revision", "3");
+  await click("View published summary");
+  const summary = () => root.querySelector('[aria-label="Published recommendation summary"]')?.textContent ?? "";
+  await vi.waitFor(() => expect(summary()).toContain("Your report was preferred."));
+  stage = "refused";
+  await click("Check for published summary");
+  await vi.waitFor(() => expect(summary()).toContain("Retry summary"));
+  expect(summary()).not.toContain("Your report was preferred.");
+  stage = "wrong";
+  await click("Retry summary");
+  await vi.waitFor(() => expect(summary()).toContain("did not confirm a published summary"));
+  expect(summary()).not.toContain("combine recommendations");
+  expect(summary()).not.toContain("Your report was preferred.");
+  expect(summary()).not.toContain("No summary has been published");
+  expect(fx.request.mock.calls.filter(c => c[2] === route)).toEqual(Array.from({ length: 3 }, () =>
+    [account, "GET", route, undefined]));
+  expect(fx.freshSummary.mock.calls).toEqual(Array.from({ length: 3 }, () =>
+    ["GET", `/api/v1/portal/${account}${route}`, undefined, { cache: "no-store" }]));
 });

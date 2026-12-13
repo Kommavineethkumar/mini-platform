@@ -684,8 +684,8 @@ export async function previewRecommendationSummary(account: string, target: Reco
 }
 
 export async function readPublishedRecommendationSummary(account: string, orderId: string, revision: number): Promise<ProviderSummaryReceipt | null> {
-  const result = await req<{ summary?: ProviderSummaryReceipt | null }>("GET",
-    `/work-orders/${enc(orderId)}/recommendation-summary?revision=${revision}`, undefined, account);
+  const result = await readPortalReviewFresh<{ summary?: ProviderSummaryReceipt | null }>(account,
+    `/work-orders/${enc(orderId)}/recommendation-summary?revision=${revision}`);
   const summary = result?.summary;
   if (summary === null) return null;
   if (summary?.workOrderId !== orderId || summary.revision !== revision || !Number.isFinite(summary.publishedAt)
@@ -2148,10 +2148,9 @@ export const openAssignedPlanNotice = async (
   const version = row.kind === "assigned_plan_successor_ready" || row.kind === "assigned_plan_successor_decided" ? 3 : 2;
   const suffix = version === 3 ? (outcome ? "assigned-plan-successor-outcome" : "assigned-plan-successor") :
     (outcome ? "assigned-plan-outcome" : revision ? "assigned-plan-revision" : "assigned-plan-change");
-  const reply = await req<{kind?:unknown; notificationId?:unknown; orgId?:unknown; authorId?:unknown; reviewerId?:unknown;
+  const reply = await readPortalReviewFresh<{kind?:unknown; notificationId?:unknown; orgId?:unknown; authorId?:unknown; reviewerId?:unknown;
     taskId?:unknown; workspaceId?:unknown; projectId?:unknown; feedback?:unknown; text?:unknown; version?:unknown;
-    recordedAt?:unknown; decision?:unknown}>(
-    "GET", `/orgs/${enc(org)}/notifications/${enc(row.id)}/${suffix}`, undefined, account);
+    recordedAt?:unknown; decision?:unknown}>(account, `/orgs/${enc(org)}/notifications/${enc(row.id)}/${suffix}`);
   const fail = () => new Error("Portal did not confirm this exact review notice.");
   if (reply?.notificationId !== row.id || reply.orgId !== org || reply.taskId !== row.taskId ||
       reply.workspaceId !== row.workspaceId || reply.projectId !== row.projectId) throw fail();

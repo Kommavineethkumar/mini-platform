@@ -631,12 +631,30 @@ export async function ownershipBeat() {
   if (act && pages.value[act.id]?.elsewhere && canPlace(next, act.id, me, Date.now())) { setPage(act.id, { elsewhere: false }); void ensurePage(act); }
 }
 
+/** Timestamp of this view's most recent successful `KV.owners` write, used to skip self-triggered `storage.changed` loops. */
+let lastOwnOwnersWrite = 0;
+let beatRunning = false;
+let beatQueued = false;
+function scheduleOwnershipBeat() {
+  if (beatRunning) { beatQueued = true; return; }
+  beatRunning = true;
+  void ownershipBeat().catch(() => {}).finally(() => {
+    beatRunning = false;
+    if (beatQueued) { beatQueued = false; scheduleOwnershipBeat(); }
+  });
+}
+
 /** Replace the stored owners map with `next` iff it is still `expected` (a plain write on hosts without compareExchange). */
 async function writeOwnersIf(expected: unknown, next: Owners): Promise<boolean> {
   if (fencing === "on") {
-    try { return await hostKv.compareExchange(KV.owners, expected ?? undefined, next); } catch (e) { if (!legacyHost(e)) return false; }
+    try {
+      const ok = await hostKv.compareExchange(KV.owners, expected ?? undefined, next);
+      if (ok) lastOwnOwnersWrite = Date.now();
+      return ok;
+    } catch (e) { if (!legacyHost(e)) return false; }
   }
   await mini.kv.set(KV.owners, next).catch(() => {});
+  lastOwnOwnersWrite = Date.now();
   return true;
 }
 
@@ -1578,9 +1596,18 @@ export function startPageEffects() {
   try {
     if (typeof BroadcastChannel !== "undefined") {
       ownersChannel = new BroadcastChannel("mini.browser.owners");
-      ownersChannel.onmessage = () => { void ownershipBeat().catch(() => {}); };
+      ownersChannel.onmessage = () => { scheduleOwnershipBeat(); };
     }
   } catch { /* opaque-origin sandboxes may disallow BroadcastChannel; the ownership timer remains active */ }
+  // Cross-view handoffs (e.g. Split Pane adoption) emit `storage.changed` for `KV.owners` immediately, even across
+  // separate iframe grants where BroadcastChannel may not fire: detach adopted pages in ~1 ms instead of waiting 3.5 s.
+  const offOwnersChanged = mini.on("storage.changed", (ev: { appId?: string; workspace?: string; key?: string }) => {
+    if (ev?.key !== KV.owners) return;
+    if (ev.appId && mini.app?.id && ev.appId !== mini.app.id) return;
+    if (ev.workspace && mini.context?.workspace && ev.workspace !== mini.context.workspace) return;
+    if (Date.now() - lastOwnOwnersWrite < 150) return;
+    if (heldTabs().length > 0 || Object.values(pages.peek()).some((p) => p.elsewhere)) scheduleOwnershipBeat();
+  });
   // UI-only timers run only while the shell shows this frame (`activeInterval`); the rest also work for a parked Browser.
   const uiTimers: (() => void)[] = [];
   // A mini without `activeInterval` (a test double) gets a plain timer; the callbacks below also check visibility themselves.
@@ -1685,7 +1712,7 @@ export function startPageEffects() {
   const onHide = () => hideAllPages();
   if (typeof window !== "undefined") window.addEventListener("pagehide", onHide);
   const timersStop = () => {
-    lasso.stop(); unCaptureArea?.(); setLocalOcclusion(null); ownersChannel?.close(); ownersChannel = undefined;
+    lasso.stop(); unCaptureArea?.(); setLocalOcclusion(null); ownersChannel?.close(); ownersChannel = undefined; offOwnersChanged();
     clearInterval(ownershipTimer); for (const stop of uiTimers) stop();
     stopPromptTimer(); if (loadTimer !== undefined) clearTimeout(loadTimer); loadTimer = undefined; lifecycle.stop();
     if (typeof window !== "undefined") window.removeEventListener("pagehide", onHide);

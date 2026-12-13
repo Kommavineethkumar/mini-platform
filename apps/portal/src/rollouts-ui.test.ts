@@ -1104,3 +1104,50 @@ it("shows a confirmed promotion attempt even if clearing its local check fails",
   expect(receipts[1]).toBe(receipts[0]);
   expect(posts()).toHaveLength(0);
 });
+
+it.each(["typed", "composing"] as const)("protects a %s pilot draft from stale Start controls until local discard", async mode => {
+  const { PilotChecks } = await import("./sections/PilotChecks");
+  fx.request.mockResolvedValue({ rollouts: ["canvasWorkshopPublicationV1", "browserPacketRevisionsV1"].map((capability, i) => ({
+    id: `draft-pilot-${i}`, orgId: "org-1", subject: { id: `fixture.draft-${i}` }, toVersion: "2.0.0",
+    portalRequirement: capability, pilots: [{ workspaceId: "fixture-ws", canReport: true, check: { revision: 3 } }],
+  })) });
+  await act(async () => render(h(PilotChecks, { account: "fixture", org: "org-1", workspace: "fixture-ws",
+    workspaceName: "Pilot team", onClose: vi.fn() }), root));
+  const starters = () => [...root.querySelectorAll("button")].filter(b => b.textContent === "Start pilot check");
+  await vi.waitFor(() => expect(starters()).toHaveLength(2));
+  await act(() => starters()[0]?.click());
+  const note = () => root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Pilot note"]');
+  const original = note();
+  if (!original) throw new Error("Missing pilot note");
+  const first = starters()[0]!, second = starters()[1]!;
+  const text = "Keep these observations in the first check";
+  await act(async () => {
+    if (mode === "composing") original.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+    else {
+      original.value = text;
+      original.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    second.click(); first.click(); second.click();
+  });
+  expect(root.querySelector("form h3")?.textContent).toContain("fixture.draft-0");
+  expect(starters().every(b => b.disabled)).toBe(true);
+  const discard = button("Discard unsent draft");
+  if (mode === "composing") {
+    expect(discard.disabled).toBe(true);
+    await act(async () => {
+      original.value = text;
+      original.dispatchEvent(new Event("compositionend", { bubbles: true }));
+    });
+  }
+  expect(note()?.value).toBe(text);
+  expect(root.textContent).toContain("Discard this draft before starting another pilot check.");
+  expect(fx.request.mock.calls).toEqual([["fixture", "GET", path, undefined]]);
+  expect(fx.readKv).not.toHaveBeenCalled();
+  await act(async () => { button("Discard unsent draft").click(); });
+  expect(note()).toBeNull();
+  await act(async () => { starters()[1]?.click(); discard.click(); });
+  expect(root.querySelector("form h3")?.textContent).toContain("fixture.draft-1");
+  expect(note()?.value).toBe("");
+  expect(fx.request).toHaveBeenCalledTimes(1);
+  expect(fx.kv.size).toBe(0);
+});

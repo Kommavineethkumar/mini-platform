@@ -1169,6 +1169,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     sendFrameInput: (id: string, inputEvents: unknown[], scroll?: string, viewInstance?: string): boolean => events?.sendFrameInput?.(id, inputEvents, scroll, viewInstance) ?? false,
     /** Send off-screen viewport resize directly on the open frame WebSocket, bypassing HTTP/RPC; returns false if unavailable. */
     sendFrameBounds: (id: string, w: number, h: number, scale?: number, viewInstance?: string): boolean => events?.sendFrameBounds?.(id, w, h, scale, viewInstance) ?? false,
+    setFramePages: (ids: readonly string[]): boolean => events?.setFramePages?.(ids) ?? false,
 
     cap, capStream, invoke, invokeOrWait, call, typed, on,
 

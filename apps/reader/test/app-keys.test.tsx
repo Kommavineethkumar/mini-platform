@@ -618,17 +618,18 @@ it.each([false, true])("does not claim a save or retry when its reply is lost (n
   await act(async () => { fail(new Error("reply dropped")); });
   expect(send).toHaveBeenCalledTimes(1);
   expect(h.toasts).toEqual([]);
-  const warning = "Could not confirm the save. Check Notes before trying again.";
-  if (replace) expect(host.textContent).not.toContain(warning);
+  const warning = "Could not confirm the handoff. Check Notes or the app you chose before trying again.";
+  if (replace) expect(host.textContent).not.toContain("Could not confirm");
   else expect(host.textContent).toContain(warning);
   expect(saveToNotes().disabled).toBe(false);
 });
 
 it.each([
   ["cancelled", ""],
+  ["denied", "The handoff was declined."],
   ["pending", "Saving to Notes is waiting for approval in Requests."],
   ["none", "No Notes app is installed to save this to."],
-  ["error", "Could not confirm the save. Check Notes before trying again."],
+  ["error", "Could not confirm the handoff. Check Notes or the app you chose before trying again."],
 ])("uses the Shell's %s outcome without claiming that Notes saved", async (status, message) => {
   await prepareNotesPage();
   const response = Promise.resolve({ ok: false, status });
@@ -641,7 +642,8 @@ it.each([
   expect(h.toasts).toEqual([]);
   if (message) expect(host.textContent).toContain(message);
   if (status !== "none") expect(host.textContent).not.toContain("No Notes app is installed");
-  if (status === "cancelled") expect(host.textContent).not.toContain("Could not confirm the save");
+  if (status === "cancelled" || status === "denied") expect(host.textContent).not.toContain("Could not confirm");
+  if (status !== "denied") expect(host.textContent).not.toContain("The handoff was declined.");
 });
 
 const askFromPage = () => [...host.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(b => b.textContent?.includes("Ask the Agent"))!;

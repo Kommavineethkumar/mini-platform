@@ -33,27 +33,42 @@ try {
       let u = String(url);
       if (fx.inst && u.includes("/api/v1/events")) u = u.replace("//127.0.0.1:", "//localhost:") + "&probe=" + fx.inst;   // localhost -> ::1 -> the stall proxy (CSP allows it)
       const ws = p === undefined ? new OW(u) : new OW(u, p);
-      if (fx.inst && u.includes("/api/v1/events")) ws.addEventListener("message", (e) => {
-        const t = epoch();
-        // The SDK requests binary frames. Read only the MWF1 header and page id (frame_wire.rs),
-        // keeping the image buffer out of the measurement log. Older hosts may send text instead.
-        if (e.data instanceof ArrayBuffer) {
-          const v = new DataView(e.data);
-          if (v.byteLength < 36 || v.getUint32(0) !== 0x4d574631) throw new Error("Unexpected frame wire format");
-          const len = v.getUint8(6);
-          if (!len || 36 + len + v.getUint8(7) >= v.byteLength) throw new Error("Truncated MWF1 frame");
-          const id = utf8.decode(new Uint8Array(e.data, 36, len));
-          const seq = v.getUint32(8, true), gen = v.getUint8(5) & 1 ? v.getUint32(12, true) : null;
-          fx.frames.push({ t, id, seq, gen, bytes: v.byteLength });
-          return;
-        }
-        if (typeof e.data !== "string") throw new Error("Unexpected events socket payload");
-        if (e.data.startsWith('{"type":"webview.frame"') || e.data.includes('"type":"webview.frame"')) {
-          const id = /"id":"(cr_[^"]+)"/.exec(e.data)?.[1], seq = +/"seq":(\d+)/.exec(e.data)?.[1], gen = +/"generation":(\d+)/.exec(e.data)?.[1];
-          fx.frames.push({ t, id, seq, gen, bytes: e.data.length });
-        } else if (e.data.includes('"type":"events.lagged"')) fx.lagged.push({ t, raw: e.data.slice(0, 120) });
-        else if (e.data.includes('"type":"hello"')) fx.hello.push({ t });
-      });
+      if (fx.inst && u.includes("/api/v1/events")) {
+        const origSend = ws.send.bind(ws);
+        ws.send = (data) => {
+          if (typeof data === "string" && data.includes('"frame.ack"')) {
+            try {
+              const b = JSON.parse(data);
+              if (b?.type === "frame.ack") {
+                const t = epoch();
+                fx.acks.push({ t0: t, t1: t, id: b.id, seq: b.seq, gen: b.generation, status: 200, via: "ws" });
+              }
+            } catch { /* ignore */ }
+          }
+          return origSend(data);
+        };
+        ws.addEventListener("message", (e) => {
+          const t = epoch();
+          // The SDK requests binary frames. Read only the MWF1 header and page id (frame_wire.rs),
+          // keeping the image buffer out of the measurement log. Older hosts may send text instead.
+          if (e.data instanceof ArrayBuffer) {
+            const v = new DataView(e.data);
+            if (v.byteLength < 36 || v.getUint32(0) !== 0x4d574631) throw new Error("Unexpected frame wire format");
+            const len = v.getUint8(6);
+            if (!len || 36 + len + v.getUint8(7) >= v.byteLength) throw new Error("Truncated MWF1 frame");
+            const id = utf8.decode(new Uint8Array(e.data, 36, len));
+            const seq = v.getUint32(8, true), gen = v.getUint8(5) & 1 ? v.getUint32(12, true) : null;
+            fx.frames.push({ t, id, seq, gen, bytes: v.byteLength });
+            return;
+          }
+          if (typeof e.data !== "string") throw new Error("Unexpected events socket payload");
+          if (e.data.startsWith('{"type":"webview.frame"') || e.data.includes('"type":"webview.frame"')) {
+            const id = /"id":"(cr_[^"]+)"/.exec(e.data)?.[1], seq = +/"seq":(\d+)/.exec(e.data)?.[1], gen = +/"generation":(\d+)/.exec(e.data)?.[1];
+            fx.frames.push({ t, id, seq, gen, bytes: e.data.length });
+          } else if (e.data.includes('"type":"events.lagged"')) fx.lagged.push({ t, raw: e.data.slice(0, 120) });
+          else if (e.data.includes('"type":"hello"')) fx.hello.push({ t });
+        });
+      }
       return ws;
     }
     W.prototype = OW.prototype; Object.assign(W, { CONNECTING: 0, OPEN: 1, CLOSING: 2, CLOSED: 3 });
@@ -71,6 +86,10 @@ try {
     };
     const od = CanvasRenderingContext2D.prototype.drawImage;
     CanvasRenderingContext2D.prototype.drawImage = function (...a) { if (fx.inst) fx.draws.push(epoch()); return od.apply(this, a); };
+    if (typeof ImageBitmapRenderingContext !== "undefined" && ImageBitmapRenderingContext.prototype.transferFromImageBitmap) {
+      const ot = ImageBitmapRenderingContext.prototype.transferFromImageBitmap;
+      ImageBitmapRenderingContext.prototype.transferFromImageBitmap = function (...a) { if (fx.inst) fx.draws.push(epoch()); return ot.apply(this, a); };
+    }
   });
   const errors = [];
   const pageErrors = [];
@@ -128,15 +147,15 @@ try {
   out.phases.steady = { windowS: sec, views: per, host: { before: u0, after: u1, hostCpuPct: +(((u1.hostCpuS - u0.hostCpuS) / sec) * 100).toFixed(1), engineCpuPct: +(((u1.engineCpuS - u0.engineCpuS) / sec) * 100).toFixed(1) } };
   console.log(JSON.stringify(out.phases.steady, null, 1));
   check(per.every((v) => v.ownFps > 25 && v.drawsPerSec > 25), "both Browser views draw live frames (>25 fps) at once", per.map((v) => [v.ownFps, v.drawsPerSec]));
-  check(per.every((v) => v.otherViewsFramesRecv > 100 && v.acks <= v.ownFramesRecv + 3), "views receive the other view's frames but ack only their own", per.map((v) => [v.otherViewsFramesRecv, v.acks, v.ownFramesRecv]));
+  check(per.every((v) => v.otherViewsFramesRecv === 0 && v.acks <= v.ownFramesRecv + 3), "views receive only their own page's frames (per-page WS filtering) and ack only their own", per.map((v) => [v.otherViewsFramesRecv, v.acks, v.ownFramesRecv]));
   check(per.every((v) => v.ackStatuses.length === 1 && v.ackStatuses[0] === 200), "every ack was accepted (200)", per.map((v) => v.ackStatuses));
 
   // ---------------- lag: stall the TCP read side of the view that shows page B while page A floods it
   // Page B: the page whose animation the harness toggles (/ctl/b). Which view shows it is read off the page contents: the toggled one stops producing frames.
   web.state.b = 0; await sleep(2500);
   const quiet = await snap();
-  // The page that went quiet is the one whose frames stopped: find it by recent frames per page id.
-  const recentIds = new Map(); for (const f of quiet[0].frames.filter((x) => x.t > Date.now() - 1500)) recentIds.set(f.id, (recentIds.get(f.id) ?? 0) + 1);
+  // The page that went quiet is the one whose frames stopped: find it by recent frames across all views.
+  const recentIds = new Map(); for (const f of quiet.flatMap((q) => q.frames).filter((x) => x.t > Date.now() - 1500)) recentIds.set(f.id, (recentIds.get(f.id) ?? 0) + 1);
   const movingId = [...recentIds.entries()].sort((x, y) => y[1] - x[1])[0]?.[0];
   const pageB = idOf.find((id) => id !== movingId) ?? idOf[1]; const pageA = movingId;
   const vB = idOf.indexOf(pageB), vA = idOf.indexOf(pageA);
@@ -146,7 +165,7 @@ try {
   if (!px.socks.has(instB)) throw new Error("No events socket for page B reached the IPv6 stall proxy");
   px.stall(instB);
   const stallT = Date.now();
-  await sleep(4500);                                   // page A floods the stalled socket of view B
+  await sleep(4500);                                   // page A keeps animating while view B is stalled
   web.state.b = 1; const bOnT = Date.now();            // page B starts animating behind a blocked socket
   await sleep(3500);
   const mid = await snap();
@@ -155,7 +174,7 @@ try {
   check(bDrawsDuring === 0, "view B draws no new frames while its socket is blocked", bDrawsDuring);
   const aDraws = mid[vA].draws.filter((t) => t >= stallT && t < stallT + 8000);
   const aGaps = aDraws.slice(1).map((t, i) => t - aDraws[i]);
-  check(bFramesSeenByA >= 1 && bFramesSeenByA <= 4, "while view B's socket is stalled its page emits only a window's worth of frames (seen on view A) and then goes quiet", { bFramesSeenByA });
+  check(bFramesSeenByA === 0, "view A receives zero frames for stalled page B (per-page WS isolation)", { bFramesSeenByA });
   check(aDraws.length / 8 > 25 && Math.max(...aGaps) < 250, "view A keeps drawing smoothly through view B's stall", { fps: +(aDraws.length / 8).toFixed(1), p95GapMs: pct(aGaps, 0.95), maxGapMs: +Math.max(...aGaps).toFixed(1) });
   check(mid[vB].lagged.length === 0, "view B has seen no lag marker yet (its socket is blocked, not drained)", mid[vB].lagged.length);
   // resume
@@ -166,18 +185,16 @@ try {
   const lag = B.lagged.filter((l) => l.t >= resumeT - 50);
   const bAfter = B.frames.filter((x) => x.id === pageB && x.t >= resumeT);
   const bDrawAfter = B.draws.filter((t) => t >= resumeT);
-  const lastSeenByA = mid[vA].frames.filter((x) => x.id === pageB).at(-1);   // the host's newest frame of page B before the stall ended
-  if (!lastSeenByA) throw new Error("View A never received a frame for page B to compare with the replay");
-  const firstAfterLag = lag[0] ? B.frames.find((x) => x.id === pageB && x.t >= lag[0].t) : null;
+  const lastBeforeStall = mid[vB].frames.filter((x) => x.id === pageB).at(-1);
   const ackAfter = B.acks.filter((a) => a.t0 >= resumeT && a.id === pageB);
-  const newest = bAfter.filter((x) => x.seq > lastSeenByA.seq)[0];
-  out.phases.lag = { stallMs: resumeT - stallT, laggedEvents: lag.length, lagToFirstB_ms: lag[0] && firstAfterLag ? +(firstAfterLag.t - lag[0].t).toFixed(1) : null, hostNewestBeforeResume: lastSeenByA && [lastSeenByA.seq, lastSeenByA.gen],
-    replayedFirst: firstAfterLag && [firstAfterLag.seq, firstAfterLag.gen], resumeToFirstNewFrameMs: newest ? +(newest.t - resumeT).toFixed(1) : null, resumeToFirstDrawMs: bDrawAfter[0] ? +(bDrawAfter[0] - resumeT).toFixed(1) : null,
+  const newest = bAfter.find((x) => !lastBeforeStall || x.seq > lastBeforeStall.seq);
+  out.phases.lag = { stallMs: resumeT - stallT, laggedEvents: lag.length, lastBeforeStall: lastBeforeStall && [lastBeforeStall.seq, lastBeforeStall.gen],
+    firstAfterResume: newest && [newest.seq, newest.gen], resumeToFirstNewFrameMs: newest ? +(newest.t - resumeT).toFixed(1) : null, resumeToFirstDrawMs: bDrawAfter[0] ? +(bDrawAfter[0] - resumeT).toFixed(1) : null,
     bDrawFpsLast2s: +(B.draws.filter((t) => t >= Date.now() - 2000).length / 2).toFixed(1), aLagMarkers: A.lagged.length, ackStatuses: [...new Set(ackAfter.map((a) => a.status))] };
   console.log(JSON.stringify(out.phases.lag, null, 1));
-  check(lag.length >= 1, "view B's Browser received events.lagged after its socket drained", lag.length);
-  check(!!firstAfterLag && firstAfterLag.seq === lastSeenByA.seq && firstAfterLag.gen === lastSeenByA.gen, "first frame of page B after the lag marker is the host's newest frame of it (same seq + generation)", { replay: out.phases.lag.replayedFirst, host: out.phases.lag.hostNewestBeforeResume });
-  check(!!newest && ackAfter.some((a) => a.seq === lastSeenByA.seq && a.gen === lastSeenByA.gen && a.status === 200), "view B acks the replayed frame (accepted) and page B resumes", { firstAckSeq: ackAfter[0]?.seq, resumeToNewFrameMs: out.phases.lag.resumeToFirstNewFrameMs });
+  check(lag.length === 0, "view B did not overflow/lag from view A's traffic during its TCP stall (per-page WS isolation)", lag.length);
+  check(!!newest && out.phases.lag.resumeToFirstNewFrameMs < 250 && out.phases.lag.resumeToFirstDrawMs < 250, "view B resumes with a new frame and draw immediately after TCP release", { firstFrameMs: out.phases.lag.resumeToFirstNewFrameMs, firstDrawMs: out.phases.lag.resumeToFirstDrawMs });
+  check(ackAfter.length > 0 && ackAfter.every((a) => a.status === 200), "view B acks resumed frames (accepted)", { acksAfterResume: ackAfter.length, statuses: out.phases.lag.ackStatuses });
   check(out.phases.lag.bDrawFpsLast2s > 25, "page B draws at a normal rate again", out.phases.lag.bDrawFpsLast2s);
   check(A.lagged.length === 0, "view A never lagged and was never given a replay (the other viewer's recovery did not touch it)", A.lagged.length);
   // ack accounting for view A across the whole run: only page A

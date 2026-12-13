@@ -9,6 +9,7 @@ export interface EventBus {
   sendFrameAck?(id: string, seq: number, generation?: number): boolean;
   sendFrameInput?(id: string, events: unknown[], scroll?: string, viewInstance?: string): boolean;
   sendFrameBounds?(id: string, w: number, h: number, scale?: number, viewInstance?: string): boolean;
+  setFramePages?(ids: readonly string[]): boolean;
   readonly connected: boolean;
   reconnect(): void;
   close(): void;
@@ -51,6 +52,7 @@ export class EventsSocket implements EventBus {
   private count = 0;
   private retry = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
+  private framePages: readonly string[] | null = null;
 
   constructor(private url: () => string, private ctor: WSCtor | undefined, private topics?: readonly string[]) {}
 
@@ -102,6 +104,7 @@ export class EventsSocket implements EventBus {
       this.retry = 0;
       this.retire();
       if (this.topics) { try { ws.send(JSON.stringify({ type: "events.sub", types: this.topics })); } catch { /* onclose follows */ } }
+      if (this.framePages) { try { ws.send(JSON.stringify({ type: "frames.pages", ids: this.framePages })); } catch { /* onclose follows */ } }
     };
     ws.onmessage = (m) => {
       let text: string;
@@ -155,6 +158,25 @@ export class EventsSocket implements EventBus {
     const ws = this.ws;
     if (!ws || ws.readyState !== 1) return false;
     try {
+      // Zero-object template fast path for single wheel and single mouse events.
+      if (events.length === 1) {
+        const e = events[0] as { type?: unknown; action?: unknown; x?: unknown; y?: unknown; deltaX?: unknown; deltaY?: unknown; button?: unknown; buttons?: unknown; clickCount?: unknown; modifiers?: unknown } | null;
+        if (e && e.type === "wheel" && typeof e.x === "number" && typeof e.y === "number" && typeof e.deltaX === "number" && typeof e.deltaY === "number") {
+          const m = typeof e.modifiers === "number" ? e.modifiers : 0;
+          const sc = scroll !== undefined ? `,"scroll":${JSON.stringify(scroll)}` : "";
+          const vi = viewInstance !== undefined ? `,"viewInstance":${JSON.stringify(viewInstance)}` : "";
+          ws.send(`{"type":"frame.input","id":${JSON.stringify(id)},"events":[{"type":"wheel","x":${e.x},"y":${e.y},"deltaX":${e.deltaX},"deltaY":${e.deltaY},"modifiers":${m}}]${sc}${vi}}`);
+          return true;
+        }
+        if (e && e.type === "mouse" && typeof e.action === "string" && typeof e.x === "number" && typeof e.y === "number" && typeof e.button === "string") {
+          const btns = typeof e.buttons === "number" ? e.buttons : 0;
+          const cc = typeof e.clickCount === "number" ? e.clickCount : 0;
+          const m = typeof e.modifiers === "number" ? e.modifiers : 0;
+          const vi = viewInstance !== undefined ? `,"viewInstance":${JSON.stringify(viewInstance)}` : "";
+          ws.send(`{"type":"frame.input","id":${JSON.stringify(id)},"events":[{"type":"mouse","action":${JSON.stringify(e.action)},"x":${e.x},"y":${e.y},"button":${JSON.stringify(e.button)},"buttons":${btns},"clickCount":${cc},"modifiers":${m}}]${vi}}`);
+          return true;
+        }
+      }
       ws.send(JSON.stringify({
         type: "frame.input",
         id,
@@ -173,14 +195,22 @@ export class EventsSocket implements EventBus {
     const ws = this.ws;
     if (!ws || ws.readyState !== 1) return false;
     try {
-      ws.send(JSON.stringify({
-        type: "frame.bounds",
-        id,
-        w,
-        h,
-        ...(scale !== undefined ? { scale } : {}),
-        ...(viewInstance !== undefined ? { viewInstance } : {}),
-      }));
+      const sc = scale !== undefined ? `,"scale":${scale}` : "";
+      const vi = viewInstance !== undefined ? `,"viewInstance":${JSON.stringify(viewInstance)}` : "";
+      ws.send(`{"type":"frame.bounds","id":${JSON.stringify(id)},"w":${w},"h":${h}${sc}${vi}}`);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Restrict incoming `webview.frame` messages on this socket to the listed page ids. */
+  setFramePages(ids: readonly string[]): boolean {
+    this.framePages = [...ids];
+    const ws = this.ws;
+    if (!ws || ws.readyState !== 1) return false;
+    try {
+      ws.send(JSON.stringify({ type: "frames.pages", ids: this.framePages }));
       return true;
     } catch {
       return false;
@@ -206,6 +236,7 @@ export class EventsSocket implements EventBus {
 export class MultiplexedEvents implements EventBus {
   private subs = new Map<string, Set<(e: MiniEvent) => void>>();
   private frameSocket: EventsSocket | null = null;
+  private framePages: readonly string[] | null = null;
   private muxConnected = false;
   private subQueued = false;
 
@@ -227,7 +258,10 @@ export class MultiplexedEvents implements EventBus {
 
   subscribe(type: string, cb: (e: MiniEvent) => void): () => void {
     if (type === "webview.frame") {
-      this.frameSocket ??= new EventsSocket(this.url, this.ctor, [FRAME_EVENT]);
+      if (!this.frameSocket) {
+        this.frameSocket = new EventsSocket(this.url, this.ctor, [FRAME_EVENT]);
+        if (this.framePages) this.frameSocket.setFramePages(this.framePages);
+      }
       return this.frameSocket.subscribe(type, cb);
     }
     let set = this.subs.get(type);
@@ -292,6 +326,11 @@ export class MultiplexedEvents implements EventBus {
 
   sendFrameBounds(id: string, w: number, h: number, scale?: number, viewInstance?: string): boolean {
     return this.frameSocket?.sendFrameBounds(id, w, h, scale, viewInstance) ?? false;
+  }
+
+  setFramePages(ids: readonly string[]): boolean {
+    this.framePages = [...ids];
+    return this.frameSocket?.setFramePages(this.framePages) ?? false;
   }
 
   reconnect() {

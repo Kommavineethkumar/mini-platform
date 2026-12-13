@@ -126,3 +126,58 @@ describe("after Back to …", () => {
     expect(t.spots.pendingFor("a")).toBeUndefined();
   });
 });
+
+it.each(["replacement spot", "new URL", "new tab", "new profile"] as const)(
+  "does not mark or announce the old primary spot after a %s",
+  async (change) => {
+    const t = setup();
+    const replacement = { ...SPOT, at: 2 };
+    const old = t.get();
+    let finish!: (value: unknown) => void;
+    const result = new Promise(resolve => { finish = resolve; });
+    const run = vi.fn(() => result);
+    const restoring = t.spots.restore("a", SPOT, run, [0]);
+    await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+    if (change === "replacement spot") t.set({ type: "placeSpot", id: "a", spot: replacement });
+    else if (change === "new URL") t.set({ type: "update", id: "a", patch: { url: "https://docs.example/other" } });
+    else t.set({ type: "replace", state: { ...t.deps.tabs(), tabs: [{ ...old,
+      ...(change === "new tab" ? { openedAt: 2 } : { profile: "project-new" }),
+    }] } });
+    finish({ moved: true });
+    expect(await restoring).toBeNull();
+    expect(t.get().home?.moved).toBeUndefined();
+    expect(t.get().home?.spot).toEqual(change === "replacement spot" ? replacement : SPOT);
+    expect(t.deps.dispatch).not.toHaveBeenCalled();
+    expect(t.toasts).toEqual([]);
+  },
+);
+
+it("does not change or announce a newer primary spot discovered during tab storage replay", async () => {
+  const t = setup();
+  const replacement = { ...SPOT, at: 2 };
+  const originalDispatch = t.deps.dispatch.getMockImplementation();
+  if (!originalDispatch) throw new Error("Expected the synthetic tab reducer");
+  t.deps.dispatch.mockImplementationOnce(async (...actions) => {
+    // Rebase the existing action against a newer row, like saveTabs' compare-and-swap replay.
+    t.set({ type: "placeSpot", id: "a", spot: replacement });
+    return originalDispatch(...actions);
+  });
+  expect(await t.spots.restore("a", SPOT, async () => ({ moved: true }), [0])).toBeNull();
+  expect(t.get().home?.spot).toEqual(replacement);
+  expect(t.get().home?.moved).toBeUndefined();
+  expect(t.deps.dispatch).toHaveBeenCalledTimes(1);
+  expect(t.toasts).toEqual([]);
+});
+
+it("does not run an old primary spot callback when the same tab ID was reopened before the page loaded", async () => {
+  const t = setup();
+  const old = t.get();
+  t.spots.restoreOnLoad("a", old.home!.url, SPOT);
+  // Reopen keeps the old ID and pinned spot, but the tab belongs to a new opening.
+  t.set({ type: "replace", state: { ...t.deps.tabs(), tabs: [{ ...old, openedAt: 2 }] } });
+  const run = vi.fn(async () => ({ moved: true }));
+  expect(await t.spots.noteLoaded("a", run)).toBeUndefined();
+  expect(run).not.toHaveBeenCalled();
+  expect(t.deps.dispatch).not.toHaveBeenCalled();
+  expect(t.spots.pendingFor("a")).toBeUndefined();
+});

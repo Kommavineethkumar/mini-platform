@@ -524,6 +524,10 @@ export function App() {
       if (name !== "view.params") return;
       const next = (args as { path?: unknown; checkpoints?: boolean } | undefined);
       if (typeof next?.path === "string") {
+        if (fileTextComposing()) {
+          mini.ui.toast("Finish composing your text, then open the file again.");
+          return;
+        }
         try { const file = normalizePath(next.path); guard(() => { void loadFolder(parent(file), true); void openFile(file, true); }); }
         catch (e) { setError(explain(e)); }
       }
@@ -782,8 +786,9 @@ export function App() {
         const refresh = loadFolder(folder, true);
         const refreshRequest = folderRequest.current;
         await refresh;
-        if (refreshRequest === folderRequest.current && samePreview()) void openFile(created.path, true);
-        else if (workspace === mini.context?.workspace) mini.ui.toast(`Created ${created.path}`);
+        if (refreshRequest === folderRequest.current && samePreview() && !dirtyRef.current && !fileTextComposing()) {
+          void openFile(created.path, true);
+        } else if (workspace === mini.context?.workspace) mini.ui.toast(`Created ${created.path}`);
       } else if (nameDialog.mode === "copy") {
         const original = nameDialog.target;
         const workspace = nameDialog.workspace, originalView = previewRequest.current;

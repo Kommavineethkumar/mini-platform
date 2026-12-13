@@ -156,6 +156,80 @@ it("previews the latest goal and selected work orders before repaint", async () 
   }
 });
 
+it.each(["return", "keep", "empty"] as const)("opens a recorded goal without losing the separate draft: %s", async action => {
+  const recipient = { id:"peer", name:"Peer team" };
+  const orders = ["first-work", "second-work"].map(id => ({ workOrderId:id, label:id, status:"queued", recipient }));
+  const rootPath = "portfolios/first";
+  const proposalPath = `${rootPath}/goal-proposals/requester`;
+  const saved = {
+    requestId:"recorded_request_1", proposalRevision:3, state:"proposed",
+    preview:{ portfolioId:"first", requestingWorkspaceId:"requester", proposedGoal:"Previously recorded goal",
+      reviewBinding:"a".repeat(64), changesApplied:false, approvalsCarriedForward:false, impact:[] },
+  };
+  fx.readCheck.mockClear();
+  fx.saveCheck.mockClear();
+  fx.request.mockReset().mockImplementation(async (_account, method, path) => {
+    if (method === "GET" && path.startsWith(`${rootPath}/goal-change-options?`)) {
+      return { portfolioId:"first", requestingWorkspaceId:"requester", orders, next:null };
+    }
+    if (method === "GET" && path === `${proposalPath}/latest`) return { proposal:saved };
+    if (method === "GET" && path === `${proposalPath}/3/review-shares`) {
+      return { portfolioId:"first", requestingWorkspaceId:"requester", proposalRevision:3, currentProposal:true,
+        teams:[{ recipient, share:null, decision:null }] };
+    }
+    throw new Error(`Unexpected fake Portal request: ${method} ${path}`);
+  });
+  const root = document.body.appendChild(document.createElement("div"));
+  const button = (label: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === label);
+  const field = () => root.querySelector<HTMLTextAreaElement>("textarea");
+  const choices = () => [...root.querySelectorAll<HTMLInputElement>('ul[aria-label="Work orders available to review"] input')];
+  const onClose = vi.fn(() => render(null, root));
+  try {
+    await act(() => render(<GoalChangeProposal ctx={{ account:"fixture", workspace:"fixture/requester" }}
+      portfolio="first" owner="lead" onClose={onClose} />, root));
+    await vi.waitFor(() => expect(choices()).toHaveLength(2));
+    if (action !== "empty") {
+      await act(() => {
+        field()!.value = "  My unsent next goal  ";
+        field()!.dispatchEvent(new Event("input", { bubbles:true }));
+        choices()[1]!.click();
+      });
+    }
+    await act(() => button("Open latest proposal")!.click());
+    await vi.waitFor(() => expect(root.textContent).toContain("Not shared"));
+    expect(root.textContent).toContain("Proposal revision 3 recorded: Previously recorded goal");
+    expect(field()).toBeNull();
+    const before = fx.request.mock.calls.length;
+    expect(fx.request.mock.calls.filter(([, , path]) => path === `${proposalPath}/latest`)).toHaveLength(1);
+
+    if (action === "return") {
+      expect(button("Return to goal draft")).toBeTruthy();
+      await act(() => button("Return to goal draft")!.click());
+    } else {
+      await act(() => button("Close")!.click());
+      if (action === "keep") {
+        expect(onClose).not.toHaveBeenCalled();
+        expect(root.textContent).toContain("Discard your unsent goal proposal?");
+        await act(() => button("Keep editing")!.click());
+      }
+    }
+    if (action === "empty") expect(onClose).toHaveBeenCalledOnce();
+    else {
+      expect(onClose).not.toHaveBeenCalled();
+      expect(field()?.value).toBe("  My unsent next goal  ");
+      expect(choices().map(option => option.checked)).toEqual([false, true]);
+      expect(root.textContent).not.toContain("Previously recorded goal");
+    }
+    expect(saved.preview.proposedGoal).toBe("Previously recorded goal");
+    expect(fx.request).toHaveBeenCalledTimes(before);
+    expect(fx.request.mock.calls.filter(([, method]) => method !== "GET")).toEqual([]);
+    expect(fx.saveCheck).not.toHaveBeenCalled();
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
 it("allows reviewing a different portfolio while the first portfolio confirmation is pending", async () => {
   const data = (id: string): PortfolioData => ({ portfolio: { id, name: id, leadUserId: "lead" },
     view: "lead", items: [], projects: [], dependencies: [], reviewVersion: `visible-${id}` });

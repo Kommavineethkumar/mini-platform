@@ -139,7 +139,7 @@ export const UNDO_CLOSE_ACTION = "undoClose";
 
 /**
  * Undo of a close (flow TAB-03): bring back the one tab the person just closed, with its own id, address, group (made again
- * when it is gone), pin, profile and scroll, in front, through Shift+Cmd+T's path (`reopenClosed`), and take it out of
+ * when it is gone), pin, mute choice, profile and scroll, in front, through Shift+Cmd+T's path (`reopenClosed`), and take it out of
  * recently closed tabs. Answers the reopened tab's id, or null when it is no longer kept (reopened already, fell off the end)
  * or a tab with that id is open again.
  */
@@ -185,6 +185,7 @@ export async function reopenClosed(ids?: readonly string[]): Promise<{ id: strin
   const now = Date.now();
   const opening = (entry: ClosedTab, id: string, group: string | null, kin: boolean): TabAction => ({
     type: "open", id, url: entry.url, title: entry.title, group, pinned: !!entry.pinned, home: entry.home, activate: true, now,
+    ...(entry.muted ? { muted: true } : {}),
     ...(entry.profile ? { profile: entry.profile } : {}),
     ...(kin && entry.parentId ? { parentId: entry.parentId } : {}), ...(kin && entry.openedBy ? { openedBy: entry.openedBy } : {}),
   });

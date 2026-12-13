@@ -308,6 +308,10 @@ function Drafts(p: { isOpen(): boolean; storageKey: string; workspace: string; r
   const ideaField = useRef<HTMLTextAreaElement>(null);
   const retryFocus = useRef<{ from: HTMLButtonElement; room: typeof p.room; kv: typeof kv }>();
   const [text, setText] = useState("");
+  const textRevision = useRef(0);
+  const editText = (next: string) => { textRevision.current++; setText(next); };
+  const storageScope = useRef({ kv, room: p.room });
+  if (storageScope.current.kv !== kv || storageScope.current.room !== p.room) storageScope.current = { kv, room: p.room };
   const [problem, setProblem] = useState<string | null>(null);
   const [revealing, setRevealing] = useState(false);
   /** A refused reveal waits for a reconnect or a Retry press instead of trying again at once, forever. */
@@ -369,25 +373,40 @@ function Drafts(p: { isOpen(): boolean; storageKey: string; workspace: string; r
       .finally(() => { running.current = false; setRevealing(false); });
   }, [kv, drafts, p.room, storageKey, workspace, s.id, confirmedVote, p.readOnly, p.state.status, stalled]);
 
-  const save = async (change: (store: Kv) => Promise<Draft[]>) => {
+  const save = async (change: (store: Kv) => Promise<Draft[]>, added?: Draft) => {
     if (!p.isOpen() || !live.current || p.readOnly || !kv || editing.current) return false;
     editing.current = true; setSaving(true); setProblem(null);
+    const scope = storageScope.current;
+    const current = () => live.current && p.isOpen() && storageScope.current === scope;
     try {
-      setDrafts(await change(kv));
+      const next = await change(kv);
+      if (added && !current()) return false;
+      setDrafts(next);
       return true;
     } catch (e) {
-      setProblem(`Your drafts could not be saved: ${explain(e)}`);
-      await loadDrafts(kv, storageKey, workspace).then(setDrafts, () => {});
+      if (!added) {
+        setProblem(`Your drafts could not be saved: ${explain(e)}`);
+        await loadDrafts(kv, storageKey, workspace).then(setDrafts, () => {});
+        return false;
+      }
+      const readback = await loadDrafts(kv, storageKey, workspace).then(value => value, () => null);
+      if (!current()) return false;
+      if (readback) {
+        setDrafts(readback);
+        if (readback.some(row => row.id === added.id && row.text === added.text && row.at === added.at && !row.waiting)) return true;
+      }
+      setProblem(`Could not confirm this idea was saved: ${explain(e)}`);
       return false;
     } finally { editing.current = false; setSaving(false); }
   };
   const add = async (currentText: string) => {
     if (p.readOnly || ideaProblem(currentText)) return;
     const draft = { id: newId(), text: currentText.trim(), at: Date.now() };
+    const revision = textRevision.current;
     if (await save(store => changeDrafts(store, storageKey, workspace, current => {
       if (current.length >= LIMITS.ideasEach) throw new Error(`You already have ${LIMITS.ideasEach} ideas.`);
       return [...current, draft];
-    }))) setText("");
+    }), draft) && textRevision.current === revision) setText("");
   };
   const remove = (ids: string[]) => save(store => removeDrafts(store, storageKey, workspace, ids));
   if (readProblem) return <section class="wk-section" aria-label="Your workshop drafts">
@@ -425,7 +444,7 @@ function Drafts(p: { isOpen(): boolean; storageKey: string; workspace: string; r
           <form class="wk-form" onCompositionStart={() => { composingIdea.current = true; }}
             onCompositionEnd={(e) => {
               composingIdea.current = false;
-              if (e.target instanceof HTMLTextAreaElement) setText(e.target.value);
+              if (e.target instanceof HTMLTextAreaElement) editText(e.target.value);
             }}
             onSubmit={(e) => {
               e.preventDefault();
@@ -435,7 +454,7 @@ function Drafts(p: { isOpen(): boolean; storageKey: string; workspace: string; r
             }}>
             <label class="wk-field"><span>Add an idea</span>
               <textarea ref={ideaField} class="inp" name="idea" rows={2} value={text} maxLength={LIMITS.idea} disabled={full || saving} placeholder={full ? `You have ${LIMITS.ideasEach} ideas` : "One idea, in a sentence"}
-                aria-invalid={textProblem ? "true" : undefined} onInput={(e) => setText(e.currentTarget.value)} />
+                aria-invalid={textProblem ? "true" : undefined} onInput={(e) => editText(e.currentTarget.value)} />
             </label>
             <Button type="submit" size="sm" disabled={full || saving || !!ideaProblem(text)}>Add idea</Button>
           </form>

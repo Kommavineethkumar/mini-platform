@@ -44,16 +44,16 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
   type Query = ReturnType<typeof mentionQuery>;
   const [query, paintQuery] = useState<Query>(null);
   const currentQuery = useRef<Query>(null);
-  const [active, paintActive] = useState(0);
-  const currentActive = useRef(0);
-  const setActive = (index: number) => {
-    currentActive.current = index;
-    paintActive(index);
+  const [activeAddress, paintActive] = useState<Address | null>(null);
+  const currentActive = useRef<Address | null>(null);
+  const setActive = (address: Address | null) => {
+    currentActive.current = address;
+    paintActive(address);
   };
   const setQuery = (next: Query) => {
     currentQuery.current = next;
     paintQuery(next);
-    setActive(0);
+    setActive(null);
   };
   const input = useRef<HTMLTextAreaElement>(null);
   const composing = useRef(false);
@@ -171,6 +171,7 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
     return [...byAddress.values()];
   }, [chat.names, peers, chat.me]);
   const options = query ? suggest(people, query.query) : [];
+  const active = activeAddress === null ? (options.length ? 0 : -1) : options.findIndex(p => p.address === activeAddress);
 
   // A new message below someone's reading position hasn't been seen just because chat is open.
   const markReadAtEnd = () => {
@@ -305,11 +306,19 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
     if (choices.length) {
       // Back-tab and a composing line break should never choose a teammate.
       if (e.shiftKey && (e.key === "Tab" || e.key === "Enter")) { setQuery(null); return; }
-      const index = currentActive.current % choices.length;
-      if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setActive((index + (e.key === "ArrowDown" ? 1 : choices.length - 1)) % choices.length); return; }
-      if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); pick(choices[index]!, reviewed); return; }
+      const address = currentActive.current;
+      const index = address === null ? 0 : choices.findIndex(p => p.address === address);
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        const next = index < 0 ? (e.key === "ArrowDown" ? 0 : choices.length - 1)
+          : (index + (e.key === "ArrowDown" ? 1 : choices.length - 1)) % choices.length;
+        setActive(choices[next]!.address);
+        return;
+      }
+      if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); if (index >= 0) pick(choices[index]!, reviewed); return; }
       if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setQuery(null); return; }
     }
+    if (reviewed && currentActive.current !== null && !e.shiftKey && (e.key === "Enter" || e.key === "Tab")) { e.preventDefault(); return; }
     if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void submit(); }
     if (e.key === "Escape") { e.preventDefault(); close(); }
   };
@@ -385,7 +394,7 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
           <div class="chat-input">
             <textarea ref={input} class="inp" rows={2} aria-label="Message" placeholder="Message, @ to mention" value={draft} disabled={!editable}
               role="combobox" aria-autocomplete="list" aria-expanded={options.length > 0} aria-controls="chat-people"
-              aria-activedescendant={options.length ? `chat-person-${active}` : undefined}
+              aria-activedescendant={active >= 0 ? `chat-person-${active}` : undefined}
               onCompositionStart={() => { composing.current = true; }}
               onCompositionEnd={() => { composing.current = false; }}
               onInput={(e) => typed(e.currentTarget)} onKeyDown={onKey}

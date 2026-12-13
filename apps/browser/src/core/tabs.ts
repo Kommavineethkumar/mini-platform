@@ -1,5 +1,5 @@
 // Tab state reducer. Pure; the UI persists the result to storage.kv (state.ts pushTabs) and reads it back through restoreTabs.
-import { addPlace, dropStaleGiven, forgetPlace, forgetSpot, givePlace, isGivenPlace, isGonePlace, isMorePlaces, isSpot, keepSpot, markMoved, markPlaceMoved, rehome, restorePlace, settleHomes, takeBackPlace, type Spot } from "./place";
+import { addPlace, dropStaleGiven, forgetPlace, forgetSpot, givePlace, isGivenPlace, isGonePlace, isMorePlaces, isSpot, keepSpot, markMoved, markPlaceMoved, matchesPrimarySpot, rehome, restorePlace, settleHomes, takeBackPlace, type PrimarySpotReview, type Spot } from "./place";
 import { GROUP_COLORS, type Group, type Tab, type TabsState } from "./types";
 import { historyTitle } from "./history";
 import { isFoundBy } from "./kinFound";
@@ -90,7 +90,7 @@ export const sameSnooze = (tab: Tab | undefined, expected: SnoozeReview): boolea
   tab.url === expected.url && tab.profile === expected.profile && tab.openedAt === expected.openedAt;
 
 export type TabAction =
-  | { type: "open"; peek?: true; id: string; url: string; title?: string; private?: boolean; agent?: boolean; group?: string | null; pinned?: boolean; home?: Tab["home"]; activate?: boolean; now: number; after?: string; parentId?: string | null; run?: Tab["run"]; profile?: string; openedBy?: Tab["openedBy"]; forkedFrom?: string }
+  | { type: "open"; peek?: true; id: string; url: string; title?: string; private?: boolean; agent?: boolean; group?: string | null; pinned?: boolean; muted?: true; home?: Tab["home"]; activate?: boolean; now: number; after?: string; parentId?: string | null; run?: Tab["run"]; profile?: string; openedBy?: Tab["openedBy"]; forkedFrom?: string }
   | { type: "close"; id: string }
   | { type: "activate"; id: string; now: number }
   | { type: "update"; id: string; patch: Partial<Pick<Tab, "url" | "title" | "zoom" | "muted" | "muteAsk" | "engine" | "run" | "peek">> }
@@ -103,7 +103,7 @@ export type TabAction =
   /** Pins as places: keep where the person is on the place's page (null forgets it), or say the page lost it. */
   | { type: "placeSpot"; id: string; spot: Spot | null }
   /** With `placeId`, about one of the more places on the page (core/place.ts `MorePlace`) instead of the first. */
-  | { type: "placeMoved"; id: string; moved: boolean; placeId?: string }
+  | { type: "placeMoved"; id: string; moved: boolean; placeId?: string; expectedSpot?: PrimarySpotReview }
   /** Pins as places: keep another place on the same page; forget one (kept a while for Undo); bring the forgotten one back. */
   | { type: "placeAdd"; id: string; placeId: string; spot: Spot }
   | { type: "placeForget"; id: string; placeId: string; now: number }
@@ -163,6 +163,7 @@ function reduce(s: TabsState, a: TabAction): TabsState {
       const tab: Tab = {
         id: a.id, url: a.url, title: historyTitle(a.title ?? ""), group: a.group ?? null, pinned: !!a.pinned,
         private: !!a.private, agent: !!a.agent, control: a.agent ? "agent" : undefined, lastActive: a.now,
+        ...(a.muted === true && !a.private && !a.agent ? { muted: true } : {}),
         ...(a.pinned && !a.private && !a.agent && isTabHome(a.home) ? { home: a.home } : {}),
         ...(a.peek ? { peek: true } : {}), openedAt: a.now, ...(a.parentId ? { parentId: a.parentId } : {}), ...(a.agent && a.run ? { run: a.run } : {}),
         ...(a.profile && !a.private && !a.agent ? { profile: a.profile } : {}),
@@ -227,6 +228,8 @@ function reduce(s: TabsState, a: TabAction): TabsState {
     case "placeSpot": case "placeMoved": case "placeAdd": case "placeForget": case "placeRestore": {
       const t = s.tabs.find((x) => x.id === a.id);
       if (!t) return s;
+      // A shared tab may have changed since its old page replied; check again when replaying on saved tabs.
+      if (a.type === "placeMoved" && a.expectedSpot && !matchesPrimarySpot(t, a.expectedSpot)) return s;
       const next = a.type === "placeMoved" ? (a.placeId ? markPlaceMoved(t, a.placeId, a.moved) : markMoved(t, a.moved))
         : a.type === "placeAdd" ? addPlace(t, a.placeId, a.spot)
         : a.type === "placeForget" ? forgetPlace(t, a.placeId, a.now)

@@ -76,6 +76,8 @@ export const hostKv: AtomicKv = {
       // An older host answers an operation it does not have with `invalid_input` ("storage.kv has no operation ...").
       if (/has no operation/.test(String((e as Error)?.message ?? e))) throw new AtomicUnsupportedError();
       throw e;
+    } finally {
+      (mini.kv as { invalidate?: (key?: string) => void }).invalidate?.(key);
     }
     if (typeof r?.swapped !== "boolean") throw new AtomicUnsupportedError();
     return r.swapped;

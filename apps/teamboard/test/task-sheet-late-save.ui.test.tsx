@@ -3,7 +3,8 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
 import { Board } from "../src/Board";
-import type { BoardData, Task } from "../src/core";
+import type { BoardData, Comment, Task } from "../src/core";
+import { boardApi, type PortalClient } from "../src/portal";
 
 const fx = vi.hoisted(() => ({
   portal: vi.fn(), fresh: vi.fn(), sync: vi.fn(async () => {}), poll: (() => {}) as () => void,
@@ -14,7 +15,9 @@ vi.mock("@mini/sdk", async load => ({ ...(await load<object>()), mini: {
   ui:{ toast() {} }, on:() => () => {}, onActive:() => () => {},
   activeInterval:() => () => {}, request:fx.fresh, portal:{ request:fx.portal },
 } }));
-vi.mock("../src/live", () => ({ useLiveSync: ({ onChange }: { onChange: () => void }) => { fx.poll = onChange; return true; } }));
+vi.mock("../src/live", async load => ({ ...await load<object>(),
+  useLiveSync: ({ onChange }: { onChange: () => void }) => { fx.poll = onChange; return true; },
+}));
 vi.mock("../src/sidebar", () => ({ syncSidebar:fx.sync, onSidebarActivate:() => () => {} }));
 
 const root = document.createElement("div");
@@ -100,3 +103,98 @@ it.each(["still open", "replaced after refresh"] as const)("applies a delayed ta
   expect(writes()).toHaveLength(1);
   expect(fx.fresh.mock.calls.filter(([method]) => method !== "GET")).toEqual([]);
 });
+
+it.each(["commit already counted", "refresh before commit", "no competing refresh"] as const)(
+  "does not guess from a held shared comment acknowledgment: %s", async ordering => {
+    const comments: Comment[] = [];
+    const writers: string[] = [];
+    const readBoard = vi.fn((): BoardData => ({
+      board:{ id:"board", orgId:"org", workspaceId:"ws", projectId:"prj", onboarded:true,
+        workspace:{ id:"ws", name:"Workspace" }, project:{ id:"prj", name:"Project" },
+        columns:[{ id:"todo", name:"To do" }], fields:[], cardFields:[] },
+      tasks:[{ ...original, commentCount:comments.length }, replacement],
+      people:[], can:{ write:true, delete:false, columns:false },
+    }));
+    const commit = (actor: "a" | "b", body: string) => {
+      const comment: Comment = {
+        id:`comment-${actor}`, taskId:original.id, author:{ id:actor, name:actor.toUpperCase() },
+        via:null, body, createdAt:comments.length + 1,
+      };
+      comments.push(comment);
+      return { comment };
+    };
+    const savedCopy = () => ({ comments:comments.map(comment => ({ ...comment })) });
+    const path = "tasks/original/comments";
+    let sentBody: string;
+    let seen: { comment: Comment } | undefined;
+    let deliver!: (reply: { comment: Comment }) => void;
+    const held = new Promise<{ comment: Comment }>(resolve => { deliver = resolve; });
+    fx.portal.mockImplementation(async (_account: string, method: string, route: string, body: { body: string }) => {
+      if (method === "POST" && route === path) {
+        writers.push("a");
+        sentBody = body.body;
+        if (ordering === "commit already counted") seen = commit("a", sentBody);
+        return held;
+      }
+      if (method !== "GET") throw new Error("Unexpected author fixture write");
+      if (route === "projects/prj/board") return readBoard();
+      if (route === "me") return { user:{ id:"a", name:"A" } };
+      return { milestones:[], comments:[], members:[], decisions:[], references:[] };
+    });
+    fx.fresh.mockImplementation(async (_method: string, route: string) => route.endsWith("/comments") ? savedCopy() : readBoard());
+    const peerRequest = (async (method: string, route: string, body: { body: string }) => {
+      if (route === `/${path}` && method === "POST") {
+        writers.push("b");
+        return commit("b", body.body);
+      }
+      if (route === `/${path}` && method === "GET") return savedCopy();
+      throw new Error("Unexpected teammate fixture action");
+    }) as PortalClient["request"];
+    const peer = boardApi({ request:peerRequest }, { ...fx.context, account:"peer-acct" });
+    const addPeer = () => peer.addComment(original.id, "A teammate’s separate comment");
+    if (ordering === "no competing refresh") await addPeer();
+    document.body.append(root);
+    await act(() => render(<Board ctx={fx.context} />, root));
+    await vi.waitFor(() => expect(row(original)).not.toBeNull());
+    await act(() => row(original)!.click());
+    const input = () => root.querySelector<HTMLInputElement>('input[aria-label="Write a comment"]')!;
+    const badge = () => row(original)?.querySelector(".cc")?.getAttribute("title");
+    await vi.waitFor(() => expect(input()).toBeTruthy());
+    await act(() => {
+      input().value = "My single confirmed comment";
+      input().dispatchEvent(new Event("input", { bubbles:true }));
+    });
+    await act(() => {
+      input().dispatchEvent(new KeyboardEvent("keydown", { key:"Enter", bubbles:true, cancelable:true }));
+    });
+    expect(fx.portal.mock.calls.filter(([, method]) => method !== "GET")).toEqual([
+      ["acct", "POST", path, expect.objectContaining({ body:"My single confirmed comment" })],
+    ]);
+
+    if (ordering !== "no competing refresh") {
+      await addPeer();
+      await act(() => fx.poll());
+      await vi.waitFor(() => expect(badge()).toBe(ordering === "commit already counted" ? "2 comments" : "1 comments"));
+    }
+    const before = readBoard.mock.calls.length;
+    await act(async () => {
+      deliver(seen ?? commit("a", sentBody));
+      await held;
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+    expect(input().value).toBe("");
+    expect(badge()).toBe(ordering === "refresh before commit" ? "1 comments" : "2 comments");
+    expect(readBoard).toHaveBeenCalledTimes(before);
+    expect(row(replacement)?.querySelector(".cc")).toBeNull();
+    expect(writers.sort()).toEqual(["a", "b"]);
+
+    // A refresh that preceded the commit cannot certify the total. The existing next refresh settles it.
+    if (ordering === "refresh before commit") {
+      await act(() => fx.poll());
+      await vi.waitFor(() => expect(badge()).toBe("2 comments"));
+    }
+    expect((await peer.comments(original.id)).map(comment => comment.id).sort()).toEqual(["comment-a", "comment-b"]);
+    await vi.waitFor(() => expect([...root.querySelectorAll(".cm-body")].map(el => el.textContent).sort())
+      .toEqual(["A teammate’s separate comment", "My single confirmed comment"]));
+  },
+);

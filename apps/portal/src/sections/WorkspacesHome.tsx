@@ -292,11 +292,27 @@ function MemberWorkspaces() {
     </ul>
   );
   const askable = options.filter((o) => !res.data?.some((r) => bare(r.ws.id) === bare(o.workspaceId)));
+  // Access options can confirm a pending request even when the separate directory cannot load.
+  // Only use their current result; a refusal is not a fallback to wider directory or membership data.
+  const directoryFailure = res.error && (res.error.status === 0 || res.error.status === 408 ||
+    res.error.status === 429 || res.error.status >= 500) &&
+    !["unauthenticated", "forbidden", "not_found"].includes(res.error.code);
+  const pendingWithoutDirectory = directoryFailure && res.data === undefined
+    ? options.filter(o => o.requested && o.requestId?.trim())
+    : [];
   return (
     <Page>
       <PageHead title="Workspaces" sub="Where your organisation works together." />
       {asks.loading && <div role="status">Checking workspace access…</div>}
       {asks.error && <Banner tone="warn">Could not check which workspaces you can request access to. <LinkButton onClick={asks.reload}>Retry workspace access</LinkButton></Banner>}
+      {pendingWithoutDirectory.length > 0 && <Section title="Pending workspace requests">
+        <ul class="portal-list gap" aria-label="Pending workspace requests">
+          {pendingWithoutDirectory.map(o => <li key={o.workspaceId}>
+            <ListRow icon="layers" title={o.name === o.workspaceId ? "Workspace request" : o.name}
+              sub={pendingWords(o.approvers)} trail={<Chip tone="warn">Pending</Chip>} />
+          </li>)}
+        </ul>
+      </Section>}
       <Async res={res} isEmpty={(d) => d.length === 0 && askable.length === 0 && !asks.loading && !asks.error}
         empty={<EmptyState icon="layers" title="No workspaces yet" sub="You are not in a workspace yet. An admin can add you to one." />}>
         {(items) => {

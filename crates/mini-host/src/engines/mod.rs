@@ -24,6 +24,7 @@ pub mod cdp;
 pub mod chromium;
 pub mod cookies;
 pub mod devmode;
+pub mod discover;
 pub mod er1;
 pub mod launchcheck;
 pub mod sites;

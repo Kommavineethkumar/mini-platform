@@ -58,12 +58,18 @@ const refuse = (message: string): never => { throw Object.assign(new Error(messa
 /** What the More menu needs to know of a pinned PDF: whether it keeps a first spot, and how many more places. */
 export interface PinInfo { spot: boolean; more: number }
 const infoOf = (places: Places): ReadonlyMap<string, PinInfo> => new Map(places.pins.map((p) => [p.path, { spot: !!p.spot, more: p.more?.length ?? 0 }]));
+type PinRead = { workspace?: string; state: "checking" | "unavailable" | "ready"; pins: ReadonlyMap<string, PinInfo> };
+const NO_PINS: ReadonlyMap<string, PinInfo> = new Map();
 
 export function usePlaces(d: PlacesDeps) {
   const deps = useRef(d); deps.current = d;
   /** The PDFs pinned in this workspace, for the More menu's Pin and Keep another place items. */
-  const [pins, setPins] = useState<ReadonlyMap<string, PinInfo>>(() => new Map());
-  const pinsRef = useRef(pins); pinsRef.current = pins;
+  const [pinRead, paintPinRead] = useState<PinRead>({ state: "checking", pins: NO_PINS });
+  const pinReadNow = useRef(pinRead);
+  const pinReadSeq = useRef(0);
+  const setPinRead = (read: PinRead) => { pinReadNow.current = read; paintPinRead(read); };
+  // Keep same-workspace sidebar actions working from their last confirmed list, never another workspace's list.
+  const currentPins = () => pinReadNow.current.workspace === workspaceNow() ? pinReadNow.current.pins : NO_PINS;
   /** Place changes run one at a time, so two presses never read and write the kept places over each other. */
   const turn = useRef<Promise<unknown>>(Promise.resolve());
   const pinChanges = useRef(new Set<string>());
@@ -134,14 +140,29 @@ export function usePlaces(d: PlacesDeps) {
   };
 
   /** Read this workspace's places, show which PDFs are pinned, and publish them (only once something was ever pinned here). */
-  const refresh = () => {
+  const refresh = (showInSidebar = true) => {
     const ws = workspaceNow(), kv = kvApi();
-    if (!ws || !kv) { setPins(new Map()); spotMarks.current?.set([]); return Promise.resolve(); }
+    const seq = ++pinReadSeq.current;
+    const current = () => pinReadSeq.current === seq && workspaceNow() === ws;
+    if (pinReadNow.current.workspace !== ws) publishSeq.current++;
+    const pins = currentPins();
+    if (!ws || !kv) {
+      setPinRead({ workspace: ws, state: "unavailable", pins: NO_PINS });
+      if (showInSidebar) spotMarks.current?.set([]);
+      return Promise.resolve();
+    }
+    setPinRead({ workspace: ws, state: "checking", pins });
     return inTurn(async () => {
+      if (!current()) return;
       let r: Awaited<ReturnType<typeof loadPlaces>>;
-      try { r = await loadPlaces(kv, ws); } catch { return; }
-      if (workspaceNow() !== ws) return;
-      setPins(infoOf(r.places));
+      try { r = await loadPlaces(kv, ws); }
+      catch {
+        if (current()) setPinRead({ ...pinReadNow.current, state: "unavailable" });
+        return;
+      }
+      if (!current()) return;
+      setPinRead({ workspace: ws, state: "ready", pins: infoOf(r.places) });
+      if (!showInSidebar) return; // The More menu's retry reads only the saved list.
       if (r.stored) await publish(r.places, ws);
       else spotMarks.current?.set([]);
     });
@@ -154,7 +175,7 @@ export function usePlaces(d: PlacesDeps) {
       if (!kv || !ws) throw new Error("The Reader can't keep places here.");
       const next = await updatePlaces(kv, ws, () => workspaceNow() === ws, change);
       if (workspaceNow() !== ws) return next;
-      setPins(infoOf(next));
+      if (pinReadNow.current.workspace === ws) setPinRead({ ...pinReadNow.current, pins: infoOf(next) });
       await publish(next, ws);
       return next;
     });
@@ -187,7 +208,7 @@ export function usePlaces(d: PlacesDeps) {
     const current = () => workspaceNow() === ws && deps.current.session === session && session.state.generation === generation;
     const key = JSON.stringify([ws, pdf.path]);
     if (pinChanges.current.has(key)) return;
-    const was = pinsRef.current.has(pdf.path);
+    const was = currentPins().has(pdf.path);
     const spot = was ? null : spotHere(pdf.path);
     pinChanges.current.add(key);
     try {
@@ -204,7 +225,7 @@ export function usePlaces(d: PlacesDeps) {
   const keepSpot = async (path: string) => {
     const pdf = openPdf();
     if (!pdf || pdf.path !== path) throw new Error("Open this PDF first, then remember a spot in it.");
-    if (!pinsRef.current.has(path)) throw new Error("Pin this PDF first: a pin is a place.");
+    if (!currentPins().has(path)) throw new Error("Pin this PDF first: a pin is a place.");
     const spot = spotHere(path);
     if (!spot) throw new Error("Couldn't keep a spot in this PDF. Try again.");
     await changePlaces((p) => (p.pins.some((x) => x.path === path) ? withPin(p, pdf, spot) : p));
@@ -307,7 +328,7 @@ export function usePlaces(d: PlacesDeps) {
   const keepMore = async (path: string): Promise<string> => {
     const pdf = openPdf();
     if (!pdf || pdf.path !== path) throw new Error("Open this PDF first, then keep another place in it.");
-    if (!pinsRef.current.has(path)) throw new Error("Pin this PDF first: a pin is a place.");
+    if (!currentPins().has(path)) throw new Error("Pin this PDF first: a pin is a place.");
     const spot = spotHere(path);
     if (!spot) throw new Error("Couldn't keep a place in this PDF. Try again.");
     const placeId = Math.random().toString(36).slice(2, 10) || "p";
@@ -371,7 +392,7 @@ export function usePlaces(d: PlacesDeps) {
     const ws = workspaceNow();
     if (!ws) return;
     if (kin.current.ws !== ws) kin.current = { ws, from: new OpenedFrom() };
-    if (kin.current.from.note(path, link) && pinsRef.current.has(path)) void refresh();
+    if (kin.current.from.note(path, link) && currentPins().has(path)) void refresh();
   };
 
   const acts = useRef({ refresh, openPlace, placeAction });
@@ -398,23 +419,30 @@ export function usePlaces(d: PlacesDeps) {
         sb.on("action", ({ id, action }) => acts.current.placeAction(id, action ?? "")),
       ] : []),
     ];
-    return () => { for (const off of offs) off(); };
+    return () => { pinReadSeq.current++; for (const off of offs) off(); };
   }, []);
 
   const pdf = openPdf();
-  const info = pdf ? pins.get(pdf.path) : undefined;
+  const workspace = workspaceNow(), generation = d.session.state.generation;
+  const pinStatus = pdf && workspace ? pinRead.workspace === workspace ? pinRead.state : "checking" : undefined;
+  const info = pdf && pinStatus === "ready" ? pinRead.pins.get(pdf.path) : undefined;
+  const currentMenu = () => pinReadNow.current === pinRead && workspaceNow() === workspace &&
+    deps.current.session.state.generation === generation && !!openPdf();
+  const mayChangeFromMenu = () => pinStatus === "ready" && currentMenu();
   return {
-    /** The open PDF can be pinned (a workspace file). */
-    canPin: !!pdf,
+    pinStatus,
+    retryPins: () => pinStatus === "unavailable" && currentMenu() ? refresh(false) : undefined,
+    /** The open PDF can be pinned (its workspace list was read). */
+    canPin: pinStatus === "ready",
     /** The open PDF is pinned. */
     pinned: !!info,
     /** Another place can be kept in the open PDF: it is pinned, keeps a first spot, and has room for one more. */
     canAddPlace: !!info?.spot && info.more < MAX_MORE_PLACES,
-    addPlace,
+    addPlace: () => mayChangeFromMenu() ? addPlace() : undefined,
     /** Kin: the sidebar row id of the PDF open now, read at the moment of asking, only while it is pinned (a row). */
-    rowNow: (): string | undefined => { const p = openPdf(); return p && pinsRef.current.has(p.path) ? p.path : undefined; },
-    togglePin,
-    rememberSpot,
+    rowNow: (): string | undefined => { const p = openPdf(); return p && currentPins().has(p.path) ? p.path : undefined; },
+    togglePin: () => mayChangeFromMenu() ? togglePin() : undefined,
+    rememberSpot: () => mayChangeFromMenu() ? rememberSpot() : undefined,
     openedFrom,
   };
 }

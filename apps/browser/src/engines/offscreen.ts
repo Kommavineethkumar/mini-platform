@@ -24,16 +24,22 @@ export interface PumpOps<D> {
   ack(seq: number, generation?: number): unknown;
   /** Coalesce burst frames arriving within the same display refresh onto one requestAnimationFrame. */
   coalesceRaf?: boolean;
+  /** Acknowledge as soon as decode begins so Chromium encodes frame N+1 in parallel with decoding frame N (120Hz pipeline). */
+  earlyAck?: boolean;
+  /** Maximum concurrent decode slots (defaults to 2 when `earlyAck` is true, 1 otherwise). */
+  maxInFlight?: number;
 }
 
 /**
- * Processes one frame at a time and acknowledges it after drawing or skipping it. While one is decoding only the newest
- * later frame is kept; a replaced frame is acknowledged at once. A frame that cannot be decoded is acknowledged too.
- * When `coalesceRaf` is enabled, the first frame draws immediately (0 ms latency) and any burst frames arriving before
- * the next vsync coalesce into a single rAF draw (closing superseded ImageBitmaps).
+ * Processes incoming frames and acknowledges each one after drawing or skipping it (or as soon as decode starts when
+ * `earlyAck` is set, overlapping Chrome's capture/encode with parallel multi-core `createImageBitmap` decode for >120Hz
+ * throughput). When multiple decode slots are in flight, monotonic `(generation, seq)` ordering ensures a slower older
+ * decode is closed and discarded rather than drawing backwards. Excess frames coalesce to the single newest pending frame.
  */
 export class FramePump<D = ImageBitmap> {
-  private busy = false;
+  private inFlight = 0;
+  private lastDrawnGen = -1;
+  private lastDrawnSeq = -1;
   private pending: FrameEvent | null = null;
   private rafId: number | null = null;
   private rafQueued: { d: D; f: FrameEvent } | null = null;
@@ -42,8 +48,12 @@ export class FramePump<D = ImageBitmap> {
   failed = 0;
   constructor(private ops: PumpOps<D>) {}
 
+  private get maxInFlight(): number {
+    return this.ops.maxInFlight ?? (this.ops.earlyAck ? 2 : 1);
+  }
+
   push(f: FrameEvent) {
-    if (this.busy) {
+    if (this.inFlight >= this.maxInFlight) {
       if (this.pending) { this.dropped++; this.safeAck(this.pending.seq, this.pending.generation); }
       this.pending = f;
       return;
@@ -65,38 +75,53 @@ export class FramePump<D = ImageBitmap> {
   }
 
   private async run(f: FrameEvent) {
-    this.busy = true;
+    const limit = this.maxInFlight;
+    this.inFlight++;
+    const early = !!this.ops.earlyAck;
+    if (early) queueMicrotask(() => this.safeAck(f.seq, f.generation));
     try {
       const d = await this.ops.decode(f);
-      if (this.ops.coalesceRaf && typeof requestAnimationFrame === "function") {
-        if (this.rafId === null) {
-          // Leading edge: paint immediately for 0 ms interactive latency, then coalesce any burst until next vsync.
+      const gen = f.generation ?? 0;
+      if (limit > 1 && this.lastDrawnGen !== -1 && (gen < this.lastDrawnGen || (gen === this.lastDrawnGen && f.seq < this.lastDrawnSeq))) {
+        // A newer frame already finished decoding and drew first; close this stale bitmap to avoid visual rollback or GPU leaks.
+        (d as unknown as { close?: () => void } | null)?.close?.();
+        this.dropped++;
+      } else {
+        if (gen > this.lastDrawnGen || (gen === this.lastDrawnGen && f.seq > this.lastDrawnSeq)) {
+          this.lastDrawnGen = gen;
+          this.lastDrawnSeq = f.seq;
+        }
+        if (this.ops.coalesceRaf && typeof requestAnimationFrame === "function") {
+          if (this.rafId === null) {
+            // Leading edge: paint immediately for 0 ms interactive latency, then coalesce any burst until next vsync.
+            this.ops.draw(d, f);
+            this.drawn++;
+            this.scheduleRafWindow();
+          } else {
+            // Inside an active display frame: replace any queued unrendered bitmap and close it to prevent GPU leaks.
+            if (this.rafQueued) {
+              (this.rafQueued.d as unknown as { close?: () => void } | null)?.close?.();
+              this.dropped++;
+            }
+            this.rafQueued = { d, f };
+          }
+        } else {
           this.ops.draw(d, f);
           this.drawn++;
-          this.scheduleRafWindow();
-        } else {
-          // Inside an active display frame: replace any queued unrendered bitmap and close it to prevent GPU leaks.
-          if (this.rafQueued) {
-            (this.rafQueued.d as unknown as { close?: () => void } | null)?.close?.();
-            this.dropped++;
-          }
-          this.rafQueued = { d, f };
         }
-      } else {
-        this.ops.draw(d, f);
-        this.drawn++;
       }
     } catch { this.failed++; }
-    this.busy = false;
-    // Ack as soon as decode finishes so Chromium pipelines the next frame in parallel with vsync.
-    this.safeAck(f.seq, f.generation);
-    const next = this.pending;
-    this.pending = null;
-    if (next) void this.run(next);
+    this.inFlight--;
+    if (!early) this.safeAck(f.seq, f.generation);
+    if (this.inFlight < this.maxInFlight && this.pending) {
+      const next = this.pending;
+      this.pending = null;
+      void this.run(next);
+    }
   }
 
   private safeAck(seq: number, generation?: number) { try { void Promise.resolve(this.ops.ack(seq, generation)).catch(() => {}); } catch { /* the host is gone */ } }
-  get idle() { return !this.busy && !this.pending && !this.rafQueued; }
+  get idle() { return this.inFlight === 0 && !this.pending && !this.rafQueued; }
 }
 
 // ---------------------------------------------------------------- surfaces
@@ -143,7 +168,7 @@ export interface SurfaceDeps {
 }
 
 export async function decodeFrame(f: FrameEvent): Promise<ImageBitmap> {
-  if (f.mime && !["image/jpeg", "image/png", "image/webp"].includes(f.mime)) throw new Error("Unsupported frame format");
+  if (f.mime && f.mime !== "image/jpeg" && f.mime !== "image/png" && f.mime !== "image/webp") throw new Error("Unsupported frame format");
   const bytes = typeof f.data === "string" ? fromBase64(f.data) : f.data;
   const blob = new Blob([bytes as Uint8Array<ArrayBuffer>], { type: f.mime || "image/jpeg" });
   try {
@@ -163,6 +188,10 @@ function fromBase64(s: string): Uint8Array {
   return bytes;
 }
 
+const syncFramePages = () => {
+  (mini as { setFramePages?: (ids: readonly string[]) => boolean }).setFramePages?.([...surfaces.keys()]);
+};
+
 export function openSurface(wvId: string, tabId: string, deps: SurfaceDeps = { ack: (id, seq, generation) => wv.frameAck(id, seq, generation), input: (id, ev, scroll) => wv.input(id, ev, scroll) }): Surface {
   closeSurface(wvId);
   const s: Surface = {
@@ -174,9 +203,11 @@ export function openSurface(wvId: string, tabId: string, deps: SurfaceDeps = { a
       draw: (img, f) => { if (surfaces.get(wvId) === s) paint(s, img, f); else if (img) (img as ImageBitmap).close?.(); },
       ack: (seq, generation) => { if (surfaces.get(wvId) === s) return deps.ack(wvId, seq, generation); },
       coalesceRaf: false,
+      earlyAck: true,
     }),
   };
   surfaces.set(wvId, s);
+  syncFramePages();
   return s;
 }
 
@@ -187,40 +218,48 @@ export function closeSurface(wvId: string) {
   attachCanvas(wvId, null);
   s.latest = null;
   surfaces.delete(wvId);
+  syncFramePages();
 }
+
+// WebKit/WKWebView has a known IOSurface partial-clipping bug with `bitmaprenderer` and `desynchronized: true`
+// when a canvas loses focus or transitions `display: none -> block` across tab switches.
+const IS_WEBKIT = typeof navigator !== "undefined" && /AppleWebKit/.test(navigator.userAgent) && !/Chrome|Chromium|Edg/.test(navigator.userAgent);
 
 function paint(s: Surface, img: ImageBitmap | HTMLImageElement | null, f: FrameEvent) {
   s.frames++;
   s.scale = f.scale > 0 ? f.scale : 1;
-  s.viewport = { width: f.width / s.scale, height: f.height / s.scale };
+  const vw = f.width / s.scale, vh = f.height / s.scale;
+  if (s.viewport.width !== vw || s.viewport.height !== vh) s.viewport = { width: vw, height: vh };
   if (f.cursor) s.cursor = cursorName(f.cursor);
   const c = s.canvas;
   let transferred = false;
   try {
     if (c && img) {
-      // Prefer zero-copy GPU texture transfer (`bitmaprenderer`) when available; falls back to 2d canvas.
       if (!s.ctx) {
-        const br = c.getContext("bitmaprenderer");
-        s.ctx = (br && "transferFromImageBitmap" in br)
-          ? br
-          : (c.getContext("2d", { alpha: false, desynchronized: true }) ?? c.getContext("2d", { alpha: false }) ?? c.getContext("2d"));
+        if (IS_WEBKIT) {
+          s.ctx = c.getContext("2d", { alpha: false }) ?? c.getContext("2d");
+        } else {
+          const br = c.getContext("bitmaprenderer");
+          s.ctx = (br && "transferFromImageBitmap" in br)
+            ? br
+            : (c.getContext("2d", { alpha: false, desynchronized: true }) ?? c.getContext("2d", { alpha: false }) ?? c.getContext("2d"));
+        }
       }
       if (s.cssW !== s.viewport.width) { s.cssW = s.viewport.width; c.style.width = `${s.viewport.width}px`; }
       if (s.cssH !== s.viewport.height) { s.cssH = s.viewport.height; c.style.height = `${s.viewport.height}px`; }
       if (s.cssCursor !== s.cursor) { s.cssCursor = s.cursor; c.style.cursor = s.cursor; }
+      if (c.width !== f.width || c.height !== f.height) { c.width = f.width; c.height = f.height; }
       if (s.ctx && "transferFromImageBitmap" in s.ctx && typeof ImageBitmap !== "undefined" && img instanceof ImageBitmap) {
         s.ctx.transferFromImageBitmap(img);
         transferred = true;
       } else {
-        // 2d fallback: backing store is in device pixels, CSS size follows the box.
-        if (c.width !== f.width || c.height !== f.height) { c.width = f.width; c.height = f.height; }
         (s.ctx as CanvasRenderingContext2D | null)?.drawImage(img as CanvasImageSource, 0, 0);
       }
     }
   } finally {
     if (!transferred) (img as ImageBitmap | null)?.close?.();
   }
-  s.listeners.forEach((l) => l());
+  if (s.listeners.size) s.listeners.forEach((l) => l());
 }
 
 /** Only the pane owning the surface may acknowledge its frames. */
@@ -311,7 +350,7 @@ export function bindInput(s: Surface, canvas: HTMLElement, ta: HTMLTextAreaEleme
     const vp = viewportOf();
     return { deltaX: dx * (r.width ? vp.width / r.width : 1), deltaY: dy * (r.height ? vp.height / r.height : 1) };
   };
-  const send = (ev: InputEvent, now = false) => { if (!interactive || surfaces.get(s.wvId) !== s) return; s.queue.push(ev); if (now) void s.queue.flush(); };
+  const send = (ev: InputEvent, now = false) => { if (!interactive || surfaces.get(s.wvId) !== s) return; s.queue.push(ev, now); };
   let composing = false;
   let handledBeforeInput: { inputType: string; data: string | null } | null = null;
   let justComposed = false;
@@ -346,7 +385,7 @@ export function bindInput(s: Surface, canvas: HTMLElement, ta: HTMLTextAreaEleme
     e.preventDefault(); pressed.set(e.button, e); lastMouse = e; moveTaAt(e.clientX, e.clientY); focus(); send(mouseEvent("down", e, point(e)), true);
   };
   const up = (e: MouseEvent) => { if (suppressedMouse() || !pressed.delete(e.button)) return; send(mouseEvent("up", e, point(e)), true); };
-  const move = (e: MouseEvent) => { if (suppressedMouse()) return; lastMouse = e; send(mouseEvent("move", e, point(e))); };
+  const move = (e: MouseEvent) => { if (suppressedMouse()) return; lastMouse = e; send(mouseEvent("move", e, point(e)), e.buttons !== 0); };
   const outsideMove = (e: MouseEvent) => { if (!suppressedMouse() && pressed.size && e.target !== canvas) move(e); };
   const release = () => {
     for (const [button, e] of pressed) send(mouseEvent("up", { button, buttons: 0, detail: 1, altKey: false, ctrlKey: false, metaKey: false, shiftKey: false }, point(lastMouse ?? e)), true);
@@ -554,11 +593,26 @@ export function bindInput(s: Surface, canvas: HTMLElement, ta: HTMLTextAreaEleme
     ta.value = "";
   };
 
+  const onResume = () => {
+    if (typeof document !== "undefined" && document.hidden) return;
+    if (s.canvas !== canvas || !s.latest) return;
+    const latest = s.latest;
+    // Clear cached CSS size so any OS compositor purge/clip while unfocused is immediately corrected.
+    s.cssW = undefined;
+    s.cssH = undefined;
+    void s.decode(latest).then((img) => {
+      if (s.canvas === canvas && s.latest === latest) paint(s, img, latest);
+      else (img as ImageBitmap).close?.();
+    }).catch(() => {});
+  };
+
   canvas.addEventListener("mousedown", down as EventListener);
   canvas.addEventListener("mouseup", up);
   window.addEventListener("mouseup", up);
   window.addEventListener("mousemove", outsideMove);
   window.addEventListener("blur", release);
+  window.addEventListener("focus", onResume);
+  if (typeof document !== "undefined") document.addEventListener("visibilitychange", onResume);
   canvas.addEventListener("pointerdown", capture as EventListener);
   canvas.addEventListener("lostpointercapture", release);
   canvas.addEventListener("touchstart", touchStart as EventListener, { passive: false });
@@ -590,6 +644,8 @@ export function bindInput(s: Surface, canvas: HTMLElement, ta: HTMLTextAreaEleme
       window.removeEventListener("mouseup", up);
       window.removeEventListener("mousemove", outsideMove);
       window.removeEventListener("blur", release);
+      window.removeEventListener("focus", onResume);
+      if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onResume);
       canvas.removeEventListener("pointerdown", capture as EventListener);
       canvas.removeEventListener("lostpointercapture", release);
       canvas.removeEventListener("touchstart", touchStart as EventListener);

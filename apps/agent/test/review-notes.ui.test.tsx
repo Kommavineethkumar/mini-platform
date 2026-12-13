@@ -38,6 +38,36 @@ describe("the review notes list", () => {
     return h;
   };
 
+  it("focuses the exact comment editor and returns to its edit button on Cancel", async () => {
+    const h = await show(queue({}, { line: 8, text: "Second comment" }));
+    const edit = byLabel("Edit comment on src/a.ts line 8")!;
+    edit.focus();
+    await click(edit);
+    const field = byLabel("Edit comment");
+    expect(document.activeElement).toBe(field);
+    await type("Edit comment", "Unsaved change");
+    expect(document.activeElement).toBe(field);
+    const cancel = byText("Cancel")!;
+    cancel.focus();
+    await click(cancel);
+    expect(document.activeElement).toBe(edit);
+    expect(h.onEdit).not.toHaveBeenCalled();
+    expect(h.onSend).not.toHaveBeenCalled();
+  });
+
+  it("does not reclaim focus when it moves outside an inline comment", async () => {
+    await show(queue({}));
+    const outside = document.body.appendChild(document.createElement("button"));
+    try {
+      const edit = byLabel("Edit comment on src/a.ts line 2")!;
+      await act(() => { edit.focus(); edit.click(); outside.focus(); });
+      expect(document.activeElement).toBe(outside);
+      const cancel = byText("Cancel")!;
+      await act(() => { cancel.focus(); cancel.click(); outside.focus(); });
+      expect(document.activeElement).toBe(outside);
+    } finally { outside.remove(); }
+  });
+
   it("renders nothing for an empty queue", async () => {
     await show([]);
     expect(root.innerHTML).toBe("");

@@ -1398,3 +1398,50 @@ describe("page corner radius", () => {
     expect(P.pageRadius({ x: 100, y: 90, w: 900, h: 660 }, { x: 100, y: 50, w: 900, h: 700 })).toBeUndefined();
   });
 });
+
+describe("multi-tab ownership lifecycle regressions", () => {
+  it("opens and navigates a second tab, switches back, restores on close, and returns to New tab on final close", async () => {
+    await open("t1", "https://one.example/");
+    await vi.waitFor(() => expect(P.pages.value.t1?.wvId).toBe("wv1"));
+    expect(P.pages.value.t1?.elsewhere).toBeFalsy();
+
+    // Open a blank second tab and navigate it: must claim ownership cleanly without false `elsewhere`.
+    await open("t2", "mini://newtab");
+    await P.navigate("t2", "https://two.example/");
+    await vi.waitFor(() => expect(P.pages.value.t2?.wvId).toBe("wv2"));
+    expect(P.pages.value.t2?.elsewhere).toBeFalsy();
+
+    // Switch back to t1 and then to t2: both retain their pages.
+    await S.dispatch({ type: "activate", id: "t1", now: Date.now() });
+    await vi.waitFor(() => expect(wv.show).toHaveBeenCalledWith("wv1"));
+    await S.dispatch({ type: "activate", id: "t2", now: Date.now() });
+    await vi.waitFor(() => expect(wv.show).toHaveBeenCalledWith("wv2"));
+
+    // Close t2: previous page t1 is restored and shown.
+    await S.dispatch({ type: "close", id: "t2" });
+    await vi.waitFor(() => expect(wv.close).toHaveBeenCalledWith("wv2"));
+    expect(S.tabs.value.activeId).toBe("t1");
+    await vi.waitFor(() => expect(wv.show).toHaveBeenCalledWith("wv1"));
+
+    // Close final tab t1: tab list becomes empty (Main renders New tab) with no leaked webview.
+    await S.dispatch({ type: "close", id: "t1" });
+    await vi.waitFor(() => expect(wv.close).toHaveBeenCalledWith("wv1"));
+    expect(S.tabs.value.tabs).toHaveLength(0);
+    expect(S.tabs.value.activeId).toBeNull();
+    expect(P.pages.value.t1).toBeUndefined();
+  });
+
+  it("recovers via takePage ('Show it here') after another view held the tab", async () => {
+    store.set("browser.owners", { t2: { instance: "other-view", at: Date.now(), wvId: "wv_other" } });
+    await open("t2", "https://held.example/");
+    await vi.waitFor(() => expect(P.pages.value.t2?.elsewhere).toBe(true));
+    expect(P.pages.value.t2?.wvId).toBeUndefined();
+
+    // Explicit "Show it here" takes ownership and places the page in this view.
+    wv.adopt.mockResolvedValueOnce({ adopted: false });
+    await P.takePage("t2");
+    await vi.waitFor(() => expect(P.pages.value.t2?.wvId).toBeTruthy());
+    expect(P.pages.value.t2?.elsewhere).toBeFalsy();
+  });
+});
+

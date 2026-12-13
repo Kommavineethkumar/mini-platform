@@ -114,6 +114,7 @@ export const SCROLL_END_MS = 150;
  */
 export class ScrollGesture {
   private timer: ReturnType<typeof setTimeout> | null = null;
+  private deadline = 0;
   constructor(private onEnd: () => void, private quietMs = SCROLL_END_MS) {}
 
   get active() { return this.timer !== null; }
@@ -121,13 +122,22 @@ export class ScrollGesture {
   /** A wheel step. Returns true when it starts a gesture. */
   step(): boolean {
     const starts = this.timer === null;
-    if (this.timer) clearTimeout(this.timer);
-    this.timer = setTimeout(() => { this.timer = null; this.onEnd(); }, this.quietMs);
+    this.deadline = Date.now() + this.quietMs;
+    if (starts) this.arm(this.quietMs);
     return starts;
   }
 
+  private arm(ms: number) {
+    this.timer = setTimeout(() => {
+      const rem = this.deadline - Date.now();
+      if (rem > 0) { this.arm(rem); return; }
+      this.timer = null;
+      this.onEnd();
+    }, ms);
+  }
+
   /** Forgets the gesture without ending it (the surface is going away). */
-  cancel() { if (this.timer) { clearTimeout(this.timer); this.timer = null; } }
+  cancel() { if (this.timer) { clearTimeout(this.timer); this.timer = null; } this.deadline = 0; }
 }
 
 /**
@@ -146,7 +156,7 @@ export class InputQueue {
   sent = 0;
   constructor(private send: Send, private max = 256, private delayMs = 4) {}
 
-  push(ev: InputEvent) {
+  push(ev: InputEvent, immediate = false) {
     if (ev.type === "wheel" && this.gesture.step()) {
       // The engine is still scrolling if its previous End has not been sent.
       if (this.endPending) this.endPending = false;
@@ -163,14 +173,15 @@ export class InputQueue {
         this.q.splice(i < 0 ? 0 : i, 1); // lose a move before anything the person typed
       }
     }
-    this.schedule();
+    if (immediate) void this.flush();
+    else this.schedule();
   }
 
   /** Send now (a click or a key should not wait for the timer). */
   flush(): Promise<void> {
     if (this.timer) { clearTimeout(this.timer); this.timer = null; }
     if (this.flying || !(this.q.length || this.startPending || this.endPending)) return Promise.resolve();
-    const events = this.q.splice(0, 128);
+    const events = this.q.length <= 128 ? (this.q.length ? (() => { const a = this.q; this.q = []; return a; })() : []) : this.q.splice(0, 128);
     // A start goes first; an end that is due as well waits for the next request, so it never precedes its start.
     const scroll = this.takeMark(this.q.length === 0);
     this.flying = true;

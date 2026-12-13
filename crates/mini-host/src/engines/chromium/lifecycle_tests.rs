@@ -115,7 +115,7 @@ impl Fixture {
             pack:"test-engine".into(), store:Store::Personal, pid:None, cdp, product:"Test".into(), user_data:dir.path().into(),
             started_at:0, downloads_dir:dir.path().into(), cdp_port:port, inspector:Mutex::new(None),
             launch:Launch{pack:"test-engine".into(),version:"1".into(),exe:PathBuf::new(),root:dir.path().into()},
-            last_used:Mutex::new(Instant::now()), stopping:Default::default(), kill:Mutex::new(None), done:watch::channel(false).1,
+            last_used:Mutex::new(Instant::now()), stopping:Default::default(), warm_target:Mutex::new(None), kill:Mutex::new(None), done:watch::channel(false).1,
         });
         cr.browsers.lock().unwrap().insert((browser.pack.clone(),Store::Personal),browser.clone());
         Self {_dir:dir,host,cr,browser,commands,failing,held,gone,gone_ctx,eval_value,title,trees,release,server}
@@ -1689,7 +1689,7 @@ fn controlled_browser(f: &Fixture, store: Store, stopping: bool) -> (Arc<Browser
         pack: b.pack.clone(), store, pid: None, cdp: b.cdp.clone(), product: b.product.clone(),
         user_data: b.user_data.clone(), started_at: 0, downloads_dir: b.downloads_dir.clone(), cdp_port: b.cdp_port,
         inspector: Mutex::new(None), launch: b.launch.clone(), last_used: Mutex::new(Instant::now()),
-        stopping: AtomicBool::new(stopping), kill: Mutex::new(None), done,
+        stopping: AtomicBool::new(stopping), warm_target: Mutex::new(None), kill: Mutex::new(None), done,
     });
     f.cr.browsers.lock().unwrap().insert((old.pack.clone(), store), old.clone());
     (old, done_tx)

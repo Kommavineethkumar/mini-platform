@@ -877,12 +877,13 @@ export function App() {
     paintHandoffs(n => n + 1);
     setPopover("");
     setNotice("");
-    const unconfirmed = "Could not confirm the save. Check Notes before trying again.";
+    const unconfirmed = "Could not confirm the handoff. Check Notes or the app you chose before trying again.";
     try {
       const r = await mini.intents.send(handoff);
       if (s.generation !== session.state.generation || r.ok) return;
       if (r.status === "pending") setNotice("Saving to Notes is waiting for approval in Requests.");
       else if (r.status === "none") setNotice("No Notes app is installed to save this to.");
+      else if (r.status === "denied") setNotice("The handoff was declined.");
       else if (r.status !== "cancelled") setNotice(unconfirmed);
     } catch {
       if (s.generation === session.state.generation) setNotice(unconfirmed);
@@ -1109,6 +1110,10 @@ export function App() {
           {s.path && <button type="button" role="menuitem" onClick={() => openInNotes(documentCapture({ title: s.title, path: s.path, page: s.page }))}><Icon name="bookmark" size={14} />Save PDF to Notes</button>}
           {s.path && <button type="button" role="menuitem" onClick={() => openInNotes(keptAboutView({ title: s.title, path: s.path, page: s.page }))}><Icon name="note" size={14} />Kept about this PDF</button>}
           <button type="button" role="menuitem" disabled={!model} onClick={() => void copyCitation()}><Icon name="copy" size={14} />Copy citation</button>
+          {places.pinStatus === "checking" && <button type="button" role="menuitem" disabled><Icon name="pin" size={14} />Checking saved places…</button>}
+          {places.pinStatus === "unavailable" && <button type="button" role="menuitem" onClick={() => void places.retryPins()}>
+            <Icon name="refresh" size={14} />Retry reading saved places
+          </button>}
           {places.canPin && <button type="button" role="menuitem" onClick={() => { setPopover(""); void places.togglePin(); }}><Icon name="pin" size={14} />{places.pinned ? "Unpin from the sidebar" : "Pin to the sidebar"}</button>}
           {places.canPin && places.pinned && <button type="button" role="menuitem" onClick={() => { setPopover(""); void places.rememberSpot(); }}><Icon name="bookmark" size={14} />Remember this spot</button>}
           {places.canAddPlace && <button type="button" role="menuitem" onClick={() => { setPopover(""); void places.addPlace(); }}><Icon name="bookmark" size={14} />Keep another place here</button>}

@@ -7,14 +7,14 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Conversation, ConvItem, FileSnapshot, ModelMessage, Run, Step } from "../src/core/types";
+import type { Conversation, ConvItem, FileSnapshot, ModelMessage, RewindConflict, Run, Step } from "../src/core/types";
 import { Chat } from "../src/ui/Chat";
 import { CheckpointPicker } from "../src/ui/Checkpoints";
 import { Rewind } from "../src/ui/RunReceipt";
 import { ReplayPanel } from "../src/ui/Replay";
 import type { ReplayPreview } from "../src/ui/replayModel";
 import { paletteCommands } from "../src/ui/CommandPalette";
-import { Controller } from "../src/ui/controller";
+import { Controller, type RestoreFilesResult } from "../src/ui/controller";
 
 it("does not undo receipt files after Keep changes, and confirms a fresh review only once", async () => {
   const el = document.createElement("div");
@@ -51,6 +51,52 @@ it("does not undo receipt files after Keep changes, and confirms a fresh review 
     expect(el.textContent).toContain("Put back 1 file");
   } finally {
     finish();
+    await act(() => render(null, el));
+    el.remove();
+  }
+});
+
+const receiptAction = "editor.write.v1";
+const modifiedReceiptFile: RewindConflict = { path: "edited.md", action: receiptAction, reason: "modified_since_run" };
+const unsafeReceiptFile: RewindConflict = { path: "legacy.md", action: receiptAction, reason: "truncated_legacy" };
+const receiptWarning = "Mini could not confirm that this chat was updated.";
+const refusedReceipt = "approval.md: Restore was refused.";
+
+it.each([
+  { label: "failure alongside distinct skipped items", reviewed: [modifiedReceiptFile, unsafeReceiptFile],
+    conflicts: [], errors: [refusedReceipt], recordWarning: receiptWarning,
+    expected: "Put back 1 file. 1 changed since and was left alone. 1 file could not be restored and was left alone. " + refusedReceipt + " " + receiptWarning },
+  { label: "unavailable snapshot without an edit", reviewed: [unsafeReceiptFile],
+    conflicts: [], errors: [], recordWarning: undefined,
+    expected: "Put back 1 file. 1 file could not be restored and was left alone." },
+  { label: "the same skipped item in both recorded sources", reviewed: [modifiedReceiptFile],
+    conflicts: [modifiedReceiptFile], errors: [], recordWarning: undefined,
+    expected: "Put back 1 file. 1 changed since and was left alone." },
+])("reports exact receipt outcomes for $label", async ({ reviewed, conflicts, errors, recordWarning, expected }) => {
+  const el = document.createElement("div");
+  document.body.append(el);
+  const targets = (errors.length ? ["draft.md", "approval.md"] : ["draft.md"]).map((path) => ({ path, action: receiptAction }));
+  const restore = vi.fn(async (_id: string, opts?: { dryRun?: boolean }): Promise<RestoreFilesResult> => opts?.dryRun
+    ? { restored: 0, errors: [], conflicts: reviewed, steps: [
+      ...targets.map((t) => ({ ...t, op: "restore" as const })),
+      ...reviewed.map(({ path, action }) => ({ path, action, op: "skip" as const })),
+    ] }
+    : { restored: 1, errors, conflicts, recordWarning });
+  const c = { restoreCheckpointFiles: restore } as unknown as Controller;
+  const files = [...new Set([...targets.map((t) => t.path), ...reviewed.map((t) => t.path)])].map((path) => ({
+    path, action: receiptAction, app: "editor", existed: true, beforeContent: "", afterContent: "changed", at: 1,
+  }));
+  const cp = { id: "receipt-mixed", runId: "fixture", label: "Before the copy edits", itemCount: 0, historyLength: 0, createdAt: 0, files };
+  const button = (name: string) => must([...el.querySelectorAll("button")].find((b) => b.textContent?.trim() === name), name);
+  try {
+    await act(() => render(<Rewind c={c} cp={cp} locked={false} />, el));
+    await act(() => button("Undo").click());
+    await vi.waitFor(() => expect(button("Yes, undo").disabled).toBe(false));
+    expect(restore.mock.calls).toEqual([[cp.id, { dryRun: true }]]);
+    await act(async () => { button("Yes, undo").click(); });
+    expect(restore.mock.calls).toEqual([[cp.id, { dryRun: true }], [cp.id, { targets }]]);
+    expect(el.querySelector('[role="status"]')?.textContent).toBe(expected);
+  } finally {
     await act(() => render(null, el));
     el.remove();
   }
