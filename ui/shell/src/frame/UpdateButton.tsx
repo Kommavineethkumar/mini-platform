@@ -13,7 +13,7 @@ export function tipCentre(centre: number, width: number, win: number, pad = 8): 
   return Math.max(pad + half, Math.min(centre, win - pad - half));
 }
 
-export function UpdateButton({ appId, offer, class: cls = "", tabIndex }: { appId: string; offer?: UpdateOffer; class?: string; tabIndex?: number }) {
+export function UpdateButton({ appId, offer, class: cls = "", tabIndex, mayStart }: { appId: string; offer?: UpdateOffer; class?: string; tabIndex?: number; mayStart?: () => boolean }) {
   const o = offer ?? updateOffers.value[appId];
   const [tip, setTip] = useState<{ x: number; y: number } | null>(null);
   // The tip is centred on the button, then moved in from the window's edge once its width is known.
@@ -33,7 +33,7 @@ export function UpdateButton({ appId, offer, class: cls = "", tabIndex }: { appI
   return (
     <>
       <button type="button" class={`upd-btn ${cls}`} data-state={state} data-needs={needs ? "review" : undefined} data-app={appId} aria-label={state === "error" ? `${text} (${o.name}). Click to try again` : needs ? `${REVIEW_TIP}: ${o.name}` : updateLabel(o)} aria-busy={busy} disabled={busy} tabIndex={tabIndex}
-        onClick={(e) => { e.stopPropagation(); void startUpdate(appId, o); }}
+        onClick={(e) => { e.stopPropagation(); if (mayStart?.() !== false) void startUpdate(appId, o); }}
         onMouseEnter={(e) => show(e.currentTarget as HTMLElement)} onMouseLeave={() => setTip(null)}
         onFocus={(e) => show(e.currentTarget as HTMLElement)} onBlur={() => setTip(null)}>
         <Icon name={state === "error" ? "warn" : "update"} size={12} stroke={1.8} />

@@ -6,7 +6,7 @@ import { Badge } from "@mini/kit";
 import { recentUpdates, startUpdate, updateFailures, updateOffers, updatingApps } from "../../state/updates";
 import { updateStatus, type UpdateOffer } from "../../state/updatesModel";
 
-export function UpdateStatus({ appId, name, offer, now = Date.now() }: { appId: string; name: string; offer?: UpdateOffer; now?: number }) {
+export function UpdateStatus({ appId, name, offer, now = Date.now(), mayStart }: { appId: string; name: string; offer?: UpdateOffer; now?: number; mayStart?: () => boolean }) {
   const o = offer ?? updateOffers.value[appId];
   const busy = updatingApps.value.has(appId);
   const v = updateStatus({ name, offer: o, busy, failure: updateFailures.value[appId], recent: recentUpdates.value[appId], now });
@@ -18,7 +18,7 @@ export function UpdateStatus({ appId, name, offer, now = Date.now() }: { appId: 
     return (
       <div class="upd-status" data-state="failed" data-testid="update-status">
         <button type="button" class="upd-retry" aria-label={`Retry updating ${name}`} disabled={busy}
-          onClick={(e) => { e.stopPropagation(); if (o) void startUpdate(appId, o); }}>{v.pill}</button>
+          onClick={(e) => { e.stopPropagation(); if (o && mayStart?.() !== false) void startUpdate(appId, o); }}>{v.pill}</button>
         <span class="upd-still" role="status">{[v.why, v.still].filter(Boolean).join(" ")}</span>
       </div>
     );

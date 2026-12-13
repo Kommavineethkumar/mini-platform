@@ -14,9 +14,10 @@ import { updateAllNote, updateAllPlan, updateAllSummary, updateRow, versionMove 
 
 export function UpdatesList(props: {
   entries: RichEntry[]; tree: ContextsTree | undefined; onUpdate: (e: RichEntry) => void; onDetails: (e: RichEntry) => void;
-  onDone: () => void; toast: (text: string, action?: undefined, tone?: "error") => void;
+  onDone: () => void; mayStartUpdate?: (e: RichEntry) => boolean; toast: (text: string, action?: undefined, tone?: "error") => void;
 }) {
   const plan = updateAllPlan(props.entries);
+  const canUpdate = (entry: RichEntry) => props.mayStartUpdate?.(entry) !== false;
   const note = updateAllNote(plan);
   const [all, setAll] = useState(false);
   const updatingAll = useRef(false);
@@ -29,7 +30,7 @@ export function UpdatesList(props: {
     try {
       for (const e of plan.now) {
         const offer = offerFromEntry(e);
-        if (!offer) continue;
+        if (!offer || !canUpdate(e)) continue;
         const outcome = await startUpdate(e.packageId, offer);
         if (outcome === "review") { stopped = e.name; break; }
         if (outcome === "updated") updated.push(e.name);
@@ -58,6 +59,7 @@ export function UpdatesList(props: {
         {props.entries.map((e) => {
           const r = updateRow(e);
           const busy = updatingApps.value.has(e.packageId);
+          const mayStart = () => canUpdate(e);
           return (
             <li key={catalogKey(e)} data-update-row={e.packageId} style={{ display: "flex", gap: "var(--sp-3)", alignItems: "flex-start", padding: "var(--sp-25) 0", borderBottom: "1px solid var(--hair)" }}>
               <AppIcon icon={e.icon} appId={e.packageId} name={e.name} category={e.category} size={32} />
@@ -72,10 +74,10 @@ export function UpdatesList(props: {
                   {r.same && <Pill kind="ok">No new access</Pill>}
                 </div>
                 {r.notes && <div class="muted" data-testid="update-notes" style={{ fontSize: textPx(12.5), whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{r.notes}</div>}
-                <UpdateStatus appId={e.packageId} name={e.name} offer={offerFromEntry(e)} />
+                <UpdateStatus appId={e.packageId} name={e.name} offer={offerFromEntry(e)} mayStart={mayStart} />
               </div>
               <span style={{ display: "inline-flex", gap: "var(--sp-15)", alignItems: "center", flex: "none" }}>
-                <UpdateButton appId={e.packageId} offer={offerFromEntry(e)} />
+                <UpdateButton appId={e.packageId} offer={offerFromEntry(e)} mayStart={mayStart} />
                 <Button size="sm" kind={r.review ? "" : "primary"} label={`${r.review ? "Review" : "Update"} ${e.name}`} disabled={busy || all} onClick={() => props.onUpdate(e)}>{busy ? "Updating..." : r.review ? "Review" : "Update"}</Button>
               </span>
             </li>

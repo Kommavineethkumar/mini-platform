@@ -1,9 +1,9 @@
 import { blockedHostNotice } from "../../state/hostCompatibility";
 // Library (L1): catalog of apps, installed apps, updates; install, review, settings, install from file, publish.
-import { useEffect, useMemo, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Empty, ErrorNote, Field, Icon, PageHead, Pill, Select, Table, Tabs, Toggle, useAutoChunk, useFieldId, useRovingGrid, textPx } from "@mini/kit";
 import type { ContextsTree } from "@mini/types";
-import { api, type ShellApp } from "../../api/client";
+import { api, type CatalogWithStatus, type ShellApp } from "../../api/client";
 import { useApps, useContexts } from "../common/data";
 import { useAction, useLoad } from "../common/hooks";
 import { scopeLabel } from "../common/scopes";
@@ -46,6 +46,8 @@ import { ThemeShelf } from "./ThemeShelf";
 import { InstalledUseLine } from "./InstalledUseLine";
 import { KIND_CHIPS, canSummary, programsOf, kindCounts, catalogKey, entryByline, entryStatus, filterCatalog, installedNote, installedOffLine, installedStatus, installSource, kindLabel, appHue, noticesOf, scopeFilterOptions, slotsOf, type KindFilter, type LibTab, type RichEntry } from "./logic";
 
+const BROWSER_ID = "dev.mini.browser";
+
 type GrowView = "garden" | "list";
 const GROW_VIEW_KEY = "mini.grow.view";
 const readGrowView = (): GrowView => { try { return localStorage.getItem(GROW_VIEW_KEY) === "list" ? "list" : "garden"; } catch { return "garden"; } };
@@ -54,7 +56,30 @@ export function LibraryPage(props: PageProps) {
   const tree = useContexts();
   const apps = useApps();
   const ctxKey = contextKey(activeContext.value);
-  const catalog = useLoad(() => api.catalogWithStatus(), [catalogVersion.value, appsSignal.value]);
+  const catalogRequest = useRef<object>();
+  const catalogReceipt = useRef<{ data: CatalogWithStatus; context: string }>();
+  const catalog = useLoad(() => {
+    const request = {};
+    catalogRequest.current = request;
+    const response = api.catalogWithStatus();
+    void response.then(data => {
+      if (catalogRequest.current === request) catalogReceipt.current = { data, context: ctxKey };
+    }, () => {});
+    return response;
+  }, [ctxKey, catalogVersion.value, appsSignal.value]);
+  const checkingContext = catalogReceipt.current?.data !== catalog.data || catalogReceipt.current?.context !== ctxKey;
+  // A newer catalogue mirror can be browsed, but its metadata never describes a built-in update.
+  const localBrowserRows = !checkingContext && !catalog.error && !catalog.loading
+    ? (catalog.data?.entries as RichEntry[] | undefined)?.filter(e => e.packageId === BROWSER_ID && e.source === "local" && e.installed === true && e.updateAvailable === true) ?? []
+    : [];
+  const candidate = localBrowserRows[0];
+  const browserUpdate = localBrowserRows.length === 1 && candidate && typeof candidate.version === "string" && candidate.version.trim()
+    && typeof candidate.sha256 === "string" && /^[a-f\d]{64}$/i.test(candidate.sha256) ? candidate : undefined;
+  const browserUnverified = localBrowserRows.length > 0 && !browserUpdate;
+  const currentBrowserUpdate = useRef(browserUpdate);
+  currentBrowserUpdate.current = browserUpdate;
+  const mayStartUpdate = (entry: RichEntry) => entry.packageId !== BROWSER_ID
+    || (entry === currentBrowserUpdate.current && ctxKey === contextKey(activeContext.peek()));
   // Cold-start progressive fallback: when nothing is cached on disk yet and the live portal is slow,
   // fetch local bundled entries immediately so the page paints in <5 ms instead of waiting on remote portals.
   const [localPreview, setLocalPreview] = useState<RichEntry[] | null>(null);
@@ -122,15 +147,22 @@ export function LibraryPage(props: PageProps) {
     const ready = !catalog.data && catalog.loading
       ? saved.map((e) => (e.savedAt && !offline.has(e.source) ? { ...e, savedAt: undefined } : e))
       : saved;
-    return catalog.error ? ready.map((e) => (e.updateAvailable ? { ...e, updateAvailable: false } : e)) : ready;
-  }, [catalog.data, catalog.loading, catalog.error, localPreview, savedCat, offlineKey, apps.data]); // eslint-disable-line react-hooks/exhaustive-deps
+    return ready.map(e => {
+      if (e.packageId === BROWSER_ID && browserUpdate && catalogKey(e) === catalogKey(browserUpdate)
+          && e.version === browserUpdate.version && e.sha256 === browserUpdate.sha256) return browserUpdate;
+      return (e.packageId === BROWSER_ID || catalog.error) && e.updateAvailable ? { ...e, updateAvailable: false } : e;
+    });
+  }, [catalog.data, catalog.loading, catalog.error, localPreview, savedCat, offlineKey, apps.data, browserUpdate]); // eslint-disable-line react-hooks/exhaustive-deps
   const unchecked = catalog.data?.uncheckedUpdates ?? [];
   const uncheckedNames = unchecked.slice(0, 2).map((app) => app.name).join(" and ");
   const filtersActive = !!query.trim() || scope !== "all" || kind !== "all";
-  const updates = entries.filter((e) => e.updateAvailable);
+  const updates = useMemo(() => entries.filter(e => e.packageId === BROWSER_ID ? !!browserUpdate : e.updateAvailable)
+    .map(e => e.packageId === BROWSER_ID && browserUpdate ? browserUpdate : e), [entries, browserUpdate]);
   const counts = useMemo(() => kindCounts(entries), [entries]);
-  const shown = useMemo(() => filterCatalog(entries, { tab: tab === "installed" ? "apps" : tab, scope, query, kind, tree: tree.data }) as RichEntry[], [entries, tab, scope, query, kind, tree.data]);
-  const entry = entries.find((e) => catalogKey(e) === selected);
+  const tabEntries = tab === "updates" ? updates : entries;
+  const shown = useMemo(() => filterCatalog(tabEntries, { tab: tab === "installed" ? "apps" : tab, scope, query, kind, tree: tree.data }) as RichEntry[], [tabEntries, tab, scope, query, kind, tree.data]);
+  const entry = tab === "updates" && selected === catalogKey({ packageId: BROWSER_ID, source: "local" })
+    ? browserUpdate : entries.find(e => catalogKey(e) === selected);
 
   if (appId) {
     // "Change it by pointing" opens an app's settings at a section, with a row to light (frame/layoutEdit/pointFrame.ts).
@@ -153,7 +185,7 @@ export function LibraryPage(props: PageProps) {
   const getNow = (e: RichEntry) => setFlow({ source: installSource(e), name: e.name, icon: e.icon, category: e.category, appId: e.installed ? e.packageId : undefined, needs: programsOf(e),
     ...(e.installed ? {} : { version: e.version, asks: askedOf(e as RichEntry & { manifest?: unknown }) }) });
   const update = (e: RichEntry) => {
-    if (catalog.error) return;
+    if (catalog.error || !mayStartUpdate(e)) return;
     const cur = apps.data?.find((a) => a.id === e.packageId);
     if (!cur) { props.toast("Mini couldn’t verify the installed copy. Check for updates again.", undefined, "error"); return; }
     setFlow({ source: installSource(e), name: e.name, icon: e.icon, category: e.category, appId: e.packageId, needs: programsOf(e), updating: cur,
@@ -213,22 +245,23 @@ export function LibraryPage(props: PageProps) {
       if (tab === "updates") {
         if (catalog.loading) return <Loading />;
         if (catalog.error) return <ErrorState error={catalog.error} cause={catalog.cause} onRetry={catalog.reload} title="Mini couldn’t check for updates" safe="Your installed apps were not changed." />;
+        if (checkingContext) return <Loading />;
         if (filtersActive) return <Empty icon="search" title="No updates match" sub="Try another search, scope or kind." />;
-        if (unchecked.length || !catalog.data?.uncheckedUpdates) return <Empty icon="grid" title="No confirmed updates to show" />;
+        if (browserUnverified || unchecked.length || !catalog.data?.uncheckedUpdates) return <Empty icon="grid" title="No confirmed updates to show" />;
         return <Empty icon="check" title="Everything is up to date" sub="When an app has a new version, it shows here with any new permissions." />;
       }
       return <Empty icon="search" title={query || scope !== "all" || kind !== "all" ? "Nothing matches" : "The catalog is empty"} sub={query || scope !== "all" || kind !== "all" ? "Try another search, scope or kind." : "No apps are available in this context yet."}
             action={(query || scope !== "all" || kind !== "all") ? <Button onClick={() => { setQuery(""); setScope("all"); setKind("all"); }}>Clear filters</Button> : undefined} />;
     }
     if (tab === "updates") {
-      return <UpdatesList entries={shown} tree={tree.data} onUpdate={update} onDetails={(e) => setSelected(catalogKey(e))} onDone={refresh} toast={props.toast} />;
+      return <UpdatesList entries={shown} tree={tree.data} onUpdate={update} onDetails={(e) => setSelected(catalogKey(e))} onDone={refresh} toast={props.toast} mayStartUpdate={mayStartUpdate} />;
     }
     // LIB-16: the Themes chip shows the theme packs as a shelf with previews in their own colours.
     if (tab === "apps" && kind === "theme") return <ThemeShelf entries={shown} onGet={get} onDetails={(e) => setSelected(catalogKey(e))} toast={props.toast} />;
     if (streetOn && tab === "apps" && streetMode === "street") {
       return <StreetView entries={shown} tree={tree.data} onGet={get} onUpdate={update} onDetails={(e) => setSelected(catalogKey(e))} onSettings={openSettings} />;
     }
-    return <CatalogGrid entries={shown} all={entries} sources={sources} tree={tree.data} apps={apps.data} selected={selected} onOpen={(e) => setSelected(catalogKey(e))} onGet={get} onUpdate={update} />;
+    return <CatalogGrid entries={shown} all={entries} sources={sources} tree={tree.data} apps={apps.data} selected={selected} onOpen={(e) => setSelected(catalogKey(e))} onGet={get} onUpdate={update} mayStartUpdate={mayStartUpdate} />;
   };
 
   return (
@@ -273,6 +306,7 @@ export function LibraryPage(props: PageProps) {
             <Button size="sm" onClick={() => setTab("updates")}>Review updates</Button>
           </div>
         )}
+        {tab === "updates" && browserUnverified && <div role="status">Couldn’t verify the built-in Browser update.</div>}
         {tab === "updates" && unchecked.length > 0 && (
           <div role="status" style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)", padding: "var(--sp-25) var(--sp-35)", borderRadius: "var(--r-lg)", background: "var(--warn-wash)" }}>
             <span style={{ flex: 1 }}>Couldn’t check updates for {uncheckedNames}{unchecked.length > 2 ? ` and ${unchecked.length - 2} more` : ""}. Installed versions are unchanged.</span>
@@ -302,11 +336,12 @@ export function LibraryPage(props: PageProps) {
  * grid reflows with the window), Home and End go to a row's ends (the grid's with Ctrl or ⌘), Enter or Space opens a card's
  * details. Tab from the focused card reaches its own Get or Update button, then leaves the grid.
  */
-export function CatalogGrid({ entries, all, sources, tree, apps, selected, onOpen, onGet, onUpdate }: {
+export function CatalogGrid({ entries, all, sources, tree, apps, selected, onOpen, onGet, onUpdate, mayStartUpdate }: {
   /** Every entry, filters aside: an add-on's foot names its host app from them (LIB-14). */
   all?: RichEntry[];
   entries: RichEntry[]; sources?: Map<string, string[]>; tree: ContextsTree | undefined; apps?: ShellApp[]; selected?: string;
   onOpen: (e: RichEntry) => void; onGet: (e: RichEntry) => void; onUpdate: (e: RichEntry) => void;
+  mayStartUpdate?: (e: RichEntry) => boolean;
 }) {
   const selectedIdx = selected ? entries.findIndex((e) => catalogKey(e) === selected) : -1;
   const chunk = useAutoChunk(entries.length, { initial: 48, step: 48, minShown: selectedIdx >= 0 ? selectedIdx + 1 : undefined });
@@ -317,7 +352,7 @@ export function CatalogGrid({ entries, all, sources, tree, apps, selected, onOpe
       <div {...grid.props} class="lib-grid" role="list" aria-label="Apps">
         {visible.map((e, i) => (
           <CatalogCard key={catalogKey(e)} entry={e} all={all ?? entries} sources={sources ? cardSources(e, sources) : [e.source]} tree={tree} installedApp={apps?.find((a) => a.id === e.packageId)} selected={catalogKey(e) === selected}
-            tabIndex={grid.tabIndex(i)} onOpen={() => onOpen(e)} onGet={() => onGet(e)} onUpdate={() => onUpdate(e)} />
+            tabIndex={grid.tabIndex(i)} onOpen={() => onOpen(e)} onGet={() => onGet(e)} onUpdate={() => onUpdate(e)} mayStartUpdate={mayStartUpdate ? () => mayStartUpdate(e) : undefined} />
         ))}
       </div>
       {chunk.hasMore && <div ref={chunk.sentinelRef} aria-hidden="true" data-auto-chunk-sentinel="" style={{ height: 1, width: "100%", pointerEvents: "none" }} />}
@@ -326,10 +361,13 @@ export function CatalogGrid({ entries, all, sources, tree, apps, selected, onOpe
 }
 
 /** One card: its name is the button that opens the details, stretched over the card (styles.css `.lib-open`), so a press anywhere opens it; Get and Update sit above. */
-function CatalogCard({ entry: e, all, sources, tree, installedApp, onOpen, onGet, onUpdate, selected, tabIndex }: {
+function CatalogCard({ entry: e, all, sources, tree, installedApp, onOpen, onGet, onUpdate, selected, tabIndex, mayStartUpdate }: {
   entry: WithSaved<RichEntry>; all: RichEntry[]; sources: string[]; tree: ContextsTree | undefined; installedApp?: ShellApp; onOpen: () => void; onGet: () => void; onUpdate: () => void; selected: boolean; tabIndex: 0 | -1;
+  mayStartUpdate?: () => boolean;
 }) {
   const status = entryStatus(e, tree);
+  const offer = offerFromEntry(e);
+  const showUpdate = e.packageId !== BROWSER_ID || !!offer;
   const dev = installedApp?.source === "dev";
   const id = useFieldId("lib");
   // LIB-23 (labs.libblocked): Blocked or Yanked with who and when, and a plain line in place of Get.
@@ -344,7 +382,7 @@ function CatalogCard({ entry: e, all, sources, tree, installedApp, onOpen, onGet
           <button type="button" class="lib-open" data-grid-focus tabIndex={tabIndex} title={e.name} aria-haspopup="dialog" aria-describedby={`${id}-by ${id}-sum${block ? ` ${id}-blk` : ""}`} onClick={onOpen}><span class="lib-open-t">{e.name}</span></button>
           <div id={`${id}-by`} class="lib-by muted">{entryByline(e, tree)}</div>
         </div>
-        <UpdateButton appId={e.packageId} offer={offerFromEntry(e)} tabIndex={tabIndex} />
+        {showUpdate && <UpdateButton appId={e.packageId} offer={offer} tabIndex={tabIndex} mayStart={mayStartUpdate} />}
         {block ? <>
           <Pill kind={block.kind === "yanked" ? "warn" : "danger"}>{block.pill}</Pill>
           {block.update && <Button size="sm" kind="primary" label={`Update ${e.name}`} tabIndex={tabIndex} onClick={onUpdate}>Update</Button>}
@@ -360,7 +398,7 @@ function CatalogCard({ entry: e, all, sources, tree, installedApp, onOpen, onGet
       </div>
       <div id={`${id}-sum`} class="lib-sum muted">{e.summary || e.description}</div>
       {can && <div class="lib-sum muted" data-testid="lib-can">{can}</div>}
-      {e.installed && !dev && <UpdateStatus appId={e.packageId} name={e.name} offer={offerFromEntry(e)} />}
+      {e.installed && !dev && showUpdate && <UpdateStatus appId={e.packageId} name={e.name} offer={offer} mayStart={mayStartUpdate} />}
       {block && <BlockWords id={`${id}-blk`} block={block} />}
       <span style={{ flex: 1 }} />
       <div class="lib-tags">
