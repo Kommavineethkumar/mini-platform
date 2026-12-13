@@ -427,6 +427,139 @@ describe("StartPage", () => {
     } finally { write.mockRestore(); }
   });
 
+  it.each([
+    { action: "Add", committed: false },
+    { action: "Add", committed: true },
+    { action: "Remove", committed: true },
+  ] as const)("checks a failed or lost $action bookmark reply without replay (committed: $committed)", async ({ action, committed }) => {
+    context.workspace = "starter-fixture";
+    const key = "browser.bookmarks";
+    const saved = { folders: [], items: [{ id: "starter-1", url: "https://github.com/", title: "My saved title", folder: null, addedAt: 1 }] };
+    if (action === "Remove") {
+      store.set(key, structuredClone(saved));
+      S.bookmarks.value = saved;
+    }
+    await mount();
+    const attempt = must(byLabel(action === "Add" ? "Add GitHub to bookmarks" : "Remove GitHub from bookmarks"));
+    const get = mini.kv.get.bind(mini.kv);
+    const cap = mini.cap.bind(mini);
+    const set = mini.kv.set.bind(mini.kv);
+    let writes = 0;
+    let readsAfterWrite = 0;
+    let readable = true;
+    const read = vi.spyOn(mini.kv, "get").mockImplementation(async (name, workspace) => {
+      if (name === key) {
+        if (writes > 0) readsAfterWrite++;
+        if (!readable) throw new Error("Synthetic bookmark read refused");
+      }
+      return get(name, workspace);
+    });
+    const confirmRead = vi.spyOn(mini, "cap").mockImplementation(async <T,>(id: string, op: string, args?: unknown) => {
+      if (id !== "storage.kv" || op !== "getMany") return cap<T>(id, op, args);
+      expect(args).toEqual({ keys: [key], expectedWorkspace: "starter-fixture" });
+      readsAfterWrite++;
+      if (!readable) throw new Error("Synthetic exact bookmark read refused");
+      return { values: store.has(key) ? { [key]: store.get(key) } : {} } as T;
+    });
+    const write = vi.spyOn(mini.kv, "set").mockImplementation(async (name, value, workspace) => {
+      if (name !== key) return set(name, value, workspace);
+      expect(workspace).toBe("starter-fixture");
+      writes++;
+      if (writes > 1) return set(name, value, workspace);
+      if (committed) {
+        await set(name, value, workspace);
+        readable = false;
+      }
+      throw new Error(committed ? "Synthetic lost bookmark reply" : "Synthetic bookmark write refused");
+    });
+    const finalLabel = action === "Add" ? "Remove GitHub from bookmarks" : "Add GitHub to bookmarks";
+    const click = (button: HTMLElement) => act(() => { button.click(); });
+    try {
+      await click(attempt);
+      if (committed) {
+        await vi.waitFor(() => expect(byLabel("Check GitHub bookmark")).not.toBeNull());
+        expect(q('[role="alert"]')?.textContent).toContain("Couldn’t confirm");
+        expect(byLabel("Check GitHub bookmark")?.getAttribute("aria-pressed")).toBeNull();
+        const check = must(byLabel("Check GitHub bookmark"));
+        await click(check);
+        await flush();
+        expect(writes).toBe(1);
+        expect(byLabel("Check GitHub bookmark")).not.toBeNull();
+        readable = true;
+        await click(must(byLabel("Check GitHub bookmark")));
+      } else {
+        await vi.waitFor(() => expect(q('[role="alert"]')?.textContent).toContain("Couldn’t add GitHub to bookmarks"));
+        expect(byLabel("Add GitHub to bookmarks")?.getAttribute("aria-pressed")).toBe("false");
+        expect(writes).toBe(1);
+        expect(store.get(key)).toBeUndefined();
+        expect(readsAfterWrite).toBe(1);
+        await click(must(byLabel("Add GitHub to bookmarks")));
+      }
+      await vi.waitFor(() => expect(byLabel(finalLabel)?.getAttribute("aria-pressed")).toBe(action === "Add" ? "true" : "false"));
+      expect(q('[role="alert"]')).toBeNull();
+      expect(writes).toBe(committed ? 1 : 2);
+      expect((store.get(key) as typeof saved).items.map((x) => x.url)).toEqual(action === "Add" ? ["https://github.com/"] : []);
+      expect(onOpen).not.toHaveBeenCalled();
+    } finally { read.mockRestore(); confirmRead.mockRestore(); write.mockRestore(); }
+  });
+
+  it.each(["missing list", "partial row", "stored null", "incomplete reply"] as const)(
+    "leaves a Remove bookmark outcome unknown for a %s without replacing the known list", async (badRead) => {
+      const key = "browser.bookmarks";
+      context.workspace = "starter-exact-fixture";
+      const stored = {
+        folders: [],
+        items: [
+          { id: "bookmark-1", url: "https://github.com/", title: "My saved bookmark", folder: null, addedAt: 1 },
+          { id: "bookmark-2", url: "https://en.wikipedia.org/", title: "My knowledge bookmark", folder: null, addedAt: 2 },
+        ],
+      };
+      S.bookmarks.value = stored;
+      store.set(key, structuredClone(stored));
+      await mount();
+      const raw = badRead === "missing list" ? { folders: [] } : badRead === "partial row"
+        ? { folders: [], items: [{ id: "bookmark-1" }, stored.items[1]] }
+        : badRead === "stored null" ? null : undefined;
+      let readExact = false;
+      let writes = 0;
+      const get = mini.kv.get.bind(mini.kv);
+      const cap = mini.cap.bind(mini);
+      const read = vi.spyOn(mini.kv, "get").mockImplementation(async <T,>(name: string, workspace?: string) => {
+        if (name === key && writes > 0 && !readExact) return raw as T;
+        return get<T>(name, workspace);
+      });
+      const confirmRead = vi.spyOn(mini, "cap").mockImplementation(async <T,>(id: string, op: string, args?: unknown) => {
+        if (id !== "storage.kv" || op !== "getMany") return cap<T>(id, op, args);
+        expect(args).toEqual({ keys: [key], expectedWorkspace: "starter-exact-fixture" });
+        if (!readExact && badRead === "incomplete reply") return {} as T;
+        return { values: { [key]: readExact ? stored : raw } } as T;
+      });
+      const write = vi.spyOn(mini.kv, "set").mockImplementation(async () => {
+        writes++;
+        throw new Error("Synthetic Remove bookmark reply lost");
+      });
+      const click = (button: HTMLElement) => act(() => { button.click(); });
+      try {
+        await click(must(byLabel("Remove GitHub from bookmarks")));
+        await vi.waitFor(() => expect(byLabel("Check GitHub bookmark")).not.toBeNull());
+        expect(S.bookmarks.value).toEqual(stored);
+        expect(store.get(key)).toEqual(stored);
+        expect(byLabel("Remove Wikipedia from bookmarks")?.getAttribute("aria-pressed")).toBe("true");
+        await click(must(byLabel("Check GitHub bookmark")));
+        await flush();
+        expect(writes).toBe(1);
+        expect(S.bookmarks.value).toEqual(stored);
+        expect(byLabel("Check GitHub bookmark")).not.toBeNull();
+        readExact = true;
+        await click(must(byLabel("Check GitHub bookmark")));
+        await vi.waitFor(() => expect(q('[role="alert"]')?.textContent).toContain("Couldn’t remove GitHub from bookmarks"));
+        expect(byLabel("Remove GitHub from bookmarks")?.getAttribute("aria-pressed")).toBe("true");
+        expect(writes).toBe(1);
+        expect(store.get(key)).toEqual(stored);
+      } finally { read.mockRestore(); confirmRead.mockRestore(); write.mockRestore(); }
+    },
+  );
+
   it("hides suggestions and remembers it", async () => {
     await mount();
     await act(async () => { btn("Hide suggestions")!.click(); });
@@ -779,10 +912,13 @@ it("finishes the selected bookmarks import before accepting another file", async
 
 it.each(["unread file", "open review", "switch back"] as const)("keeps the bookmark import in the workspace that chose it (%s)", async (phase) => {
   context.workspace = "first";
-  let changed: (() => void) | undefined;
+  const listeners = new Set<() => void>();
+  const changed = () => { for (const notify of listeners) notify(); };
   const subscribe = vi.spyOn(mini, "on").mockImplementation((name, callback) => {
-    if (name === "context") changed = () => callback(context as never);
-    return () => {};
+    if (name !== "context") return () => {};
+    const listener = () => callback(context as never);
+    listeners.add(listener);
+    return () => { listeners.delete(listener); };
   });
   await mount();
   const storageKey = "browser.bookmarks";
@@ -805,7 +941,7 @@ it.each(["unread file", "open review", "switch back"] as const)("keeps the bookm
   try {
     await act(async () => {
       context.workspace = "second";
-      if (phase === "switch back") { changed?.(); context.workspace = "first"; changed?.(); }
+      if (phase === "switch back") { changed(); context.workspace = "first"; changed(); }
       oldImport?.click();
       finish(CHROME);
     });

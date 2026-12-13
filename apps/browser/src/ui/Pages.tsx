@@ -1,7 +1,7 @@
 // In-app sections: start page, history, bookmarks manager.
 import { identityOf, labelOf } from "../core/identity";
 import { profiles } from "../profileState";
-import { signal } from "@preact/signals";
+import { signal, useSignal } from "@preact/signals";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Badge, Button, Chip, Empty, Field, Icon, IconButton, PageHead, Pill, Segmented, Select, inShell } from "@mini/kit";
 import { IMPORT_MAX, mergeBookmarkImport, parseBookmarkHtml, type BookmarkImport } from "../core/bookmarkImport";
@@ -15,7 +15,7 @@ import { bookmarkUrlKey, findBookmark } from "../core/bookmarks";
 import { hostOf, parseInput } from "../core/url";
 import { mini } from "../mini";
 import { peekLink } from "../peekLink";
-import { activeTab, allHistory, bm, bookmarks, bookmarksRead, clearHistory, clearHistorySince, history, hostHistory, hostHistoryStatus, loadBookmarks, loadHostHistory, mutateBookmarks, restoreHistory, settings, uid } from "../state";
+import { activeTab, allHistory, bm, bookmarks, bookmarksRead, clearHistory, clearHistorySince, history, hostHistory, hostHistoryStatus, loadBookmarks, loadHostHistory, mutateBookmarks, reconcileBookmarks, restoreHistory, settings, uid } from "../state";
 import { SiteBadge, SiteTile } from "./common";
 import { LookAgainForget } from "./LookAgainForget";
 import { LookAgainRowAsk, LookAgainRowForget } from "./LookAgainHistoryForget";
@@ -303,20 +303,79 @@ export function importSummary(added: number, folders: number, duplicates: number
 
 function StarterTile({ s, onOpen }: { s: (typeof STARTERS)[number]; onOpen(url: string): void }) {
   const saved = findBookmark(bookmarks.value, s.url);
-  const toggle = () => void mutateBookmarks((st) => {
-    if (saved) return bm.remove(st, saved.id);
-    // Adding a suggestion must not rename an existing bookmark that another view saved meanwhile.
-    return findBookmark(st, s.url) ? st : bm.add(st, { id: uid("b"), url: s.url, title: s.title, at: Date.now() });
-  });
+  const workspace = mini.context?.workspace;
+  type Change = { workspace: string | undefined; removeId?: string };
+  const busy = useSignal(false);
+  const problem = useSignal<{ kind: "unknown" | "failed"; change: Change } | undefined>(undefined);
+  const epoch = useRef(0);
+  useLayoutEffect(() => {
+    let scope = mini.context?.workspace;
+    const off = mini.on("context", () => {
+      const next = mini.context?.workspace;
+      if (scope === next) return;
+      scope = next;
+      epoch.current++;
+      busy.value = false;
+      problem.value = undefined;
+    });
+    return () => { epoch.current++; off(); };
+  }, []);
+  const update = async () => {
+    if (busy.peek() || workspace !== mini.context?.workspace) return;
+    const unresolved = problem.peek();
+    const checking = unresolved?.kind === "unknown" && unresolved.change.workspace === workspace;
+    const change: Change = checking ? unresolved.change : { workspace, removeId: saved?.id };
+    const started = epoch.current;
+    const stillHere = () => epoch.current === started && mini.context?.workspace === change.workspace;
+    busy.value = true;
+    try {
+      if (!checking) {
+        problem.value = undefined;
+        try {
+          await mutateBookmarks((st) => {
+            if (change.removeId) return st.items.some(mark => mark.id === change.removeId) ? bm.remove(st, change.removeId) : st;
+            // Adding a suggestion must not rename an existing bookmark that another view saved meanwhile.
+            return findBookmark(st, s.url) ? st : bm.add(st, { id: uid("b"), url: s.url, title: s.title, at: Date.now() });
+          });
+          return;
+        } catch { if (!stillHere()) return; }
+      }
+      // A failed reply can follow a successful write. Check stored state, never replay the toggle.
+      try {
+        const now = await reconcileBookmarks(change.workspace, stillHere);
+        if (!stillHere()) return;
+        if (!now) { problem.value = { kind: "unknown", change }; return; }
+        const confirmed = change.removeId ? !now.items.some(mark => mark.id === change.removeId) : !!findBookmark(now, s.url);
+        problem.value = confirmed ? undefined : { kind: "failed", change };
+      } catch {
+        if (stillHere()) problem.value = { kind: "unknown", change };
+      }
+    } finally { if (stillHere()) busy.value = false; }
+  };
+  const issue = problem.value;
+  const currentProblem = issue && issue.change.workspace === workspace &&
+    (issue.kind === "unknown" || (issue.change.removeId ? saved?.id === issue.change.removeId : !saved)) ? issue : undefined;
+  const check = currentProblem?.kind === "unknown";
+  const label = check ? `Check ${s.title} bookmark` : saved ? `Remove ${s.title} from bookmarks` : `Add ${s.title} to bookmarks`;
   return (
-    <div class="qtile start-tile starter">
-      <button type="button" class="starter-open" onClick={(e) => { if (!previewClick(e, s.url)) onOpen(s.url); }} title={`${s.url} · Shift-click to preview`} aria-label={`Open ${s.title}`}>
-        <SiteBadge url={s.url} title={s.title} /><span class="tx"><span class="n">{s.title}</span><span class="d">{hostOf(s.url)}</span></span>
-      </button>
-      <button type="button" class={`starter-pin${saved ? " on" : ""}`} aria-pressed={!!saved} aria-label={saved ? `Remove ${s.title} from bookmarks` : `Add ${s.title} to bookmarks`} title={saved ? "In bookmarks" : "Add to bookmarks"} onClick={toggle}>
-        <span class="starter-pin-ic" data-on={saved ? "0" : "1"}><Icon name="plus" size={12} /></span>
-        <span class="starter-pin-ic" data-on={saved ? "1" : "0"}><Icon name="check" size={12} /></span>
-      </button>
+    <div>
+      <div class="qtile start-tile starter">
+        <button type="button" class="starter-open" onClick={(e) => { if (!previewClick(e, s.url)) onOpen(s.url); }} title={`${s.url} · Shift-click to preview`} aria-label={`Open ${s.title}`}>
+          <SiteBadge url={s.url} title={s.title} /><span class="tx"><span class="n">{s.title}</span><span class="d">{hostOf(s.url)}</span></span>
+        </button>
+        <button type="button" class={`starter-pin${saved && !check ? " on" : ""}`} aria-pressed={check ? undefined : !!saved}
+          aria-label={label} title={check ? "Check saved bookmark" : saved ? "In bookmarks" : "Add to bookmarks"} style={check ? { opacity: 1 } : undefined}
+          aria-disabled={busy.value || undefined} aria-busy={busy.value || undefined} onClick={() => void update()}>
+          {check ? <Icon name="refresh" size={12} /> : <>
+            <span class="starter-pin-ic" data-on={saved ? "0" : "1"}><Icon name="plus" size={12} /></span>
+            <span class="starter-pin-ic" data-on={saved ? "1" : "0"}><Icon name="check" size={12} /></span>
+          </>}
+        </button>
+      </div>
+      {currentProblem && <p class="hint" role="alert">{check
+        ? `Couldn’t confirm the change to your ${s.title} bookmark. Check its saved state before trying again.`
+        : currentProblem.change.removeId ? `Couldn’t remove ${s.title} from bookmarks. Try again.`
+          : `Couldn’t add ${s.title} to bookmarks. Try again.`}</p>}
     </div>
   );
 }
@@ -399,7 +458,7 @@ export function StartPage({ onOpen, onOpenAtChange, privateTab, viewer }: { onOp
             <span />
             <button type="button" class="start-link" onClick={() => setStartersHidden(true)}>Hide suggestions</button>
           </div>
-          <div class="start-tiles">{STARTERS.slice(0, START_TILES).map((s) => <StarterTile s={s} onOpen={onOpen} />)}</div>
+          <div class="start-tiles">{STARTERS.slice(0, START_TILES).map((s) => <StarterTile key={s.url} s={s} onOpen={onOpen} />)}</div>
         </section>
       )}
       {fresh && (

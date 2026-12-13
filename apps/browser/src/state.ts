@@ -573,6 +573,31 @@ export function loadBookmarks() {
   });
 }
 
+/** Read back a bookmark change without normalizing a partial reply into an empty list. */
+export function reconcileBookmarks(workspace: string | undefined, isCurrent: () => boolean): Promise<BookmarksState | undefined> {
+  const current = () => isCurrent() && mini.context?.workspace === workspace;
+  const record = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value);
+  return enqueue(async () => {
+    if (!current()) return;
+    // A fresh one-key read: getMany omits missing keys and keeps explicit null, unlike kv.get.
+    const reply = await mini.cap<unknown>("storage.kv", "getMany", {
+      keys: [KV.bookmarks], ...(workspace === undefined ? {} : { expectedWorkspace: workspace }),
+    });
+    if (!current() || !record(reply) || !record(reply.values) || Object.keys(reply.values).some(key => key !== KV.bookmarks)) return;
+    let next = emptyBookmarks();
+    if (Object.hasOwn(reply.values, KV.bookmarks)) {
+      const raw = reply.values[KV.bookmarks];
+      if (!record(raw) || !Array.isArray(raw.folders) || !Array.isArray(raw.items)) return;
+      next = readBookmarks(raw);
+      if (next.folders.length !== raw.folders.length || next.items.length !== raw.items.length ||
+          next.items.some(bookmark => !Number.isFinite(bookmark.addedAt) ||
+            (bookmark.private !== undefined && bookmark.private !== true))) return;
+    }
+    bookmarks.value = next;
+    return next;
+  });
+}
+
 export function mutateBookmarks(fn: (s: BookmarksState) => BookmarksState) {
   const workspace = mini.context?.workspace;
   const requireWorkspace = () => {
