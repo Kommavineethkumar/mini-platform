@@ -230,13 +230,14 @@ export function Segmented<T extends string>({ items, value, onChange, label }: {
     const n = rovingNext(items, value, e.key);
     if (n) { e.preventDefault(); onChange(n.value); requestAnimationFrame(() => ref.current?.querySelector<HTMLElement>('button[aria-selected="true"]')?.focus()); }
   };
+  const anySelected = items.some((it) => it.value === value);
   return (
     <div ref={ref} role="tablist" aria-label={label} class={`mini-seg${ready ? " ready" : ""}`} onKeyDown={move}>
       {box && <span class="thumb" aria-hidden="true" style={{ width: box.w, transform: `translateX(${box.x}px)` }} />}
-      {items.map((it) => {
+      {items.map((it, i) => {
         const on = it.value === value;
         return (
-          <button type="button" role="tab" aria-selected={on} tabIndex={on ? 0 : -1} onClick={() => onChange(it.value)}
+          <button type="button" role="tab" aria-selected={on} tabIndex={on || (!anySelected && i === 0) ? 0 : -1} onClick={() => onChange(it.value)}
             data-fallback={!box && on ? "" : undefined}>
             {it.label}
           </button>

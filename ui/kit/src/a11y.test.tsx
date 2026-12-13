@@ -102,11 +102,34 @@ describe("Tabs and Segmented", () => {
   it("segmented controls take Home and End too", () => {
     mount(<Host seg />);
     const btn = () => [...root.querySelectorAll<HTMLElement>('[role="tab"]')];
+    expect(btn().map(b => b.tabIndex)).toEqual([0, -1, -1]);
     key(btn()[0]!, "End");
     expect(btn()[2]!.getAttribute("aria-selected")).toBe("true");
+    expect(btn().map(b => b.tabIndex)).toEqual([-1, -1, 0]);
     key(btn()[2]!, "Home");
     expect(btn()[0]!.getAttribute("aria-selected")).toBe("true");
   });
+  it.each([["ArrowRight", "b"], ["ArrowLeft", "c"]] as const)(
+    "gives an unselected segmented group one unselected tab stop before %s", (direction, pick) => {
+      const choices: string[] = [];
+      function Mixed() {
+        const [value, setValue] = useState("mixed");
+        return <Segmented items={[{ value: "a", label: "A" }, { value: "b", label: "B" }, { value: "c", label: "C" }]}
+          value={value} label="Mixed choice" onChange={next => { choices.push(next); setValue(next); }} />;
+      }
+      mount(<Mixed />);
+      const buttons = [...root.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+      expect(buttons.map(b => b.tabIndex)).toEqual([0, -1, -1]);
+      expect(buttons.map(b => b.getAttribute("aria-selected"))).toEqual(["false", "false", "false"]);
+      buttons[0]!.focus();
+      expect(document.activeElement).toBe(buttons[0]);
+      expect(choices).toEqual([]);
+      key(buttons[0]!, direction);
+      expect(choices).toEqual([pick]);
+      expect(buttons.filter(b => b.tabIndex === 0).map(b => b.textContent)).toEqual([pick.toUpperCase()]);
+      expect(buttons.find(b => b.getAttribute("aria-selected") === "true")?.textContent).toBe(pick.toUpperCase());
+    },
+  );
   it("rovingNext ignores other keys and empty lists", () => {
     expect(rovingNext([{ value: 1 }], 1, "Enter")).toBeUndefined();
     expect(rovingNext([], 1, "ArrowRight")).toBeUndefined();
