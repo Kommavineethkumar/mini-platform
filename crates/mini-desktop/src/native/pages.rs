@@ -169,8 +169,12 @@ impl Native {
                 if !self.desktop_services && !crate::ops::allow_shell_navigation(&self.environments.local.url, &url) {
                     return Err(MiniError::forbidden("Desktop rehearsals can open only fixture pages."));
                 }
+                let t0 = page_perf_enabled().then(Instant::now);
                 let c = self.child(&id)?;
                 c.view.load_url(&url).map_err(to_mini)?;
+                if let Some(t0) = t0 {
+                    eprintln!("[MINI_PAGE_PERF] navigate id={id} load_call={}us url={url}", t0.elapsed().as_micros());
+                }
                 self.registry.set_loading(&id, true);
                 self.mark_active(&id);
                 Ok(json!({}))
@@ -423,6 +427,8 @@ impl Native {
         }
 
         // While its window is occluded a new page starts hidden; it appears when the overlay closes.
+        let perf_t0 = page_perf_enabled().then(Instant::now);
+        let load_t0 = Arc::new(Mutex::new(Instant::now()));
         let shown = visible && !w.occlusion.hiding();
         let first = geometry::snap(w.viewport.to_window(bounds), window.scale_factor());
         #[cfg(target_os = "macos")]
@@ -442,9 +448,15 @@ impl Native {
             .with_navigation_handler(move |url| fixture_origin.as_deref()
                 .map_or_else(|| allow_child_navigation(&url), |origin| crate::ops::allow_shell_navigation(origin, &url)))
             .with_on_page_load_handler({
-                let (em, reg, active, id) = (em.clone(), reg.clone(), active.clone(), id.to_string());
+                let (em, reg, active, id, load_t0) = (em.clone(), reg.clone(), active.clone(), id.to_string(), load_t0.clone());
                 move |event, url| match event {
                     PageLoadEvent::Started => {
+                        if page_perf_enabled() {
+                            let mut t = load_t0.lock().unwrap_or_else(|e| e.into_inner());
+                            let since_prev = t.elapsed().as_millis();
+                            *t = Instant::now();
+                            eprintln!("[MINI_PAGE_PERF] load_started id={id} since_create_or_prev={since_prev}ms url={url}");
+                        }
                         active.lock().unwrap_or_else(|e| e.into_inner()).insert(store, id.clone());
                         reg.set_loading(&id, true);
                         // X-ray: requests from here on belong to the new document.
@@ -455,6 +467,10 @@ impl Native {
                         em.emit("loading", json!({ "url": url }));
                     }
                     PageLoadEvent::Finished => {
+                        if page_perf_enabled() {
+                            let dt = load_t0.lock().unwrap_or_else(|e| e.into_inner()).elapsed().as_millis();
+                            eprintln!("[MINI_PAGE_PERF] load_finished id={id} elapsed={dt}ms url={url}");
+                        }
                         reg.set_loading(&id, false);
                         if reg.set_url(&id, &url) {
                             em.emit("navigated", json!({ "url": url }));
@@ -499,7 +515,10 @@ impl Native {
         // frame; subframes get only the ~350-byte press forwarder (plus page-peek in Browser tabs) so WebKit
         // never parses 14.5 KB of dead JS per iframe.
         let nonce = crate::ipc::new_nonce();
-        let main_hooks = automation::hooks_script(&nonce, !Os::current().is_windows(), !crate::autostate::NETWORK_COMPLETE);
+        let mut main_hooks = automation::hooks_script(&nonce, !Os::current().is_windows(), !crate::autostate::NETWORK_COMPLETE);
+        if page_perf_enabled() {
+            main_hooks.push_str(&page_perf_script(&nonce));
+        }
         let mut frame_hooks = automation::subframe_press_script(&nonce);
         if app_id == "dev.mini.browser" && store != Store::Agent {
             let peek = include_str!("../../../../assets/automation/page-peek.js");
@@ -509,6 +528,14 @@ impl Native {
             let (page, notify, registry) = (id.to_string(), self.notify.clone(), reg.clone());
             let shared = shared.clone();
             move |body: &str| {
+                if page_perf_enabled() && body.contains(r#","perf":{"#) {
+                    if let Ok(v) = serde_json::from_str::<Value>(body) {
+                        if v.get("n").and_then(Value::as_str) == Some(nonce.as_str()) {
+                            eprintln!("[MINI_PAGE_PERF] browser_timing id={page} {}", v["perf"]);
+                            return;
+                        }
+                    }
+                }
                 if shared.hook(&page, body, &nonce) {
                     if let Some(owner) = registry.get(&page).filter(|e| e.visible) {
                         notify(NativeNote::PagePress { page: page.clone(), owner_gen: owner.owner_gen });
@@ -532,6 +559,7 @@ impl Native {
         #[cfg(target_os = "linux")]
         let _ = &window;
         let view = view.map_err(|e| MiniError::internal(format!("Could not open the page: {e}")))?;
+        let perf_after_build = perf_t0.map(|_| Instant::now());
         #[cfg(windows)]
         if let Err(error) = observe_frame_messages(&view, frame_hook) {
             tracing::warn!(%error, "Could not observe presses in embedded frames");
@@ -570,13 +598,67 @@ impl Native {
         // wry rounds the first frame to whole points (pixels); put it exactly where `place` would.
         #[cfg(any(target_os = "macos", windows))]
         self.place(id, bounds)?;
+        let perf_after_cfg = perf_t0.map(|_| Instant::now());
         // Load the URL only now that Desktop mode, exact bounds, cache/DNS/GPU settings, delegates,
         // and content rules are all active.
         if !url.is_empty() {
             self.children[id].view.load_url(url).map_err(to_mini)?;
         }
+        if let (Some(t0), Some(tb), Some(tc)) = (perf_t0, perf_after_build, perf_after_cfg) {
+            let now = Instant::now();
+            eprintln!(
+                "[MINI_PAGE_PERF] create id={id} build={}us cfg={}us load_call={}us total={}us visible={shown} url={url}",
+                tb.duration_since(t0).as_micros(),
+                tc.duration_since(tb).as_micros(),
+                now.duration_since(tc).as_micros(),
+                now.duration_since(t0).as_micros(),
+            );
+        }
         Ok(())
     }
+}
+
+fn page_perf_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("MINI_PAGE_PERF").is_ok_and(|v| v == "1"))
+}
+
+fn page_perf_script(nonce: &str) -> String {
+    const JS: &str = r#"
+(()=>{if(window!==window.top||!window.ipc||typeof window.ipc.postMessage!=='function')return;
+var post=window.ipc.postMessage.bind(window.ipc);
+window.addEventListener('load',function(){setTimeout(function(){try{
+var nav=performance.getEntriesByType('navigation')[0];
+var paints={};performance.getEntriesByType('paint').forEach(function(p){paints[p.name]=Math.round(p.startTime);});
+var res=performance.getEntriesByType('resource');
+var protos={},kb=0;
+res.forEach(function(r){var p=r.nextHopProtocol||'unknown';protos[p]=(protos[p]||0)+1;kb+=(r.transferSize||0);});
+var slow=res.slice().sort(function(a,b){return b.duration-a.duration;}).slice(0,5).map(function(r){
+  var h='';try{h=new URL(r.name).host+new URL(r.name).pathname.slice(0,32);}catch(_){h=String(r.name).slice(0,40);}
+  return {u:h,t:r.initiatorType,ms:Math.round(r.duration),wait:Math.round(r.responseStart-r.startTime),dl:Math.round(r.responseEnd-r.responseStart),kb:Math.round((r.transferSize||0)/1024),p:r.nextHopProtocol||''};
+});
+var out={
+  url:location.href,
+  proto:nav?nav.nextHopProtocol:'',
+  redirect:nav?Math.round(nav.redirectEnd-nav.redirectStart):0,
+  dns:nav?Math.round(nav.domainLookupEnd-nav.domainLookupStart):0,
+  tcp:nav?Math.round(nav.connectEnd-nav.connectStart):0,
+  tls:nav&&nav.secureConnectionStart>0?Math.round(nav.connectEnd-nav.secureConnectionStart):0,
+  ttfb:nav?Math.round(nav.responseStart-nav.requestStart):0,
+  dl:nav?Math.round(nav.responseEnd-nav.responseStart):0,
+  domInteractive:nav?Math.round(nav.domInteractive-nav.fetchStart):0,
+  domComplete:nav?Math.round(nav.domComplete-nav.fetchStart):0,
+  loadMs:nav?Math.round(nav.loadEventEnd-nav.fetchStart):0,
+  paints:paints,
+  resCount:res.length,
+  transferKB:Math.round(kb/1024),
+  protos:protos,
+  slowest:slow
+};
+post(JSON.stringify({n:'__MINI_NONCE__',perf:out}));
+}catch(_){}},50);},{once:true,passive:true});})();
+"#;
+    JS.replace("__MINI_NONCE__", nonce)
 }
 
 /// WebView2 delivers iframe IPC to the individual frame, separately from wry's main-frame handler.
