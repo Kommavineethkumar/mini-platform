@@ -20438,3 +20438,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Verification:** Both repeated-key cases failed on baseline; 63 offline Canvas navigation/follow tests and Canvas TypeScript passed on the patch. Held Space or Enter no longer advances stage slides or emits an extra slide update; native controls and arrow handling are unchanged. No live or native run.
 
 **Acceptance:** Use a rendered three-slide fixture. A deliberate press advances once; a repeated stage key must not change the slide or emit another slide update; the next deliberate press still advances. Check intentional backward navigation and that native controls keep their own behavior.
+
+## Prompt 2384: Jump from a Portfolio timeline marker to its exact commitment
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Name each timeline marker’s project for keyboard and screen-reader users. On deliberate activation, bring only its already visible exact commitment into view and focus its existing title button. Keep table navigation and passive refresh unchanged; do not add requests or cross-board navigation.
+
+**Acceptance:** Use two visible commitments with the same title and date in distinct projects. Activating the second marker must focus only its exact row. Verify stale/removed or ambiguous markers do not move focus and existing keyboard navigation still works.
