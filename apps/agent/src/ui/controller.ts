@@ -524,6 +524,7 @@ export class Controller {
     this.state = {
       ready: false,
       convs: [],
+      chatListRead: { phase: "checking" },
       runs: {},
       session: idleSession(),
       sessions: {},
@@ -1004,7 +1005,7 @@ export class Controller {
       const found = await Promise.all(missing.map((id) => this.store.reindexConversation(id).catch(() => false)));
       if (found.some(Boolean)) convs = await this.store.listConversations().catch(() => convs);
     }
-    this.set({ convs: convs ?? [], ready: true });
+    this.set({ convs: convs ?? [], ready: true, chatListRead: convs ? undefined : { phase: "unavailable" } });
     this.health.start();
     // Start templates, schedules & bots' mail concurrently so they never block initial conversation display. Mail starts
     // here, as soon as the chats are listed; its watcher is fetched now, apart from the view's own code.
@@ -1054,11 +1055,14 @@ export class Controller {
     this.chatCache.clear();
     this.seenInSession.clear();
     this.enterNewChat(false);
-    this.set({ conv: undefined, runs: {}, convs: [], error: undefined,
+    const reading = { phase: "checking" } as const;
+    this.set({ conv: undefined, runs: {}, convs: [], error: undefined, chatListRead: reading,
       tasks: { loaded: false, runs: [], queued: [], days: [], totals: { runs: 0, input: 0, output: 0 }, pausing: [] } });
     const nav = this.navSeq;
     const convs = await this.refreshList().catch(() => undefined);
     this.tasksChanged();
+    const currentWorkspace = () => !this.disposed && this.selWorkspace === next && this.mini.context?.workspace === next;
+    if (!convs && currentWorkspace() && this.state.chatListRead === reading) this.set({ chatListRead: { phase: "unavailable" } });
     const current = () => !this.disposed && this.selWorkspace === next && nav === this.navSeq;
     if (!convs || !current()) return;
     const id = await this.restoredConv(convs);
@@ -8751,9 +8755,25 @@ export class Controller {
     this.announce();
   }
 
-  private async refreshList() {
+  /** Retry just the list that could not be read. Never choose a chat or restart workspace boot. */
+  async retryChatList(review: UiState["chatListRead"]): Promise<void> {
+    if (this.disposed || review?.phase !== "unavailable" || this.state.chatListRead !== review) return;
+    const workspace = this.selWorkspace, hostWorkspace = this.mini.context?.workspace;
+    if (workspace !== hostWorkspace) return;
+    const reading = { phase: "checking" } as const;
+    this.set({ chatListRead: reading });
     const convs = await this.store.listConversations().catch(() => undefined);
-    if (convs) this.set({ convs });
+    if (this.disposed || this.selWorkspace !== workspace || this.mini.context?.workspace !== hostWorkspace ||
+        this.state.chatListRead !== reading) return;
+    if (convs) this.set({ convs, chatListRead: undefined });
+    else this.set({ chatListRead: { phase: "unavailable" } });
+  }
+
+  private async refreshList() {
+    const workspace = this.selWorkspace, hostWorkspace = this.mini.context?.workspace;
+    const convs = await this.store.listConversations().catch(() => undefined);
+    if (this.disposed || this.selWorkspace !== workspace || this.mini.context?.workspace !== hostWorkspace) return undefined;
+    if (convs) this.set({ convs, chatListRead: undefined });
     void this.loadBotStarted(); // what the bots handed to each other follows the list (nothing is read with no bot)
     this.schedulePoll();
     return convs;

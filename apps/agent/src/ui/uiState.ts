@@ -327,6 +327,8 @@ export interface UiState {
   workspaceRules?: import("../core/types").PermissionRule[];
   ready: boolean;
   convs: ConversationSummary[];
+  /** An initial or explicitly retried workspace list read, not a confirmed empty list. */
+  chatListRead?: { phase: "checking" | "unavailable" };
   conv?: Conversation;
   runs: Record<string, Run>;
   /** The open chat's session (or the new chat's). */
