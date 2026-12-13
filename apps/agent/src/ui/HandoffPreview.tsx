@@ -19,6 +19,8 @@ function readRef(value: unknown): PreviewRef | null {
 
 interface Preparation {
   successorId: string; preparedAt: number; instruction: string; state: "prepared" | "unconfirmed" | "completed";
+  startedAt?: number | null;
+  finishedAt?: number | null;
   output?: string | null;
 }
 interface TextModel { id: string; provider: string; name?: string }
@@ -118,6 +120,62 @@ export async function runHandoffText(mini: Pick<Mini, "context" | "portal" | "mo
     throw new Error("Portal did not confirm the saved result.");
   }
   return result;
+}
+
+type RecordedEvent = { label: string; at?: number | null };
+
+// This is only a display projection; incomplete or conflicting dates never change what controls a receipt permits.
+const recordTime = (value: unknown): value is number => typeof value === "number" &&
+  Number.isSafeInteger(value) && value >= 0 && new Date(value).getTime() === value;
+
+function stepEvents(step: Preparation): RecordedEvent[] | undefined {
+  const { preparedAt, startedAt, finishedAt, state } = step;
+  if (!recordTime(preparedAt) ||
+    (startedAt != null && (!recordTime(startedAt) || startedAt < preparedAt)) ||
+    (finishedAt != null && (!recordTime(finishedAt) || !recordTime(startedAt) || finishedAt < startedAt)) ||
+    (state === "prepared" && startedAt != null) ||
+    (state === "completed" ? !step.output?.trim() : finishedAt != null || step.output != null)) return undefined;
+  const events: RecordedEvent[] = [{ label: "Preparation saved", at: preparedAt }];
+  if (state !== "prepared") events.push({ label: "Start receipt recorded", at: startedAt });
+  if (state === "completed") events.push({ label: "Result saved", at: finishedAt });
+  return events;
+}
+
+function closedEvents(attempt: ClosedAttempt): RecordedEvent[] | undefined {
+  if (!recordTime(attempt.startedAt) || !recordTime(attempt.closedAt) || attempt.closedAt < attempt.startedAt) return undefined;
+  return [{ label: "Start receipt recorded", at: attempt.startedAt }, { label: "Closed without a saved result", at: attempt.closedAt }];
+}
+
+function RecordEvents({ label, events }: { label: string; events?: RecordedEvent[] }) {
+  return <section aria-label={label}>
+    <b>{label}</b>
+    {events ? <ul>{events.map(event => {
+      const date = event.at == null ? null : new Date(event.at);
+      return <li key={event.label}>{event.label}: {date
+        ? <time dateTime={date.toISOString()}>{date.toLocaleString()}</time> : "Time not confirmed"}</li>;
+    })}</ul> : <p class="muted">Recorded times could not be confirmed.</p>}
+  </section>;
+}
+
+function PortalRecord({ step, previous, current }: {
+  step?: Preparation | null; previous?: ClosedAttempt | null; current: () => boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  let currentTimes = step ? stepEvents(step) : undefined;
+  let previousTimes = previous ? closedEvents(previous) : undefined;
+  // The previous closure and the current preparation are separate records. Don't present them as a verified order
+  // when the recorded wall-clock values disagree (for example, after a clock change on the server).
+  if (step && previous && currentTimes && previousTimes && previous.closedAt > step.preparedAt) {
+    currentTimes = previousTimes = undefined;
+  }
+  return <div>
+    <Button size="sm" kind="ghost" expanded={open} onClick={() => { if (current()) setOpen(value => !value); }}>Portal record</Button>
+    {open && current() && <div>
+      {step && <RecordEvents label="Current step" events={currentTimes} />}
+      {previous && <RecordEvents label="Most recent closed attempt" events={previousTimes} />}
+      <p class="muted">A start receipt does not confirm the model ran. This is not a complete history.</p>
+    </div>}
+  </div>;
 }
 
 type HandoffMini = Pick<Mini, "context" | "portal" | "on" | "model">;
@@ -297,6 +355,9 @@ function HandoffView({ mini, params }: { mini: HandoffMini; params: PreviewRef |
           <Section title={p.task} sub="Accepted handoff · Nothing runs automatically" gap={10}>
             <p><span role="status">{stepStatus}</span> This view does not copy the original chat, approvals or local work.</p>
             {closedAttempt && <p role="status">Previous attempt closed without a saved result. Mini cannot tell whether its model ran.</p>}
+            {(preparation || closedAttempt) && viewIsCurrent.current() && <PortalRecord
+              key={JSON.stringify([p.handoffId, p.version, preparation?.successorId, closedAttempt?.successorId])}
+              step={preparation} previous={closedAttempt} current={() => viewIsCurrent.current()} />}
             {p.note && <div style={{ whiteSpace: "pre-wrap" }}>{p.note}</div>}
             {p.completedSteps.length > 0 && <div><b>Already completed</b><ul>{p.completedSteps.map((item) => <li key={item.id}>{item.title}</li>)}</ul></div>}
             <div><b>Decision:</b> {p.decision}</div>
