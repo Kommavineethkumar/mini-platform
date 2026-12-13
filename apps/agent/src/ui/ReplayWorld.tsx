@@ -16,7 +16,7 @@
 // At the foot, "What this chat keeps" (ReplayKept) lists each run's kept copies and their size, and lets the person let go
 // of one run's copies on a second press, with Undo.
 import { Button, Pill } from "@mini/kit";
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { timelineIndex } from "../core/replay-timeline";
 import { canGhost, type GhostSent } from "../core/replay-ghost";
 import type { DiskRead, WorldAt, WorldCache, WorldCut, WorldFile, WorldStep } from "../core/replay-world";
@@ -99,22 +99,28 @@ const clock = (ms: number) => new Date(ms).toLocaleTimeString(undefined, { hour:
 const DIFFERS: ReadonlySet<DiskRead["state"]> = new Set(["changed", "missing", "back"]);
 
 /** "Read the file now": one fresh read from disk, on the press, and what it found. */
-function DiskNow({ label, id, readNow }: { label: string; id: string; readNow: () => Promise<DiskRead> }) {
-  const [disk, setDisk] = useState<DiskRead | undefined>(undefined);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [diffOpen, setDiffOpen] = useState(false);
+function DiskNow({ label, id, readNow, scope }: { label: string; id: string; readNow: () => Promise<DiskRead>; scope: object }) {
+  const [result, showResult] = useState<{ scope: object; disk?: DiskRead; busy?: boolean; error?: string }>();
+  const active = useRef<object>();
+  const flight = useRef<object>();
+  useLayoutEffect(() => {
+    active.current = scope;
+    return () => { active.current = undefined; };
+  }, [scope]);
+  const { disk, busy, error } = result?.scope === scope ? result : {};
+  const [openResult, setOpenResult] = useState<DiskRead>();
+  const diffOpen = !!disk && openResult === disk;
   const read = async () => {
-    if (busy) return;
-    setBusy(true);
-    setError("");
+    if (active.current !== scope || flight.current === scope) return;
+    flight.current = scope;
+    showResult({ scope, busy: true });
     try {
-      setDisk(await readNow());
-      setDiffOpen(false);
+      const next = await readNow();
+      if (active.current === scope) showResult({ scope, disk: next });
     } catch (e) {
-      setError(`Mini could not read it now: ${e instanceof Error ? e.message : String(e)}`);
+      if (active.current === scope) showResult({ scope, error: `Mini could not read it now: ${e instanceof Error ? e.message : String(e)}` });
     } finally {
-      setBusy(false);
+      if (flight.current === scope) flight.current = undefined;
     }
   };
   const differs = !!disk && DIFFERS.has(disk.state);
@@ -126,7 +132,7 @@ function DiskNow({ label, id, readNow }: { label: string; id: string; readNow: (
           {busy ? "Reading…" : disk ? "Read it again" : "Read the file now"}
         </Button>
         {differs && disk!.diff && (
-          <Button size="sm" kind="ghost" expanded={diffOpen} describedBy={`${id}-l`} onClick={() => setDiffOpen((v) => !v)}>
+          <Button size="sm" kind="ghost" expanded={diffOpen} describedBy={`${id}-l`} onClick={() => setOpenResult(diffOpen ? undefined : disk)}>
             {diffOpen ? "Hide the difference on disk" : "Show the difference on disk"}
           </Button>
         )}
@@ -175,7 +181,7 @@ function GhostInEditor({ label, id, where, ghost }: { label: string; id: string;
   );
 }
 
-function FileThen({ f, id, readNow, ghost, where }: { f: WorldFile; id: string; readNow?: () => Promise<DiskRead>; ghost?: () => Promise<GhostSent>; where: string }) {
+function FileThen({ f, id, readNow, readScope, ghost, where }: { f: WorldFile; id: string; readNow?: () => Promise<DiskRead>; readScope: object; ghost?: () => Promise<GhostSent>; where: string }) {
   const [diffOpen, setDiffOpen] = useState(false);
   const [textOpen, setTextOpen] = useState(false);
   const pill = f.state === "same" ? undefined : f.state === "changed" ? "warn" : f.state === "unknown" ? "neutral" : "agent";
@@ -214,7 +220,7 @@ function FileThen({ f, id, readNow, ghost, where }: { f: WorldFile; id: string; 
         </pre>
       )}
       {ghost && <GhostInEditor key={where} label={f.label} id={id} where={where} ghost={ghost} />}
-      {readNow && <DiskNow label={f.label} id={id} readNow={readNow} />}
+      {readNow && <DiskNow label={f.label} id={id} readNow={readNow} scope={readScope} />}
     </li>
   );
 }
@@ -235,6 +241,8 @@ function ReplayWorldView({ c, conv, runs, turn, focusStep, allSteps, onTurn }: R
   const [error, setError] = useState("");
   // One cache of snapshot texts for this chat, so moving back and forth reads each kept copy once.
   const cache = useMemo<WorldCache>(() => new Map(), [conv.id, conv.checkpoints]);
+  // Disk comparisons are relative to what the active branch last left, not to the scrubber's currently shown turn.
+  const diskScope = useMemo(() => ({}), [c, cache, conv.items, conv.projectId, conv.projectWorkspace]);
   const seq = useRef(0);
 
   useEffect(() => {
@@ -326,7 +334,7 @@ function ReplayWorldView({ c, conv, runs, turn, focusStep, allSteps, onTurn }: R
             <b id="ag-replay-world-files">Files then</b>
             {at.files.length ? (
               <ul aria-labelledby="ag-replay-world-files" style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
-                {at.files.map((f, i) => <FileThen key={f.label} f={f} id={`ag-replay-world-f${i}`} where={where}
+                {at.files.map((f, i) => <FileThen key={f.label} f={f} id={`ag-replay-world-f${i}`} where={where} readScope={diskScope}
                   {...(c.replayReadNow ? { readNow: c.replayReadNow.bind(c, conv, f.label, cache) } : {})}
                   {...(c.replayGhost && canGhost(f) ? { ghost: c.replayGhost.bind(c, conv, f.label, { turn: at.turn, ...(at.step ? { step: at.step.id } : {}) }, cache) } : {})} />)}
               </ul>

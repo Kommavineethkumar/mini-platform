@@ -4,9 +4,9 @@
 // left Mini is flagged on the track and named in the line under it before anything is pressed. It only reads.
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { laterThan, timelineIndex, timelineLine, timelineValueText } from "../src/core/replay-timeline";
-import { worldAt, worldSteps, type WorldCut } from "../src/core/replay-world";
+import { worldAt, worldSteps, type DiskRead, type WorldCut } from "../src/core/replay-world";
 import type { Conversation, ConvItem, FileSnapshot, Run, Step } from "../src/core/types";
 import { ReplayWorld } from "../src/ui/ReplayWorld";
 
@@ -175,4 +175,40 @@ it("does not carry a disk comparison into another chat with the same file label"
   await settle();
   expect(root.textContent).not.toContain("Disk check from the old chat.");
   expect(button("Read the file now").disabled).toBe(false);
+});
+
+it.each(["visible", "pending"] as const)("does not carry a %s disk comparison over a newer snapshot in the same chat", async phase => {
+  const first = conv();
+  const newer = { ...first, checkpoints: first.checkpoints?.map((cp) => cp.id === "cp_3"
+    ? { ...cp, files: [snap("src/a.ts", "v2", "newer checkpoint", 21)] } : cp) };
+  let finish!: (value: DiskRead) => void;
+  const held = new Promise<DiskRead>(resolve => { finish = resolve; });
+  const old: DiskRead = { label: "src/a.ts", state: "changed", at: 1, summary: "Compared to the earlier checkpoint." };
+  const current: DiskRead = { label: "src/a.ts", state: "same", at: 2, summary: "Compared to the newer checkpoint." };
+  const read = vi.fn(async (cv: Conversation) => cv === first ? phase === "pending" ? held : old : current);
+  const src = { replayWorld: (cv: Conversation, cut: WorldCut) => worldAt(store(), cv, runs, cut), replayReadNow: read };
+  const draw = (c: Conversation) => act(() => render(<ReplayWorld c={src} conv={c} runs={runs} turn={2} />, root));
+  const file = () => [...root.querySelectorAll(".ag-replay-world-file")].find(el => el.querySelector(".p")?.textContent === "src/a.ts");
+  const readButton = () => file()?.querySelector<HTMLButtonElement>(".ag-replay-world-disk button");
+  await draw(first);
+  await vi.waitFor(() => expect(readButton()?.textContent?.trim()).toBe("Read the file now"));
+  await act(() => readButton()?.click());
+  expect(read).toHaveBeenCalledExactlyOnceWith(first, "src/a.ts", expect.any(Map));
+  if (phase === "visible") await vi.waitFor(() => expect(file()?.textContent).toContain(old.summary));
+  else expect(readButton()?.disabled).toBe(true);
+
+  try {
+    await draw(newer);
+    expect(file()?.textContent).not.toContain(old.summary);
+    expect(readButton()?.textContent?.trim()).toBe("Read the file now");
+    expect(readButton()?.disabled).toBe(false);
+    expect(read).toHaveBeenCalledTimes(1);
+    const button = must(readButton(), "fresh disk check");
+    await act(() => { button.click(); button.click(); });
+    await vi.waitFor(() => expect(file()?.textContent).toContain(current.summary));
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(read).toHaveBeenLastCalledWith(newer, "src/a.ts", expect.any(Map));
+  } finally { await act(async () => { finish(old); await held; }); }
+  expect(file()?.textContent).toContain(current.summary);
+  expect(file()?.textContent).not.toContain(old.summary);
 });
