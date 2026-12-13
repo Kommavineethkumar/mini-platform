@@ -18368,3 +18368,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Use the existing task draft guard before an Inbox mention opens another task, including after an off-board lookup. Keep the current notes and the mention unread. A fresh clean click opens the exact target and marks it read.
 
 **Verification:** A rendered regression reproduced the unsaved notes being detached. Afterward it blocked the jump and left the mention unread until one deliberate safe navigation. Forty collaboration tests and Team Board TypeScript passed; two opt-ins skipped.
+
+## Prompt 2148: Retry checking what Look Again kept in Browser Site Info
+
+**Status:** Verified on main (9bcfa3e64). Not deployed.
+
+**Prompt:** Show a temporary local read error instead of hiding the Look Again section. Retry only the current page and profile; don't reveal unverified retention facts, delete anything, or request the site.
+
+**Verification:** The rendered regression previously hid the error. Two Retry presses made one local read, recovered the exact status, and never called Forget. All 38 focused tests and Browser TypeScript passed; no native or live browsing.
