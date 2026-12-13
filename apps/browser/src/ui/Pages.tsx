@@ -114,7 +114,20 @@ function StartMark({ privateTab }: { privateTab: boolean }) {
 function StartSearch({ onOpen, privateTab }: { onOpen(url: string): void; privateTab: boolean }) {
   const [text, setText] = useState("");
   const [scope, setScope] = useState<SearchScope>("web");
-  const [menu, setMenu] = useState(false);
+  const [menu, paintMenu] = useState<symbol>();
+  const activeMenu = useRef<symbol>();
+  useLayoutEffect(() => () => { activeMenu.current = undefined; }, []);
+  const dismiss = (expected: symbol) => {
+    if (activeMenu.current !== expected) return false;
+    activeMenu.current = undefined;
+    paintMenu(undefined);
+    return true;
+  };
+  const toggleMenu = () => {
+    const before = activeMenu.current;
+    if (before) dismiss(before);
+    else { activeMenu.current = Symbol(); paintMenu(activeMenu.current); }
+  };
   const input = useRef<HTMLInputElement>(null);
   const chip = useRef<HTMLButtonElement>(null);
   const field = useRef<HTMLDivElement>(null);
@@ -127,9 +140,9 @@ function StartSearch({ onOpen, privateTab }: { onOpen(url: string): void; privat
   useEffect(() => { input.current?.focus({ preventScroll: true }); }, []);
   // The scope list opens on its chosen row; a press outside it closes it.
   useEffect(() => {
-    if (!menu) return;
+    if (!menu || activeMenu.current !== menu) return;
     field.current?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]')?.focus();
-    const away = (e: PointerEvent) => { if (!field.current?.contains(e.target as Node)) setMenu(false); };
+    const away = (e: PointerEvent) => { if (!field.current?.contains(e.target as Node)) dismiss(menu); };
     document.addEventListener("pointerdown", away, true);
     return () => document.removeEventListener("pointerdown", away, true);
   }, [menu]);
@@ -140,9 +153,9 @@ function StartSearch({ onOpen, privateTab }: { onOpen(url: string): void; privat
     if (url) onOpen(url);
   };
   const stepScope = (e: KeyboardEvent) => {
-    if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
-    if (e.key === "Escape") { e.preventDefault(); setMenu(false); chip.current?.focus(); return; }
-    if (e.key === "Tab") { setMenu(false); return; }
+    if (!menu || activeMenu.current !== menu || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+    if (e.key === "Escape") { e.preventDefault(); dismiss(menu); chip.current?.focus(); return; }
+    if (e.key === "Tab") { dismiss(menu); return; }
     if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
     const i = SEARCH_SCOPES.findIndex((x) => x.value === currentScope.current);
     const n = e.key === "ArrowRight" || e.key === "ArrowDown" ? (i + 1) % SEARCH_SCOPES.length : e.key === "ArrowLeft" || e.key === "ArrowUp" ? (i - 1 + SEARCH_SCOPES.length) % SEARCH_SCOPES.length : -1;
@@ -163,7 +176,7 @@ function StartSearch({ onOpen, privateTab }: { onOpen(url: string): void; privat
           onCompositionEnd={e => { setText(e.currentTarget.value); composition(false); }}
           onInput={e => { if (e.isComposing) composition(true); setText(e.currentTarget.value); }} />
         <button type="submit" class="start-go" aria-label={scope === "web" ? "Go" : `Search ${label}`} disabled={unfinished || !text.trim()}><Icon name="right" size={14} /></button>
-        <button type="button" ref={chip} class="start-scope-chip" aria-haspopup="true" aria-expanded={menu} aria-label={`Search with: ${label}`} onClick={() => setMenu(!menu)}>
+        <button type="button" ref={chip} class="start-scope-chip" aria-haspopup="true" aria-expanded={!!menu} aria-label={`Search with: ${label}`} onClick={toggleMenu}>
           {label}<Icon name="down" size={12} />
         </button>
       </form>
@@ -171,7 +184,7 @@ function StartSearch({ onOpen, privateTab }: { onOpen(url: string): void; privat
         <div role="radiogroup" aria-label="Search with" class="start-scopes" onKeyDown={stepScope}>
           {SEARCH_SCOPES.map((x) => (
             <button type="button" role="radio" aria-checked={x.value === scope} tabIndex={x.value === scope ? 0 : -1} class="start-scope"
-              onClick={() => { chooseScope(x.value); setMenu(false); input.current?.focus(); }}>{x.label}</button>
+              onClick={() => { if (dismiss(menu)) { chooseScope(x.value); input.current?.focus(); } }}>{x.label}</button>
           ))}
         </div>
       )}

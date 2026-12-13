@@ -345,6 +345,27 @@ describe("StartPage", () => {
     expect(q(".start-scope-chip")?.textContent).toBe("Web");
   });
 
+  it.each(["Escape", "outside press"] as const)("ignores a provider option after dismissing Search with by %s", async (dismissal) => {
+    await mount();
+    await openScopes();
+    const web = must(radio("Web"), "Web scope");
+    const github = must(radio("GitHub"), "GitHub scope");
+    await act(() => {
+      if (dismissal === "Escape") web.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      else document.body.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, cancelable: true }));
+      github.click();
+    });
+    expect(q('[role="radiogroup"]')).toBeNull();
+    expect(q(".start-scope-chip")?.textContent).toBe("Web");
+    await type("current query");
+    expect(onOpen).toHaveBeenCalledExactlyOnceWith(P.resolveStartInput("current query", "web"));
+
+    await openScopes();
+    await act(() => { must(radio("GitHub"), "fresh GitHub scope").click(); });
+    await type("new query");
+    expect(onOpen).toHaveBeenLastCalledWith("https://github.com/search?type=repositories&q=new%20query");
+  });
+
   it("moves between scope pills with arrow keys", async () => {
     await mount();
     await openScopes();
