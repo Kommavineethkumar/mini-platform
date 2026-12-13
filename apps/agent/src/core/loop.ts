@@ -3431,6 +3431,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       if (carry && !simulated) {
         if (!web.web) carry.markIn(cleanOutput.output, action.id === "agent.memory.recall.v1");
         carry.noteWrite(action.id, input, risk, action.sideEffect, writtenSpotOf(action.id, input, cleanOutput.output));
+        // Round one hundred and ten: a file this run renamed in Files keeps its place in what was kept.
+        carry.noteMove(action.id, cleanOutput.output);
       }
       if (web.web) {
         guard.recordStain(web.source, cleanOutput.output);

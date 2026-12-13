@@ -7,9 +7,18 @@
 // stain-notes.ts `placesFor`), only with the lab on. An Open opens the note in Notes (`{ noteId }`) or the file in the app
 // that wrote it, the Editor or Files (`{ path }`), beside what is in front, with the main view and the params those apps
 // already take, so no new route and no permission. Opening only shows: nothing is written, sent or asked.
+//
+// Round one hundred and ten (round one hundred and seven's gap): an Open opened whatever its app found. Now a file the person
+// renamed in Files since is shown and opened at its new path (./stainMoves.ts `followPlaces`, with the renames this window
+// heard in the workspace in front), its accessible name and tooltip saying what it was. And a note in Notes' Trash is said to
+// be there: the sheet asks Notes, as the person and only with the lab on, with its own read-only `notes.trash.list.v1` (as
+// "Open again" already does, ./recallCheck.ts), reads only the ids of its answer and keeps nothing; such a place's button says
+// the note is in Trash, and a press says so in the status line instead of opening. When Notes cannot be asked, the Open
+// opens as before.
 import { api } from "../api/client";
-import { openView, type OpenRequest } from "./store";
+import { activeWorkspaceId, openView, type OpenRequest } from "./store";
 import { stainLabOn } from "./stainKeptAsk";
+import { followPlaces, keptStainMoves, type StainMove } from "./stainMoves";
 
 /** The Agent's read-only action that says which notes and files a value went into (only the person may call it). */
 export const STAIN_PLACES_ACTION = "agent.stain.places.v1";
@@ -18,8 +27,11 @@ export const PLACES_ASKED_MAX = 50;
 /** The most places shown for one value (the Agent's `MAX_SPOTS`). */
 export const PLACES_SHOWN_MAX = 3;
 
-/** One note or file a value went into, as the Agent keeps it. */
-export type StainPlace = { app: "notes"; note: string; title?: string } | { app: "editor" | "files"; path: string };
+/**
+ * One note or file a value went into, as the Agent keeps it. Round one hundred and ten: `trashed`, a note Notes says is in its
+ * Trash; `was`, the path the Agent kept for a file the person renamed in Files since (`path` is where it is now).
+ */
+export type StainPlace = { app: "notes"; note: string; title?: string; trashed?: true } | { app: "editor" | "files"; path: string; was?: string };
 
 /** A value and its site, as the sheet asks about it. */
 export interface PlacesAsk { value: string; origin: string }
@@ -97,20 +109,79 @@ export function placesAsks(values: readonly (PlacesAsk | undefined)[]): PlacesAs
   return out;
 }
 
+/** Notes' own read-only action that lists the notes in its Trash (apps/notes/src/worker.ts). */
+export const NOTES_TRASH_ACTION = "notes.trash.list.v1";
+/** The most notes one Trash list asks for (Notes clamps to 500). */
+export const NOTES_TRASH_PAGE = 500;
+
+/**
+ * Which of `ids` Notes lists in its Trash: asks Notes' own read-only `notes.trash.list.v1` as the person and reads only the
+ * ids of its answer (nothing else is kept). Undefined when it could not be asked or did not answer, so an Open opens as before.
+ */
+export async function notesInTrash(ids: readonly string[]): Promise<Set<string> | undefined> {
+  if (!ids.length) return new Set();
+  try {
+    const r = await api.invoke({ action: NOTES_TRASH_ACTION, input: { limit: NOTES_TRASH_PAGE } });
+    const list = r.status === "ok" ? (r.output as { notes?: unknown } | null)?.notes : undefined;
+    if (!Array.isArray(list)) return undefined;
+    const want = new Set(ids);
+    const out = new Set<string>();
+    for (const n of list) {
+      const id = n && typeof n === "object" ? (n as { id?: unknown }).id : undefined;
+      if (typeof id === "string" && want.has(id)) out.add(id);
+    }
+    return out;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Mark the notes Notes lists in its Trash (`trashed`), leaving every other place as it is. Pure. */
+export function markTrashed(places: readonly StainPlace[], trashed: ReadonlySet<string>): StainPlace[] {
+  return places.map((p) => (p.app === "notes" && trashed.has(p.note) ? { ...p, trashed: true as const } : p));
+}
+
+/** Round one hundred and ten: where the sheet learns what changed since the Agent kept a place. */
+export interface PlacesNow {
+  /** The renames the person made in Files in the workspace in front, oldest first. */
+  moves?: () => readonly StainMove[];
+  /** Which of these note ids are in Notes' Trash; undefined when that cannot be known. */
+  trash?: (ids: readonly string[]) => Promise<Set<string> | undefined>;
+}
+
+const movesInFront = (): readonly StainMove[] => {
+  const ws = activeWorkspaceId.peek();
+  return ws ? keptStainMoves().filter((m) => m.workspace === ws) : [];
+};
+
 /**
  * Ask the Agent, as the person, which notes and files each value went into. With the lab off, nothing asked, or a refusal or
- * failure, answers none and says nothing: a missing place only shows less.
+ * failure, answers none and says nothing: a missing place only shows less. Round one hundred and ten: a file renamed in Files
+ * since is given at its new path, and a note in Notes' Trash is marked so (`now`).
  */
-export async function readStainPlaces(values: readonly PlacesAsk[], labOnNow: () => Promise<boolean> = stainLabOn): Promise<Map<string, StainPlace[]>> {
+export async function readStainPlaces(values: readonly PlacesAsk[], labOnNow: () => Promise<boolean> = stainLabOn, now: PlacesNow = {}): Promise<Map<string, StainPlace[]>> {
   const asked = placesAsks(values);
   if (!asked.length) return new Map();
+  let got: Map<string, StainPlace[]>;
   try {
     if (!(await labOnNow())) return new Map();
     const r = await api.invoke({ action: STAIN_PLACES_ACTION, input: { values: asked } });
-    return r.status === "ok" ? cleanPlaces(r.output, asked) : new Map();
+    got = r.status === "ok" ? cleanPlaces(r.output, asked) : new Map();
   } catch {
     return new Map();
   }
+  if (!got.size) return got;
+  let moves: readonly StainMove[] = [];
+  try { moves = (now.moves ?? movesInFront)(); } catch { moves = []; }
+  const notes = [...new Set([...got.values()].flat().flatMap((p) => (p.app === "notes" ? [p.note] : [])))];
+  let trashed: Set<string> | undefined;
+  try { trashed = notes.length ? await (now.trash ?? notesInTrash)(notes) : undefined; } catch { trashed = undefined; }
+  const out = new Map<string, StainPlace[]>();
+  for (const [key, places] of got) {
+    const followed = followPlaces(places, moves);
+    out.set(key, trashed?.size ? markTrashed(followed, trashed) : followed);
+  }
+  return out;
 }
 
 /** Notes', the Editor's and Files' app ids. */
@@ -121,20 +192,39 @@ export const placeAppName = (p: StainPlace): string => (p.app === "notes" ? "Not
 
 const baseName = (path: string): string => path.split("/").pop() || path;
 
-/** The button's text: "Open note “Ferry refund”", "Open note", "Open refund.md". */
+/**
+ * The button's text: "Open note “Ferry refund”", "Open note", "Open refund.md" (a renamed file by its name now); for a note in
+ * Trash, "Note “Ferry refund” is in Trash" or "Note is in Trash".
+ */
 export function placeButton(p: StainPlace): string {
+  if (p.app === "notes" && p.trashed) return p.title ? `Note “${p.title}” is in Trash` : "Note is in Trash";
   if (p.app === "notes") return p.title ? `Open note “${p.title}”` : "Open note";
   return `Open ${baseName(p.path)}`;
 }
 
-/** The button's accessible name: its text, where it opens, and a file's folder ("Open refund.md in Editor, at docs/refund.md"). */
+/**
+ * The button's accessible name: its text, where it opens, and a file's folder ("Open refund.md in Editor, at docs/refund.md"),
+ * with what a renamed file was ("…, at docs/refund-final.md, renamed from docs/refund.md").
+ */
 export function placeLabel(p: StainPlace): string {
   const where = `${placeButton(p)} in ${placeAppName(p)}`;
-  return p.app !== "notes" && p.path !== baseName(p.path) ? `${where}, at ${p.path}` : where;
+  if (p.app === "notes") return where;
+  const at = p.path !== baseName(p.path) ? `${where}, at ${p.path}` : where;
+  return p.was ? `${at}, renamed from ${p.was}` : at;
+}
+
+/** The button's tooltip: a file's path now, and what it was when it was renamed since; none for a note. */
+export function placeTitle(p: StainPlace): string | undefined {
+  if (p.app === "notes") return undefined;
+  return p.was ? `${p.path} (renamed from ${p.was})` : p.path;
 }
 
 /** What the status line says when the app could not be opened here. */
 export const placeFailedSaid = (p: StainPlace): string => `${placeAppName(p)} could not be opened here.`;
+
+/** What the status line says when a note in Trash is pressed: it is not opened (round one hundred and ten). */
+export const placeTrashSaid = (p: Extract<StainPlace, { app: "notes" }>): string =>
+  `${p.title ? `The note “${p.title}”` : "The note"} is in Trash in Notes, so it was not opened. Restore it in Notes to open it.`;
 
 /** The view a place opens: the app's main view, beside what is in front, with the params that app already reads. Pure. */
 export function placeView(p: StainPlace): OpenRequest {

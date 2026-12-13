@@ -60,6 +60,8 @@ mini.ready().then(async () => {
   window.addEventListener("pagehide", () => void store.flush());
   mini.on("context", () => { if (store.hidden) store.oweDecls(); else void store.load(); });
   mini.on("settings", (s) => store.setMine(s as Record<string, unknown>));
+  // What it can touch (core/accessTaken.ts): the person took one of the Dashboard's areas back on the map, or put it back.
+  mini.on("access", (c) => store.access(c));
   mini.on("apps.changed", () => { if (store.hidden) store.oweDecls(); else void store.refreshDecls(); });
   mini.on("activity.appended", (e) => { const a = (e as { activity?: { appId?: string } }).activity; if (a?.appId === "dev.mini.dashboard" && !store.hidden) void store.pullInbox(); });
 

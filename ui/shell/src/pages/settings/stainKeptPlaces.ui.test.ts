@@ -221,7 +221,8 @@ describe("where the sheet opens", () => {
     act(() => render(h(StainKeptOpener, {}), root));
     act(() => button("See what Stain kept")?.click());
     await flush();
-    expect(invoke).toHaveBeenCalledTimes(1);
+    // Round one hundred and ten: a note place also asks Notes' own Trash list once (its answer here has no notes).
+    expect(invoke).toHaveBeenCalledTimes(2);
     expect(invoke).toHaveBeenCalledWith({ action: STAIN_PLACES_ACTION, input: { values: [
       { value: "EUR 22.00", origin: SITE }, { value: "Pay@HarbourFerries.example", origin: SITE }, { value: "ops@harbourferries.example", origin: SITE },
     ] } });

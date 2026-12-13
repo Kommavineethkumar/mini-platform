@@ -13,6 +13,8 @@
 // Round one hundred and five: the same from the palette for the row in front, without pulling its thread (`kinBesidePlan`,
 // `openKinBesidePlan`, run by `rooms.kinBeside` in `frame/roomsCommands.ts`). Round one hundred and eight: one of the three may
 // be a Browser tab in a Browser pane here (a chat, the tab its run found and the note it made), shown in the pane that holds it.
+// Round one hundred and eleven: two of the three may be tabs; when one Browser pane holds both, the one further left moves to a
+// new Browser view (`tabMovesFor`), as Open beside does for two tabs of one view, so nothing closes.
 import { announce } from "../../state/announce";
 import { recordLabUse } from "../../state/labUse";
 import { columnSlots, type ViewItem } from "../../state/layout";
@@ -290,24 +292,44 @@ function tabPaneOf(e: SbEntry): ViewItem | undefined {
 /** A row "Open 3 side by side" can show: an open row of an app other than the Browser, or an open tab in a Browser pane here. */
 const canBeOneOfThree = (e: SbEntry): boolean => (e.kind === "tab" ? !!tabPaneOf(e) : isOpenAppRow(e));
 
+/** At most this many Browser tabs among the three (round one hundred and eleven; three tabs go beside each other by a stack). */
+const KIN_THREE_TABS = 2;
+
+/**
+ * Round one hundred and eleven: which of the three rows (left first, `threeBesideFor`) is a tab that moves to a new Browser view
+ * on the press, because a tab further right is held by the same Browser pane. One pane shows one tab, so of two tabs in one
+ * view the one further left moves, as Open beside moves the left of two tabs; the tab and its page move, nothing closes.
+ * Tabs in two Browser panes here keep their panes. Null when nothing moves.
+ */
+export function tabMovesFor(rows: readonly SbEntry[]): SbEntry | null {
+  const panes = rows.map((e) => (e.kind === "tab" ? tabPaneOf(e)?.id : undefined));
+  const i = panes.findIndex((p, at) => !!p && panes.indexOf(p, at + 1) > at);
+  return i >= 0 ? rows[i] ?? null : null;
+}
+
+/** A new Browser view that takes `tab` over from the Browser pane holding it (the Panes tab drop's params). */
+const adoptingPane = (tab: SbEntry): ViewItem => ({ id: newItemId(), appId: BROWSER_APP, viewId: "main", slot: "pane", params: tabAdoptParams(tabOf(tab)) });
+
 /**
  * Kin round one hundred and two: the three rows "Open 3 side by side" would show on the thread `list` of `row` (left first,
  * `kinThreePlan`), or null when it is not offered: the lab is off, the window has no room for three panes, or the row and two
  * of its listed relatives are not rows that can be panes (never private, redacted, a session no view published, or walled in
  * another Room by Customs). Round one hundred and eight: one of the three may be an open Browser tab, only while a Browser
- * pane in this window holds it, and never two tabs (two tabs go beside each other by Open beside or a stack).
+ * pane in this window holds it. Round one hundred and eleven: up to two tabs (`tabMovesFor`: of two in one Browser pane, the one
+ * further left moves to a new Browser view on the press); three tabs go beside each other by a stack.
  */
 export function threeBesideFor(row: SbEntry, list: readonly KinRelative[]): SbEntry[] | null {
   if (!labKin.peek() || maxPanes.peek() < KIN_THREE) return null;
   // A tab is the Browser's row however its app is named: `isOpenTab` asks for the Browser too.
-  return kinThreePlan(row, list, { canRow: canBeOneOfThree, once: (e) => e.kind === "tab", walled: walledHere });
+  return kinThreePlan(row, list, { canRow: canBeOneOfThree, once: (e) => e.kind === "tab", onceMost: KIN_THREE_TABS, walled: walledHere });
 }
 
 /**
  * Put the three rows of `threeBesideFor(row, list)` side by side, left first, on the person's press: each in a pane of its own
  * app, the one that already holds it (the view that published it, or with Gravity the pane that says it shows it), else an
  * open pane of its app not taken by another of the three (those on screen first), else a new view of the app. A tab goes only
- * in the Browser pane that holds it (round one hundred and eight), and is brought to the front there. Nothing closes:
+ * in the Browser pane that holds it (round one hundred and eight), and is brought to the front there; of two tabs that pane
+ * holds, the one further left moves to a new Browser view instead (round one hundred and eleven, `tabMovesFor`). Nothing closes:
  * a pane that leaves the screen stays a hidden column. One layout change, so Undo layout change steps it back, and a toast
  * offers Undo for ten seconds while those three panes are still the ones on screen. Each pane is asked to show its own row
  * only, once its frame is up, and focus stays with the row whose thread is shown. When the three panes are already on screen
@@ -319,22 +341,25 @@ export function openThreeBeside(row: SbEntry, list: readonly KinRelative[]): boo
   // A pane that already holds one of the three is kept for that row, so another row of its app never takes it.
   const own = rows.map((e) => ownPane(e));
   const held = new Set(own.flatMap((p) => (p ? [p.id] : [])));
+  // Round one hundred and eleven: of two tabs one Browser pane holds, the one further left goes in a new Browser view of its own.
+  const moves = tabMovesFor(rows);
   const used = new Set<string>();
   const panes: ViewItem[] = [];
   for (const [i, e] of rows.entries()) {
     const o = own[i];
-    const pane = e.kind === "tab" ? tabPaneOf(e)
+    const pane = e === moves ? adoptingPane(e) : e.kind === "tab" ? tabPaneOf(e)
       : (o && !used.has(o.id) ? o : undefined) ?? appPanes(e.appId).find((p) => !held.has(p.id) && !used.has(p.id)) ?? newPane(e.appId);
     if (!pane || used.has(pane.id)) { announce(`${threeNames(rows)} cannot be shown side by side.`); return false; }
     used.add(pane.id);
     panes.push(pane);
   }
   const rowPane = panes[rows.indexOf(row)]?.id ?? panes[0]?.id ?? "";
-  const words = `${threeNames(rows)} side by side.`;
+  const words = `${threeNames(rows)} side by side.${moves ? ` ${moves.title} moved to a new Browser pane.` : ""}`;
   const want = panes.map((p) => p.id).join("|");
   const show = async (after: string) => {
-    // One pane at a time: each is asked for its own row only, then focus goes back to the row whose thread is shown.
-    for (const [i, e] of rows.entries()) { const p = panes[i]; if (p) await showRow(e, p.id, rowPane, after, true); }
+    // One pane at a time: each is asked for its own row only, then focus goes back to the row whose thread is shown. A tab
+    // that moves is not asked: its new view takes it over and shows it, and asking would go to the pane it is leaving.
+    for (const [i, e] of rows.entries()) { const p = panes[i]; if (p && e !== moves) await showRow(e, p.id, rowPane, after, true); }
   };
   if (shownPair() === want) {
     void show(want);

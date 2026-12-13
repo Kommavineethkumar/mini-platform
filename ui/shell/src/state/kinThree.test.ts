@@ -75,6 +75,25 @@ describe("kinThreePlan", () => {
     expect(titles(kinThreePlan(CHAT, two.slice(0, 2), { canRow: any }))).toEqual(["Ring buffers chat", "Ring buffers", "Ring buffers, part 2"]);
   });
 
+  it("takes up to `onceMost` rows of the `once` kind (round one hundred and eleven: two Browser tabs)", () => {
+    const TAB2: SbEntry = { ...TAB, id: "t2", title: "Durable queues" };
+    const TAB3: SbEntry = { ...TAB, id: "t3", title: "Ring buffers, part 3" };
+    const any = () => true;
+    const o = { canRow: any, once: (e: SbEntry) => e.kind === "tab", onceMost: 2 };
+    // A chat whose run found two pages and made no note: the chat and both tabs.
+    expect(titles(kinThreePlan(CHAT, [rel(TAB, "to", { rel: "found" }), rel(TAB2, "to", { rel: "found" })], o))).toEqual(["Ring buffers chat", "Ring buffers", "Durable queues"]);
+    // With a note too, a row of a new app still comes first: the nearest tab and the note.
+    const withNote = [rel(TAB, "to", { rel: "found" }), rel(TAB2, "to", { rel: "found" }), rel(NOTE, "to", { depth: 2 })];
+    expect(titles(kinThreePlan(CHAT, withNote, o))).toEqual(["Ring buffers chat", "Ring buffers", "Queue notes"]);
+    // From a tab's own thread: the tab it was opened from, the tab, and the note that cites it.
+    const fromTab = [rel(TAB2, "from", { rel: "opened" }), rel(NOTE, "to", { rel: "cites" })];
+    expect(titles(kinThreePlan(TAB, fromTab, o))).toEqual(["Durable queues", "Ring buffers", "Queue notes"]);
+    // From a tab with two tabs on its thread and nothing else: never three tabs.
+    expect(kinThreePlan(TAB, [rel(TAB2, "from", { rel: "opened" }), rel(TAB3, "to", { rel: "opened" })], o)).toBeNull();
+    // A `onceMost` below one counts as one.
+    expect(kinThreePlan(CHAT, withNote.slice(0, 2), { ...o, onceMost: 0 })).toBeNull();
+  });
+
   it("names the three as the button says them", () => {
     expect(threeNames([CHAT, NOTE, PTY])).toBe("Ring buffers chat, Queue notes and zsh");
     expect(threeNames([CHAT])).toBe("Ring buffers chat");

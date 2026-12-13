@@ -22,6 +22,7 @@ import { noteRecdoAction } from "../state/recdoStore";
 import { BAR_OWN_CAP, isOwnItem } from "./palette/bar";
 import { recordBarAnswer } from "./palette/barAnswers";
 import { noteBarRename } from "./kinMoves";
+import { noteStainBarRename } from "./stainRenames";
 import { barUndo, barUndoAsk, forgetBarUndo, recordBarUndo, undoAction, type BarUndo } from "./palette/barUndo";
 import { isRisky, riskSentence } from "./palette/barRows";
 
@@ -126,6 +127,8 @@ export async function runAction(a: ActionInfo, input: Record<string, unknown>, o
       if (labBar.peek() && labBarAnswers.peek()) recordBarAnswer(a, input, r.output, ws);
       // Kin (labs, round ninety): a rename Files answered here, the bar's Undo of one included, reaches the Editor too.
       noteBarRename(a, r.output, ws);
+      // Stain (labs, round one hundred and ten): the same rename, kept so What Stain kept opens a renamed file where it is now.
+      noteStainBarRename(a, r.output, ws);
       const msg = r.output && typeof r.output === "object" && typeof (r.output as any).message === "string" ? (r.output as any).message : `${a.title} done.`;
       // One undo (labs.bar): a change the app can take back keeps its undo for 10 minutes, in this window's memory only,
       // and the toast offers it. Only the person's press runs it.

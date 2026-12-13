@@ -115,12 +115,13 @@ describe("Open 3 side by side with a Browser tab", () => {
     expect(focusedId.value).toBe("b");
   });
 
-  it("takes one tab only: the nearest of two found, and nothing when the rest are tabs", () => {
+  it("takes the nearest of two tabs found beside a note, and both tabs when the rest are tabs", () => {
     const TAB2: SbEntry = { ...TAB, id: "t2", title: "Durable queues", lastActiveAt: 6 };
     sidebarEntries.value = [CHAT, TAB, TAB2, NOTE];
     const list = [relOf(TAB2, "to", "found"), relOf(TAB, "to", "found"), relOf(NOTE, "to", "made", { depth: 2 })];
     expect(ids(threeBesideFor(CHAT, list))).toEqual(["c1", "t2", "n1"]);
-    expect(threeBesideFor(CHAT, [relOf(TAB2, "to", "found"), relOf(TAB, "to", "found")])).toBeNull();
+    // Since round one hundred and eleven two tabs may be among the three (rooms.kinBesideThreeTwoTabs.ui.test.ts).
+    expect(ids(threeBesideFor(CHAT, [relOf(TAB2, "to", "found"), relOf(TAB, "to", "found")]))).toEqual(["c1", "t2", "t1"]);
   });
 
   it("when the three panes are already on screen in that order, only brings the rows forward", async () => {
