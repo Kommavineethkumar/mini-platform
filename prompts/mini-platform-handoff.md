@@ -20629,8 +20629,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2403: Keep keyboard focus when a teammate reopens a Canvas thread
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (5d26e54a30de6fec854973ba98600e45000f27aa). Not deployed.
 
 **Prompt:** When a remote change restores the editing controls for a saved reply, keep focus where the reviewer put it if it is already on another control. Preserve the local reply and the existing focus from an explicit Reply action. Do not post, move, or discard the draft.
+
+**Verification:** 25 scoped Canvas tests and Canvas TypeScript passed. When a fictional teammate reopens the thread, the saved reply becomes editable and an outside control retains focus. A deliberate Reply still focuses its editor. No live posts or native tests.
 
 **Acceptance:** In the fake two-person Canvas fixture, type a local reply, have the teammate resolve the thread, then focus a different mounted control. Reopen from the other actor: the same reply becomes editable, focus stays put and no author write occurs. A deliberate fresh Reply still focuses the editor.
