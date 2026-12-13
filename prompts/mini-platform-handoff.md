@@ -21099,9 +21099,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2450: Say when moving a daily Schedule event did not change it
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (f25ba152e). Not deployed.
 
 **Prompt:** In Schedule’s recurring timing editor, a teammate moving a Daily or Weekdays occurrence to another day at the same clock time should see that nothing changed. Change only the no-op message; preserve actual time shifts, weekly moves, access checks and compare-before-save behavior.
+
+**Verification:** Both Daily and Weekdays test cases confirm no write and the correct unchanged status. A deliberate time nudge still writes once. Ninety-seven affected offline tests and Schedule TypeScript passed against the updated SDK; one live opt-in test was skipped.
 
 **Acceptance:** Use two fake SDK clients: press Alt+Right on a teammate’s Daily occurrence, verify honest status and no write or team revision change, then apply a real time nudge and confirm it saves to that same series. Run Schedule type checks.
 
