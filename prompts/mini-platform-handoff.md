@@ -20506,3 +20506,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Verification:** 14 rendered synthetic cases and Agent TypeScript passed. Save uses the finished name after composition; rapid input and activation use the current field, not the previous render. Existing cancellation and refusal remain. No real skill or provider was used.
 
 **Acceptance:** Use the rendered fake preview and a mocked save. Edit the name and activate Save before repaint; the exact new name is passed once. Simulate keyboard and pointer activation while composing (no calls), then a deliberate save after composition ends (one call). No real skill is saved or run.
+
+## Prompt 2391: Show the selected occurrence in read-only shared Schedule
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** When a teammate opens a later occurrence of an existing recurring event, label the selected occurrence’s local start and end separately from the series start. Use only the exact confirmed event already loaded in that scope. Hide the selected timing if it cannot still be confirmed. Add no request and leave edits and Join unchanged.
+
+**Acceptance:** In a fake two-member room, open a later evening occurrence with an after-midnight end and a same-title decoy. Confirm exact dates for the selected occurrence and separate series start. After a confirmed skip or change, retire the old displayed timing and require a fresh selection. Opening and reading must make no writes or extra requests.
