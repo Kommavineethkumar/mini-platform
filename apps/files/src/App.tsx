@@ -780,7 +780,14 @@ export function App() {
         const sameWorkspace = () => workspace === mini.context?.workspace;
         const samePreview = () => sameWorkspace() && originalPreview === previewRequest.current;
         if (!sameWorkspace()) throw new Error("The workspace changed. Reopen Rename in the workspace you want.");
-        const renamed = await api.rename(nameDialog.target, name);
+        const from = nameDialog.target;
+        const to = joinPath(parent(from), name);
+        const renamed = await api.rename(from, name);
+        if (renamed?.from !== from || renamed.path !== to) {
+          if (sameWorkspace()) setNameError("Files could not confirm this rename. Check the folder before trying again.");
+          else setNameDialog(null);
+          return;
+        }
         setNameDialog(null);
         // Kin: the person's rename, said to Mini's window so the Editor's makers and Copy links follow it (kinMoved.ts).
         if (sameWorkspace()) tellMoved(renamed.from, renamed.path);

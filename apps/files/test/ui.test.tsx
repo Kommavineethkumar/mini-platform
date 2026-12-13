@@ -830,6 +830,29 @@ describe("Checkpoints rewind", () => {
     expect(apiMocks.write).toHaveBeenCalledExactlyOnceWith("renamed.md", "# Keep my draft", contentHash("# Welcome"));
   });
 
+  it.each([
+    {from:"README.md", path:"different.md"},
+    {from:"another.md", path:"new.md"},
+  ])("does not move the active draft on an unmatched rename receipt: %j", async receipt => {
+    apiMocks.rename.mockClear().mockResolvedValueOnce({...receipt, trackingIncomplete:true});
+    sdkMocks.toast.mockClear();
+    await mount();
+    await click(byText("Edit"));
+    await type(host.querySelector("textarea")!, "# Keep this draft");
+    await click(host.querySelector('[aria-label="Rename file"]'));
+    const field = host.querySelector<HTMLInputElement>('input[aria-label="Name"]')!;
+    await type(field, "new.md");
+    const lists = apiMocks.list.mock.calls.length;
+    await click(byText("Rename"));
+    expect(apiMocks.rename).toHaveBeenCalledExactlyOnceWith("README.md", "new.md");
+    expect(host.querySelector(".preview-path")?.textContent).toBe("README.md");
+    expect(host.querySelector("textarea")?.value).toBe("# Keep this draft");
+    expect(host.querySelector('[role="alert"]')?.textContent ?? "").toContain("Files could not confirm this rename");
+    expect(field.value).toBe("new.md");
+    expect(apiMocks.list.mock.calls).toHaveLength(lists);
+    expect(sdkMocks.toast).not.toHaveBeenCalled();
+  });
+
   it("renames the selected file and surfaces a conflict from the worker", async () => {
     await mount();
     await click(host.querySelector('[aria-label="Rename file"]'));
