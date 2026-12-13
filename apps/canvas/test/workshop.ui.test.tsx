@@ -2624,6 +2624,39 @@ it.each(["collect", "collect with newer focus", "vote"] as const)("keeps unavail
   expect(a.text()).not.toContain("Saved private idea");
 });
 
+it.each(["exact stored draft", "same text with a different ID", "newer field edit"] as const)("reconciles an interrupted Workshop Add by exact private draft: %s", async mode => {
+  const net = relay();
+  const { a, b } = await startWorkshop(net);
+  const idea = "Private idea with interrupted confirmation";
+  const newer = "A newer private field edit";
+  if (mode === "same text with a different ID") await b.addIdea(idea);
+  const original = b.kv.compareExchange.bind(b.kv);
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const compare = vi.spyOn(b.kv, "compareExchange").mockImplementationOnce(async (...args) => {
+    if (mode !== "same text with a different ID") expect(await original(...args)).toBe(true);
+    if (mode === "newer field edit") await held;
+    throw new Error("Fixture lost the device reply");
+  });
+  const selector = "textarea[name=idea]";
+  const field = () => must(b.host.querySelector<HTMLTextAreaElement>(selector), "private idea field");
+  const before = net.room(WORKSHOP_ROOM).log.length;
+  await b.type(selector, idea);
+  try {
+    await b.click("Add idea");
+    if (mode === "newer field edit") await b.type(selector, newer);
+    await act(async () => { release(); await held; });
+    await vi.waitFor(() => expect(field().disabled).toBe(false));
+    expect(field().value).toBe(mode === "exact stored draft" ? "" : mode === "newer field edit" ? newer : idea);
+    expect(b.host.querySelectorAll("[data-draft]")).toHaveLength(1);
+    expect(b.host.querySelector("[data-draft]")?.textContent).toContain(idea);
+    expect(b.text().includes("Could not confirm this idea was saved")).toBe(mode === "same text with a different ID");
+    expect(a.text()).not.toContain(idea);
+    expect(net.room(WORKSHOP_ROOM).log).toHaveLength(before);
+    expect(compare).toHaveBeenCalledTimes(1);
+  } finally { release(); }
+});
+
 it("hides stale shared workshop details while opening or after access ends", async () => {
   const net = relay();
   const { a } = await startWorkshop(net);
