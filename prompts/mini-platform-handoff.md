@@ -20289,9 +20289,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2369: Show the exact Team Board parent comment beside an unsent reply
 
-**Status:** Proposed. Not implemented.
+**Status:** Exact reply context verified on main (c10338df66137be34eef1fba437d9f1ec902db0c). Not deployed.
 
 **Prompt:** In the ordinary task reply composer, show the author and a short plain-text excerpt of the exact parent comment from the existing authorized task-comment list. Match both task and parent-comment IDs, never title, list position or person. The list and excerpt must belong to the same current actor, account, org, workspace, project, Board and mounted task. Show that parent context is unconfirmed while the list is pending or refused, if a row is missing or duplicated, or if scope cannot be proved. Do not move or clear the draft, add reads or writes, change reply authority, active links, scroll position, reactions, or the existing Post and Cancel actions. The preview is not a new permission check.
+
+**Verification:** The existing authorized comment read uses explicit fresh transport in c92287ac858602776268f2d53c2b88e22edd81ac, independently tested without added requests or authority. Layered verification passed 58 focused tests and full Team Board TypeScript; two opt-in Portal tests skipped. The exact parent can be shown after reordering without changing the draft or existing explicit Post. Live/native behavior remains unverified.
 
 **Acceptance:** B posts two same-author comments and a third during list invalidation. A replies to the older exact comment, types a draft and sees only that parent excerpt after fresh rows reorder, with the draft and parent unchanged. Optional separate explicit Post uses the original parent once. Pending, refusal, missing/duplicate parent, other task, and changed-scope cases show no stale excerpt and preserve available draft controls. Preview itself makes zero requests or writes. Native and live Portal remain separate.
 
