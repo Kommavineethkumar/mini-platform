@@ -28,6 +28,7 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
   const [id, setId] = useState<string>("");
   const [data, setData] = useState<PortfolioData | null>(null);
   const acceptedDetail = useRef<PortfolioData | null>(null);
+  const [summaryRefresh, setSummaryRefresh] = useState<{ snapshot: PortfolioData; phase: "checking" | "unavailable" }>();
   const body = useRef<HTMLDivElement>(null);
   const [error, setError] = useState<string | null>(null);
   const reviewing = useMemo(() => new Set<string>(), [api]);
@@ -56,10 +57,14 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
   const load = useCallback(async (portfolio: string) => {
     const request = ++readGeneration.current;
     const isCurrent = () => request === readGeneration.current && current.current.api === api && current.current.id === portfolio;
+    const snapshot = acceptedDetail.current;
+    const lastSummary = snapshot?.portfolio.id === portfolio && snapshot.view === "lead" ? snapshot : undefined;
+    if (lastSummary && isCurrent()) setSummaryRefresh({ snapshot: lastSummary, phase: "checking" });
     try {
       const fresh = await api.read(portfolio);
       if (isCurrent()) {
         acceptedDetail.current = fresh;
+        setSummaryRefresh(undefined);
         denied.delete(portfolio); setData(fresh); setError(null); setNeedsRefresh(false);
       }
     } catch (e) {
@@ -71,6 +76,9 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
         setData(null);
         setGoalFor(undefined);
         setSelected(null);
+        setSummaryRefresh(undefined);
+      } else if (lastSummary && acceptedDetail.current === lastSummary) {
+        setSummaryRefresh({ snapshot: lastSummary, phase: "unavailable" });
       }
       setError(explain(e));
     }
@@ -107,7 +115,8 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
 
   const rows = useMemo(() => (data ? buildRows(data) : []), [data]);
   const timeline = useMemo(() => (data ? buildPortfolioTimeline(data, rows, dayString(new Date())) : null), [data, rows]);
-  const sum = data ? summarize(data) : null;
+  const sum = data?.portfolio.id === id ? summarize(data) : null;
+  const summaryPhase = summaryRefresh && summaryRefresh.snapshot === data ? summaryRefresh.phase : undefined;
   const lead = data?.view === "lead";
   const revealCommitment = (marker: PortfolioMarker, projectId: string) => {
     if (!data || acceptedDetail.current !== data || current.current.api !== api || current.current.id !== id ||
@@ -167,8 +176,12 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
         {lead && !data?.reviewVersion && <p class="muted">Update Portal to mark this portfolio reviewed.</p>}
         {sum && lead && (
           <div class="pf-sum" role="status">
-            <Pill kind={sum.atRisk ? "danger" : "ok"} icon={sum.atRisk ? "warn" : "check"}>{sum.atRisk ? `${sum.atRisk} at risk` : "Nothing at risk"}</Pill>
-            {data?.review && <Pill kind={sum.changed || sum.removed ? "warn" : "neutral"}>{sum.changed} changed{sum.removed ? `, ${sum.removed} removed` : ""} since review</Pill>}
+            {summaryPhase ? <span class="muted">{summaryPhase === "checking"
+              ? "Checking current portfolio summary. Showing the last confirmed commitments."
+              : "Current portfolio summary unavailable. Showing the last confirmed commitments."}</span> : <>
+              <Pill kind={sum.atRisk ? "danger" : "ok"} icon={sum.atRisk ? "warn" : "check"}>{sum.atRisk ? `${sum.atRisk} at risk` : "Nothing at risk"}</Pill>
+              {data?.review && <Pill kind={sum.changed || sum.removed ? "warn" : "neutral"}>{sum.changed} changed{sum.removed ? `, ${sum.removed} removed` : ""} since review</Pill>}
+            </>}
           </div>
         )}
       </header>

@@ -539,3 +539,69 @@ it("requires a fresh portfolio read before marking the previous view reviewed af
     root.remove();
   }
 });
+
+it.each(["pending", "failed"] as const)("does not present a cached portfolio summary as current during a %s refresh", async phase => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const baseline: PortfolioData = {
+    portfolio: { id: "review", name: "Team commitments", leadUserId: "lead" },
+    view: "lead", reviewVersion: "accepted",
+    projects: [{ id: "a", name: "Design", workspaceName: "Workspace" }, { id: "b", name: "Delivery", workspaceName: "Workspace" }],
+    items: [
+      { shareId: "share-a", projectId: "a", kind: "task", itemId: "a-task", title: "Prepare assets", due: null, done: false, late: false, changes: ["added"] },
+      { shareId: "share-b", projectId: "b", kind: "task", itemId: "b-task", title: "Send update", due: null, done: false, late: false },
+    ],
+    dependencies: [{ id: "depends", shareId: "share-a", dependentKind: "task", dependentId: "b-task", blockerDone: false, blockerVisible: true }],
+    review: { id: "prior", reviewedBy: "lead", reviewedAt: 2_000 },
+  };
+  const updated: PortfolioData = { ...baseline, reviewVersion: "updated", risks: [{
+    dependencyId: "depends", blockerItemId: "a-task", blockerProjectId: "a", dependentItemId: "b-task", dependentProjectId: "b",
+    reasons: ["late_blocker"], decisionOwner: { userId: "lead", name: "Lead", source: "portfolio_lead" },
+  }] };
+  const list = "orgs/org/portfolios", detail = "portfolios/review";
+  const failure = "Fixture could not confirm updated commitments";
+  let resolveRead!: (value: PortfolioData) => void, rejectRead!: (error: Error) => void;
+  const held = new Promise<PortfolioData>((resolve, reject) => { resolveRead = resolve; rejectRead = reject; });
+  let reads = 0;
+  fx.request.mockReset().mockImplementation(async (_account, method, path) => {
+    if (method === "GET" && path === list) return { portfolios: [{ id: "review", name: baseline.portfolio.name, role: "lead" }] };
+    if (method === "GET" && path === detail) return ++reads === 1 ? baseline : reads === 2 ? held : updated;
+    throw new Error("Unexpected fixture request");
+  });
+  const summary = () => root.querySelector(".pf-sum")?.textContent;
+  const cachedRow = () => root.querySelector('button.pf-open[data-share="share-a"]');
+  const pending = "Checking current portfolio summary. Showing the last confirmed commitments.";
+  const unavailable = "Current portfolio summary unavailable. Showing the last confirmed commitments.";
+  try {
+    await act(() => render(<Portfolio ctx={{ account: "fixture", org: "fixture/org", workspace: "fixture/ws" }} />, root));
+    await vi.waitFor(() => expect(summary()).toContain("Nothing at risk"));
+    expect(summary()).toContain("1 changed since review");
+    const cached = cachedRow();
+    expect(cached?.textContent).toBe("Prepare assets");
+
+    await act(() => { window.dispatchEvent(new Event("focus")); });
+    expect(reads).toBe(2);
+    if (phase === "failed") {
+      await act(async () => { rejectRead(new Error(failure)); await held.catch(() => {}); });
+      expect(root.textContent).toContain(failure);
+    }
+    expect(summary()).toBe(phase === "pending" ? pending : unavailable);
+    expect(cachedRow()).toBe(cached);
+
+    if (phase === "pending") await act(async () => { resolveRead(updated); await held; });
+    else {
+      const retry = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Refresh portfolio");
+      expect(retry).toBeTruthy();
+      await act(() => retry!.click());
+    }
+    await vi.waitFor(() => expect(summary()).toContain("1 at risk"));
+    expect(summary()).toContain("1 changed since review");
+    expect(root.textContent).not.toContain(failure);
+    expect(fx.request.mock.calls.map(([, method, path]) => [method, path])).toEqual(
+      [["GET", list], ...Array(phase === "pending" ? 2 : 3).fill(["GET", detail])],
+    );
+  } finally {
+    await act(() => render(null, root));
+    resolveRead(updated);
+    root.remove();
+  }
+});
