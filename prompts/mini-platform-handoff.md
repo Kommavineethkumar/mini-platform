@@ -21196,3 +21196,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Verification:** Six focused mocked receipt tests and Agent TypeScript passed. Errors or failed assertions count as failures; stopped or absent verdicts are unverified. All-passed requires completed cases with explicit passes. Existing Stop, sandbox and case behavior unchanged; no real tools or providers ran.
 
 **Acceptance:** Mock existing Run all results with an explicit pass, returned error and no-assertion completion. Assert exact truthful totals and no all-passed message, then verify all-explicit-pass and Stop controls. Do not run a provider or real tools. Run Agent type checking.
+
+## Prompt 2460: Remember explicit mute when reopening an ordinary closed Browser tab
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Ordinary Reopen and Undo should seed the new tab with the exact local mute choice recorded at close. Store only literal muted true on existing eligible closed records. Old/unmuted records remain compatible; never record private or agent tabs or change a pre-existing colliding tab. Do not change site settings, engine audio or native behavior.
+
+**Acceptance:** Use in-memory state and rendered Reopen and Undo. Mute a synthetic tab, close it, then verify its new tab and Unmute control before any page opens. Verify legacy/unmuted, ID collision, and private/agent controls. Run Browser type checking; do not claim an audible native result.
