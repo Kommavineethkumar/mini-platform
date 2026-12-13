@@ -252,15 +252,74 @@ it("does not send or close twice from a dismissed Canvas chat", async () => {
     field.value = "Private words";
     field.dispatchEvent(new Event("input", { bubbles: true }));
   });
+  await act(() => { dismiss.click(); });
+  const confirm = [...root.querySelectorAll("button")].find(b => b.textContent === "Discard message and close");
+  if (!confirm) throw new Error("Missing close review");
+  expect(close).not.toHaveBeenCalled();
+  await act(() => { confirm.click(); });
   await act(() => {
-    dismiss.click();
     submit.click();
     dismiss.click();
+    confirm.click();
   });
   expect(close).toHaveBeenCalledTimes(1);
   expect(send).not.toHaveBeenCalled();
 });
 
+
+it.each(["saved", "changed", "no saved copy"] as const)("protects only a nonmatching Chat draft on header Close: %s", async mode => {
+  const send = vi.fn(async () => undefined);
+  const close = vi.fn();
+  const chat: CanvasChat = {
+    identity: "fixture", status: "ready", error: null, conversation: null, canWrite: true,
+    items: [], failed: {}, refusals: [], dismissRefusal: async () => true, me: "user:usr_me",
+    names: {}, unread: 0, send, async readSendReceipt() { return undefined; }, markRead() {},
+  };
+  const saved = { v: 1, id: "saved", text: "Saved exact text.", picked: [] };
+  const recordRead = vi.fn();
+  const kv: import("@mini/sdk").Kv = {
+    async get<T>(key: string) { recordRead(); return key === "draft" && mode !== "no saved copy" ? saved as T : undefined; },
+    set: vi.fn(async () => {}), delete: vi.fn(async () => {}), list: async () => [], compareExchange: vi.fn(async () => true),
+  };
+  document.body.append(root);
+  await act(() => render(<ChatPanel chat={chat} peers={[]} onClose={close} draftStorage={{ kv, key: "draft", workspace: "ws" }} />, root));
+  const field = root.querySelector<HTMLTextAreaElement>('[aria-label="Message"]');
+  const header = root.querySelector<HTMLButtonElement>('button[aria-label="Close chat"]');
+  if (!field || !header) throw new Error("Missing Chat controls");
+  await vi.waitFor(() => expect(field.disabled).toBe(false));
+  const type = (text: string) => { field.value = text; field.dispatchEvent(new Event("input", { bubbles: true })); };
+  const action = (name: string) => {
+    const button = [...root.querySelectorAll("button")].find(b => b.textContent === name);
+    if (!button) throw new Error(`Missing ${name}`);
+    return button;
+  };
+  const reads = recordRead.mock.calls.length;
+  if (mode !== "saved") await act(() => type("Unsaved exact text."));
+  await act(() => { header.click(); });
+  if (mode !== "saved") {
+    expect(close).not.toHaveBeenCalled();
+    expect(field.value).toBe("Unsaved exact text.");
+    const confirm = action("Discard message and close");
+    await act(() => { action("Keep chat open").click(); confirm.click(); });
+    expect(close).not.toHaveBeenCalled();
+    expect(field.value).toBe("Unsaved exact text.");
+    await act(() => { header.click(); });
+    await act(() => { confirm.click(); });
+    expect(close).not.toHaveBeenCalled();
+    const stale = action("Discard message and close");
+    await act(() => { type("New draft after review."); stale.click(); });
+    expect(close).not.toHaveBeenCalled();
+    expect(field.value).toBe("New draft after review.");
+    await act(() => { header.click(); });
+    await act(() => { action("Discard message and close").click(); });
+  }
+  expect(close).toHaveBeenCalledTimes(1);
+  expect(send).not.toHaveBeenCalled();
+  expect(recordRead).toHaveBeenCalledTimes(reads);
+  expect(kv.compareExchange).not.toHaveBeenCalled();
+  expect(kv.set).not.toHaveBeenCalled();
+  expect(kv.delete).not.toHaveBeenCalled();
+});
 
 it.each(["pointer", "keyboard"])("dismisses Canvas chat mentions when moving away with the %s", async source => {
   const send = vi.fn(async () => undefined);

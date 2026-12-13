@@ -1,7 +1,7 @@
 // The canvas's chat panel: the room's channel (chat.ts), a composer with @ suggestions of the people here and in the
 // channel, sends that wait offline, and the read mark kept while the panel is open and the window is shown.
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, ErrorNote, Icon, IconButton, Spinner, useScrollEdges } from "@mini/kit";
+import { Button, Dialog, ErrorNote, Icon, IconButton, Spinner, useScrollEdges } from "@mini/kit";
 import type { Kv } from "@mini/sdk";
 import { addressParts, noticeText, userAddress, type Address } from "@mini/types";
 
@@ -138,6 +138,25 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
     if (closed.current || writing.current) return;
     closed.current = true;
     onClose();
+  };
+  type CloseReview = { draft: typeof currentDraft.current };
+  const [closeReview, showCloseReview] = useState<CloseReview>();
+  const activeCloseReview = useRef<CloseReview>();
+  const retireCloseReview = () => { activeCloseReview.current = undefined; showCloseReview(undefined); };
+  useLayoutEffect(() => {
+    retireCloseReview();
+    return () => { activeCloseReview.current = undefined; };
+  }, [chat.identity, kv, workspace, key]);
+  useLayoutEffect(() => {
+    if (closeReview && currentDraft.current !== closeReview.draft) retireCloseReview();
+  });
+  const closeFromHeader = () => {
+    if (closed.current || writing.current || !live.current) return;
+    const current = currentDraft.current;
+    if (!loaded || !current.text.trim() || (availableDraft && matchesDraft(availableDraft, current))) { close(); return; }
+    const review = { draft: current };
+    activeCloseReview.current = review;
+    showCloseReview(review);
   };
   const dismissRefusal = async (clientId: string) => {
     if (closed.current || dismissal.current || writing.current || !loaded || !live.current) return;
@@ -327,8 +346,20 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
     <aside class="chat" aria-label="Chat" data-mini-region="chat" data-mini-region-label="Chat">
       <header class="chat-head" data-mini-region="chat/header" data-mini-region-label="Chat header">
         <span class="chat-title">Chat</span>
-        <IconButton icon="x" label="Close chat" onClick={close} disabled={busy} />
+        <IconButton icon="x" label="Close chat" onClick={closeFromHeader} disabled={busy} />
       </header>
+      {closeReview && <Dialog alert title="Close without keeping your message?"
+        onClose={() => { if (activeCloseReview.current === closeReview) retireCloseReview(); }}
+        footer={<>
+          <Button onClick={() => { if (activeCloseReview.current === closeReview) retireCloseReview(); }}>Keep chat open</Button>
+          <Button kind="danger" onClick={() => {
+            if (activeCloseReview.current !== closeReview || currentDraft.current !== closeReview.draft || !live.current || writing.current) return;
+            retireCloseReview();
+            close();
+          }}>Discard message and close</Button>
+        </>}>
+        <p>Closing will discard the text in this message box. Nothing will be sent.</p>
+      </Dialog>}
       <ErrorNote error={chat.error} />
       {chat.retryHistory && <Button type="button" size="sm" onClick={() => {
         if (!closed.current) chat.retryHistory?.();
