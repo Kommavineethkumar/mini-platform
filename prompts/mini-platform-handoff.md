@@ -20250,3 +20250,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep six as the first batch of Browser More’s Snoozed section, but allow a keyboard-accessible Show more to reveal additional snoozed tabs in due-time order. Move focus to the first newly visible row only if the reveal button still owns focus. Reopening More starts with the initial batch. Revealing never wakes a tab, changes a reminder, navigates, or changes the separate hosted sidebar. Keep the existing explicit wake action on the exact current row.
 
 **Acceptance:** In the rendered More fixture, seed eight distinct synthetic tabs with future reminders. The eighth is initially hidden and becomes reachable by keyboard after Show more. No reveal wakes any tab; deliberate activation wakes only the eighth exact ID, and the other seven stay snoozed. Focus that has already moved elsewhere must not be stolen. Report native behavior separately.
+
+## Prompt 2366: See what changed in a shared note since opening it
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** For a view-only teammate in an ordinary already-open project Notes room, offer an explicit View changes since opening when the same authorized live room delivers different confirmed numbered text for the exact selected note. Keep only one exact in-memory opening text and compare it with the deliberately selected confirmed update. Label Before and After or a bounded plain-text comparison; this is not stored History, Restore or Save. Freeze the examined pair when another change arrives and offer explicit Recheck. Clear on note selection, actor/account/org/workspace/project change, removal, room replacement, access loss or uncertain status. Do not add history reads, streaming, storage, grants, edits, export or cross-app traffic.
+
+**Acceptance:** With two synthetic SDK teammates, A edits one of two same-title notes from Alpha to Beta while B is reading it. B views the exact pair in place, then A edits to Gamma and B’s current comparison stays stable until explicit Recheck. Pending, metadata-only and neighboring note changes never offer the comparison. Same-ID room replacement and read loss remove it. B makes zero writes, History or KV reads and external calls. No native conclusion.
