@@ -3,7 +3,7 @@
 // site". Shown only with the switch on, in a tab that is neither private nor the Agent's, and only while this device keeps a copy of
 // the page or the local read fails: one local read when the panel opens, never a request to the site. The words are core/lookAgainForgetPage.ts; the
 // forget itself is src/lookAgain.ts `forgetKeptPage`.
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button } from "@mini/kit";
 import { mayKeep, normalisePageUrl, siteOf } from "../core/lookAgain";
 import { FORGET_PAGE_PROBLEM, FORGOT_PAGE_TEXT, NEVER_SITE_PROBLEM, forgetPageQuestion, keptPageFacts, keptPageLine, type KeptPageFacts } from "../core/lookAgainForgetPage";
@@ -61,12 +61,27 @@ function KeptPage({ tab, url, now = Date.now, onDone }: PageProps & { url: strin
     );
     return () => { live = false; };
   }, [allowed, url, profile, keptNow?.url, round]);
-  if (!facts && !note && !readState) return null;
-
   const stillAsked = (a: Asked): boolean => {
     const t = tabs.peek().tabs.find((x) => x.id === tab.id);
     return !!t && !t.private && !t.agent && lookAgainOn.peek() && normalisePageUrl(t.url) === a.url && (t.profile ?? "") === a.profile;
   };
+  const section = useRef<HTMLElement>(null);
+  const questionId = useId();
+  const focusMove = useRef<{ from: HTMLButtonElement; to: "cancel" | "opener"; review: Asked }>();
+  const moveAfterReview = (from: EventTarget | null, to: "cancel" | "opener", review: Asked) => {
+    if (from instanceof HTMLButtonElement && from === document.activeElement) focusMove.current = { from, to, review };
+  };
+  useLayoutEffect(() => {
+    const move = focusMove.current;
+    focusMove.current = undefined;
+    if (!move || (move.to === "cancel" ? asked !== move.review : asked !== null) ||
+        tabs.peek().activeId !== tab.id || !stillAsked(move.review)) return;
+    const active = document.activeElement;
+    if (active !== document.body && active !== move.from) return;
+    section.current?.querySelector<HTMLButtonElement>(`.la-page-${move.to}:not(:disabled)`)?.focus();
+  }, [asked]);
+  if (!facts && !note && !readState) return null;
+
   const retry = () => {
     if (readState !== "failed" || retryingRead.current || !mounted.current || !allowed || !stillAsked({ url, profile })) return;
     retryingRead.current = true;
@@ -100,7 +115,7 @@ function KeptPage({ tab, url, now = Date.now, onDone }: PageProps & { url: strin
   const site = siteOf(tab.url);
 
   return (
-    <section class="la-page" aria-label="Look again">
+    <section ref={section} class="la-page" aria-label="Look again">
       <div class="sec-title la-page-title">Look again</div>
       {readState === "failed" && <>
         <span class="la-page-note" role="alert">Couldn’t check what Mini kept of this page.</span>
@@ -110,16 +125,26 @@ function KeptPage({ tab, url, now = Date.now, onDone }: PageProps & { url: strin
       {facts && <span class="la-page-t">{keptPageLine(facts, now())}</span>}
       {facts && (asked
         ? <fieldset class="la-page-ask" aria-label="Forget this page">
-            <span class="la-page-q">{forgetPageQuestion(facts)}</span>
+            <span id={questionId} class="la-page-q">{forgetPageQuestion(facts)}</span>
             <span class="la-page-acts">
               <Button size="sm" kind="danger" disabled={busy} onClick={() => void forget(asked)}>Forget</Button>
-              <Button size="sm" disabled={busy} onClick={() => { if (activeAsk.current === asked) setAsked(null); }}>Cancel</Button>
+              <Button size="sm" class="la-page-cancel" describedBy={questionId} disabled={busy} onClick={(e) => {
+                if (activeAsk.current !== asked) return;
+                moveAfterReview(e.currentTarget, "opener", asked);
+                setAsked(null);
+              }}>Cancel</Button>
             </span>
           </fieldset>
         : <span class="la-page-acts">
-            <Button size="sm" kind="ghost" icon="trash" disabled={busy}
+            <Button size="sm" kind="ghost" class="la-page-opener" icon="trash" disabled={busy}
               title="Mini forgets the text it kept of this page. It keeps a fresh copy the next time you open it."
-              onClick={() => { if (mounted.current && !working.current && !activeAsk.current && url) { setNote(""); setAsked({ url, profile }); } }}>Forget this page</Button>
+              onClick={(e) => {
+                if (!mounted.current || working.current || activeAsk.current || !url) return;
+                const review = { url, profile };
+                moveAfterReview(e.currentTarget, "cancel", review);
+                setNote("");
+                setAsked(review);
+              }}>Forget this page</Button>
             {site && <Button size="sm" kind="ghost" icon="eyeoff" disabled={busy}
               title={`Mini stops keeping the text of pages from ${site} and forgets what it kept`}
               onClick={() => void never()}>Never keep this site</Button>}
