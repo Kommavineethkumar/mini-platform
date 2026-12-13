@@ -9,7 +9,7 @@ import type { Controller } from "./controller";
 import { toastError } from "./common";
 import { copyText } from "./copy";
 import { SAVE_TO_NOTES_LABEL, openSaveToNotes, selectionIn } from "./notesFromChat";
-import { citedSources, reportText } from "./researchCite";
+import { citedSources, reportText, savedPageTextUrls } from "./researchCite";
 
 type ReportProps = { run: Run; reply: string; c: Controller };
 
@@ -22,6 +22,7 @@ export function ResearchReport(props: ReportProps) {
 
 function ReportView({ run, reply, c }: ReportProps) {
   const sources = citedSources(run.sources);
+  const savedText = savedPageTextUrls(run.steps);
   const [open, setOpen] = useState(false);
   const alive = useRef(true);
   useLayoutEffect(() => () => { alive.current = false; }, []);
@@ -49,13 +50,14 @@ function ReportView({ run, reply, c }: ReportProps) {
       <div class="research-report-head">
         <Icon name="book" size={14} />
         <h3 id={label} class="research-report-title">Report</h3>
-        <Pill kind="ok">Cited · {sources.length} source{sources.length === 1 ? "" : "s"}</Pill>
+        <Pill>{sources.length} recorded source{sources.length === 1 ? "" : "s"}</Pill>
       </div>
       <ol class="research-report-sources" aria-label="Sources">
         {shown.map((s) => (
           <li key={s.url} value={s.n}>
             <a href={s.url} target="_blank" rel="noopener noreferrer" title={s.url}>{s.title}</a>
             {s.title !== s.host && <span class="muted"> · {s.host}</span>}
+            <span class="muted"> · {savedText.has(s.url) ? "Saved page text" : "Page text not confirmed"}</span>
           </li>
         ))}
       </ol>
@@ -64,7 +66,7 @@ function ReportView({ run, reply, c }: ReportProps) {
         <Button size="sm" kind="ghost" icon="copy" onClick={() => void copy()}>Copy report</Button>
         <Button size="sm" kind="ghost" icon="note" onClick={save}>{SAVE_TO_NOTES_LABEL}</Button>
       </div>
-      <p class="muted research-report-note">Numbered in the order the run read them. The sources are the pages this run opened; the answer's own words are the model's.</p>
+      <p class="muted research-report-note">Sources are numbered in the order they were recorded. Saved page text does not verify the answer.</p>
     </section>
   );
 }
