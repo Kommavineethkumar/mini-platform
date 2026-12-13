@@ -21199,9 +21199,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2460: Remember explicit mute when reopening an ordinary closed Browser tab
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (180ecdbaf). Not deployed.
 
 **Prompt:** Ordinary Reopen and Undo should seed the new tab with the exact local mute choice recorded at close. Store only literal muted true on existing eligible closed records. Old/unmuted records remain compatible; never record private or agent tabs or change a pre-existing colliding tab. Do not change site settings, engine audio or native behavior.
+
+**Verification:** One hundred seventeen offline Browser checks passed. Reopen and Undo preserve explicit mute state on the new ordinary tab only, with private, agent, legacy, malformed and colliding-tab controls. Type checking passed for all changed inputs; full Browser type checking reproduced four byte-identical pre-existing errors in the unrelated offscreen test. No native acoustic or engine confirmation.
 
 **Acceptance:** Use in-memory state and rendered Reopen and Undo. Mute a synthetic tab, close it, then verify its new tab and Unmute control before any page opens. Verify legacy/unmuted, ID collision, and private/agent controls. Run Browser type checking; do not claim an audible native result.
 
