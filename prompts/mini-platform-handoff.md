@@ -21329,8 +21329,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2473: Keep an unsent Portal pilot report when another check is selected
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (379d061cb). Not deployed.
 
 **Prompt:** Do not silently replace a started pilot report containing unsent text, choices or active composition. Block another Start while that exact draft is dirty and offer a deliberate discard. An empty draft can still be replaced. Keep submitted recovery, report writes, permission checks and persistence unchanged.
+
+**Verification:** Thirty-three offline rollout tests and Portal TypeScript passed; one opt-in skipped. Typed or composing drafts survive old and current Start controls; only deliberate local discard clears them. Empty starts and submitted receipt recovery remain intact, with no extra calls or writes.
 
 **Acceptance:** Using the two-rollout fixture, add a draft version and note, click both Start controls before and after repaint, and verify the draft stays and no requests are sent. Deliberate discard then permits a clean second draft. Cover ordinary empty replacement and run Portal type checking.
