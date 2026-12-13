@@ -105,9 +105,15 @@ export function eventOf(d: Draft, host: Person, known: Person[], base?: Schedule
   const repeating = d.repeat !== "none";
   const until = repeating ? d.until.trim() : "";
   const skipped = repeating && base?.skipped?.length ? base.skipped : undefined;
-  // The displayed names are not identities. In particular two people can have the same name,
-  // or a single person's name can contain a comma. Keep the stored identities on unrelated edits.
-  const attendees = base && d.people === attendeeNames(base.attendees) ? base.attendees : parsePeople(d.people, known);
+  // The displayed names are not identities: names can collide or contain a comma.
+  // Keep the stored people when only appending to their exact displayed list.
+  const originalPeople = base && attendeeNames(base.attendees);
+  let attendees: Person[];
+  if (base && d.people === originalPeople) attendees = base.attendees;
+  else if (base && originalPeople && d.people.startsWith(`${originalPeople},`)) {
+    const added = parsePeople(d.people.slice(originalPeople.length + 1), [...known, ...base.attendees]);
+    attendees = [...base.attendees, ...added.filter(p => !base.attendees.some(person => person.id === p.id))];
+  } else attendees = parsePeople(d.people, known);
   return {
     title: d.title.trim(), kind: d.kind, start, end, host,
     attendees: attendees.filter((p) => p.id !== host.id),
