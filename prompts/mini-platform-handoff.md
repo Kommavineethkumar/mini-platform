@@ -19328,3 +19328,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Show a clear message when Reader is missing or declines the PDF. Preserve the download, let the user explicitly retry, and leave true cancellation silent.
 
 **Verification:** Mocked no-handler and refusal cases show the proper message and keep the item; Cancel remains silent. Exact post-#322 tests: 52 passed, one opt-in skipped, Browser TypeScript passed. No real file or native Reader acceptance tested.
+
+## Prompt 2265: Retry an unreadable private Portal packet correction record
+
+**Status:** Verified on main (b43a8c552). Not deployed.
+
+**Prompt:** If the recipient’s local record cannot load, let them explicitly retry that exact read. Do not contact Portal, write to local storage, or send another correction.
+
+**Verification:** A failed initial read offers Retry; two clicks perform one local read and recover Check saved correction for the original record. Two rendered checks and Portal TypeScript passed.
