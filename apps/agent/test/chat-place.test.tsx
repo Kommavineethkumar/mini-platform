@@ -10,7 +10,7 @@ import {
   CHAT_PLACES_KEY, MAX_SPOTS, keepPinned, placeActions, placeStateOf, readChatPlaces, resolveChatSpot, scrollTopFor, spotFromView,
   SPOT_GONE_NOTE, withSpot, withoutSpot, type ChatSpot,
 } from "../src/core/place";
-import { goBack, keepSpot, pinChat, placesFor, useThreadPlace } from "../src/ui/chatPlace";
+import { ChatPlacesStore, goBack, keepSpot, pinChat, placesFor, useThreadPlace } from "../src/ui/chatPlace";
 import { chatEntries, publishSidebar } from "../src/ui/sidebar";
 
 /** The value, or a clear failure when the test setup did not produce it. */
@@ -63,6 +63,23 @@ describe("the spot (pure)", () => {
     expect(placeActions("moved").map((a) => a.id)).toEqual(["unpin", "spot", "forgetSpot"]);
     expect(placeActions(null).map((a) => a.id)).toEqual(["unpin", "spot"]);
   });
+});
+
+it("keeps the new workspace’s pinned places when an older read resolves later", async () => {
+  const kv = fakeKv();
+  let release: (value: unknown) => void = () => {};
+  kv.get.mockReturnValueOnce(new Promise((resolve) => { release = resolve; }));
+  const current = { v: 1, spots: [{ conv: "current", spot: spot("now") }] };
+  kv.get.mockResolvedValueOnce(current);
+  const places = new ChatPlacesStore(kv);
+  const notice = vi.fn();
+  places.subscribe(notice);
+  const first = places.load();
+  await places.load(true);
+  release({ v: 1, spots: [{ conv: "old", spot: spot("before") }] });
+  await first;
+  expect(places.places.spots).toEqual(current.spots);
+  expect(notice).toHaveBeenCalledTimes(1);
 });
 
 describe("a pinned chat's sidebar row", () => {
