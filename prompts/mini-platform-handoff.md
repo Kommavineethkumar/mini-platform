@@ -18805,6 +18805,8 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 **Verified slice:** Mocked HTTP and rendered onboarding distinguish missing from installed matches and unavailable data from true empty. Same-workspace member replacement and A-to-B-to-A workspace switches ignore old responses; Retry uses the exact two scoped reads and emits no Portal or install write. Scoped TypeScript passed; the broader candidate suite had 38 passing and one failure also reproduced on pristine, so it is not green. Library/settings repair links, remote readiness, and a live authenticated onboarding rehearsal remain open.
 
+**Repair-link boundary (pending):** The existing Library app settings route selects a bare app ID and falls back to an install outside the current workspace. Do not link a readiness result to that route. Add a read-only, exact account/organisation/workspace and package detail view that returns unavailable instead of falling back. For a missing app, navigate only to a uniquely identified catalog entry with source, version and digest where known; do not launch the installer. Verify a same-ID app in another workspace never appears as the repair target and no inspect action changes an install or grant.
+
 ## Prompt 2201: Retire a canceled Browser walkthrough End immediately
 
 **Status:** Verified on main (d3c265f72). Not deployed.
