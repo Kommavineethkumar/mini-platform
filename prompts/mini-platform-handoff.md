@@ -20235,9 +20235,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2364: Keep typed Agent clarification visible when Mini cannot confirm delivery
 
-**Status:** Proposed. Not implemented.
+**Status:** Ordinary mounted question card verified on main (c85b303c283e91386e951450a07454ca2a8ab512). Not deployed.
 
 **Prompt:** Distinguish a clarification posted to Shell with no correlated reply from a confirmed local no-post. A timeout currently unlocks submission and automatically opens Requests, taking the person away from the answer even though Shell may have saved it. In the ordinary mounted Ask card, keep the exact current answer and choice visible, label delivery unconfirmed, and do not resend, cancel, navigate automatically or report success. A deliberate View this request opens only the exact existing request; absence of a list row is not proof of no send. Retire stale replies and controls on replacement. Preserve normal acknowledgement and genuine local no-post behavior. No provider, task execution, permission, new read, or durable restart/reconciliation claim.
+
+**Verification:** Thirteen targeted Agent and Shades tests and the Agent typecheck passed. The standard card preserves wording and choice after one unconfirmed send, makes no automatic move or retry, and allows exact explicit Requests navigation. No actual Shell or provider ran. Compact and nonordinary behavior are unchanged; post-restart delivery reconciliation is separate.
 
 **Acceptance:** With a harmless scheduling question and synthetic Shell, record one explicit answer then drop the acknowledgement. The card keeps the text and choice after timeout, repeat Send and Cancel produce no additional request, and nothing opens automatically. Deliberate View opens the exact original request; a replacement question stays independently answerable and does not inherit old text or status. Matching acknowledgement and genuine local no-post are control cases. Native, installed and restart proof remain separate.
 
