@@ -460,6 +460,40 @@ it("does not open a late direct-message reply over a conversation selected after
   } finally { finish(); held.mockRestore(); }
 });
 
+it("stops automatic paging after an earlier message read fails and offers an exact retry", async () => {
+  seedTeam();
+  const cid = "c1";
+  const pages = Array.from({ length: 95 }, (_, n) => msg(cid, n + 1, PRIYA, `Fixture message ${n + 1}`));
+  fake.hist[cid] = pages;
+  const open = sdk.mini.messages.open;
+  const earlier = vi.fn();
+  const spy = vi.spyOn(sdk.mini.messages, "open").mockImplementation(id => {
+    const h = open(id);
+    return { ...h, history: async (since, limit) => {
+      if (id === cid && since !== undefined && (limit ?? 0) > 1) {
+        earlier(since, limit);
+        if (earlier.mock.calls.length === 1) throw new Error("Could not reach message history");
+      }
+      return h.history(since, limit);
+    } };
+  });
+  try {
+    await mount(TEAM);
+    await click(need(rows()[0]));
+    expect(host.querySelector("[data-auto-chunk-sentinel]")).not.toBeNull();
+    await click(btn("Show earlier messages"));
+    expect(host.textContent).toContain("Could not reach message history");
+    expect(host.querySelector("[data-auto-chunk-sentinel]")).toBeNull();
+    expect(host.querySelectorAll(".tb-in-item")).toHaveLength(50);
+    await click(btn("Retry earlier messages"));
+    expect(earlier.mock.calls).toHaveLength(2);
+    expect(earlier.mock.calls[0]).toEqual(earlier.mock.calls[1]);
+    expect(host.querySelectorAll(".tb-in-item")).toHaveLength(95);
+    expect(host.textContent).not.toContain("Could not reach message history");
+    expect(fake.sent).toEqual([]);
+  } finally { spy.mockRestore(); }
+});
+
 it("keeps the next earlier Inbox page after repeated clicks on a pending page", async () => {
   seedTeam();
   const cid = "c1";

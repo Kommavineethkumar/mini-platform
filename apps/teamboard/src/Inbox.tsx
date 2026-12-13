@@ -377,6 +377,8 @@ function Thread({ cid, summary, msgs, me, names, learn, directory, onRead, onBac
   const [error, setError] = useState("");
   const [more, setMore] = useState(false);
   const [older, setOlder] = useState(false);
+  const [olderError, setOlderError] = useState("");
+  const olderPaused = useRef(false);
   const [failed, setFailed] = useState<Record<string, string>>({});
   const [readSeq, setReadSeq] = useState(summary ? readSeqOf(summary, me) : 0);
   const [membersOpen, setMembersOpen] = useState(false);
@@ -390,7 +392,7 @@ function Thread({ cid, summary, msgs, me, names, learn, directory, onRead, onBac
     let live = true;
     const h = msgs.open(cid);
     handle.current = h;
-    setStatus("loading"); setError(""); setItems([]); setOlder(false);
+    setStatus("loading"); setError(""); setItems([]); setOlder(false); setOlderError(""); olderPaused.current = false;
     const offs = [
       h.subscribe("message", (m) => setItems((l) => upsert(l, m))),
       h.subscribe("error", (f) => setFailed((x) => ({ ...x, [f.clientId]: f.error.message }))),
@@ -425,11 +427,18 @@ function Thread({ cid, summary, msgs, me, names, learn, directory, onRead, onBac
       if (handle.current !== h || olderFlight.current !== flight) return;
       const el = log.current, before = el ? el.scrollHeight - el.scrollTop : 0;
       const r = mergeOlder(held.current, page, oldestSeq(held.current));
+      olderPaused.current = false;
+      setOlderError("");
       held.current = r.list;
       setItems(r.list);
       setMore(r.more);
       requestAnimationFrame(() => { if (el && handle.current === h) el.scrollTop = el.scrollHeight - before; });
-    } catch (e) { if (handle.current === h && olderFlight.current === flight) mini.ui.toast(say(e)); }
+    } catch (e) {
+      if (handle.current === h && olderFlight.current === flight) {
+        olderPaused.current = true;
+        setOlderError(say(e));
+      }
+    }
     finally {
       if (olderFlight.current === flight) {
         olderFlight.current = undefined;
@@ -496,8 +505,12 @@ function Thread({ cid, summary, msgs, me, names, learn, directory, onRead, onBac
         {status === "loading" && <p class="tb-in-note"><Spinner /> Loading messages</p>}
         {status === "ready" && more && (
           <div class="tb-in-more">
-            <AutoChunkSentinel enabled={!older} root={log.current} rootMargin="320px 0px" onReach={loadOlder} />
-            <Button size="sm" disabled={older} onClick={() => void loadOlder()}>{older ? "Loading…" : "Show earlier messages"}</Button>
+            <AutoChunkSentinel enabled={!older && !olderError} root={log.current} rootMargin="320px 0px"
+              onReach={() => { if (!olderPaused.current) void loadOlder(); }} />
+            {olderError && <ErrorNote error={olderError} />}
+            <Button size="sm" disabled={older} onClick={() => void loadOlder()}>
+              {older ? "Loading…" : olderError ? "Retry earlier messages" : "Show earlier messages"}
+            </Button>
           </div>
         )}
         {status === "ready" && !items.length && <p class="tb-in-note">No messages yet. {member ? "Write the first one below." : ""}</p>}
