@@ -18760,3 +18760,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep one layer per deliberate Escape. Do not clear marks while an input method is handling Escape, and consume key repeats without closing the panel after the marks vanish.
 
 **Verification:** 44 offline Browser tests and full TypeScript passed. Rendered tests proved held-key and composing Escape fail on the old baseline and behave separately now. No native keyboard exercise.
+
+## Prompt 2196: Retire the previous Portal member’s workspace request dialog
+
+**Status:** Verified on main (57fe10bf3). Not deployed.
+
+**Prompt:** Bind the member’s workspace view to its signed-in member ID and role as well as account and organization. On a member transition, dismiss the old confirmation and ignore obsolete clicks, without changing normal withdrawal.
+
+**Verification:** Two offline Portal workspace tests and full TypeScript passed. Same-connection member swap left no previous confirmation and stale click sent zero withdrawal requests.
