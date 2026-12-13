@@ -28,7 +28,7 @@ import { focusedId, layout, maxPanes, peerWindows } from "../../state/store";
 import { sidebarCommand } from "./commands";
 import { endDrag, sbDrag } from "./dnd";
 import { Miniature, roomColor } from "./Miniature";
-import { awayWords, canOpenBeside, movesWords, openKinBeside, openThreeBeside, showTabWindow, tabAwayOf, tabsMoveFor, threeAway, threeBesideFor } from "./kinBeside";
+import { awayWindowName, awayWords, canOpenBeside, movesWords, openKinBeside, openThreeBeside, showTabWindow, tabAwayOf, tabsMoveFor, threeAway, threeBesideFor } from "./kinBeside";
 import { threeNames } from "../../state/kinThree";
 import { besideWords, makeKinStack, stackLabel, stackPlanFor } from "./kinStack";
 import { KinLooseOffers } from "./kinLoose";
@@ -481,7 +481,9 @@ const KIN_INDENT_MAX = 4;
  * the three may be an open Browser tab in a Browser pane here (round one hundred and eight: a chat, the tab its run found and
  * the note it made). Round one hundred and fourteen: a tab whose Browser view is in another window is never one of the three;
  * its line says "in another window", the three's tooltip says why it is not among them, and when the shell can tell which
- * window holds it, its line has a button that brings that window forward (kinBeside.ts `showTabWindow`).
+ * window holds it, its line has a button that brings that window forward (kinBeside.ts `showTabWindow`). Round one hundred and
+ * forty-seven: when two or more other windows show a Browser view and the shell can tell which holds the tab, the line, the
+ * button and the tooltip name that window by its title, as the window switcher shows it.
  */
 export function KinThread({ entry, list, more, all = false, here }: { entry: SbEntry; list: KinRelative[]; more: number; all?: boolean; here: Room | null }) {
   const ref = useRef<HTMLElement>(null);
@@ -557,7 +559,9 @@ export function KinThread({ entry, list, more, all = false, here }: { entry: SbE
     const away = r.room && r.room.id !== here?.id ? r.room : null;
     // Round one hundred and fourteen: an open tab whose Browser view is in another window.
     const elsewhere = r.private ? null : tabAwayOf(r.entry);
-    const extra = [closed ? "closed" : "", away ? `in ${away.name}` : "", elsewhere ? "in another window" : ""].filter(Boolean);
+    // Round one hundred and forty-seven: the window named by its title when "another window" would not say which.
+    const where = elsewhere?.name ? `in the window ${elsewhere.name}` : "in another window";
+    const extra = [closed ? "closed" : "", away ? `in ${away.name}` : "", elsewhere ? where : ""].filter(Boolean);
     const reopen = async (btn: HTMLElement) => { await reopenKin(r, kinName(r)); toItem(btn); };
     const openNote = async (btn: HTMLElement) => { if (!(await openKinNote(r, kinName(r)))) toItem(btn); };
     return (
@@ -588,8 +592,10 @@ export function KinThread({ entry, list, more, all = false, here }: { entry: SbE
         )}
         {elsewhere?.window && r.entry && (
           // The tab is in a Browser view of another window the shell can name: bring that window forward on the person's press.
-          <button type="button" class="rm-kin-beside rm-kin-window" title={`${kinName(r)} is in another window. Show that window`}
-            aria-label={`Show the window ${kinName(r)} is in`} onClick={() => { if (r.entry) showTabWindow(r.entry); }}>
+          <button type="button" class="rm-kin-beside rm-kin-window"
+            title={elsewhere.name ? `${kinName(r)} is in the window ${elsewhere.name}. Show that window` : `${kinName(r)} is in another window. Show that window`}
+            aria-label={elsewhere.name ? `Show ${elsewhere.name}, the window ${kinName(r)} is in` : `Show the window ${kinName(r)} is in`}
+            onClick={() => { if (r.entry) showTabWindow(r.entry); }}>
             <Icon name="window" size={13} />
           </button>
         )}
@@ -614,7 +620,7 @@ export function KinThread({ entry, list, more, all = false, here }: { entry: SbE
           </button>
         )}
         {three && (
-          <button type="button" class="rm-ghost rm-kin-three" title={`Open ${threeNames(three)} side by side${threeMoves.length ? `. ${movesWords(threeMoves)}` : ""}${threeLeft.length ? `. ${awayWords(threeLeft)}` : ""}`}
+          <button type="button" class="rm-ghost rm-kin-three" title={`Open ${threeNames(three)} side by side${threeMoves.length ? `. ${movesWords(threeMoves)}` : ""}${threeLeft.length ? `. ${awayWords(threeLeft, awayWindowName)}` : ""}`}
             aria-label={`Open ${threeNames(three)} side by side`} onClick={() => { openThreeBeside(entry, list); }}>
             <Icon name="beside" size={12} />{`Open ${three.length} side by side`}
           </button>

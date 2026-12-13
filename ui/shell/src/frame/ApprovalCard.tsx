@@ -11,6 +11,7 @@ import {
   type ApprovalCard, type CardCell, type CardFlag, type CardStainSwap, type Offer, type UndoCell,
 } from "../state/trustModel";
 import { PLACES_LEAD, StainKeptCardOpener } from "../pages/settings/StainKept";
+import { useOpenFocusKept } from "./useStainPlaces";
 import { openStainPlace, placeButton, placeFailedSaid, placeLabel, placeOpenedSaid, placeTitle, placeTrashSaid, type StainPlace } from "../state/stainPlaces";
 
 const FLAG_TEXT: Record<string, string> = {
@@ -232,6 +233,8 @@ function StainValues({ card, swap, kept, copies, places }: { card: ApprovalCard;
     }
     setFocusTo(undefined);
   }, [rows.length, busy, focusTo]);
+  // Round one hundred and forty-three: the places asked again may take away the Open the keyboard was on; it stays in the row.
+  useOpenFocusKept(list, ".ac-open-place", places?.of);
   if (!rows.length) return null;
   const [one] = swap?.swapped ?? [];
   const n = swap?.swapped.length ?? 0;

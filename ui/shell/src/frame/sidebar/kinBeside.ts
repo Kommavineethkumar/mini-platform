@@ -35,6 +35,11 @@
 // Round one hundred and thirty-eight: all three may be tabs; when one Browser pane holds all three, the two further left each
 // move to a new Browser view of their own (`tabsMoveFor`), and every Undo brings both back, each with its own record, both
 // checked first (a tab no longer where the press put it stays; the other still comes back and the panes are still put back).
+// Round one hundred and forty-one: when only one of the two comes back, its place counts only the tabs in that row then
+// (`placeAmong`).
+// Round one hundred and forty-seven: when two or more other windows show a Browser view, the window that holds the tab is
+// the one whose views name the tab's view (browser windows tell each other their views' item ids on the window bus), and its
+// title, as the window switcher shows it, is said on the line, the button and the tooltip (`tabAwayOf`'s `name`).
 import { announce } from "../../state/announce";
 import { recordLabUse } from "../../state/labUse";
 import { columnSlots, type ShellLayout, type ViewItem } from "../../state/layout";
@@ -320,28 +325,54 @@ function tabPaneOf(e: SbEntry): ViewItem | undefined {
 /** Where an open tab is when its Browser view is in another window (round one hundred and fourteen). */
 export interface TabAway {
   tab: SbEntry;
-  /** The window that holds it, when the shell can tell: the only other window that says it shows a Browser view. */
+  /**
+   * The window that holds it, when the shell can tell: the other window whose views name the tab's view (round one hundred
+   * and forty-seven), else the only other window that says it shows a Browser view.
+   */
   window: RuntimePeer | null;
+  /**
+   * Round one hundred and forty-seven: that window's title, as the window switcher shows it, when the words should name it:
+   * two or more other windows show a Browser view, so "another window" would not say which, and no other of them has that
+   * title. Null otherwise (the words say "another window", as before).
+   */
+  name: string | null;
 }
+
+/** Does the window `p` say it shows the Browser view `id`. */
+const showsView = (p: RuntimePeer, id: string): boolean => p.views.some((v) => v.appId === BROWSER_APP && v.id === id);
 
 /**
  * Round one hundred and fourteen: is the open tab `e` in another window. Yes when the Browser view that published it (its
- * `ownerInstance`) is not a view of this window and another window says it shows a Browser view. The window bus says only
- * which apps a window shows, not which view, so the window is named only when exactly one other window shows a Browser view;
- * with two or more the tab is still in another window, but which one is not known. Null for anything else: not a tab, private,
- * redacted, naming no view, held here, or no other window showing a Browser view (a view that closed, or an older window).
+ * `ownerInstance`) is not a view of this window and another window says it shows a Browser view. Which window: round one
+ * hundred and forty-seven, the one whose views name that view (browser windows tell each other their views' item ids; the
+ * desktop's windows push names apps, not views, and lists none for the main window); else, as before, the only other window
+ * showing a Browser view; with two or more and none naming the view, the tab is still in another window, but which one is not
+ * known. Null for anything else: not a tab, private, redacted, naming no view, held here, or no other window showing a Browser
+ * view (a view that closed, or an older window).
  */
 export function tabAwayOf(e: SbEntry | null | undefined): TabAway | null {
   if (!isOpenTab(e) || !e.ownerInstance || layout.peek().items.some((i) => i.id === e.ownerInstance)) return null;
-  const withBrowser = peerWindows.peek().filter((p) => p.views.some((v) => v.appId === BROWSER_APP));
+  const peers = peerWindows.peek();
+  const withBrowser = peers.filter((p) => p.views.some((v) => v.appId === BROWSER_APP));
   if (!withBrowser.length) return null;
-  return { tab: e, window: withBrowser.length === 1 ? withBrowser[0] ?? null : null };
+  const view = e.ownerInstance;
+  const holds = withBrowser.find((p) => showsView(p, view));
+  if (holds && withBrowser.length > 1) {
+    const title = holds.title.trim();
+    const unique = !!title && !peers.some((p) => p !== holds && p.title.trim() === title);
+    return { tab: e, window: holds, name: unique ? title : null };
+  }
+  return { tab: e, window: holds ?? (withBrowser.length === 1 ? withBrowser[0] ?? null : null), name: null };
 }
+
+/** Round one hundred and forty-seven: the title of the window that holds the tab `e`, when the words name it, else null. */
+export const awayWindowName = (e: SbEntry): string | null => tabAwayOf(e)?.name ?? null;
 
 /**
  * Bring forward the window that holds the tab `e` (round one hundred and fourteen), as the window switcher's Focus does: the
  * main window shown again when it is hidden, else the window bus asked to focus it. Only when the shell knows which window
- * (`tabAwayOf`); otherwise it only says where to look. Nothing moves between windows and nothing is stored.
+ * (`tabAwayOf`); otherwise it only says where to look. Round one hundred and forty-seven: the window is named when the words
+ * name it. Nothing moves between windows and nothing is stored.
  */
 export function showTabWindow(e: SbEntry): boolean {
   if (!labKin.peek()) return false;
@@ -350,7 +381,7 @@ export function showTabWindow(e: SbEntry): boolean {
   const w = away.window;
   if (!w) { announce(`${e.title} is in another window. Switch to it from your window list.`); return false; }
   if (w.main && w.hidden) showMainWindow(); else runtimeBus().focus(w.windowId);
-  announce(`Showing the window ${e.title} is in.`);
+  announce(away.name ? `Showing ${away.name}, the window ${e.title} is in.` : `Showing the window ${e.title} is in.`);
   recordLabUse("kin");
   return true;
 }
@@ -417,10 +448,15 @@ export function threeAway(row: SbEntry, list: readonly KinRelative[]): SbEntry[]
   return rows?.filter((e) => e !== row && !canBeOneOfThree(e)) ?? [];
 }
 
-/** What the tooltip and the palette say about tabs left out of the three because they are in another window. */
-export const awayWords = (rows: readonly { title: string }[]): string =>
-  rows.length === 1 ? `${rows[0]?.title ?? ""} is in another window, so it is not one of the three`
-    : rows.length ? `${threeNames(rows)} are not in this window, so they are not among the three` : "";
+/**
+ * What the tooltip and the palette say about tabs left out of the three because they are in another window. Round one hundred
+ * and forty-seven: one tab's window is named when `nameOf` names it (`awayWindowName`).
+ */
+export const awayWords = <T extends { title: string }>(rows: readonly T[], nameOf: (row: T) => string | null = () => null): string => {
+  const one = rows.length === 1 ? rows[0] : undefined;
+  if (one) { const name = nameOf(one); return `${one.title} is in ${name ? `the window ${name}` : "another window"}, so it is not one of the three`; }
+  return rows.length ? `${threeNames(rows)} are not in this window, so they are not among the three` : "";
+};
 
 /**
  * Put the three rows of `threeBesideFor(row, list)` side by side, left first, on the person's press: each in a pane of its own
@@ -572,6 +608,19 @@ function chosenSince(m: MovedTab, moved: readonly MovedTab[] = [m]): SbEntry | u
   return now;
 }
 
+/**
+ * Round one hundred and forty-one: the place to send for `m` in its pane's row: its place on the press (`placeInRow`, which
+ * counted every tab of that row, the others the press moved included), less each tab the same press moved (`press`) from
+ * further left in that row that does not come back with it (not in `back`), so the place counts only the tabs that stayed in
+ * the pane and the ones taken back before it. With every tab of the press coming back it is the place noted on the press, as
+ * before. Undefined when the press did not note its place.
+ */
+function placeAmong(m: MovedTab, press: readonly MovedTab[], back: readonly MovedTab[]): number | undefined {
+  const at = m.place;
+  if (at === undefined) return undefined;
+  return at - press.filter((x) => x !== m && x.place !== undefined && x.place < at && !back.includes(x)).length;
+}
+
 /** The moved tabs' names, as the toast says them ("a and b"). */
 const tabNames = (ms: readonly MovedTab[]): string => threeNames(ms.map((m) => m.tab));
 const itThem = (ms: readonly unknown[]): string => (ms.length > 1 ? "them" : "it");
@@ -596,6 +645,8 @@ export const TAB_BACK_WAIT_MS = 4000;
  * own record: each is sent back in the order they stood in the row they left, so each place counts the tabs already back, and
  * the tab in front is shown once, after the last. `stays`: tabs of the same press that are no longer where it put them (the
  * later Undo's check, `stillMoved`); nothing is sent for them, the Browser keeps them where they are, and the words say so.
+ * Round one hundred and forty-one: each place then counts only the tabs of the press that are in that row when it arrives
+ * (`placeAmong`), so a tab that stays, or whose row is gone, no longer puts the other one place off.
  */
 async function bringTabBack(all: readonly MovedTab[], after: string, stays: readonly MovedTab[] = []): Promise<boolean> {
   const order = (m: MovedTab) => m.place ?? Number.MAX_SAFE_INTEGER;
@@ -615,9 +666,14 @@ async function bringTabBack(all: readonly MovedTab[], after: string, stays: read
   // Round one hundred and thirty-two: a pinned tab also says so (`tabPinned`), so the Browser puts it back among the pinned.
   // Round one hundred and thirty-five: read before the take, which brings the tab forward in that pane.
   const front = chosenSince(first, [...all, ...stays]) ?? first.front;
+  // Round one hundred and forty-one: each place counts only the tabs of the press that are in that pane's row when it comes
+  // back (`placeAmong`): the ones sent back with it, not one whose row is gone (closed since, so its take cannot go through),
+  // and of those that stay where they are, only one the row already says that pane holds again.
+  const there = [...ms.filter((m) => entries.peek().some((e) => keyOf(e) === keyOf(m.tab))), ...stays.filter(isHome)];
   for (const m of ms) {
     const adopt = tabAdoptParams({ tabId: m.tab.id, sourceInstance: m.to });
-    deliverParams(m.home.id, m.place === undefined ? adopt : m.pinned ? { ...adopt, tabIndex: m.place, tabPinned: true } : { ...adopt, tabIndex: m.place });
+    const place = placeAmong(m, [...all, ...stays], there);
+    deliverParams(m.home.id, place === undefined ? adopt : m.pinned ? { ...adopt, tabIndex: place, tabPinned: true } : { ...adopt, tabIndex: place });
   }
   // The Browser brings forward the tab it takes last, so the tab that was in front is sent only when it is another one; never a
   // tab of this press that stays where it is now, since that one is not coming back to this pane.

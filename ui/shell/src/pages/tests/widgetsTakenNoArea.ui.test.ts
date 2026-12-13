@@ -5,6 +5,10 @@
 // Retry. Now the shell falls back on the widget's declared `needs`: it reads the app's grants once and, when exactly one
 // declared area is no longer held, stops the widget exactly as round one hundred and twenty-one; when none or more than one
 // could be it, the error stays in plain words with no codes or ids. The real sidebar and glance model, a fake host.
+//
+// Round one hundred and forty-two: when more than one declared area is not held, the card names them all in plain names (at
+// most three), with Open in Library; a record heard with no word is kept for each, so the widget stops asking, and putting
+// back any one of them ends them all, so it is read at once.
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import "../../frame/AppFrame";
 import { h, render } from "preact";
@@ -18,7 +22,8 @@ import { EMPTY_MENUBAR, menubarPrefs } from "../../state/menubarPrefs";
 import { readWidget, sidebarWidgets, topbarWidgets, unwatchWidgets, widgetStates, wireWidgets } from "../../state/widgets";
 import { instanceKey } from "../../state/widgetsModel";
 import {
-  checkWidgetRefusal, missingNeed, plainRefusal, refusedWithoutArea, resetWidgetsTakenForTest, WIDGET_REFUSED_PLAIN, widgetsTaken,
+  checkWidgetRefusal, missingNeed, missingNeeds, noteWidgetsRefused, plainRefusal, refusedWithoutArea, resetWidgetsTakenForTest, takenChipNote,
+  takenGlanceText, takenOf, takenWidgetText, WIDGET_REFUSED_PLAIN, widgetsTaken,
 } from "../../state/widgetsTaken";
 import { SidebarWidgets } from "../../frame/sidebar/Widgets";
 import { tellAccess } from "../../frame/touchTold";
@@ -36,6 +41,7 @@ const app = (id: string, name: string, widgets: unknown[]): InstalledApp => ({
 const SYS = app("dev.mini.sysmon", "System Monitor", [def("summary", "System use", { needs: ["host.metrics"] }), def("groups", "Biggest users", { needs: ["host.metrics"] })]);
 const NOTES = app("dev.test.notes", "Notes", [def("recent", "Recent notes")]);
 const FEEDS = app("dev.test.feeds", "Feeds", [def("both", "Feeds and use", { needs: ["net.fetch", "host.metrics"] }), def("kept", "Saved feeds", { needs: ["storage.kv", "net.fetch"] })]);
+const DESK = app("dev.test.desk", "Desk", [def("all", "Everything", { needs: ["host.fs", "host.git", "net.fetch", "host.metrics", "collab.messages"] })]);
 const W = { workspace: "w" };
 const OTHER = { workspace: "x" };
 const tree = (active: object) => ({ local: [{ id: "w", name: "W" }, { id: "x", name: "X" }], accounts: [], active }) as never;
@@ -71,7 +77,7 @@ beforeEach(() => {
   refusing = {};
   root = document.createElement("div"); document.body.appendChild(root);
   contexts.value = tree(W);
-  apps.value = [SYS, NOTES, FEEDS];
+  apps.value = [SYS, NOTES, FEEDS, DESK];
   sidebarWidgets.value = []; topbarWidgets.value = []; widgetStates.value = {};
   menubarPrefs.value = EMPTY_MENUBAR;
   read = vi.fn(async (appId: string, widget: string) => answer(appId, widget));
@@ -147,6 +153,42 @@ describe("which refusals name no area, and which area it must have been", () => 
     labTouch.value = false;
     expect(plainRefusal({ text: NO_AREA })).toBeUndefined();
   });
+
+  it("lists every declared area not held, in the order declared, leaving out one every app holds", () => {
+    expect(missingNeeds(["net.fetch", "storage.kv", "host.metrics"], [])).toEqual(["net.fetch", "host.metrics"]);
+    expect(missingNeeds(["net.fetch", "host.metrics"], [{ capability: "net.fetch", decision: "allow" }])).toEqual(["host.metrics"]);
+    expect(missingNeeds(["host.metrics"], [{ capability: "host.metrics", decision: "allow" }])).toEqual([]);
+  });
+
+  it("words several areas not held in plain names, at most three", () => {
+    const two = { cap: "host.metrics", at: 0, noWord: true as const, among: ["host.fs", "host.metrics"] };
+    expect(takenWidgetText(two, "Desk", updatedAt, updatedAt)).toBe("This widget stopped: Mini no longer has access to Files or Mini's resource use for it. Not updated since 15:31.");
+    const three = { ...two, among: ["host.fs", "host.git", "net.fetch"] };
+    expect(takenWidgetText(three, "Desk", null)).toBe("This widget stopped: Mini no longer has access to Files, Git or Network for it.");
+    const five = { ...two, among: ["host.fs", "host.git", "net.fetch", "host.metrics", "collab.messages"] };
+    expect(takenWidgetText(five, "Desk", null)).toBe("This widget stopped: Mini no longer has access to Files, Git, Network and 2 more for it.");
+    expect(takenGlanceText(two, "Desk", 120)).toBe("Stopped: Mini no longer has access to Files or Mini's resource use for Desk.");
+    expect(takenGlanceText(two, "A very long app name indeed", 70)).toBe("Stopped: Mini no longer has access to Files or Mini's resource use.");
+    expect(takenChipNote(two)).toBe(" (stopped: Mini no longer has access to Files or Mini's resource use)");
+    // One area: the words as before.
+    expect(takenWidgetText({ ...two, among: undefined }, "Desk", null)).toBe("Mini's resource use was taken back from Desk earlier, so this widget stopped asking.");
+  });
+
+  it("keeps one record for each area not held, cut to what a widget declared, and nothing with the switch off", () => {
+    noteWidgetsRefused(FEEDS.id, ["net.fetch", "host.metrics"], 5);
+    expect(widgetsTaken.value).toEqual([
+      { appId: FEEDS.id, cap: "net.fetch", at: 5, where: W, noWord: true, among: ["net.fetch", "host.metrics"] },
+      { appId: FEEDS.id, cap: "host.metrics", at: 5, where: W, noWord: true, among: ["net.fetch", "host.metrics"] },
+    ]);
+    expect(takenOf(widgetsTaken.value, FEEDS.id, ["net.fetch", "host.metrics"], W)?.among).toEqual(["net.fetch", "host.metrics"]);
+    expect(takenOf(widgetsTaken.value, FEEDS.id, ["storage.kv", "net.fetch"], W)).toEqual({ appId: FEEDS.id, cap: "net.fetch", at: 5, where: W, noWord: true });
+    noteWidgetsRefused(FEEDS.id, ["net.fetch", "host.metrics"], 9);
+    expect(widgetsTaken.value).toHaveLength(2);
+    resetWidgetsTakenForTest();
+    labTouch.value = false;
+    noteWidgetsRefused(FEEDS.id, ["net.fetch", "host.metrics"]);
+    expect(widgetsTaken.value).toEqual([]);
+  });
 });
 
 describe("a widget refused with words that name no area", () => {
@@ -198,19 +240,97 @@ describe("a widget refused with words that name no area", () => {
     resetWidgetsTakenForTest();
     grants.mockResolvedValue([]);
     await mountSidebar([{ id: "b", app: FEEDS.id, widget: "kept" }]);
-    expect(widgetsTaken.value).toEqual([expect.objectContaining({ appId: FEEDS.id, cap: "net.fetch", noWord: true })]);
+    // Round 142: the first widget, asked again once the records were forgotten, may stop on both of its areas meanwhile.
+    expect(widgetsTaken.value).toContainEqual(expect.objectContaining({ appId: FEEDS.id, cap: "net.fetch", noWord: true }));
+    expect(root.querySelector(`[data-widget="${FEEDS.id}/kept"] [data-widget-taken]`)?.textContent).toContain("Network was taken back from Feeds earlier");
   });
 
-  it("keeps the error in plain words when more than one declared area could be it", async () => {
+  it("names every declared area not held when more than one could be it, and stops asking", async () => {
+    refusing = { [FEEDS.id]: NO_AREA };
+    await mountSidebar([{ id: "a", app: FEEDS.id, widget: "both" }, { id: "c", app: NOTES.id, widget: "recent" }]);
+    expect(grants.mock.calls).toEqual([[FEEDS.id]]);
+    const among = ["net.fetch", "host.metrics"];
+    expect(widgetsTaken.value).toEqual([
+      expect.objectContaining({ appId: FEEDS.id, cap: "net.fetch", where: W, noWord: true, among }),
+      expect.objectContaining({ appId: FEEDS.id, cap: "host.metrics", where: W, noWord: true, among }),
+    ]);
+    expect(keys(lastWatch("sidebar"))).toEqual([`${NOTES.id}/recent`]);
+    const card = must(root.querySelector<HTMLElement>(`[data-widget="${FEEDS.id}/both"]`), "the card");
+    const line = must(card.querySelector<HTMLElement>("[data-widget-taken]"), "the taken line");
+    expect(line.textContent).toContain("This widget stopped: Mini no longer has access to Network or Mini's resource use for it. Not updated since 15:31.");
+    expect(card.textContent).not.toContain("Could not refresh");
+    expect(card.textContent).not.toContain(NO_AREA);
+    expect(button(card, "Retry")).toBeUndefined();
+    read.mockClear();
+    tap({ type: "widget.changed", appId: FEEDS.id, widget: "both", key: "k" });
+    await settle();
+    expect(read).not.toHaveBeenCalled();
+    expect(grants).toHaveBeenCalledTimes(1);
+    await act(async () => { must(button(line, "Open in Library"), "Open in Library").click(); });
+    expect(route.value).toBe(`library/app/${FEEDS.id}`);
+  });
+
+  it("names only the areas each widget declared when another of the app's widgets shares one", async () => {
+    refusing = { [FEEDS.id]: NO_AREA };
+    await mountSidebar([{ id: "a", app: FEEDS.id, widget: "both" }, { id: "b", app: FEEDS.id, widget: "kept" }]);
+    expect(lastWatch("sidebar")).toEqual([]);
+    const both = must(root.querySelector<HTMLElement>(`[data-widget="${FEEDS.id}/both"] [data-widget-taken]`), "the both line");
+    const kept = must(root.querySelector<HTMLElement>(`[data-widget="${FEEDS.id}/kept"] [data-widget-taken]`), "the kept line");
+    expect(both.textContent).toContain("Mini no longer has access to Network or Mini's resource use for it.");
+    expect(kept.textContent).toContain("Network was taken back from Feeds earlier, so this widget stopped asking.");
+  });
+
+  it("asks again and reads at once when any one of them is put back, and stops again on what is still not held", async () => {
     refusing = { [FEEDS.id]: NO_AREA };
     await mountSidebar([{ id: "a", app: FEEDS.id, widget: "both" }]);
-    expect(grants.mock.calls).toEqual([[FEEDS.id]]);
+    expect(widgetsTaken.value).toHaveLength(2);
+    // Network back by the person's word: both records end and the widget is read at once; still refused, the one left is found.
+    grants.mockResolvedValue([{ id: "g2", capability: "net.fetch", decision: "allow" }]);
+    read.mockClear();
+    await tellAccess(FEEDS.id, [], ["net.fetch"], 20);
+    await settle();
+    expect(read).toHaveBeenCalledWith(FEEDS.id, "both", undefined, true);
+    expect(widgetsTaken.value).toEqual([expect.objectContaining({ appId: FEEDS.id, cap: "host.metrics", noWord: true })]);
+    expect(widgetsTaken.value[0]?.among).toBeUndefined();
+    expect(root.querySelector("[data-widget-taken]")?.textContent).toContain("Mini's resource use was taken back from Feeds earlier");
+    // Then the last one back: its reads work again.
+    refusing = {};
+    read.mockClear();
+    await tellAccess(FEEDS.id, [], ["host.metrics"], 20);
+    await settle();
     expect(widgetsTaken.value).toEqual([]);
     expect(keys(lastWatch("sidebar"))).toEqual([`${FEEDS.id}/both`]);
-    const card = must(root.querySelector<HTMLElement>(`[data-widget="${FEEDS.id}/both"]`), "the card");
-    expect(card.textContent).toContain(PLAIN);
-    expect(card.textContent).not.toContain(NO_AREA);
-    expect(card.querySelector("[data-widget-taken]")).toBeNull();
+    expect(read).toHaveBeenCalledWith(FEEDS.id, "both", undefined, true);
+    expect(root.querySelector("[data-widget-taken]")).toBeNull();
+  });
+
+  it("ends them all when the grants show any one of them held again after the host's word", async () => {
+    refusing = { [FEEDS.id]: NO_AREA };
+    await mountSidebar([{ id: "a", app: FEEDS.id, widget: "both" }]);
+    expect(widgetsTaken.value).toHaveLength(2);
+    refusing = {};
+    grants.mockResolvedValue(HELD);
+    read.mockClear();
+    await act(async () => { await new Promise((r) => setTimeout(r, 5)); });
+    tap({ type: "trust.changed" });
+    await settle();
+    expect(widgetsTaken.value).toEqual([]);
+    expect(read).toHaveBeenCalledWith(FEEDS.id, "both", undefined, true);
+    expect(root.querySelector("[data-widget-taken]")).toBeNull();
+  });
+
+  it("names at most three areas and counts the rest", async () => {
+    refusing = { [DESK.id]: NO_AREA };
+    await mountSidebar([{ id: "a", app: DESK.id, widget: "all" }]);
+    expect(widgetsTaken.value).toHaveLength(5);
+    expect(root.querySelector("[data-widget-taken]")?.textContent).toContain("This widget stopped: Mini no longer has access to Files, Git, Network and 2 more for it.");
+  });
+
+  it("says which in the menu bar's glance", async () => {
+    refusing = { [FEEDS.id]: NO_AREA };
+    menubarPrefs.value = { ...EMPTY_MENUBAR, widgets: [{ app: FEEDS.id, widget: "both" }] };
+    await mountSidebar([{ id: "a", app: FEEDS.id, widget: "both" }]);
+    expect(glanceWidgets.value.map((w) => `${w.title}: ${w.text}`)).toEqual(["Feeds and use: Stopped: Mini no longer has access to Network or Mini's resource use for Feeds."]);
   });
 
   it("keeps the error in plain words when every declared area is held, or the grants cannot be read", async () => {

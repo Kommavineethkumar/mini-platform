@@ -13,7 +13,7 @@ import { api, bootstrap } from "../../api/client";
 import { apps, contexts, layout, route } from "../../state/store";
 import { labTouch, resetLabsForTest } from "../../state/labs";
 import { orgAudience, presenting } from "../../state/audience";
-import { buildGlance, GLANCE_TEXT_MAX, glanceAllows, parseGlanceAct, parseGlance, type GlanceModel } from "../../state/glanceModel";
+import { buildGlance, GLANCE_AREAS_MAX, GLANCE_TEXT_MAX, glanceAllows, parseGlanceAct, parseGlance, type GlanceModel } from "../../state/glanceModel";
 import { glanceEnv, glanceNow, glanceWidgets } from "../../state/glanceBoot";
 import { performGlanceAct } from "../../state/glanceWire";
 import * as presenter from "../../state/glancePresenter";
@@ -22,7 +22,7 @@ import { EMPTY_MENUBAR, menubarPrefs } from "../../state/menubarPrefs";
 import { audienceFilter } from "../../state/widgetAudience";
 import { unwatchWidgets, watchWidgets, widgetStates, wireWidgets } from "../../state/widgets";
 import { instanceKey } from "../../state/widgetsModel";
-import { noteWidgetAccess, resetWidgetsTakenForTest, takenGlanceText } from "../../state/widgetsTaken";
+import { noteWidgetAccess, noteWidgetsRefused, resetWidgetsTakenForTest, takenGlanceText } from "../../state/widgetsTaken";
 import { tellAccess } from "../../frame/touchTold";
 
 const chart = (text: string) => ({ kind: "chart", title: "System use", series: [{ name: "CPU", points: [[1, 2], [2, 3]] }], glance: { text, icon: "cpu" } });
@@ -272,6 +272,99 @@ describe("Open in Library on the glance's row (round one hundred and thirty-six)
       expect(lib.getAttribute("aria-label")).toBe("Open in Library: System use");
       await act(() => { lib.click(); });
       expect(send.mock.calls.map((c) => c[0])).toEqual([LIB]);
+    } finally {
+      act(() => render(null, root));
+      root.remove();
+    }
+  });
+});
+
+describe("Open in Library on the glance's row lands on the areas (round one hundred and forty-five)", () => {
+  const LIB_AT = { kind: "open" as const, target: { library: SYS.id, areas: ["host.metrics"] } };
+  const libraryParams = () => (layout.value.items.find((i) => (i as { viewId?: string }).viewId === "library") as { params?: Record<string, unknown> } | undefined)?.params;
+  const base = { audience: "open" as const, requests: [], activities: [], status: [], actions: [], nameOf: (a: string) => a };
+  const row = { appId: SYS.id, widget: "summary", title: "System use", text: STOPPED };
+
+  it("carries the ids of the areas on the stopped row only, never in its words, and drops them on put-back", async () => {
+    place([SYS.id, "summary"], [NOTES.id, "recent"]);
+    shown([SYS.id, "summary"], [NOTES.id, "recent"]);
+    expect(glanceNow.value.widgets.map((w) => w.areas ?? "-")).toEqual(["-", "-"]);
+    noteWidgetAccess(SYS.id, { lost: ["host.metrics"], back: [] }, at);
+    expect(glanceNow.value.widgets.map((w) => w.areas ?? "-")).toEqual([["host.metrics"], "-"]);
+    expect(glanceNow.value.widgets[0]?.text).not.toContain("host.metrics");
+    noteWidgetAccess(SYS.id, { lost: [], back: ["host.metrics"] }, at + 1000);
+    await settle();
+    expect(glanceNow.value.widgets.map((w) => w.areas ?? "-")).toEqual(["-", "-"]);
+  });
+
+  it("names every area of a row that stopped for several", () => {
+    const FEEDS = { ...SYS, id: "dev.test.feeds", manifest: { ...SYS.manifest, id: "dev.test.feeds", name: "Feeds", widgets: [def("latest", "Latest", { needs: ["net.fetch", "host.metrics"] })] } } as typeof SYS;
+    apps.value = [SYS, NOTES, FEEDS];
+    place([FEEDS.id, "latest"]);
+    noteWidgetsRefused(FEEDS.id, ["net.fetch", "host.metrics"], at);
+    expect(glanceNow.value.widgets[0]).toMatchObject({ library: true, areas: ["net.fetch", "host.metrics"] });
+  });
+
+  it("publishes areas only with library, as ids, each once and a short list", () => {
+    expect(buildGlance({ ...base, widgets: [{ ...row, areas: ["host.metrics"] }] }).widgets[0]?.areas).toBeUndefined();
+    expect(buildGlance({ ...base, widgets: [{ ...row, library: true, areas: ["host.metrics", "host.metrics"] }] }).widgets[0]?.areas).toEqual(["host.metrics"]);
+    expect("areas" in (buildGlance({ ...base, widgets: [{ ...row, library: true, areas: [] }] }).widgets[0] ?? {})).toBe(false);
+    const many = Array.from({ length: GLANCE_AREAS_MAX + 1 }, (_, i) => `a.${i}`);
+    expect(buildGlance({ ...base, widgets: [{ ...row, library: true, areas: many }] }).widgets[0]).toMatchObject({ library: true });
+    expect(buildGlance({ ...base, widgets: [{ ...row, library: true, areas: many }] }).widgets[0]?.areas).toBeUndefined();
+  });
+
+  it("reads the areas in the press and checks them against the row on screen", () => {
+    expect(parseGlanceAct(LIB_AT)).toEqual(LIB_AT);
+    expect(parseGlanceAct({ kind: "open", target: { library: SYS.id, areas: [] } })).toEqual({ kind: "open", target: { library: SYS.id } });
+    // A malformed list makes the press unreadable, never a wider one.
+    expect(parseGlanceAct({ kind: "open", target: { library: SYS.id, areas: "host.metrics" } })).toBeNull();
+    expect(parseGlanceAct({ kind: "open", target: { library: SYS.id, areas: [7] } })).toBeNull();
+    expect(parseGlanceAct({ kind: "open", target: { library: SYS.id, areas: [""] } })).toBeNull();
+    expect(parseGlanceAct({ kind: "open", target: { library: SYS.id, areas: Array.from({ length: GLANCE_AREAS_MAX + 1 }, (_, i) => `a.${i}`) } })).toBeNull();
+    const stopped = buildGlance({ ...base, widgets: [{ ...row, library: true, areas: ["host.metrics"] }] });
+    expect(glanceAllows(stopped, LIB_AT)).toBe(true);
+    expect(glanceAllows(stopped, { kind: "open", target: { library: SYS.id } })).toBe(true); // an older presenter's press still opens the page
+    expect(glanceAllows(stopped, { kind: "open", target: { library: SYS.id, areas: ["net.fetch"] } })).toBe(false); // an area the row did not stop for
+    expect(glanceAllows(stopped, { kind: "open", target: { library: SYS.id, areas: ["host.metrics", "net.fetch"] } })).toBe(false);
+    expect(glanceAllows(buildGlance({ ...base, widgets: [{ ...row, library: true }] }), LIB_AT)).toBe(false); // an older model names none
+    expect(glanceAllows(buildGlance({ ...base, widgets: [{ ...row, text: "CPU 12%" }] }), LIB_AT)).toBe(false);
+    expect(glanceAllows({ ...stopped, audience: "locked" }, LIB_AT)).toBe(false);
+    expect(parseGlance(JSON.parse(JSON.stringify(stopped)))?.widgets[0]?.areas).toEqual(["host.metrics"]);
+  });
+
+  it("opens the app's page at those areas, asks the host nothing, and refuses once they are back", async () => {
+    place([SYS.id, "summary"]);
+    shown([SYS.id, "summary"]);
+    noteWidgetAccess(SYS.id, { lost: ["host.metrics"], back: [] }, at);
+    await settle();
+    const fetches = vi.fn(async () => new Response("{}", { status: 200, headers: { "content-type": "application/json" } }));
+    vi.stubGlobal("fetch", fetches);
+    route.value = "";
+    expect(await performGlanceAct(glanceNow.value, LIB_AT, glanceEnv, "menubar")).toEqual({ ok: true });
+    expect(route.value).toBe(`library/app/${SYS.id}`);
+    expect(libraryParams()).toMatchObject({ sub: `app/${SYS.id}`, appId: SYS.id, section: "granted", areas: ["host.metrics"] });
+    expect(fetches).not.toHaveBeenCalled();
+    noteWidgetAccess(SYS.id, { lost: [], back: ["host.metrics"] }, at + 1000);
+    await settle();
+    route.value = "";
+    expect(await performGlanceAct(glanceNow.value, LIB_AT, glanceEnv, "menubar")).toEqual({ ok: false, message: "No longer available" });
+    expect(route.value).toBe("");
+  });
+
+  it("the popover's Open in Library sends the row's areas", async () => {
+    const send = vi.spyOn(presenter, "sendGlanceAct").mockResolvedValue({ ok: true });
+    const root = document.createElement("div");
+    document.body.append(root);
+    const model: GlanceModel = { v: 1, audience: "open", requests: [], requestsMore: 0, activities: [], status: [], actions: [], counts: { requests: 0, urgent: 0, activities: 0 },
+      widgets: [{ ...row, library: true, areas: ["host.metrics"] }] };
+    try {
+      await act(() => { render(h(StatusRow, { model }), root); });
+      expect(root.textContent).not.toContain("host.metrics");
+      const lib = [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Open in Library");
+      if (!lib) throw new Error("Open in Library not drawn");
+      await act(() => { lib.click(); });
+      expect(send.mock.calls.map((c) => c[0])).toEqual([LIB_AT]);
     } finally {
       act(() => render(null, root));
       root.remove();

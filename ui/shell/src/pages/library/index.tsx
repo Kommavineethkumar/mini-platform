@@ -24,7 +24,7 @@ import { Garden } from "./Garden";
 import { StreetView } from "./Street";
 import { readStreetView, saveStreetView, type StreetView as StreetMode } from "./streetModel";
 import { AppDetail } from "./AppDetail";
-import { AppSettings } from "./AppSettings";
+import { AppSettings, focusAreas } from "./AppSettings";
 import { FileDialog } from "./FileDialog";
 import { OfflineNote, useOnline } from "./OfflineNote";
 import { ProbationNotes } from "./ProbationNotes";
@@ -134,7 +134,8 @@ export function LibraryPage(props: PageProps) {
 
   if (appId) {
     // "Change it by pointing" opens an app's settings at a section, with a row to light (frame/layoutEdit/pointFrame.ts).
-    const focus = typeof p.section === "string" ? { section: p.section, row: typeof p.row === "string" ? p.row : undefined, at: p.at } : undefined;
+    // Round one hundred and forty-five: Open in Library on a stopped widget also names the areas it stopped for (ids, never shown).
+    const focus = typeof p.section === "string" ? { section: p.section, row: typeof p.row === "string" ? p.row : undefined, at: p.at, areas: focusAreas(p.areas) } : undefined;
     // A wilted tile's "Remove…" (Apps that grow) opens the app's own Uninstall confirmation; nothing is removed without its press.
     const askUninstall = p.ask === "uninstall" ? (p.at ?? true) : undefined;
     // Opened from a part that names rows of the app's settings: only those rows show until the person shows all (labs.point).

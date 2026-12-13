@@ -11,12 +11,13 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { InstalledApp, WidgetState } from "@mini/types";
 import { api, bootstrap } from "../../api/client";
-import { apps, contexts, eventTaps, route } from "../../state/store";
+import { apps, contexts, eventTaps, layout, route } from "../../state/store";
 import { labTouch, resetLabsForTest } from "../../state/labs";
 import { sidebarWidgets, topbarWidgets, unwatchWidgets, watchWidgets, widgetNow, widgetStates, wireWidgets } from "../../state/widgets";
 import { instanceKey } from "../../state/widgetsModel";
 import {
-  noteWidgetAccess, recheckWidgetsTaken, resetWidgetsTakenForTest, takenOf, takenWidgetText, widgetNeeds, widgetsTaken, widgetTakenNow, WIDGETS_TAKEN_MAX,
+  noteWidgetAccess, noteWidgetsRefused, recheckWidgetsTaken, resetWidgetsTakenForTest, takenAreas, takenLibraryParams, takenOf, takenWidgetText, widgetNeeds, widgetsTaken,
+  widgetTakenNow, WIDGETS_TAKEN_MAX,
 } from "../../state/widgetsTaken";
 import { SidebarWidgets } from "../../frame/sidebar/Widgets";
 import { TopbarWidgets } from "../../frame/TopbarWidgets";
@@ -279,6 +280,55 @@ describe("a widget stops asking when its area is taken back", () => {
     expect(chip.dataset.state).toBe("taken");
     expect(chip.title).toBe("System use: CPU 12% (stopped: Mini's resource use was taken back)");
     expect(chip.getAttribute("aria-label")).toBe("System use: CPU 12% (stopped: Mini's resource use was taken back)");
+  });
+});
+
+describe("Open in Library lands on the areas the widget stopped for (round one hundred and forty-five)", () => {
+  const libraryParams = () => (layout.value.items.find((i) => (i as { viewId?: string }).viewId === "library") as { params?: Record<string, unknown> } | undefined)?.params;
+
+  it("names the record's own area, or every area of a list it could not tell apart, each once and in order", () => {
+    expect(takenAreas({ cap: "host.metrics" })).toEqual(["host.metrics"]);
+    expect(takenAreas({ cap: "net.fetch", among: ["net.fetch", "host.metrics", "net.fetch"] })).toEqual(["net.fetch", "host.metrics"]);
+    expect(takenAreas({ cap: "net.fetch", among: ["net.fetch"] })).toEqual(["net.fetch"]);
+    expect(takenAreas({ cap: "" })).toEqual([]);
+  });
+
+  it("carries the areas in the page's params only when there are some, and nothing else changes", () => {
+    expect(takenLibraryParams(SYS.id, undefined, 5)).toEqual({ appId: SYS.id, section: "granted", at: 5 });
+    expect(takenLibraryParams(SYS.id, [], 5)).toEqual({ appId: SYS.id, section: "granted", at: 5 });
+    expect(takenLibraryParams(SYS.id, ["host.metrics", "", "host.metrics"], 5)).toEqual({ appId: SYS.id, section: "granted", at: 5, areas: ["host.metrics"] });
+  });
+
+  it("the sidebar card's press opens the app's page at the area taken back, asking the host nothing", async () => {
+    await mountSidebar([{ id: "a", app: SYS.id, widget: "summary" }]);
+    noteWidgetAccess(SYS.id, { lost: ["host.metrics"], back: [] });
+    await settle();
+    const line = must(root.querySelector<HTMLElement>(`[data-widget="${SYS.id}/summary"] [data-widget-taken]`), "the taken line");
+    // The line names the area in plain words, never by its id.
+    expect(line.textContent).toContain("Mini's resource use");
+    expect(line.textContent).not.toContain("host.metrics");
+    watch.mockClear();
+    read.mockClear();
+    await act(async () => { must(button(line, "Open in Library"), "Open in Library").click(); });
+    expect(route.value).toBe(`library/app/${SYS.id}`);
+    expect(libraryParams()).toMatchObject({ sub: `app/${SYS.id}`, appId: SYS.id, section: "granted", areas: ["host.metrics"] });
+    expect(read).not.toHaveBeenCalled();
+    expect(watch).not.toHaveBeenCalled();
+  });
+
+  it("names every area of a widget that stopped for several, cut to the ones it declared", async () => {
+    const FEEDS = app("dev.test.feeds", "Feeds", [def("latest", "Latest", { needs: ["net.fetch", "host.metrics"] }), def("one", "One feed", { needs: ["net.fetch"] })]);
+    apps.value = [SYS, NOTES, FEEDS];
+    await mountSidebar([{ id: "a", app: FEEDS.id, widget: "latest" }, { id: "b", app: FEEDS.id, widget: "one" }]);
+    noteWidgetsRefused(FEEDS.id, ["net.fetch", "host.metrics"]);
+    await settle();
+    const latest = must(root.querySelector<HTMLElement>(`[data-widget="${FEEDS.id}/latest"] [data-widget-taken]`), "the Latest line");
+    await act(async () => { must(button(latest, "Open in Library"), "Open in Library").click(); });
+    expect(libraryParams()).toMatchObject({ appId: FEEDS.id, section: "granted", areas: ["net.fetch", "host.metrics"] });
+    // Another widget of the app that declared only one of them lands on that one alone.
+    const one = must(root.querySelector<HTMLElement>(`[data-widget="${FEEDS.id}/one"] [data-widget-taken]`), "the One feed line");
+    await act(async () => { must(button(one, "Open in Library"), "Open in Library").click(); });
+    expect(libraryParams()).toMatchObject({ appId: FEEDS.id, areas: ["net.fetch"] });
   });
 });
 

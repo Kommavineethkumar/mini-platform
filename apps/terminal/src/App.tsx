@@ -1139,7 +1139,8 @@ export function App() {
     if (screen.current) ro.observe(screen.current);
     const offStart = mini.handle("terminal.start.v1", async (input: { cwd?: string; profile?: string; split?: "right" | "down"; name?: string; kinFrom?: unknown } | undefined, ctx) => {
       if (ptyTaken()) throw new Error("The Terminal can no longer run commands here. No session was started.");
-      // Kin: the row of another app's own screen that asked (the host stamps who), never from the data alone.
+      // Kin: the row of another app's own screen, or the chat of an agent run, that asked (the host stamps who), never from
+      // the data alone.
       const by = starterOf(input?.kinFrom, ctx?.actor);
       const id = await newSession({ cwd: input?.cwd, profile: input?.profile, name: input?.name, ...(input?.split ? { split: input.split === "down" ? "col" : "row" } : {}) });
       if (!id) throw new Error(error ?? "Could not start a session");

@@ -169,7 +169,8 @@ describe("where the Agent put a request's marked values, on the Requests page (L
 
 // Round one hundred and thirty-seven (round one hundred and nineteen's gap "asking again while the request stays shown"): when
 // the view comes back (shown again after hidden, or the window focused again), Notes' Trash is asked again for the notes listed,
-// one call, at most once every 5 seconds, and the marks follow; the Agent is not asked again and the keyboard stays.
+// one call, at most once every 5 seconds, and the marks follow; the keyboard stays. Since round one hundred and forty-three the
+// Agent's places are asked again first (one call), and the Trash check runs on that answer.
 describe("a note moved to Trash or restored while the request stays shown (Labs Stain)", () => {
   let seen: DocumentVisibilityState = "visible";
   let shift = 0;
@@ -198,7 +199,7 @@ describe("a note moved to Trash or restored while the request stays shown (Labs 
     seen = "visible";
     await back("visibilitychange");
     expect(asked(NOTES_TRASH_ACTION)).toEqual([{ limit: 500 }, { limit: 500 }]);
-    expect(asked()).toHaveLength(1);
+    expect(asked()).toHaveLength(2);
     expect(opens().map((b) => b.textContent)).toEqual(["Note “Ferry refund” is in Trash", "Open refund.md"]);
     expect(document.activeElement).toBe(file);
     trash = [];
@@ -222,15 +223,149 @@ describe("a note moved to Trash or restored while the request stays shown (Labs 
     await back("focus");
     expect(asked(NOTES_TRASH_ACTION)).toHaveLength(1);
     seen = "visible";
-    invoke.mockImplementationOnce(async () => { throw new Error("Notes is away"); });
+    // The Agent's places asked again first (round one hundred and forty-three); a failure there asks nothing more.
+    invoke.mockImplementationOnce(async () => { throw new Error("The Agent is away"); });
     await back("focus");
-    expect(asked(NOTES_TRASH_ACTION)).toHaveLength(2);
+    expect(asked()).toHaveLength(2);
+    expect(asked(NOTES_TRASH_ACTION)).toHaveLength(1);
     expect(opens()[0]?.textContent).toBe("Note “Ferry refund” is in Trash");
     lab.labsStain = false;
     shift = 12_000;
     await back("visibilitychange");
-    expect(asked(NOTES_TRASH_ACTION)).toHaveLength(2);
+    expect(asked(NOTES_TRASH_ACTION)).toHaveLength(1);
     expect(opens()[0]?.textContent).toBe("Note “Ferry refund” is in Trash");
+    expect(asked()).toHaveLength(2);
+  });
+});
+
+// Round one hundred and forty-three (round one hundred and thirty-seven's gap "asking the Agent's places again in Requests"):
+// when the view comes back, the request asks the Agent's places again (one `agent.stain.places.v1` call, then the Trash check
+// on its answer), within the same 5 seconds, so a note or file the run wrote while the request was shown is listed. A place
+// already listed keeps its place, the keyboard stays and nothing is answered; with the lab off or a failed answer the rows
+// stay as they are, and an answer older than one shown is dropped.
+describe("a place the run wrote while the request stays shown (Labs Stain)", () => {
+  let seen: DocumentVisibilityState = "visible";
+  let shift = 0;
+  beforeEach(() => {
+    seen = "visible";
+    shift = 0;
+    const real = Date.now.bind(Date);
+    vi.spyOn(Date, "now").mockImplementation(() => real() + shift);
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => seen });
+  });
+  afterEach(() => { Reflect.deleteProperty(document, "visibilityState"); });
+  const back = async (ev: "visibilitychange" | "focus" = "focus") => {
+    act(() => { (ev === "focus" ? window : document).dispatchEvent(new Event(ev)); });
+    await flush();
+  };
+  const texts = () => opens().map((b) => b.textContent);
+  const CLAIM: StainPlace = { app: "notes", note: "n_claim2", title: "Claim draft" };
+  const SHEET: StainPlace = { app: "files", path: "money/claims.csv" };
+
+  it("shown again, asks the Agent once more, lists the new place after the others and keeps the keyboard, answering nothing", async () => {
+    const decide = vi.spyOn(api, "decide");
+    await mount();
+    const file = opens()[1];
+    file?.focus();
+    spots = { [PAGE]: [CLAIM, NOTE, FILE], "GBP 45.00": [SHEET] };
+    trash = ["n_claim2"];
+    seen = "hidden";
+    await back("visibilitychange");
+    shift = 6_000;
+    seen = "visible";
+    await back("visibilitychange");
+    expect(asked()).toEqual([
+      { values: [{ value: PAGE, origin: SITE }, { value: "GBP 45.00", origin: SITE }] },
+      { values: [{ value: PAGE, origin: SITE }, { value: "GBP 45.00", origin: SITE }] },
+    ]);
+    expect(asked(NOTES_TRASH_ACTION)).toHaveLength(2);
+    expect(root.querySelectorAll(".req-stain-places li")).toHaveLength(2);
+    expect(texts()).toEqual(["Open note “Ferry refund”", "Open refund.md", "Note “Claim draft” is in Trash", "Open claims.csv"]);
+    expect(opens()[1]).toBe(file);
+    expect(document.activeElement).toBe(file);
+    expect(decide).not.toHaveBeenCalled();
+  });
+
+  it("a request with no places yet lists them once the run wrote one; at most once every 5 seconds; not while hidden", async () => {
+    spots = {};
+    await mount();
+    expect(root.querySelector(".req-stain-places")).toBeNull();
+    spots = { [PAGE]: [FILE] };
+    shift = 4_000;
+    await back();
     expect(asked()).toHaveLength(1);
+    shift = 5_000;
+    seen = "hidden";
+    await back();
+    expect(asked()).toHaveLength(1);
+    seen = "visible";
+    await back();
+    expect(asked()).toHaveLength(2);
+    expect(texts()).toEqual(["Open refund.md"]);
+    await back();
+    expect(asked()).toHaveLength(2);
+  });
+
+  it("the lab off, a refusal, an odd answer or Notes away leaves the rows as they are", async () => {
+    await mount();
+    const shown = ["Open note “Ferry refund”", "Open refund.md"];
+    spots = { [PAGE]: [CLAIM, NOTE, FILE] };
+    placesAnswer = () => ({ status: "denied", error: { code: "forbidden" } });
+    shift = 6_000;
+    await back();
+    placesAnswer = () => ({ status: "ok", output: null, invocation: "i1" });
+    shift = 12_000;
+    await back();
+    expect(texts()).toEqual(shown);
+    placesAnswer = undefined;
+    const real = invoke.getMockImplementation();
+    invoke.mockImplementation(async (r) => {
+      if (r.action === NOTES_TRASH_ACTION) throw new Error("Notes is away");
+      return (real as NonNullable<typeof real>)(r);
+    });
+    shift = 18_000;
+    await back();
+    expect(asked()).toHaveLength(4);
+    expect(texts()).toEqual(shown);
+    invoke.mockImplementation(real as NonNullable<typeof real>);
+    lab.labsStain = false;
+    shift = 24_000;
+    await back();
+    expect(asked()).toHaveLength(4);
+    expect(texts()).toEqual(shown);
+  });
+
+  it("drops an answer older than one already shown", async () => {
+    let release: (() => void) | undefined;
+    const answer = (list: StainPlace[]) => ({ status: "ok", output: { places: [{ value: PAGE, origin: SITE, spots: list }] }, invocation: "i1" });
+    await mount();
+    placesAnswer = () => new Promise((resolve) => { release = () => resolve(answer([NOTE])); });
+    shift = 6_000;
+    await back();
+    const earlier = release;
+    placesAnswer = () => answer([CLAIM, NOTE, FILE]);
+    shift = 12_000;
+    await back();
+    expect(texts()).toEqual(["Open note “Ferry refund”", "Open refund.md", "Open note “Claim draft”"]);
+    await act(async () => { earlier?.(); });
+    await flush();
+    expect(texts()).toEqual(["Open note “Ferry refund”", "Open refund.md", "Open note “Claim draft”"]);
+  });
+
+  it("where the place the keyboard was on goes, the keyboard stays in its row, or on the list", async () => {
+    spots = { [PAGE]: [NOTE, FILE], "GBP 45.00": [SHEET] };
+    await mount();
+    opens()[1]?.focus();
+    spots = { [PAGE]: [NOTE], "GBP 45.00": [SHEET] };
+    shift = 6_000;
+    await back();
+    expect(texts()).toEqual(["Open note “Ferry refund”", "Open claims.csv"]);
+    expect(document.activeElement).toBe(opens()[0]);
+    opens()[1]?.focus();
+    spots = { [PAGE]: [NOTE] };
+    shift = 12_000;
+    await back();
+    expect(texts()).toEqual(["Open note “Ferry refund”"]);
+    expect(document.activeElement).toBe(root.querySelector(".req-stain-places ul"));
   });
 });

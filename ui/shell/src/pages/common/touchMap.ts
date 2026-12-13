@@ -156,7 +156,7 @@ export function updateDiff(lines: readonly TouchLine[]): UpdateDiff {
 }
 
 /** A tile name inside a sentence: "Its own storage" reads "its own storage"; names like "AI models" keep their case. */
-const inSentence = (name: string): string => (/^Its own /.test(name) ? `i${name.slice(1)}` : name);
+export const inSentence = (name: string): string => (/^Its own /.test(name) ? `i${name.slice(1)}` : name);
 
 /** "Vault", "Vault and Files", "Vault, Files and Git". */
 export const andList = (xs: readonly string[]): string => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);

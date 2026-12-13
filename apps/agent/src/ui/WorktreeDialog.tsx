@@ -1,13 +1,16 @@
 // "New worktree thread": a chat that works on its own branch in its own folder, so it can change the repository without
 // touching the main checkout or other threads. With Labs: Worktree setup file on, it also shows what the repository's
-// `.mini/worktree.json` will link, copy and run in the new folder; the script runs only when its box is ticked.
+// `.mini/worktree.json` will link, copy and run in the new folder; the script runs only when its box is ticked. With the
+// folder taken back on the map (round one hundred and forty-eight), one line with Open in Library stands in the file's place,
+// and the file is read again when the folder is put back.
 import { Button, Checkbox, Dialog } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { WORKTREE_PREFIX, branchSlug, validBranch } from "../core/worktree";
 import { WORKTREE_CONFIG_PATH, type WorktreeSeedPlan } from "../core/worktree-config";
+import { TAKEN_LINE } from "./accessTaken";
 import type { Controller } from "./controller";
 
-export function WorktreeDialog({ c, onClose }: { c: Pick<Controller, "gitBranches" | "newWorktreeThread"> & Partial<Pick<Controller, "worktreeSeedPlan">>; onClose(): void }) {
+export function WorktreeDialog({ c, onClose }: { c: Pick<Controller, "gitBranches" | "newWorktreeThread"> & Partial<Pick<Controller, "worktreeSeedPlan" | "watchFolder" | "openFolderLibrary">>; onClose(): void }) {
   const [{ title, branch, base }, setDraft] = useState({ title: "", branch: "", base: "" });
   const draft = useRef({ title: "", branch: "", base: "" });
   const edit = (field: keyof typeof draft.current, value: string) => {
@@ -37,16 +40,19 @@ export function WorktreeDialog({ c, onClose }: { c: Pick<Controller, "gitBranche
   const [run, setRun] = useState(false);
   const runSetup = useRef(false);
   const chooseRun = (on: boolean) => { runSetup.current = on; setRun(on); };
+  // Bumped when the folder is taken back or put back: the plan is asked for again (taken, the controller asks the host nothing).
+  const [folderWord, heardFolder] = useState(0);
+  useEffect(() => c.watchFolder?.(() => heardFolder((n) => n + 1)), [c]);
   useEffect(() => {
     let active = true;
     void c.worktreeSeedPlan?.().then((found) => {
-      if (!active || !found) return;
+      if (!active || (!found && !seedPlan.current)) return;
       seedPlan.current = found;
       setPlan(found);
-      chooseRun(!!found.setup?.trusted);
+      chooseRun(!!found?.setup?.trusted);
     }).catch(() => {});
     return () => { active = false; };
-  }, [c]);
+  }, [c, folderWord]);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const making = useRef(false);
@@ -68,7 +74,7 @@ export function WorktreeDialog({ c, onClose }: { c: Pick<Controller, "gitBranche
     const base = draft.current.base.trim();
     if (branch && !validBranch(branch)) return;
     const asked = seedPlan.current;
-    const seed = asked && !asked.problem
+    const seed = asked && !asked.problem && !asked.taken
       ? { share: asked.share, copy: asked.copy, ...(asked.setup && runSetup.current ? { setupHash: asked.setup.hash } : {}) }
       : undefined;
     making.current = true;
@@ -106,6 +112,10 @@ export function WorktreeDialog({ c, onClose }: { c: Pick<Controller, "gitBranche
         {plan && (
           <section class="ag-wt-seed" aria-label={`From ${WORKTREE_CONFIG_PATH}`}>
             <strong>From {WORKTREE_CONFIG_PATH}</strong>
+            {plan.taken && <div class="ag-wt-taken">
+              <span role="status">{TAKEN_LINE}</span>{" "}
+              {c.openFolderLibrary && <Button type="button" size="sm" onClick={() => c.openFolderLibrary?.()}>Open in Library</Button>}
+            </div>}
             {plan.problem && <div role="status">This file could not be used: {plan.problem}. The thread is made without it.</div>}
             {plan.share.length > 0 && <div style={{ overflowWrap: "anywhere" }}>Link from the main checkout: {plan.share.join(", ")}</div>}
             {plan.copy.length > 0 && <div style={{ overflowWrap: "anywhere" }}>Copy: {plan.copy.join(", ")}</div>}

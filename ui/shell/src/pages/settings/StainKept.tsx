@@ -31,6 +31,12 @@
 // Round one hundred and ten: a file the person renamed in Files since is shown and opened at its new path (its name and
 // tooltip say what it was), and a note in Notes' Trash reads "Note “Ferry refund” is in Trash": a press says so in the status
 // line and keeps the keyboard on the button, and nothing opens (../../state/stainPlaces.ts, ../../state/stainMoves.ts).
+// Round one hundred and forty (round one hundred and thirty-seven's gap): when the view comes back while the sheet stays open
+// (the document visible again after being hidden, or the window focused again), Notes' Trash is asked again for the notes
+// shown, one call for them all, at most once every 5 seconds (the sheet's own reads count), after reading the Stain switch
+// again (`trashAgain`, ../../state/stainPlaces.ts `retrashStainPlaces`), and the marks follow. The keyboard stays where it
+// is. A value forgotten or read again since that ask began stays as it is now, and an answer older than the latest ask is
+// dropped. With the lab off, a hidden view, or a failed answer, the rows stay as they are.
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { StainKept, StainKeptList } from "@mini/types";
 import { Button, Empty, ErrorNote, LinkButton, Portal, Sheet } from "@mini/kit";
@@ -41,7 +47,10 @@ import { Cap, ConfirmDialog, ListRow } from "../common/ui";
 import { agoText } from "./runningModel";
 import { closeStainKept, forgetAllMarksThenTell, forgetMarkThenTell, forgetValueMarks, restoreValueMarks, stainKeptAsk, stainLabOn } from "../../state/stainKeptAsk";
 import { amountOf, sameAmount } from "../../state/stainAmount";
-import { openStainPlace, placeButton, placeFailedSaid, placeLabel, placeTitle, placeTrashSaid, placesAsks, placesKey, readStainPlaces, type PlacesAsk, type StainPlace } from "../../state/stainPlaces";
+import {
+  PLACES_AGAIN_MS, openStainPlace, placeButton, placeFailedSaid, placeLabel, placeTitle, placeTrashSaid, placesAsks, placesKey, readStainPlaces, retrashStainPlaces,
+  type PlacesAsk, type StainPlace,
+} from "../../state/stainPlaces";
 
 type Kind = StainKept["kind"];
 
@@ -176,10 +185,15 @@ export function keptBySite(entries: readonly StainKept[]): [string, StainKept[]]
  * The sheet itself: entries by site, Forget on each row, and Forget all behind a confirm. `scrim`: dim what is under it and
  * close on a press there (over an approval card, so nothing on the card can be pressed while the sheet is up).
  */
-export function StainKeptSheet({ onClose, scrim = false, focus, labOn = stainLabOn, places, openPlace = openStainPlace }: {
+export function StainKeptSheet({ onClose, scrim = false, focus, labOn = stainLabOn, places, openPlace = openStainPlace, trashAgain }: {
   onClose: () => void; scrim?: boolean; focus?: { value: string; origin: string }; labOn?: () => Promise<boolean>;
   /** Round one hundred and seven: reads which notes and files each value went into; absent (a card), none are shown. */
   places?: (asks: readonly PlacesAsk[], labOnNow: () => Promise<boolean>) => Promise<Map<string, StainPlace[]>>;
+  /**
+   * Round one hundred and forty: asks Notes' Trash again for the places shown when the view comes back (`retrashStainPlaces`);
+   * undefined leaves them as they are. Absent, nothing is asked again.
+   */
+  trashAgain?: (shown: ReadonlyMap<string, readonly StainPlace[]>, labOnNow: () => Promise<boolean>) => Promise<Map<string, StainPlace[]> | undefined>;
   /** Opens a note or file; true when it opened. */
   openPlace?: (p: StainPlace) => boolean;
 }) {
@@ -238,8 +252,11 @@ export function StainKeptSheet({ onClose, scrim = false, focus, labOn = stainLab
   // went into. A Forget takes that value's places away; an Undo that brought the pressed value back asks for it again.
   const [placesBy, setPlacesBy] = useState<ReadonlyMap<string, StainPlace[]>>(new Map());
   const placesAsked = useRef(false);
+  // Round one hundred and forty: when Notes' Trash was last asked for the places (a read, or the view coming back).
+  const trashAskedAt = useRef(0);
   const askPlaces = (asks: readonly PlacesAsk[], merge: boolean) => {
     if (!places || !asks.length) return;
+    trashAskedAt.current = Date.now();
     void places(asks, labOn).then((got) => {
       setPlacesBy((cur) => {
         const next = new Map(merge ? cur : []);
@@ -259,6 +276,43 @@ export function StainKeptSheet({ onClose, scrim = false, focus, labOn = stainLab
     });
     askPlaces(placesAsks([focus, ...rows]), false);
   }, [load.data]);
+  // Round one hundred and forty: when the view comes back while places are shown, Notes' Trash is asked again for their notes
+  // (one call, at most once every PLACES_AGAIN_MS), and only the marks change. A value whose places changed since the ask began
+  // (a Forget, an Undo's read) keeps what it has now; an answer older than the latest ask is dropped. Focus is never moved.
+  const placesShown = useRef(placesBy);
+  placesShown.current = placesBy;
+  const againWith = useRef({ trashAgain, labOn });
+  againWith.current = { trashAgain, labOn };
+  useEffect(() => {
+    let live = true;
+    let asking = 0;
+    const back = () => {
+      const { trashAgain: ask, labOn: labOnNow } = againWith.current;
+      const had = placesShown.current;
+      if (!ask || !had.size || document.visibilityState === "hidden" || Date.now() - trashAskedAt.current < PLACES_AGAIN_MS) return;
+      trashAskedAt.current = Date.now();
+      const mine = ++asking;
+      ask(had, labOnNow).then((now) => {
+        if (!live || mine !== asking || !now) return;
+        setPlacesBy((cur) => {
+          let changed = false;
+          const next = new Map(cur);
+          for (const [k, v] of cur) {
+            const fresh = now.get(k);
+            if (fresh && had.get(k) === v) { next.set(k, fresh); changed = true; }
+          }
+          return changed ? next : cur;
+        });
+      }, () => { /* Notes is away: the marks stay as they are */ });
+    };
+    document.addEventListener("visibilitychange", back);
+    window.addEventListener("focus", back);
+    return () => {
+      live = false;
+      document.removeEventListener("visibilitychange", back);
+      window.removeEventListener("focus", back);
+    };
+  }, []);
   const dropPlaces = (value: string | undefined, origin: string) => {
     if (!value) return;
     setPlacesBy((cur) => {
@@ -457,7 +511,7 @@ function KeptOpener({ quiet, onClose }: { quiet: boolean; onClose?: () => void }
         : <Button size="sm" icon="eye" haspopup="dialog" expanded={open} onClick={show}>See what Stain kept</Button>}
       {quiet
         ? <Portal><div class="ac-kept-layer">{open && <StainKeptSheet scrim onClose={close} />}</div></Portal>
-        : open && <StainKeptSheet onClose={close} places={readStainPlaces} />}
+        : open && <StainKeptSheet onClose={close} places={readStainPlaces} trashAgain={retrashStainPlaces} />}
     </div>
   );
 }
@@ -482,5 +536,5 @@ export function StainKeptCardOpener({ onClose }: { onClose?: () => void }) {
 export function StainKeptAskSheet() {
   const ask = stainKeptAsk.value;
   if (!ask) return null;
-  return <StainKeptSheet key={ask.n} scrim focus={{ value: ask.value, origin: ask.origin }} onClose={closeStainKept} places={readStainPlaces} />;
+  return <StainKeptSheet key={ask.n} scrim focus={{ value: ask.value, origin: ask.origin }} onClose={closeStainKept} places={readStainPlaces} trashAgain={retrashStainPlaces} />;
 }

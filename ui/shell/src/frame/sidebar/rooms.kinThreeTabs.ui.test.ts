@@ -271,7 +271,8 @@ describe("Undo brings both moved tabs back", () => {
     // Ring buffers (in front on the press) was closed since.
     sidebarEntries.value = sidebarEntries.value.filter((e) => e.id !== "t1");
     act(() => undoLayoutCommand());
-    expect(params()).toEqual([{ tabId: "t2", adoptFrom: f2.id, moveTab: true, tabIndex: 1 }]);
+    // Round one hundred and forty-one: its place counts only the tab that stayed in the pane (Queue intro), so it goes first.
+    expect(params()).toEqual([{ tabId: "t2", adoptFrom: f2.id, moveTab: true, tabIndex: 0 }]);
     heldBy("t2", "b");
     await act(() => wait(120));
     expect(layout.value).toEqual(saved);
@@ -340,5 +341,116 @@ describe("Undo brings both moved tabs back", () => {
     expect(keys.some((k) => /tab.?back|moved/i.test(k))).toBe(false);
     expect(keys.every((k) => !(localStorage.getItem(k) ?? "").includes("\"tabIndex\""))).toBe(true);
     expect(sessionStorage.length).toBe(before.session);
+  });
+});
+
+// Round one hundred and forty-one: when only one of the two moved tabs comes back, its place counts only the tabs in that
+// pane's row then (the ones that stayed there, and the other tab only when it is there too), not the one that stays away.
+describe("Undo's place when only one of the two comes back", () => {
+  /** Another tab of view "b" between Ring buffers and Durable queues, not on their thread. */
+  const OTHER: SbEntry = { appId: B, id: "tx", kind: "tab", title: "Other page", ownerInstance: "b", order: 1, lastActiveAt: 1 };
+  const withOther = () => { sidebarEntries.value = [CHAT, TAB, OTHER, { ...TAB2, order: 2 }, { ...TAB3, order: 3 }]; };
+
+  it("Ring buffers moved on to another view: Durable queues goes back first, before Queue intro", async () => {
+    const { f2, saved } = pressThree();
+    toastGone();
+    heldBy("t1", "elsewhere");
+    act(() => undoLayoutCommand());
+    expect(params()).toEqual([{ tabId: "t2", adoptFrom: f2.id, moveTab: true, tabIndex: 0 }]);
+    heldBy("t2", "b");
+    await act(() => wait(120));
+    expect(layout.value).toEqual(saved);
+    expect(politeText.value).toBe("Panes put back as they were. Durable queues is back in its Browser pane. Ring buffers is no longer where the press put it, so it stays where it is.");
+  });
+
+  it("Ring buffers already back in its pane: Durable queues still counts it, so its place is as noted on the press", async () => {
+    const { f2 } = pressThree();
+    toastGone();
+    // The person put Ring buffers back in that pane by hand since.
+    heldBy("t1", "b");
+    act(() => undoLayoutCommand());
+    expect(params()).toEqual([{ tabId: "t2", adoptFrom: f2.id, moveTab: true, tabIndex: 1 }]);
+    heldBy("t2", "b");
+    await act(() => wait(120));
+  });
+
+  it("a tab between them in the row still counts: both back as noted, and one place less only for the one that stays away", async () => {
+    withOther();
+    const { f1, f2 } = pressThree();
+    act(() => must(lastToast().onAction)());
+    // Both come back: each as noted on the press (Ring buffers 0, Durable queues 2), then Ring buffers in front again.
+    expect(params()).toEqual([
+      { tabId: "t1", adoptFrom: f1.id, moveTab: true, tabIndex: 0 },
+      { tabId: "t2", adoptFrom: f2.id, moveTab: true, tabIndex: 2 },
+      { tabId: "t1" },
+    ]);
+    heldBy("t1", "b");
+    heldBy("t2", "b");
+    await act(() => wait(120));
+    // A new press; Ring buffers then moves on: Durable queues goes after Other page only.
+    sent = [];
+    const again = pressThree();
+    toastGone();
+    heldBy("t1", "elsewhere");
+    act(() => undoLayoutCommand());
+    expect(params()).toEqual([{ tabId: "t2", adoptFrom: again.f2.id, moveTab: true, tabIndex: 1 }]);
+    heldBy("t2", "b");
+    await act(() => wait(120));
+  });
+
+  it("Durable queues stays away: Ring buffers' place is as noted on the press, since nothing before it moved", async () => {
+    withOther();
+    const { f1 } = pressThree();
+    toastGone();
+    heldBy("t2", "elsewhere");
+    act(() => undoLayoutCommand());
+    expect(params()).toEqual([{ tabId: "t1", adoptFrom: f1.id, moveTab: true, tabIndex: 0 }]);
+    heldBy("t1", "b");
+    await act(() => wait(120));
+  });
+
+  it("the toast's Undo: Ring buffers closed since is still sent, and Durable queues' place no longer counts it", async () => {
+    const { f1, f2 } = pressThree();
+    sidebarEntries.value = sidebarEntries.value.filter((e) => e.id !== "t1");
+    vi.useFakeTimers();
+    act(() => must(lastToast().onAction)());
+    expect(params().slice(0, 2)).toEqual([
+      { tabId: "t1", adoptFrom: f1.id, moveTab: true, tabIndex: 0 },
+      { tabId: "t2", adoptFrom: f2.id, moveTab: true, tabIndex: 0 },
+    ]);
+    heldBy("t2", "b");
+    await vi.advanceTimersByTimeAsync(TAB_BACK_WAIT_MS + 100);
+    expect(politeText.value).toBe("Panes put back as they were. Durable queues is back in its Browser pane. Ring buffers did not come back in time, so the Browser keeps it open where it can.");
+  });
+
+  it("a pinned tab keeps tabPinned beside its new place", async () => {
+    sidebarEntries.value = [CHAT, TAB, { ...TAB2, pinned: true }, TAB3];
+    const { f2 } = pressThree();
+    toastGone();
+    heldBy("t1", "elsewhere");
+    act(() => undoLayoutCommand());
+    expect(params()).toEqual([{ tabId: "t2", adoptFrom: f2.id, moveTab: true, tabIndex: 0, tabPinned: true }]);
+    heldBy("t2", "b");
+    await act(() => wait(120));
+  });
+
+  it("sends no place when the row did not say, as before", async () => {
+    sidebarEntries.value = sidebarEntries.value.map((e) => (e.appId === B ? { ...e, order: undefined } : e));
+    const { f2 } = pressThree();
+    toastGone();
+    heldBy("t1", "elsewhere");
+    act(() => undoLayoutCommand());
+    expect(params()).toEqual([{ tabId: "t2", adoptFrom: f2.id, moveTab: true }]);
+    heldBy("t2", "b");
+    await act(() => wait(120));
+  });
+
+  it("with the lab off, nothing is sent", () => {
+    pressThree();
+    toastGone();
+    heldBy("t1", "elsewhere");
+    labKin.value = false;
+    act(() => undoLayoutCommand());
+    expect(sent).toHaveLength(0);
   });
 });

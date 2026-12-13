@@ -209,15 +209,31 @@ const movesInFront = (): readonly StainMove[] => {
  * since is given at its new path, and a note in Notes' Trash is marked so (`now`).
  */
 export async function readStainPlaces(values: readonly PlacesAsk[], labOnNow: () => Promise<boolean> = stainLabOn, now: PlacesNow = {}): Promise<Map<string, StainPlace[]>> {
+  return (await askStainPlaces(values, labOnNow, now, false)) ?? new Map();
+}
+
+/**
+ * Round one hundred and forty-three: ask the Agent's places again for a card or request that stays shown, the same one
+ * `agent.stain.places.v1` call as `readStainPlaces` with the same Trash check and renames on its answer. Undefined, so the
+ * places shown stay as they are, with the lab off, on a refusal, a failure or an odd answer, and when Notes' Trash could not
+ * be asked for the notes in it (their marks would be unknown). Nothing is kept.
+ */
+export function rereadStainPlaces(values: readonly PlacesAsk[], labOnNow: () => Promise<boolean> = stainLabOn, now: PlacesNow = {}): Promise<Map<string, StainPlace[]> | undefined> {
+  return askStainPlaces(values, labOnNow, now, true);
+}
+
+/** The ask behind both: undefined when it could not be told (`strict`: also an odd answer or an unknown Trash). */
+async function askStainPlaces(values: readonly PlacesAsk[], labOnNow: () => Promise<boolean>, now: PlacesNow, strict: boolean): Promise<Map<string, StainPlace[]> | undefined> {
   const asked = placesAsks(values);
   if (!asked.length) return new Map();
   let got: Map<string, StainPlace[]>;
   try {
-    if (!(await labOnNow())) return new Map();
+    if (!(await labOnNow())) return undefined;
     const r = await api.invoke({ action: STAIN_PLACES_ACTION, input: { values: asked } });
-    got = r.status === "ok" ? cleanPlaces(r.output, asked) : new Map();
+    if (r.status !== "ok" || (strict && !Array.isArray((r.output as { places?: unknown } | null)?.places))) return undefined;
+    got = cleanPlaces(r.output, asked);
   } catch {
-    return new Map();
+    return undefined;
   }
   if (!got.size) return got;
   let moves: readonly StainMove[] = [];
@@ -225,6 +241,7 @@ export async function readStainPlaces(values: readonly PlacesAsk[], labOnNow: ()
   const notes = [...new Set([...got.values()].flat().flatMap((p) => (p.app === "notes" ? [p.note] : [])))];
   let trashed: Set<string> | undefined;
   try { trashed = notes.length ? await (now.trash ?? notesInTrash)(notes) : undefined; } catch { trashed = undefined; }
+  if (strict && notes.length && !trashed) return undefined;
   const out = new Map<string, StainPlace[]>();
   for (const [key, places] of got) {
     const followed = followPlaces(places, moves);
@@ -328,6 +345,41 @@ export function placesByValue(got: ReadonlyMap<string, readonly StainPlace[]>, v
     if (list.length) out.set(v.value, list);
   }
   return out;
+}
+
+const samePlace = (a: StainPlace, b: StainPlace): boolean =>
+  a.app === "notes" && b.app === "notes"
+    ? a.note === b.note && a.title === b.title && !!a.trashed === !!b.trashed
+    : a.app !== "notes" && b.app !== "notes" && a.app === b.app && a.path === b.path && a.was === b.was;
+
+/**
+ * Round one hundred and forty-three: the places asked again (`next`, as `placesByValue` gives them) laid over those `shown`.
+ * The set of places follows the new answer, but a place already shown keeps its place among the others and a new one comes
+ * after them, so a button never moves under the pointer or the keyboard; a place no longer answered goes. An answer with no
+ * places at all takes nothing away (the run only adds places; Forget is made elsewhere and shows next time). The same `shown`
+ * (the same object) when nothing changed. Pure.
+ */
+export function keepShownOrder<K>(
+  shown: ReadonlyMap<K, readonly StainPlace[]> | undefined, next: ReadonlyMap<K, readonly StainPlace[]>,
+): ReadonlyMap<K, readonly StainPlace[]> | undefined {
+  const out = new Map<K, StainPlace[]>();
+  for (const [key, now] of next) {
+    const byId = new Map(now.map((p) => [placeId(p), p] as const));
+    const kept = (shown?.get(key) ?? []).flatMap((p) => byId.get(placeId(p)) ?? []);
+    const keptIds = new Set(kept.map(placeId));
+    const list = [...kept, ...now.filter((p) => !keptIds.has(placeId(p)))];
+    if (list.length) out.set(key, list);
+  }
+  if (!out.size) return shown;
+  const keys = shown ? [...shown.keys()] : [];
+  const same = !!shown && keys.length === out.size && [...out].every(([key, list], i) => {
+    const before = shown.get(key) ?? [];
+    return keys[i] === key && before.length === list.length && list.every((p, j) => {
+      const b = before[j];
+      return b !== undefined && samePlace(p, b);
+    });
+  });
+  return same ? shown : out;
 }
 
 /** What the card's status line says once a place opened: the card still waits for the person's answer. */

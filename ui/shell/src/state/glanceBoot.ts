@@ -20,7 +20,7 @@ import { pressTopbarAction } from "./topbarActions";
 import { audienceFilter } from "./widgetAudience";
 import { unwatchWidgets, watchWidgets, widgetStates, wireWidgets } from "./widgets";
 import { instanceKey, topbarChip } from "./widgetsModel";
-import { takenGlanceText, takenLibraryParams, widgetTakenBy } from "./widgetsTaken";
+import { takenAreas, takenGlanceText, takenLibraryParams, widgetTakenBy } from "./widgetsTaken";
 
 /** Opens the Customize menu bar dialog in the main window (it clears it). The popover's "Customize…" now opens Settings › Menu bar. */
 export const menubarCustomizeOpen = signal(false);
@@ -45,13 +45,14 @@ const placed = computed(() => placedInMenubar(menubarPrefs.value, manifestOf));
  *
  * Round one hundred and thirty-six: such a row also offers Open in Library (`library`), to the app's own page there, at what it
  * can reach, the same page the sidebar card's Open in Library opens. Only the row that says it stopped offers it.
+ * Round one hundred and forty-five: the row also carries the ids of the areas it stopped for, so the press lands on them there.
  */
 export const glanceWidgets = computed(() => placed.value.widgets.map((w) => {
   const st = widgetStates.value[instanceKey(w.appId, w.widget)];
   const def = manifestOf(w.appId)?.widgets?.find((x) => x.id === w.widget);
   const chip = st && st.status !== "off" && st.data ? topbarChip(audienceFilter(st.data, def?.privacy, "topbar"), w.title) : null;
   const taken = st?.status === "off" ? undefined : widgetTakenBy({ app: w.appId, widget: w.widget });
-  if (taken && (chip || !st?.data)) return { ...w, text: takenGlanceText(taken, nameOf(w.appId), GLANCE_TEXT_MAX), library: true as const };
+  if (taken && (chip || !st?.data)) return { ...w, text: takenGlanceText(taken, nameOf(w.appId), GLANCE_TEXT_MAX), library: true as const, areas: takenAreas(taken) };
   return { ...w, text: chip?.text ?? "" };
 }));
 
@@ -76,7 +77,7 @@ function open(target: GlanceTarget) {
   if (target === "requests") routeEnv.openRequests();
   else if (target === "customize") navigate("settings/menubar"); // Settings › Menu bar holds what the dialog held (VOI-13)
   else if ("request" in target) reviewRequestId.value = target.request;
-  else if ("library" in target) openCore("library", `app/${target.library}`, takenLibraryParams(target.library)); // round 136
+  else if ("library" in target) openCore("library", `app/${target.library}`, takenLibraryParams(target.library, target.areas)); // rounds 136, 145
   else routeEnv.openApp(target.appId);
 }
 

@@ -20,7 +20,8 @@
         "cwd": { "type": "string", "description": "Folder to start in. Defaults to the profile's folder, else the workspace folder." },
         "profile": { "type": "string", "description": "Id of a saved Terminal profile (program, arguments, environment, colours). Defaults to the login shell." },
         "split": { "type": "string", "enum": ["right", "down"], "description": "Split the focused pane instead of opening a new tab." },
-        "name": { "type": "string", "maxLength": 80, "description": "A name for the session, shown on its tab and in the sidebar." }
+        "name": { "type": "string", "maxLength": 80, "description": "A name for the session, shown on its tab and in the sidebar." },
+        "kinFrom": { "type": "string", "maxLength": 200, "description": "Kin: filled in by Mini's Agent with the run's chat; leave it out." }
       } },
       "output": { "type": "object", "properties": { "sessionId": { "type": "string" } }, "required": ["sessionId"] },
       "sideEffect": "local",
