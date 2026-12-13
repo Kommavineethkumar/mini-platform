@@ -95,12 +95,13 @@ function ScopedWorkRulesEditor({ c, conv }: WorkRulesEditorProps) {
   const setRow = (k: WorkSourceId, r: WorkRule) => void save({ ...draft, rows: { ...draft.rows, [k]: r } });
   const setApp = (i: number, r: WorkRule | null) => void save({ ...draft, apps: r ? draft.apps.map((a, j) => (j === i ? { ...a, ...r } : a)) : draft.apps.filter((_, j) => j !== i) });
   const [tagText, setTagText] = useState(() => (draft.tag ? `#${draft.tag}` : ""));
+  const composingTag = useRef(false);
   useLayoutEffect(() => { setTagText(conv.botWorkRules?.tag ? `#${normTag(conv.botWorkRules.tag) ?? ""}` : ""); }, [conv.botWorkRules?.tag]);
-  const tagTyped = tagText.trim();
-  const tagNext = tagTyped ? normTag(tagTyped) : null;
-  const tagBad = !!tagTyped && !tagNext;
-  const saveTag = () => {
-    if (tagBad || (tagNext ?? undefined) === draft.tag) return;
+  const tagBad = !!tagText.trim() && !normTag(tagText);
+  const saveTag = (value: string) => {
+    if (composingTag.current) return;
+    const tagNext = normTag(value);
+    if ((value.trim() && !tagNext) || (tagNext ?? undefined) === draft.tag) return;
     const { tag: _old, ...rest } = draft;
     void save(tagNext ? { ...rest, tag: tagNext } : rest);
   };
@@ -141,7 +142,13 @@ function ScopedWorkRulesEditor({ c, conv }: WorkRulesEditorProps) {
         <div class="bs-row">
           <label class="lbl" for={`board-tag-${conv.id}`}>Only tasks tagged</label>
           <input id={`board-tag-${conv.id}`} class="inp" style={{ width: 160 }} placeholder="#invoice" value={tagText} disabled={busy || !!pending} aria-invalid={tagBad || undefined}
-            onInput={(e) => setTagText((e.target as HTMLInputElement).value)} onBlur={saveTag} onKeyDown={(e) => { if (e.key === "Enter") saveTag(); }} />
+            onInput={(e) => setTagText(e.currentTarget.value)}
+            onCompositionStart={() => { composingTag.current = true; }}
+            onCompositionEnd={(e) => { composingTag.current = false; setTagText(e.currentTarget.value); }}
+            onBlur={(e) => saveTag(e.currentTarget.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229 && !e.repeat) saveTag(e.currentTarget.value);
+            }} />
           <label class="lbl" for={`board-max-${conv.id}`}>At most</label>
           <select id={`board-max-${conv.id}`} class="inp" value={String(draft.maxAtOnce ?? 0)} disabled={busy || !!pending} onChange={(e) => setAtOnce((e.target as HTMLSelectElement).value)}>
             <option value="0">Any number</option>
