@@ -55,6 +55,14 @@ export const MAX_PAGE_HITS = 500;
 /** How `bytes()` reports how far it got, and how it is stopped. */
 export interface ReadAllOptions { onProgress?: (done: number, total: number) => void; signal?: AbortSignal }
 
+export class CopySourceError extends Error {
+  constructor(state: "changed" | "unknown") {
+    super(state === "changed"
+      ? "The PDF changed on disk. Close and reopen it before saving a copy."
+      : "Could not verify this PDF on disk. Try again or reopen it.");
+  }
+}
+
 /** A scanned page's part of a find: how many matches it has, and those of them that could still be returned. */
 interface PageScan { count: number; hits: PageHit[] }
 const NO_MATCHES: PageScan = { count: 0, hits: [] };
@@ -114,6 +122,7 @@ export class ReaderSession {
   private findMemo: FindMemo | null = null;
   /** The open workspace file's size and modified time when it was read (`fileStamp`). */
   private stamp: FileStamp | null = null;
+  private contextVisit = 0;
 
   subscribe = (fn: () => void) => { this.listeners.add(fn); return () => { this.listeners.delete(fn); }; };
   private set(patch: Partial<DocState>) { this.state = { ...this.state, ...patch }; this.notify(); }
@@ -130,6 +139,12 @@ export class ReaderSession {
 
   /** True while the person has the workspace folder taken back here (handlers.ts says so to an agent). */
   folderTaken(): boolean { return this.folder.closed; }
+
+  contextChanged() {
+    this.contextVisit++;
+    this.folder.contextChanged();
+  }
+
   /** How it was taken (the person's word, or a refusal with no word), or null while the Reader may read the folder. */
   folderTakenBy(): TakenBy | null { return this.folder.taken?.by ?? null; }
 
@@ -265,19 +280,47 @@ export class ReaderSession {
     if (!source) throw new Error("No document is open.");
     // The rest of a big PDF waits for the folder: say so now rather than wait with a progress strip.
     if (this.folder.closed) throw new Error(copyHeld());
+    const context = this.saveTo?.context, stamp = this.fileStamp();
+    if (!context || !stamp) throw new CopySourceError("unknown");
+    const path = hostPath(this.state.path), visit = this.contextVisit, access = this.folder.seq;
+    const checkRange = () => {
+      check();
+      if (visit !== this.contextVisit || !sameWorkspace(context, activeContext())) {
+        throw Object.assign(new Error("The workspace changed."), { name: "AbortError" });
+      }
+      if (this.folder.closed) throw new Error(copyHeld());
+      if (this.folder.seq !== access) throw Object.assign(new Error("Folder access changed."), { name: "AbortError" });
+    };
+    // A ranged source can reuse old cached slices. A file stamp can detect a change here, not prove an atomic snapshot.
+    const verifySource = async () => {
+      checkRange();
+      const current = await mini.fs.stat(path).catch(() => undefined);
+      checkRange();
+      if (current?.kind !== "file" || current.exists === false || !Number.isSafeInteger(current.size) ||
+        current.size < 0 || (current.size === 0 && current.exists !== true)) throw new CopySourceError("unknown");
+      const mtime = Number.isFinite(current.mtime) ? Math.floor(current.mtime) : 0;
+      if (current.size !== stamp.size || (stamp.mtime > 0 && mtime > 0 && mtime !== stamp.mtime)) {
+        throw new CopySourceError("changed");
+      }
+      if (stamp.mtime <= 0 || mtime <= 0) throw new CopySourceError("unknown");
+    };
+    await verifySource();
     const total = source.length;
     const out = new Uint8Array(total);
     let done = 0;
     onProgress?.(0, total);
     while (done < total) {
+      checkRange();
       const end = Math.min(total, done + SLICE_BYTES);
       const part = await source.read(done, end);
-      check();
+      checkRange();
       if (part.length !== end - done) throw new Error(`The file could not be read in full: ${done + part.length} of ${total} bytes.`);
       out.set(part, done);
       done = end;
       onProgress?.(done, total);
     }
+    await verifySource();
+    checkRange();
     return out;
   }
 

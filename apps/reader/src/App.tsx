@@ -13,7 +13,7 @@ import { documentCapture, keptAboutView, shareText } from "./notesHandoff";
 import { chapterAt, citation, searchModel, type SearchHit } from "./reading/queries";
 import { Reflow, reflowPageAt, useReflowScroll } from "./Reflow";
 import { ariaKeys, matchKey, shownKeys, type CommandId } from "./keys";
-import { ReaderSession } from "./session";
+import { CopySourceError, ReaderSession } from "./session";
 import { copyHeld, libraryTarget } from "./accessTaken";
 import { TakenNote } from "./Taken";
 import { blockIdAt, blockOrdinal, DocRefs, placeSeams, readerCite, readerPlace, SEAM_CITE, SEAM_GONE, seamTarget, selectionSpot } from "./seams";
@@ -255,14 +255,17 @@ export function App() {
   }, [presenting]);
 
   // ---- Save a copy ------------------------------------------------------------------------------------------
+  const copyVisit = commentsContextVisit.current;
   const copy = useSaveCopy({
     read: (opts) => session.bytes(opts), name: s.name, ranged: s.transfer === "ranged", generation: s.generation,
+    canDownload: s.transfer === "ranged" ? () => commentsContextVisit.current === copyVisit && !session.folder.closed : undefined,
     onStarted: (name) => {
       setNoticeEntry(current => current?.copyGeneration === s.generation ? undefined : current);
       mini.ui.toast(`Download started: ${name}`);
     },
-    onFailed: () => setNoticeEntry({
-      text: session.folder.closed && session.state.transfer === "ranged" ? copyHeld() : "Could not save a copy.",
+    onFailed: (error) => setNoticeEntry({
+      text: session.folder.closed && session.state.transfer === "ranged" ? copyHeld()
+        : error instanceof CopySourceError ? error.message : "Could not save a copy.",
       copyGeneration: s.generation,
     }),
   });
@@ -336,7 +339,7 @@ export function App() {
     const offTheme = mini.on("theme", (t) => setMiniTheme(t === "dark" ? "dark" : "light"));
     const offContext = mini.on("context", () => {
       // What it can touch: a word about the folder holds only in the workspace it was heard in.
-      session.folder.contextChanged();
+      session.contextChanged();
       commentsContextVisit.current++;
       refreshReviewContext(n => n + 1);
       const context = activeContext();

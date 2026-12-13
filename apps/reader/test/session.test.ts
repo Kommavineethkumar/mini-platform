@@ -752,6 +752,7 @@ function fakeSource(length: number) {
 const openRanged = async (f: ReturnType<typeof fakeSource>) => {
   vi.mocked(openWorkspaceBytes).mockResolvedValueOnce({ kind: "ranged", source: f.source });
   h.stat = f.source.length;
+  h.context = { workspace: "local:fixture" };
   h.openPdf.mockImplementationOnce(async () => propsDoc());
   const s = new ReaderSession();
   await s.openPath("books/big.pdf");
