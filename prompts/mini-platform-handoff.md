@@ -19815,8 +19815,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2318: Show which onboarding templates require this exact release
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (c98a2facb). Not deployed.
 
 **Prompt:** In Catalog, let an authorized admin check saved onboarding requirements for an approved organization listing. Read the selected organization’s existing template list and show only saved items explicitly marked required that match both the package ID and pinned version. Label these as saved requirements, not proof a teammate will lose access: alternate offers, overrides, and unpinned items can change actual availability. Use the existing read permission; do not change grants, templates, releases or Block behavior.
 
 **Acceptance:** Use synthetic templates for required 1.0, optional 1.0, required 1.1, unpinned, and another organization. Only the same-org exact required pin is listed. An unreadable or incomplete response shows Unknown, distinct from an empty valid result; a late reply cannot replace another listing’s preview. No writes are made and Block remains available without running the preview.
+
+**Verification:** 42 focused rendered tests and full Portal TypeScript passed. Exact required pins, confirmed empty, unchecked responses, and stale listing replies were covered with synthetic data. No live template reads, Block actions, or installations were performed.
