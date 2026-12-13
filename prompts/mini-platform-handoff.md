@@ -18726,3 +18726,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Prevent a Start click or Enter during unfinished text composition. Capture the exact committed title before creating the room, even before repaint; rapid deliberate clicks still open one room.
 
 **Verification:** 73 offline Browser tests and full TypeScript passed, two opt-ins skipped. Rendered Japanese composition fixture verified exact title and one room open, not native IME or real Portal.
+
+## Prompt 2192: Keep unsent Team Board Inbox drafts when switching conversations
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Implement in-memory draft recovery for existing Inbox conversations. Key each draft by the active account, workspace and exact conversation, and retain body, optional mail subject and explicit mentions. Keep drafts off Portal, discard them at the scope boundary, and never let a late send acknowledgement clear a newer edit or another conversation’s draft. Do not broaden to new-conversation drafts or promise persistence across restart.
+
+**Acceptance:** In a rendered fixture, switch A → B → A and recover A’s exact unsent text/mentions while B stays independent. Verify a late A send cannot clear a newer A draft or B, switching accounts reveals neither, and deliberate send still uses the current conversation exactly once. Source inspection only so far; reproduce on pristine before implementing.
