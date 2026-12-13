@@ -6,11 +6,11 @@ import { act } from "preact/test-utils";
 import { EditorView } from "@codemirror/view";
 import { App } from "../src/App";
 
-const mocks = vi.hoisted(() => ({ write: vi.fn(), cap: vi.fn(), stat: vi.fn(), read: vi.fn(), list: vi.fn() }));
+const mocks = vi.hoisted(() => ({ call: vi.fn(), write: vi.fn(), cap: vi.fn(), stat: vi.fn(), read: vi.fn(), list: vi.fn() }));
 const listeners = vi.hoisted(() => new Map<string, (data: unknown) => void>());
 vi.mock("../src/lang", () => ({ loadLang: async () => null }));
 vi.mock("@mini/sdk", () => ({ mini: {
-  fs: mocks, cap: mocks.cap, context: { workspace: "ws-a" }, view: {}, ui: { setTitle: () => {}, toast: () => {} }, handle: () => () => {},
+  fs: mocks, cap: mocks.cap, call: mocks.call, context: { workspace: "ws-a" }, view: {}, ui: { setTitle: () => {}, toast: () => {} }, handle: () => () => {},
   on: (event: string, cb: (data: unknown) => void) => { listeners.set(event, cb); return () => { listeners.delete(event); }; },
 } }));
 
@@ -324,6 +324,37 @@ it("keeps Quick Open on the new workspace when a previous index arrives late", a
   await flush();
   expect(results()).toEqual(["current.txt"]);
   expect(mocks.list.mock.calls.some(([path]) => String(path).endsWith("old-only"))).toBe(false);
+});
+
+it.each(["list", "wrong file", "diff"] as const)("does not claim checkpoint status from an incomplete %s response", async incomplete => {
+  const cp = { id:"cp_a", path:"b.txt" };
+  let lists = 0;
+  mocks.call.mockReset().mockImplementation(async (action: string) => {
+    if (action === "files.checkpoint.list.v1") {
+      if (++lists === 1 && incomplete === "list") return {};
+      return { checkpoints: [lists === 1 && incomplete === "wrong file" ? { ...cp, path:"other.txt" } : cp] };
+    }
+    if (action === "files.checkpoint.diff.v1") return lists === 1 ? {} : { diff:"" };
+  });
+  const control = (name: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === name)!;
+  const press = (name: string) => act(async () => control(name).click());
+  try {
+    await press("Diff"); await press("Last checkpoint");
+    await vi.waitFor(() => expect(root.textContent).toContain("Can't compare with a checkpoint"));
+    expect(root.textContent).not.toContain("No checkpoint yet");
+    expect(root.textContent).not.toContain("No changes since the checkpoint");
+    const calls = () => mocks.call.mock.calls.filter(([name]) => name.startsWith("files.checkpoint."));
+    expect(calls().filter(([name]) => name.endsWith("diff.v1"))).toHaveLength(incomplete === "diff" ? 1 : 0);
+    const retry = control("Retry comparison");
+    await act(async () => { retry.click(); retry.click(); });
+    await vi.waitFor(() => expect(root.textContent).toContain("No changes since the checkpoint"));
+    expect(lists).toBe(2);
+    expect(calls().slice(-2)).toEqual([
+      ["files.checkpoint.list.v1", { path:"b.txt", limit:1 }],
+      ["files.checkpoint.diff.v1", { id:"cp_a" }],
+    ]);
+    expect(mocks.write).not.toHaveBeenCalled();
+  } finally { mocks.call.mockReset(); }
 });
 
 it("retires a canceled Editor copy and uses the latest name on a fresh confirmation", async () => {

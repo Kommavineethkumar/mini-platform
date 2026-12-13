@@ -152,6 +152,8 @@ export function App() {
   const [mode, setMode] = useState<Mode>("edit");
   const [diffBase, setDiffBase] = useState<"saved" | "checkpoint">("saved");
   const [checkpoint, setCheckpoint] = useState<CheckpointDiff | null>(null);
+  const [checkpointAttempt, setCheckpointAttempt] = useState(0);
+  const retriedCheckpoint = useRef<CheckpointDiff>();
   const [rev, setRev] = useState(0);
   const [askMenu, setAskMenu] = useState<{ x: number; y: number } | null>(null);
   const [answer, setAnswer] = useState<{ title: string; text?: string } | null>(null);
@@ -1761,21 +1763,27 @@ export function App() {
   // "Last checkpoint": the Files app keeps a copy of a file before it is overwritten there; its diff is against the file on disk.
   useEffect(() => {
     if (shown !== "diff" || diffBase !== "checkpoint" || !tab) return;
-    const path = tab.path;
-    let live = true;
+    const path = tab.path, seq = contextSeq.current;
+    let reading = true;
+    const current = () => reading && live(seq) && activeRef.current === path;
     setCheckpoint({ path, loading: true });
     void (async () => {
       try {
-        const list = await mini.call<{ checkpoints?: { id: string; label?: string; createdAt?: number }[] }>("files.checkpoint.list.v1", { path, limit: 1 });
-        const cp = list?.checkpoints?.[0];
-        if (!cp) { if (live) setCheckpoint({ path, none: true }); return; }
+        const list = await mini.call<{ checkpoints?: { id: string; path?: string; label?: string; createdAt?: number }[] }>("files.checkpoint.list.v1", { path, limit: 1 });
+        if (!current()) return;
+        if (!Array.isArray(list?.checkpoints)) throw new Error("Files did not return a checkpoint list.");
+        if (!list.checkpoints.length) { setCheckpoint({ path, none: true }); return; }
+        const cp = list.checkpoints[0];
+        if (cp?.path !== path || typeof cp.id !== "string" || !cp.id.trim()) throw new Error("Files could not confirm the checkpoint for this file.");
         const d = await mini.call<{ diff?: string }>("files.checkpoint.diff.v1", { id: cp.id });
-        const parsed = parseUnified(d?.diff ?? "");
-        if (live) setCheckpoint({ path, rows: collapse(parsed.rows), ...(parsed.note ? { note: parsed.note } : {}), label: `${cp.label || "Checkpoint"}${cp.createdAt ? `, ${clock(cp.createdAt)}` : ""}` });
-      } catch (e) { if (live) setCheckpoint({ path, error: explain(e) }); }
+        if (!current()) return;
+        if (typeof d?.diff !== "string") throw new Error("Files did not return a comparison.");
+        const parsed = parseUnified(d.diff);
+        setCheckpoint({ path, rows: collapse(parsed.rows), ...(parsed.note ? { note: parsed.note } : {}), label: `${cp.label || "Checkpoint"}${cp.createdAt ? `, ${clock(cp.createdAt)}` : ""}` });
+      } catch (e) { if (current()) setCheckpoint({ path, error: explain(e) }); }
     })();
-    return () => { live = false; };
-  }, [shown, diffBase, active, tab?.mtime]);
+    return () => { reading = false; };
+  }, [shown, diffBase, active, tab?.mtime, checkpointAttempt]);
 
   const dirtyPaths = useMemo(() => new Set(tabs.filter((t) => t.dirty).map((t) => t.path)), [tabs]);
   const onTreeOpen = useCallback((p: string) => { void openFile(p).catch(() => {}); if (compactRef.current) setShowTree(false); }, [openFile]);
@@ -1939,7 +1947,12 @@ export function App() {
                 {diffBase === "saved" ? (
                   unsaved.length ? <LazyDiffView rows={unsaved} label={`Unsaved changes in ${tab.name}`} /> : <div class="center"><Empty icon="check" title="No unsaved changes" sub={`${tab.name} matches the saved file.`} /></div>
                 ) : !cp || "loading" in cp ? <div class="center"><Spinner /></div>
-                  : "error" in cp ? <div class="center"><Empty icon="warn" title="Can't compare with a checkpoint" sub={`Checkpoints are kept by the Files app. ${cp.error}`} /></div>
+                  : "error" in cp ? <div class="center"><Empty icon="warn" title="Can't compare with a checkpoint" sub={`Checkpoints are kept by the Files app. ${cp.error}`}
+                      action={<Button size="sm" icon="refresh" onClick={() => {
+                        if (retriedCheckpoint.current === cp || activeRef.current !== cp.path) return;
+                        retriedCheckpoint.current = cp;
+                        setCheckpointAttempt(n => n + 1);
+                      }}>Retry comparison</Button>} /></div>
                   : "none" in cp ? <div class="center"><Empty icon="history" title="No checkpoint yet" sub={`Files keeps a checkpoint of ${tab.name} before it is overwritten there.`} /></div>
                   : cp.rows.length ? <LazyDiffView rows={cp.rows} note={cp.note} label={`Changes to ${tab.name} since the last checkpoint`} />
                   : <div class="center"><Empty icon="check" title="No changes since the checkpoint" sub={cp.note ?? `${tab.name} on disk matches ${cp.label}.`} /></div>}
