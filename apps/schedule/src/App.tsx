@@ -523,7 +523,8 @@ export function App() {
     if (which === "one" && (s.value.repeat ?? "none") !== "none") {
       const skipped = skipDay(s.value, day);
       if (!skipped) throw new Error("Too many days were deleted one at a time. Delete all of them instead.");
-      await source.update(s.id, skipped, { ifSeq: seq });
+      const saved = await source.update(s.id, skipped, { ifSeq: seq });
+      if (saved?.pending) throw new Error("This date’s deletion is queued for syncing and has not been confirmed. Closing the editor does not cancel it.");
       return;
     }
     await source.remove(s.id, { ifSeq: seq });
