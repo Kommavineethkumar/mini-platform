@@ -21416,3 +21416,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Verification:** Forty-eight scoped Canvas tests and TypeScript passed. The latest same-text edit stays Saving until its own local write completes; an older refusal cannot unset the status. Queue, bytes, send and discard behavior were unchanged. No real traffic or native tests.
 
 **Acceptance:** In the existing local fake storage fixture, hold A, type B and retype A, settle the older writes while final A is still held, and verify status stays Saving. Settle the latest A, then verify exact bytes and a confirmed status. Cover an older rejection and scope retirement. Run Canvas type checking.
+
+## Prompt 2482: Do not claim a Library removal unless the Host confirms the exact reviewed result
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Require the guarded removal response to match the exact app, reviewed scope and expected keep/delete-data flag before claiming success. If the response is malformed or mismatched, keep the dialog with the existing read-only Check installation affordance. Do not retry, fall back, navigate away or claim anything about data. Preserve existing scope and refusal guards.
+
+**Acceptance:** Mock valid Keep and Delete responses plus malformed and wrong-app, scope or purge responses. Only exact matches get normal success. Others stay unconfirmed and can use the existing one read-only check without a new mutation. No real packages or files touched. Run Shell type checking.
