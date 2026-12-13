@@ -23,6 +23,7 @@ export function MembershipEditor({ kind, id, editable, leadUserId, onChanged }: 
   const [busy, wrap] = useBusy();
   const selection = useRef({ user: addUser, role: addRole });
   const adding = useRef(false);
+  const changingRole = useRef(false);
   const chooseUser = (user: string) => { if (!adding.current) { selection.current.user = user; setAddUser(user); } };
   const chooseRole = (role: string) => { if (!adding.current) { selection.current.role = role; setAddRole(role); } };
 
@@ -33,7 +34,14 @@ export function MembershipEditor({ kind, id, editable, leadUserId, onChanged }: 
         const list = (m: ScopeMember[] = members) => m.map((x) => ({ userId: x.userId, role: x.role }));
         const change = (done: string, one: () => Promise<ScopeMember[] | null>, all: () => { userId: string; role: string }[]) =>
           wrap(() => run({ done }, async () => (await one()) ?? api.putScopeMembers(kind, id, all()), async () => { await res.reload(); await onChanged?.(); }));
-        const setRole = (m: ScopeMember, role: string) => change(`${m.name} is now ${role}`, () => api.addScopeMember(kind, id, m.userId, role), () => list().map((x) => (x.userId === m.userId ? { ...x, role } : x)));
+        const setRole = async (m: ScopeMember, role: string) => {
+          if (changingRole.current || adding.current || !canRemove() || m.role === role) return;
+          changingRole.current = true;
+          try {
+            await change(`${m.name} is now ${role}`, () => api.addScopeMember(kind, id, m.userId, role),
+              () => list().map((x) => (x.userId === m.userId ? { ...x, role } : x)));
+          } finally { changingRole.current = false; }
+        };
         const remove = async (m: ScopeMember) => {
           if (!canRemove()) return;
           const lead = m.userId === leadUserId ? ` They stop being its lead.` : "";
@@ -48,7 +56,7 @@ export function MembershipEditor({ kind, id, editable, leadUserId, onChanged }: 
           }, async () => { if (canRemove()) { await res.reload(); await onChanged?.(); } }));
         };
         const add = async () => {
-          if (adding.current || busy || !editable) return;
+          if (adding.current || changingRole.current || busy || !editable) return;
           const { user, role } = selection.current;
           const p = available.find((x) => x.userId === user);
           if (!p) return;
