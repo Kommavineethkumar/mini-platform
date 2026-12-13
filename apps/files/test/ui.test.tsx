@@ -1281,23 +1281,24 @@ it.each([{}, { items: [{ id: "later.md" }, { id: 42 }] }])("offers read-only Rec
   expect(host.textContent).not.toContain("No recent files in this folder");
   expect(names()).toEqual([]);
   const opened = apiMocks.read.mock.calls.length;
-  apiMocks.recent.mockResolvedValueOnce({ kind: "empty", empty: { text: "Open a workspace file and it will appear here." } } as Awaited<ReturnType<typeof apiMocks.recent>>);
+  apiMocks.recent.mockResolvedValueOnce({ kind: "empty", empty: { text: "Open a workspace file and it will appear here." } } as unknown as Awaited<ReturnType<typeof apiMocks.recent>>);
   await act(() => controls("Retry recent files")?.click());
   await vi.waitFor(() => expect(host.textContent).toContain("No recent files in this folder"));
   expect(host.textContent).not.toContain("Saved recent files could not be loaded");
   expect(apiMocks.read.mock.calls).toHaveLength(opened);
 });
 
-it("does not add a failed open to Recent until the preview retries successfully", async () => {
+it.each([false, true])("does not add a failed open to Recent until the preview retries successfully (missing preview: %s)", async (missingPreview) => {
   const files = ["README.md", "later.md"].map(path => ({ path, name: path, kind: "file", size: 1, mtime: 1, hidden: false, blocked: false }));
   apiMocks.list.mockResolvedValueOnce({ path: "", entries: files });
   await mount();
   const names = () => [...host.querySelectorAll(".file-row .file-name")].map(node => node.textContent);
   const row = [...host.querySelectorAll<HTMLButtonElement>('[role="option"]')].find(button => button.textContent?.includes("later.md"));
   if (!row) throw new Error("missing later.md");
-  apiMocks.read.mockRejectedValueOnce(new Error("Synthetic preview read failed"));
+  if (missingPreview) apiMocks.read.mockResolvedValueOnce({} as Awaited<ReturnType<typeof apiMocks.read>>);
+  else apiMocks.read.mockRejectedValueOnce(new Error("Synthetic preview read failed"));
   await act(async () => { row.click(); });
-  await vi.waitFor(() => expect(host.textContent).toContain("Synthetic preview read failed"));
+  await vi.waitFor(() => expect(host.textContent).toContain(missingPreview ? "The file read did not include a preview." : "Synthetic preview read failed"));
   const clickLabel = async (label: string) => {
     const button = [...host.querySelectorAll("button")].find(e => e.textContent?.trim() === label);
     if (!button) throw new Error(`missing ${label}`);

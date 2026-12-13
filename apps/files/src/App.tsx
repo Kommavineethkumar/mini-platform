@@ -308,6 +308,7 @@ export function App() {
     try {
       const value = await api.read(file);
       if (request !== previewRequest.current || workspace !== mini.context?.workspace) return;
+      if (!value?.preview) throw new Error("The file read did not include a preview.");
       openedWorkspace.current = workspace;
       setRecent((paths) => [file, ...paths.filter((p) => p !== file)].slice(0, 50));
       setPreview(value.preview); setOpenedRevision(value.revision); setDraft(rawText(value.preview) ?? "");
