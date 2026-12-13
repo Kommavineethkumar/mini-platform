@@ -18710,3 +18710,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If an explicit request status check no longer finds the exact offer, refresh current workspace membership. Show Open only for a role-bearing row; do not infer approval of a specific request or post another.
 
 **Verification:** Two rendered onboarding cases and Portal TypeScript passed. The new case checks exact workspace despite a same-name row, one original POST and one read each on repeated Check clicks.
+
+## Prompt 2190: Recover the author’s private Canvas reply from a now read-only thread
+
+**Status:** Verified on main (0da5d8c20). Not deployed.
+
+**Prompt:** When reopened as a viewer or after a teammate resolves the thread, make an explicit copy-only check available for that exact local reply. Do not enumerate other drafts or activate Send; hide the reply on loss of board access.
+
+**Verification:** 52 scoped Canvas tests and full TypeScript passed. Two synthetic teammate regressions prove exactly one local key read and no shared write; a stale control is retired after access removal.
