@@ -758,6 +758,34 @@ describe("the timeline view", () => {
     expect(host.querySelector(".tb-cols")).toBeTruthy();
   });
 
+  it.each([false, true])("only announces a confirmed Timeline due-date change: %s", async confirmed => {
+    const fallback = must(sdk.mini.portal.request.getMockImplementation());
+    const task = must(tasks.find(t => t.id === "a1"));
+    sdk.mini.portal.request.mockImplementation(async (account, method, path, body) => {
+      if (!confirmed && method === "PATCH" && path.endsWith("tasks/a1")) return { task: { ...task } };
+      return fallback(account, method, path, body);
+    });
+    await mount();
+    await key("v"); await key("v");
+    const pill = must(host.querySelector<HTMLButtonElement>('.tl [data-task="a1"]'));
+    const grid = must(host.querySelector<HTMLElement>(".tl-grid"));
+    must(pill.parentElement).getBoundingClientRect = () => new DOMRect(0, 0, Number(grid.style.getPropertyValue("--days")) * 20, 100);
+    const fire = (type: string, clientX: number) =>
+      pill.dispatchEvent(new PointerEvent(type, { pointerId: 1, button: 0, clientX, bubbles: true }));
+    await act(() => { fire("pointerdown", 0); fire("pointermove", 20); fire("pointerup", 40); });
+    await flush();
+    expect(sent("PATCH", /tasks\/a1$/)).toEqual([expect.objectContaining({ body: expect.objectContaining({ due: offset(5) }) })]);
+    const content = host.textContent ?? "";
+    if (confirmed) {
+      expect(content).toMatch(/Write docs:.*→/);
+      expect(task.due).toBe(offset(5));
+    } else {
+      expect(sdk.mini.ui.toastError).toHaveBeenCalledWith(expect.stringContaining("Check the task before trying again."));
+      expect(content).not.toMatch(/Write docs:.*→/);
+      expect(task.due).toBe(offset(3));
+    }
+  });
+
   it("keeps a view picked before delayed preferences finish loading", async () => {
     const read = sdk.mini.kv.get.getMockImplementation();
     if (!read) throw new Error("Expected preference store fixture");
