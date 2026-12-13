@@ -8567,6 +8567,8 @@ Run sandbox test and Save test case must use the same current snapshot of trigge
 **Status:** Signed and pushed to main as `86d6e5cf3`. Both rendered regressions reproduced the old write; afterward, 21 focused tests and Notes typecheck passed and were repeated after an unrelated upstream refresh. Synthetic revisions only; no deployment.
 
 
+**Restore reply follow-up (966cf380f):** Require the returned note to match the exact selected note and contain readable text before updating the editor or reporting success. An uncertain reply leaves the draft and history preview intact, with no automatic retry. The rendered regression and 106 synthetic Notes checks passed with strict TypeScript. No live or native proof.
+
 ## Prompt 929: Distinguish unavailable task counts from empty Portal projects
 
 **Task:** Keep the Projects summary and cards honest when the first task read fails. Leave unavailable totals blank, and show unavailable or loading on cards without confirmed counts. Keep displaying rows that have server-backed counts.
