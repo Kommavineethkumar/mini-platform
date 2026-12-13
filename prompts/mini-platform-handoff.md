@@ -17856,3 +17856,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Build on P5/P85 account, workspace and device checks; P26/P342/P347 starter kit configuration; and the launch fixture in P363. For an approved device and an explicitly selected workspace, let a teammate check one required app. Show the requirement, exact installed version and whether that revision actually opened. Distinguish unverified from ready and suggest one next action. Let the teammate preview and explicitly share the result with one named authorized admin through existing Members or Devices UI. Keep the receipt minimal, expiring, and scoped to member, device, workspace and exact kit requirement, readable only by the author and the still-authorized named admin. Keep approval paths unchanged; no logs, files, tokens, telemetry, unrelated inventory, automatic installs or grants.
 
 **Acceptance:** Use disposable Portal with independent test profiles. Compare a confirmed launch against accepted invite with unusable app; verify one authorized repair and a fresh actual launch, plus same-name workspace isolation. Lost reply recovery must not duplicate the receipt. Unrelated members, removed admins and pending devices must be denied as appropriate; stale/expired results must not read as current. Assert minimal receipt and audit fields, no silent permissions changes, and label native versus headless verification.
+
+## Prompt 2084: Do not open stale Agent Timeline reviews after interruption
+
+**Status:** Verified on main (413c7afb6). Not deployed.
+
+**Prompt:** Before opening a Timeline review, confirm the displayed request still belongs to the current chat, current run and a live waiting step.
+
+**Verification:** Rendered baseline invoked obsolete review after interruption; 16 focused Timeline and history tests and full Agent TypeScript passed on the fresh upstream base. No live calls.
