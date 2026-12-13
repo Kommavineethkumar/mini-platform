@@ -378,6 +378,36 @@ describe("StartPage", () => {
     expect(root.querySelector('section[aria-label="Suggested sites"]')).toBeNull();
   });
 
+  it.each(["old reply", "old failure"] as const)("keeps suggestions hidden after the earlier start page returns an %s", async (result) => {
+    let resolve!: (v: boolean) => void;
+    let reject!: (e: Error) => void;
+    const held = new Promise<boolean>((done, fail) => { resolve = done; reject = fail; });
+    void held.catch(() => {});
+    const get = mini.kv.get.bind(mini.kv);
+    let reads = 0;
+    const read = vi.spyOn(mini.kv, "get").mockImplementation(async <T,>(key: string) => {
+      if (key !== P.HIDE_STARTERS_KEY) return get<T>(key);
+      return (await (++reads === 1 ? held : Promise.resolve(false))) as T;
+    });
+    try {
+      await mount();
+      expect(reads).toBe(1);
+      await act(() => { render(null, root); });
+      await mount();
+      expect(reads).toBe(2);
+      expect(q('[aria-label="Suggested sites"]')).toBeTruthy();
+      await act(() => { must(btn("Hide suggestions")).click(); });
+      expect(q('[aria-label="Suggested sites"]')).toBeNull();
+      await act(async () => {
+        if (result === "old failure") reject(new Error("Fixture read refused")); else resolve(false);
+        await held.catch(() => {});
+      });
+      expect(q('[aria-label="Suggested sites"]')).toBeNull();
+      expect(btn("Show suggestions")).toBeDefined();
+      expect(store.get(P.HIDE_STARTERS_KEY)).toBe(true);
+    } finally { read.mockRestore(); }
+  });
+
   it("shows recent pages instead of suggestions once there is history", async () => {
     S.history.value = [{ url: "https://a.example/", title: "A site", visitedAt: 1 } as any];
     await mount();

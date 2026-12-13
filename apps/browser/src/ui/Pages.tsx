@@ -65,8 +65,10 @@ export const STARTERS: { url: string; title: string; sub: string }[] = [
 export const HIDE_STARTERS_KEY = "browser.startHideSuggestions";
 export const startersHidden = signal<boolean | null>(null);
 async function loadStartersHidden() {
-  if (startersHidden.value !== null) return;
-  try { startersHidden.value = (await mini.kv.get<boolean>(HIDE_STARTERS_KEY)) === true; } catch { startersHidden.value = false; }
+  if (startersHidden.peek() !== null) return;
+  const hidden = await mini.kv.get<boolean>(HIDE_STARTERS_KEY).then(value => value === true, () => false);
+  // Another start page or the person's Hide/Show choice may already have settled it.
+  if (startersHidden.peek() === null) startersHidden.value = hidden;
 }
 function setStartersHidden(v: boolean) {
   startersHidden.value = v;
