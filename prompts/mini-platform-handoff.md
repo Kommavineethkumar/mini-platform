@@ -21229,8 +21229,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2463: Keep private Brief recovery drafts while the room is offline
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (dfa9cac4d). Not deployed.
 
 **Prompt:** Keep mine and Keep both are shared recovery actions. Require the room to be live before accepting the action and again immediately before dispatch, so an offline attempt neither queues a recovery nor removes the private draft. Keep local copy, compare and discard available; reconnect must not automatically submit. Recovery that loses its receipt after dispatch is a separate case.
+
+**Verification:** Seventy-seven offline Brief tests and Notes TypeScript passed, four opt-ins skipped. Both already-offline and disconnect-during-private-read paths retain the local draft without any shared write. Reconnect alone is inert; one deliberate live recovery sends once. A disconnect after dispatch remains separate.
 
 **Acceptance:** Use two fake Notes clients: create exact kept text, take one room offline, verify no shared operation, preserved private draft, and no teammate change. Reconnect without a write, then use one fresh deliberate live attempt and confirm one shared change and cleanup. Run Notes type checking.
