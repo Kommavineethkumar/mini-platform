@@ -161,7 +161,7 @@ it("opens an unread thread and marks it read once while the reply is pending", a
   const data = row("Queued thread");
   let finish!: () => void;
   const mark = new Promise<void>(resolve => { finish = resolve; });
-  world.request.mockImplementation((_account, method) => method === "POST" ? mark : { notifications: [data] });
+  world.request.mockImplementation(async (_account, method) => method === "POST" ? mark : { notifications: [data] });
   await mount("alpha", "one");
   const open = [...root.querySelectorAll("button")].find(b => b.textContent === "Open thread") as HTMLButtonElement;
   try {
