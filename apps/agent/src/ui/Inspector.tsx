@@ -439,8 +439,10 @@ const CTX_PARTS: [keyof ContextBreakdown, string, string][] = [
   ["toolResults", "Tool results", "var(--danger)"],
 ];
 
-function ContextTab({ c, s, conv }: { c: Controller; s: UiState; conv?: Conversation }) {
+function ContextTab({ c, s, conv, scope, currentVisit }: { c: Controller; s: UiState; conv?: Conversation; scope: string; currentVisit: () => boolean }) {
   const [pin, setPin] = useState("");
+  const pinEdit = useRef(0);
+  useLayoutEffect(() => () => { pinEdit.current++; }, [c, conv?.id, scope]);
   const [pattern, setPattern] = useState("");
   const [everywhere, setEverywhere] = useState(false);
   const [decision, setDecision] = useState<PermissionDecision>("ask");
@@ -454,7 +456,11 @@ function ContextTab({ c, s, conv }: { c: Controller; s: UiState; conv?: Conversa
   const addPin = () => {
     const text = pin.trim();
     if (!text) return;
-    void c.pinContext({ kind: "text", label: text.length > 40 ? `${text.slice(0, 39)}…` : text, content: text }).then(() => setPin(""), fail);
+    const submitted = pinEdit.current;
+    void c.pinContext({ kind: "text", label: text.length > 40 ? `${text.slice(0, 39)}…` : text, content: text }).then(() => {
+      // A late acknowledgement clears exactly the edit that was submitted, not even identical retyped words.
+      if (pinEdit.current === submitted && currentVisit()) setPin("");
+    }, fail);
   };
   const shared = s.workspaceRules ?? [];
   useEffect(() => { void c.refreshWorkspaceRules().catch(fail); }, [c]);
@@ -523,7 +529,7 @@ function ContextTab({ c, s, conv }: { c: Controller; s: UiState; conv?: Conversa
         )}
         {conv ? (
           <form style={{ display: "flex", gap: "var(--sp-15)" }} onSubmit={(e) => { e.preventDefault(); addPin(); }}>
-            <input class="inp" aria-label="Context to pin" placeholder="A fact, a path, a constraint…" value={pin} disabled={locked} onInput={(e) => setPin(e.currentTarget.value)} style={{ flex: 1, minWidth: 0 }} />
+            <input class="inp" aria-label="Context to pin" placeholder="A fact, a path, a constraint…" value={pin} disabled={locked} onInput={(e) => { pinEdit.current++; setPin(e.currentTarget.value); }} style={{ flex: 1, minWidth: 0 }} />
             <Button size="sm" type="submit" disabled={locked || !pin.trim()}>Pin</Button>
           </form>
         ) : empty("Send a first message to pin context to this chat.")}
@@ -853,8 +859,9 @@ export function Inspector({ c, s, sheet }: { c: Controller; s: UiState; sheet?: 
   const close = () => { visit.current++; c.toggleInspector(false); };
   const scope = checkpointScope(c);
   const reviewKey = JSON.stringify([conv?.id, runId, scope]);
-  const current = () => visit.current === visitId && c.state.inspectorOpen && c.state.inspectorTab === tab
-    && c.state.conv?.id === conv?.id && inspectorRunId(c.state) === runId && checkpointScope(c) === scope;
+  const currentVisit = () => visit.current === visitId && c.state.inspectorOpen && c.state.inspectorTab === tab
+    && c.state.conv?.id === conv?.id && checkpointScope(c) === scope;
+  const current = () => currentVisit() && inspectorRunId(c.state) === runId;
   const actions: CheckpointActions = {
     current,
     claim() {
@@ -893,7 +900,7 @@ export function Inspector({ c, s, sheet }: { c: Controller; s: UiState; sheet?: 
               {c.mini.git && <div class="ag-changes-sep" aria-hidden="true" />}
               <FilesTab key={reviewKey} c={c} s={s} run={run} conv={conv} actions={actions} />
             </>
-          ) : tab === "tree" ? <FilesTree c={c} /> : tab === "timeline" ? <TimelinePane c={c} s={s} /> : tab === "context" ? <ContextTab c={c} s={s} conv={conv} /> : tab === "rules" ? <RulesTab c={c} s={s} run={run} conv={conv} /> : tab === "health" ? <HealthTab s={s} run={run} conv={conv} /> : tab === "issues" ? <IssuesTab c={c} s={s} /> : conv ? <BotTab c={c} s={s} conv={conv} /> : null}
+          ) : tab === "tree" ? <FilesTree c={c} /> : tab === "timeline" ? <TimelinePane c={c} s={s} /> : tab === "context" ? <ContextTab c={c} s={s} conv={conv} scope={scope} currentVisit={currentVisit} /> : tab === "rules" ? <RulesTab c={c} s={s} run={run} conv={conv} /> : tab === "health" ? <HealthTab s={s} run={run} conv={conv} /> : tab === "issues" ? <IssuesTab c={c} s={s} /> : conv ? <BotTab c={c} s={s} conv={conv} /> : null}
         </div>
       </aside>
     </>

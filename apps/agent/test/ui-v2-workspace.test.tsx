@@ -748,6 +748,79 @@ describe("6 · Inspector", () => {
     expect(made.textContent).toContain("New");
   });
 
+  async function startContextPin() {
+    const { c } = await openOn();
+    await click(tab("Context"));
+    let confirm!: () => void;
+    const save = vi.spyOn(c, "pinContext").mockImplementationOnce(() => new Promise<void>((resolve) => { confirm = resolve; }));
+    save.mockResolvedValue(undefined);
+    const pin = () => {
+      const el = byLabel<HTMLInputElement>("Context to pin", pane());
+      assert(el, "Missing the Inspector's context pin field");
+      return el;
+    };
+    const submit = () => act(async () => {
+      pin().form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      await Promise.resolve();
+    });
+    const first = "Keep the diagrams editable";
+    await type(pin(), first);
+    await submit();
+    expect(save).toHaveBeenCalledExactlyOnceWith({ kind: "text", label: first, content: first });
+    return { c, pin, first, submit, save, finish: () => act(async () => { confirm(); await Promise.resolve(); }) };
+  }
+
+  it.each(["edited", "retyped the same words"] as const)("Context pin: a late confirmation preserves text the person %s", async (edit) => {
+    const { pin, first, save, finish, submit } = await startContextPin();
+    const newer = edit === "edited" ? "Review the figures with the team" : first;
+    const field = pin();
+    field.focus();
+    await type(field, "");
+    await type(field, newer);
+    await finish();
+    expect(field.value).toBe(newer);
+    expect(document.activeElement).toBe(field);
+    expect(save).toHaveBeenCalledTimes(1);
+
+    await submit();
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(save).toHaveBeenLastCalledWith({ kind: "text", label: newer, content: newer });
+    expect(field.value).toBe("");
+  });
+
+  it("Context pin: a late confirmation does not clear the draft in a different chat", async () => {
+    const { c, pin, save, finish } = await startContextPin();
+    await seed(c, chat({ id: "conv_2", title: "Other project", lastRunId: undefined }));
+    expect(c.state.conv?.id).toBe("conv_2");
+    const field = pin();
+    const newer = "Keep the schedule in the brief";
+    await type(field, newer);
+    await finish();
+    expect(field.value).toBe(newer);
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+
+  it("Context pin: an earlier visit cannot clear the field after closing and reopening Inspector", async () => {
+    const { pin, save, finish } = await startContextPin();
+    await click(byLabel("Close inspector", pane()));
+    await click(byLabel("Inspector", root.querySelector(".ag-head")!));
+    await click(tab("Context"));
+    const field = pin();
+    const newer = "Remember the visual examples";
+    await type(field, newer);
+    await finish();
+    expect(field.value).toBe(newer);
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+
+  it("Context pin: a confirmed save clears the unchanged draft from its own opening only", async () => {
+    const { pin, first, save, finish } = await startContextPin();
+    expect(pin().value).toBe(first);
+    await finish();
+    expect(pin().value).toBe("");
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+
   it("Context: where the tokens go, pinned context and permission rules, each editable", async () => {
     const { c } = await openOn();
     await click(tab("Context"));
