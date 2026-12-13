@@ -21239,8 +21239,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2464: Keep composing in Files when another Mini file link arrives
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (55f64f90f). Not deployed.
 
 **Prompt:** Before the ordinary Shell file-link handler acts on a different target, detect unfinished IME composition in the current Files editor. Leave the same editor open, ask for a fresh open after typing, and do no target reads, navigation or checkpoint work. Do not queue the link. Preserve existing dirty discard and clean open behavior.
+
+**Verification:** One hundred thirty-three offline Files tests and TypeScript passed. Both file-link variants leave the exact composing editor open before any path-bound work. A fresh request after composition uses the existing discard review, and a clean editor still opens the target. No real files or native tests.
 
 **Acceptance:** Start composition before final input in a fake Files textarea. Send a Mini link to a different exact path with checkpoint intent, verify same editor and no new list/read/checkpoint/write. Finish typing, then explicitly open again to trigger normal discard review. Cover normal clean links and run Files type checking.
