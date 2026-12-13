@@ -3,7 +3,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
 import { capabilitiesFor, collabScopeKey } from "@mini/types";
-import type { CollabRoom, MiniCollab } from "@mini/sdk";
+import type { CollabDriver, CollabDriverEvent, CollabRoom, MiniCollab } from "@mini/sdk";
 import { fakeCollab, relay, teamScope } from "../../canvas/test/teamNet";
 import { App } from "../src/App";
 import { rangeLabel, SCHEDULE_ROOM, validEvent, type ScheduleEvent, type Span } from "../src/model";
@@ -38,10 +38,35 @@ afterEach(async () => {
   vi.resetAllMocks();
 });
 
-async function setup(span?: Span) {
+async function setup(span?: Span, queueFirst = false) {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(local(9, 8, 0));
   const net = relay(SCHEDULE_ROOM);
+  const transport = net.driver;
+  const queuedSends = vi.fn(), roomLoads = vi.fn();
+  let flush = async () => {};
+  if (queueFirst) net.driver = ctx => {
+    const real = transport(ctx);
+    if (ctx.scope.self?.id !== "a") return real;
+    let listener: ((event: CollabDriverEvent) => void) | undefined;
+    let queued: Parameters<CollabDriver["send"]>[0] | undefined;
+    flush = async () => {
+      if (!queued || !listener) throw new Error("No queued fixture edit");
+      const ops = queued;
+      queued = undefined;
+      listener({ k:"flushed", ops, result:await real.send(ops) });
+    };
+    return { ...real,
+      load: since => { roomLoads(); return real.load(since); },
+      listen(cb) { listener = cb; return real.listen(cb); },
+      async send(ops) {
+        queuedSends(ops);
+        if (queued) throw new Error("Fixture edit unexpectedly sent again");
+        queued = ops;
+        return { head:0, applied:[], rejected:[], queued:true };
+      },
+    };
+  };
   const scope = teamScope("member", { id: "a", name: "A" });
   const project = { ...scope, kind: "project" as const, projectId: "prj_1" };
   project.key = collabScopeKey("project", project);
@@ -75,7 +100,7 @@ async function setup(span?: Span) {
     el.value = "A’s unsent agenda";
     el.dispatchEvent(new Event("input", { bubbles: true }));
   });
-  return { a, project, net, peer, source: () => source, original, moved, saved };
+  return { a, project, net, peer, source: () => source, original, moved, saved, flush, queuedSends, roomLoads };
 }
 
 async function recurringFixture(role: "member" | "viewer") {
@@ -314,6 +339,88 @@ it("does not compare a genuinely pending or refused Schedule time write", async 
   expect(source().get("first")?.value.start).toBe(original.start);
   expect(net.log.filter(row => row.by === "a")).toEqual([]);
   expect(draft().value).toBe("A’s unsent agenda");
+});
+
+it.each(["match", "different value", "room replacement", "role changes and returns", "removed and recreated", "conflicting recreation under the pending overlay"] as const)
+("checks a queued shared edit without resending or changing the newer draft: %s", async scenario => {
+  const { a, project, net, peer, source, original, saved, flush, queuedSends, roomLoads } = await setup(undefined, true);
+  const submit = { ...original, notes:"A’s unsent agenda" };
+  const newerDraft = "A’s later, unsubmitted agenda";
+  const check = async (expected: string) => {
+    const loads = roomLoads.mock.calls.length;
+    const requests = fx.request.mock.calls.length;
+    const writes = net.log.length;
+    const control = button("Check saved edit");
+    expect(control).toBeTruthy();
+    await act(() => control.click());
+    await vi.waitFor(() => expect(root.textContent).toContain(expected));
+    expect(roomLoads).toHaveBeenCalledTimes(loads);
+    expect(fx.request).toHaveBeenCalledTimes(requests);
+    expect(net.log).toHaveLength(writes);
+    expect(queuedSends).toHaveBeenCalledTimes(1);
+    expect(draft().value).toBe(newerDraft);
+  };
+  const unavailable = "The current shared event could not be confirmed as matching.";
+  const matched = "The current shared event matches the submitted edit.";
+  await act(() => { net.status("offline"); button("Save").click(); });
+  await vi.waitFor(() => expect(root.textContent).toContain("The event change is queued for syncing"));
+  expect(source().get("first")?.pending).toBe(true);
+  expect(peer.get("first")?.value).toEqual(original);
+  expect(queuedSends).toHaveBeenCalledExactlyOnceWith([expect.objectContaining({ id:"first", ifSeq:saved.seq, value:submit })]);
+  await act(() => {
+    draft().value = newerDraft;
+    draft().dispatchEvent(new Event("input", { bubbles:true }));
+  });
+  await check(unavailable);
+  await act(() => net.status("live"));
+  await check(unavailable);
+  if (scenario === "conflicting recreation under the pending overlay") {
+    await act(async () => {
+      await peer.remove("first", { ifSeq:saved.seq });
+      await peer.update("first", submit, { ifSeq:0 });
+    });
+    expect(source().get("first")?.pending).toBe(true);
+  }
+  await act(async () => { await flush(); });
+  const stored = peer.get("first")!;
+  expect(stored.value).toEqual(submit);
+  expect(stored.seq).toBeGreaterThan(saved.seq);
+  expect(source().get("first")).toMatchObject({ seq:stored.seq, value:submit });
+  expect(source().get("first")?.pending).toBeUndefined();
+
+  if (scenario === "different value") {
+    await act(async () => { await peer.update("first", { ...submit, notes:"B’s own latest agenda" }, { ifSeq:stored.seq }); });
+  } else if (scenario === "room replacement") {
+    const replaced = vi.fn();
+    const off = source().subscribe("replaced", replaced);
+    try {
+      await act(() => net.replace());
+      await vi.waitFor(() => expect(replaced).toHaveBeenCalledTimes(1));
+      expect(source().get("first")?.value).toEqual(submit);
+    } finally { off(); }
+  } else if (scenario === "role changes and returns") {
+    await act(() => {
+      a.setScope({ ...project, role:"viewer", capabilities:capabilitiesFor("viewer", "project") });
+      a.setScope(project);
+    });
+  } else if (scenario === "removed and recreated") {
+    await act(async () => {
+      await peer.remove("first", { ifSeq:stored.seq });
+      await peer.update("first", submit, { ifSeq:0 });
+    });
+    expect(source().get("first")?.value).toEqual(submit);
+  }
+  await check(scenario === "match" ? matched : unavailable);
+  if (scenario === "match") {
+    expect(draft()).not.toBeNull();
+    await act(() => net.status("offline"));
+    await vi.waitFor(() => expect(root.textContent).not.toContain(matched));
+    await act(() => net.status("live"));
+    expect(root.textContent).not.toContain(matched);
+    await check(matched);
+  } else expect(root.textContent).not.toContain(matched);
+  expect(net.log.filter(op => op.by === "a")).toEqual(scenario === "conflicting recreation under the pending overlay"
+    ? [] : [expect.objectContaining({ id:"first", value:submit })]);
 });
 
 it.each(["room replacement", "role change", "offline", "lost access"] as const)("does not retain a Schedule time comparison after %s", async change => {

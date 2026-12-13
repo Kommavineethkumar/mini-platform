@@ -6,7 +6,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabConflictError, mini, type CollabRoom, type MiniCollab } from "@mini/sdk";
 import { Banner, Button, CollabStatusPill, EmptyPanel, ErrorNote, Field, Icon, IconButton, Pill, PresenceStack, Segmented, Spinner, useCollabRoom } from "@mini/kit";
-import { EventDialog, type SavedTiming } from "./EventDialog";
+import { EventDialog, type QueuedEditCheck, type SavedTiming } from "./EventDialog";
 import type { CollabScope } from "@mini/types";
 import { River } from "./RiverView";
 import { WeekGrid } from "./WeekGrid";
@@ -180,24 +180,37 @@ export function App() {
   const [, showUndoState] = useState(0);
   const rs = useCollabRoom<ScheduleEvent, never>(room);
   const ps = useCollabRoom<ScheduleEvent, never>(privateRoom);
-  const timingWatch = useRef<{ room: Room; review: TimingReview | undefined }>();
+  const timingWatch = useRef<{ room: Room; liveEpoch: number; review?: TimingReview | undefined; edit?: TimingReview | undefined }>();
   const [, invalidateTiming] = useState(0);
   useLayoutEffect(() => {
     const c = collabApi();
     if (!c || typeof c.scope !== "function" || !room || !projectTimingScope(room.scope)) return;
-    const watch = { room, review: undefined as TimingReview | undefined };
+    const watch: NonNullable<typeof timingWatch.current> = { room, liveEpoch: 0 };
     timingWatch.current = watch;
-    const retire = () => {
-      if (!watch.review) return;
-      watch.review = undefined;
+    const retire = (timing: boolean, edit: boolean) => {
+      if ((!timing || !watch.review) && (!edit || !watch.edit)) return;
+      if (timing) watch.review = undefined;
+      if (edit) watch.edit = undefined;
       invalidateTiming(n => n + 1);
     };
     const offs = [
-      room.subscribe("replaced", retire),
-      room.subscribe("status", () => { if (room.status !== "live") retire(); }),
-      room.subscribe("access", () => { if (!room.capabilities.canRead) retire(); }),
-      room.subscribe("change", ({ removed }) => { if (watch.review && removed.includes(watch.review.id)) retire(); }),
-      c.onScope(s => { if (watch.review && projectTimingScope(s) !== watch.review.scope) retire(); }),
+      room.subscribe("replaced", () => retire(true, true)),
+      // A queued edit can be compared after reconnect, but not in a replacement room.
+      room.subscribe("status", () => {
+        if (room.status !== "live") {
+          watch.liveEpoch++;
+          retire(true, room.status !== "offline");
+        }
+      }),
+      room.subscribe("access", () => retire(!room.capabilities.canRead, !room.capabilities.canRead || room.readOnly)),
+      room.subscribe("change", ({ removed }) => retire(!!watch.review && removed.includes(watch.review.id),
+        !!watch.edit && removed.includes(watch.edit.id))),
+      // A pending overlay can mask a remote deletion; never trust equality after our queued draft is refused.
+      room.subscribe("conflict", ({ id }) => retire(false, watch.edit?.id === id)),
+      c.onScope(s => {
+        const scope = projectTimingScope(s);
+        retire(!!watch.review && scope !== watch.review.scope, !!watch.edit && scope !== watch.edit.scope);
+      }),
     ];
     return () => { timingWatch.current = undefined; for (const off of offs) off(); };
   }, [room]);
@@ -525,7 +538,10 @@ export function App() {
     ).find(item => item.id === o.id && item.day === o.day && item.value.start === o.value.start && item.value.end === o.value.end) : undefined;
     const timing = identity && (!viewSeries || instance) ? { id: entry.id, scope: identity,
       ...(instance ? { occurrence: { start: instance.value.start, end: instance.value.end } } : {}) } : undefined;
-    if (watch) watch.review = timing;
+    if (watch) {
+      watch.review = timing;
+      watch.edit = timing && !viewSeries && !o.readOnly && room.scope.workspaceId ? timing : undefined;
+    }
     setOpen({ mode: "edit", day: o.day, seq: entry.seq,
       reviewed: { id: entry.id, value: entry.value, private: o.private, readOnly: o.readOnly }, ...(timing ? { timing } : {}) });
   };
@@ -586,13 +602,30 @@ export function App() {
   };
 
   /** Save over the reviewed event. Changing visibility copies first, but never removes a newer source. */
-  const saveEdit = async (s: Stored, seq: number, value: ScheduleEvent, visibility: Visibility) => {
+  const saveEdit = async (s: Stored, seq: number, value: ScheduleEvent, visibility: Visibility,
+    check: TimingReview | undefined): Promise<void | QueuedEditCheck> => {
     const toPrivate = chooseVisibility ? visibility === "me" : s.private;
     const source = reviewedRoom(s, seq);
     if (toPrivate === s.private) {
+      const currentEdit = () => !!check && check.id === s.id && timingWatch.current?.edit === check &&
+        timingWatch.current.room === source && roomFor(false) === source && timingScope() === check.scope &&
+        source.capabilities.canRead && !source.readOnly;
+      const comparable = visibility === "everyone" && !s.private && oneOff(s.value) && oneOff(value) && currentEdit();
       const saved = await source.update(s.id, value, { ifSeq: seq });
-      if (saved?.pending) throw new Error("The event change is queued for syncing and has not been confirmed. Closing the editor does not cancel it.");
-      return;
+      if (!saved?.pending) return;
+      if (!comparable || !currentEdit()) {
+        throw new Error("The event change is queued for syncing and has not been confirmed. Closing the editor does not cancel it.");
+      }
+      const submitted = eventFingerprint(value);
+      const matchingSeq = () => {
+        if (!currentEdit() || source.status !== "live") return;
+        const row = source.get(s.id);
+        if (row?.id === s.id && numbered(row) && row.seq > seq && eventFingerprint(row.value) === submitted) return row.seq;
+      };
+      return { observe: () => {
+        const observed = matchingSeq(), epoch = timingWatch.current?.liveEpoch;
+        if (observed !== undefined) return () => timingWatch.current?.liveEpoch === epoch && matchingSeq() === observed;
+      } };
     }
     const destination = roomFor(toPrivate);
     if (!destination) throw new Error("Your Only me events are not available right now.");
@@ -963,7 +996,7 @@ export function App() {
           base={editing.value} occurrence={occurrenceDay} savedTiming={savedTiming()} selectedOccurrence={selectedSeriesTime()}
           protectPassiveDismiss={!editing.private && scope.kind !== "personal"}
           preserveProjectClockDates={!editing.private && scope.kind === "project"}
-          onSave={(value, visibility) => saveEdit(editing, open.seq, value, visibility)}
+          onSave={(value, visibility) => saveEdit(editing, open.seq, value, visibility, open.timing)}
           onDelete={editing.readOnly ? undefined : (which) => removeEvent(editing, open.seq, which, open.day)}
           onClose={() => setOpen(null)}
         />

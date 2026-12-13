@@ -8,6 +8,7 @@ import { endsNextDay, eventOf, minuteOfInput, untilProblem, type Draft, type Vis
 import { KINDS, KIND_ICON, KIND_LABEL, LIMITS, REPEATS, REPEAT_LABEL, atMinute, dayKey, daysBetween, eventProblem, isJoinLink, minuteOfDay, rangeLabel, type Person, type ScheduleEvent, type Span } from "./model";
 
 export type SavedTiming = { before: Span; after: Span } | "unavailable";
+export type QueuedEditCheck = { observe: () => (() => boolean) | undefined };
 
 function SavedTimeRange({ value, hour12 }: { value: Span; hour12: boolean }) {
   const format = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short", hour12 });
@@ -40,8 +41,8 @@ export interface EventDialogProps {
   protectPassiveDismiss?: boolean;
   /** Existing timed project events can span several dates even though the editor shows only a start date. */
   preserveProjectClockDates?: boolean;
-  /** Resolves when the event is saved; a rejection is shown in the dialog, which stays open. */
-  onSave: (value: ScheduleEvent, visibility: Visibility) => Promise<void>;
+  /** A queued comparison or a refusal leaves the dialog open. */
+  onSave: (value: ScheduleEvent, visibility: Visibility) => Promise<void | QueuedEditCheck>;
   /** `one`: only the occurrence that was opened; `all`: the event, or the whole series. */
   onDelete?: (which: "one" | "all") => Promise<void>;
   onClose: () => void;
@@ -63,6 +64,8 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
   const [busy, setBusy] = useState<"save" | "delete" | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  const [queuedEdit, setQueuedEdit] = useState<QueuedEditCheck>();
+  const [comparison, setComparison] = useState<{ stillMatches: (() => boolean) | undefined }>();
   const writing = useRef(false);
   const composing = useRef(false);
   const form = useRef<HTMLFormElement>(null);
@@ -172,14 +175,16 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
   // A missing title is the state of every new event: say so only once they have tried to save.
   const titleProblem = tried && !draft.title.trim() ? "Give the event a title." : undefined;
 
-  const submit = async (kind: "save" | "delete", write: () => Promise<void>) => {
+  const submit = async (kind: "save" | "delete", write: () => Promise<void | QueuedEditCheck>) => {
     if (readOnly || writing.current || currentDiscard.current || !active.current) return;
     writing.current = true;
     setBusy(kind);
     setFailure(null);
     try {
-      await write();
-      closeEditor();
+      const queued = await write();
+      if (!active.current) return;
+      if (queued) { setQueuedEdit(queued); setComparison(undefined); }
+      else closeEditor();
     } catch (e) {
       if (active.current) {
         setFailure(e instanceof CollabConflictError
@@ -326,6 +331,16 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
         {/* The title, the link and the end of a repeat have their own messages; anything else the event is refused for is said here. */}
         {tried && problem && !titleProblem && !linkProblem && !repeatProblem && <ErrorNote error={problem} />}
         {failure && <ErrorNote error={failure} />}
+        {queuedEdit && !readOnly && !confirming && !discard && <section aria-label="Queued event edit">
+          <p role="status">{!comparison
+            ? "The event change is queued for syncing and has not been confirmed. Closing the editor does not cancel it."
+            : comparison.stillMatches?.() ? "The current shared event matches the submitted edit."
+            : "The current shared event could not be confirmed as matching."}</p>
+          <Button type="button" disabled={busy !== null} onClick={() => {
+            if (!active.current || writing.current || reviewingDeletion.current || currentDiscard.current || composing.current) return;
+            setComparison({ stillMatches: queuedEdit.observe() });
+          }}>Check saved edit</Button>
+        </section>}
       </form>
     </Dialog>
   );
