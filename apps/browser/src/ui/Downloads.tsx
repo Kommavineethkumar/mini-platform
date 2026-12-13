@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, EmptyPanel, Icon, IconButton } from "@mini/kit";
+import { Button, EmptyPanel, Icon, IconButton, useAutoChunk } from "@mini/kit";
 import { canOpenInReader, inProgress, statusLine } from "../core/downloads";
 import { cancelDownload, cancellingDownloads, openDownloadInReader, openingDownloads, clearDownloads, downloads, downloadsUnseen, loadDownloads, removeDownload, reviewedDownload } from "../live";
 import { copyAndToast } from "../tabActions";
@@ -10,6 +10,8 @@ import { downloadOriginLine } from "../core/askDownload";
 
 export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onClose(): void }) {
   const list = downloads.value;
+  const chunk = useAutoChunk(list.length, { initial: 40, step: 40 });
+  const visible = chunk.shown < list.length ? list.slice(0, chunk.shown) : list;
   const finished = list.filter(d => d.state !== "started");
   const cancelling = cancellingDownloads.value;
   const opening = openingDownloads.value;
@@ -47,7 +49,7 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
       {history === "unavailable" && <EmptyPanel size="compact" kind="error" title="Saved downloads couldn’t be loaded"
         action={{ label: "Retry downloads", icon: "refresh", onClick: () => void readHistory() }} />}
       {history === "ready" && list.length === 0 && <EmptyPanel size="compact" icon="download" title="No downloads yet" body="Files you download show up here." />}
-      {list.map((d) => {
+      {visible.map((d) => {
         // Labs, Ask from where it asked, round sixty (core/askDownload.ts): where this download came from, while the row is listed.
         const percent = d.totalBytes && d.totalBytes > 0 && d.receivedBytes !== undefined && Number.isFinite(d.receivedBytes)
           ? Math.max(0, Math.min(100, Math.floor(100 * d.receivedBytes / d.totalBytes))) : undefined;
@@ -77,6 +79,7 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
         </div>
         );
       })}
+      {chunk.hasMore && <div ref={chunk.sentinelRef} aria-hidden="true" data-auto-chunk-sentinel="" style={{ height: 1, width: "100%", pointerEvents: "none" }} />}
       <div class="dl-foot muted">{inProgress(list) ? `${inProgress(list)} in progress` : "Files are saved to your Downloads folder."}</div>
     </Popup>
   );

@@ -78,9 +78,15 @@ export async function shrink(png: string): Promise<string | null> {
 async function decodePng(png: string): Promise<ThumbSource | null> {
   if (typeof createImageBitmap === "function") {
     try {
-      const bin = atob(png);
-      const bytes = new Uint8Array(bin.length);
-      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const fromB64 = (Uint8Array as unknown as { fromBase64?: (s: string) => Uint8Array<ArrayBuffer> }).fromBase64;
+      let bytes: Uint8Array<ArrayBuffer>;
+      if (typeof fromB64 === "function") {
+        bytes = fromB64(png);
+      } else {
+        const bin = atob(png);
+        bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      }
       return await createImageBitmap(new Blob([bytes], { type: "image/png" }));
     } catch { return null; }
   }

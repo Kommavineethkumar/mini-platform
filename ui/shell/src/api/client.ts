@@ -105,18 +105,40 @@ export async function req<T>(method: string, path: string, body?: unknown, init?
     body: body !== undefined ? JSON.stringify(body) : undefined,
     ...init,
   });
-  const r = await (relay ? relay.request(method, path, body, init, http) : http());
-  const text = await r.text();
-  let data;
-  try { data = text ? JSON.parse(text) : null; }
-  catch (e) {
-    if (r.ok) throw e;
-    throw new HostError(r.status, { code: "internal", message: text || r.statusText });
+  let ok: boolean;
+  let status: number;
+  let statusText = "";
+  let data: any;
+  if (relay) {
+    const res = await relay.requestJson(method, path, body, init, http);
+    if (res.kind === "json") {
+      ok = res.ok;
+      status = res.status;
+      data = res.body;
+    } else {
+      const r = res.response;
+      ok = r.ok; status = r.status; statusText = r.statusText;
+      const text = await r.text();
+      try { data = text ? JSON.parse(text) : null; }
+      catch (e) {
+        if (ok) throw e;
+        throw new HostError(status, { code: "internal", message: text || statusText });
+      }
+    }
+  } else {
+    const r = await http();
+    ok = r.ok; status = r.status; statusText = r.statusText;
+    const text = await r.text();
+    try { data = text ? JSON.parse(text) : null; }
+    catch (e) {
+      if (ok) throw e;
+      throw new HostError(status, { code: "internal", message: text || statusText });
+    }
   }
-  if (!r.ok) {
+  if (!ok) {
     // The lock screen listens: a call that finds Mini locked means the status changed behind our back.
     if ((data?.error?.detail as { reason?: string } | undefined)?.reason === "sealed_locked") { try { window.dispatchEvent(new Event(SEALED_LOCKED_EVENT)); } catch { /* no window */ } }
-    throw new HostError(r.status, data?.error ?? { code: "internal", message: r.statusText });
+    throw new HostError(status, data?.error ?? { code: "internal", message: statusText });
   }
   return data as T;
 }
@@ -595,8 +617,15 @@ export const api = {
   /** Which of these program names are on this computer, found the way Mini finds the programs it starts. */
   programsOnPath: (names: string[]) => req<{ programs: Record<string, boolean> }>("GET", `/api/v1/catalog/programs${q({ names: names.join(",") })}`),
   catalog: (search?: string) => req<CatalogEntry[]>("GET", `/api/v1/catalog${q({ context: "current", q: search })}`),
-  catalogWithStatus: async (): Promise<CatalogWithStatus> => {
-    const catalog = await req<CatalogWithStatus | CatalogEntry[]>("GET", "/api/v1/catalog?context=current&includeStatus=1");
+  catalogWithStatus: async (opts?: { localOnly?: boolean; refresh?: boolean }): Promise<CatalogWithStatus> => {
+    const qs = q({
+      context: "current",
+      includeStatus: 1,
+      local: opts?.localOnly ? 1 : undefined,
+      refresh: opts?.refresh ? 1 : undefined,
+      swr: !opts?.localOnly && !opts?.refresh ? 1 : undefined,
+    });
+    const catalog = await req<CatalogWithStatus | CatalogEntry[]>("GET", `/api/v1/catalog${qs}`);
     return Array.isArray(catalog) ? { entries: catalog } : catalog;
   },
   // widgets (AK8, AK19): the lightweight runtime draws them in the shell; no app frame is involved
@@ -799,7 +828,7 @@ export const api = {
   /** Top-bar alerts (AK18): each app's proactive activities, the person's switches and what was held back. Parsed by `overviewOf`. */
   proactive: () => req<unknown>("GET", "/api/v1/proactive"),
   refreshPolicy: () => req<OrgPolicyInfo>("POST", "/api/v1/policy/refresh"),
-  activity: (f: { actor?: string; app?: string; q?: string; since?: number; limit?: number } = {}) => req<ActivityEvent[]>("GET", `/api/v1/activity${q(f as any)}`),
+  activity: (f: { actor?: string; app?: string; q?: string; since?: number; before?: number; beforeId?: string; limit?: number } = {}) => req<ActivityEvent[]>("GET", `/api/v1/activity${q(f as any)}`),
   activityStats: (weeks = 20) => req<{ days: { date: string; count: number }[]; totals: Record<string, number> }>("GET", `/api/v1/activity/stats${q({ weeks })}`),
 
   // settings, models, vault, agents

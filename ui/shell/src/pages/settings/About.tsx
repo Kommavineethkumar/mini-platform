@@ -1,7 +1,7 @@
 // About: this build (version, build, host, engine, Copy version: SET-31), updates (manual today: UPD-03) and Licences (docs/LICENSING.md "About > Licences", PL-36, PL-37).
 // The notices are embedded in the host binary and served at /licenses/*, so this works in the desktop window and in `mini serve`.
 import { useEffect, useState } from "preact/hooks";
-import { Button, EmptyPanel, ErrorNote, Field, Toggle, textPx } from "@mini/kit";
+import { Button, EmptyPanel, ErrorNote, Field, Toggle, textPx, useAutoChunk } from "@mini/kit";
 import { api, hostUrl, normalizeEngines, type EngineInfo } from "../../api/client";
 import { status as statusSignal } from "../../state";
 import { useAction, useLoad } from "../common/hooks";
@@ -79,16 +79,22 @@ function Row({ c, texts }: { c: LicenseComponent; texts: Licenses["texts"] }) {
 
 export function Licences({ data }: { data: Licenses }) {
   const [q, setQ] = useState("");
-  const [shown, setShown] = useState(PAGE);
   const hits = filterComponents(data.components, q);
+  const chunk = useAutoChunk(hits.length, { initial: PAGE, step: PAGE, resetKey: q });
+  const visible = chunk.shown < hits.length ? hits.slice(0, chunk.shown) : hits;
   return (
     <>
       <SettingGroup id="third-party" title="Third-party software" sub={`${data.components.length} packages ship inside Mini. Select one for its copyright and licence text.`}>
         <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", padding: "var(--sp-2) 0 var(--sp-35)" }}>
-          <Field value={q} onInput={(v) => { setQ(v); setShown(PAGE); }} placeholder="Search by name or licence" icon="search" name="licence-search" />
+          <Field value={q} onInput={(v) => setQ(v)} placeholder="Search by name or licence" icon="search" name="licence-search" />
           <div class="muted" style={{ fontSize: "var(--fs-sm)" }} role="status">{hits.length === data.components.length ? `${hits.length} packages` : `${hits.length} of ${data.components.length} packages`}</div>
-          <div>{hits.slice(0, shown).map((c) => <Row key={`${c.kind}:${c.name}@${c.version}`} c={c} texts={data.texts} />)}</div>
-          {hits.length > shown && <div><Button onClick={() => setShown(shown + PAGE)}>Show more</Button></div>}
+          <div>{visible.map((c) => <Row key={`${c.kind}:${c.name}@${c.version}`} c={c} texts={data.texts} />)}</div>
+          {chunk.hasMore && (
+            <>
+              <div ref={chunk.sentinelRef} aria-hidden="true" data-auto-chunk-sentinel="" style={{ height: 1, width: "100%", pointerEvents: "none" }} />
+              {typeof IntersectionObserver !== "function" && <div><Button onClick={() => void chunk.loadMore()}>Show more</Button></div>}
+            </>
+          )}
           {!hits.length && <EmptyPanel size="compact" icon={null} title={<>No package matches "{q}".</>} />}
         </div>
       </SettingGroup>

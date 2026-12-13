@@ -2,7 +2,7 @@ import { BandRim } from "./Rim";
 import { anchorOf, slowUse } from "../state/firstHints";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Icon, IconButton, MenuItem, MenuSep, Popover, formatShortcut, useTooltip } from "@mini/kit";
-import { sidebarMode, sidebarSheet, sidebarCollapsed, sidebarHidden, layout, focused, activeLabel, toggleAgentPanel, agentPanelOpen, connection, maxPanes, soloPane, islandEntries, islandOpen, peerWindows, winW } from "../state/store";
+import { sidebarMode, sidebarSheet, sidebarCollapsed, sidebarHidden, layout, focused, activeLabel, toggleAgentPanel, agentPanelOpen, connection, maxPanes, soloPane, islandEntries, islandOpen, peerWindows, winW, relaySessionId } from "../state/store";
 import { hasActivities } from "../state/islandActivities";
 import { micActive } from "./micRuntime";
 import { PaneHeader, startSoloMove } from "./Panes";
@@ -260,7 +260,7 @@ export function TopBand() {
     visibility();
     return () => document.removeEventListener("visibilitychange", visibility);
   }, []);
-  const relay = useRelayStatus(lockedNow.value || !windowVisible || covered || voiceUp, { idlePollMs: 60_000 });
+  const relay = useRelayStatus(lockedNow.value || !windowVisible || covered || voiceUp || relaySessionId.value !== null, { idlePollMs: 60_000 });
   // Idle Relay moves into Controls; the chip and menu share the band's single status request.
   const relayIdle = !lockedNow.value && !relay.unavailable && !relay.error
     && relay.data?.status.state === "running" && !(relay.data.status.sessions && relay.data.status.sessions > 0);

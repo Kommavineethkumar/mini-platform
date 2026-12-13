@@ -130,7 +130,18 @@ const sleptAt = new Map<string, ScrollAt | null>();
 const waking = new Map<string, boolean>();
 /** The third-party cookie setting as the host spells it (CONTRACT § 3.1.1). */
 export const cookiePolicy = (): "allow" | "block" => (settings.value.blockThirdPartyCookies ? "block" : "allow");
-const dpr = () => Math.min(2, (typeof window !== "undefined" && window.devicePixelRatio) || 1);
+const isRemoteHost = (): boolean => {
+  try {
+    const h = typeof location !== "undefined" ? location.hostname.toLowerCase() : "";
+    if (h && h !== "localhost" && !h.endsWith(".localhost") && !/^127\./.test(h) && h !== "[::1]") return true;
+    const hu = mini.hostUrl;
+    if (!hu || !hu.startsWith("https://")) return false;
+    const u = new URL(hu);
+    const hn = u.hostname.toLowerCase();
+    return hn !== "localhost" && !hn.endsWith(".localhost") && !/^127\./.test(hn) && hn !== "[::1]";
+  } catch { return false; }
+};
+const dpr = () => (isRemoteHost() ? 1 : Math.min(2, (typeof window !== "undefined" && window.devicePixelRatio) || 1));
 /** What was last sent for each native view, so layout churn does not turn into host calls. */
 const sentBounds = new Map<string, string>();
 const sentVis = new Map<string, boolean>();

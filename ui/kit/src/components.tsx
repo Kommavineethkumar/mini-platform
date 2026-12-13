@@ -13,6 +13,7 @@ import { minTopBelowTraffic } from "./trafficZone";
 import { useScrollEdges } from "./scrollEdge";
 import { getTooltipMode, useTooltip } from "./tooltip";
 import { shortcutTitle } from "./platform";
+import { DEFAULT_CHUNK_INITIAL, useAutoChunk } from "./chunk";
 
 type Kind = "ok" | "agent" | "warn" | "danger" | "progress" | "neutral" | "private" | "ink";
 const KIND: Record<Kind, [string, string]> = {
@@ -613,7 +614,22 @@ export function SubNav<T extends string>({ title, items, value, onChange, header
  * (the row used last, else the selected row, else the first), ArrowUp / ArrowDown / Home / End move between rows, and
  * Enter or Space opens the focused row. Keys pressed on a control inside a cell stay with that control.
  */
-export function Table<T>({ columns, rows, rowKey, onRowClick, selected, compact, empty, label }: { columns: { key: string; title: ComponentChildren; width?: number; render: (row: T) => ComponentChildren; align?: "left" | "right" | "center" }[]; rows: T[]; rowKey?: (row: T, index: number) => string | number; onRowClick?: (row: T) => void; selected?: (row: T) => boolean; compact?: boolean; empty?: ComponentChildren; label?: string }) {
+export function Table<T>({ columns, rows, rowKey, onRowClick, selected, compact, empty, label, chunkSize = DEFAULT_CHUNK_INITIAL, hasMore, onEndReached }: {
+  columns: { key: string; title: ComponentChildren; width?: number; render: (row: T) => ComponentChildren; align?: "left" | "right" | "center" }[];
+  rows: T[];
+  rowKey?: (row: T, index: number) => string | number;
+  onRowClick?: (row: T) => void;
+  selected?: (row: T) => boolean;
+  compact?: boolean;
+  empty?: ComponentChildren;
+  label?: string;
+  /** Rows mounted per automatic scroll-ahead chunk (default 60; pass 0 to disable chunking). */
+  chunkSize?: number;
+  /** True when more remote/cursor pages exist beyond `rows` (triggers `onEndReached` ahead of scroll). */
+  hasMore?: boolean;
+  /** Called automatically as the user approaches the end of the table so cursor-paginated data streams seamlessly. */
+  onEndReached?: () => unknown;
+}) {
   const body = useRef<HTMLTableSectionElement>(null);
   const [cursor, setCursor] = useState(-1);
   // A table wider than its place (five columns in a 390 px pane) scrolls sideways inside its own box, instead of dragging
@@ -621,6 +637,15 @@ export function Table<T>({ columns, rows, rowKey, onRowClick, selected, compact,
   const fit = useRef<HTMLDivElement>(null);
   const [wide, setWide] = useState(false);
   const shown = rows.length > 0 || !empty;
+  const keyed = onRowClick !== undefined;
+  const selectedIdx = keyed && selected ? rows.findIndex((r) => selected(r)) : -1;
+  const chunk = useAutoChunk(rows.length, {
+    initial: chunkSize,
+    step: chunkSize > 0 ? chunkSize : DEFAULT_CHUNK_INITIAL,
+    minShown: Math.max(selectedIdx >= 0 ? selectedIdx + 1 : 0, cursor >= 0 ? cursor + 1 : 0),
+    hasMoreRemote: hasMore,
+    onEndReached,
+  });
   useLayoutEffect(() => {
     const box = fit.current, host = box?.parentElement, table = box?.firstElementChild as HTMLElement | null | undefined;
     if (!box || !host || !table) return;
@@ -638,14 +663,20 @@ export function Table<T>({ columns, rows, rowKey, onRowClick, selected, compact,
   // Its cut edge fades (tokens.css, .tbl-fit[data-more-x]), so the column that continues past the pane does not look like the last.
   useScrollEdges(fit, `${wide}:${rows.length}:${columns.length}`, "x");
   if (!shown) return <>{empty}</>;
-  const keyed = onRowClick !== undefined;
-  const stop = cursor >= 0 && cursor < rows.length ? cursor : Math.max(0, keyed && selected ? rows.findIndex((r) => selected(r)) : 0);
+  const visibleRows = chunk.shown < rows.length ? rows.slice(0, chunk.shown) : rows;
+  const stop = cursor >= 0 && cursor < rows.length ? cursor : Math.max(0, selectedIdx);
   const onKey = (e: KeyboardEvent, row: T, i: number) => {
     if (e.target !== e.currentTarget) return;
     if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onRowClick?.(row); return; }
     const next = listStep(e.key, i, rows.length);
     if (next === null) return;
     e.preventDefault();
+    if (next >= chunk.shown) {
+      chunk.ensureShown(next + 1);
+      setCursor(next);
+      queueMicrotask(() => (body.current?.children[next] as HTMLElement | undefined)?.focus());
+      return;
+    }
     setCursor(next);
     (body.current?.children[next] as HTMLElement | undefined)?.focus();
   };
@@ -662,7 +693,7 @@ export function Table<T>({ columns, rows, rowKey, onRowClick, selected, compact,
     <table class="tbl" aria-label={label}>
       <thead><tr>{columns.map((c) => <th key={c.key} style={{ width: c.width, textAlign: c.align }}>{c.title}</th>)}</tr></thead>
       <tbody ref={body}>
-        {rows.map((r, i) => (
+        {visibleRows.map((r, i) => (
           <tr key={rowKey ? rowKey(r, i) : i} class={selected?.(r) ? "sel" : ""} data-clickable={keyed ? "" : undefined} onClick={() => onRowClick?.(r)} style={{ cursor: onRowClick ? "default" : undefined }}
             tabIndex={keyed ? (i === stop ? 0 : -1) : undefined} onKeyDown={keyed ? (e) => onKey(e, r, i) : undefined} onFocus={keyed ? () => setCursor(i) : undefined}>
             {columns.map((c) => <td key={c.key} style={{ height: compact ? 34 : undefined, textAlign: c.align }}>{c.render(r)}</td>)}
@@ -670,6 +701,14 @@ export function Table<T>({ columns, rows, rowKey, onRowClick, selected, compact,
         ))}
       </tbody>
     </table>
+    {chunk.hasMore && (
+      <div
+        ref={chunk.sentinelRef}
+        aria-hidden="true"
+        data-auto-chunk-sentinel=""
+        style={{ height: 1, width: "100%", pointerEvents: "none" }}
+      />
+    )}
     </div>
   );
 }

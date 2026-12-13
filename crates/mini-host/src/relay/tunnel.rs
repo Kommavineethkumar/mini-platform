@@ -275,6 +275,13 @@ impl TunnelManager {
         (state.view.phase, state.view.public_url.clone())
     }
 
+    /// Hot-path public URL read for `gateway::guard`: skips `child.try_wait()` (`waitpid` syscall) and the
+    /// `child` mutex because `supervise()` watches process exit continuously and updates `state.view.phase`.
+    pub fn public_url_fast(&self) -> Option<String> {
+        let state = self.state.lock().unwrap();
+        state.view.phase.is_up().then(|| state.view.public_url.clone()).flatten()
+    }
+
     fn observed(&self) -> std::sync::MutexGuard<'_, State> {
         // Observe exit on every read: a dead process must never report Running.
         let mut child = self.child.lock().unwrap();

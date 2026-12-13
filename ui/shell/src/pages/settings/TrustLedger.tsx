@@ -97,11 +97,11 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, openRe
   const addRef = useRef<HTMLButtonElement | null>(null);
   const act = useAction();
   // The host's read model; `null` from an older host (404), which keeps the rules-derived ledger below.
-  const trust = useLoad(() => api.trust({ includeBlocks: true, includeEnded: true }), []);
+  const trust = useLoad(() => api.trust({ includeBlocks: true, includeEnded: true }), [], { cacheKey: "settings:trust" });
   useWatch(() => rulesTick.value, () => { void trust.reload(); });
   const fromHost = !!trust.data;
   // Only a host with the read model can make lines; one without the lines endpoint (404) never shows the button.
-  const lines = useLoad(() => (fromHost ? api.trustLinesSupported() : Promise.resolve(false)), [fromHost]);
+  const lines = useLoad(() => (fromHost ? api.trustLinesSupported() : Promise.resolve(false)), [fromHost], { cacheKey: "settings:trust:lines" });
   const canAdd = fromHost && lines.data === true && !noLines;
   const closeAdd = () => { setAdding(false); setTimeout(() => addRef.current?.focus(), 0); };
   const now = Date.now();

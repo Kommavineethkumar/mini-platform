@@ -79,6 +79,18 @@ export class HostClient {
     }
     return (await readJson(r.response)) as T;
   }
+
+  /** JSON request returning status + parsed body even for non-2xx responses (used by `invoke` for 200/202/403). */
+  async requestJsonStatus(method: string, path: string, body?: unknown, init?: RequestInit): Promise<{ status: number; statusText: string; data: unknown }> {
+    const r = await this.relay.requestJson(method, path, body, init, () => this.raw(method, path, body, init));
+    if (r.kind === "json") {
+      return { status: r.status, statusText: "", data: r.body };
+    }
+    const text = await r.response.text();
+    let data: unknown = null;
+    try { data = text ? JSON.parse(text) : null; } catch { data = text; }
+    return { status: r.response.status, statusText: r.response.statusText, data };
+  }
 }
 
 /** A path on the host: starts with one `/` (not `//`, which a URL parser reads as another host). */

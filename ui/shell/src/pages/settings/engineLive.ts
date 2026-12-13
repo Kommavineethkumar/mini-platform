@@ -21,6 +21,10 @@ export function createEngineBus(url: () => string, factory: Factory = createEven
       listeners.add(fn);
       client ??= factory({
         url,
+        topics: {
+          current: () => ({ types: ["engine.progress", "engine.changed"] }),
+          watch: () => () => {},
+        },
         onEvent: (ev: MiniEvent) => {
           if (ev.type !== "engine.progress" && ev.type !== "engine.changed") return;
           for (const l of [...listeners]) l(ev as unknown as EngineEvent);

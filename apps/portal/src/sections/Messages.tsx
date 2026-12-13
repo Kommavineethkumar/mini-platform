@@ -4,7 +4,7 @@
 // panel, and new conversations: a DM, a channel, or mail, to another portal too when the org exchanges mail outside it.
 import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Badge, Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Pill, Segmented, Select, Sheet, Spinner, TextArea } from "@mini/kit";
+import { AutoChunkSentinel, Badge, Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Pill, Segmented, Select, Sheet, Spinner, TextArea } from "@mini/kit";
 import type { ConversationHandle, MiniMessages } from "@mini/sdk";
 import { addressParts, noticeText, type Address, type ChatMessage, type Conversation, type ConversationKind, type MailItem, type Message } from "@mini/types";
 import * as api from "../portal";
@@ -511,7 +511,12 @@ function Thread({ id, summary, msgs, me, names, learn, directory, focus, onFocus
       {status === "error" && <div class="msg-note"><ErrorNote error={error} /><Button size="sm" onClick={() => setAttempt((n) => n + 1)}>Try again</Button></div>}
       <div ref={log} class="msg-log" role="log" aria-label={`Messages${title ? ` in ${title}` : ""}`} aria-busy={status === "loading" || older} onScroll={onScroll} tabIndex={0}>
         {status === "loading" && <p class="msg-note"><Spinner /> Loading messages</p>}
-        {status === "ready" && more && <div class="msg-more"><Button size="sm" disabled={older} onClick={() => void loadOlder()}>{older ? "Loading…" : "Show earlier messages"}</Button></div>}
+        {status === "ready" && more && (
+          <div class="msg-more">
+            <AutoChunkSentinel enabled={!older} root={log.current} rootMargin="320px 0px" onReach={loadOlder} />
+            <Button size="sm" disabled={older} onClick={() => void loadOlder()}>{older ? "Loading…" : "Show earlier messages"}</Button>
+          </div>
+        )}
         {status === "ready" && !items.length && <p class="msg-note">No messages yet. {member ? "Write the first one below." : ""}</p>}
         <ol class="msg-items">
           {items.map((m) => <Row key={rowKey(m)} m={m} conversationId={id} me={me} names={names} kind={kind} failed={m.pending ? failed[m.clientId] : undefined} highlight={!m.pending && m.id === highlight} onDm={onDm} />)}

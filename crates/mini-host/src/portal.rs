@@ -927,6 +927,7 @@ pub async fn disconnect(state: &S, id: &str) -> MiniResult<()> {
         let _ = v.delete(item);
     }
     state.store.account_delete(id)?;
+    invalidate_catalog_cache(state);
     accounts_changed();
     crate::orgdata::forget_account(state, id);
     crate::portal_gateway::forget_account(state, id);
@@ -1250,6 +1251,10 @@ pub fn enc(s: &str) -> String {
 
 // ---------------------------------------------------------------- catalog, downloads, templates
 
+const PORTAL_CATALOG_FRESH: Duration = Duration::from_secs(15);
+const PORTAL_CATALOG_STALE: Duration = Duration::from_secs(600);
+const PORTAL_CATALOG_CACHE_MAX: usize = 64;
+
 /// Portal listings for the catalog, normalized to the host listing shape.
 #[derive(Default)]
 pub(crate) struct CatalogRead {
@@ -1257,104 +1262,240 @@ pub(crate) struct CatalogRead {
     pub checked_accounts: BTreeSet<String>,
 }
 
+/// Drop cached portal catalog snapshots (called on account changes, publish, SSE `catalog.changed`, or `?refresh=1`).
+pub(crate) fn invalidate_catalog_cache(state: &crate::state::HostState) {
+    if let Ok(mut cache) = state.caches.portal_catalog.write() {
+        cache.clear();
+    }
+    if let Ok(mut body) = state.caches.catalog_swr_body.write() {
+        *body = None;
+    }
+    state.caches.portal_catalog_gen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+}
+
+fn catalog_path_for(acct: &AccountRow, ctx: &Context, q: Option<&str>) -> String {
+    let mut params: Vec<String> = Vec::new();
+    if ctx.account.as_deref() == Some(acct.id.as_str()) {
+        if let Some(o) = &ctx.org {
+            params.push(format!("org={}", enc(o)));
+        }
+        if let Some(w) = raw_workspace(ctx) {
+            params.push(format!("workspace={}", enc(&w)));
+        }
+        if let Some(p) = &ctx.project {
+            params.push(format!("project={}", enc(p)));
+        }
+    }
+    if let Some(q) = q.filter(|q| !q.is_empty()) {
+        params.push(format!("q={}", enc(q)));
+    }
+    if params.is_empty() {
+        "catalog".to_string()
+    } else {
+        format!("catalog?{}", params.join("&"))
+    }
+}
+
+fn parse_catalog_items(acct_id: &str, resp: &Value) -> Option<Vec<Value>> {
+    let items = resp.as_array().or_else(|| resp["items"].as_array())?;
+    let mut out = Vec::with_capacity(items.len());
+    for it in items {
+        let manifest = it.get("manifest").cloned().unwrap_or(Value::Null);
+        let pid = it["packageId"]
+            .as_str()
+            .or(it["id"].as_str())
+            .or(manifest["id"].as_str())
+            .unwrap_or_default()
+            .to_string();
+        if pid.is_empty() {
+            continue;
+        }
+        let scope_kind = it["scopeKind"]
+            .as_str()
+            .or(it["scope"]["kind"].as_str())
+            .or(it["scope_kind"].as_str())
+            .unwrap_or("public");
+        let scope_id = it
+            .get("scopeId")
+            .cloned()
+            .or_else(|| it["scope"].get("id").cloned())
+            .unwrap_or(Value::Null);
+        let mut entry = json!({
+            "packageId": pid,
+            "version": it["version"].as_str().or(manifest["version"].as_str()).unwrap_or_default(),
+            "name": it["name"].as_str().or(manifest["name"].as_str()).unwrap_or(&pid),
+            "publisher": publisher_name(it.get("publisher")).or_else(|| publisher_name(manifest.get("publisher"))).unwrap_or_default(),
+            "description": it["description"].as_str().or(manifest["description"].as_str()).unwrap_or_default(),
+            "icon": it.get("icon").or_else(|| it.get("iconSvg")).cloned().unwrap_or(Value::Null),
+            "category": it["category"].as_str().or(manifest["category"].as_str()).unwrap_or("other"),
+            "scopeKind": scope_kind,
+            "scopeId": scope_id,
+            "availability": it["availability"].as_str().unwrap_or("available"),
+            "sha256": it.get("sha256").cloned().unwrap_or(Value::Null),
+            "manifest": manifest,
+            "source": format!("portal:{acct_id}"),
+        });
+        if let Some(rollout) = it.get("rollout") {
+            entry["rollout"] = rollout.clone();
+        }
+        // versions the portal operator blocked (version and `blockedAt` only); `updates::decorate` marks an installed copy on one
+        let blocked: Vec<Value> = it["blockedVersions"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|b| Some(json!({"version": b["version"].as_str()?, "blockedAt": b["blockedAt"].as_i64()})))
+            .collect();
+        if !blocked.is_empty() {
+            entry["blockedVersions"] = json!(blocked);
+        }
+        out.push(entry);
+    }
+    Some(out)
+}
+
+fn store_catalog_cache(state: &crate::state::HostState, key: (String, String), entries: Vec<Value>) {
+    let Ok(mut cache) = state.caches.portal_catalog.write() else { return };
+    if cache.len() >= PORTAL_CATALOG_CACHE_MAX && !cache.contains_key(&key) {
+        if let Some(oldest) = cache.iter().min_by_key(|(_, (at, _))| *at).map(|(k, _)| k.clone()) {
+            cache.remove(&oldest);
+        }
+    }
+    cache.insert(key, (std::time::Instant::now(), entries));
+    state.caches.portal_catalog_gen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+}
+
+async fn fetch_account_catalog(state: &S, acct: &AccountRow, path: &str, strict: bool) -> MiniResult<Option<Vec<Value>>> {
+    let resp = match call(state, acct, "GET", path, None).await {
+        Ok(r) if r.ok() => r.json(),
+        Ok(r) if strict => r.into_result()?,
+        Err(e) if strict => {
+            if e.code == ErrorCode::UpstreamError {
+                return Err(MiniError::new(
+                    ErrorCode::UpstreamError,
+                    "Mini couldn’t check this app’s Portal for updates. The installed app is unchanged.",
+                )
+                .with_detail(json!({"reason": "portal_catalog_unavailable"})));
+            }
+            return Err(e);
+        }
+        _ => return Ok(None),
+    };
+    let Some(entries) = parse_catalog_items(&acct.id, &resp) else {
+        return Ok(None);
+    };
+    store_catalog_cache(state, (acct.id.clone(), path.to_string()), entries.clone());
+    Ok(Some(entries))
+}
+
+/// Strictly live (always fetches fresh from portals, concurrently across accounts) and populates the SWR cache.
 pub(crate) async fn catalog(state: &S, ctx: &Context, q: Option<&str>) -> CatalogRead {
-    catalog_entries(state, ctx, q, None).await.unwrap_or_default()
+    catalog_entries(state, ctx, q, None, false).await.unwrap_or_default()
+}
+
+/// Interactive SWR catalog read: serves fresh/stale cached per-account snapshots in <1 ms, refreshes stale snapshots
+/// in the background (emitting `catalog.changed` only on diff), and fetches cold accounts concurrently.
+pub(crate) async fn catalog_swr(state: &S, ctx: &Context, q: Option<&str>) -> CatalogRead {
+    catalog_entries(state, ctx, q, None, true).await.unwrap_or_default()
 }
 
 /// For a manual update of a Portal-installed package, check only its recorded source and surface
 /// a failed check instead of treating an unreachable catalogue as an empty one.
 pub(crate) async fn catalog_for_update(state: &S, ctx: &Context, account_id: &str) -> MiniResult<Vec<Value>> {
-    Ok(catalog_entries(state, ctx, None, Some(account_id)).await?.entries)
+    Ok(catalog_entries(state, ctx, None, Some(account_id), false).await?.entries)
 }
 
-async fn catalog_entries(state: &S, ctx: &Context, q: Option<&str>, only_account: Option<&str>) -> MiniResult<CatalogRead> {
-    let mut out = CatalogRead::default();
+async fn catalog_entries(
+    state: &S,
+    ctx: &Context,
+    q: Option<&str>,
+    only_account: Option<&str>,
+    allow_swr: bool,
+) -> MiniResult<CatalogRead> {
     let accounts = match only_account {
         Some(id) => vec![account(state, id)?],
-        None => state.store.account_list()?,
+        None => state.cached_accounts()?.as_ref().clone(),
     };
-    for acct in accounts {
-        let mut params: Vec<String> = Vec::new();
-        if ctx.account.as_deref() == Some(acct.id.as_str()) {
-            if let Some(o) = &ctx.org {
-                params.push(format!("org={}", enc(o)));
-            }
-            if let Some(w) = raw_workspace(ctx) {
-                params.push(format!("workspace={}", enc(&w)));
-            }
-            if let Some(p) = &ctx.project {
-                params.push(format!("project={}", enc(p)));
-            }
-        }
-        if let Some(q) = q.filter(|q| !q.is_empty()) {
-            params.push(format!("q={}", enc(q)));
-        }
-        let path = if params.is_empty() {
-            "catalog".to_string()
-        } else {
-            format!("catalog?{}", params.join("&"))
-        };
-        let resp = match call(state, &acct, "GET", &path, None).await {
-            Ok(r) if r.ok() => r.json(),
-            Ok(r) if only_account.is_some() => r.into_result()?,
-            Err(e) if only_account.is_some() => {
-                if e.code == ErrorCode::UpstreamError {
-                    return Err(MiniError::new(ErrorCode::UpstreamError, "Mini couldn’t check this app’s Portal for updates. The installed app is unchanged.")
-                        .with_detail(json!({"reason": "portal_catalog_unavailable"})));
+    if accounts.is_empty() {
+        return Ok(CatalogRead::default());
+    }
+    let strict = only_account.is_some();
+    let mut cached_slots: Vec<Option<(String, Vec<Value>)>> = vec![None; accounts.len()];
+    let mut to_fetch: Vec<(usize, AccountRow, String)> = Vec::new();
+    let now = std::time::Instant::now();
+
+    for (idx, acct) in accounts.into_iter().enumerate() {
+        let path = catalog_path_for(&acct, ctx, q);
+        if allow_swr && !strict {
+            let key = (acct.id.clone(), path.clone());
+            let hit = state
+                .caches
+                .portal_catalog
+                .read()
+                .ok()
+                .and_then(|c| c.get(&key).cloned());
+            if let Some((at, entries)) = hit {
+                let age = now.saturating_duration_since(at);
+                if age <= PORTAL_CATALOG_FRESH {
+                    cached_slots[idx] = Some((acct.id, entries));
+                    continue;
                 }
-                return Err(e);
+                if age <= PORTAL_CATALOG_STALE {
+                    // Serve stale snapshot immediately and revalidate once in the background.
+                    let should_spawn = state
+                        .caches
+                        .portal_catalog_refreshing
+                        .lock()
+                        .map(|mut set| set.insert(key.clone()))
+                        .unwrap_or(false);
+                    if should_spawn {
+                        let st = state.clone();
+                        let acct_bg = acct.clone();
+                        let path_bg = path.clone();
+                        let prev = entries.clone();
+                        tokio::spawn(async move {
+                            if let Ok(Some(fresh)) = fetch_account_catalog(&st, &acct_bg, &path_bg, false).await {
+                                if fresh != prev {
+                                    st.emit(Event::new(
+                                        "catalog.changed",
+                                        json!({ "workspace": "", "installed": [], "suggested": [], "account": acct_bg.id, "reason": "portal.swr" }),
+                                    ));
+                                }
+                            }
+                            if let Ok(mut set) = st.caches.portal_catalog_refreshing.lock() {
+                                set.remove(&key);
+                            }
+                        });
+                    }
+                    cached_slots[idx] = Some((acct.id, entries));
+                    continue;
+                }
             }
-            _ => continue,
-        };
-        let Some(items) = resp.as_array().or_else(|| resp["items"].as_array()) else { continue };
-        out.checked_accounts.insert(acct.id.clone());
-        for it in items {
-            let manifest = it.get("manifest").cloned().unwrap_or(Value::Null);
-            let pid = it["packageId"]
-                .as_str()
-                .or(it["id"].as_str())
-                .or(manifest["id"].as_str())
-                .unwrap_or_default()
-                .to_string();
-            if pid.is_empty() {
-                continue;
-            }
-            let scope_kind = it["scopeKind"]
-                .as_str()
-                .or(it["scope"]["kind"].as_str())
-                .or(it["scope_kind"].as_str())
-                .unwrap_or("public");
-            let scope_id = it
-                .get("scopeId")
-                .cloned()
-                .or_else(|| it["scope"].get("id").cloned())
-                .unwrap_or(Value::Null);
-            let mut entry = json!({
-                "packageId": pid,
-                "version": it["version"].as_str().or(manifest["version"].as_str()).unwrap_or_default(),
-                "name": it["name"].as_str().or(manifest["name"].as_str()).unwrap_or(&pid),
-                "publisher": publisher_name(it.get("publisher")).or_else(|| publisher_name(manifest.get("publisher"))).unwrap_or_default(),
-                "description": it["description"].as_str().or(manifest["description"].as_str()).unwrap_or_default(),
-                "icon": it.get("icon").or_else(|| it.get("iconSvg")).cloned().unwrap_or(Value::Null),
-                "category": it["category"].as_str().or(manifest["category"].as_str()).unwrap_or("other"),
-                "scopeKind": scope_kind,
-                "scopeId": scope_id,
-                "availability": it["availability"].as_str().unwrap_or("available"),
-                "sha256": it.get("sha256").cloned().unwrap_or(Value::Null),
-                "manifest": manifest,
-                "source": format!("portal:{}", acct.id),
-            });
-            if let Some(rollout) = it.get("rollout") {
-                entry["rollout"] = rollout.clone();
-            }
-            // versions the portal operator blocked (version and `blockedAt` only); `updates::decorate` marks an installed copy on one
-            let blocked: Vec<Value> = it["blockedVersions"].as_array().into_iter().flatten()
-                .filter_map(|b| Some(json!({"version": b["version"].as_str()?, "blockedAt": b["blockedAt"].as_i64()})))
-                .collect();
-            if !blocked.is_empty() {
-                entry["blockedVersions"] = json!(blocked);
-            }
-            out.entries.push(entry);
+        }
+        to_fetch.push((idx, acct, path));
+    }
+
+    // Fetch all uncached (or live-requested) portals concurrently instead of serially.
+    let futs = to_fetch.into_iter().map(|(idx, acct, path)| async move {
+        let res = fetch_account_catalog(state, &acct, &path, strict).await;
+        (idx, acct.id, res)
+    });
+    let fetched = futures_util::future::join_all(futs).await;
+
+    let mut out = CatalogRead::default();
+    let mut fetched_map: HashMap<usize, (String, Vec<Value>)> = HashMap::with_capacity(fetched.len());
+    for (idx, acct_id, res) in fetched {
+        if let Some(entries) = res? {
+            fetched_map.insert(idx, (acct_id, entries));
+        }
+    }
+
+    for (idx, slot) in cached_slots.into_iter().enumerate() {
+        if let Some((acct_id, entries)) = slot {
+            out.checked_accounts.insert(acct_id);
+            out.entries.extend(entries);
+        } else if let Some((acct_id, entries)) = fetched_map.remove(&idx) {
+            out.checked_accounts.insert(acct_id);
+            out.entries.extend(entries);
         }
     }
     Ok(out)
@@ -1556,6 +1697,7 @@ pub async fn publish(
     )
     .await?;
     let out = r.into_result()?;
+    invalidate_catalog_cache(state);
     state.log(
         &mini_contract::Actor::User,
         Some(&pkg.manifest.id),
@@ -2889,6 +3031,7 @@ fn emit_invalidate(state: &S, live: &[String], account: &str, org: &str, fx: &Ef
         json!({ "account": account, "orgId": org, "scopes": fx.scopes(), "workspaceIds": fx.workspaces, "projectIds": fx.projects, "seq": seq }),
     );
     if fx.catalog {
+        invalidate_catalog_cache(state);
         // The shell's catalog list refetches on this one (CONTRACT § 7); the shape stays `{workspace, installed, suggested}` plus where it came from.
         state.emit(Event::new("catalog.changed", json!({ "workspace": "", "installed": [], "suggested": [], "account": account, "orgId": org, "reason": "portal.event" })));
     }

@@ -795,11 +795,7 @@ fn async_stream(
                         let _ = tx.send(axum::body::Bytes::from_static(b"event: revoked\ndata: {\"type\":\"revoked\",\"reason\":\"expired\"}\n\n")).await;
                         break;
                     }
-                    let snapshot = {
-                        let inner = session.inner.lock().unwrap_or_else(|e| e.into_inner());
-                        device_snapshot(&inner, &device_id).to_string()
-                    };
-                    if tx.send(axum::body::Bytes::from(format!("event: snapshot\ndata: {snapshot}\n\n"))).await.is_err() {
+                    if tx.send(axum::body::Bytes::from_static(b": keepalive\n\n")).await.is_err() {
                         break;
                     }
                 }

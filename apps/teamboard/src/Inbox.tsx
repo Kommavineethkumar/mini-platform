@@ -7,7 +7,7 @@ import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import type { ConversationHandle } from "@mini/sdk";
-import { Badge, Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Segmented, Sheet, Spinner, TextArea, inShell } from "@mini/kit";
+import { AutoChunkSentinel, Badge, Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Segmented, Sheet, Spinner, TextArea, inShell } from "@mini/kit";
 import { addressParts, botAddress, noticeText, userAddress, type Address, type ChatMessage, type Conversation, type ConversationKind, type MailItem, type Message } from "@mini/types";
 import {
   KIND_LABEL, PAGE, addressLabel, byRecent, canWrite, conversationTitle, encodeMentions, filterConversations, lastLine, latestSeq,
@@ -482,7 +482,12 @@ function Thread({ cid, summary, msgs, me, names, learn, directory, onRead, onBac
       {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region takes keyboard focus so its messages can be scrolled without a pointer */}
       <div ref={log} class="tb-in-log" role="log" aria-label={`Messages${title ? ` in ${title}` : ""}`} aria-busy={status === "loading" || older} onScroll={onScroll} tabIndex={0}>
         {status === "loading" && <p class="tb-in-note"><Spinner /> Loading messages</p>}
-        {status === "ready" && more && <div class="tb-in-more"><Button size="sm" disabled={older} onClick={() => void loadOlder()}>{older ? "Loading…" : "Show earlier messages"}</Button></div>}
+        {status === "ready" && more && (
+          <div class="tb-in-more">
+            <AutoChunkSentinel enabled={!older} root={log.current} rootMargin="320px 0px" onReach={loadOlder} />
+            <Button size="sm" disabled={older} onClick={() => void loadOlder()}>{older ? "Loading…" : "Show earlier messages"}</Button>
+          </div>
+        )}
         {status === "ready" && !items.length && <p class="tb-in-note">No messages yet. {member ? "Write the first one below." : ""}</p>}
         <ol class="tb-in-items">
           {items.map((m) => <Row key={rowKey(m)} m={m} me={me} names={names} kind={kind} failed={m.pending ? failed[m.clientId] : undefined} onDm={onDm} />)}

@@ -8,6 +8,7 @@ import "./tooltip.css";
 export * from "./icons";
 export * from "./contrast";
 export * from "./components";
+export * from "./chunk";
 export * from "./tooltip";
 export * from "./controls";
 export * from "./presence";

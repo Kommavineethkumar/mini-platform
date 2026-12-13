@@ -1,7 +1,7 @@
 // The whole output of a step whose result was too long to keep inline. It is read in pages from where the loop spilled
 // it (`out:<runId>:<stepId>`), can be searched across everything that was kept, and says plainly how much is shown.
 // Nothing imports this file eagerly: OutputNote (parts.tsx) loads it when "View full output" is pressed.
-import { Banner, Button, Icon, IconButton, IconSwapButton, Pill, Sheet, Spinner } from "@mini/kit";
+import { AutoChunkSentinel, Banner, Button, Icon, IconButton, IconSwapButton, Pill, Sheet, Spinner } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ReadOutputResult } from "../../core/output-spill";
@@ -270,6 +270,9 @@ function StepOutput({ store, outputRef, title, totalChars, onClose }: OutputView
         ) : (
           <div ref={body} class="out-body">
             <pre class="out-text">{hit < 0 ? text : <>{lines.slice(0, hit).join("\n")}{hit > 0 ? "\n" : ""}<mark class="out-focus">{lines[hit]}</mark>{hit < lines.length - 1 ? "\n" : ""}{lines.slice(hit + 1).join("\n")}</>}</pre>
+            {page && !pageReadFailed && page.remaining > 0 && (
+              <AutoChunkSentinel enabled={!busy} root={body.current} rootMargin="360px 0px" onReach={loadMore} />
+            )}
           </div>
         )}
         {page && !currentFound && !pageReadFailed && page.remaining > 0 && (

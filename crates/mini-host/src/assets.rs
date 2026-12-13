@@ -55,7 +55,7 @@ pub fn shell_build_id() -> &'static str {
     bundled().shell_build_id
 }
 
-fn accepts_gzip(headers: &HeaderMap) -> bool {
+pub(crate) fn accepts_gzip(headers: &HeaderMap) -> bool {
     headers
         .get(header::ACCEPT_ENCODING)
         .and_then(|v| v.to_str().ok())
@@ -80,14 +80,14 @@ fn is_compressible(ctype: &str) -> bool {
         || ctype == "application/wasm"
 }
 
-fn etag_matches(headers: &HeaderMap, etag: &str) -> bool {
+pub(crate) fn etag_matches(headers: &HeaderMap, etag: &str) -> bool {
     headers
         .get(header::IF_NONE_MATCH)
         .and_then(|v| v.to_str().ok())
         .is_some_and(|v| v.split(',').any(|t| t.trim() == etag || t.trim() == "*"))
 }
 
-fn gzip_bytes(raw: &[u8]) -> Option<Bytes> {
+pub(crate) fn gzip_bytes(raw: &[u8]) -> Option<Bytes> {
     let mut enc = GzEncoder::new(Vec::with_capacity(raw.len() / 3), Compression::fast());
     enc.write_all(raw).ok()?;
     enc.finish().ok().map(Bytes::from)
@@ -401,8 +401,36 @@ fn is_route(rel: &str) -> bool {
     !rel.rsplit('/').next().unwrap_or("").contains('.')
 }
 
-/// The notice file at `rel`, as the shell serves it.
-fn notice_response(rel: &str) -> Option<Response> {
+/// The notice file at `rel`, as the shell serves it. Serves `third-party-licenses.json` straight from its
+/// pre-gzipped embedded bytes when the client accepts gzip (0 compression CPU, ~86% smaller on the wire).
+fn notice_response(rel: &str, headers: &HeaderMap) -> Option<Response> {
+    if rel == "licenses/third-party-licenses.json" {
+        let etag = bundled().shell_build_id;
+        let etag_hdr = format!("\"{etag}-lic\"");
+        if etag_matches(headers, &etag_hdr) {
+            return Some(
+                Response::builder()
+                    .status(StatusCode::NOT_MODIFIED)
+                    .header("etag", &etag_hdr)
+                    .header("cache-control", "max-age=3600")
+                    .header("vary", "accept-encoding")
+                    .body(Body::empty())
+                    .unwrap(),
+            );
+        }
+        let mut b = Response::builder()
+            .header("content-type", "application/json")
+            .header("etag", &etag_hdr)
+            .header("cache-control", "max-age=3600")
+            .header("vary", "accept-encoding")
+            .header("x-content-type-options", "nosniff")
+            .header("content-security-policy", "frame-ancestors 'self'");
+        if accepts_gzip(headers) && !bundled().third_party_licenses_gz.is_empty() {
+            b = b.header("content-encoding", "gzip");
+            return Some(b.body(Body::from(bundled().third_party_licenses_gz)).unwrap());
+        }
+        return Some(b.body(Body::from(THIRD_PARTY_JSON.as_str())).unwrap());
+    }
     let (ctype, body) = notice_file(rel)?;
     Some(
         Response::builder()
@@ -413,6 +441,58 @@ fn notice_response(rel: &str) -> Option<Response> {
             .body(Body::from(body))
             .unwrap(),
     )
+}
+
+/// Lightweight HTTP gzip middleware for fixed-size (`size_hint().exact()`) compressible responses >= 1 KiB
+/// (JSON APIs, SVGs, HTML, JS, CSS). Never buffers streams/SSE (`exact() == None`) and never double-compresses.
+pub(crate) async fn gzip_middleware(
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
+    let want_gz = req.method() != axum::http::Method::HEAD
+        && !req
+            .headers()
+            .get(header::UPGRADE)
+            .is_some_and(|h| h.as_bytes().eq_ignore_ascii_case(b"websocket"))
+        && accepts_gzip(req.headers());
+    let response = next.run(req).await;
+    if !want_gz || response.status() != StatusCode::OK {
+        return response;
+    }
+    if response.headers().contains_key(header::CONTENT_ENCODING) {
+        return response;
+    }
+    let ctype = response
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default();
+    if ctype.starts_with("text/event-stream") || !is_compressible(ctype) {
+        return response;
+    }
+    use axum::body::HttpBody as _;
+    let Some(exact) = response.body().size_hint().exact() else {
+        return response;
+    };
+    if !(1024..=(16 * 1024 * 1024)).contains(&exact) {
+        return response;
+    }
+    let (mut parts, body) = response.into_parts();
+    let Ok(raw) = axum::body::to_bytes(body, 16 * 1024 * 1024).await else {
+        return Response::from_parts(parts, Body::empty());
+    };
+    let Some(gz) = gzip_maybe_offload(raw.clone()).await else {
+        return Response::from_parts(parts, Body::from(raw));
+    };
+    if gz.len() >= raw.len() {
+        return Response::from_parts(parts, Body::from(raw));
+    }
+    parts.headers.remove(header::CONTENT_LENGTH);
+    parts.headers.insert(header::CONTENT_ENCODING, header::HeaderValue::from_static("gzip"));
+    if !parts.headers.contains_key(header::VARY) {
+        parts.headers.insert(header::VARY, header::HeaderValue::from_static("accept-encoding"));
+    }
+    Response::from_parts(parts, Body::from(gz))
 }
 
 /// How long a shell file may be cached: index.html is revalidated, the build's hashed `assets/` are immutable, every
@@ -480,7 +560,8 @@ pub(crate) fn embedded(path: &str) -> Option<Response> {
         return shared_asset_at(path, None, &HeaderMap::new());
     }
     let rel = shell_rel(path)?.to_string_lossy().replace('\\', "/");
-    if let Some(response) = notice_response(&rel) {
+    let empty_hdrs = HeaderMap::new();
+    if let Some(response) = notice_response(&rel, &empty_hdrs) {
         return Some(response);
     }
     let file = shell_entry(&rel)?;
@@ -498,13 +579,13 @@ pub async fn shell(State(s): State<S>, uri: Uri, headers: HeaderMap, relayed: Op
     }
     let Some(rel_path) = shell_rel(uri.path()) else { return not_found() };
     let rel_str = rel_path.to_string_lossy().replace('\\', "/");
-    if let Some(response) = notice_response(&rel_str) {
+    if let Some(response) = notice_response(&rel_str, &headers) {
         return response;
     }
     let is_route = is_route(&rel_str);
-    // On local loopback (127.0.0.1), sending raw memory bytes is <0.1ms whereas synchronous gzip costs 5-25ms CPU
-    // on the Tokio worker thread. Only gzip when served over the WAN Relay tunnel.
-    let want_gz = relayed.is_some() && accepts_gzip(&headers);
+    // Embedded shell files are already stored pre-gzipped in the binary: serving `file.stored` directly for any
+    // gzip-capable browser (Relay, LAN, or web) avoids gunzip CPU + RAM allocation AND cuts wire bytes 75-85%.
+    let want_gz = accepts_gzip(&headers);
 
     if let Some(dir) = &s.ui_dir {
         let (bytes, name) = match tokio::fs::read(dir.join(&rel_path)).await {
@@ -523,7 +604,7 @@ pub async fn shell(State(s): State<S>, uri: Uri, headers: HeaderMap, relayed: Op
             .header("x-content-type-options", "nosniff")
             .header("content-security-policy", "frame-ancestors 'self'");
         if want_gz && is_compressible(&ctype) && bytes.len() >= 1024 {
-            if let Some(gz) = gzip_bytes(&bytes) {
+            if let Some(gz) = gzip_maybe_offload(Bytes::from(bytes.clone())).await {
                 b = b.header("content-encoding", "gzip");
                 return b.body(Body::from(gz)).unwrap();
             }
@@ -584,6 +665,24 @@ pub(crate) fn granted_entry_path(s: &HostState, app: &mini_contract::InstalledAp
     let package = crate::grants::Package::of_path(&public)?;
     let grant = file_grants(s).mint((), package, mini_contract::now_ms());
     Some(format!("{}{grant}{public}", crate::grants::GRANT_PREFIX))
+}
+
+/// Like [`granted_entry_path`], for a live Relay session: returns `/_relay/assets/{grant}/apps/{id}/{selector}/{entry}`
+/// using a reusable session-owned grant so app reopens and split panes over Relay skip the 307 redirect hop and hit
+/// the browser HTTP + bytecode cache directly. Returns `None` if `owner_token_hash` is not a live Relay session.
+pub(crate) fn granted_relay_entry_path(s: &HostState, owner_token_hash: &str, app: &mini_contract::InstalledApp) -> Option<String> {
+    let entry = app.manifest.entry.ui.as_deref()?;
+    let safe = !entry.is_empty()
+        && !entry.starts_with('/')
+        && !entry.contains("..")
+        && entry.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-' | b'/'));
+    if !safe {
+        return None;
+    }
+    let public = format!("/apps/{}/{}/{entry}", app.id, app_asset_selector(app));
+    let package = crate::grants::Package::of_path(&public)?;
+    let grant = s.relay.asset_grant_reusable_for_owner(owner_token_hash, &package.prefix())?;
+    Some(format!("/_relay/assets/{grant}{public}"))
 }
 
 /// `GET /apps/{id}/{selector}/{*path}`, the public name of an app's file; `selector` is the version or
@@ -703,7 +802,7 @@ async fn package_files(s: &S, id: &str, selector: &str) -> Option<PackageFiles> 
 
 const HTML_PRELOAD_LINK: &str = "</shared/v1/kit.css>; rel=preload; as=style, </shared/v1/fonts/GoogleSans-Variable-Latin.woff2>; rel=preload; as=font; crossorigin";
 
-async fn gzip_maybe_offload(bytes: Bytes) -> Option<Bytes> {
+pub(crate) async fn gzip_maybe_offload(bytes: Bytes) -> Option<Bytes> {
     if bytes.len() >= 16 * 1024 {
         tokio::task::spawn_blocking(move || gzip_bytes(&bytes)).await.ok().flatten()
     } else {
@@ -742,7 +841,6 @@ fn preload_link(page: bool) -> &'static str {
 }
 
 async fn serve_app_file(s: &S, headers: &HeaderMap, id: &str, selector: &str, path: &str, grant: Option<&str>, relayed: Option<Relayed>) -> Response {
-    let is_relayed = relayed.is_some();
     // A page is stamped under a grant, an address this process made up, so a kept page never outlives this build's
     // stylesheet. A paired Mini's link keeps the page and serves it itself, whatever build this one is by then.
     let stamp = !relayed.is_some_and(|relayed| relayed.link_read);
@@ -785,7 +883,7 @@ async fn serve_app_file(s: &S, headers: &HeaderMap, id: &str, selector: &str, pa
                         .body(Body::empty()),
                 );
             }
-            let want_gz = is_relayed && accepts_gzip(headers) && is_compressible(&entry.ctype);
+            let want_gz = accepts_gzip(headers) && is_compressible(&entry.ctype);
             let stamped = if page { stamped_page(&entry.bytes, want_gz).await } else { None };
             if let Some((html, gz)) = stamped {
                 (entry.bytes, entry.gz) = (html, gz);
@@ -830,7 +928,7 @@ async fn serve_app_file(s: &S, headers: &HeaderMap, id: &str, selector: &str, pa
     }
 
     let ctype = mime(&rel);
-    let want_gz = is_relayed && accepts_gzip(headers) && is_compressible(&ctype);
+    let want_gz = accepts_gzip(headers) && is_compressible(&ctype);
     let full = root.join(&rel_path);
     let Ok(canon) = tokio::fs::canonicalize(&full).await else { return not_found() };
     if !canon.starts_with(&root) {

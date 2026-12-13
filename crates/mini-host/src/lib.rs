@@ -594,6 +594,7 @@ impl Host {
             .merge(channels::router(state.clone()))
             .merge(remote::router(state.clone()))
             .layer(axum::middleware::from_fn(metrics::track_http))
+            .layer(axum::middleware::from_fn(assets::gzip_middleware))
             .layer(axum::middleware::from_fn(move |request: axum::extract::Request, next: axum::middleware::Next| {
                 // Runtime probes a request starts belong to this host and end with its shutdown, not another's.
                 acp_registration::proc_guard::on_behalf(probes, next.run(request))

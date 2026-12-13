@@ -22,15 +22,21 @@ export interface PumpOps<D> {
   decode(f: FrameEvent): Promise<D>;
   draw(d: D, f: FrameEvent): void;
   ack(seq: number, generation?: number): unknown;
+  /** Coalesce burst frames arriving within the same display refresh onto one requestAnimationFrame. */
+  coalesceRaf?: boolean;
 }
 
 /**
  * Processes one frame at a time and acknowledges it after drawing or skipping it. While one is decoding only the newest
  * later frame is kept; a replaced frame is acknowledged at once. A frame that cannot be decoded is acknowledged too.
+ * When `coalesceRaf` is enabled, the first frame draws immediately (0 ms latency) and any burst frames arriving before
+ * the next vsync coalesce into a single rAF draw (closing superseded ImageBitmaps).
  */
 export class FramePump<D = ImageBitmap> {
   private busy = false;
   private pending: FrameEvent | null = null;
+  private rafId: number | null = null;
+  private rafQueued: { d: D; f: FrameEvent } | null = null;
   drawn = 0;
   dropped = 0;
   failed = 0;
@@ -45,22 +51,55 @@ export class FramePump<D = ImageBitmap> {
     void this.run(f);
   }
 
+  private scheduleRafWindow() {
+    if (this.rafId !== null || typeof requestAnimationFrame !== "function") return;
+    this.rafId = requestAnimationFrame(() => {
+      this.rafId = null;
+      const q = this.rafQueued;
+      this.rafQueued = null;
+      if (q) {
+        this.ops.draw(q.d, q.f);
+        this.drawn++;
+        this.safeAck(q.f.seq, q.f.generation);
+      }
+    });
+  }
+
   private async run(f: FrameEvent) {
     this.busy = true;
+    let deferredAck = false;
     try {
       const d = await this.ops.decode(f);
-      this.ops.draw(d, f);
-      this.drawn++;
+      if (this.ops.coalesceRaf && typeof requestAnimationFrame === "function") {
+        if (this.rafId === null) {
+          // Leading edge: paint immediately for 0 ms interactive latency, then coalesce any burst until next vsync.
+          this.ops.draw(d, f);
+          this.drawn++;
+          this.scheduleRafWindow();
+        } else {
+          // Inside an active display frame: replace any queued unrendered bitmap and close it to prevent GPU leaks.
+          if (this.rafQueued) {
+            (this.rafQueued.d as unknown as { close?: () => void } | null)?.close?.();
+            this.dropped++;
+            this.safeAck(this.rafQueued.f.seq, this.rafQueued.f.generation);
+          }
+          this.rafQueued = { d, f };
+          deferredAck = true;
+        }
+      } else {
+        this.ops.draw(d, f);
+        this.drawn++;
+      }
     } catch { this.failed++; }
     this.busy = false;
-    this.safeAck(f.seq, f.generation);
+    if (!deferredAck) this.safeAck(f.seq, f.generation);
     const next = this.pending;
     this.pending = null;
     if (next) void this.run(next);
   }
 
   private safeAck(seq: number, generation?: number) { try { void Promise.resolve(this.ops.ack(seq, generation)).catch(() => {}); } catch { /* the host is gone */ } }
-  get idle() { return !this.busy && !this.pending; }
+  get idle() { return !this.busy && !this.pending && !this.rafQueued; }
 }
 
 // ---------------------------------------------------------------- surfaces
@@ -107,7 +146,7 @@ export interface SurfaceDeps {
 }
 
 export async function decodeFrame(f: FrameEvent): Promise<ImageBitmap> {
-  if (f.mime && !["image/jpeg", "image/png"].includes(f.mime)) throw new Error("Unsupported frame format");
+  if (f.mime && !["image/jpeg", "image/png", "image/webp"].includes(f.mime)) throw new Error("Unsupported frame format");
   const bytes = typeof f.data === "string" ? fromBase64(f.data) : f.data;
   return createImageBitmap(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: f.mime || "image/jpeg" }));
 }
@@ -132,6 +171,7 @@ export function openSurface(wvId: string, tabId: string, deps: SurfaceDeps = { a
       decode: (f) => s.canvas ? s.decode(f) : Promise.resolve(null),
       draw: (img, f) => { if (surfaces.get(wvId) === s) paint(s, img, f); else if (img) (img as ImageBitmap).close?.(); },
       ack: (seq, generation) => { if (surfaces.get(wvId) === s) return deps.ack(wvId, seq, generation); },
+      coalesceRaf: true,
     }),
   };
   surfaces.set(wvId, s);

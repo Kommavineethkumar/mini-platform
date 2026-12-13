@@ -162,7 +162,10 @@ export const wv = {
   /** The page as an image. Without options the host answers a PNG; `format`/`quality` ask for a smaller JPEG (CONTRACT § 3.1.1). */
   capture: (id: string, a: { format?: "png" | "jpeg"; quality?: number; thumbnail?: boolean } = {}) => call<CaptureResult>("capture", { id, ...a }),
   /** Off-screen engines: acknowledge a `webview.frame` so the host sends the next (CONTRACT § 3.6). */
-  frameAck: (id: string, seq: number, generation?: number) => call("frameAck", { id, seq, ...(generation !== undefined ? { generation } : {}) }),
+  frameAck: (id: string, seq: number, generation?: number) => {
+    if ((mini as { ackFrame?: (id: string, seq: number, generation?: number) => boolean }).ackFrame?.(id, seq, generation)) return Promise.resolve({});
+    return call("frameAck", { id, seq, ...(generation !== undefined ? { generation } : {}) });
+  },
   /** Off-screen engines: pointer, wheel, key, text and IME events for the page. */
   input: (id: string, events: unknown[], scroll?: "start" | "end") => call("input", { id, events, ...(scroll ? { scroll } : {}) }),
   // ---- Automation, prompts and inspection (CONTRACT § 3.1.1). An engine that cannot do one answers `unsupported`.

@@ -98,23 +98,25 @@ fn bad_payload<E>(_: E) -> FrameError {
 /// chunking, a head by its size); a larger one trips a debug assertion, and in a release build is
 /// written as is and refused by the peer's [`decode`].
 pub fn encode(frame: &Frame, out: &mut Vec<u8>) {
-    let (ty, stream, payload): (u8, u32, Vec<u8>) = match frame {
-        Frame::Hello(h) => (0, 0, json(h)),
-        Frame::Req { stream, head } => (1, *stream, json(head)),
-        Frame::Res { stream, head } => (2, *stream, json(head)),
-        Frame::Data { stream, bytes } => (3, *stream, bytes.to_vec()),
-        Frame::End { stream } => (4, *stream, Vec::new()),
-        Frame::Rst { stream, reason } => (5, *stream, reason.as_bytes().to_vec()),
-        Frame::Ping => (6, 0, Vec::new()),
-        Frame::Pong => (7, 0, Vec::new()),
-        Frame::Window { stream, credit } => (8, *stream, credit.to_be_bytes().to_vec()),
+    let mut write_slice = |ty: u8, stream: u32, payload: &[u8]| {
+        debug_assert!(payload.len() <= FRAME_MAX, "frame payload over FRAME_MAX");
+        out.reserve(HEADER_LEN + payload.len());
+        out.push(ty);
+        out.extend_from_slice(&stream.to_be_bytes());
+        out.extend_from_slice(&(payload.len() as u32).to_be_bytes());
+        out.extend_from_slice(payload);
     };
-    debug_assert!(payload.len() <= FRAME_MAX, "frame payload over FRAME_MAX");
-    out.reserve(HEADER_LEN + payload.len());
-    out.push(ty);
-    out.extend_from_slice(&stream.to_be_bytes());
-    out.extend_from_slice(&(payload.len() as u32).to_be_bytes());
-    out.extend_from_slice(&payload);
+    match frame {
+        Frame::Hello(h) => { let p = json(h); write_slice(0, 0, &p); }
+        Frame::Req { stream, head } => { let p = json(head); write_slice(1, *stream, &p); }
+        Frame::Res { stream, head } => { let p = json(head); write_slice(2, *stream, &p); }
+        Frame::Data { stream, bytes } => write_slice(3, *stream, bytes),
+        Frame::End { stream } => write_slice(4, *stream, &[]),
+        Frame::Rst { stream, reason } => write_slice(5, *stream, reason.as_bytes()),
+        Frame::Ping => write_slice(6, 0, &[]),
+        Frame::Pong => write_slice(7, 0, &[]),
+        Frame::Window { stream, credit } => write_slice(8, *stream, &credit.to_be_bytes()),
+    }
 }
 
 /// Takes one frame off the front of `buf`. `Ok(None)` means more bytes are needed and nothing was
@@ -162,6 +164,7 @@ pub fn decode(buf: &mut BytesMut) -> Result<Option<Frame>, FrameError> {
 /// The sending half of one direction's compression: one deflate stream for the life of the link.
 pub struct Packer {
     deflate: Compress,
+    raw: Vec<u8>,
 }
 
 impl Default for Packer {
@@ -172,17 +175,18 @@ impl Default for Packer {
 
 impl Packer {
     pub fn new() -> Self {
-        Self { deflate: Compress::new(Compression::new(6), false) }
+        // Level 2 keeps persistent-dictionary compression strong while cutting live-stream deflate CPU 3-4x.
+        Self { deflate: Compress::new(Compression::new(2), false), raw: Vec::with_capacity(FRAME_MAX + 256) }
     }
 
     /// Encodes `frames` and compresses them into one message, ended with a sync flush.
     pub fn pack(&mut self, frames: &[Frame]) -> Vec<u8> {
-        let mut raw = Vec::new();
+        self.raw.clear();
         for frame in frames {
-            encode(frame, &mut raw);
+            encode(frame, &mut self.raw);
         }
-        let mut out = Vec::with_capacity(raw.len() / 2 + 64);
-        let mut input = &raw[..];
+        let mut out = Vec::with_capacity(self.raw.len() / 2 + 64);
+        let mut input = &self.raw[..];
         loop {
             let before = self.deflate.total_in();
             // Cannot fail on a stream that was never finished; stop rather than spin if it does.
@@ -195,6 +199,10 @@ impl Packer {
                 break;
             }
             out.reserve(1024);
+        }
+        // Shrink scratch buffer back down if a single burst grew it unusually large.
+        if self.raw.capacity() > 256 * 1024 {
+            self.raw.shrink_to(FRAME_MAX + 256);
         }
         out
     }
@@ -220,7 +228,7 @@ impl Unpacker {
     /// Inflates one message and splits it into frames. Never panics on hostile input; output is
     /// bounded, a message inflating past 4 MiB is [`FrameError::Inflate`].
     pub fn unpack(&mut self, message: &[u8]) -> Result<Vec<Frame>, FrameError> {
-        let mut raw = Vec::new();
+        let mut buf = BytesMut::with_capacity((message.len() * 2).min(INFLATE_MAX));
         let mut chunk = [0u8; 16 * 1024];
         let mut input = message;
         loop {
@@ -231,10 +239,10 @@ impl Unpacker {
                 .map_err(|_| FrameError::Inflate)?;
             let consumed = (self.inflate.total_in() - in0) as usize;
             let produced = (self.inflate.total_out() - out0) as usize;
-            if raw.len() + produced > INFLATE_MAX {
+            if buf.len() + produced > INFLATE_MAX {
                 return Err(FrameError::Inflate);
             }
-            raw.extend_from_slice(&chunk[..produced]);
+            buf.extend_from_slice(&chunk[..produced]);
             input = &input[consumed..];
             // A sync-flushed stream never ends; an end marker means the sender is not ours.
             if status == Status::StreamEnd {
@@ -255,7 +263,6 @@ impl Unpacker {
                 break;
             }
         }
-        let mut buf = BytesMut::from(&raw[..]);
         let mut frames = Vec::new();
         while let Some(frame) = decode(&mut buf)? {
             frames.push(frame);

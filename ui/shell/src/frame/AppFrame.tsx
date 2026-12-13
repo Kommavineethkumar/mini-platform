@@ -86,12 +86,13 @@ export function withBoot(url: string, appId: string): string {
   return `${url}&mb=${enc(JSON.stringify(mb))}`;
 }
 
-const GRANT_PATH = /^\/_grant\/[^\s?#\\]+$/;
+const GRANT_PATH = /^\/(?:_grant|_relay\/assets)\/[^\s?#\\]+$/;
 
 /**
- * The frame's address from the `entryUrl` its token came with (`/_grant/{grant}/apps/{id}/{selector}/{entry}`): the app's
- * entry under a fresh file grant, so the frame opens with no redirect from the public name (`frameSrc`). Null when the
- * host named none, or named anything but a grant path of this app: the frame then opens on the public name.
+ * The frame's address from the `entryUrl` its token came with (`/_grant/{grant}/apps/{id}/{selector}/{entry}` or
+ * `/_relay/assets/{grant}/apps/{id}/{selector}/{entry}`): the app's entry under a fresh file grant, so the frame
+ * opens with no redirect from the public name (`frameSrc`). Null when the host named none, or named anything but a
+ * grant path of this app: the frame then opens on the public name.
  */
 export function grantedFrameSrc(entryUrl: unknown, appId: string, viewId: string, instance: string): string | null {
   if (typeof entryUrl !== "string" || !GRANT_PATH.test(entryUrl) || entryUrl.includes("..") || entryUrl.includes("//")) return null;

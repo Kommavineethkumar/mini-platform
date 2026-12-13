@@ -187,15 +187,17 @@ pub async fn guard(State(state): State<S>, mut req: Request, next: Next) -> Resp
     if asset_prefix.is_none() && path.starts_with("/apps/") && !link_read {
         return app_file_answer(&state, &req, session.as_ref());
     }
+    // Public, user-data-free shared kit stylesheet & fonts: serve directly with full HTTP caching even when signed in.
+    if matches!(method, Method::GET | Method::HEAD) && path.starts_with("/shared/v1/") {
+        if let Some(asset) = crate::assets::shared_asset_at(&path, req.uri().query(), req.headers()) {
+            return asset;
+        }
+    }
     if session.is_none() && caller.is_none() && asset_prefix.is_none() {
         // The pairing page's own typeface. Public, immutable, and the only other thing served before pairing.
         if method == Method::GET {
             if let Some(font) = font_for(&path) {
                 return ([(header::CONTENT_TYPE, "font/woff2"), (header::CACHE_CONTROL, "public, max-age=31536000, immutable")], font).into_response();
-            }
-            // An app's sandboxed frame asks for the shared fonts and kit stylesheet with no cookie: public bytes, by exact name only.
-            if let Some(asset) = crate::assets::shared_asset_at(&path, req.uri().query(), req.headers()) {
-                return asset;
             }
         }
         return if method == Method::GET && path == "/" {
@@ -243,7 +245,11 @@ pub async fn guard(State(state): State<S>, mut req: Request, next: Next) -> Resp
         }
     }
     let static_asset = matches!(method, Method::GET | Method::HEAD)
-        && (path.starts_with("/assets/") || asset_prefix.is_some());
+        && (path.starts_with("/assets/")
+            || asset_prefix.is_some()
+            || path.starts_with("/licenses/")
+            || (path.starts_with("/api/v1/apps/") && path.ends_with("/icon"))
+            || (path.starts_with("/api/v1/catalog/") && path.contains("/listing/")));
     finish(response, static_asset)
 }
 
@@ -278,7 +284,7 @@ fn app_file_answer(state: &S, req: &Request, session: Option<&super::sessions::S
 }
 
 fn finish(response: Response, static_asset: bool) -> Response {
-    let cache = if static_asset && response.status() == StatusCode::OK {
+    let cache = if static_asset && matches!(response.status(), StatusCode::OK | StatusCode::NOT_MODIFIED) {
         let html = response.headers().get(header::CONTENT_TYPE)
             .is_some_and(|v| v.as_bytes().starts_with(b"text/html"));
         response.headers().get(header::CACHE_CONTROL).and_then(|v| v.to_str().ok())
