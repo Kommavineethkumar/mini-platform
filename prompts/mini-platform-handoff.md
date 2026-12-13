@@ -20734,3 +20734,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If the freshly loaded destination view confirms the exact requested tab is missing, do not record an explicit split or pop-out move as applied. Show that the tab is no longer available. Do not move a same-address substitute, change passive resume, or close the destination pane.
 
 **Acceptance:** Use the fake view handoff fixture with a closed requested tab and a remaining same-address tab. The explicit move fails rather than reporting success; neither tab nor ownership is changed. A valid move and passive resume keep their existing behavior.
+
+## Prompt 2414: Keep denied and simulated edits out of the Agent changed-files count
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** In the Agent side panel Result Cards, distinguish recorded file changes from pre-dispatch diff previews. A diff-only path should contribute to the changed-files card only when its persisted edit step succeeded and was not simulated, blocked, or unsettled. Do not represent a dry run as applied. Keep confirmed paths and Open run intact; do not change dispatch, approvals, or Change Set apply behavior. Avoid broad claims about ambiguous legacy path-only records.
+
+**Acceptance:** Render a completed benign run with distinct confirmed, denied, simulated, and unsettled diff paths; only the confirmed diff-only path counts as changed. Render a dry-run-only history with a preview diff and assert there is no completed changed-files claim. Confirm that ordinary recorded changes and exact Open run navigation still work. Test offline without a provider.
