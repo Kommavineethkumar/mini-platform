@@ -19134,3 +19134,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** A replacement board can reuse the same handle and frame IDs. Retire pending proposals and stale Draft, Place and Discard controls at the replacement notification, before repaint.
 
 **Verification:** Modeled two-editor replacements accept no late proposal and no stale shape, lineage or comment writes. Fresh explicit review still works. 74 rendered/model checks and Canvas TypeScript passed. Does not cancel already-issued requests.
+
+## Prompt 2241: Retry a failed Agent Issues list read in place
+
+**Status:** Verified on main (b68810e1e). Not deployed.
+
+**Prompt:** Offer a read-only Retry when the Issues list cannot load. Distinguish loading from failure, coalesce rapid clicks, and never clear issues or repeat triage.
+
+**Verification:** A failed local read shows Retry; two quick clicks start one read, and a later successful attempt restores saved issues without writes. 54 offline tests and Agent TypeScript passed.
