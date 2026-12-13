@@ -199,6 +199,51 @@ describe("the sub-task card", () => {
     expect(text(".sub-card button")).toContain("Cancel sub-agent");
   });
 
+  it("distinguishes an unreadable starting run from a lost sub-task and retries only the read", async () => {
+    const { c, scout, mini } = await setup();
+    const starter = run("starter", scout, { status: "running", endedAt: undefined,
+      resume: { heartbeatAt: Date.now() } as Run["resume"] });
+    const sub = run("sub_1", "sub_conv", {
+      status: "running", endedAt: undefined, parentRunId: starter.id, parentStepId: step.id,
+      rootConversationId: scout, title: "Tidy the draft notes",
+    });
+    await c.store.saveRun(starter);
+    let reads = 0, refuse: (() => void) | undefined, finish: (() => void) | undefined;
+    const saved = c.store.getRun.bind(c.store);
+    vi.spyOn(c.store, "getRun").mockImplementation(async (id) => {
+      if (id !== starter.id) return saved(id);
+      if (++reads === 1) return new Promise<never>((_, reject) => { refuse = () => reject(new Error("Temporary read failure")); });
+      await new Promise<void>((resolve) => { finish = resolve; });
+      return saved(id);
+    });
+    const load = vi.spyOn(c, "loadRun");
+    const invoke = vi.spyOn(mini, "invoke");
+    const stop = vi.spyOn(c, "requestStop");
+    const Host = () => { useCtl(c); return <SubagentCard step={step} sub={sub} c={c} />; };
+    await act(() => render(<Host />, root));
+    await vi.waitFor(() => expect(reads).toBe(1));
+    const first = load.mock.results[0];
+    if (!refuse || first?.type !== "return") throw new Error("Expected the original read to be pending");
+    await act(async () => { refuse?.(); await first.value; });
+    expect(one(".sub-state")?.textContent).toBe("Status unconfirmed");
+    expect(one(".sub-lost")).toBeNull();
+    expect(text(".sub-card button")).toContain("Open trace");
+    expect(text(".sub-card button")).not.toContain("Cancel sub-agent");
+
+    const retry = all(".sub-card button").find((button) => button.textContent?.trim() === "Retry status");
+    if (!retry) throw new Error("Missing Retry status");
+    await act(() => { retry.click(); retry.click(); });
+    await vi.waitFor(() => expect(reads).toBe(2));
+    expect(one(".sub-state")?.textContent).toBe("Checking status…");
+    await act(() => { finish?.(); });
+    await vi.waitFor(() => expect(one(".sub-state")?.textContent).toBe("Working"));
+    expect(text(".sub-card button")).toContain("Cancel sub-agent");
+    expect(text(".sub-card button")).not.toContain("Retry status");
+    expect(load.mock.calls).toEqual([[starter.id], [starter.id]]);
+    expect(invoke).not.toHaveBeenCalled();
+    expect(stop).not.toHaveBeenCalled();
+  });
+
   it("says a piece is lost when the run that started it ended and it never reported back", async () => {
     await card({ status: "done" });
     expect(one(".sub-card")?.textContent).not.toContain("Working");
