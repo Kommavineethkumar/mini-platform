@@ -18468,3 +18468,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If storage cannot read or update closed-tab history, say the reopen could not be confirmed and ask the user to check open tabs before trying again. Reserve No closed tabs for a confirmed empty list. Preserve exact Sidebar and Undo behavior.
 
 **Verification:** Both rendered read and write failures previously claimed history was empty. An explicit fresh retry recovered the exact tab once, without duplicating it. All 47 focused tests and full Browser TypeScript passed.
+
+## Prompt 2160: Report unreadable saved web values instead of claiming none remain
+
+**Status:** Verified on main (7c0443346). Not deployed.
+
+**Prompt:** In Agent Memory’s saved web values list, distinguish an unreadable list from a confirmed empty list even after Forget. Offer one read-only retry in the original workspace without repeating deletion. A stale button after switching workspaces does nothing.
+
+**Verification:** Three rendered failures reproduced. All 42 focused Stain tests and Agent TypeScript passed; no real saved records or model calls.
