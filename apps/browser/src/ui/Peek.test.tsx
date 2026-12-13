@@ -99,6 +99,34 @@ it.each([false, true])("keeps only the address from the rendered preview (split:
   } finally { act(() => render(null, root)); }
 });
 
+it.each(["another tab selected", "preview navigated"] as const)("does not open a split after the preview promotion changes underneath (%s)", async (change) => {
+  const split = vi.spyOn(actions, "splitTab").mockResolvedValue();
+  const other = await actions.openTab("https://other.invalid/", { activate: false });
+  await peekLink(source, url);
+  const preview = current();
+  const replacement = "https://replacement.invalid/";
+  const root = document.createElement("div");
+  try {
+    act(() => render(h(PeekBar, { tab: preview }), root));
+    const button = root.querySelector<HTMLButtonElement>('[aria-label="Open preview in split pane"]');
+    if (!button) throw new Error("Missing Split button");
+    await act(async () => {
+      button.click();
+      expect(current().id).toBe(source);
+      const completed = change === "another tab selected"
+        ? dispatch({ type: "activate", id: other, now: Date.now() })
+        : dispatch({ type: "update", id: preview.id, patch: { url: replacement } });
+      await flushTabs();
+      await completed;
+    });
+    expect(split).not.toHaveBeenCalled();
+    expect(current().id).toBe(change === "another tab selected" ? other : source);
+    const kept = tabs.peek().tabs.find(t => t.id === preview.id);
+    expect(kept?.peek).toBeUndefined();
+    expect(kept?.url).toBe(change === "preview navigated" ? replacement : url);
+  } finally { act(() => render(null, root)); }
+});
+
 it("keeps the preview when its source closes before a stale split click", async () => {
   const split = vi.spyOn(actions, "splitTab").mockResolvedValue();
   await peekLink(source, url);

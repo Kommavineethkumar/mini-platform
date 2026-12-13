@@ -26,10 +26,17 @@ export async function keepPeek(tab: Tab, split: boolean) {
   if (split && (!landing || current.parentId !== tab.parentId)) return;
   await dispatch({ type: "update", id: tab.id, patch: { peek: undefined } },
     { type: "activate", id: landing ? landing.id : tab.id, now: Date.now() });
-  const kept = tabs.peek().tabs.find(t => t.id === tab.id);
+  const latest = tabs.peek();
+  const kept = latest.tabs.find(t => t.id === tab.id);
   if (!kept) return;
   noteVisit(kept, kept.url, kept.title);
-  if (split) await splitTab(tab.id);
+  if (!landing) return;
+  // The preview is kept, but saving it may have waited while the person moved elsewhere.
+  if (latest.activeId !== landing.id || kept.url !== tab.url) {
+    quietToast("Preview kept as a tab. It wasn’t opened in a split pane.");
+    return;
+  }
+  await splitTab(kept.id);
 }
 
 export function startPeek() {
