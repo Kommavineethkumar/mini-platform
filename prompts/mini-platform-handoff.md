@@ -18768,3 +18768,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Bind the member’s workspace view to its signed-in member ID and role as well as account and organization. On a member transition, dismiss the old confirmation and ignore obsolete clicks, without changing normal withdrawal.
 
 **Verification:** Two offline Portal workspace tests and full TypeScript passed. Same-connection member swap left no previous confirmation and stale click sent zero withdrawal requests.
+
+## Prompt 2197: Retire old Schedule task overlays when the project changes
+
+**Status:** Verified on main (2ea82a221). Not deployed.
+
+**Prompt:** Bind overlays and their links to the current account, organization, workspace, project, and room. Clear old rows on transition, reject late reads, and prevent an old link from opening a task under the new context.
+
+**Verification:** 102 offline Schedule tests and full TypeScript passed. Four rendered scope races failing before now pass; zero shared or private Schedule event writes. Not the separate #2145 event-link feature.
