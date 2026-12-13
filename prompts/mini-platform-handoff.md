@@ -18926,3 +18926,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Use actual removal of the focused tab to determine whether focus needs repair. Private and blank tab close keep their no-Undo behavior while focus returns to a remaining tab or New tab; do not steal focus the user already moved.
 
 **Verification:** 66 offline Browser tests and full TypeScript passed. Private and blank tab focus loss reproduced; ordinary tab close still works. This is not the native address-bar click-away test.
+
+## Prompt 2216: Leave an old Canvas ballot refusal in its original workshop
+
+**Status:** Verified on main (c4b63a939). Not deployed.
+
+**Prompt:** Show a ballot failure only if the panel still belongs to the exact workshop round. Keep the current round’s feedback intact and allow a separate deliberate retry.
+
+**Verification:** 74 offline Workshop tests and Canvas TypeScript passed, five opt-ins skipped. Two synthetic teammates verified that a delayed old refusal cannot replace the current message and a fresh retry records one ballot.
