@@ -360,6 +360,59 @@ describe("restoring with two editors on the board", () => {
     expect(document.body.textContent).toContain("Nothing was restored: Mini could not confirm a backup");
   });
 
+  it.each(["queued", "confirmed"] as const)("waits for a shared Canvas restore receipt, then handles %s", async result => {
+    const open = net.driver;
+    let release!: () => void, requests = 0;
+    const reply = new Promise<void>(resolve => { release = resolve; });
+    vi.spyOn(net, "driver").mockImplementation(ctx => {
+      const driver = open(ctx);
+      return { ...driver, send: async ops => {
+        if (ctx.room === "canvas" && ctx.scope.self?.id === ASHA.id && ops.some(op => op.op === "del")) {
+          requests++;
+          await reply;
+          if (result === "queued") return { head: net.log.at(-1)?.seq ?? 0, applied: [], rejected: [], queued: true };
+        }
+        return driver.send(ops);
+      } };
+    });
+    const mine = await join(teamScope("member", ME)), asha = await join(teamScope("member", ASHA));
+    await asha.draw([10, 20], [130, 100]);
+    await pass(L.quietMs + 2 * WATCH_MS);
+    expect(shapesAt(0)).toBe(1);
+    await asha.draw([300, 20], [420, 100]);
+    const original = mine.ids(), sent = net.log.length;
+    expect(original).toHaveLength(2);
+    const history = () => document.querySelector('section[aria-label="Board history"]');
+    const restored = "Board restored. Undo takes it back.";
+    try {
+      await asha.click("Board history");
+      await asha.scrub(0);
+      await asha.click("Restore this moment");
+      await asha.click("Restore");
+      await vi.waitFor(() => expect(requests).toBe(1));
+      expect(shapesAt(1), "the backup was already confirmed").toBe(2);
+      expect(mine.ids()).toEqual(original);
+      expect(document.body.textContent).not.toContain(restored);
+      expect(history(), "the exact restore is still awaiting a board receipt").not.toBeNull();
+
+      await act(() => { release(); });
+      if (result === "queued") {
+        await vi.waitFor(() => expect(document.body.textContent).toContain("Mini could not confirm the whole restore"));
+        expect(document.body.textContent).not.toContain(restored);
+        expect(history()).not.toBeNull();
+        expect(mine.ids()).toEqual(original);
+        expect(net.log).toHaveLength(sent);
+      } else {
+        await vi.waitFor(() => expect(document.body.textContent).toContain(restored));
+        expect(history()).toBeNull();
+        expect(mine.ids()).toEqual(original.slice(0, 1));
+        await asha.click("Undo");
+        await vi.waitFor(() => expect(mine.ids()).toEqual(original));
+      }
+      expect(requests).toBe(1);
+    } finally { release(); }
+  });
+
   it("reaches the other person as one change, and the restorer's undo takes it back for both", async () => {
     const mine = await join(teamScope("member", ME)), asha = await join(teamScope("member", ASHA));
     await asha.draw([10, 20], [130, 100]);

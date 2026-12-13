@@ -345,7 +345,7 @@ export function App() {
     });
     return () => { edits.current = null; };
   }, [room]);
-  const commit = (ops: DocOp[], extend = false, _restore = false) => edits.current?.commit(ops, extend) ?? false;
+  const commit = (ops: DocOp[], extend = false) => edits.current?.commit(ops, extend) ?? false;
   const travel = (dir: "undo" | "redo") => { if (mode.current.kind === "idle") edits.current?.travel(dir); };
 
   const create = (kind: BoxKind, rect: Rect) => {
@@ -535,7 +535,8 @@ export function App() {
   // the view is up the board underneath is not edited: the menu's editing commands see it as read-only.
   const past = useBoardHistory({
     collab, room: room && rs.status !== "loading" ? room : null, board: copyBoard, readOnly, doc: () => store.current.doc, peers: rs.peers,
-    client: client.current.id, newId: nextId, commit: (ops, restore) => commit(ops, false, restore), setSelection,
+    client: client.current.id, newId: nextId, commit, setSelection,
+    commitRestore: (ops) => edits.current?.commitConfirmed(ops) ?? Promise.resolve("not-started"),
     viewport: () => vpRef.current, zoom: { min: ZOOM_MIN, max: ZOOM_MAX }, toast: setToast, say,
   });
   // Command menu, presenting and links (navigation.tsx). Its commands are the toolbar's, so they share these conditions.

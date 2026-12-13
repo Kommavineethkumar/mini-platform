@@ -14,6 +14,7 @@ import { COLLAB_LIMITS } from "@mini/types";
 import { ROOM_MAX, type CanvasRoom } from "./collab";
 import { commands } from "./commands";
 import { COPY_PREFIX } from "./duplicate";
+import type { EditConfirmation } from "./edits";
 import {
   HISTORY_COPY_PREFIX, HISTORY_ENTRY_MAX, HISTORY_LIMITS, HISTORY_ROOM, copyOps, hasRoom, leads, momentBytes, momentId, readTimeline, recordDue, recordEntries, restoreOps, storedMoment, thinStep, twinOf,
   type HistoryLimits, type Moment, type MomentId, type MomentNote,
@@ -56,8 +57,10 @@ export interface BoardHistoryHost {
   /** This session's id for new shapes and moments. */
   client: string;
   newId: () => ShapeId;
-  /** One undoable change to the board. `restore` brings shapes back under ids that were deleted. False when nothing was written. */
-  commit: (ops: DocOp[], restore?: boolean) => boolean;
+  /** Start a copy as one undoable change. False when no write started. */
+  commit: (ops: DocOp[]) => boolean;
+  /** Restore as one undoable change only after the room confirms all of its operations. */
+  commitRestore: (ops: DocOp[]) => Promise<EditConfirmation>;
   setSelection: (ids: ShapeId[]) => void;
   viewport: () => Viewport;
   zoom: { min: number; max: number };
@@ -268,7 +271,7 @@ export function useBoardHistory(host: BoardHistoryHost): BoardHistory {
   }), []);
 
   const restore = async (id: MomentId) => {
-    const current = () => !!board && live.current.room === board && !live.current.readOnly &&
+    const current = () => !!view && activeView.current === view && !!board && live.current.room === board && !live.current.readOnly &&
       !board.readOnly && !!room && !room.readOnly && boardGeneration.current === reviewedGeneration;
     if (!room || !current()) return;
     const h = live.current;
@@ -298,7 +301,13 @@ export function useBoardHistory(host: BoardHistoryHost): BoardHistory {
       h.toast("Nothing was restored: Mini could not confirm a backup of the current board. Check Board history before trying again.");
       return;
     }
-    if (!h.commit(ops, true)) { h.toast("The board could not be restored."); return; }
+    const restored = await h.commitRestore(ops);
+    if (!current()) return;
+    if (restored === "not-started") { h.toast("The board could not be restored."); return; }
+    if (restored === "unconfirmed") {
+      h.toast("Mini could not confirm the whole restore. Changes may still sync. Check the board before trying again.");
+      return;
+    }
     h.setSelection([]);
     close();
     h.say("Board restored. Undo takes it back.");
