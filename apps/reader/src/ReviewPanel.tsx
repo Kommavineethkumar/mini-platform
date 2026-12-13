@@ -272,7 +272,7 @@ function ReviewPane(p: ReviewPanelProps) {
   const readOriginalReview = async (client: ReviewClient, id: string) => {
     const project = active?.view.review.projectId;
     const fresh = await client.view(id).catch(() => null);
-    return fresh?.review.id === id && fresh.review.projectId === project ? fresh : null;
+    return fresh?.review?.id === id && fresh.review.projectId === project ? fresh : null;
   };
   const refreshAfterSend = async (client: ReviewClient, id: string, kind: "Comment" | "Reply") => {
     if (!reviewScopeCurrent() || visibleKey.current !== key) return;
