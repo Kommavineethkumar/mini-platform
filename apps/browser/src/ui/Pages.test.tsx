@@ -807,6 +807,34 @@ describe("StartPage", () => {
     } finally { write.mockRestore(); }
   });
 
+  it.each(["Enter", "Add folder"] as const)("uses the completed folder name when %s arrives before the final input event", async action => {
+    await act(() => { render(<P.BookmarksPage onOpen={onOpen} />, root); });
+    const input = must(q<HTMLInputElement>('input[placeholder="New folder"]'));
+    const add = must(byLabel("Add folder"));
+    const write = vi.spyOn(mini.kv, "set").mockClear();
+    try {
+      await act(() => {
+        input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+        input.value = "こうろ";
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      expect(write).not.toHaveBeenCalled();
+
+      await act(() => {
+        input.value = "航路";
+        input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+        if (action === "Enter") input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+        else add.click();
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await vi.waitFor(() => expect(write).toHaveBeenCalledTimes(1));
+      await vi.waitFor(() => expect(S.bookmarks.value.folders).toHaveLength(1));
+      expect(S.bookmarks.value.folders.map(f => f.name)).toEqual(["航路"]);
+      await vi.waitFor(() => expect(input.value).toBe(""));
+      expect(write).toHaveBeenCalledTimes(1);
+    } finally { write.mockRestore(); }
+  });
+
   it("does not show a folder that failed to save and lets the user retry its name", async () => {
     await act(() => { render(<P.BookmarksPage onOpen={onOpen} />, root); });
     const input = q<HTMLInputElement>('input[placeholder="New folder"]')!;
