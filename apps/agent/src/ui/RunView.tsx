@@ -7,7 +7,7 @@ import { Banner, Button, Chip, Empty, EmptyPanel, ErrorNote, IconSwapButton, Lin
 import { Fragment } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { accessFor } from "../core/access";
-import type { ActionInfo, Run, RunAttempt, RunSkill, SkillInfo } from "../core/types";
+import type { ActionInfo, Run, RunAttempt, RunSkill, SkillInfo, Step } from "../core/types";
 import { runSkillStatus, sortedRunSkills, type RunSkillStatus } from "../core/skillUse";
 import { sourceLabel } from "../core/skills";
 import { reviewRequest } from "./askBridge";
@@ -25,6 +25,7 @@ import { PlaybookRunPanel } from "./Playbooks";
 import { ERROR_CLASS_WORDS } from "./runHealth";
 import { marksFor } from "./trustMark";
 import { reachLine, receiptRows, runReach, runReversibility } from "./runReach";
+import { isLiveRun } from "./run/RunClock";
 import { runEnd } from "./run/summary";
 import { RunClock, StatusPill, StepList, TodoList, dur, kTokens, openView, toast, useCtl } from "./parts";
 import { preciseDur, toastError } from "./common";
@@ -36,12 +37,23 @@ function fmtTime(ms: number) {
   return new Date(ms).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
 }
 
+function recordedTraceEnd({ startedAt, endedAt }: Step): number | undefined {
+  return endedAt !== undefined && Number.isFinite(endedAt) && Number.isFinite(startedAt) && endedAt >= startedAt ? endedAt : undefined;
+}
+
 function Trace({ c, run }: { c: Controller; run: Run }) {
   // Replay (labs): a tool step's row opens to "See the world here" and "Rewind to here", like a step of the run view.
   const replay = useTraceReplay(c, run);
   const [opened, setOpened] = useState<string | undefined>(undefined);
   const t0 = run.startedAt;
-  const end = run.endedAt ?? Math.max(Date.now(), ...run.steps.map((s) => s.endedAt ?? s.startedAt));
+  const live = isLiveRun(run);
+  // A saved trace's shared axis stops at the last recorded observation, not the clock at reopening.
+  const end = live
+    ? run.endedAt ?? Math.max(Date.now(), ...run.steps.map((s) => s.endedAt ?? s.startedAt))
+    : run.steps.reduce((latest, step) => {
+        const at = recordedTraceEnd(step) ?? step.startedAt;
+        return Number.isFinite(at) ? Math.max(latest, at) : latest;
+      }, run.endedAt !== undefined && Number.isFinite(run.endedAt) ? Math.max(t0, run.endedAt) : t0);
   const span = Math.max(1, end - t0);
   const rows = run.steps.filter((s) => s.kind === "tool" || (s.endedAt ?? 0) - s.startedAt > 0 || s.status === "running");
   if (!rows.length) return <EmptyPanel size="inline" icon={null} title="Nothing to trace yet." />;
@@ -56,10 +68,12 @@ function Trace({ c, run }: { c: Controller; run: Run }) {
       </div>
       {rows.map((s) => {
         const left = ((s.startedAt - t0) / span) * 100;
-        const w = (((s.endedAt ?? end) - s.startedAt) / span) * 100;
+        const stepEnd = live ? s.endedAt ?? end : recordedTraceEnd(s);
+        const elapsed = stepEnd === undefined ? undefined : stepEnd - s.startedAt;
+        const w = elapsed === undefined ? undefined : (elapsed / span) * 100;
         const label = s.kind === "model" ? `model ${shownMasked(s.summary)}`.trim() : `${(s.action ?? "").replace(/\.v\d+$/, "")}${s.status === "waiting" ? " (waiting)" : ""}`;
         const cls = s.kind === "model" ? "model" : s.status === "waiting" ? "waiting" : s.status === "denied" || s.status === "error" ? s.status : "";
-        const took = preciseDur((s.endedAt ?? end) - s.startedAt);
+        const took = elapsed === undefined ? "Duration unavailable" : preciseDur(elapsed);
         const tokens = s.tokens ? `${kTokens(s.tokens.inputTokens)} in${s.tokens.cachedInputTokens ? ` (${kTokens(s.tokens.cachedInputTokens)} cached)` : ""} / ${kTokens(s.tokens.outputTokens)} out` : "";
         const at = s.kind === "model" ? undefined : replay?.(s.id);
         const open = !!at && opened === s.id;
@@ -74,7 +88,7 @@ function Trace({ c, run }: { c: Controller; run: Run }) {
                   style={{ display: "block", maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", padding: 0, border: 0, background: "transparent", color: "inherit", font: "inherit", textAlign: "left", cursor: "pointer", textDecoration: "underline dotted" }}>{named}</button>
               : named}</span>
             <span class="lane" role="cell">
-              <span class={`bar ${cls}`} aria-hidden="true" style={{ left: `${Math.min(99, left)}%`, width: `${Math.max(0.6, Math.min(100 - left, w))}%` }} />
+              {w !== undefined && <span class={`bar ${cls}`} aria-hidden="true" style={{ left: `${Math.min(99, left)}%`, width: `${Math.max(0.6, Math.min(100 - left, w))}%` }} />}
               <span class="visually-hidden">starts {preciseDur(Math.max(0, s.startedAt - t0))} in{s.status === "error" ? ", failed" : s.status === "denied" ? ", not allowed" : ""}</span>
             </span>
             <span class="num muted" role="cell" style={{ textAlign: "right", fontSize: "var(--fs-meta)" }}>{[took, tokens].filter(Boolean).join(" · ")}</span>

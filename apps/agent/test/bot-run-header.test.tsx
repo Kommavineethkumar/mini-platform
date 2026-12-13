@@ -142,6 +142,73 @@ describe("Run Details run-level timing", () => {
   });
 });
 
+describe("Run Details individual Trace timing", () => {
+  const at = 1_700_000_000_000;
+  const recorded = { id: "recorded", kind: "tool", title: "Read the brief", action: "notes.get.v1", risk: "read",
+    status: "ok", startedAt: at + 1_000, endedAt: at + 2_000 } as const;
+  const noEnd = { id: "unrecorded-end", kind: "tool", title: "List the briefs", action: "notes.list.v1", risk: "read",
+    status: "ok", startedAt: at + 4_000, tokens: { inputTokens: 3, outputTokens: 2 } } as const;
+  const row = (label: string) => {
+    const found = [...root.querySelectorAll<HTMLElement>('.trace [role="row"]')].find((item) => item.querySelector(".lab")?.textContent?.includes(label));
+    if (!found) throw new Error("Missing Trace row: " + label);
+    return found;
+  };
+  const timeCell = (label: string) => row(label).querySelector(".num")?.textContent;
+  const geometry = (label: string) => {
+    const bar = row(label).querySelector<HTMLElement>(".bar");
+    return bar ? { left: bar.style.left, width: bar.style.width } : undefined;
+  };
+
+  it.each([
+    ["done", undefined],
+    ["interrupted", at + 12_000],
+  ] as const)("does not invent the step duration in a saved %s run", async (status, endedAt) => {
+    const { c, id, mini } = await setup();
+    const calledTool = vi.spyOn(mini, "invoke"), calledModel = vi.spyOn(mini, "capStream");
+    vi.spyOn(Date, "now").mockReturnValue(at + 30 * 60_000);
+    await started(c, run("trace-without-end", id, { status, startedAt: at, endedAt, steps: [recorded, noEnd] }));
+    expect(timeCell("notes.list")).toBe("Duration unavailable · 3 in / 2 out");
+    expect(geometry("notes.list")).toBeUndefined();
+    expect(row("notes.list").querySelector(".lane")?.textContent).toContain("starts 4.0 s in");
+    expect(timeCell("notes.get")).toBe("1.0 s");
+    expect(geometry("notes.get")).toBeDefined();
+    expect(calledTool).not.toHaveBeenCalled();
+    expect(calledModel).not.toHaveBeenCalled();
+  });
+
+  it("keeps the measured archive bar stable as the wall clock advances", async () => {
+    const { c, id, mini } = await setup();
+    const calledTool = vi.spyOn(mini, "invoke"), calledModel = vi.spyOn(mini, "capStream");
+    const now = vi.spyOn(Date, "now").mockReturnValue(at + 30 * 60_000);
+    const stored = run("trace-archive-bar", id, { startedAt: at, endedAt: undefined, steps: [recorded, noEnd] });
+    const reads = vi.spyOn(c.store, "getRun");
+    await started(c, stored);
+    const before = { geometry: geometry("notes.get"), time: timeCell("notes.get"), reads: reads.mock.calls.length };
+    now.mockReturnValue(at + 60 * 60_000);
+    await act(() => render(<RunView c={c} runId={stored.id} />, root));
+    expect({ geometry: geometry("notes.get"), time: timeCell("notes.get"), reads: reads.mock.calls.length }).toEqual(before);
+    expect(before.geometry).toEqual({ left: "25%", width: "25%" });
+    expect(calledTool).not.toHaveBeenCalled();
+    expect(calledModel).not.toHaveBeenCalled();
+  });
+
+  it("keeps live elapsed and recorded step durations in the live Trace", async () => {
+    const { c, id, mini } = await setup();
+    const calledTool = vi.spyOn(mini, "invoke"), calledModel = vi.spyOn(mini, "capStream");
+    vi.spyOn(Date, "now").mockReturnValue(at + 6_000);
+    await started(c, run("trace-current", id, {
+      status: "running", startedAt: at, endedAt: undefined,
+      steps: [recorded, { ...noEnd, status: "running" }],
+    }));
+    expect(timeCell("notes.list")).toBe("2.0 s · 3 in / 2 out");
+    expect(geometry("notes.list")).toBeDefined();
+    expect(timeCell("notes.get")).toBe("1.0 s");
+    expect(geometry("notes.get")).toBeDefined();
+    expect(calledTool).not.toHaveBeenCalled();
+    expect(calledModel).not.toHaveBeenCalled();
+  });
+});
+
 describe("the run page says who started the run", () => {
   it("is the person for a run they asked for in this app", async () => {
     const { c, id } = await setup();
