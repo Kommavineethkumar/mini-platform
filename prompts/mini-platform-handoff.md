@@ -20674,3 +20674,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** In Files, only a confirmed no-handler response should try the existing legacy PDF handoff. If the selected app failed or its response is unconfirmed, keep the preview and ask the person to check whether Reader opened before retrying. Keep existing pending, declined and cancelled behavior. Do not dispatch a second request on uncertainty.
 
 **Acceptance:** Use the rendered fake PDF handoff to simulate error, timeout and confirmed no handler. Error or timeout must make one attempt and no installation claim. Only two confirmed absent results should show install guidance. A new deliberate click can recover.
+
+## Prompt 2408: Return presenter keyboard focus to the same Canvas board
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** When the presenter exits with focus inside the outgoing presentation, return it to the same board’s canvas. Leave outside focus alone. Reuse the existing presentation return path without changing the board’s view, selection, follower behavior, or shape data.
+
+**Acceptance:** In the offline rendered app, present from the board, focus Exit and return. Verify the exact canvas receives focus and its previous selection and geometry remain. If focus was outside, it stays there. Keep the existing follower controls working.
