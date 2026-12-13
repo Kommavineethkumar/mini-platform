@@ -20,7 +20,7 @@ import { Frame } from "./Frame";
 import { toggleSidebar } from "./TopBand";
 import { FrameLayer, FrameSlot, syncFrameLayerNow } from "./layer/FrameLayer";
 import { clipTo, frameRadius, hostTransform, placeIn, sameGeom } from "./layer/geometry";
-import { bottomRadius, bottomRadiusFromCss, sameRect, toWindowRect } from "./rect";
+import { bottomRadius, bottomRadiusFromCss, predictPageBounds, sameRect, toWindowRect } from "./rect";
 import { mountedFrames, parked } from "../state/frames";
 import type { ViewItem } from "../state/layout";
 
@@ -133,6 +133,9 @@ describe("sidebar toggle & collapse performance benchmark", () => {
     const sameRectNs = benchNs("sameRect(hit)", 200_000, () => { sink += sameRect(rA, rB) ? 1 : 0; });
     const botRadNs = benchNs("bottomRadius", 200_000, () => { sink += bottomRadius(style, 1); });
     const botRadCssNs = benchNs("bottomRadiusFromCss", 200_000, () => { sink += bottomRadiusFromCss("0 0 14px 14px", 1); });
+    const frameR = { x: 3, y: 48, w: 1434, h: 849, radius: 14 };
+    const inset = { pageId: "wv_1", left: 0, top: 32, right: 0, bottom: 0 };
+    const predictNs = benchNs("predictPageBounds(0-hop)", 200_000, () => { sink += predictPageBounds(frameR, inset)?.w ?? 0; });
 
     expect(sink).toBeGreaterThan(0);
     // All pure per-frame geometry hot paths MUST stay well under 1 microsecond (sub-microsecond).
@@ -145,6 +148,7 @@ describe("sidebar toggle & collapse performance benchmark", () => {
     expect(sameRectNs).toBeLessThan(1000);
     expect(botRadNs).toBeLessThan(1000);
     expect(botRadCssNs).toBeLessThan(1000);
+    expect(predictNs).toBeLessThan(1000);
   });
 
   it("2. TopBand ResizeObserver :root CSS var mutations during 60-frame sidebar glide (must be 0)", () => {
