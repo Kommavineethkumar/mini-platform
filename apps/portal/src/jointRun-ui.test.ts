@@ -167,6 +167,21 @@ it("never proposes the previous workspace's order or sends a stale ceiling befor
   await select("Accepted work order", "first-order");
   await select("Who pays (the sponsor)", "sponsor");
   await type("Cost ceiling (USD)", "0.05");
+  const oldPropose = need(button("Propose"), "old Propose");
+  const makeId = vi.spyOn(crypto, "randomUUID");
+  try {
+    await act(() => { need(button("Cancel"), "Cancel").click(); oldPropose.click(); });
+    expect(makeId).not.toHaveBeenCalled();
+  } finally { makeId.mockRestore(); }
+  expect(fx.request.mock.calls.filter(call => call[1] === "POST")).toEqual([]);
+  expect(fx.saved.size).toBe(0);
+  await click("Propose who pays");
+  await select("Requesting workspace", "first");
+  await vi.waitFor(() => expect(opts()).toEqual(["", "first-order"]));
+  await select("Accepted work order", "first-order");
+  await select("Who pays (the sponsor)", "sponsor");
+  await type("Cost ceiling (USD)", "0.05");
+
   const change = (control: HTMLInputElement | HTMLSelectElement, value: string, event: "change" | "input") => {
     control.value = value;
     control.dispatchEvent(new Event(event, { bubbles: true }));
