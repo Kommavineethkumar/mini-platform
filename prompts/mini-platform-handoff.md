@@ -20596,3 +20596,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Verification:** 25 synthetic Server tests passed, four live opt-ins skipped, and Portal TypeScript passed. The same operator-scoped read rechecks the directory without rerunning Health. A failed or malformed response does not claim empty; no setup changes or writes.
 
 **Acceptance:** Use the fake Server view with a confirmed empty collection and create no real organisation. On an explicit recheck, return a synthetic new row and show it without redoing Health. A failed or malformed response must not be shown as zero; Retry works and late replies from the old view are ignored.
+
+## Prompt 2400: Tell people when Browser could not prepare the page for Ask Agent
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** When a whole-page read fails or returns the wrong shape, do not stage a link-only draft as if the page were read. Keep the existing same-page and workspace check before explaining how to retry. Do not change supported link-only inputs, selected text, or Notes.
+
+**Acceptance:** In the fake Page Actions flow, a refused or malformed read stages no Agent draft. A fresh click after a successful read stages the exact harmless text once. A late failure after the page changes must not stage a draft or overwrite the existing stale-page explanation.
