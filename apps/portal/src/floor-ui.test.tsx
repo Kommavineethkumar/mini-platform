@@ -18,6 +18,7 @@ const state = vi.hoisted(() => ({
   listeners: [] as ((s: Record<string, unknown>) => void)[],
   role: "admin",
   calls: [] as { method: string; path: string }[],
+  homeDueTasks: undefined as Promise<unknown> | undefined,
 }));
 
 vi.mock("./host", async (orig) => {
@@ -37,7 +38,9 @@ vi.mock("./host", async (orig) => {
           state.calls.push({ method, path });
           if (method !== "GET") return {};
           const p = path.split("?")[0];
+          if (p === "/orgs/acme/tasks" && path.endsWith("?assignee=me") && state.homeDueTasks) return state.homeDueTasks;
           if (p === "/orgs/acme/notifications") {
+            if (state.homeDueTasks) return { notifications: [] };
             const title = `New mention ${state.calls.filter((c) => c.path === p).length}`;
             return { notifications: [{ kind: "message", id: "m1", sender: "Dana", title, body: "Hello", readAt: null, conversationId: "c", messageId: "m" }] };
           }
@@ -145,6 +148,45 @@ describe("on Overview, for an admin", () => {
 });
 
 describe("on Home, for everyone else", () => {
+  it.each(["empty", "populated", "failed"] as const)("keeps the Needs you due-task result honest while held and when %s", async outcome => {
+    state.role = "member";
+    let finish!: (result: unknown) => void;
+    let fail!: (error: object) => void;
+    const held = new Promise((resolve, reject) => { finish = resolve; fail = reject; });
+    state.homeDueTasks = held;
+    const needs = () => root.querySelector('[data-testid="needs-you"]');
+    const readCount = (path: string) => state.calls.filter(call => call.method === "GET" && call.path === path).length;
+    try {
+      await act(() => render(h(Harness, { section: "home" }), root));
+      await flush();
+      expect(readCount("/orgs/acme/tasks?assignee=me")).toBe(1);
+      expect(readCount("/orgs/acme/notifications")).toBe(1);
+      expect(needs()?.textContent).not.toContain("You are all caught up");
+      expect(needs()?.querySelector('[role="status"]')?.textContent).toBe("Checking for due tasks…");
+      await act(async () => {
+        if (outcome === "failed") fail({ status: 503, message: "Fixture task read unavailable" });
+        else finish({ tasks: outcome === "empty" ? [] : [
+          { id: "t_due", title: "Review fixture plan", assignee: "user:u1", due: "2025-01-01", workspaceId: "ws_platform" },
+        ] });
+        await held.catch(() => {});
+      });
+      await flush();
+      expect(needs()?.textContent).not.toContain("Checking for due tasks");
+      if (outcome === "empty") expect(needs()?.textContent).toContain("You are all caught up");
+      else {
+        expect(needs()?.textContent).not.toContain("You are all caught up");
+        if (outcome === "failed") expect(needs()?.querySelector('[role="status"]')?.textContent).toBe("Could not check for due tasks.");
+        else expect(needs()?.textContent).toContain("Review fixture plan");
+      }
+      expect(readCount("/orgs/acme/tasks?assignee=me")).toBe(1);
+      expect(readCount("/orgs/acme/notifications")).toBe(1);
+      expect(state.calls.every(call => call.method === "GET")).toBe(true);
+    } finally {
+      finish({ tasks: [] });
+      state.homeDueTasks = undefined;
+    }
+  });
+
   it("reads notifications once for Needs you on mount and each task flush", async () => {
     state.role = "member";
     render(h(Harness, { section: "home" }), root);

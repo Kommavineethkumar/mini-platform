@@ -122,7 +122,10 @@ function HomeContent({ needs }: InboxLayoutProps) {
         <div class="muted" style={{ fontSize: 12.5, marginTop: 3 }}>{facts}</div>
       </div>
 
-      {needs({ tasks: tasks.data, today, approvals: canApprove ? waiting.data : undefined, onApprovals: canApprove ? () => s.go("approvals") : undefined })}
+      {needs({
+        tasks: tasks.data, dueTaskCheck: tasks.error ? "unavailable" : tasks.loading ? "checking" : undefined,
+        today, approvals: canApprove ? waiting.data : undefined, onApprovals: canApprove ? () => s.go("approvals") : undefined,
+      })}
 
       <Section title="Your work" sub={tasks.data ? `${work.open} open` : undefined} right={<Button size="sm" icon="kanban" onClick={() => s.go("projects")}>All projects</Button>}>
         <Async res={tasks} rows={3}>

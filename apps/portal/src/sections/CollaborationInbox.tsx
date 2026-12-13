@@ -29,6 +29,7 @@ import { ApprovalsRow, DueLine, NEEDS_TITLE, NeedsEmpty, TaskRow } from "./WhatN
 /** What Home already has loaded and hands to the list, so one list shows it all: this person's tasks and the approvals count. */
 export type NeedsExtra = {
   tasks?: readonly OrgTask[] | undefined;
+  dueTaskCheck?: "checking" | "unavailable" | undefined;
   today?: string | undefined;
   /** Approvals waiting; leave undefined for someone who may not open Approvals. */
   approvals?: number | undefined;
@@ -193,7 +194,10 @@ function InboxRows({ s, org, rows, extra }: { s: Session; org: string; rows: Res
       <BlockedEscalation org={org} routedToMe hideEmpty onCount={setDeciding} />
       {readError && <p role="alert">{readError}</p>}
       {(!loaded || rows.error) && <Async res={rows} rows={3}>{() => null}</Async>}
-      {loaded && !rows.loading && !rows.error && merged.items.length === 0 && deciding === 0 && <NeedsEmpty />}
+      {loaded && !rows.loading && !rows.error && merged.items.length === 0 && deciding === 0 &&
+        (extra?.dueTaskCheck === "checking" ? <p class="muted pt-need-empty" role="status">Checking for due tasks…</p>
+          : extra?.dueTaskCheck === "unavailable" ? <p class="muted pt-need-empty" role="status">Could not check for due tasks.</p>
+          : <NeedsEmpty />)}
       {chips.length > 0 && (
         <ChipGroup label="Show" class="pt-inbox-filters">
           {chips.map((f) => <Chip key={f} pressed={shown === f} count={counts[f] || undefined} onClick={() => setFilter(f)}>{NEED_FILTER_LABEL[f]}</Chip>)}
