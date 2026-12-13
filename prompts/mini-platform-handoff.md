@@ -20717,9 +20717,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2412: Keep the end date when editing a shared multi-day event’s clock time
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (b0b681d3e). Not deployed.
 
 **Prompt:** For an existing shared one-off event spanning several calendar days, changing only a clock field must not change the event’s calendar dates. Preserve the untouched timestamp and show the resulting end date before Save. Keep all-day, new, recurring, overnight and deliberate date changes under their existing rules. Use the ordinary conditional Save.
+
+**Verification:** Four targeted regressions reproduced date shortening, missing end-date context, and saving a nonexistent local clock. Shared multi-day one-off clock edits now keep endpoint dates and the untouched timestamp. Across two synthetic members, a newer teammate save still blocks stale writes without dropping the draft. 90 offline tests and Schedule typechecking passed; live Portal opt-in skipped. Native/deployed behavior not tested.
 
 **Acceptance:** In the existing fake two-member Schedule fixture, change the start time on a Friday-to-Monday event. Before Save show Monday, preserve the exact original end and the same-title neighbor, and send only one explicit existing patch. Repeat for the end time. If a teammate edits first, the conditional Save refuses without losing the private draft.
 
