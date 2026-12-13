@@ -21616,3 +21616,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When a settled draft check finds no exact saved copy of the text and mentions, ask before header Close. Keep open preserves the exact draft. A dismissed confirmation stays invalid even if reopened with unchanged text. Leave Escape, sending and draft persistence unchanged.
 
 **Verification:** Two dirty-close regressions and two stale-reopen cases reproduced. All 30 related offline Chat checks and Canvas TypeScript passed. No extra device reads, writes, sends, or deployment.
+
+## Prompt 2506: Keep focus when an active download naturally completes or fails
+
+**Status:** Verified on main (65d97634662595e53d4f6facfddc1f2d086f7537). Not deployed.
+
+**Prompt:** If the focused Cancel button disappears on the same finished or failed download, move focus to its surviving row, not to another action. Respect deliberate focus movement and a replaced row. Preserve Cancel, Clear, and Remove behavior.
+
+**Verification:** Two synthetic cases dropped focus to the body on baseline. All 83 applicable offline checks and Browser TypeScript passed. One opt-in Host test was not run. No real download operations.
+
+## Prompt 2507: Show starter apps are still loading for a single Portal workspace
+
+**Status:** Verified on main (8774b146a96cf20884bb55c3be6ba29b3150d9a2). Not deployed.
+
+**Prompt:** Show a polite loading state for the existing check while a single-workspace user waits for starter apps. Preserve the confirmed-empty behavior and normal Required rows. Do not add requests, launch an app, or change routes or access.
+
+**Verification:** Two rendered cases failed on the fresh baseline. All six targeted Home checks and scoped Portal TypeScript passed. No live requests or deployment.
