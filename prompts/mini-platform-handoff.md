@@ -21066,3 +21066,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Verification:** A held Reopen reproduced the incorrect all-resolved summary. Totals now follow the same pending state as the thread to distinguish confirmation and the original settled count returned after refusal. 62 offline checks and Canvas typechecking passed. One request only; no live Portal.
 
 **Acceptance:** In the synthetic renderer, hold the normal Reopen of the sole resolved thread. The row and summary both show awaiting confirmation and there is one original request. A refusal restores the confirmed resolved total; success shows the confirmed open total. No extra requests or native run.
+
+## Prompt 2447: Keep an inline Browser bookmark rename draft when saving cannot be confirmed
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Keep the exact name in the current inline bookmark or folder editor while its existing conditional save is pending, and leave it editable if the result is unconfirmed. Do not auto-resend on blur or a repeated key; do not overwrite a newer stored name or affect a replacement editor. Preserve existing Cancel, IME, conditional save and Undo rules. Do not claim an unconfirmed write failed.
+
+**Acceptance:** Hold and refuse a synthetic inline rename, then confirm one original attempt, exact unsent text retained, no confirmed rename or Undo, and repeated key/blur causes no resend. Explicit Cancel or deliberate retry through the existing confirmed-current path works. Include a different editor and competing stored name control.
