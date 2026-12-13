@@ -98,13 +98,16 @@ function Marks({ occ }: { occ: Occurrence }) {
 }
 
 /** Where the app shows a way in: "Join in Mini" for a live event, the https link for one held elsewhere (or both). */
-function JoinActions({ occ, primary, joining, onJoin }: { occ: Occurrence; primary?: boolean; joining: boolean; onJoin: (o: Occurrence) => void }) {
+function JoinActions({ occ, primary, joining, onJoin, onJoinLink }: {
+  occ: Occurrence; primary?: boolean; joining: boolean; onJoin(o: Occurrence): void; onJoinLink(o: Occurrence, event: MouseEvent): void;
+}) {
   const v = occ.value;
   return (
     <>
       {v.live && <Button size="sm" kind={primary ? "primary" : "ghost"} icon="play" class="join" disabled={joining} onClick={() => onJoin(occ)}>{joining ? "Opening in Mini…" : "Join in Mini"}</Button>}
       {v.link && (
-        <a class={`btn sm ${primary && !v.live ? "primary" : "ghost"} join`} href={v.link} target="_blank" rel="noopener noreferrer">
+        <a class={`btn sm ${primary && !v.live ? "primary" : "ghost"} join`} href={v.link} target="_blank" rel="noopener noreferrer"
+          onClick={(event) => onJoinLink(occ, event)} onAuxClick={(event) => { if (event.button === 1) onJoinLink(occ, event); }}>
           <Icon name="play" size={12} /> {v.live ? "Join link" : "Join"}
         </a>
       )}
@@ -522,6 +525,17 @@ export function App() {
     }
   };
 
+  const joinLink = (o: Occurrence, event: MouseEvent) => {
+    const reviewed = (o.private ? ps : rs).entries.find((entry) => entry.id === o.eventId);
+    const current = roomFor(o.private)?.get(o.eventId);
+    if (current && !current.pending && current.seq === reviewed?.seq && current.value.link === o.value.link) {
+      setNotice(null);
+      return; // Leave ordinary browser link behavior intact for a confirmed occurrence.
+    }
+    event.preventDefault();
+    setNotice("This event changed. Review it before joining.");
+  };
+
   const openItem = (it: OverlayItem) => {
     if (!ownsOverlayRoom()) return;
     setNotice(null);
@@ -680,7 +694,7 @@ export function App() {
                     : status === "soon" ? <Pill kind="warn">Starts in {Math.max(1, Math.ceil((v.start - now) / MINUTE))} min</Pill>
                     : <Pill>{KIND_LABEL[v.kind]}</Pill>}
                   <span class="grow" />
-                  {(v.link || v.live) && status !== "upcoming" && <JoinActions occ={o} joining={joining} primary={o.id === firstJoinable} onJoin={(x) => void join(x)} />}
+                  {(v.link || v.live) && status !== "upcoming" && <JoinActions occ={o} joining={joining} primary={o.id === firstJoinable} onJoin={(x) => void join(x)} onJoinLink={joinLink} />}
                 </div>
               </article>
             );
@@ -749,7 +763,7 @@ export function App() {
                         <span class="row-who">{v.host.name}{v.attendees.length ? ` + ${v.attendees.length}` : ""}</span>
                       </button>
                       {status === "live" && <Pill kind="ok" dot>Live now</Pill>}
-                      {(v.link || v.live) && status !== "past" && <JoinActions occ={o} joining={joining} onJoin={(x) => void join(x)} />}
+                      {(v.link || v.live) && status !== "past" && <JoinActions occ={o} joining={joining} onJoin={(x) => void join(x)} onJoinLink={joinLink} />}
                     </li>
                   );
                 })}
