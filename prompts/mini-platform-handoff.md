@@ -18886,3 +18886,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Retire the exact Copy review on Close, confirmed board replacement, or first successful copy. Ignore stale and competing clicks while allowing a new deliberate review to copy once.
 
 **Verification:** 84 offline Canvas History tests and full TypeScript passed on the new baseline. Three two-editor regression cases reproduced before the fix; duplicate copy now makes one shared change in the synthetic room.
+
+## Prompt 2211: Accept only one answer to the exact Browser page dialog
+
+**Status:** Verified on main (18914f7a5). Not deployed.
+
+**Prompt:** Remove the current request from the prompt queue before dispatching its first answer. Ignore a competing Continue or Cancel before repaint and a retired request.
+
+**Verification:** 70 offline Browser tests and full TypeScript passed after reproof against the updated Shell and Agent baseline. Three rendered cases now dispatch one, one, and zero fixture answers respectively. No native engine.
