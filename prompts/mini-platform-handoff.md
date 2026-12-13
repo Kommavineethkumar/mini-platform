@@ -20177,9 +20177,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2358: Show the real next step when a revoked device needs to reconnect
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (c4c3d5d242a3ad1256b229f68aa5d1ad8b9cf736). Not deployed.
 
 **Prompt:** Replace Devices’ Approve again button on a revoked row with instructions to ask the teammate to sign in again in Mini; a new device request may need approval. The server refuses approvals on revoked IDs. Keep the revoked status and audit history intact and allow the existing approval handler to approve pending rows only. Preserve the normal pending per-device lock and ordinary Approve, Deny and Revoke paths. Do not add an app launch, invite, role, permission, automatic approval or sign-in.
+
+**Verification:** Nine focused rendered Portal tests and scoped TypeScript passed. The historical revoked row stays intact; the only approval is a distinct new pending request. No native sign-in, device or live Portal verification.
 
 **Acceptance:** In rendered Portal fixtures, deny or revoke an ordinary synthetic pending device and assert the old row contains the reconnect instruction and no actionable approval or extra POST. Keep the duplicate/pending lock test. Add a same-name new pending device with a distinct ID alongside the historical revoked one; only the new request is actionable, one explicit mocked click sends the new exact ID, and the original audit row remains revoked. No real device, onboarding enrollment, deployment or native result is implied.
 
