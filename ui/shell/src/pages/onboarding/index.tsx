@@ -39,6 +39,7 @@ import { EngineChoice } from "./EngineStep";
 import { RecoveryBody, acknowledgeRecovery } from "./Recovery";
 import { needsRecovery } from "./recoveryModel";
 import { labBackdrop } from "../../state/labSignals";
+import { RequiredAppsReadiness } from "./RequiredAppsReadiness";
 import { LookPicker, OnboardingBackdrop } from "./Backdrop";
 import {
   DEFAULT_LISTEN, DEFAULT_WORKSPACE, NO_MODEL_APPS, PROGRESS_KEY, ROW_TEXT, askCount, autoConnectName, batches, dashboardId, defaultSelection, envKeySub, envKeyState, flowOf,
@@ -1017,7 +1018,8 @@ function ManagedSummary(c: Ctx & { acct?: AccountNode }) {
   const openedDestination = acct && activeAccount ? teamDestinations(acct).find(d =>
     d.org === active?.org && d.workspace === openedWorkspace) : undefined;
   const activeWorkspace = !!openedDestination;
-  const required = activeWorkspace ? appsSignal.value.filter((a) => a.required) : [];
+  const requiredWorkspace = acct && openedDestination?.workspace.startsWith(`${acct.id}/`)
+    ? openedDestination.workspace.slice(acct.id.length + 1) : undefined;
   const rules = useLoad(() => activeWorkspace ? api.rules() : Promise.resolve([]),
     [acct?.id, acct?.user.id, openedDestination?.org, openedDestination?.workspace]);
   const orgRules = (rules.data ?? []).filter((r) => r.source !== "local");
@@ -1042,7 +1044,6 @@ function ManagedSummary(c: Ctx & { acct?: AccountNode }) {
             {activeWorkspace && <div class="onb-list">
               {[
                 { icon: "shield", title: "Agent rules", sub: ruleSummary },
-                { icon: "grid", title: "Required apps", sub: required.length ? required.map((a) => a.manifest.name).join(", ") : "None installed yet" },
               ].map((r) => (
                 <div class="onb-prov">
                   <span style={{ color: "var(--muted)", display: "flex", width: 30, justifyContent: "center" }}><Icon name={r.icon} size={15} /></span>
@@ -1051,14 +1052,14 @@ function ManagedSummary(c: Ctx & { acct?: AccountNode }) {
                 </div>
               ))}
             </div>}
+            {acct && openedDestination && requiredWorkspace && <RequiredAppsReadiness
+              account={acct.id} memberId={acct.user.id} orgId={openedDestination.org} workspaceId={requiredWorkspace} remote={!!relaySessionId.value} />}
             {openedDestination && <JoinResult workspace={openedDestination.workspace} />}
-            {activeWorkspace && (required.length === 0 || rules.error) && (
+            {activeWorkspace && rules.error && (
               <div style={{ display: "flex", gap: "var(--sp-25)", alignItems: "center", fontSize: textPx(12.5) }}>
-                <span class="muted" style={{ flex: 1 }}>{rules.error ? "Try checking the workspace again."
-                  : "Required apps are installed when you open the organisation’s workspace."}</span>
+                <span class="muted" style={{ flex: 1 }}>Try checking the workspace again.</span>
                 <Button size="sm" onClick={() => void act.run(async () => {
-                  if (rules.error) await rules.reload();
-                  else { await refreshApps(); await rules.reload(); }
+                  await rules.reload();
                 })} disabled={act.busy || rules.loading}>Check again</Button>
               </div>
             )}
