@@ -13,12 +13,15 @@
 // It only remembers and shows. It never grants, revokes or puts anything back, and it is never stored or sent: closing the
 // window forgets it. A record goes once the area is held again (put back, or a newer yes), after a day, in another context,
 // or when a newer revoke of the same area replaces it.
+//
+// Round one hundred and three: Settings' across-apps map reads the same records (`takenAcross`), so a tile there says which
+// apps it was taken back from and when, and the picked tile lists each such app with whether it heard. Still only shows.
 import { signal } from "@preact/signals";
 import type { Grant } from "@mini/types";
 import { labTouch } from "../../state/labSignals";
 import { contexts } from "../../state/store";
 import { clock, dayHeading } from "./format";
-import { heldAnew, type MapRevoke } from "./touchMap";
+import { heldAnew, holdersText, type MapRevoke } from "./touchMap";
 
 /** How long a record is kept in the window's memory. */
 export const TAKEN_KEEP_MS = 24 * 60 * 60_000;
@@ -98,16 +101,56 @@ function whenText(at: number, now: number): string {
   return `${on} at ${clock(at)}`;
 }
 
+/** What the app did: "Notes was told at once." / "Nothing open in Notes heard it, so ..." / "Telling Notes…" while asking. */
+export function takenToldText(t: Pick<Taken, "appName" | "told">): string {
+  if (t.told === undefined) return `Telling ${t.appName}…`;
+  return t.told ? `${t.appName} was told at once.` : `Nothing open in ${t.appName} heard it, so ${t.appName} finds out the next time it tries.`;
+}
+
 /**
  * What the tile says: when the area was taken back and what the app did. "Taken back today at 15:32. Notes was told at once."
  * / "... Nothing open in Notes heard it, so Notes finds out the next time it tries." / "... Telling Notes…" while asking.
  */
 export function takenText(t: Pick<Taken, "appName" | "at" | "told">, now = Date.now()): string {
-  const when = `Taken back ${whenText(t.at, now)}.`;
-  if (t.told === undefined) return `${when} Telling ${t.appName}…`;
-  return t.told
-    ? `${when} ${t.appName} was told at once.`
-    : `${when} Nothing open in ${t.appName} heard it, so ${t.appName} finds out the next time it tries.`;
+  return `Taken back ${whenText(t.at, now)}. ${takenToldText(t)}`;
+}
+
+/**
+ * Settings' across-apps map: the records standing for each area, over every app on the map, by capability, sorted by app
+ * name. `grants` are every grant the page read (each app's own are picked out by `appId`), and `holding` says whether an
+ * app reaches an area now: a record for an app the page still reads as holding it (a read from before the press) is left
+ * out, so a tile never says an app both can reach it and had it taken back.
+ */
+export function takenAcross(
+  appIds: readonly string[], grants: readonly (HeldGrant & Pick<Grant, "appId">)[],
+  holding: (appId: string, cap: string) => boolean, now = Date.now(),
+): Record<string, Taken[]> {
+  if (!taken.value.length) return {};
+  const out: Record<string, Taken[]> = {};
+  for (const id of appIds) {
+    const own = grants.filter((g) => g.appId === id);
+    for (const t of Object.values(takenFor(id, own, now))) {
+      if (holding(id, t.cap)) continue;
+      const list = out[t.cap] ?? [];
+      list.push(t);
+      out[t.cap] = list;
+    }
+  }
+  for (const l of Object.values(out)) l.sort((a, b) => a.appName.localeCompare(b.appName));
+  return out;
+}
+
+/**
+ * What a tile on the across-apps map says of the apps it was taken back from: "Taken back from Notes today at 15:32. Notes
+ * was told at once." for one, "Taken back from Notes and Voice, most recently today at 15:32." for more (the picked tile's
+ * list says what each app heard). Undefined for none.
+ */
+export function takenAcrossText(ts: readonly Pick<Taken, "appName" | "at" | "told">[], now = Date.now()): string | undefined {
+  const [one] = ts;
+  if (!one) return undefined;
+  if (ts.length === 1) return `Taken back from ${one.appName} ${whenText(one.at, now)}. ${takenToldText(one)}`;
+  const last = Math.max(...ts.map((t) => t.at));
+  return `Taken back from ${holdersText(ts.map((t) => t.appName))}, most recently ${whenText(last, now)}.`;
 }
 
 /** Tests: forget every record. */

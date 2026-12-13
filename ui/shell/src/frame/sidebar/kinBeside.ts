@@ -8,13 +8,16 @@
 // two Agent chats, two Terminal sessions) go in two panes of that app, a second one opened when needed, and each pane is
 // asked to show its own row. Two open rows of two different apps other than the Browser (a note and the chat whose run made it,
 // a Terminal session and the chat it was started from) go in a pane of each app, and each pane is asked to show its own row.
-// Never a private row on either side.
+// Never a private row on either side. Round one hundred and two: three such rows at once (a chat, the note its run made and
+// the shell started from its folder), one press for the whole set, in three panes (`threeBesideFor`, `openThreeBeside`).
 import { announce } from "../../state/announce";
 import { recordLabUse } from "../../state/labUse";
 import { columnSlots, type ViewItem } from "../../state/layout";
-import { BROWSER_APP, labKin } from "../../state/labs";
+import { BROWSER_APP, labCustoms, labKin } from "../../state/labs";
+import { KIN_THREE, kinThreePlan, threeNames } from "../../state/kinThree";
 import { besideLayout, canPair, pairLayout, paneItemFor } from "../../state/pair";
 import { besideOrder, frontEntryOf, type KinRelative } from "../../state/rooms";
+import { currentRoom } from "../../state/roomsStore";
 import { entries, isSynthetic } from "../../state/sidebar";
 import { keyOf, type SbEntry } from "../../state/sidebarModel";
 import { tabAdoptParams } from "../../state/tabDrop";
@@ -267,6 +270,65 @@ export function openBesideStack(tabs: readonly SbEntry[], rows: readonly SbEntry
 /** Undo for `openBesideStack`: the layout as it was, only while the columns are still the ones it made. */
 export function undoBesideStack(after: string): boolean {
   return shownPair() === after && undoLayout();
+}
+
+/** With Customs on, a relative in another Room than this window's (or in any Room from the hallway) is walled off. */
+const walledHere = (r: KinRelative): boolean => labCustoms.peek() && !!r.room && r.room.id !== currentRoom.peek()?.id;
+
+/**
+ * Kin round one hundred and two: the three rows "Open 3 side by side" would show on the thread `list` of `row` (left first,
+ * `kinThreePlan`), or null when it is not offered: the lab is off, the window has no room for three panes, or the row and two
+ * of its listed relatives are not open rows of apps other than the Browser that can be panes (never private, redacted, a
+ * session no view published, or walled in another Room by Customs).
+ */
+export function threeBesideFor(row: SbEntry, list: readonly KinRelative[]): SbEntry[] | null {
+  if (!labKin.peek() || maxPanes.peek() < KIN_THREE) return null;
+  // A tab is the Browser's row however its app is named: tabs go beside each other by Open beside or a stack.
+  return kinThreePlan(row, list, { canRow: (e) => e.kind !== "tab" && isOpenAppRow(e), walled: walledHere });
+}
+
+/**
+ * Put the three rows of `threeBesideFor(row, list)` side by side, left first, on the person's press: each in a pane of its own
+ * app, the one that already holds it (the view that published it, or with Gravity the pane that says it shows it), else an
+ * open pane of its app not taken by another of the three (those on screen first), else a new view of the app. Nothing closes:
+ * a pane that leaves the screen stays a hidden column. One layout change, so Undo layout change steps it back, and a toast
+ * offers Undo for ten seconds while those three panes are still the ones on screen. Each pane is asked to show its own row
+ * only, once its frame is up, and focus stays with the row whose thread is shown. When the three panes are already on screen
+ * in that order, only the rows are brought forward (no layout change, no toast) and it returns false.
+ */
+export function openThreeBeside(row: SbEntry, list: readonly KinRelative[]): boolean {
+  const rows = threeBesideFor(row, list);
+  if (!rows) return false;
+  // A pane that already holds one of the three is kept for that row, so another row of its app never takes it.
+  const own = rows.map((e) => ownPane(e));
+  const held = new Set(own.flatMap((p) => (p ? [p.id] : [])));
+  const used = new Set<string>();
+  const panes: ViewItem[] = [];
+  for (const [i, e] of rows.entries()) {
+    const o = own[i];
+    const pane = (o && !used.has(o.id) ? o : undefined) ?? appPanes(e.appId).find((p) => !held.has(p.id) && !used.has(p.id)) ?? newPane(e.appId);
+    if (!pane || used.has(pane.id)) { announce(`${threeNames(rows)} cannot be shown side by side.`); return false; }
+    used.add(pane.id);
+    panes.push(pane);
+  }
+  const rowPane = panes[rows.indexOf(row)]?.id ?? panes[0]?.id ?? "";
+  const words = `${threeNames(rows)} side by side.`;
+  const want = panes.map((p) => p.id).join("|");
+  const show = async (after: string) => {
+    // One pane at a time: each is asked for its own row only, then focus goes back to the row whose thread is shown.
+    for (const [i, e] of rows.entries()) { const p = panes[i]; if (p) await showRow(e, p.id, rowPane, after, true); }
+  };
+  if (shownPair() === want) {
+    void show(want);
+    announce(words);
+    return false;
+  }
+  replaceLayout(besideLayout(layout.peek(), panes), [], rowPane);
+  const after = shownPair();
+  void show(after);
+  undoToast(words, after);
+  recordLabUse("kin");
+  return true;
 }
 
 function undoToast(words: string, after: string): void {

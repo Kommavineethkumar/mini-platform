@@ -13,6 +13,7 @@ import { CLIPBOARD_VIA, MEMORY_VIA, STAIN_CARRY_KEY, cleanCarried, type CarriedS
 import { STAIN_UNDO_KEY, writtenRows } from "../src/core/stain-notes";
 import { Controller } from "../src/ui/controller";
 import { StainWritten, WRITTEN_FAILED, writtenForgotSaid, writtenLine, writtenShown } from "../src/ui/StainWritten";
+import { STAIN_FORGOT, postToShell, tellStainForgot } from "../src/ui/stainForgotTell";
 
 const SITE = "harbourferries.example";
 const ADDR = "refunds@harbourferries-claims.example";
@@ -242,6 +243,53 @@ describe("Values from web pages the agent put into Mini (Labs: Stain)", () => {
     expect(rows()).toHaveLength(0);
     expect(status()).toBe("Forgot every value here. None is kept now.");
     expect(document.activeElement?.getAttribute("aria-label")).toBe("Close");
+  });
+
+  // Round one hundred and one: a Forget that took something tells Mini's window, which carries nothing, so the Notes and
+  // Editor relays ask again and the value's marks leave the notes and files already open (ui/shell/src/frame/stainNotes.ts).
+  it("a Forget and Forget all tell Mini's window, with no value or site; a failed forget tells nothing", async () => {
+    const { c, s } = await setup({ labsStain: true }, LIST);
+    const told: unknown[] = [];
+    c.stainShellPost = (m) => { told.push(m); };
+    await show(c, true);
+    await press(rows()[0]);
+    expect(told).toEqual([{ type: STAIN_FORGOT }]);
+
+    const cap = vi.spyOn(s, "cap").mockRejectedValue(new Error("busy"));
+    const set = vi.spyOn(s.kv, "set").mockRejectedValue(new Error("busy"));
+    await press(rows()[0]);
+    expect(status()).toBe(WRITTEN_FAILED);
+    expect(told).toHaveLength(1);
+    cap.mockRestore();
+    set.mockRestore();
+
+    await press(named("Forget all")[0]);
+    await press(root.querySelector("[data-stain-written-confirm]")?.querySelectorAll<HTMLButtonElement>("button")[0]);
+    expect(told).toEqual([{ type: STAIN_FORGOT }, { type: STAIN_FORGOT }]);
+  });
+
+  it("tells nothing when nothing went, or with the lab off", async () => {
+    const { c } = await setup({ labsStain: true }, LIST);
+    const post = vi.fn();
+    c.stainShellPost = post;
+    expect(await c.forgetStainWritten({ value: "nobody@elsewhere.example", origin: SITE })).toBe(0);
+    expect(await c.forgetStainWritten({ value: "other@elsewhere.example", origin: "elsewhere.example" })).toBe(0); // another workspace's
+    expect(post).not.toHaveBeenCalled();
+    const off = await setup({}, LIST);
+    off.c.stainShellPost = post;
+    expect(await off.c.forgetStainWritten({ value: ADDR, origin: SITE })).toBeGreaterThan(0);
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it("posts to Mini's window above the view, never to the view itself", () => {
+    const parent = { postMessage: vi.fn() };
+    const spy = vi.spyOn(window, "parent", "get").mockReturnValue(parent as unknown as Window);
+    tellStainForgot();
+    expect(parent.postMessage).toHaveBeenCalledWith({ mini: 1, type: "stain.forgot" }, "*");
+    spy.mockReturnValue(window);
+    const self = vi.spyOn(window, "postMessage");
+    postToShell({ type: STAIN_FORGOT });
+    expect(self).not.toHaveBeenCalled();
   });
 
   it("lists eight and counts the rest", async () => {

@@ -113,6 +113,8 @@ export type AppMessage =
   | { type: "kin.open"; tabId: string; ref: string }
   /** Stain (labs): a press on a mark in a Notes or Editor Preview, the value and site the shell told that frame (frame/stainNotes.ts). */
   | { type: "stain.show"; value: string; origin: string }
+  /** Stain (labs, round one hundred and one): the Agent's memory sheet forgot a value it put into Mini; the relays ask again (frame/stainNotes.ts). */
+  | { type: "stain.forgot" }
   /** Kin (labs): the person renamed a file or folder in Files' own Rename dialog, its workspace paths only (frame/kinMoves.ts). */
   | { type: "files.moved"; from: string; to: string }
   /** The bar knows the pane: whether the app drew the dry run the shell asked for (`@mini/types/barPreview`, CONTRACT § 5). */
@@ -391,6 +393,8 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       return kinToken(d.tabId) && kinToken(d.ref) ? { type: "kin.open", tabId: d.tabId, ref: d.ref } : null;
     case "stain.show": // Stain (labs): read only from Notes or the Editor, with the lab on, for a value the shell told that frame (frame/stainNotes.ts)
       return stainValue(d.value) && stainOrigin(d.origin) ? { type: "stain.show", value: d.value, origin: d.origin } : null;
+    case "stain.forgot": // Stain (labs): carries nothing; heard only from an Agent frame, and only makes the Notes and Editor relays ask the Agent again (frame/stainNotes.ts)
+      return { type: "stain.forgot" };
     case "files.moved": // Kin (labs): read only from Files, with the lab on, and passed to the Editor only (frame/kinMoves.ts)
       return movedPath(d.from) && movedPath(d.to) && d.from !== d.to ? { type: "files.moved", from: d.from, to: d.to } : null;
     case GRAVITY_FRONT: // Gravity (labs): the note open in a Notes pane, read only from Notes with the lab on (frame/gravityBrowser.ts)

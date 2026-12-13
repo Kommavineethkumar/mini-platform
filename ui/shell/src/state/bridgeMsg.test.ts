@@ -331,6 +331,13 @@ describe("stain.show (a press on a Stain mark in a Notes or Editor Preview)", ()
   });
 });
 
+describe("stain.forgot (the Agent's memory sheet forgot a value it put into Mini)", () => {
+  it("carries nothing: any value, site or other field is dropped", () => {
+    expect(ok({ mini: 1, type: "stain.forgot" })).toEqual({ type: "stain.forgot" });
+    expect(ok({ mini: 1, type: "stain.forgot", value: "tips@news.example", origin: "news.example", n: 3 })).toEqual({ type: "stain.forgot" });
+  });
+});
+
 describe("app.error", () => {
   const m = (type: string, rest: Record<string, unknown> = {}) => ok({ mini: 1, type, ...rest });
   it("takes a kind, a blank flag and a short plain message", () => {

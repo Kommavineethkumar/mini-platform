@@ -128,6 +128,10 @@ button.cmap-tile[aria-disabled="true"] { cursor: default; }
 .cmap-tile[data-state="lit"][data-picked] { outline: 2px solid var(--sys-accent); outline-offset: -2px; }
 .cmap-tile[data-state="lit"][data-amber][data-picked] { outline-color: var(--warn-ink); }
 @media (forced-colors: active) { .cmap-tile[data-picked] { border-width: 3px; } }
+/* Round one hundred and three: a dim tile across your apps that was taken back from an app can be picked to list what each
+   heard; it keeps its dim look and takes the same ring when picked. */
+.cmap[data-mode="across"] button.cmap-tile[data-taken]:hover { background: var(--fill2); }
+.cmap-tile[data-state="dim"][data-picked] { outline: 2px solid var(--sys-accent); outline-offset: -2px; }
 
 /* Round fifty-three, "tick it again": a tile revoked from an installed app's map that can still come back for 10 minutes.
    Readable, with a dashed outline like a switched-off tile; a press puts it back. */

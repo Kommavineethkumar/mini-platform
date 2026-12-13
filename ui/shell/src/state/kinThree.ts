@@ -1,0 +1,57 @@
+// Kin (labs.kin, ROOMS-SPEC.md 3.8), round one hundred and two: which three rows of a pulled thread "Open 3 side by side"
+// puts in three panes. Round ninety-nine put two rows of two apps other than the Browser beside each other (a note and the
+// chat whose run made it, a Terminal session and the chat it was started from); the commonest set an Agent run leaves is
+// three (the chat, the note it made and the shell started from its folder), and pairing them took two presses that undid
+// each other. This picks them; `frame/sidebar/kinBeside.ts` `openThreeBeside` puts them on screen.
+//
+// Only the links the apps published are read (what `kinGraph(...).thread` lists): nothing is inferred from content or timing.
+// Pure: no signals, no host, so it is tested on its own.
+import type { KinRelative } from "./rooms";
+import { keyOf, type SbEntry } from "./sidebarModel";
+
+/** A private or redacted row (as `rooms.ts` `isPrivate`, kept here so this module reads no signals). */
+const isPrivate = (e: Pick<SbEntry, "private" | "redacted">) => !!(e.private || e.redacted);
+
+/** Rows put side by side at once: the window's widest layout has three columns. */
+export const KIN_THREE = 3;
+
+export interface KinThreeOptions {
+  /** Can this row be a pane of its own here: an open row of an app other than the Browser, of an app that can be a column. */
+  canRow: (e: SbEntry) => boolean;
+  /** A relative walled in another Room (Customs): never picked. */
+  walled?: (r: KinRelative) => boolean;
+}
+
+/**
+ * The three rows "Open 3 side by side" would show, left first in the thread's order (where the thread started first, then the
+ * row itself, then what came from it), or null when there are not three. The row whose kin is shown is always one of them.
+ * The other two are the listed relatives that can be panes, nearest on the thread first; among those, rows of an app not yet
+ * picked come first, so a chat with two notes and a shell gives the chat, its nearest note and the shell. Never a closed,
+ * private, redacted or walled relative, never the row twice.
+ */
+export function kinThreePlan(entry: SbEntry, list: readonly KinRelative[], o: KinThreeOptions): SbEntry[] | null {
+  if (isPrivate(entry) || !o.canRow(entry)) return null;
+  const seen = new Set<string>([keyOf(entry)]);
+  const cands: { e: SbEntry; at: number; depth: number }[] = [];
+  list.forEach((r, i) => {
+    const e = r.entry;
+    if (!e || r.private || isPrivate(e) || o.walled?.(r) || !o.canRow(e) || seen.has(keyOf(e))) return;
+    seen.add(keyOf(e));
+    // Where it is drawn on the thread: the relatives back first (as listed), the row itself, then those further on.
+    cands.push({ e, at: r.dir === "from" ? i : list.length + 1 + i, depth: r.depth ?? 1 });
+  });
+  // Nearest first; a relative listed earlier wins a tie (the sort is stable).
+  const near = [...cands].sort((x, y) => x.depth - y.depth);
+  const apps = new Set<string>([entry.appId]);
+  const picked: typeof cands = [];
+  for (const c of near) if (picked.length < KIN_THREE - 1 && !apps.has(c.e.appId)) { picked.push(c); apps.add(c.e.appId); }
+  for (const c of near) if (picked.length < KIN_THREE - 1 && !picked.includes(c)) picked.push(c);
+  if (picked.length < KIN_THREE - 1) return null;
+  return [...picked, { e: entry, at: list.length, depth: 0 }].sort((x, y) => x.at - y.at).map((c) => c.e);
+}
+
+/** "a, b and c": the rows' names as the button and the toast say them. */
+export const threeNames = (rows: readonly { title: string }[]): string => {
+  const t = rows.map((r) => r.title);
+  return t.length > 1 ? `${t.slice(0, -1).join(", ")} and ${t.at(-1)}` : (t[0] ?? "");
+};
