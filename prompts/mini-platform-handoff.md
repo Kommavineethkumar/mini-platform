@@ -20461,9 +20461,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2386: Keep a newer bookmark folder when another pane still has an older picker
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (cc2f8553ed45d5fd3af9cfb0d38d86108088b89e). Not deployed.
 
 **Prompt:** When moving a bookmark from a rendered picker, require the same item and reviewed source folder on each existing conditional write. An already-matching destination is a no-op. If another pane moved or removed it, refresh the list and explain why a fresh choice is needed. Keep independent title edits and the existing destination check.
+
+**Verification:** 215 browser fixture tests and Browser TypeScript passed. An older folder picker no longer replaces a newer move, a fresh choice can save, and a concurrent rename is kept. Fake storage only; native and live data were not used.
 
 **Acceptance:** Mock two ordinary panes changing the same bookmark. Make the older move hit a conflict after another pane moves the row; it must keep the newer folder and show it. A fresh choice writes once, while a concurrent rename and a removed destination behave as expected.
 
