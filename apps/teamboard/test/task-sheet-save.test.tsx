@@ -476,7 +476,7 @@ it.each(["title", "notes"] as const)("waits for finished task %s before saving",
   expect(updateTask).toHaveBeenCalledExactlyOnceWith(task.id, expect.objectContaining({ [fieldName]: "設計レビュー" }));
 });
 
-it.each(["confirmed", "lost"])("waits for fresh reaction state before another toggle when the response is %s", async outcome => {
+it.each(["confirmed", "lost", "incomplete list"])("waits for fresh reaction state before another toggle when the response is %s", async outcome => {
   const api = personalApi({ get: async () => undefined, set: async () => {} }, { workspace: "local:fixture" });
   const base = await api.board(), task = must(base.tasks[0]);
   const data = { ...base, board: { ...base.board, personal: false } };
@@ -486,8 +486,9 @@ it.each(["confirmed", "lost"])("waits for fresh reaction state before another to
   const held = new Promise<Comment[]>(done => { resolve = done; });
   const comments = vi.fn().mockResolvedValueOnce([comment]);
   if (outcome === "lost") comments.mockRejectedValueOnce(new Error("Comments temporarily unavailable"));
+  if (outcome === "incomplete list") comments.mockResolvedValueOnce(undefined);
   comments.mockReturnValueOnce(held).mockResolvedValue([comment]);
-  if (outcome === "lost") portal.request.mockReset().mockRejectedValueOnce(new Error("Reaction reply lost")).mockResolvedValue({});
+  if (outcome !== "confirmed") portal.request.mockReset().mockRejectedValueOnce(new Error("Reaction reply lost")).mockResolvedValue({});
   else portal.request.mockReset().mockResolvedValue({});
   const react = () => must(root.querySelector<HTMLButtonElement>('[aria-label="React 👍"]'));
   document.body.append(root);
@@ -498,7 +499,9 @@ it.each(["confirmed", "lost"])("waits for fresh reaction state before another to
     await act(() => react().click());
     expect(react().disabled).toBe(true);
     await vi.waitFor(() => expect(comments).toHaveBeenCalledTimes(2));
-    if (outcome === "lost") {
+    if (outcome !== "confirmed") {
+      if (outcome === "incomplete list") expect(root.textContent).toContain("Team Board received an incomplete comments list.");
+      expect(root.textContent).toContain("Showing the last loaded comments.");
       expect(react().disabled).toBe(true);
       await act(() => must(button("Retry comments")).click());
       await vi.waitFor(() => expect(comments).toHaveBeenCalledTimes(3));

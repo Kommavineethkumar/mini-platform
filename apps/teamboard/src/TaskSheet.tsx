@@ -266,6 +266,10 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
         return;
       }
       if ("rows" in result) {
+        if (!Array.isArray(result.rows)) {
+          setCommentLoadError("Team Board received an incomplete comments list.");
+          return;
+        }
         setComments(result.rows);
         setCommentLoadError(null);
         if (reactionsUnverified.size) {
