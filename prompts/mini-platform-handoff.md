@@ -20129,9 +20129,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2353: Show the eligible Browser update, not a newer browse-only Portal mirror
 
-**Status:** Proposed. Not implemented.
+**Status:** Built-in Browser display first slice verified on main (80431a2d6e34792228f8012b012daa8acc3c168f). Not deployed.
 
 **Prompt:** Keep each Host-listed update’s eligibility, source, account, version and checksum together. Shell app dedup currently picks a display row and can combine another row’s update flag with it, so a newer Portal mirror can appear to be the update instead of the real built-in offer. Build Library Updates from intact applicable Host-confirmed tuples rather than the deduplicated discovery list. Mirror-only, saved or unknown rows must not borrow availability or permission details. If more than one eligible tuple remains, use an existing exact Host selection rule or report ambiguity; do not guess. Keep ordinary discovery and Host trust untouched, do not change first install, and do not install automatically.
+
+**Verification:** The Library shows the exact built-in update with its own version, source and checksum. A browse-only newer mirror is not executable. One focused batch passed 60 tests and full Shell TypeScript; one opt-in was skipped, and an unrelated Calendar mock-count failure reproduced on baseline and candidate and was left unchanged. The fixture stops before installation. This is not evidence for independent signed Browser release, package activation, or native Portal.
 
 **Acceptance:** In a rendered Library fixture, the installed Browser can update to built-in 1.1 and a connected Portal lists a browse-only 2.0 mirror with a different harmless checksum. Updates shows 1.1 with its own release data; one explicit mocked click submits only 1.1’s tuple. Mirror-only, wrong-account, unconfirmed cached and withdrawn cases show no executable update. Apps may still display the 2.0 discovery record without labeling it an available update. Keep the disposable Host mirror-wire test and installed-release proof separate.
 
