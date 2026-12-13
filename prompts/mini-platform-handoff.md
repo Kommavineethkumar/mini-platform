@@ -18797,11 +18797,13 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2200: Show which required mini-app is blocking team onboarding
 
-**Status:** Proposed. Not implemented.
+**Status:** Read-only local Shell slice is on remote main in signed commit `b4af4f309`. Not deployed.
 
 **Prompt:** Add a read-only readiness check for all effective required apps in the explicitly opened team workspace. Compare each requirement with the installed app Mini would actually open; label matched, missing, disabled, version mismatched, and unverified separately. A failed or malformed template read must not look like zero requirements. Show relevant existing Library or settings actions without installing, enabling, changing grants, or trusting a Portal mirror as a first-party release. This complements #2083’s single-app launch receipt; it is not another launch or automatic repair.
 
-**Acceptance:** Source gap: onboarding currently lists only installed required flags. Verify a healthy app plus a second missing, disabled, or wrong-version app; only the exact target workspace may paint a held result after switching to a same-name workspace. Verify malformed/unreadable template vs genuine empty set, and that readiness makes zero Portal or install writes. Source-only proposal; no implementation or deployment.
+**Acceptance:** Source gap: onboarding currently lists only installed required flags. Verify a healthy app plus a second missing, disabled, or wrong-version app; only the exact target workspace may paint a held result after switching to a same-name workspace. Verify malformed/unreadable template vs genuine empty set, and that readiness makes zero Portal or install writes.
+
+**Verified slice:** Mocked HTTP and rendered onboarding distinguish missing from installed matches and unavailable data from true empty. Same-workspace member replacement and A-to-B-to-A workspace switches ignore old responses; Retry uses the exact two scoped reads and emits no Portal or install write. Scoped TypeScript passed; the broader candidate suite had 38 passing and one failure also reproduced on pristine, so it is not green. Library/settings repair links, remote readiness, and a live authenticated onboarding rehearsal remain open.
 
 ## Prompt 2201: Retire a canceled Browser walkthrough End immediately
 
