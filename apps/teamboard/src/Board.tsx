@@ -742,6 +742,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       // A refresh may already show this card, including changes made after creation.
       setData((d) => d && !d.tasks.some(task => task.id === made.id) ? { ...d, tasks: [...d.tasks, made] } : d);
       void sync(true);
+      if (made.milestoneId) void reloadMilestones();
       return true;
     } finally { quickAddFlight.current = false; }
   };
