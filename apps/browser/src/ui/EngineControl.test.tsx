@@ -2,6 +2,7 @@ import { signal } from "@preact/signals";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { EngineInfo } from "../engines/model";
 
 const workspace = { workspace: "work-one" };
 const tab = { id: "a", url: "https://old.example/", private: false, agent: false, control: "person" as "person" | "agent" };
@@ -14,7 +15,7 @@ vi.mock("../mini", () => ({ mini: { context: workspace } }));
 vi.mock("../state", () => ({ tabs }));
 vi.mock("../pages", () => ({ pages, evalIn: vi.fn(), reopenTab, engineOfTab: () => "system" }));
 const siteRules = signal<Record<string, string>>({});
-const engineLoad = signal<typeof engine & { download?: { error?: string } }>(engine);
+const engineLoad = signal<typeof engine & { download?: Partial<NonNullable<EngineInfo["download"]>> }>(engine);
 const offered = signal([engine]);
 vi.mock("../engines/registry", () => ({
   currentEngine: signal("system"), engines: offered, siteRules, saveRule,
@@ -105,6 +106,40 @@ it.each([
   expect(switches.cancelEngineSwitch).not.toHaveBeenCalled();
   expect(switches.requestEngine).not.toHaveBeenCalled();
   expect(switches.dismissEngineProgress).not.toHaveBeenCalled();
+});
+
+it("keeps download byte updates and controls outside the engine phase status", async () => {
+  const mb = 1024 * 1024;
+  engineLoad.value = { ...engine, download: { phase: "Downloading", total: 100 * mb, received: 40 * mb } };
+  switches.pendingSwitches.value = { a: { token: 1, engineId: "system", phase: "download" } };
+  await act(() => render(h(EngineProgress, { tabId: "a" }), root));
+  const status = root.querySelector('[role="status"]');
+  if (!status) throw new Error("Missing engine status");
+  const initial = status.textContent;
+  expect(root.textContent).toContain("40 MB / 100 MB · 40%");
+  await act(() => { engineLoad.value = { ...engineLoad.value, download: { ...engineLoad.value.download, received: 60 * mb } }; });
+  expect(root.textContent).toContain("60 MB / 100 MB · 60%");
+  expect(root.querySelector<HTMLProgressElement>('progress[aria-label="Engine download progress"]')?.value).toBe(60 * mb);
+  expect(status.textContent).toBe(initial);
+  expect(status.textContent).toBe("Built-in · Downloading");
+  expect(status.querySelector("button,progress")).toBeNull();
+
+  await act(() => {
+    switches.pendingSwitches.value = { a: { token: 1, engineId: "system", phase: "error", error: "Fixture transfer stopped" } };
+  });
+  expect(root.querySelector('[role="status"]')).toBe(status);
+  expect(status.textContent).toBe("Fixture transfer stopped");
+  expect(status.querySelector("button")).toBeNull();
+  expect([...root.querySelectorAll("button")].some(button => button.textContent === "Retry")).toBe(true);
+});
+
+it.each(["preparing", "warming", "switching"] as const)("does not expose a stale download meter during %s", async phase => {
+  engineLoad.value = { ...engine, download: { phase: "Complete", total: 100, received: 100 } };
+  switches.pendingSwitches.value = { a: { token: 1, engineId: "system", phase } };
+  await act(() => render(h(EngineProgress, { tabId: "a" }), root));
+  expect(root.querySelector("progress")).toBeNull();
+  expect(root.querySelector('[role="status"]')?.textContent).toBe("Built-in · " + phase);
+  expect(root.textContent).toContain("Your page will switch when ready");
 });
 
 it("allows a current request to be cancelled", async () => {

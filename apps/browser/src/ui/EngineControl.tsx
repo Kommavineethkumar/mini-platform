@@ -67,6 +67,7 @@ export function EngineProgress({ tabId, inline = false }: { tabId: string; inlin
   const engine = engineById(request.engineId), download = engine?.download;
   const total = download?.total, received = download?.received ?? 0;
   const error = request.error || download?.error;
+  const downloading = request.phase === "download";
   const current = () => {
     const latest = pendingSwitches.peek()[tabId];
     return latest?.token === request.token ? latest : undefined;
@@ -80,12 +81,15 @@ export function EngineProgress({ tabId, inline = false }: { tabId: string; inlin
     const latest = current();
     if (latest && latest.phase !== "switching") void cancelEngineSwitch(tabId).catch(report);
   };
-  return <div class={`engine-progress ${inline ? "inline" : "banner"}`} role="status">
+  return <div class={`engine-progress ${inline ? "inline" : "banner"}`}>
     {!error && <Spinner />}
     <div class="engine-progress-detail">
-      <span>{error || `${shortName(engine)} · ${request.phase === "download" ? download?.phase ?? "Preparing download" : request.phase}`}</span>
-      {!error && <><progress aria-label="Engine download progress" max={total || 1} value={total ? Math.min(received, total) : undefined} />
-        <small>{request.phase === "download" ? `${bytes(received)}${total ? ` / ${bytes(total)} · ${Math.min(100, Math.round(received / total * 100))}%` : ""}` : "Your page will switch when ready"}</small></>}
+      <span role="status">{error || `${shortName(engine)} · ${downloading ? download?.phase ?? "Preparing download" : request.phase}`}</span>
+      {!error && downloading && <>
+        <progress aria-label="Engine download progress" max={total || 1} value={total ? Math.min(received, total) : undefined} />
+        <small>{`${bytes(received)}${total ? ` / ${bytes(total)} · ${Math.min(100, Math.round(received / total * 100))}%` : ""}`}</small>
+      </>}
+      {!error && !downloading && <small>Your page will switch when ready</small>}
     </div>
     {error ? <button onClick={retry}>Retry</button> : <button disabled={request.phase === "switching"} onClick={cancel}>Cancel</button>}
     {!inline && <IconButton icon="x" label="Dismiss engine progress" onClick={() => { if (current()) dismissEngineProgress(tabId); }} />}
