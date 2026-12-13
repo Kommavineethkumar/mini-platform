@@ -18,5 +18,5 @@
 .tb-wgs { display: flex; align-items: center; gap: var(--sp-05); }
 .tb-wg { max-width: 160px; }
 .tb-wg .tb-st-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tb-wg[data-state="stale"], .tb-wg[data-state="paused"], .tb-wg[data-state="error"] { opacity: .6; }
+.tb-wg[data-state="stale"], .tb-wg[data-state="paused"], .tb-wg[data-state="error"], .tb-wg[data-state="taken"] { opacity: .6; }
 @media (max-width: 900px) { .tb-wg .tb-st-t { display: none; } }

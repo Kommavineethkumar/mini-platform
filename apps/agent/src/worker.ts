@@ -102,7 +102,7 @@ import { DEVICE_TZ_KEY } from "./core/run-health-records";
 import { backfillStamps, raiseFloor } from "./core/run-health-store";
 import { HEALTH_ALERT_EVENT, HEALTH_SWEEP_EVENT, syncHealthSweep } from "./core/run-health-sweep";
 import { createWorkerPlatform } from "./platform/worker";
-import { forgetAllCarriedIn, forgetCarriedIn, forgetInputOf, newUndoId, readCarriedFor, restoreCarriedIn, restoreInputOf, stainAppOf, type NoteStain } from "./core/stain-notes";
+import { MAX_PLACES_ASKED, forgetAllCarriedIn, forgetCarriedIn, forgetInputOf, newUndoId, placesInputOf, readCarriedFor, readPlacesIn, restoreCarriedIn, restoreInputOf, stainAppOf, type NoteStain, type ValuePlaces } from "./core/stain-notes";
 import { stainOn } from "./core/stain-wash";
 import { copiesAskOf, copiesSaid, requestCopies } from "./core/stain-copies";
 import { avatarOfLook, botsWidget, needsYouWidget, runsWidget, type AvatarLookup } from "./core/widgets";
@@ -2917,6 +2917,19 @@ export default {
     if (!undo) throw invalid("give undo, the id a forget answered");
     if (!stainOn(ctx.settings)) return { restored: 0 };
     return { restored: await restoreCarriedIn(createWorkerPlatform(ctx).store, ctx.context?.workspace ?? "", Date.now(), undo) };
+  },
+
+  /**
+   * Stain (labs, round one hundred and seven): for the shell's "What Stain kept" sheet, the notes and files the Agent put each
+   * asked value into in this workspace (core/stain-notes.ts `placesFor`): a note by id and short title, a file by its path and
+   * the app that wrote it, never their text. Only the person may read it; none while the lab is off. Reads only.
+   */
+  async "agent.stain.places.v1"(input: { values?: { value?: string; origin?: string }[] } | undefined, ctx: WorkerCtx): Promise<{ places: ValuePlaces[] }> {
+    if (ctx.actor?.kind !== "user") throw Object.assign(new Error("Only Mini's own window reads which notes and files a value went into."), { code: "forbidden" });
+    const asked = placesInputOf(input);
+    if (!asked) throw invalid(`give values: 1 to ${MAX_PLACES_ASKED} of { value (1 to 200 characters), origin (a lower-case site) }`);
+    if (!stainOn(ctx.settings)) return { places: [] };
+    return { places: await readPlacesIn(createWorkerPlatform(ctx).store, ctx.context?.workspace ?? "", Date.now(), asked) };
   },
 
   /**

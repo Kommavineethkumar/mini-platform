@@ -185,6 +185,8 @@ it("shows an empty state, and keeps the list when a forget fails", async () => {
 
 it("opens from the Stain lab's row", async () => {
   vi.spyOn(api, "stainKept").mockResolvedValue({ entries: ENTRIES, more: 0 });
+  // Round one hundred and seven: the sheet reads the switch before asking for places; off here, so it asks nothing.
+  vi.spyOn(api, "settings").mockResolvedValue({} as never);
   act(() => render(h(StainKeptOpener, {}), root));
   expect(document.querySelector('[aria-label="What Stain kept"]')).toBeNull();
   act(() => must(button("See what Stain kept", root), "the opener").click());

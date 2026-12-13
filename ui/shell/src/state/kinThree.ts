@@ -2,7 +2,9 @@
 // puts in three panes. Round ninety-nine put two rows of two apps other than the Browser beside each other (a note and the
 // chat whose run made it, a Terminal session and the chat it was started from); the commonest set an Agent run leaves is
 // three (the chat, the note it made and the shell started from its folder), and pairing them took two presses that undid
-// each other. This picks them; `frame/sidebar/kinBeside.ts` `openThreeBeside` puts them on screen.
+// each other. This picks them; `frame/sidebar/kinBeside.ts` `openThreeBeside` puts them on screen. Round one hundred and eight:
+// one of the three may be a Browser tab (a chat, the tab its run found and the note it made), never two (`once`), since one
+// Browser pane holds the tab and a second tab would have to leave its pane.
 //
 // Only the links the apps published are read (what `kinGraph(...).thread` lists): nothing is inferred from content or timing.
 // Pure: no signals, no host, so it is tested on its own.
@@ -16,8 +18,10 @@ const isPrivate = (e: Pick<SbEntry, "private" | "redacted">) => !!(e.private || 
 export const KIN_THREE = 3;
 
 export interface KinThreeOptions {
-  /** Can this row be a pane of its own here: an open row of an app other than the Browser, of an app that can be a column. */
+  /** Can this row be a pane of its own here: an open row of an app that can be a column (a tab: one in a Browser pane here). */
   canRow: (e: SbEntry) => boolean;
+  /** Rows of which at most one is among the three, the row itself counted (round one hundred and eight: a Browser tab). */
+  once?: (e: SbEntry) => boolean;
   /** A relative walled in another Room (Customs): never picked. */
   walled?: (r: KinRelative) => boolean;
 }
@@ -44,8 +48,12 @@ export function kinThreePlan(entry: SbEntry, list: readonly KinRelative[], o: Ki
   const near = [...cands].sort((x, y) => x.depth - y.depth);
   const apps = new Set<string>([entry.appId]);
   const picked: typeof cands = [];
-  for (const c of near) if (picked.length < KIN_THREE - 1 && !apps.has(c.e.appId)) { picked.push(c); apps.add(c.e.appId); }
-  for (const c of near) if (picked.length < KIN_THREE - 1 && !picked.includes(c)) picked.push(c);
+  // A row of the `once` kind is taken only while none is among the three yet (the row itself included).
+  let onceTaken = !!o.once?.(entry);
+  const fits = (c: (typeof cands)[number]) => !(onceTaken && o.once?.(c.e));
+  const take = (c: (typeof cands)[number]) => { picked.push(c); apps.add(c.e.appId); if (o.once?.(c.e)) onceTaken = true; };
+  for (const c of near) if (picked.length < KIN_THREE - 1 && !apps.has(c.e.appId) && fits(c)) take(c);
+  for (const c of near) if (picked.length < KIN_THREE - 1 && !picked.includes(c) && fits(c)) take(c);
   if (picked.length < KIN_THREE - 1) return null;
   return [...picked, { e: entry, at: list.length, depth: 0 }].sort((x, y) => x.at - y.at).map((c) => c.e);
 }

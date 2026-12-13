@@ -477,7 +477,9 @@ const KIN_INDENT_MAX = 4;
  * line saying what even that leaves out) and becomes "Show fewer", which lists the capped thread again. It is reached by Tab,
  * not by the arrow keys, and keeps the keyboard across the press: it is the same button. When the row and two relatives
  * listed are open rows of apps other than the Browser (a chat, the note its run made, the shell started from it), "Open 3 side
- * by side" in the head (kinBeside.ts `openThreeBeside`) puts the three in three panes on the person's press, with Undo.
+ * by side" in the head (kinBeside.ts `openThreeBeside`) puts the three in three panes on the person's press, with Undo. One of
+ * the three may be an open Browser tab in a Browser pane here (round one hundred and eight: a chat, the tab its run found and
+ * the note it made).
  */
 export function KinThread({ entry, list, more, all = false, here }: { entry: SbEntry; list: KinRelative[]; more: number; all?: boolean; here: Room | null }) {
   const ref = useRef<HTMLElement>(null);
@@ -528,8 +530,9 @@ export function KinThread({ entry, list, more, all = false, here }: { entry: SbE
   };
   // "Make a stack" (spec 3.8): the thread's Browser tabs in one new stack, on the person's press, with Undo.
   const stack = stackPlanFor(entry, list);
-  // Round one hundred and two: the row and two relatives of apps other than the Browser (a chat, its note and its shell) in
-  // three panes at once, on the person's press, with Undo. The button stays, so the keyboard stays on it.
+  // Round one hundred and two: the row and two relatives (a chat, its note and its shell; since round one hundred and eight
+  // also one Browser tab in a pane here) in three panes at once, on the person's press, with Undo. The button stays, so the
+  // keyboard stays on it.
   const three = threeBesideFor(entry, list);
   const opener = list.find((r) => r.dir === "from" && r.rel === "opened" && (r.depth ?? 1) === 1);
   const back = list.filter((r) => r.dir === "from");

@@ -58,6 +58,23 @@ describe("kinThreePlan", () => {
     expect(kinThreePlan({ ...CHAT, private: true }, list, { canRow: () => true })).toBeNull();
   });
 
+  it("takes at most one row of the `once` kind, the row itself counted (round one hundred and eight: one Browser tab)", () => {
+    const TAB2: SbEntry = { ...TAB, id: "t2", title: "Ring buffers, part 2" };
+    const any = () => true;
+    const once = (e: SbEntry) => e.kind === "tab";
+    // A chat, the tab its run found and the note it made.
+    expect(titles(kinThreePlan(CHAT, [rel(TAB, "to", { rel: "found" }), rel(NOTE, "to")], { canRow: any, once }))).toEqual(["Ring buffers chat", "Ring buffers", "Queue notes"]);
+    // Two tabs found: the nearest (listed first) and the note, never both tabs.
+    const two = [rel(TAB, "to", { rel: "found" }), rel(TAB2, "to", { rel: "found" }), rel(NOTE, "to", { depth: 2 })];
+    expect(titles(kinThreePlan(CHAT, two, { canRow: any, once }))).toEqual(["Ring buffers chat", "Ring buffers", "Queue notes"]);
+    expect(kinThreePlan(CHAT, [rel(TAB, "to", { rel: "found" }), rel(TAB2, "to", { rel: "found" })], { canRow: any, once })).toBeNull();
+    // From a tab's own thread, no second tab: the chat that found it and the note that cites it.
+    const fromTab = [rel(CHAT, "from", { rel: "found" }), rel(TAB2, "to", { rel: "opened" }), rel(NOTE, "to", { rel: "cites", depth: 2 })];
+    expect(titles(kinThreePlan(TAB, fromTab, { canRow: any, once }))).toEqual(["Ring buffers chat", "Ring buffers", "Queue notes"]);
+    // Without `once`, two tabs may be picked as before.
+    expect(titles(kinThreePlan(CHAT, two.slice(0, 2), { canRow: any }))).toEqual(["Ring buffers chat", "Ring buffers", "Ring buffers, part 2"]);
+  });
+
   it("names the three as the button says them", () => {
     expect(threeNames([CHAT, NOTE, PTY])).toBe("Ring buffers chat, Queue notes and zsh");
     expect(threeNames([CHAT])).toBe("Ring buffers chat");

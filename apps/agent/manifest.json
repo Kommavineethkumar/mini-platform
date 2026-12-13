@@ -2773,6 +2773,66 @@
       "handler": "worker"
     },
     {
+      "id": "agent.stain.places.v1",
+      "title": "Which notes and files a value went into",
+      "description": "Labs (Stain): for values from web pages that Mini's own What Stain kept sheet shows, the notes and files the agent wrote each into in this workspace: a note by its id and short title, a file by its path and the app that wrote it, never their text, so the person can open them. Only Mini's own window may read it; none while Stain is off. Reads only.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "values": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 50,
+            "items": {
+              "type": "object",
+              "properties": {
+                "value": { "type": "string", "minLength": 1, "maxLength": 200 },
+                "origin": { "type": "string", "minLength": 1, "maxLength": 253 }
+              },
+              "required": ["value", "origin"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["values"],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "places": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "object",
+              "properties": {
+                "value": { "type": "string", "maxLength": 200 },
+                "origin": { "type": "string", "maxLength": 253 },
+                "spots": {
+                  "type": "array",
+                  "maxItems": 3,
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "app": { "type": "string", "enum": ["notes", "editor", "files"] },
+                      "note": { "type": "string", "maxLength": 80 },
+                      "title": { "type": "string", "maxLength": 60 },
+                      "path": { "type": "string", "maxLength": 1024 }
+                    },
+                    "required": ["app"]
+                  }
+                }
+              },
+              "required": ["value", "origin", "spots"]
+            }
+          }
+        },
+        "required": ["places"]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "agent.memory.remember.v1",
       "title": "Remember something",
       "description": "Saves one short item to the agent's memory: a fact, a preference, a procedure (how the person likes something done) or an episode. It goes to this workspace, this project or this chat, or follows the person when it is a preference learned in a personal workspace. Pass `replaces` when it corrects an older item. Never for secrets or private details. It can be refused or turned into a suggestion for the person to confirm (for example after a page tried to instruct the agent). With kind \"task\" it keeps a finished task for 90 days.",

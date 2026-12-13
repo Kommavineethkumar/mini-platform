@@ -16,6 +16,8 @@ import {
   SIDEBAR_WIDGETS_KEY, SIDEBAR_WIDGETS_MAX, TOPBAR_WIDGETS_KEY, TOPBAR_WIDGETS_MAX, teamLayoutRef, type GalleryWidget, type SidebarWidget, type Target,
 } from "./widgetsModel";
 import { visibleInterval } from "./visibleInterval";
+import { labTouch } from "./labSignals";
+import { recheckWidgetsTaken, widgetsTaken, widgetTakenNow } from "./widgetsTaken";
 
 export const DASHBOARD_APP = "dev.mini.dashboard";
 
@@ -36,7 +38,12 @@ export const UNOBSERVED_WIDGETS_MAX = 32;
 const holders = new Map<string, WidgetRef[]>();
 const requests = new Map<string, symbol>();
 let contextVersion = 0;
+/** What each holder last told the host it shows: its list less the widgets whose area was taken back (widgetsTaken.ts). */
+const sent = new Map<string, string>();
 const watchedWidgets = () => new Map([...holders.values()].flat().map((w) => [keyOf(w), w]));
+/** The widgets of a list the host may refresh: not one that needs an area the person took back (round one hundred and nine). */
+const askable = (list: readonly WidgetRef[]): WidgetRef[] => list.filter((w) => !widgetTakenNow(w));
+const sigOf = (list: readonly WidgetRef[]): string => list.map(keyOf).join("|");
 
 function pruneStates(): void {
   const protectedKeys = new Set([...watchedWidgets().keys(), ...requests.keys()]);
@@ -58,6 +65,8 @@ const keyOf = (w: { app: string; widget: string; input?: unknown }) => instanceK
 /** Read one instance (the host answers from its cache unless `force`) and keep the answer. Never throws: a failed read becomes an `error` state. */
 export async function readWidget(w: WidgetRef, force = false): Promise<WidgetState | null> {
   const k = keyOf(w);
+  // A widget that needs an area the person took back is not asked: it keeps what it showed until the area is back.
+  if (widgetTakenNow(w)) return widgetStates.peek()[k] ?? null;
   const request = Symbol();
   requests.set(k, request);
   try {
@@ -106,17 +115,42 @@ export async function watchWidgets(holder: string, list: WidgetRef[]): Promise<v
   else holders.delete(holder);
   const version = contextVersion;
   pruneStates();
+  const live = askable(list);
+  if (list.length) sent.set(holder, sigOf(live));
+  else sent.delete(holder);
   try {
-    await api.widgetWatch(holder, list);
+    await api.widgetWatch(holder, live);
     if (holders.get(holder) !== list || version !== contextVersion) return;
-    await Promise.all(list.map((w) => readWidget(w)));
+    await Promise.all(live.map((w) => readWidget(w)));
   } catch (e) { console.warn("[mini] could not watch widgets", e); }
 }
 export const unwatchWidgets = (holder: string) => {
   holders.delete(holder);
+  sent.delete(holder);
   pruneStates();
   return api.widgetWatch(holder, []).catch(() => { /* host gone or restarting */ });
 };
+
+/**
+ * Tell the host again what each holder shows when an area was taken back or came back (or the switch, the context or the app
+ * list changed what that means): a widget that needs a taken area leaves the list, so the host stops refreshing it, and one
+ * whose area came back joins it again and is read at once. Nothing is sent for a holder whose list did not change.
+ */
+function rewatchTaken(): void {
+  for (const [holder, list] of holders) {
+    const live = askable(list);
+    const sig = sigOf(live);
+    const was = sent.get(holder);
+    if (sig === was) continue;
+    const before = new Set((was ?? "").split("|"));
+    sent.set(holder, sig);
+    const version = contextVersion;
+    api.widgetWatch(holder, live).then(() => {
+      if (holders.get(holder) !== list || version !== contextVersion) return;
+      for (const w of live) if (!before.has(keyOf(w))) void readWidget(w, true);
+    }, (e: unknown) => { console.warn("[mini] could not watch widgets", e); });
+  }
+}
 
 // ---------------------------------------------------------------- the sidebar list
 
@@ -293,6 +327,15 @@ export function wireWidgets(): void {
     } else if (ev.type === "apps.changed") {
       for (const w of watchedWidgets().values()) void readWidget(w);
     }
+    // A newer yes or a line put back from the Trust ledger sends no word that an area is back; the grants say so.
+    if (ev.type === "trust.changed" || ev.type === "request.decided" || ev.type === "apps.changed") void recheckWidgetsTaken();
+  });
+  effect(() => {
+    void widgetsTaken.value;
+    void labTouch.value;
+    void contexts.value;
+    void apps.value;
+    untracked(rewatchTaken);
   });
   effect(() => {
     if (boot.value.state !== "ready") return;

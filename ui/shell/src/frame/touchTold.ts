@@ -12,9 +12,14 @@
 //
 // Round seventy-three, the microphone (touchMic.ts): a revoked microphone also stops a recording the shell holds for the
 // app, in this window and the others, before the app is told, so it takes effect now and not when the person stops talking.
+//
+// Round one hundred and nine, widgets (state/widgetsTaken.ts): the shell draws an app's widgets itself, so no view hears the
+// word for them. The same change, in this window and the others, stops the widgets that need a lost area from asking, and
+// lets them ask again once it is back.
 import { accessChange } from "@mini/types/accessChange";
 import type { Grant } from "@mini/types";
 import { labTouch } from "../state/labSignals";
+import { noteWidgetAccess } from "../state/widgetsTaken";
 import { stopMicOnLost } from "./touchMic";
 import { askOtherWindows, tellViewsHere } from "./touchToldWindows";
 
@@ -56,6 +61,7 @@ export function tellAccess(appId: string | undefined, lost: readonly string[], b
   const change = accessChange(lost, back);
   if (!change) return undefined;
   stopMicOnLost(appId, change.lost);
+  noteWidgetAccess(appId, change);
   const asks: Promise<boolean>[] = [];
   const here = tellViewsHere(appId, change, ms);
   if (here) asks.push(here);
