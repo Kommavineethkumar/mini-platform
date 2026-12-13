@@ -4,7 +4,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
 import { ConfirmHost } from "./kitx";
-import { setAccount } from "./portal";
+import { clearPortalGetCache, setAccount } from "./portal";
 import { SessionProvider, type Session } from "./session";
 import { PartnerWorkOrders } from "./sections/PartnerWorkOrders";
 
@@ -39,7 +39,7 @@ async function show(account = "author", organization = org, admin = true) {
   await act(async () => render(h(SessionProvider, { session: s, children: [h(PartnerWorkOrders, {}), h(ConfirmHost, {})] }), root));
 }
 const off = () => act(async () => render(null, root));
-afterEach(async () => { await off(); setAccount(""); request.mockReset(); });
+afterEach(async () => { await off(); setAccount(""); clearPortalGetCache(); request.mockReset(); });
 
 function loopback(base: string) {
   const uri = new URL(base);
