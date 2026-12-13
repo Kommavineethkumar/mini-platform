@@ -344,13 +344,19 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
     }
     savingTask.current = true;
     setSaving(true); setError(null); setHeld(null);
+    const currentSave = () => {
+      const now = mini.context;
+      return sheet.open && now?.account === account && now?.org === org && now?.workspace === workspace && now?.project === project;
+    };
     try {
       const t = await api.updateTask(task.id, { ...patch, ...(patch.column ? { workflowRevision } : {}), ...(!data.board.personal ? {base:textBase(patch)}:{}), ...(force?{force:true}:{}) });
+      if (!currentSave()) return;
       onSaved(t);
       // Assigning a bot only queues its work: its owner's device and the work gate decide whether and when it runs.
       if (patch.assignee !== undefined && t.work?.state === "queued") onBotAssigned?.(t);
       onClose();
     } catch (e) {
+      if (!currentSave()) return;
       // a blocked task leaving the first column: ask before starting it anyway (refused when the override itself was turned down)
       const gate = blockedGate(e);
       if (gate) { setHeld(gate.blockers); setForceRefused(force); } else setError(explain(e));
