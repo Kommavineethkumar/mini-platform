@@ -21760,3 +21760,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Show settled current rows as people shown or matching people shown in List. Pending, failed and independent Chart or Network views must not inherit the list count. Leave search, filters and directory reads unchanged.
 
 **Verification:** The old rendered heading described one filtered row as an organization count. All 24 applicable offline tests and scoped Portal TypeScript passed; one opt-in skipped. No added calls, writes, or deployment.
+
+## Prompt 2524: Keep unfinished Agent diff comments when clicking another line
+
+**Status:** Verified on main (1df01d0dbd8bf3dbfd5e122c4ed60ae1addcd077). Not deployed.
+
+**Prompt:** Keep the exact new inline draft in the same repo, file and patch while it contains unsent text or composition. Explain how to finish or cancel before picking another line. Leave explicit Add and Cancel and cross-diff retirement alone.
+
+**Verification:** Three offline cases reproduced the draft loss on baseline. All 13 Changes tests and Agent TypeScript passed. No new tests submitted a comment; no native or deployment check.
