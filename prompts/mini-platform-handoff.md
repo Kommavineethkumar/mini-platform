@@ -19438,3 +19438,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Normalize Unicode only for bookmark comparison. Keep original saved titles and accents; keep folder and address filters intact.
 
 **Verification:** Both rendered regressions reproduced. All 89 Browser page tests and full Browser TypeScript passed.
+
+## Prompt 2278: Do not overwrite teammates when leaving an untouched Canvas label
+
+**Status:** Verified on main (519492ef8). Not deployed.
+
+**Prompt:** Keep the original draft value for the exact on-canvas text edit. Closing without a local change must not write a teammate’s newer label or delete a text shape they filled. Keep deliberate edits and new blank-shape cleanup.
+
+**Verification:** Two-member synthetic App relay reproduced both unwanted writes. Five selected collaboration checks plus 45 pointer and mindmap checks passed; full Canvas TypeScript passed. No live or native run.
