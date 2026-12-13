@@ -3,7 +3,7 @@
 // kept stays, so turning the switch on again brings it back. A private tab never keeps a highlight.
 import { computed, signal } from "@preact/signals";
 import {
-  addHighlight, clearPage, highlightId, pageKey, readStore, recolor, removeHighlight, setNote,
+  addHighlight, clearPage, colorForKey, highlightId, pageKey, readStore, recolor, removeHighlight, setNote,
   type Highlight, type HighlightColor, type HighlightPart, type HighlightStore, type PageSource,
 } from "./core/highlights";
 import { KV } from "./core/types";
@@ -112,6 +112,19 @@ export async function highlight(page: HighlightPage, parts: HighlightPart[], col
 
 export const setHighlightColor = (page: HighlightPage, id: string, color: HighlightColor): Promise<boolean> =>
   allowed(page) ? change((s) => recolor(s, page.url, id, color)) : Promise.resolve(false);
+
+/** Resolve a keyboard choice against the saved highlight, after any earlier choices in this view. */
+export async function recolorHighlightWithKey(page: HighlightPage, id: string, key: Parameters<typeof colorForKey>[1]): Promise<{ color: HighlightColor; changed: boolean } | null> {
+  if (!allowed(page)) return null;
+  let color: HighlightColor | null = null;
+  const changed = await change((store) => {
+    const at = pageKey(page.url);
+    const current = at ? store[at]?.items.find((h) => h.id === id) : undefined;
+    color = current ? colorForKey(current.color, key) : null;
+    return color && current && color !== current.color ? recolor(store, page.url, id, color) : null;
+  });
+  return color ? { color, changed } : null;
+}
 
 export const forgetHighlight = (page: HighlightPage, id: string): Promise<boolean> =>
   allowed(page) ? change((s) => removeHighlight(s, page.url, id)) : Promise.resolve(false);

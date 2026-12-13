@@ -14,7 +14,7 @@ import type { Block } from "../core/reader";
 import { citedHighlightsOf } from "../core/kinCited";
 import { hostOf } from "../core/url";
 import {
-  forgetHighlight, forgetPageHighlights, highlight, HighlightNoteConflict, highlightStore, refreshHighlights, setHighlightColor, setHighlightNote, type HighlightPage,
+  forgetHighlight, forgetPageHighlights, highlight, HighlightNoteConflict, highlightStore, recolorHighlightWithKey, refreshHighlights, setHighlightColor, setHighlightNote, type HighlightPage,
 } from "../highlights";
 import { copyText } from "../clipboard";
 import { quietToast } from "../live";
@@ -403,13 +403,16 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
   const say = (text: string) => setSaid((p) => ({ n: p.n + 1, text }));
   /** Recolour a focused passage from the keyboard (1 to 4 pick, C and Shift+C step), and say the new colour out loud. */
   const recolorKey = (where: { url: string; title: string }, h: { id: string; color: HighlightColor }) => (e: KeyboardEvent) => {
-    const next = colorForKey(h.color, e);
-    if (!next) return;
+    if (!colorForKey(h.color, e)) return;
     e.preventDefault();
     e.stopPropagation();
-    if (next === h.color) { say(`Already ${COLOR_NAMES[next].toLowerCase()}`); return; }
-    void setHighlightColor({ ...where, private: page.private }, h.id, next)
-      .then((ok) => say(ok ? `${COLOR_NAMES[next]} highlight` : "Couldn't change the colour"), (err) => { say("Couldn't change the colour"); fail(err); });
+    const { key, shiftKey } = e;
+    void recolorHighlightWithKey({ ...where, private: page.private }, h.id, { key, shiftKey })
+      .then((result) => {
+        if (!result) { say("Couldn't change the colour"); return; }
+        const name = COLOR_NAMES[result.color];
+        say(result.changed ? `${name} highlight` : `Already ${name.toLowerCase()}`);
+      }, (err) => { say("Couldn't change the colour"); fail(err); });
   };
   const thisFrom = here ? store[here]?.from : undefined;
   const kinTab = tab && !tab.private && !tab.agent && !page.private ? tab.id : null;
