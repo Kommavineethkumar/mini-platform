@@ -19413,6 +19413,8 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 **Verification:** Each rendered script-specific digit for 5 opens page 5 rather than staying on page 1. 71 focused tests and Browser TypeScript passed; no native smoke.
 
+**Invalid input follow-up (1024059e7):** Browser Typeset keeps a non-whole number visible, describes the error accessibly, and leaves the page unchanged. Corrected input jumps normally; Escape dismisses the error. 72 focused tests and Browser TypeScript passed. The PDF Reader and native app were not tested.
+
 ## Prompt 2273: Wait for finished text when adding a Portal milestone
 
 **Status:** Verified on main (e3cee2595). Not deployed.
