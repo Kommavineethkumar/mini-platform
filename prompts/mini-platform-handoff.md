@@ -21249,8 +21249,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2465: Honor reduced motion when Agent opens the review below a run summary
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (95d2533d3). Not deployed.
 
 **Prompt:** Use Mini’s existing resolved motion preference for the Review below scroll. Reduced motion navigates without animation, while Full keeps the smooth scroll. Focus the same exact review region without triggering another scroll. Do not alter review state, submissions, approvals, tools or providers.
+
+**Verification:** Fifteen offline rendered tests and Agent TypeScript passed. Review below respects Full and Reduced motion while focusing the same review region. No approval, tool or provider was called, and no native test ran.
 
 **Acceptance:** Use existing offline rendered summary tests with explicit Reduced and Full. Assert the corresponding scroll behavior, exact review-region focus, and no controller action; restore the preferences after the test. Run Agent type checking.
