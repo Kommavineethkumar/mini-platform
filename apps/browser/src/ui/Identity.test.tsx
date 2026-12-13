@@ -133,6 +133,23 @@ describe("picking the profile for new tabs with the keyboard", () => {
   });
 });
 
+it("chooses the profile reached by rapid navigation and Enter in the same turn", async () => {
+  chooseNewTabIdentity.mockClear();
+  const onClose = vi.fn();
+  await show(h(IdentityPanel, { tab: undefined, x: 0, y: 0, onClose, onAdd: vi.fn(), onClear: vi.fn() }));
+  const list = listbox(document);
+  function press(key: string) {
+    list.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+  }
+  await act(async () => {
+    press("ArrowDown");
+    press("ArrowDown");
+    press("Enter");
+  });
+  expect(chooseNewTabIdentity).toHaveBeenCalledExactlyOnceWith({ kind: "project", key: "prj-beta" });
+  expect(onClose).toHaveBeenCalledTimes(1);
+});
+
 it("does not change the default profile from a dismissed profile panel", async () => {
   chooseNewTabIdentity.mockClear();
   const onClose = vi.fn();
