@@ -349,7 +349,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
           </>}
         </div>
         {!unavailable && layersOpen && (
-          <LayersList layersRef={layersRef} order={order} selection={selection} store={store} setSelection={setSelection} />
+          <LayersList boardKey={room ? JSON.stringify([room.scope.key, room.name]) : ""} layersRef={layersRef} order={order} selection={selection} store={store} setSelection={setSelection} />
         )}
         {chatOpen && chat.status !== "off" && chatMod && <chatMod.ChatPanel key={JSON.stringify([chat.identity, chatDraftKey, draftWorkspace])} chat={chat} peers={rs.peers}
           draftStorage={kv?.compareExchange && draftWorkspace && chatDraftKey ? { kv, workspace: draftWorkspace, key: chatDraftKey } : undefined}
@@ -388,12 +388,14 @@ export function BoardView(p: BoardViewProps): JSX.Element {
 }
 
 function LayersList({
+  boardKey,
   layersRef,
   order,
   selection,
   store,
   setSelection,
 }: {
+  boardKey: string;
   layersRef: RefObject<HTMLUListElement>;
   order: ShapeId[];
   selection: ShapeId[];
@@ -401,7 +403,7 @@ function LayersList({
   setSelection: (ids: ShapeId[]) => void;
 }) {
   const reversed = order.length ? [...order].reverse() : order;
-  const chunk = useAutoChunk(reversed.length, { initial: 60, step: 60, resetKey: order.length });
+  const chunk = useAutoChunk(reversed.length, { initial: 60, step: 60, resetKey: boardKey });
   const visible = chunk.hasMore ? reversed.slice(0, chunk.shown) : reversed;
   const selectedSet = new Set(selection);
   return (
