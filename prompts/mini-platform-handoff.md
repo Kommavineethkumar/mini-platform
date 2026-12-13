@@ -21464,3 +21464,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Preserve an unsaved Project review workflow when switching Board Settings to Workspace or Organization. Keep the normal discard confirmation; require a return to Project before saving or using templates. Never write the draft to another scope, and keep ordinary saves unchanged when no draft is hidden.
 
 **Verification:** Three intended regressions reproduced on baseline; 35 offline rendered settings/template tests and full Team Board TypeScript passed. No Portal calls, permission changes, or native/deployment verification.
+
+## Prompt 2487: Confirm Canvas Workshop voting is empty before saying no ideas were shared
+
+**Status:** Verified on main (a656d69f1d645c97112618138574138e55bbdb23). Not deployed.
+
+**Prompt:** Show a definite no-ideas message only when voting is live and settled. When offline or awaiting confirmation, retain the existing status and keep cached confirmed ideas visible. Do not change voting or synchronization.
+
+**Verification:** One intended offline regression failed on baseline. Reconnect, genuinely empty state, and cached-idea control passed along with 92 Workshop UI/unit checks and Canvas TypeScript; five opt-ins skipped. No live or native verification.
