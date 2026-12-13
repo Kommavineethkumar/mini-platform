@@ -18516,3 +18516,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** An explicit Open draft must reread the original request instead of relying on a cached wrong-recipient response. Keep exact request, private state and recipient checks in place. Do not submit or send anything.
 
 **Verification:** The unchanged isolated rendered regression failed before the fix and passed afterward, with Portal TypeScript green. This does not claim the whole partner-work-orders suite passes.
+
+## Prompt 2166: Keep newer Browser focus when a delayed Find result arrives
+
+**Status:** Verified on main (615b9a7a1). Not deployed.
+
+**Prompt:** Update the match count without stealing focus from the Address bar or another Browser control. Preserve Find focus restoration when the page itself took it. This is a rendered Browser fix, separate from native URL-bar click-away.
+
+**Verification:** The held result previously took the Address field’s focus. Both the newer-focus and page fallback cases now pass, with all 47 focused tests and Browser TypeScript. Native testing was not performed.
