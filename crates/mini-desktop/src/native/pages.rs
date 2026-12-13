@@ -192,6 +192,9 @@ impl Native {
             NativeCmd::SetVisible { id, visible } => {
                 // While its window is occluded a shown page stays hidden natively until the overlay closes.
                 let native = visible && !self.hiding(&self.child(&id)?.window);
+                if page_perf_enabled() {
+                    eprintln!("[MINI_PAGE_PERF] set_visible id={id} visible={visible} native={native}");
+                }
                 self.child(&id)?.set_visible(native)?;
                 self.registry.set_visible(&id, visible);
                 if visible {
