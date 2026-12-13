@@ -20192,3 +20192,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** In Schedule, show an optional read-only When opened versus Latest seen in Schedule comparison for timing on one open one-off shared project event. Use only a newer confirmed numbered nonpending value for the exact same event and occurrence from the current accessible live room. Preserve the unsent form and original save revision. Do not rebase, merge, save, open a meeting, write, request more access or fetch. Retire the comparison on room replacement (including the SDK replacement event), actor, account, project or audience change, removal, refusal, offline, queued value, unsupported series or uncertain identity. Label only the timing change, not the overall change; preserve date differences across midnight and daylight-saving boundaries.
 
 **Acceptance:** In the rendered two-teammate Schedule fixture, A opens a shared event and types an unsent note; B moves that exact event while a same-title neighbor stays put. After confirmed delivery, A sees old/new dates and times with the note intact. The old Save remains refused without an A write. Pending moves, same-ID replacement, role or scope changes, and other events never display a guessed comparison or erase the draft. Verify without changing any existing persistence or approval, and report live and native separately.
+
+## Prompt 2360: Keep keyboard focus when a linked page is forgotten in Browser
+
+**Status:** Verified on main (6db3a1613999c50f0595909b485a922285dcb831). Not deployed.
+
+**Prompt:** When the focused Look Again linked-page row disappears after local Forget and the same foreground list remains open, focus the neighboring visible row. Do not override newer deliberate focus, reopen the removed page, change the final empty-list or Escape behavior, fetch data or navigate.
+
+**Verification:** Thirty focused Browser tests and full Browser TypeScript passed. The ordinary local Forget fixture reproduced focus falling back to the page before the fix. It now remains in the same list and the next Enter activates only the surviving row. A deliberate new focus stays put. No native or real-page verification.
