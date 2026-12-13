@@ -456,7 +456,7 @@ it("leaves composed and already-handled shortcuts alone before a deliberate keyb
     end: entry.value.end + 15 * 60000 }, { ifSeq: entry.seq });
 });
 
-it("does not shorten a multi-day event when editing only its title", async () => {
+it.each(["title", "date", "end time"] as const)("uses the intended times when changing a multi-day event's %s", async field => {
   const start = new Date(); start.setHours(11, 0, 23, 0);
   const end = new Date(start); end.setDate(end.getDate() + 2); end.setHours(15, 30, 42, 0);
   const original: CollabEntry<ScheduleEvent> = {
@@ -465,7 +465,7 @@ it("does not shorten a multi-day event when editing only its title", async () =>
       host: { id: "a", name: "Author" }, attendees: [] },
   };
   fixture.entries = [original];
-  const update = vi.fn(async () => {});
+  const update = vi.fn(async (_id: string, _value: ScheduleEvent) => {});
   fixture.room.mockImplementation(async (name: string) => ({
     name, scope: { key: name, kind: "workspace", label: { workspace: "Fixture" } }, status: "connected",
     close() {}, update, get: (id: string) => fixture.entries.find(e => e.id === id),
@@ -474,8 +474,33 @@ it("does not shorten a multi-day event when editing only its title", async () =>
   await act(async () => { render(<App />, root); });
   await vi.waitFor(() => expect(root.querySelector(".ev-body")).not.toBeNull());
   await openEvent(original.value.title);
-  await fill("Corrected gathering title");
+  if (field === "title") {
+    await fill("Corrected gathering title");
+  } else {
+    const input = field === "date"
+      ? root.querySelector<HTMLInputElement>('.when-row input[type="date"]')
+      : [...root.querySelectorAll<HTMLInputElement>('.when-row input[type="time"]')].at(-1);
+    if (!input) throw new Error("Missing event timing field");
+    await act(() => {
+      input.value = field === "date" ? "2027-03-13" : "16:00";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  }
+  const endHint = root.querySelector(".when-row")?.textContent;
   await choose("Save");
-  expect(update).toHaveBeenCalledExactlyOnceWith(original.id,
-    { ...original.value, title: "Corrected gathering title" }, { ifSeq: 10 });
+  if (field === "date") {
+    expect(update).toHaveBeenCalledExactlyOnceWith(original.id, {
+      ...original.value,
+      start: +new Date(2027, 2, 13, 11, 0, 23),
+      end: +new Date(2027, 2, 15, 15, 30, 42),
+    }, { ifSeq: 10 });
+    expect(endHint).toContain("Ends on 2027-03-15");
+  } else if (field === "end time") {
+    expect(update).toHaveBeenCalledExactlyOnceWith(original.id, expect.objectContaining({ end: expect.any(Number) }), { ifSeq: 10 });
+    const saved = new Date(update.mock.calls[0]?.[1]?.end ?? NaN);
+    expect([saved.getHours(), saved.getMinutes()]).toEqual([16, 0]);
+  } else {
+    expect(update).toHaveBeenCalledExactlyOnceWith(original.id,
+      { ...original.value, title: "Corrected gathering title" }, { ifSeq: 10 });
+  }
 });

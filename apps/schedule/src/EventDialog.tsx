@@ -5,7 +5,7 @@ import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { CollabConflictError } from "@mini/sdk";
 import { Button, Checkbox, Dialog, ErrorNote, Field, Icon, Segmented, Select, TextArea } from "@mini/kit";
 import { endsNextDay, eventOf, untilProblem, type Draft, type Visibility } from "./form";
-import { KINDS, KIND_ICON, KIND_LABEL, LIMITS, REPEATS, REPEAT_LABEL, dayKey, eventProblem, isJoinLink, rangeLabel, type Person, type ScheduleEvent } from "./model";
+import { KINDS, KIND_ICON, KIND_LABEL, LIMITS, REPEATS, REPEAT_LABEL, dayKey, daysBetween, eventProblem, isJoinLink, rangeLabel, type Person, type ScheduleEvent } from "./model";
 
 export interface EventDialogProps {
   /** "new" for an event that does not exist yet. */
@@ -82,11 +82,19 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
     else closeEditor();
   };
 
-  const unchangedTiming = (d: Draft) => d.date === initial.date && d.start === initial.start && d.end === initial.end;
+  const keepsTimes = (d: Draft) => d.start === initial.start && d.end === initial.end &&
+    (d.date === initial.date || (!!base && initial.repeat === "none" && d.repeat === "none" && dayKey(base.start) !== dayKey(base.end)));
   const eventFor = (d: Draft) => {
     const value = eventOf(d, host, known, base);
-    // The form cannot represent a multi-day span or sub-minute precision. Metadata edits must keep both.
-    return value && base && unchangedTiming(d) ? { ...value, start: base.start, end: base.end } : value;
+    if (!value || !base || !keepsTimes(d)) return value;
+    if (d.date === initial.date) return { ...value, start: base.start, end: base.end };
+    // Date alone moves a multi-day booking by calendar days, not elapsed 24-hour periods.
+    const days = daysBetween(base.start, value.start);
+    const shifted = (at: number) => {
+      const date = new Date(at);
+      return date.setDate(date.getDate() + days);
+    };
+    return { ...value, start: shifted(base.start), end: shifted(base.end) };
   };
   const value = eventFor(draft);
   const linkProblem = draft.link.trim() && !isJoinLink(draft.link.trim()) ? "The join link must start with https://" : undefined;
@@ -134,8 +142,8 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
 
   const title = readOnly ? draft.title || "Event" : mode === "new" ? "New event" : series ? "Edit repeating event" : "Edit event";
   const when = value ? rangeLabel(value.start, value.end, hour12) : null;
-  const endHint = base && unchangedTiming(draft) && dayKey(base.end) !== dayKey(base.start)
-    ? `Ends on ${dayKey(base.end)}`
+  const endHint = value && keepsTimes(draft) && dayKey(value.end) !== dayKey(value.start)
+    ? `Ends on ${dayKey(value.end)}`
     : endsNextDay(draft) ? "The next day" : undefined;
 
   return (
