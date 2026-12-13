@@ -21006,3 +21006,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Verification:** Two rendered regressions reproduced the missing exact shared heading and untitled state. Both now appear when headings differ; same-heading and recovery behavior remain unchanged. 74 offline tests and Notes typechecking passed, with four opt-outs. No new writes or live testing.
 
 **Acceptance:** Create a synthetic two-member concurrent draft with different headings. Open comparison, verify both exact labeled headings and the existing body comparison, and assert zero new writes. Same-heading and missing shared section controls retain their existing behavior.
+
+## Prompt 2441: Retry Browser’s interrupted startup check without resetting the session
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Offer an explicit Try again for a temporary failure of the first existing-Browser-session hint read, before normal startup. Retry only that exact read in the same mounted scope, coalesce duplicate clicks, and continue startup at most once on confirmed state. Unreadable or denied is not evidence of no other session. Do not rerun startup, reset persisted tabs or change existing first-session or private-tab rules.
+
+**Acceptance:** In a rendered fake SDK fixture fail the first hint read, hold one explicit retry, double-click and return a valid other-instance hint. Confirm a single no-reset continuation and no delete or duplicate handler. An obsolete scope must not continue; preserve ordinary first-session policy and unrelated startup errors.
