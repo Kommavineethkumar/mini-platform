@@ -74,7 +74,11 @@ export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenT
     const reviewedSearch = queryRevision.current;
     try {
       const t = await api.addDependency(task.id, other.id);
-      if (t) showConfirmation(t);
+      if (t?.id !== task.id || !Array.isArray(t.blockedBy) || !t.blockedBy.some(blocker => blocker?.id === other.id)) {
+        setError("Team Board could not confirm this blocker. Check the task before trying again.");
+        return;
+      }
+      showConfirmation(t);
       if (queryRevision.current === reviewedSearch) changeQuery("");
     }
     catch (e) { setError(explain(e)); }
