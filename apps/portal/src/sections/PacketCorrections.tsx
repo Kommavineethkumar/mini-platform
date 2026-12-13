@@ -38,6 +38,8 @@ export function PacketCorrections(p: {
   const [list, setList] = useState<PacketCorrectionList>();
   const [pending, setPending] = useState<Pending>();
   const [journalReady, setJournalReady] = useState(false);
+  const [journalReadFailed, setJournalReadFailed] = useState(false);
+  const readingJournal = useRef(false);
   const [note, paintNote] = useState("");
   const [preview, paintPreview] = useState<string>();
   const currentNote = useRef("");
@@ -118,11 +120,21 @@ export function PacketCorrections(p: {
       await fingerprint(row.note) === marker.noteHash;
   };
 
+  const loadPrivateCorrection = async () => {
+    if (!sender || !workspace || !inScope() || readingJournal.current || journalReady) return;
+    readingJournal.current = true;
+    try {
+      const saved = await readPending();
+      if (inScope()) { setPending(saved); setJournalReady(true); setJournalReadFailed(false); }
+    } catch {
+      if (inScope()) setJournalReadFailed(true);
+    } finally {
+      readingJournal.current = false;
+    }
+  };
   useEffect(() => {
     alive.current = true;
-    if (sender && workspace) void readPending().then(saved => {
-      if (inScope()) { setPending(saved); setJournalReady(true); }
-    }).catch(() => { if (inScope()) setNotice("Mini could not load your private correction check."); });
+    if (sender && workspace) void loadPrivateCorrection();
     if (!sender && workspace) void readPendingFollow().then(saved => {
       if (inScope()) { setPendingFollow(saved); setFollowReady(true); }
     }).catch(() => { if (inScope()) setNotice("Mini could not load the private follow-up check."); });
@@ -358,6 +370,9 @@ export function PacketCorrections(p: {
     <h3>Correction requests</h3>
     <p class="muted">Only the packet author and the teammate who requested a change can see the request.</p>
     <Button size="sm" disabled={busy} onClick={() => void act("list")}>Read correction requests</Button>
+    {journalReadFailed && <div><p role="status">Mini could not load your private correction check.</p>
+      <Button size="sm" onClick={() => void loadPrivateCorrection()}>Retry private correction check</Button>
+    </div>}
     {pending && <Button size="sm" disabled={busy} onClick={() => void act("check")}>Check saved correction</Button>}
     {responsePending && <Button size="sm" disabled={busy} onClick={() => void review("check")}>Check saved response</Button>}
     {pendingFollow && <Button size="sm" disabled={busy} onClick={() => void saveFollowUp("check")}>Check saved follow-up</Button>}
