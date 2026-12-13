@@ -20919,8 +20919,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2432: Explain unchanged cancellations when moving a weekly shared Schedule series
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (6401b103f). Not deployed.
 
 **Prompt:** In the existing shared weekly event editor, warn before Save if the weekday changes and a saved skipped date actually matched the opening series’ weekday and bounds. Explain that cancellations stay on their original dates and do not automatically move to the new weekday. Do not move cancellations, change a save or recurrence rule, or interfere with the separate whole-series move.
+
+**Verification:** Two synthetic members reproduced the missing warning. The existing shared-weekly editor now distinguishes matching saved cancellations from unrelated dates before a weekday change. Save preserves skips and Until exactly and does not change the separate grid move. 98 offline tests and Schedule typechecking passed, one live opt-in skipped.
 
 **Acceptance:** Seed a shared Saturday series with a matching saved skipped date, open it in a second synthetic member, and change to Sunday. The warning appears before a write, changes no notes or settings, and disappears when back on Saturday. No warning for skips unrelated to the original series. Keep conditional Save behavior unchanged.
