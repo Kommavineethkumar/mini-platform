@@ -24,11 +24,11 @@ import { DriftToggle, useDriftMotion, useDriftOrder } from "./DriftOrder";
 import { appName, folded, now as sidebarNow, toggleFold } from "../../state/sidebar";
 import { keyOf, pilesOf, type SbEntry } from "../../state/sidebarModel";
 import type { PaneName } from "../../state/threadModel";
-import { focusedId, layout, maxPanes } from "../../state/store";
+import { focusedId, layout, maxPanes, peerWindows } from "../../state/store";
 import { sidebarCommand } from "./commands";
 import { endDrag, sbDrag } from "./dnd";
 import { Miniature, roomColor } from "./Miniature";
-import { canOpenBeside, openKinBeside, openThreeBeside, tabMovesFor, threeBesideFor } from "./kinBeside";
+import { awayWords, canOpenBeside, openKinBeside, openThreeBeside, showTabWindow, tabAwayOf, tabMovesFor, threeAway, threeBesideFor } from "./kinBeside";
 import { threeNames } from "../../state/kinThree";
 import { besideWords, makeKinStack, stackLabel, stackPlanFor } from "./kinStack";
 import { KinLooseOffers } from "./kinLoose";
@@ -479,7 +479,9 @@ const KIN_INDENT_MAX = 4;
  * listed are open rows of apps other than the Browser (a chat, the note its run made, the shell started from it), "Open 3 side
  * by side" in the head (kinBeside.ts `openThreeBeside`) puts the three in three panes on the person's press, with Undo. One of
  * the three may be an open Browser tab in a Browser pane here (round one hundred and eight: a chat, the tab its run found and
- * the note it made).
+ * the note it made). Round one hundred and fourteen: a tab whose Browser view is in another window is never one of the three;
+ * its line says "in another window", the three's tooltip says why it is not among them, and when the shell can tell which
+ * window holds it, its line has a button that brings that window forward (kinBeside.ts `showTabWindow`).
  */
 export function KinThread({ entry, list, more, all = false, here }: { entry: SbEntry; list: KinRelative[]; more: number; all?: boolean; here: Room | null }) {
   const ref = useRef<HTMLElement>(null);
@@ -533,8 +535,12 @@ export function KinThread({ entry, list, more, all = false, here }: { entry: SbE
   // Round one hundred and two: the row and two relatives (a chat, its note and its shell; since round one hundred and eight
   // also one Browser tab in a pane here, since round one hundred and eleven two) in three panes at once, on the person's press,
   // with Undo. The button stays, so the keyboard stays on it. Its tooltip says when a tab moves to a new Browser pane.
+  // Round one hundred and fourteen: which window shows a Browser view is read from the window bus, so the thread is drawn
+  // again when another window says what it shows.
+  void peerWindows.value;
   const three = threeBesideFor(entry, list);
   const threeMoves = three ? tabMovesFor(three) : null;
+  const threeLeft = three ? threeAway(entry, list) : [];
   const opener = list.find((r) => r.dir === "from" && r.rel === "opened" && (r.depth ?? 1) === 1);
   const back = list.filter((r) => r.dir === "from");
   const on = list.filter((r) => r.dir === "to");
@@ -548,7 +554,9 @@ export function KinThread({ entry, list, more, all = false, here }: { entry: SbE
     const label = kinRelLabel(r);
     const closed = !r.entry;
     const away = r.room && r.room.id !== here?.id ? r.room : null;
-    const extra = [closed ? "closed" : "", away ? `in ${away.name}` : ""].filter(Boolean);
+    // Round one hundred and fourteen: an open tab whose Browser view is in another window.
+    const elsewhere = r.private ? null : tabAwayOf(r.entry);
+    const extra = [closed ? "closed" : "", away ? `in ${away.name}` : "", elsewhere ? "in another window" : ""].filter(Boolean);
     const reopen = async (btn: HTMLElement) => { await reopenKin(r, kinName(r)); toItem(btn); };
     const openNote = async (btn: HTMLElement) => { if (!(await openKinNote(r, kinName(r)))) toItem(btn); };
     return (
@@ -577,6 +585,13 @@ export function KinThread({ entry, list, more, all = false, here }: { entry: SbE
             <Icon name="note" size={13} />
           </button>
         )}
+        {elsewhere?.window && r.entry && (
+          // The tab is in a Browser view of another window the shell can name: bring that window forward on the person's press.
+          <button type="button" class="rm-kin-beside rm-kin-window" title={`${kinName(r)} is in another window. Show that window`}
+            aria-label={`Show the window ${kinName(r)} is in`} onClick={() => { if (r.entry) showTabWindow(r.entry); }}>
+            <Icon name="window" size={13} />
+          </button>
+        )}
         {canOpenBeside(entry, r) && (
           <button type="button" class="rm-kin-beside" title={`Open beside ${entry.title}`} aria-label={`Open ${kinName(r)} beside ${entry.title}`}
             onClick={() => { openKinBeside(entry, r); }}>
@@ -598,7 +613,7 @@ export function KinThread({ entry, list, more, all = false, here }: { entry: SbE
           </button>
         )}
         {three && (
-          <button type="button" class="rm-ghost rm-kin-three" title={`Open ${threeNames(three)} side by side${threeMoves ? `. ${threeMoves.title} moves to a new Browser pane` : ""}`}
+          <button type="button" class="rm-ghost rm-kin-three" title={`Open ${threeNames(three)} side by side${threeMoves ? `. ${threeMoves.title} moves to a new Browser pane` : ""}${threeLeft.length ? `. ${awayWords(threeLeft)}` : ""}`}
             aria-label={`Open ${threeNames(three)} side by side`} onClick={() => { openThreeBeside(entry, list); }}>
             <Icon name="beside" size={12} />{`Open ${three.length} side by side`}
           </button>

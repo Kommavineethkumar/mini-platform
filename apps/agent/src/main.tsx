@@ -159,6 +159,8 @@ async function boot() {
   const keptNote = keptMemoryParam(init.view?.params);
   if (keptNote) void c.openMemory(keptNote);
   c.watchHandoffs();
+  // Stain (labs): Mini's window tells of a file the person renamed in Files, so the memory sheet opens it where it is now.
+  c.watchStainMoved();
   publishSidebar(mini, c);
   // Top-bar action "New chat" (AK17).
   mini.handle("agent.chat.new.v1", async () => { c.newChat(); return { started: true }; });

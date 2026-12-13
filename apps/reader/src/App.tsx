@@ -14,6 +14,8 @@ import { chapterAt, citation, searchModel, type SearchHit } from "./reading/quer
 import { Reflow, reflowPageAt, useReflowScroll } from "./Reflow";
 import { ariaKeys, matchKey, shownKeys, type CommandId } from "./keys";
 import { ReaderSession } from "./session";
+import { copyHeld, libraryTarget } from "./accessTaken";
+import { TakenNote } from "./Taken";
 import { blockIdAt, blockOrdinal, DocRefs, placeSeams, readerCite, readerPlace, SEAM_CITE, SEAM_GONE, seamTarget, selectionSpot } from "./seams";
 import { usePlaces } from "./usePlaces";
 import { gravityLab } from "./placeLight";
@@ -244,7 +246,8 @@ export function App() {
   // ---- Save a copy ------------------------------------------------------------------------------------------
   const copy = useSaveCopy({
     read: (opts) => session.bytes(opts), name: s.name, ranged: s.transfer === "ranged", generation: s.generation,
-    onStarted: (name) => mini.ui.toast(`Download started: ${name}`), onFailed: () => setNotice("Could not save a copy."),
+    onStarted: (name) => mini.ui.toast(`Download started: ${name}`),
+    onFailed: () => setNotice(session.folder.closed && session.state.transfer === "ranged" ? copyHeld() : "Could not save a copy."),
   });
   const saveACopy = () => { setPopover(""); copy.start(); };
 
@@ -315,6 +318,8 @@ export function App() {
     loadRecent(activeContext());
     const offTheme = mini.on("theme", (t) => setMiniTheme(t === "dark" ? "dark" : "light"));
     const offContext = mini.on("context", () => {
+      // What it can touch: a word about the folder holds only in the workspace it was heard in.
+      session.folder.contextChanged();
       refreshReviewContext(n => n + 1);
       const context = activeContext();
       if (!sameWorkspace(recentRequest.current?.context, context)) loadRecent(context);
@@ -355,7 +360,9 @@ export function App() {
     if (initial) openParams({ intent: initial.intent, data: initial.data, from: initial.from });
     const offIntent = mini.on("intent", (d) => openParams({ intent: d.intent, data: d.data, from: d.from }));
     const offCmd = mini.on("command", ({ name, args }) => { if (name === "view.params") openParams(args); });
-    return () => { live = false; pendingReview.current = null; recentRequest.current = null; offTheme(); offContext(); if (roRaf) cancelAnimationFrame(roRaf); ro.disconnect(); offIntent(); offCmd(); };
+    // What it can touch (accessTaken.ts): the shell's word that the person took the workspace folder back on the map, or put it back.
+    const offAccess = mini.on("access", (change) => { session.folder.access(change); });
+    return () => { live = false; pendingReview.current = null; recentRequest.current = null; offTheme(); offContext(); if (roRaf) cancelAnimationFrame(roRaf); ro.disconnect(); offIntent(); offCmd(); offAccess(); };
   }, [loadRecent]);
 
   // ---- the agent's actions ---------------------------------------------------------------------------------
@@ -396,11 +403,14 @@ export function App() {
   // ---- title, announcements, reading position ---------------------------------------------------------------
   useEffect(() => {
     const flushReading = () => { session.flushSave(); flushPrefs(); };
+    // What it can touch: shown again while the folder is taken, the Reader looks once (session.lookAgain); nothing else asks.
     const off = mini.on("lifecycle", ({ state }) => {
       if (state !== "active") flushReading();
+      else void session.lookAgain();
     });
     const visibility = () => {
       if (document.hidden) flushReading();
+      else void session.lookAgain();
     };
     document.addEventListener("visibilitychange", visibility);
     return () => {
@@ -989,8 +999,11 @@ export function App() {
       </main>
       {ready && progress && view === "page" && <div class="extract" role="status" data-mini-region="progress-note" data-mini-region-label="Progress note"><Spinner size={10} />{progress}</div>}
       {/* The copy strip and an alert stack, the strip above, so Cancel stays reachable while an alert shows. */}
-      {((ready && copy.preparing !== null) || (notice && s.status !== "idle")) && (
+      {((ready && copy.preparing !== null) || (notice && s.status !== "idle") || session.folder.taken) && (
         <div class="notices">
+          <TakenNote taken={session.folder.taken} heldName={session.heldOpen?.name}
+            shown={s.status === "ready" && s.path ? (s.transfer === "ranged" ? "slices" : "whole") : "none"}
+            openLibrary={() => { try { mini.ui.openView(libraryTarget()); } catch { /* not hosted */ } }} />
           {ready && copy.preparing !== null && (
             <div class="notice copying" role="status">Preparing copy…<span class="pct" aria-hidden="true">{copy.preparing}%</span>
               <Button kind="ghost" size="sm" onClick={copy.cancel}>Cancel</Button></div>

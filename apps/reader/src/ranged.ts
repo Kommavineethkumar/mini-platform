@@ -61,6 +61,7 @@ export function makeRangeSource(length: number, initial: Uint8Array, read: ReadR
       reads++;
       let last: unknown;
       for (let attempt = 0; attempt < 3; attempt++) {
+        if (attempt && (last as { name?: string } | null)?.name === "AbortError") break; // put away: no second try
         try {
           const bytes = await read(offset, want);
           if (bytes.length !== want) throw new Error(`short read at ${offset}: ${bytes.length} of ${want} bytes`);
@@ -120,7 +121,9 @@ export async function openWorkspaceBytes(hostPath: string, size: number, read: R
   let first: Uint8Array;
   try { first = await read(0, SLICE_BYTES); }
   catch (e) {
-    const failure = e as { code?: string; message?: string } | null;
+    const failure = e as { code?: string; message?: string; name?: string } | null;
+    // The open was given up while its first slice waited (the folder taken back, then put back): read nothing more for it.
+    if (failure?.name === "AbortError") throw e;
     if (size > MAX_PDF_BYTES) {
       // Size alone does not explain a failed ranged read. Only the old host's explicit limit calls for the size hint.
       if ((!failure?.code || failure.code === "invalid_input") && /larger than (?:the )?10 MB\b/i.test(failure?.message ?? "")) throw tooBig();

@@ -27,6 +27,9 @@
 // Round one hundred and ten: a kept file follows a rename a run of the agent made with Files' own `files.rename.v1`
 // (`renameOf`, `renameSpots`, `CarryBook.noteMove`), so the memory sheet and Mini's What Stain kept sheet open it where it is
 // now. A rename the person made in Files is heard by Mini's window, not here (ui/shell/src/state/stainMoves.ts).
+//
+// Round one hundred and thirteen: Mini's window tells the Agent's open frames of such a rename once it kept it, paths only
+// (`command labs.stain.moved`, ui/stainMovedHeard.ts), and the view follows it here too (`moveCarriedIn`).
 import { updateKv } from "./store";
 import { MAX_HISTORY_CHARS, MIN_ADDRESS, normalizeStain, sendsOut, toolResultTexts, type StainTable } from "./stain";
 import { amountOf, amountsIn, sameAmount } from "./stain-amount";
@@ -306,6 +309,23 @@ export function renameSpots(list: readonly CarriedStain[], workspace: string, fr
     return { ...e, spots: spotsOf(spots) };
   });
   return changed ? next : undefined;
+}
+
+/**
+ * Round one hundred and thirteen: a file or folder the person renamed in Files, as Mini's window tells the Agent's frames
+ * (`command labs.stain.moved {from, path, workspace}`, ui/stainMovedHeard.ts): the kept files of `workspace` at `from`, or
+ * inside it, follow it in the Agent's own storage, by the same rule as a run's own rename (`renameSpots`). Only paths change.
+ * Answers how many entries changed; throws when storage fails.
+ */
+export async function moveCarriedIn(kv: KvStore, workspace: string, from: string, to: string, now: number): Promise<number> {
+  let changed = 0;
+  await updateKv<unknown>(kv, STAIN_CARRY_KEY, (cur) => {
+    const list = cleanCarried(cur, now);
+    const next = renameSpots(list, workspace, from, to);
+    changed = next ? next.filter((e, i) => e !== list[i]).length : 0;
+    return next;
+  });
+  return changed;
 }
 
 const WORD = /[\p{L}\p{N}]/u;
