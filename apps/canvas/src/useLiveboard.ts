@@ -100,6 +100,7 @@ export class LiveboardEngine {
   private retry: ReturnType<typeof setTimeout> | undefined;
   private readonly off: Array<() => void> = [];
   private closed = false;
+  private boardGeneration = 0;
 
   constructor(private readonly room: LiveboardRoom, private readonly canvas: CanvasRoom, private readonly host: () => LiveboardHost) {
     this.off.push(canvas.subscribe("change", (e) => {
@@ -108,6 +109,7 @@ export class LiveboardEngine {
       if (this.gone.size > GONE_MAX) for (const id of [...this.gone.keys()].slice(0, this.gone.size - GONE_MAX)) this.gone.delete(id);
       this.changed();
     }));
+    this.off.push(canvas.subscribe("replaced", () => { this.boardGeneration++; }));
   }
 
   close(): void {
@@ -152,11 +154,11 @@ export class LiveboardEngine {
   }
 
   /**
-   * Resolves once the room has numbered every one of these shapes' writes, or after `CONFIRM_MS`. The board's room
+   * Resolves when the room has numbered these writes, this Apply has retired, or after `CONFIRM_MS`. The board's room
    * does not announce a write that only became numbered, so it is asked every `CONFIRM_POLL_MS` as well.
    */
-  private confirmed(ids: ReadonlySet<ShapeId>): Promise<void> {
-    const open = () => !this.closed && [...ids].some((id) => this.canvas.get(id)?.pending);
+  private confirmed(ids: ReadonlySet<ShapeId>, current: () => boolean): Promise<void> {
+    const open = () => current() && [...ids].some((id) => this.canvas.get(id)?.pending);
     if (!open()) return Promise.resolve();
     return new Promise((done) => {
       const end = () => { clearTimeout(timer); clearInterval(poll); off(); done(); };
@@ -178,24 +180,27 @@ export class LiveboardEngine {
     if (problem) return Promise.reject(new Error(`${APPLY_ACTION}: ${problem}`));
     const doc = input.doc, resolves = readResolves(raw?.resolve);
     if (!this.here(raw?.board)) return Promise.resolve({ applied: false });
+    const generation = this.boardGeneration;
+    const current = () => this.boardGeneration === generation && this.canApply();
     return this.next(async () => {
-      if (!this.canApply()) return { applied: false };
+      if (!current()) return { applied: false };
       // People's edits first: one not yet in the books would be drawn over.
       await this.look(doc.task);
-      // During the wait the pane may have moved to another board. The old engine must not use its layout or writer.
-      if (!this.canApply()) return { applied: false };
+      // The pane may have moved or the same room handle may now contain a replacement generation.
+      if (!current()) return { applied: false };
       const host = this.host(), task = doc.task;
       const others = new Map(this.tasks().filter(([t]) => t !== task));
       const plan = planApply(doc, resolves, { board: host.board(), entry: this.entry(task), others, nextId: host.nextId, now: this.now() });
       if (!plan.ok) return { applied: false };
       if (plan.ops.length && !host.commit(plan.ops)) return { applied: false };
       const touched = new Set(plan.ops.map((o) => o.id));
-      await this.confirmed(touched);
-      if (!this.canApply()) return { applied: false };
+      await this.confirmed(touched, current);
+      if (!current()) return { applied: false };
       const entry = stamp(plan.entry, touched, this.host().board(), this.info);
       if (JSON.stringify(entry) !== JSON.stringify(this.entry(task)) && !(await this.keep(taskKey(task), entry))) return { applied: false };
+      if (!current()) return { applied: false };
       await this.point(doc);
-      if (!this.canApply()) return { applied: false };
+      if (!current()) return { applied: false };
       this.docs.set(task, doc);
       if (doc.status === "complete") { this.running.delete(task); this.docs.delete(task); } else this.running.add(task);
       void this.deliver(task, true);
