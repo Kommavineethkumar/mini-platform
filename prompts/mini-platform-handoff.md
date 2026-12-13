@@ -18902,3 +18902,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If the open note refuses its pending save, replace the endless History spinner with the specific save prerequisite. Preserve the draft and existing save Retry. Do not add a new write or restore.
 
 **Verification:** 12 offline History UI tests and scoped TypeScript passed. Rendered refusal read no history; normal explicit save retry read the exact note once without restoring it.
+
+## Prompt 2213: Open newly listed Portal document revisions without stale details
+
+**Status:** Verified on main (8429e325a). Not deployed.
+
+**Prompt:** Fetch fresh details when a person expands a document review. Retain exact review, project, and minimum revision validation so cached older details cannot block the revision already listed.
+
+**Verification:** 17 offline Portal document review tests and full TypeScript passed. A seeded old GET result reproduced the failure; the updated fixture sent the exact latest Reader intent without opening a real Reader.
