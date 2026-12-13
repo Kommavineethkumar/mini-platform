@@ -31,6 +31,8 @@ export interface MindMapHost {
   /** The board is loaded. */
   ready: boolean;
   readOnly: boolean;
+  /** Retain only the destination that was open when an asynchronous clipboard read began. */
+  pasteTarget(): (() => boolean) | null;
   selection: readonly ShapeId[];
   layout: () => World & { rectOf: (id: ShapeId) => Rect | undefined };
   stage: () => HTMLElement | null;
@@ -173,10 +175,17 @@ export function useMindMap(host: MindMapHost): MindMap {
     const idle = (c: CommandContext) => !c.presenting;
     const onNode = (c: CommandContext) => c.selection.length === 1 && isMindNode(c.doc.get(c.selection[0] as ShapeId));
     const can = (c: CommandContext) => idle(c) && needsEditable(c);
+    let latestPaste = 0;
     const read = () => {
-      const fail = () => live.current.say("Could not read the clipboard here. Click the board and paste with Ctrl+V or Cmd+V instead.", false);
+      const h = live.current, target = h.pasteTarget();
+      if (!h.ready || h.readOnly || !target?.()) return;
+      const request = ++latestPaste;
+      const current = () => request === latestPaste && target();
+      const fail = () => {
+        if (current()) live.current.say("Could not read the clipboard here. Click the board and paste with Ctrl+V or Cmd+V instead.", false);
+      };
       if (!navigator.clipboard?.readText) { fail(); return; }
-      navigator.clipboard.readText().then((text) => { pasteOutline(text, midView()); }, fail);
+      navigator.clipboard.readText().then((text) => { if (current()) pasteOutline(text, midView()); }, fail);
     };
     const dirs: [MindDir, string][] = [["both", "both sides"], ["right", "to the right"], ["left", "to the left"], ["down", "downward"], ["up", "upward"]];
     const undo = [
@@ -188,7 +197,7 @@ export function useMindMap(host: MindMapHost): MindMap {
         enabled: (c) => can(c) && onNode(c), run: () => turn(dir),
       })),
     ];
-    return () => { for (const u of undo) u(); };
+    return () => { latestPaste++; for (const u of undo) u(); };
   }, [start, pasteOutline, copyOutline, turn]);
 
   // An outline pasted onto the board. The window's own event, as Mermaid's paste is; that one takes Mermaid text first.

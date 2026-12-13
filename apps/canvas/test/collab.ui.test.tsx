@@ -3702,3 +3702,41 @@ it("dismisses just one Canvas refused message before the panel repaint", async (
     expect(send).not.toHaveBeenCalled();
   } finally { await act(async () => { finish(true); }); }
 });
+
+it.each(["board replacement", "a newer paste"] as const)("drops the late mind-map clipboard result after %s", async change => {
+  const original = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  let release!: (text: string) => void;
+  const pending = new Promise<string>(resolve => { release = resolve; });
+  const readText = vi.fn().mockReturnValueOnce(pending).mockResolvedValueOnce("Current fixture map\n- Next step");
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { readText } });
+  const runPaste = async () => {
+    await click(button("Command menu"));
+    const field = must(host.querySelector<HTMLInputElement>('input[role="combobox"]'), "Command search");
+    await act(() => { field.value = "Paste as mind map"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    await click([...host.querySelectorAll('[role="option"]')].find(node => node.textContent?.includes("Paste as mind map")) ?? null);
+  };
+  try {
+    await mount(teamScope("member"));
+    await runPaste();
+    expect(readText).toHaveBeenCalledTimes(1);
+    if (change === "board replacement") {
+      net.replace();
+      await waitFor(() => expect(host.textContent).toContain("This canvas was replaced"));
+    } else {
+      await runPaste();
+      await waitFor(() => expect(net.log).toContainEqual(expect.objectContaining({ value: expect.objectContaining({ text: "Current fixture map" }) })));
+    }
+    const before = net.log.length;
+    await act(async () => { release("Retired fixture map\n- Old step"); await pending; });
+    await tick(50);
+    expect(net.log, "the retired clipboard response must not write").toHaveLength(before);
+    if (change === "board replacement") await runPaste();
+    await waitFor(() => expect(net.log.filter(op => op.op === "set" && (op.value as Shape).text === "Current fixture map")).toHaveLength(1));
+    expect(readText).toHaveBeenCalledTimes(2);
+    expect(net.log).not.toContainEqual(expect.objectContaining({ value: expect.objectContaining({ text: "Retired fixture map" }) }));
+  } finally {
+    release("");
+    if (original) Object.defineProperty(navigator, "clipboard", original);
+    else Reflect.deleteProperty(navigator, "clipboard");
+  }
+});

@@ -167,6 +167,7 @@ export function App() {
   /** Links: follow a link to a frame or shapes (set below, once navigation exists). */
   const linkOpen = useRef<(params: unknown) => void>(() => {});
   const retirePresentation = useRef<() => void>(() => {});
+  const outlineBoardEpoch = useRef(0);
   // One listener for view params, so a host that keeps one handler per event still reaches every use.
   useEffect(() => mini.on("command", (c) => {
     if (c.name !== "view.params") return;
@@ -330,6 +331,7 @@ export function App() {
       failed: e => { if (!(e instanceof CollabConflictError)) setToast(explain(e)); },
       incomplete: setIncomplete,
       replaced() {
+        outlineBoardEpoch.current++;
         retirePresentation.current();
         nextVersion.retire();
         setIncomplete(null);
@@ -407,6 +409,12 @@ export function App() {
   // Mind maps (mindmap.tsx): its keys, text and drops are handed over below, one line each.
   const mind = useMindMap({
     ready: !!room && rs.status !== "loading", readOnly, get selection() { return selRef.current; }, layout: () => store.current,
+    pasteTarget: () => {
+      const board = roomRef.current, epoch = outlineBoardEpoch.current;
+      if (!board) return null;
+      return () => roomRef.current === board && outlineBoardEpoch.current === epoch &&
+        board.status !== "closed" && board.status !== "access-removed" && !board.readOnly;
+    },
     stage: () => stageRef.current, viewport: () => vpRef.current, nextId: () => nextId(), commit: (ops, extend) => commit(ops, extend), fits,
     setSelection: (ids) => setSelection(ids),
     edit: (id, opts) => { if (opts?.fresh) fresh.current = id; dispatch({ type: "edit", id }); if (opts?.text !== undefined) setDraft(opts.text); },
