@@ -21126,3 +21126,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Verification:** Seventy affected offline tests and Browser TypeScript passed against the newer Browser and SDK. Clearing the last finished rows returns lost focus to Downloads without moving newer focus or touching active transfers. On-disk Host opt-in skipped; no real files or native test.
 
 **Acceptance:** Activate focused Clear with one mock finished and one mock in-progress row. Assert the heading gets focus, the transfer stays, and no file or capability calls occur. Check a surviving Clear and deliberate outside focus, then run Browser type checking.
+
+## Prompt 2453: Keep a newer Files draft open when a different file finishes creating
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** After a confirmed create, keep the normal folder refresh and listed new file. If the current preview acquired unsaved text or an active composition during the refresh, do not auto-open the newly created file. Keep the draft intact and show the confirmed creation in the original workspace. Preserve the normal clean-create path.
+
+**Acceptance:** Hold the existing folder refresh after the mocked create returns and type in the old preview, with a separate IME-only control. Verify the exact old editor remains, the new row appears, no new-file read occurs, and only one create was sent. Also verify clean create still auto-opens and run Files type checking.
