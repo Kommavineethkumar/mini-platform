@@ -19964,3 +19964,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Verified slice:** A current foreground manual check can prepare a local summary containing only the known outcome, UTC start time, and an optional author note. Scope changes retire it. Copy was tested with a synthetic clipboard; nothing opens or posts to Team Board. All 359 Recipes tests and Recipes TypeScript passed. The separate two-teammate task comment rehearsal is not covered.
 
 **Verified handoff fixture:** The reviewed update is a single exact line that survives the rendered comment input. A separate synthetic teammate can read one exact comment on the intended task and none on the same-title control; no write before deliberate Post. All 360 Recipes tests and TypeScript passed. Transport and paste were modeled; this is not proof of real Portal, native clipboard, or installed clients.
+
+## Prompt 2334: See explicitly shared cross-team milestones in Schedule
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Let the viewer deliberately select one authorized Team Board Portfolio and show its open, explicitly shared date-only milestones as labeled read-only markers in the current Schedule week. Use the existing Portfolio access check through a narrowly typed read-only Board action; return only share ID, milestone title, approved project label, and date. Do not add Portal access to Schedule, read full boards, expose private calendar data, create calendar events, or mutate tasks. Keep it off by default, manually refreshed and not persisted. If the exact Portfolio is unreadable or verification fails, say unavailable rather than empty.
+
+**Acceptance:** In a disposable two-team fixture, verify same-title milestones deliberately shared from two projects stay distinct and appear under the proper project labels and dates. A dated unshared sibling and each teammate’s private calendar do not appear. Moving or withdrawing one shared milestone and refreshing changes only that marker; a delayed prior-context response cannot restore it. Verify confirmed empty versus unavailable separately, zero writes from Schedule, and no real meeting or notification.
