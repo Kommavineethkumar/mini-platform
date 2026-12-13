@@ -17536,3 +17536,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep the reviewed goal draft when the user chooses Keep editing. Close only after Discard and block Record from the old controls while the confirmation is open.
 
 **Verification:** 9b3598db9; reproduced immediate draft loss, then all 23 focused Portfolio tests and strict Team Board TypeScript passed. No real goal action.
+
+## Prompt 2044: Canvas Board History can retry a temporary room failure
+
+**Status:** Verified on main (50ea881d6). Not deployed.
+
+**Prompt:** Offer an explicit retry for the failed current history room. Coalesce duplicate requests, restore playback when that board’s history returns, and issue no board edit or restore on retry.
+
+**Verification:** 50ea881d6; reproduced a history error stuck across close and reopen, then 30 focused rendered tests including two synthetic collaborators and full Canvas TypeScript passed. No live Portal.
