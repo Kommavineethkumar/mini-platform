@@ -20739,9 +20739,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2414: Keep denied and simulated edits out of the Agent changed-files count
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (76ddfd330). Not deployed.
 
 **Prompt:** In the Agent side panel Result Cards, distinguish recorded file changes from pre-dispatch diff previews. A diff-only path should contribute to the changed-files card only when its persisted edit step succeeded and was not simulated, blocked, or unsettled. Do not represent a dry run as applied. Keep confirmed paths and Open run intact; do not change dispatch, approvals, or Change Set apply behavior. Avoid broad claims about ambiguous legacy path-only records.
+
+**Verification:** Seven targeted rendered regressions reproduced false changed-file claims. Denied, failed, simulated, blocked and unsettled previews no longer count; dry runs do not claim changes were applied. Ordinary confirmed paths and Open run still work. 65 offline tests and Agent typechecking passed without a live provider, file actions, or native testing.
 
 **Acceptance:** Render a completed benign run with distinct confirmed, denied, simulated, and unsettled diff paths; only the confirmed diff-only path counts as changed. Render a dry-run-only history with a preview diff and assert there is no completed changed-files claim. Confirm that ordinary recorded changes and exact Open run navigation still work. Test offline without a provider.
 
