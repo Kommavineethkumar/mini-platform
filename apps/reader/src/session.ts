@@ -38,6 +38,8 @@ export interface DocState {
   /** Extraction stopped; the reader may still have a partial, display-only preview. */
   textFailed?: boolean;
   outline: OutlineItem[];
+  /** An unfinished or failed read of the current PDF’s bookmarks, independent of its text. */
+  outlineRead?: "pending" | "unavailable";
   error: string;
   passwordRetry: boolean;
   /** Bumps on every new document so views can drop stale work. */
@@ -446,7 +448,7 @@ export class ReaderSession {
     this.requestedPage = undefined;
     // Opening a document is a new scroll placement even if the reader stayed in the same view.
     this.gotoSeq++;
-    this.set({ status: "ready", pages: doc.numPages, page: Math.min(Math.max(1, start), doc.numPages), rotation, title: usableTitle(info.title) || this.state.title, author: info.author, passwordRetry: false });
+    this.set({ status: "ready", outlineRead: "pending", pages: doc.numPages, page: Math.min(Math.max(1, start), doc.numPages), rotation, title: usableTitle(info.title) || this.state.title, author: info.author, passwordRetry: false });
     if (this.state.path) this.scheduleSave(0);
     void this.extract(doc, generation, this.state.page);
     return this.state;
@@ -468,8 +470,8 @@ export class ReaderSession {
     void loadOutline(doc).then((outline) => {
       if (stale()) return;
       pdfOutline = outline;
-      if (outline.length) this.set({ outline: buildOutline(this.state.model, outline) });
-    }).catch((e: unknown) => { if (!stale()) console.warn("reader: bookmark extraction failed", e); });
+      this.set({ outlineRead: undefined, outline: outline.length ? buildOutline(this.state.model, outline) : this.state.outline });
+    }).catch(() => { if (!stale()) this.set({ outlineRead: "unavailable" }); });
     try {
       const model = await extractModel(doc, { isCancelled: stale, startPage, onPreview: (preview) => { if (!stale()) this.set({ preview }); }, onItems: (page, items) => { if (!stale()) this.pageItems.set(page, items); }, onProgress });
       if (stale() || !model) return;

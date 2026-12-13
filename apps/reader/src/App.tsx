@@ -1022,7 +1022,8 @@ export function App() {
     ? <Thumbnails doc={session.doc} pages={s.pages} current={s.page} labels={pageLabels} rotation={s.rotation} queue={queue} gen={s.generation} onPick={onSidePage} />
     : undefined;
   const side = {
-    tab, onTab: setTab, outline: s.outline, chapter, query, textReady: !!model || s.textless, progress: progress || "Reading the text…",
+    tab, onTab: setTab, outline: s.outline, outlineRead: s.outlineRead, textFailed: s.textFailed,
+    chapter, query, textReady: !!model || s.textless, progress: progress || "Reading the text…",
     onPage: onSidePage, onClose: () => setSidebar(false), pagesPanel,
   };
   const barHidden = !chrome && ready && !popover && !sidebar && !findOpen;

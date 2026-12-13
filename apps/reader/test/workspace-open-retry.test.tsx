@@ -4,6 +4,7 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { App } from "../src/App";
 import { hostPath } from "../src/policy";
+import type { PdfOutlineEntry } from "../src/pdf";
 import { SLICE_BYTES } from "../src/ranged";
 
 const fx = vi.hoisted(() => ({
@@ -13,6 +14,8 @@ const fx = vi.hoisted(() => ({
   stat: vi.fn(),
   read: vi.fn(),
   cap: vi.fn(),
+  outline: vi.fn(async (): Promise<PdfOutlineEntry[] | null> => null),
+  pageText: vi.fn(async () => ({ items: [] })),
   download: vi.fn((_bytes: Uint8Array, _name: string) => true),
 }));
 vi.mock("@mini/sdk", () => ({
@@ -31,9 +34,9 @@ vi.mock("@mini/sdk", () => ({
 vi.mock("../src/pdf", async importOriginal => ({
   ...await importOriginal<typeof import("../src/pdf")>(),
   openPdf: async () => ({
-    numPages: 3, getPageLabels: async () => null, getOutline: async () => null,
+    numPages: 3, getPageLabels: async () => null, getOutline: fx.outline,
     getMetadata: async () => ({ info: {} }), destroy: async () => {},
-    getPage: async () => ({ getTextContent: async () => ({ items: [] }), getViewport: () => ({ width: 100, height: 150 }), cleanup: () => {} }),
+    getPage: async () => ({ getTextContent: fx.pageText, getViewport: () => ({ width: 100, height: 150 }), cleanup: () => {} }),
   }),
 }));
 vi.mock("../src/view/PageScroller", () => ({ PageScroller: ({ view }: { view: { page: number } }) => <p>Showing page {view.page}</p> }));
@@ -53,6 +56,8 @@ beforeEach(() => {
   fx.stat.mockReset().mockResolvedValue({ size: 1, mtime: 1 }).mockRejectedValueOnce(openError);
   fx.read.mockReset().mockResolvedValue("AQ==");
   fx.cap.mockReset();
+  fx.outline.mockReset().mockResolvedValue(null);
+  fx.pageText.mockReset().mockResolvedValue({ items: [] });
   fx.download.mockReset().mockReturnValue(true);
 });
 afterEach(async () => {
@@ -97,6 +102,60 @@ const held = <T,>() => {
   const promise = new Promise<T>(ok => { resolve = ok; });
   return { promise, resolve };
 };
+const contents = () => root.querySelector('[aria-label="Document navigation"] [role="tabpanel"]');
+const emptyContents = "This PDF has no outline and no headings could be found.";
+let contentsDoc = 0;
+async function openContents(textReads = 3) {
+  const name = `contents-fixture-${++contentsDoc}`;
+  fx.params.path = `${name}.pdf`;
+  fx.stat.mockReset().mockResolvedValue({ size: 1, mtime: 1 });
+  await act(() => render(<App />, root));
+  await vi.waitFor(() => {
+    expect(root.querySelector("main")?.getAttribute("aria-label")).toContain(name);
+    expect(root.textContent).toContain("Showing page 2");
+  });
+  const sidebar = root.querySelector<HTMLButtonElement>('button[aria-label="Contents and search results"]');
+  if (!sidebar) throw new Error("missing Reader Contents button");
+  await act(() => sidebar.click());
+  await vi.waitFor(() => expect(fx.pageText).toHaveBeenCalledTimes(textReads));
+  await act(async () => {});
+}
+
+it("keeps Contents pending until PDF bookmarks can be shown", async () => {
+  const lookup = held<PdfOutlineEntry[] | null>();
+  fx.outline.mockReturnValueOnce(lookup.promise);
+  try {
+    await openContents();
+    expect(contents()?.textContent).toContain("Checking PDF bookmarks…");
+    expect(contents()?.textContent).not.toContain(emptyContents);
+    await act(async () => { lookup.resolve([{ title: "Fixture introduction", dest: [0, { name: "Fit" }], items: [] }]); });
+    await vi.waitFor(() => expect(contents()?.querySelector("button")?.textContent).toContain("Fixture introduction"));
+    expect(contents()?.textContent).not.toContain("Checking PDF bookmarks…");
+    expect(fx.outline).toHaveBeenCalledOnce();
+  } finally { lookup.resolve(null); }
+});
+
+it.each([false, true])("distinguishes empty Contents from an unavailable PDF bookmark read (failure: %s)", async failure => {
+  if (failure) fx.outline.mockRejectedValueOnce(new Error("Synthetic private bookmark error"));
+  await openContents();
+  const unavailable = "Couldn’t read this PDF’s bookmarks.";
+  await vi.waitFor(() => expect(contents()?.textContent).toContain(failure ? unavailable : emptyContents));
+  expect(contents()?.textContent).not.toContain(failure ? emptyContents : unavailable);
+  expect(contents()?.textContent).not.toContain("Synthetic private bookmark error");
+  expect(fx.outline).toHaveBeenCalledOnce();
+});
+
+it("does not claim there are no headings when Contents could not read the text", async () => {
+  fx.pageText.mockRejectedValueOnce(new Error("Synthetic private text error"));
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    await openContents(1);
+    await vi.waitFor(() => expect(contents()?.textContent).toContain("No usable PDF bookmarks. Reader couldn’t check the text for headings."));
+    expect(contents()?.textContent).not.toContain(emptyContents);
+    expect(contents()?.textContent).not.toContain("Synthetic private text error");
+  } finally { warn.mockRestore(); }
+});
+
 const exactFile = () => hostPath(fx.params.path);
 let copyDoc = 0;
 const copyAlert = () => root.querySelector('.notice[role="alert"]')?.textContent;
