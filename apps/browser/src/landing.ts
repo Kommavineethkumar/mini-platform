@@ -6,7 +6,7 @@
 import { computed, effect, signal } from "@preact/signals";
 import { MAX_HIDDEN, addLanded, hideOnShelf, justLanded, liveLanded, readHidden, shelfOf } from "./core/landing";
 import { KV } from "./core/types";
-import { downloadChanges, downloads, loadDownloads } from "./live";
+import { downloadChanges, downloads, loadDownloads, quietToast } from "./live";
 import { mini } from "./mini";
 import { settings } from "./state";
 
@@ -77,7 +77,7 @@ export function takeOffShelf(id: string): void {
   const listed = new Set(downloads.peek().map((d) => d.id));
   shelfHidden.value = [id, ...shelfHidden.peek().filter((x) => x !== id)].filter((x) => listed.has(x)).slice(0, MAX_HIDDEN);
   if (!downloads.peek().some(d => d.id === id && !d.private)) return;
-  const workspace = mini.context?.workspace;
+  const { account, workspace } = mini.context ?? {};
   hiddenWrites = hiddenWrites.then(async () => {
     if (workspace !== mini.context?.workspace) return;
     // A local dismissal can happen before hydration or after another pane saved its own removals.
@@ -87,7 +87,12 @@ export function takeOffShelf(id: string): void {
     const hidden = [...new Set([...shelfHidden.peek(), ...persisted])];
     const saved = hideOnShelf(hidden, id, downloads.peek());
     await mini.kv.set(KV.downloadShelf, saved, workspace);
-  }).catch(() => {});
+  }).catch(() => {
+    const current = mini.context;
+    if (current?.account === account && current?.workspace === workspace) {
+      quietToast("Couldn’t confirm this shelf change was saved. The download may reappear on the shelf.");
+    }
+  });
 }
 
 // Turning the switch off takes the strip away at once.
