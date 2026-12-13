@@ -21119,8 +21119,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2452: Keep keyboard focus after clearing finished Browser downloads
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (ce68dbdb5). Not deployed.
 
 **Prompt:** When the focused Clear button disappears after the last finished entries are removed, restore focus to the Downloads heading only if focus fell away. Leave a surviving Clear button and newer deliberate focus alone. Never remove files or affect active transfers.
+
+**Verification:** Seventy affected offline tests and Browser TypeScript passed against the newer Browser and SDK. Clearing the last finished rows returns lost focus to Downloads without moving newer focus or touching active transfers. On-disk Host opt-in skipped; no real files or native test.
 
 **Acceptance:** Activate focused Clear with one mock finished and one mock in-progress row. Assert the heading gets focus, the transfer stays, and no file or capability calls occur. Check a surviving Clear and deliberate outside focus, then run Browser type checking.
