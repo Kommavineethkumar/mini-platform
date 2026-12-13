@@ -61,6 +61,7 @@ export function AboutPanel() {
   const composingJot = useRef(false);
   const [jotComposing, setJotComposing] = useState(false);
   const [saving, setSaving] = useState(false);
+  const saveInFlight = useRef(false);
   const [said, setSaid] = useState("");
   const [jotError, setJotError] = useState<string | null>(null);
   const subjectRef = useRef(subject);
@@ -154,9 +155,10 @@ export function AboutPanel() {
   const save = async () => {
     const s = subjectRef.current;
     const text = draftNow.current.trim();
-    if (!s || s !== subject || !text || saving || composingJot.current) return;
+    if (!s || s !== subject || !text || saveInFlight.current || composingJot.current) return;
     const workspace = mini.context?.workspace, submittedEdit = draftEdit.current;
     const current = () => s === subjectRef.current && workspace === mini.context?.workspace;
+    saveInFlight.current = true;
     setSaving(true); setSaid(""); setJotError(null);
     try {
       await createJot(jotInput(s, text), workspace);
@@ -167,6 +169,7 @@ export function AboutPanel() {
     } catch (e) {
       if (current()) setJotError(explain(e));
     } finally {
+      saveInFlight.current = false;
       setSaving(false);
     }
   };

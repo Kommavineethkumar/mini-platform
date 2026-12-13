@@ -176,7 +176,7 @@ describe("jotting a note", () => {
     const chord = (over: KeyboardEventInit = {}) => new KeyboardEvent("keydown", {
       key:"Enter", ctrlKey:true, bubbles:true, cancelable:true, ...over,
     });
-    await act(() => area.dispatchEvent(new Event("compositionstart", {bubbles:true})));
+    await act(() => { area.dispatchEvent(new Event("compositionstart", {bubbles:true})); });
     await type("とちゅう");
     await act(() => {
       if (via === "shortcut") area.dispatchEvent(chord({isComposing:true}));
@@ -246,6 +246,31 @@ describe("jotting a note", () => {
     });
     expect(sources.createJot).not.toHaveBeenCalled();
     expect(field().value).toBe("Words I am still reviewing");
+  });
+
+  it("coalesces the jot shortcut and form submit before repaint", async () => {
+    let fail!: (error: Error) => void;
+    const pending = new Promise<never>((_, reject) => { fail = reject; });
+    void pending.catch(() => {});
+    sources.createJot.mockReturnValueOnce(pending);
+    try {
+      await mount();
+      await type("Keep one copy of this jot");
+      const input = field();
+      await act(() => {
+        input.dispatchEvent(new KeyboardEvent("keydown", {key:"Enter", ctrlKey:true, bubbles:true, cancelable:true}));
+        input.form!.dispatchEvent(new Event("submit", {bubbles:true, cancelable:true}));
+      });
+      expect(sources.createJot).toHaveBeenCalledExactlyOnceWith(
+        {text:"Keep one copy of this jot", kind:"note", url:README, sourceTitle:"Mini README"}, "local:ws_1");
+    } finally {
+      await act(async () => { fail(new Error("Fixture jot save refused")); await pending.catch(() => {}); });
+    }
+    expect(field().value).toBe("Keep one copy of this jot");
+    expect(sources.createJot).toHaveBeenCalledTimes(1);
+    await click(saveButton());
+    expect(sources.createJot).toHaveBeenCalledTimes(2);
+    expect(field().value).toBe("");
   });
 
   it("does not save twice while a save is under way", async () => {
