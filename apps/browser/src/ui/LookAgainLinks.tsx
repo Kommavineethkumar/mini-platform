@@ -16,9 +16,6 @@ import { tabs } from "../state";
 
 type LinksTab = Pick<Tab, "id" | "url" | "private" | "agent" | "profile"> | null | undefined;
 
-/** Most rows listed; the rest are counted. */
-export const MAX_LINK_ROWS = 20;
-
 const linksChipId = (tabId: string) => `lal-tab-${tabId}`;
 
 export function LookAgainLinksChip({ tab }: { tab: LinksTab }) {
@@ -69,8 +66,6 @@ export function LookAgainLinksPanel({ tab, onOpen, now = Date.now }: {
     if (how === "newTab") linkOpened(tab.id, r.url);
     onOpen(r.url, how);
   };
-  const shown = l.rows.slice(0, MAX_LINK_ROWS);
-  const more = l.rows.length - shown.length;
   const move = (from: HTMLElement, d: number | "first" | "last") => {
     const rows = [...(ref.current?.querySelectorAll<HTMLElement>(".lal-row") ?? [])];
     const i = rows.indexOf(from);
@@ -87,7 +82,8 @@ export function LookAgainLinksPanel({ tab, onOpen, now = Date.now }: {
         <IconButton icon="x" label="Close linked pages" onClick={close} />
       </div>
       <ul class="la-list">
-        {shown.map((r) => (
+        {/* The lookup is already bounded; every page named by the count has a row in the scrollable panel. */}
+        {l.rows.map((r) => (
           <li key={r.url}>
             <button type="button" class="lal-row" title={`${r.url}\n${linkRowLabel(r, t)}. Click opens it at the change; ⌘-click in a new tab; Option-click as it is now.`}
               aria-label={linkRowLabel(r, t)}
@@ -106,7 +102,6 @@ export function LookAgainLinksPanel({ tab, onOpen, now = Date.now }: {
           </li>
         ))}
       </ul>
-      {more > 0 && <p class="la-more">And {more} more {more === 1 ? "page" : "pages"}.</p>}
       <div class="la-foot">
         <p class="la-foot-t">Counted from text kept on this device. Nothing was fetched, and nothing is shown to the page. Enter opens at the change, ⌘Enter in a new tab, Option-Enter as it is now.</p>
       </div>
