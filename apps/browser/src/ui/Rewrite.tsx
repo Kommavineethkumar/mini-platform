@@ -39,6 +39,7 @@ export function RewriteView({ tabId, article, prefs, condenser, isPrivate }: {
   const rw = st?.rewrite;
   const dropFocus = useRef<{ id: string; from: HTMLButtonElement; rewrite: typeof rw }>();
   const noText = !!rw && !rw.sentences.length;
+  const emptyPlainer = rw?.engine === "local" && rw.ask.mode === "plainer" && !rw.paragraphs.length;
   const restored = useMemo(() => new Set(st?.restored ?? []), [st?.restored]);
   const items = useMemo(() => (rw ? withRestored(rw, restored) : []), [rw, restored]);
   const used = useMemo(() => new Set(items.flatMap((it) => (it.kind === "para" ? it.para.sentences.flatMap((s) => s.sources) : it.passage.sentences))), [items]);
@@ -172,7 +173,9 @@ export function RewriteView({ tabId, article, prefs, condenser, isPrivate }: {
               ? <p class="rw-empty">This page has no text to rewrite. The original is unchanged.</p>
               : rw.nothing
                 ? <p class="rw-empty">Nothing on the page mentions those words. The original is unchanged; try other words.</p>
-                : !rw.paragraphs.length && <p class="rw-empty">None of the rewrite could be found in the page, so none of it is shown. The original is one press away.</p>}
+                : emptyPlainer
+                  ? <p class="rw-empty">Plainer didn’t find any sentences to keep. The original is unchanged.</p>
+                  : !rw.paragraphs.length && <p class="rw-empty">None of the rewrite could be found in the page, so none of it is shown. The original is one press away.</p>}
           </>
         )}
       </div>
@@ -231,7 +234,7 @@ export function RewriteView({ tabId, article, prefs, condenser, isPrivate }: {
                   );
                 })}
               </ul>
-            ) : <p class="rw-empty">{rw.nothing ? "Nothing was rewritten." : "Nothing. Every passage of the page is in the rewrite."}</p>}
+            ) : <p class="rw-empty">{rw.nothing || emptyPlainer ? "Nothing was rewritten." : "Nothing. Every passage of the page is in the rewrite."}</p>}
           </section>}
         </>
       )}
