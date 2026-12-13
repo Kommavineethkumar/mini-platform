@@ -1,6 +1,6 @@
 // Small bits of live UI state that pages.ts feeds and the views draw: downloads, page prompts, quiet toasts.
 import { signal } from "@preact/signals";
-import { MAX_DOWNLOADS, applyDownload, canOpenInReader, downloadOpenData, storable, type Download, type DownloadEvent } from "./core/downloads";
+import { MAX_DOWNLOADS, applyDownload, canOpenInReader, downloadOpenData, retainDownloads, storable, type Download, type DownloadEvent } from "./core/downloads";
 import { addPrompt, dropExpired, dropForTab, dropPrompt, forgetOne, remember, remembered, type Prompt, type SitePerms, type Waiting } from "./core/prompts";
 import { grantPermit, hasPermit, permitKey, type Permits } from "./core/agentPrompts";
 import { noteForAgent } from "./agentNotes";
@@ -49,10 +49,10 @@ export function noteDownload(e: DownloadEvent, ctx: { private?: boolean; tabId?:
   const next = applyDownload(before, e, { now: ctx.now ?? Date.now(), id: rid, private: ctx.private, tabId: ctx.tabId, wvId: ctx.wvId, blocked: ctx.blocked });
   downloads.value = next;
   for (const fn of downloadChanges) { try { fn(before, next); } catch { /* a listener never breaks the list */ } }
-  const index = next.findIndex((d, i) => d !== before[i]);
-  const row = next[index]!;
+  const previousRows = new Set(before);
+  const row = next.find(d => !previousRows.has(d))!;
   // Byte updates are live only. A progress event may also be the first event for a transfer.
-  if (e.state === "progress" && row.id === before[index]?.id && row.state === "started" && row.private === before[index]?.private) return row;
+  if (e.state === "progress" && row.state === "started" && before.some(d => d.id === row.id && d.private === row.private)) return row;
   downloadsUnseen.value++;
   if (!ctx.private && !saveTimer) saveTimer = setTimeout(() => { saveTimer = null; void saveDownloadHistory(); }, 1500);
   return row;
@@ -176,7 +176,7 @@ export async function loadDownloads(): Promise<boolean> {
     if (!Array.isArray(saved)) return false;
     const live = downloads.value;
     const older = saved.filter((d) => d && typeof d.name === "string" && !live.some((row) => row.id === d.id || !!d.downloadId && row.downloadId === d.downloadId));
-    downloads.value = [...live, ...older].slice(0, 30);
+    downloads.value = retainDownloads([...live, ...older]);
     return true;
   } catch { return false; }
 }

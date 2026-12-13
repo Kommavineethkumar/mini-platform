@@ -59,18 +59,15 @@ export function applyDownload(list: Download[], e: DownloadEvent, ctx: { now: nu
     ...(state !== "started" ? { endedAt: ctx.now } : {}), ...(e.path ? { path: e.path } : {}),
     ...(ctx.private ? { private: true } : {}), ...(ctx.tabId ? { tabId: ctx.tabId } : {}), ...(ctx.blocked ? { blocked: true } : {}),
   };
-  if (i < 0) {
-    const rows = [row, ...list];
-    if (rows.length <= MAX_DOWNLOADS) return rows;
-    // An older running download still needs its progress and Cancel control; discard history first.
-    for (let at = rows.length - 1; at > 0; at--) {
-      if (rows[at]?.state === "started") continue;
-      rows.splice(at, 1);
-      break;
-    }
-    return rows.slice(0, MAX_DOWNLOADS);
-  }
-  return list.map((d, index) => index === i ? row : d);
+  return retainDownloads(i < 0 ? [row, ...list] : list.map((d, index) => index === i ? row : d), row);
+}
+
+/** Active transfers must keep their controls. Also retain the newest report even if all history slots are occupied. */
+export function retainDownloads(rows: Download[], report?: Download): Download[] {
+  if (rows.length <= MAX_DOWNLOADS) return rows;
+  const keepReport = report?.state !== undefined && report.state !== "started";
+  let remaining = Math.max(1, MAX_DOWNLOADS - inProgress(rows)) - (keepReport ? 1 : 0);
+  return rows.filter(row => row.state === "started" || row === report || remaining-- > 0);
 }
 
 export const canOpenInReader = (d: Download) => d.state === "completed" && !d.blocked && !!d.path && /\.pdf$/i.test(d.name);
@@ -98,7 +95,7 @@ export function statusLine(d: Download, now: number): string {
 }
 
 /** Persisted list: never private downloads, and no in-progress rows (the app may have closed mid-way). */
-export const storable = (list: Download[]): Download[] => list.filter((d) => !d.private).map((d) => (d.state === "started" ? { ...d, state: "failed" as const, endedAt: d.endedAt ?? d.startedAt } : d));
+export const storable = (list: Download[]): Download[] => list.filter((d) => !d.private).slice(0, MAX_DOWNLOADS).map((d) => (d.state === "started" ? { ...d, state: "failed" as const, endedAt: d.endedAt ?? d.startedAt } : d));
 
 /** The top-bar status item while downloads run (CONTRACT § 5, `notify/status`), or null when none do. */
 export function downloadStatus(list: Download[]): { icon: string; text: string; tooltip: string; tint: "accent" } | null {
