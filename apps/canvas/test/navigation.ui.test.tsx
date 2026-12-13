@@ -293,6 +293,30 @@ describe("presenting", () => {
     expect(await ids()).toEqual([F1, F2, R]);
   });
 
+  it.each([false, true])("returns focus on presenter Exit only when it is still inside the show (outside: %s)", async outside => {
+    await seed();
+    await mount();
+    const boardCanvas = need(el.querySelector<HTMLCanvasElement>("canvas:not([hidden])"), "board canvas");
+    const other = document.body.appendChild(document.createElement("button"));
+    try {
+      await act(() => { need(button("Present frames as slides"), "present button").click(); });
+      await tick();
+      const view = need(el.querySelector(".canvas-present"), "presentation");
+      const exit = need([...view.querySelectorAll("button")].find(b => b.textContent === "Exit"), "exit button");
+      const focused = outside ? other : exit;
+      focused.focus();
+      expect(document.activeElement).toBe(focused);
+      await act(() => { exit.click(); });
+      expect(el.querySelector(".canvas-present")).toBeNull();
+      expect(boardCanvas.isConnected).toBe(true);
+      expect(document.activeElement).toBe(outside ? other : boardCanvas);
+      expect(zoom()).toBe("100%");
+      expect(await ids()).toEqual([F1, F2, R]);
+    } finally {
+      other.remove();
+    }
+  });
+
   it.each([false, true])("preserves a teammate’s same presentation checkbox change before repaint (started skipped: %s)", async initiallySkipped => {
     let doc: Doc = new Map([
       [F1, shape({ kind: "frame", parent: { id: "root", pos: "a" }, skip: initiallySkipped })],
