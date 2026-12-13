@@ -311,7 +311,7 @@ function PrivateDrafts({ account, org, author }: { account: string; org: string;
               <Button disabled={busy || !!pending || !!pendingSend} label={`Open draft for ${d.recipient}`} onClick={() => void act(async () => {
                 setOpened(undefined);
                 setSendPreview(undefined);
-                const v = await api.openPartnerWork(account, org, d.requestId);
+                const v = await api.withFreshPortalReads(() => api.openPartnerWork(account, org, d.requestId));
                 if (!alive.current) return;
                 if (v?.requestId !== d.requestId || v.state !== "privateDraft" || v.candidate?.recipient?.address !== d.recipient) {
                   throw new Error("Portal did not return the selected partner draft.");
