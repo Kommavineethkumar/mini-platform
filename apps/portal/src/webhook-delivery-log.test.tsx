@@ -128,9 +128,31 @@ it("queues a test event once per webhook while other destinations remain indepen
     await act(async () => finish.get("wh2")?.());
     await flush();
     expect(actions().map(b => b.disabled)).toEqual([true, false]);
+    expect(state.calls).toEqual(["acme wh2"]);
   } finally {
     for (const resolve of finish.values()) resolve();
     await flush();
     testEvent.mockReset();
   }
+});
+
+it("does not replace the log the operator opened while another test event was pending", async () => {
+  let complete!: (result: { queued: boolean }) => void;
+  testEvent.mockReset().mockImplementation(() => new Promise(resolve => { complete = resolve; }));
+  await act(() => render(h(WebhooksSection, { editable: true }), root));
+  await flush();
+  const rows = root.querySelectorAll("li.portal-row");
+  const button = (n: number, label: string) => Array.from(rows[n].querySelectorAll("button")).find(b => b.textContent === label)!;
+  await act(() => button(0, "Send test event").click());
+  await act(() => button(1, "Delivery log").click());
+  await flush();
+  expect(state.calls).toEqual(["acme wh2"]);
+  expect(button(1, "Hide delivery log")).toBeDefined();
+
+  await act(() => complete({ queued: true }));
+  await flush();
+  expect(button(1, "Hide delivery log")).toBeDefined();
+  expect(button(0, "Delivery log")).toBeDefined();
+  expect(state.calls).toEqual(["acme wh2"]);
+  expect(testEvent.mock.calls).toEqual([["acme", "wh1"]]);
 });
