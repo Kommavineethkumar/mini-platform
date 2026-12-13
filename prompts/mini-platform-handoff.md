@@ -19046,3 +19046,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Show a failed version-history open in Inspect, offer explicit read-only Retry, and block drafting or placing until the matching board’s writable version history is available.
 
 **Verification:** In a modeled two-teammate session, Retry restores already-saved v1→v2 lineage and does not write to board, version history, or comments. 4 rendered integration/control and 59 version/review checks passed with Canvas TypeScript; no native or live data.
+
+## Prompt 2231: Keep stale Agent Goal card controls from editing a replacement
+
+**Status:** Verified on main (973f7783f). Not deployed.
+
+**Prompt:** Bind Inspector Pause and Clear to the displayed goal and chat. Check again during the saved edit; if another pane replaces the goal, show its current card and require a fresh choice.
+
+**Verification:** Two mounted Inspector tests prove old Pause and Clear leave the replacement and its revision unchanged. Fresh clicks work. 34 focused tests and Agent TypeScript passed; no live providers.
