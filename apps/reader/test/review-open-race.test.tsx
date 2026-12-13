@@ -7,7 +7,7 @@ import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { App } from "../src/App";
 import { READING_LINE } from "../src/Reflow";
 import { hostPath } from "../src/policy";
-import type { RevisionPages, ReviewView } from "../src/review";
+import type { Note, RevisionPages, ReviewView } from "../src/review";
 import { synthPdf } from "./synth-pdf";
 
 const fx = vi.hoisted(() => ({
@@ -186,6 +186,34 @@ it("does not quote the previous page's selection in a new review comment", async
     expect(host.querySelector(".note-form label")?.textContent).toBe("Comment on page 2");
     expect(host.querySelector(".note-form .note-quote")).toBeNull();
   } finally { selection.mockRestore(); }
+});
+
+it("shows and clears the passage fallback for comments opened in the current review revision", async () => {
+  const note = (id: string, quote: string | null): Note => ({
+    id, revision: 2, contentHash: second.revision.sha256, author: second.revision.createdBy, body: id,
+    createdAt: 0, outdated: false, onLatest: { revision: 2, state: "current", pages: [1] },
+    anchor: { kind: quote ? "passage" : "page", page: 1, quote, prefix: null, suffix: null },
+    cites: { revision: 2, contentHash: second.revision.sha256, page: 1, quote, text: id },
+    reference: { reviewId: "review", revision: 2, page: 1, ...(quote ? { quote } : {}) }, replies: [],
+  });
+  const comments = [note("Missing passage", "No longer in the locally extracted text."), note("Whole page", null)];
+  fx.request.mockImplementation(async (_account: string, method: string, path: string) => {
+    if (method !== "GET") throw new Error("Fixture only supports reads");
+    if (path === "/document-reviews/review") return { ...view, comments };
+    if (path.endsWith("/revisions/2?pdf=1")) return second;
+    throw new Error(`Unexpected route ${path}`);
+  });
+  await act(async () => { render(<App />, host); });
+  await open(2);
+  const goTo = (title: string) => host.querySelector<HTMLButtonElement>(`button[aria-label="Go to ${title}"]`);
+  await vi.waitFor(() => expect(goTo("Missing passage")).not.toBeNull(), { timeout: 8000 });
+  expect(host.querySelector(".fallback")).toBeNull();
+  const count = fx.request.mock.calls.length;
+  await act(() => { goTo("Missing passage")?.click(); });
+  expect(host.querySelector(".fallback-text")?.textContent).toBe(second.pages[0]?.text);
+  await act(() => { goTo("Whole page")?.click(); });
+  expect(host.querySelector(".fallback")).toBeNull();
+  expect(fx.request).toHaveBeenCalledTimes(count);
 });
 
 it("keeps the last requested revision open when the first download arrives late", async () => {

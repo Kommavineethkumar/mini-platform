@@ -553,8 +553,11 @@ export function App() {
   const gotoNote = (n: Note) => {
     if (activeReview && n.revision === activeReview.revision) {
       const at = locate(session.state.model, n.reference);
-      if (at.blockId) blockTarget.current = at.blockId;
+      blockTarget.current = at.blockId ?? null;
       session.goto(at.page);
+      setReview((r) => r?.generation === activeReview.generation
+        ? { ...r, inexact: at.exact ? null : { page: at.page, reason: at.reason ?? "no_text" } }
+        : r);
     } else void openReview(n.reference);
   };
   const reviewChanged = (view: ReviewView) => setReview((r) => (r && r.view.review.id === view.review.id ? { ...r, view } : null) ?? null);
