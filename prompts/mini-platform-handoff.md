@@ -18168,3 +18168,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Hide the former board’s room and read errors immediately when the board changes. Close a late old room and show only the replacement board’s versions.
 
 **Verification:** Rendered baseline reused the old room for a frame. All 29 focused tests and strict Canvas TypeScript passed. No real board data was read.
+
+## Prompt 2123: Retire a Bot Studio confirmation when its dialog closes
+
+**Status:** Verified on main (386c139df). Not deployed.
+
+**Prompt:** In Agent Bot Studio, discard approval intent when its dialog leaves the current view. A stale button must never start the previous operation; a pending reply must not reopen it.
+
+**Verification:** A rendered detached-button regression failed before the patch and passed afterward. All 20 focused confirmation tests and Agent TypeScript passed with mocked actions; no live Bot operation or deployment.
