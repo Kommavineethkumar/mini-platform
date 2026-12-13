@@ -2,7 +2,7 @@
  * AGT-18: the card in the thread before a reviewed run starts, "This run will receive 7 items · about 12.4k tokens",
  * with a way down to the review. Built only from the open review; it reads, fetches and sends nothing.
  */
-import { Button, Pill } from "@mini/kit";
+import { Button, Pill, reducedMotion } from "@mini/kit";
 import { REVIEW_REGION_ID, runSummary, summaryDetail, summaryHeadline, TOKEN_NOTE } from "./contextSummary";
 import type { ContextReviewState } from "./uiState";
 
@@ -10,7 +10,7 @@ import type { ContextReviewState } from "./uiState";
 export function goToReview(doc: Document = document): void {
   const el = doc.getElementById(REVIEW_REGION_ID);
   if (!el) return;
-  el.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+  el.scrollIntoView?.({ block: "nearest", behavior: reducedMotion() ? "auto" : "smooth" });
   el.focus({ preventScroll: true });
 }
 

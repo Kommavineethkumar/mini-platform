@@ -169,6 +169,27 @@ describe("the in-thread summary card", () => {
     expect(document.activeElement).toBe(region);
   });
 
+  it.each([["full", "smooth"], ["reduced", "auto"]] as const)(
+    "honors the %s motion setting without losing review focus", async (preference, behavior) => {
+      const html = document.documentElement;
+      const previous = html.getAttribute("data-motion");
+      html.setAttribute("data-motion", preference);
+      try {
+        await act(() => { render(<><RunSummaryCard review={review({})} /><ContextReviewPanel c={controller() as never} s={{ contextReview: review({}) } as never} /></>, root); });
+        const card = must(root.querySelector('[aria-label="Run summary"]'));
+        const region = must(document.getElementById(REVIEW_REGION_ID));
+        const scroll = vi.fn();
+        region.scrollIntoView = scroll;
+        await act(() => { [...card.querySelectorAll("button")].find((b) => b.textContent === "Review below")?.click(); });
+        expect(scroll).toHaveBeenCalledExactlyOnceWith({ block: "nearest", behavior });
+        expect(document.activeElement).toBe(region);
+      } finally {
+        if (previous === null) html.removeAttribute("data-motion");
+        else html.setAttribute("data-motion", previous);
+      }
+    },
+  );
+
   it("shows nothing for a review that could not be built, and warns when the review is stale", async () => {
     await act(() => { render(<RunSummaryCard review={review({ error: "Type a message first: what the run reads depends on it." })} />, root); });
     expect(root.querySelector('[aria-label="Run summary"]')).toBeNull();
