@@ -579,6 +579,49 @@ describe("checkpoints: Add a checkpoint", () => {
   });
 });
 
+it.each(["edited since", "already removed"] as const)("does not offer a Quick Undo write when its only file was %s", async (reason) => {
+  const file = snap("q3.csv", "q1", "q2", 10);
+  const cp = { id: "empty-undo", runId: "r2", label: "No eligible changes", itemCount: 3, historyLength: 2, createdAt: 2,
+    files: [reason === "edited since" ? file : { ...file, existed: false }] };
+  const { c, mini, files, invoked } = await setup({ conv: chat({ checkpoints: [cp] }) });
+  if (reason === "edited since") files.set("q3.csv", "teammate edit");
+  else {
+    files.delete("q3.csv");
+    mini.actions.list = async () => [...ACTIONS, { id: "editor.delete.v1", appId: "dev.mini.editor" }];
+  }
+  const restore = vi.spyOn(c, "restoreCheckpointFiles");
+  const row = () => root.querySelector(".ag-rewind-row");
+  const confirmation = () => within(row(), "Yes, undo");
+  await click(within(row(), "Undo"));
+  await vi.waitFor(() => expect(restore).toHaveBeenCalledExactlyOnceWith(cp.id, { dryRun: true }));
+  await act(async () => {
+    expect(await restore.mock.results[0]?.value).toMatchObject({ steps: [{ op: "skip", path: "q3.csv" }], errors: [] });
+  });
+  expect(confirmation()?.disabled).toBe(true);
+  expect(row()?.textContent).toContain("Nothing can be put back.");
+  if (reason === "edited since") expect(row()?.textContent).toContain("1 edited since is left alone.");
+  await act(() => confirmation()?.click());
+  expect(restore).toHaveBeenCalledTimes(1);
+  expect(invoked.filter(action => action !== "editor.read.v1")).toEqual([]);
+  expect(files.get("q3.csv")).toBe(reason === "edited since" ? "teammate edit" : undefined);
+
+  if (reason === "edited since") {
+    // A later file state does not make the blocked confirmation current. Reopen for a fresh check.
+    files.set("q3.csv", "q2");
+    await act(() => confirmation()?.click());
+    expect(restore).toHaveBeenCalledTimes(1);
+    await click(within(row(), "Keep changes"));
+    await click(within(row(), "Undo"));
+    await vi.waitFor(() => expect(confirmation()?.disabled).toBe(false));
+    await click(confirmation());
+    await vi.waitFor(() => expect(row()?.textContent).toContain("Put back 1 file."));
+    expect(restore.mock.calls).toEqual([[cp.id, { dryRun: true }], [cp.id, { dryRun: true }],
+      [cp.id, { targets: [{ path: "q3.csv", action: "editor.write.v1" }] }]]);
+    expect(files.get("q3.csv")).toBe("q1");
+    expect(invoked.filter(action => action === "editor.write.v1")).toHaveLength(1);
+  }
+});
+
 it("retries an unavailable Agent file undo preview without restoring anything", async () => {
   const el = document.body.appendChild(document.createElement("div"));
   const restore = vi.fn(async (_id: string, opts?: { dryRun?: boolean }) => opts?.dryRun

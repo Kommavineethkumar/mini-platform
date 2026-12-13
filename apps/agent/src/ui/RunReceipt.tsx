@@ -223,6 +223,7 @@ export function Rewind({ c, cp, locked }: { c: Controller; cp: RunCheckpoint; lo
     const checked = currentCheck.current.result;
     // A file left out of the confirmation cannot be added by a later check.
     const targets = (checked.steps ?? []).filter((step) => step.op !== "skip").map(({ path, action }) => ({ path, action }));
+    if (!targets.length) return;
     consent.current = null;
     restoring.current = true;
     setBusy(true);
@@ -237,10 +238,9 @@ export function Rewind({ c, cp, locked }: { c: Controller; cp: RunCheckpoint; lo
   };
   const doable = (plan?.steps ?? []).filter((x) => x.op !== "skip").length;
   const edited = (plan?.conflicts ?? []).filter((x) => x.reason === "modified_since_run").length;
-  const question = !plan || plan.errors.length > 0
-    ? `Put ${words.these} back to before this turn? ${words.since} edited since ${words.since === "Anything" ? "is" : "are"} left alone.`
-    : edited
-      ? `Put back ${doable} of ${words.counted(n)}? ${edited} edited since ${edited === 1 ? "is" : "are"} left alone.`
+  const leftAlone = edited ? ` ${edited} edited since ${edited === 1 ? "is" : "are"} left alone.` : "";
+  const question = !doable ? `Nothing can be put back.${leftAlone}`
+    : edited ? `Put back ${doable} of ${words.counted(n)}?${leftAlone}`
       : `Put ${words.these} back to before this turn?`;
   return (
     <div class="ag-rewind-row" ref={row}>
@@ -250,9 +250,9 @@ export function Rewind({ c, cp, locked }: { c: Controller; cp: RunCheckpoint; lo
       </span>
       {undone ? null : armed ? (
         <span class="ag-receipt-confirm" ref={confirmation}>
-          {checkError ? <span role="alert">{checkError}</span> : plan ? <span>{question}</span> : <span role="status">Checking the files…</span>}
+          {checkError ? <span role="alert">{checkError}</span> : plan ? <span role={!doable ? "status" : undefined}>{question}</span> : <span role="status">Checking the files…</span>}
           {checkError && review && <Button size="sm" onClick={() => void checkFiles(review)}>Retry file check</Button>}
-          <Button size="sm" kind="primary" disabled={busy || locked || !plan} onClick={() => void undo()}>{busy ? "Undoing…" : "Yes, undo"}</Button>
+          <Button size="sm" kind="primary" disabled={busy || locked || !doable} onClick={() => void undo()}>{busy ? "Undoing…" : "Yes, undo"}</Button>
           <Button size="sm" kind="ghost" disabled={busy} onClick={disarm}>Keep changes</Button>
         </span>
       ) : (
