@@ -20889,8 +20889,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2429: Keep the receiving Browser pane selected when Recent Pages routes elsewhere
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (aa73453eb). Not deployed.
 
 **Prompt:** When an ordinary Recent Pages open resolves to an exact profile-specific tab owned by another pane and existing routing can reach it, preserve the receiving pane’s current selection. Let the owner activate its own tab. Verify the source is specific enough to avoid changing generic URL, tab-ID, fallback, move, or resume behavior. Keep ownership unchanged.
+
+**Verification:** Two regressions reproduced the original selection change using genuine Recent Pages widget params. The exact requested profile now forwards to the owner once without selecting locally, and the existing stale-target fallback remains. 161 offline checks and Browser typechecking passed; no native or live browser.
 
 **Acceptance:** Use a synthetic selected local tab, a same-address default-profile decoy, and the requested project-profile tab in a second pane. The Recent Pages request routes exactly once without selecting, opening, or taking anything locally. The owning pane receives one exact activation. Existing fallback controls remain green.
