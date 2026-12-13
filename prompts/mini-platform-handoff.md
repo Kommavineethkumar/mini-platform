@@ -21680,3 +21680,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Do not dismiss an idle Side Question draft when the person points into the exact owning transcript to reread or select text. Keep typing and unfinished composition intact, let the pointer event continue, and leave blank and other chat clicks, Escape, and running behavior unchanged.
 
 **Verification:** Two draft-loss cases failed on baseline. All 13 offline Side Question tests and Agent TypeScript passed. Zero Ask calls in new tests; no native or deployment proof.
+
+## Prompt 2514: Resume the exact unsaved Files draft from the narrow file list
+
+**Status:** Verified on main (528adacff3ab659ee218ec44d84270c4139f7834). Not deployed.
+
+**Prompt:** If Back to files only hid a loaded unsaved preview, deliberately selecting the same file in the same current workspace should reveal the exact editor without reopening. Keep the existing discard decision for any other file or workspace. Do not reread or save.
+
+**Verification:** Keyboard and pointer regressions failed before the fix. All 151 related offline tests and Files TypeScript passed. The same textarea and exact text were retained, with no list, read, or write for reveal. No native or deployment proof.
