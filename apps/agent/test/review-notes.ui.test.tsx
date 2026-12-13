@@ -105,6 +105,22 @@ describe("the review notes list", () => {
     expect(byLabel("Edit comment")).toBeNull();
   });
 
+  it("does not save unfinished IME text and saves the final comment once", async () => {
+    const h = await show(queue({}));
+    await click(byLabel("Edit comment on src/a.ts line 2"));
+    const input = byLabel("Edit comment") as HTMLTextAreaElement;
+    const event = (name: string) => new Event(name, { bubbles: true });
+    await act(() => { input.dispatchEvent(event("compositionstart")); });
+    await type("Edit comment", "kan");
+    const save = byText("Save");
+    if (!save) throw new Error("Expected Save");
+    await act(() => save.click());
+    expect(h.onEdit).not.toHaveBeenCalled();
+    await act(() => { input.value = "確認"; input.dispatchEvent(event("compositionend")); });
+    await click(byText("Save"));
+    expect(h.onEdit).toHaveBeenCalledExactlyOnceWith("n1", "確認");
+  });
+
   it("does not save a dismissed comment edit and saves a fresh edit only once", async () => {
     const h = await show(queue({}));
     await click(byLabel("Edit comment on src/a.ts line 2"));

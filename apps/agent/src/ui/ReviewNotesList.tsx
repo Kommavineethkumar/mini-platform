@@ -18,7 +18,7 @@ export function ReviewNotes({ notes, sendDisabled, running, onEdit, onRemove, on
   onClearSent(): void;
   onClearUnsent(): void;
 }): JSX.Element | null {
-  type Edit = { id: string; text: string; token: symbol };
+  type Edit = { id: string; text: string; token: symbol; composing?: boolean };
   const [editing, paintEditing] = useState<Edit | null>(null);
   const activeEdit = useRef<Edit | null>(null);
   const setEditing = (next: Edit | null) => { activeEdit.current = next; paintEditing(next); };
@@ -69,14 +69,24 @@ export function ReviewNotes({ notes, sendDisabled, running, onEdit, onRemove, on
                     <blockquote class="ag-note-quote">{n.excerpt}</blockquote>
                     {draft === null ? <div class="ag-note-text">{n.text}</div> : (
                       <div class="ag-note-edit">
-                        <textarea class="inp" rows={2} aria-label="Edit comment" value={draft.text} onInput={(e) => {
-                          if (activeEdit.current?.token === draft.token) setEditing({ ...draft, text: e.currentTarget.value });
-                        }} />
+                        <textarea class="inp" rows={2} aria-label="Edit comment" value={draft.text}
+                          onInput={(e) => {
+                            const edit = activeEdit.current;
+                            if (edit?.token === draft.token) setEditing({ ...edit, text: e.currentTarget.value });
+                          }}
+                          onCompositionStart={() => {
+                            const edit = activeEdit.current;
+                            if (edit?.token === draft.token) setEditing({ ...edit, composing: true });
+                          }}
+                          onCompositionEnd={(e) => {
+                            const edit = activeEdit.current;
+                            if (edit?.token === draft.token) setEditing({ ...edit, composing: false, text: e.currentTarget.value });
+                          }} />
                         <div class="ag-notes-acts">
                           <Button size="sm" kind="ghost" onClick={() => { if (activeEdit.current?.token === draft.token) setEditing(null); }}>Cancel</Button>
-                          <Button size="sm" disabled={!next || next === n.text} onClick={() => {
+                          <Button size="sm" disabled={draft.composing || !next || next === n.text} onClick={() => {
                             const edit = activeEdit.current;
-                            if (edit?.token !== draft.token) return;
+                            if (edit?.token !== draft.token || edit.composing) return;
                             const text = edit.text.trim();
                             if (!text || text === n.text) return;
                             setEditing(null);
