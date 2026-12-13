@@ -3223,6 +3223,56 @@ describe("Comments on frames", () => {
     expect(net.log).toHaveLength(shapes);
   });
 
+  it("keeps a private Inspect text draft when a teammate edits the same shared shape", async () => {
+    mocks.settings = { labsReviewRound: true };
+    const asha = await teammate();
+    await twoFrames(asha);
+    const id = "asha1:3";
+    const shared = rect({ kind: "text", text: "Original shared text", parent: { id: "asha1:1", pos: "V" }, x: 30, y: 30, fill: "none", stroke: "none" });
+    await asha.update(id, shared);
+    await mount(teamScope("member"));
+    await click(button("Layers"));
+    const row = () => [...host.querySelectorAll<HTMLButtonElement>(".layers button")].find(b => b.textContent === "Text: Original shared text");
+    await waitFor(() => expect(row()).toBeTruthy());
+    await click(must(row()));
+    await click(button("Inspect: edit the selected shape and comment on it"));
+    const field = () => host.querySelector<HTMLTextAreaElement>('.review textarea[aria-label="Text"]');
+    await waitFor(() => expect(field()?.value).toBe("Original shared text"));
+    const editor = must(field());
+    const edit = async (text: string) => {
+      editor.focus();
+      await act(() => { editor.value = text; editor.dispatchEvent(new Event("input", { bubbles: true })); });
+    };
+    const share = async (text: string) => {
+      const count = net.log.length;
+      await act(async () => { await asha.update(id, { ...shared, text }); });
+      await waitFor(() => expect(host.querySelector(".review .chat-title")?.textContent).toBe(`Text: ${text}`));
+      expect(net.log).toHaveLength(count + 1);
+      return net.log.length;
+    };
+
+    const privateNote = "My first line\nMy second line";
+    await edit(privateNote);
+    const firstChange = await share("Teammate edit one");
+    expect(field()?.value, "the peer update must not discard a private draft").toBe(privateNote);
+    expect(field()).toBe(editor);
+    expect(host.querySelector(".review")?.textContent).toContain("Board text changed. Your edit was kept.");
+    await act(() => { editor.blur(); });
+    expect(net.log).toHaveLength(firstChange);
+    await click(button("Use board text"));
+    expect(editor.value).toBe("Teammate edit one");
+    expect(net.log).toHaveLength(firstChange);
+
+    await edit(privateNote);
+    const secondChange = await share("Teammate edit two");
+    await act(() => { editor.blur(); });
+    expect(net.log).toHaveLength(secondChange);
+    await click(button("Apply my text"));
+    await waitFor(() => expect(asha.get(id)?.value.text).toBe(privateNote));
+    expect(net.log).toHaveLength(secondChange + 1);
+    expect(button("Apply my text")).toBeNull();
+  });
+
   it("does not call an offline Canvas comment list empty", async () => {
     await mount(teamScope("member"));
     await click(button("Comments"));

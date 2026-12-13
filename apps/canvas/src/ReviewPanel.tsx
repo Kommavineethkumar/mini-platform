@@ -121,7 +121,7 @@ export function ReviewPanel(p: ReviewPanelProps) {
         )}
         {known && known.kind !== "frame" && (
           <Section title={known.kind === "text" ? "Text" : "Label"}>
-            <TextEdit key={`${oneId}:${known.text ?? ""}`} value={known.text ?? ""} disabled={p.readOnly}
+            <TextEdit key={oneId} value={known.text ?? ""} disabled={p.readOnly}
               onCancel={() => setProblem(null)}
               onCommit={(t) => {
                 if (!canCommit()) return;
@@ -260,38 +260,56 @@ function NumberEdit(p: { field: NumberField; label: string; unit: string; value:
   );
 }
 
+/** A teammate can revise the same text while this private edit is still in progress. */
 function TextEdit(p: { value: string; disabled: boolean; onCancel(): void; onCommit(text: string): boolean | undefined }) {
-  const [text, setText] = useState(p.value);
+  type Draft = { text: string; base: string };
+  const [draft, paintDraft] = useState<Draft>();
+  const draftNow = useRef<Draft>();
   const [refused, setRefused] = useState<string>();
-  const attempted = useRef<{ text: string; accepted: boolean }>();
+  const attempted = useRef<{ text: string; against: string; accepted: boolean }>();
   const field = useRef<HTMLTextAreaElement>(null);
   const composing = useRef(false);
-  const reset = () => {
+  const conflictId = useId();
+  const live = useRef(true);
+  const boardNow = useRef(p.value);
+  boardNow.current = p.value;
+  useLayoutEffect(() => () => { live.current = false; }, []);
+  const conflict = !!draft && draft.base !== p.value && draft.text !== p.value;
+  const clear = () => {
     attempted.current = undefined;
+    draftNow.current = undefined;
     setRefused(undefined);
-    setText(p.value);
+    paintDraft(undefined);
     if (field.current) field.current.value = p.value;
-    p.onCancel();
   };
-  const commit = (now: string, retry = false) => {
-    if (p.disabled || composing.current) return;
+  const reset = () => { clear(); p.onCancel(); };
+  useLayoutEffect(() => {
+    if (!composing.current && draft?.text === p.value) clear();
+  }, [draft, p.value]);
+  const update = (text: string) => {
+    const next = { text, base: draftNow.current?.base ?? p.value };
+    draftNow.current = next;
+    paintDraft(next);
+    if (attempted.current?.text !== text) { attempted.current = undefined; setRefused(undefined); }
+  };
+  const commit = (now: string, retry = false, reviewed?: Draft) => {
+    if (!live.current || boardNow.current !== p.value || p.disabled || composing.current) return;
+    const editing = draftNow.current;
+    if (editing && editing.base !== p.value && reviewed !== editing) return;
     if (!now.trim()) { reset(); return; }
-    if (now === p.value || (attempted.current?.text === now && (!retry || attempted.current.accepted))) return;
+    const prior = attempted.current;
+    if (now === p.value || (prior?.text === now && prior.against === p.value && (!retry || prior.accepted))) return;
     const result = p.onCommit(now);
     if (result === undefined) return;
-    attempted.current = { text: now, accepted: result };
+    attempted.current = { text: now, against: p.value, accepted: result };
     setRefused(result ? undefined : now);
   };
   return (<>
     <label class="chat-input">
-      <textarea rows={3} aria-label="Text" ref={field} value={text} disabled={p.disabled}
-        onInput={(e) => {
-          const now = e.currentTarget.value;
-          setText(now);
-          if (attempted.current?.text !== now) { attempted.current = undefined; setRefused(undefined); }
-        }}
-        onCompositionStart={() => { composing.current = true; }}
-        onCompositionEnd={() => { composing.current = false; }}
+      <textarea rows={3} aria-label="Text" aria-describedby={conflict ? conflictId : undefined} ref={field} value={draft?.text ?? p.value} disabled={p.disabled}
+        onInput={(e) => update(e.currentTarget.value)}
+        onCompositionStart={(e) => { composing.current = true; update(e.currentTarget.value); }}
+        onCompositionEnd={(e) => { composing.current = false; update(e.currentTarget.value); }}
         onKeyDown={(e) => {
           if (e.key !== "Escape" || p.disabled || composing.current || e.isComposing || e.keyCode === 229) return;
           e.preventDefault();
@@ -299,7 +317,16 @@ function TextEdit(p: { value: string; disabled: boolean; onCancel(): void; onCom
         }}
         onBlur={(e) => commit(e.currentTarget.value)} />
     </label>
-    {refused !== undefined && <Button size="sm" disabled={p.disabled} onClick={() => {
+    {conflict ? <div>
+      <p class="review-hint" id={conflictId} role="status">Board text changed. Your edit was kept.</p>
+      <p class="chat-body">{p.value || "The board text is empty."}</p>
+      <Button size="sm" kind="ghost" onClick={() => {
+        if (live.current && boardNow.current === p.value && draft === draftNow.current) reset();
+      }}>Use board text</Button>
+      <Button size="sm" disabled={p.disabled} onClick={() => {
+        if (draft && draft === draftNow.current && field.current) commit(field.current.value, true, draft);
+      }}>Apply my text</Button>
+    </div> : refused !== undefined && <Button size="sm" disabled={p.disabled} onClick={() => {
       if (attempted.current?.text === refused && field.current?.value === refused) commit(refused, true);
     }}>Retry text edit</Button>}
   </>);
