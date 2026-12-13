@@ -929,6 +929,19 @@ export async function runHandoffs(targetAccount: string, org: string, reviewer: 
   return { received: r.received.filter(h => matches(h, "to")), sent: r.sent.filter(h => matches(h, "from")) };
 }
 
+/** Two fresh, authorized reads for evidence in the current handoff review. HTTP no-store skips both SWR and Relay coalescing. */
+export async function readHandoffEvidence(targetAccount: string, offer: RunHandoff, snapshot: string, current: () => boolean): Promise<unknown> {
+  const unavailable = () => new Error("Shared evidence could not be confirmed.");
+  if (!targetAccount || !current()) throw unavailable();
+  const fresh = (await readHandoffFresh<{ handoff?: RunHandoff }>(targetAccount, `/orgs/${enc(offer.orgId)}/handoffs/${enc(offer.id)}`))?.handoff;
+  if (!current() || !fresh || fresh.id !== offer.id || fresh.orgId !== offer.orgId || fresh.projectId !== offer.projectId ||
+      fresh.version !== offer.version || fresh.status !== offer.status || fresh.from?.id !== offer.from.id || fresh.to?.id !== offer.to.id ||
+      !Array.isArray(fresh.evidence) || !fresh.evidence.some(e => e?.snapshotId === snapshot && e.accessible === true)) throw unavailable();
+  const result = await readHandoffFresh<{ snapshot?: { id?: string }; content?: unknown; readOnly?: boolean }>(targetAccount, `/snapshots/${enc(snapshot)}`);
+  if (!current() || result?.snapshot?.id !== snapshot || result.readOnly !== true || result.content === undefined) throw unavailable();
+  return result.content;
+}
+
 export async function decideRunHandoff(targetAccount: string, offer: RunHandoff, action: RunHandoffAction, choice?: string, continueStep?: string) {
   const r = await req<{ handoff: RunHandoff }>("POST", `/orgs/${enc(offer.orgId)}/handoffs/${enc(offer.id)}/${action}`,
     action === "accept" ? { version: offer.version, choice, continueStep } : { version: offer.version }, targetAccount);

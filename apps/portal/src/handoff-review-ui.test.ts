@@ -33,7 +33,11 @@ beforeEach(() => {
   fx.fresh.mockReset().mockImplementation(async (method: string, path: string, body?: unknown) => {
     if (!path.startsWith("/api/v1/portal/")) throw new Error("Unexpected Host request");
     const [, , , , account, ...route] = path.split("/");
-    return fx.request(decodeURIComponent(account), method, "/" + route.join("/"), body);
+    const portalPath = "/" + route.join("/");
+    if (portalPath === "/orgs/org/handoffs/handoff") return { handoff: offer };
+    if (portalPath === "/snapshots/evidence-1") return { snapshot: { id: "evidence-1", title: "Shared test log" }, content: "Exact shared test log", readOnly: true };
+    if (portalPath === "/snapshots/evidence-2") return { snapshot: { id: "evidence-2", title: "Shared test log" }, content: "Second same-title log", readOnly: true };
+    return fx.request(decodeURIComponent(account), method, portalPath, body);
   });
   fx.request.mockReset().mockImplementation(async (_account: string, method: string, path: string, body?: { version: number; choice: string; continueStep: string }) => {
     if (method === "GET") return { received: fx.user === "recipient" ? [offer] : [], sent: fx.user === "sender" ? [offer] : [] };
@@ -71,13 +75,25 @@ async function select(index: number, value: string) {
 }
 
 it("shows the decision and shared evidence, and accepts the reviewed version exactly once", async () => {
+  offer.evidence.push({ snapshotId: "evidence-2", title: "Shared test log", accessible: true });
   await open(); await choose("Release notes");
   expect(root.textContent).toContain("Collect changes");
   expect(root.textContent).toContain("What tone?");
   expect(root.textContent).toContain("Run local preview");
   expect([...root.querySelectorAll("option")].some((o) => o.value === "local")).toBe(false);
-  await click("Shared test log");
-  expect(fx.go).toHaveBeenCalledWith("shared", { snapshot: "evidence-1" });
+  await select(0, "Casual"); await select(1, "next");
+  fx.fresh.mockClear();
+  await click("Shared test log (2 of 2)");
+  await waitText("Second same-title log");
+  expect(root.textContent).not.toContain("Exact shared test log");
+  expect(fx.go).not.toHaveBeenCalled();
+  expect(posts()).toEqual([]);
+  expect(fx.fresh.mock.calls).toEqual([
+    ["GET", "/api/v1/portal/receipt-fixture/orgs/org/handoffs/handoff", undefined, { cache: "no-store" }],
+    ["GET", "/api/v1/portal/receipt-fixture/snapshots/evidence-2", undefined, { cache: "no-store" }],
+  ]);
+  await click("Back to handoff");
+  expect(Array.from(root.querySelectorAll("select")).map(s => s.value)).toEqual(["Casual", "next"]);
   const accept = button("Accept handoff");
   await act(async () => {
     const [choice, step] = root.querySelectorAll("select");
@@ -88,6 +104,76 @@ it("shows the decision and shared evidence, and accepts the reviewed version exa
   });
   await waitText("No Agent run was started");
   expect(posts()).toEqual([["receipt-fixture", "POST", "/orgs/org/handoffs/handoff/accept", { version: 1, choice: "Casual", continueStep: "next" }]]);
+});
+
+it("does not fall back to prior evidence when a fresh read is refused", async () => {
+  await open(); await choose("Release notes");
+  await select(0, "Casual");
+  await click("Shared test log"); await waitText("Exact shared test log");
+  await click("Back to handoff");
+  fx.fresh.mockClear()
+    .mockResolvedValueOnce({ handoff: offer })
+    .mockRejectedValueOnce(new Error("Snapshot unavailable"));
+  await click("Shared test log");
+  await waitText("Shared evidence could not be confirmed.");
+  expect(root.textContent).not.toContain("Exact shared test log");
+  expect(posts()).toEqual([]);
+  await click("Back to handoff");
+  expect(root.querySelector("select")?.value).toBe("Casual");
+});
+
+it("does not read the snapshot if the fresh handoff no longer confirms access", async () => {
+  await open(); await choose("Release notes");
+  fx.fresh.mockClear().mockResolvedValueOnce({ handoff: { ...offer, evidence: [{ snapshotId: "evidence-1", accessible: false }] } });
+  await click("Shared test log");
+  await waitText("Shared evidence could not be confirmed.");
+  expect(fx.fresh.mock.calls.filter(([, path]) => path.includes("/snapshots/"))).toHaveLength(0);
+  expect(root.textContent).not.toContain("Exact shared test log");
+  expect(posts()).toEqual([]);
+});
+
+it("does not read the snapshot after the signed-in reviewer changes during the offer check", async () => {
+  let finish!: (result: unknown) => void;
+  await open(); await choose("Release notes");
+  fx.fresh.mockClear().mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  await click("Shared test log");
+  expect(fx.fresh).toHaveBeenCalledTimes(1);
+  fx.user = "sender";
+  await open();
+  await act(async () => finish({ handoff: offer }));
+  expect(fx.fresh.mock.calls.filter(([, path]) => path.includes("/snapshots/"))).toHaveLength(0);
+  expect(root.textContent).not.toContain("Exact shared test log");
+  expect(posts()).toEqual([]);
+});
+
+it.each(["actor", "version"] as const)("hides a held snapshot across changed %s", async (change) => {
+  await open(); await choose("Release notes");
+  let finish!: (result: unknown) => void;
+  fx.fresh.mockClear().mockResolvedValueOnce({ handoff: offer })
+    .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  await click("Shared test log");
+  await vi.waitFor(() => expect(fx.fresh).toHaveBeenCalledTimes(2));
+  if (change === "actor") { fx.user = "sender"; await open(); }
+  else {
+    offer = { ...offer, version: 2, status: "withdrawn" };
+    await click("Refresh handoffs");
+    await waitText("Withdrawn");
+  }
+  await act(async () => finish({ snapshot: { id: "evidence-1" }, readOnly: true, content: "Late snapshot content" }));
+  expect(root.textContent).not.toContain("Late snapshot content");
+  expect(button("Back to handoff")).toBeUndefined();
+  expect(posts()).toEqual([]);
+});
+
+it("lets the sender read their already-accessible evidence without decision or share writes", async () => {
+  fx.user = "sender";
+  await open(); await click("Sent"); await choose("Release notes");
+  await click("Shared test log"); await waitText("Exact shared test log");
+  expect(button("Delete")).toBeUndefined();
+  expect(button("Share with a partner")).toBeUndefined();
+  await click("Back to handoff");
+  expect(button("Withdraw offer")).toBeDefined();
+  expect(posts()).toEqual([]);
 });
 
 it("keeps a recorded handoff acceptance when the inbox refresh lags behind", async () => {
