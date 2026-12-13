@@ -340,9 +340,43 @@ it("checks and sends the latest sandbox inputs before repaint", async () => {
     { prompt: "New fixture prompt", payload: '{"batch":2}' }, expect.any(AbortSignal));
 });
 
+const completedCase: BotTestOutput = {
+  runId: "run-fixture", botId: "b1", dryRun: true, status: "done", triggerMatched: true, renderedPrompt: "Check document wording",
+  metrics: { durationMs: 1, steps: 1, tokens: { inputTokens: 0, outputTokens: 0 } },
+  text: "The heading is clear.", trace: [], proposedMutations: [], stateDiff: { before: {}, after: {}, changedKeys: [] }, handoffPreview: [],
+};
+const pass = { ...completedCase, assertions: { passed: true, checks: [{ label: "contains clear", ok: true }] } };
+const failedCase: BotTestOutput = { ...completedCase, status: "error", text: "", error: "Fixture could not finish" };
+
+it.each([
+  { description: "returned error without assertions", tail: [failedCase], summary: "1 of 2 test cases failed." },
+  { description: "returned error and a completed case without a verdict", tail: [failedCase, completedCase], summary: "1 passed, 1 failed, 1 unverified." },
+  { description: "stopped result despite checked assertions", tail: [{ ...pass, status: "stopped" as const }], summary: "1 passed, 0 failed, 1 unverified." },
+  { description: "completed case with a failed assertion", tail: [{ ...completedCase, assertions: { passed: false, checks: [{ label: "contains title", ok: false }] } }], summary: "1 of 2 test cases failed." },
+])("Test Bench batch receipts count $description accurately", async ({ tail, summary }) => {
+  const output = [pass, ...tail];
+  const cases = output.map((result, i) => ({
+    id: "wording-" + i, label: "Wording check " + i, prompt: "Check document wording " + i,
+    ...(result.assertions ? { expect: { contains: ["clear"] } } : {}),
+  }));
+  mocked.runSandbox.mockImplementation((_c, _conv, request) => {
+    const index = cases.findIndex((test) => test.id === request.testCaseId);
+    const result = output[index];
+    if (!result) throw new Error("Unexpected fixture case");
+    return Promise.resolve(result);
+  });
+  const root = mount(<TestBench c={C} s={S} conv={conv(cases)} />);
+  await click(buttonText("Run all cases"));
+  await vi.waitFor(() => expect(buttonText("Run all cases").disabled).toBe(false));
+  expect(mocked.runSandbox.mock.calls.map((call) => call[2])).toEqual(cases.map((test) => ({ testCaseId: test.id })));
+  expect(root.querySelector('[role="status"]')?.textContent).toBe(summary);
+  expect(root.textContent).not.toContain("All " + cases.length + " test cases passed.");
+  expect(mocked.saveBotTestCases).not.toHaveBeenCalled();
+});
+
 it("claims Run all once and stops the entire batch after the Stop button", async () => {
   const cases = [{ id: "a", label: "First fixture", event: "fixture.a" }, { id: "b", label: "Second fixture", event: "fixture.b" }];
-  const out = { status: "ok", triggerMatched: true, assertions: { passed: true, checks: [] }, metrics: { durationMs: 1, steps: 1, tokens: { inputTokens: 0, outputTokens: 0 } }, proposedMutations: [], stateDiff: { changedKeys: [], before: {}, after: {} }, handoffPreview: [], trace: [] } as unknown as BotTestOutput;
+  const out = { status: "done", triggerMatched: true, assertions: { passed: true, checks: [] }, metrics: { durationMs: 1, steps: 1, tokens: { inputTokens: 0, outputTokens: 0 } }, proposedMutations: [], stateDiff: { changedKeys: [], before: {}, after: {} }, handoffPreview: [], trace: [] } as unknown as BotTestOutput;
   let done!: (v: BotTestOutput) => void;
   const held = new Promise<BotTestOutput>(resolve => { done = resolve; });
   mocked.runSandbox.mockReturnValue(held);

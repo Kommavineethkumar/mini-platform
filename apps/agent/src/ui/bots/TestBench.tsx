@@ -206,14 +206,18 @@ export function TestBench({ c, s, conv, seed, onChanged }: { c: Controller; s: U
     return res;
   };
   const runAll = () => test(async (signal) => {
-    let failed = 0;
+    let passed = 0, failed = 0;
     for (const t of cases) {
       if (signal.aborted) return;
       const res = await runCase(t, signal);
       if (!res) return;
-      if (res.assertions && !res.assertions.passed) failed++;
+      if (res.status === "error" || res.assertions?.passed === false) failed++;
+      else if (res.status === "done" && res.assertions?.passed === true) passed++;
     }
-    if (!signal.aborted) setNote(failed ? `${failed} of ${cases.length} test cases failed.` : `All ${cases.length} test cases passed.`);
+    if (signal.aborted) return;
+    const unverified = cases.length - passed - failed;
+    setNote(unverified ? `${passed} passed, ${failed} failed, ${unverified} unverified.`
+      : failed ? `${failed} of ${cases.length} test cases failed.` : `All ${cases.length} test cases passed.`);
   });
   const store = async (next: BotTestCase[], done: string): Promise<boolean> => {
     setError("");
