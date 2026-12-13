@@ -586,6 +586,38 @@ describe("due dates as flags", () => {
   const flags = () => [...root.querySelectorAll<HTMLButtonElement>(".river-flag")];
   const flag = (title: string) => need(flags().find((f) => f.getAttribute("aria-label")?.startsWith(`Due: ${title}`)), `flag for ${title}`);
 
+  it("does not drop an old River task drag after changing the day", async () => {
+    await openRiver();
+    const transfer = new Map<string, string>();
+    const gesture = (name: string, target: HTMLElement) => {
+      const e = new Event(evName(target, name), { bubbles: true, cancelable: true });
+      Object.defineProperties(e, {
+        clientY: { value: 120 },
+        dataTransfer: { value: { setData: (type: string, value: string) => transfer.set(type, value), getData: (type: string) => transfer.get(type) } },
+      });
+      return target.dispatchEvent(e);
+    };
+    const task = () => need([...root.querySelectorAll<HTMLButtonElement>(".river-task-pick")].find(b => b.textContent?.includes("Ship the docs")), "task to drag");
+    const pool = () => need(root.querySelector<HTMLElement>(".river-pool:not(.past)"), "current day's open water");
+    await act(() => { gesture("DragStart", task()); });
+    expect(transfer.get("text/plain")).toBe("board:t2");
+    const next = need(root.querySelector<HTMLButtonElement>('button[aria-label="Next day"]'), "Next day");
+    await act(() => next.click());
+    expect(root.querySelector(".range")?.textContent).toContain("February 6");
+    expect(task().textContent).toContain("Overdue");
+
+    await act(() => { gesture("Drop", pool()); });
+    expect(mineUpdate, "changing the day must retire the previous drag, including its old browser payload").not.toHaveBeenCalled();
+    expect(sharedUpdate).not.toHaveBeenCalled();
+    await act(() => { gesture("DragStart", task()); });
+    await act(() => { gesture("Drop", pool()); });
+    expect(mineUpdate).toHaveBeenCalledTimes(1);
+    const [, saved] = need(mineUpdate.mock.calls[0], "current private plan");
+    expect(saved).toMatchObject({ title: "Ship the docs", notes: PLANNED_NOTE });
+    expect(new Date((saved as ScheduleEvent).start).getDate()).toBe(6);
+    expect(sharedUpdate).not.toHaveBeenCalled();
+  });
+
   it("stands the tasks due this day on the bank, at their time or at the end of the day, without breaking open water", async () => {
     await openRiver();
     // Only today's open tasks: not the one due on the 7th, not the finished one.
