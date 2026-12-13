@@ -327,14 +327,18 @@ function Drafts(p: { isOpen(): boolean; storageKey: string; workspace: string; r
   useEffect(() => {
     if (p.state.status !== "live") { checkedVote.current = false; setStalled(false); }
   }, [p.state.status]);
-  // Reveal once the vote is open and the room is reachable: on the stage change, on reconnecting, and on a late join.
+  const canRevealVote = (entries: readonly Stored<unknown>[]) => {
+    const current = readSession(entries.filter(e => !e.pending && e.seq > 0));
+    return current?.id === s.id && current.stage === "vote";
+  };
+  const confirmedVote = s.stage === "vote" && canRevealVote(p.state.entries);
+  // Reveal once the confirmed vote is open and reachable: on receipt, on reconnecting, and on a late join.
   useEffect(() => {
-    if (!kv || !drafts || (!drafts.length && checkedVote.current) || s.stage !== "vote" || p.readOnly || p.state.status !== "live" || stalled || running.current) return;
+    if (!kv || !drafts || (!drafts.length && checkedVote.current) || !confirmedVote || p.readOnly || p.state.status !== "live" || stalled || running.current) return;
     running.current = true; checkedVote.current = true; setRevealing(true); setProblem(null);
     revealDrafts(p.room, kv, storageKey, workspace, s, p.me, () => {
       if (!live.current || !p.isOpen() || revealRoom.current !== p.room || p.room.status !== "live" || p.room.readOnly) return false;
-      const current = readSession(p.room.entries());
-      return current?.id === s.id && current.stage === "vote";
+      return canRevealVote(p.room.entries());
     })
       .then((left) => setDrafts(left), (e) => {
         setStalled(true);
@@ -342,7 +346,7 @@ function Drafts(p: { isOpen(): boolean; storageKey: string; workspace: string; r
         return loadDrafts(kv, storageKey, workspace).then(setDrafts, () => {});
       })
       .finally(() => { running.current = false; setRevealing(false); });
-  }, [kv, drafts, p.room, storageKey, workspace, s.id, s.stage, p.readOnly, p.state.status, stalled]);
+  }, [kv, drafts, p.room, storageKey, workspace, s.id, confirmedVote, p.readOnly, p.state.status, stalled]);
 
   const save = async (change: (store: Kv) => Promise<Draft[]>) => {
     if (!p.isOpen() || !live.current || p.readOnly || !kv || editing.current) return false;
