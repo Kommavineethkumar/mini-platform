@@ -18376,3 +18376,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Show a temporary local read error instead of hiding the Look Again section. Retry only the current page and profile; don't reveal unverified retention facts, delete anything, or request the site.
 
 **Verification:** The rendered regression previously hid the error. Two Retry presses made one local read, recovered the exact status, and never called Forget. All 38 focused tests and Browser TypeScript passed; no native or live browsing.
+
+## Prompt 2149: Preserve Agent’s private Version 3 draft while rechecking a decision
+
+**Status:** Verified on main (22e60e600). Not deployed.
+
+**Prompt:** Keep the unsent successor draft while checking the published Version 2 decision, without letting preview, save or publication run during the check. Resume exact text only for the same verified receipt; retire the editor if the result changed or cannot be verified.
+
+**Verification:** Three rendered checks covered unchanged, changed and failed replies. All 18 assignment tests and scoped Agent TypeScript passed; no model or live Portal action.
