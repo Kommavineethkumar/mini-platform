@@ -18384,3 +18384,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep the unsent successor draft while checking the published Version 2 decision, without letting preview, save or publication run during the check. Resume exact text only for the same verified receipt; retire the editor if the result changed or cannot be verified.
 
 **Verification:** Three rendered checks covered unchanged, changed and failed replies. All 18 assignment tests and scoped Agent TypeScript passed; no model or live Portal action.
+
+## Prompt 2150: Retry a Portal linked message when earlier history can’t load
+
+**Status:** Verified on main (99763440d). Not deployed.
+
+**Prompt:** If a notification links to an older message and its history page fails, retain the exact target and existing conversation. Offer Retry rather than claiming the message is gone; highlight it only after an exact match.
+
+**Verification:** The rendered baseline reported a false missing message. After the patch, an explicit retry found and highlighted it; 38 Messages tests and Portal TypeScript passed, one opt-in skipped, and nothing was sent.
