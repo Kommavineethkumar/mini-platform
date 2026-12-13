@@ -59,9 +59,6 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
   const composing = useRef(false);
   const list = useRef<HTMLOListElement>(null);
   const followingLatest = useRef(true);
-  const updateFollowing = (el: HTMLOListElement) => {
-    followingLatest.current = el.scrollHeight - el.clientHeight - el.scrollTop <= 8;
-  };
   const [saved, setSaved] = useState<SavedDraft>();
   const [held, setHeld] = useState<HeldSend>();
   const [confirmedAttempt, setConfirmedAttempt] = useState<string>();
@@ -175,12 +172,19 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
   }, [chat.names, peers, chat.me]);
   const options = query ? suggest(people, query.query) : [];
 
-  // Read while it is open and the window is shown.
+  // A new message below someone's reading position hasn't been seen just because chat is open.
+  const markReadAtEnd = () => {
+    if (!closed.current && followingLatest.current && document.visibilityState !== "hidden") chat.markRead();
+  };
+  const updateFollowing = (el: HTMLOListElement) => {
+    const wasFollowing = followingLatest.current;
+    followingLatest.current = el.scrollHeight - el.clientHeight - el.scrollTop <= 8;
+    if (!wasFollowing && followingLatest.current) markReadAtEnd();
+  };
   useEffect(() => {
-    const mark = () => { if (document.visibilityState !== "hidden") chat.markRead(); };
-    mark();
-    document.addEventListener("visibilitychange", mark);
-    return () => document.removeEventListener("visibilitychange", mark);
+    markReadAtEnd();
+    document.addEventListener("visibilitychange", markReadAtEnd);
+    return () => document.removeEventListener("visibilitychange", markReadAtEnd);
   }, [chat.items, chat.status]);
   useLayoutEffect(() => { followingLatest.current = true; }, [chat.identity, chat.status]);
   useLayoutEffect(() => {

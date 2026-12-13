@@ -9,7 +9,7 @@ import type { ChatMessage } from "@mini/types";
 const root = document.createElement("div");
 afterEach(() => { render(null, root); root.remove(); });
 
-it("does not take someone reading earlier Canvas chat messages back to the newest one", async () => {
+it("keeps earlier Canvas chat reading position and does not mark an unseen teammate message as read", async () => {
   const messages = (n: number): ChatMessage[] => Array.from({ length: n }, (_, i) => ({
     id: `message-${i + 1}`, seq: i + 1, conversation: "fixture", from: "user:usr_reviewer",
     body: `Teammate message ${i + 1}`, mentions: [], hops: 0, at: i + 1,
@@ -19,9 +19,11 @@ it("does not take someone reading earlier Canvas chat messages back to the newes
     items: [], failed: {}, refusals: [], dismissRefusal: async () => false, names: {}, me: "user:usr_me",
     unread: 0, send: vi.fn(async () => undefined), async readSendReceipt() { return undefined; }, markRead() {},
   };
-  const paint = (n: number) => render(<ChatPanel chat={{ ...chat, items: messages(n) }} peers={[]} onClose={() => {}} />, root);
+  const markRead = vi.fn<(seq: number) => void>();
+  const paint = (n: number) => render(<ChatPanel chat={{ ...chat, items: messages(n), markRead: () => markRead(n) }} peers={[]} onClose={() => {}} />, root);
   document.body.append(root);
   await act(() => paint(5));
+  expect(markRead.mock.calls).toEqual([[5]]);
   const list = root.querySelector<HTMLOListElement>('[role="log"] ol');
   if (!list) throw new Error("Missing rendered conversation");
   let top = 0;
@@ -39,11 +41,16 @@ it("does not take someone reading earlier Canvas chat messages back to the newes
   await act(() => paint(6));
   expect(list.textContent).toContain("Teammate message 6");
   expect(list.scrollTop, "a teammate reply must not move an earlier reading position").toBe(110);
+  expect(markRead.mock.calls, "message 6 is below the viewport and must remain unread").toEqual([[5]]);
+  document.dispatchEvent(new Event("visibilitychange"));
+  expect(markRead.mock.calls).toEqual([[5]]);
 
   scrollTo(max());
+  expect(markRead.mock.calls).toEqual([[5], [6]]);
   await act(() => paint(7));
   expect(list.textContent).toContain("Teammate message 7");
   expect(list.scrollTop).toBe(max());
+  expect(markRead.mock.calls).toEqual([[5], [6], [7]]);
   expect(chat.send).not.toHaveBeenCalled();
 });
 
