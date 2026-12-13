@@ -131,7 +131,7 @@ export function runReversibility(run: Pick<Run, "status" | "checkpointId" | "dry
 }
 
 /** The receipt's short table: when, cost, what changed, what left Mini. */
-export function receiptRows(o: { started: string; finished?: string; cost: string; tokens: string; t: ReachTally; checkpoint: boolean; grants: number }): [string, string][] {
+export function receiptRows(o: { started: string; finished?: string; lastRecorded?: string; cost: string; tokens: string; t: ReachTally; checkpoint: boolean; grants: number }): [string, string][] {
   const { t } = o;
   const confirmedChanges = t.mini === 0
     ? t.simulated ? `Nothing (${n(t.simulated, "write")} simulated)` : "Nothing"
@@ -147,6 +147,7 @@ export function receiptRows(o: { started: string; finished?: string; cost: strin
     ["Changed", changed],
     ["Left Mini", outside],
   ];
+  if (o.lastRecorded && !o.finished) rows.splice(1, 0, ["Last recorded", o.lastRecorded]);
   if (o.grants) rows.push(["Allowed for this task", n(o.grants, "action")]);
   if (t.unclassified) rows.push(["Not classified", n(t.unclassified, "step")]);
   return rows;

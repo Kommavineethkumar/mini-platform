@@ -25,6 +25,7 @@ import { PlaybookRunPanel } from "./Playbooks";
 import { ERROR_CLASS_WORDS } from "./runHealth";
 import { marksFor } from "./trustMark";
 import { reachLine, receiptRows, runReach, runReversibility } from "./runReach";
+import { runEnd } from "./run/summary";
 import { RunClock, StatusPill, StepList, TodoList, dur, kTokens, openView, toast, useCtl } from "./parts";
 import { preciseDur, toastError } from "./common";
 import { ReplayTraceActions, useTraceReplay } from "./ReplayStepEntry";
@@ -476,7 +477,13 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
   };
   const requestingStop = stopStatus === "requesting";
   const pausing = live && !run.paused && c.state.tasks.pausing.includes(run.id);
-  const elapsed = (run.endedAt ?? Date.now()) - run.startedAt;
+  const interrupted = run.status === "interrupted";
+  // An interrupted run's recorded end can be its last heartbeat, not a completed duration.
+  const recordedAt = interrupted ? runEnd(run) : run.endedAt;
+  const known = recordedAt !== undefined && Number.isFinite(recordedAt) && recordedAt >= run.startedAt;
+  const finishedAt = !live && !interrupted && known ? recordedAt : undefined;
+  const lastRecorded = interrupted && known && recordedAt > run.startedAt ? fmtTime(recordedAt) : undefined;
+  const elapsed = live ? dur((run.endedAt ?? Date.now()) - run.startedAt) : finishedAt === undefined ? "" : dur(finishedAt - run.startedAt);
   const used = [...new Set(tools.map((x) => x.action).filter(Boolean) as string[])];
   const infos: Pick<ActionInfo, "id" | "sideEffect" | "appName" | "title">[] = used.map((id) => s.actions.find((a) => a.id === id) ?? { id, sideEffect: "local", appName: "", title: id });
   const apps = [...new Set(infos.map((a) => a.appName).filter(Boolean))];
@@ -491,7 +498,9 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
   // Where the steps reached (ui/runReach.ts), and whether that can be undone.
   const reach = runReach(run.steps, s.actions);
   const reversible = runReversibility(run, reach);
-  const receipt = receiptRows({ started: fmtTime(run.startedAt), finished: run.endedAt ? fmtTime(run.endedAt) : undefined, cost: costLabel(run.cost, run.costBudgetUsd), tokens: `${kTokens(run.tokens.inputTokens + run.tokens.outputTokens)} tokens`, t: reach, checkpoint: !!run.checkpointId, grants: run.grantsUsed.length });
+  const receipt = receiptRows({ started: fmtTime(run.startedAt),
+    finished: finishedAt === undefined ? undefined : fmtTime(finishedAt), lastRecorded,
+    cost: costLabel(run.cost, run.costBudgetUsd), tokens: `${kTokens(run.tokens.inputTokens + run.tokens.outputTokens)} tokens`, t: reach, checkpoint: !!run.checkpointId, grants: run.grantsUsed.length });
 
   return (
     <div class="run"><div class="run-body">
@@ -573,7 +582,7 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
           <div style={{ display: "flex", alignItems: "center" }}>
             <span class="cap">Trace</span>
             <span style={{ flex: 1 }} />
-            <span class="muted num" style={{ fontSize: 12.5 }}>{dur(elapsed)} · {kTokens(run.tokens.inputTokens)} tokens in{run.tokens.cachedInputTokens ? ` (${kTokens(run.tokens.cachedInputTokens)} cached)` : ""} · {kTokens(run.tokens.outputTokens)} out{run.tokens.reasoningTokens ? ` (${kTokens(run.tokens.reasoningTokens)} reasoning)` : ""}{run.thinking ? ` · thinking ${run.thinking}` : ""}</span>
+            <span class="muted num" style={{ fontSize: 12.5 }}>{elapsed || "Duration unavailable"} · {kTokens(run.tokens.inputTokens)} tokens in{run.tokens.cachedInputTokens ? ` (${kTokens(run.tokens.cachedInputTokens)} cached)` : ""} · {kTokens(run.tokens.outputTokens)} out{run.tokens.reasoningTokens ? ` (${kTokens(run.tokens.reasoningTokens)} reasoning)` : ""}{run.thinking ? ` · thinking ${run.thinking}` : ""}</span>
           </div>
           <Trace c={c} run={run} />
         </section>
@@ -614,7 +623,7 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
         <div class="muted" style={{ fontSize: 12.5, lineHeight: 1.5 }}>
           {live
             ? "When it finishes, this page is the run's receipt: steps, what it was allowed, and cost. Mini's Activity has the same record."
-            : `${reversible.why} ${tools.length} action${tools.length === 1 ? "" : "s"} in ${dur(elapsed)}.`}
+            : `${reversible.why} ${tools.length} action${tools.length === 1 ? "" : "s"}${elapsed ? ` in ${elapsed}.` : ". Duration unavailable."}`}
         </div>
         {!live && (
           <dl class="run-receipt" aria-label="Receipt" style={{ margin: 0, display: "grid", gridTemplateColumns: "max-content 1fr", columnGap: "var(--sp-3)", rowGap: "var(--sp-1)", fontSize: "var(--fs-sm)" }}>
