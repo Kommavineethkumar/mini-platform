@@ -143,57 +143,78 @@ export function PackImport({ c, onImported }: { c: Controller; onImported?: (ids
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<{ ok: boolean; text: string } | undefined>();
   const file = useRef<HTMLInputElement>(null);
-  const preview = async (raw = text) => {
+  const source = useRef({ text: "" });
+  const reviewed = useRef<BotImportResult>();
+  const pending = useRef(false);
+  const showReview = (next?: BotImportResult) => { reviewed.current = next; setResult(next); };
+  const edit = (raw: string) => {
+    source.current = { text: raw };
+    setText(raw);
+    showReview();
+    setNote(undefined);
+  };
+  useLayoutEffect(() => {
+    showReview();
+    setNote(undefined);
+    return () => { source.current = { ...source.current }; reviewed.current = undefined; };
+  }, [c]);
+  const preview = async (pick?: File) => {
+    if (pending.current) return;
+    pending.current = true;
+    let opened = source.current;
     setBusy(true);
+    showReview();
     setNote(undefined);
     try {
-      setResult(await previewBotImport(c, raw));
+      if (pick) {
+        if (pick.size > MAX_PACK_BYTES) { showReview({ ok: false, errors: [`The pack must be at most ${MAX_PACK_BYTES / 1024} KB.`] }); return; }
+        const raw = await pick.text();
+        if (source.current !== opened) return;
+        edit(raw);
+        opened = source.current;
+      }
+      const next = await previewBotImport(c, opened.text);
+      if (source.current === opened) showReview(next);
     } catch (e) {
-      setResult({ ok: false, errors: [errText(e)] });
+      if (source.current === opened) showReview({ ok: false, errors: [errText(e)] });
     } finally {
+      pending.current = false;
       setBusy(false);
     }
   };
-  const pick = async (f: File | undefined) => {
-    if (!f) return;
-    if (f.size > MAX_PACK_BYTES) { setResult({ ok: false, errors: [`The pack must be at most ${MAX_PACK_BYTES / 1024} KB.`] }); return; }
-    let raw: string;
-    try {
-      raw = await f.text();
-    } catch (e) {
-      setNote({ ok: false, text: errText(e) });
-      return;
-    }
-    setText(raw);
-    await preview(raw);
-  };
   const apply = async () => {
-    if (!result?.ok) return;
+    if (pending.current || !result?.ok || reviewed.current !== result) return;
+    pending.current = true;
+    const opened = source.current;
     setBusy(true);
     try {
       const done = await applyBotImport(c, result);
-      setNote({ ok: true, text: `Imported ${done.imported} bot${done.imported === 1 ? "" : "s"}: ${done.created.length} new, ${done.updated.length} updated.` });
-      setResult(undefined);
-      setText("");
+      if (source.current === opened) {
+        edit("");
+        setNote({ ok: true, text: `Imported ${done.imported} bot${done.imported === 1 ? "" : "s"}: ${done.created.length} new, ${done.updated.length} updated.` });
+      }
       onImported?.([...done.created, ...done.updated]);
     } catch (e) {
+      if (source.current !== opened) return;
       const m = errText(e);
       // a busy bot, and everything before it put back: say which bot, in fewer words than the storage error
       if (e instanceof BotImportError && !e.left.length && /active or interrupted run/i.test(m)) setNote({ ok: false, text: `${e.failed} is busy right now, so nothing was imported. Import again when it is idle.` });
       else setNote({ ok: false, text: m });
       // a plan is good for one try: a bot the undo removed keeps its id retired, and the bots here may have changed
-      setResult(await previewBotImport(c, text).catch(() => undefined));
+      const next = await previewBotImport(c, opened.text).catch(() => undefined);
+      if (source.current === opened) showReview(next);
     } finally {
+      pending.current = false;
       setBusy(false);
     }
   };
   return (
     <div class="bsx-pack-import">
-      <textarea class="inp bs-payload" rows={4} spellcheck={false} aria-label="Pack to import" value={text} placeholder={'Paste a .bot.json pack: { "schema": "mini.bot-pack/v2", "bots": [ … ] }'} onInput={(e) => { setText(e.currentTarget.value); setResult(undefined); setNote(undefined); }} />
+      <textarea class="inp bs-payload" rows={4} spellcheck={false} aria-label="Pack to import" value={text} placeholder={'Paste a .bot.json pack: { "schema": "mini.bot-pack/v2", "bots": [ … ] }'} onInput={(e) => edit(e.currentTarget.value)} />
       <div class="bs-row">
         <Button size="sm" icon="eye" disabled={busy || !text.trim()} onClick={() => void preview()}>Preview import</Button>
-        <Button size="sm" kind="ghost" icon="file" onClick={() => file.current?.click()}>Choose a .bot.json file</Button>
-        <input ref={file} class="visually-hidden" type="file" accept=".json,application/json" aria-label="Pack file" tabIndex={-1} onChange={(e) => { const f = e.currentTarget.files?.[0]; e.currentTarget.value = ""; void pick(f); }} />
+        <Button size="sm" kind="ghost" icon="file" disabled={busy} onClick={() => file.current?.click()}>Choose a .bot.json file</Button>
+        <input ref={file} class="visually-hidden" type="file" accept=".json,application/json" aria-label="Pack file" tabIndex={-1} onChange={(e) => { const f = e.currentTarget.files?.[0]; e.currentTarget.value = ""; if (f) void preview(f); }} />
         {busy && <Spinner size={12} />}
       </div>
       {result && !result.ok && <div class="bs-error" role="alert">{result.errors.slice(0, 6).map((x, i) => <div key={i}>{x}</div>)}</div>}

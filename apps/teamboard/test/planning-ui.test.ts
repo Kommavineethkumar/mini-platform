@@ -232,6 +232,55 @@ describe("milestones", () => {
     expect(must(sent("POST", /\/tasks$/)[0], "sent(\"POST\", /\\/tasks$/)[0]").body).toMatchObject({ title: "Brand new", milestoneId: "ms1" });
   });
 
+  it("refreshes milestone progress only after a confirmed linked Quick Add", async () => {
+    await mount();
+    await choose(byLabel("Filter by milestone", host) as HTMLSelectElement, "ms1");
+    const counts = () => host.querySelector(".ms-prog")?.getAttribute("aria-label");
+    const reads = () => sent("GET", /^projects\/prj_1\/milestones$/).length;
+    const before = reads();
+    const impl = must(sdk.mini.portal.request.getMockImplementation());
+    let confirm!: (result: { task: Task }) => void;
+    const create = new Promise<{ task: Task }>(resolve => { confirm = resolve; });
+    let finish!: (result: { milestones: Milestone[] }) => void;
+    const progress = new Promise<{ milestones: Milestone[] }>(resolve => { finish = resolve; });
+    sdk.mini.portal.request.mockImplementation(async (a: string, m: string, p: string, b?: { title: string; column: string; milestoneId?: string }) => {
+      if (m === "POST" && /\/tasks$/.test(p) && b) {
+        return b.milestoneId ? create : { task: mk("unlinked-add", b.title, b.column, 11) };
+      }
+      if (m === "GET" && p === "projects/prj_1/milestones") return progress;
+      return impl(a, m, p, b);
+    });
+    await click(byLabel("Add a task to To do", host));
+    const input = () => must(host.querySelector<HTMLInputElement>('input[aria-label="New task in To do"]'));
+    try {
+      await type(input(), "Linked review task");
+      await key("Enter", input());
+      expect(sent("POST", /\/tasks$/)).toEqual([expect.objectContaining({ body: expect.objectContaining({ title: "Linked review task", milestoneId: "ms1" }) })]);
+      expect(reads()).toBe(before);
+      expect(counts()).toBe("1 of 3 tasks done");
+      await act(async () => { confirm({ task: mk("linked-add", "Linked review task", "todo", 10, { milestoneId: "ms1" }) }); });
+      await flush();
+      expect(titles()).toContain("Linked review task");
+      expect(input().value).toBe("");
+      expect(reads()).toBe(before + 1);
+      expect(counts()).toBe("1 of 3 tasks done");
+
+      await act(async () => { finish({ milestones: milestones.map(m => m.id === "ms1" ? { ...m, totalTasks: 4 } : m) }); });
+      await vi.waitFor(() => expect(counts()).toBe("1 of 4 tasks done"));
+      await choose(byLabel("Filter by milestone", host) as HTMLSelectElement, "none");
+      await type(input(), "Unlinked note task");
+      await key("Enter", input());
+      await vi.waitFor(() => expect(titles()).toContain("Unlinked note task"));
+      expect(reads()).toBe(before + 1);
+      expect(sent("POST", /\/tasks$/)).toHaveLength(2);
+    } finally {
+      await act(async () => {
+        confirm({ task: mk("linked-add", "Linked review task", "todo", 10, { milestoneId: "ms1" }) });
+        finish({ milestones });
+      });
+    }
+  });
+
   it("uses the current title and required field for column Quick Add before repaint", async () => {
     const impl = must(sdk.mini.portal.request.getMockImplementation());
     sdk.mini.portal.request.mockImplementation(async (account: string, method: string, path: string, body?: Record<string, unknown>) => {
@@ -906,6 +955,44 @@ describe("the timeline view", () => {
     expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ id: "x2" }));
     await click(host.querySelector(".tl-ag-ms"));
     expect(onOpenMilestone).toHaveBeenCalledWith(expect.objectContaining({ id: "ms1" }));
+  });
+
+  it("reports no matching Timeline tasks without hiding milestone targets", async () => {
+    sdk.kv.set("teamboard.view.prj_1", { view: "timeline", sort: null });
+    await mount();
+    const search = must(host.querySelector<HTMLInputElement>('input[aria-label="Search tasks"]'));
+    expect(host.querySelector('.tl-pill[data-task="a1"]')).not.toBeNull();
+    await type(search, "no match in these fixture tasks");
+    expect(host.querySelector(".tl-pill")).toBeNull();
+    expect(host.querySelector("[data-unscheduled]")).toBeNull();
+    expect(host.querySelector(".tl")?.textContent).toContain("No tasks match the filters.");
+    expect(host.querySelector(".tl")?.textContent).not.toContain("No tasks yet.");
+    await click(host.querySelector('.tl-marker[aria-label^="Milestone Release 1.4,"]'));
+    expect(document.querySelector<HTMLInputElement>("#ms-title")?.value).toBe("Release 1.4");
+    await click(button("Back", must(sheet())));
+    await click(button("Close", must(sheet())));
+    await type(search, "");
+    expect(host.querySelector('.tl-pill[data-task="a1"]')).not.toBeNull();
+    expect(host.querySelector(".tl")?.textContent).not.toContain("No tasks match the filters.");
+    expect(seen().filter(call => ["POST", "PATCH", "DELETE"].includes(call.method))).toEqual([]);
+  });
+
+  it("reports no matching Timeline tasks without claiming an empty schedule in a narrow pane", async () => {
+    const { TimelineView } = await import("../src/TimelineView");
+    const dated = must(milestones[0]);
+    const undated = must(milestones[1]);
+    const onOpenMilestone = vi.fn();
+    const show = (item: Milestone) => act(() => {
+      render(h(TimelineView, { tasks: [], milestones: [item], columns, today: offset(0), selected: null, narrow: true,
+        filtered: true, total: 7, onOpen: () => {}, onOpenMilestone }), host);
+    });
+    await show(undated);
+    expect(host.textContent).toContain("No tasks match the filters.");
+    expect(host.textContent).not.toContain("Nothing is scheduled yet.");
+    await show(dated);
+    expect(host.textContent).toContain("No tasks match the filters.");
+    await click(host.querySelector(".tl-ag-ms"));
+    expect(onOpenMilestone).toHaveBeenCalledExactlyOnceWith(dated);
   });
 
   it("says so when there is nothing to draw", async () => {

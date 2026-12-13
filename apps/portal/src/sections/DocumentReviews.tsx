@@ -63,9 +63,13 @@ function ReviewNotes({ id, projectId, listedRevision, isOpen }: { id: string; pr
   const [notice, setNotice] = useState("");
   const [opening, setOpening] = useState(false);
   const flight = useRef<object>();
+  const [failedPage, showFailedPage] = useState<{ ref: ReviewRef; revision: number }>();
+  const currentFailedPage = useRef<typeof failedPage>();
+  const setFailedPage = (page?: typeof failedPage) => { currentFailedPage.current = page; showFailedPage(page); };
   useLayoutEffect(() => () => { flight.current = undefined; }, []);
-  const openRef = async (ref: ReviewRef, revision: number) => {
-    if (!isOpen() || flight.current || ref.reviewId !== id || ref.revision !== revision) return;
+  const openRef = async (ref: ReviewRef, revision: number, retry?: NonNullable<typeof failedPage>) => {
+    if (!isOpen() || flight.current || ref.reviewId !== id || ref.revision !== revision ||
+        (retry && currentFailedPage.current !== retry)) return;
     const request = {};
     flight.current = request;
     const current = () => isOpen() && flight.current === request;
@@ -73,20 +77,28 @@ function ReviewNotes({ id, projectId, listedRevision, isOpen }: { id: string; pr
     setError("");
     setNotice("");
     setFallback(null);
+    setFailedPage();
+    let readingPage = !!retry;
     try {
-      const r = await handOffReview((req) => mini.intents.send(req), ref);
-      if (!current()) return;
-      if (r === "pending") { setNotice("Reader is waiting for approval in Requests."); return; }
-      if (r === "failed") { setError("Mini could not confirm that Reader opened this review."); return; }
-      if (r !== "unavailable") return;
-      const page = await api.documentRevisionText(id, revision);
+      if (!retry) {
+        const r = await handOffReview((req) => mini.intents.send(req), ref);
+        if (!current()) return;
+        if (r === "pending") { setNotice("Reader is waiting for approval in Requests."); return; }
+        if (r === "failed") { setError("Mini could not confirm that Reader opened this review."); return; }
+        if (r !== "unavailable") return;
+        readingPage = true;
+      }
+      const page = await api.withFreshPortalReads(() => api.documentRevisionText(id, revision));
       if (!current()) return;
       if (page.review?.id !== id || page.review.projectId !== projectId) throw new Error("Portal returned a different document review.");
       if (page.revision.revision !== revision) throw new Error("Portal returned a different review revision.");
       if (!page.pages.some(p => p.page === ref.page)) throw new Error(`Portal did not include page ${ref.page} of this revision.`);
       setFallback({ revision, view: fallbackFor(page, ref) });
     } catch (e) {
-      if (current()) setError(e instanceof Error ? e.message : String(e));
+      if (current()) {
+        setError(e instanceof Error ? e.message : String(e));
+        if (readingPage) setFailedPage({ ref, revision });
+      }
     } finally {
       if (flight.current === request) { flight.current = undefined; setOpening(false); }
     }
@@ -96,7 +108,7 @@ function ReviewNotes({ id, projectId, listedRevision, isOpen }: { id: string; pr
     const ref = n.reference;
     if (ref.reviewId !== id || ref.revision !== n.revision || ref.commentId !== n.id ||
       ref.page !== n.anchor.page || (ref.quote ?? null) !== n.anchor.quote) {
-      setFallback(null); setNotice(""); setError("This note does not match its Reader link. Reopen the review to check it again.");
+      setFailedPage(); setFallback(null); setNotice(""); setError("This note does not match its Reader link. Reopen the review to check it again.");
       return;
     }
     return openRef(ref, n.revision);
@@ -119,6 +131,7 @@ function ReviewNotes({ id, projectId, listedRevision, isOpen }: { id: string; pr
           ))}
           {notice && <p role="status" class="muted">{notice}</p>}
           {error && <div role="alert" class="muted">{error}</div>}
+          {failedPage && <Button size="sm" disabled={opening} onClick={() => void openRef(failedPage.ref, failedPage.revision, failedPage)}>Retry page text</Button>}
           {fallback && (
             <section aria-label={`Text of revision ${fallback.revision}, page ${fallback.view.page}`} style={{ padding: "var(--sp-2)", borderRadius: "var(--r-md)", background: "var(--fill2)" }}>
               <div class="muted">Reader is not installed, so here is the text of revision {fallback.revision}, page {fallback.view.page}.</div>

@@ -568,7 +568,7 @@ it("can discard a private unplaced draft for a removed frame without writing to 
   } finally { comments.close(); board.close(); }
 });
 
-it.each(["complete", "partial"] as const)("does not share review receipts before Canvas confirms the next version (%s)", async (outcome) => {
+it.each(["complete", "partial", "record refused", "source removed"] as const)("shares an exact review binding only after confirmed Canvas placement and version history (%s)", async (outcome) => {
   mocks.settings = { labsReviewRound: true };
   mocks.call = async action => {
     if (action !== "agent.ask.v1") throw new Error(`Unexpected fixture action: ${action}`);
@@ -591,6 +591,8 @@ it.each(["complete", "partial"] as const)("does not share review receipts before
 
     const versions = net.room(VERSIONS_ROOM);
     const feedback = net.room(FEEDBACK_ROOM);
+    if (outcome === "record refused") versions.refuseAfter(0);
+    else if (outcome !== "partial") versions.pause();
     net.pause();
     try {
       await asha.click("Place beside Sign up");
@@ -601,14 +603,38 @@ it.each(["complete", "partial"] as const)("does not share review receipts before
       if (outcome === "partial") net.refuseAfter(1);
     } finally { net.resume(); }
 
-    await vi.waitFor(() => expect(mine.ids()).toHaveLength(outcome === "complete" ? 3 : 2));
-    if (outcome === "complete") {
-      await vi.waitFor(() => expect(versions.entries.size).toBe(1));
-      expect(feedback.entries.size).toBe(2);
-    } else {
+    await vi.waitFor(() => expect(mine.ids()).toHaveLength(outcome === "partial" ? 2 : 3));
+    if (outcome === "partial") {
       await vi.waitFor(() => expect(document.body.textContent).toContain("comment receipts were not shared"));
       expect(versions.entries.size).toBe(0);
       expect(feedback.entries.size).toBe(1);
+      return;
     }
+    if (outcome === "complete" || outcome === "source removed") {
+      try {
+        await vi.waitFor(() => expect(versions.waiting).toBe(1));
+        expect(versions.entries.size).toBe(0);
+        expect(feedback.entries.size).toBe(1);
+        if (outcome === "source removed") {
+          await act(async () => { await board.remove(frame); });
+          await vi.waitFor(() => expect(mine.ids()).not.toContain(frame));
+        }
+      } finally { versions.resume(); }
+    }
+    await vi.waitFor(() => expect(feedback.entries.size).toBe(2));
+    const reply = comments.entries().find(row => row.value && (row.value as { kind: string }).kind === "reply");
+    expect(reply?.seq).toBeGreaterThan(0);
+    expect(reply?.value).toMatchObject({ thread: "t:aaaaaaaaaaaa", text: "Done in “Sign up · v2”: Added Hello" });
+    if (outcome === "complete") {
+      const record = [...versions.entries.entries()][0];
+      const target = (record?.[1]?.value as { frame: ShapeId }).frame;
+      expect(record?.[1]?.seq).toBeGreaterThan(0);
+      expect(mine.ids()).toContain(target);
+      expect(reply?.value).toHaveProperty("reviewRevision", { version: record?.[0], source: frame, target });
+    } else {
+      expect(reply?.value).not.toHaveProperty("reviewRevision");
+    }
+    expect(versions.log).toHaveLength(outcome === "record refused" ? 0 : 1);
+    expect(feedback.log).toHaveLength(2);
   } finally { comments.close(); board.close(); }
 });

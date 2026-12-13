@@ -578,7 +578,7 @@ export const api = {
   /** Start it and wait until it is healthy. */
   localPortalStart: (b: { listen?: string; dataDir?: string; seedDemo?: boolean } = {}) => req<LocalPortalStatus>("POST", "/api/v1/portal/local/start", b),
   localPortalStop: () => req<LocalPortalStatus>("POST", "/api/v1/portal/local/stop", {}),
-  portal: <T = any>(account: string, method: string, path: string, body?: unknown) => req<T>(method, `/api/v1/portal/${account}/${path.replace(/^\//, "")}`, body),
+  portal: <T = any>(account: string, method: string, path: string, body?: unknown, init?: { cache: "no-store" }) => req<T>(method, `/api/v1/portal/${account}/${path.replace(/^\//, "")}`, body, init),
 
   // Relay: trusted shell controls; tokens never enter an app frame.
   relay: () => req<RelaySnapshot>("GET", "/api/v1/relay"),

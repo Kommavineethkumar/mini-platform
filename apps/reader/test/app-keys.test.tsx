@@ -112,6 +112,25 @@ beforeEach(async () => {
 });
 afterEach(async () => { await act(async () => { render(null, host); }); });
 
+it("distinguishes unreadable PDF metadata from empty fields and keeps the page facts", async () => {
+  const reader = session(), original = reader.doc;
+  const getMetadata = vi.fn()
+    .mockRejectedValueOnce(new Error("Private fixture parser details"));
+  reader.doc = { ...original, getMetadata, getPage: async () => ({ getViewport: () => ({ width: 595.28, height: 841.89 }) }) } as unknown as PdfDocument;
+  try {
+    await act(() => { key("i", { ctrlKey: true }); });
+    await vi.waitFor(() => expect(host.querySelector('[role="dialog"][aria-label="Properties"]')).not.toBeNull());
+    expect(getMetadata).toHaveBeenCalledTimes(1);
+    expect(host.querySelector('[role="dialog"] [role="alert"]')?.textContent).toContain("Couldn’t read the PDF metadata");
+    expect(host.textContent).not.toContain("Private fixture parser details");
+    const sheet = host.querySelector('[role="dialog"][aria-label="Properties"]');
+    expect(sheet?.textContent).toContain("long.pdf");
+    expect(sheet?.textContent).toContain("210 × 297 mm (A4, portrait)");
+    expect(sheet?.textContent).not.toContain("Retry metadata");
+    expect(reader.state.status).toBe("ready");
+  } finally { reader.doc = original; }
+});
+
 it.each([false, true])("submits the actual PDF password field without waiting for repaint (input event: %s)", async inputEvent => {
   const reader = session();
   const before = reader.state;
@@ -307,9 +326,9 @@ describe("App keys act on the state the previous key left", () => {
     await act(() => { key("Escape", {repeat:true}); });
     expect(host.querySelector(".side")).not.toBeNull();
     tab.focus();
-    await act(() => tab.dispatchEvent(new KeyboardEvent("keydown", {key:"Escape", repeat:true, bubbles:true, cancelable:true})));
+    await act(() => { tab.dispatchEvent(new KeyboardEvent("keydown", {key:"Escape", repeat:true, bubbles:true, cancelable:true})); });
     expect(host.querySelector(".side")).not.toBeNull();
-    await act(() => tab.dispatchEvent(new KeyboardEvent("keydown", {key:"Escape", bubbles:true, cancelable:true})));
+    await act(() => { tab.dispatchEvent(new KeyboardEvent("keydown", {key:"Escape", bubbles:true, cancelable:true})); });
     expect(host.querySelector(".side")).toBeNull();
   });
 

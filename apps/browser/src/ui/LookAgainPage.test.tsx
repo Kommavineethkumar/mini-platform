@@ -94,6 +94,50 @@ describe("a kept page", () => {
     } finally { read.mockRestore(); forget.mockRestore(); }
   });
 
+  it("focuses the safe Cancel choice when the focused page opener is replaced", async () => {
+    const forget = vi.spyOn(L.snapshots(), "forgetPage");
+    try {
+      await show();
+      const opener = button("Forget this page");
+      if (!opener) throw new Error("Missing review opener");
+      opener.focus();
+      expect(document.activeElement === opener).toBe(true);
+      await press("Forget this page");
+      const cancel = button("Cancel");
+      if (!cancel) throw new Error("Missing Cancel");
+      expect(document.activeElement === cancel).toBe(true);
+      const describedBy = cancel.getAttribute("aria-describedby");
+      expect(describedBy && document.getElementById(describedBy)?.textContent).toContain("Forget what Mini kept of this page?");
+      expect(forget).not.toHaveBeenCalled();
+    } finally { forget.mockRestore(); }
+  });
+
+  it.each(["opener", "another control"] as const)("sends focus to the exact %s when cancelling the page review", async target => {
+    const forget = vi.spyOn(L.snapshots(), "forgetPage");
+    const original = await L.snapshots().read(URL1);
+    const elsewhere = document.body.appendChild(document.createElement("button"));
+    try {
+      await show();
+      const opener = button("Forget this page");
+      if (!opener) throw new Error("Missing review opener");
+      opener.focus();
+      await press("Forget this page");
+      const cancel = button("Cancel");
+      if (!cancel) throw new Error("Missing Cancel");
+      cancel.focus();
+      await act(() => {
+        cancel.click();
+        if (target === "another control") elsewhere.focus();
+      });
+      await settle();
+      const restored = button("Forget this page");
+      if (!restored) throw new Error("Missing restored review opener");
+      expect(document.activeElement === (target === "opener" ? restored : elsewhere)).toBe(true);
+      expect(forget).not.toHaveBeenCalled();
+      expect(await L.snapshots().read(URL1)).toEqual(original);
+    } finally { elsewhere.remove(); forget.mockRestore(); }
+  });
+
   it("says what Mini kept and forgets it only after a second press", async () => {
     await show();
     expect(root.textContent).toContain("Mini kept this page's text on this device, last read at");

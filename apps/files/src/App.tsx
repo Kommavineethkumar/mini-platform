@@ -602,7 +602,7 @@ export function App() {
     }
     void openFile(entry.path);
   };
-  const goBack = () => { const next = parent(path); setQuery(""); setSearchResult(undefined); void loadFolder(next); };
+  const goBack = () => { void loadFolder(parent(path)); };
   const checkpointView = previewRequest.current;
   const createCheckpoint = async () => {
     if (creatingCheckpoint.current || checkpointView !== previewRequest.current) return;

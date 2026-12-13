@@ -44,8 +44,8 @@ export const adoptionOf = (workspace: string): Adoption | null => kitAdoptions.v
 const base = (t: KitTeam) => `orgs/${encodeURIComponent(t.org)}/kits`;
 
 export const listKits = (t: KitTeam) => api.portal<{ kits: KitSummary[] }>(t.account, "GET", base(t)).then((r) => r.kits);
-export const fetchKit = (t: KitTeam, name: string, version?: number) =>
-  api.portal<{ kit: KitVersion }>(t.account, "GET", `${base(t)}/${encodeURIComponent(name)}${version ? `?version=${version}` : ""}`).then((r) => r.kit);
+export const fetchKit = (t: KitTeam, name: string, version?: number, init?: { cache: "no-store" }) =>
+  api.portal<{ kit: KitVersion }>(t.account, "GET", `${base(t)}/${encodeURIComponent(name)}${version ? `?version=${version}` : ""}`, undefined, init).then((r) => r.kit);
 
 /** Publish (or republish as the next version) a saved layout as a kit. Admins only; the Portal refuses anyone else. */
 export async function publishKit(t: KitTeam, name: string, description: string, input: KitExportInput): Promise<{ ok: boolean; version?: number; problems: string[]; dropped: string[] }> {
@@ -164,10 +164,18 @@ export function skipKitUpdate(workspace: string, version: number) {
  * The person accepted the diff for `workspace`: replace its layout with the new version's and move its pointer forward.
  * On screen the live layout is rearranged in place (frames are reused); another workspace's layout is written to its store.
  */
-export async function adoptKitUpdate(workspace: string, update: KitUpdate): Promise<boolean> {
+export async function adoptKitUpdate(workspace: string, update: KitUpdate, stillReviewing = () => true, reviewAgain = () => {}): Promise<boolean> {
   const { plan, latest, adoption } = update;
   if (!update.available || !plan) return false;
   if (plan.status === "blocked") { toast(plan.problems[0] ?? "This update cannot be applied here.", { icon: "warn" }); return false; }
+  const reviewIsCurrent = () => stillReviewing() && adoptionOf(workspace) === adoption;
+  const rejectReview = () => { reviewAgain(); return false; };
+  if (!reviewIsCurrent()) return rejectReview();
+  try {
+    const fresh = await fetchKit({ account: adoption.account, org: adoption.org }, adoption.kit, undefined, { cache: "no-store" });
+    if (!reviewIsCurrent() || fresh.name !== adoption.kit || fresh.name !== latest.name ||
+        fresh.version !== latest.version || JSON.stringify(fresh.body) !== JSON.stringify(latest.body)) return rejectReview();
+  } catch { return rejectReview(); }
   const current = previewKit(latest.body, workspace || "workspace", adoption.declined);
   if (current.status === "blocked") { toast(current.problems[0] ?? "This update cannot be applied here.", { icon: "warn" }); return false; }
   try {

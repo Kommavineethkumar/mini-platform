@@ -267,6 +267,8 @@ export function App() {
   const reviewMod = useLazyPanel(loadReviewPanel, reviewOpen && reviewOn);
   // Review round's next version: the board's lineage of versions, and the one draft this device is waiting on or holding.
   const versions = useVersionsRoom(collab, copyBoard ? null : room, reviewOn);
+  const reviewRooms = useRef({ versions: versions.room, feedback: feedback.room });
+  reviewRooms.current = { versions: versions.room, feedback: feedback.room };
   const vs = useCollabRoom<Version, never>(versions.room);
   const made = useMemo(() => byFrame(vs.entries), [vs.entries]);
   const nextVersion = useNextVersion((action, input) => mini.call(action, input), room);
@@ -770,12 +772,33 @@ export function App() {
     const d = nextVersion.draft;
     if (d?.status !== "ready" || !room || roomRef.current !== room || room.status === "closed" || !versionHistoryWritable()) return;
     const { doc, tree } = store.current;
-    const r = await nextVersion.place(d, () => placeVersion({
-      doc, tree, proposal: d.proposal, me, now: Date.now(), round: roundOf(made, d.frame), count: doc.size,
-      nextId: () => `${client.current.id}:${++client.current.n}` as ShapeId,
-      commit: (ops) => edits.current?.commitConfirmed(ops) ?? Promise.resolve("not-started"),
-      versions: versions.room, feedback: feedback.room,
-    }));
+    const r = await nextVersion.place(d, async () => {
+      const history = versions.room, comments = feedback.room, epoch = boardEpoch.current, scope = room.scope.key;
+      let replaced = false;
+      const retire = () => { replaced = true; };
+      const endHistory = history?.subscribe("replaced", retire), endComments = comments?.subscribe("replaced", retire);
+      const numbered = (entry?: { seq: number; pending?: true }) => !!entry && !entry.pending && Number.isSafeInteger(entry.seq) && entry.seq > 0;
+      try {
+        return await placeVersion({
+          doc, tree, proposal: d.proposal, me, now: Date.now(), round: roundOf(made, d.frame), count: doc.size,
+          nextId: () => `${client.current.id}:${++client.current.n}` as ShapeId,
+          commit: (ops) => edits.current?.commitConfirmed(ops) ?? Promise.resolve("not-started"),
+          versions: history, feedback: comments,
+          canLinkReply(revision, seq, thread) {
+            if (!history || !comments || replaced || roomRef.current !== room || boardEpoch.current !== epoch ||
+                reviewRooms.current.versions !== history || reviewRooms.current.feedback !== comments ||
+                room.scope.kind === "personal" || [room, history, comments].some(r =>
+                  r.status !== "live" || r.scope.key !== scope || r.scope.self?.id !== me.id || !r.capabilities.canRead)) return false;
+            const source = room.get(revision.source), target = room.get(revision.target);
+            const record = history.get(revision.version), original = comments.get(thread);
+            return numbered(source) && source?.value.kind === "frame" && numbered(target) && target?.value.kind === "frame" &&
+              numbered(record) && record?.seq === seq && record.by === me.id && record.value.of === revision.source &&
+              record.value.frame === revision.target && record.value.answered.includes(thread) &&
+              numbered(original) && original?.value.kind === "thread" && original.value.frame === revision.source;
+          },
+        });
+      } finally { endHistory?.(); endComments?.(); }
+    });
     if (!r || roomRef.current !== room) return;
     if ("frame" in r) showFrame(r.frame);
     if (r.problem) setToast(r.problem);

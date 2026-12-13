@@ -145,18 +145,20 @@ describe("placing a version", () => {
     });
     expect(r).toEqual({ frame: "c2:1", receipts: 1 });
     expect(commits).toHaveLength(1);
-    expect(versions.update).toHaveBeenCalledWith("v:aaaaaaaa", expect.objectContaining({ frame: "c2:1", of: F, answered: ["t:aaaaaaaa"], from: [["c2:2", R]] }));
+    expect(versions.update).toHaveBeenCalledWith("v:aaaaaaaa", expect.objectContaining({ frame: "c2:1", of: F, answered: ["t:aaaaaaaa"], from: [["c2:2", R]] }), { ifSeq: 0 });
     expect(feedback.update).toHaveBeenCalledWith("r:aaaaaaaa", expect.objectContaining({ thread: "t:aaaaaaaa", text: "Done in “Sign up · v2”: Green now", author: miniAuthor(ME) }));
   });
 
   it("does not count queued Canvas version history or comment receipts as confirmed", async () => {
     const commit = vi.fn(async () => "confirmed" as const);
-    const versions = { readOnly: false, update: vi.fn(async () => ({ pending: true })) };
+    const versions = { readOnly: false, update: vi.fn(async (id: string, value: Version) =>
+      ({ id, value, seq: 5.5, by: ME.id, at: 5, pending: true as const })) };
     const feedback = { readOnly: false, update: vi.fn(async () => ({ pending: true })) };
+    const canLinkReply = vi.fn(() => true);
     let n = 0;
     const r = await placeVersion({
       doc, tree, proposal: proposal(), me: ME, now: 5, round: 1, count: doc.size, nextId: () => `c2:${++n}` as ShapeId,
-      commit, versions: versions as never, feedback: feedback as never,
+      commit, versions, feedback: feedback as never, canLinkReply,
       rand: () => "v:aaaaaaaa", replyId: () => "r:aaaaaaaa",
     });
     expect(r).toEqual({
@@ -166,7 +168,32 @@ describe("placing a version", () => {
     expect(commit).toHaveBeenCalledTimes(1);
     expect(versions.update).toHaveBeenCalledTimes(1);
     expect(feedback.update).toHaveBeenCalledTimes(1);
+    expect(feedback.update).toHaveBeenCalledWith("r:aaaaaaaa", expect.not.objectContaining({ reviewRevision: expect.anything() }));
+    expect(canLinkReply).not.toHaveBeenCalled();
   });
+
+  it.each(["wrong record", "wrong source", "wrong target", "missing thread", "no sequence", "board changed"] as const)(
+    "sends the legacy text once without a revision binding for %s", async condition => {
+      const versions = { readOnly: false, update: vi.fn(async (id: string, value: Version) => ({
+        id: condition === "wrong record" ? "v:bbbbbbbb" : id,
+        value: { ...value, of: condition === "wrong source" ? OTHER : value.of,
+          frame: condition === "wrong target" ? OTHER : value.frame, answered: condition === "missing thread" ? [] : value.answered },
+        seq: condition === "no sequence" ? 0 : 9, by: ME.id, at: 7,
+      })) };
+      const feedback = { readOnly: false, update: vi.fn(async () => ({ pending: false })) };
+      const canLinkReply = vi.fn(() => condition !== "board changed");
+      let n = 0;
+      await placeVersion({
+        doc, tree, proposal: proposal(), me: ME, now: 7, round: 1, count: doc.size, nextId: () => `c2:${++n}` as ShapeId,
+        commit: async () => "confirmed", versions, feedback: feedback as never, canLinkReply,
+        rand: () => "v:aaaaaaaa", replyId: () => "r:aaaaaaaa",
+      });
+      expect(versions.update).toHaveBeenCalledTimes(1);
+      expect(feedback.update).toHaveBeenCalledTimes(1);
+      expect(feedback.update).toHaveBeenCalledWith("r:aaaaaaaa", expect.not.objectContaining({ reviewRevision: expect.anything() }));
+      expect(canLinkReply).toHaveBeenCalledTimes(condition === "board changed" ? 1 : 0);
+    },
+  );
 
   it("says what could not be saved, and places nothing on a view-only or full canvas", async () => {
     const base = { doc, tree, proposal: proposal(), me: ME, now: 5, round: 1, count: doc.size, nextId: () => "c2:1" as ShapeId, versions: null, feedback: null };

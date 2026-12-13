@@ -63,6 +63,28 @@ beforeEach(async () => {
 });
 afterEach(() => { render(null, root); root.remove(); Object.assign(mini, { ui: originalUi }); vi.restoreAllMocks(); });
 
+it.each(["finished", "cancelled"] as const)("keeps Reader preparation in a stable live status until the read is %s", async outcome => {
+  const request = pending();
+  const live = () => root.querySelector('.br-page [role="status"].reader-loading-status');
+  const status = live();
+  const opener = button("Reader mode");
+  opener?.focus();
+  await click("Reader mode");
+  expect(live()?.textContent).toBe("Simplifying the page");
+  expect(status).not.toBeNull();
+  expect(live()).toBe(status);
+  expect(document.activeElement).toBe(opener);
+  expect(fetchArticle).toHaveBeenCalledExactlyOnceWith(tabId);
+  expect([...root.querySelectorAll("[aria-hidden=true]")].some(node => node.textContent?.trim() === "Simplifying the page")).toBe(true);
+
+  if (outcome === "cancelled") await click("Leave reader mode");
+  await act(async () => { request.finish(result("Readable fixture article")); });
+  if (outcome === "finished") await articleVisible("Readable fixture article");
+  else expect(root.textContent).not.toContain("Readable fixture article");
+  expect(live()).toBe(status);
+  expect(live()?.textContent).toBe("");
+});
+
 it("does not bring Reader back after the person closes it, even while extraction is pending", async () => {
   const old = pending();
   await click("Reader mode");

@@ -37,6 +37,19 @@ describe("validNote", () => {
     expect(validNote("r:cccccccccccc", { ...newReply(T1, bo, "ok", 2), thread: "c1:1" })).toMatch(/thread/);
   });
 
+  it("accepts only a bounded review revision on a reply, without changing legacy replies", () => {
+    const id = "r:aaaaaaaa";
+    const note = newReply(T1, bo, "Reviewed the exact draft", 6);
+    const valid = { version: "v:aaaaaaaa", source: X, target: Y };
+    expect(validNote(id, note)).toBeNull();
+    expect(validNote(id, { ...note, reviewRevision: valid })).toBeNull();
+    for (const reviewRevision of [
+      null, { ...valid, version: "v:short" }, { ...valid, version: `v:${"a".repeat(33)}` },
+      { ...valid, source: "root" }, { ...valid, target: X }, { ...valid, extra: "not part of the link" },
+    ]) expect(validNote(id, { ...note, reviewRevision })).toBe("the review revision is malformed");
+    expect(validNote(T1, { ...newThread(X, ann, "Review", 1), reviewRevision: valid })).toBe("the review revision is malformed");
+  });
+
   it("keeps a comment at the limit", () => {
     expect(validNote(T1, newThread(X, ann, "x".repeat(MAX_COMMENT), 1))).toBeNull();
   });

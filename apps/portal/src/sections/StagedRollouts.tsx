@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, ErrorNote, Pill, Section, Table } from "@mini/kit";
 import { checkRecordedPromotion, getAccount, promoteReviewedRollout, promotionAttemptState, setRolloutPaused, stagedRollouts, withFreshPortalReads, type PromotionAttempt, type PromotionCheck, type StagedRollout } from "../portal";
 import { mini, toPortalError } from "../host";
@@ -35,13 +35,40 @@ const sameAttempt = (a: PromotionAttempt, b: PromotionAttempt) =>
   a.rolloutId === b.rolloutId && a.attemptId === b.attemptId && a.expectedReview === b.expectedReview && a.toVersion === b.toVersion;
 const attemptLimit = 32;
 
+const pilotResult = (check: StagedRollout["pilots"][number]["check"]) =>
+  check === null ? "No report" : typeof check?.ok !== "boolean" || !Number.isSafeInteger(check.revision)
+    ? "Unknown" : `${check.ok ? "Passed" : "Failed"}, check ${check.revision}`;
+
+function reviewedPilotLabel(rollout: StagedRollout, index: number): string {
+  const name = rollout.pilots[index]?.name?.trim();
+  const ordinal = `pilot ${index + 1} of ${rollout.pilots.length}`;
+  if (!name) return `Pilot ${index + 1} of ${rollout.pilots.length}`;
+  return rollout.pilots.filter(p => p.name?.trim() === name).length > 1 ? `${name}, ${ordinal}` : name;
+}
+
+function changedPilotResults(previous: StagedRollout, current: StagedRollout) {
+  if (!Array.isArray(current.pilots) || !current.pilots.every(p => typeof p?.workspaceId === "string") ||
+      new Set(current.pilots.map(p => p.workspaceId)).size !== current.pilots.length) return [];
+  return previous.pilots.flatMap((old, index) => {
+    const pilot = current.pilots.find(p => p.workspaceId === old.workspaceId);
+    const before = pilotResult(old.check);
+    const after = pilot ? pilotResult(pilot.check) : "No longer listed";
+    return before === after || before === "Unknown" || after === "Unknown" ? [] : [{ pilot: old, index, before, after }];
+  });
+}
+
 export function StagedRollouts({ org, account }: { org: string; account: string }) {
   const res = useResource(() => stagedRollouts(org, account), [org, account]);
   const [promotion, paintPromotion] = useState<StagedRollout>();
   const reviewedPromotion = useRef<StagedRollout>();
+  const checkingPilots = useRef(false);
+  const [checkedPilotReview, setCheckedPilotReview] = useState<StagedRollout>();
+  const invalidatedReview = useRef<StagedRollout>();
+  const [invalidated, setInvalidated] = useState<StagedRollout>();
   const reviewPromotion = (next?: StagedRollout) => {
     const review = next && { ...next };
     reviewedPromotion.current = review;
+    setCheckedPilotReview(undefined);
     paintPromotion(review);
   };
   const activeWorkspace = useRef(mini.context?.workspace).current;
@@ -199,11 +226,28 @@ export function StagedRollouts({ org, account }: { org: string; account: string 
       if (active()) setBusy(false);
     }
   };
-  const currentPromotion = promotion && res.data?.find(row => row.id === promotion.id && row.orgId === org
-    && row.stage === "pilot" && row.readyToPromote && row.promotionReview === promotion.promotionReview);
+  const matchingRows = promotion && hasFreshList ? res.data?.filter(row => row.id === promotion.id && row.orgId === org
+    && row.subject?.id === promotion.subject.id && row.subject?.kind === promotion.subject.kind && row.toVersion === promotion.toVersion) : undefined;
+  const freshPromotion = matchingRows?.length === 1 ? matchingRows[0] : undefined;
+  const currentPromotion = promotion && freshPromotion?.stage === "pilot" && freshPromotion.readyToPromote
+    && freshPromotion.promotionReview === promotion.promotionReview ? freshPromotion : undefined;
+  const changes = active() && promotion && checkedPilotReview === promotion && freshPromotion && !currentPromotion
+    ? changedPilotResults(promotion, freshPromotion) : [];
+  useLayoutEffect(() => {
+    if (promotion && checkedPilotReview === promotion && hasFreshList && !currentPromotion && active()) {
+      invalidatedReview.current = promotion;
+      setInvalidated(promotion);
+    }
+  }, [promotion, checkedPilotReview, hasFreshList, currentPromotion]);
+  const checkLatestPilots = async () => {
+    if (!active() || !promotion || reviewedPromotion.current !== promotion || res.loading || sending.current || checkingPilots.current) return;
+    checkingPilots.current = true;
+    setCheckedPilotReview(promotion);
+    try { await res.reload(); } finally { checkingPilots.current = false; }
+  };
   const promote = async () => {
-    if (!active() || !promotion || reviewedPromotion.current !== promotion || !currentPromotion || !hasFreshList || sending.current ||
-      blocked(currentPromotion)) return;
+    if (!active() || !promotion || reviewedPromotion.current !== promotion || !currentPromotion || !hasFreshList || sending.current || checkingPilots.current ||
+      invalidatedReview.current === promotion || blocked(currentPromotion)) return;
     sending.current = true;
     setBusy(true); setError(""); setNotice("");
     let marker: PromotionCheck | undefined;
@@ -356,15 +400,21 @@ export function StagedRollouts({ org, account }: { org: string; account: string 
       {promotion && (
         <Dialog title="Promote this rollout?" width={480} onClose={() => { if (!sending.current) reviewPromotion(undefined); }}
           footer={<><Button disabled={busy} onClick={() => { if (!sending.current) reviewPromotion(undefined); }}>Cancel</Button>
-            <Button kind="primary" disabled={busy || !active() || !hasFreshList || !currentPromotion || blocked(currentPromotion)}
+            <Button disabled={busy || res.loading || !active()} onClick={() => void checkLatestPilots()}>Check latest pilot results</Button>
+            <Button kind="primary" disabled={busy || !active() || !hasFreshList || !currentPromotion || invalidated === promotion || blocked(currentPromotion)}
               onClick={() => void promote()}>Release to the rest</Button></>}>
           <p><strong>{promotion.subject.id}</strong> · {promotion.toVersion}</p>
           <p>This offers the new version to all eligible workspaces. It does not change any installed copies.</p>
           <p>Required workflow: {PORTAL_WORKFLOW.get(promotion.portalRequirement ?? "") ?? "Portal workflow"}</p>
-          <ul aria-label="Reviewed pilot results">{promotion.pilots.map(p => <li key={p.workspaceId}>
-            {p.name ?? p.workspaceId} · {p.check?.portalObservation?.portalVersion} · check {p.check?.revision}
+          <ul aria-label="Reviewed pilot results">{promotion.pilots.map((p, index) => <li key={p.workspaceId}>
+            {reviewedPilotLabel(promotion, index)} · {p.check?.portalObservation?.portalVersion} · check {p.check?.revision}
           </li>)}</ul>
-          {(!hasFreshList || !currentPromotion) && <p role="alert">Review the latest pilot checks before promoting.</p>}
+          {changes.length > 0 && <ul aria-label="Changed pilot results">{changes.map(({ pilot, index, before, after }) => <li key={pilot.workspaceId}>
+            {reviewedPilotLabel(promotion, index)}: {before} → {after}
+          </li>)}</ul>}
+          {checkedPilotReview === promotion && res.loading && <p role="status">Checking current pilot results…</p>}
+          {checkedPilotReview === promotion && res.error && <p role="status">Could not verify current pilot results.</p>}
+          {(!hasFreshList || !currentPromotion || invalidated === promotion) && <p role="alert">Review the latest pilot checks before promoting.</p>}
         </Dialog>
       )}
     </Section>

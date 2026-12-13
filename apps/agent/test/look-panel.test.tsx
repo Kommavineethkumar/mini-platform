@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 // The Appearance panel and the column edges in a real DOM: a choice shows at once and is saved as the app's setting.
 import { render } from "preact";
+import { useState } from "preact/hooks";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { LOOK_COLUMNS } from "../src/core/look";
@@ -31,6 +32,37 @@ describe("the Appearance panel", () => {
     expect(root.querySelector('[data-look="backdrop:forest"]')?.getAttribute("aria-pressed")).toBe("true");
     await key(root.querySelector(".ag-look-pop"), "Escape");
     expect(closed).toBe(1);
+  });
+
+  it("returns keyboard focus to the opener on Escape, but not on an outside click", async () => {
+    function Host() {
+      const [open, setOpen] = useState(false);
+      return <>
+        <button id="appearance" type="button" aria-label="Appearance" onClick={() => setOpen(true)}>Appearance</button>
+        <button id="chat" type="button">Chat</button>
+        {open && <LookPanel mini={mini} onClose={() => setOpen(false)} />}
+      </>;
+    }
+    await act(() => render(<Host />, root));
+    const opener = root.querySelector<HTMLButtonElement>("#appearance")!;
+    const chat = root.querySelector<HTMLButtonElement>("#chat")!;
+    const panel = () => root.querySelector('[role="dialog"][aria-label="Appearance"]');
+    opener.focus();
+    await press(opener);
+    expect(document.activeElement).toBe(panel());
+    const choice = root.querySelector<HTMLButtonElement>('[data-look="accent:violet"]')!;
+    choice.focus();
+    await key(choice, "Escape");
+    expect(panel()).toBeNull();
+    expect(document.activeElement).toBe(opener);
+    await press(opener);
+    await act(() => {
+      chat.focus();
+      chat.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    });
+    expect(panel()).toBeNull();
+    expect(document.activeElement).toBe(chat);
+    expect(saved).toEqual([]);
   });
 
   it("resets every choice and both columns in one save", async () => {

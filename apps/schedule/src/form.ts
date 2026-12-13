@@ -123,9 +123,8 @@ export function eventOf(d: Draft, host: Person, known: Person[], base?: Schedule
   };
 }
 
-/** A new event's draft: an hour from the next half hour, or the span that was dragged out on the grid. */
-export function newDraft(now: number, span?: { start: number; end: number }, visibility: Visibility = "everyone"): Draft {
-  const day = startOfDay(now);
+/** A new event's draft: the selected day at the next half-hour time, or an exact span drawn on the grid. */
+export function newDraft(now: number, span?: { start: number; end: number }, visibility: Visibility = "everyone", day = startOfDay(now)): Draft {
   const next = Math.min(DAY_MINUTES - 60, Math.ceil((minuteOfDay(now) + 1) / 30) * 30);
   const start = span?.start ?? atMinute(day, next);
   const end = span?.end ?? start + 60 * MINUTE;

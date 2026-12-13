@@ -329,6 +329,26 @@ describe("describing a diagram", () => {
     expect(status()).toContain("Flowchart: adds 3 shapes");
   });
 
+  it("disables retry after clearing the failed description, then retries the replacement", async () => {
+    call.mockReturnValueOnce(answer("not a diagram")).mockReturnValueOnce(answer("still not a diagram"));
+    await mount();
+    await describe_("Original description");
+    const retry = button("Try again", need(panel(), "the panel"));
+    expect(retry.disabled).toBe(false);
+    await typeInto(field("Describe the diagram"), "   ");
+    expect(retry.disabled).toBe(true);
+    await click(retry);
+    expect(call).toHaveBeenCalledTimes(2);
+
+    await typeInto(field("Describe the diagram"), "Replacement description");
+    expect(retry.disabled).toBe(false);
+    call.mockReturnValueOnce(answer(FLOW));
+    await click(retry);
+    expect(call).toHaveBeenCalledTimes(3);
+    expect(prompts()[2]).toContain("Replacement description");
+    expect(status()).toContain("Flowchart: adds 3 shapes");
+  });
+
   it("says an answer was cut off instead of previewing half a diagram, and does not ask again", async () => {
     call.mockReturnValueOnce(answer(FLOW, "max_tokens"));
     await mount();

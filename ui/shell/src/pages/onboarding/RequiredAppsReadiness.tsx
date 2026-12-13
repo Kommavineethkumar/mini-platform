@@ -68,5 +68,7 @@ export function RequiredAppsReadiness({account, orgId, workspaceId, memberId, re
           {row.installedVersion && <span> · Installed {row.installedVersion}</span>}
           {nextSteps[row.state] && <span> · {nextSteps[row.state]}</span>}
         </li>)}</ul>}
+    {!remote && here?.kind === "checked" &&
+      <Button size="sm" onClick={() => { if (retry === current.current) retry?.(); }}>Recheck required apps</Button>}
   </section>;
 }

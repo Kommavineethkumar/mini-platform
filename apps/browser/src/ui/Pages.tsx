@@ -711,6 +711,8 @@ export function BookmarksPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: 
   const folderDraft = useRef({ name: "" });
   const folderComposing = useRef(false);
   const setName = (next: string) => {
+    // Some input methods emit the same final value again after compositionend.
+    if (folderDraft.current.name === next) return;
     folderDraft.current = { name: next };
     paintName(next);
   };
@@ -879,9 +881,10 @@ export function BookmarksPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: 
               <IconButton icon="trash" label={`Delete folder ${f.name}`} size={13} disabled={creating || deletingFolder} onClick={() => void removeFolder(f.id)} />
             </div>
           ))}
-          <div style={{ marginTop: "var(--sp-2)" }}
-            onCompositionStart={() => { folderComposing.current = true; }} onCompositionEnd={() => { folderComposing.current = false; }}>
+          <div style={{ marginTop: "var(--sp-2)" }}>
             <Field value={name} onInput={setName} placeholder="New folder" disabled={creating}
+              onCompositionStart={() => { folderComposing.current = true; }}
+              onCompositionEnd={(committed) => { setName(committed); folderComposing.current = false; }}
               onEnter={() => void addFolder()} trailing={<IconButton icon="plus" label="Add folder" disabled={creating || deletingFolder || !name.trim()} onClick={() => void addFolder()} />} />
             {creating && <p role="status">Saving folder…</p>}
             {deletingFolder && <p role="status">Deleting folder…</p>}

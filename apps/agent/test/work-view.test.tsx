@@ -526,6 +526,32 @@ describe("AGT-50 · Bot Studio's limits on board tasks", () => {
     expect(root.textContent).toContain("Only a task with #invoice in its title or notes starts on its own");
   });
 
+  it.each(["Enter", "blur", "native Enter", "legacy Enter", "repeated Enter"] as const)("does not save an unfinished board tag on %s", async (commit) => {
+    const { root, setBotWorkRules } = editor({ botWorkRules: { tag: "release", maxAtOnce: 2 } });
+    const input = must(root.querySelector<HTMLInputElement>("#board-tag-b1"));
+    const tracked = commit === "Enter" || commit === "blur";
+    await act(() => {
+      if (tracked) input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+      input.value = "#rev";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const key = commit === "blur" ? new Event("blur") : new KeyboardEvent("keydown", {
+      key: "Enter", bubbles: true, cancelable: true, isComposing: commit === "native Enter", repeat: commit === "repeated Enter",
+    });
+    if (commit === "legacy Enter") Object.defineProperty(key, "keyCode", { value: 229 });
+    await act(() => { input.dispatchEvent(key); });
+    expect(setBotWorkRules).not.toHaveBeenCalled();
+    expect(key.defaultPrevented).toBe(false);
+    expect(root.textContent).toContain("Only a task with #release");
+    await act(() => {
+      input.value = "#Review-確認";
+      input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+      expect(setBotWorkRules).not.toHaveBeenCalled();
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    expect(setBotWorkRules).toHaveBeenCalledExactlyOnceWith("b1", expect.objectContaining({ tag: "review-確認", maxAtOnce: 2 }), { confirm: false });
+  });
+
   it("refuses a tag that is not one word, saves nothing, and clears the tag when emptied", async () => {
     const { root, setBotWorkRules } = editor({ botWorkRules: { tag: "invoice", maxAtOnce: 2 } });
     expect(must(root.querySelector<HTMLInputElement>("#board-tag-b1")).value).toBe("#invoice");

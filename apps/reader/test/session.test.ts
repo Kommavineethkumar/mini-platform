@@ -666,10 +666,12 @@ describe("ReaderSession: what the Properties sheet reads", () => {
     expect(await s.properties()).toEqual({ title: "On Reading", author: "Ann", subject: "", keywords: "", creator: "", producer: "", created: new Date(Date.UTC(2024, 0, 1)), modified: null, pdfVersion: "1.7", createdCalendar: "2024" });
   });
 
-  it("properties() is all-empty when the metadata cannot be read", async () => {
-    const s = await openDoc(propsDoc({ getMetadata: async () => { throw new Error("broken trailer"); } }));
-    expect(s.state.status).toBe("ready");
-    expect(await s.properties()).toEqual({ title: "", author: "", subject: "", keywords: "", creator: "", producer: "", created: null, modified: null, pdfVersion: "" });
+  it("properties() distinguishes absent metadata from a failed read without closing the PDF", async () => {
+    const empty = await openDoc(propsDoc({ getMetadata: async () => ({}) }));
+    expect(await empty.properties()).toEqual({ title: "", author: "", subject: "", keywords: "", creator: "", producer: "", created: null, modified: null, pdfVersion: "" });
+    const broken = await openDoc(propsDoc({ getMetadata: async () => { throw new Error("broken trailer"); } }));
+    await expect(broken.properties()).rejects.toThrow("broken trailer");
+    expect(broken.state.status).toBe("ready");
   });
 
   it("properties() rejects with an AbortError when another document opened before the answer, and rejects with none open", async () => {

@@ -432,6 +432,7 @@ export function App() {
   // A shared schedule this role cannot change still lets the person keep their own events beside it.
   const canCreate = !rs.readOnly || (privateRoom !== null && !ps.readOnly);
   const defaultVisibility: Visibility = rs.readOnly && privateRoom ? "me" : "everyone";
+  const newEventDay = days.includes(todayStart) ? todayStart : startOfDay(anchor);
   const step = oneDay ? 1 : 7;
   const viewingRoom = open?.mode === "edit" ? roomFor(open.reviewed.private) : null;
   // The SDK temporarily hides a row while deletion awaits its reply. Keep the reviewed dialog to show any refusal.
@@ -706,7 +707,7 @@ export function App() {
         <Segmented label="View" items={river ? RIVER_VIEWS : VIEWS} value={view} onChange={next => { if (next !== view) portfolio.close(); setView(next); }} />
         <PresenceStack peers={rs.peers} />
         <CollabStatusPill scope={scope} peers={rs.peers} status={rs.status} compact />
-        <Button kind="primary" size="sm" icon="plus" disabled={!canCreate} title={!canCreate ? "You can see this schedule, but your role cannot change it" : undefined} onClick={() => setOpen({ mode: "new", id: crypto.randomUUID(), draft: newDraft(now, undefined, defaultVisibility) })}>New event</Button>
+        <Button kind="primary" size="sm" icon="plus" disabled={!canCreate} title={!canCreate ? "You can see this schedule, but your role cannot change it" : undefined} onClick={() => setOpen({ mode: "new", id: crypto.randomUUID(), draft: newDraft(now, undefined, defaultVisibility, newEventDay) })}>New event</Button>
       </header>
 
       {/* Only the apps that are here are offered, and nothing until that is known: a chip that appears and goes is noise. */}

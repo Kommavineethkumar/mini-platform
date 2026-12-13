@@ -281,15 +281,13 @@ export class ReaderSession {
     return out;
   }
 
-  /** The open document's properties; all-empty when the file has none or they cannot be read. Rejects when no document is open. */
+  /** The open document's properties. Absent metadata is empty; a failed read is reported separately. */
   async properties(): Promise<DocProperties> {
     const doc = this.doc;
     if (!doc) throw new Error("No document is open.");
     const ask = this.askedOf();
-    let info: unknown = null;
-    try { info = (await doc.getMetadata()).info; } catch { /* unreadable metadata: all-empty, not an error */ }
-    ask.check();
-    return docProperties(info);
+    try { return docProperties((await doc.getMetadata()).info); }
+    finally { ask.check(); }
   }
 
   /** Page `n`'s size in points as the PDF defines it (its own /Rotate applied, the reader's turn not). Null when the page cannot be read. */
