@@ -17968,3 +17968,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Build on the existing single presenter (P41), same-presenter resume (P120), and share recovery (P184). Let the owner offer the current turn to one already-invited teammate who has project write access. They accept or decline under their own account. Acceptance changes the presenter without changing the room, sequence, or audience, and without moving private tabs or resuming paused followers. The owner retains guest management and End. Bind each decision and reviewed share to the exact room and active turn; stop old or ended room actions and do not widen rights or silently use another writer.
 
 **Acceptance:** Use a disposable Portal and three independent Browser profiles. Decline changes nothing, two simultaneous accepts settle exactly once, and A’s reviewed share cannot post after the turn transfers. B deliberately records N+1 once in the same room; C follows under their own session. Verify paused C does not navigate; lost acceptance response is recovered without duplication; access loss, room replacement, and stale client writes are rejected. Audit only actor, room and turn outcome. Start with Portal transaction tests and a rendered three-profile replay; report native proof separately.
+
+## Prompt 2098: Keep current Agent pinned places when an earlier workspace read finishes
+
+**Status:** Verified on main (1513ca30b). Not deployed.
+
+**Prompt:** Only the latest pinned-place load should publish. An outdated read must not replace the current sidebar spots or notify listeners; its waiting callers receive current results.
+
+**Verification:** Baseline reproduced stale spots; 30 focused tests and full Agent TypeScript passed. No real workspace data used.
