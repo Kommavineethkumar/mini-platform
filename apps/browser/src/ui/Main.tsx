@@ -1404,7 +1404,8 @@ export function Main() {
 
   async function openInternal(page: "history" | "bookmarks") {
     const url = `mini://${page}`;
-    const existing = tabs.value.tabs.find((t) => t.url === url && !t.private);
+    // Opening the tool is not a request to bring a snoozed tab back early.
+    const existing = tabs.value.tabs.find((t) => t.url === url && !t.private && !t.snoozedUntil);
     if (existing) await activate(existing.id); else await openTab(url, { after: tab?.id });
   }
 }
