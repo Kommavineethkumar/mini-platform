@@ -1100,6 +1100,20 @@ impl Native {
         self.windows.get(id)
     }
 
+    /// Clone the tao `Rc<Window>` for `id` (`main` or a pop-out).
+    pub fn window_rc(&self, id: &str) -> Option<Rc<Window>> {
+        self.windows.get(id).map(|w| w.window.clone())
+    }
+
+    /// Convert shell CSS `bounds` to window logical coords (zoom + `top_inset` + pixel snap), matching native pages.
+    pub fn to_window_bounds(&self, win: &str, bounds: Bounds) -> (f64, f64, f64, f64) {
+        let b = self.windows.get(win).map_or(bounds, |w| {
+            let scale = w.window.scale_factor();
+            geometry::snap(w.viewport.to_window(bounds), scale)
+        });
+        (b.x, b.y, b.w, b.h)
+    }
+
     /// Our id of a tao window (`main`, `win_2`, …).
     pub fn window_id_of(&self, id: WindowId) -> Option<&str> {
         self.by_tao.get(&id).map(String::as_str)

@@ -46,6 +46,8 @@ pub mod titlebar;
 pub mod window_state;
 
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
+mod cef_surface;
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod native;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod platform;

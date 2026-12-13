@@ -47,12 +47,15 @@ impl Native {
         let w = self.windows.get(win)?;
         let region = w.occlusion.lift_region()?;
         let rect = |b: Bounds| Rect { x: b.x, y: b.y, w: b.w, h: b.h };
-        let pages = self
+        let mut pages: Vec<Rect> = self
             .children
             .iter()
             .filter(|(id, c)| c.window == win && self.registry.get(id).is_some_and(|e| e.visible))
             .map(|(_, c)| rect(w.viewport.to_window(c.bounds)))
             .collect();
+        for (x, y, bw, bh) in crate::cef_surface::visible_window_rects(win) {
+            pages.push(Rect { x, y, w: bw, h: bh });
+        }
         let zoom = if w.viewport.zoom.is_finite() && w.viewport.zoom > 0.0 { w.viewport.zoom } else { 1.0 };
         let boxes = region
             .boxes

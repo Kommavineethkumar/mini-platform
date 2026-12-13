@@ -775,6 +775,10 @@ impl RunningHost {
     pub fn engines(&self) -> engines::WebviewRouter {
         engines::WebviewRouter(self.engines.clone())
     }
+    /// Register the desktop's zero-copy GPU presenter for native 120Hz CEF Chromium surfaces.
+    pub fn set_cef_presenter(&self, p: Arc<dyn engines::cef::CefSurfacePresenter>) {
+        self.engines.set_cef_presenter(p);
+    }
     /// The remote environments this desktop is the client of; `None` unless the role is `"desktop"`.
     pub fn environments(&self) -> Option<Arc<environments::Manager>> {
         self.environments.clone()
