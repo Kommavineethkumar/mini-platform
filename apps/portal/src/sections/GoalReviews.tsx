@@ -45,6 +45,9 @@ export function GoalReviews({ account, workspace, workspaceName, onClose }: {
   const [recheck, paintRecheck] = useState<"current" | "blocked" | "refused">("current");
   const recheckRequired = useRef(false);
   const setRecheck = (status: typeof recheck) => { recheckRequired.current = status !== "current"; paintRecheck(status); };
+  const [responseCheck, paintResponseCheck] = useState<Summary>();
+  const pendingResponse = useRef<Summary>();
+  const setResponseCheck = (entry?: Summary) => { pendingResponse.current = entry; paintResponseCheck(entry); };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [retryCursor, setRetryCursor] = useState<string>();
@@ -54,8 +57,8 @@ export function GoalReviews({ account, workspace, workspaceName, onClose }: {
   const hostWorkspace = useRef(mini.context?.workspace).current;
   const current = () => active.current && getAccount() === account && mini.context?.workspace === hostWorkspace;
   const path = `/workspaces/${encodeURIComponent(workspace)}/goal-reviews`;
-  const perform = async (work: () => Promise<void>) => {
-    if (lock.current || !current()) return;
+  const perform = async (work: () => Promise<void>, response?: Summary) => {
+    if (lock.current || !current() || pendingResponse.current !== response) return;
     lock.current = true; setBusy(true); setError(undefined);
     try { await work(); }
     catch (err) { if (current()) setError(toPortalError(err).message); }
@@ -123,8 +126,36 @@ export function GoalReviews({ account, workspace, workspaceName, onClose }: {
       }
     });
   };
+  const showDecision = (entry: Summary, detail: Details) => {
+    setOpen({ entry, detail });
+    setPage(prior => prior && { ...prior, reviews: prior.reviews.map(r => r.shareId === entry.shareId
+      ? { ...r, currentProposal: detail.currentProposal, decision: detail.decision?.choice ?? null } : r) });
+  };
+  const unavailable = (err: unknown) => {
+    const { status, code } = toPortalError(err);
+    return [401, 403, 404].includes(status) || ["unauthenticated", "forbidden", "not_found"].includes(code);
+  };
+  const checkResponse = (entry: Summary) => perform(async () => {
+    try {
+      const detail = await get(entry, true);
+      if (!current() || pendingResponse.current !== entry) return;
+      if (!detail.decision) return;
+      if (!Object.hasOwn(words, detail.decision.choice) || detail.decision.changesApplied !== false ||
+          (detail.decision.reason !== null && typeof detail.decision.reason !== "string")) {
+        throw new Error("Portal did not return a valid team response for this review.");
+      }
+      showDecision(entry, detail);
+      setReason("");
+      setRecheck("current");
+      setResponseCheck();
+    } catch (err) {
+      if (current() && pendingResponse.current === entry && unavailable(err)) setRecheck("refused");
+      throw err;
+    }
+  }, entry);
+
   const confirm = (entry: Summary, detail: Details, reviewed: NonNullable<typeof review>) => composingReason.current ? undefined : perform(async () => {
-    if (recheckRequired.current || activeReview.current !== reviewed || !detail.currentProposal || reviewed.binding !== detail.decisionBinding) return;
+    if (pendingResponse.current || recheckRequired.current || activeReview.current !== reviewed || !detail.currentProposal || reviewed.binding !== detail.decisionBinding) return;
     const { choice } = reviewed;
     const comment = choice === "changes_requested" ? currentReason.current.trim() : null;
     if (choice === "changes_requested" && !comment) return;
@@ -135,20 +166,30 @@ export function GoalReviews({ account, workspace, workspaceName, onClose }: {
         { decisionBinding: detail.decisionBinding, choice, ...(comment ? { reason: comment } : {}) });
     } catch (err) { sentError = err; }
     if (!current()) return;
-    const fresh = await get(entry).catch(err => { if (current()) setOpen(undefined); throw err; });
+    let fresh: Details;
+    try { fresh = await get(entry); }
+    catch (err) {
+      if (current()) {
+        setResponseCheck(entry);
+        setRecheck(unavailable(err) ? "refused" : "blocked");
+      }
+      throw err;
+    }
     if (!current()) return;
-    setOpen({ entry, detail: fresh });
-    setPage(prior => prior && { ...prior, reviews: prior.reviews.map(r => r.shareId === entry.shareId
-      ? { ...r, currentProposal: fresh.currentProposal, decision: fresh.decision?.choice ?? null } : r) });
+    showDecision(entry, fresh);
     if (fresh.decision?.choice !== choice || (fresh.decision?.reason ?? null) !== comment || fresh.decision.changesApplied !== false) {
       throw sentError ?? new Error("Portal did not confirm the exact decision. Refresh the review before deciding again.");
     }
     setReason("");
   });
 
-  const close = () => { setReview(); onClose(); };
+  const close = () => { setReview(); setResponseCheck(); onClose(); };
   return <Dialog title="Goal reviews" sub={`Goal proposals shared explicitly with ${workspaceName}.`} width={720} onClose={close}
-    footer={<><Button onClick={close}>Close</Button><Button disabled={busy} onClick={() => void (open ? recheckOpen(open) : load())}>{open ? "Recheck this review" : "Refresh reviews"}</Button></>}>
+    footer={<><Button onClick={close}>Close</Button>
+      {responseCheck
+        ? <Button key="response-check" disabled={busy} onClick={() => void checkResponse(responseCheck)}>Check team response</Button>
+        : <Button key="review-refresh" disabled={busy} onClick={() => void (open ? recheckOpen(open) : load())}>{open ? "Recheck this review" : "Refresh reviews"}</Button>}
+    </>}>
     <p>A team response does not apply the proposed goal, pause orders, or start any work.</p>
     <ErrorNote error={error} />
     {busy && <p role="status">Checking Portal…</p>}
@@ -161,9 +202,12 @@ export function GoalReviews({ account, workspace, workspaceName, onClose }: {
       </li>)}</ul>
       {page.next && <Button disabled={busy} onClick={() => void load(page.next ?? undefined)}>{page.next === retryCursor ? "Retry more reviews" : "More reviews"}</Button>}
     </>}
-    {open && recheck === "refused" && <p role="status">This goal review is not available. No team response was sent by this check.</p>}
-    {open && recheck !== "refused" && <section aria-label="Exact team goal review">
-      <Button size="sm" disabled={busy} onClick={() => { setOpen(undefined); setReview(undefined); }}>Back to reviews</Button>
+    {responseCheck && <p role="status">{recheck === "refused"
+      ? "This goal review is not available. The team response remains unconfirmed."
+      : "Portal has not confirmed the team response. Checking does not send it again."}</p>}
+    {!responseCheck && open && recheck === "refused" && <p role="status">This goal review is not available. No team response was sent by this check.</p>}
+    {!responseCheck && open && recheck !== "refused" && <section aria-label="Exact team goal review">
+      <Button size="sm" disabled={busy} onClick={() => { if (!pendingResponse.current) { setOpen(undefined); setReview(undefined); } }}>Back to reviews</Button>
       <h3>{open.detail.proposal.portfolio.name} · revision {open.entry.proposalRevision}</h3>
       <p>{open.detail.proposal.proposedGoal}</p>
       <ul>{open.detail.proposal.impact.map(item => {
