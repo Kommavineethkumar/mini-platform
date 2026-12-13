@@ -621,7 +621,7 @@ function Vote(p: { isOpen(): boolean; room: WorkshopRoom; state: WorkshopState; 
     <section class="wk-section" aria-labelledby="wk-ideas">
       <h3 id="wk-ideas">Ideas</h3>
       <p class="chat-note" role="status">{p.readOnly ? "" : `${left > 0 ? `${plural(left, "vote")} left` : "All your votes are used"}; `}{tallyNote}</p>
-      {ideas.length === 0 && <p class="chat-note">No ideas have been shared yet.</p>}
+      {showTotals && ideas.length === 0 && <p class="chat-note">No ideas have been shared yet.</p>}
       <ul class="wk-list" aria-label="Ideas to vote on">
         {ideas.map((i) => {
           const on = mine.includes(i.id), n = counts.get(i.id) ?? 0;

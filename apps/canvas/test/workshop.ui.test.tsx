@@ -1733,6 +1733,29 @@ describe("a facilitated workshop", () => {
     expect(board.tasks).toEqual([]);
   });
 
+  it.each([false, true])("reports an empty Workshop vote only from a live settled room (cached idea: %s)", async withIdea => {
+    const net = relay();
+    const { a, b } = await startWorkshop(net);
+    const idea = "A previously confirmed workshop idea";
+    if (withIdea) await a.addIdea(idea);
+    await a.click("Open review and vote");
+    const workshop = net.room(WORKSHOP_ROOM);
+    const empty = "No ideas have been shared yet.";
+    await vi.waitFor(() => {
+      if (withIdea) expect(b.ideas()).toEqual([idea]);
+      else expect(b.text()).toContain(empty);
+    });
+    const writes = workshop.log.length;
+    await act(() => { workshop.status("offline"); });
+    await vi.waitFor(() => expect(b.text()).toContain("Reconnect to see the current voting totals."));
+    expect(b.text()).not.toContain(empty);
+    expect(b.ideas()).toEqual(withIdea ? [idea] : []);
+    await act(() => { workshop.status("live"); });
+    await vi.waitFor(() => expect(b.text()).not.toContain("Reconnect to see the current voting totals."));
+    expect(b.text().includes(empty)).toBe(!withIdea);
+    expect(workshop.log).toHaveLength(writes);
+  });
+
   it("shares a teammate's drafts once after a reconnect across the stage change, and lets a late joiner vote", async () => {
     const net = relay();
     const { a, b } = await startWorkshop(net);
