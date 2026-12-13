@@ -12,7 +12,8 @@ import { AppDetail } from "../library/AppDetail";
 import { UpdatesList } from "../library/UpdatesList";
 import { UpdateButton } from "../../frame/UpdateButton";
 import { offerFromEntry } from "../../state/updatesModel";
-import { apps } from "../../state/store";
+import { activeContext, apps } from "../../state/store";
+import { contextKey } from "../library/savedCatalog";
 import { updateFailures, updateReview } from "../../state/updates";
 import { labTouch, resetLabsForTest } from "../../state/labs";
 import type { RichEntry } from "../library/logic";
@@ -140,7 +141,7 @@ describe("Updates tab (LIB-07)", () => {
     permissionsAdded: [{ id: "ai.models", label: "AI models", change: "new" }] });
   const mount = (entries: RichEntry[], o: { onUpdate?: (e: RichEntry) => void; toast?: ReturnType<typeof vi.fn> } = {}) => {
     const toast = o.toast ?? vi.fn();
-    act(() => render(h(UpdatesList, { entries, tree: undefined, onUpdate: o.onUpdate ?? (() => {}), onDetails: () => {}, onDone: () => {}, toast }), root));
+    act(() => render(h(UpdatesList, { entries, tree: undefined, batchContext: contextKey(activeContext.peek()), onUpdate: o.onUpdate ?? (() => {}), onDetails: () => {}, onDone: () => {}, toast }), root));
     return toast;
   };
 
@@ -179,7 +180,7 @@ describe("Updates tab (LIB-07)", () => {
     const toast = vi.fn();
     act(() => render(h("div", {},
       h("section", { "aria-label": "App launcher" }, h(UpdateButton, { appId: browser.packageId, offer: offerFromEntry(browser) })),
-      h(UpdatesList, { entries: [browser, notes], tree: undefined, onUpdate: () => {}, onDetails: () => {}, onDone: () => {}, toast })), root));
+      h(UpdatesList, { entries: [browser, notes], tree: undefined, batchContext: contextKey(activeContext.peek()), onUpdate: () => {}, onDetails: () => {}, onDone: () => {}, toast })), root));
     const individual = root.querySelector<HTMLButtonElement>('section[aria-label="App launcher"] button');
     if (!individual) throw new Error("Missing Browser update button");
     try {

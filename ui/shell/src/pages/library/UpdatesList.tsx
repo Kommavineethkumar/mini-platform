@@ -5,16 +5,18 @@ import { useRef, useState } from "preact/hooks";
 import type { ContextsTree } from "@mini/types";
 import { Button, Pill, textPx } from "@mini/kit";
 import { UpdateButton } from "../../frame/UpdateButton";
+import { activeContext } from "../../state/store";
 import { startUpdate, updatingApps } from "../../state/updates";
 import { offerFromEntry } from "../../state/updatesModel";
 import { AppIcon } from "../common/ui";
 import { catalogKey, entryByline, type RichEntry } from "./logic";
+import { contextKey } from "./savedCatalog";
 import { UpdateStatus } from "./UpdateStatus";
 import { updateAllNote, updateAllPlan, updateAllSummary, updateRow, versionMove } from "./installSteps";
 
 export function UpdatesList(props: {
   entries: RichEntry[]; tree: ContextsTree | undefined; onUpdate: (e: RichEntry) => void; onDetails: (e: RichEntry) => void;
-  onDone: () => void; mayStartUpdate?: (e: RichEntry) => boolean; toast: (text: string, action?: undefined, tone?: "error") => void;
+  onDone: () => void; batchContext: string | undefined; mayStartUpdate?: (e: RichEntry) => boolean; toast: (text: string, action?: undefined, tone?: "error") => void;
 }) {
   const plan = updateAllPlan(props.entries);
   const canUpdate = (entry: RichEntry) => props.mayStartUpdate?.(entry) !== false;
@@ -22,13 +24,19 @@ export function UpdatesList(props: {
   const [all, setAll] = useState(false);
   const updatingAll = useRef(false);
   const updateAll = async () => {
-    if (updatingAll.current) return;
+    const scope = props.batchContext;
+    if (updatingAll.current || scope === undefined || contextKey(activeContext.peek()) !== scope) return;
+    // A return to the same workspace is a new visit, not permission to resume the old batch.
+    let left = false;
+    const unwatch = activeContext.subscribe(context => { if (contextKey(context) !== scope) left = true; });
+    const stillHere = () => !left && contextKey(activeContext.peek()) === scope;
     updatingAll.current = true;
     setAll(true);
     const updated: string[] = [], failed: string[] = [], alreadyUpdating: string[] = [], unconfirmed: string[] = [];
     let stopped: string | undefined;
     try {
       for (const e of plan.now) {
+        if (!stillHere()) return;
         const offer = offerFromEntry(e);
         if (!offer || !canUpdate(e)) continue;
         const outcome = await startUpdate(e.packageId, offer);
@@ -38,14 +46,16 @@ export function UpdatesList(props: {
         else if (outcome === "unconfirmed") unconfirmed.push(e.name);
         else failed.push(e.name);
       }
+      if (!stillHere()) return;
+      const s = updateAllSummary({ updated, failed, alreadyUpdating, unconfirmed, stoppedForReview: stopped });
+      if (s.error) props.toast(s.text, undefined, "error");
+      else props.toast(s.text);
+      props.onDone();
     } finally {
+      unwatch();
       updatingAll.current = false;
       setAll(false);
     }
-    const s = updateAllSummary({ updated, failed, alreadyUpdating, unconfirmed, stoppedForReview: stopped });
-    if (s.error) props.toast(s.text, undefined, "error");
-    else props.toast(s.text);
-    props.onDone();
   };
   return (
     <div class="lib-updates" data-testid="updates-list" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
@@ -53,7 +63,7 @@ export function UpdatesList(props: {
         <span style={{ fontSize: "var(--fs-body)" }}><b style={{ fontWeight: "var(--fw-semibold)" }}>{props.entries.length} {props.entries.length === 1 ? "update" : "updates"}</b></span>
         {note && <span class="muted" data-testid="update-all-note" style={{ fontSize: textPx(12.5), flex: "1 1 240px" }}>{note}</span>}
         <span style={{ flex: note ? "none" : 1 }} />
-        {plan.now.length > 0 && <Button kind="primary" size="sm" onClick={() => void updateAll()} disabled={all}>{all ? "Updating..." : "Update all"}</Button>}
+        {plan.now.length > 0 && <Button kind="primary" size="sm" onClick={() => void updateAll()} disabled={all || props.batchContext === undefined}>{all ? "Updating..." : "Update all"}</Button>}
       </div>
       <ul aria-label="Updates" style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", borderTop: "1px solid var(--hair)" }}>
         {props.entries.map((e) => {
