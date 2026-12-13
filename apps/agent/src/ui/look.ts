@@ -24,6 +24,11 @@ export function applyLook(settings: Record<string, unknown> | undefined | null):
   return current;
 }
 
+/** Latest applied setting, even within a key repeat before subscribed views repaint. */
+export function lookColumnWidth(col: LookColumn): number {
+  return col === "list" ? current.listWidth : current.inspectorWidth;
+}
+
 /** Draw a column at a width without saving it (while it is being dragged). Returns the width in force. */
 export function previewColumn(col: LookColumn, width: number): number {
   const w = clampColumn(col, width);
