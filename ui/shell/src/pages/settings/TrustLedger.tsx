@@ -31,6 +31,8 @@
 // whole ledger, since neither belongs to one app.
 // Round two hundred and twenty: the Sort and Source picks are remembered per place (Settings, or a pane's sheet) for the
 // session, in memory only (trustPick.ts). A remembered source opens only where Yeses holds a line of it, and then says so.
+// (Round two hundred and thirty-eight: with What it can touch on, the Sort, Source and list also outlive a reload of the window,
+// in its session storage; never the search.)
 // Round two hundred and twenty-three: while a search has matches, the summary line counts them, struck and ended ones named
 // ("3 yeses match “notes”, 1 of them struck."), and the words for what the other list holds name them too.
 // Round two hundred and twenty-nine: the summary line is a polite live region, so a screen reader hears what a search found and
@@ -40,6 +42,9 @@
 // once typing pauses (`SUMMARY_SAY_MS`). The Yeses or Blocks tab and the search are remembered per place with Sort and Source.
 // Round two hundred and thirty-five: the words a search that finds nothing says (Nothing under Yeses matches …) wait for that
 // pause too, in their own unseen live region (`useSaidAfterTyping`); the words beside their button show at once.
+// Round two hundred and forty-one: a change made elsewhere while the ledger is open (a yes on a card in another pane, a revoke on
+// the Library's map, a task that ended, a strike in another window) is said in the status line (`ledgerChanges`), and when it
+// takes the control that held the keyboard, the keyboard lands on what that row shows now, else a row beside it, never the page.
 import "./trustLedger.css";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ActionKind, LeashTick, Risk, Rule, TrustRenewPreview, TrustRevokeBody } from "@mini/types";
@@ -56,6 +61,7 @@ import {
   endLabel, endText, endTone, expiredWhileStruck, exportCsv, exportHostJson, exportJson, exportName, forgiveRefusal, forgivenMessage, groupCount, groupLines, hasLiveTwin, hostLedgerLines,
   gaveMessage, isConnectionLine, isHarnessLine, isLegacyLine, keptEnd, keptLineMessage, ledgerLines, ledgerRowId, linkedLine, leashCardId, leashDrops, leashRow, lineDraft, lineEnd, lineEnds, lineProblems, lineRefusal, lineRisk,
   mismatchSentence, parseStruck, proposalFor, renewDaysTo, renewRefusal, renewedMessage, replayRunLabel, replayRunParams, replayRuns, restoreBody, restoreRefusal, rewindTicks, showsNoEnd, struckMessage, summary, tickLabel, typedBack,
+  OWN_CHANGE_MS, changedElsewhereText, ledgerChanges, ownChange,
   scopeChips, givenText, searchElsewhere, searchElsewhereButton, searchMatchText, searchElsewhereSaid, searchElsewhereText, sortOptions, usedSortSaid, usedText, viewLines, wasShortened,
   SOURCE_ALL_BUTTON, sourceChip, sourceEmptyText, sourceLabel, sourceOptions, sourceSaid,
   type LedgerAreas, type LedgerSort, type LedgerView, type LineForm, type SearchElsewhere, type SourceFilter, type Struck,
@@ -65,7 +71,8 @@ import { RowMenu, SettingGroup } from "./SettingsUi";
 import { LeashBeads } from "../../frame/LeashProposal";
 import { LeashStrip } from "./LeashStrip";
 import { APP_EMPTY_SUB, appEmptyTitle, appLedgerLines, type LedgerApp } from "./trustForApp";
-import { ledgerPlace, openingQuery, openingSource, rememberPick, rememberedPick } from "./trustPick";
+import { ledgerPlace, openLedgerPick, openingQuery, openingSource, rememberPick } from "./trustPick";
+import { labTouch } from "../../state/labSignals";
 
 const kvGet = (k: string): string | null => { try { return localStorage.getItem(k); } catch { return null; } };
 const kvSet = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* storage full or off: the strike still happened */ } };
@@ -74,6 +81,11 @@ const kvSet = (k: string, v: string) => { try { localStorage.setItem(k, v); } ca
 const MENU_TRIGGER = 'button[aria-label^="More for: "]';
 /** Where the keyboard goes after a strike: Restore, else Renew, else the row's words ("It will ask again.", "Forgotten."). */
 const AFTER_STRIKE = [".tl-restore", ".tl-renew-btn", ".tl-gone"];
+/**
+ * Round two hundred and forty-one: the controls on a row the keyboard can be on when a change made elsewhere redraws it. The one
+ * it was on is tried first, then what a strike or a restore leaves (`AFTER_STRIKE`, Strike), then the row's menu, then the row.
+ */
+const ROW_CONTROLS = [".tl-strike", ".tl-restore", ".tl-renew-btn", ".tl-forget", ".tl-keep", MENU_TRIGGER];
 /** How long the lines for an app's areas stay lit once the ledger opens at them. */
 export const AREA_LIT_MS = 4000;
 /**
@@ -139,8 +151,11 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
   const [struck, setStruck] = useState<Struck[]>(() => parseStruck(kvGet(STRUCK_KEY), Date.now()));
   // Round two hundred and twenty: the person's last Sort and Source picks in this place this session (memory only). Round two
   // hundred and thirty-two: the list (Yeses or Blocks) and the search too.
+  // Round two hundred and thirty-eight: while What it can touch is on, the Sort, Source and list are also kept in this window's
+  // session storage (never the search), read here as the ledger opens and written on the person's own presses (`keepPick`).
   const place = ledgerPlace(forApp);
-  const [opened] = useState(() => rememberedPick(place));
+  const [opened] = useState(() => openLedgerPick(place, labTouch.peek()));
+  const keepPick = (pick: Parameters<typeof rememberPick>[1]) => rememberPick(place, pick, labTouch.peek());
   const [view, setView] = useState<LedgerView>(opened.view);
   const [query, setQuery] = useState(opened.query);
   // When the person last typed in the search (round two hundred and thirty-two), for the summary line's pause.
@@ -199,13 +214,33 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
   const detailsOpen = (id: string): boolean => details.has(id)
     || (detailOnly.has(id) && !manyInDetails && !(shut.q === searchKey && shut.ids.has(id)));
   // A rewind (or an end) that shortens a line changes its row at once (`trust.changed` reads the lines again) and says so.
+  // Round two hundred and forty-one: so does a change made elsewhere (`ledgerChanges`), counted from the first read the ledger
+  // made itself, so what changed while it was shut (a read kept from before) is never said as new. The lines the person's own
+  // presses here changed (`marks`) are left out: those presses say their own words.
   const seen = useRef<TrustLine[] | undefined>(undefined);
+  const changeBase = useRef<{ lines: TrustLine[]; app: string } | undefined>(undefined);
+  const marks = useRef(new Map<string, number>());
+  const markMine = (ls: readonly TrustLine[], keys: string[] = []) => {
+    const at = Date.now();
+    for (const [k, t] of marks.current) if (at - t >= OWN_CHANGE_MS) marks.current.delete(k);
+    for (const k of [...ls.map((l) => `id:${l.id}`), ...keys]) marks.current.set(k, at);
+  };
   useEffect(() => {
-    if (!trust.data) return;
-    const drops = seen.current ? leashDrops(seen.current, all) : [];
-    seen.current = all;
-    if (drops.length) setSaid(drops.join(" "));
-  }, [all]);
+    const words: string[] = [];
+    if (trust.data) {
+      words.push(...(seen.current ? leashDrops(seen.current, all) : []));
+      seen.current = all;
+    }
+    if (!trust.loading || changeBase.current) {
+      const base = changeBase.current;
+      changeBase.current = { lines: all, app: forAppKey };
+      const text = base && base.app === forAppKey && base.lines !== all
+        ? changedElsewhereText(ledgerChanges(base.lines, all, (l) => ownChange(l, marks.current, Date.now())))
+        : "";
+      if (text) words.push(text);
+    }
+    if (words.length) setSaid(words.join(" "));
+  }, [all, trust.loading]);
   // A remembered source is checked once the lines are read: kept, and said in the status line, while Yeses holds a line of it;
   // else the ledger opens with every source. A link to a line or to an app's areas says its own words (and clears the source
   // when it finds what it names), so the remembered source is then kept quietly.
@@ -302,7 +337,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
   // the ledger at a line moves the list with `setView` and leaves what is remembered as it was.
   const pickView = (next: LedgerView) => {
     setView(next);
-    rememberPick(place, { view: next });
+    keepPick({ view: next });
   };
   // What the person types is remembered for this place too, and marks the moment, so the summary line's live region waits for a
   // pause in typing before it says the new count (`SUMMARY_SAY_MS`).
@@ -310,19 +345,19 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
     typedAt.current = Date.now();
     queryChecked.current = true;
     setQuery(next);
-    rememberPick(place, { query: next });
+    keepPick({ query: next });
   };
   // A new sort only reorders what is shown; Last used says how it reads, and any other sort leaves the status line quiet.
   const pickSort = (next: LedgerSort) => {
     setSort(next);
-    rememberPick(place, { sort: next });
+    keepPick({ sort: next });
     setSaid(next === "used" ? usedSortSaid(viewLines(all, view, query, "used", now, source), view) : "");
   };
   // A source only narrows what is shown, and says how many lines it leaves; All sources says the list is whole again.
   const pickSource = (next: SourceFilter) => {
     sourceChecked.current = true;
     setSource(next);
-    rememberPick(place, { source: next });
+    keepPick({ source: next });
     const label = next === "all" ? "" : sourceLabel(all, view, next, now);
     setSaid(sourceSaid(viewLines(all, view, query, sortBy, now, next).length, view, next, label));
   };
@@ -357,22 +392,28 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
     if (lead) { lead.focus(); return; }
     const amongIds = new Set((among ?? []).map(rowIdOf));
     const firstOf = [...(box?.querySelectorAll<HTMLElement>("li.tl-row") ?? [])].find((r) => amongIds.has(r.id));
-    const row = firstOf ?? document.getElementById(rowIdOf(id));
-    if (row) {
-      const hit = onRow ? null : want.reduce<HTMLElement | null>((got, sel) => got ?? row.querySelector<HTMLElement>(sel), null);
-      (hit ?? (onRow ? null : row.querySelector<HTMLElement>(MENU_TRIGGER)) ?? row).focus();
+    landOn(firstOf ?? null, rowIdOf(id), want, order.map(rowIdOf), onRow);
+  }, [focusReq.n, trust.loading, all]);
+  // The row `rowId` (or `row`, when found another way): the first of `want` on it, else its menu, else the row itself (`onRow`:
+  // the row itself). With the row gone, the next row of `order` (row ids, as shown before) still shown, else the one before,
+  // else the search field.
+  const landOn = (row: HTMLElement | null, rowId: string, want: string[], order: string[], onRow = false) => {
+    const here = row ?? document.getElementById(rowId);
+    if (here) {
+      const hit = onRow ? null : want.reduce<HTMLElement | null>((got, sel) => got ?? here.querySelector<HTMLElement>(sel), null);
+      (hit ?? (onRow ? null : here.querySelector<HTMLElement>(MENU_TRIGGER)) ?? here).focus();
       return;
     }
-    const at = order.indexOf(id);
+    const at = order.indexOf(rowId);
     const near = [...order.slice(at + 1), ...order.slice(0, Math.max(at, 0)).reverse()]
-      .reduce<HTMLElement | null>((got, x) => got ?? document.getElementById(rowIdOf(x)), null);
+      .reduce<HTMLElement | null>((got, x) => got ?? document.getElementById(x), null);
     (near ?? bar.current?.querySelector<HTMLElement>("input"))?.focus();
-  }, [focusReq.n, trust.loading, all]);
+  };
   // The press beside a search that found nothing here: to the other list, the keyboard on its first row (the button goes with
   // the words), or, when neither list has a match, the search cleared and the keyboard back in the search field.
   const showElsewhere = (e: SearchElsewhere) => {
     setSaid(searchElsewhereSaid(e));
-    if (e.count) pickView(e.view); else { queryChecked.current = true; setQuery(""); rememberPick(place, { query: "" }); }
+    if (e.count) pickView(e.view); else { queryChecked.current = true; setQuery(""); keepPick({ query: "" }); }
     setTimeout(() => {
       const box = bar.current?.parentElement;
       const to = e.count ? box?.querySelector<HTMLElement>("li.tl-row:not(.static)") : bar.current?.querySelector<HTMLElement>("input");
@@ -389,9 +430,39 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
     pending.current = id;
     try { return await act.run(fn); } finally { pending.current = undefined; }
   };
+  // Round two hundred and forty-one: a change made elsewhere redraws the rows while the keyboard is on one of them. Before the
+  // new lines are drawn, note which row and control hold the keyboard, and the rows as shown; once drawn, if that control went
+  // (a line struck elsewhere loses its Strike, a task's line leaves) and the keyboard fell to the page, put it on the same control
+  // if it is still there, else on what the row shows now, else on a row beside it, the order the ledger's own presses use. A row
+  // the person's own press changed is left to that press (`askFocus`), and a row whose action is running holds the focus itself.
+  const shownRows = useRef<string[]>([]);
+  useLayoutEffect(() => { shownRows.current = shown.map((l) => rowIdOf(l.id)); });
+  const drawnFrom = useRef(all);
+  const keyboardWas = useRef<{ el: HTMLElement; rowId: string; want?: string; order: string[] } | undefined>(undefined);
+  if (drawnFrom.current !== all) {
+    const prev = drawnFrom.current;
+    drawnFrom.current = all;
+    const a = typeof document === "undefined" ? null : document.activeElement;
+    const box = bar.current?.parentElement;
+    const row = a instanceof HTMLElement && box?.contains(a) ? a.closest<HTMLElement>("li.tl-row") : null;
+    const line = row ? prev.find((l) => rowIdOf(l.id) === row.id) : undefined;
+    keyboardWas.current = a instanceof HTMLElement && row && line && !ownChange(line, marks.current, Date.now())
+      ? { el: a, rowId: row.id, want: ROW_CONTROLS.find((sel) => a.matches(sel)), order: shownRows.current }
+      : undefined;
+  }
+  useLayoutEffect(() => {
+    const was = keyboardWas.current;
+    keyboardWas.current = undefined;
+    if (!was || pending.current || placed.current !== focusReq.n) return;
+    const a = document.activeElement;
+    if (a && a !== document.body && a.isConnected) return;
+    if (was.el.isConnected && !(was.el as HTMLButtonElement).disabled) { was.el.focus(); return; }
+    landOn(null, was.rowId, [...(was.want ? [was.want] : []), ...AFTER_STRIKE, ".tl-strike"], was.order);
+  }, [all]);
 
   const strike = async (l: TrustLine, when?: TrustRevokeBody["when"]) => {
     if (l.locked) return;
+    markMine([l]);
     // A refused strike leaves the keyboard on what was pressed: Forget, Strike, or the first way to end the agent.
     const again = when ? [".tl-end button"] : l.source === "vouch" ? [".tl-forget"] : [".tl-strike"];
     if (l.fromHost) {
@@ -414,6 +485,8 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
     reload();
   };
   const restore = async (l: TrustLine) => {
+    // An older host's Restore makes the rule again under a new id, so the line is marked by its sentence too.
+    markMine([l], l.fromHost ? [] : [`s:${l.sentence}`]);
     if (l.fromHost) {
       const ok = await held(l.id, async () => {
         try { return await api.restoreTrust(l.id); } catch (e) { const plain = restoreRefusal(e); throw plain ? new Error(plain) : e; }
@@ -450,6 +523,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
     setRenewing({ id: l.id, preview });
   };
   const renew = async (l: TrustLine, confirm?: string): Promise<string | undefined> => {
+    markMine([l]);
     const got: { sentence?: string } = {};
     const res = await held(l.id, async () => {
       try { return await api.renewTrust(l.id, confirm ? { confirm } : {}); }
@@ -480,6 +554,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
     const head = targets[0];
     if (!head) return;
     const one = from === "row";
+    markMine(targets);
     const pressed = (): void => (one ? askFocus(head.id, [".tl-keep", ".tl-strike"]) : askFocus(head.id, [], { first: ".tl-keep-all", onRow: true }));
     const at = Date.now();
     const res = await held(head.id, async () => {
@@ -503,6 +578,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
   const forgive = async (l: TrustLine, t: LeashTick) => {
     const stale = { reload: false };
     const here = [`[data-tick="${t.at}"]`];
+    markMine([l]);
     const ok = await held(l.id, async () => {
       try { return await api.forgiveLeash(l.id, { at: t.at, via: "ledger" }); }
       catch (e) { const r = forgiveRefusal(e); if (r) { stale.reload = r.reload; throw new Error(r.text); } throw e; }
@@ -513,6 +589,8 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
     askFocus(l.id, [...here, "button.tl-tick"]);
   };
   const disconnect = async (target: { id: string; name: string; from: string }) => {
+    // Disconnect also strikes the agent's yeses for panes, so every line that names the agent is the person's own change.
+    markMine([], [`id:${target.from}`, `who:${target.id}`]);
     const ok = await held(target.from, () => api.revokeAgent(target.id));
     if (ok === undefined) return;
     setDisconnecting(undefined);
@@ -591,7 +669,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
         <ExportMenu disabled={shown.length === 0} onPick={(ext) => void exportShown(ext)} />
       </div>
       {adding && canAdd && (
-        <AddLine onCancel={closeAdd}
+        <AddLine onCancel={closeAdd} onMaking={(sentence) => markMine([], [`s:${sentence}`])}
           onMissing={() => { setNoLines(true); setAdding(false); setSaid("This version of Mini can't make lines here yet."); }}
           onMade={(sentence) => { closeAdd(); setSaid(`Made: ${sentence}.`); toast("Line made"); void trust.reload(); reload(); }} />
       )}
@@ -616,7 +694,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
       )}
       {fromHost && (
         <LeashStrip lines={all} surface="ledger" now={now}
-          onAnswered={(text) => { setSaid(text); refreshed(); }} onStale={() => void trust.reload()} />
+          onAnswered={(text) => { markMine(all.filter((l) => proposalFor(l, Date.now()))); setSaid(text); refreshed(); }} onStale={() => void trust.reload()} />
       )}
       {listLoading ? <Loading rows={2} /> : shown.length === 0 ? (
         view === "yes" && !query && source === "all"
@@ -814,7 +892,11 @@ type FieldName = "action" | "where" | "amount" | "currency";
  * "Add a line" (spec 6.8): every field typed out, the host's sentence shown (`POST /api/v1/trust/lines/preview`, debounced),
  * and the line made only once the person has typed the sentence back exactly. The confirm button reads the sentence back.
  */
-function AddLine({ onCancel, onMade, onMissing }: { onCancel: () => void; onMade: (sentence: string) => void; onMissing: () => void }) {
+function AddLine({ onCancel, onMade, onMissing, onMaking }: {
+  onCancel: () => void; onMade: (sentence: string) => void; onMissing: () => void;
+  /** Round two hundred and forty-one: the line about to be made, so its arrival is not said as a change made elsewhere. */
+  onMaking?: (sentence: string) => void;
+}) {
   const [f, setF] = useState<LineForm>(() => emptyLineForm());
   const [kindSet, setKindSet] = useState(false);
   const [touched, setTouched] = useState<Partial<Record<FieldName, boolean>>>({});
@@ -855,6 +937,7 @@ function AddLine({ onCancel, onMade, onMissing }: { onCancel: () => void; onMade
   const make = async () => {
     if (!draft || !current || !matches) return;
     const got: { sentence?: string } = {};
+    onMaking?.(current.sentence);
     const made = await act.run(async () => {
       try { return await api.createTrustLine({ ...draft, confirm: typed.trim() }); }
       catch (e) {

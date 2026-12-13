@@ -14,6 +14,7 @@ import { installShortcuts } from "./ui/shortcuts";
 import { Controller } from "./ui/controller";
 import { bindViewLifecycle } from "./ui/lifecycle";
 import { publishSidebar } from "./ui/sidebar";
+import { watchKinMoved } from "./ui/kinMovedHeard";
 import { answerSeams, placeChatSeams, watchSeams } from "./seams";
 import { watchPointParts } from "./pointParts";
 import { answerDuplicates } from "./duplicate";
@@ -89,6 +90,9 @@ async function boot() {
   // Round one hundred and ninety-four: Mini's window says a Forget or its Undo went through in What Stain kept, so the open
   // memory sheet reads its list again at once.
   c.watchStainShellForgot();
+  // Kin (labs, round two hundred and thirty-seven): Mini's window tells of a file the person renamed in Files, so the sidebar's
+  // found rows name and open it where it is now. Kept in memory only; listen before anything awaits, as for Stain above.
+  const kinMoves = watchKinMoved(mini).heard;
   const params = (init.view?.params ?? {}) as { runId?: string; conversationId?: string; studio?: boolean };
   const launch = parseLaunch(init.view?.params);
   if (view === "run") {
@@ -168,7 +172,7 @@ async function boot() {
   const keptNote = keptMemoryParam(init.view?.params);
   if (keptNote) void c.openMemory(keptNote);
   c.watchHandoffs();
-  publishSidebar(mini, c);
+  publishSidebar(mini, c, { kinMoves });
   // Top-bar action "New chat" (AK17).
   mini.handle("agent.chat.new.v1", async () => { c.newChat(); return { started: true }; });
   // Skills as palette rows (SRC-21, core/paletteSkills.ts): only the shell sends these. The list is what "/" lists here;

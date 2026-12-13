@@ -12,6 +12,7 @@ import { forgetMore, forgetSpot, goBack, itemRefs, keepMore, keepSpot, pinChat, 
 import type { Controller } from "./controller";
 import { openInEditor } from "./common";
 import { gravityLab } from "./gravity";
+import type { HeardMove, KinMovesHeard } from "./kinMovedHeard";
 import { liveRowTitle } from "./run/summary";
 
 const MAX_CHATS = 40;
@@ -80,7 +81,7 @@ export const MAX_FOUND = 3;
 const MAX_FOUND_ALL = 40;
 const MAX_FOUND_TITLE = 120;
 /** The part of a run the found rows read. */
-export type FoundRun = Pick<Run, "id" | "conversationId" | "sources" | "files" | "context" | "steps" | "startedAt" | "endedAt" | "tabId">;
+export type FoundRun = Pick<Run, "id" | "conversationId" | "sources" | "files" | "context" | "steps" | "startedAt" | "endedAt" | "tabId" | "parentRunId" | "rootConversationId">;
 
 const clipTitle = (t: string) => { const s = t.replace(/\s+/g, " ").trim(); return s.length > MAX_FOUND_TITLE ? `${s.slice(0, MAX_FOUND_TITLE - 1)}…` : s; };
 /** A web address as a found row keeps it: http(s) only, origin and path (no query or fragment, which can hold tokens). */
@@ -108,6 +109,56 @@ interface FoundSpot {
   note?: string;
   /** The path of a file row the Editor opens, kept here only to read it back (`foundFileOf`); it never goes into the entry. */
   path?: string;
+  /**
+   * Round two hundred and forty: for a row a sub-agent wrote (`run` is the sub-agent's own run), the chat's run that handed it
+   * the work, which is where the row was opened from (`chatKinFrom`).
+   */
+  lead?: FoundRun;
+}
+
+/** The chat a run belongs to: a run's own, or (round two hundred and forty) a sub-agent run's root chat. */
+const chatOfRun = (r: Pick<FoundRun, "conversationId" | "parentRunId" | "rootConversationId">): string | undefined =>
+  r.parentRunId ? r.rootConversationId : r.conversationId;
+
+/** How deep sub-agents go under one of a chat's runs (the loop stops a sub-agent's own hand-off at depth 2), and how many. */
+const MAX_SUB_DEPTH = 2;
+const MAX_SUB_RUNS = 24;
+
+/** A sub-agent run under one of a chat's runs, and whether what it did may cross into the sidebar. */
+interface SubRun { run: FoundRun; shares: boolean }
+
+/**
+ * Kin, round two hundred and forty: the sub-agent runs `lead` (one of the chat `chatId`'s own runs) handed work to, from the
+ * runs this view holds (`pool`), in the order its steps handed the work on, each followed by the sub-agents it handed work to
+ * in turn (at most `MAX_SUB_DEPTH` deep and `MAX_SUB_RUNS` in all). Only a sub-agent the lead's own step names (`subRunId` of
+ * an `agent.delegate.v1` step, or of a child of a parallel one) and whose record names the lead back (`parentRunId`) and the
+ * same chat (`rootConversationId`): never a bot the work was handed to (`subBotId`, a hand-off), a task-graph node, a step only
+ * simulated, or a sub-agent that worked in a git worktree of its own (`isolation: "worktree"`: its files are another
+ * checkout's). A sub-agent that may not share (`runMayShare`), and every one under it, `shares: false`. Pure.
+ */
+function subRuns(lead: FoundRun, chatId: string, pool: readonly FoundRun[]): SubRun[] {
+  const byId = new Map<string, FoundRun>();
+  for (const r of pool) if (r?.parentRunId && r.rootConversationId === chatId) byId.set(r.id, r);
+  if (!byId.size) return [];
+  const out: SubRun[] = [];
+  const seen = new Set<string>([lead.id]);
+  const visit = (parent: FoundRun, depth: number, shares: boolean) => {
+    for (const step of parent.steps ?? []) {
+      if (step?.kind !== "tool" || step.virtual !== "delegate" || step.simulated || step.subBotId) continue;
+      const input = step.input && typeof step.input === "object" ? (step.input as { isolation?: unknown }) : undefined;
+      if (input?.isolation === "worktree") continue;
+      for (const id of [step.subRunId, ...(step.children ?? []).map((ch) => ch?.subRunId)]) {
+        const child = id ? byId.get(id) : undefined;
+        if (!child || seen.has(child.id) || child.parentRunId !== parent.id || out.length >= MAX_SUB_RUNS) continue;
+        seen.add(child.id);
+        const its = shares && runMayShare(child);
+        out.push({ run: child, shares: its });
+        if (depth < MAX_SUB_DEPTH) visit(child, depth + 1, its);
+      }
+    }
+  };
+  visit(lead, 1, true);
+  return out;
 }
 
 /** The most older runs of one chat looked through for what they wrote and cited (rounds two hundred and thirteen and sixteen). */
@@ -137,33 +188,54 @@ function noteEvent(step: FoundRun["steps"][number] | undefined): { id: string; t
  */
 type FollowPath = (run: FoundRun, at: number, path: string) => string | undefined;
 
-/** A rename one of a chat's runs made, in the order the chat's runs ran (`order`) and, inside its run, when it started. */
-interface FoundMove { order: number; at: number; from: string; to: string; shares: boolean }
+/**
+ * A rename one of a chat's runs made, in the order the chat's runs ran (`order`) and, inside its run, when it started; or
+ * (round two hundred and thirty-seven, `person`) one the person made in Files, which Mini's window told when it heard it (`at`).
+ */
+interface FoundMove { order: number; at: number; from: string; to: string; shares: boolean; person?: true }
 
 /**
  * Kin, round two hundred and nineteen: the renames a chat's runs `chain` (oldest first, the newest run last) made with Files'
  * own `files.rename.v1` (a step that ran, not simulated; `renameOf` reads its answer), as a `FollowPath`. A file record
  * follows each rename made after it was written: a later step of its own run, or any step of a newer run, in order (a file
  * renamed twice ends at its last name; a folder renamed takes the files inside it along, `followRename`). Only workspace
- * paths are followed (`workspacePath`, the paths Files and the Editor name); a run this view does not hold is not read. Pure.
+ * paths are followed (`workspacePath`, the paths Files and the Editor name); a run this view does not hold is not read.
+ * Round two hundred and thirty-seven: with `heard`, the renames the person made in Files too (`withPersonMoves`), each moving
+ * any file written before it, whichever run wrote it. Pure.
  */
-function followMoves(chain: readonly FoundRun[]): FollowPath {
+function followMoves(chain: readonly FoundRun[], heard: readonly HeardMove[] = [], kidsOf: (r: FoundRun) => readonly SubRun[] = () => []): FollowPath {
   const order = new Map(chain.map((r, i) => [r.id, i] as const));
-  const moves: FoundMove[] = [];
+  const runMoves: FoundMove[] = [];
   chain.forEach((r, i) => {
-    for (const step of r.steps ?? []) {
-      if (step?.kind !== "tool" || step.status !== "ok" || step.simulated || !step.action) continue;
-      const m = renameOf(step.action, step.output);
-      if (m) moves.push({ order: i, at: step.startedAt ?? 0, from: m.from, to: m.to, shares: runMayShare(r) });
+    const own: FoundMove[] = [];
+    const hear = (from: FoundRun, shares: boolean) => {
+      for (const step of from.steps ?? []) {
+        if (step?.kind !== "tool" || step.status !== "ok" || step.simulated || !step.action) continue;
+        const m = renameOf(step.action, step.output);
+        if (m) own.push({ order: i, at: step.startedAt ?? 0, from: m.from, to: m.to, shares });
+      }
+    };
+    const lead = runMayShare(r);
+    hear(r, lead);
+    // Round two hundred and forty: a file a sub-agent of this run wrote is read in this run's place, and a rename a sub-agent
+    // made is woven among this run's own by when it started (one that may not share takes the row away, as a run's does).
+    const kids = kidsOf(r);
+    for (const k of kids) {
+      order.set(k.run.id, i);
+      hear(k.run, lead && k.shares);
     }
+    if (kids.length) own.sort((a, b) => a.at - b.at);
+    runMoves.push(...own);
   });
+  const moves = withPersonMoves(runMoves, heard);
   return (run, at, path) => {
     const k = order.get(run.id);
     const start = workspacePath(path);
     if (k === undefined || !start || !moves.length) return path;
     let now = start;
     for (const m of moves) {
-      if (m.order < k || (m.order === k && m.at < at)) continue;
+      // Round two hundred and thirty-seven: the person's rename moves a file written before it, whichever run wrote it.
+      if (m.person ? m.at < at : m.order < k || (m.order === k && m.at < at)) continue;
       const next = followRename(now, m.from, m.to);
       if (next === now) continue;
       if (!m.shares) return undefined;
@@ -171,6 +243,29 @@ function followMoves(chain: readonly FoundRun[]): FollowPath {
     }
     return now === start ? path : now;
   };
+}
+
+/**
+ * Kin, round two hundred and thirty-seven: the chat's runs' renames `runMoves` (in the order they ran) with the renames the
+ * person made in Files that Mini's window told this view (`heard`, workspace paths only), each placed among them by when it
+ * was heard: before the first run's rename that started after it. A person's rename always shares (the new name is the
+ * person's own, in Files). Pure.
+ */
+function withPersonMoves(runMoves: readonly FoundMove[], heard: readonly HeardMove[]): FoundMove[] {
+  const person = heard
+    .filter((m) => workspacePath(m.from) === m.from && workspacePath(m.to) === m.to && m.from !== m.to)
+    .map((m, i) => ({ m, i }))
+    .sort((a, b) => a.m.at - b.m.at || a.i - b.i)
+    .map(({ m }): FoundMove => ({ order: -1, at: m.at, from: m.from, to: m.to, shares: true, person: true }));
+  if (!person.length) return [...runMoves];
+  const out: FoundMove[] = [];
+  let j = 0;
+  for (const m of runMoves) {
+    while (j < person.length && (person[j]?.at ?? 0) <= m.at) { const p = person[j++]; if (p) out.push(p); }
+    out.push(m);
+  }
+  while (j < person.length) { const p = person[j++]; if (p) out.push(p); }
+  return out;
 }
 
 /**
@@ -195,6 +290,40 @@ function writtenSpots(run: FoundRun, follow?: FollowPath): FoundSpot[] {
   return out;
 }
 
+/** The key a written row is named once by: its path now, else its Notes id; undefined for a row with neither. */
+const writtenKey = (s: FoundSpot): string | undefined => (s.path ? `f:${s.path}` : s.note ? `n:${s.note}` : undefined);
+
+/**
+ * Kin, round two hundred and forty: what one of the chat's runs `lead` wrote, then what the sub-agents it handed work to wrote
+ * (`kids`, `subRuns`, in that order): their files written at a path and the notes they made or changed in Notes, each row with
+ * its own sub-agent run and place (`found:<sub-agent run>:f<n>` or `u<n>`) and the lead it worked under. A file or note the lead
+ * or an earlier sub-agent already names is not listed again; a sub-agent's record with neither a path nor a Notes id is not
+ * carried, and nothing comes from a sub-agent that may not share. Pure.
+ */
+function familyWritten(lead: FoundRun, kids: readonly SubRun[], follow?: FollowPath): FoundSpot[] {
+  const out = writtenSpots(lead, follow);
+  if (!kids.length) return out;
+  const named = new Set(out.map(writtenKey).filter((k): k is string => !!k));
+  for (const k of kids) {
+    if (!k.shares) continue;
+    for (const spot of writtenSpots(k.run, follow)) {
+      const key = writtenKey(spot);
+      if (!key || named.has(key)) continue;
+      named.add(key);
+      out.push({ ...spot, lead });
+    }
+  }
+  return out;
+}
+
+/** The steps of `lead` and its sub-agents `kids`, in the order they started (a run's own steps in their order). Pure. */
+function familySteps(lead: FoundRun, kids: readonly SubRun[]): FoundRun["steps"] {
+  const own = lead.steps ?? [];
+  if (!kids.length) return own;
+  return [own, ...kids.map((k) => k.run.steps ?? [])].flat().map((step, i) => ({ step, i }))
+    .sort((a, b) => (a.step?.startedAt ?? 0) - (b.step?.startedAt ?? 0) || a.i - b.i).map(({ step }) => step);
+}
+
 /** The pages one run cited, as rows: http(s) only, origin and path (`pageOf`), each once, in the order cited. */
 function pageSpots(run: FoundRun): FoundSpot[] {
   const out: FoundSpot[] = [];
@@ -215,15 +344,25 @@ function pageSpots(run: FoundRun): FoundSpot[] {
  * the pages the older runs cited, the newest run first. Nothing when the newest run is not held or may not share; an older
  * run that may not share carries nothing. Each note, file and page once, named by the newest run that touched it; a note the
  * chat's later steps moved to Trash or deleted is left out (until a later step restored it). A file a later step of the chat's
- * runs renamed is named, matched and opened by its name now (round two hundred and nineteen, `followMoves`). Pure.
+ * runs renamed is named, matched and opened by its name now (round two hundred and nineteen, `followMoves`). Round two hundred
+ * and forty: each run's writes are followed by what the sub-agents it handed work to wrote (`subRuns`, `familyWritten`), from
+ * the sub-agent runs this view holds, whose renames are followed too. Pure.
  */
-function foundSpots(chatId: string, run: FoundRun | undefined, older: readonly FoundRun[] = []): FoundSpot[] {
-  if (!run || run.conversationId !== chatId || !runMayShare(run)) return [];
+function foundSpots(chatId: string, run: FoundRun | undefined, older: readonly FoundRun[] = [], heard: readonly HeardMove[] = []): FoundSpot[] {
+  if (!run || run.conversationId !== chatId || run.parentRunId || !runMayShare(run)) return [];
   const runs = olderRuns(chatId, run, older);
-  // Round two hundred and nineteen: a file the chat's runs renamed since it was written is listed by its name now.
-  const follow = followMoves([...runs].reverse().concat(run));
-  const out: FoundSpot[] = writtenSpots(run, follow);
-  if (out.length < MAX_FOUND) out.push(...olderWritten(run, runs, MAX_FOUND - out.length, follow));
+  // Round two hundred and forty: the sub-agents each of the chat's runs handed work to, from the runs this view holds.
+  const kids = new Map<string, SubRun[]>();
+  const kidsOf = (r: FoundRun): SubRun[] => {
+    let hit = kids.get(r.id);
+    if (!hit) { hit = subRuns(r, chatId, older); kids.set(r.id, hit); }
+    return hit;
+  };
+  // Round two hundred and nineteen: a file the chat's runs renamed since it was written is listed by its name now; round two
+  // hundred and thirty-seven: and one the person renamed in Files since (`heard`, as Mini's window told it).
+  const follow = followMoves([...runs].reverse().concat(run), heard, kidsOf);
+  const out: FoundSpot[] = familyWritten(run, kidsOf(run), follow);
+  if (out.length < MAX_FOUND) out.push(...olderWritten(run, runs, MAX_FOUND - out.length, follow, kidsOf));
   const pages = pageSpots(run);
   out.push(...pages);
   if (out.length < MAX_FOUND) out.push(...olderPages(pages, runs, MAX_FOUND - out.length));
@@ -233,7 +372,7 @@ function foundSpots(chatId: string, run: FoundRun | undefined, older: readonly F
 /** A chat's older runs this view holds (other than `newest`), newest first, at most `MAX_OLDER_RUNS`. */
 function olderRuns(chatId: string, newest: FoundRun, older: readonly FoundRun[]): FoundRun[] {
   return older
-    .filter((r) => r && r.id !== newest.id && r.conversationId === chatId)
+    .filter((r) => r && r.id !== newest.id && r.conversationId === chatId && !r.parentRunId)
     .sort((a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0) || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0))
     .slice(0, MAX_OLDER_RUNS);
 }
@@ -246,20 +385,22 @@ function olderRuns(chatId: string, newest: FoundRun, older: readonly FoundRun[])
  * Each row keeps its own run and place (`f<n>` for a record, `u<n>` for a note it changed), so it reads back from that run
  * (`foundNoteOf`, `foundFileOf`). Pure.
  */
-function olderWritten(newest: FoundRun, runs: readonly FoundRun[], room: number, follow?: FollowPath): FoundSpot[] {
+function olderWritten(newest: FoundRun, runs: readonly FoundRun[], room: number, follow?: FollowPath, kidsOf: (r: FoundRun) => readonly SubRun[] = () => []): FoundSpot[] {
   if (room <= 0) return [];
-  // Whether each note is still there after the chat's newest step on it, filled from the newest run back.
+  // Whether each note is still there after the chat's newest step on it, filled from the newest run back (round two hundred
+  // and forty: a run's sub-agents' steps among its own, by when they started).
   const there = new Map<string, boolean>();
   const hear = (r: FoundRun) => {
-    for (let i = (r.steps?.length ?? 0) - 1; i >= 0; i--) {
-      const ev = noteEvent(r.steps?.[i]);
+    const steps = familySteps(r, kidsOf(r));
+    for (let i = steps.length - 1; i >= 0; i--) {
+      const ev = noteEvent(steps[i]);
       if (ev && !there.has(ev.id)) there.set(ev.id, ev.there);
     }
   };
   hear(newest);
-  // Notes and files the newest run names itself (made or changed) are its rows already.
+  // Notes and files the newest run (and its sub-agents) names itself (made or changed) are its rows already.
   const named = new Set<string>();
-  for (const s of writtenSpots(newest, follow)) {
+  for (const s of familyWritten(newest, kidsOf(newest), follow)) {
     if (s.note) named.add(`n:${s.note}`);
     if (s.path) named.add(`f:${s.path}`);
   }
@@ -268,9 +409,9 @@ function olderWritten(newest: FoundRun, runs: readonly FoundRun[], room: number,
     if (out.length >= room) break;
     hear(r);
     if (!runMayShare(r)) continue;
-    for (const s of writtenSpots(r, follow)) {
+    for (const s of familyWritten(r, kidsOf(r), follow)) {
       if (out.length >= room) break;
-      const key = s.path ? `f:${s.path}` : s.note ? `n:${s.note}` : undefined;
+      const key = writtenKey(s);
       if (!key || named.has(key) || (s.note && there.get(s.note) === false)) continue;
       named.add(key);
       out.push(s);
@@ -311,9 +452,9 @@ function olderPages(mine: readonly FoundSpot[], runs: readonly FoundRun[], room:
  * note it changed and a page it cited, "found by it". Nothing for a newest run that may not share (`runMayShare`). A file whose
  * path is in `gone` (round two hundred and thirty-one, `goneHeld`) keeps its row but offers no Open in the Editor. Pure, tested.
  */
-export function foundEntries(conv: Pick<ConversationSummary, "id" | "title" | "updatedAt">, run: FoundRun | undefined, older: readonly FoundRun[] = [], gone?: ReadonlySet<string>): SidebarEntry[] {
+export function foundEntries(conv: Pick<ConversationSummary, "id" | "title" | "updatedAt">, run: FoundRun | undefined, older: readonly FoundRun[] = [], gone?: ReadonlySet<string>, heard: readonly HeardMove[] = []): SidebarEntry[] {
   const chat = conv.title || "New chat";
-  return foundSpots(conv.id, run, older).map(({ run: from, key, title, url, rel, path, opens: may }) => {
+  return foundSpots(conv.id, run, older, heard).map(({ run: from, key, title, url, rel, path, opens: may }) => {
     // Round two hundred and thirty-one: a file a press found gone (`gone`, by its path) is still listed, but no longer offered.
     const opens = may === "file" && path && gone?.has(path) ? false : may;
     return {
@@ -351,14 +492,16 @@ function foundFilePath(f: Pick<FileRecord, "path"> | undefined): string | undefi
  * thirteen and sixteen what the chat's older runs that this view holds wrote and cited). Undefined for a row no longer listed,
  * a row of a run this view does not hold, or any other id. Pure.
  */
-function listedSpot(id: string, convs: readonly Pick<ConversationSummary, "id" | "archived" | "lastRunId">[], runs: Readonly<Record<string, FoundRun | undefined>> | undefined): { spot: FoundSpot; chat: string } | undefined {
+function listedSpot(id: string, convs: readonly Pick<ConversationSummary, "id" | "archived" | "lastRunId">[], runs: Readonly<Record<string, FoundRun | undefined>> | undefined, heard: readonly HeardMove[] = []): { spot: FoundSpot; chat: string } | undefined {
   const runId = runOfFound(id);
   if (!runId || !/:[fup]\d{1,4}$/.test(id)) return undefined;
   const run = runs?.[runId];
-  const chat = run ? convs.find((x) => x.id === run.conversationId) : undefined;
+  // Round two hundred and forty: a row a sub-agent wrote names the sub-agent's run, which belongs to its root chat.
+  const chatId = run ? chatOfRun(run) : undefined;
+  const chat = chatId ? convs.find((x) => x.id === chatId) : undefined;
   if (!run || !chat?.lastRunId || chat.archived) return undefined;
-  const older = Object.values(runs ?? {}).filter((r): r is FoundRun => !!r && r.conversationId === chat.id);
-  const spot = foundSpots(chat.id, runs?.[chat.lastRunId], older).find((x) => `found:${x.run.id}:${x.key}` === id);
+  const older = Object.values(runs ?? {}).filter((r): r is FoundRun => !!r && chatOfRun(r) === chat.id);
+  const spot = foundSpots(chat.id, runs?.[chat.lastRunId], older, heard).find((x) => `found:${x.run.id}:${x.key}` === id);
   return spot ? { spot, chat: chat.id } : undefined;
 }
 
@@ -368,10 +511,11 @@ function listedSpot(id: string, convs: readonly Pick<ConversationSummary, "id" |
  * the chat's older runs that this view holds wrote), and only for a record written at a path. Undefined for a cited page, a
  * note, a row no longer listed or any other row. Pure, tested.
  */
-export function foundFileOf(id: string, convs: readonly Pick<ConversationSummary, "id" | "archived" | "lastRunId">[], runs: Readonly<Record<string, FoundRun | undefined>> | undefined): { path: string; chat: string; run: FoundRun } | undefined {
+export function foundFileOf(id: string, convs: readonly Pick<ConversationSummary, "id" | "archived" | "lastRunId">[], runs: Readonly<Record<string, FoundRun | undefined>> | undefined, heard: readonly HeardMove[] = []): { path: string; chat: string; run: FoundRun } | undefined {
   if (!/:f\d{1,4}$/.test(id)) return undefined;
-  const hit = listedSpot(id, convs, runs);
-  return hit && hit.spot.opens === "file" && hit.spot.path ? { path: hit.spot.path, chat: hit.chat, run: hit.spot.run } : undefined;
+  const hit = listedSpot(id, convs, runs, heard);
+  // Round two hundred and forty: a sub-agent's file opens with the chat's run that handed it the work as the one shown.
+  return hit && hit.spot.opens === "file" && hit.spot.path ? { path: hit.spot.path, chat: hit.chat, run: hit.spot.lead ?? hit.spot.run } : undefined;
 }
 
 /**
@@ -397,11 +541,13 @@ function lastDoneAt(r: FoundRun): number {
  * file gone (it may have written or renamed it back), so the row offers Open in the Editor again and the next press checks
  * again. Empty when nothing is marked. Pure, tested.
  */
-export function goneHeld(gone: ReadonlyMap<string, number> | undefined, runs: Readonly<Record<string, FoundRun | undefined>> | undefined): Set<string> {
+export function goneHeld(gone: ReadonlyMap<string, number> | undefined, runs: Readonly<Record<string, FoundRun | undefined>> | undefined, heard: readonly HeardMove[] = []): Set<string> {
   const out = new Set<string>();
   if (!gone?.size) return out;
   let since = 0;
   for (const r of Object.values(runs ?? {})) if (r) since = Math.max(since, lastDoneAt(r));
+  // Round two hundred and thirty-seven: a rename the person made in Files since may have put the file back.
+  for (const m of heard) since = Math.max(since, m.at);
   for (const [path, at] of gone) if (at >= since) out.add(path);
   return out;
 }
@@ -449,13 +595,14 @@ export async function openFoundFile(
   id: string,
   gone?: FoundGone,
   now: () => number = Date.now,
+  heard: () => readonly HeardMove[] = () => [],
 ): Promise<{ done: boolean; gone?: true }> {
-  const first = foundFileOf(id, c.state.convs, c.state.runs);
+  const first = foundFileOf(id, c.state.convs, c.state.runs, heard());
   if (!first) return { done: false };
   const missing = await fileGone(c, first.path);
-  // The chats may have changed while the host answered: the row must still name the same file.
+  // The chats may have changed while the host answered (or the person renamed it meanwhile): the row must still name the same file.
   const s = c.state;
-  const hit = foundFileOf(id, s.convs, s.runs);
+  const hit = foundFileOf(id, s.convs, s.runs, heard());
   if (!hit || hit.path !== first.path) return { done: false };
   if (missing) {
     gone?.set(hit.path, now());
@@ -514,9 +661,9 @@ function changedNotes(run: Pick<FoundRun, "steps" | "files">): { at: number; tit
  * that this view holds made or changed), and only for a note a run created or changed in Notes. Undefined for a file, a
  * page, a row no longer listed or any other row. Pure, tested.
  */
-export function foundNoteOf(id: string, convs: readonly Pick<ConversationSummary, "id" | "archived" | "lastRunId">[], runs: Readonly<Record<string, FoundRun | undefined>> | undefined): { note: string; chat: string } | undefined {
+export function foundNoteOf(id: string, convs: readonly Pick<ConversationSummary, "id" | "archived" | "lastRunId">[], runs: Readonly<Record<string, FoundRun | undefined>> | undefined, heard: readonly HeardMove[] = []): { note: string; chat: string } | undefined {
   if (!/:[fu]\d{1,4}$/.test(id)) return undefined;
-  const hit = listedSpot(id, convs, runs);
+  const hit = listedSpot(id, convs, runs, heard);
   return hit && hit.spot.opens === "note" && hit.spot.note ? { note: hit.spot.note, chat: hit.chat } : undefined;
 }
 
@@ -526,8 +673,8 @@ export function foundNoteOf(id: string, convs: readonly Pick<ConversationSummary
  * itself when the note is in Trash or gone. Answers `{ done: false }` when the row no longer names a note the run made, or the
  * shell would not open it.
  */
-export function openFoundNote(c: Pick<Controller, "mini" | "state">, id: string): { done: boolean } {
-  const hit = foundNoteOf(id, c.state.convs, c.state.runs);
+export function openFoundNote(c: Pick<Controller, "mini" | "state">, id: string, heard: readonly HeardMove[] = []): { done: boolean } {
+  const hit = foundNoteOf(id, c.state.convs, c.state.runs, heard);
   if (!hit) return { done: false };
   try {
     c.mini.ui.openView({ app: NOTES_APP, view: "main", params: { noteId: hit.note } } as never);
@@ -554,24 +701,27 @@ export function chatKinFrom(
 }
 
 /** The chats' rows with each chat's found rows after it (and after its live run row), at most `MAX_FOUND_ALL` in all. */
-export function withFound(entries: readonly SidebarEntry[], convs: readonly ConversationSummary[], runs: Readonly<Record<string, FoundRun | undefined>> | undefined, gone?: ReadonlyMap<string, number>): SidebarEntry[] {
+export function withFound(entries: readonly SidebarEntry[], convs: readonly ConversationSummary[], runs: Readonly<Record<string, FoundRun | undefined>> | undefined, gone?: ReadonlyMap<string, number>, heard: readonly HeardMove[] = []): SidebarEntry[] {
   if (!runs) return [...entries];
-  // Round two hundred and thirty-one: the files a press found gone, while no run here did anything since.
-  const held = goneHeld(gone, runs);
+  // Round two hundred and thirty-one: the files a press found gone, while no run here (round two hundred and thirty-seven: nor
+  // a rename the person made in Files) did anything since.
+  const held = goneHeld(gone, runs, heard);
   const byId = new Map(convs.map((c) => [c.id, c] as const));
   // Rounds two hundred and thirteen and sixteen: each chat's runs this view holds, for what its older runs wrote and cited.
   const byChat = new Map<string, FoundRun[]>();
+  // Round two hundred and forty: a sub-agent's run under its root chat, for what it wrote.
   for (const r of Object.values(runs)) {
-    if (!r?.conversationId || !byId.has(r.conversationId)) continue;
-    const list = byChat.get(r.conversationId);
-    if (list) list.push(r); else byChat.set(r.conversationId, [r]);
+    const chatId = r ? chatOfRun(r) : undefined;
+    if (!r || !chatId || !byId.has(chatId)) continue;
+    const list = byChat.get(chatId);
+    if (list) list.push(r); else byChat.set(chatId, [r]);
   }
   const out: SidebarEntry[] = [];
   let left = MAX_FOUND_ALL;
   const flush = (chatId: string | undefined) => {
     const c = chatId ? byId.get(chatId) : undefined;
     if (!c?.lastRunId || left <= 0) return;
-    const found = foundEntries(c, runs[c.lastRunId], byChat.get(c.id), held).slice(0, left);
+    const found = foundEntries(c, runs[c.lastRunId], byChat.get(c.id), held, heard).slice(0, left);
     left -= found.length;
     out.push(...found);
   };
@@ -590,8 +740,11 @@ export const runOfFound = (id: string): string | undefined => (id.startsWith("fo
 /** Post to the shell (the frame's parent), as Notes posts its marks; nothing when the shell is gone. */
 const postToShell: PostMarks = (msg) => { try { window.parent?.postMessage({ mini: 1, ...msg }, "*"); } catch { /* the shell is gone */ } };
 
-/** Gravity (labs): the shell's word on the lab, and where the marks go (tests give their own). */
-export interface SidebarMarks { lab?: GravityWord; post?: PostMarks }
+/**
+ * Gravity (labs): the shell's word on the lab, and where the marks go (tests give their own). Kin, round two hundred and
+ * thirty-seven: the renames the person made in Files that Mini's window told this view (`kinMoves`, ./kinMovedHeard.ts).
+ */
+export interface SidebarMarks { lab?: GravityWord; post?: PostMarks; kinMoves?: KinMovesHeard }
 
 /**
  * Keep the sidebar in step with the controller (debounced, only when something changed). Returns the stop function.
@@ -641,6 +794,8 @@ export function publishSidebar(mini: Mini, c: Controller, marks: SidebarMarks = 
   let listed = 0;
   // Kin, round two hundred and thirty-one: the files a press found gone (`openFoundFile`), in memory only, for this sidebar.
   const gone: FoundGone = new Map();
+  // Kin, round two hundred and thirty-seven: the person's renames in Files heard in this view's workspace, in memory only.
+  const heardNow = (): HeardMove[] => marks.kinMoves?.of(mini.context?.workspace ?? "") ?? [];
   const resetSent = () => { lastIds = null; lastById = new Map(); };
   const push = () => {
     const s = c.state;
@@ -653,7 +808,7 @@ export function publishSidebar(mini: Mini, c: Controller, marks: SidebarMarks = 
       const cv = byId.get(id);
       return cv ? itemsOf(cv)?.map((i) => i.id) ?? null : null;
     }));
-    const entries = withFound(chatEntries(s.convs, s.conv?.id, c.runningConversations(), placeOf, s.runs, moreRows), s.convs, s.runs, gone);
+    const entries = withFound(chatEntries(s.convs, s.conv?.id, c.runningConversations(), placeOf, s.runs, moreRows), s.convs, s.runs, gone, heardNow());
     const nextById = new Map<string, string>();
     const nextIds: string[] = new Array(entries.length);
     const changed: SidebarEntry[] = [];
@@ -686,19 +841,23 @@ export function publishSidebar(mini: Mini, c: Controller, marks: SidebarMarks = 
   };
   const unsub = c.subscribe(schedule);
   const unPlaces = places.subscribe(schedule);
+  // A rename the person made in Files: the found rows name and open the file where it is now.
+  const unHeard = marks.kinMoves?.subscribe(schedule) ?? (() => {});
   void places.load();
   const offs = [
     mini.sidebar.on("activate", async ({ id }) => {
       // A run's row or a row it found opens the run's chat.
       const runId = id.startsWith("run:") ? id.slice(4) : runOfFound(id);
-      const conv = runId ? c.state.convs.find((x) => x.lastRunId === runId)?.id ?? c.state.runs?.[runId]?.conversationId : id;
+      // Round two hundred and forty: a row a sub-agent wrote opens the chat it worked for, not its own sub-task.
+      const held = runId ? c.state.runs?.[runId] : undefined;
+      const conv = runId ? c.state.convs.find((x) => x.lastRunId === runId)?.id ?? (held ? chatOfRun(held) : undefined) : id;
       if (conv) await c.open(conv);
       return { opened: !!conv };
     }),
     mini.sidebar.on("action", async ({ id, action }) => {
       if (id.startsWith("found:")) {
-        if (action !== FOUND_OPEN_FILE) return action === FOUND_OPEN_NOTE ? openFoundNote(c, id) : { done: false };
-        const answer = await openFoundFile(c, id, gone);
+        if (action !== FOUND_OPEN_FILE) return action === FOUND_OPEN_NOTE ? openFoundNote(c, id, heardNow()) : { done: false };
+        const answer = await openFoundFile(c, id, gone, Date.now, heardNow);
         // A file found gone, or found there again: publish the rows again so its row stops offering it (or offers it again).
         schedule();
         return answer;
@@ -750,5 +909,5 @@ export function publishSidebar(mini: Mini, c: Controller, marks: SidebarMarks = 
     }),
   ];
   push();
-  return () => { stopped = true; unsub(); unPlaces(); teller.stop(); clearTimeout(timer); offs.forEach((f) => { f(); }); };
+  return () => { stopped = true; unsub(); unPlaces(); unHeard(); teller.stop(); clearTimeout(timer); offs.forEach((f) => { f(); }); };
 }

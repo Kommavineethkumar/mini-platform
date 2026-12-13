@@ -993,6 +993,81 @@ export function leashDrops(before: readonly TrustLine[], after: readonly TrustLi
   return out;
 }
 
+// ---------------------------------------------------------------- A change made elsewhere (round two hundred and forty-one)
+//
+// The ledger reads its lines again whenever the host says the rules or the ledger changed (`trust.changed`), so a yes given on
+// a card in another pane, a revoke on the Library's map, a task that ended or a strike in another window changes the rows while
+// the ledger is open. These say what changed, so the person is not left to spot it; the person's own presses in the ledger
+// say their own words and are left out (`ownChange`).
+
+/** How one line changed between two reads of the lines. */
+export type LedgerChangeKind = "added" | "struck" | "ended" | "restored" | "renewed" | "removed";
+export interface LedgerChange { kind: LedgerChangeKind; line: TrustLine }
+
+/** How long a line the person pressed on in the ledger counts as theirs, so its change is said by their press alone. */
+export const OWN_CHANGE_MS = 15_000;
+/** Past this many changes the status line counts them by kind instead of naming each. */
+export const CHANGES_NAMED_MAX = 2;
+
+/**
+ * What changed between two reads of the lines, in the order of `after` (then the lines that left): a new line that applies,
+ * a line struck or ended, one restored or renewed, and one that is no longer in the ledger at all. A line that only moved, or
+ * whose end, uses or leash changed, is not a change here (the leash says its own, `leashDrops`). `mine` leaves out the lines
+ * the person's own presses changed.
+ */
+export function ledgerChanges(before: readonly TrustLine[], after: readonly TrustLine[], mine: (l: TrustLine) => boolean = () => false): LedgerChange[] {
+  const was = new Map(before.map((l) => [l.id, l]));
+  const still = new Set(after.map((l) => l.id));
+  const out: LedgerChange[] = [];
+  for (const l of after) {
+    if (mine(l)) continue;
+    const prev = was.get(l.id);
+    const gone = isGone(l);
+    if (!prev) { if (!gone) out.push({ kind: "added", line: l }); continue; }
+    const wasGone = isGone(prev);
+    if (!wasGone && l.status === "revoked") out.push({ kind: "struck", line: l });
+    else if (!wasGone && l.status === "expired") out.push({ kind: "ended", line: l });
+    else if (wasGone && !gone) out.push({ kind: prev.status === "revoked" ? "restored" : "renewed", line: l });
+  }
+  for (const l of before) if (!still.has(l.id) && !isGone(l) && !mine(l)) out.push({ kind: "removed", line: l });
+  return out;
+}
+
+const CHANGE_WORDS: Record<LedgerChangeKind, { lead: string; count: string }> = {
+  added: { lead: "Added elsewhere", count: "added" },
+  struck: { lead: "Struck elsewhere", count: "struck" },
+  ended: { lead: "Ended", count: "ended" },
+  restored: { lead: "Restored elsewhere", count: "restored" },
+  renewed: { lead: "Renewed elsewhere", count: "renewed" },
+  removed: { lead: "No longer in the ledger", count: "removed" },
+};
+const CHANGE_ORDER: LedgerChangeKind[] = ["added", "struck", "ended", "restored", "renewed", "removed"];
+
+/**
+ * The status line's words for changes made elsewhere: each named for one or two ("Struck elsewhere: Let the agent do anything
+ * in Notes. Added elsewhere: …"; an ended line also says "It asks again."), else counted by kind ("4 lines changed while the
+ * ledger was open: 2 added, 1 struck, 1 ended."). Empty for none.
+ */
+export function changedElsewhereText(changes: readonly LedgerChange[]): string {
+  if (!changes.length) return "";
+  if (changes.length <= CHANGES_NAMED_MAX) {
+    return changes.map((c) => `${CHANGE_WORDS[c.kind].lead}: ${c.line.sentence}.${c.kind === "ended" ? " It asks again." : ""}`).join(" ");
+  }
+  const parts = CHANGE_ORDER.map((k) => [k, changes.filter((c) => c.kind === k).length] as const)
+    .filter(([, n]) => n > 0).map(([k, n]) => `${n} ${CHANGE_WORDS[k].count}`);
+  return `${changes.length} lines changed while the ledger was open: ${parts.join(", ")}.`;
+}
+
+/**
+ * Whether the person's own press in the ledger changed this line in the last `OWN_CHANGE_MS`: by its id, by its sentence (a
+ * line made with Add a line, or an older host's Restore, which makes the rule again under a new id), or by the agent it names
+ * (Disconnect strikes that agent's pane lines too). `marks` holds `id:`, `s:` and `who:` keys with the time of the press.
+ */
+export function ownChange(l: Pick<TrustLine, "id" | "sentence" | "who">, marks: ReadonlyMap<string, number>, now: number): boolean {
+  const fresh = (k: string): boolean => { const at = marks.get(k); return at !== undefined && now - at < OWN_CHANGE_MS; };
+  return fresh(`id:${l.id}`) || fresh(`s:${l.sentence}`) || (!!l.who.id && fresh(`who:${l.who.id}`));
+}
+
 /**
  * Whether the row offers Strike: a yes that still applies, or an ask line the earned leash widened (level 2, it asks once per
  * task). Striking that one ends the widening and keeps the line asking every time; it never removes the ask (TRUST-HOST.md

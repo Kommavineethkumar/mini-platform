@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 // Round two hundred and thirty-three: the full output viewer ("View full output") shows a step's whole output with each card
 // or routing number masked when it opens from a step row where masking is on (the Inspector and the run inspector), in its
-// body, its matching lines and what Copy copies, also where a page or a search window cuts a number in two. Opened from the
-// thread it shows the output as stored, as the thread's step row does. The stored output is never changed.
+// body, its matching lines and what Copy copies, also where a page or a search window cuts a number in two. Opened from a
+// row drawn on its own it shows the output as stored, as that row does (the thread masks since round two hundred and
+// thirty-six: test/stain-number-thread.test.tsx). The stored output is never changed.
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -184,7 +185,7 @@ describe("View full output from a step row", () => {
     expect(await c.store.kv.get("out:r1:c1")).toEqual(stored);
   });
 
-  it("in the thread, the viewer shows and copies the output as stored, as the row does", async () => {
+  it("from a row drawn on its own, the viewer shows and copies the output as stored, as the row does", async () => {
     await opened(false);
     expect(document.querySelector(".out-text")?.textContent).toBe(OUTPUT);
     expect(everything(document.body)).toContain("Charge card 4242 4242 4242 4242");

@@ -18,6 +18,7 @@ import { AgentFace } from "./agents/AgentFace";
 import { agentName, fanoutChildId, plainLine } from "./agents/family";
 import { AgentViewContext, familyRootId } from "./agents/view";
 import { LiveDur, useNow } from "./run/RunClock";
+import { NumbersMasked, childMasked, shownMasked } from "./numbersShown";
 
 const money = (usd: number) => (usd > 0 && usd < 0.001 ? "<$0.001" : `$${usd.toFixed(usd >= 1 ? 2 : 3)}`);
 
@@ -45,9 +46,10 @@ function PhaseIcon({ phase }: { phase: CrewPhase }) {
   return <Icon name="clock" size={12} color="var(--muted)" />;
 }
 
-function CrewMember({ child, stepId, index, c, lead, table }: { child: FanoutChild; stepId: string; index: number; c?: Controller; lead?: Run; table: PriceTable }) {
+function CrewMember({ child, stepId, index, c, lead, table, masked }: { child: FanoutChild; stepId: string; index: number; c?: Controller; lead?: Run; table: PriceTable; masked: boolean }) {
   const [open, setOpen] = useState(false);
   const sub = child.subRunId ? c?.state.runs[child.subRunId] : undefined;
+  const subError = masked && sub?.error ? shownMasked(sub.error) : sub?.error;
   useEffect(() => {
     if (child.subRunId && c && !sub && typeof c.loadRun === "function") void c.loadRun(child.subRunId);
   }, [child.subRunId, !!sub]);
@@ -64,7 +66,7 @@ function CrewMember({ child, stepId, index, c, lead, table }: { child: FanoutChi
   const rootId = view && c ? familyRootId(c.state.runs, lead?.id ?? sub?.parentRunId) : undefined;
   const pieceId = fanoutChildId(stepId, child.id);
   // One line on the card, so in plain words: the marks of a report's markdown are taken off.
-  const snippet = phase === "failed" ? plainLine(child.summary ?? sub?.error) || "The sub-agent failed." : plainLine(child.summary);
+  const snippet = phase === "failed" ? plainLine(child.summary ?? subError) || "The sub-agent failed." : plainLine(child.summary);
   return (
     <li class={`crew-member ${phase}`} data-phase={phase} style={{ "--c": crewColor(index) }} aria-label={`Sub-agent ${index + 1}: ${title}. ${PHASE_LABEL[phase]}`}>
       <div class="crew-mhead">
@@ -95,7 +97,12 @@ function CrewMember({ child, stepId, index, c, lead, table }: { child: FanoutChi
 
 /** The fan-out as a lead and its crew (Labs: Crew). */
 export function CrewCard({ step, c }: { step: Step; c?: Controller }) {
-  const kids = step.children ?? [];
+  // Where numbers are masked (`NumbersMasked`: the thread, the Inspector, the run inspector), each sub-agent's task, report
+  // and last action are too (round two hundred and thirty-nine), in the plan, the cards and Copy summary, before a task is
+  // cut to a title; the lead's own summary is its words, shown as written. The step and its children are unchanged.
+  const masked = useContext(NumbersMasked);
+  const given = step.children ?? [];
+  const kids = masked ? given.map(childMasked) : given;
   const lead = leadRunOf(c, step);
   const settings = c?.mini.settings;
   const table = useMemo(() => priceTable(settings), [settings?.modelPrices]);
@@ -159,7 +166,7 @@ export function CrewCard({ step, c }: { step: Step; c?: Controller }) {
       </div>
 
       <ul class="crew-members">
-        {kids.map((k, i) => <CrewMember key={k.id} child={k} stepId={step.id} index={i} c={c} lead={lead} table={table} />)}
+        {kids.map((k, i) => <CrewMember key={k.id} child={k} stepId={step.id} index={i} c={c} lead={lead} table={table} masked={masked} />)}
       </ul>
 
       <div class="crew-summary">

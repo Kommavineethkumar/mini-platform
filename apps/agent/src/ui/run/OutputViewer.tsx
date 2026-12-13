@@ -2,8 +2,9 @@
 // it (`out:<runId>:<stepId>`), can be searched across everything that was kept, and says plainly how much is shown.
 // Nothing imports this file eagerly: OutputNote (parts.tsx) loads it when "View full output" is pressed.
 // Round two hundred and thirty-three: opened from a step row where card and routing numbers are masked (the Inspector and
-// the run inspector, `NumbersMasked`), the output, its matching lines and what Copy copies show each one masked
-// (`piecesMasked`); the output as stored, what is read and what the search looks through are unchanged.
+// the run inspector, `NumbersMasked`; since round two hundred and thirty-six the thread too), the output, its matching lines
+// and what Copy copies show each one masked (`piecesMasked`); the output as stored, what is read and what the search looks
+// through are unchanged.
 import { AutoChunkSentinel, Banner, Button, Icon, IconButton, IconSwapButton, Pill, Sheet, Spinner } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";

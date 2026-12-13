@@ -428,6 +428,8 @@ describe("Prompt 12: parent with two workers on a disposable repo", () => {
     });
     const r = await runTurn(p, { text: "Patch it", options: opts({ allowedActions: ["editor.read.v1"], maxSteps: 10 }) });
     expect(r.run.status).toBe("done");
+    // Kin, round two hundred and forty: the step says its sub-agent worked in a worktree of its own (ui/sidebar.ts `subRuns`).
+    expect(r.run.steps.find((s) => s.action === "agent.delegate.v1")?.input).toMatchObject({ isolation: "worktree" });
     expect(childResult?.isError).toBe(true);
     expect(p.invocations.filter((i) => i.action === "editor.write.v1")).toEqual([]);
     expect(snapshot(repo)).toEqual(before);

@@ -18,6 +18,7 @@ import { dur } from "../common";
 import type { Controller, UiState } from "../controller";
 import { useFlowedText } from "../flow";
 import { Markdown } from "../markdown";
+import { shownMasked } from "../numbersShown";
 import { AskCard, LiveDur, QuietLiveSteps, RequestCard, STATUS_LABEL, StepsBlock } from "../parts";
 import { runEnd } from "../run/summary";
 import { SurfaceCard } from "../SurfaceCard";
@@ -139,12 +140,15 @@ export function activitySummary(run: Pick<Run, "status" | "startedAt" | "endedAt
   return `${END_WORDS[run.status] ?? "Worked for"} ${dur(Math.max(0, end - run.startedAt))} · ${steps(tools.length)}${failed}`;
 }
 
-/** The one line that says what a run is doing right now. */
+/**
+ * The one line that says what a run is doing right now. The step at work is named with a card or routing number in its
+ * title masked (round two hundred and thirty-six, `shownMasked`), as the thread's steps under it are.
+ */
 export function liveLine(run: Pick<Run, "status">, tools: readonly Pick<Step, "status" | "title">[]): string {
   if (run.status === "waiting") return "Waiting for you";
   const cur = [...tools].reverse().find((t) => t.status === "running");
   // The full chat's words for a model turn with no step yet ("Thinking…"), so the two views say it alike.
-  return cur?.title.trim() || "Thinking…";
+  return shownMasked(cur?.title.trim()) || "Thinking…";
 }
 
 const MARK: Record<string, { icon: string; kind: string }> = {
