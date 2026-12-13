@@ -18240,3 +18240,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep unfinished input-method text in the composer. Escape must not close it during composition; only a fresh action may send, queue or add the finished text to chat.
 
 **Verification:** Five rendered regressions reproduced. All 51 focused annotation and reply tests plus Canvas TypeScript passed using mocked actions; no real Agent, model or native input used.
+
+## Prompt 2132: Retry reading a saved Browser walkthrough without joining
+
+**Status:** Verified on main (2fb6e6ccd). Not deployed.
+
+**Prompt:** Distinguish an unreadable local saved walkthrough from no saved walkthrough. Offer a scoped Retry that only rereads the current account and project on this device. Leave join and navigation explicit.
+
+**Verification:** The rendered failure had no retry before the patch. Afterward two rapid presses made one local reread, with zero Portal calls, joins, writes or navigation. Ninety-five focused tests and full Browser TypeScript passed; two opt-ins skipped.
