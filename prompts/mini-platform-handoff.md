@@ -17584,3 +17584,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Reject a result for a different run, explain the mismatch and allow an explicit retry. Only show a comparison and success notice if the returned run matches.
 
 **Verification:** 3cc20a263; reproduced a wrong-run display, then 20 mock tests and strict Portal TypeScript passed. Two live opt-ins skipped; no provider or usage requests.
+
+## Prompt 2050: Team Board shortcuts stay inactive during completion review
+
+**Status:** Verified on main (1b7eba61e). Not deployed.
+
+**Prompt:** While the completion review is open, do not move focus to background cards or switch Board views. Restore ordinary shortcuts after the dialog closes.
+
+**Verification:** 1b7eba61e; reproduced a background focus move, then four focused tests and strict Team Board TypeScript passed. No task writes.
