@@ -21896,3 +21896,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Show only the selected local rehearsal filename, not its path, while its preview loads or fails. Keep the current selection and verdict through an older read or picker cancellation. Don’t change parsing, scoring or Portal calls.
 
 **Verification:** The old UI reported no file during a held selection; regression now passes along with all 7 related offline tests and scoped TypeScript. No real file picker, service request or deployment.
+
+## Prompt 2541: Wait for finished typing in Notes Sources search
+
+**Status:** Verified on main (b20834f964d8d8692443d50e95359d77c46bc74b). Not deployed.
+
+**Prompt:** Keep the last displayed results while an input method is composing a Sources search. Run the existing debounced query once on completion. Retire old events and timers when the source or workspace changes, without changing provider behavior or ordinary typing.
+
+**Verification:** Old code sent an unfinished query, and the earlier fix let late events send across source/workspace changes. All 44 scoped offline tests and Notes TypeScript passed after fencing both cases. No live provider, native test or deployment.
