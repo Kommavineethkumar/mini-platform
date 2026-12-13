@@ -19626,3 +19626,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep the last readable portfolio after a failed refresh, but retire Mark reviewed immediately. Re-enable it only after the exact portfolio refreshes and a deliberate review uses the current version.
 
 **Verification:** 12 rendered portfolio checks and scoped TypeScript passed, including the earlier empty-list refresh and this stale review regression. No real review or deployment.
+
+## Prompt 2298: Verify the exact Files rename before moving a draft
+
+**Status:** Verified on main (271e15b58). Not deployed.
+
+**Prompt:** Confirm both the original file path and the reviewed sibling name before moving the editor, refreshing the listing, or announcing success. If the reply is uncertain, retain the draft and entered name and ask the user to check the folder before retrying.
+
+**Verification:** Two rendered regressions reproduced a wrongly moved draft or missing warning. 78 focused Files checks and strict TypeScript passed; no actual rename or deployment.
