@@ -20471,8 +20471,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2387: Show when Project Access approvals could not be checked
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (b683a809b1fd6fbe0f501abf1f5a6930027d7dbd). Not deployed.
 
 **Prompt:** In Portal Approvals, distinguish checking and unavailable Project Access from a confirmed empty result. Offer Retry using the same existing list and leave other confirmed categories visible. Do not present the combined queue as fully checked or a failed earlier row as actionable; leave approval behavior unchanged.
+
+**Verification:** 37 synthetic Approvals and Project Access tests plus Portal TypeScript passed. Failed or malformed reads no longer show an empty queue; Retry repeats the current read only. Other categories and approval actions are unchanged. No live Portal or approvals were used.
 
 **Acceptance:** In the rendered queue fixture, keep another category usable while Project Access fails. Verify selecting Project Access shows unavailable, Retry reads only, a recognized empty list says nothing is waiting, and a later confirmed row appears normally. Malformed or unsupported replies must not count as zero.
