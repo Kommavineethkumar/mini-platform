@@ -142,3 +142,17 @@ describe("the shield's quick view", () => {
     expect(closed).toBe(1);
   });
 });
+
+it("retries a temporary counts read failure without closing Quick View", async () => {
+  origins.mockRejectedValueOnce({ code: "failed" });
+  await show();
+  const retry = button("Retry counts");
+  expect(retry).toBeDefined();
+  await act(async () => { retry?.click(); });
+  await settle();
+  expect(origins).toHaveBeenCalledTimes(2);
+  expect(origins).toHaveBeenLastCalledWith("wv_1");
+  expect(text()).not.toContain("Couldn't read");
+  expect(kinds().length).toBeGreaterThan(0);
+  expect(closed).toBe(0);
+});

@@ -30,6 +30,7 @@ export function CutQuick(props: CutQuickProps) {
 function CutQuickPage({ tab, x, y, onClose, onMore, wvId }: CutQuickProps & { wvId?: string }) {
   const on = settings.value.labsXray === true;
   const [read, setRead] = useState<Read>(null);
+  const [attempt, setAttempt] = useState(0);
   const [change, setChange] = useState<QuickChange | null>(null);
   // The switch going off closes this, like the shield it hangs from.
   useEffect(() => { if (!on) onClose(); }, [on]);
@@ -46,7 +47,7 @@ function CutQuickPage({ tab, x, y, onClose, onMore, wvId }: CutQuickProps & { wv
       (e: { code?: string }) => { if (live) setRead(e?.code === "unsupported" ? "unsupported" : "failed"); },
     );
     return () => { live = false; };
-  }, [wvId, on]);
+  }, [wvId, on, attempt]);
   if (!on) return null;
   // Follow the lists, so a pause made here or elsewhere shows at once.
   void cuts.value; void privateCuts.value; void paused.value; void privatePaused.value; void everywhere.value; void privateEverywhere.value; void letThrough.value; void privateLetThrough.value;
@@ -67,6 +68,7 @@ function CutQuickPage({ tab, x, y, onClose, onMore, wvId }: CutQuickProps & { wv
       <div class="xray-quick" style={{ padding: "var(--sp-2) var(--sp-2) var(--sp-15)", display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
         <div class="sec-title" style={{ padding: 0 }}>{`Cuts on ${page}`}</div>
         <div class="xray-quick-head" role="status" style={{ fontSize: "var(--fs-sm)" }}>{head}</div>
+        {read === "failed" && !cutsOff && <div><Button size="sm" kind="ghost" onClick={() => { setRead(null); setAttempt(n => n + 1); }}>Retry counts</Button></div>}
         {kinds.length > 0 && (
           <ul class="xray-quick-kinds" style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
             {kinds.map((k) => (
