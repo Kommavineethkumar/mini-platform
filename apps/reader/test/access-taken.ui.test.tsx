@@ -52,6 +52,7 @@ vi.mock("../src/view/PageScroller", () => ({ PageScroller: ({ view }: { view: { 
 import { App } from "../src/App";
 import { FOLDER_CAP } from "../src/accessTaken";
 import { SLICE_BYTES } from "../src/ranged";
+const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("missing"); return v; };
 
 const root = document.createElement("div");
 const refusal = () => Object.assign(new Error("Reader is not allowed to do that. Allow it in the app's settings."), { code: "capability_not_granted" });
@@ -97,15 +98,15 @@ describe("the Reader when its folder is taken back", () => {
     expect(root.querySelectorAll("[data-access-taken]")).toHaveLength(1);
     expect(root.querySelector('[role="alert"]')).toBeNull();
     expect(root.textContent).toContain("Showing page 1");
-    void fx.source!.read(SLICE_BYTES * 2, SLICE_BYTES * 2 + 1);
+    void must(fx.source).read(SLICE_BYTES * 2, SLICE_BYTES * 2 + 1);
     await settle();
     expect(reads()).toHaveLength(asked);
     expect(root.textContent).not.toContain("not allowed to do that");
     const open = button("Open in Library");
     expect(open).toBeTruthy();
-    await act(() => { open!.click(); });
+    await act(() => { must(open).click(); });
     expect(fx.openView).toHaveBeenCalledOnce();
-    expect(fx.openView.mock.calls[0]![0]).toMatchObject({ app: "core", view: "library", params: { appId: "dev.mini.reader", section: "granted" } });
+    expect(fx.openView.mock.calls[0]?.[0]).toMatchObject({ app: "core", view: "library", params: { appId: "dev.mini.reader", section: "granted" } });
     expect(fx.calls.filter((c) => c.op === "stat")).toHaveLength(1);
   });
 
@@ -114,14 +115,14 @@ describe("the Reader when its folder is taken back", () => {
     await word([FOLDER_CAP]);
     const asked = reads().length;
     let got: Uint8Array | null = null;
-    void fx.source!.read(SLICE_BYTES * 2, SLICE_BYTES * 2 + 5).then((b) => { got = b; });
+    void must(fx.source).read(SLICE_BYTES * 2, SLICE_BYTES * 2 + 5).then((b) => { got = b; });
     await settle();
     expect(got).toBeNull();
     await word([], [FOLDER_CAP]);
     await settle();
     expect(taken()).toBeNull();
     expect(reads()).toHaveLength(asked + 1);
-    expect(got!.length).toBe(5);
+    expect((got as Uint8Array | null)?.length).toBe(5);
     expect(root.textContent).toContain("Showing page 1");
   });
 
@@ -143,7 +144,7 @@ describe("the Reader when its folder is taken back", () => {
     await vi.waitFor(() => expect(taken()).toBeTruthy());
     expect(taken()?.dataset.accessTaken).toBe("refusal");
     expect(taken()?.textContent).toContain("Reader is not allowed to read this workspace's folder.");
-    expect(taken()?.textContent).toContain(`${fx.params.path!.slice("books/".length)} was not opened.`);
+    expect(taken()?.textContent).toContain(`${must(fx.params.path).slice("books/".length)} was not opened.`);
     expect(root.textContent).not.toContain("not allowed to do that");
     expect(root.textContent).not.toContain("needs permission");
     expect(root.querySelector('[role="alert"]')).toBeNull();

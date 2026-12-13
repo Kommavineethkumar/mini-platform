@@ -43,6 +43,7 @@ import { ReaderSession } from "../src/session";
 import { makeHandlers, type Ui } from "../src/handlers";
 import { hostPath } from "../src/policy";
 import { SLICE_BYTES } from "../src/ranged";
+const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("missing"); return v; };
 
 const lost = { lost: [FOLDER_CAP], back: [] };
 const back = { lost: [], back: [FOLDER_CAP] };
@@ -227,7 +228,7 @@ describe("a big PDF read in slices when the folder is taken back", () => {
     const asked = reads().length;
     s.folder.access(lost);
     let got: Uint8Array | null = null;
-    void h.source!.read(SLICE_BYTES * 2, SLICE_BYTES * 2 + 10).then((b) => { got = b; });
+    void must(h.source).read(SLICE_BYTES * 2, SLICE_BYTES * 2 + 10).then((b) => { got = b; });
     await settle();
     expect(reads()).toHaveLength(asked);
     expect(got).toBeNull();
@@ -238,7 +239,7 @@ describe("a big PDF read in slices when the folder is taken back", () => {
     await settle();
     expect(reads()).toHaveLength(asked + 1);
     expect(reads().at(-1)?.offset).toBe(SLICE_BYTES * 2);
-    expect(got!.length).toBe(10);
+    expect((got as Uint8Array | null)?.length).toBe(10);
     expect(s.state.status).toBe("ready");
   });
 
@@ -246,7 +247,7 @@ describe("a big PDF read in slices when the folder is taken back", () => {
     const s = await opened();
     h.answer = (op) => (op === "read" ? refusal() : undefined);
     const asked = reads().length;
-    void h.source!.read(SLICE_BYTES, SLICE_BYTES + 1);
+    void must(h.source).read(SLICE_BYTES, SLICE_BYTES + 1);
     await settle();
     expect(reads()).toHaveLength(asked + 1);
     expect(s.folder.taken?.by).toBe("refusal");
@@ -324,7 +325,7 @@ describe("a big PDF read in slices when the folder is taken back", () => {
     h.calls.length = 0;
     const ui = { view: () => "page", mode: () => "light" } as unknown as Ui;
     const handlers = makeHandlers(s, ui) as unknown as Record<string, (input: unknown) => Promise<unknown>>;
-    await expect(handlers["reader.info.v1"]!({ path: "books/other.pdf" })).rejects.toThrow(agentHeld());
+    await expect(must(handlers["reader.info.v1"])({ path: "books/other.pdf" })).rejects.toThrow(agentHeld());
     expect(h.calls).toEqual([]);
   });
 });
