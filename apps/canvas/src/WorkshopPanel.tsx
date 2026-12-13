@@ -284,6 +284,7 @@ function Drafts(p: { isOpen(): boolean; storageKey: string; workspace: string; r
   const [stalled, setStalled] = useState(false);
   const running = useRef(false);
   const checkedVote = useRef(false);
+  const composingIdea = useRef(false);
   const editing = useRef(false);
   const live = useRef(true);
   useLayoutEffect(() => () => { live.current = false; }, []);
@@ -363,11 +364,17 @@ function Drafts(p: { isOpen(): boolean; storageKey: string; workspace: string; r
           ))}
         </ul>
         {kv && (
-          <form class="wk-form" onSubmit={(e) => {
-            e.preventDefault();
-            const field = e.currentTarget.elements.namedItem("idea");
-            if (!full && field instanceof HTMLTextAreaElement) void add(field.value);
-          }}>
+          <form class="wk-form" onCompositionStart={() => { composingIdea.current = true; }}
+            onCompositionEnd={(e) => {
+              composingIdea.current = false;
+              if (e.target instanceof HTMLTextAreaElement) setText(e.target.value);
+            }}
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (composingIdea.current) return;
+              const field = e.currentTarget.elements.namedItem("idea");
+              if (!full && field instanceof HTMLTextAreaElement) void add(field.value);
+            }}>
             <label class="wk-field"><span>Add an idea</span>
               <textarea class="inp" name="idea" rows={2} value={text} maxLength={LIMITS.idea} disabled={full || saving} placeholder={full ? `You have ${LIMITS.ideasEach} ideas` : "One idea, in a sentence"}
                 aria-invalid={textProblem ? "true" : undefined} onInput={(e) => setText(e.currentTarget.value)} />

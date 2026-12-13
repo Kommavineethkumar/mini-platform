@@ -1325,6 +1325,37 @@ describe("a facilitated workshop", () => {
     expect(a.text()).not.toContain("Final private idea");
   });
 
+  it("keeps unfinished workshop idea text off the device's saved list and out of the team's vote", async () => {
+    const net = relay();
+    const { a, b } = await startWorkshop(net);
+    const selector = 'section[aria-labelledby="wk-drafts"] textarea';
+    await b.type(selector, "おんぼ");
+    const box = must(b.host.querySelector<HTMLTextAreaElement>(selector), "idea field");
+    const add = must(b.button("Add idea"), "Add idea");
+    const key = draftKey(must(sessionIn(net), "session").id, b.room.scope.key, ben.id);
+    await act(() => {
+      box.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+      add.click();
+    });
+    await tick();
+    expect(b.kv.store.get(key)).toBeUndefined();
+    expect(box.value).toBe("おんぼ");
+    expect(ideasIn(net)).toEqual([]);
+
+    const finished = "オンボーディングを改善する";
+    await act(() => {
+      box.value = finished;
+      box.dispatchEvent(new Event("compositionend", { bubbles: true }));
+      add.click();
+    });
+    await vi.waitFor(() => expect(b.kv.store.get(key)).toMatchObject([{ text: finished }]));
+    expect(ideasIn(net)).toEqual([]);
+    expect(a.text()).not.toContain(finished);
+    await a.click("Open review and vote");
+    await vi.waitFor(() => expect(a.ideas()).toEqual([finished]));
+    expect(ideasIn(net)).toEqual([finished]);
+  });
+
   it.each(["open", "closed"])("keeps both ballots consistent when a held draft save finishes with voting %s", async (voting) => {
     const net = relay();
     const { a, b, board } = await startWorkshop(net);
