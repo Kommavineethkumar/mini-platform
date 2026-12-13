@@ -141,7 +141,8 @@ export async function recordNow(
 export function useBoardHistory(host: BoardHistoryHost): BoardHistory {
   const [open, setOpen] = useState(false);
   const [room, setRoom] = useState<HistoryRoom | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
+  const [problem, setProblem] = useState<{ text: string; retry: () => void } | null>(null);
+  const [openAttempt, setOpenAttempt] = useState(0);
   const [full, setFull] = useState(false);
   const live = useRef(host);
   live.current = host;
@@ -154,14 +155,27 @@ export function useBoardHistory(host: BoardHistoryHost): BoardHistory {
     setRoom(null); setProblem(null); setFull(false);
     const collab = live.current.collab;
     if (!wanted || !collab || name === null) return;
-    let here = true, opened: HistoryRoom | null = null;
+    let here = true, failed = false, opened: HistoryRoom | null = null;
     // `storedMoment`, not `validMoment`: the room must show what a newer build wrote, so that this one leaves it alone.
     collab.room<Moment, never>(name, { validate: storedMoment, presenceMs: 0, maxEntryBytes: HISTORY_ENTRY_MAX, ...(live.current.board ? { scope: "personal" as const } : {}) }).then(
       (r) => { if (here) { opened = r; setRoom(r); } else r.close(); },
-      (e) => { if (here) setProblem(`This board's history could not be opened: ${explain(e)}`); },
+      (e) => {
+        if (!here) return;
+        failed = true;
+        setProblem({
+          text: `This board's history could not be opened: ${explain(e)}`,
+          retry: () => {
+            if (!here || !failed || live.current.room !== host.room || live.current.collab !== collab ||
+                historyRoomName(live.current.board) !== name) return;
+            failed = false;
+            setProblem(null);
+            setOpenAttempt(attempt => attempt + 1);
+          },
+        });
+      },
     );
     return () => { here = false; opened?.close(); };
-  }, [wanted, host.collab, host.room, name]);
+  }, [wanted, host.collab, host.room, name, openAttempt]);
 
   const hs = useCollabRoom<Moment, never>(room);
   const timeline = useMemo(() => readTimeline(hs.entries), [hs.entries]);
@@ -296,7 +310,7 @@ export function useBoardHistory(host: BoardHistoryHost): BoardHistory {
 
   const toolbar = <IconButton icon="history" label="Board history" haspopup="dialog" expanded={open} disabled={!host.room || name === null} onClick={show} />;
   const overlay = open && (
-    <HistoryMode timeline={timeline} state={problem || name === null ? "problem" : loaded ? "ready" : "loading"} problem={problem} live={host.doc()} readOnly={host.readOnly || !room || hs.readOnly}
+    <HistoryMode timeline={timeline} state={problem || name === null ? "problem" : loaded ? "ready" : "loading"} problem={problem?.text} onRetry={problem?.retry} live={host.doc()} readOnly={host.readOnly || !room || hs.readOnly}
       paused={full} viewport={host.viewport()} zoom={host.zoom} {...(host.playMs !== undefined ? { playMs: host.playMs } : {})}
       onRestore={restore} onCopy={copy} onExit={() => setOpen(false)} />
   );

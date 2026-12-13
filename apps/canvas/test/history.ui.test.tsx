@@ -124,6 +124,40 @@ const ids = async () => { const r = await openBoard(); const out = r.entries().m
 const moments = async (): Promise<Timeline> => { const h = await openHistory(); const t = readTimeline(h.entries()); h.close(); return t; };
 
 describe("opening the history view", () => {
+  it("reopens history after a transient read failure without changing the board", async () => {
+    await seed(THREE, [ONE, TWO, THREE]);
+    const collab = mocks.collab as MiniCollab;
+    const openRoom = collab.room;
+    let attempts = 0;
+    let finishRetry: (() => void) | undefined;
+    collab.room = (async (name: string, opts: CollabRoomOptions<unknown>) => {
+      if (name === HISTORY_ROOM) {
+        attempts++;
+        if (attempts === 1) throw new Error("temporary history outage");
+        await new Promise<void>(resolve => { finishRetry = resolve; });
+      }
+      return openRoom(name, opts);
+    }) as MiniCollab["room"];
+    await mount();
+
+    await click("Board history");
+    await vi.waitFor(() => expect(view()?.textContent).toContain("temporary history outage"));
+    await click("Close history");
+    await click("Board history");
+    expect(attempts).toBe(1);
+
+    const retry = need(button("Retry opening history"), "retry after a history open failure");
+    await act(async () => { retry.click(); retry.click(); });
+    expect(attempts).toBe(2);
+    expect(view()?.textContent).toContain("Opening this board's history");
+    expect(button("Retry opening history")).toBeNull();
+    await act(async () => { need(finishRetry, "pending history retry")(); });
+    await vi.waitFor(() => expect(status()).toContain("Moment 3 of 3"));
+    expect(view()?.textContent).not.toContain("temporary history outage");
+    expect(await ids()).toEqual([F1, F2, R]);
+    expect((await moments()).moments).toHaveLength(3);
+  });
+
   it("opens from the toolbar on the newest moment and closes on Escape, the board untouched", async () => {
     await seed(THREE, [ONE, TWO, THREE]);
     await mount();
