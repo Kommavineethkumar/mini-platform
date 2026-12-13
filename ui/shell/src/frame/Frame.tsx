@@ -81,6 +81,7 @@ import { shellKeyOf, type ShellKey } from "@mini/types/shellKeys";
 import { Panes, isInteracting, arrange } from "./Panes";
 import { FrameLayer } from "./layer/FrameLayer";
 import { sidebarWidthPx, useSidebarWidthVar } from "./sidebar/widthVar";
+import { useSidebarSlide } from "./sidebarSlide";
 import { Sidebar } from "./Sidebar";
 import { frameDef } from "./frames/registry";
 import { trafficLights, trafficRoom } from "./frames/actions";
@@ -426,6 +427,8 @@ export function Frame() {
     const shown = cur ? glanceWindowTitle(t, itemTitle(cur).app, glanceAudience.value) : t;
     document.title = [shown, activeLabel.value.workspace, "Mini"].filter(Boolean).join(" · ");
   }), []);
+
+  useSidebarSlide(shell, mode, sidebarWidth.peek(), sidebarResizing.peek(), !def && lm === "shell");
 
   return (
     <div ref={shell} class={`shell ${mode === "rail" ? "rail" : mode === "hidden" ? "nosb" : ""}${desktop ? " desktop" : ""}${trafficRoom() ? " traffic" : ""}${frameless ? " frameless" : ""}${dragging.value ? " is-dragging" : ""}${dragging.value?.startsWith(SIDEBAR_DRAG) ? " sb-dragging" : ""}${(interacting && !dragging.value) || bandDockResizing.value ? " is-resizing" : ""}${lm !== "shell" ? " focus-mode" : ""}${sidebarResizing.value ? " sb-live" : ""}${stageHostResize.value ? " host-stage" : ""}${soloPane.value ? " solo-pane" : ""}${themesCover ? " is-covered" : ""}`} data-tint={sidebarTint.value} data-layout-mode={lm} data-stage={stage} data-skin={shellSkin.value} data-focus-col={focusCol}

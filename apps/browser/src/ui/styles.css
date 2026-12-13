@@ -21,14 +21,10 @@ body { overflow: hidden; background: var(--ground); }
 @keyframes tb-pulse { 50% { opacity: .35 } }
 @media (prefers-reduced-motion: reduce) { .tb-dot.busy { animation: none; } }
 
-/* Reserve space on the permanent parent so the page glides both ways even when the strip unmounts. */
-.br { --strip-height: 32px; box-sizing: border-box; transition: padding-top var(--sb-motion); }
+/* Reserve space on the permanent parent without per-frame layout-thrashing height transitions. */
+.br { --strip-height: 32px; box-sizing: border-box; }
 .br:has(> .br-tabs-row) { padding-top: var(--strip-height); }
 .br > .br-tabs-row { margin-top: calc(-1 * var(--strip-height)); }
-:root[data-motion="reduced"] .br { transition: none; }
-@media (prefers-reduced-motion: reduce) {
-  :root:not([data-motion="full"]) .br { transition: none; }
-}
 .br-tabs-row { box-sizing: border-box; height: var(--strip-height, 32px); flex: none; display: flex; align-items: center; padding-right: var(--sp-15); background: var(--side); border-bottom: 1px solid var(--hair); }
 .br-strip { height: 100%; min-width: 0; display: flex; align-items: center; gap: var(--sp-05); padding: 0 var(--sp-15); overflow-x: auto; scrollbar-width: none; scroll-padding-inline: var(--sp-15); }
 .br-strip::-webkit-scrollbar { display: none; }

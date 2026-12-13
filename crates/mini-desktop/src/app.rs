@@ -988,6 +988,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                         ShellIpc::ViewClosed { view_instance } => native.close_pages_for_instance(&view_instance),
                         ShellIpc::AppStopped { app_id } => native.close_pages_for_app(&app_id),
                         ShellIpc::WebviewBounds { id, view_instance, bounds, radius } => native.place_from_ipc(&win, &id, &view_instance, bounds, radius),
+                        ShellIpc::WebviewSlide { from_x, to_x, duration_ms, hold } => native.slide_pages_in_window(&win, from_x, to_x, duration_ms, hold),
                         ShellIpc::Window(WindowOp::Title(t)) => native.set_pop_title(&win, &t),
                         ShellIpc::Window(WindowOp::Float(on)) => native.set_pop_float(&win, on),
                         ShellIpc::Windows => {

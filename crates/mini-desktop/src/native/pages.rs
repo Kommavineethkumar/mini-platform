@@ -322,7 +322,24 @@ impl Native {
         }
         let _ = self.place(id, bounds);
         if let Some(r) = radius {
-            self.set_bottom_radius(id, r);
+            self.round_page(id, r);
+        }
+    }
+
+    /// Slide all native pages in `win` horizontally via CoreAnimation GPU transform (zero WKWebView resize/reflow).
+    #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
+    pub fn slide_pages_in_window(&mut self, win: &str, from_x: f64, to_x: f64, duration_ms: f64, hold: bool) {
+        #[cfg(target_os = "macos")]
+        {
+            let zoom = self.windows.get(win).map_or(1.0, |w| w.viewport.zoom);
+            let zoom = if zoom.is_finite() && zoom > 0.0 { zoom } else { 1.0 };
+            let fdx = from_x * zoom;
+            let tdx = to_x * zoom;
+            for c in self.children.values() {
+                if c.window == win {
+                    c.container.animate_slide_x(fdx, tdx, duration_ms, hold);
+                }
+            }
         }
     }
 

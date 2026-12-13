@@ -473,6 +473,9 @@ pub enum ShellIpc {
     /// `{type:"webview.bounds", id, viewInstance, bounds:{x,y,w,h}, radius?}`: direct native placement fast-path
     /// during 60-120fps sidebar/split transitions (validated against viewInstance + window ownership).
     WebviewBounds { id: String, view_instance: String, bounds: crate::ops::Bounds, radius: Option<f64> },
+    /// `{type:"webview.slide", fromX, toX, durationMs, hold}`: run a single GPU CoreAnimation horizontal slide on
+    /// this window's native pages during a sidebar toggle without resizing the WKWebViews mid-animation.
+    WebviewSlide { from_x: f64, to_x: f64, duration_ms: f64, hold: bool },
 }
 
 /// The environment id of the running host itself.
@@ -512,6 +515,7 @@ pub fn allowed_in_remote(msg: &ShellIpc) -> bool {
         | ShellIpc::ViewClosed { .. }
         | ShellIpc::AppStopped { .. }
         | ShellIpc::WebviewBounds { .. }
+        | ShellIpc::WebviewSlide { .. }
         | ShellIpc::Windows
         | ShellIpc::OpenExternal(_)
         | ShellIpc::Occlude { .. }
@@ -571,6 +575,7 @@ pub fn kind_of(msg: &ShellIpc) -> &'static str {
         ShellIpc::ViewClosed { .. } => "view.closed",
         ShellIpc::AppStopped { .. } => "app.stopped",
         ShellIpc::WebviewBounds { .. } => "webview.bounds",
+        ShellIpc::WebviewSlide { .. } => "webview.slide",
         ShellIpc::Windows => "windows",
         ShellIpc::OpenExternal(_) => "openExternal",
         ShellIpc::Occlude { .. } => "occlude",
@@ -1048,6 +1053,13 @@ pub fn parse(body: &str) -> MiniResult<ShellIpc> {
                 Some(r) => Some(r.as_f64().filter(|n| n.is_finite() && *n >= 0.0 && *n <= 256.0).ok_or_else(|| MiniError::invalid("radius must be between 0 and 256."))?),
             };
             Ok(ShellIpc::WebviewBounds { id, view_instance, bounds: crate::ops::Bounds { x, y, w, h }, radius })
+        }
+        Some("webview.slide") => {
+            let from_x = v.get("fromX").and_then(|x| x.as_f64()).filter(|x| x.is_finite() && x.abs() <= MAX_COORD).ok_or_else(|| MiniError::invalid("fromX must be a finite number."))?;
+            let to_x = v.get("toX").and_then(|x| x.as_f64()).filter(|x| x.is_finite() && x.abs() <= MAX_COORD).ok_or_else(|| MiniError::invalid("toX must be a finite number."))?;
+            let duration_ms = v.get("durationMs").and_then(|x| x.as_f64()).filter(|x| x.is_finite() && *x >= 1.0 && *x <= 1000.0).ok_or_else(|| MiniError::invalid("durationMs must be between 1 and 1000."))?;
+            let hold = v.get("hold").and_then(|x| x.as_bool()).unwrap_or(false);
+            Ok(ShellIpc::WebviewSlide { from_x, to_x, duration_ms, hold })
         }
         Some("runtime.send") => Ok(ShellIpc::RuntimeSend(parse_runtime_send(&v)?)),
         Some("runtime.absorbed") => parse_runtime_absorbed(&v),
@@ -1990,6 +2002,7 @@ mod tests {
             ShellIpc::ViewClosed { view_instance: "v_1".into() },
             ShellIpc::AppStopped { app_id: "notes".into() },
             ShellIpc::WebviewBounds { id: "wv_1".into(), view_instance: "v_1".into(), bounds: crate::ops::Bounds { x: 10.0, y: 20.0, w: 800.0, h: 600.0 }, radius: Some(14.0) },
+            ShellIpc::WebviewSlide { from_x: 252.0, to_x: 0.0, duration_ms: 190.0, hold: false },
             ShellIpc::Windows,
             ShellIpc::OpenExternal("https://example.com/".into()),
             ShellIpc::Occlude { on: true, lift: false, backdrop: false },
@@ -2225,5 +2238,9 @@ mod tests {
         // Reject zero/negative size or out-of-range radius
         assert!(parse(r#"{"type":"webview.bounds","id":"wv_1","viewInstance":"v_abc","bounds":{"x":0,"y":0,"w":0,"h":100}}"#).is_err());
         assert!(parse(r#"{"type":"webview.bounds","id":"wv_1","viewInstance":"v_abc","bounds":{"x":0,"y":0,"w":100,"h":100},"radius":999}"#).is_err());
+
+        let slide = parse(r#"{"type":"webview.slide","fromX":252,"toX":0,"durationMs":190,"hold":false}"#).unwrap();
+        assert_eq!(slide, ShellIpc::WebviewSlide { from_x: 252.0, to_x: 0.0, duration_ms: 190.0, hold: false });
+        assert!(parse(r#"{"type":"webview.slide","fromX":0,"toX":252,"durationMs":0}"#).is_err());
     }
 }

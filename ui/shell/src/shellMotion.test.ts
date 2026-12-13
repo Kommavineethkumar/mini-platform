@@ -38,9 +38,6 @@ const KNOWN_GAPS: Record<"own" | "system", string[]> = {
     "sidebar.css: .sb-disc svg", // no reduced form
     "sidebar.css: .sb-pin", // no reduced form
     "sidebar.css: .sb-th", // no reduced form
-    "sidebar.css: .shell:not(.sb-live) .main", // scan cannot read: reduced form omits the state qualifier (:not(.sb-live)) the moving rule has; reduced form is as or more specific and later
-    "sidebar.css: .shell:not(.sb-live) .sidebar:not(.sheet)", // scan cannot read: reduced form omits the state qualifier (:not(.sb-live)) the moving rule has; reduced form is as or more specific and later
-    "sidebar.css: .shell:not(.sb-live) .topband", // scan cannot read: reduced form omits the state qualifier (:not(.sb-live)) the moving rule has; reduced form is as or more specific and later
     "sidebar.css: .sidebar .sb-site-icon", // no reduced form
     "sidebar.css: .upd-btn", // no reduced form
     "styles.css: .grip::before", // no reduced form
@@ -72,9 +69,6 @@ const KNOWN_GAPS: Record<"own" | "system", string[]> = {
     "sidebar.css: .sb-disc svg", // no reduced form
     "sidebar.css: .sb-pin", // no reduced form
     "sidebar.css: .sb-th", // no reduced form
-    "sidebar.css: .shell:not(.sb-live) .main", // scan cannot read: reduced form omits the state qualifier (:not(.sb-live)) the moving rule has; reduced form is as or more specific and later
-    "sidebar.css: .shell:not(.sb-live) .sidebar:not(.sheet)", // scan cannot read: reduced form omits the state qualifier (:not(.sb-live)) the moving rule has; reduced form is as or more specific and later
-    "sidebar.css: .shell:not(.sb-live) .topband", // scan cannot read: reduced form omits the state qualifier (:not(.sb-live)) the moving rule has; reduced form is as or more specific and later
     "sidebar.css: .sidebar .sb-site-icon", // no reduced form
     "sidebar.css: .upd-btn", // no reduced form
     "styles.css: .grip::before", // no reduced form

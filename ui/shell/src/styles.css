@@ -139,11 +139,10 @@ button { -webkit-tap-highlight-color: transparent; }
     linear-gradient(var(--card-strip, var(--ground)), var(--card-strip, var(--ground))) 0 0 / 100% calc(var(--band-h) - var(--card-gap)) no-repeat,
     var(--ground); }
 .shell.nosb::before { left: calc(var(--safe-left) + var(--card-gap)); }
-/* The plate glides with the band and the stage (sidebar.css animates their `left` the same way); a drag (.sb-live) tracks the pointer. */
-.shell::before { transition: left var(--sb-motion); }
-.shell.sb-live::before { transition: none; }
-:root[data-motion="reduced"] .shell::before { transition: none; }
-@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .shell::before { transition: none; } }
+/* Zero-reflow GPU sidebar expand (frame/sidebarSlide.ts): hold wide stage geometry during the 190ms GPU transform slide, then commit once. */
+.shell.sb-hold .main { left: var(--sb-hold-left); }
+.shell.sb-hold::before { left: var(--sb-hold-card-left); }
+.shell.sb-hold .topband { left: var(--sb-hold-top-left); }
 /* The panes stay in the DOM in id order (a swap or move changes only their grid placement, so no node is moved: a moved node would
    restart the settle animation, drop focus and reset scroll). Where the engine supports it, Tab and the reading order follow the
    grid as drawn instead: left to right, the dock last, the resize grips between the panes they divide. WebKit does not have
@@ -211,7 +210,7 @@ button { -webkit-tap-highlight-color: transparent; }
 .shell.is-resizing .panes { transition: none !important; }
 .shell.sb-live .panes, .shell.sb-anim .panes, .shell.win-resizing .panes { transition: none !important; }
 .shell.sb-anim iframe { pointer-events: none; }
-.shell.sb-anim .topband, .shell.sb-anim .main, .shell.sb-anim::before { will-change: left; }
+.shell.sb-anim .topband, .shell.sb-anim .main, .shell.sb-anim::before, .shell.sb-anim .sidebar:not(.sheet) { will-change: transform; }
 .shell.win-resizing .sidebar, .shell.win-resizing .topband, .shell.win-resizing .main, .shell.win-resizing::before { transition: none !important; }
 :root[data-motion="reduced"] .shell .panes { transition: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .shell .panes { transition: none; } }
@@ -538,7 +537,7 @@ body { overscroll-behavior: none; }
    still alive), where a transparent .main would leave the frames showing. Nothing is unmounted or re-parented. */
 .shell[data-stage="launcher-strip"] .topband { opacity: 0; pointer-events: none; transform: translateX(-12px); }
 .shell[data-stage="launcher-strip"] .main, .shell[data-stage="launcher-strip"] .sb-edge { display: none; }
-.shell[data-stage="full-shell"]:not(.sb-live) .topband { transition: left var(--sb-motion), opacity var(--dur-layout) var(--ease), transform var(--dur-layout) var(--e-glide, var(--ease)); }
+.shell[data-stage="full-shell"]:not(.sb-live) .topband { transition: opacity var(--dur-layout) var(--ease), transform var(--dur-layout) var(--e-glide, var(--ease)); }
 
 /* full-skin, one view: no band, no gutter, no pane header; the marked pane is the window. */
 .shell[data-stage="full-skin"][data-skin="view"] .topband { transform: translateY(-100%); opacity: 0; pointer-events: none; }

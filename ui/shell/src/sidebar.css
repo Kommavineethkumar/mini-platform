@@ -273,15 +273,11 @@
 .sb-grip[data-detent]::before { opacity: 1; transform: none; }
 .sb-grip[data-release="hide"]::after { background: var(--sb-label3); }
 .sb-grip[data-release="hide"]::before { opacity: 0; }
-/* During a drag the edge tracks the pointer (.sb-live); keyboard steps, detent steps and the reset glide. */
+/* During a drag the edge tracks the pointer (.sb-live); sidebar toggle/collapse runs as a zero-reflow GPU transform in sidebarSlide.ts. */
 .shell.sb-live .sidebar, .shell.sb-live .topband, .shell.sb-live .main { transition: none; }
 .shell.sb-live .sidebar { box-shadow: var(--canvas-recess, inset -1px 0 0 var(--sb-sep)); }
-.shell:not(.sb-live) .sidebar:not(.sheet) { transition: width var(--sb-motion), left var(--sb-motion); }
-.shell:not(.sb-live) .topband, .shell:not(.sb-live) .main { transition: left var(--sb-motion); }
-:root[data-motion="reduced"] .shell .sidebar, :root[data-motion="reduced"] .shell .topband, :root[data-motion="reduced"] .shell .main { transition: none; }
 :root[data-motion="reduced"] .sb-grip::before, :root[data-motion="reduced"] .sb-grip::after { transition: none; transform: none; }
 @media (prefers-reduced-motion: reduce) {
-  :root:not([data-motion="full"]) .shell .sidebar, :root:not([data-motion="full"]) .shell .topband, :root:not([data-motion="full"]) .shell .main { transition: none; }
   :root:not([data-motion="full"]) .sb-grip::before, :root:not([data-motion="full"]) .sb-grip::after { transition: none; transform: none; }
 }
 @media (forced-colors: active) { .sb-grip:focus-visible::after, .sb-grip[data-active]::after { background: Highlight; } .sb-grip[data-detent]::before { background: Highlight; } }
