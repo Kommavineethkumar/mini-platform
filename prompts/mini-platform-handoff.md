@@ -18176,3 +18176,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** In Agent Bot Studio, discard approval intent when its dialog leaves the current view. A stale button must never start the previous operation; a pending reply must not reopen it.
 
 **Verification:** A rendered detached-button regression failed before the patch and passed afterward. All 20 focused confirmation tests and Agent TypeScript passed with mocked actions; no live Bot operation or deployment.
+
+## Prompt 2124: Check whether a teammate accepted a review offer
+
+**Status:** Verified on main (00f2d2cb0). Not deployed.
+
+**Prompt:** Give the sender a read-only Check review offer action while Team Board is waiting for a teammate. Keep Withdraw separate and do not resend or change the offer when checking.
+
+**Verification:** Rendered test: two rapid clicks made one exact offer lookup, no writes, then showed acceptance. Eighteen synthetic tests and Team Board TypeScript passed; two opt-in tests skipped.
