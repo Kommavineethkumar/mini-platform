@@ -21696,3 +21696,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Show pending and failed-device-save status for the exact current annotation queue without clearing its visible text. An older completion must not settle a newer change. Preserve existing persistence, ordering, and Agent actions.
 
 **Verification:** A held and rejected mock write reproduced missing feedback. All 43 offline annotation checks and Canvas TypeScript passed, with exact saved bytes and zero Agent calls. No native or deployment check.
+
+## Prompt 2516: Pause Team Board Table sort when its custom column isn’t visible
+
+**Status:** Verified on main (e8ea5fc2e43c2bc46aabd32b4d3c09658dd53eec). Not deployed.
+
+**Prompt:** Use normal board order and omit the announced sort when the remembered custom column is hidden or outside the visible columns. Restore the prior sort only when that exact column returns. Preserve built-in sorts and do not overwrite the saved choice.
+
+**Verification:** Two custom-column cases reproduced the mismatch before the fix. All 43 focused checks and Team Board TypeScript passed. A legacy Milestone control did not render on either version and was excluded. No writes or real Portal actions.
