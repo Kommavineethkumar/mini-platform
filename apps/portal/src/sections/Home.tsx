@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { Button, Card, Pill, Section, Select, Stat, Tile } from "@mini/kit";
 import * as api from "../portal";
-import { isForbidden } from "../host";
+import { isForbidden, toPortalError } from "../host";
 import { Async, EmptyState, Page, Who, useResource } from "../kitx";
 import { useSession } from "../session";
 import { ROLE_LABEL, canOpenSection } from "../perms";
@@ -26,6 +26,22 @@ function announcementOf(r: AuditRow, nameOf: (id?: string | null) => string): Ne
   const d = r.detail ?? {};
   const who = r.actor?.name ?? nameOf(r.actorUserId);
   return { id: r.id, at: r.at, who, kind: "Announcement", title: String(d.title ?? "Announcement"), body: String(d.message ?? d.body ?? d.text ?? "") };
+}
+
+function useScopedApps<T>(key: string, read: () => Promise<T>) {
+  const res = useResource(async () => {
+    try { return { key, items: await read(), error: null }; }
+    catch (error) { return { key, items: undefined, error: toPortalError(error) }; }
+  }, [key], false, ["catalog"]);
+  const current = res.data?.key === key ? res.data : undefined;
+  return {
+    ...res,
+    data: current?.items,
+    error: res.loading ? null : current?.error ?? null,
+    loading: res.loading || !current,
+    loadedAt: current ? res.loadedAt : undefined,
+    set: (items: Awaited<T>) => res.set({ key, items, error: null }),
+  };
 }
 
 export function Home() {
@@ -74,8 +90,9 @@ function HomeContent({ needs }: InboxLayoutProps) {
   }, [org, canApprove], false, ["catalog"]);
   // Policy you can read (Labs): the same published policy, as sentences.
   const readable = usePolicyReadSwitch();
-  const effective = useResource(() => api.effectiveTemplate(org, wsId || undefined), [org, wsId], false, ["catalog"]);
-  const catalog = useResource(() => api.catalog({ org, workspace: wsId || undefined }), [org, wsId], false, ["catalog"]);
+  const appsScope = JSON.stringify([s.account, org, wsId]);
+  const effective = useScopedApps(appsScope, () => api.effectiveTemplate(org, wsId || undefined));
+  const catalog = useScopedApps(appsScope, () => api.catalog({ org, workspace: wsId || undefined }));
 
   const names = new Map((catalog.data ?? []).map((c) => [c.packageId, c.name]));
   const ws = wsList.find((w) => bare(w.id) === wsId);
