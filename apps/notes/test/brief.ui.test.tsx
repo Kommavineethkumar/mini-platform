@@ -532,6 +532,38 @@ describe("brief screen", () => {
     expect(need(a.host.querySelector(".brief-editing"), "a.host.querySelector('.brief-editing')").textContent).toBe("Ben is editing");
   });
 
+  it.each([
+    { current: "Current shared heading", mine: "My reviewed heading" },
+    { current: "", mine: "My reviewed heading" },
+    { current: "Goal", mine: "Goal" },
+  ])("shows only the exact changed headings in a Brief conflict: %j", async ({ current, mine }) => {
+    const { portal, ada, ben } = await team();
+    const a = await mount(ada), b = await mount(ben);
+    const edit = async (host: HTMLElement, heading: string, body: string) => {
+      await act(() => { button(host, "Edit Goal").click(); });
+      await type(must(host.querySelector<HTMLInputElement>(".brief-editor input")), heading);
+      await type(must(host.querySelector<HTMLTextAreaElement>(".brief-editor textarea")), body);
+    };
+    await edit(a.host, current, "Shared section version.");
+    await edit(b.host, mine, "My private section version.");
+    await act(() => { button(a.host, "Save").click(); });
+    await settle();
+    await act(() => { button(b.host, "Save").click(); });
+    await settle();
+    const writes = portal.log.length;
+    await act(() => { button(b.host, "Compare…").click(); });
+    const compare = must(b.host.querySelector('[aria-label="Compare draft"]'));
+    const headings = compare.querySelector('[aria-label="Heading differences"]');
+    if (current === mine) expect(headings).toBeNull();
+    else {
+      expect([...must(headings).querySelectorAll("dt, dd")].map(row => row.textContent))
+        .toEqual(["Your heading", mine, "Shared heading", current || "Untitled section"]);
+    }
+    expect(compare.textContent).toContain("Yours: My private section version.");
+    expect(compare.textContent).toContain("Shared: Shared section version.");
+    expect(portal.log).toHaveLength(writes);
+  });
+
   it("keeps a same-lines clash as a draft and recovers it with Keep both", async () => {
     const { ada, ben } = await team();
     const a = await mount(ada);
