@@ -896,6 +896,33 @@ describe("teammate", () => {
   }
   const status = () => need(root.querySelector('.prompt-t[role="status"]'), "root.querySelector('.prompt-t[role='status']')").textContent;
 
+  it("retries a failed saved-walkthrough read without contacting Portal or joining", async () => {
+    const owner = JSON.stringify(["acct-a", "org-a", "ws-a", "project-a", "u-me"]);
+    const key = `browser.walkthrough.follow.v1.${createHash("sha256").update(owner).digest("hex")}`;
+    savedWalkthroughs.set(key, { v: 1, owner, room: "walkthrough-abc", presenter: "u-asha", started: 17, savedAt: Date.now() });
+    const get = need(localWalkthrough.get.getMockImplementation(), "local storage fixture");
+    const rejected = new Error("Fixture read temporarily unavailable");
+    let readCount = 0;
+    localWalkthrough.get.mockImplementation(async (name) => {
+      if (name === key && ++readCount === 1) throw rejected;
+      return get(name);
+    });
+    try {
+      await open();
+      await vi.waitFor(() => expect(root.querySelector('[role="alert"]')?.textContent).toContain("Couldn’t load your saved walkthrough"));
+      expect(button("Check saved walkthrough")).toBeUndefined();
+      expect(readCount).toBe(1);
+      await act(() => { press("Retry saved walkthrough"); press("Retry saved walkthrough"); });
+      await vi.waitFor(() => expect(button("Check saved walkthrough")).toBeDefined());
+      expect(root.querySelector('[role="alert"]')).toBeNull();
+      expect(readCount).toBe(2);
+      expect(checkWalkthrough).not.toHaveBeenCalled();
+      expect(openRoom).not.toHaveBeenCalled();
+      expect(openTab).not.toHaveBeenCalled();
+      expect(localWalkthrough.compareExchange).not.toHaveBeenCalled();
+    } finally { localWalkthrough.get.mockImplementation(get); }
+  });
+
   it("remembers one invited walkthrough locally and checks it without joining or opening a page", async () => {
     const meta = { by: "u-asha", seq: 1, value: { title: "A confidential title", started: 17 } };
     room.get.mockReturnValue(meta);

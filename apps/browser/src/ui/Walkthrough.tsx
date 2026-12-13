@@ -245,6 +245,8 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
 
   const savedBinding = useRef(currentWalkthroughBinding()).current;
   const [saved, setSaved] = useState<SavedWalkthrough | undefined>();
+  const [savedReadFailed, setSavedReadFailed] = useState(false);
+  const retrySavedRead = useRef<() => void>();
   const presenterBinding = useRef(currentWalkthroughBinding(true)).current;
   const [presentation, setPresentation] = useState<SavedWalkthrough | undefined>();
   const [presentationNote, setPresentationNote] = useState("");
@@ -277,21 +279,33 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     if (!savedBinding) return;
     const binding = savedBinding;
-    let live = true;
+    let live = true, reading = false, failed = false;
+    const current = () => live && savedCurrent(binding);
+    const load = async () => {
+      if (!current() || reading) return;
+      reading = true;
+      failed = false;
+      setSavedReadFailed(false);
+      try {
+        const entry = await walkthroughResumeStore(mini.kv, binding).read();
+        if (current()) setSaved(entry);
+      } catch {
+        if (current()) { failed = true; setSavedReadFailed(true); }
+      } finally { reading = false; }
+    };
     const off = mini.collab.onScope(() => {
       if (!sameWalkthroughBinding(binding)) {
         live = false;
         savedScopeActive.current = false;
         setSaved(undefined);
+        setSavedReadFailed(false);
         setCanResume(false);
         setSavedNote("");
       }
     });
-    void walkthroughResumeStore(mini.kv, binding).read().then(
-      (entry) => { if (live && savedCurrent(binding)) setSaved(entry); },
-      () => { /* Do not display saved state when local storage cannot be checked. */ },
-    );
-    return () => { live = false; off(); };
+    retrySavedRead.current = () => { if (failed && !savedAction.current) void load(); };
+    void load();
+    return () => { live = false; retrySavedRead.current = undefined; off(); };
   }, [savedBinding]);
   useEffect(() => {
     if (!presenterBinding) return;
@@ -778,6 +792,10 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
           <div style={{ flex: 1 }}><Field label="Join with an invite code" value={code} onInput={setCode} placeholder="walkthrough:…" mono disabled={busy || savedBusy} onEnter={() => void join()} /></div>
           <Button disabled={busy || savedBusy || !code.trim()} onClick={() => void join()}>Join</Button>
         </section>
+        {savedReadFailed && <div>
+          <p role="alert">Couldn’t load your saved walkthrough from this device.</p>
+          <Button disabled={savedBusy || busy} onClick={() => retrySavedRead.current?.()}>Retry saved walkthrough</Button>
+        </div>}
         {saved && <section aria-label="Saved walkthrough" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-2)" }}>
           <span>Saved walkthrough from this project</span>
           <Button disabled={savedBusy || busy} onClick={() => void doSaved("check")}>Check saved walkthrough</Button>
