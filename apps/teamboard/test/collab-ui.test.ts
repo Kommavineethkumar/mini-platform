@@ -197,6 +197,26 @@ describe("organisation board", () => {
     expect((document.querySelector('input[aria-label="Task title"]') as HTMLInputElement | null)?.value).toBe("Fix login redirect");
   });
 
+  it("keeps Board keyboard shortcuts out of the completion review dialog", async () => {
+    reviewWorkflow = { reviewColumn: "review", doneColumn: "done", reviewerId: "u1", revision: "rule-1" };
+    tasks.push(mk("t5", "Review fixture", "review", 0));
+    await mount();
+    await key("ArrowRight", must(host.querySelector('[data-task="t5"]'), "review card"), { altKey: true });
+    await vi.waitFor(() => expect(button("Mark as done")).toBeTruthy());
+    const finish = must(button("Mark as done"), "finish action");
+    const dialog = must(finish.closest('[role="dialog"]'), "review dialog");
+    finish.focus();
+    await key("j", finish);
+    expect(document.activeElement).toBe(finish);
+    await key("v", finish);
+    expect(host.querySelector(".tb-cols")).not.toBeNull();
+    await act(() => must(button("Cancel", dialog), "cancel action").click());
+    expect(button("Mark as done")).toBeUndefined();
+    await key("v");
+    await vi.waitFor(() => expect(host.querySelector("table.tv")).not.toBeNull());
+    expect(sdk.mini.portal.request.mock.calls.filter(([, method]) => method === "PATCH" || method === "POST")).toHaveLength(0);
+  });
+
   it("previews fresh saved work from the task sheet without publishing unsaved edits", async () => {
     reviewWorkflow = { reviewColumn: "review", doneColumn: "done", reviewerId: "u1", revision: "rule-1" };
     tasks.push(mk("t5", "Check release", "review", 0));
