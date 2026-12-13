@@ -827,7 +827,36 @@ it("keeps older snapshots and pending pages out of a different filter", async ()
   await act(async () => { finish({ snapshots: [row("Late Alpha page", 70)] }); await pending; });
   expect(root.textContent).not.toContain("Alpha snapshot");
   expect(root.textContent).not.toContain("Late Alpha page");
+  expect(root.textContent).not.toContain("Older snapshots added to this list.");
+  expect(root.textContent).not.toContain("No additional snapshots to show from this check.");
   expect(fx.request.mock.calls.filter(call => call[2].includes("before="))).toHaveLength(1);
+});
+
+
+it.each(["empty", "duplicate", "appended"] as const)("reports the accepted older snapshot page (%s)", async outcome => {
+  const row = (n: number) => ({ id: `snap_${n}`, title: `Page snapshot ${n}`, kind: "report", createdAt: 1_760_000_000_000 - n,
+    createdBy: { id: "author", name: "Author" } });
+  const first = Array.from({ length: 50 }, (_, n) => row(n));
+  const result = outcome === "appended" ? [row(50)] : outcome === "duplicate" ? [first[49]!] : [];
+  let release!: (reply: { snapshots: ReturnType<typeof row>[] }) => void;
+  const held = new Promise<{ snapshots: ReturnType<typeof row>[] }>(resolve => { release = resolve; });
+  fx.request.mockImplementation(async (_account: string, method: string, path: string) => {
+    expect(method).toBe("GET");
+    return path.includes("before=") ? held : { snapshots: first };
+  });
+  const receipt = () => [...root.querySelectorAll('[role="status"]')].map(el => el.textContent);
+  const wording = outcome === "appended" ? "Older snapshots added to this list." : "No additional snapshots to show from this check.";
+  await act(() => { render(h(Shared, {}), root); });
+  await waitText("Page snapshot 49");
+  await click("Show older snapshots");
+  expect(receipt()).not.toContain(wording);
+  expect(button("Show older snapshots")?.disabled).toBe(true);
+  await act(async () => { release({ snapshots: result }); await held; });
+  await vi.waitFor(() => expect(button("Show older snapshots")).toBeUndefined());
+  expect(receipt()).toContain(wording);
+  expect(root.querySelectorAll('ul[aria-label="Shared snapshots"] > li')).toHaveLength(outcome === "appended" ? 51 : 50);
+  expect(fx.request.mock.calls).toHaveLength(2);
+  expect(fx.openView).not.toHaveBeenCalled();
 });
 
 
