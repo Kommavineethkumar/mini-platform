@@ -18729,11 +18729,13 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2192: Keep unsent Team Board Inbox drafts when switching conversations
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on remote main in signed commit `452c38ba4`. Not deployed.
 
 **Prompt:** Implement in-memory draft recovery for existing Inbox conversations. Key each draft by the active account, workspace and exact conversation, and retain body, optional mail subject and explicit mentions. Keep drafts off Portal, discard them at the scope boundary, and never let a late send acknowledgement clear a newer edit or another conversation’s draft. Do not broaden to new-conversation drafts or promise persistence across restart.
 
-**Acceptance:** In a rendered fixture, switch A → B → A and recover A’s exact unsent text/mentions while B stays independent. Verify a late A send cannot clear a newer A draft or B, switching accounts reveals neither, and deliberate send still uses the current conversation exactly once. Source inspection only so far; reproduce on pristine before implementing.
+**Acceptance:** In a rendered fixture, switch A → B → A and recover A’s exact unsent text/mentions while B stays independent. Verify a late A send cannot clear a newer A draft or B, switching accounts reveals neither, and deliberate send still uses the current conversation exactly once.
+
+**Verification:** Original source reproduced five rendered failures. All 31 Inbox tests and scoped TypeScript passed after the fix, including optional mail subject, addressed mentions, late success and refusal, and a different account reusing the same conversation ID. Drafts are private to the currently open Inbox session; no disk persistence, live messages, or automatic resend.
 
 ## Prompt 2193: Recover a saved Agent context check before launching
 
