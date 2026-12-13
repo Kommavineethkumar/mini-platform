@@ -358,6 +358,36 @@ describe("Notes stays Notes", () => {
     expect(host.calls.every((c) => /\.kept\.(list|item)\.v1$/.test(c.action))).toBe(true);
   });
 
+  it("keeps the newer Notes rail choice when a source click was waiting for Save", async () => {
+    let finish!: (row: Row) => void;
+    const pending = new Promise<Row>(resolve => { finish = resolve; });
+    const saved = note("n_1", "Plan\na newer paragraph", 6_000);
+    apiMocks.update.mockReturnValueOnce(pending);
+    await mount();
+    const memoryReads = () => host.calls.filter(call => call.action === "agent.kept.list.v1").length;
+    const before = memoryReads();
+    await click([...root.querySelectorAll<HTMLElement>(".list .item")].find(row => row.querySelector(".title")?.textContent === "Plan"));
+    const field = must(root.querySelector<HTMLTextAreaElement>(".editor textarea"));
+    try {
+      await act(() => { field.value = saved.text; field.dispatchEvent(new Event("input", { bubbles: true })); });
+      await click(entry(MEM));
+      await vi.waitFor(() => expect(apiMocks.update).toHaveBeenCalledTimes(1));
+      await click(entry("kind:clip"));
+      expect(entry("kind:clip")?.getAttribute("aria-current")).toBe("page");
+    } finally {
+      await act(async () => { finish(saved); await pending; });
+      await tick();
+    }
+    expect(entry("kind:clip")?.getAttribute("aria-current")).toBe("page");
+    expect(root.querySelector<HTMLTextAreaElement>(".editor textarea")?.value).toBe(saved.text);
+    expect(root.querySelector(".kept-row")).toBeNull();
+    expect(memoryReads()).toBe(before);
+    await click(entry(MEM));
+    await vi.waitFor(() => expect(entry(MEM)?.getAttribute("aria-current")).toBe("page"));
+    expect(root.querySelector(".editor textarea")).toBeNull();
+    expect(memoryReads()).toBeGreaterThan(before);
+  });
+
   it("Trash, and a #tag or kind deep link, leave an app's source", async () => {
     await mount();
     await click(entry(MEM));
@@ -374,6 +404,18 @@ describe("Notes stays Notes", () => {
 });
 
 describe("where there is no room for the rail", () => {
+  it("returns from the compact note editor on a real click event", async () => {
+    sdk.width = 400;
+    sdk.slot = "sidebar-panel";
+    await mount();
+    await click([...root.querySelectorAll<HTMLElement>(".list .item")].find(row => row.querySelector(".title")?.textContent === "Plan"));
+    expect(root.querySelector(".editor textarea")).toBeTruthy();
+    const back = must(button("Back to notes"));
+    await act(async () => { back.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true })); });
+    await vi.waitFor(() => expect(root.querySelector(".list")).toBeTruthy());
+    expect(root.querySelector(".editor textarea")).toBeNull();
+  });
+
   for (const [w, slot] of [[400, "sidebar-panel"], [300, "sidebar-panel"], [480, "pane"]] as const) {
     it(`${w} px in a ${slot}: one menu button holds the same choices; a row opens in place, with a way back`, async () => {
       sdk.width = w; sdk.slot = slot;
