@@ -22000,3 +22000,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep known work visible. When the existing due-task check is still loading or failed, show that state instead of certifying the Needs you list is empty. Preserve standalone notifications and do not add reads or actions.
 
 **Verification:** Three false-empty states reproduced with the separated cache fixture. 25 focused offline tests and scoped Portal TypeScript passed. The baseline cache-only prerequisite separately passed 22 tests and is not counted as a product fix. No native, live or deployment.
+
+## Prompt 2554: Keep obsolete Terminal session-list warnings out of a healthy view
+
+**Status:** Verified on main (06fdd7418b07894907865b44eccb8e1e980e6b15). Not deployed.
+
+**Prompt:** Don’t repaint the warning from an older list request after a newer list already succeeded. Keep genuine current warnings and the retained selection and rows, and let a subsequent success clear the warning.
+
+**Verification:** The old synthetic request order produced the obsolete warning; 41 related offline tests and full Terminal TypeScript passed. No commands, live sessions, native test or deployment.
