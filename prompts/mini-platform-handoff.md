@@ -21046,3 +21046,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Verification:** A baseline rendered test reproduced loss of an unsent choice across refresh. Choices return only after the exact same deliberate comparison, and changed evidence, permissions, actor, or scope cannot restore them. 72 offline checks and Team Board typechecking passed; one live opt-in skipped. No extra read, write or automatic Apply.
 
 **Acceptance:** Choose a conflict side with two synthetic authors. Fail refresh, retry and deliberately compare the exact same inputs. Choices return with zero Apply calls. Changed revision, changed conflict text, different same-title proposal, scope transition or refusal cannot restore them.
+
+## Prompt 2445: Stop a Library Update all batch when its workspace visit ends
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Bind a deliberate Library Update all batch to the exact authorized workspace visit that started it. Leave an already-dispatched update alone. After any scope transition, including away and back, stop before starting another item. Suppress only stale batch summary/refresh; keep current UI, exact package pins, policy and the normal deliberate new batch.
+
+**Acceptance:** Hold the first synthetic app update in workspace A, switch scope (including A to B to A), and resolve it. No next old request or summary is allowed. An explicit fresh batch in the current visit still runs with exact offers. No real install.
