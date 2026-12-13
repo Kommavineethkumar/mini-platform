@@ -928,6 +928,8 @@ function chatNet() {
   let hold: Promise<"continue" | "refuse"> | undefined;
   let refuseRead = false;
   let heldRead: Promise<void> | undefined;
+  let refuseHistory = false;
+  let heldHistory: Promise<void> | undefined;
   const view = (c: Conv, user: string) => ({
     id: c.id, org: "org_1", kind: "channel", title: c.title, scope: c.scope, open: c.open || undefined, members: [...c.members], createdBy: "x", createdAt: 1, head: c.head, lastAt: 1,
     mine: [{ address: `user:${user}`, readSeq: c.read.get(user) ?? 0, unread: c.head - (c.read.get(user) ?? 0) }], unread: 0,
@@ -936,6 +938,12 @@ function chatNet() {
   const net = {
     up: true, convs, messages, creates, reads, posts, routes,
     refuseNextRead() { refuseRead = true; },
+    refuseNextHistory() { refuseHistory = true; },
+    holdNextHistory() {
+      let release!: () => void;
+      heldHistory = new Promise(resolve => { release = resolve; });
+      return release;
+    },
     holdNextRead() {
       let release!: () => void;
       heldRead = new Promise(resolve => { release = resolve; });
@@ -996,7 +1004,11 @@ function chatNet() {
           c.read.set(user, Math.max(c.read.get(user) ?? 0, body.seq));
           return { conversation: c.id, readSeq: c.read.get(user) };
         }
-        if (method === "GET") return { messages: messages.filter((m) => m.conversation === c.id), more: false };
+        if (method === "GET") {
+          if (refuseHistory) { refuseHistory = false; throw new MiniApiError("network_error", "Could not read fixture chat history."); }
+          if (heldHistory) { const waiting = heldHistory; heldHistory = undefined; await waiting; }
+          return { messages: messages.filter((m) => m.conversation === c.id), more: false };
+        }
         if (role === "viewer") throw new MiniApiError("forbidden", "Read only.", 403, { code: "read_only" });
         posts.push({ conversation: c.id, body: body.body });
         if (hold) {
@@ -1391,6 +1403,46 @@ describe("Canvas chat", () => {
     expect(chatButton()?.getAttribute("aria-label")).toBe("Chat");
     expect(chat.reads).toEqual([{ user: "usr_me", seq: 1 }, { user: "usr_me", seq: 1 }]);
     expect(chat.posts).toEqual([]);
+  });
+
+  it("retries a Canvas chat history failure without joining again or sending", async () => {
+    const chat = chatNet();
+    const channel = chat.channel("canvas:canvas", ["usr_me", "usr_asha"]);
+    const existing = chat.store(channel.id, "usr_asha", "An existing room update");
+    channel.read.set("usr_me", existing.seq);
+    chat.refuseNextHistory();
+    mocks.messages = chat.api("usr_me");
+    await mount(teamScope("member"));
+    await click(chatButton());
+    await waitFor(() => expect(host.textContent).toContain("Could not read fixture chat history."));
+    expect(composer()).toBeNull();
+    const retry = () => button("Retry reading chat");
+    expect(retry(), "a failed chat history needs an explicit retry").toBeTruthy();
+    const old = must(retry(), "old chat retry");
+    const close = must(button("Close chat"), "close chat");
+    const before = chat.routes.length;
+
+    await act(() => { close.click(); old.click(); });
+    expect(host.querySelector("aside[aria-label=Chat]")).toBeNull();
+    expect(chat.routes).toHaveLength(before);
+    await click(chatButton());
+    await waitFor(() => expect(retry()).toBeTruthy());
+    const release = chat.holdNextHistory();
+    try {
+      const current = must(retry(), "current chat retry");
+      await act(() => { current.click(); current.click(); });
+      expect(chat.routes.slice(before)).toEqual([{
+        method: "GET", path: `/api/v1/messages/conversations/${channel.id}/messages`, account: "acc_1", org: "org_1",
+      }]);
+      expect(composer()).toBeNull();
+      expect(rows()).toEqual([]);
+      await act(async () => { release(); });
+      await waitFor(() => expect(rows()).toEqual(["Asha Rao: An existing room update"]));
+      expect(retry()).toBeNull();
+      expect(chat.creates).toHaveLength(1);
+      expect(chat.reads).toEqual([]);
+      expect(chat.posts).toEqual([]);
+    } finally { release(); }
   });
 
   it("does not duplicate an in-flight Canvas read mark or move a newer confirmation backward", async () => {
