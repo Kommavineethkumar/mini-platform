@@ -21026,3 +21026,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Verification:** Six rendered regressions showed unsettled states misrepresented as not written or current. Change Set now marks unconfirmed outcomes and separates last recorded results, with no approval or execution changes. All 13 selected display-only tests and Agent typechecking passed; five action-triggering cases were not run.
 
 **Acceptance:** Render synthetic existing claim-only and claim-with-older-result states, verify unconfirmed wording and older-result labels. Idle proposal and settled receipt retain their labels. Assert no action callbacks, tools, writes, or extra reads.
+
+## Prompt 2443: Give Portal Document Review links distinct accessible Reader names
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Keep visible Reader action text familiar while giving the latest-revision action and each historical note a distinct accessible name using displayed revision, page and a meaningful visible note ordinal when needed. Do not expose raw IDs, author names or private text in labels. Keep the existing exact Reader intent, fallback and authorization unchanged.
+
+**Acceptance:** Render two synthetic notes on the same revision and page plus the latest action. Assert distinct accessible names and activate the second note to prove the unchanged intent targets its exact page, revision and comment. Rendering alone causes no Reader open, fallback or new reads.
