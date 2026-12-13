@@ -4,9 +4,11 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Run } from "../src/core/types";
+import { extractSources, storable } from "../src/core/prompt";
+import type { Run, Step } from "../src/core/types";
 import { Controller } from "../src/ui/controller";
 import { RunBody } from "../src/ui/parts";
+import { ResearchReport } from "../src/ui/ResearchReport";
 import { citedSources, isResearchReport, reportText } from "../src/ui/researchCite";
 
 type KvCapArg = { key: string; expected: { present: boolean; value?: unknown }; replacement: { present: boolean; value?: unknown } };
@@ -76,7 +78,7 @@ const run = (o: Partial<Run> = {}): Run => ({ id: "r_res", conversationId: "conv
   sources: [{ url: "https://www.ons.gov.uk/survey", title: "ONS business survey" }, { url: "https://procurement.example/weekly" }, { url: "https://www.ons.gov.uk/survey", title: "again" }, { url: "javascript:alert(1)", title: "bad" }], ...o } as Run);
 
 describe("the report's sources and text", () => {
-  it("numbers each http(s) source once, in the order the run read them, with its site", () => {
+  it("numbers each http(s) source once, in their recorded order, with its site", () => {
     expect(citedSources(run().sources)).toEqual([
       { n: 1, url: "https://www.ons.gov.uk/survey", title: "ONS business survey", host: "ons.gov.uk" },
       { n: 2, url: "https://procurement.example/weekly", title: "procurement.example", host: "procurement.example" },
@@ -102,7 +104,9 @@ describe("the cited report under the answer", () => {
     await act(() => render(<RunBody run={run()} c={c} />, root));
     const report = must(root.querySelector<HTMLElement>(".research-report"));
     expect(report.textContent).toContain("Report");
-    expect(report.textContent).toContain("Cited · 2 sources");
+    expect(report.textContent).toContain("2 recorded sources");
+    expect(report.textContent).not.toContain("Cited");
+    expect(report.textContent).not.toContain("pages this run opened");
     const items = [...report.querySelectorAll("ol li")];
     expect(items.map((li) => li.getAttribute("value"))).toEqual(["1", "2"]);
     expect(must(must(items[0]).querySelector("a")).getAttribute("href")).toBe("https://www.ons.gov.uk/survey");
@@ -172,5 +176,97 @@ describe("the cited report under the answer", () => {
     await act(() => render(<RunBody run={run({ research: false })} c={c} />, root));
     expect(root.querySelector(".research-report")).toBeNull();
     expect(root.querySelector("[aria-label=Sources]")?.textContent).toContain("Sources · 4");
+  });
+});
+
+describe("saved page evidence in a research report", () => {
+  const source = (name: string) => ({ url: `https://library.example/${name}`, title: name });
+  const summary = source("summary"), linked = source("linked-index"), search = source("search-match");
+  const partial = source("partial"), simulated = source("simulation"), failed = source("failed");
+  const empty = source("no-text"), noReceipt = source("no-receipt"), unknown = source("unknown"), absent = source("child-url");
+  const pages = [summary, linked, search, partial, simulated, failed, empty, noReceipt, unknown, absent];
+  const pageOutput = { tabId: "fictional", url: summary.url, text: "Fictional stored page body.", links: [{ href: linked.url, text: "Index" }] };
+  const browserRead = (page: ReturnType<typeof source>, patch: Partial<Step> = {}): Step => ({
+    id: `step_${page.title}`, title: "Read the page", kind: "tool", action: "browser.read.v1", status: "ok",
+    startedAt: 1, endedAt: 2, sources: [page], output: { tabId: "fictional", url: page.url, text: "Fictional stored page body." }, ...patch,
+  });
+  const saved = (patch: Partial<Run> = {}) => run({
+    id: "r_saved_evidence",
+    sources: pages,
+    segments: [{ type: "text", text: "Fictional report [1]." }],
+    steps: [
+      browserRead(summary, { sources: extractSources("browser.read.v1", pageOutput), output: storable(pageOutput) }),
+      browserRead(search, { action: "search.fixture.v1" }),
+      browserRead(partial, { outputRef: "out:fixture", output: storable({ url: partial.url, text: ".".repeat(8_100) }) }),
+      browserRead(simulated, { simulated: true }),
+      browserRead(failed, { status: "error" }),
+      browserRead(empty, { output: { tabId: "fictional", url: empty.url, text: "  " } }),
+      browserRead(noReceipt, { endedAt: undefined }),
+      browserRead(unknown, { output: { tabId: "fictional", url: unknown.url, text: "Incomplete fixture text.", settled: false } }),
+      // The run's last listed URL may be inherited, with no corresponding recorded read on this run.
+    ],
+    ...patch,
+  });
+  const rows = () => [...root.querySelectorAll<HTMLLIElement>(".research-report-sources li")];
+  const all = () => [...root.querySelectorAll("button")].find((b) => b.textContent === `Open all ${pages.length} sources`);
+
+  it("labels only the exact stored page body without reopening any source or revealing its text", async () => {
+    const { c, mini, views } = await setup();
+    const request = vi.spyOn(mini, "cap");
+    const read = vi.spyOn(mini.kv, "get");
+    const set = vi.spyOn(mini.kv, "set");
+    const runModel = vi.spyOn(mini, "capStream");
+    await act(() => render(<ResearchReport run={saved()} reply="Fictional report [1]." c={c} />, root));
+    expect(rows()).toHaveLength(5);
+    await act(() => must(all()).click());
+    expect(rows().map(row => must(row.querySelector("a")).getAttribute("href"))).toEqual(pages.map(p => p.url));
+    expect(rows().map(row => row.value)).toEqual(pages.map((_, i) => i + 1));
+    expect(rows().filter(row => row.textContent?.includes("Saved page text")).map(row => row.value)).toEqual([1]);
+    expect(rows().filter(row => row.textContent?.includes("Page text not confirmed")).map(row => row.value)).toEqual([2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    const report = must(root.querySelector(".research-report"));
+    expect(report.textContent).not.toContain("Fictional stored page body.");
+    expect(report.textContent).not.toContain("pages this run opened");
+    expect(report.textContent).toContain("does not verify the answer");
+
+    expect(request).not.toHaveBeenCalled();
+    expect(read).not.toHaveBeenCalled();
+    expect(set).not.toHaveBeenCalled();
+    expect(runModel).not.toHaveBeenCalled();
+    expect(mini.invoke).not.toHaveBeenCalled();
+    expect(views).toEqual([]);
+  });
+
+  it("does not keep a previous report's expanded rows or evidence on another run with the same links", async () => {
+    const { c } = await setup();
+    await act(() => render(<RunBody run={saved()} c={c} />, root));
+    await act(() => must(all()).click());
+    expect(rows()).toHaveLength(pages.length);
+    await act(() => render(<RunBody run={saved({ id: "r_other", steps: [] })} c={c} />, root));
+    expect(rows()).toHaveLength(5);
+    expect(rows().every(row => row.textContent?.includes("Page text not confirmed"))).toBe(true);
+    expect(rows().some(row => row.textContent?.includes("Saved page text"))).toBe(false);
+  });
+
+  it("leaves the copied report and Notes text exactly as before", async () => {
+    const { c, mini, views } = await setup();
+    const before = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    const writeText = vi.fn(async (_text: string) => {});
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    try {
+      const expected = ["Fictional report [1].", "", "Sources", ...pages.map((page, i) => `[${i + 1}] ${page.title} — ${page.url}`)].join("\n");
+      await act(() => render(<RunBody run={saved()} c={c} />, root));
+      const button = (label: string) => must([...root.querySelectorAll<HTMLButtonElement>(".research-report button")].find(b => b.textContent === label));
+      await act(async () => button("Copy report").click());
+      await vi.waitFor(() => expect(writeText).toHaveBeenCalledExactlyOnceWith(expected));
+      await act(async () => button("Save to Notes").click());
+      expect(views).toEqual([{ app: "dev.mini.notes", view: "capture", slot: "pane", params: {
+        capture: { title: "Vendor consolidation", text: expected, app: "Agent", prefer: "page" },
+        kinFrom: "conv_x",
+      } }]);
+      expect(mini.invoke).not.toHaveBeenCalled();
+    } finally {
+      if (before) Object.defineProperty(navigator, "clipboard", before);
+      else Reflect.deleteProperty(navigator, "clipboard");
+    }
   });
 });

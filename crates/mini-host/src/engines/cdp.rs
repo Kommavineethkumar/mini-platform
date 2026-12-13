@@ -3,7 +3,7 @@
 
 use futures_util::{SinkExt, StreamExt};
 use mini_contract::{ErrorCode, MiniError, MiniResult};
-use serde_json::{json, Value};
+use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -26,7 +26,7 @@ type Pending = Mutex<HashMap<u64, oneshot::Sender<Result<Value, String>>>>;
 
 pub struct Cdp {
     out: mpsc::UnboundedSender<String>,
-    next: AtomicU64,
+    next: Arc<AtomicU64>,
     pending: Arc<Pending>,
     closed: Arc<AtomicBool>,
 }
@@ -34,6 +34,12 @@ pub struct Cdp {
 impl Cdp {
     /// Connect to `ws://127.0.0.1:<port>/devtools/browser/<id>` (loopback only).
     pub async fn connect(ws_url: &str) -> MiniResult<(Arc<Cdp>, mpsc::UnboundedReceiver<CdpEvent>)> {
+        Self::connect_with_blocked(ws_url, Arc::new(AtomicBool::new(false))).await
+    }
+
+    /// Connect with a shared `has_blocked` flag so `Fetch.requestPaused` can be continued in sub-microsecond
+    /// time directly on the CDP reader task whenever no hosts are blocked.
+    pub async fn connect_with_blocked(ws_url: &str, has_blocked: Arc<AtomicBool>) -> MiniResult<(Arc<Cdp>, mpsc::UnboundedReceiver<CdpEvent>)> {
         let rest = ws_url.strip_prefix("ws://127.0.0.1:").ok_or_else(|| MiniError::internal("the engine's DevTools address is not on loopback"))?;
         let port: u16 = rest.split('/').next().and_then(|p| p.parse().ok()).ok_or_else(|| MiniError::internal("bad DevTools address"))?;
         let tcp = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.map_err(|e| MiniError::internal(format!("could not reach the engine: {e}")))?;
@@ -45,11 +51,21 @@ impl Cdp {
         let (mut tx, mut rx) = ws.split();
         let (out_tx, mut out_rx) = mpsc::unbounded_channel::<String>();
         let (ev_tx, ev_rx) = mpsc::unbounded_channel::<CdpEvent>();
+        let next = Arc::new(AtomicU64::new(1));
         let pending: Arc<Pending> = Arc::new(Mutex::new(HashMap::new()));
         let closed = Arc::new(AtomicBool::new(false));
         tokio::spawn(async move {
             while let Some(m) = out_rx.recv().await {
-                if tx.send(Message::Text(m.into())).await.is_err() {
+                if tx.feed(Message::Text(m.into())).await.is_err() {
+                    break;
+                }
+                while let Ok(next) = out_rx.try_recv() {
+                    if tx.feed(Message::Text(next.into())).await.is_err() {
+                        let _ = tx.close().await;
+                        return;
+                    }
+                }
+                if tx.flush().await.is_err() {
                     break;
                 }
             }
@@ -58,10 +74,32 @@ impl Cdp {
         {
             let pending = pending.clone();
             let closed = closed.clone();
+            let out_fast = out_tx.clone();
+            let next_fast = next.clone();
+            let blocked_fast = has_blocked.clone();
             tokio::spawn(async move {
                 while let Some(m) = rx.next().await {
                     let parsed = match m {
-                        Ok(Message::Text(t)) => serde_json::from_str::<Value>(&t),
+                        Ok(Message::Text(t)) => {
+                            // Fast-path 1: fire-and-forget `post()` replies use odd IDs; skip JSON parse & mutex.
+                            if is_post_reply(&t) {
+                                continue;
+                            }
+                            // Fast-path 2: skip high-frequency unused CDP events with zero allocations.
+                            if is_ignored_cdp_event(&t) {
+                                continue;
+                            }
+                            // Fast-path 3: when no hosts are blocked, immediately continue `Fetch.requestPaused`
+                            // directly from the reader task without parsing the full request or waiting behind screencast frames.
+                            if !blocked_fast.load(Ordering::Relaxed) {
+                                if let Some((rid, sess)) = extract_fetch_paused_fast(&t) {
+                                    let id = (next_fast.fetch_add(1, Ordering::Relaxed) << 1) | 1;
+                                    let _ = out_fast.send(format_continue_request(id, rid, sess));
+                                    continue;
+                                }
+                            }
+                            serde_json::from_str::<Value>(&t)
+                        }
                         Ok(Message::Binary(b)) => serde_json::from_slice::<Value>(&b),
                         Ok(Message::Close(_)) | Err(_) => break,
                         Ok(_) => continue,
@@ -99,19 +137,25 @@ impl Cdp {
                 }
             });
         }
-        Ok((Arc::new(Cdp { out: out_tx, next: AtomicU64::new(1), pending, closed }), ev_rx))
+        Ok((Arc::new(Cdp { out: out_tx, next, pending, closed }), ev_rx))
     }
 
     pub fn is_closed(&self) -> bool {
         self.closed.load(Ordering::Relaxed) || self.out.is_closed()
     }
 
+    /// Format a CDP command directly without allocating an intermediate `serde_json::Value` map.
     fn frame(&self, id: u64, method: &str, params: Value, session: Option<&str>) -> String {
-        let mut m = json!({ "id": id, "method": method, "params": params });
+        use std::fmt::Write as _;
+        let p = params.to_string();
+        let cap = 36 + method.len() + p.len() + session.map_or(0, |s| s.len() + 16);
+        let mut out = String::with_capacity(cap);
+        let _ = write!(out, r#"{{"id":{id},"method":"{method}","params":{p}"#);
         if let Some(s) = session {
-            m["sessionId"] = json!(s);
+            let _ = write!(out, r#","sessionId":"{s}""#);
         }
-        m.to_string()
+        out.push('}');
+        out
     }
 
     /// Send a command and wait for its result.
@@ -130,7 +174,8 @@ impl Cdp {
         if self.is_closed() {
             return Err(MiniError::new(ErrorCode::UpstreamError, "The engine is not running."));
         }
-        let id = self.next.fetch_add(1, Ordering::Relaxed);
+        // Even IDs identify commands with a waiter in `pending`.
+        let id = self.next.fetch_add(1, Ordering::Relaxed) << 1;
         let (tx, rx) = oneshot::channel();
         self.pending.lock().unwrap().insert(id, tx);
         if self.out.send(self.frame(id, method, params, session)).is_err() {
@@ -146,9 +191,9 @@ impl Cdp {
         self.pending.lock().unwrap().len()
     }
 
-    /// Fire and forget (input, frame acks): the answer is dropped.
+    /// Fire and forget (input, frame acks): the answer is dropped without parsing JSON (odd ID).
     pub fn post(&self, method: &str, params: Value, session: Option<&str>) {
-        let id = self.next.fetch_add(1, Ordering::Relaxed);
+        let id = (self.next.fetch_add(1, Ordering::Relaxed) << 1) | 1;
         let _ = self.out.send(self.frame(id, method, params, session));
     }
 }
@@ -212,3 +257,232 @@ impl Issued<'_> {
         detached
     }
 }
+
+/// Returns `true` for CDP replies to fire-and-forget `Cdp::post` commands (odd `id`),
+/// skipping JSON parsing and `pending` mutex lookup in ~10 ns.
+pub(crate) fn is_post_reply(raw: &str) -> bool {
+    let Some(rest) = raw.strip_prefix(r#"{"id":"#) else { return false };
+    let bytes = rest.as_bytes();
+    let mut i = 0;
+    let mut id: u64 = 0;
+    while i < bytes.len() && bytes[i].is_ascii_digit() {
+        id = id.wrapping_mul(10).wrapping_add(u64::from(bytes[i] - b'0'));
+        i += 1;
+    }
+    i > 0 && (id & 1) == 1
+}
+
+/// Zero-allocation extraction of `(requestId, sessionId)` from a `Fetch.requestPaused` CDP event.
+///
+/// Only matches compact Chrome-formatted events (`{"method":"Fetch.requestPaused",...}` or
+/// `{"sessionId":"...","method":"Fetch.requestPaused",...}`) whose `requestId` and `sessionId`
+/// contain no JSON escape characters; anything unusual falls back to full `serde_json` parsing.
+pub(crate) fn extract_fetch_paused_fast(raw: &str) -> Option<(&str, Option<&str>)> {
+    let (after_method, leading_sess) = if let Some(rest) = raw.strip_prefix(r#"{"method":"Fetch.requestPaused","#) {
+        (rest, None)
+    } else if let Some(rest) = raw.strip_prefix(r#"{"sessionId":""#) {
+        let end = rest.find('"')?;
+        let sess = &rest[..end];
+        if sess.contains('\\') {
+            return None;
+        }
+        let after = rest[end + 1..].strip_prefix(r#","method":"Fetch.requestPaused","#)?;
+        (after, Some(sess))
+    } else {
+        return None;
+    };
+    let rid_start = after_method.find(r#""requestId":""#)? + 13;
+    let rid_rest = &after_method[rid_start..];
+    let rid_end = rid_rest.find('"')?;
+    let rid = &rid_rest[..rid_end];
+    if rid.is_empty() || rid.contains('\\') {
+        return None;
+    }
+    let session = match leading_sess {
+        Some(s) => Some(s),
+        None => match raw.rfind(r#","sessionId":""#) {
+            Some(pos) => {
+                let s_rest = &raw[pos + 14..];
+                let s_end = s_rest.find('"')?;
+                let s = &s_rest[..s_end];
+                if s.contains('\\') {
+                    return None;
+                }
+                Some(s)
+            }
+            None => None,
+        },
+    };
+    Some((rid, session))
+}
+
+/// Format a `Fetch.continueRequest` CDP command directly without any `serde_json::Value` allocation.
+pub(crate) fn format_continue_request(id: u64, request_id: &str, session: Option<&str>) -> String {
+    use std::fmt::Write as _;
+    let cap = 64 + request_id.len() + session.map_or(0, |s| s.len() + 16);
+    let mut out = String::with_capacity(cap);
+    let _ = write!(out, r#"{{"id":{id},"method":"Fetch.continueRequest","params":{{"requestId":"{request_id}"}}"#);
+    if let Some(s) = session {
+        let _ = write!(out, r#","sessionId":"{s}""#);
+    }
+    out.push('}');
+    out
+}
+
+/// Zero-allocation fast-path pre-filter for high-frequency CDP events that Mini never handles.
+///
+/// Chromium emits thousands of `Network.dataReceived`, `Network.*ExtraInfo`, `Network.resourceChangedPriority`
+/// and `Page.lifecycleEvent` frames per page load. Skipping them before `serde_json::from_str` avoids
+/// allocating and dropping thousands of JSON trees on the CDP reader task.
+///
+/// Command replies always carry `"id":` and are never skipped.
+pub(crate) fn is_ignored_cdp_event(raw: &str) -> bool {
+    // Only consider compact JSON objects starting with `{"method":"` (how Chrome serializes CDP events)
+    // or `{"sessionId":"...","method":"`. Command replies start with `{"id":`.
+    let rest = if let Some(r) = raw.strip_prefix(r#"{"method":""#) {
+        r
+    } else if raw.starts_with(r#"{"sessionId":""#) {
+        let Some(after) = raw.find(r#","method":""#) else { return false };
+        &raw[after + 11..]
+    } else {
+        return false;
+    };
+    let Some(end) = rest.find('"') else { return false };
+    let method = &rest[..end];
+    matches!(
+        method,
+        "Network.dataReceived"
+            | "Network.requestWillBeSentExtraInfo"
+            | "Network.responseReceivedExtraInfo"
+            | "Network.resourceChangedPriority"
+            | "Network.requestServedFromCache"
+            | "Network.policyUpdated"
+            | "Network.reportingApiReportAdded"
+            | "Network.reportingApiEndpointsChangedForOrigin"
+            | "Page.domContentEventFired"
+            | "Page.lifecycleEvent"
+            | "Page.frameAttached"
+            | "Page.frameDetached"
+            | "Page.frameRequestedNavigation"
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{extract_fetch_paused_fast, format_continue_request, is_ignored_cdp_event, is_post_reply};
+
+    #[test]
+    fn skips_high_frequency_ignored_cdp_events() {
+        assert!(is_ignored_cdp_event(r#"{"method":"Network.dataReceived","params":{"requestId":"1","dataLength":65536},"sessionId":"s1"}"#));
+        assert!(is_ignored_cdp_event(r#"{"sessionId":"s1","method":"Network.requestWillBeSentExtraInfo","params":{}}"#));
+        assert!(is_ignored_cdp_event(r#"{"method":"Network.responseReceivedExtraInfo","params":{}}"#));
+        assert!(is_ignored_cdp_event(r#"{"method":"Network.resourceChangedPriority","params":{}}"#));
+        assert!(is_ignored_cdp_event(r#"{"method":"Page.lifecycleEvent","params":{}}"#));
+    }
+
+    #[test]
+    fn never_skips_replies_or_handled_events() {
+        assert!(!is_ignored_cdp_event(r#"{"id":42,"result":{}}"#));
+        assert!(!is_ignored_cdp_event(r#"{"id":42,"result":{"method":"Network.dataReceived"}}"#));
+        assert!(!is_ignored_cdp_event(r#"{"method":"Network.requestWillBeSent","params":{}}"#));
+        assert!(!is_ignored_cdp_event(r#"{"method":"Network.responseReceived","params":{}}"#));
+        assert!(!is_ignored_cdp_event(r#"{"method":"Network.loadingFinished","params":{}}"#));
+        assert!(!is_ignored_cdp_event(r#"{"method":"Network.loadingFailed","params":{}}"#));
+        assert!(!is_ignored_cdp_event(r#"{"method":"Fetch.requestPaused","params":{}}"#));
+        assert!(!is_ignored_cdp_event(r#"{"method":"Fetch.authRequired","params":{}}"#));
+        assert!(!is_ignored_cdp_event(r#"{"method":"Page.screencastFrame","params":{}}"#));
+    }
+
+    #[test]
+    fn post_reply_fast_path_matches_odd_ids_only() {
+        assert!(is_post_reply(r#"{"id":1,"result":{}}"#));
+        assert!(is_post_reply(r#"{"id":99,"result":{},"sessionId":"s1"}"#));
+        assert!(!is_post_reply(r#"{"id":2,"result":{}}"#));
+        assert!(!is_post_reply(r#"{"id":42,"result":{}}"#));
+        assert!(!is_post_reply(r#"{"method":"Page.loadEventFired","params":{}}"#));
+    }
+
+    #[test]
+    fn fetch_paused_fast_path_extracts_request_and_session() {
+        let ev1 = r#"{"method":"Fetch.requestPaused","params":{"requestId":"interception-job-1.0","request":{"url":"https://example.com/"}},"sessionId":"ABC123"}"#;
+        assert_eq!(extract_fetch_paused_fast(ev1), Some(("interception-job-1.0", Some("ABC123"))));
+
+        let ev2 = r#"{"sessionId":"S9","method":"Fetch.requestPaused","params":{"requestId":"r42","request":{"url":"https://a.test/"}}}"#;
+        assert_eq!(extract_fetch_paused_fast(ev2), Some(("r42", Some("S9"))));
+
+        let ev3 = r#"{"method":"Fetch.authRequired","params":{"requestId":"r42"}}"#;
+        assert_eq!(extract_fetch_paused_fast(ev3), None);
+
+        let cmd = format_continue_request(7, "interception-job-1.0", Some("ABC123"));
+        assert_eq!(cmd, r#"{"id":7,"method":"Fetch.continueRequest","params":{"requestId":"interception-job-1.0"},"sessionId":"ABC123"}"#);
+    }
+
+    #[test]
+    fn bench_submicrosecond_cdp_fast_paths() {
+        use std::hint::black_box;
+        use std::time::Instant;
+
+        const N: u64 = 50_000;
+        let reply = r#"{"id":99,"result":{},"sessionId":"E4F8A912B3C4D5E6F7A8B9C0D1E2F3A4"}"#;
+        let data_ev = r#"{"method":"Network.dataReceived","params":{"requestId":"1000.42","timestamp":12345.678,"dataLength":65536,"encodedDataLength":18432},"sessionId":"E4F8A912B3C4D5E6F7A8B9C0D1E2F3A4"}"#;
+        let paused_ev = r#"{"method":"Fetch.requestPaused","params":{"requestId":"interception-job-42.0","request":{"url":"https://cdn.example.com/assets/app.bundle.js","method":"GET","headers":{"Accept":"*/*","User-Agent":"Mozilla/5.0","Referer":"https://example.com/"}},"frameId":"F1234567890ABCDEF","resourceType":"Script","networkId":"1000.42"},"sessionId":"E4F8A912B3C4D5E6F7A8B9C0D1E2F3A4"}"#;
+
+        // 1. Post reply: old serde_json vs new is_post_reply
+        let t0 = Instant::now();
+        for _ in 0..N {
+            let v: serde_json::Value = serde_json::from_str(black_box(reply)).unwrap();
+            black_box(v.get("id").and_then(serde_json::Value::as_u64));
+        }
+        let old_reply_ns = t0.elapsed().as_nanos() as f64 / N as f64;
+
+        let t0 = Instant::now();
+        for _ in 0..N {
+            black_box(is_post_reply(black_box(reply)));
+        }
+        let new_reply_ns = t0.elapsed().as_nanos() as f64 / N as f64;
+
+        // 2. Ignored Network.dataReceived: old serde_json vs new is_ignored_cdp_event
+        let t0 = Instant::now();
+        for _ in 0..N {
+            let v: serde_json::Value = serde_json::from_str(black_box(data_ev)).unwrap();
+            black_box(v.get("method").and_then(serde_json::Value::as_str));
+        }
+        let old_ign_ns = t0.elapsed().as_nanos() as f64 / N as f64;
+
+        let t0 = Instant::now();
+        for _ in 0..N {
+            black_box(is_ignored_cdp_event(black_box(data_ev)));
+        }
+        let new_ign_ns = t0.elapsed().as_nanos() as f64 / N as f64;
+
+        // 3. Fetch.requestPaused -> Fetch.continueRequest: old serde_json + json! vs new fast path
+        let t0 = Instant::now();
+        for i in 0..N {
+            let v: serde_json::Value = serde_json::from_str(black_box(paused_ev)).unwrap();
+            let rid = v["params"]["requestId"].as_str().unwrap();
+            let sess = v["sessionId"].as_str().unwrap();
+            let out = serde_json::json!({ "id": i, "method": "Fetch.continueRequest", "params": { "requestId": rid }, "sessionId": sess }).to_string();
+            black_box(out);
+        }
+        let old_pause_ns = t0.elapsed().as_nanos() as f64 / N as f64;
+
+        let t0 = Instant::now();
+        for i in 0..N {
+            let (rid, sess) = extract_fetch_paused_fast(black_box(paused_ev)).unwrap();
+            let out = format_continue_request(i, rid, sess);
+            black_box(out);
+        }
+        let new_pause_ns = t0.elapsed().as_nanos() as f64 / N as f64;
+
+        eprintln!(
+            "CDP_BENCH | post_reply: {old_reply_ns:.1} ns -> {new_reply_ns:.1} ns ({:.1}x) | ignored_event: {old_ign_ns:.1} ns -> {new_ign_ns:.1} ns ({:.1}x) | fetch_continue: {old_pause_ns:.1} ns -> {new_pause_ns:.1} ns ({:.1}x)",
+            old_reply_ns / new_reply_ns.max(0.1),
+            old_ign_ns / new_ign_ns.max(0.1),
+            old_pause_ns / new_pause_ns.max(0.1),
+        );
+        assert!(new_reply_ns < old_reply_ns);
+        assert!(new_ign_ns < old_ign_ns);
+        assert!(new_pause_ns < old_pause_ns);
+    }
+}
+

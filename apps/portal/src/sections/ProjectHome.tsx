@@ -23,15 +23,6 @@ export function ProjectHome({ row, tasks, today }: { row: ProjectRow; tasks: Org
   const pid = row.projectId ? bare(row.projectId) : "";
   // `null` when this portal has no snapshots route at all, so an older deployment explains itself.
   const shared = useResource(() => api.orMissing(api.snapshots(org, { project: pid, limit: 100 })), [org, pid], !pid, ["snapshots"]);
-  // The portfolios this person may read that include the project. Only these are read: a project member who is
-  // neither lead nor listed viewer gets an empty list, so the section stays out of their way. A portal without
-  // portfolios answers "not found" and the section is simply absent.
-  const links = useResource(async (): Promise<LinkData[]> => {
-    const listed = await api.orMissing(api.portfolios(org));
-    const reads = await Promise.all((listed ?? []).slice(0, MAX_PORTFOLIOS_READ).map((l) => api.portfolio(l.id).catch(() => null)));
-    return reads.filter((d): d is LinkData => d !== null);
-  }, [org, pid], !pid);
-  const linkRows = useMemo(() => projectLinks(pid, links.data ?? []), [pid, links.data]);
   const home = useMemo(
     () => projectHome({ projectId: pid, tasks: tasks ?? [], snapshots: shared.data === undefined ? [] : shared.data, meId: s.me.user.id, today, manages: row.manages }),
     [pid, tasks, shared.data, s.me.user.id, today, row.manages],
@@ -57,14 +48,8 @@ export function ProjectHome({ row, tasks, today }: { row: ProjectRow; tasks: Org
           : <ul class="portal-list" aria-label={`Reviews in ${row.name}`}>{home.reviews.map((r) => <ReviewRow key={r.task.id} r={r} onOpen={openTask} />)}</ul>}
       </Section>
 
-      {linkRows.length > 0 && (
-        <Section title="Across projects" sub={linkRows.length > LINK_LIMIT ? `${LINK_LIMIT} of ${linkRows.length}` : undefined}>
-          <ul class="portal-list" aria-label={`Work in other projects linked to ${row.name}`}>
-            {linkRows.slice(0, LINK_LIMIT).map((r) => <LinkItemRow key={r.key} r={r} />)}
-          </ul>
-        </Section>
-      )}
-
+      {pid && <AcrossProjects key={JSON.stringify([s.account, s.portalOrigin ?? s.portalHost, s.me.user.id, org, row.workspaceId, pid])}
+        account={s.account} org={org} project={pid} projectName={row.name} />}
       {pid && <DocumentReviews projectId={pid} />}
 
       <Section title="Pinned evidence" right={<Button size="sm" kind="ghost" onClick={() => s.go("shared", { tab: "snapshots" })}>All shared</Button>}>
@@ -74,6 +59,43 @@ export function ProjectHome({ row, tasks, today }: { row: ProjectRow; tasks: Org
       </Section>
     </div>
   );
+}
+
+function AcrossProjects({ account, org, project, projectName }: { account: string; org: string; project: string; projectName: string }) {
+  const [scope] = useState(() => new AbortController());
+  useLayoutEffect(() => () => scope.abort(), [scope]);
+  const current = () => !scope.signal.aborted && api.getAccount() === account;
+  const links = useResource(async () => {
+    if (!current()) return;
+    const ids = await api.readProjectLinkPortfolios(account, org, scope.signal);
+    if (!current()) return;
+    const reads = await Promise.all(ids.slice(0, MAX_PORTFOLIOS_READ).map(id =>
+      api.readProjectLinkPortfolio(account, id, scope.signal).catch(() => null)));
+    if (!current()) return;
+    return {
+      data: reads.filter((d): d is LinkData => d !== null),
+      incomplete: reads.some(d => d === null),
+      bounded: ids.length > MAX_PORTFOLIOS_READ,
+    };
+  }, [account, org, project]);
+  const retrying = useRef(false);
+  const retry = async () => {
+    if (!current() || retrying.current || links.loading) return;
+    retrying.current = true;
+    try { await links.reload(); } finally { retrying.current = false; }
+  };
+  const data = !links.error && current() ? links.data : undefined;
+  const rows = useMemo(() => projectLinks(project, data?.data ?? []), [project, data]);
+  if (!rows.length && !data?.incomplete && !data?.bounded && !links.error) return null;
+  return <Section title="Across projects" sub={rows.length > LINK_LIMIT ? `${LINK_LIMIT} of ${rows.length}` : undefined}>
+    {(data?.incomplete || links.error) && <Note icon="warn">Some linked work could not be checked.{" "}
+      <Button size="sm" disabled={links.loading} onClick={() => void retry()}>Retry linked work</Button>
+    </Note>}
+    {data?.bounded && <p class="muted">This view checks at most the first {MAX_PORTFOLIOS_READ} portfolios.</p>}
+    {rows.length > 0 && <ul class="portal-list" aria-label={`Work in other projects linked to ${projectName}`}>
+      {rows.slice(0, LINK_LIMIT).map(r => <LinkItemRow key={r.key} r={r} />)}
+    </ul>}
+  </Section>;
 }
 
 function LinkItemRow({ r }: { r: LinkRow }) {

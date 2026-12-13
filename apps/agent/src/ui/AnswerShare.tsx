@@ -7,6 +7,7 @@ import type { KvStore } from "../core/types";
 export interface ReviewedAnswer { runId: string; title: string; content: string }
 type Journal = ReturnType<typeof answerShareJournal>;
 type Review = { answer: ReviewedAnswer; project: string; organisation: string; account: string; journal: Journal; pending: boolean; result?: AnswerShareOutcome };
+type Opening = { phase: "new" | "checking" | "retry" | "finished"; current: () => boolean; retry: () => void };
 
 const messages = {
   unsupported: "This Portal does not support sharing Agent answers yet.",
@@ -23,7 +24,7 @@ export function AnswerShare({ answer, scope, portal, kv, current, verify, onOpen
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const view = useRef<object>();
+  const view = useRef<Opening>();
   const acting = useRef(false);
   useLayoutEffect(() => () => { view.current = undefined; }, []);
   const shown = () => current() && !!view.current;
@@ -32,26 +33,48 @@ export function AnswerShare({ answer, scope, portal, kv, current, verify, onOpen
     view.current = undefined;
     setReview(undefined); setOpen(false); setError("");
   };
-  const begin = async () => {
+  const begin = () => {
     if (!current() || view.current) return;
-    const id = {};
-    view.current = id;
-    const currentReview = () => view.current === id && current();
     const exactAnswer = { ...answer };
     const exactScope = { ...scope };
+    let author: string | undefined;
+    const currentReview = () => view.current === opening && current();
+    const check = async (from: "new" | "retry") => {
+      // Claim this preflight synchronously; a painted Retry can outlive the opening or be pressed twice.
+      if (!currentReview() || opening.phase !== from) return;
+      opening.phase = "checking";
+      setError("");
+      const support = await answerShareSupport(portal, exactScope);
+      if (!currentReview()) return;
+      if (support.state !== "supported") {
+        opening.phase = support.state === "unconfirmed" ? "retry" : "finished";
+        setError(messages[support.state]);
+        return;
+      }
+      const target = support.target;
+      if (author !== undefined && target.author !== author) {
+        opening.phase = "finished";
+        setError("The Portal account changed. Reopen the answer before sharing.");
+        return;
+      }
+      author = target.author;
+      const journal = answerShareJournal(portal, kv, target, currentReview);
+      try {
+        const pending = await journal.hasAttempt(exactAnswer.runId);
+        if (!currentReview()) return;
+        opening.phase = "finished";
+        setReview({ answer: exactAnswer, project: target.projectName, organisation: target.orgName ?? target.org,
+          account: target.authorName ?? target.account, journal, pending });
+      } catch {
+        if (!currentReview()) return;
+        opening.phase = "retry";
+        setError("Could not check saved share state. Nothing was sent.");
+      }
+    };
+    const opening: Opening = { phase: "new", current: currentReview, retry: () => void check("retry") };
+    view.current = opening;
     setOpen(true);
-    setError("");
-    const support = await answerShareSupport(portal, exactScope);
-    if (!currentReview()) return;
-    if (support.state !== "supported") { setError(messages[support.state]); return; }
-    const journal = answerShareJournal(portal, kv, support.target, currentReview);
-    try {
-      const pending = await journal.hasAttempt(exactAnswer.runId);
-      if (currentReview()) setReview({ answer: exactAnswer, project: support.target.projectName, organisation: support.target.orgName ?? support.target.org,
-        account: support.target.authorName ?? support.target.account, journal, pending });
-    } catch {
-      if (currentReview()) setError("Could not check saved share state. Nothing was sent.");
-    }
+    void check("new");
   };
   const act = async (check: boolean) => {
     if (!review || acting.current || !shown()) return;
@@ -83,11 +106,13 @@ export function AnswerShare({ answer, scope, portal, kv, current, verify, onOpen
   };
   const finished = state === "shared" || state === "unavailable" || state === "different-answer";
   const reviewable = !!review && !finished;
+  const opening = view.current;
   return <>
-    <IconButton icon="send" label="Share answer" size={14} onClick={() => void begin()} />
+    <IconButton icon="send" label="Share answer" size={14} onClick={begin} />
     {open && shown() && <Dialog title="Share answer with the project" width={540} onClose={close}
       footer={<>
         <Button disabled={busy} onClick={close}>{finished ? "Close" : "Cancel"}</Button>
+        {!review && opening?.phase === "retry" && opening.current() && <Button kind="primary" onClick={opening.retry}>Retry project check</Button>}
         {state === "shared" && onOpen && <Button kind="primary" onClick={openInPortal}>Open in Portal</Button>}
         {reviewable && (review.pending
           ? <Button disabled={busy} onClick={() => void act(true)}>Check Portal</Button>

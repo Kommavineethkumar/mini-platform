@@ -3820,6 +3820,25 @@ describe("Comments on frames", () => {
     expect(net.log).toHaveLength(shapes);
   });
 
+  it.each([false, true])("returns focus only when Close Inspect owned focus (elsewhere: %s)", async (elsewhere) => {
+    mocks.settings = { labsReviewRound: true };
+    const asha = await teammate();
+    await twoFrames(asha);
+    await mount(teamScope("member"));
+    await pickFrame(1);
+    const toggle = must(button("Inspect: edit the selected shape and comment on it"));
+    await click(toggle);
+    await waitFor(() => expect(button("Close Inspect")).toBeTruthy());
+    const close = must(button("Close Inspect"));
+    const target = elsewhere ? canvas() : close;
+    target.focus();
+    expect(document.activeElement).toBe(target);
+    await act(() => { close.click(); });
+    expect(close.isConnected).toBe(false);
+    expect(toggle.isConnected).toBe(true);
+    expect(document.activeElement).toBe(elsewhere ? canvas() : toggle);
+  });
+
   it("keeps a private Inspect text draft when a teammate edits the same shared shape", async () => {
     mocks.settings = { labsReviewRound: true };
     const asha = await teammate();

@@ -6,7 +6,7 @@ import { dayString, explain } from "./core";
 import type { Ctx } from "./core";
 import { viewClient } from "./api";
 import { buildPortfolioTimeline, buildRows, portfolioApi, summarize } from "./portfolio-model";
-import type { PortfolioData, PortfolioListing, PortfolioRow, PortfolioTimeline } from "./portfolio-model";
+import type { PortfolioData, PortfolioListing, PortfolioMarker, PortfolioRow, PortfolioTimeline } from "./portfolio-model";
 import { shortDay } from "./plan";
 
 const accessUnavailable = (error: unknown) => {
@@ -27,6 +27,8 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
   const listScope = useMemo(() => ({ active: false, reading: false }), [api]);
   const [id, setId] = useState<string>("");
   const [data, setData] = useState<PortfolioData | null>(null);
+  const acceptedDetail = useRef<PortfolioData | null>(null);
+  const body = useRef<HTMLDivElement>(null);
   const [error, setError] = useState<string | null>(null);
   const reviewing = useMemo(() => new Set<string>(), [api]);
   const [, updateReviewStatus] = useState(0);
@@ -42,6 +44,7 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
   const selectPortfolio = (next: string) => {
     if (current.current.id === next) return;
     current.current = { api, id: next };
+    acceptedDetail.current = null;
     setGoalFor(undefined);
     setId(next);
   };
@@ -55,12 +58,16 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
     const isCurrent = () => request === readGeneration.current && current.current.api === api && current.current.id === portfolio;
     try {
       const fresh = await api.read(portfolio);
-      if (isCurrent()) { denied.delete(portfolio); setData(fresh); setError(null); setNeedsRefresh(false); }
+      if (isCurrent()) {
+        acceptedDetail.current = fresh;
+        denied.delete(portfolio); setData(fresh); setError(null); setNeedsRefresh(false);
+      }
     } catch (e) {
       if (!isCurrent()) return;
       setNeedsRefresh(true);
       if (accessUnavailable(e)) {
         denied.add(portfolio);
+        acceptedDetail.current = null;
         setData(null);
         setGoalFor(undefined);
         setSelected(null);
@@ -102,6 +109,23 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
   const timeline = useMemo(() => (data ? buildPortfolioTimeline(data, rows, dayString(new Date())) : null), [data, rows]);
   const sum = data ? summarize(data) : null;
   const lead = data?.view === "lead";
+  const revealCommitment = (marker: PortfolioMarker, projectId: string) => {
+    if (!data || acceptedDetail.current !== data || current.current.api !== api || current.current.id !== id ||
+        data.portfolio.id !== id || denied.has(id) || !marker.shareId) return;
+    const active = mini.context;
+    if (active?.account !== ctx.account || active?.org !== ctx.org || active?.workspace !== ctx.workspace ||
+        active?.project !== ctx.project) return;
+    const shared = rows.filter(row => row.item.shareId === marker.shareId);
+    if (shared.length !== 1 || shared[0].item.projectId !== projectId || shared[0].key !== marker.key ||
+        rows.filter(row => row.key === marker.key).length !== 1) return;
+    const matches = [...(body.current?.querySelectorAll<HTMLButtonElement>("button.pf-open") ?? [])].filter(button =>
+      button.dataset.key === marker.key && button.dataset.share === marker.shareId && button.dataset.project === projectId);
+    if (matches.length !== 1 || !matches[0].isConnected) return;
+    const target = matches[0];
+    setSelected(marker.key);
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: "nearest", inline: "nearest" });
+  };
 
   const markReviewed = async () => {
     const version = data?.reviewVersion;
@@ -151,12 +175,12 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
       {lead && data?.portfolio.id === id && goalFor === id &&
         <GoalChangeProposal key={JSON.stringify([ctx.account, ctx.workspace, id, data.portfolio.leadUserId])}
           ctx={ctx} portfolio={id} owner={data.portfolio.leadUserId} onClose={() => setGoalFor(undefined)} />}
-      <div class="pf-body">
+      <div class="pf-body" ref={body}>
         <ErrorNote error={error} />
         {id && denied.has(id) && <Button onClick={() => void load(id)}>Retry portfolio access</Button>}
         {listError && <><ErrorNote error={listError} />{refreshListing("Retry portfolio list")}</>}
         {!data && !error && !listError && <Skeleton width={320} height={120} />}
-        {data && timeline && <PortfolioTimelineView timeline={timeline} selected={selected} onSelect={setSelected} />}
+        {data && timeline && <PortfolioTimelineView timeline={timeline} selected={selected} onReveal={revealCommitment} />}
         {data && <PortfolioTable data={data} rows={rows} lead={!!lead} selected={selected} onSelect={setSelected} />}
         {data && lead && data.removedSince && (data.removedSince.items.length > 0 || data.removedSince.dependencies.length > 0) && (
           <section class="pf-removed" aria-label="Removed since the last review">
@@ -176,7 +200,7 @@ function reviewLine(data: PortfolioData): string {
   return data.review ? `Last reviewed ${when(data.review.reviewedAt)}` : "Not reviewed yet: nothing is marked as changed";
 }
 
-function PortfolioTimelineView({ timeline, selected, onSelect }: { timeline: PortfolioTimeline; selected: string | null; onSelect: (key: string) => void }) {
+function PortfolioTimelineView({ timeline, selected, onReveal }: { timeline: PortfolioTimeline; selected: string | null; onReveal: (marker: PortfolioMarker, project: string) => void }) {
   return (
     <div class="tl-scroll pf-tl" role="group" aria-label="Timeline by project">
       <div class="tl-grid" style={{ "--days": timeline.days } as never}>
@@ -196,9 +220,9 @@ function PortfolioTimelineView({ timeline, selected, onSelect }: { timeline: Por
                   class={`pf-mark${m.done ? " done" : ""}${m.late ? " late" : ""}${m.atRisk ? " risk" : ""}${selected === m.key ? " sel" : ""}`}
                   style={{ left: `calc(${m.offset} * var(--day))` }}
                   aria-pressed={selected === m.key}
-                  aria-label={`${m.title}, due ${shortDay(m.due)}${m.done ? ", done" : m.late ? ", late" : ""}${m.atRisk ? ", at risk" : ""}`}
+                  aria-label={`${m.title}, ${lane.name}, due ${shortDay(m.due)}${m.done ? ", done" : m.late ? ", late" : ""}${m.atRisk ? ", at risk" : ""}`}
                   title={`${m.title} · ${shortDay(m.due)}`}
-                  onClick={() => onSelect(m.key)}
+                  onClick={() => onReveal(m, lane.projectId)}
                 ><Icon name="flag" size={12} /></button>
               ))}
               <span class="tl-today" aria-hidden="true" style={{ left: `calc(${timeline.todayOffset} * var(--day) + var(--day) / 2)` }} />
@@ -240,7 +264,7 @@ function PortfolioTable({ data, rows, lead, selected, onSelect }: { data: Portfo
           {rows.map((r) => (
             <tr key={r.key} class={`${selected === r.key ? "sel" : ""}${r.causes.length || r.exposed ? " pf-risk" : ""}`}>
               <td>{r.projectName}</td>
-              <td class="tv-c-title"><button type="button" class="tv-open pf-open" data-key={r.key} aria-current={selected === r.key} onClick={() => onSelect(r.key)}>{r.item.title}</button><span class="muted pf-kind">{r.item.kind}</span></td>
+              <td class="tv-c-title"><button type="button" class="tv-open pf-open" data-key={r.key} data-share={r.item.shareId} data-project={r.item.projectId} aria-current={selected === r.key} onClick={() => onSelect(r.key)}>{r.item.title}</button><span class="muted pf-kind">{r.item.kind}</span></td>
               <td class="tv-c-due num">{r.item.due ? shortDay(r.item.due) : "No date"}</td>
               <td><Pill kind={r.status === "done" ? "ok" : r.status === "late" ? "danger" : "neutral"}>{r.status === "done" ? "Done" : r.status === "late" ? "Late" : "Open"}</Pill></td>
               {lead && <td>{r.changes.length ? r.changes.map((c) => <Pill kind="warn">{c}</Pill>) : <span class="muted">{data.review ? "No change" : "—"}</span>}</td>}

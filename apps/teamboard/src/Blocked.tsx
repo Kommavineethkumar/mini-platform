@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from "preact/hooks";
 import { Button, Dialog, EmptyPanel, ErrorNote, Icon, IconButton } from "@mini/kit";
 import { explain } from "./core";
-import type { BlockedBy, Task } from "./core";
+import type { BlockedBy, Column, Task } from "./core";
 import type { BoardApi } from "./portal";
 import { MAX_DEPENDENCIES, blockerCandidates } from "./plan";
 import { openBlockers } from "./triage";
@@ -42,10 +42,12 @@ export function BlockedMoveDialog({ title, columnName, blockers, onCancel, onCon
 }
 
 /** "Blocked by": the tasks this one waits on, with a way to add and remove them. Changes are saved at once, like comments. */
-export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenTask }: {
+export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenTask, confirmedColumns }: {
   task: Task; tasks: Task[]; api: Pick<BoardApi, "addDependency" | "removeDependency">; canEdit: boolean; onChanged: (t: Task) => void;
   /** Opens a blocker. Offered only for one on this board the reader can see (the portal lists no other). */
   onOpenTask?: (id: string) => void;
+  /** Present only with the mounted Board's confirmed, non-optimistic task list. */
+  confirmedColumns?: Column[];
 }) {
   const onBoard = useMemo(() => new Set(tasks.map((t) => t.id)), [tasks]);
   const [query, setQuery] = useState("");
@@ -57,6 +59,23 @@ export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenT
   const [error, setError] = useState<string | null>(null);
   const blockers = task.blockedBy ?? [];
   const open = openBlockers(task);
+  const statusOf = (id: string) => {
+    if (!confirmedColumns || !id || id === task.id || blockers.filter(b => b.id === id).length !== 1 ||
+        tasks.filter(t => t.id === task.id).length !== 1) return;
+    const matches = tasks.filter(t => t.id === id);
+    if (matches.length !== 1) return;
+    const b = matches[0]!;
+    if (b.boardId !== task.boardId || b.workspaceId !== task.workspaceId || b.projectId !== task.projectId) return;
+    const column = confirmedColumns.filter(c => c.id === b.column && c.name?.trim());
+    if (column.length !== 1) return;
+    const { due } = b;
+    if (due !== null) {
+      if (typeof due !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(due)) return;
+      const date = new Date(due);
+      if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== due) return;
+    }
+    return { column: column[0].name, due };
+  };
   const matches = useMemo(() => blockerCandidates(tasks, task, query).slice(0, 6), [tasks, task, query]);
   const full = blockers.length >= MAX_DEPENDENCIES;
   const latestTask = useRef(task);
@@ -100,14 +119,20 @@ export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenT
       {blockers.length === 0 && <EmptyPanel size="inline" icon={null} class="tb-flush" title="Nothing is holding this task up." />}
       {blockers.length > 0 && (
         <ul class="dep-list">
-          {blockers.map((b) => (
+          {blockers.map((b) => {
+            const status = statusOf(b.id);
+            return (
             <li key={b.id} class={b.done ? "done" : ""}>
               {onOpenTask && onBoard.has(b.id)
                 ? <button type="button" class="dep-t dep-open" title={`Open ${b.title}`} onClick={() => onOpenTask(b.id)}>{b.title}{b.done ? <span class="muted"> · done</span> : null}</button>
                 : <span class="dep-t">{b.title}{b.done ? <span class="muted"> · done</span> : null}</span>}
+              {status && <details class="dep-status">
+                <summary>Inspect status</summary>
+                <span>Last confirmed on this board: {status.column} · {status.due ? `Due ${status.due}` : "No due date"}</span>
+              </details>}
               {canEdit && <IconButton icon="x" label={`Remove blocker ${b.title}`} size={12} disabled={busy} onClick={() => void remove(b)} />}
             </li>
-          ))}
+          ); })}
         </ul>
       )}
       {canEdit && !full && (

@@ -2,7 +2,7 @@
 // accessible page-text fallback, and — for a PDF from this device — the explicit "share for review" step that shows what
 // leaves before anything is sent. All Portal calls go through `ReviewClient` (review.ts).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { EmptyPanel, Icon, LinkButton } from "@mini/kit";
+import { Button, Dialog, EmptyPanel, Icon, LinkButton } from "@mini/kit";
 import { MiniApiError } from "@mini/sdk";
 import { anchorFor, explainReview, noteStatus, sharePlan, uploadBody, type Note, type ReviewClient, type ReviewRef, type ReviewView, type RevisionMeta, type RevisionPages, type ReplyReceipt } from "./review";
 import { draftKey, reviewDraftStore, samePassage, type Draft, type DraftKv } from "./reviewDrafts";
@@ -53,6 +53,7 @@ export interface ReviewPanelProps {
 }
 
 type OpenDraft = Draft & { savedId?: string };
+type DraftClose = { opening: string; edit: number };
 const MAX_OPEN_DRAFTS = 8;
 const MAX_REPLY_DRAFTS = 16;
 type ReplyDrafts = {
@@ -81,6 +82,7 @@ function ReviewPane(p: ReviewPanelProps) {
   // Focus leaving an IME input is not proof that its final text was committed.
   const historyComposition = useRef<EventTarget | null>(null);
   const historyDraftVisit = useRef(0);
+  const hasOpenDraft = useRef(false);
   const compositionIn = (container: Element | null) =>
     composing.current instanceof Node && !!container?.contains(composing.current);
   const [drafts, setDrafts] = useState<Record<string, OpenDraft>>({});
@@ -89,6 +91,7 @@ function ReviewPane(p: ReviewPanelProps) {
   const reviewId = active?.view.review.id ?? "";
   const getReply = (id: string) => replies.get(replyKey(reviewId, id)) ?? "";
   const editReply = (id: string, body: string) => {
+    if (body) hasOpenDraft.current = true;
     historyDraftVisit.current++;
     setReplies(previous => {
       const slot = replyKey(reviewId, id);
@@ -198,6 +201,7 @@ function ReviewPane(p: ReviewPanelProps) {
   const mayDraft = !!draft || Object.keys(drafts).length < MAX_OPEN_DRAFTS;
   const otherDrafts = Object.entries(drafts).filter(([k, d]) => k !== key && d.ref.reviewId === active?.view.review.id);
   const setDraft = (value?: OpenDraft) => {
+    if (value) hasOpenDraft.current = true;
     historyDraftVisit.current++;
     setDrafts(previous => {
       const next = { ...previous };
@@ -227,6 +231,36 @@ function ReviewPane(p: ReviewPanelProps) {
     (!p.isDraftScopeCurrent || !account || !workspace || scopeCurrent());
   const earlier = p.earlierRevisions;
   const noPrivateDraft = Object.keys(drafts).length === 0 && replies.size === 0;
+  hasOpenDraft.current = !noPrivateDraft;
+  const closeOpening = JSON.stringify([openReviewKey, p.page, p.commentRefresh?.key]);
+  const visibleCloseOpening = useRef(closeOpening);
+  visibleCloseOpening.current = closeOpening;
+  const requestedClose = useRef<DraftClose>();
+  const [draftClose, setDraftClose] = useState<DraftClose>();
+  const mayReviewClose = () => !!openReviewKey && currentNavigation() &&
+    (p.commentRefresh?.current() ?? true) && !submitting.current;
+  const reviewCurrent = (choice: DraftClose) => requestedClose.current === choice &&
+    visibleCloseOpening.current === choice.opening && choice.edit === historyDraftVisit.current &&
+    mayReviewClose() && historyComposition.current === null && hasOpenDraft.current;
+  const dismissClose = (choice: DraftClose) => {
+    if (requestedClose.current !== choice) return;
+    requestedClose.current = undefined;
+    setDraftClose(undefined);
+  };
+  const reviewingClose = !!draftClose && reviewCurrent(draftClose);
+  useLayoutEffect(() => {
+    if (draftClose && !reviewingClose) dismissClose(draftClose);
+  }, [draftClose, reviewingClose]);
+  const requestClose = () => {
+    if (closed.current) return;
+    if (!mayReviewClose()) { close(); return; } // The existing close path still cancels a preparing send.
+    if (historyComposition.current !== null) return;
+    if (!hasOpenDraft.current) { close(); return; }
+    if (requestedClose.current && reviewCurrent(requestedClose.current)) return;
+    const choice = { opening: closeOpening, edit: historyDraftVisit.current };
+    requestedClose.current = choice;
+    setDraftClose(choice);
+  };
   const drawnDraftStatus = useRef({ clean: false, visit: 0 });
   drawnDraftStatus.current = { clean: noPrivateDraft, visit: historyDraftVisit.current };
   const earlierRead = useRef<symbol>();
@@ -605,6 +639,7 @@ function ReviewPane(p: ReviewPanelProps) {
   });
 
   return (
+    <>
     <aside class="side review" aria-label="Review" data-mini-region="review" data-mini-region-label="Review panel"
       onCompositionStart={e => { composing.current = e.target; historyComposition.current = e.target; }}
       onCompositionEnd={e => {
@@ -618,11 +653,13 @@ function ReviewPane(p: ReviewPanelProps) {
           e.stopPropagation();
           return;
         }
-        if (!e.repeat) close();
+        e.stopPropagation();
+        e.preventDefault();
+        if (!e.repeat) requestClose();
       }}>
       <div class="side-head">
         <h2 class="review-title">{p.active && !commentsDenied() ? p.active.view.review.title : "Review"}</h2>
-        <button type="button" class="tool plain" aria-label="Close review" onClick={close}><Icon name="x" size={14} /></button>
+        <button type="button" class="tool plain" aria-label="Close review" onClick={requestClose}><Icon name="x" size={14} /></button>
       </div>
       <div class="side-body">
         {p.commentRefresh && <LinkButton size="inline" disabled={busy} onClick={rereadComments}>Refresh comments</LinkButton>}
@@ -709,6 +746,21 @@ function ReviewPane(p: ReviewPanelProps) {
         </>}
       </div>
     </aside>
+    {reviewingClose && draftClose && (
+      <div style={{ display: "contents" }} onKeyDown={e => e.stopPropagation()}>
+        <Dialog alert title="Close review?" width={420}
+          sub="Unsaved comment or reply text in this panel will be lost."
+          onClose={() => dismissClose(draftClose)} footer={<>
+            <Button kind="primary" onClick={() => dismissClose(draftClose)}>Keep editing</Button>
+            <Button kind="danger" onClick={() => {
+              if (!reviewCurrent(draftClose)) return;
+              dismissClose(draftClose);
+              close();
+            }}>Discard and close</Button>
+          </>} />
+      </div>
+    )}
+    </>
   );
 }
 

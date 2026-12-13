@@ -363,6 +363,33 @@ describe("presenting", () => {
     expect(slideSaid()).toBe("Slide 2 of 2: Frame 2");
   });
 
+  it.each([" ", "Enter"])("advances one presentation slide per deliberate %j press", async (key) => {
+    const mountPoint = document.body.appendChild(document.createElement("div"));
+    const third = "s1:4" as ShapeId;
+    const onSlide = vi.fn();
+    try {
+      await act(() => { render(<PresentMode order={[F1, F2, third]} skipped={new Set()} name={id => id} onSlide={onSlide} onExit={() => {}} />, mountPoint); });
+      const stage = need(mountPoint.querySelector<HTMLElement>('[aria-label="Presentation"]'), "presentation");
+      const press = async (repeat: boolean) => {
+        const event = new KeyboardEvent("keydown", { key, repeat, bubbles: true, cancelable: true });
+        await act(() => { stage.dispatchEvent(event); });
+        expect(event.defaultPrevented).toBe(true);
+      };
+      onSlide.mockClear();
+      await press(false);
+      expect(onSlide).toHaveBeenCalledExactlyOnceWith({ slide: F2, index: 1 });
+      onSlide.mockClear();
+      await press(true);
+      expect(onSlide).not.toHaveBeenCalled();
+      expect(mountPoint.querySelector('[role="status"]')?.textContent).toContain("Slide 2 of 3");
+      await press(false);
+      expect(onSlide).toHaveBeenCalledExactlyOnceWith({ slide: third, index: 2 });
+    } finally {
+      await act(() => { render(null, mountPoint); });
+      mountPoint.remove();
+    }
+  });
+
   it("shows someone who cannot edit which frames are skipped, without letting them change it", async () => {
     const onSkipless = document.createElement("div");
     document.body.append(onSkipless);

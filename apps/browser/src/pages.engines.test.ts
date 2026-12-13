@@ -99,8 +99,31 @@ describe("adapter selection", () => {
     useEngines("system");
     await open("a", "https://a.example/");
     await vi.waitFor(() => expect(wv.show).toHaveBeenCalled());
-    expect(created()[0]).toMatchObject({ engine: "system", bounds: { x: 110, y: 90, w: 800, h: 600 } });
+    expect(created()[0]).toMatchObject({ engine: "system", visible: true, bounds: { x: 110, y: 90, w: 800, h: 600 } });
     expect(P.pages.value.a).toMatchObject({ adapter: "native", engine: "system" });
+  });
+
+  it.each(["unmounted", "too small"] as const)("keeps first create hidden with a %s pane and shows at real bounds later", async shape => {
+    useEngines("system");
+    const box = document.createElement("div");
+    const rect = vi.spyOn(box, "getBoundingClientRect").mockReturnValue(new DOMRect(10, 40, 1, 1));
+    wv.hide.mockClear();
+    P.setContainer(shape === "unmounted" ? null : box);
+    await open("a", "https://first-create.fixture.invalid/");
+    await vi.waitFor(() => {
+      expect(created()).toHaveLength(1);
+      expect(wv.hide).toHaveBeenCalledWith("wv1");
+    });
+    expect(created()[0]).toMatchObject({ bounds: { x: 0, y: 0, w: 1000, h: 700 } });
+    expect(created()[0]).not.toHaveProperty("visible");
+    expect(wv.show).not.toHaveBeenCalled();
+
+    rect.mockReturnValue(new DOMRect(10, 40, 800, 600));
+    P.setContainer(box);
+    await vi.waitFor(() => expect(wv.show).toHaveBeenCalledWith("wv1"));
+    expect(wv.setBounds).toHaveBeenCalledWith("wv1", { x: 110, y: 90, w: 800, h: 600 });
+    expect(wv.setBounds.mock.invocationCallOrder[0]).toBeLessThan(wv.show.mock.invocationCallOrder[0]!);
+    expect(created()).toHaveLength(1);
   });
 
   it("Chromium: an off-screen page sized to the box (no window offset), with the display scale", async () => {
@@ -108,6 +131,7 @@ describe("adapter selection", () => {
     await open("a", "https://a.example/");
     await vi.waitFor(() => expect(wv.show).toHaveBeenCalledWith("wv1"));
     expect(created()[0]).toMatchObject({ engine: chr.id, bounds: { x: 0, y: 0, w: 800, h: 600 }, scale: 1 });
+    expect(created()[0]).not.toHaveProperty("visible");
     expect(P.pages.value.a).toMatchObject({ adapter: "offscreen", engine: chr.id, wvId: "wv1" });
     expect(O.surfaceOf("wv1")).toBeDefined();
   });

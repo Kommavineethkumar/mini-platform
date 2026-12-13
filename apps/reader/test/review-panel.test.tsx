@@ -7,6 +7,7 @@ import { reviewDraftStore } from "../src/reviewDrafts";
 import { savedReplyStore } from "../src/replyReceipts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
+import { useState } from "preact/hooks";
 import { act } from "preact/test-utils";
 import { ReviewPanel, type ActiveReview, type ReviewPanelProps } from "../src/ReviewPanel";
 import { ReviewClient, type Note, type PortalApi, type ReviewView, type RevisionPages } from "../src/review";
@@ -194,6 +195,7 @@ describe("review panel", () => {
     expect(document.activeElement).toBe(box);
     expect(box.value).toBe("確認したい点");
     expect(request.mock.calls.filter(([, method]) => method === "POST")).toHaveLength(0);
+    await type(box, "");
     await act(() => { box.dispatchEvent(pressEscape()); });
     expect(onClose).toHaveBeenCalledTimes(1);
   });
@@ -264,6 +266,104 @@ describe("review panel", () => {
     await submit(form);
     expect(posts()).toHaveLength(1);
     expect(posts()[0]?.[3]).toMatchObject({ body: "Keep this in the original review" });
+  });
+
+  it.each([["comment", "button"], ["comment", "Escape"], ["reply", "button"], ["reply", "Escape"]] as const)("asks before closing a Reader %s draft via %s", async (kind, trigger) => {
+    const { c, request } = client();
+    const device = draftDevice();
+    const read = vi.spyOn(device, "get"), write = vi.spyOn(device, "compareExchange");
+    const onClose = vi.fn();
+    const escapedPastReview = vi.fn();
+    const note: Note = { id:"fictional-discussion", revision:1, contentHash:meta.sha256, body:"The fictional schedule",
+      author:meta.createdBy, createdAt:1, anchor:{ kind:"page", page:2, quote:null, prefix:null, suffix:null },
+      outdated:false, onLatest:{ revision:2, state:"same_page", pages:[2] },
+      cites:{ revision:1, contentHash:meta.sha256, page:2, quote:null, text:"Revision 1, page 2" },
+      reference:{ reviewId:"drv_1", revision:1, page:2 }, replies:[] };
+    function Fixture() {
+      const [open, setOpen] = useState(true);
+      return open ? <ReviewPanel {...base} client={c} active={active({ view:{ ...view, comments:[note] } })}
+        draftKv={device} draftWorkspace="fixture" selection={() => ""} onClose={() => { onClose(); setOpen(false); }} />
+        : <button type="button" onClick={() => setOpen(true)}>Reopen review fixture</button>;
+    }
+    const field = () => must(host.querySelector<HTMLInputElement | HTMLTextAreaElement>(kind === "comment" ? "#note-body" : '[name="reply"]'));
+    const closeButton = () => must(host.querySelector<HTMLButtonElement>('button[aria-label="Close review"]'));
+    const dialog = () => host.querySelector('[role="alertdialog"]');
+    const escape = () => new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    await act(() => render(<Fixture />, host));
+    await vi.waitFor(() => expect(field().readOnly).toBe(false));
+    const body = kind === "comment" ? "Fictional plan draft" : "Fictional reply about dates";
+    field().focus();
+    await type(field(), body);
+    const readsBeforeClose = read.mock.calls.length;
+    const ask = async () => {
+      const origin = trigger === "button" ? closeButton() : field();
+      origin.focus();
+      await act(() => { if (trigger === "button") origin.click(); else origin.dispatchEvent(escape()); });
+      return origin;
+    };
+    window.addEventListener("keydown", escapedPastReview);
+    try {
+      const origin = await ask();
+      expect(onClose).not.toHaveBeenCalled();
+      expect(dialog()).not.toBeNull();
+      expect(dialog()?.textContent).not.toContain(body);
+      const keep = must(control("Keep editing"));
+      expect(document.activeElement).toBe(keep);
+      if (trigger === "Escape") await act(() => { keep.dispatchEvent(escape()); });
+      else await press("Keep editing");
+      expect(dialog()).toBeNull();
+      expect(field().value).toBe(body);
+      expect(document.activeElement).toBe(origin);
+      expect(escapedPastReview).not.toHaveBeenCalled();
+      await ask();
+      const discard = must(control("Discard and close"));
+      await act(() => { discard.click(); discard.click(); });
+      expect(onClose).toHaveBeenCalledTimes(1);
+      expect(host.querySelector(".review")).toBeNull();
+      expect(read).toHaveBeenCalledTimes(readsBeforeClose);
+      expect(write).not.toHaveBeenCalled();
+      expect(request).not.toHaveBeenCalled();
+      await press("Reopen review fixture");
+      expect(field().value).toBe("");
+    } finally { window.removeEventListener("keydown", escapedPastReview); }
+  });
+
+  it("closes immediately after the comment was explicitly kept on this device", async () => {
+    const { c, request } = client();
+    const device = draftDevice();
+    const keptReview = active({ view:{ ...view, revisions:[{ ...meta, sha256:"a".repeat(64) }, must(view.revisions[1])] } });
+    const onClose = vi.fn();
+    await act(() => render(<ReviewPanel {...base} client={c} active={keptReview} draftWorkspace="fixture"
+      draftKv={device} selection={() => ""} onClose={onClose} />, host));
+    const field = must(host.querySelector<HTMLTextAreaElement>("#note-body"));
+    await type(field, "Keep this fictional comment");
+    await press("Keep draft on device");
+    await vi.waitFor(() => expect(field.value).toBe(""));
+    const stored = () => reviewDraftStore(device, "acct", "fixture").list();
+    const before = await stored();
+    expect(before).toHaveLength(1);
+    await act(() => must(host.querySelector<HTMLButtonElement>('button[aria-label="Close review"]')).click());
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(host.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(await stored()).toEqual(before);
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it("acknowledges an unsaved comment entered just before the close control runs", async () => {
+    const { c, request } = client();
+    const onClose = vi.fn();
+    await act(() => render(<ReviewPanel {...base} client={c} active={active()} selection={() => ""} onClose={onClose} />, host));
+    const field = must(host.querySelector<HTMLTextAreaElement>("#note-body"));
+    await act(() => {
+      field.value = "Keep this fictional comment too";
+      field.dispatchEvent(new Event("input", { bubbles:true }));
+      must(host.querySelector<HTMLButtonElement>('button[aria-label="Close review"]')).click();
+    });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(host.querySelector('[role="alertdialog"]')).not.toBeNull();
+    await press("Keep editing");
+    expect(field.value).toBe("Keep this fictional comment too");
+    expect(request).not.toHaveBeenCalled();
   });
 
   it("retires old revision and comment links as soon as the review closes", async () => {

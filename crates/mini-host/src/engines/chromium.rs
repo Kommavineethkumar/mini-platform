@@ -395,6 +395,9 @@ pub struct Chromium {
     foreground: AtomicBool,
     /// `setBlocked` (BRW-20): per page id, the third-party hosts its requests may not go to.
     blocked: Mutex<HashMap<String, Arc<Vec<String>>>>,
+    /// Fast-path mirror of `!blocked.is_empty()` shared with each `Cdp` reader task so `Fetch.requestPaused`
+    /// is continued in sub-microsecond time without JSON parsing or locking when nothing is blocked.
+    has_blocked: Arc<AtomicBool>,
 }
 
 /// Whether `Page.navigate` answered that the page stayed where it was on purpose. The engine aborts a navigation
@@ -683,7 +686,7 @@ impl Chromium {
         let cdp_port = ws.strip_prefix("ws://127.0.0.1:").and_then(|s| s.split('/').next()).and_then(|p| p.parse::<u16>().ok()).ok_or_else(|| upstream("The engine returned an invalid loopback address."))?;
         // Keep draining the engine's output so it never blocks on a full pipe.
         tokio::spawn(async move { while let Ok(Some(_)) = lines.next_line().await {} });
-        let (cdp, events) = match Cdp::connect(&ws).await {
+        let (cdp, events) = match Cdp::connect_with_blocked(&ws, self.has_blocked.clone()).await {
             Ok(x) => x,
             Err(e) => {
                 super::kill_group(pid, true);
@@ -1223,7 +1226,7 @@ impl Chromium {
         };
         if let Err(e) = setup.await {
             self.tabs.lock().unwrap().remove(&id);
-            self.blocked.lock().unwrap().remove(&id);
+            self.clear_blocked(&id);
             b.cdp.post("Target.closeTarget", json!({ "targetId": target }), None);
             return Err(e);
         }
@@ -1916,7 +1919,7 @@ impl Chromium {
             "Inspector.targetCrashed" => {
                 let Some((id, t)) = self.tab_by_session(pack, store, ev.session_id.as_deref()) else { return };
                 self.tabs.lock().unwrap().remove(&id);
-                self.blocked.lock().unwrap().remove(&id);
+                self.clear_blocked(&id);
                 self.page_event(&t.app_id, &id, "closed", json!({ "reason": "crashed" }));
             }
             "Target.targetInfoChanged" => {
@@ -1962,7 +1965,7 @@ impl Chromium {
                 self.popups.lock().unwrap().remove(target);
                 if let Some((id, t)) = self.tab_by_target(pack, store, target) {
                     self.tabs.lock().unwrap().remove(&id);
-                    self.blocked.lock().unwrap().remove(&id);
+                    self.clear_blocked(&id);
                     self.page_event(&t.app_id, &id, "closed", json!({"reason":"target_closed"}));
                 }
             }
@@ -2022,7 +2025,6 @@ pub fn launch_args(user_data: &std::path::Path, store: Store, no_sandbox: bool) 
         "--no-first-run".into(),
         "--autoplay-policy=no-user-gesture-required".into(),
         "--no-default-browser-check".into(),
-        "--disable-background-networking".into(),
         "--disable-component-update".into(),
         "--disable-sync".into(),
         "--disable-features=Translate,MediaRouter,OptimizationHints".into(),

@@ -52,6 +52,7 @@ function workshopPeople(me: { id: string; name: string }, peers: readonly { id: 
 }
 
 const TOOLS = TOOL_ENTRIES;
+const INSPECT_LABEL = "Inspect: edit the selected shape and comment on it";
 /** A layer row: a text shape by its first line, anything else by its kind (a kind this build does not know by its stored name). */
 const layerName = (s: Shape) => { const t = s.kind === "text" ? textOf(s)?.trim() : ""; return t ? `Text: ${(t.split("\n")[0] ?? "").slice(0, 40)}` : kindName(s.kind); };
 
@@ -276,7 +277,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
             </Button>
           )}
           {reviewOn && room && (
-            <Button size="sm" kind="ghost" icon="edit" pressed={reviewOpen} label="Inspect: edit the selected shape and comment on it" onClick={() => setReviewOpen(!reviewOpen)}>Inspect</Button>
+            <Button size="sm" kind="ghost" icon="edit" pressed={reviewOpen} label={INSPECT_LABEL} onClick={() => setReviewOpen(!reviewOpen)}>Inspect</Button>
           )}
           {team && (
             <Button size="sm" kind="ghost" icon="list" pressed={workshopOpen} label="Workshop" onClick={() => setWorkshopOpen(!workshopOpen)}>Workshop</Button>
@@ -428,7 +429,12 @@ export function BoardView(p: BoardViewProps): JSX.Element {
               inspectReply.current = { room, frame, source: active === trigger ? trigger : null, composeRequest };
               setSelection([frame]);
               setFeedbackOpen(true);
-            }} onClose={() => setReviewOpen(false)}>
+            }} onClose={(trigger) => {
+              setReviewOpen(false);
+              if (trigger.ownerDocument.activeElement !== trigger) return;
+              const toggle = trigger.closest(".canvas-app")?.querySelector<HTMLButtonElement>(`button[aria-label="${INSPECT_LABEL}"]`);
+              if (toggle?.isConnected) toggle.focus({ preventScroll: true });
+            }}>
             {reviewFrame && nextVersionPanel(reviewFrame)}
           </reviewMod.ReviewPanel>
         )}

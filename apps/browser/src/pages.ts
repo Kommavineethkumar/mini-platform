@@ -297,7 +297,7 @@ async function place(id: string, b: Placed, scale?: number) {
   if (sameSent(sentBounds.get(id), next)) return;
   sentBounds.set(id, next);
   if (!scale && "fastSetBounds" in miniEnv && typeof miniEnv.fastSetBounds === "function") {
-    miniEnv.fastSetBounds(id, b, b.radius);
+    if (miniEnv.fastSetBounds(id, b, b.radius)) return;
   }
   // An older shell sends no radius: the call is then exactly what it always was.
   const sent = b.radius !== undefined ? wv.setBounds(id, b, scale, Math.round(b.radius)) : scale ? wv.setBounds(id, b, scale) : wv.setBounds(id, b);
@@ -1064,16 +1064,20 @@ const GRANT_HINT = "Mini hasn't allowed the Browser to show web pages. Open Sett
 async function createNative(tab: Tab, target: Target = targetFor(tab), replacing?: PageInfo, optsEngine?: string | null): Promise<CreateOutcome> {
   const epoch = epochOf(tab.id);
   const off = target.kind === "offscreen";
-  let b = off ? measureBox() : await measure();
+  const sampled = off ? measureBox() : await measure();
+  const measured = sampled && sampled.w >= 2 && sampled.h >= 2 ? sampled : null;
   // Hidden agent work needs a viewport even without a mounted pane. First show measures again.
-  if (!b || b.w < 2 || b.h < 2) b = { x: 0, y: 0, w: 1000, h: 700 };
+  const b = measured ?? { x: 0, y: 0, w: 1000, h: 700 };
+  // Start active, uncovered native tabs visible immediately so WebKit launches at foreground QoS
+  // instead of stalling load_url behind a hidden NSView until a later wv.show round-trip.
+  const startVisible = !replacing && !off && measured !== null && visible.value && !cover.value && !ownHidden && !pendingNativeHides.size && activeTab.value?.id === tab.id;
   // An engine that is a program Mini has to start can take a while the first time: say so, instead of an empty page.
   if (off) setPage(tab.id, { starting: shortName(engineById(target.id)), failed: undefined, failedEngine: undefined });
   wv.onEvent(onEvent);
   pendingCreates++;
   try {
     wv.onEvent(onEvent);
-    const made = await wv.create({ url: tab.url, bounds: b, private: tab.private, agent: tab.agent, ...projectArg(tab), engine: target.id, scale: off ? dpr() : undefined, thirdPartyCookies: cookiePolicy() });
+    const made = await wv.create({ url: tab.url, bounds: b, ...(startVisible ? { visible: true } : {}), private: tab.private, agent: tab.agent, ...projectArg(tab), engine: target.id, scale: off ? dpr() : undefined, thirdPartyCookies: cookiePolicy() });
     const { id } = made;
     if ((pageEpoch.get(tab.id) ?? 0) !== epoch || !tabs.value.tabs.some((t) => t.id === tab.id && !t.sleeping && !t.snoozedUntil)) {
       await wv.close(id).catch(() => {}); return "failed";
@@ -1703,9 +1707,10 @@ export function startPageEffects() {
     // The third-party cookie setting reaches the engine's stores when it is read at boot and whenever the person changes it.
     effect(() => { const v = cookiePolicy(); untracked(() => void applyStorePolicy(v)); }),
     effect(() => {
-      // Only the active tab (and its url/sleep state) should re-run this; creating pages must not re-trigger it.
+      // Only create/wake the active tab when this Browser pane is actually visible; hidden panes (e.g. inactive
+      // workspaces or background views at startup) defer until shown so they never compete with the foreground tab.
       const t = activeTab.value;
-      if (!t) return;
+      if (!t || !visible.value) return;
       untracked(() => {
         if (!t.sleeping) void ensurePage(t);
         else if (!isInternal(t.url)) void dispatch({ type: "wake", id: t.id });

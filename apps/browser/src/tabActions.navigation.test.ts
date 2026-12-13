@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import * as browser from "./mini";
 import { owners } from "./pages";
 import { boot, dispatch, tabs } from "./state";
-import { activate, closeTab, newTab, openTab, reopenClosedTab, splitTab, switchableTabs } from "./tabActions";
+import { activate, closeTab, newTab, openTab, reopenClosedTab, splitTab, switchableTabs, undoCloseTab } from "./tabActions";
 import { OWNER_TTL } from "./core/ownership";
 import { KV, type TabsState } from "./core/types";
 import { handleSidebarCommand } from "./sidebar";
@@ -78,6 +78,72 @@ it("reserves the closing tab before a same-turn reopen and ignores a repeated cl
   expect(await reopenClosedTab()).toBeNull();
 });
 
+
+it.each(["reopen", "undo"] as const)("restores the original group rather than its same-name neighbor on %s", async action => {
+  const original = { id: "group-original", name: "Research", color: "#224477" };
+  const neighbor = { id: "group-neighbor", name: original.name, color: "#aa6633" };
+  await dispatch({ type: "createGroup", ...original }, { type: "createGroup", ...neighbor });
+  const next = await openTab("mini://bookmarks", { group: neighbor.id });
+  const closed = await openTab("mini://history", { group: original.id });
+  expect(await closeTab(closed)).toBe(true);
+  await dispatch({ type: "removeGroup", id: original.id });
+  const keep = tabs.peek().tabs.find(t => t.id === next);
+  expect(tabs.peek().groups).toEqual([{ ...neighbor, collapsed: false }]);
+
+  const returned = action === "undo" ? await undoCloseTab(closed) : (await reopenClosedTab())?.tabId;
+  expect(returned).toBe(closed);
+  expect(tabs.peek().activeId).toBe(closed);
+  expect(tabs.peek().tabs.find(t => t.id === closed)?.group).toBe(original.id);
+  expect(tabs.peek().tabs.find(t => t.id === next)).toEqual(keep);
+  expect(tabs.peek().groups).toEqual([{ ...neighbor, collapsed: false }, { ...original, collapsed: false }]);
+  expect(await browser.mini.kv.get(KV.closed)).toEqual([]);
+});
+
+it("keeps newer metadata when reopening into the still-existing original group", async () => {
+  const original = { id: "group-original", name: "Old label", color: "#224477" };
+  await dispatch({ type: "createGroup", ...original });
+  const closed = await openTab("mini://history", { group: original.id });
+  expect(await closeTab(closed)).toBe(true);
+  await dispatch({ type: "renameGroup", id: original.id, name: "Current label" }, { type: "toggleGroup", id: original.id });
+
+  expect((await reopenClosedTab())?.tabId).toBe(closed);
+  expect(tabs.peek().tabs.find(t => t.id === closed)?.group).toBe(original.id);
+  expect(tabs.peek().groups).toEqual([{ ...original, name: "Current label", collapsed: true }]);
+});
+
+it("does not duplicate a group another pane restored before the reopen compare-and-swap", async () => {
+  const original = { id: "group-original", name: "Saved label", color: "#224477" };
+  const concurrent = { ...original, name: "Current label", color: "#aa6633", collapsed: true };
+  await dispatch({ type: "createGroup", ...original });
+  const closed = await openTab("mini://history", { group: original.id });
+  expect(await closeTab(closed)).toBe(true);
+  await dispatch({ type: "removeGroup", id: original.id });
+
+  let attempts = 0;
+  const expected = await browser.mini.kv.get<TabsState>(KV.tabs);
+  if (!expected) throw new Error("Expected the standalone fixture tab store");
+  const cap = browser.mini.cap.bind(browser.mini);
+  const conditional = vi.spyOn(browser.mini, "cap").mockImplementation(async (name, op, args) => {
+    if (name !== "storage.kv" || op !== "compareExchange" || !args || typeof args !== "object" ||
+        !("key" in args) || args.key !== KV.tabs || !("replacement" in args) || !("expected" in args)) {
+      return cap(name, op, args);
+    }
+    // Synthetic pane commits the same group under its exact id before first CAS.
+    if (++attempts === 1) await browser.mini.kv.set(KV.tabs, { ...expected, groups: [concurrent], rev: expected.rev + 1 });
+    const request = args as { expected: { value: unknown }; replacement: { value: unknown } };
+    const live = await browser.mini.kv.get<TabsState>(KV.tabs);
+    if (JSON.stringify(live) !== JSON.stringify(request.expected.value)) return { swapped: false };
+    await browser.mini.kv.set(KV.tabs, request.replacement.value);
+    return { swapped: true };
+  });
+  try {
+    expect((await reopenClosedTab())?.tabId).toBe(closed);
+    expect(attempts).toBe(2);
+    expect(tabs.peek().tabs.find(t => t.id === closed)?.group).toBe(original.id);
+    expect(tabs.peek().groups).toEqual([concurrent]);
+    expect((await browser.mini.kv.get<TabsState>(KV.tabs))?.groups).toEqual([concurrent]);
+  } finally { conditional.mockRestore(); }
+});
 
 it.each([
   { private: true, zoom: 1.75, expected: 1.75 },

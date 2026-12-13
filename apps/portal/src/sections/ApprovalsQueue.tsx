@@ -14,10 +14,10 @@ import { CapabilitiesCard, ChangesCard, ScanCard } from "./ListingFacts";
 import { ownSubmissionNote } from "../listingChanges";
 import type { Device, Listing } from "../types";
 
-export function QueueChips({ counts, kind, onPick }: { counts: QueueCounts; kind: QueueKind; onPick: (k: QueueKind) => void }) {
+export function QueueChips({ counts, kind, onPick, projectCountKnown = true }: { counts: QueueCounts; kind: QueueKind; onPick: (k: QueueKind) => void; projectCountKnown?: boolean }) {
   return (
     <ChipGroup label="Kind of request" class="pt-queue-chips">
-      {QUEUE_KINDS.map((k) => <Chip key={k} pressed={kind === k} count={counts[k]} onClick={() => onPick(k)}>{KIND_LABEL[k]}</Chip>)}
+      {QUEUE_KINDS.map((k) => <Chip key={k} pressed={kind === k} count={k === "project" && !projectCountKnown ? undefined : counts[k]} onClick={() => onPick(k)}>{KIND_LABEL[k]}</Chip>)}
     </ChipGroup>
   );
 }

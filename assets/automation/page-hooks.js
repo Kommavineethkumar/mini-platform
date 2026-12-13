@@ -56,7 +56,7 @@
     var postPress = pressIPC.postMessage.bind(pressIPC);
     window.addEventListener(window.PointerEvent ? 'pointerdown' : 'mousedown', (e) => {
       if (e.isTrusted) postPress(JSONstringify({ n: NONCE, b: [{ k: 'p', ts: now() }] }));
-    }, true);
+    }, { capture: true, passive: true });
   }
   // A wait's DOM-change notice: the agent's observer (isolated world, armed only while a wait is pending) dispatches
   // ATTACH + ':dom'; forwarded at most every 50 ms. Top document only, like the logs.
@@ -96,12 +96,15 @@
   var RING = 200;            // entries kept in the page between posts (the oldest go first)
   var BATCH = 50;            // entries per message
   var STREAM_MS = 100;       // post delay while attached, or after an error
-  var LAZY_MS = 1000;        // post delay otherwise
+  var LAZY_MS = 1000;        // post delay for unattached console entries
+  var NET_LAZY_MS = 5000;    // calmer post delay for unattached network timing entries (ATTACH replays immediately)
   var LEASE_MS = 30000;      // how long one attach keeps the page attached
   var MAX_PER_SECOND = 400;  // entries taken per second; a page that spams cannot flood the app
   var clearTimeout_ = window.clearTimeout.bind(window);
 
-  var ring = [];
+  var ring = new Array(RING);
+  var ringHead = 0;
+  var ringLen = 0;
   var attachedUntil = 0;
   var timer = 0;             // the pending post, and when it is due
   var timerAt = 0;
@@ -110,8 +113,11 @@
 
   function send() {
     if (timer) { clearTimeout_(timer); timer = 0; }
-    var all = ring;
-    ring = [];
+    if (!ringLen) return;
+    var all = new Array(ringLen);
+    for (var j = 0; j < ringLen; j++) all[j] = ring[(ringHead + j) % RING];
+    ringHead = 0;
+    ringLen = 0;
     // The host reads at most 100 entries and 512 KiB per message.
     for (let i = 0; i < all.length; i += BATCH) {
       try { post(JSONstringify({ n: NONCE, b: all.slice(i, i + BATCH) })); } catch (_e) { return; /* the native side is gone */ }
@@ -137,13 +143,21 @@
     windowCount++;
     var t = now();
     ev.ts = t;
-    if (ring.length >= RING) ring.shift();
-    ring.push(ev);
-    schedule(t < attachedUntil || (ev.k === 'c' && ev.l === 'error') ? STREAM_MS : LAZY_MS);
+    if (ringLen < RING) {
+      ring[(ringHead + ringLen) % RING] = ev;
+      ringLen++;
+    } else {
+      ring[ringHead] = ev;
+      ringHead = (ringHead + 1) % RING;
+    }
+    var delay = (t < attachedUntil || (ev.k === 'c' && ev.l === 'error'))
+      ? STREAM_MS
+      : (ev.k === 'n' ? NET_LAZY_MS : LAZY_MS);
+    schedule(delay);
   }
   window.addEventListener(ATTACH, () => {
     attachedUntil = now() + LEASE_MS;
-    if (ring.length) schedule(0);
+    if (ringLen) schedule(0);
   }, true);
   window.addEventListener('pagehide', send, true);
   function clip(s, n) { s = String(s); return s.length > n ? s.slice(0, n) : s; }
@@ -217,13 +231,15 @@
       var origFetch = window.fetch;
       window.fetch = function (input, init) {
         var t0 = now();
+        // Start the network request immediately before any URL parsing or bookkeeping.
+        var p = origFetch.apply(this, arguments);
+        if (over()) return p;
         var method = 'GET', url = '';
         try {
           method = String((init?.method) || (input?.method) || 'GET').toUpperCase();
           url = absUrl(input?.url ? input.url : input);
           remember(url);
         } catch (_e) { /* keep defaults */ }
-        var p = origFetch.apply(this, arguments);
         try {
           p.then((r) => {
             var len = null; try { len = parseInt(r.headers.get('content-length'), 10); } catch (_e) { len = null; }
@@ -238,8 +254,11 @@
       var origOpen = P.open, origSend = P.send;
       var infos = new WeakMap();
       P.open = function (method, url) {
-        try { infos.set(this, { m: String(method).toUpperCase(), u: absUrl(url) }); } catch (_e) { /* ignore */ }
-        return origOpen.apply(this, arguments);
+        var r = origOpen.apply(this, arguments);
+        if (!over()) {
+          try { infos.set(this, { m: String(method).toUpperCase(), u: absUrl(url) }); } catch (_e) { /* ignore */ }
+        }
+        return r;
       };
       P.send = function () {
         var info = infos.get(this);

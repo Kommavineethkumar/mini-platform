@@ -104,10 +104,9 @@ const listeners = new Map<(e: WebviewEvent) => void, () => void>();
 
 export const wv = {
   /** `engine` is `"system"` or an engine pack's id (CONTRACT § 3.6); without it the host uses `browser.engine`. `scale` is the display's pixel ratio for off-screen engines. */
-  create: (a: { url: string; bounds: Bounds; private?: boolean; agent?: boolean; project?: string; engine?: string; scale?: number; thirdPartyCookies?: "allow" | "block" }) =>
+  create: (a: { url: string; bounds: Bounds; visible?: boolean; private?: boolean; agent?: boolean; project?: string; engine?: string; scale?: number; thirdPartyCookies?: "allow" | "block" }) =>
     call<{ id: string; engine?: string; kind?: string; offscreen?: boolean; navigationError?: string; loading?: boolean; canGoBack?: boolean; canGoForward?: boolean; loadVersion?: number }>("create", {
-      // Only show after the active pane has confirmed its current bounds.
-      url: a.url, bounds: toBounds(a.bounds), visible: false, private: !!a.private, agent: !!a.agent, viewInstance: viewInstance(),
+      url: a.url, bounds: toBounds(a.bounds), visible: !!a.visible, private: !!a.private, agent: !!a.agent, viewInstance: viewInstance(),
       ...(a.project ? { project: a.project } : {}),
       ...(a.engine ? { engine: a.engine } : {}), ...(a.scale ? { scale: a.scale } : {}), ...(a.thirdPartyCookies ? { thirdPartyCookies: a.thirdPartyCookies } : {}),
     }),

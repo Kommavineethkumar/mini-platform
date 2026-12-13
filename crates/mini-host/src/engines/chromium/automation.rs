@@ -47,6 +47,24 @@ impl Chromium {
         self.tabs.lock().unwrap().iter().find(|(_, t)| t.pack == pack && t.store == store && (t.session == s || t.auto.has_child(s))).map(|(k, t)| (k.clone(), t.clone()))
     }
 
+    /// Lightweight lookup for high-frequency network events: returns `(tab_id, PageAuto, is_main_session)` without cloning `Tab`.
+    fn auto_of_session(&self, pack: &str, store: Store, session: Option<&str>) -> Option<(String, Arc<PageAuto>, bool)> {
+        let s = session?;
+        self.tabs
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|(_, t)| t.pack == pack && t.store == store && (t.session == s || t.auto.has_child(s)))
+            .map(|(k, t)| (k.clone(), t.auto.clone(), t.session == s))
+    }
+
+    /// Remove a page's `setBlocked` entry and keep the lock-free `has_blocked` flag in sync.
+    pub(super) fn clear_blocked(&self, id: &str) {
+        let mut m = self.blocked.lock().unwrap();
+        m.remove(id);
+        self.has_blocked.store(!m.is_empty(), Ordering::Relaxed);
+    }
+
     /// Whether third-party cookies are blocked for pages of `store`.
     pub(super) fn block_third_party(&self, store: Store) -> bool {
         if let Some(b) = self.policy.lock().unwrap().get(&store) {
@@ -64,34 +82,49 @@ impl Chromium {
     // ------------------------------------------------------------------------------------------ setup
 
     /// Turn on everything a page needs for § 3.1.1. A domain the browser refuses is skipped (the op that needs it
-    /// then reports the failure).
+    /// then reports the failure). `Page.enable` is already issued by `open_tab`.
     pub(super) async fn auto_setup(self: &Arc<Self>, b: &Arc<Browser>, id: &str, session: &str) {
-        let Some(tab) = self.tabs.lock().unwrap().get(id).cloned() else { return };
-        self.setup_session(b, &tab.auto, tab.store, session).await;
+        let Some((auto, store)) = self.tabs.lock().unwrap().get(id).map(|t| (t.auto.clone(), t.store)) else { return };
+        let blocked = self.blocked.lock().unwrap().get(id).cloned();
+        self.setup_session(b, &auto, store, session, false, blocked.as_deref().map(Vec::as_slice)).await;
     }
 
-    async fn setup_session(&self, b: &Arc<Browser>, auto: &Arc<crate::engines::autostate::PageAuto>, store: Store, session: &str) {
+    async fn setup_session(
+        &self,
+        b: &Arc<Browser>,
+        auto: &Arc<crate::engines::autostate::PageAuto>,
+        store: Store,
+        session: &str,
+        enable_page: bool,
+        blocked: Option<&[String]>,
+    ) {
         let s = Some(session);
         let c = &b.cdp;
+        let hook = permission_hook_js(&auto.bind, &auto.done);
+        let fetch_params = fetch_enable_params(blocked);
+        let block_3p = self.block_third_party(store);
+        // CDP processes commands on a session in FIFO order, so issuing `Network.setCookieControls`
+        // right after `Network.enable` in one parallel batch saves a full round-trip per tab and OOPIF.
+        // `Network.enable` sets zero response-body buffer limits because Mini never calls `Network.getResponseBody`,
+        // avoiding up to 100 MB/target of response-body copying in Chromium RAM.
         let _ = tokio::join!(
-            c.send("Page.enable", json!({}), s),
+            async {
+                if enable_page {
+                    let _ = c.send("Page.enable", json!({}), s).await;
+                }
+            },
             c.send("Runtime.enable", json!({}), s),
             c.send("Log.enable", json!({}), s),
-            c.send("Network.enable", json!({}), s),
-            // Requests are paused at the request stage only so a 401 can reach `authRequired`; the event
-            // handler continues every one at once.
-            c.send("Fetch.enable", json!({ "handleAuthRequests": true, "patterns": [{ "urlPattern": "*" }] }), s),
+            c.send("Network.enable", json!({ "maxTotalBufferSize": 0, "maxResourceBufferSize": 0, "maxPostDataSize": 0 }), s),
+            c.send("Fetch.enable", fetch_params, s),
             c.send("Page.setInterceptFileChooserDialog", json!({ "enabled": true }), s),
             c.send("Runtime.addBinding", json!({ "name": auto.bind }), s),
             // `watch` notices: exposed only to the page agent's isolated worlds, never to page script.
             c.send("Runtime.addBinding", json!({ "name": auto.watch_bind, "executionContextName": WORLD_NAME }), s),
-        );
-        let hook = permission_hook_js(&auto.bind, &auto.done);
-        let _ = tokio::join!(
             self.media_setup(b, session),
             c.send("Page.addScriptToEvaluateOnNewDocument", json!({ "source": hook, "runImmediately": true }), s),
             // Experimental, per target, and only effective after `Network.enable`.
-            c.send("Network.setCookieControls", json!({ "enableThirdPartyCookieRestriction": self.block_third_party(store) }), s),
+            c.send("Network.setCookieControls", json!({ "enableThirdPartyCookieRestriction": block_3p }), s),
             c.send("Target.setAutoAttach", json!({ "autoAttach": true, "waitForDebuggerOnStart": false, "flatten": true, "filter": [{ "type": "iframe" }, { "exclude": true }] }), s),
         );
     }
@@ -126,23 +159,38 @@ impl Chromium {
     }
 
     /// `setBlocked` (BRW-20): from now on this page's requests to `hosts` (and hosts under them) fail as blocked by
-    /// the client, unless the page itself is that site; an empty list lifts the block. Every request already pauses
-    /// in `Fetch.requestPaused`, so nothing else changes in the browser.
+    /// the client, unless the page itself is that site; an empty list lifts the block. Updates `Fetch.enable` on the
+    /// page's sessions so only matching hosts (plus Document navigations for HTTP auth) are intercepted.
     pub async fn set_blocked(self: &Arc<Self>, id: &str, app: &str, instance: Option<&str>, hosts: Vec<String>) -> MiniResult<Value> {
-        let (_t, _b, _guard) = self.owned_by_view(id, app, instance).await?;
+        let (t, b, _guard) = self.owned_by_view(id, app, instance).await?;
         let n = hosts.len();
-        let mut m = self.blocked.lock().unwrap();
-        if hosts.is_empty() {
-            m.remove(id);
-        } else {
-            m.insert(id.to_string(), Arc::new(hosts));
+        let params = fetch_enable_params(if hosts.is_empty() { None } else { Some(&hosts) });
+        {
+            let mut m = self.blocked.lock().unwrap();
+            if hosts.is_empty() {
+                m.remove(id);
+            } else {
+                m.insert(id.to_string(), Arc::new(hosts));
+            }
+            self.has_blocked.store(!m.is_empty(), Ordering::Relaxed);
         }
+        let mut sessions = vec![t.session.clone()];
+        sessions.extend(t.auto.children().into_iter().map(|(s, _)| s));
+        let mut futs = Vec::with_capacity(sessions.len());
+        for s in sessions {
+            let b = b.clone();
+            let params = params.clone();
+            futs.push(async move {
+                let _ = b.cdp.send("Fetch.enable", params, Some(&s)).await;
+            });
+        }
+        futures_util::future::join_all(futs).await;
         Ok(json!({ "ok": true, "blocked": n }))
     }
 
     /// Whether a paused request is one its page's `setBlocked` cuts. The page's main document never is.
     fn paused_blocked(&self, pack: &str, store: Store, session: Option<&str>, p: &Value) -> bool {
-        if self.blocked.lock().unwrap().is_empty() {
+        if !self.has_blocked.load(Ordering::Relaxed) {
             return false;
         }
         let Some(s) = session else { return false };
@@ -167,7 +215,7 @@ impl Chromium {
         match m {
             "Fetch.requestPaused" => {
                 if let (Some(b), Some(rid)) = (self.browser_for(pack, store), p["requestId"].as_str()) {
-                    if self.paused_blocked(pack, store, sess, p) {
+                    if self.has_blocked.load(Ordering::Relaxed) && self.paused_blocked(pack, store, sess, p) {
                         b.cdp.post("Fetch.failRequest", json!({ "requestId": rid, "errorReason": "BlockedByClient" }), sess);
                     } else {
                         b.cdp.post("Fetch.continueRequest", json!({ "requestId": rid }), sess);
@@ -218,14 +266,14 @@ impl Chromium {
                 true
             }
             "Network.requestWillBeSent" | "Network.responseReceived" | "Network.loadingFinished" | "Network.loadingFailed" => {
-                if let (Some((_, t)), Some(s)) = (self.tab_any_session(pack, store, sess), sess) {
+                if let (Some((_, auto, is_main)), Some(s)) = (self.auto_of_session(pack, store, sess), sess) {
                     // Look again (`docCache`): a document's own response, kept by loader until the main frame commits one.
-                    if m == "Network.responseReceived" && p["type"].as_str() == Some("Document") && s == t.session {
+                    if m == "Network.responseReceived" && is_main && p["type"].as_str() == Some("Document") {
                         if let Some(loader) = p["loaderId"].as_str() {
-                            t.auto.doc_response(loader, crate::engines::sites::cdp_cache_control(&p["response"]["headers"]).as_deref());
+                            auto.doc_response(loader, crate::engines::sites::cdp_cache_control(&p["response"]["headers"]).as_deref());
                         }
                     }
-                    t.auto.network_event(s, m, p, now_ms());
+                    auto.network_event(s, m, p, now_ms());
                 }
                 true
             }
@@ -279,12 +327,13 @@ impl Chromium {
                     return false;
                 }
                 let (Some(child), Some(frame)) = (p["sessionId"].as_str(), info["targetId"].as_str()) else { return true };
-                let Some((_, t)) = self.tab_any_session(pack, store, sess) else { return true };
-                t.auto.add_child(child, frame, info["parentFrameId"].as_str());
+                let Some((id, auto, _)) = self.auto_of_session(pack, store, sess) else { return true };
+                auto.add_child(child, frame, info["parentFrameId"].as_str());
                 if let Some(b) = self.browser_for(pack, store) {
-                    let (auto, child) = (t.auto.clone(), child.to_string());
+                    let blocked = self.blocked.lock().unwrap().get(&id).cloned();
+                    let child = child.to_string();
                     let me = self.clone();
-                    tokio::spawn(async move { me.setup_session(&b, &auto, store, &child).await });
+                    tokio::spawn(async move { me.setup_session(&b, &auto, store, &child, true, blocked.as_deref().map(Vec::as_slice)).await });
                 }
                 true
             }
@@ -632,6 +681,24 @@ pub(super) fn accept_list(attrs: &Value) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// `Fetch.enable` parameters for a session: always intercepts `Document` requests with `handleAuthRequests: true`
+/// so HTTP 401/407 auth challenges reach `Fetch.authRequired` without pausing every subresource (JS, CSS, images,
+/// fonts, media, XHR/fetch) over CDP. When `setBlocked` has hosts, adds exact host/subdomain URL patterns so only
+/// matching third-party requests are paused and failed.
+pub(super) fn fetch_enable_params(blocked: Option<&[String]>) -> Value {
+    let mut patterns = Vec::with_capacity(1 + blocked.map_or(0, |h| h.len() * 4));
+    patterns.push(json!({ "urlPattern": "*", "resourceType": "Document" }));
+    if let Some(hosts) = blocked {
+        for h in hosts {
+            patterns.push(json!({ "urlPattern": format!("*://{h}/*") }));
+            patterns.push(json!({ "urlPattern": format!("*://{h}:*/*") }));
+            patterns.push(json!({ "urlPattern": format!("*://*.{h}/*") }));
+            patterns.push(json!({ "urlPattern": format!("*://*.{h}:*/*") }));
+        }
+    }
+    json!({ "handleAuthRequests": true, "patterns": patterns })
+}
+
 impl Tab {
     fn auth_prompt(&self, session: &str, fetch_id: &str) -> String {
         self.auto.add_prompt(PromptKind::Auth, session, json!({ "fetchId": fetch_id }))
@@ -659,5 +726,22 @@ mod tests {
         assert_eq!(safe_answer(PromptKind::Permission), Answer::Permission { allow: false, remember: false });
         assert_eq!(safe_answer(PromptKind::Auth), Answer::Auth { creds: None });
         assert_eq!(safe_answer(PromptKind::FileChooser), Answer::FileChooser { pick: false });
+    }
+
+    #[test]
+    fn fetch_enable_scopes_to_documents_and_blocked_hosts() {
+        let base = fetch_enable_params(None);
+        assert_eq!(base["handleAuthRequests"], json!(true));
+        assert_eq!(base["patterns"], json!([{ "urlPattern": "*", "resourceType": "Document" }]));
+
+        let hosts = vec!["ads.example".to_string()];
+        let with_block = fetch_enable_params(Some(&hosts));
+        let patterns = with_block["patterns"].as_array().unwrap();
+        assert_eq!(patterns.len(), 5);
+        assert_eq!(patterns[0], json!({ "urlPattern": "*", "resourceType": "Document" }));
+        assert_eq!(patterns[1], json!({ "urlPattern": "*://ads.example/*" }));
+        assert_eq!(patterns[2], json!({ "urlPattern": "*://ads.example:*/*" }));
+        assert_eq!(patterns[3], json!({ "urlPattern": "*://*.ads.example/*" }));
+        assert_eq!(patterns[4], json!({ "urlPattern": "*://*.ads.example:*/*" }));
     }
 }

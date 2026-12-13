@@ -5,7 +5,7 @@ import { userAddress } from "@mini/types";
 import { Badge, Button, Chip, ChipGroup, Dialog, Empty, EmptyPanel, ErrorNote, Icon, IconButton, Kbd, PageHead, Pill, Segmented, Skeleton, inShell } from "@mini/kit";
 import { FILTERABLE, GROUPABLE, agentNames, assignedUserId, assigneeName, bare, canForce, inOrganisation, isBotTask, applyFieldFilter, applyFilter, cardFieldDefs, dayString, dueInfo, explain, fieldChoices, fieldsPatch, groupByColumn, groupTasks, indexFromY, isEmptyValue, labelKind, missingRequired, moveLocal, valueWords, visibleFields } from "./core";
 import type { BlockedBy, BoardData, Column, Ctx, FieldDef, FieldValues, Filter, Milestone, Person, Task, TaskGroup } from "./core";
-import { apiFor, whoAmI } from "./api";
+import { apiFor, readBoardForInspection, whoAmI } from "./api";
 import { AssignedAgentPlanReview } from "./AssignedAgentPlanReview";
 import type { CompletionReference, TaskReview } from "./portal";
 import { completionPending, type PendingCompletion } from "./completionPending";
@@ -165,6 +165,11 @@ export function taskParam(p: unknown): string | undefined {
   return v;
 }
 
+const activeInspectionScope = (ctx: Ctx) => {
+  const active = mini.context;
+  return active?.account === ctx.account && active?.org === ctx.org && active?.workspace === ctx.workspace && active?.project === ctx.project;
+};
+
 export function Board({ ctx }: { ctx: Ctx }) {
   // in a local workspace there is no portal: the board is the personal one, kept in storage.kv on this device
   const personal = !inOrganisation(ctx);
@@ -296,6 +301,11 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const sync = (force = false) => (personal ? Promise.resolve() : syncSidebar(api, ctx, force));
   const dragRef = useRef<string | null>(null);
   const [boardReadError, setBoardReadError] = useState<string | null>(null);
+  const inspectionScope = useMemo(() => !personal && ctx.account && ctx.org && ctx.workspace && me?.id
+    ? { ctx, api, actor: me.id } : undefined, [api, personal, ctx.account, ctx.org, ctx.workspace, ctx.project, me?.id]);
+  const currentInspection = useRef(inspectionScope);
+  currentInspection.current = inspectionScope;
+  const [inspectionRead, setInspectionRead] = useState<{ scope: NonNullable<typeof inspectionScope>; epoch: number; data: BoardData }>();
   const nextBoardRead = useRef(0);
   const publishedBoardRead = useRef(0);
   const nextMilestoneRead = useRef(0);
@@ -318,21 +328,32 @@ export function Board({ ctx }: { ctx: Ctx }) {
     // a refresh never lands on top of a drag or a write in flight (the card would jump); it is remembered and done afterwards
     if (silent && (busy.current > 0 || dragRef.current)) { stale.current = true; return; }
     const read = ++nextBoardRead.current;
+    const at = currentInspection.current;
+    const epoch = openEpoch.current;
+    const inspect = at?.api === api && !!openIdNow.current && activeInspectionScope(at.ctx) ? at : undefined;
     const canPublish = () => liveBoardApi.current === api && read > publishedBoardRead.current;
     try {
       // Older Portals can still show the board. A failed read is not an empty milestone list:
       // dropping the last confirmed rows would also close an open milestone editor and lose its draft.
-      const [d, ms] = await Promise.all([api.board(), readMilestones()]);
+      const [d, ms] = await Promise.all([inspect ? readBoardForInspection(inspect.ctx) : api.board(), readMilestones()]);
       if (!canPublish()) return;
       if (silent && (busy.current > 0 || dragRef.current)) { stale.current = true; return; }
       publishedBoardRead.current = read;
       stale.current = false;
       setData(d);
+      if (read === nextBoardRead.current) {
+        const board = d.board;
+        const confirmed = inspect && inspect === currentInspection.current && epoch === openEpoch.current && activeInspectionScope(inspect.ctx) &&
+          board && !board.personal && !!board.id && board.orgId === bare(inspect.ctx.org) &&
+          board.workspaceId === bare(inspect.ctx.workspace) && board.projectId === (bare(inspect.ctx.project) || null);
+        setInspectionRead(confirmed ? { scope: inspect, epoch, data: d } : undefined);
+      }
       publishMilestones(ms);
       setSyncedAt(Date.now());
       setBoardReadError(null);
       setError(null);
     } catch (e) {
+      if (liveBoardApi.current === api && read === nextBoardRead.current) setInspectionRead(undefined);
       if (!silent && canPublish()) {
         publishedBoardRead.current = read;
         setBoardReadError(explain(e));
@@ -1201,7 +1222,10 @@ export function Board({ ctx }: { ctx: Ctx }) {
       )}
 
       {data && open && (
-        <TaskSheet presenceRoom={presenceRoom} blockFollowing={blockFollowing} key={open.id} task={open} data={data} linked={surface.strip(open.id)} deleteNote={surface.deleteNote(open.id)} meId={meId} api={api} today={today} agents={allAgents} milestones={milestones} canApprove={canApprove}
+        <TaskSheet presenceRoom={presenceRoom} blockFollowing={blockFollowing} key={open.id} task={open} data={data}
+          confirmedBlockerColumns={inspectionRead && inspectionRead.scope === inspectionScope && inspectionRead.epoch === openEpoch.current &&
+            inspectionRead.data === data && activeInspectionScope(inspectionRead.scope.ctx) && open.boardId === data.board.id &&
+            open.workspaceId === data.board.workspaceId && open.projectId === data.board.projectId ? data.board.columns : undefined} linked={surface.strip(open.id)} deleteNote={surface.deleteNote(open.id)} meId={meId} api={api} today={today} agents={allAgents} milestones={milestones} canApprove={canApprove}
           onClose={() => setOpenId(null)} onSaved={afterSave} onReviewCompletion={(column) => {
             if (reviewWorkflow?.doneColumn !== column || open.column === column) {
               mini.ui.toast("The task or its review workflow changed. Open the current task again.");

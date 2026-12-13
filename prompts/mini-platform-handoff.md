@@ -20361,16 +20361,234 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2376: Keep confirmed cross-project links visible when Project Home can’t check the rest
 
-**Status:** Proposed. Not implemented.
+**Status:** Bounded linked-work recovery verified on main (bb5f1a242314c20208798122186d5bbfa7ed81b3). Not deployed.
 
 **Prompt:** In Portal Project Home’s Across projects section, reuse its existing authorized list and at most eight exact detail reads, with an explicit current account, fresh uncached transport and a scope guard for origin, reviewer, org, workspace and project. Require a well-formed authorized list before any detail reads, and each exact detail must match an ID from that list and contain the current project. Show only confirmed current links; failures, refused responses, malformed data and a portfolio list over the existing cap mean incomplete or unavailable, never no links everywhere. Offer one explicit Retry without adding a read path, broadening discovery, escalating permissions, pinning data or changing other refreshes. Discard held replies on current scope change before launching or accepting detail reads.
+
+**Verification:** 25 focused Portal tests and scoped TypeScript passed. Uses a fresh explicit current account, the ordinary list and at most eight details, exact returned identities and cleanup on scope change. Only confirmed links show; partial and capped coverage is labeled. No write, protected fixture, live service or native run.
 
 **Acceptance:** Synthetic linked-project fixture: one authorized portfolio is confirmed and another fails. The valid link remains, a partial warning appears, and Retry recovers the second with bounded read counts and no write. An exact echo mismatch or unrelated project stays hidden. Hold the list while the reviewer changes; no late detail calls or stale content, and the new scoped request proceeds normally. Malformed/denied list and over-cap results get honest copy. No real project, Portal, deployment or native result.
 
 ## Prompt 2377: Bind Agent’s budget Continue or Stop to the exact prompt shown
 
-**Status:** Proposed. Not implemented.
+**Status:** Active Agent budget card guard verified on main (402d4ad6e3877bae9d959455186c6dde24b45819). Not deployed.
 
 **Prompt:** Only show the ordinary composer budget card for the exact run belonging to the visibly open chat session. Carry the specific pending prompt identity into the explicit decision, not just Continue or Stop. Reject a stale click before dispatch when the current session, run or same-run prompt has changed; exact new choices settle once. This is a human-control fence only: do not change budgets, thresholds, access, approval requirements, routing, provider behavior, execution, or global handling of overlapping waiters. No automatic continuation.
 
+**Verification:** Four rendered mocked-budget tests and scoped Agent TypeScript passed after repinning to the current Agent source. An old or equal-looking replaced challenge cannot settle another waiter, and an exact explicit choice settles only its mocked waiter once. Token limits, execution, global overlap behavior, and provider routes were not changed or run.
+
 **Acceptance:** Seed harmless budget waits through the existing controller callback using synthetic sessions, without starting a run. Render A, switch to B or replace A’s prompt before repaint, and click A’s old Continue/Stop. The replacement never settles and A’s card is not shown in B. A fresh exact choice settles only its single mocked waiter once. No provider, tool, execution, native or live result.
+
+## Prompt 2378: See a blocker’s last confirmed status without leaving a Team Board draft
+
+**Status:** Verified on main (b0ff4be6ec4b5f30b84bb347975a5c84fec8e729). Not deployed.
+
+**Prompt:** Add a keyboard-accessible read-only disclosure on an ordinary shared task for one exact current blocker. Show only its configured column name and due date, labeled Last confirmed on this board, from the latest successful authorized Board read, never optimistic drag state. Check unique exact blocker ID and matching account, actor, org, workspace, project, board and task. Retire on missing or duplicate row, detach, scope change, refused read or uncertainty; don't infer that the blocker is cleared. Reuse current Board refresh only, not a new request, permission, navigation, storage, task edit, or copy of notes or assignee. The unsent form and current focus stay in place.
+
+**Verification:** 29 offline tests passed, one opt-in Portal check skipped, and Team Board TypeScript passed. Inspects a blocker only after the existing current Board refresh confirms its column and due date; opening the disclosure adds no request or write. This is not live Portal or native proof.
+
+**Acceptance:** A has unsent task notes while B moves the exact blocker to a custom column and changes its date. A opens the disclosure and sees the verified status update after the existing Board read; a same-title neighbor is not substituted. Held, optimistic, refused or mismatched results do not show guessed data. Opening causes zero reads, writes or navigation and the draft remains untouched. Native and live testing are separate.
+
+## Prompt 2379: Open bare website addresses saved as Browser Home
+
+**Status:** Verified on main (790721efe1deb4beb917c16b9525875a97e477da). Not deployed.
+
+**Prompt:** For Browser’s existing first/recovery tab, resolve a bare Home hostname using existing address parsing where it preserves startup navigation policy. Keep supported explicit destinations, never search invalid preference text, and do not change the saved setting or ordinary New Tab behavior.
+
+**Verification:** 35 focused offline checks and Browser TypeScript passed. Rendered first/recovery tab uses valid configured addresses, falls back without searching, and leaves ordinary New Tab unchanged. No native browser or live site was tested.
+
+**Acceptance:** Use fake preferences and tabs to check a bare host with path/query, an explicit web URL, a supported internal page, and unsupported or plain-text input. Check the resulting tab and that fallback makes no search request.
+
+## Prompt 2380: Show when pending invitations have not been checked
+
+**Status:** Verified on main (af094533fac61dfa582f8d2aa04245a90a2e7243). Not deployed.
+
+**Prompt:** On Portal Members, distinguish an unknown or failed invitation count from a confirmed successful count for the active organization. Preserve existing invitation actions and unrelated Members data. If the paged data cannot prove a total, describe only the current rows rather than claiming completeness.
+
+**Verification:** 13 rendered synthetic tests passed, one live opt-in skipped, and Portal TypeScript passed. Held, malformed, failed and successful empty replies remain distinct; the displayed count refers to rows shown. Existing scoped invitation GET only, no writes or live accounts.
+
+**Acceptance:** Hold the existing scoped invitation read, fail refresh, then return a confirmed empty result after Retry in a rendered fake Portal. Zero must appear only for known empty data, stale results must not switch organizations, and no writes occur.
+
+## Prompt 2381: Keep Run Details Copy reply tied to the open run
+
+**Status:** Verified on main (27bbf3b46d85799bdce2bee36278e7c65618588e). Not deployed.
+
+**Prompt:** Scope Copy reply to the exact mounted Run Details view and reply. Before starting or falling back, confirm the same open run/reply and context generation. Do not try to undo a clipboard write already sent, and leave sharing and ordinary chat copy unchanged.
+
+**Verification:** 28 rendered Run Details tests and 3 mocked clipboard tests passed; Agent TypeScript passed. Stops a fallback and late success after the run view, context or reply changes. A clipboard write already issued cannot be recalled. No native or real clipboard used.
+
+**Acceptance:** Use distinct fictional replies and a mocked Clipboard. Hold a copy request through close or scope change, then reject it; assert no fallback copies the stale reply and no late success appears. Verify a new explicit copy and a still-current fallback work.
+
+## Prompt 2382: Let a reviewer read their unsent private draft when a review is unavailable
+
+**Status:** Held. Not implemented.
+
+**Prompt:** In Reader, offer a read-only view of the current locally typed comment when the same open review becomes unavailable. Limit it to text the current person typed in this opening and never tried to send. Never reveal the shared title, quoted text, or any teammate’s content; no new request, writes, persistence, or clipboard action. If origin or scope cannot be proved, leave the text hidden.
+
+**Verification:** Source review: the current generic 404 cannot reliably tell an unavailable review from other failures. First define a stable response for an unavailable review that does not distinguish missing from not visible, and keep a marker for text typed in this opening before any attempted send. No code or tests were run for the feature.
+
+**Acceptance:** Use a fictional draft and an ordinary failed review read in the existing rendered fixture. Confirm the explicit local-text button shows only the draft body, keeps all shared content hidden, and makes no further request. Control for a different opening, pending or uncertain send, and a successful refresh.
+
+## Prompt 2383: Keep a held Space or Enter from skipping Canvas slides
+
+**Status:** Verified on main (5a94810316e2e713e7a1ac0a32e96bf9b9a196a2). Not deployed.
+
+**Prompt:** On the Canvas presentation stage, advance once per deliberate Space or Enter press and consume held-key repeats. Keep Shift+Space, existing arrow navigation, and native focused controls unchanged. Do not change sharing or presenter permissions.
+
+**Verification:** Both repeated-key cases failed on baseline; 63 offline Canvas navigation/follow tests and Canvas TypeScript passed on the patch. Held Space or Enter no longer advances stage slides or emits an extra slide update; native controls and arrow handling are unchanged. No live or native run.
+
+**Acceptance:** Use a rendered three-slide fixture. A deliberate press advances once; a repeated stage key must not change the slide or emit another slide update; the next deliberate press still advances. Check intentional backward navigation and that native controls keep their own behavior.
+
+## Prompt 2384: Jump from a Portfolio timeline marker to its exact commitment
+
+**Status:** Verified on main (688881b50e062a15ca527f65aa5217edd5cbd036). Not deployed.
+
+**Prompt:** Name each timeline marker’s project for keyboard and screen-reader users. On deliberate activation, bring only its already visible exact commitment into view and focus its existing title button. Keep table navigation and passive refresh unchanged; do not add requests or cross-board navigation.
+
+**Verification:** 28 offline Portfolio tests and Team Board TypeScript passed. Activated markers focus the exact visible commitment, with project names in their accessible labels. No request during focus transfer and no change to passive refresh or table arrows. Native and live Portal were not tested.
+
+**Acceptance:** Use two visible commitments with the same title and date in distinct projects. Activating the second marker must focus only its exact row. Verify stale/removed or ambiguous markers do not move focus and existing keyboard navigation still works.
+
+## Prompt 2385: Show what an Agent Research Report actually saved
+
+**Status:** Verified on main (e6bf2a1471431f205ebde40221fe3b61cd56d72e). Not deployed.
+
+**Prompt:** In the existing report, distinguish exact sources with page text already saved by this run from links with no saved text. Require a matching top-level completed page read and nonempty saved text; do not infer a read from a link, host name, or incomplete output. Keep original citation numbers, links, copy, and Notes behavior. Do not open pages, rerun tools, read extra files, or imply the saved text verifies any claim.
+
+**Verification:** 11 synthetic Research Report tests and Agent TypeScript passed. Labels distinguish exact saved page text from unconfirmed sources without showing excerpts or verifying claims. Original links, numbering, Copy and Notes are unchanged. No real requests, provider or browser runs.
+
+**Acceptance:** Use a fake report with a saved page, a same-domain link in its text, a search result, and incomplete and simulated or failed reads. Only the confirmed saved page may show that label. Preserve original numbering and exported text, emit no requests, and clear the disclosure when the report changes.
+
+## Prompt 2386: Keep a newer bookmark folder when another pane still has an older picker
+
+**Status:** Verified on main (cc2f8553ed45d5fd3af9cfb0d38d86108088b89e). Not deployed.
+
+**Prompt:** When moving a bookmark from a rendered picker, require the same item and reviewed source folder on each existing conditional write. An already-matching destination is a no-op. If another pane moved or removed it, refresh the list and explain why a fresh choice is needed. Keep independent title edits and the existing destination check.
+
+**Verification:** 215 browser fixture tests and Browser TypeScript passed. An older folder picker no longer replaces a newer move, a fresh choice can save, and a concurrent rename is kept. Fake storage only; native and live data were not used.
+
+**Acceptance:** Mock two ordinary panes changing the same bookmark. Make the older move hit a conflict after another pane moves the row; it must keep the newer folder and show it. A fresh choice writes once, while a concurrent rename and a removed destination behave as expected.
+
+## Prompt 2387: Show when Project Access approvals could not be checked
+
+**Status:** Verified on main (b683a809b1fd6fbe0f501abf1f5a6930027d7dbd). Not deployed.
+
+**Prompt:** In Portal Approvals, distinguish checking and unavailable Project Access from a confirmed empty result. Offer Retry using the same existing list and leave other confirmed categories visible. Do not present the combined queue as fully checked or a failed earlier row as actionable; leave approval behavior unchanged.
+
+**Verification:** 37 synthetic Approvals and Project Access tests plus Portal TypeScript passed. Failed or malformed reads no longer show an empty queue; Retry repeats the current read only. Other categories and approval actions are unchanged. No live Portal or approvals were used.
+
+**Acceptance:** In the rendered queue fixture, keep another category usable while Project Access fails. Verify selecting Project Access shows unavailable, Retry reads only, a recognized empty list says nothing is waiting, and a later confirmed row appears normally. Malformed or unsupported replies must not count as zero.
+
+## Prompt 2388: Keep Notes Split-view checklist clicks tied to the text shown
+
+**Status:** Verified on main (e5f3cd839dda92ac9f9e5563c7141a89cec0c84a). Not deployed.
+
+**Prompt:** A teammate can reorder a checklist while Split view is still painting the previous text. Require the same note opening and rendered text before applying a preview click. If the preview has not caught up, leave the draft and shared note untouched. Keep normal save and read-only behavior.
+
+**Verification:** 95 Notes tests and Notes TypeScript passed. In the offline two-member fixture, a stale Split click sends nothing after the checklist moves; a fresh click updates only the intended item. No deployed or native tests.
+
+**Acceptance:** In the existing two-member fake room, insert a new item above the other member’s rendered checklist and hold the preview update. Clicking the old preview must send nothing and check neither item. After repaint, a deliberate click must send one update to the intended item only.
+
+## Prompt 2389: Announce both versions in the Canvas comparison slider
+
+**Status:** Verified on main (c7c3b374a06574154ea34a403e1b7708755be406). Not deployed.
+
+**Prompt:** Give the version comparison slider an accessible value describing the visible version at each endpoint and both percentages in between. Preserve native slider interaction and existing opacity.
+
+**Verification:** Both accessibility cases failed on baseline. 41 offline Canvas review tests and Canvas TypeScript passed after the change. Tests confirm the accessible value at both endpoints and in between; no real screen reader or native app was tested.
+
+## Prompt 2390: Save the finished name in the personal Agent skill preview
+
+**Status:** Verified on main (82dd917f0c68bf0ff16ac1896e5bd2e5bc3ed027). Not deployed.
+
+**Prompt:** Make the personal skill preview save exactly the current input, even before the next repaint, and block Save and Enter while text composition is active. Keep the same validation, existing save confirmation and refusal messages; never save as part of composition.
+
+**Verification:** 14 rendered synthetic cases and Agent TypeScript passed. Save uses the finished name after composition; rapid input and activation use the current field, not the previous render. Existing cancellation and refusal remain. No real skill or provider was used.
+
+**Acceptance:** Use the rendered fake preview and a mocked save. Edit the name and activate Save before repaint; the exact new name is passed once. Simulate keyboard and pointer activation while composing (no calls), then a deliberate save after composition ends (one call). No real skill is saved or run.
+
+## Prompt 2391: Show the selected occurrence in read-only shared Schedule
+
+**Status:** Verified on main (67763e6fbd32b2c65b5b7de7e99063c0b9dc71fd). Not deployed.
+
+**Prompt:** When a teammate opens a later occurrence of an existing recurring event, label the selected occurrence’s local start and end separately from the series start. Use only the exact confirmed event already loaded in that scope. Hide the selected timing if it cannot still be confirmed. Add no request and leave edits and Join unchanged.
+
+**Verification:** 85 offline Schedule tests and Schedule TypeScript passed. A two-member synthetic fixture confirms the exact selected occurrence across midnight and a DST boundary, then a confirmed skip clears the old timing. Editor, delete and Join remained unchanged; no extra reads or writes.
+
+**Acceptance:** In a fake two-member room, open a later evening occurrence with an after-midnight end and a same-title decoy. Confirm exact dates for the selected occurrence and separate series start. After a confirmed skip or change, retire the old displayed timing and require a fresh selection. Opening and reading must make no writes or extra requests.
+
+## Prompt 2392: Reopen a Browser tab in its original group, even when names match
+
+**Status:** Verified on main (24b12ac142a9d9bb3f86edcf8cab93e1eec0e99a). Not deployed.
+
+**Prompt:** For ordinary Reopen Closed Tab and its Undo entry point, use the saved group identity rather than its display name. Reuse the original group if present or restore it under the existing rules without making duplicate groups on retry. Leave same-name groups, optional Kin behavior, and private handling unchanged.
+
+**Verification:** After the separate Browser TypeScript repair, all 145 offline checks and Browser TypeScript passed. Regular Reopen and Undo preserve exact saved group identity, keep same-name neighbors, and avoid duplicates on a storage retry. No native or real browser data tested.
+
+**Acceptance:** Use fake regular tabs with two distinct IDs that share a group name. Reopen after the original group is removed; it restores the saved group and color without touching the other. Verify a same-ID renamed group is reused and a replay cannot duplicate it.
+
+## Prompt 2393: Restore Browser typechecking without changing the initial viewport
+
+**Status:** Verified on main (340f173c8f3b8b4a61614f1443e5f4aced7c8b41). Not deployed.
+
+**Prompt:** Use an explicitly measured or fallback rectangle for webview creation and the existing bounds cache. Preserve the measured foreground behavior, hidden unmeasured fallback, replacement behavior and offscreen rules. Do not cast away null or change native code.
+
+**Verification:** Browser TypeScript went from five errors to zero. The same viewport cases passed before and after, and all 75 mocked engine/webview checks passed on the candidate. This restores validation without claiming a native runtime fix.
+
+**Acceptance:** Run Browser TypeScript against the current failing baseline and the repair. In the existing fake webview test, confirm measured and unmeasured creation use the same coordinates and visibility before and after the repair. No native behavior claim.
+
+## Prompt 2394: Let senders check proposal history when private drafts fail to load
+
+**Status:** Verified on main (53572d9311b7443f7704f10ffb98ab4dc54c7c7c). Not deployed.
+
+**Prompt:** Keep the ordinary successful draft flow, but offer an explicit check of existing proposal history when drafts are unavailable. Show a confirmed history independently of the private composer and give history its own Retry. Use the same authorized route for the same sender; never resend or open an artifact implicitly.
+
+**Verification:** 23 rendered synthetic tests and Portal TypeScript passed. Fallback shows confirmed recorded agreements only. A deliberate selection checks the exact attachment receipt without opening the result or changing anything. A failed refresh does not show stale empty history. No live Portal.
+
+**Acceptance:** In the fake Portal, fail the draft read and confirm no automatic extra history request. Explicitly check twice quickly, verify one read and an existing accepted proposal appears. A failed history read must not say empty; Retry recovers without any write or opened artifact.
+
+## Prompt 2395: Keep unsaved Reader review typing when closing the panel
+
+**Status:** Verified on main (df69590e26163616986043493db6a1bc8518bab2). Not deployed.
+
+**Prompt:** Before closing an idle Reader Review panel with an unsaved comment or reply, offer Keep editing and a separate explicit Discard and close action. Preserve the exact typed text and return focus if the reviewer stays. Keep clean and explicitly saved drafts easy to close; do not change composition, active submission, or receipt behavior.
+
+**Verification:** 126 Reader tests passed, two opt-in tests skipped, and Reader TypeScript passed. Closing with private unsaved text asks first; Keep editing preserves text and focus, while deliberate Discard closes. Clean, saved, and in-flight close behavior is unchanged. No extra reads or writes.
+
+**Acceptance:** Use the existing rendered Review panel with fictional comment and reply drafts. Verify both Close and Escape ask before discarding, Keep editing preserves text and focus, and explicit Discard closes once. No new reads, writes, saving or posting.
+
+## Prompt 2396: Return keyboard focus to the Canvas Inspect button on Close
+
+**Status:** Verified on main (2891fa50606a4ebd35ecd4e6f0fb50e57058374f). Not deployed.
+
+**Prompt:** When a person activates the focused Close Inspect control, return focus to the same mounted toolbar’s Inspect button. Do not move focus on automatic closure, when another control has focus, or on Inspect-to-Comments navigation. Leave any draft and panel behavior unchanged.
+
+**Verification:** 34 scoped Canvas Inspect and Comments tests and Canvas TypeScript passed. The focused Close button returns keyboard focus to the same toolbar’s Inspect button; focus elsewhere stays put. Other test cases were outside the scoped run. No native focus check.
+
+**Acceptance:** Use the existing Canvas render fixture. Focus Close, activate it, and verify the panel closes and the original toolbar button gets focus. Repeat while another mounted control owns focus and verify it keeps focus. No other UI or network actions.
+
+## Prompt 2397: Retry the project check inside Agent’s Share answer review
+
+**Status:** Verified on main (95c12097fdb4b5bfa453f621628614ecac53830a). Not deployed.
+
+**Prompt:** If the initial project or local receipt check cannot be confirmed, let the person retry those same reads inside the open review. Keep the exact answer, project, and opening; never send on Retry. Do not offer Retry for an unsupported or out-of-scope result. An existing share attempt must still offer Check Portal rather than a second Send.
+
+**Verification:** 24 offline Agent tests passed, one Portal opt-in skipped, and Agent TypeScript passed. Manual retry performs just the original check and shows the exact review or existing attempt; it never sends or modifies the journal. Late retries and known out-of-scope results remain fenced.
+
+**Acceptance:** In a rendered fake share review, fail the first project or local receipt read. Two quick retries must yield one read sequence and no write. Confirm retry restores only the exact answer or existing Check Portal action, and late replies after cancel or replacement do nothing.
+
+## Prompt 2398: Verify Team Board backup review acceptance survives a lost reply and reopening
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Extend the existing two-person Review Coverage fixture. Commit one ordinary backup acceptance in the fake Portal but lose the reply, then recreate only the backup’s panel and client from saved server state. It should show the exact accepted offer without a new Accept; the lead’s own read-only check should see the same acceptance. Do not mark the task complete or change its assignment. This renderer slice does not prove a packaged restart.
+
+**Acceptance:** Use two distinct same-title task IDs, one real ReviewCoverage panel per fictional teammate, and one fake server ledger. Verify one acceptance, zero replay or completion/assignment writes, unchanged decoy, and the exact accepted state seen after the backup remount. A future packaged check needs matching isolated Mini and Portal artifacts.
+
+## Prompt 2399: Let a Portal operator refresh the organisation list after setup
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Add one explicit read-only organisation Refresh in Server. Keep the same operator gate and request; distinguish a confirmed empty response from checking or a failure. Avoid repeating other Server checks or adding setup actions.
+
+**Acceptance:** Use the fake Server view with a confirmed empty collection and create no real organisation. On an explicit recheck, return a synthetic new row and show it without redoing Health. A failed or malformed response must not be shown as zero; Retry works and late replies from the old view are ignored.

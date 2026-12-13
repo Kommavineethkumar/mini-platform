@@ -1039,13 +1039,21 @@ export async function people(o: string): Promise<Person[] | null> {
   return out;
 }
 
-export async function invites(o: string): Promise<Invite[]> {
+export async function invites(o: string, targetAccount: string): Promise<{ rows: Invite[]; countKnown: boolean }> {
   const now = Date.now();
-  return asList<Invite>(await req("GET", `/orgs/${enc(o)}/invites`), "invites").map((i) => ({
+  const response = await readPortalReviewFresh<{ invites?: Invite[] } | Invite[]>(targetAccount, `/orgs/${enc(o)}/invites`);
+  const rows = Array.isArray(response) ? response : response?.invites;
+  if (!Array.isArray(rows) || rows.some(i => typeof i?.id !== "string" || !i.id || typeof i.email !== "string" || !i.email ||
+    typeof i.role !== "string" || (i.orgId !== undefined && i.orgId !== o))) {
+    throw new Error("Portal did not confirm the invitation list.");
+  }
+  const countKnown = new Set(rows.map(i => i.id)).size === rows.length &&
+    rows.every(i => ["pending", "revoked", "accepted", "expired"].includes(i.state ?? i.status ?? ""));
+  return { countKnown, rows: rows.map(i => ({
     ...i,
     workspaceIds: i.workspaceIds ?? [],
-    state: i.state ?? (i as any).status ?? (i.revokedAt ? "revoked" : i.acceptedAt ? "accepted" : i.expiresAt && i.expiresAt <= now ? "expired" : "pending"),
-  }));
+    state: i.state ?? i.status ?? (i.revokedAt ? "revoked" : i.acceptedAt ? "accepted" : i.expiresAt && i.expiresAt <= now ? "expired" : "pending"),
+  })) };
 }
 /** `projectIds` joins the recipient to those projects as a member on acceptance. */
 export interface InviteInput {
@@ -1603,6 +1611,24 @@ export const portfolios = async (o: string) => asList<LinkListing>(await req("GE
 /** One portfolio as the caller may see it: the lead's full view or the limited viewer's. */
 export const portfolio = (id: string) => req<LinkData>("GET", `/portfolios/${enc(id)}`);
 
+/** Project Home starts only from this account's current authorized directory. */
+export async function readProjectLinkPortfolios(account: string, org: string, signal: AbortSignal): Promise<string[]> {
+  const received = await readPortalReviewFresh<{ portfolios?: LinkListing[] }>(account, `/orgs/${enc(org)}/portfolios`, signal);
+  const rows = received?.portfolios;
+  if (!Array.isArray(rows) || rows.some(row => typeof row?.id !== "string" || !row.id.trim())) {
+    throw new Error("Portal did not confirm the portfolio list.");
+  }
+  return [...new Set(rows.map(row => row.id))];
+}
+
+export async function readProjectLinkPortfolio(account: string, id: string, signal: AbortSignal): Promise<LinkData> {
+  const data = await readPortalReviewFresh<LinkData>(account, `/portfolios/${enc(id)}`, signal);
+  if (data?.portfolio?.id !== id || !Array.isArray(data.projects) || !Array.isArray(data.items) || !Array.isArray(data.dependencies)) {
+    throw new Error("Portal did not confirm this portfolio.");
+  }
+  return data;
+}
+
 export async function snapshots(o: string, f: { kind?: string; workspace?: string; project?: string; mine?: boolean; limit?: number; before?: number } = {}): Promise<SnapshotMeta[]> {
   return asList<unknown>(await req("GET", `/orgs/${enc(o)}/snapshots${qs({ kind: f.kind, workspace: f.workspace, project: f.project, mine: f.mine ? 1 : undefined, limit: f.limit, before: f.before })}`), "snapshots").map(snapshotMetaOf);
 }
@@ -1813,8 +1839,14 @@ export function normProjectAccessToDecide(raw: unknown): ProjectAccessToDecide[]
   }));
 }
 /** Pending project access requests the viewer can decide; none from a portal without the route. */
-export const projectAccessToDecide = async (o: string): Promise<ProjectAccessToDecide[]> =>
-  normProjectAccessToDecide(await orMissing(req("GET", `/orgs/${enc(o)}/project-access-requests`)));
+export async function projectAccessToDecide(o: string, targetAccount: string): Promise<ProjectAccessToDecide[]> {
+  const response = await readPortalReviewFresh<{ toDecide?: unknown[] }>(targetAccount, `/orgs/${enc(o)}/project-access-requests`);
+  const rows = normProjectAccessToDecide(response);
+  if (!Array.isArray(response?.toDecide) || rows.length !== response.toDecide.length || rows.some(row => !row.projectId || !row.requesterId)) {
+    throw new Error("Portal did not confirm the project access queue.");
+  }
+  return rows;
+}
 /** Approve (adds them back as a member) or deny one request; the portal keeps no reason for either. */
 export const decideProjectAccess = async (project: string, id: string, decision: "approve" | "deny"): Promise<void> => {
   await req("POST", `/projects/${enc(project)}/access-requests/${enc(id)}/decision`, { decision });
@@ -2279,6 +2311,8 @@ export type PartnerProposalReceipt = {
 export type PartnerProposalPage = { proposals: (PartnerProposalReceipt & { recipient: string })[]; next: string | null };
 export const partnerProposalHistory = (a: string, o: string, before?: string) =>
   req<PartnerProposalPage>("GET", `${partnerWorkPath(o)}/proposals${before ? `?before=${enc(before)}` : ""}`, undefined, a);
+export const checkPartnerProposalHistory = (a: string, o: string, before?: string) =>
+  readPortalReviewFresh<PartnerProposalPage>(a, `${partnerWorkPath(o)}/proposals${before ? `?before=${enc(before)}` : ""}`);
 export const previewPartnerProposal = (a: string, o: string, id: string) =>
   req<PartnerProposalPreview>("GET", `${partnerWorkPath(o)}/drafts/${enc(id)}/send-preview`, undefined, a);
 export const sendPartnerProposal = (a: string, o: string, id: string, sendDigest: string) =>
@@ -2310,6 +2344,8 @@ export const previewPartnerResult = (a: string, o: string, id: string, shareId: 
   req<PartnerResultPreview>("POST", `${partnerResultPath(o, id)}-preview`, { shareId }, a);
 export const attachedPartnerResult = (a: string, o: string, id: string) =>
   req<PartnerResultReceipt>("GET", partnerResultPath(o, id), undefined, a);
+export const checkAttachedPartnerResult = (a: string, o: string, id: string) =>
+  readPortalReviewFresh<PartnerResultReceipt>(a, partnerResultPath(o, id));
 export const attachPartnerResult = (a: string, o: string, id: string, shareId: string, resultDigest: string) =>
   req<PartnerResultReceipt>("POST", partnerResultPath(o, id), { shareId, resultDigest }, a);
 

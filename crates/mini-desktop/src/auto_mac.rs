@@ -16,7 +16,7 @@
 //!
 //! This file and auto_mac_ui.rs are checked by the compiler only (`cargo check --target aarch64-apple-darwin`): they have not run.
 
-use crate::automation::{CookiePolicy, PAGE_AGENT_JS, WORLD_NAME};
+use crate::automation::{CookiePolicy, WORLD_NAME};
 use block2::RcBlock;
 use mini_contract::{ErrorCode, MiniError, MiniResult};
 use objc2::rc::Retained;
@@ -24,7 +24,7 @@ use objc2::runtime::AnyObject;
 use objc2::{class, msg_send, sel};
 use objc2::MainThreadOnly as _;
 use objc2_foundation::{MainThreadMarker, NSError, NSString};
-use objc2_web_kit::{WKContentRuleList, WKContentRuleListStore, WKContentWorld, WKUserScript, WKUserScriptInjectionTime, WKWebView};
+use objc2_web_kit::{WKContentRuleList, WKContentRuleListStore, WKContentWorld, WKWebView};
 use std::cell::RefCell;
 use std::rc::Rc;
 use wry::WebViewExtMacOS as _;
@@ -36,6 +36,8 @@ const RULE_LIST_ID: &str = "mini-block-third-party-cookies";
 /// One page's automation handle.
 pub struct Page {
     wk: Retained<WKWebView>,
+    /// Retained named world so lazily-injected agent refs stay alive across calls in the same document.
+    world: Option<Retained<WKContentWorld>>,
     rules: Rc<RefCell<Option<Retained<WKContentRuleList>>>>,
     /// WebKit holds its delegates weakly: the page owns Mini's.
     _delegates: Option<crate::auto_mac_ui::Delegates>,
@@ -46,27 +48,17 @@ fn world(mtm: MainThreadMarker) -> Retained<WKContentWorld> {
     unsafe { WKContentWorld::worldWithName(&NSString::from_str(WORLD_NAME), mtm) }
 }
 
-/// Install the agent as a user script of the automation world (every new document, main frame).
+/// Attach UI/navigation delegates for a page. The 120 KB page agent is injected lazily on the first
+/// automation call via `AgentCall::run_with_bundle`, so normal browsing never creates an isolated JS
+/// world or parses the agent on every navigation.
 pub fn attach(view: &wry::WebView, shared: &Rc<crate::autoshared::Shared>, page: &str) -> Page {
     // wry's view is a subclass of WKWebView
     let wk: Retained<WKWebView> = view.webview().into_super();
-    if let Some(mtm) = MainThreadMarker::new() {
-        let w = world(mtm);
-        // SAFETY: the script object is created and handed to the page's own user content controller.
-        unsafe {
-            let script = WKUserScript::initWithSource_injectionTime_forMainFrameOnly_inContentWorld(
-                WKUserScript::alloc(mtm),
-                &NSString::from_str(PAGE_AGENT_JS),
-                WKUserScriptInjectionTime::AtDocumentStart,
-                true,
-                &w,
-            );
-            wk.configuration().userContentController().addUserScript(&script);
-        }
-    }
+    let mtm = MainThreadMarker::new();
+    let w = mtm.map(world);
     let hub = Rc::new(crate::auto_mac_ui::Hub { shared: shared.clone(), page: page.to_string() });
-    let delegates = MainThreadMarker::new().map(|mtm| crate::auto_mac_ui::install(mtm, &wk, hub));
-    Page { wk, rules: Rc::new(RefCell::new(None)), _delegates: delegates }
+    let delegates = mtm.map(|mtm| crate::auto_mac_ui::install(mtm, &wk, hub));
+    Page { wk, world: w, rules: Rc::new(RefCell::new(None)), _delegates: delegates }
 }
 
 /// Native input to any of Mini's views, the shell's included (tests and tools; a page uses [`Page::native_input`]).
@@ -99,13 +91,16 @@ impl Page {
                 }
             });
         });
-        let w = world(mtm);
+        let w = self.world.clone().unwrap_or_else(|| world(mtm));
         // SAFETY: the script string and the world outlive the call; no frame means the main frame.
         unsafe { self.wk.evaluateJavaScript_inFrame_inContentWorld_completionHandler(&NSString::from_str(script), None, &w, Some(&handler)) };
     }
 
     /// Third-party cookie policy: a content rule list on this page's controller; `done(false)` when it did not compile.
     pub fn set_policy(&self, policy: CookiePolicy, done: Box<dyn FnOnce(bool)>) {
+        thread_local! {
+            static CACHED_RULES: RefCell<Option<Retained<WKContentRuleList>>> = const { RefCell::new(None) };
+        }
         // SAFETY: the controller belongs to this page.
         let ucc = unsafe { self.wk.configuration().userContentController() };
         if let Some(old) = self.rules.borrow_mut().take() {
@@ -113,6 +108,12 @@ impl Page {
             unsafe { ucc.removeContentRuleList(&old) };
         }
         if policy == CookiePolicy::Allow {
+            return done(true);
+        }
+        if let Some(cached) = CACHED_RULES.with(|c| c.borrow().clone()) {
+            // SAFETY: adding a compiled rule list on the main thread.
+            unsafe { ucc.addContentRuleList(&cached) };
+            *self.rules.borrow_mut() = Some(cached);
             return done(true);
         }
         let Some(mtm) = MainThreadMarker::new() else { return done(false) };
@@ -124,6 +125,7 @@ impl Page {
             // SAFETY: WebKit passes a live list or null.
             match unsafe { Retained::retain(list) } {
                 Some(list) => {
+                    CACHED_RULES.with(|c| *c.borrow_mut() = Some(list.clone()));
                     unsafe { ucc.addContentRuleList(&list) };
                     *rules.borrow_mut() = Some(list);
                     done(true);

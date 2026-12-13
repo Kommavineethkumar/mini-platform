@@ -12,7 +12,7 @@ use gtk::prelude::*;
 use javascriptcore::ValueExt as _;
 use mini_contract::{MiniError, MiniResult};
 use serde_json::{json, Value};
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Instant;
 use webkit2gtk::{
@@ -48,9 +48,22 @@ pub fn eval_isolated(view: &wry::WebView, script: &str, done: Box<dyn FnOnce(Min
 /// recognise a request return false, so WebKit's own behaviour (and wry's handlers) stay as they were.
 pub fn attach(view: &wry::WebView, a: Attach) {
     let wk = view.webview();
+    if let Some(ctx) = webkit2gtk::WebViewExt::context(&wk) {
+        use webkit2gtk::WebContextExt as _;
+        // Full memory + disk HTTP cache and BFCache, matching desktop browsers.
+        ctx.set_cache_model(webkit2gtk::CacheModel::WebBrowser);
+    }
     if let Some(settings) = webkit2gtk::WebViewExt::settings(&wk) {
         // getUserMedia exists only when this is on; every request still has to pass `permission`.
         settings.set_enable_media_stream(true);
+        // WebKitGTK defaults DNS prefetching to off and hardware acceleration to OnDemand (CPU software
+        // compositing until 3D/WebGL appears). Match desktop browsers: DNS prefetch, BFCache, always-on
+        // GPU compositing, and no background `<a ping>` tracking requests.
+        settings.set_enable_dns_prefetching(true);
+        settings.set_enable_page_cache(true);
+        settings.set_enable_smooth_scrolling(true);
+        settings.set_hardware_acceleration_policy(webkit2gtk::HardwareAccelerationPolicy::Always);
+        settings.set_enable_hyperlink_auditing(false);
         // Diagnostics and tests: MINI_WEBVIEW_MOCK_MEDIA=1 gives machines without a camera or microphone fake ones, so a
         // page's getUserMedia gets as far as asking for permission.
         if std::env::var("MINI_WEBVIEW_MOCK_MEDIA").is_ok_and(|v| v == "1") {
@@ -289,14 +302,9 @@ fn on_resource(a: &Attach, wk: &webkit2gtk::WebView, res: &webkit2gtk::WebResour
     let method = req.http_method().map(|m| m.to_string()).unwrap_or_else(|| "GET".into());
     let main = wk.main_resource().is_some_and(|m| &m == res);
     let started = Instant::now();
-    let bytes = Rc::new(Cell::new(0u64));
-    #[allow(deprecated)]
-    res.connect_received_data({
-        let bytes = bytes.clone();
-        move |_, n| bytes.set(bytes.get().saturating_add(n))
-    });
+    // Avoid deprecated `received-data` which fires cross-process IPC on every network chunk and stalls the UI thread.
     res.connect_finished({
-        let (a, url, method, bytes) = (a.clone(), url.clone(), method.clone(), bytes.clone());
+        let (a, url, method) = (a.clone(), url.clone(), method.clone());
         move |r| {
             let resp = r.response();
             if main {
@@ -306,7 +314,7 @@ fn on_resource(a: &Attach, wk: &webkit2gtk::WebView, res: &webkit2gtk::WebResour
             }
             let status = resp.as_ref().map(|x| x.status_code()).filter(|s| *s > 0).map(|s| s.min(u16::MAX as u32) as u16);
             let mime = resp.as_ref().and_then(|x| x.mime_type()).map(|m| m.to_string()).unwrap_or_default();
-            let size = if bytes.get() > 0 { Some(bytes.get()) } else { resp.as_ref().map(|x| x.content_length()).filter(|l| *l > 0) };
+            let size = resp.as_ref().map(|x| x.content_length()).filter(|l| *l > 0);
             a.shared.net(
                 &a.page,
                 NetEntry {

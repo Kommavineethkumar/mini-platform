@@ -80,7 +80,7 @@ export function Members() {
   if (inviteScopeRef.current.key !== inviteScope) inviteScopeRef.current = { key: inviteScope };
   const inviteGeneration = inviteScopeRef.current;
   const revoking = useRef(new WeakMap<typeof inviteGeneration, Set<string>>());
-  const invitations = useResource(async () => ({ generation: inviteGeneration, rows: await api.invites(org) }), [inviteGeneration], !manage, ["members"]);
+  const invitations = useResource(async () => ({ generation: inviteGeneration, ...await api.invites(org, s.account) }), [inviteGeneration], !manage, ["members"]);
   const inv = { ...invitations, data: invitations.data?.generation === inviteGeneration ? invitations.data : undefined };
   const inviteReview = useRef<{ controller: AbortController; generation: typeof inviteGeneration; invite: Invite } | null>(null);
   const currentInvites = useRef({ generation: inviteGeneration, rows: inv.data?.rows, tab });
@@ -97,7 +97,12 @@ export function Members() {
   }, [inviteGeneration, inv.data, tab]);
   useEffect(() => { if (s.nav.params.invite === "1") setInviting(true); }, [s.nav.params.invite]);
 
-  const pendingInvites = (inv.data?.rows ?? []).filter((i) => i.state === "pending");
+  const pendingCount = !inv.loading && !inv.error && inv.data?.countKnown
+    ? inv.data.rows.filter(i => i.state === "pending").length : undefined;
+  const inviteSummary = inv.loading ? "Checking invitations…"
+    : pendingCount === undefined ? "Couldn’t check invitations"
+    : pendingCount === 0 ? "No pending invitations shown"
+    : `${pendingCount} pending invitation${pendingCount === 1 ? "" : "s"} shown`;
   const refresh = async () => {
     await Promise.all([(tab === "active" || removedTab) && !waiting ? list.reload() : undefined, inv.reload(), s.refreshBadges()]);
   };
@@ -166,11 +171,11 @@ export function Members() {
 
   return (
     <Page>
-      <PageHead title="Members" sub={manage ? `${pendingInvites.length} invited` : undefined}
+      <PageHead title="Members" sub={manage ? inviteSummary : undefined}
         right={manage ? <Button kind="primary" icon="plus" onClick={() => setInviting(true)}>Invite</Button> : undefined} />
       {!manage && <Note icon="lock">Only owners and admins can change members. You can see who is here.</Note>}
       <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", flexWrap: "wrap" }}>
-        {manage && <Segmented label="Members, invitations, removed people or access reviews" value={tab} onChange={pickTab} items={[{ value: "active", label: "Members" }, { value: "invited", label: <>Invited{pendingInvites.length > 0 && <span class="num muted"> {pendingInvites.length}</span>}</> }, { value: "removed", label: "Removed" }, { value: "reviews", label: width > 0 && width < 420 ? "Reviews" : "Access reviews" }]} />}
+        {manage && <Segmented label="Members, invitations, removed people or access reviews" value={tab} onChange={pickTab} items={[{ value: "active", label: "Members" }, { value: "invited", label: <>Invited{pendingCount !== undefined && pendingCount > 0 && <span class="num muted"> {pendingCount}</span>}</> }, { value: "removed", label: "Removed" }, { value: "reviews", label: width > 0 && width < 420 ? "Reviews" : "Access reviews" }]} />}
         {tab === "active" && <>
           <SearchBox value={q} onInput={setQ} placeholder="Search by name or email" />
           <Select ariaLabel="Filter members by role" width={160} value={role} options={[{ value: "", label: "All roles" }, ...ORG_ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r] }))]} onChange={setRole} />

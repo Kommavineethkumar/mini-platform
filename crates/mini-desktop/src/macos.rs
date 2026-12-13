@@ -1379,7 +1379,9 @@ pub fn no_content_insets(wk: &WKWebView) {
     }
 }
 
-/// Apply Safari's desktop identity only to Browser page views.
+/// Apply Safari's desktop identity to Browser page views.
+/// Note: `wk.configuration()` returns a copy of `WKWebViewConfiguration`, so only live reference
+/// properties (`defaultWebpagePreferences`, `preferences`, `userContentController`) take effect here.
 pub fn configure_browser_page(wk: &WKWebView, user_agent: &str) {
     unsafe {
         wk.setCustomUserAgent(Some(&NSString::from_str(user_agent)));

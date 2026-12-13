@@ -1156,6 +1156,82 @@ it("does not move a bookmark into a folder another view already deleted", async 
   expect(q('[role="alert"]')).toBeNull();
 });
 
+it.each(["moved", "already filed", "renamed", "removed"] as const)("only moves the reviewed bookmark after a storage conflict (%s)", async (competing) => {
+  const key = "browser.bookmarks";
+  const bookmark = { id: "fixture-item", url: "https://bookmarks.fixture.invalid/guide", title: "Guide", folder: null, addedAt: 1 };
+  const otherFolder = { id: "fresh-folder", name: "Newer filing" };
+  const picked = { id: "picked-folder", name: "My filing" };
+  const folders = [otherFolder, picked];
+  const before = { folders, items: [bookmark] };
+  const latestBookmark = {
+    ...bookmark,
+    folder: competing === "moved" ? otherFolder.id : competing === "already filed" ? picked.id : null,
+    title: competing === "renamed" ? "Newer guide title" : bookmark.title,
+  };
+  const competingState = { folders, items: competing === "removed" ? [] : [latestBookmark] };
+  useAtomicBookmarks = true;
+  S.bookmarks.value = before;
+  store.set(key, before);
+  await act(() => { render(<P.BookmarksPage onOpen={onOpen} />, root); });
+
+  const select = () => q<HTMLSelectElement>(".hist-row select");
+  const choose = (id: string) => act(async () => {
+    const picker = must(select(), "bookmark folder picker");
+    picker.value = id;
+    picker.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  const cap = vi.spyOn(mini, "cap");
+  const casCalls = () => cap.mock.calls.filter(([capability, op, args]) =>
+    capability === "storage.kv" && op === "compareExchange" && args && typeof args === "object" && "key" in args && args.key === key);
+  const read = mini.kv.get.bind(mini.kv);
+  let inject = true;
+  const firstRead = vi.spyOn(mini.kv, "get").mockImplementation(async (k, scope) => {
+    const value = await read(k, scope);
+    if (k === key && inject) {
+      inject = false;
+      store.set(key, competingState); // The other pane commits after this chooser's first exact read.
+    }
+    return value;
+  });
+  cap.mockClear();
+  try {
+    expect(select()?.value).toBe("");
+    await choose(picked.id);
+    await flush();
+    if (competing === "renamed") {
+      const expected = { folders, items: [{ ...latestBookmark, folder: picked.id }] };
+      expect(store.get(key)).toEqual(expected);
+      expect(select()?.value).toBe(picked.id);
+      expect(casCalls()).toHaveLength(2);
+      expect(q('[role="alert"]')).toBeNull();
+      return;
+    }
+
+    expect(store.get(key)).toEqual(competingState);
+    expect(casCalls()).toHaveLength(1); // Only the first, rejected compare; no second write.
+    if (competing === "already filed") {
+      expect(select()?.value).toBe(picked.id);
+      expect(q('[role="alert"]')).toBeNull();
+    } else if (competing === "removed") {
+      expect(select()).toBeNull();
+      await vi.waitFor(() => expect(q('[role="alert"]')?.textContent ?? "").toContain("That bookmark is no longer there."));
+    } else {
+      expect(select()?.value).toBe(otherFolder.id);
+      await vi.waitFor(() => expect(q('[role="alert"]')?.textContent ?? "").toContain("That bookmark moved to another folder."));
+      await choose(picked.id);
+      await flush();
+      expect(store.get(key)).toEqual({ folders, items: [{ ...latestBookmark, folder: picked.id }] });
+      expect(select()?.value).toBe(picked.id);
+      expect(casCalls()).toHaveLength(2); // Exactly one new write from the refreshed picker.
+      expect(q('[role="alert"]')).toBeNull();
+    }
+  } finally {
+    firstRead.mockRestore();
+    cap.mockRestore();
+    useAtomicBookmarks = false;
+  }
+});
+
 it.each([false, true])("retries an unavailable saved Bookmarks list without hiding cached rows (%s)", async cached => {
   const key = "browser.bookmarks";
   const earlier = { id: "cached-fixture", url: "https://cached-bookmark.fixture.invalid/", title: "Cached fixture bookmark", folder: null, addedAt: 1 };

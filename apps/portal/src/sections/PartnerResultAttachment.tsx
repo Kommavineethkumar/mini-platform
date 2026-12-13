@@ -11,8 +11,8 @@ const exactAgreement = (a?: api.PartnerResultAgreement) =>
 type Artifact = NonNullable<NonNullable<api.PartnerResultReceipt["result"]>["artifact"]>;
 type Choice = { id: string; label: string };
 
-export function PartnerResultAttachment({ account, org, author, requestId, recipient, close }: {
-  account: string; org: string; author: string; requestId: string; recipient: string; close: () => void;
+export function PartnerResultAttachment({ account, org, author, requestId, recipient, close, readOnly = false }: {
+  account: string; org: string; author: string; requestId: string; recipient: string; close: () => void; readOnly?: boolean;
 }) {
   const [choices, setChoices] = useState<Choice[]>();
   const [selected, setSelected] = useState("");
@@ -56,9 +56,10 @@ export function PartnerResultAttachment({ account, org, author, requestId, recip
   async function open() {
     selectedNow.current = "";
     setResult(undefined); setChoices(undefined); setPreview(undefined); setSelected("");
-    const saved = receipt(await api.attachedPartnerResult(account, org, requestId));
+    const saved = receipt(await (readOnly ? api.checkAttachedPartnerResult(account, org, requestId)
+      : api.attachedPartnerResult(account, org, requestId)));
     if (!live.current) return;
-    if (saved) { setResult(saved); return; }
+    if (saved || readOnly) { setResult(saved); return; }
     const list = await api.partnerShares(org, account);
     if (!live.current) return;
     setResult(null);
@@ -153,7 +154,7 @@ export function PartnerResultAttachment({ account, org, author, requestId, recip
     setDecisionRead("verified");
   }
 
-  return <Section title="Partner result attachment" sub="Only an existing share addressed to this partner can be attached.">
+  return <Section title="Partner result attachment" sub={readOnly ? "This review does not open or change the attached result." : "Only an existing share addressed to this partner can be attached."}>
     {error && <p role="alert">{error}</p>}
     {busy && <p role="status">Checking result…</p>}
     {result && <>
@@ -166,7 +167,7 @@ export function PartnerResultAttachment({ account, org, author, requestId, recip
       {decision?.changeRequest && <Section title={decisionRead === "verified" ? "Requested changes" : "Last verified change request"} sub={fmtTime(decision.changeRequest.requestedAt)}>
         <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{decision.changeRequest.note}</p>
       </Section>}
-      <Button disabled={busy} onClick={() => void action(() => readDecision(result))}>Check result decision</Button>
+      {!readOnly && <Button disabled={busy} onClick={() => void action(() => readDecision(result))}>Check result decision</Button>}
       {decision?.changeRequest && <PartnerResultReplacement
         key={JSON.stringify([account, org, author, requestId, result.resultDigest, decision.changeRequest.requestedAt, decision.changeRequest.note])}
         account={account} org={org} author={author} requestId={requestId} recipient={recipient}
@@ -174,7 +175,8 @@ export function PartnerResultAttachment({ account, org, author, requestId, recip
         decisionReady={decisionRead === "verified"} canUseDecision={() => decisionFresh.current} />}
 
     </>}
-    {result === null && choices && !pending && (choices.length ? <>
+    {readOnly && result === null && <p role="status">No result has been attached to this agreement.</p>}
+    {!readOnly && result === null && choices && !pending && (choices.length ? <>
       <Select label="Existing partner share" value={selected} disabled={busy}
         options={[{ value: "", label: "Choose a share" }, ...choices.map(c => ({ value: c.id, label: c.label }))]}
         onChange={value => { if (!locked.current) { selectedNow.current = value; setSelected(value); setPreview(undefined); setError(""); } }} />

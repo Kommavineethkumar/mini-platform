@@ -1,21 +1,33 @@
 // @vitest-environment happy-dom
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { HOME_LIMIT, canPin, isReviewColumn, pinCandidates, projectHome, reviewNeedsMe } from "./projectHome";
 import type { OrgTask, SnapshotMeta } from "./types";
 
+import { setAccount } from "./portal";
 import { ProjectHome } from "./sections/ProjectHome";
 import { rollupProjects } from "./projects";
 
-const { read, pin } = vi.hoisted(() => ({ read: vi.fn(), pin: vi.fn() }));
+const { read, pin, fresh, session } = vi.hoisted(() => ({
+  read: vi.fn(), pin: vi.fn(), fresh: vi.fn(), session: { account: "fixture-account", actor: "u_me" },
+}));
 vi.mock("./portal", async original => ({
   ...await original<typeof import("./portal")>(),
   snapshots: read,
   pinSnapshot: pin,
   portfolios: async () => [],
 }));
-vi.mock("./session", () => ({ useSession: () => ({ org: { id: "fixture" }, me: { user: { id: "u_me" } }, go: vi.fn() }) }));
+vi.mock("./session", () => ({ useSession: () => ({ account: session.account, org: { id: "fixture" }, me: { user: { id: session.actor } }, go: vi.fn() }) }));
+vi.mock("./host", async original => {
+  const actual = await original<typeof import("./host")>();
+  return { ...actual, mini: { request: fresh } };
+});
+beforeEach(() => {
+  session.account = "fixture-account"; session.actor = "u_me";
+  setAccount(session.account);
+  fresh.mockReset().mockResolvedValue({ portfolios: [] });
+});
 vi.mock("./sections/DocumentReviews", () => ({ DocumentReviews: () => null }));
 vi.mock("./sections/Projects", () => ({ openBoard: vi.fn() }));
 
@@ -215,4 +227,76 @@ it("does not let members change pins until a failed evidence refresh is retried 
     read.mockReset();
     pin.mockReset();
   }
+});
+
+const linkedProject = () => rollupProjects({
+  workspaces: [{ id: "ws", name: "Team", role: "admin", projects: [{ id: "p", name: "Project", role: "manager" }] }],
+  tasks: [], meId: ME, today: TODAY, orgAdmin: true,
+})[0]!;
+const listed = "/api/v1/portal/fixture-account/orgs/fixture/portfolios";
+const fixtureLink = (id: string, title: string) => ({
+  portfolio: { id, name: "Release portfolio" }, projects: [{ id: "p", name: "Project" }, { id: "other", name: "A different project" }],
+  items: [{ shareId: "dependency", projectId: "other", kind: "task", itemId: "source", title }],
+  dependencies: [{ id: "link", dependentProjectId: "p", shareId: "dependency", dependentKind: "task", dependentId: "task", state: "waiting" }],
+  view: "limited",
+});
+
+it("shows already confirmed linked work and retries using the same bounded, uncached Portal reads", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const row = linkedProject();
+  let available = false;
+  const ids = ["ready", "recover", "different", "four", "five", "six", "seven", "eight", "outside-cap"];
+  read.mockResolvedValue([]);
+  fresh.mockImplementation(async (_method, path) => {
+    if (path === listed) return { portfolios: ids.map(id => ({ id })) };
+    const id = path.split("/").pop();
+    if (id === "recover" && !available) throw new Error("Could not read this portfolio");
+    if (id === "different") return fixtureLink("wrong", "Unconfirmed portfolio link");
+    if (id === "ready" || id === "recover") return fixtureLink(id, id === "ready" ? "Already visible link" : "Recovered portfolio link");
+    return { ...fixtureLink(id, "Unrelated"), projects: [] };
+  });
+  try {
+    await act(() => render(h(ProjectHome, { row, tasks: [], today: TODAY }), root));
+    await vi.waitFor(() => expect(root.textContent).toContain("Already visible link"));
+    expect(root.textContent).toContain("Some linked work could not be checked.");
+    expect(root.textContent).toContain("This view checks at most the first 8 portfolios.");
+    expect(root.textContent).not.toContain("Unconfirmed portfolio link");
+    expect(root.textContent).not.toContain("Recovered portfolio link");
+    const retry = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry linked work")!;
+    available = true;
+    await act(() => { retry.click(); retry.click(); });
+    await vi.waitFor(() => expect(root.textContent).toContain("Recovered portfolio link"));
+    expect(root.textContent).toContain("Already visible link");
+    expect(root.textContent).not.toContain("Unconfirmed portfolio link");
+    const paths = [listed, ...ids.slice(0, 8).map(id => `/api/v1/portal/fixture-account/portfolios/${id}`)];
+    expect(fresh.mock.calls.map(([method, path, body, options]) => [method, path, body, options.cache]))
+      .toEqual([...paths, ...paths].map(path => ["GET", path, undefined, "no-store"]));
+    expect(pin).not.toHaveBeenCalled();
+  } finally { await act(() => render(null, root)); root.remove(); read.mockReset(); }
+});
+
+it.each(["list", "detail"] as const)("drops a benign held %s read across a reviewer change on the same account", async stage => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const row = linkedProject();
+  let complete!: (v: unknown) => void;
+  read.mockResolvedValue([]);
+  fresh.mockImplementation(async (_method, path) => {
+    if (session.actor !== "u_me") return { portfolios: [] };
+    if (path === listed && stage === "detail") return { portfolios: [{ id: "held" }] };
+    return new Promise(resolve => { complete = resolve; });
+  });
+  const draw = () => render(h(ProjectHome, { row, tasks: [], today: TODAY }), root);
+  try {
+    await act(draw);
+    await vi.waitFor(() => expect(complete).toBeDefined());
+    session.actor = "other-reviewer";
+    await act(draw);
+    await vi.waitFor(() => expect(fresh.mock.calls.filter(([, path]) => path === listed)).toHaveLength(2));
+    await act(async () => complete(stage === "list" ? { portfolios: [{ id: "held" }] } : fixtureLink("held", "Late harmless link")));
+    const detail = fresh.mock.calls.filter(([, path]) => path.endsWith("/portfolios/held"));
+    expect(detail).toHaveLength(stage === "list" ? 0 : 1);
+    expect(fresh.mock.calls[0][3].signal.aborted).toBe(true);
+    expect(root.textContent).not.toContain("Late harmless link");
+    expect(pin).not.toHaveBeenCalled();
+  } finally { await act(() => render(null, root)); root.remove(); read.mockReset(); }
 });

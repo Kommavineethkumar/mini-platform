@@ -16,7 +16,7 @@ import { APPS_PATH, joinInMini } from "./live";
 import {
   KIND_ICON, KIND_LABEL, MINUTE, PRIVATE_ROOM, SCHEDULE_ROOM, addDays, dayKey, daysBetween, eventProblem, expandEvents, ignoresDayChange, rangeLabel,
   repeatSaid, shiftSeries, skipDay, startOfDay, statusOf, upNext, validEvent, weekDays,
-  type Occurrence, type Person, type ScheduleEvent, type Stored, type WeekStart,
+  type Occurrence, type Person, type ScheduleEvent, type Span, type Stored, type WeekStart,
 } from "./model";
 import {
   DEFAULT_SHOWN, OVERLAY_APP, OVERLAY_ICON, OVERLAY_LABEL, OVERLAY_SOURCES, SHOWN_KEY, gatherOverlays, installedApps, overlaysOnDay, parseShown,
@@ -29,7 +29,7 @@ type Room = CollabRoom<ScheduleEvent, never>;
 type View = "week" | "day" | "agenda" | "river";
 /** An edit names the stored event (and the room it is in) and the day that was opened, since a series has many. */
 type NewEvent = { mode: "new"; id: string; draft: Draft };
-type TimingReview = { id: string; scope: string };
+type TimingReview = { id: string; scope: string; occurrence?: Span };
 type Open = NewEvent | { mode: "edit"; reviewed: Stored; day: string; seq: number; timing?: TimingReview };
 
 const eventFingerprint = (event: ScheduleEvent): string =>
@@ -483,11 +483,21 @@ export function App() {
     const identity = projectTimingScope(room.scope);
     return active && identity && projectTimingScope(active) === identity ? identity : undefined;
   };
-  const savedTiming = (): SavedTiming | undefined => {
-    if (open?.mode !== "edit" || !open.timing || !editing) return;
+  const timingIsCurrent = (check: TimingReview) =>
+    timingWatch.current?.room === room && timingWatch.current.review === check && roomFor(false) === room &&
+    room.status === "live" && room.capabilities.canRead && timingScope() === check.scope;
+  const selectedSeriesTime = (): Span | "unavailable" | undefined => {
+    if (open?.mode !== "edit" || !editing?.readOnly || editing.private || scope.kind !== "project" || oneOff(editing.value)) return;
     const check = open.timing;
-    if (timingWatch.current?.room !== room || timingWatch.current.review !== check || roomFor(false) !== room ||
-        room.status !== "live" || !room.capabilities.canRead || timingScope() !== check.scope) return "unavailable";
+    if (!check?.occurrence || !timingIsCurrent(check)) return "unavailable";
+    const latest = room.get(check.id);
+    return latest && numbered(latest) && latest.seq === open.seq &&
+      eventFingerprint(latest.value) === eventFingerprint(open.reviewed.value) ? check.occurrence : "unavailable";
+  };
+  const savedTiming = (): SavedTiming | undefined => {
+    if (open?.mode !== "edit" || !open.timing || open.timing.occurrence || !editing) return;
+    const check = open.timing;
+    if (!timingIsCurrent(check)) return "unavailable";
     const latest = room.get(check.id);
     if (!latest || !numbered(latest) || latest.seq < open.seq || !oneOff(latest.value) || eventProblem(latest.value)) return "unavailable";
     if (latest.seq === open.seq) return;
@@ -504,10 +514,17 @@ export function App() {
     }
     setNotice(null);
     const watch = timingWatch.current;
-    const identity = watch?.room === source && source === room && !o.private && !o.repeating &&
-      room.status === "live" && room.capabilities.canRead && numbered(current) && oneOff(current.value) &&
+    const viewSeries = o.repeating && o.readOnly && room.readOnly && !oneOff(current.value);
+    const identity = watch?.room === source && source === room && !o.private &&
+      room.status === "live" && room.capabilities.canRead && numbered(current) &&
+      (viewSeries || (!o.repeating && oneOff(current.value))) &&
       eventFingerprint(current.value) === eventFingerprint(entry.value) ? timingScope() : undefined;
-    const timing = identity ? { id: entry.id, scope: identity } : undefined;
+    const instance = identity && viewSeries ? expandEvents(
+      [{ id: entry.id, value: current.value, private: false, readOnly: true }],
+      { start: o.value.start, end: o.value.end },
+    ).find(item => item.id === o.id && item.day === o.day && item.value.start === o.value.start && item.value.end === o.value.end) : undefined;
+    const timing = identity && (!viewSeries || instance) ? { id: entry.id, scope: identity,
+      ...(instance ? { occurrence: { start: instance.value.start, end: instance.value.end } } : {}) } : undefined;
     if (watch) watch.review = timing;
     setOpen({ mode: "edit", day: o.day, seq: entry.seq,
       reviewed: { id: entry.id, value: entry.value, private: o.private, readOnly: o.readOnly }, ...(timing ? { timing } : {}) });
@@ -943,7 +960,7 @@ export function App() {
           key={`${editing.private ? "me:" : ""}${editing.id}`}
           mode="edit" initial={draftOf(editing.value, editing.private ? "me" : "everyone")} host={editing.value.host} known={known}
           audienceOf={audienceOf} chooseVisibility={chooseVisibility} readOnly={editing.readOnly} hour12={hour12}
-          base={editing.value} occurrence={occurrenceDay} savedTiming={savedTiming()}
+          base={editing.value} occurrence={occurrenceDay} savedTiming={savedTiming()} selectedOccurrence={selectedSeriesTime()}
           protectPassiveDismiss={!editing.private && scope.kind !== "personal"}
           onSave={(value, visibility) => saveEdit(editing, open.seq, value, visibility)}
           onDelete={editing.readOnly ? undefined : (which) => removeEvent(editing, open.seq, which, open.day)}

@@ -288,7 +288,12 @@ impl Child {
         }
         self.view.set_visible(visible).map_err(to_mini)?;
         #[cfg(target_os = "macos")]
-        self.container.set_visible(visible);
+        {
+            self.container.set_visible(visible);
+            if visible {
+                self.container.sync_layout(&self.view.webview());
+            }
+        }
         self.last_native_visible.set(Some(visible));
         Ok(())
     }

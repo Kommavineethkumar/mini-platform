@@ -35,7 +35,7 @@ export interface ReviewPanelProps {
   comments: { room: FeedbackRoom | null; readOnly: boolean; full: boolean; status?: FeedbackRoom["status"]; error?: string | null; onRetryOpen?: (() => void) | undefined };
   me: Author;
   onOpenComments(frame: ShapeId, source: EventTarget | null): void;
-  onClose(): void;
+  onClose(trigger: HTMLButtonElement): void;
   /** More of the review round for the selection (the next version, for a frame). */
   children?: ComponentChildren;
 }
@@ -90,10 +90,10 @@ export function ReviewPanel(p: ReviewPanelProps) {
   const draftKey = JSON.stringify([p.frame, oneId]);
   const open = useRef(true);
   useLayoutEffect(() => () => { open.current = false; }, []);
-  const close = () => {
+  const close = (e: MouseEvent) => {
     if (!open.current) return;
     open.current = false;
-    p.onClose();
+    p.onClose(e.currentTarget as HTMLButtonElement);
   };
   const canCommit = () => open.current && !p.readOnly;
   useEffect(() => setProblem(null), [p.selection.join(",")]);
@@ -582,7 +582,9 @@ export function Onion(p: { compare: Compare; then: string; next: string }) {
       </svg>
       <label class="review-onion-slide">
         <span>{p.then}</span>
-        <input type="range" min={0} max={100} value={t} aria-label={`From ${p.then} to ${p.next}`} onInput={(e) => setT(Number((e.currentTarget as HTMLInputElement).value))} />
+        <input type="range" min={0} max={100} value={t} aria-label={`From ${p.then} to ${p.next}`}
+          aria-valuetext={t === 0 ? `${p.then} only` : t === 100 ? `${p.next} only` : `${p.then}: ${100 - t}%, ${p.next}: ${t}%`}
+          onInput={(e) => setT(Number((e.currentTarget as HTMLInputElement).value))} />
         <span>{p.next}</span>
       </label>
       <figcaption class="review-hint">{parts}</figcaption>

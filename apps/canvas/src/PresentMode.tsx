@@ -79,7 +79,10 @@ export function PresentMode({ order, skipped, onSkip, name, from = null, follow,
       // Space and Enter on a control press it; everywhere else they go on.
       if (inControl && (e.key === " " || e.key === "Enter")) { e.stopPropagation(); return; }
       e.stopPropagation();
-      if (NEXT.has(e.key)) { e.preventDefault(); go(e.shiftKey && e.key === " " ? -1 : 1); }
+      if (NEXT.has(e.key)) {
+        e.preventDefault();
+        if (!e.repeat || (e.key !== " " && e.key !== "Enter")) go(e.shiftKey && e.key === " " ? -1 : 1);
+      }
       else if (BACK.has(e.key)) { e.preventDefault(); go(-1); }
       else if (e.key === "Home") { e.preventDefault(); jump(0); }
       else if (e.key === "End") { e.preventDefault(); jump(live.current.slides.length - 1); }

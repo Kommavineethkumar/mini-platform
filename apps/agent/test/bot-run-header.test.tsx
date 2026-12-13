@@ -8,6 +8,7 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BotTrigger, Run } from "../src/core/types";
 import { Controller } from "../src/ui/controller";
+import { setStainClipSource } from "../src/ui/copy";
 import { BotMailAddress } from "../src/ui/MailView";
 import { RunView } from "../src/ui/RunView";
 
@@ -211,6 +212,149 @@ describe("the run page's activity (audit P10)", () => {
     await act(() => render(<RunView c={c} runId="run_2" />, root));
     await settle();
     expect(root.textContent).not.toContain("First run's event");
+  });
+});
+
+describe("Run Details Copy reply", () => {
+  const clipboardBefore = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  const commandBefore = Object.getOwnPropertyDescriptor(document, "execCommand");
+  afterEach(() => {
+    if (clipboardBefore) Object.defineProperty(navigator, "clipboard", clipboardBefore);
+    else Reflect.deleteProperty(navigator, "clipboard");
+    if (commandBefore) Object.defineProperty(document, "execCommand", commandBefore);
+    else Reflect.deleteProperty(document, "execCommand");
+    vi.unstubAllGlobals();
+  });
+
+  function clipboard() {
+    const writeText = vi.fn(async (_text: string) => {});
+    const write = vi.fn(async (_items: ClipboardItem[]) => {});
+    const copiedByCommand: string[] = [];
+    const fallback = vi.fn((_command: string) => {
+      copiedByCommand.push(document.querySelector<HTMLTextAreaElement>("body > textarea[readonly]")?.value ?? "");
+      return true;
+    });
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText, write } });
+    Object.defineProperty(document, "execCommand", { configurable: true, value: fallback });
+    return { writeText, write, copiedByCommand, fallback };
+  }
+  const button = () => root.querySelector<HTMLButtonElement>('button[title="Copy reply"]');
+  const deferredCopy = () => {
+    let accept!: () => void, refuse!: () => void;
+    const pending = new Promise<void>((resolve, reject) => {
+      accept = resolve;
+      refuse = () => reject(new Error("Fixture clipboard refused"));
+    });
+    return { pending, accept, refuse: async () => { refuse(); await pending.catch(() => {}); } };
+  };
+
+  it("does not fall back for a closed run after a different reply was copied", async () => {
+    const { c, id } = await setup();
+    const { writeText, fallback } = clipboard();
+    const old = deferredCopy();
+    writeText.mockReturnValueOnce(old.pending);
+    try {
+      await started(c, run("old-note", id));
+      await act(() => button()!.click());
+      expect(writeText).toHaveBeenCalledExactlyOnceWith("Reply of old-note.");
+      await started(c, run("next-note", id));
+      await act(() => button()!.click());
+      await vi.waitFor(() => expect(button()?.getAttribute("aria-label")).toBe("Copied"));
+      await act(old.refuse);
+      expect(fallback).not.toHaveBeenCalled();
+      expect(writeText.mock.calls).toEqual([["Reply of old-note."], ["Reply of next-note."]]);
+    } finally { old.accept(); }
+  });
+
+  it("retires a painted reply and its late success when the project leaves and returns before repaint", async () => {
+    const { c, id, announceContext } = await setup();
+    const { writeText, fallback } = clipboard();
+    const old = deferredCopy();
+    writeText.mockReturnValueOnce(old.pending);
+    const original = run("return-note", id);
+    try {
+      Object.assign(c.mini.context, { project: "original-project" });
+      await started(c, original);
+      const previous = button()!;
+      await act(() => previous.click());
+      expect(writeText).toHaveBeenCalledExactlyOnceWith("Reply of return-note.");
+      await act(async () => {
+        Object.assign(c.mini.context, { project: "other-project" });
+        announceContext();
+        Object.assign(c.mini.context, { project: "original-project" });
+        announceContext();
+        previous.click();
+        old.accept();
+        await old.pending;
+      });
+      expect(fallback).not.toHaveBeenCalled();
+      expect(writeText).toHaveBeenCalledTimes(1);
+      expect(root.querySelector('button[aria-label="Copied"]')).toBeNull();
+      expect(button()).toBeNull();
+      await act(() => render(null, root));
+      await started(c, original);
+      await act(() => button()!.click());
+      expect(writeText).toHaveBeenCalledTimes(2);
+      await vi.waitFor(() => expect(button()?.getAttribute("aria-label")).toBe("Copied"));
+    } finally { old.accept(); }
+  });
+
+  it("checks the exact reply known by the controller before a retained control can copy", async () => {
+    const { c, id } = await setup();
+    const { writeText, fallback } = clipboard();
+    const old = deferredCopy();
+    writeText.mockReturnValueOnce(old.pending);
+    const original = run("revised-note", id);
+    try {
+      await started(c, original);
+      const previous = button()!;
+      await act(() => previous.click());
+      expect(writeText).toHaveBeenCalledExactlyOnceWith("Reply of revised-note.");
+      await act(async () => {
+        c.set({ runs: { ...c.state.runs, [original.id]: { ...original, segments: [{ type: "text", text: "Revised note text." }] } } });
+        previous.click();
+        await old.refuse();
+      });
+      expect(writeText).toHaveBeenCalledTimes(1);
+      expect(fallback).not.toHaveBeenCalled();
+      await vi.waitFor(() => {
+        expect(button()).not.toBe(previous);
+        expect(button()?.getAttribute("aria-label")).toBe("Copy reply");
+      });
+      await act(() => button()!.click());
+      expect(writeText.mock.calls).toEqual([["Reply of revised-note."], ["Revised note text."]]);
+    } finally { old.accept(); }
+  });
+
+  it("uses the same fallback and feedback for a current reply", async () => {
+    const { c, id } = await setup();
+    const { writeText, copiedByCommand, fallback } = clipboard();
+    writeText.mockRejectedValueOnce(new Error("Fixture clipboard refused"));
+    await started(c, run("current-note", id));
+    await act(() => button()!.click());
+    expect(fallback).toHaveBeenCalledExactlyOnceWith("copy");
+    expect(copiedByCommand).toEqual(["Reply of current-note."]);
+    await vi.waitFor(() => expect(button()?.getAttribute("aria-label")).toBe("Copied"));
+  });
+
+  it("does not start a plain copy after a custom clipboard write was refused in an old opening", async () => {
+    const { c, id } = await setup();
+    const { writeText, write, fallback } = clipboard();
+    const old = deferredCopy();
+    write.mockReturnValueOnce(old.pending);
+    vi.stubGlobal("ClipboardItem", class {});
+    const restore = setStainClipSource(async () => "fixture-format-marker");
+    try {
+      await started(c, run("custom-note", id));
+      await act(() => button()!.click());
+      await vi.waitFor(() => expect(write).toHaveBeenCalledTimes(1));
+      expect(fallback).toHaveBeenCalledTimes(1); // The pre-dispatch format attempt is still current.
+      await act(() => render(null, root));
+      await act(old.refuse);
+      expect(writeText).not.toHaveBeenCalled();
+      expect(fallback).toHaveBeenCalledTimes(1);
+      expect(root.textContent).not.toContain("Copied");
+    } finally { restore(); old.accept(); }
   });
 });
 

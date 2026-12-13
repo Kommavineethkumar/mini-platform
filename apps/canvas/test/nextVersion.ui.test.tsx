@@ -78,9 +78,14 @@ describe("NextVersion", () => {
     const slider = el.querySelector('input[type="range"]') as HTMLInputElement;
     const next = () => el.querySelector('[data-layer="next"]')!.getAttribute("opacity");
     expect(next()).toBe("1");
+    expect(slider.getAttribute("aria-valuetext")).toBe("Draft only");
     act(() => { slider.value = "25"; slider.dispatchEvent(new Event("input", { bubbles: true })); });
     expect(next()).toBe("0.25");
     expect(el.querySelector('[data-layer="then"]')!.getAttribute("opacity")).toBe("0.75");
+    expect(slider.getAttribute("aria-valuetext")).toBe("Now: 75%, Draft: 25%");
+    act(() => { slider.value = "0"; slider.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(next()).toBe("0");
+    expect(slider.getAttribute("aria-valuetext")).toBe("Now only");
   });
 
   it("lists the versions, marks this one, and shows one when picked", () => {
@@ -92,6 +97,7 @@ describe("NextVersion", () => {
     act(() => rounds[0]!.click());
     expect(props.onShow).toHaveBeenCalledWith(F);
     expect(el.querySelector(".review-onion svg")?.getAttribute("aria-label")).toContain("v1 and v2");
+    expect(el.querySelector('input[type="range"]')?.getAttribute("aria-valuetext")).toBe("v2 only");
   });
 
   it("waits while another frame's draft is in progress", () => {

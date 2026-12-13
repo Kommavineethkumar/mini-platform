@@ -8,8 +8,8 @@ import { clearPortalGetCache, setAccount } from "./portal";
 import { SessionProvider, type Session } from "./session";
 import { PartnerWorkOrders } from "./sections/PartnerWorkOrders";
 
-const { request } = vi.hoisted(() => ({ request: vi.fn() }));
-vi.mock("./host", async (orig) => ({ ...(await orig<object>()), mini: { portal: { request } } }));
+const { request, freshRequest } = vi.hoisted(() => ({ request: vi.fn(), freshRequest: vi.fn() }));
+vi.mock("./host", async (orig) => ({ ...(await orig<object>()), mini: { portal: { request }, request: freshRequest } }));
 const root = document.createElement("div");
 document.body.append(root);
 const org = process.env.MINI_P69_ORG ?? "fixture-org";
@@ -39,7 +39,7 @@ async function show(account = "author", organization = org, admin = true) {
   await act(async () => render(h(SessionProvider, { session: s, children: [h(PartnerWorkOrders, {}), h(ConfirmHost, {})] }), root));
 }
 const off = () => act(async () => render(null, root));
-afterEach(async () => { await off(); setAccount(""); clearPortalGetCache(); request.mockReset(); });
+afterEach(async () => { await off(); setAccount(""); clearPortalGetCache(); request.mockReset(); freshRequest.mockReset(); });
 
 function loopback(base: string) {
   const uri = new URL(base);
@@ -306,6 +306,93 @@ const proposedCounter = { revision: 2, objective: "Review release and recovery",
   counterDigest: testingDigest, baseReviewDigest: "b".repeat(64), proposedAt: 2, state: "pending", accepted: false, workStarted: false };
 const counterReceipt = { requestId: counterId, original: originalCounterTerms, counter: proposedCounter, decision: null };
 const historyRow = { requestId: counterId, recipient, proposedAt: 1, delivery: "delivered", accepted: false };
+it("checks sender proposal history explicitly while private drafts are unavailable", async () => {
+  const drafts = "/orgs/recovery-org/partner-work-orders/drafts";
+  const history = "/api/v1/portal/author/orgs/recovery-org/partner-work-orders/proposals";
+  request.mockRejectedValue({ status: 503, message: "Private draft list unavailable" });
+  let release!: (value: unknown) => void;
+  const pending = new Promise(resolve => { release = resolve; });
+  const page = { proposals: [{ ...historyRow, accepted: true }], next: null };
+  freshRequest.mockReturnValueOnce(pending);
+  try {
+    await show("author", "recovery-org");
+    await vi.waitFor(() => expect(shown()).toContain("Private draft list unavailable"));
+    expect(request.mock.calls).toEqual([["author", "GET", drafts, undefined]]);
+    expect(freshRequest).not.toHaveBeenCalled();
+    expect(button("Preview proposal")).toBeUndefined();
+    const check = await vi.waitFor(() => need(button("Check proposal history"), "independent history check"));
+    await act(async () => { check.click(); check.click(); });
+    expect(freshRequest.mock.calls).toEqual([["GET", history, undefined, { cache: "no-store" }]]);
+    expect(shown()).not.toContain("No proposals on this page.");
+    await act(async () => { release(page); });
+    await vi.waitFor(() => expect(shown()).toContain("Agreement recorded"));
+    expect(button("Review result attachment")).toBeDefined();
+    expect(button("Review counteroffer")).toBeUndefined();
+    expect(button("Retry private drafts")).toBeDefined();
+    expect(button("Preview proposal")).toBeUndefined();
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(freshRequest).toHaveBeenCalledTimes(1);
+    freshRequest.mockResolvedValueOnce({ requestId: counterId, result: null });
+    await click("Review result attachment");
+    await vi.waitFor(() => expect(shown()).toContain("No result has been attached to this agreement."));
+    expect(freshRequest.mock.calls[1]).toEqual(["GET", `${history}/${counterId}/result`, undefined, { cache: "no-store" }]);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(button("Preview result attachment")).toBeUndefined();
+    expect(shown()).not.toContain("Existing partner share");
+  } finally { release(page); }
+});
+
+it("retries unavailable proposal history without claiming there are no proposals", async () => {
+  request.mockRejectedValue({ status: 503, message: "Private draft list unavailable" });
+  freshRequest.mockRejectedValueOnce({ status: 503, message: "Proposal history unavailable" })
+    .mockResolvedValueOnce({ proposals: [{ ...historyRow, accepted: true }], next: null });
+  await show("author", "recovery-org");
+  await click("Check proposal history");
+  await vi.waitFor(() => expect(shown()).toContain("Proposal history unavailable"));
+  expect(shown()).not.toContain("No proposals on this page.");
+  await click("Retry proposal history");
+  await vi.waitFor(() => expect(shown()).toContain("Agreement recorded"));
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(freshRequest.mock.calls.map(([method]) => method)).toEqual(["GET", "GET"]);
+});
+
+it("withdraws an old empty-history claim when its explicit refresh fails", async () => {
+  request.mockImplementation(async (_a, _m, p) => {
+    if (p.endsWith("/drafts")) throw { status: 503, message: "Private draft list unavailable" };
+    throw { status: 503, message: "Latest history unavailable" };
+  });
+  freshRequest.mockResolvedValueOnce({ proposals: [], next: null })
+    .mockRejectedValueOnce({ status: 503, message: "Latest history unavailable" })
+    .mockResolvedValueOnce({ proposals: [{ ...historyRow, accepted: true }], next: null });
+  await show("author", "recovery-org");
+  await click("Check proposal history");
+  await vi.waitFor(() => expect(shown()).toContain("No proposals on this page."));
+  await click("Latest proposals");
+  await vi.waitFor(() => expect(shown()).toContain("Latest history unavailable"));
+  expect(shown()).not.toContain("No proposals on this page.");
+  await click("Retry proposal history");
+  await vi.waitFor(() => expect(shown()).toContain("Agreement recorded"));
+  expect(request.mock.calls.map(([, m]) => m)).toEqual(["GET"]);
+  expect(freshRequest.mock.calls.map(([m]) => m)).toEqual(["GET", "GET", "GET"]);
+});
+
+it("ignores a held history check when the sender changes", async () => {
+  request.mockRejectedValue({ status: 503, message: "Private draft list unavailable" });
+  let release!: (value: unknown) => void;
+  freshRequest.mockReturnValueOnce(new Promise(resolve => { release = resolve; }));
+  const page = { proposals: [{ ...historyRow, recipient: "user:old-partner@fixture.test" }], next: null };
+  try {
+    await show("author", "same-org");
+    await click("Check proposal history");
+    await show("neighbor", "same-org");
+    await vi.waitFor(() => expect(button("Check proposal history")?.disabled).toBe(false));
+    await act(async () => { release(page); });
+    expect(shown()).not.toContain("old-partner");
+    expect(freshRequest).toHaveBeenCalledTimes(1);
+    expect(request.mock.calls.map(([a, m]) => [a, m])).toEqual([["author", "GET"], ["neighbor", "GET"]]);
+  } finally { release(page); }
+});
+
 const counterPath = (p: string) => p.endsWith(`/proposals/${counterId}/counter`);
 
 it("sender compares and recovers the exact revised agreement", async () => {

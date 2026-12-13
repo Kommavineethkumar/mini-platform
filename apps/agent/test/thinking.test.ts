@@ -183,9 +183,11 @@ describe("the composer", () => {
     await c.load({ openLast: false });
     await c.send("go");
     for (let i = 0; i < 50 && !c.state.budgetAsk; i++) await new Promise((r) => setTimeout(r, 5));
-    expect(c.state.budgetAsk).toMatchObject({ used: 120, limit: 100 });
+    const shown = c.state.budgetAsk;
+    expect(shown).toMatchObject({ used: 120, limit: 100 });
     expect(c.budgetStep()).toBe(100);
-    c.answerBudget("continue");
+    if (!shown) throw new Error("No budget question");
+    c.answerBudget("continue", shown);
     await c.session.idle();
     expect(c.state.budgetAsk).toBeUndefined();
     expect(Object.values(c.state.runs)[0]).toMatchObject({ status: "done" });

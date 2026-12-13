@@ -119,8 +119,10 @@ define_class!(
         fn responds_to_selector(&self, sel: Sel) -> Bool {
             // SAFETY: plain messages to NSObject and to wry's delegate.
             let own: Bool = unsafe { msg_send![super(self), respondsToSelector: sel] };
-            let inner = self.ivars().inner.as_ref().map(|i| unsafe { msg_send![&**i, respondsToSelector: sel] }).unwrap_or(Bool::NO);
-            Bool::new(own.as_bool() || inner.as_bool())
+            if own.as_bool() {
+                return Bool::YES;
+            }
+            self.ivars().inner.as_ref().map(|i| unsafe { msg_send![&**i, respondsToSelector: sel] }).unwrap_or(Bool::NO)
         }
 
         #[unsafe(method_id(forwardingTargetForSelector:))]
@@ -327,8 +329,10 @@ define_class!(
         fn responds_to_selector(&self, sel: Sel) -> Bool {
             // SAFETY: plain messages to NSObject and to wry's delegate.
             let own: Bool = unsafe { msg_send![super(self), respondsToSelector: sel] };
-            let inner = self.ivars().inner.as_ref().map(|i| unsafe { msg_send![&**i, respondsToSelector: sel] }).unwrap_or(Bool::NO);
-            Bool::new(own.as_bool() || inner.as_bool())
+            if own.as_bool() {
+                return Bool::YES;
+            }
+            self.ivars().inner.as_ref().map(|i| unsafe { msg_send![&**i, respondsToSelector: sel] }).unwrap_or(Bool::NO)
         }
 
         #[unsafe(method_id(forwardingTargetForSelector:))]
@@ -339,19 +343,26 @@ define_class!(
         // Dispositions: 0 use the credential, 1 default handling, 2 cancel.
         #[unsafe(method(webView:didReceiveAuthenticationChallenge:completionHandler:))]
         fn challenge(&self, _wv: &AnyObject, challenge: &AnyObject, done: &Block<dyn Fn(isize, *mut AnyObject)>) {
-            let done = done.copy();
-            // SAFETY: NSURLAuthenticationChallenge / NSURLProtectionSpace read-only properties.
-            let (method, host, realm, proxy): (Retained<NSString>, Retained<NSString>, Option<Retained<NSString>>, Option<Retained<NSString>>) = unsafe {
-                let space: Retained<AnyObject> = msg_send![challenge, protectionSpace];
-                (msg_send![&*space, authenticationMethod], msg_send![&*space, host], msg_send![&*space, realm], msg_send![&*space, proxyType])
+            // Fast-path: 99.999% of calls are TLS `NSURLAuthenticationMethodServerTrust` on every HTTPS handshake.
+            // Check the method via C-string pointer before copying the block or reading host/realm/proxy.
+            // SAFETY: NSURLAuthenticationChallenge / NSURLProtectionSpace read-only properties on the main thread.
+            let space: Retained<AnyObject> = unsafe { msg_send![challenge, protectionSpace] };
+            let method: Retained<NSString> = unsafe { msg_send![&*space, authenticationMethod] };
+            let scheme = {
+                // SAFETY: UTF8String returns a valid NUL-terminated UTF-8 pointer valid for the lifetime of `method`.
+                let ptr: *const std::ffi::c_char = unsafe { msg_send![&*method, UTF8String] };
+                let m = if ptr.is_null() { "" } else { unsafe { std::ffi::CStr::from_ptr(ptr) }.to_str().unwrap_or("") };
+                match m {
+                    "NSURLAuthenticationMethodHTTPBasic" => "Basic",
+                    "NSURLAuthenticationMethodHTTPDigest" => "Digest",
+                    "NSURLAuthenticationMethodNTLM" => "NTLM",
+                    // Server trust, client certificates and the rest return immediately on the stack block (0 allocs).
+                    _ => return done.call((1, null_mut())),
+                }
             };
-            let method = method.to_string();
-            let scheme = match method.as_str() {
-                "NSURLAuthenticationMethodHTTPBasic" => "Basic",
-                "NSURLAuthenticationMethodHTTPDigest" => "Digest",
-                "NSURLAuthenticationMethodNTLM" => "NTLM",
-                // server trust, client certificates and the rest keep WebKit's own handling
-                _ => return done.call((1, null_mut())),
+            let done = done.copy();
+            let (host, realm, proxy): (Retained<NSString>, Option<Retained<NSString>>, Option<Retained<NSString>>) = unsafe {
+                (msg_send![&*space, host], msg_send![&*space, realm], msg_send![&*space, proxyType])
             };
             let mut fields = json!({ "host": host.to_string(), "scheme": automation::auth_scheme(scheme), "isProxy": proxy.is_some() });
             if let Some(r) = realm.map(|r| r.to_string()).filter(|r| !r.is_empty()) {

@@ -224,18 +224,21 @@ struct Req {
     responded: Option<(f64, i64)>,
 }
 
-/// Turns `Network.*` events into finished entries. Keyed by session and request id.
+/// Turns `Network.*` events into finished entries. Keyed by session → request id so lookups and removals
+/// take `&str` without allocating `(String, String)` keys on every network event.
 #[derive(Debug, Default)]
 pub struct NetTracker {
-    live: HashMap<(String, String), Req>,
+    live: HashMap<String, HashMap<String, Req>>,
+    count: usize,
 }
 
 const MAX_LIVE: usize = 2000;
 
-fn finish(r: &Req, t1: f64, bytes: Option<u64>, failed: bool) -> NetEntry {
+fn finish(r: Req, t1: f64, bytes: Option<u64>, failed: bool) -> NetEntry {
+    let url = if r.url.len() <= 2000 { r.url } else { clip(&r.url, 2000) };
     NetEntry {
-        method: r.method.clone(),
-        url: clip(&r.url, 2000),
+        method: r.method,
+        url,
         status: r.status,
         kind: r.kind,
         ms: Some(((t1 - r.t0) * 1000.0).max(0.0) as u64),
@@ -249,61 +252,106 @@ impl NetTracker {
     /// `fetch()` whose body the page never reads gets no `loadingFinished`. A request answered more than a second
     /// ago is reported as it stands (status known, size not).
     pub fn flush_answered(&mut self, now: i64) -> Vec<NetEntry> {
-        let stale: Vec<_> = self.live.iter().filter(|(_, r)| r.responded.is_some_and(|(_, at)| now - at > 1000)).map(|(k, _)| k.clone()).collect();
-        stale.into_iter().filter_map(|k| self.live.remove(&k)).map(|r| finish(&r, r.responded.map_or(r.t0, |x| x.0), None, false)).collect()
+        let mut out = Vec::new();
+        for map in self.live.values_mut() {
+            let stale: Vec<String> = map
+                .iter()
+                .filter(|(_, r)| r.responded.is_some_and(|(_, at)| now - at > 1000))
+                .map(|(k, _)| k.clone())
+                .collect();
+            for k in stale {
+                if let Some(r) = map.remove(&k) {
+                    self.count = self.count.saturating_sub(1);
+                    let t1 = r.responded.map_or(r.t0, |x| x.0);
+                    out.push(finish(r, t1, None, false));
+                }
+            }
+        }
+        out
     }
 
     /// A cross-origin iframe's document is requested on the parent's session and finishes on the iframe's own
     /// session (it is attached after the request started). Navigation request ids are globally unique, so a finish
     /// event with no match on its own session may complete a live *document* of another session of the same page.
-    fn other_session_document(&self, session: &str, request: &str) -> Option<(String, String)> {
+    fn take_other_session_document(&mut self, session: &str, request: &str) -> Option<Req> {
         // Loader ids are 32 hex digits; the ids of other requests are short counters ("1000.1") that repeat per process.
-        if request.len() < 16 || !request.chars().all(|c| c.is_ascii_hexdigit()) {
+        if request.len() < 16 || !request.bytes().all(|b| b.is_ascii_hexdigit()) {
             return None;
         }
-        self.live.iter().find(|((s, r), q)| r == request && s != session && q.kind == "document").map(|(k, _)| k.clone())
+        for (s, map) in &mut self.live {
+            if s != session && map.get(request).is_some_and(|q| q.kind == "document") {
+                self.count = self.count.saturating_sub(1);
+                return map.remove(request);
+            }
+        }
+        None
+    }
+
+    fn other_session_document_mut(&mut self, session: &str, request: &str) -> Option<&mut Req> {
+        if request.len() < 16 || !request.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return None;
+        }
+        for (s, map) in &mut self.live {
+            if s != session {
+                if let Some(q) = map.get_mut(request) {
+                    if q.kind == "document" {
+                        return Some(q);
+                    }
+                }
+            }
+        }
+        None
     }
 
     /// Feed one event; returns the entries it completed.
     pub fn event(&mut self, session: &str, method: &str, p: &Value, now: i64) -> Vec<NetEntry> {
-        let mut key = (session.to_string(), p["requestId"].as_str().unwrap_or("").to_string());
-        if matches!(method, "Network.loadingFinished" | "Network.loadingFailed" | "Network.responseReceived") && !self.live.contains_key(&key) {
-            if let Some(k) = self.other_session_document(session, &key.1) {
-                key = k;
-            }
-        }
+        let rid = p["requestId"].as_str().unwrap_or("");
         let mut out = Vec::new();
         match method {
             "Network.requestWillBeSent" => {
                 let url = p["request"]["url"].as_str().unwrap_or("");
-                if let (Some(old), Some(rr)) = (self.live.get(&key).cloned(), p.get("redirectResponse").filter(|r| r.is_object())) {
-                    let mut old = old;
-                    old.status = rr["status"].as_u64().map(|s| s as u16);
-                    out.push(finish(&old, p["timestamp"].as_f64().unwrap_or(old.t0), None, false));
+                if let Some(rr) = p.get("redirectResponse").filter(|r| r.is_object()) {
+                    if let Some(mut old) = self.live.get_mut(session).and_then(|m| m.remove(rid)) {
+                        self.count = self.count.saturating_sub(1);
+                        old.status = rr["status"].as_u64().map(|s| s as u16);
+                        let t1 = p["timestamp"].as_f64().unwrap_or(old.t0);
+                        out.push(finish(old, t1, None, false));
+                    }
                 }
-                if self.live.len() > MAX_LIVE {
+                if self.count > MAX_LIVE {
                     self.live.clear();
+                    self.count = 0;
                 }
                 if url.starts_with("data:") || url.starts_with("blob:") {
-                    self.live.remove(&key);
+                    if self.live.get_mut(session).and_then(|m| m.remove(rid)).is_some() {
+                        self.count = self.count.saturating_sub(1);
+                    }
                 } else {
                     let wall = p["wallTime"].as_f64().map(|w| (w * 1000.0) as i64).unwrap_or(now);
-                    self.live.insert(
-                        key,
-                        Req {
-                            method: p["request"]["method"].as_str().unwrap_or("GET").to_string(),
-                            url: url.to_string(),
-                            kind: kind_of(p["type"].as_str().unwrap_or("Other")),
-                            t0: p["timestamp"].as_f64().unwrap_or(0.0),
-                            wall_ms: wall,
-                            status: None,
-                            responded: None,
-                        },
-                    );
+                    let req = Req {
+                        method: p["request"]["method"].as_str().unwrap_or("GET").to_string(),
+                        url: url.to_string(),
+                        kind: kind_of(p["type"].as_str().unwrap_or("Other")),
+                        t0: p["timestamp"].as_f64().unwrap_or(0.0),
+                        wall_ms: wall,
+                        status: None,
+                        responded: None,
+                    };
+                    let map = match self.live.get_mut(session) {
+                        Some(m) => m,
+                        None => self.live.entry(session.to_string()).or_default(),
+                    };
+                    if map.insert(rid.to_string(), req).is_none() {
+                        self.count += 1;
+                    }
                 }
             }
             "Network.responseReceived" => {
-                if let Some(r) = self.live.get_mut(&key) {
+                let target = match self.live.get_mut(session).and_then(|m| m.get_mut(rid)) {
+                    Some(r) => Some(r),
+                    None => self.other_session_document_mut(session, rid),
+                };
+                if let Some(r) = target {
                     r.status = p["response"]["status"].as_u64().map(|s| s as u16);
                     r.responded = Some((p["timestamp"].as_f64().unwrap_or(r.t0), now));
                     if let Some(t) = p["type"].as_str() {
@@ -312,13 +360,29 @@ impl NetTracker {
                 }
             }
             "Network.loadingFinished" => {
-                if let Some(r) = self.live.remove(&key) {
-                    out.push(finish(&r, p["timestamp"].as_f64().unwrap_or(r.t0), p["encodedDataLength"].as_f64().map(|b| b as u64), false));
+                let removed = match self.live.get_mut(session).and_then(|m| m.remove(rid)) {
+                    Some(r) => {
+                        self.count = self.count.saturating_sub(1);
+                        Some(r)
+                    }
+                    None => self.take_other_session_document(session, rid),
+                };
+                if let Some(r) = removed {
+                    let t1 = p["timestamp"].as_f64().unwrap_or(r.t0);
+                    out.push(finish(r, t1, p["encodedDataLength"].as_f64().map(|b| b as u64), false));
                 }
             }
             "Network.loadingFailed" => {
-                if let Some(r) = self.live.remove(&key) {
-                    out.push(finish(&r, p["timestamp"].as_f64().unwrap_or(r.t0), None, true));
+                let removed = match self.live.get_mut(session).and_then(|m| m.remove(rid)) {
+                    Some(r) => {
+                        self.count = self.count.saturating_sub(1);
+                        Some(r)
+                    }
+                    None => self.take_other_session_document(session, rid),
+                };
+                if let Some(r) = removed {
+                    let t1 = p["timestamp"].as_f64().unwrap_or(r.t0);
+                    out.push(finish(r, t1, None, true));
                 }
             }
             _ => {}

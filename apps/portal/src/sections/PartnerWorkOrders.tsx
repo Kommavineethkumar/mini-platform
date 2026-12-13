@@ -42,7 +42,7 @@ function PrivateDrafts({ account, org, author }: { account: string; org: string;
   const [delivery, setDelivery] = useState<api.PartnerProposalReceipt>();
   const [counterReview, setCounterReview] = useState<api.PartnerCounterView>();
   const [counterAttempt, setCounterAttempt] = useState<CounterAttempt>();
-  const [resultRequest, setResultRequest] = useState<string>();
+  const [resultRequest, setResultRequest] = useState<{ id: string; readOnly: boolean }>();
   const [withdrawalReview, setWithdrawalReview] = useState<api.PartnerWithdrawalPreview>();
   const [withdrawalAttempt, setWithdrawalAttempt] = useState<api.PartnerWithdrawalPreview>();
   const alive = useRef(false);
@@ -63,15 +63,16 @@ function PrivateDrafts({ account, org, author }: { account: string; org: string;
       else setProblem(toPortalError(e).message);
     } finally { if (alive.current) setLoading(false); }
   }
-  async function refreshHistory(before?: string) {
-    setHistoryProblem("");
+  async function refreshHistory(before?: string, explicitCheck = false) {
+    if (!page) setResultRequest(undefined);
     try {
-      const next = await api.partnerProposalHistory(account, org, before);
+      const next = explicitCheck ? await api.checkPartnerProposalHistory(account, org, before)
+        : await api.partnerProposalHistory(account, org, before);
       if (!Array.isArray(next?.proposals)) throw new Error("Portal did not return proposal history.");
-      if (alive.current) setHistory(next);
+      if (alive.current) { setHistory(next); setHistoryProblem(""); setHistoryUnavailable(false); }
     } catch (e) {
       if (!alive.current) return;
-      if (!before && api.isMissingRoute(e)) setHistoryUnavailable(true);
+      if (!before && !history && api.isMissingRoute(e)) setHistoryUnavailable(true);
       else setHistoryProblem(toPortalError(e).message);
     }
   }
@@ -354,58 +355,68 @@ function PrivateDrafts({ account, org, author }: { account: string; org: string;
         {!page && !loading && <Button disabled={busy} onClick={() => void act(async () => { if (await refresh() && alive.current) await refreshHistory(); })}>Retry private drafts</Button>}
         {pendingSend && <Button disabled={busy || !!counterAttempt || !!withdrawalAttempt} onClick={() => void act(() => checkDelivery(pendingSend))}>Check proposal delivery</Button>}
         {delivery && <p role="status">Proposal: {deliveryLabel(delivery.delivery)}. {validWithdrawal(delivery.withdrawal) ? "Withdrawn." : delivery.accepted ? "Accepted." : "Not accepted."}</p>}
-        {historyUnavailable && <Note icon="info">This Portal version supports private drafts but not sending partner proposals.</Note>}
-        {historyProblem && <p role="alert">{historyProblem}</p>}
-        {(history || historyProblem) && <Section title="Your proposal history" sub="Delivery does not mean the partner accepted the work.">
-          {history?.proposals.length === 0 && <p class="muted">No proposals on this page.</p>}
-          <ul class="portal-list" aria-label="Partner proposal history">
-            {history?.proposals.map(p => <li class="portal-row" style={{ flexWrap: "wrap" }} key={p.requestId} data-proposal-request={p.requestId}>
-              <span>{p.recipient} · {fmtTime(p.proposedAt)} · {deliveryLabel(p.delivery)}{validWithdrawal(p.withdrawal) || withdrawalReview?.requestId === p.requestId && withdrawalReview.withdrawal ? " · Withdrawn" : p.accepted || counterReview?.requestId === p.requestId && counterReview.counter?.state === "accepted" ? " · Agreement recorded" : " · Not accepted"}</span>{" "}
-              <Button disabled={busy || !!counterAttempt || !!withdrawalAttempt} onClick={() => void act(() => checkDelivery(p.requestId))}>Check delivery</Button>{" "}
-              {p.delivery === "delivered" && <Button label={`Review counteroffer for ${p.recipient}, ${fmtTime(p.proposedAt)}`}
-                disabled={busy || !!counterAttempt || !!withdrawalAttempt} onClick={() => void act(() => reviewCounter(p.requestId))}>Review counteroffer</Button>}
-              {(p.accepted || counterReview?.requestId === p.requestId && counterReview.counter?.state === "accepted") &&
-                !validWithdrawal(p.withdrawal) && resultRequest !== p.requestId && <Button
-                  label={`Review result attachment for ${p.recipient}, ${fmtTime(p.proposedAt)}`}
-                  onClick={() => setResultRequest(p.requestId)}>Review result attachment</Button>}
-              {resultRequest === p.requestId && <div style={{ flex: "0 0 100%", minWidth: 0 }}>
-                <PartnerResultAttachment key={JSON.stringify([p.requestId, p.recipient])} account={account} org={org}
-                  author={author} requestId={p.requestId} recipient={p.recipient} close={() => setResultRequest(undefined)} />
-              </div>}
-              {(!p.accepted || validWithdrawal(p.withdrawal)) && <Button label={`Review withdrawal for ${p.recipient}, ${fmtTime(p.proposedAt)}`}
-                disabled={busy || !!counterAttempt || !!withdrawalAttempt} onClick={() => void act(() => reviewWithdrawal(p.requestId, p.recipient))}>Review withdrawal</Button>}
-              {withdrawalReview?.requestId === p.requestId && <div style={{ flex: "0 0 100%", minWidth: 0 }}><Section title={`Withdrawal review · Revision ${withdrawalReview.revision}`}>
-                <p>Recipient: {withdrawalReview.recipient}</p>
-                <CounterTerms terms={withdrawalReview} />
-                {withdrawalReview.withdrawal
-                  ? <p role="status">Proposal withdrawn. The original message was not recalled.</p>
-                  : !withdrawalReview.canWithdraw && <p role="status">A decision already closed this proposal. It cannot be withdrawn.</p>}
-                {withdrawalReview.canWithdraw && !withdrawalAttempt && <Button kind="danger" disabled={busy}
-                  onClick={() => void act(() => confirmWithdrawal(withdrawalReview))}>Withdraw reviewed revision</Button>}
-              </Section></div>}
-              {counterReview?.requestId === p.requestId && <div style={{ flex: "0 0 100%", minWidth: 0 }}><Section title="Partner counteroffer">
-                {counterReview.counter ? <>
-                  <h4>Original terms · Revision 1</h4>
-                  <CounterTerms terms={counterReview.original} />
-                  <h4>Revised terms · Revision 2</h4>
-                  <CounterTerms terms={counterReview.counter} />
-                  {counterReview.counter.state === "accepted" && <p role="status">Revised terms accepted. No work started.</p>}
-                  {counterReview.counter.state === "declined" && <p role="status">Counteroffer declined. The original proposal remains closed.</p>}
-                  {counterReview.counter.state === "pending" && !counterAttempt && <>
-                    <Button kind="primary" disabled={busy} onClick={() => void act(() => confirmCounter(counterReview, "accept"))}>Accept revised terms</Button>{" "}
-                    <Button disabled={busy} onClick={() => void act(() => confirmCounter(counterReview, "decline"))}>Decline counteroffer</Button>
-                  </>}
-                </> : <p role="status">No counteroffer has been recorded for this proposal.</p>}
-                {counterReview.withdrawal && <p role="status">Proposal withdrawn. No terms can be accepted now.</p>}
-              </Section></div>}
-            </li>)}
-          </ul>
-          {counterAttempt && <Button disabled={busy} onClick={() => void act(() => checkCounterDecision(counterAttempt))}>Check counteroffer decision</Button>}
-          {withdrawalAttempt && <Button disabled={busy} onClick={() => void act(() => checkWithdrawal(withdrawalAttempt))}>Check that the withdrawal was saved</Button>}
-          <Button disabled={busy || !!counterAttempt || !!withdrawalAttempt} onClick={() => void act(() => refreshHistory())}>Latest proposals</Button>{" "}
-          {history?.next && <Button disabled={busy || !!counterAttempt || !!withdrawalAttempt} onClick={() => void act(() => refreshHistory(history.next ?? undefined))}>Older proposals</Button>}
-        </Section>}
       </>}
+      {historyUnavailable && <Note icon="info">This Portal version does not support partner proposal history.</Note>}
+      {historyProblem && <p role="alert">{historyProblem}</p>}
+      {!historyUnavailable && (historyProblem || !history && !page && !loading) &&
+        <Button disabled={busy} onClick={() => void act(() => refreshHistory(undefined, true))}>
+          {historyProblem ? "Retry proposal history" : "Check proposal history"}
+        </Button>}
+      {history && (page || !historyProblem) && <Section title="Your proposal history" sub={page
+        ? "Delivery does not mean the partner accepted the work."
+        : "Showing recorded agreements on this page while private drafts are unavailable."}>
+        {history.proposals.length === 0 && !historyProblem && !busy && <p class="muted">No proposals on this page.</p>}
+        {!page && history.proposals.length > 0 && !history.proposals.some(p => p.accepted === true && !validWithdrawal(p.withdrawal)) &&
+          <p class="muted">No recorded agreements on this page.</p>}
+        <ul class="portal-list" aria-label="Partner proposal history">
+          {history.proposals.filter(p => page || p.accepted === true && !validWithdrawal(p.withdrawal)).map(p => <li class="portal-row" style={{ flexWrap: "wrap" }} key={p.requestId} data-proposal-request={p.requestId}>
+            <span>{p.recipient} · {fmtTime(p.proposedAt)} · {deliveryLabel(p.delivery)}{validWithdrawal(p.withdrawal) || withdrawalReview?.requestId === p.requestId && withdrawalReview.withdrawal ? " · Withdrawn" : p.accepted || counterReview?.requestId === p.requestId && counterReview.counter?.state === "accepted" ? " · Agreement recorded" : " · Not accepted"}</span>{" "}
+            {page && <Button disabled={busy || !!counterAttempt || !!withdrawalAttempt} onClick={() => void act(() => checkDelivery(p.requestId))}>Check delivery</Button>}{" "}
+            {page && p.delivery === "delivered" && <Button label={`Review counteroffer for ${p.recipient}, ${fmtTime(p.proposedAt)}`}
+              disabled={busy || !!counterAttempt || !!withdrawalAttempt} onClick={() => void act(() => reviewCounter(p.requestId))}>Review counteroffer</Button>}
+            {(p.accepted || counterReview?.requestId === p.requestId && counterReview.counter?.state === "accepted") &&
+              !validWithdrawal(p.withdrawal) && resultRequest?.id !== p.requestId && <Button
+                label={`Review result attachment for ${p.recipient}, ${fmtTime(p.proposedAt)}`}
+                disabled={busy} onClick={() => setResultRequest({ id: p.requestId, readOnly: !page })}>Review result attachment</Button>}
+            {resultRequest?.id === p.requestId && <div style={{ flex: "0 0 100%", minWidth: 0 }}>
+              <PartnerResultAttachment key={JSON.stringify([p.requestId, p.recipient])} account={account} org={org}
+                author={author} requestId={p.requestId} recipient={p.recipient} readOnly={resultRequest.readOnly} close={() => setResultRequest(undefined)} />
+            </div>}
+            {page && (!p.accepted || validWithdrawal(p.withdrawal)) && <Button label={`Review withdrawal for ${p.recipient}, ${fmtTime(p.proposedAt)}`}
+              disabled={busy || !!counterAttempt || !!withdrawalAttempt} onClick={() => void act(() => reviewWithdrawal(p.requestId, p.recipient))}>Review withdrawal</Button>}
+            {withdrawalReview?.requestId === p.requestId && <div style={{ flex: "0 0 100%", minWidth: 0 }}><Section title={`Withdrawal review · Revision ${withdrawalReview.revision}`}>
+              <p>Recipient: {withdrawalReview.recipient}</p>
+              <CounterTerms terms={withdrawalReview} />
+              {withdrawalReview.withdrawal
+                ? <p role="status">Proposal withdrawn. The original message was not recalled.</p>
+                : !withdrawalReview.canWithdraw && <p role="status">A decision already closed this proposal. It cannot be withdrawn.</p>}
+              {withdrawalReview.canWithdraw && !withdrawalAttempt && <Button kind="danger" disabled={busy}
+                onClick={() => void act(() => confirmWithdrawal(withdrawalReview))}>Withdraw reviewed revision</Button>}
+            </Section></div>}
+            {counterReview?.requestId === p.requestId && <div style={{ flex: "0 0 100%", minWidth: 0 }}><Section title="Partner counteroffer">
+              {counterReview.counter ? <>
+                <h4>Original terms · Revision 1</h4>
+                <CounterTerms terms={counterReview.original} />
+                <h4>Revised terms · Revision 2</h4>
+                <CounterTerms terms={counterReview.counter} />
+                {counterReview.counter.state === "accepted" && <p role="status">Revised terms accepted. No work started.</p>}
+                {counterReview.counter.state === "declined" && <p role="status">Counteroffer declined. The original proposal remains closed.</p>}
+                {counterReview.counter.state === "pending" && !counterAttempt && <>
+                  <Button kind="primary" disabled={busy} onClick={() => void act(() => confirmCounter(counterReview, "accept"))}>Accept revised terms</Button>{" "}
+                  <Button disabled={busy} onClick={() => void act(() => confirmCounter(counterReview, "decline"))}>Decline counteroffer</Button>
+                </>}
+              </> : <p role="status">No counteroffer has been recorded for this proposal.</p>}
+              {counterReview.withdrawal && <p role="status">Proposal withdrawn. No terms can be accepted now.</p>}
+            </Section></div>}
+          </li>)}
+        </ul>
+        {counterAttempt && <Button disabled={busy} onClick={() => void act(() => checkCounterDecision(counterAttempt))}>Check counteroffer decision</Button>}
+        {withdrawalAttempt && <Button disabled={busy} onClick={() => void act(() => checkWithdrawal(withdrawalAttempt))}>Check that the withdrawal was saved</Button>}
+        {!historyProblem && <Button disabled={busy || !!counterAttempt || !!withdrawalAttempt}
+          onClick={() => void act(() => refreshHistory(undefined, !page))}>Latest proposals</Button>}{" "}
+        {!historyProblem && history.next && <Button disabled={busy || !!counterAttempt || !!withdrawalAttempt}
+          onClick={() => void act(() => refreshHistory(history.next ?? undefined, !page))}>Older proposals</Button>}
+      </Section>}
     </Section>
   );
 }
