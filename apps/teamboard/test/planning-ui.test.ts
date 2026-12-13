@@ -957,6 +957,44 @@ describe("the timeline view", () => {
     expect(onOpenMilestone).toHaveBeenCalledWith(expect.objectContaining({ id: "ms1" }));
   });
 
+  it("reports no matching Timeline tasks without hiding milestone targets", async () => {
+    sdk.kv.set("teamboard.view.prj_1", { view: "timeline", sort: null });
+    await mount();
+    const search = must(host.querySelector<HTMLInputElement>('input[aria-label="Search tasks"]'));
+    expect(host.querySelector('.tl-pill[data-task="a1"]')).not.toBeNull();
+    await type(search, "no match in these fixture tasks");
+    expect(host.querySelector(".tl-pill")).toBeNull();
+    expect(host.querySelector("[data-unscheduled]")).toBeNull();
+    expect(host.querySelector(".tl")?.textContent).toContain("No tasks match the filters.");
+    expect(host.querySelector(".tl")?.textContent).not.toContain("No tasks yet.");
+    await click(host.querySelector('.tl-marker[aria-label^="Milestone Release 1.4,"]'));
+    expect(document.querySelector<HTMLInputElement>("#ms-title")?.value).toBe("Release 1.4");
+    await click(button("Back", must(sheet())));
+    await click(button("Close", must(sheet())));
+    await type(search, "");
+    expect(host.querySelector('.tl-pill[data-task="a1"]')).not.toBeNull();
+    expect(host.querySelector(".tl")?.textContent).not.toContain("No tasks match the filters.");
+    expect(seen().filter(call => ["POST", "PATCH", "DELETE"].includes(call.method))).toEqual([]);
+  });
+
+  it("reports no matching Timeline tasks without claiming an empty schedule in a narrow pane", async () => {
+    const { TimelineView } = await import("../src/TimelineView");
+    const dated = must(milestones[0]);
+    const undated = must(milestones[1]);
+    const onOpenMilestone = vi.fn();
+    const show = (item: Milestone) => act(() => {
+      render(h(TimelineView, { tasks: [], milestones: [item], columns, today: offset(0), selected: null, narrow: true,
+        filtered: true, total: 7, onOpen: () => {}, onOpenMilestone }), host);
+    });
+    await show(undated);
+    expect(host.textContent).toContain("No tasks match the filters.");
+    expect(host.textContent).not.toContain("Nothing is scheduled yet.");
+    await show(dated);
+    expect(host.textContent).toContain("No tasks match the filters.");
+    await click(host.querySelector(".tl-ag-ms"));
+    expect(onOpenMilestone).toHaveBeenCalledExactlyOnceWith(dated);
+  });
+
   it("says so when there is nothing to draw", async () => {
     const { TimelineView } = await import("../src/TimelineView");
     await act(async () => { render(h(TimelineView, { tasks: [], milestones: [], columns, today: offset(0), selected: null, narrow: false, filtered: true, total: 4, onOpen: () => {}, onOpenMilestone: () => {} }), host); });

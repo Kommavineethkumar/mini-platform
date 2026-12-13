@@ -58,6 +58,7 @@ export function TimelineView(p: {
   const agenda = useMemo(() => (narrow ? buildAgenda({ tasks: p.tasks, milestones: p.milestones, today: p.today, doneColumn }) : []), [narrow, p.tasks, p.milestones, p.today, doneColumn]);
   const scheduled = p.tasks.length - tl.unscheduled.length;
   const nothing = p.tasks.length === 0 && p.milestones.length === 0;
+  const noMatches = p.tasks.length === 0 && p.filtered && (p.total ?? 0) > 0;
   const alsoOn = p.alsoOn ?? noAlso;
 
   return (
@@ -69,13 +70,13 @@ export function TimelineView(p: {
         <span class="muted num tl-sum">{scheduled} scheduled · {tl.unscheduled.length} unscheduled</span>
       </div>
 
-      {nothing && <EmptyPanel size="compact" icon={null} title={p.filtered && (p.total ?? 0) > 0 ? "No tasks match the filters." : "No tasks yet."} />}
+      {(nothing || noMatches) && <EmptyPanel size="compact" icon={null} title={noMatches ? "No tasks match the filters." : "No tasks yet."} />}
 
       {!nothing && !narrow && <Grid tl={tl} alsoOn={alsoOn} group={group} milestones={p.milestones} tasks={p.tasks} doneColumn={doneColumn} today={p.today} selected={p.selected} onOpen={p.onOpen} onOpenMilestone={p.onOpenMilestone} onReschedule={p.onReschedule} />}
 
       {!nothing && narrow && (
         <div class="tl-agenda" role="list" aria-label="Schedule, in date order">
-          {agenda.length === 0 && <EmptyPanel size="compact" icon={null} title="Nothing is scheduled yet." />}
+          {agenda.length === 0 && !noMatches && <EmptyPanel size="compact" icon={null} title="Nothing is scheduled yet." />}
           {agenda.map((s) => (
             <section key={s.key} class={`tl-day ${s.tone}`} role="listitem" aria-label={s.label}>
               <h3 class="tl-day-h">{s.label}</h3>
