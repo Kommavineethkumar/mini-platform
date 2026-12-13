@@ -18654,3 +18654,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** After a local read failure, retry only the saved share record in its original workspace. Re-enable the exact Check recorded share action after a matching read; ignore late old-project results.
 
 **Verification:** 72 offline Browser tests and full Browser TypeScript passed; two opt-ins skipped. Retry itself touches only local storage read; the deliberate next Check uses its exact receipt GET.
+
+## Prompt 2183: Recover kept private Notes drafts without reopening a shared brief
+
+**Status:** Verified on main (d6e5bdf1c). Not deployed.
+
+**Prompt:** Show a scoped Retry after a failed device read of kept drafts. Keep the shared brief visible, coalesce retry clicks, and restore the exact draft privately without posting or reopening.
+
+**Verification:** 44 rendered Notes tests and strict TypeScript passed; four opt-ins skipped. Two synthetic teammates verified the private text stayed visible only to its author, with no shared operation.
