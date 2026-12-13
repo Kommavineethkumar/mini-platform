@@ -18492,3 +18492,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Use current tab state rather than the last rendered value for More menu, keyboard and hosted toolbar zoom. Verify the exact tab and URL still match. Preserve bounds, reset and storage behavior.
 
 **Verification:** Three rendered controls dropped the second action before the fix. All 53 focused tests and full Browser TypeScript passed, including rapid and mixed steps; native zoom was not exercised.
+
+## Prompt 2163: Retire outdated Agent Replay disk comparisons in the same chat
+
+**Status:** Verified on main (7032495d2). Not deployed.
+
+**Prompt:** If a newer checkpoint or active branch arrives, hide previous completed or pending disk comparisons and offer a fresh exact Read the file now. Coalesce rapid presses; don't reread or write automatically.
+
+**Verification:** Two rendered regressions and the exact controller entry point passed with a fake filesystem. Twenty-three focused tests and scoped Agent TypeScript passed; no real disk or model was touched.
