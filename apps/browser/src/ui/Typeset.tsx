@@ -159,13 +159,13 @@ function MineView({ m, onLight, onEdit, onSave, onCancel }: { m: MarginNote; onL
   );
 }
 
-/** The blocks as rows: consecutive list items share one list, and a block with notes carries them in an aside beside it. */
+/** The blocks as rows: consecutive items from the same source list stay together, and a block with notes carries them in an aside beside it. */
 function rows(blocks: readonly Block[]): { from: number; to: number }[] {
   const out: { from: number; to: number }[] = [];
   blocks.forEach((b, i) => {
     const last = out[out.length - 1];
     const prev = blocks[i - 1];
-    if (last && b.t === "li" && prev?.t === "li" && prev.ordered === b.ordered && last.to === i - 1) last.to = i;
+    if (last && b.t === "li" && !b.listStart && prev?.t === "li" && prev.ordered === b.ordered && last.to === i - 1) last.to = i;
     else out.push({ from: i, to: i });
   });
   return out;

@@ -6,7 +6,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { signal } from "@preact/signals";
 import { DEFAULT_SETTINGS, KV, type Settings } from "../core/types";
-import type { Article } from "../core/reader";
+import { extractFromHtml, type Article } from "../core/reader";
 const must = <T,>(v: T | null | undefined, what: string): T => { if (v == null) throw new Error(`${what} is not there`); return v; };
 
 const settings = signal<Settings>({ ...DEFAULT_SETTINGS });
@@ -144,6 +144,23 @@ describe("the typeset page", () => {
     const lists = root.querySelectorAll(".ts-in ul");
     expect(lists.length).toBe(1);
     expect([...lists[0]!.children].map((li) => li.textContent)).toEqual(["Simplicity", "Solitude"]);
+  });
+
+  it.each(["ol", "ul"] as const)("preserves two adjacent source %s lists and their text anchors", async (tag) => {
+    const extracted = extractFromHtml(`<!doctype html><html lang="en"><head><title>Setup and checks</title></head>
+      <body><article><h1>Setup and checks</h1><p>${first}</p>
+      <${tag}><li>Collect the fittings</li><li>Set up the frame</li></${tag}>
+      <${tag}><li>Check the finished frame</li><li>Put away the fittings</li></${tag}>
+      </article></body></html>`, { typeset: true });
+    const items = extracted.blocks.flatMap((b, i) => b.t === "li" ? [{ b, i }] : []);
+    expect(items.map(({ b }) => !!b.listStart)).toEqual([true, false, true, false]);
+    await show({ article: { ...extracted, url: article.url } });
+    const lists = [...root.querySelectorAll(`.ts-in ${tag}`)];
+    expect(lists.map(list => [...list.children].map(li => li.textContent))).toEqual([
+      ["Collect the fittings", "Set up the frame"],
+      ["Check the finished frame", "Put away the fittings"],
+    ]);
+    expect(lists.flatMap(list => [...list.children].map(li => li.getAttribute("data-b")))).toEqual(items.map(({ i }) => String(i)));
   });
 
   it("typesets an article read the old way (no notes, no language)", async () => {
