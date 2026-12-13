@@ -151,6 +151,36 @@ describe("Changes pane: worktree setup", () => {
     expect(root.querySelector('pre[aria-label="Setup output"]')).toBeNull();
   });
 
+  it("retries an unavailable setup output read without treating it as empty", async () => {
+    const { worktreeSetupOutput, stopWorktreeSetup } = await pane(setup({ taskId: "task-1" }), [{ state: "exited", exitCode: 0 }]);
+    let finish!: (text: string) => void;
+    const reply = new Promise<string>(resolve => { finish = resolve; });
+    worktreeSetupOutput.mockRejectedValueOnce(new Error("Fixture read unavailable")).mockReturnValueOnce(reply).mockResolvedValueOnce("");
+    const output = () => root.querySelector('pre[aria-label="Setup output"]');
+    const error = () => root.querySelector(".ag-wt-setup [role='alert']");
+    await act(async () => { button("Show output").click(); });
+    expect(error()?.textContent ?? "").toContain("Could not read setup output");
+    expect(output()).toBeNull();
+    expect(statuses()).toContain("Setup finished.");
+
+    await act(() => {
+      const retry = button("Retry output");
+      retry.click();
+      retry.click();
+    });
+    expect(button("Reading output…").disabled).toBe(true);
+    expect(worktreeSetupOutput.mock.calls).toEqual([["chat"], ["chat"]]);
+    await act(async () => { finish("installed 3 packages\n"); });
+    expect(error()).toBeNull();
+    expect(output()?.textContent).toBe("installed 3 packages\n");
+
+    await act(async () => { button("Hide output").click(); });
+    await act(async () => { button("Show output").click(); });
+    expect(error()).toBeNull();
+    expect(output()?.textContent).toBe("No output yet.");
+    expect(stopWorktreeSetup).not.toHaveBeenCalled();
+  });
+
   it("shows nothing about setup for a worktree made without one", async () => {
     const { worktreeSetupStatus } = await pane({});
     expect(statuses().join(" ")).not.toContain("Setup");
