@@ -582,7 +582,9 @@ export function Onion(p: { compare: Compare; then: string; next: string }) {
       </svg>
       <label class="review-onion-slide">
         <span>{p.then}</span>
-        <input type="range" min={0} max={100} value={t} aria-label={`From ${p.then} to ${p.next}`} onInput={(e) => setT(Number((e.currentTarget as HTMLInputElement).value))} />
+        <input type="range" min={0} max={100} value={t} aria-label={`From ${p.then} to ${p.next}`}
+          aria-valuetext={t === 0 ? `${p.then} only` : t === 100 ? `${p.next} only` : `${p.then}: ${100 - t}%, ${p.next}: ${t}%`}
+          onInput={(e) => setT(Number((e.currentTarget as HTMLInputElement).value))} />
         <span>{p.next}</span>
       </label>
       <figcaption class="review-hint">{parts}</figcaption>
