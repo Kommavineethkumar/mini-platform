@@ -19908,3 +19908,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** For new compatible Workshop publications, store a bounded immutable record of the already-shared outcome alongside the exact decision task and its follow-up IDs in the existing transaction. Team Board should display an Original workshop section separately from editable notes. Use the exact closed round and current access to both the decision and its Canvas source; never guess from a title, pasted link, or most recent round. Do not include ballots, drafts, or the facilitator’s private receipt. Mark older publications without verified provenance as unavailable. Opening the record must not replay or write anything.
 
 **Acceptance:** In a disposable two-member workspace, publish Workshop A, then start a second Workshop with the same title. On a separate teammate profile, open A’s exact decision and confirm it shows A’s original published outcome and exact follow-up IDs; the new same-title round and ordinary tasks do not substitute for the record. Confirm ordinary scope changes and removal of access update the UI appropriately. Verify that the read changes no task, room, vote, or run.
+
+## Prompt 2328: Verify Browser project sign-ins persist in installed Mini on Ubuntu
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Use a visible disposable Ubuntu 24.04 desktop with one verified Mini candidate and its exact bundled Browser. Launch from Applications and choose Built-in WebKitGTK in Browser. Using ordinary Browser controls and one synthetic member of two test projects, visit the same loopback fixture in Personal and both project profiles. Use the fixture’s ordinary sign-in and preferences controls to set a different non-secret session marker and display preference in each. Do not use real accounts, move data between engines, or upgrade or publish anything.
+
+**Acceptance:** Revisit all three profiles in a different order, fully quit and relaunch unchanged Mini, and confirm each restored tab renders its own marker and preference with the expected identity label. Record Mini and Browser versions and checksums, the actual engine and Wayland or X11, plus pass or blocked for each case. A startup or capability probe, headless Chromium, or profile folder existence does not count as installed Browser evidence.
