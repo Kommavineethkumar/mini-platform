@@ -207,3 +207,23 @@ it("a new bookmark offers no Remove", async () => {
   await act(async () => { render(h(BookmarkDialog, { title: "Docs", folders, onSave: vi.fn(), onClose: vi.fn() }), root); });
   expect([...root.ownerDocument.querySelectorAll("button")].some((b) => b.textContent === "Remove")).toBe(false);
 });
+
+it("does not remove a saved bookmark while its name is being composed", async () => {
+  const onRemove = vi.fn();
+  await act(async () => {
+    render(h(BookmarkDialog, { title: "Docs", folders, onSave: vi.fn(), onClose: vi.fn(), editing: { folder: null, onRemove } }), root);
+  });
+  const input = root.querySelector("input") as HTMLInputElement;
+  const remove = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Remove");
+  if (!remove) throw new Error("Remove control missing");
+  await act(async () => {
+    input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    remove.click();
+  });
+  expect(onRemove).not.toHaveBeenCalled();
+  await act(async () => {
+    input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+    remove.click();
+  });
+  expect(onRemove).toHaveBeenCalledTimes(1);
+});

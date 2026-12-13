@@ -60,7 +60,7 @@ export function BookmarkDialog(props: {
     }
   };
   const remove = async () => {
-    if (retired.current || saving.current || !props.editing) return;
+    if (retired.current || saving.current || composing.current || !props.editing) return;
     saving.current = true;
     setBusy(true);
     setError("");
