@@ -5,7 +5,7 @@ import type { Context } from "@mini/types";
 import { activeContext, api, explain, sameWorkspace } from "./api";
 import { cleanRotation, type Rotation } from "./core";
 import { openPdf, PdfPasswordError, type PageItems, type PdfDocument } from "./pdf";
-import { copyHeld, refusedAccess } from "./accessTaken";
+import { copyHeld, refusedAccess, type TakenBy } from "./accessTaken";
 import { FolderGate } from "./folderGate";
 import { hostRead, openWorkspaceBytes, SLICE_BYTES, type RangeSource } from "./ranged";
 import { extractModel, loadInfo, loadOutline } from "./reading/extract";
@@ -130,6 +130,8 @@ export class ReaderSession {
 
   /** True while the person has the workspace folder taken back here (handlers.ts says so to an agent). */
   folderTaken(): boolean { return this.folder.closed; }
+  /** How it was taken (the person's word, or a refusal with no word), or null while the Reader may read the folder. */
+  folderTakenBy(): TakenBy | null { return this.folder.taken?.by ?? null; }
 
   /**
    * A look the person caused (the view shown again) while the folder is taken: asks the host once about the PDF open from the

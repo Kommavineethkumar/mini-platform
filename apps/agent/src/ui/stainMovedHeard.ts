@@ -7,6 +7,10 @@
 // its parent), so no other app can send it. The view then follows the rename in its own storage with the same rule a run's own
 // rename uses (core/stain-carry.ts `moveCarriedIn`, `renameSpots`): only the kept files' paths change, in that workspace only.
 // Nothing is read, written elsewhere, sent or opened, and with the lab off nothing changes.
+//
+// Round one hundred and twenty-two: a view that gets ready later is told, at once, the kept renames of its workspace that no
+// Agent view in that window was told yet, oldest first, in the same command. The view listens before anything awaits
+// (src/main.tsx), and following a rename twice changes nothing the second time (`renameSpots`).
 import { workspacePath } from "../core/stain-carry";
 
 /** The command Mini's window sends (ui/shell/src/frame/stainRenames.ts `STAIN_MOVED_COMMAND`). */

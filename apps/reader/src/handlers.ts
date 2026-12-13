@@ -4,7 +4,7 @@
 import { buildOutline, chapterAt, citation, readingMinutes, searchModel, textSlice } from "./reading/queries";
 import type { DocState } from "./session";
 import { requirePdfPath } from "./policy";
-import { agentHeld } from "./accessTaken";
+import { agentHeld, agentPagesHeld, type TakenBy } from "./accessTaken";
 
 /** The slice of the session the handlers use; the real `ReaderSession` satisfies it, and tests pass a fake. */
 export interface SessionLike {
@@ -15,6 +15,10 @@ export interface SessionLike {
   goto(page: number): void;
   /** True while the person has the workspace folder taken back (accessTaken.ts); absent in fakes that never take it. */
   folderTaken?(): boolean;
+  /** How the folder was taken (the person's word, or a refusal with no word); absent in fakes, where a taken one reads as the word. */
+  folderTakenBy?(): TakenBy | null;
+  /** Told when the session's state changes, the folder taken back included; absent in fakes that never change while waiting. */
+  subscribe?(fn: () => void): () => void;
 }
 export interface Ui {
   pickFile(): void;
@@ -62,9 +66,39 @@ export function makeHandlers(session: SessionLike, ui: Ui) {
     if (s.status !== "ready") throw new Error("No PDF is open. Pass a workspace-relative `path` to a .pdf file.");
     return s;
   }
+  /**
+   * Round one hundred and twenty-four: the open PDF's text still needs slices of a big file read in slices (its reading model
+   * is not built yet) while the person has the folder taken back. Those slices wait at the gate until the put-back, so an
+   * action that needs them is told why at once, in plain words, rather than waiting. A PDF read whole needs nothing more of
+   * the folder and is waited for as before.
+   */
+  const pagesHeld = (): string | null => {
+    const by = session.folderTakenBy?.() ?? (session.folderTaken?.() ? "word" : null);
+    const s = session.state;
+    if (!by || s.status !== "ready" || s.model || s.textless || s.transfer !== "ranged") return null;
+    return agentPagesHeld(s.name, by);
+  };
+  /** `wait`, unless the folder is (or comes to be) taken back while it needs slices not read yet: then the plain words above. */
+  function heldOr<T>(wait: Promise<T>): Promise<T> {
+    const now = pagesHeld();
+    if (now) return Promise.reject(new Error(now));
+    const subscribe = session.subscribe;
+    if (!subscribe) return wait;
+    return new Promise<T>((resolve, reject) => {
+      let off = () => {};
+      let done = false;
+      const end = () => { done = true; off(); };
+      off = subscribe.call(session, () => {
+        if (done) return;
+        const held = pagesHeld();
+        if (held) { end(); reject(new Error(held)); }
+      });
+      wait.then((v) => { if (!done) { end(); resolve(v); } }, (e: unknown) => { if (!done) { end(); reject(e); } });
+    });
+  }
   async function modelIn(s: DocState) {
     requireDocument(s.generation);
-    const model = await session.ensureModel();
+    const model = await heldOr(session.ensureModel());
     requireDocument(s.generation);
     return model;
   }

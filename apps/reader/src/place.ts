@@ -431,17 +431,20 @@ const folderOf = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf("/
 /**
  * Pinned PDFs, newest pin first, for the sidebar's "Reader" section. The title is the document's title (its file name when it
  * has none); the subtitle its folder, led by "Changed since your spot" when the document changed under the kept spot. Never
- * the spot. `kinOf` gives the rows another app opened the PDF from (Kin), carried as the row's `from`.
+ * the spot. `kinOf` gives the rows another app opened the PDF from (Kin), carried as the row's `from`. `held`, while the
+ * person has the folder taken back (accessTaken.ts `pinsHeldLine`), leads every subtitle: the rows keep what they last showed
+ * and say why their files are not checked.
  */
 export function sidebarEntries(
   places: Places, statusOf: (p: PinnedPdf) => PinStatus = (p) => placeStateOf(p.spot, null), kinOf: (path: string) => readonly PdfKin[] | undefined = () => undefined,
-  moreOf: (p: PinnedPdf) => readonly MorePlaceState[] = (p) => morePlaceStates(p, null),
+  moreOf: (p: PinnedPdf) => readonly MorePlaceState[] = (p) => morePlaceStates(p, null), held?: string,
 ): PdfEntry[] {
   return [...places.pins].reverse().map((p) => {
     const status = statusOf(p);
     const from = kinOf(p.path);
     const where = folderOf(p.path) || "Workspace folder";
-    const subtitle = status === "missing" ? `Not in the folder now · ${where}` : status === "moved" ? `Changed since your spot · ${where}` : where;
+    const shown = status === "missing" ? `Not in the folder now · ${where}` : status === "moved" ? `Changed since your spot · ${where}` : where;
+    const subtitle = held ? `${held} · ${shown}` : shown;
     return {
       id: p.path, kind: "item" as const, title: p.title.trim() || basename(p.path), subtitle, lastActiveAt: p.at,
       actions: status === "missing" ? placeActions(null) : placeActions(status, moreOf(p)),

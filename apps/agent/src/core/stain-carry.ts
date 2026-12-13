@@ -291,8 +291,13 @@ export const followRename = (path: string, from: string, to: string): string =>
  * Round one hundred and ten: the kept files of `workspace` follow a rename a run of the agent made (`from` became `to`), so the
  * memory sheet opens the file where it is now. Only the paths change: no entry gets a new time, app or value, and notes,
  * other workspaces and other paths stay as they were. Undefined when no kept file was at `from` or inside it.
+ *
+ * Round one hundred and twenty-two: safe to apply twice, since Mini's window may tell a view opened later a rename an earlier
+ * view already followed. After it, nothing is left at `from` or inside it, so a second time changes nothing. A move of a folder
+ * into itself (`to` inside `from`), which Files never makes, would move again each time, so it changes nothing at all.
  */
 export function renameSpots(list: readonly CarriedStain[], workspace: string, from: string, to: string): CarriedStain[] | undefined {
+  if (from === to || to.startsWith(`${from}/`)) return undefined;
   let changed = false;
   const next = list.map((e) => {
     if (e.workspace !== workspace || !e.spots?.length) return e;

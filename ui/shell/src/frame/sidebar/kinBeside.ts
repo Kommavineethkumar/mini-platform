@@ -20,7 +20,9 @@
 // (`showTabWindow`), as the window switcher does. Round one hundred and seventeen: the toast's Undo brings a tab that moved
 // back into the Browser pane it left, with the same take-over params sent the other way, before that view closes (`bringTabBack`).
 // Round one hundred and twenty: Open beside's Undo does the same for the left of two tabs of one Browser view, and so does the
-// shell's own "Undo layout change" while the toast is up, when it would undo one of these presses (`layoutUndoFirst`).
+// shell's own "Undo layout change" while the toast is up, when it would undo one of these presses (`layoutUndoFirst`). Round one
+// hundred and twenty-three: so does every other Undo that steps back that change (the desk's own, the Undo toasts that undo
+// whatever change is last), since they all go through the store's `undoLayoutStep`.
 import { announce } from "../../state/announce";
 import { recordLabUse } from "../../state/labUse";
 import { columnSlots, type ViewItem } from "../../state/layout";
@@ -545,7 +547,8 @@ function undoTabBack(t: TabBack): Promise<boolean> {
 }
 
 /**
- * Round one hundred and twenty: "Undo layout change" (frame/paneCommands.ts) asks this first. While the toast of a press that
+ * Round one hundred and twenty: "Undo layout change" (frame/paneCommands.ts) asks this first; round one hundred and
+ * twenty-three: so does every Undo through the store's `undoLayoutStep`. While the toast of a press that
  * moved a tab is up, and the step it would undo is that press's own with its panes still on screen, the tab goes back first
  * (`bringTabBack`, the same fallbacks and words). Anything else (a change made since, the toast gone, the lab off) is undone
  * as before.

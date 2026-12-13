@@ -19,7 +19,7 @@ import { pageTitle } from "./pages";
 import { currentRoom, currentRoomId, enterRoom, leaveRoom, roomEntries, roomsState } from "./roomsStore";
 import { bundleEnv, bundleLayout, savedLayoutFor } from "./savedLayouts";
 import { appName } from "./sidebar";
-import { activeWorkspaceId, appById, focusedId, isAuxiliaryWindow, itemTitle, layout, maxPanes, openCore, openView, replaceLayout, toast, undoLayout } from "./store";
+import { activeWorkspaceId, appById, focusedId, isAuxiliaryWindow, itemTitle, layout, maxPanes, openCore, openView, replaceLayout, toast, undoLayoutStep } from "./store";
 
 export const JOURNAL_KEY = "mini.journal.v1";
 export const PREFS_KEY = "mini.journal.prefs.v1";
@@ -248,7 +248,7 @@ export function reopenAsItWas(id: string): boolean {
     const was = layout.peek();
     const ok = enterRoom(room.id);
     if (ok && layout.peek() === was) { announce(`${room.name} is already as it was at ${clock(e.at)}`); return true; }
-    if (ok) toast(`Reopened ${room.name} as it was at ${clock(e.at)}.`, { icon: "check", action: "Undo", ttl: UNDO_MS, onAction: () => { undoLayout(); } });
+    if (ok) toast(`Reopened ${room.name} as it was at ${clock(e.at)}.`, { icon: "check", action: "Undo", ttl: UNDO_MS, onAction: () => { void undoLayoutStep(); } });
     return ok;
   }
   const saved = moment ? momentToSaved(moment) : e.layout;
@@ -259,7 +259,7 @@ export function reopenAsItWas(id: string): boolean {
   if (currentRoomId.peek()) leaveRoom();
   replaceLayout(withAddresses(before, r.layout, e), [], r.focus);
   const left = r.skipped.length ? ` ${r.skipped.map(appName).join(", ")} ${r.skipped.length === 1 ? "isn't" : "aren't"} installed here.` : "";
-  toast(`Reopened the desk as it was at ${clock(e.at)}.${left}`, { icon: r.skipped.length ? "warn" : "check", action: "Undo", ttl: UNDO_MS, onAction: () => { undoLayout(); } });
+  toast(`Reopened the desk as it was at ${clock(e.at)}.${left}`, { icon: r.skipped.length ? "warn" : "check", action: "Undo", ttl: UNDO_MS, onAction: () => { void undoLayoutStep(); } });
   return true;
 }
 
