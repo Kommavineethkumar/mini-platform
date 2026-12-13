@@ -38,7 +38,7 @@ vi.mock("@mini/types", async (actual) => {
   const real = await actual<typeof import("@mini/types")>();
   return { ...real, COLLAB_LIMITS: { ...real.COLLAB_LIMITS, roomEntries: 10 } };
 });
-import { MiniApiError, createCollabRoom, makeMessages, type CollabHost, type MiniCollab, type MiniMessages } from "@mini/sdk";
+import { MiniApiError, createCollabRoom, makeMessages, mini, type CollabHost, type MiniCollab, type MiniMessages } from "@mini/sdk";
 import type { Message, MiniEvent } from "@mini/types";
 import { App } from "../src/App";
 import { openCanvasChannel } from "../src/chat";
@@ -4008,6 +4008,48 @@ it("retires a reviewed export when the shared board is replaced under the same h
   const blob = must(file.mock.calls[0]?.[0], "synthetic export") as Blob;
   const svg = new DOMParser().parseFromString(await blob.text(), "image/svg+xml");
   expect([...svg.querySelectorAll("tspan")].map(span => span.textContent).join(" ")).toBe("Recovered fixture caption");
+  expect(net.log).toHaveLength(writes);
+});
+
+it("does not hand old PNG bytes to the browser after a shared board is replaced", async () => {
+  const asha = await teammate();
+  const id = "asha1:1";
+  await asha.update(id, rect({ kind: "text", text: "Original fixture caption" }));
+  await mount(teamScope("member"));
+  const toast = vi.mocked(mini.ui.toast);
+  toast.mockClear();
+  const encoded: BlobCallback[] = [];
+  vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation(cb => { encoded.push(cb); });
+  const file = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:test/canvas");
+  vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+  const download = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  const start = async () => {
+    await click(button("Export"));
+    const png = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(item => item.textContent?.trim() === "Download PNG");
+    await click(must(png, "PNG download action"));
+  };
+  await start();
+  expect(encoded).toHaveLength(1);
+  expect(download).not.toHaveBeenCalled();
+
+  await asha.update(id, rect({ kind: "text", text: "Recovered fixture caption" }));
+  net.replace();
+  await waitFor(() => expect(host.textContent).toContain("This canvas was replaced"));
+  const writes = net.log.length;
+  const oldImage = new Blob(["old synthetic PNG"], { type: "image/png" });
+  await act(async () => { encoded[0]?.(oldImage); });
+  expect(file, "an obsolete encode must not hand bytes to the browser").not.toHaveBeenCalled();
+  expect(download).not.toHaveBeenCalled();
+  expect(toast).not.toHaveBeenCalledWith("PNG downloaded.");
+  expect(host.textContent).not.toContain("Could not make the PNG here.");
+
+  await start();
+  expect(encoded).toHaveLength(2);
+  const freshImage = new Blob(["fresh synthetic PNG"], { type: "image/png" });
+  await act(async () => { encoded[1]?.(freshImage); });
+  expect(file).toHaveBeenCalledExactlyOnceWith(freshImage);
+  expect(download).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(toast).toHaveBeenCalledWith("PNG downloaded."));
   expect(net.log).toHaveLength(writes);
 });
 
