@@ -12,7 +12,7 @@ import { pagePlace } from "../pagePlaceRun";
 import { snoozeLabel } from "../core/snooze";
 import { sameSnooze } from "../core/tabs";
 import { liveTabs } from "../liveTabs";
-import { KV, type Tab } from "../core/types";
+import { KV, type Bookmark, type Tab } from "../core/types";
 import { displayUrl, hostOf, isInternal, isWebUrl, internalPage, securityOf } from "../core/url";
 import { openAction } from "../agent";
 import type { MiniApiError } from "@mini/sdk";
@@ -32,7 +32,7 @@ import { dropWakeScheduleIfIdle, handleSidebarCommand, registerSidebarCommands, 
 import { activate, closedCount, closeTab, copyAndToast, loadClosed, newTab, openTab, reopenClosedTab, switchableTabs } from "../tabActions";
 import { elementView } from "../elementView";
 import { startSiteZoom, zoomTab } from "../siteZoom";
-import { BookmarkDialog, bookmarkedToast, type BookmarkChoice, type BookmarkSaveProblem } from "./BookmarkDialog";
+import { BookmarkDialog, bookmarkedToast, type BookmarkChoice, type BookmarkRemoveProblem, type BookmarkSaveProblem } from "./BookmarkDialog";
 import { BookmarksPage, HistoryPage, StartPage } from "./Pages";
 import { IdentityChip } from "./IdentityChip";
 import { XraySection } from "./XraySection";
@@ -231,6 +231,11 @@ function moreAddressCurrent(source: PageActionSource): boolean {
     scope?.account === source.account && scope?.workspace === source.workspace && scope?.project === source.project;
 }
 
+function bookmarkReviewScope(): string {
+  const { account, org, workspace, project } = mini.context ?? {};
+  return JSON.stringify([account, org, workspace, project]);
+}
+
 let markMounted!: () => void;
 /** Resolves once Main's page effects are running: hand-offs wait for it (main.tsx subscribes before the handshake). */
 export const mainMounted = new Promise<void>((resolve) => { markMounted = resolve; });
@@ -249,7 +254,17 @@ export function Main() {
     paintMenu(menuNow.current);
   }, []);
   const [pageMenu, setPageMenu] = useState<PageMenu | null>(null);
-  const [bookmarkAsk, setBookmarkAsk] = useState<{ url: string; title: string; private?: boolean; edit?: { id: string; folder: string | null } } | null>(null);
+  const [bookmarkAsk, setBookmarkAsk] = useState<{ url: string; title: string; private?: boolean;
+    edit?: { bookmark: Bookmark; scope: string; visit: number };
+  } | null>(null);
+  const bookmarkVisit = useRef(0);
+  useLayoutEffect(() => {
+    let scope = bookmarkReviewScope();
+    return mini.on("context", () => {
+      const next = bookmarkReviewScope();
+      if (scope !== next) { scope = next; bookmarkVisit.current++; }
+    });
+  }, []);
   const [packetOpen, setPacketOpen] = useState(false);
   const [pointedOut, setPointedOut] = useState(false);
   const [packetChecksOpen, setPacketChecksOpen] = useState(false);
@@ -666,20 +681,32 @@ export function Main() {
     const ex = findBookmark(bookmarks.value, t.url);
     // BRW-16: a saved page opens the same sheet to edit it, with Remove.
     // A bookmark saved from a private tab is marked so it is never handed to another app as a kept thing (core/kept.ts).
-    setBookmarkAsk(ex ? { url: t.url, title: ex.title, edit: { id: ex.id, folder: ex.folder } } : { url: t.url, title: t.title || hostOf(t.url), ...(t.private ? { private: true } : {}) });
+    setBookmarkAsk(ex ? { url: t.url, title: ex.title, edit: { bookmark: { ...ex }, scope: bookmarkReviewScope(), visit: bookmarkVisit.current } }
+      : { url: t.url, title: t.title || hostOf(t.url), ...(t.private ? { private: true } : {}) });
   }
-  async function removeBookmarkAsked(ask: NonNullable<typeof bookmarkAsk>) {
-    const id = ask.edit?.id;
-    if (!id) return;
-    await mutateBookmarks((s) => bm.remove(s, id));
+  async function removeBookmarkAsked(ask: NonNullable<typeof bookmarkAsk>): Promise<void | BookmarkRemoveProblem> {
+    const edit = ask.edit;
+    if (!edit) return;
+    const inScope = () => edit.scope === bookmarkReviewScope() && edit.visit === bookmarkVisit.current;
+    if (!inScope()) return "bookmark-changed";
+    const reviewed = edit.bookmark;
+    let removed = false;
+    await mutateBookmarks((s) => {
+      // This also runs against a fresher list after a rejected compare-and-swap.
+      const [current, duplicate] = s.items.filter(item => item.id === reviewed.id);
+      removed = inScope() && !!current && !duplicate && current.url === reviewed.url && current.title === reviewed.title &&
+        current.folder === reviewed.folder && current.addedAt === reviewed.addedAt && current.private === reviewed.private;
+      return removed ? bm.remove(s, reviewed.id) : s;
+    });
+    if (!removed) return "bookmark-changed";
     setBookmarkAsk((current) => current === ask ? null : current);
-    mini.ui.toast("Bookmark removed");
+    if (inScope()) mini.ui.toast("Bookmark removed");
   }
   async function saveBookmark(ask: NonNullable<typeof bookmarkAsk>, choice: BookmarkChoice) {
     let problem: BookmarkSaveProblem | undefined;
     await mutateBookmarks((s) => {
       const current = ask.edit && findBookmark(s, ask.url);
-      problem = ask.edit && (current?.id !== ask.edit.id || current.title !== ask.title || current.folder !== ask.edit.folder)
+      problem = ask.edit && (current?.id !== ask.edit.bookmark.id || current.title !== ask.title || current.folder !== ask.edit.bookmark.folder)
         ? "bookmark-changed"
         : choice.folder !== null && !s.folders.some((folder) => folder.id === choice.folder) ? "folder-missing" : undefined;
       return problem ? s : bm.add(s, { id: uid("b"), url: ask.url, title: choice.title, folder: choice.folder, at: Date.now(), private: !!ask.private });
@@ -1265,7 +1292,7 @@ export function Main() {
       {profileDialog?.kind === "ask" && <LazyLinkAskDialog ask={profileDialog.ask} url={profileDialog.url} openedBy={profileDialog.openedBy} onClose={() => setProfileDialog(null)} />}
       {packetChecksOpen && !packetOpen && !packetRevision && <LazyPacketSendChecks onClose={() => setPacketChecksOpen(false)} />}
       {bookmarkAsk && <BookmarkDialog title={bookmarkAsk.title} folders={bookmarks.value.folders} onSave={(c) => saveBookmark(bookmarkAsk, c)} onClose={() => setBookmarkAsk(null)}
-        editing={bookmarkAsk.edit ? { folder: bookmarkAsk.edit.folder, onRemove: () => removeBookmarkAsked(bookmarkAsk) } : undefined} />}
+        editing={bookmarkAsk.edit ? { folder: bookmarkAsk.edit.bookmark.folder, onRemove: () => removeBookmarkAsked(bookmarkAsk) } : undefined} />}
       {(packetOpen || packetRevision) && <LazyPacketDialog key={packetRevision?.snapshotId ?? "new-packet"} revisionLink={packetRevision ?? undefined}
         excerptOf={(id) => readerExcerpt(id, 1200)} onClose={() => { setPacketOpen(false); incomingPacketRevision.value = null; }} />}
       {walkthroughOpen && !walkthroughOn() && <LazyWalkthroughDialog onClose={() => setWalkthroughOpen(false)} />}

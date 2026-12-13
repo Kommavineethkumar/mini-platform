@@ -960,3 +960,85 @@ it("does not redirect an accepted hosted address command after its local lookup 
     expect(tabs.value.tabs.find(tab => tab.id === second)?.url).toBe(chosen);
   } finally { lookup.mockRestore(); }
 });
+
+it.each(["renamed", "moved", "removed", "new record", "scope changed", "moved during compare"] as const)(
+  "does not remove or announce a stale Edit bookmark row (%s)", async change => {
+    const key = "browser.bookmarks";
+    const original = await mini.kv.get(key);
+    const context = mini.context;
+    const url = "https://remove-conflict.fixture.invalid/page";
+    const reviewed = { id: "fixture-bookmark", title: "Original fixture", url, folder: "first", addedAt: 1 };
+    const neighbor = { id: "neighbor", title: reviewed.title, url: "https://remove-conflict.fixture.invalid/other", folder: "first", addedAt: 2 };
+    const folders = [{ id: "first", name: "First" }, { id: "second", name: "Second" }];
+    const before = { folders, items: [reviewed, neighbor] };
+    const latest = { folders, items: change === "removed" ? [neighbor] : [{
+      ...reviewed, ...(change === "renamed" ? { title: "New name from another pane" }
+        : change === "new record" ? { addedAt: 10 }
+        : change === "scope changed" ? {} : { folder: "second" }),
+    }, neighbor] };
+    const openEditor = () => call("toolbar.item", { id: "bookmark" });
+    const dialog = () => root.querySelector('[role="dialog"][aria-label="Edit bookmark"]');
+    const button = (label: string) => must([...must(dialog()).querySelectorAll("button")].find(b => b.textContent?.trim() === label));
+    const save = mini.kv.set.bind(mini.kv);
+    const rawCap = mini.cap.bind(mini);
+    const ui = mini.ui, toast = vi.fn();
+    Object.defineProperty(mini, "ui", { value: new Proxy(ui, { get: (target, field) => field === "toast" ? toast : Reflect.get(target, field) }) });
+    const fallback = vi.spyOn(mini.kv, "set");
+    const scope = vi.spyOn(mini, "context", "get").mockReturnValue(context);
+    let attempts = 0, approvedWrites = 0;
+    const compare = vi.spyOn(mini, "cap").mockImplementation(async (name, op, args) => {
+      if (name !== "storage.kv" || op !== "compareExchange" || !args || typeof args !== "object" ||
+          !("key" in args) || args.key !== key || !("replacement" in args) || !("expected" in args)) return rawCap(name, op, args);
+      if (++attempts === 1 && change === "moved during compare") await save(key, latest);
+      const request = args as { expected: { value: unknown }; replacement: { value: unknown } };
+      if (JSON.stringify(await mini.kv.get(key)) !== JSON.stringify(request.expected.value)) return { swapped: false };
+      await save(key, request.replacement.value);
+      approvedWrites++;
+      return { swapped: true };
+    });
+    try {
+      bookmarks.value = before;
+      await save(key, before);
+      await call("toolbar.commit", { text: url, row: null, alt: false, meta: false });
+      await openEditor();
+      const name = must(must(dialog()).querySelector("input"));
+      await act(() => { name.value = "Unapplied fixture name"; name.dispatchEvent(new Event("input", { bubbles: true })); });
+      if (change === "scope changed") {
+        scope.mockReturnValue({ ...context, project: "fixture-other-project" });
+      } else if (change !== "moved during compare") await save(key, latest);
+
+      const remove = button("Remove");
+      await act(() => { remove.click(); });
+      await vi.waitFor(() => expect(!dialog() || !!dialog()?.querySelector('[role="alert"]')).toBe(true));
+      expect(await mini.kv.get(key)).toEqual(latest);
+      expect(approvedWrites).toBe(0);
+      expect(attempts).toBe(change === "moved during compare" ? 1 : 0);
+      expect(fallback).not.toHaveBeenCalledWith(key, expect.anything(), expect.anything());
+      expect(toast).not.toHaveBeenCalledWith("Bookmark removed");
+      expect(dialog()?.querySelector('[role="alert"]')?.textContent).toContain("Reopen the bookmark dialog");
+      expect(name.value).toBe("Unapplied fixture name");
+
+      // Restoring the old shape does not re-arm a stale Remove; only a newly opened review can remove.
+      scope.mockReturnValue(context);
+      await save(key, before);
+      await act(() => { remove.click(); });
+      expect(approvedWrites).toBe(0);
+      expect(await mini.kv.get(key)).toEqual(before);
+      await save(key, latest);
+      await act(() => button("Cancel").click());
+      if (change !== "removed") {
+        await openEditor();
+        await act(() => button("Remove").click());
+        await vi.waitFor(() => expect(dialog()).toBeNull());
+        expect(await mini.kv.get(key)).toEqual({ folders, items: [neighbor] });
+        expect(approvedWrites).toBe(1);
+        expect(toast).toHaveBeenCalledExactlyOnceWith("Bookmark removed");
+      }
+    } finally {
+      compare.mockRestore(); scope.mockRestore(); fallback.mockRestore(); Object.defineProperty(mini, "ui", { value: ui });
+      if (original === undefined) await mini.kv.delete(key);
+      else await save(key, original);
+      bookmarks.value = { folders: [], items: [] };
+    }
+  },
+);
