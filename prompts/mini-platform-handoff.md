@@ -734,6 +734,8 @@ To include real host storage in the opt-in test, provide a provider-disabled fix
 
 **Current slice:** Context review expands each bound captured page separately, with its source path and redacted saved excerpt. A mismatch shows no preview. Source query strings and excerpt text are not added to review or consumption metadata.
 
+**Context Review follow-through (c61d26d8a):** Removing or restoring another item no longer collapses an already verified excerpt. Exact changed capture bytes must verify again, even with the same title or URL; scope changes still hide old previews. 16 selected rendered and read-only checks plus Agent TypeScript passed. No model request or deployment.
+
 ## Prompt 80: Catch unusable Portal public addresses before issuing invites
 
 **Why now:** In a disposable HTTPS replay at `a92f8248`, a Portal configured at the origin worked. When the same proxy mounted Portal only at `/team`, `--public-url` accepted the prefixed address and issued an invite, but Mini's onboarding parser kept only the origin. The resulting API address returned 404. This is a deployed-address check for operators, not a redesign of P5 onboarding or the P16 upgrade flow.
