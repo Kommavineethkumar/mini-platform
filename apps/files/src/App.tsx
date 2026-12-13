@@ -617,6 +617,7 @@ export function App() {
   const listLoading = busy && (searching || !entries.length);
   useScrollEdges(listRef, `${listLoading}:${shown.length}`);
   const renderedListing = settledListing.current;
+  const renderedPreview = previewRequest.current;
   const selectEntry = (entry: FileEntry | { path: string; kind: string; size: number; snippet?: string }) => {
     if (!searching && (!renderedListing || renderedListing !== settledListing.current || renderedListing.entries !== entries ||
         renderedListing.workspace !== mini.context?.workspace)) return;
@@ -630,6 +631,13 @@ export function App() {
         void loadFolder(entry.path, true);
         setSelection(null); setPreview(null);
       });
+      return;
+    }
+    // Back to files only hides this draft. Selecting the same loaded file reveals it without reopening it.
+    if (narrow && !showPreview && edit && preview && dirtyRef.current && entry.path === selection &&
+        mounted.current && renderedPreview === previewRequest.current && renderedEditEpoch === editActionEpoch.current &&
+        openedWorkspace.current !== undefined && openedWorkspace.current === mini.context?.workspace && !currentPendingNav.current) {
+      setShowPreview(true);
       return;
     }
     void openFile(entry.path);

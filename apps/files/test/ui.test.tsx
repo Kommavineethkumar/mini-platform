@@ -531,6 +531,59 @@ describe("Checkpoints rewind", () => {
     expect(host.querySelector("textarea")).toBeNull();
   });
 
+  it.each(["keyboard", "pointer", "other workspace"] as const)("only resumes the same loaded narrow Files draft (%s)", async route => {
+    const workspace = sdkMocks.currentWorkspace;
+    sdkMocks.slot = "sidebar-panel";
+    apiMocks.list.mockResolvedValueOnce({ path: "", entries: [
+      { path: "README.md", name: "README.md", kind: "file", size: 11, mtime: 1, hidden: false, blocked: false },
+      { path: "second.md", name: "second.md", kind: "file", size: 6, mtime: 1, hidden: false, blocked: false },
+    ] });
+    const file = () => host.querySelector('[role="option"][title="README.md"]');
+    const different = () => host.querySelector('[role="option"][title="second.md"]');
+    const list = () => host.querySelector<HTMLDivElement>('[role="listbox"][aria-label="Files and folders"]')!;
+    const hidden = () => host.querySelector('[aria-label="File preview"]')?.classList.contains("hidden-narrow");
+    const editor = () => host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Edit README.md"]')!;
+    const draft = "# A fictional unsaved Files draft";
+
+    try {
+      await mount();
+      await click(file());
+      await click(byText("Edit"));
+      const original = editor();
+      await type(original, draft);
+      const reads = apiMocks.read.mock.calls.length, writes = apiMocks.write.mock.calls.length;
+      await click(host.querySelector('[aria-label="Back to files"]'));
+      expect(hidden()).toBe(true);
+      expect(document.activeElement).toBe(list());
+
+      if (route === "other workspace") {
+        await switchPreviewWorkspace("fixture-two", "README.md");
+        await click(file());
+        expect(hidden()).toBe(true);
+        expect(byText("Keep editing")).toBeTruthy();
+      } else {
+        const listings = apiMocks.list.mock.calls.length;
+        await click(different());
+        expect(hidden()).toBe(true);
+        expect(byText("Keep editing")).toBeTruthy();
+        expect(apiMocks.read).toHaveBeenCalledTimes(reads);
+        await click(byText("Keep editing"));
+        if (route === "keyboard") {
+          list().focus();
+          expect(document.activeElement).toBe(list());
+          await act(() => { document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+        } else await click(file());
+        expect(byText("Keep editing")).toBeNull();
+        expect(hidden()).toBe(false);
+        expect(apiMocks.list).toHaveBeenCalledTimes(listings);
+      }
+      expect(editor()).toBe(original);
+      expect(original.value).toBe(draft);
+      expect(apiMocks.read).toHaveBeenCalledTimes(reads);
+      expect(apiMocks.write).toHaveBeenCalledTimes(writes);
+    } finally { sdkMocks.currentWorkspace = workspace; }
+  });
+
   it.each([false, true])("keeps edits when an old discard confirmation is clicked during a workspace switch (notified: %s)", async notified => {
     const initial = { path: "", entries: [
       { path: "README.md", name: "README.md", kind: "file", size: 11, mtime: 1, hidden: false, blocked: false },
