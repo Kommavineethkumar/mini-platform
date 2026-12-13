@@ -287,13 +287,28 @@ export function undoLetGo(h: CopyHost, undo: LetGoUndo): Promise<{ ok: true } | 
  */
 export async function undoLetGoAll(h: CopyHost, undos: readonly LetGoUndo[]): Promise<{ ok: true } | { ok: false; reason: string }> {
   const one = undos.length === 1;
-  // Only the keys that are gone are written; a key another checkpoint still names was never let go.
+  // Check every saved copy before writing. A key another checkpoint still names may already hold the exact bytes.
+  const expected = new Map<string, string>();
+  const changed = { ok: false as const, reason: "A saved copy changed since it was kept for Undo. Nothing was restored." };
+  for (const [ref, text] of undos.flatMap((u) => u.texts)) {
+    const earlier = expected.get(ref);
+    if (earlier !== undefined && earlier !== text) return changed;
+    expected.set(ref, text);
+  }
+  const missing: [string, string][] = [];
+  try {
+    for (const [ref, text] of expected) {
+      const current = await h.store.get<unknown>(ref);
+      if (current === undefined) missing.push([ref, text]);
+      else if (current !== text) return changed;
+    }
+  } catch {
+    return { ok: false, reason: "Could not check the copies needed for Undo. Nothing was restored. Try again." };
+  }
   const wrote: string[] = [];
   const drop = () => deleteRefs(h.store, wrote);
-  for (const [ref, text] of undos.flatMap((u) => u.texts)) {
-    if (wrote.includes(ref)) continue;
+  for (const [ref, text] of missing) {
     try {
-      if (typeof (await h.store.get<unknown>(ref).catch(() => undefined)) === "string") continue;
       await h.store.set(ref, text);
       wrote.push(ref);
     } catch (e) {

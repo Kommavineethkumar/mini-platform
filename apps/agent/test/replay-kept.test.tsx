@@ -220,14 +220,14 @@ afterEach(async () => {
   for (const c of controllers.splice(0)) c.dispose();
 });
 
-async function setup(settings: Record<string, unknown> = { labsReplay: true }) {
+async function setup(settings: Record<string, unknown> = { labsReplay: true }, conversation = chat()) {
   const s = stub(settings);
   const c = new Controller(s.mini as never, init);
   controllers.push(c);
   await c.load();
   for (const r of runs()) await c.store.saveRun(r);
   for (const [k, v] of Object.entries(SNAPS)) s.data.set(k, v);
-  await c.store.saveConversation(chat(), { raw: true });
+  await c.store.saveConversation(conversation, { raw: true });
   c.set({ convs: await c.store.listConversations() });
   await act(async () => { await c.open("conv_1"); });
   return { c, ...s };
@@ -317,6 +317,75 @@ describe("Replay: What this chat keeps, in the world view", () => {
       expect(snapsLeft(data)).toEqual(Object.keys(SNAPS).sort());
       expect(calls).toEqual([]);
     } finally { failure.mockRestore(); }
+  });
+
+  it.each(["unreadable", "different"] as const)("Undo preserves a still-named Replay copy when its saved bytes are %s", async (fault) => {
+    const source = chat();
+    const shared = "snap:r2:1:before";
+    const cp = must(cp2()[0]);
+    must(source.checkpoints).push({
+      id: "cp_retained", runId: "r_retained", label: "Retained copy", itemCount: 4, historyLength: 4,
+      createdAt: 7, files: [{ ...cp, afterRef: undefined }],
+    });
+    const { c, data, calls, mini } = await setup(undefined, source);
+    await act(() => render(<Chat c={c} />, root));
+    await click(btn("Replay"));
+    await settleUntil(() => !!btn("Show what this chat keeps"));
+    await click(btn("Show what this chat keeps"));
+    await settleUntil(() => !!btn("Let go of the copies from turn 2…"));
+    await click(btn("Let go of the copies from turn 2…"));
+    await settleUntil(() => !!btn("Let go of 3 copies"));
+    const list = c.replayKept.bind(c);
+    let releaseInventory!: () => void;
+    const inventoryBarrier = new Promise<void>((resolve) => { releaseInventory = resolve; });
+    const inventoryRead = vi.spyOn(c, "replayKept").mockImplementationOnce(async (conv) => {
+      await inventoryBarrier;
+      return list(conv);
+    });
+    await click(btn("Let go of 3 copies"));
+    const undoCopies = () => [...(kept()?.querySelectorAll("button") ?? [])].find((button) => button.textContent?.trim() === "Undo");
+    await settleUntil(() => !!undoCopies());
+    expect(snapsLeft(data)).toEqual([shared]);
+    const released = structuredClone(c.state.conv?.checkpoints);
+    const existing = fault === "different" ? "bytes retained by the other checkpoint" : SNAPS[shared];
+    data.set(shared, existing);
+
+    const read = mini.kv.get.bind(mini.kv);
+    const write = mini.kv.set.bind(mini.kv);
+    const readSpy = vi.spyOn(mini.kv, "get").mockImplementation(async (key) => {
+      if (fault === "unreadable" && key === shared) throw new Error("Fixture read unavailable");
+      return read(key);
+    });
+    const writeSpy = vi.spyOn(mini.kv, "set").mockImplementation(async (key, value) => {
+      if (fault === "unreadable" && key === "snap:r2:1:after") throw new Error("Fixture second write unavailable");
+      return write(key, value);
+    });
+    const deleteSpy = vi.spyOn(mini.kv, "delete");
+    try {
+      await click(undoCopies());
+      await settleUntil(() => !!kept()?.querySelector('[role="alert"]') || keptText().includes("kept again"), 30);
+      expect(data.get(shared)).toBe(existing);
+      expect(c.state.conv?.checkpoints).toEqual(released);
+      expect(keptText()).toContain("Nothing was restored.");
+      expect(writeSpy.mock.calls.filter(([key]) => key.startsWith("snap:"))).toEqual([]);
+      expect(deleteSpy.mock.calls.filter(([key]) => key.startsWith("snap:"))).toEqual([]);
+      expect(calls).toEqual([]);
+      await act(async () => { releaseInventory(); });
+      await vi.waitFor(() => expect(keptText()).toContain("changes already let go"));
+      expect(keptText()).toContain("Nothing was restored.");
+
+      readSpy.mockRestore();
+      writeSpy.mockRestore();
+      data.set(shared, SNAPS[shared]); // Later the original bytes are readable again in the fixture.
+      await click(undoCopies());
+      await settleUntil(() => keptText().includes("kept again"));
+      expect(c.state.conv?.checkpoints).toEqual(source.checkpoints);
+      expect(snapsLeft(data)).toEqual(Object.keys(SNAPS).sort());
+      expect(calls).toEqual([]);
+    } finally {
+      releaseInventory(); inventoryRead.mockRestore();
+      readSpy.mockRestore(); writeSpy.mockRestore(); deleteSpy.mockRestore();
+    }
   });
 
   it("Cancel lets nothing go", async () => {
