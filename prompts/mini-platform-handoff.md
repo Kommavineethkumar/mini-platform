@@ -18104,3 +18104,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Refresh supersedes a still-loading Test Bench preview. The earlier response must not switch tabs, launch a run or show a late notice.
 
 **Verification:** The mounted baseline switched from Activity to Test after Refresh. 12 focused ledger tests and full Agent TypeScript passed. No run or real provider.
+
+## Prompt 2115: Keep keyboard focus while opening or leaving a Canvas comment thread
+
+**Status:** Verified on main (f3ae6c2ff). Not deployed.
+
+**Prompt:** When the focused navigation button disappears, place focus on the new Comments heading, without taking focus from an outside control.
+
+**Verification:** One baseline rendered focus loss reproduced. 49 focused synthetic cases and Canvas TypeScript passed. A separate pre-existing drag timing failure was reproduced before and after an unrelated room fix; not part of this result.
