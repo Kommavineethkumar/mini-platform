@@ -20297,8 +20297,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2370: Preserve magnification when duplicating a private Browser tab
 
-**Status:** Proposed. Not implemented.
+**Status:** Private duplicate magnification verified on main (424c31f01d6f60f209cb5c1251972b44b4d2ea6c). Not deployed.
 
 **Prompt:** Seed a new private duplicate with the originating tab’s current finite normalized zoom in the existing open action. Private tabs deliberately ignore saved site preferences, so the duplicate currently falls back to default magnification. Do not write a shared preference, copy scroll position, page contents, credentials or history, or change normal New Tab or ordinary remembered site zoom.
+
+**Verification:** 57 focused Browser tests and full TypeScript passed. The exact private duplicate preserves normal or capped source magnification in private tab storage without updating site preferences. Ordinary Duplicate and New Tab are unchanged. Native magnification and real sites were not tested.
 
 **Acceptance:** With two synthetic tabs, A is private at 175% and B is ordinary with a 125% preference. Duplicate A and verify the new exact private tab starts at 175%, with A and B unchanged. Site zoom storage receives no write and a normal new tab follows existing defaults. Invalid zoom receives the existing safe default. Report native magnification separately.
