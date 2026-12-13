@@ -19838,3 +19838,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Acceptance:** Use two invited teammates and scripted normal suggestions on a disposable board. One followed and one declined suggestion survive closing and reopening the completed frame; a delivery-only suggestion remains unconfirmed. Duplicate acknowledgements create no duplicate record. A different contributor, replaced frame, or inaccessible room cannot see that result. Reopening makes no writes or requests to run, replay, or resume Agent.
 
 **First proof:** Use the contributor-only Portal Workshop receipt pattern: authenticate the current contributor, recheck access to the exact frame, and keep outcomes separate from shared Canvas snapshots and updates. Prove just the authenticated, read-only lookup with seeded outcomes before building the Canvas UI. Do not substitute client-side filtering or one Host's local storage. In a separate test, prove that only a confirmed decision on a matching pending suggestion creates an outcome; a queued or delivered message does not.
+
+## Prompt 2320: Check an interrupted Portal project import without resubmitting
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** After an unconfirmed import response, keep the reviewed destination workspace, export ID and exact bundle digest available for a read-only check. Add an authenticated lookup of the existing receipt and require current permission to import into that workspace and view the resulting project. Report that the exact bundle was already imported here, not that this particular attempt or mapping succeeded. Show only the current project's identity, and distinguish no matching import confirmed from unable to check. Never submit an import, guess by name, or reveal identity mappings during the check.
+
+**Acceptance:** Extend the existing disposable two-Portal transfer fixture: confirm the exact project after a committed import with a lost response; when no receipt exists, do not imply the import did not run. A different digest, another workspace, and lost access cannot confirm the original project. Verify the read does not change project, task, artifact, or audit counts. Add rendered controls confirming no automatic retry and no reuse of the old destination after switching workspaces.
