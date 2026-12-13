@@ -684,8 +684,8 @@ export async function previewRecommendationSummary(account: string, target: Reco
 }
 
 export async function readPublishedRecommendationSummary(account: string, orderId: string, revision: number): Promise<ProviderSummaryReceipt | null> {
-  const result = await req<{ summary?: ProviderSummaryReceipt | null }>("GET",
-    `/work-orders/${enc(orderId)}/recommendation-summary?revision=${revision}`, undefined, account);
+  const result = await readPortalReviewFresh<{ summary?: ProviderSummaryReceipt | null }>(account,
+    `/work-orders/${enc(orderId)}/recommendation-summary?revision=${revision}`);
   const summary = result?.summary;
   if (summary === null) return null;
   if (summary?.workOrderId !== orderId || summary.revision !== revision || !Number.isFinite(summary.publishedAt)
