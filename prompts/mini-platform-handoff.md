@@ -21808,3 +21808,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** After an exact current older-snapshot read, say whether the check added rows or had nothing additional to show. Keep the current list, filters, and paging unchanged. Do not imply a complete history; discard stale feedback on any filter or read change.
 
 **Verification:** Three rendered cases reproduced missing feedback for accepted empty, duplicate-only and appended replies. Reverified against the updated baseline: 28 offline tests and scoped Portal TypeScript passed, six opt-ins skipped. No extra reads or real actions.
+
+## Prompt 2530: Explain when the selected Library organization is unavailable
+
+**Status:** Verified on main (82b244b187426d097ec46299a1012c79042ae78c). Not deployed.
+
+**Prompt:** If the current organization filter is missing from the settled list of available scopes, label it generically as unavailable. Keep the current query and scope selection rather than widening results. Let the person deliberately choose another scope. Don’t change catalog reads, available offers, or actions.
+
+**Verification:** Both Apps and Updates regression cases failed on baseline and passed after the fix. Shell TypeScript passed. The broader run had 60 passes and the same pre-existing Calendar fixture failure on both versions; it is not claimed green.
