@@ -20386,3 +20386,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Add a keyboard-accessible read-only disclosure on an ordinary shared task for one exact current blocker. Show only its configured column name and due date, labeled Last confirmed on this board, from the latest successful authorized Board read, never optimistic drag state. Check unique exact blocker ID and matching account, actor, org, workspace, project, board and task. Retire on missing or duplicate row, detach, scope change, refused read or uncertainty; don't infer that the blocker is cleared. Reuse current Board refresh only, not a new request, permission, navigation, storage, task edit, or copy of notes or assignee. The unsent form and current focus stay in place.
 
 **Acceptance:** A has unsent task notes while B moves the exact blocker to a custom column and changes its date. A opens the disclosure and sees the verified status update after the existing Board read; a same-title neighbor is not substituted. Held, optimistic, refused or mismatched results do not show guessed data. Opening causes zero reads, writes or navigation and the draft remains untouched. Native and live testing are separate.
+
+## Prompt 2379: Open bare website addresses saved as Browser Home
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** For Browser’s existing first/recovery tab, resolve a bare Home hostname using existing address parsing where it preserves startup navigation policy. Keep supported explicit destinations, never search invalid preference text, and do not change the saved setting or ordinary New Tab behavior.
+
+**Acceptance:** Use fake preferences and tabs to check a bare host with path/query, an explicit web URL, a supported internal page, and unsupported or plain-text input. Check the resulting tab and that fallback makes no search request.
