@@ -20496,3 +20496,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Give the version comparison slider an accessible value describing the visible version at each endpoint and both percentages in between. Preserve native slider interaction and existing opacity.
 
 **Verification:** Both accessibility cases failed on baseline. 41 offline Canvas review tests and Canvas TypeScript passed after the change. Tests confirm the accessible value at both endpoints and in between; no real screen reader or native app was tested.
+
+## Prompt 2390: Save the finished name in the personal Agent skill preview
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Make the personal skill preview save exactly the current input, even before the next repaint, and block Save and Enter while text composition is active. Keep the same validation, existing save confirmation and refusal messages; never save as part of composition.
+
+**Acceptance:** Use the rendered fake preview and a mocked save. Edit the name and activate Save before repaint; the exact new name is passed once. Simulate keyboard and pointer activation while composing (no calls), then a deliberate save after composition ends (one call). No real skill is saved or run.
