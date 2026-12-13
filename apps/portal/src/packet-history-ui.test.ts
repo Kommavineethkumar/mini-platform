@@ -4,6 +4,7 @@ import { useState } from "preact/hooks";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { AccessReviews } from "./sections/AccessReviews";
+import { PacketHistory } from "./sections/PacketHistory";
 import { Shared, SnapshotSheet } from "./sections/Shared";
 import { ConfirmHost } from "./kitx";
 import { clearPortalGetCache, setAccount } from "./portal";
@@ -242,6 +243,54 @@ it("opens an exact older snapshot and never offers to open an unavailable one", 
   expect(root.textContent).toContain("Viewing revision 1");
   expect(fx.request).toHaveBeenCalledWith("reader-account", "GET", "/snapshots/snap_1", undefined);
   expect(fx.request.mock.calls.every((c) => c[1] === "GET")).toBe(true);
+});
+
+it("keeps focused packet paging at the history heading without moving later focus", async () => {
+  const original = fixtureRequest();
+  let release!: (page: unknown) => void;
+  const older = new Promise(resolve => { release = resolve; });
+  const previous = { packetId: packet, revisions: [item(1, true)], nextBefore: null };
+  fx.request.mockImplementation(async (...args) => args[2] === `${history}?before=2` ? older : original(...args));
+  const onOpen = vi.fn();
+  document.body.append(root);
+  try {
+    await act(() => render(h("div", {}, h("button", { type: "button" }, "Outside history"),
+      h(PacketHistory, { account: "reader-account", project: "project", lineage: { packetId: packet, revision: 2 }, opened: "snap_2", onOpen })), root));
+    await waitText("Older revisions");
+    const heading = [...root.querySelectorAll("h3")].find(el => el.textContent === "Packet version history");
+    const outside = need(button("Outside history"), "outside focus target");
+    const page = async (label: string) => {
+      const control = need(button(label), label);
+      control.focus();
+      expect(document.activeElement).toBe(control);
+      await act(() => { control.click(); });
+      expect(document.activeElement?.closest("h3")).toBe(heading);
+    };
+    await page("Older revisions");
+    await vi.waitFor(() => expect(fx.request).toHaveBeenCalledWith("reader-account", "GET", `${history}?before=2`, undefined));
+    expect(button("Open revision 1")).toBeUndefined();
+    outside.focus();
+    await act(async () => { release(previous); await older; });
+    await waitText("Open revision 1");
+    expect(document.activeElement).toBe(outside);
+
+    await page("Newer revisions");
+    await waitText("Older revisions");
+    outside.focus();
+    await act(() => { need(button("Older revisions"), "Older revisions").dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 })); });
+    await waitText("Open revision 1");
+    expect(document.activeElement).toBe(outside);
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(fx.openView).not.toHaveBeenCalled();
+    expect(fx.request.mock.calls).toEqual([
+      ["reader-account", "GET", history, undefined],
+      ["reader-account", "GET", `${history}?before=2`, undefined],
+    ]);
+  } finally {
+    release(previous);
+    await act(() => render(null, root));
+    root.remove();
+  }
 });
 
 it("does not infer a version history from lineage-shaped data embedded in a legacy body", async () => {

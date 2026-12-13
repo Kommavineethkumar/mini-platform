@@ -1,4 +1,4 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Section } from "@mini/kit";
 import { ErrorState, LoadingRows, useResource } from "../kitx";
 import * as api from "../portal";
@@ -19,8 +19,12 @@ export function PacketHistory({ account, project, lineage, opened, onOpen, onRev
     [account, project, lineage.packetId, before], false, ["snapshots"]);
   const page = res.data?.before === before ? res.data?.page : undefined;
   const next = page?.nextBefore;
+  const heading = useRef<HTMLSpanElement>(null);
+  const focusHistory = (event: MouseEvent) => {
+    if (event.detail === 0 && document.activeElement === event.currentTarget) heading.current?.focus();
+  };
   return (
-    <Section title="Packet version history" sub={`Viewing revision ${lineage.revision}`} gap={8}>
+    <Section title={<span ref={heading} tabIndex={-1}>Packet version history</span>} sub={`Viewing revision ${lineage.revision}`} gap={8}>
       {res.error ? <ErrorState error={res.error} onRetry={res.reload} />
         : res.loading || !page ? <LoadingRows rows={2} />
         : page.revisions.length ? (
@@ -52,9 +56,9 @@ export function PacketHistory({ account, project, lineage, opened, onOpen, onRev
         {onRevise && before === undefined && !res.loading && !res.error
           && page?.revisions[0]?.snapshotId === opened && page.revisions[0].readable
           && <Button onClick={onRevise}>Revise this packet</Button>}
-        {pages.length > 1 && <Button disabled={res.loading} onClick={() => setPages((p) => p.slice(0, -1))}>Newer revisions</Button>}
+        {pages.length > 1 && <Button disabled={res.loading} onClick={event => { focusHistory(event); setPages((p) => p.slice(0, -1)); }}>Newer revisions</Button>}
         {!res.error && !res.loading && next != null && (
-          <Button onClick={() => setPages((p) => p.at(-1) === before ? [...p, next] : p)}>Older revisions</Button>
+          <Button onClick={event => { focusHistory(event); setPages((p) => p.at(-1) === before ? [...p, next] : p); }}>Older revisions</Button>
         )}
       </div>
     </Section>
