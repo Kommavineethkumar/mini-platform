@@ -4,7 +4,7 @@
 // answer into the tab list (`placeSpot`, `placeMoved`). Every run starts from the person's press: pinning from the sidebar,
 // "Pin this page instead", "Remember this spot", "Keep another place on this page", "Back to …", "Back to where you were", or
 // opening a place in Places. The spot stays in the tab list on this device; nothing of it is sent anywhere.
-import { atPlace, canAddPlace, captureSpotScript, morePlaceNames, morePlaces, placeName, readRestore, readSpot, restoreSpotScript, samePlace, type PagePoint, type Spot } from "./core/place";
+import { atPlace, canAddPlace, captureSpotScript, matchesPrimarySpot, morePlaceNames, morePlaces, placeName, readRestore, readSpot, restoreSpotScript, samePlace, sameSpot, type PagePoint, type PrimarySpotReview, type Spot } from "./core/place";
 import type { TabAction } from "./core/tabs";
 import type { Tab, TabsState } from "./core/types";
 import { mini } from "./mini";
@@ -27,9 +27,11 @@ export interface PlaceSpotDeps {
 }
 
 const ORDINAL = ["second", "third", "fourth"];
-const spotFields: (keyof Spot)[] = ["x", "y", "sel", "pre", "near", "nearTop", "h", "pick", "at"];
-const sameSpot = (a: Spot | undefined, b: Spot | undefined) =>
-  a === b || (!!a && !!b && spotFields.every(key => a[key] === b[key]));
+function primarySpotReview(t: Tab | undefined, spot: Spot, url?: string): PrimarySpotReview | undefined {
+  if (!t?.home) return undefined;
+  const review = { id: t.id, profile: t.profile, openedAt: t.openedAt, homeUrl: t.home.url, spot, url };
+  return matchesPrimarySpot(t, review) ? review : undefined;
+}
 
 /** After a place's page loads, tries at these moments (ms after the load) while the page may still be drawing its text. */
 export const RESTORE_TRIES_MS = [250, 900, 2400];
@@ -38,7 +40,7 @@ export const RESTORE_PENDING_MS = 30_000;
 
 export function createPlaceSpots(deps: PlaceSpotDeps) {
   /** tab id -> the spot to bring the page back to once the place's page loads, with the address it waits for. */
-  const pending = new Map<string, { url: string; spot: Spot; until: number; placeId?: string }>();
+  const pending = new Map<string, { url: string; spot: Spot; until: number; placeId?: string; primary?: PrimarySpotReview }>();
   let seq = 0;
   const uid = deps.uid ?? (() => `p${deps.now().toString(36)}${(++seq).toString(36)}`);
   const tab = (id: string): Tab | undefined => deps.tabs().tabs.find((t) => t.id === id);
@@ -85,13 +87,16 @@ export function createPlaceSpots(deps: PlaceSpotDeps) {
     const start = tab(tabId);
     if (!start?.home) return null;
     const place = start.home.url;
+    const expectedSpot = placeId ? undefined : primarySpotReview(start, spot, start.url);
+    if (!placeId && !expectedSpot) return null;
     let moved: boolean | null = null;
     for (let i = 0; i < tries.length; i++) {
       await deps.wait(i === 0 ? tries[0]! : tries[i]! - tries[i - 1]!);
       const t = tab(tabId);
-      if (!t?.home || !samePlace(t.url, place)) return null; // the person went elsewhere meanwhile
+      if (!t?.home || !samePlace(t.url, place) || (expectedSpot && !matchesPrimarySpot(t, expectedSpot))) return null;
       let raw: unknown;
       try { raw = await run(restoreSpotScript(spot, i === tries.length - 1, deps.light?.() === true)); } catch { raw = null; }
+      if (expectedSpot && !matchesPrimarySpot(tab(tabId), expectedSpot)) return null;
       const r = readRestore(raw);
       if (!r) continue;
       moved = r.moved;
@@ -109,8 +114,10 @@ export function createPlaceSpots(deps: PlaceSpotDeps) {
     }
     if (!t?.home?.spot) return moved;
     const was = t.home.moved === true;
-    await deps.dispatch({ type: "placeMoved", id: tabId, moved });
-    if (moved && !was) deps.toast(`The spot you kept on ${placeName(t)} is no longer on the page. Remember a new one, or forget it.`);
+    await deps.dispatch({ type: "placeMoved", id: tabId, moved, expectedSpot });
+    const current = tab(tabId);
+    if (expectedSpot && !matchesPrimarySpot(current, expectedSpot)) return null;
+    if (moved && !was && current?.home?.moved) deps.toast(`The spot you kept on ${placeName(current)} is no longer on the page. Remember a new one, or forget it.`);
     return moved;
   }
 
@@ -119,14 +126,16 @@ export function createPlaceSpots(deps: PlaceSpotDeps) {
     restore,
     /** "Back to …": once the place's page has loaded in this tab, bring it back to `spot`. */
     restoreOnLoad(tabId: string, url: string, spot: Spot, placeId?: string) {
-      pending.set(tabId, { url, spot, until: deps.now() + RESTORE_PENDING_MS, ...(placeId ? { placeId } : {}) });
+      const primary = placeId ? undefined : primarySpotReview(tab(tabId), spot);
+      if (!placeId && !primary) return;
+      pending.set(tabId, { url, spot, until: deps.now() + RESTORE_PENDING_MS, placeId, primary });
     },
     /** A page finished loading in a tab (pages.ts `afterLoad`): run a pending restore when it is the place it waits for. */
     noteLoaded(tabId: string, run: PageRun): Promise<boolean | null> | undefined {
       const p = pending.get(tabId);
       if (!p) return undefined;
       const t = tab(tabId);
-      if (deps.now() > p.until || !t) { pending.delete(tabId); return undefined; }
+      if (deps.now() > p.until || !t || (p.primary && !matchesPrimarySpot(t, p.primary))) { pending.delete(tabId); return undefined; }
       if (!samePlace(t.url, p.url)) return undefined; // a redirect on the way; the place may still load
       pending.delete(tabId);
       return restore(tabId, p.spot, run, RESTORE_TRIES_MS, p.placeId);

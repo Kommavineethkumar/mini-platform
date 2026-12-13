@@ -134,6 +134,17 @@ export interface Spot {
   at: number;
 }
 
+const SPOT_FIELDS: readonly (keyof Spot)[] = ["x", "y", "sel", "pre", "near", "nearTop", "h", "pick", "at"];
+export const sameSpot = (a: Spot | undefined, b: Spot | undefined) =>
+  a === b || (!!a && !!b && SPOT_FIELDS.every(key => a[key] === b[key]));
+
+/** The primary saved spot and tab that a restore result belongs to; URL is bound when its page has loaded. */
+export type PrimarySpotReview = Pick<Tab, "id" | "profile" | "openedAt"> & { homeUrl: string; spot: Spot; url?: string };
+
+export const matchesPrimarySpot = (t: Tab | undefined, review: PrimarySpotReview): boolean =>
+  !!t?.home && hasSpot(t) && t.id === review.id && t.profile === review.profile && t.openedAt === review.openedAt &&
+    t.home.url === review.homeUrl && (review.url === undefined || t.url === review.url) && sameSpot(t.home.spot, review.spot);
+
 export const SPOT_LIMITS = { sel: 500, pre: 40, near: 120, offset: 10_000_000 };
 
 const BLOCKS = "p,h1,h2,h3,h4,h5,h6,li,pre,blockquote,dt,dd,td,th,figcaption,summary";
