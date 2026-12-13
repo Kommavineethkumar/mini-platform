@@ -22,15 +22,15 @@ const apiMocks = vi.hoisted(() => ({
   rename: vi.fn(async (path: string, name: string): Promise<{ path: string; from: string; trackingIncomplete?: true }> => ({ path: name, from: path })),
 }));
 vi.mock("../src/api", () => ({ api: apiMocks, explain: (e: unknown) => String((e as Error).message) }));
-const sdkMocks = vi.hoisted(() => ({ currentWorkspace: "fixture-one", contextChanged: undefined as (() => void) | undefined, command: undefined as ((e: { name: string; args?: unknown }) => void) | undefined, setTitle: vi.fn(), send: vi.fn(async () => ({ ok: true, handler: "dev.mini.reader" } as { ok: boolean; handler: string | null; status?: string })), toast: vi.fn() }));
-vi.mock("@mini/sdk", () => ({ mini: { get context() { return { workspace: sdkMocks.currentWorkspace }; }, view: { params: {}, slot: "full-page" }, on: (event: string, fn: typeof sdkMocks.command) => {
+const sdkMocks = vi.hoisted(() => ({ currentWorkspace: "fixture-one", slot: "full-page", contextChanged: undefined as (() => void) | undefined, command: undefined as ((e: { name: string; args?: unknown }) => void) | undefined, setTitle: vi.fn(), send: vi.fn(async () => ({ ok: true, handler: "dev.mini.reader" } as { ok: boolean; handler: string | null; status?: string })), toast: vi.fn() }));
+vi.mock("@mini/sdk", () => ({ mini: { get context() { return { workspace: sdkMocks.currentWorkspace }; }, view: { params: {}, get slot() { return sdkMocks.slot; } }, on: (event: string, fn: typeof sdkMocks.command) => {
   if (event === "context") { sdkMocks.contextChanged = fn ? () => fn({ name: "context" }) : undefined; return () => { sdkMocks.contextChanged = undefined; }; }
   sdkMocks.command = fn; return () => { sdkMocks.command = undefined; };
 }, handle: () => () => {}, ui: { setTitle: sdkMocks.setTitle, toast: sdkMocks.toast }, intents: { send: sdkMocks.send } } }));
 const host = document.createElement("div");
 document.body.append(host);
 if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as any;
-afterEach(() => render(null, host));
+afterEach(() => { render(null, host); sdkMocks.slot = "full-page"; });
 
 async function mount() {
   await act(async () => { render(<App />, host); });
@@ -156,6 +156,44 @@ describe("Files view", () => {
     await key("ArrowUp");
     await key("Enter");
     expect(apiMocks.list.mock.calls.slice(before)).toEqual([["docs", true]]);
+  });
+
+  it("returns keyboard focus to the exact Files list selection from a narrow preview", async () => {
+    sdkMocks.slot = "sidebar-panel";
+    apiMocks.list.mockResolvedValueOnce({ path: "", entries: [
+      { path: "README.md", name: "README.md", kind: "file", size: 11, mtime: 1, hidden: false, blocked: false },
+      { path: "docs", name: "docs", kind: "dir", size: 0, mtime: 1, hidden: false, blocked: false },
+    ] });
+    const reads = apiMocks.read.mock.calls.length;
+    const writes = apiMocks.write.mock.calls.length;
+    await mount();
+    const list = host.querySelector<HTMLDivElement>('[role="listbox"][aria-label="Files and folders"]')!;
+    const file = list.querySelector<HTMLButtonElement>('[role="option"][title="README.md"]')!;
+    expect(apiMocks.read).toHaveBeenCalledTimes(reads);
+    file.focus();
+    const key = (target: EventTarget, value: string) => act(() => {
+      target.dispatchEvent(new KeyboardEvent("keydown", { key: value, bubbles: true, cancelable: true }));
+    });
+    await key(file, "Enter");
+    expect(host.querySelector(".file-column")?.classList.contains("hidden-narrow")).toBe(true);
+    expect(host.querySelector(".preview-path")?.textContent).toBe("README.md");
+    expect(apiMocks.read.mock.calls.slice(reads)).toEqual([["README.md"]]);
+
+    const back = host.querySelector<HTMLButtonElement>('[aria-label="Back to files"]')!;
+    back.focus();
+    expect(document.activeElement).toBe(back);
+    const listings = apiMocks.list.mock.calls.length;
+    await act(() => { back.click(); });
+    expect(host.querySelector(".file-column")?.classList.contains("hidden-narrow")).toBe(false);
+    expect(host.querySelector(".preview-column")?.classList.contains("hidden-narrow")).toBe(true);
+    expect(document.activeElement).toBe(list);
+    expect(list.getAttribute("aria-activedescendant")).toBe(file.id);
+
+    await key(document.activeElement!, "ArrowDown");
+    expect(list.querySelector('[aria-selected="true"]')?.textContent).toContain("docs");
+    expect(apiMocks.list).toHaveBeenCalledTimes(listings);
+    expect(apiMocks.read).toHaveBeenCalledTimes(reads + 1);
+    expect(apiMocks.write).toHaveBeenCalledTimes(writes);
   });
 
   it("passes modified filter keys through without changing the Files selection", async () => {
