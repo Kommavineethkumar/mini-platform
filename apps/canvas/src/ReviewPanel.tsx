@@ -473,6 +473,7 @@ export interface NextVersionProps {
   draft: Draft | null;
   /** Another frame's draft is in progress or waiting to be placed. */
   busyElsewhere: boolean;
+  onDiscardRemovedDraft?: (() => void) | undefined;
   /** Why a round cannot start now, or null when it can. */
   blocked: string | null;
   historyError?: string | null;
@@ -525,7 +526,10 @@ export function NextVersion(p: NextVersionProps) {
           <>
             <p class="review-hint">{p.open ? `Mini can turn the ${plural(p.open, "open comment")} on ${p.label} into its next version, drawn beside it.` : `When ${p.label} has open comments, Mini can turn them into its next version.`}</p>
             {p.blocked && p.open > 0 && <p class="review-hint" role="note">{p.blocked}</p>}
-            {p.busyElsewhere && <p class="review-hint" role="note">Mini is already drafting another frame's next version.</p>}
+            {p.onDiscardRemovedDraft ? <>
+              <p class="review-hint" role="note">The frame for your other draft was removed. Discarding that local draft will not change the board.</p>
+              <Button size="sm" kind="ghost" onClick={p.onDiscardRemovedDraft}>Discard local draft for removed frame</Button>
+            </> : p.busyElsewhere && <p class="review-hint" role="note">Mini is already drafting another frame's next version.</p>}
             <div class="review-actions">
               <Button size="sm" kind="primary" icon="agent" disabled={!p.open || !!p.blocked || p.busyElsewhere} onClick={p.onDraft}>
                 {p.draft?.status === "problem" ? "Try again" : "Draft next version"}

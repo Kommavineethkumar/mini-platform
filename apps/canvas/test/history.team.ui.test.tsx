@@ -108,6 +108,11 @@ function person(scope: CollabScope) {
       await pointer("pointerup", ...to);
       await tick();
     },
+    async selectAt(x: number, y: number) {
+      await pointer("pointerdown", x, y);
+      await pointer("pointerup", x, y);
+      await tick();
+    },
     async selectAll() {
       await act(() => { canvas().dispatchEvent(new KeyboardEvent("keydown", { key: "a", ctrlKey: true, bubbles: true, cancelable: true })); });
       await tick();
@@ -508,6 +513,59 @@ it.each(["pending", "ready"] as const)("retires a %s Next Version draft when Can
     for (const resolve of finish) resolve(answer("Fixture cleanup"));
     comments.close(); board.close();
   }
+});
+
+it("can discard a private unplaced draft for a removed frame without writing to the board", async () => {
+  mocks.settings = { labsReviewRound: true };
+  const answer = { text: JSON.stringify({
+    summary: "Local review draft",
+    shapes: [{ kind: "text", x: 20, y: 20, w: 100, h: 20, text: "Hello" }],
+  }) };
+  const call = vi.fn(async (action: string) => {
+    expect(action).toBe("agent.ask.v1");
+    return answer;
+  });
+  mocks.call = call;
+  const peer = fakeCollab(teamScope("member", ME), net).collab;
+  const board = await peer.room("canvas"), comments = await peer.room(FEEDBACK_ROOM);
+  const gone = "seed:1" as ShapeId, kept = "seed:2" as ShapeId;
+  const observed = () => [net.log.length, net.room(VERSIONS_ROOM).log.length, net.room(FEEDBACK_ROOM).log.length];
+  const discard = "Discard local draft for removed frame";
+  try {
+    for (const [id, x, text, pos] of [[gone, 10, "Sign up", "V"], [kept, 410, "Settings", "a"]] as const) {
+      await board.update(id, { kind: "frame", parent: { id: "root", pos }, x, y: 20, w: 280, h: 250,
+        rot: 0, fill: "neutral", stroke: "none", text }, { ifSeq: 0 });
+    }
+    await comments.update("t:aaaaaaaaaaaa", newThread(gone, ME, "Review first frame", Date.now()), { ifSeq: 0 });
+    await comments.update("t:bbbbbbbbbbbb", newThread(kept, ME, "Review surviving frame", Date.now()), { ifSeq: 0 });
+    const a = await join(teamScope("member", ASHA));
+    await a.selectAt(75, 100);
+    await a.click("Inspect");
+    await vi.waitFor(() => expect(a.button("Draft next version")?.disabled).toBe(false));
+    await a.click("Draft next version");
+    await vi.waitFor(() => expect(a.button("Place beside Sign up")).toBeTruthy());
+    await a.selectAt(500, 100);
+    expect(a.button("Draft next version")?.disabled).toBe(true);
+    expect(a.button(discard)).toBeUndefined();
+
+    await act(async () => { await board.remove(gone); });
+    await vi.waitFor(() => expect(a.ids()).toEqual([kept]));
+    const beforeDiscard = observed();
+    expect(a.button("Draft next version")?.disabled).toBe(true);
+    const oldDiscard = a.button(discard);
+    expect(oldDiscard?.disabled).toBe(false);
+    await a.click(discard);
+    expect(observed()).toEqual(beforeDiscard);
+    expect(call).toHaveBeenCalledTimes(1);
+    expect(a.button("Draft next version")?.disabled).toBe(false);
+
+    await a.click("Draft next version");
+    await vi.waitFor(() => expect(a.button("Place beside Settings")).toBeTruthy());
+    await act(() => oldDiscard?.click());
+    expect(a.button("Place beside Settings")?.disabled).toBe(false);
+    expect(call).toHaveBeenCalledTimes(2);
+    expect(observed()).toEqual(beforeDiscard);
+  } finally { comments.close(); board.close(); }
 });
 
 it.each(["complete", "partial"] as const)("does not share review receipts before Canvas confirms the next version (%s)", async (outcome) => {
