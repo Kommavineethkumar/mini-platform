@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { OrgNotification } from "@mini/types";
 import { CollaborationInbox } from "./sections/CollaborationInbox";
 import { SessionProvider, type Session } from "./session";
-import { setAccount } from "./portal";
+import { clearPortalGetCache, setAccount } from "./portal";
 import { publishLive } from "./live";
 
 function need<T>(v: T | null | undefined, what: string): T {
@@ -61,6 +61,7 @@ const mount = async (account: string, org: string, ambient = account, viewer = a
 };
 
 beforeEach(() => {
+  clearPortalGetCache();
   world.request.mockReset();
   world.openBoard.mockClear();
   go.mockClear();
