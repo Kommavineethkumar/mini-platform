@@ -418,18 +418,27 @@ function Drafts(p: { isOpen(): boolean; storageKey: string; workspace: string; r
       </section>
     );
   }
-  if (!mine.length) return null;
+  // The collection editor is gone, but its unsubmitted text is still on this pane.
+  const unfinished = !saving && text.trim() ? (
+    <section class="wk-section" aria-label="Your unsaved idea">
+      <p class="chat-note" role="note">This text was not saved or shared. Copy it before closing Workshop.</p>
+      <textarea class="inp" aria-label="Unsaved idea text" value={text} readOnly rows={2} />
+    </section>
+  ) : null;
+  if (!mine.length) return unfinished;
   if (s.stage === "vote") {
-    return (
+    return (<>
+      {unfinished}
       <div class="chat-note" role="status">
         <span>{revealing ? <><Spinner /> Sharing {plural(mine.length, "draft")}…</> : <>{plural(mine.length, "draft")} waiting to be shared.</>}{problem && <> {problem}</>}</span>
         {stalled && !revealing && <Button size="sm" kind="ghost" onClick={() => { checkedVote.current = false; setStalled(false); }}>Retry</Button>}
       </div>
-    );
+    </>);
   }
   const hasPending = mine.some(d => d.waiting);
   // Use the frozen results to distinguish an included idea from a private copy after voting.
-  return (
+  return (<>
+    {unfinished}
     <section class="wk-section" aria-label="Your unshared ideas">
       <p class="chat-note" role="note">
         {hasPending ? "Some draft ideas were not included when voting closed. Mini could not confirm whether they reached the workshop."
@@ -446,7 +455,7 @@ function Drafts(p: { isOpen(): boolean; storageKey: string; workspace: string; r
       </ul>
       <Button size="sm" kind="ghost" disabled={saving} onClick={() => void remove(mine.map(d => d.id))}>Discard</Button>
     </section>
-  );
+  </>);
 }
 
 function EarlierDrafts(p: { isOpen(): boolean; kv: Kv; workspace: string; scope: string; author: string; session: string; entries: readonly Stored<unknown>[] }) {
