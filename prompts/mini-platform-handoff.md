@@ -19552,3 +19552,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Read the latest visible field, wait for confirmation, keep the typed name on a storage failure, and retry only when asked. A blur after failure must not submit again.
 
 **Verification:** Rendered chat menu reproduced old text sent and editor closed too early. Two targeted checks and full scoped Agent TypeScript passed with simulated storage only.
+
+## Prompt 2291: Share only the Browser page reviewed in the open menu
+
+**Status:** Verified on main (f3a76f5c1). Not deployed.
+
+**Prompt:** Bind in-pane More → Share page to the active page when the menu opens. If the active tab or page changes, stop before opening the share chooser and ask the user to reopen More. Leave hosted controls unchanged.
+
+**Verification:** Two rendered wrong-page sends reproduced at the current SDK baseline; 58 focused checks and full Browser TypeScript passed. Mocked app chooser only, no real share.
+
+## Prompt 2292: Open the exact Inbox message from a Team Board mention
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Message mentions currently show a disabled task button. Add a scoped Open message handoff from Team Board to Inbox using the reported conversation and message IDs, not any caller-provided preview. Resolve the exact message for the current account and workspace, including older history, before acknowledging this one mention. Keep existing task mentions unchanged.
+
+**Acceptance:** Use two synthetic member profiles and a seeded older message. Open and locate that message and acknowledge only its mention after verified rendering. Changed account/workspace, unavailable conversation or message, denied access, or closed receiver leaves it unread and sends nothing. Test keyboard focus and retry without duplicate receipts; no real messages, broad conversation read mark, or access changes.
