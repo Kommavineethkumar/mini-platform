@@ -10,7 +10,7 @@ import { quietToast } from "./live";
 import { boot, refreshTabs, tabs } from "./state";
 import { anchorIn, evalIn, owners, pages } from "./pages";
 import { ownerOf } from "./core/ownership";
-import { ErrorNote } from "@mini/kit";
+import { Button, ErrorNote } from "@mini/kit";
 import { Main, mainMounted } from "./ui/Main";
 import { loadAlways, loadEngines, loadRules } from "./engines/registry";
 import { KV } from "./core/types";
@@ -95,6 +95,7 @@ async function start() {
     }
     return shown;
   });
+  const startup = new AbortController();
   try {
     const init = await ready();
     if (init.view?.id === "packet-send-checks") {
@@ -103,7 +104,7 @@ async function start() {
       return;
     }
     await Promise.all([
-      hasOtherMain().then((other) => boot({ wipePrivate: !other })),
+      hasOtherMain(root, startup.signal).then((other) => boot({ wipePrivate: !other })),
       loadProfiles(),
       // Which engine new pages open in decides how the first page is made, so ask before any exists (but do not wait long).
       Promise.race([Promise.all([loadEngines(), loadRules(), loadAlways(), loadOrgPolicy()]), new Promise((r) => setTimeout(r, 2000))]).catch(() => {}),
@@ -128,14 +129,57 @@ async function start() {
     startPdfLinks();
     startLoginOffer();
   } catch (e) {
+    startup.abort();
     render(<div style={{ padding: "var(--sp-4)" }}><ErrorNote error={e instanceof MiniApiError ? e : { message: (e as Error).message }} /></div>, root);
   }
 }
 
-/** A private-tab wipe only happens for the first main view of a session; a second pane must not delete the first one's tabs. */
-async function hasOtherMain() {
-  const f = await mini.kv.get<{ instance: string; at: number }>(KV.focus);
-  return !!f && Date.now() - f.at < 15_000 && f.instance !== viewInstance();
+/** Retry only the read that decides whether this is the first Browser pane. Never run boot after an unconfirmed check. */
+function hasOtherMain(root: HTMLElement, signal: AbortSignal): Promise<boolean> {
+  const { account, workspace, project } = mini.context;
+  const instance = viewInstance();
+  const current = () => root.isConnected && viewInstance() === instance && mini.context.account === account
+    && mini.context.workspace === workspace && mini.context.project === project;
+  return new Promise((resolve, reject) => {
+    let reading = false, retired = false, retryOffered = false;
+    const finish = (done: () => void) => {
+      if (retired) return;
+      retired = true;
+      offContext();
+      signal.removeEventListener("abort", cancel);
+      done();
+    };
+    const cancel = () => finish(() => reject(new Error("Reopen Browser to check the active session again.")));
+    const offContext = mini.on("context", () => { if (!current()) cancel(); });
+    signal.addEventListener("abort", cancel, { once: true });
+    const showRetry = (busy: boolean) => render(<div style={{ padding: "var(--sp-4)" }}>
+      {busy ? <p role="status">Checking for another open Browser pane…</p>
+        : <ErrorNote error="Browser couldn’t check whether another pane is open." />}
+      <Button aria-disabled={busy} onClick={() => void check()}>Try again</Button>
+    </div>, root);
+    async function check() {
+      if (retired || reading) return;
+      if (signal.aborted || !current()) { cancel(); return; }
+      reading = true;
+      if (retryOffered) showRetry(true);
+      try {
+        // Keep the original read. The SDK does not cache rejected reads.
+        const f = await mini.kv.get<{ instance: string; at: number }>(KV.focus);
+        if (!current()) { cancel(); return; }
+        finish(() => resolve(!!f && Date.now() - f.at < 15_000 && f.instance !== instance));
+      } catch (e) {
+        if (retired) return;
+        if (!current()) { cancel(); return; }
+        if (!(e instanceof MiniApiError) || (e.code !== "network_error" && e.code !== "timeout")) {
+          finish(() => reject(e));
+          return;
+        }
+        retryOffered = true;
+        showRetry(false);
+      } finally { reading = false; }
+    }
+    void check();
+  });
 }
 
 void start();
