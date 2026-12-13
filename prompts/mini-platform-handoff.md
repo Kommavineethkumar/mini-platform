@@ -20624,3 +20624,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Bind an engine choice waiting on warm-up to the tab and observed current page where the user made it. If navigation or Agent activity changes the tab before dispatch, retire only that request and ask for a fresh choice. Leave shared engine preparation and unrelated tabs alone. Do not change what happens inside an already dispatched switch.
 
 **Acceptance:** Hold mocked engine preparation. Change the first tab before release; it must not dispatch a reopen, while an unchanged sibling switches once. Stable tabs still work. Prove the Browser controller only, not native launch, storage, or performance.
+
+## Prompt 2403: Keep keyboard focus when a teammate reopens a Canvas thread
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** When a remote change restores the editing controls for a saved reply, keep focus where the reviewer put it if it is already on another control. Preserve the local reply and the existing focus from an explicit Reply action. Do not post, move, or discard the draft.
+
+**Acceptance:** In the fake two-person Canvas fixture, type a local reply, have the teammate resolve the thread, then focus a different mounted control. Reopen from the other actor: the same reply becomes editable, focus stays put and no author write occurs. A deliberate fresh Reply still focuses the editor.
