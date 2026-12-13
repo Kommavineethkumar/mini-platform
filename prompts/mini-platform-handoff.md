@@ -19967,8 +19967,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2334: See explicitly shared cross-team milestones in Schedule
 
-**Status:** Proposed. Not implemented.
+**Status:** Schedule Week opt-in and scoped Team Board read verified on main (2d012f167). Compatible installed app packages and real Portal verification remain open. Not deployed.
 
 **Prompt:** Let the viewer deliberately select one authorized Team Board Portfolio and show its open, explicitly shared date-only milestones as labeled read-only markers in the current Schedule week. Use the existing Portfolio access check through a narrowly typed read-only Board action; return only share ID, milestone title, approved project label, and date. Do not add Portal access to Schedule, read full boards, expose private calendar data, create calendar events, or mutate tasks. Keep it off by default, manually refreshed and not persisted. If the exact Portfolio is unreadable or verification fails, say unavailable rather than empty.
 
 **Acceptance:** In a disposable two-team fixture, verify same-title milestones deliberately shared from two projects stay distinct and appear under the proper project labels and dates. A dated unshared sibling and each teammate’s private calendar do not appear. Moving or withdrawing one shared milestone and refreshing changes only that marker; a delayed prior-context response cannot restore it. Verify confirmed empty versus unavailable separately, zero writes from Schedule, and no real meeting or notification.
+
+**Verified slice:** Rendered Schedule connects to the Team Board worker via a synthetic two-scope Portfolio fixture. Exact shared dates move or disappear on deliberate refresh, and late replies do not appear in a replacement scope. No event or task is created and nothing persists. 285 Schedule tests passed with one opt-in skipped, 29 Board worker tests passed, and both typechecks passed. No real Portal or installed-client coverage.
