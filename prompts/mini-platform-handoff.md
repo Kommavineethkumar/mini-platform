@@ -20584,3 +20584,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Extend the existing two-person Review Coverage fixture. Commit one ordinary backup acceptance in the fake Portal but lose the reply, then recreate only the backup’s panel and client from saved server state. It should show the exact accepted offer without a new Accept; the lead’s own read-only check should see the same acceptance. Do not mark the task complete or change its assignment. This renderer slice does not prove a packaged restart.
 
 **Acceptance:** Use two distinct same-title task IDs, one real ReviewCoverage panel per fictional teammate, and one fake server ledger. Verify one acceptance, zero replay or completion/assignment writes, unchanged decoy, and the exact accepted state seen after the backup remount. A future packaged check needs matching isolated Mini and Portal artifacts.
+
+## Prompt 2399: Let a Portal operator refresh the organisation list after setup
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Add one explicit read-only organisation Refresh in Server. Keep the same operator gate and request; distinguish a confirmed empty response from checking or a failure. Avoid repeating other Server checks or adding setup actions.
+
+**Acceptance:** Use the fake Server view with a confirmed empty collection and create no real organisation. On an explicit recheck, return a synthetic new row and show it without redoing Health. A failed or malformed response must not be shown as zero; Retry works and late replies from the old view are ignored.
