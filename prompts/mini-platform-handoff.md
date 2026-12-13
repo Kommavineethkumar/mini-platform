@@ -17560,3 +17560,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Retire the old export action synchronously when Refresh or Try again starts. A fresh deliberate Export is available after the current rows return.
 
 **Verification:** b0ea1ab61; reproduced a stale same-frame mock Export, then five focused mocks and strict Portal TypeScript passed. No actual logs or exports.
+
+## Prompt 2047: Agent side-panel saved replies can retry an unavailable read
+
+**Status:** Verified on main (dcd259dd0). Not deployed.
+
+**Prompt:** Replace the indefinite placeholder with a per-reply read-only retry. Keep readable siblings visible, coalesce repeated Retry, and never restart a run or tool.
+
+**Verification:** dcd259dd0; reproduced the stuck placeholder, then 31 rendered tests and full Agent TypeScript passed. Fake local storage only.
