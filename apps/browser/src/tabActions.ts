@@ -3,6 +3,7 @@ import { signal } from "@preact/signals";
 import { closedEntry, closedIds, isTabId, keptClosedIds, popClosed, pushClosed, readClosed, takeClosed, takeClosedById, type ClosedTab } from "./core/closed";
 import { KIN_RECLOSE_ACTION } from "./core/sidebar";
 import type { TabAction } from "./core/tabs";
+import { cleanZoom } from "./core/siteZoom";
 import { KV, type Tab } from "./core/types";
 import { INTERNAL_SCHEME, isInternal } from "./core/url";
 import { copyText } from "./clipboard";
@@ -20,14 +21,19 @@ import { newTabIdentity } from "./profileState";
  * Open a tab. `profile` is the project profile (`project-<key>`); without one a tab opens in the profile the person chose for
  * new tabs, or, when it opens next to another tab (`after`), in that tab's profile, so "open beside" stays in its project.
  */
-export async function openTab(url: string, opts: { private?: boolean; after?: string; activate?: boolean; group?: string | null; parentId?: string | null; profile?: string | null } = {}) {
+export async function openTab(url: string, opts: { private?: boolean; after?: string; activate?: boolean; group?: string | null; parentId?: string | null; profile?: string | null; privateZoom?: number } = {}) {
   const id = uid("t");
   const beside = opts.after ? tabs.value.tabs.find((t) => t.id === opts.after) : undefined;
   const profile = opts.private ? undefined
     : opts.profile !== undefined ? opts.profile ?? undefined
     : beside && !beside.private && !beside.agent ? beside.profile
     : profileField(newTabIdentity.value);
-  await dispatch({ type: "open", id, url, private: !!opts.private, after: opts.after, group: opts.group, activate: opts.activate ?? true, now: Date.now(), parentId: opts.parentId, ...(profile ? { profile } : {}) });
+  const actions: TabAction[] = [{ type: "open", id, url, private: !!opts.private, after: opts.after, group: opts.group, activate: opts.activate ?? true, now: Date.now(), parentId: opts.parentId, ...(profile ? { profile } : {}) }];
+  // Private tabs don't use remembered site zoom. Seed the duplicate before its page opens, without updating the site preference.
+  if (opts.private && typeof opts.privateZoom === "number" && Number.isFinite(opts.privateZoom)) {
+    actions.push({ type: "update", id, patch: { zoom: cleanZoom(opts.privateZoom) } });
+  }
+  await dispatch(...actions);
   return id;
 }
 
@@ -274,7 +280,7 @@ export async function keptKinTabs(ids: unknown): Promise<string[]> {
 
 export async function duplicateTab(id: string) {
   const t = tabs.value.tabs.find((x) => x.id === id);
-  if (t) await openTab(t.url, { private: t.private, after: id, group: t.group, profile: t.profile ?? null });
+  if (t) await openTab(t.url, { private: t.private, after: id, group: t.group, profile: t.profile ?? null, privateZoom: t.private ? t.zoom : undefined });
 }
 
 export const pinTab = (id: string, pinned: boolean) => dispatch({ type: "pin", id, pinned });
