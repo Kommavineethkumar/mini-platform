@@ -223,7 +223,7 @@ export function BriefPanel({ open, kv, share, publishShare, onShareDone, onClose
         if (r.ok) announce(r.pending ? "Queued for sync." : r.merged ? "Saved. A teammate's edit to other lines was merged in." : "Saved.");
         else if (r.draft.reason === "denied") announce("Not saved: you can no longer edit this brief. Your text is kept as a draft on this device.");
         else if (!r.draft.theirs) announce("The section is gone. Your text is kept as a draft on this device.");
-        else announce("Not saved: someone changed the same lines. Your text is kept as a draft; compare it below.");
+        else announce("Could not confirm the shared edit. Your text is kept on this device; compare it below.");
       }
       stopEdit(edit.id);
     } catch (e) {
@@ -399,7 +399,7 @@ export function BriefPanel({ open, kv, share, publishShare, onShareDone, onClose
           <ul>
             {drafts.map((d) => (
               <li key={d.sectionId}>
-                <span>{d.heading || "Untitled section"}: {d.reason === "denied" ? "not saved because your edit access ended" : d.theirs ? `${d.theirs.by === room?.scope.self?.id ? "you" : "someone"} changed the same lines` : "the section was deleted"}</span>
+                <span>{d.heading || "Untitled section"}: {d.reason === "denied" ? "not saved because your edit access ended" : d.theirs ? "the shared edit could not be confirmed" : "the section was deleted"}</span>
                 <Button size="sm" disabled={busy} onClick={() => { if (!recovering.current) setComparison({ sectionId: d.sectionId }); }}>Compare…</Button>
               </li>
             ))}
