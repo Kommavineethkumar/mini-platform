@@ -22032,3 +22032,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** In a finished Run Details receipt, don’t say that nothing left Mini when the existing record marks a failed, stopped or unsettled step as potentially affecting something outside Mini. Report uncertainty without double-counting, and keep confirmed steps separate. Leave every action and classification unchanged.
 
 **Verification:** Four intended failures on baseline, nine selected offline checks and full Agent TypeScript passed; 47 unrelated cases not selected. No model or tool calls, actual outside changes, native test or deployment.
+
+## Prompt 2558: Distinguish same-named workspaces in Portal Mine
+
+**Status:** Verified on main (d77ce01478b89c8d93601a10a16882c9384e2eb4). Not deployed.
+
+**Prompt:** For identical workspace names in Mine, show the existing distinct human-readable slugs in the labels and Open buttons. Do not fall back to internal IDs or invent unique labels for incomplete or colliding data. Exact workspace navigation and access rules stay unchanged.
+
+**Verification:** Both rendered list orders reproduced duplicate labels on baseline; 39 offline tests and scoped TypeScript passed. Exact selected workspace and existing synthetic directory read preserved. No real navigation, native test or deployment.
