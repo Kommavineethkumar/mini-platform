@@ -20566,3 +20566,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Verification:** 34 scoped Canvas Inspect and Comments tests and Canvas TypeScript passed. The focused Close button returns keyboard focus to the same toolbar’s Inspect button; focus elsewhere stays put. Other test cases were outside the scoped run. No native focus check.
 
 **Acceptance:** Use the existing Canvas render fixture. Focus Close, activate it, and verify the panel closes and the original toolbar button gets focus. Repeat while another mounted control owns focus and verify it keeps focus. No other UI or network actions.
+
+## Prompt 2397: Retry the project check inside Agent’s Share answer review
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** If the initial project or local receipt check cannot be confirmed, let the person retry those same reads inside the open review. Keep the exact answer, project, and opening; never send on Retry. Do not offer Retry for an unsupported or out-of-scope result. An existing share attempt must still offer Check Portal rather than a second Send.
+
+**Acceptance:** In a rendered fake share review, fail the first project or local receipt read. Two quick retries must yield one read sequence and no write. Confirm retry restores only the exact answer or existing Check Portal action, and late replies after cancel or replacement do nothing.
