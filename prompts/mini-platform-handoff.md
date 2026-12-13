@@ -20187,9 +20187,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2359: Show a teammate’s reschedule without closing the shared-event draft
 
-**Status:** Proposed. Not implemented.
+**Status:** One-off project event comparison verified on main (cea02e4832dc6bc4657ae56f275b435bf0995c68). Not deployed.
 
 **Prompt:** In Schedule, show an optional read-only When opened versus Latest seen in Schedule comparison for timing on one open one-off shared project event. Use only a newer confirmed numbered nonpending value for the exact same event and occurrence from the current accessible live room. Preserve the unsent form and original save revision. Do not rebase, merge, save, open a meeting, write, request more access or fetch. Retire the comparison on room replacement (including the SDK replacement event), actor, account, project or audience change, removal, refusal, offline, queued value, unsupported series or uncertain identity. Label only the timing change, not the overall change; preserve date differences across midnight and daylight-saving boundaries.
+
+**Verification:** 62 focused Schedule tests, including six synthetic SDK relay cases under America/New_York, and full Schedule TypeScript passed. Tests cover an exact confirmed time change across midnight and daylight-saving boundaries, pending/refused state, replacement, role change, offline and access removal. Draft and original save revision are retained; no new reads or writes. Installed and live collaboration remain unverified.
 
 **Acceptance:** In the rendered two-teammate Schedule fixture, A opens a shared event and types an unsent note; B moves that exact event while a same-title neighbor stays put. After confirmed delivery, A sees old/new dates and times with the note intact. The old Save remains refused without an A write. Pending moves, same-ID replacement, role or scope changes, and other events never display a guessed comparison or erase the draft. Verify without changing any existing persistence or approval, and report live and native separately.
 
