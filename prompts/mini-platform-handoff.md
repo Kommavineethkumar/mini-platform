@@ -18024,3 +18024,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Only the current checkpoint preview may display its result or failure. Retire prior file/error content while reloading, and remove the prior error on success.
 
 **Verification:** Rendered baseline showed an obsolete warning after a successful load. All 15 focused Replay tests and full Agent TypeScript passed. No live agent work.
+
+## Prompt 2105: Close a Canvas export review when the user switches boards
+
+**Status:** Verified on main (c8eb83460). Not deployed.
+
+**Prompt:** A review must never export content from a newly selected board, even when shape IDs match. Close the stale view and require opening a new export review.
+
+**Verification:** Rendered baseline exported the wrong board’s synthetic SVG. 45 focused tests and strict Canvas TypeScript passed. Upstream moved before push but Canvas and its test dependencies were unchanged. No live exports.
