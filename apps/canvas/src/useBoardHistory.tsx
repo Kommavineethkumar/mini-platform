@@ -139,7 +139,10 @@ export async function recordNow(
 }
 
 export function useBoardHistory(host: BoardHistoryHost): BoardHistory {
-  const [open, setOpen] = useState(false);
+  const [view, setView] = useState<{ board: CanvasRoom } | null>(null);
+  const activeView = useRef<typeof view>(null);
+  const open = view !== null && view.board === host.room;
+  const close = () => { activeView.current = null; setView(null); };
   const [room, setRoom] = useState<HistoryRoom | null>(null);
   const [problem, setProblem] = useState<{ text: string; retry: () => void } | null>(null);
   const [openAttempt, setOpenAttempt] = useState(0);
@@ -197,7 +200,7 @@ export function useBoardHistory(host: BoardHistoryHost): BoardHistory {
   useLayoutEffect(() => board?.subscribe("replaced", () => {
     // Replacement can keep the same room handle and identical shape IDs.
     boardGeneration.current++;
-    setOpen(false);
+    close();
   }), [board]);
   useEffect(() => {
     pending.current = { dirtySince: null, lastChange: 0, names: new Set() };
@@ -250,7 +253,13 @@ export function useBoardHistory(host: BoardHistoryHost): BoardHistory {
     return () => clearInterval(timer);
   }, [loaded, room, board, limits]);
 
-  const show = () => { if (live.current.room) setOpen(true); };
+  const show = () => {
+    const current = live.current.room;
+    if (!current || activeView.current?.board === current) return;
+    const next = { board: current };
+    activeView.current = next;
+    setView(next);
+  };
   const showRef = useRef(show);
   showRef.current = show;
   useEffect(() => commands.register({
@@ -279,7 +288,7 @@ export function useBoardHistory(host: BoardHistoryHost): BoardHistory {
       return;
     }
     const ops = restoreOps(now, target);
-    if (!ops.length) { setOpen(false); return; }
+    if (!ops.length) { close(); return; }
     // The SDK can return from a queued write before Portal has accepted it. Confirm the entire recoverable snapshot,
     // including any parts it depends on, before replacing the live board.
     const confirmed = readTimeline(room.entries().filter(entry => !entry.pending && entry.seq > 0));
@@ -291,12 +300,13 @@ export function useBoardHistory(host: BoardHistoryHost): BoardHistory {
     }
     if (!h.commit(ops, true)) { h.toast("The board could not be restored."); return; }
     h.setSelection([]);
-    setOpen(false);
+    close();
     h.say("Board restored. Undo takes it back.");
   };
   const copy = (id: MomentId, ids: readonly ShapeId[]) => {
     const h = live.current;
-    if (!room || h.readOnly) return;
+    if (!room || !view || activeView.current !== view || h.room !== view.board ||
+        h.readOnly || view.board.readOnly || room.readOnly || boardGeneration.current !== reviewedGeneration) return;
     const past = readTimeline(room.entries()).docAt(id);
     if (!past) { h.toast("That moment is no longer in the history."); return; }
     const now = h.doc(), made = copyOps(now, past, ids, h.newId);
@@ -304,7 +314,7 @@ export function useBoardHistory(host: BoardHistoryHost): BoardHistory {
     if (now.size + made.ops.length > ROOM_MAX) { h.toast(`This canvas holds ${ROOM_MAX} shapes and connectors: there is no room for ${made.ops.length} more.`); return; }
     if (!h.commit(made.ops)) { h.toast("The shapes could not be copied to the board."); return; }
     h.setSelection(made.ids);
-    setOpen(false);
+    close();
     h.say(made.ops.length === 1 ? "1 shape copied to the board." : `${made.ops.length} shapes copied to the board.`);
   };
 
@@ -312,7 +322,7 @@ export function useBoardHistory(host: BoardHistoryHost): BoardHistory {
   const overlay = open && (
     <HistoryMode timeline={timeline} state={problem || name === null ? "problem" : loaded ? "ready" : "loading"} problem={problem?.text} onRetry={problem?.retry} live={host.doc()} readOnly={host.readOnly || !room || hs.readOnly}
       paused={full} viewport={host.viewport()} zoom={host.zoom} {...(host.playMs !== undefined ? { playMs: host.playMs } : {})}
-      onRestore={restore} onCopy={copy} onExit={() => setOpen(false)} />
+      onRestore={restore} onCopy={copy} onExit={close} />
   );
-  return { open, show, close: () => setOpen(false), toolbar, overlay };
+  return { open, show, close, toolbar, overlay };
 }

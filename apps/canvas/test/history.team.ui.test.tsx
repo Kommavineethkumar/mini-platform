@@ -78,6 +78,18 @@ function person(scope: CollabScope) {
       await tick(40);
     },
     close() { render(null, el); el.remove(); },
+    button,
+    onReplaced(fn: () => void) { if (!room) throw new Error("no room is open"); return room.subscribe("replaced", fn); },
+    async pickHistoryShape(x: number, y: number) {
+      const history = el.querySelector('section[aria-label="Board history"] canvas');
+      if (!history) throw new Error("no history canvas");
+      const at = { clientX: x + 40, clientY: y + 40, button: 0, bubbles: true };
+      await act(() => {
+        history.dispatchEvent(new MouseEvent("pointerdown", at));
+        history.dispatchEvent(new MouseEvent("pointerup", at));
+      });
+      await vi.waitFor(() => expect(button("Copy 1 to board")?.disabled).toBe(false));
+    },
     /** The ids on the board as this person's Canvas has it. */
     ids: () => { if (!room) throw new Error("no room is open"); return room.entries().map((e) => e.id as ShapeId).sort(); },
     /** How many times their board room has told them of a change. */
@@ -202,6 +214,46 @@ describe("recording with two editors on the board", () => {
     expect([shapesAt(0), shapesAt(1)]).toEqual([1, 2]);
     expect(timeline().broken).toEqual([]);
   });
+});
+
+it.each(["closed", "replaced", "already copied"] as const)("does not write a second or stale history copy when the view is %s", async situation => {
+  const mine = await join(teamScope("member", ME)), asha = await join(teamScope("member", ASHA));
+  await asha.draw([10, 20], [130, 100]);
+  await pass(L.quietMs + 2 * WATCH_MS);
+  expect(shapesAt(0)).toBe(1);
+  const before = asha.ids();
+  await asha.click("Board history");
+  await asha.pickHistoryShape(70, 60);
+  const copy = asha.button("Copy 1 to board")!;
+  const logBefore = net.log.length;
+
+  if (situation === "replaced") {
+    let pressed = false;
+    // The SDK has notified Canvas, but its stale control can still receive input before repaint.
+    const off = asha.onReplaced(() => { pressed = true; copy.click(); });
+    try {
+      net.replace();
+      await vi.waitFor(() => expect(pressed).toBe(true));
+    } finally { off(); }
+  } else {
+    await act(() => {
+      (situation === "closed" ? asha.button("Close history") : copy)?.click();
+      copy.click();
+    });
+  }
+  await vi.waitFor(() => expect(document.querySelector('section[aria-label="Board history"]')).toBeNull());
+  await tick(0);
+  const allowed = situation === "already copied" ? 1 : 0;
+  expect(net.log.length - logBefore, "one deliberate history copy at most, and no writes from a retired view").toBe(allowed);
+  expect(asha.ids()).toHaveLength(before.length + allowed);
+  expect(mine.ids()).toEqual(asha.ids());
+
+  await asha.click("Board history");
+  await asha.pickHistoryShape(70, 60);
+  await asha.click("Copy 1 to board");
+  await vi.waitFor(() => expect(mine.ids()).toHaveLength(before.length + allowed + 1));
+  expect(net.log.length - logBefore).toBe(allowed + 1);
+  expect(mine.ids()).toEqual(asha.ids());
 });
 
 describe("restoring with two editors on the board", () => {
