@@ -21712,3 +21712,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Apply the existing keyboard and composition guard to Browser Search tabs. Modified or composing Enter must preserve focus and text; a held plain key should do nothing. A fresh plain Enter selects the existing first result exactly once. Leave other apps and search matching unchanged.
 
 **Verification:** Eight docked and sheet cases reproduced unintended switches. All 64 related offline tests and full Shell TypeScript passed. No native or real Browser tab activity.
+
+## Prompt 2518: Protect unsaved Portal milestone edits from accidental dismissal
+
+**Status:** Verified on main (0bc979a77307fbc43accad18478409b8fae2bfc1). Not deployed.
+
+**Prompt:** Keep the current new or existing milestone draft when the user dismisses through Escape, the backdrop, or the close icon while changes or text composition are present. Explain how to save or cancel. Explicit Cancel and clean dismissal still close normally.
+
+**Verification:** Two rendered draft-loss cases reproduced, including clearing a saved title. All 21 applicable offline checks and scoped Portal TypeScript passed; one opt-in was skipped. No real or mocked milestone mutation in the new cases.
