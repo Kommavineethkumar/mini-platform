@@ -21104,3 +21104,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** In Schedule’s recurring timing editor, a teammate moving a Daily or Weekdays occurrence to another day at the same clock time should see that nothing changed. Change only the no-op message; preserve actual time shifts, weekly moves, access checks and compare-before-save behavior.
 
 **Acceptance:** Use two fake SDK clients: press Alt+Right on a teammate’s Daily occurrence, verify honest status and no write or team revision change, then apply a real time nudge and confirm it saves to that same series. Run Schedule type checks.
+
+## Prompt 2451: Focus the ready Canvas bot selector after keyboard activation
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** In Canvas Comments, when the directory is already loaded and the focused Add a bot button opens the form, move focus to its visible enabled Bot selector. Do not take focus from a different control or change directory loading, permissions or attachment.
+
+**Acceptance:** With cached directory in the rendered fixture, activate the focused trigger and assert the exact selector gets focus and no bot is attached or extra listing fetched. Control: opening with focus already somewhere else keeps that focus. Run Canvas type checking.
