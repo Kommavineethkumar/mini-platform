@@ -17872,3 +17872,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** While an input method is composing text, Escape should close only the candidate selection, without committing unfinished characters or leaving the shape editor. Normal Escape after composition still saves.
 
 **Verification:** Two synthetic rendered regressions failed at baseline; 67 tests and full Canvas TypeScript passed. Native input was not tested.
+
+## Prompt 2086: Wait for finished text before submitting a Browser Reader Rewrite goal
+
+**Status:** Verified on main (5a09c7f1d). Not deployed.
+
+**Prompt:** Submit a completed goal, including when form submission follows composition end immediately. Do not submit an unfinished or already-running rewrite.
+
+**Verification:** One rendered regression reproduced premature submit. 48 focused synthetic tests and full Browser TypeScript passed against the updated upstream. No native or live provider test.
