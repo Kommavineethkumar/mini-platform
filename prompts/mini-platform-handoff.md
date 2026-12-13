@@ -18256,3 +18256,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** After an exact status check says a revoke has not been recorded, keep the read-only check available in both sender views. Never repeat the revocation or share as part of checking.
 
 **Verification:** Two rendered regressions showed the check disappeared. Both now prove early negative then later confirmation for the same checkpoint, one read per deliberate recheck and no repeated write. Eight focused tests and scoped TypeScript passed.
+
+## Prompt 2134: Preserve Check-ins milestones when two windows save
+
+**Status:** Verified on main (10899bddd). Not deployed.
+
+**Prompt:** Append local milestones against the current saved list rather than each window's copy. Retry only confirmed storage conflicts, keep unfinished or unconfirmed input, and read back an uncertain same-window save before any explicit retry writes.
+
+**Verification:** The two-window rendered fixture previously lost one confirmed milestone; both now persist once. A lost response kept the draft and explicit recheck found the prior save without a second write. Forty-seven synthetic tests and Check-ins TypeScript passed; no restart or live coverage.
