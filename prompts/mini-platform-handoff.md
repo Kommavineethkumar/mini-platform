@@ -18870,3 +18870,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Use the just-selected source bucket and preserve the explicit health choice even if Build follows before repaint. Do not add or share anything outside the private draft.
 
 **Verification:** Six offline source-picker tests and scoped TypeScript passed. Two rendered cases reproduced the stale bucket and health override before the fix. No Portal posts or shares.
+
+## Prompt 2209: Block obsolete Portal Unpin controls after an evidence refresh fails
+
+**Status:** Verified on main (6157c9c7c). Not deployed.
+
+**Prompt:** Keep last verified evidence readable but reject a click on a previously displayed pin control until a successful refresh verifies current state. Retire controls on unmount.
+
+**Verification:** 17 offline Project Home tests and Portal TypeScript passed. Strengthened rendered regression captured the prior Unpin button and verified zero mutations after failure; a successful retry restores normal controls.
