@@ -19352,3 +19352,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Distinguish unreadable from confirmed empty in Navigator. Retry only the exact current workspace list and ignore responses from a workspace the user left. Do not open or send any chat as a side effect.
 
 **Verification:** Storage failure shows Retry rather than No chats yet. Two clicks read once, genuine empty is shown after a successful check, and a held previous workspace never appears. 16 focused tests and Agent TypeScript passed; no model or real chats.
+
+## Prompt 2268: Stop Notes shelf pagination when a source repeats its cursor
+
+**Status:** Verified on main (3f4297fcb). Not deployed.
+
+**Prompt:** Keep already-loaded rows, stop automatic pagination on a self-repeating cursor, and allow one deliberate read of the same cursor rather than looping.
+
+**Verification:** A synthetic source that repeats the cursor shows a warning without changing rows. A subsequent advancing page clears it and continues. 39 focused tests and Notes TypeScript passed. Longer cursor cycles are not covered.
