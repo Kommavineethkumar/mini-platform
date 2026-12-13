@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Select } from "@mini/kit";
 import { mini, toPortalError } from "../host";
-import { getAccount, sharedActionFixtures, type SharedActionManaged, type SharedActionManagement, type SharedActionPreview } from "../portal";
+import { getAccount, sharedActionFixtures, withFreshPortalReads, type SharedActionManaged, type SharedActionManagement, type SharedActionPreview } from "../portal";
 
 type Review = { row: SharedActionManaged; audience: { id: string; name: string | null; slug?: string }; action: "publish" | "retire" };
 const sameContract = (a: SharedActionPreview, b: SharedActionPreview) =>
@@ -34,7 +34,7 @@ export function SharedActionFixtureManagement({ account, workspace, workspaceNam
   };
   const refresh = () => perform(async () => {
     setData(undefined); setReview(undefined); setAudienceId("");
-    const fresh = await sharedActionFixtures.management(account, workspace);
+    const fresh = await withFreshPortalReads(() => sharedActionFixtures.management(account, workspace));
     if (current()) setData(fresh);
   });
   useEffect(() => {
@@ -47,7 +47,7 @@ export function SharedActionFixtureManagement({ account, workspace, workspaceNam
     const { revision } = row.reference;
     setReview(undefined); setData(undefined); setAudienceId("");
     {
-      const before = await sharedActionFixtures.management(account, workspace);
+      const before = await withFreshPortalReads(() => sharedActionFixtures.management(account, workspace));
       if (!current()) return;
       const latest = before.managed.find(item => item.reference.revision === revision);
       const visible = action === "publish" ? before.audiences.find(t => t.id === audience.id) : latest?.audience;
@@ -65,7 +65,7 @@ export function SharedActionFixtureManagement({ account, workspace, workspaceNam
         throw new Error("Portal did not confirm retirement.");
       }
       if (!current()) return;
-      const fresh = await sharedActionFixtures.management(account, workspace);
+      const fresh = await withFreshPortalReads(() => sharedActionFixtures.management(account, workspace));
       if (!current()) return;
       const confirmed = fresh.managed.find(item => item.reference.revision === revision);
       if (!confirmed || !sameContract(row, confirmed) || confirmed.audience?.id !== audience.id ||

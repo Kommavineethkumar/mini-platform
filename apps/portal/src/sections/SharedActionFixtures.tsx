@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog } from "@mini/kit";
 import { mini, toPortalError } from "../host";
-import { getAccount, sharedActionFixtures, type SharedActionCursor, type SharedActionPreview, type SharedActionSummary } from "../portal";
+import { getAccount, sharedActionFixtures, withFreshPortalReads, type SharedActionCursor, type SharedActionPreview, type SharedActionSummary } from "../portal";
 
 import { SharedActionFixtureManagement } from "./SharedActionFixtureManagement";
 
@@ -37,7 +37,7 @@ export function SharedActionFixtures({ account, workspace, workspaceName, canMan
   });
 
   const open = (row: SharedActionSummary) => perform(async () => {
-    const data = await sharedActionFixtures.preview(account, workspace, row);
+    const data = await withFreshPortalReads(() => sharedActionFixtures.preview(account, workspace, row));
     if (!current()) return;
     if (data?.reference?.ownerTeamId !== row.ownerTeamId || data.reference.revision !== row.revision || data.grantsAccess !== false) {
       throw new Error("Portal did not return the selected action revision.");
