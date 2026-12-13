@@ -91,3 +91,34 @@ it("keeps the health just explicitly selected before building from sources", asy
   });
   expect(health.value).toBe("at_risk");
 });
+
+it("keeps explicit source exclusions, selections and buckets when refreshing suggestions", async () => {
+  await open();
+  await act(() => {
+    box("Board shipped").click();
+    box("Note plan").click();
+  });
+  const move = () => host.querySelector<HTMLSelectElement>('select[aria-label="Move Note plan to"]')!;
+  await act(() => {
+    move().value = "blockers";
+    move().dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await act(() => button("Pull from sources").click());
+  await tick();
+  expect(box("Board shipped").checked).toBe(false);
+  expect(box("Note plan").checked).toBe(true);
+  expect(move().value).toBe("blockers");
+
+  mocks.fail.add("notes.list.v1");
+  await act(() => button("Pull from sources").click());
+  await tick();
+  expect(box("Note plan")).toBeUndefined();
+  mocks.fail.delete("notes.list.v1");
+  await act(() => button("Pull from sources").click());
+  await tick();
+  expect(box("Note plan").checked).toBe(true);
+  expect(move().value).toBe("blockers");
+  await act(() => button("Build draft from selection").click());
+  expect(area("Completed").value).not.toContain("Board shipped");
+  expect(area("Blockers").value).toContain("Note plan");
+});
