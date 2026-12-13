@@ -27,6 +27,7 @@ const { handleViewParams, setHandoffKvForTests } = await import("./viewHandoff")
 const { recordKey } = await import("./handoffClaim");
 const { elementView } = await import("./elementView");
 import type { Transition } from "./handoffClaim";
+import { recentPagesWidget } from "./widgets";
 /** App KV for the move transaction: the owners map is the test's `owners`, records live here. */
 const records = new Map<string, unknown>();
 let kvDown = false;
@@ -421,4 +422,53 @@ it.each([
       expect(openTab).not.toHaveBeenCalled();
     }
   } finally { tabs.value = before; }
+});
+
+it.each([
+  { profile: "project-fixture", fallback: false },
+  { profile: null, fallback: true },
+] as const)("routes a Recent Pages visit without selecting in the receiving pane (profile=$profile, fallback=$fallback)", async ({ profile, fallback }) => {
+  const before = tabs.peek();
+  const url = "https://recent-pages.fixture.invalid/visit";
+  const current = { id: "current", url: "https://local.fixture.invalid/" };
+  const exact = { id: "exact-visit", url, ...(profile ? { profile } : {}) };
+  const decoy = { id: "same-address", url, ...(!profile ? { profile: "project-fixture" } : {}) };
+  const selected = new Map([["main", current.id], ["other", "other-previous"]]);
+  activate.mockImplementation(async (id: string) => { selected.set(currentInstance, id); });
+  tabs.value = { tabs: [current, decoy, exact] };
+  owners.value = { [current.id]: { instance: "main", at: Date.now() }, [exact.id]: { instance: "other", at: Date.now() } };
+  pages.value = { [current.id]: { wvId: "local-current" } };
+  try {
+    const widget = recentPagesWidget([{ url, title: "Synthetic visit", visitedAt: 1, by: "you", ...(profile ? { profile } : {}) }]);
+    if (widget.kind !== "list") throw new Error("No ordinary Recent Pages row");
+    const request = widget.items[0]?.open.params;
+    if (!request) throw new Error("No Recent Pages open parameters");
+    expect(request).toEqual({ url, historyProfile: profile });
+
+    await handleViewParams(request);
+    expect(selected.get("main")).toBe(current.id);
+    expect(selected.get("other")).toBe("other-previous");
+    expect(activate).not.toHaveBeenCalled();
+    expect(openTab).not.toHaveBeenCalled();
+    expect(takePage).not.toHaveBeenCalled();
+    expect(openBrowserView).toHaveBeenCalledExactlyOnceWith({
+      view: "main", instance: "other", params: { tabId: exact.id, routedTo: "other" },
+    });
+
+    const onward = openBrowserView.mock.calls[0]?.[0].params;
+    if (fallback) await handleViewParams({ ...onward, routedFallback: true });
+    else {
+      currentInstance = "other";
+      await handleViewParams(onward);
+    }
+    expect(activate).toHaveBeenCalledExactlyOnceWith(exact.id);
+    expect(takePage).toHaveBeenCalledExactlyOnceWith(exact.id);
+    expect(selected.get("main")).toBe(fallback ? exact.id : current.id);
+    expect(selected.get("other")).toBe(fallback ? "other-previous" : exact.id);
+    expect(openTab).not.toHaveBeenCalled();
+    expect(openBrowserView).toHaveBeenCalledOnce();
+  } finally {
+    tabs.value = before;
+    activate.mockReset();
+  }
 });

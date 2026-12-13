@@ -184,13 +184,23 @@ async function applyViewParams(params: Record<string, unknown>, opts: HandoffMet
     await placeInRow(tab.id, params, me);
     return;
   }
+  const routeToOwner = () => {
+    if (!owner || owner === me || pages.value[tab.id]?.wvId || params.routedTo === owner) return false;
+    openBrowserView({ view: "main", params: { tabId: tab.id, routedTo: owner }, instance: owner });
+    return true;
+  };
+  // Recent Pages forwards a URL and explicit visit profile. Do not select that other pane's tab here first.
+  const recentPage = profile !== undefined && typeof params.url === "string" && isWebUrl(params.url)
+    && params.tabId === undefined && params.kinFrom === undefined && !move
+    && params.routedTo === undefined && params.routedFallback === undefined;
+  if (recentPage && routeToOwner()) return;
+
   await activate(tab.id);
   const fallback = params.routedFallback === true;
   if (move || (owner && params.routedTo === owner && (owner === me || fallback)) || (!pages.value[tab.id]?.wvId && !owner)) {
     await takePageCommitted(tab.id);
     if (move) await placeInRow(tab.id, params, me);
-  }
-  else if (owner && owner !== me && !pages.value[tab.id]?.wvId && params.routedTo !== owner) openBrowserView({ view: "main", params: { tabId: tab.id, routedTo: owner }, instance: owner });
+  } else routeToOwner();
 }
 
 /**
