@@ -19642,3 +19642,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When hiding a Schedule source, clear only that source’s old rows. When re-enabled, wait for its exact fresh request; leave other sources available and explain the wait.
 
 **Verification:** Week and River both reproduced stale rows before the fix. 94 focused tests and full Schedule TypeScript passed, with no calendar/shared writes and only the exact refreshed task opened. No integrated Shell or native run.
+
+## Prompt 2300: Keep Agent message-rail focus on the same message
+
+**Status:** Verified on main (5537dffe8). Not deployed.
+
+**Prompt:** Track the focused item by message ID as new turns move its position. A removed item must not preview another message, and an initially empty rail must gain one keyboard stop when messages arrive.
+
+**Verification:** Three rendered regressions reproduced. All 11 message rail checks and Agent TypeScript passed; no native keyboard or model run.
