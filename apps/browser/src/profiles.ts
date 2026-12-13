@@ -1,6 +1,6 @@
 // Project profile actions (Prompt 33, docs/design/browser-project-identities.md): load and save the list, make a profile for a
 // Portal project, choose the profile new tabs use, open a link where it belongs, and clear one project profile alone.
-import { clearPlan, labelOf, newProfile, planLink, profileField, readProfiles, storeOf, switchDefault, PERSONAL, type Identity, type LinkPlan, type LinkRequest, type ProjectProfile } from "./core/identity";
+import { clearPlan, labelOf, newProfile, planLink, profileField, readProfiles, sameIdentity, storeOf, switchDefault, PERSONAL, type Identity, type LinkPlan, type LinkRequest, type ProjectProfile } from "./core/identity";
 import { KV } from "./core/types";
 import type { OpenedBy } from "./core/kinOpened";
 import { mini } from "./mini";
@@ -84,21 +84,30 @@ export function ensureProfile(project: { id: string; name: string; orgName?: str
   });
 }
 
-let defaultProfileWrites = Promise.resolve();
+let defaultProfileWrites: Promise<unknown> = Promise.resolve();
+let latestDefaultChoice = 0;
 
-/** Choose the profile new tabs open in. Open tabs keep theirs; the answer says how many stay elsewhere. */
-export async function chooseNewTabIdentity(to: Identity): Promise<{ others: number; label: string }> {
+/** Choose the profile new tabs open in. Open tabs keep theirs; a save may be unconfirmed. */
+export async function chooseNewTabIdentity(to: Identity): Promise<{ others: number; label: string; outcome: "saved" | "unconfirmed" | "superseded" }> {
   const r = switchDefault(tabs.value.tabs, to);
   const { account, workspace, project } = mini.context ?? {};
-  newTabIdentity.value = r.default;
-  // The picker closes immediately; persist rapid choices in order, without carrying a queued write into another scope.
-  defaultProfileWrites = defaultProfileWrites.then(async () => {
+  const scopeMatches = () => {
     const live = mini.context;
-    if (live?.account === account && live?.workspace === workspace && live?.project === project)
-      await mini.kv.set(KV.newTabProfile, storeOf(r.default), workspace);
-  }).catch(() => { /* kept for this session */ });
-  await defaultProfileWrites;
-  return { others: r.others.length, label: labelOf(r.default, profiles.value).label };
+    return live?.account === account && live?.workspace === workspace && live?.project === project;
+  };
+  const choice = ++latestDefaultChoice;
+  newTabIdentity.value = r.default;
+  // The picker closes immediately; persist rapid choices in order without carrying queued writes into another scope.
+  const write = defaultProfileWrites.then(async () => {
+    if (!scopeMatches()) return false;
+    await mini.kv.set(KV.newTabProfile, storeOf(r.default), workspace);
+    return true;
+  }).catch(() => false);
+  defaultProfileWrites = write;
+  const saved = await write;
+  const outcome = choice !== latestDefaultChoice || !scopeMatches() || !sameIdentity(newTabIdentity.peek(), r.default)
+    ? "superseded" : saved ? "saved" : "unconfirmed";
+  return { others: r.others.length, label: labelOf(r.default, profiles.value).label, outcome };
 }
 
 /** Open a tab in an identity. `openedBy` (Kin): the row in another app whose link this is; the reducer drops it on a private tab. */
