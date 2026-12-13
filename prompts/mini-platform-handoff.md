@@ -20549,9 +20549,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2395: Keep unsaved Reader review typing when closing the panel
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (df69590e26163616986043493db6a1bc8518bab2). Not deployed.
 
 **Prompt:** Before closing an idle Reader Review panel with an unsaved comment or reply, offer Keep editing and a separate explicit Discard and close action. Preserve the exact typed text and return focus if the reviewer stays. Keep clean and explicitly saved drafts easy to close; do not change composition, active submission, or receipt behavior.
+
+**Verification:** 126 Reader tests passed, two opt-in tests skipped, and Reader TypeScript passed. Closing with private unsaved text asks first; Keep editing preserves text and focus, while deliberate Discard closes. Clean, saved, and in-flight close behavior is unchanged. No extra reads or writes.
 
 **Acceptance:** Use the existing rendered Review panel with fictional comment and reply drafts. Verify both Close and Escape ask before discarding, Keep editing preserves text and focus, and explicit Discard closes once. No new reads, writes, saving or posting.
 
