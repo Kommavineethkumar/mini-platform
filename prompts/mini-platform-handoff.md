@@ -17936,3 +17936,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** After loading saved coordinates, recheck that the original board is still available. Do not move focus, camera or selection, or report a successful restore after closure or lost access.
 
 **Verification:** Two mock regressions reproduced on baseline. 37 focused tests and strict Canvas TypeScript passed. No real board or service use.
+
+## Prompt 2094: Keep an Agent assignment open when its model list fails to load
+
+**Status:** Verified on main (df7047403). Not deployed.
+
+**Prompt:** Retain the verified assignment and local planning instructions, distinguish failed from genuinely empty, and let Retry reload only the model catalog. Do not run a model, reload the card, or show a late reply in another workspace.
+
+**Verification:** Both new cases reproduced against the baseline. All 12 tests in the full assigned-task-plan suite and scoped TypeScript passed on the updated SDK. No native UI, real model run, or Portal mutation.
