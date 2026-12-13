@@ -5,7 +5,8 @@ import { expect, it, vi } from "vitest";
 import { normSearch } from "./projectsearch";
 import { ProjectSearch } from "./sections/ProjectSearch";
 
-const search = vi.hoisted(() => vi.fn());
+const { search, request } = vi.hoisted(() => ({ search: vi.fn(), request: vi.fn() }));
+vi.mock("./host", async original => ({ ...(await original<typeof import("./host")>()), mini: { portal: { request } } }));
 vi.mock("./portal", async original => ({ ...(await original<typeof import("./portal")>()), projectSearch: search }));
 
 it("searches the exact latest text and discards results after the query changes", async () => {
@@ -98,5 +99,41 @@ it("does not show a search response for a different project", async () => {
   } finally {
     await act(() => render(null, root));
     root.remove();
+  }
+});
+
+it("fetches newer results when Search repeats the same project query", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const portal = await vi.importActual<typeof import("./portal")>("./portal");
+  portal.setAccount("fixture-search-refresh");
+  portal.clearPortalGetCache();
+  const result = (title: string) => ({ query: "brief",
+    project: { id: "p1", name: "Pilot", workspaceId: "ws1", workspaceName: "Team" },
+    results: [{ id: title, title, source: "task", projectId: "p1" }] });
+  request.mockReset().mockResolvedValueOnce(result("Initial fixture title")).mockResolvedValueOnce(result("Updated fixture title"));
+  search.mockReset().mockImplementation(portal.projectSearch);
+  try {
+    await act(() => render(<ProjectSearch projectId="p1" projectName="Pilot" />, root));
+    const input = root.querySelector<HTMLInputElement>('input[aria-label="Search Pilot"]');
+    const button = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Search");
+    if (!input || !button) throw new Error("Missing search controls");
+    await act(() => {
+      input.value = "brief";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      button.click();
+    });
+    await vi.waitFor(() => expect(root.textContent).toContain("Initial fixture title"));
+    await act(() => button.click());
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(request.mock.calls.every(([, method]) => method === "GET")).toBe(true);
+    await vi.waitFor(() => expect(root.textContent).toContain("Updated fixture title"));
+    expect(root.textContent).not.toContain("Initial fixture title");
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+    portal.clearPortalGetCache();
+    portal.setAccount("");
+    request.mockReset();
+    search.mockReset();
   }
 });
