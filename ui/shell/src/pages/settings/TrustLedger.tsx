@@ -33,6 +33,13 @@
 // session, in memory only (trustPick.ts). A remembered source opens only where Yeses holds a line of it, and then says so.
 // Round two hundred and twenty-three: while a search has matches, the summary line counts them, struck and ended ones named
 // ("3 yeses match “notes”, 1 of them struck."), and the words for what the other list holds name them too.
+// Round two hundred and twenty-nine: the summary line is a polite live region, so a screen reader hears what a search found and
+// that Details opened. A search that finds more than `DETAILS_OPEN_MAX` lines only in their Details leaves those Details shut, says
+// how many, and offers one press (`DETAILS_OPEN_BUTTON`) that opens them for that search, the keyboard on the first such row.
+// Round two hundred and thirty-two: the summary line shows each count at once, and a polite live region beside it says the count
+// once typing pauses (`SUMMARY_SAY_MS`). The Yeses or Blocks tab and the search are remembered per place with Sort and Source.
+// Round two hundred and thirty-five: the words a search that finds nothing says (Nothing under Yeses matches …) wait for that
+// pause too, in their own unseen live region (`useSaidAfterTyping`); the words beside their button show at once.
 import "./trustLedger.css";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ActionKind, LeashTick, Risk, Rule, TrustRenewPreview, TrustRevokeBody } from "@mini/types";
@@ -45,7 +52,7 @@ import { humanError } from "../common/errors";
 import { ConfirmDialog, Loading } from "../common/ui";
 import { downloadText } from "../onboarding/Recovery";
 import {
-  EXACT_KINDS, GONE_LINE, areaLines, areaLinesSaid, ledgerAreasKey, noAreaLine, HARNESS_ENDS, LEGACY_KEEP_DAYS, LINE_KIND_OPTIONS, PI_ROW, STRUCK_DAYS, STRUCK_KEY, canRenew, canStrike, detailHits, detailOnlyText, detailRows, disconnectTarget, matchesOnlyInDetails, emptyLineForm,
+  EXACT_KINDS, GONE_LINE, areaLines, areaLinesSaid, ledgerAreasKey, noAreaLine, HARNESS_ENDS, LEGACY_KEEP_DAYS, LINE_KIND_OPTIONS, PI_ROW, STRUCK_DAYS, STRUCK_KEY, canRenew, canStrike, DETAILS_OPEN_BUTTON, detailHits, detailOnlyText, detailRows, detailsOpenAlone, disconnectTarget, matchesOnlyInDetails, emptyLineForm,
   endLabel, endText, endTone, expiredWhileStruck, exportCsv, exportHostJson, exportJson, exportName, forgiveRefusal, forgivenMessage, groupCount, groupLines, hasLiveTwin, hostLedgerLines,
   gaveMessage, isConnectionLine, isHarnessLine, isLegacyLine, keptEnd, keptLineMessage, ledgerLines, ledgerRowId, linkedLine, leashCardId, leashDrops, leashRow, lineDraft, lineEnd, lineEnds, lineProblems, lineRefusal, lineRisk,
   mismatchSentence, parseStruck, proposalFor, renewDaysTo, renewRefusal, renewedMessage, replayRunLabel, replayRunParams, replayRuns, restoreBody, restoreRefusal, rewindTicks, showsNoEnd, struckMessage, summary, tickLabel, typedBack,
@@ -58,7 +65,7 @@ import { RowMenu, SettingGroup } from "./SettingsUi";
 import { LeashBeads } from "../../frame/LeashProposal";
 import { LeashStrip } from "./LeashStrip";
 import { APP_EMPTY_SUB, appEmptyTitle, appLedgerLines, type LedgerApp } from "./trustForApp";
-import { ledgerPlace, openingSource, rememberPick, rememberedPick } from "./trustPick";
+import { ledgerPlace, openingQuery, openingSource, rememberPick, rememberedPick } from "./trustPick";
 
 const kvGet = (k: string): string | null => { try { return localStorage.getItem(k); } catch { return null; } };
 const kvSet = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* storage full or off: the strike still happened */ } };
@@ -69,6 +76,28 @@ const MENU_TRIGGER = 'button[aria-label^="More for: "]';
 const AFTER_STRIKE = [".tl-restore", ".tl-renew-btn", ".tl-gone"];
 /** How long the lines for an app's areas stay lit once the ledger opens at them. */
 export const AREA_LIT_MS = 4000;
+/**
+ * Round two hundred and thirty-two: how long after the last key typed in the search the summary line's live region says the new
+ * count (the pause WAI-ARIA's typeahead takes as the end of a word, as the kit's `createTypeahead` does).
+ */
+export const SUMMARY_SAY_MS = 500;
+
+/**
+ * Words a polite live region says: a change no typing made at once, else `SUMMARY_SAY_MS` after the last key typed in the search
+ * (`typedAt`), so a word typed key by key is heard once. Round two hundred and thirty-two for the summary line; round two hundred
+ * and thirty-five for the words a search that finds nothing says ("Nothing under Yeses matches …").
+ */
+function useSaidAfterTyping(text: string, typedAt: { readonly current: number }, query: string): string {
+  const [heard, setHeard] = useState(text);
+  useEffect(() => {
+    if (heard === text) return;
+    const wait = typedAt.current + SUMMARY_SAY_MS - Date.now();
+    if (wait <= 0) { setHeard(text); return; }
+    const t = setTimeout(() => setHeard(text), wait);
+    return () => clearTimeout(t);
+  }, [text, query]);
+  return heard;
+}
 
 /** Open the Agent's main view at a rewound run (view params `replay`); the Agent finds the run's chat and turn. */
 function openReplayRun(run: string): void {
@@ -108,11 +137,14 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
     return () => { live = false; };
   }, [replayOn]);
   const [struck, setStruck] = useState<Struck[]>(() => parseStruck(kvGet(STRUCK_KEY), Date.now()));
-  const [view, setView] = useState<LedgerView>("yes");
-  const [query, setQuery] = useState("");
-  // Round two hundred and twenty: the person's last Sort and Source picks in this place this session (memory only).
+  // Round two hundred and twenty: the person's last Sort and Source picks in this place this session (memory only). Round two
+  // hundred and thirty-two: the list (Yeses or Blocks) and the search too.
   const place = ledgerPlace(forApp);
   const [opened] = useState(() => rememberedPick(place));
+  const [view, setView] = useState<LedgerView>(opened.view);
+  const [query, setQuery] = useState(opened.query);
+  // When the person last typed in the search (round two hundred and thirty-two), for the summary line's pause.
+  const typedAt = useRef(0);
   const [sort, setSort] = useState<LedgerSort>(opened.sort);
   const [source, setSource] = useState<SourceFilter>(opened.source);
   const [said, setSaid] = useState("");
@@ -160,7 +192,12 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
   const searchKey = query.trim().toLowerCase();
   const detailOnly = new Set(searchKey ? shown.filter((l) => matchesOnlyInDetails(l, searchKey, now, sortBy)).map((l) => l.id) : []);
   const [shut, setShut] = useState<{ q: string; ids: ReadonlySet<string> }>({ q: "", ids: new Set() });
-  const detailsOpen = (id: string): boolean => details.has(id) || (detailOnly.has(id) && !(shut.q === searchKey && shut.ids.has(id)));
+  // Round two hundred and twenty-nine: past a handful, a search leaves those Details shut until the person presses to open them;
+  // `openedFor` is the search that press was for, so a new search with as many shuts them again.
+  const [openedFor, setOpenedFor] = useState<string | undefined>();
+  const manyInDetails = !detailsOpenAlone(detailOnly.size) && openedFor !== searchKey;
+  const detailsOpen = (id: string): boolean => details.has(id)
+    || (detailOnly.has(id) && !manyInDetails && !(shut.q === searchKey && shut.ids.has(id)));
   // A rewind (or an end) that shortens a line changes its row at once (`trust.changed` reads the lines again) and says so.
   const seen = useRef<TrustLine[] | undefined>(undefined);
   useEffect(() => {
@@ -172,16 +209,44 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
   // A remembered source is checked once the lines are read: kept, and said in the status line, while Yeses holds a line of it;
   // else the ledger opens with every source. A link to a line or to an app's areas says its own words (and clears the source
   // when it finds what it names), so the remembered source is then kept quietly.
+  // Round two hundred and thirty-two: a remembered search is checked the same way, against the list the ledger opens on: kept
+  // while that list holds a match, else the ledger opens with no search (and the search stays remembered for the next place).
   const sourceChecked = useRef(opened.source === "all");
+  const queryChecked = useRef(!opened.query.trim());
   useEffect(() => {
-    if (sourceChecked.current || trust.loading) return;
+    if (trust.loading) return;
+    let q = query;
+    if (!queryChecked.current) {
+      queryChecked.current = true;
+      q = openingQuery(all, query, Date.now(), view);
+      if (q !== query) setQuery(q);
+    }
+    if (sourceChecked.current) return;
     sourceChecked.current = true;
-    const keep = openingSource(all, opened.source, Date.now());
+    const keep = openingSource(all, opened.source, Date.now(), view);
     if (keep === "all") { setSource("all"); return; }
     if (focusLine || focusAreas) return;
-    setSaid(sourceSaid(viewLines(all, "yes", "", sortBy, Date.now(), keep).length, "yes", keep, sourceLabel(all, "yes", keep, Date.now())));
+    const count = viewLines(all, view, q, sortBy, Date.now(), keep).length;
+    // With a remembered search that the source leaves nothing of, the empty list says so itself (and offers Show all sources).
+    if (count) setSaid(sourceSaid(count, view, keep, sourceLabel(all, view, keep, Date.now())));
   }, [trust.loading, all]);
   const groups = groupLines(shown);
+  // The summary line under the bar: a search's count while it has matches, else the list's own count.
+  const summaryText = searching
+    ? `${searchMatchText(shown, view, query)}${manyInDetails ? detailOnlyText(detailOnly.size, false) : detailOnlyText(shown.filter((l) => detailsOpen(l.id) && detailOnly.has(l.id)).length)}${view === "blocks" && !forApp ? " Edit them in Rules below." : ""}`
+    : view === "yes" ? summary(all, now) : `${shown.length} ${shown.length === 1 ? "block" : "blocks"}.${forApp ? "" : " Edit them in Rules below."}`;
+  // Round two hundred and thirty-two: the line shows each new count at once, but what a screen reader hears (`heard`, the polite
+  // live region beside it) waits until `SUMMARY_SAY_MS` after the last key typed in the search, so typing "phone" is heard once,
+  // as the count for "phone", not as five counts. A change that no typing made (a press, the lines read again) is heard at once.
+  const heard = useSaidAfterTyping(summaryText, typedAt, query);
+  // Round two hundred and thirty-five: the words a search that finds nothing here says (Nothing under Yeses matches “notes”.
+  // 2 blocks do.), or with a source picked (Nothing marked Task under Yeses matches “notes”.), are shown at once beside their
+  // button, and heard the same way as the summary line: from an unseen polite live region that waits for the pause in typing.
+  const listLoading = trust.loading && trust.data === undefined && !trust.error;
+  const emptyText = listLoading || shown.length > 0 || (view === "yes" && !query && source === "all") ? ""
+    : source !== "all" ? sourceEmptyText(view, pickedLabel, query)
+    : elsewhere ? searchElsewhereText(elsewhere) : "";
+  const emptyHeard = useSaidAfterTyping(emptyText, typedAt, query);
   // The line a link named: shown in its view with its details open, scrolled to and focused, once per link.
   const [lit, setLit] = useState<string | undefined>();
   const focused = useRef<string | undefined>(undefined);
@@ -233,6 +298,20 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
     const t = setTimeout(() => setAreaLit(new Set()), AREA_LIT_MS);
     return () => clearTimeout(t);
   }, [areaLit]);
+  // Round two hundred and thirty-two: the person's own press on Yeses or Blocks is remembered for this place; a link that opens
+  // the ledger at a line moves the list with `setView` and leaves what is remembered as it was.
+  const pickView = (next: LedgerView) => {
+    setView(next);
+    rememberPick(place, { view: next });
+  };
+  // What the person types is remembered for this place too, and marks the moment, so the summary line's live region waits for a
+  // pause in typing before it says the new count (`SUMMARY_SAY_MS`).
+  const typeQuery = (next: string) => {
+    typedAt.current = Date.now();
+    queryChecked.current = true;
+    setQuery(next);
+    rememberPick(place, { query: next });
+  };
   // A new sort only reorders what is shown; Last used says how it reads, and any other sort leaves the status line quiet.
   const pickSort = (next: LedgerSort) => {
     setSort(next);
@@ -293,7 +372,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
   // the words), or, when neither list has a match, the search cleared and the keyboard back in the search field.
   const showElsewhere = (e: SearchElsewhere) => {
     setSaid(searchElsewhereSaid(e));
-    if (e.count) setView(e.view); else setQuery("");
+    if (e.count) pickView(e.view); else { queryChecked.current = true; setQuery(""); rememberPick(place, { query: "" }); }
     setTimeout(() => {
       const box = bar.current?.parentElement;
       const to = e.count ? box?.querySelector<HTMLElement>("li.tl-row:not(.static)") : bar.current?.querySelector<HTMLElement>("input");
@@ -456,6 +535,14 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
     downloadText(exportName(at, ext), text, ext === "json" ? "application/json" : "text/csv");
     setSaid(`Exported ${lines.length} ${lines.length === 1 ? "line" : "lines"}. Inputs and previews are never in the file.`);
   };
+  // Round two hundred and twenty-nine: open every Details this search found its words in, and put the keyboard on the first such
+  // row (the button goes once they are open, and the summary line, a live region, says they are).
+  const openDetailOnly = () => {
+    const among = shown.filter((l) => detailOnly.has(l.id)).map((l) => l.id);
+    setOpenedFor(searchKey);
+    setShut({ q: "", ids: new Set() });
+    if (among.length) askFocus(among[0], [], { among, onRow: true });
+  };
   const toggleDetails = (id: string) => {
     const open = detailsOpen(id);
     setDetails((d) => { const n = new Set(d); if (open) n.delete(id); else n.add(id); return n; });
@@ -492,8 +579,8 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
     <SettingGroup id={forApp ? undefined : "trust"} title={forApp ? undefined : "Trust"}
       sub={forApp ? undefined : "Every lasting yes, where it applies and when it ends. Strike one and the agent asks again next time."}>
       <div class="tl-bar" ref={bar}>
-        <Segmented label="Show" value={view} onChange={setView} items={[{ value: "yes", label: "Yeses" }, { value: "blocks", label: "Blocks" }]} />
-        <Field ariaLabel="Search the ledger" value={query} onInput={setQuery} placeholder="Search" icon="search" />
+        <Segmented label="Show" value={view} onChange={pickView} items={[{ value: "yes", label: "Yeses" }, { value: "blocks", label: "Blocks" }]} />
+        <Field ariaLabel="Search the ledger" value={query} onInput={typeQuery} placeholder="Search" icon="search" />
         <Select ariaLabel="Sort" value={sortBy} onChange={pickSort} options={sortOptions(fromHost)} />
         {sources.length > 0 && <Select ariaLabel="Source" value={source} onChange={pickSource} options={sources} />}
         {canAdd && (
@@ -508,9 +595,12 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
           onMissing={() => { setNoLines(true); setAdding(false); setSaid("This version of Mini can't make lines here yet."); }}
           onMade={(sentence) => { closeAdd(); setSaid(`Made: ${sentence}.`); toast("Line made"); void trust.reload(); reload(); }} />
       )}
-      <div class="tl-summary muted">{searching
-        ? `${searchMatchText(shown, view, query)}${detailOnlyText(shown.filter((l) => detailsOpen(l.id) && detailOnly.has(l.id)).length)}${view === "blocks" && !forApp ? " Edit them in Rules below." : ""}`
-        : view === "yes" ? summary(all, now) : `${shown.length} ${shown.length === 1 ? "block" : "blocks"}.${forApp ? "" : " Edit them in Rules below."}`}</div>
+      <div class="tl-summary-row">
+        <div class="tl-summary muted" aria-hidden="true">{summaryText}</div>
+        <div class="tl-summary-said sr-only" aria-live="polite" aria-atomic="true">{heard}</div>
+        <div class="tl-elsewhere-said sr-only" aria-live="polite" aria-atomic="true">{emptyHeard}</div>
+        {searching && manyInDetails && <Button size="sm" class="tl-open-details" onClick={openDetailOnly}>{DETAILS_OPEN_BUTTON}</Button>}
+      </div>
       {view === "yes" && yeses.some(showsNoEnd) && (
         <div class="tl-banner" role="note">
           <span>{!fromHost
@@ -528,22 +618,22 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
         <LeashStrip lines={all} surface="ledger" now={now}
           onAnswered={(text) => { setSaid(text); refreshed(); }} onStale={() => void trust.reload()} />
       )}
-      {trust.loading && trust.data === undefined && !trust.error ? <Loading rows={2} /> : shown.length === 0 ? (
+      {listLoading ? <Loading rows={2} /> : shown.length === 0 ? (
         view === "yes" && !query && source === "all"
           ? forApp
             ? <Empty icon="shield" title={appEmptyTitle(forApp.name)} sub={APP_EMPTY_SUB} />
             : <Empty icon="shield" title="No lasting yeses" sub="Everything that can change something outside Mini asks first." />
           : source !== "all"
             ? (
-              <div class="tl-elsewhere" role="status">
-                <span class="muted">{sourceEmptyText(view, pickedLabel, query)}</span>
+              <div class="tl-elsewhere">
+                <span class="muted" aria-hidden="true">{emptyText}</span>
                 <Button size="sm" onClick={showAllSources}>{SOURCE_ALL_BUTTON}</Button>
               </div>
             )
           : elsewhere
             ? (
-              <div class="tl-elsewhere" role="status">
-                <span class="muted">{searchElsewhereText(elsewhere)}</span>
+              <div class="tl-elsewhere">
+                <span class="muted" aria-hidden="true">{emptyText}</span>
                 <Button size="sm" onClick={() => showElsewhere(elsewhere)}>{searchElsewhereButton(elsewhere)}</Button>
               </div>
             )

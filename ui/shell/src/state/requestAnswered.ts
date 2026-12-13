@@ -19,6 +19,7 @@ import { getPages } from "./pages";
 import { appById, eventTaps, layout, navigate, pendingRequests, toast } from "./store";
 import { tellFromOneWindow, watchTideWindows } from "./tideOneWindow";
 import { clearSettled, noteSettled, settledShort } from "./tideSettled";
+import { summaryShown } from "./summaryShown";
 
 /** Where a request was answered, when it was not on this Mac. */
 export type AnsweredWhere = "phone" | "lock" | "org";
@@ -60,7 +61,7 @@ export function answeredText(r: Pick<ApprovalRequest, "actor" | "summary" | "kin
   const who = askerName(r, appName);
   const thing = r.kind === "question" ? "question" : "request";
   const what = who === "you" ? `your ${thing}` : `a ${thing} from ${who}`;
-  const summary = r.summary?.trim() ?? "";
+  const summary = summaryShown(r).trim();
   const tail = summary ? `: ${summary}${/[.?!…]$/.test(summary) ? "" : "."}` : ".";
   const verb = answeredVerb(r);
   if (where === "org") return `An admin of your organization ${verb} ${what}${tail}`;

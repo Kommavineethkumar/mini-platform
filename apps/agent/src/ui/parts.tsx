@@ -24,6 +24,7 @@ import { AGENT_STATE_WORD, agentName, agentStateWord, fanoutChildId, fanoutLine,
 import { AgentTime, AgentViewContext, familyRootId } from "./agents/view";
 import { answeredLine, childAskLine, childRequests, heldStep, shownRunStatus, stepHeldOnPerson, withoutHeldStep, type ChildRequest } from "./childRequests";
 import { DiffView } from "./DiffView";
+import { NumbersMasked, linesMasked, shownMasked, valueMasked } from "./numbersShown";
 import { HaltedCard } from "./HaltedCard";
 import { bringLabel, crossingLabel, customsChipText, sendBackLabel } from "../core/memory/customs";
 import { isHallway, roomOfContext } from "../core/memory/rooms";
@@ -118,26 +119,32 @@ const RESULT_TEXT_CHARS = 2000;
 const RESULT_JSON_CHARS = 3000;
 const truncNote = (shown: number, total: number) => <div class="out-trunc muted" role="note">{truncationLabel(shown, total)}</div>;
 
-export function ResultView({ value }: { value: unknown }) {
+/**
+ * A step's input or result. `masked` (round two hundred and thirty; the Inspector and the run inspector): a card or routing
+ * number in it is shown masked (`linesMasked`, `valueMasked`) before it is cut; the link still opens the address as written.
+ */
+export function ResultView({ value, masked }: { value: unknown; masked?: boolean }) {
   if (value === undefined || value === null) return null;
   const img = isImage(value);
   if (img) return <img src={img} alt="Result" style={{ maxWidth: 240, maxHeight: 140, borderRadius: "var(--r-md)", boxShadow: "var(--canvas-shadow)" }} />;
   if (typeof value === "string") {
-    const cut = value.length > RESULT_TEXT_CHARS;
-    return <div class="result"><pre>{cut ? `${value.slice(0, RESULT_TEXT_CHARS)}…` : value}</pre>{cut && truncNote(RESULT_TEXT_CHARS, value.length)}</div>;
+    const text = masked ? linesMasked(value) : value;
+    const cut = text.length > RESULT_TEXT_CHARS;
+    return <div class="result"><pre>{cut ? `${text.slice(0, RESULT_TEXT_CHARS)}…` : text}</pre>{cut && truncNote(RESULT_TEXT_CHARS, text.length)}</div>;
   }
   const o = value as Record<string, unknown>;
   const url = typeof o.url === "string" && /^https?:/.test(o.url) ? o.url : undefined;
   let json = "";
   try {
-    json = JSON.stringify(value, null, 2);
+    json = JSON.stringify(masked ? valueMasked(value) : value, null, 2);
   } catch {
     json = String(value);
   }
   const cut = json.length > RESULT_JSON_CHARS;
+  const linkText = typeof o.title === "string" ? o.title : url;
   return (
     <div class="result">
-      {url && <div style={{ marginBottom: "var(--sp-1)" }}><a href={url} target="_blank" rel="noopener noreferrer">{typeof o.title === "string" ? o.title : url}</a></div>}
+      {url && <div style={{ marginBottom: "var(--sp-1)" }}><a href={url} target="_blank" rel="noopener noreferrer">{masked ? shownMasked(linkText) : linkText}</a></div>}
       <pre>{cut ? json.slice(0, RESULT_JSON_CHARS) + "\n…" : json}</pre>
       {cut && truncNote(RESULT_JSON_CHARS, json.length)}
     </div>
@@ -168,14 +175,19 @@ function Clip({ text, lines, more = "Show more", term }: { text: string; lines: 
  * whole output was kept out of band, opens it in full. The viewer's code is fetched when the button is pressed, not
  * with the chat. The button stays in place and enabled while that happens, so the viewer hands focus back to it on
  * close, and pressing it again after a failed fetch tries once more.
+ *
+ * `masked` (round two hundred and thirty-three): the viewer shows the output, its matching lines and what Copy copies with
+ * each card or routing number masked, as the row it opens from does. It follows the row: in the thread, where a step row
+ * shows its title, input and result as written, the viewer shows the output as stored, since masking it there would hide
+ * nothing the row above it does not show and would leave no place to read or copy the whole output as written.
  */
-interface OutputNoteProps { step: Step; shown: number; c?: Controller }
+interface OutputNoteProps { step: Step; shown: number; c?: Controller; masked?: boolean }
 
 export function OutputNote(props: OutputNoteProps) {
   return <StepOutputNote key={props.step.outputRef ?? null} {...props} />;
 }
 
-function StepOutputNote({ step, shown, c }: OutputNoteProps) {
+function StepOutputNote({ step, shown, c, masked }: OutputNoteProps) {
   // undefined: closed. "loading" and "failed": the fetch of the viewer's code. Otherwise the viewer, open.
   const [view, setView] = useState<{ Viewer: typeof import("./run/OutputViewer").OutputViewer } | "loading" | "failed" | undefined>();
   const kv = c?.store?.kv;
@@ -192,7 +204,7 @@ function StepOutputNote({ step, shown, c }: OutputNoteProps) {
       {label && <span class="out-trunc muted" role="note" style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-1)" }}><Icon name="info" size={11} />{label}</span>}
       {ref && <LinkButton haspopup="dialog" busy={view === "loading"} onClick={open}>{view === "loading" ? "Opening…" : "View full output"}</LinkButton>}
       {view === "failed" && <span role="alert" style={{ color: "var(--danger)" }}>The full output could not be opened. Try again.</span>}
-      {typeof view === "object" && ref && kv && <view.Viewer store={kv} outputRef={ref} title={step.title} totalChars={step.outputChars} onClose={() => setView(undefined)} />}
+      {typeof view === "object" && ref && kv && <view.Viewer store={kv} outputRef={ref} title={masked ? shownMasked(step.title) : step.title} totalChars={step.outputChars} masked={masked} onClose={() => setView(undefined)} />}
     </div>
   );
 }
@@ -207,18 +219,21 @@ const terminalOut = (step: Step): string => {
   return typeof step.output === "string" ? step.output : [firstStr(o, "stdout"), firstStr(o, "stderr"), firstStr(o, "output", "text")].filter(Boolean).join("\n") || (step.output !== undefined && step.output !== null ? asText(step.output) : "");
 };
 
-function TerminalView({ step }: { step: Step }) {
+function TerminalView({ step, masked }: { step: Step; masked?: boolean }) {
   const i = rec(step.input);
   const o = rec(step.output);
-  const command = firstStr(i, "command", "cmd", "script", "text") ?? "";
-  const out = terminalOut(step);
+  const written = firstStr(i, "command", "cmd", "script", "text") ?? "";
+  // Masked (round two hundred and thirty), the command and its output are shown masked, and so is what Copy command and
+  // output copies for a person to read; Copy command alone copies the command as written, to run it again.
+  const command = masked ? linesMasked(written) : written;
+  const out = masked ? linesMasked(terminalOut(step)) : terminalOut(step);
   const code = [o.exitCode, o.exit_code, o.code].find((x) => typeof x === "number") as number | undefined;
   return (
     <div class="term-view" style={{ borderRadius: "var(--r-md)", background: "var(--term-bg)", color: "var(--term-ink)", padding: "var(--sp-2) var(--sp-25)", display: "flex", flexDirection: "column", gap: "var(--sp-15)", minWidth: 0 }}>
       <div style={{ display: "flex", alignItems: "flex-start", gap: "var(--sp-2)" }}>
         <code style={{ flex: 1, minWidth: 0, fontSize: "var(--fs-meta)", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}><span aria-hidden="true" style={{ opacity: 0.6 }}>$ </span>{command || shortAction(step.action)}</code>
         {code !== undefined && <Pill kind={code === 0 ? "ok" : "danger"}>exit {code}</Pill>}
-        {(command || out) && <IconSwapButton icon="copy" activeIcon="check" label={out ? "Copy command and output" : "Copy command"} activeLabel="Copied" size={13} onClick={() => copyText([command && `$ ${command}`, out].filter(Boolean).join("\n"))} />}
+        {(command || out) && <IconSwapButton icon="copy" activeIcon="check" label={out ? "Copy command and output" : "Copy command"} activeLabel="Copied" size={13} onClick={() => copyText(out ? [command && `$ ${command}`, out].filter(Boolean).join("\n") : `$ ${written}`)} />}
       </div>
       {out && <Clip text={out} lines={TERM_LINES} more="Show all" term />}
     </div>
@@ -239,9 +254,10 @@ function countOf(output: unknown): string {
   return "";
 }
 
-function ReadView({ step }: { step: Step }) {
+function ReadView({ step, masked }: { step: Step; masked?: boolean }) {
   const i = rec(step.input);
-  const target = firstStr(i, "path", "url", "query", "q", "id", "title", "name");
+  const written = firstStr(i, "path", "url", "query", "q", "id", "title", "name");
+  const target = masked && written !== undefined ? shownMasked(written) : written;
   const count = countOf(step.output);
   const img = isImage(step.output);
   return (
@@ -253,24 +269,25 @@ function ReadView({ step }: { step: Step }) {
           {count && <span style={{ flex: "none" }}>{count}</span>}
         </div>
       )}
-      {img ? <ResultView value={step.output} /> : step.output !== undefined && step.output !== null && <div class="result" style={{ display: "flex", flexDirection: "column" }}><Clip text={asText(step.output)} lines={READ_LINES} /></div>}
+      {img ? <ResultView value={step.output} /> : step.output !== undefined && step.output !== null && <div class="result" style={{ display: "flex", flexDirection: "column" }}><Clip text={masked ? linesMasked(asText(valueMasked(step.output))) : asText(step.output)} lines={READ_LINES} /></div>}
     </div>
   );
 }
 
-function McpView({ step }: { step: Step }) {
+function McpView({ step, masked }: { step: Step; masked?: boolean }) {
   const [, server = "", ...rest] = shortAction(step.action).split(".");
   const args = Object.entries(rec(step.input)).filter(([, v]) => v !== undefined && v !== null && v !== "");
   return (
     <div class="mcp-view" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)", minWidth: 0 }}>
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-15)", minWidth: 0 }}>
         {server && <Pill kind="agent" icon="server">{server}</Pill>}
-        <span style={{ fontFamily: "var(--mono)", fontSize: "var(--fs-meta)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{rest.join(".") || step.title}</span>
+        <span style={{ fontFamily: "var(--mono)", fontSize: "var(--fs-meta)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{rest.join(".") || (masked ? shownMasked(step.title) : step.title)}</span>
       </div>
       {args.length > 0 && (
         <dl style={{ margin: 0, display: "grid", gridTemplateColumns: "minmax(60px, max-content) 1fr", columnGap: "var(--sp-25)", rowGap: "var(--sp-05)", fontSize: "var(--fs-meta)" }}>
           {args.slice(0, 12).map(([k, v]) => {
-            const s = (typeof v === "string" ? v : asText(v)).replace(/\s+/g, " ");
+            const shown = masked ? valueMasked(v) : v;
+            const s = (typeof shown === "string" ? shown : asText(shown)).replace(/\s+/g, " ");
             return (
               <>
                 <dt style={{ color: "var(--muted)", fontFamily: "var(--mono)" }}>{k}</dt>
@@ -280,31 +297,31 @@ function McpView({ step }: { step: Step }) {
           })}
         </dl>
       )}
-      {step.output !== undefined && step.output !== null && (isImage(step.output) ? <ResultView value={step.output} /> : <div class="result" style={{ display: "flex", flexDirection: "column" }}><Clip text={asText(step.output)} lines={READ_LINES} /></div>)}
+      {step.output !== undefined && step.output !== null && (isImage(step.output) ? <ResultView value={step.output} /> : <div class="result" style={{ display: "flex", flexDirection: "column" }}><Clip text={masked ? linesMasked(asText(valueMasked(step.output))) : asText(step.output)} lines={READ_LINES} /></div>)}
     </div>
   );
 }
 
 // Round two hundred and twenty-four: a step's diff in the thread once it ran is shown as the request card shows it, with a
 // card or routing number masked (`maskNumbers`); Open in Editor still opens the real path.
-function EditView({ step, c }: { step: Step; c?: Controller }) {
+function EditView({ step, c, masked }: { step: Step; c?: Controller; masked?: boolean }) {
   const open = c ? (path: string, line?: number) => { openInEditor(c, path, line); } : undefined;
   if (step.diff) return <DiffView diff={step.diff} onOpenInEditor={open} maskNumbers />;
   const i = rec(step.input);
   const content = firstStr(i, "content", "text", "body", "markdown");
-  if (content === undefined) return <GenericView step={step} />;
+  if (content === undefined) return <GenericView step={step} masked={masked} />;
   const isNew = /\.create\b/.test(shortAction(step.action));
   const path = firstStr(i, "path");
   return <DiffView diff={{ path: path ?? firstStr(i, "title", "name") ?? step.title, afterText: content, ...(isNew ? { isNew: true } : {}) }} onOpenInEditor={path ? open : undefined} maskNumbers />;
 }
 
-function GenericView({ step }: { step: Step }) {
+function GenericView({ step, masked }: { step: Step; masked?: boolean }) {
   return (
     <>
       {step.input !== undefined && Object.keys((step.input as object) ?? {}).length > 0 && (
-        <div><div class="cap" style={{ marginBottom: 3 }}>Input</div><ResultView value={step.input} /></div>
+        <div><div class="cap" style={{ marginBottom: 3 }}>Input</div><ResultView value={step.input} masked={masked} /></div>
       )}
-      {step.output !== undefined && <div><div class="cap" style={{ marginBottom: 3 }}>Result</div><ResultView value={step.output} /></div>}
+      {step.output !== undefined && <div><div class="cap" style={{ marginBottom: 3 }}>Result</div><ResultView value={step.output} masked={masked} /></div>}
     </>
   );
 }
@@ -716,7 +733,12 @@ export function StepRow({ step, compact, c, trace, mark, runId }: { step: Step; 
   const sub = step.subRunId ? c?.state.runs[step.subRunId] : undefined;
   // A sub-agent drawn under its row as a card (its head names it): the row is the task alone, and its report goes in the card.
   const nested = !compact && !fanout && family === "subagent";
-  const title = step.status === "waiting" ? (asking ? `Asking you: ${step.title}` : `Wants to: ${step.title}`) : nested ? subTaskOnly(step) : subTaskTitle(step);
+  // Round two hundred and thirty: in the Inspector and the run inspector, the row's title, line and error, and its input
+  // and output below, show a card or routing number masked; the step itself is unchanged. The title is masked before a
+  // sub-agent's task is cut on a word.
+  const masked = useContext(NumbersMasked);
+  const named = masked ? { ...step, title: shownMasked(step.title), input: valueMasked(step.input) } : step;
+  const title = step.status === "waiting" ? (asking ? `Asking you: ${named.title}` : `Wants to: ${named.title}`) : nested ? subTaskOnly(named) : subTaskTitle(named);
   // A step that hands work to a sub-agent held on the person waits for them, not works: no spinner, and it says so.
   const held = !compact && stepHeldOnPerson(step, c?.state?.runs, Date.now());
   const shownStatus = held ? "waiting" : step.status;
@@ -729,12 +751,14 @@ export function StepRow({ step, compact, c, trace, mark, runId }: { step: Step; 
   // A sub-agent's step carries the engine's own line ("1 step · **Found**…"): it is one line here, so it is said in
   // plain words.
   // Engine ids ("id n_mxkw…") are not words a person reads: they are left out of the line.
-  const said = nested ? "" : withoutEngineIds(step.subRunId && step.summary ? childLine(step.summary) : step.summary);
+  const summary = masked && step.summary ? shownMasked(step.summary) : step.summary;
+  const said = nested ? "" : withoutEngineIds(step.subRunId && summary ? childLine(summary) : summary);
+  const error = masked && step.error ? shownMasked(step.error) : step.error;
   if (family === "escalate") {
     return (
       <div class="step-escalate" role="note" aria-label="Model escalation">
         <Icon name="zap" size={12} />
-        <span><b>{step.title}</b>{step.summary && <span class="muted"> · {step.summary}</span>}</span>
+        <span><b>{named.title}</b>{summary && <span class="muted"> · {summary}</span>}</span>
       </div>
     );
   }
@@ -752,7 +776,7 @@ export function StepRow({ step, compact, c, trace, mark, runId }: { step: Step; 
         {hasDetail && <span class="step-chev" aria-hidden="true"><Icon name={open ? "down" : "right"} size={10} /></span>}
       </button>
       {/* Closed, a failed step still says why, in two lines at most (the stylesheet clamps it). */}
-      {!open && !compact && step.status === "error" && step.error && <div class="step-err">{step.error}</div>}
+      {!open && !compact && step.status === "error" && error && <div class="step-err">{error}</div>}
       {!compact && mark && c && <TrustMarkRow mark={mark} c={c} />}
       {!compact && fanout && (crewOn(c?.mini.settings) ? <CrewCard step={step} c={c} /> : <FanoutCard step={step} runId={stepRun} c={c} />)}
       {!compact && !fanout && family === "subagent" && <SubagentCard step={step} sub={sub} c={c} all={trace} />}
@@ -762,9 +786,9 @@ export function StepRow({ step, compact, c, trace, mark, runId }: { step: Step; 
           {replayAt && c && <ReplayStepActions c={c} at={replayAt} />}
           {detail && <>
           {step.risk && <div><RiskPill risk={step.risk} /></div>}
-          {step.error && <div class="step-error">{step.error}</div>}
-          {family === "edit" ? <EditView step={step} c={c} /> : family === "command" ? <TerminalView step={step} /> : family === "read" ? <ReadView step={step} /> : family === "mcp" ? <McpView step={step} /> : <GenericView step={step} />}
-          <OutputNote step={step} shown={shownChars(step, family)} c={c} />
+          {error && <div class="step-error">{error}</div>}
+          {family === "edit" ? <EditView step={step} c={c} masked={masked} /> : family === "command" ? <TerminalView step={step} masked={masked} /> : family === "read" ? <ReadView step={step} masked={masked} /> : family === "mcp" ? <McpView step={step} masked={masked} /> : <GenericView step={step} masked={masked} />}
+          <OutputNote step={step} shown={shownChars(step, family)} c={c} masked={masked} />
           {/* Copy as call (labs): the `mini call` line of the action this step called, placeholders only */}
           <StepCallLine step={step} actions={c?.state.actions} />
           {/* The action's id, which the row no longer shows in the chat. */}

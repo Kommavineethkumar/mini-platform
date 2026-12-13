@@ -20,6 +20,7 @@ import { inverseLine } from "./ReplayInverse";
 import { appsUndoneLine, stopLine } from "./ReplayToStep";
 import { undoOffered, undoState, type ReplayPreview, type RewindOutcome, type UndoOutcome } from "./replayModel";
 import type { UiState } from "./uiState";
+import { shownMasked } from "./numbersShown";
 
 const OP: Record<string, [string, "agent" | "warn" | "neutral"]> = { restore: ["Restore", "agent"], delete: ["Remove", "warn"], skip: ["Skip", "neutral"], keep: ["Keep", "neutral"] };
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -125,7 +126,7 @@ export function ReplayPanel({ c, itemId, locked, current, onDone, turn }: { c: C
         : <div><b>Rewind to here</b> <span class="muted">to just before this message</span></div>}
       {!p ? <div class="muted" role="status">Checking what this takes back…</div> : !scope ? (
         <>
-          <div role="alert" style={{ color: "var(--danger-ink)" }}>{p.error ?? "Could not check this rewind."}</div>
+          <div role="alert" style={{ color: "var(--danger-ink)" }}>{p.error ? shownMasked(p.error) : "Could not check this rewind."}</div>
           {shown?.retryable && <Button size="sm" onClick={() => {
             if (shown === latestCheck.current) void checkRewind();
           }}>Retry rewind check</Button>}
@@ -144,8 +145,11 @@ export function ReplayPanel({ c, itemId, locked, current, onDone, turn }: { c: C
               {steps.map((st) => {
                 const keeping = st.op !== "skip" && keep.has(st.path);
                 const [label, kind] = OP[keeping ? "keep" : st.op] ?? [st.op, "neutral"];
-                const row = <span class="ag-replay-file"><Pill kind={kind}>{label}</Pill><span class="p">{st.path}</span></span>;
-                if (st.op === "skip") return <li key={st.path} title={st.reason}>{row}{st.reason && <span class="muted">{st.reason}</span>}</li>;
+                // Round two hundred and thirty: a file's path and why it stays show a card or routing number masked; the
+                // rewind still keeps or restores the file by its real path.
+                const row = <span class="ag-replay-file"><Pill kind={kind}>{label}</Pill><span class="p">{shownMasked(st.path)}</span></span>;
+                const reason = st.reason ? shownMasked(st.reason) : st.reason;
+                if (st.op === "skip") return <li key={st.path} title={reason}>{row}{reason && <span class="muted">{reason}</span>}</li>;
                 return (
                   <li key={st.path} title={keeping ? "Kept as it is now. Tick to put it back." : "Put back. Untick to keep it as it is now."}>
                     <Checkbox checked={!keeping} disabled={busy} onChange={(on) => choose(keptNow, st.path, on, setKeep)} label={row} />
@@ -168,8 +172,8 @@ export function ReplayPanel({ c, itemId, locked, current, onDone, turn }: { c: C
                 {ready.map((a) => (
                   <li key={a.id}>
                     <Checkbox checked={!leave.has(a.id)} disabled={busy} onChange={(on) => choose(leftNow, a.id, on, setLeave)}
-                      label={<span>“{a.title}” in turn {a.turn}</span>}
-                      sub={`${inverseLine(a.scope)}${a.scope.destructive ? ` It removes or overwrites something in ${a.scope.appName}.` : ""}`} />
+                      label={<span>“{shownMasked(a.title)}” in turn {a.turn}</span>}
+                      sub={shownMasked(`${inverseLine(a.scope)}${a.scope.destructive ? ` It removes or overwrites something in ${a.scope.appName}.` : ""}`)} />
                   </li>
                 ))}
               </ul>
@@ -178,19 +182,19 @@ export function ReplayPanel({ c, itemId, locked, current, onDone, turn }: { c: C
           )}
           {refused.length > 0 && (
             <ul aria-label="Steps their apps can't take back" style={{ margin: 0, paddingLeft: "var(--sp-4)" }}>
-              {refused.map((a) => <li key={a.id}>“{a.title}” in turn {a.turn} stays: {a.reason}</li>)}
+              {refused.map((a) => <li key={a.id}>“{shownMasked(a.title)}” in turn {a.turn} stays: {shownMasked(a.reason)}</li>)}
             </ul>
           )}
           {scope.untracked > 0 && <div class="muted">{plural(scope.untracked, "earlier turn")} changed files that are no longer kept; those stay as they are.</div>}
           {outside.length > 0 && (
             <div class="ag-replay-outside" role="note" style={{ padding: "var(--sp-15) var(--sp-2)", borderRadius: "var(--r-md)", background: "var(--warn-wash)", color: "var(--warn-ink)" }}>
-              <b>Can't be taken back:</b> {outside.slice(0, OUTSIDE_SHOWN).join(", ")}{outside.length > OUTSIDE_SHOWN ? `, and ${outside.length - OUTSIDE_SHOWN} more` : ""}.
+              <b>Can't be taken back:</b> {outside.slice(0, OUTSIDE_SHOWN).map(shownMasked).join(", ")}{outside.length > OUTSIDE_SHOWN ? `, and ${outside.length - OUTSIDE_SHOWN} more` : ""}.
             </div>
           )}
           {!turn && back + chosen.length > 0 && <div class="muted" data-leash-before>{LEASH_BEFORE}</div>}
         </>
       )}
-      {error && <div role="alert" style={{ color: "var(--danger-ink)" }}>{error}</div>}
+      {error && <div role="alert" style={{ color: "var(--danger-ink)" }}>{shownMasked(error)}</div>}
       <div style={{ display: "flex", gap: "var(--sp-15)", justifyContent: "flex-end" }}>
         <Button size="sm" kind="ghost" disabled={busy} onClick={() => { if (!working.current) onDone(); }}>Cancel</Button>
         <Button size="sm" kind="primary" disabled={!scope || busy || locked} onClick={() => void go()}>
@@ -321,5 +325,7 @@ export function ReplayUndoToast({ c, s, lab = true }: { c: Controller; s: UiStat
   ];
   // With the lab off the toast is there only for the picker's rewinds: nothing at all while it has nothing to say.
   if (!lab && !items.length) return null;
-  return <ToastStack items={items} label="Rewind" center onDismiss={(id) => { if (String(id).startsWith("replay-note-")) setNote(undefined); else if (id === "replay-tell") setHidTell(tell); else if (String(id).startsWith("replay-leash-")) c.dismissReplayLeash(); else if (String(id).startsWith("replay-peek-back-")) c.dismissReplayPeekBack(); else if (String(id).startsWith("replay-step-")) void c.replayForgetStepUndo(); else void c.forgetRewind(); }} />;
+  // Round two hundred and thirty: each line names steps, files and turns with a card or routing number masked.
+  const shown = items.map((i) => ({ ...i, text: shownMasked(i.text), ...(i.sub ? { sub: shownMasked(i.sub) } : {}) }));
+  return <ToastStack items={shown} label="Rewind" center onDismiss={(id) => { if (String(id).startsWith("replay-note-")) setNote(undefined); else if (id === "replay-tell") setHidTell(tell); else if (String(id).startsWith("replay-leash-")) c.dismissReplayLeash(); else if (String(id).startsWith("replay-peek-back-")) c.dismissReplayPeekBack(); else if (String(id).startsWith("replay-step-")) void c.replayForgetStepUndo(); else void c.forgetRewind(); }} />;
 }

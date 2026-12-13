@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SAMPLE_MS, MOVE_MIN, createBrowserBus, createDesktopBus, parseAbsorb, peersFromWindows, PEER_TTL_MS, SETTLE_MS, type ChannelLike, type Timers } from "./runtimeBus";
+import { SAMPLE_MS, MOVE_MIN, createBrowserBus, createDesktopBus, parseAbsorb, parseShowTab, peersFromWindows, PEER_TTL_MS, SETTLE_MS, type ChannelLike, type ShowTab, type Timers } from "./runtimeBus";
 
 const fakeTimers = () => {
   const once: (() => void)[] = [];
@@ -284,5 +284,49 @@ describe("browser bus", () => {
     two.a.bus.sample();
     expect(two.a.bus.peers.value).toEqual([]);
     void clock;
+  });
+});
+
+// Kin round two hundred and thirty-four: a window asks the window that holds a Browser view to bring one of its tabs to the
+// front, by ids only, between browser windows; the desktop's IPC carries a window id alone, so its bus has no such ask.
+describe("asking another window to show a tab", () => {
+  it("takes a view id and a row id, plain and of a sane length, and nothing else", () => {
+    expect(parseShowTab({ view: "b9", id: "t9", title: "Durable queues", url: "https://example.com/" })).toEqual({ view: "b9", id: "t9" });
+    expect(parseShowTab({ view: "b9", id: "x".repeat(200) })?.id).toHaveLength(200);
+    expect(parseShowTab({ view: "b9", id: "x".repeat(201) })).toBeNull();
+    expect(parseShowTab({ view: "x".repeat(129), id: "t9" })).toBeNull();
+    expect(parseShowTab({ view: "b9", id: "" })).toBeNull();
+    expect(parseShowTab({ view: "", id: "t9" })).toBeNull();
+    expect(parseShowTab({ view: "b9", id: "t\n9" })).toBeNull();
+    expect(parseShowTab({ view: "b\u00009", id: "t9" })).toBeNull();
+    expect(parseShowTab({ view: "b9", id: 9 })).toBeNull();
+    expect(parseShowTab(null)).toBeNull();
+    expect(parseShowTab(["b9", "t9"])).toBeNull();
+  });
+  it("reaches only the window asked, checked, between browser windows", () => {
+    const all: ChannelLike[] = [];
+    const channel = (): ChannelLike => {
+      const ch: ChannelLike = { onmessage: null, postMessage(data) { const copy = JSON.stringify(data); for (const o of all) if (o !== ch) o.onmessage?.({ data: JSON.parse(copy) }); }, close() { all.splice(all.indexOf(ch), 1); } };
+      all.push(ch);
+      return ch;
+    };
+    const got: Record<string, ShowTab[]> = { b: [], c: [] };
+    const a = createBrowserBus({ self: "browser:a", channel: channel(), timers: fakeTimers() });
+    const b = createBrowserBus({ self: "browser:b", channel: channel(), timers: fakeTimers(), showTab: (t) => got.b?.push(t) });
+    const c = createBrowserBus({ self: "browser:c", channel: channel(), timers: fakeTimers(), showTab: (t) => got.c?.push(t) });
+    a.showTab?.("browser:b", { view: "b9", id: "t9" });
+    expect(got).toEqual({ b: [{ view: "b9", id: "t9" }], c: [] });
+    // A bad ask is not sent, and a forged one on the channel is dropped by the window it names.
+    a.showTab?.("browser:b", { view: "b9", id: "" });
+    all[0]?.postMessage({ t: "showTab", from: "browser:a", to: "browser:b", tab: { view: "b9" } });
+    expect(got.b).toHaveLength(1);
+    // A handler that throws does not break the bus.
+    const d = createBrowserBus({ self: "browser:d", channel: channel(), timers: fakeTimers(), showTab: () => { throw new Error("no"); } });
+    expect(() => a.showTab?.("browser:d", { view: "b9", id: "t9" })).not.toThrow();
+    for (const x of [a, b, c, d]) x.close();
+  });
+  it("is not offered by the desktop's bus", () => {
+    const bus = createDesktopBus({ self: "main", post: () => {} });
+    expect(bus.showTab).toBeUndefined();
   });
 });

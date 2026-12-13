@@ -35,9 +35,9 @@ import { KinLooseOffers } from "./kinLoose";
 import { kinLooseTargets } from "../roomsCommands";
 import { EntryIcon, EntryRow, type MenuAt } from "./rows";
 import { askKinKept, browserRowsMark, canOpenNote, canReopen, closedBrowserIds, openKinNote, reopenKin } from "./kinReopen";
-import { foundFileOf, foundFileWords, openFoundFile } from "./kinFoundFile";
+import { foundFileOf, foundFileWords, openFoundFileFor } from "./kinFoundFile";
 import { foundNoteOf, foundNoteWords, openFoundNote } from "./kinFoundNote";
-import { foundPageOf, foundPageSite, foundPageWords, openFoundPage } from "./kinFoundPage";
+import { foundPageAway, foundPageOf, foundPageSite, foundPageWords, openFoundPage } from "./kinFoundPage";
 import { Lanes, LanesPeek } from "./Lanes";
 import { ForkBranch, forkLine } from "../ForkBranch";
 import { paperDropFor, paperHot } from "../paperDrop";
@@ -570,8 +570,13 @@ export function KinThread({ entry, list, more, all = false, here }: { entry: SbE
     const extra = [closed ? "closed" : "", away ? `in ${away.name}` : "", elsewhere ? where : ""].filter(Boolean);
     const reopen = async (btn: HTMLElement) => { await reopenKin(r, kinName(r)); toItem(btn); };
     const openNote = async (btn: HTMLElement) => { if (!(await openKinNote(r, kinName(r)))) toItem(btn); };
+    // Round two hundred and thirty-one: a file found gone loses its button, so the keyboard moves to its line.
+    const openFile = async (btn: HTMLElement) => { if ((await openFoundFileFor(r, kinName(r))) === "gone") toItem(btn); };
     const page = foundPageOf(r);
     const site = page ? foundPageSite(page) : "";
+    // Round two hundred and twenty-eight: when the tab that shows the page is in another window, the words name that window.
+    const pageWords = page ? foundPageWords(kinName(r), page) : "";
+    const pageAway = !!page && !!foundPageAway(page);
     const file = foundFileOf(r);
     const madeNote = foundNoteOf(r);
     return (
@@ -603,16 +608,17 @@ export function KinThread({ entry, list, more, all = false, here }: { entry: SbE
         {page && (
           // Round one hundred and ninety-two: a page an Agent run cited. The row itself opens its chat, so the page is reached
           // here: the tab that shows it is brought forward, or it opens in the Browser (kinFoundPage.ts), on the person's press.
-          <button type="button" class="rm-kin-beside rm-kin-page" title={site ? `${foundPageWords(kinName(r))} (${site})` : foundPageWords(kinName(r))}
-            aria-label={foundPageWords(kinName(r))} onClick={() => { openFoundPage(r, kinName(r)); }}>
-            <Icon name="globe" size={13} />
+          // Round two hundred and twenty-eight: open in another window, the press brings that window forward instead.
+          <button type="button" class="rm-kin-beside rm-kin-page" title={site ? `${pageWords} (${site})` : pageWords}
+            aria-label={pageWords} onClick={() => { openFoundPage(r, kinName(r)); }}>
+            <Icon name={pageAway ? "window" : "globe"} size={13} />
           </button>
         )}
         {file && (
           // Round two hundred and one: a file an Agent run made or changed. The row itself opens its chat, so the file is reached
           // here: the Agent opens it in the Editor (kinFoundFile.ts), on the person's press.
           <button type="button" class="rm-kin-beside rm-kin-file" title={foundFileWords(kinName(r))}
-            aria-label={foundFileWords(kinName(r))} onClick={() => { void openFoundFile(r, kinName(r)); }}>
+            aria-label={foundFileWords(kinName(r))} onClick={(ev) => { void openFile(ev.currentTarget); }}>
             <Icon name="file" size={13} />
           </button>
         )}

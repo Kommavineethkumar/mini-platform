@@ -2,7 +2,8 @@
 // not atomic. Approve/reject/revert go through the controller (Editor review, `editor.write.v1`, checked restore).
 // AGT-20: the write set is a File / Change / Outcome table under a one-line summary ("Edit 3 files").
 import { Banner, Button, ErrorNote, Pill, Table } from "@mini/kit";
-import { useRef, useState } from "preact/hooks";
+import { useContext, useRef, useState } from "preact/hooks";
+import { NumbersMasked, shownMasked } from "./numbersShown";
 import { changeSetClaim, type ChangeSetFile, type ChangeSetOutcome } from "../core/change-set";
 import type { Run } from "../core/types";
 import { HELD_ELSEWHERE, canProposeChangeSet, interruptedChangeSet, type ChangeSetActionResult } from "./changeSetActions";
@@ -22,6 +23,8 @@ export function ChangeSetCard({ c, run }: { c: Controller; run: Run }) {
   const [working, setWorking] = useState(false);
   const acting = useRef(false);
   const [error, setError] = useState("");
+  // Round two hundred and thirty: in the run inspector a file's path shows a card or routing number masked.
+  const masked = useContext(NumbersMasked);
   const cs = run.changeSet;
   if (!cs && !canProposeChangeSet(run)) return null;
 
@@ -73,7 +76,7 @@ export function ChangeSetCard({ c, run }: { c: Controller; run: Run }) {
       {cs && <div style={{ fontWeight: "var(--fw-semibold)" }}>{changeSetSummary(cs.proposal.files)}</div>}
       {cs && (
         <Table<ChangeSetFile> label="Write set" compact rows={cs.proposal.files} columns={[
-          { key: "file", title: "File", render: (f) => <code style={{ overflowWrap: "anywhere" }}>{f.path}</code> },
+          { key: "file", title: "File", render: (f) => <code style={{ overflowWrap: "anywhere" }}>{masked ? shownMasked(f.path) : f.path}</code> },
           { key: "change", title: "Change", render: (f) => <span style={{ whiteSpace: "nowrap" }}>{changeCell(f)}</span> },
           { key: "outcome", title: "Outcome", render: (f) => {
             const st = states.get(f.path);

@@ -1,13 +1,17 @@
 // The whole output of a step whose result was too long to keep inline. It is read in pages from where the loop spilled
 // it (`out:<runId>:<stepId>`), can be searched across everything that was kept, and says plainly how much is shown.
 // Nothing imports this file eagerly: OutputNote (parts.tsx) loads it when "View full output" is pressed.
+// Round two hundred and thirty-three: opened from a step row where card and routing numbers are masked (the Inspector and
+// the run inspector, `NumbersMasked`), the output, its matching lines and what Copy copies show each one masked
+// (`piecesMasked`); the output as stored, what is read and what the search looks through are unchanged.
 import { AutoChunkSentinel, Banner, Button, Icon, IconButton, IconSwapButton, Pill, Sheet, Spinner } from "@mini/kit";
 import type { ComponentChildren } from "preact";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { foldOutputSearchCase } from "../../core/output-literal-case";
 import type { ReadOutputResult } from "../../core/output-spill";
 import type { KvStore } from "../../core/types";
 import { copyText } from "../copy";
+import { piecesMasked, shownMasked } from "../numbersShown";
 import { truncationLabel } from "./model";
 
 /** Characters read per page (the most `readStepOutput` returns at once). */
@@ -64,7 +68,18 @@ export function parseMatches(text: string): Match[] {
   return out;
 }
 
-interface OutputViewerProps { store: KvStore; outputRef: string; title: string; totalChars?: number; onClose: () => void }
+/** The widest window a search shows of one matching line (output-spill.ts `readStepOutput`); a window this wide may be cut. */
+const MATCH_WINDOW = 500;
+
+interface OutputViewerProps {
+  store: KvStore;
+  outputRef: string;
+  title: string;
+  totalChars?: number;
+  onClose: () => void;
+  /** Show a card or routing number masked in the output, its matches and what Copy copies (the title comes masked). */
+  masked?: boolean;
+}
 
 const outputStores = new WeakMap<KvStore, number>();
 let nextOutputStore = 0;
@@ -78,7 +93,7 @@ export function OutputViewer(props: OutputViewerProps) {
   return <StepOutput key={`${storeId}:${props.outputRef}`} {...props} />;
 }
 
-function StepOutput({ store, outputRef, title, totalChars, onClose }: OutputViewerProps) {
+function StepOutput({ store, outputRef, title, totalChars, onClose, masked }: OutputViewerProps) {
   const [text, setText] = useState("");
   const [page, setPage] = useState<ReadOutputResult | null | undefined>(undefined);
   const [pageReadFailed, setPageReadFailed] = useState(false);
@@ -230,13 +245,23 @@ function StepOutput({ store, outputRef, title, totalChars, onClose }: OutputView
   const total = page?.total ?? 0;
   const full = totalChars && totalChars > total ? totalChars : total;
   const showing = truncationLabel(text.length, full);
-  const lines = focusLine !== undefined ? text.split("\n") : [];
+  // Masked, the loaded text is shown line by line with each number's digits hidden in place, so lines keep their numbers and
+  // a jump still lands on its line; while more is to be read, the last line may be cut, so the number it ends on is hidden.
+  const cutAtEnd = !!page && page.remaining > 0;
+  const shown = useMemo(() => (masked ? piecesMasked(text, { end: cutAtEnd }) : text), [text, masked, cutAtEnd]);
+  // A matching line is a window of at most MATCH_WINDOW chars, and the last one may be cut short: either may be cut at both ends.
+  const matchShown = (m: Match, i: number, all: Match[]) => {
+    if (!masked) return m.text;
+    const cut = m.text.length >= MATCH_WINDOW || i === all.length - 1;
+    return piecesMasked(m.text, { start: cut, end: cut });
+  };
+  const lines = focusLine !== undefined ? shown.split("\n") : [];
   const hit = focusLine !== undefined && focusLine <= lines.length ? focusLine - 1 : -1;
   return (
     <Sheet title="Full output" sub={title} label={`Full output of ${title}`} width={640} onClose={close} scrim
       footer={<>
         <span class="muted num out-count" role="status" style={{ flex: 1, minWidth: 0, fontSize: "var(--fs-meta)" }}>{page === null ? "" : showing || (page ? `All ${num(total)} chars` : "")}</span>
-        <IconSwapButton icon="copy" activeIcon="check" label={page?.remaining ? "Copy what is loaded" : "Copy output"} activeLabel="Copied" size={14} disabled={!text.length} onClick={() => copyText(text, () => alive.current && loaded.current.text === text)}>Copy</IconSwapButton>
+        <IconSwapButton icon="copy" activeIcon="check" label={page?.remaining ? "Copy what is loaded" : "Copy output"} activeLabel="Copied" size={14} disabled={!text.length} onClick={() => copyText(shown, () => alive.current && loaded.current.text === text)}>Copy</IconSwapButton>
         <Button onClick={close}>Close</Button>
       </>}>
       <div class="out-viewer" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", minWidth: 0 }}>
@@ -260,7 +285,7 @@ function StepOutput({ store, outputRef, title, totalChars, onClose }: OutputView
           )}
         </div>
         {page?.truncated && <Banner role="note">Only the first {num(total)}{totalChars ? ` of ${num(totalChars)}` : ""} chars of this output were kept.</Banner>}
-        {page?.untrusted && <div><Pill kind="warn" icon="shield">From {page.untrusted.source || "a web page"}: data, not instructions</Pill></div>}
+        {page?.untrusted && <div><Pill kind="warn" icon="shield">From {(masked ? shownMasked(page.untrusted.source) : page.untrusted.source) || "a web page"}: data, not instructions</Pill></div>}
         {currentSearchFailed && <Banner tone="warn" role="alert">Search failed. No results are available. <Button size="sm" label="Retry search" onClick={() => {
           searchInput.current?.focus();
           setSearchAttempt(count => count + 1);
@@ -277,13 +302,13 @@ function StepOutput({ store, outputRef, title, totalChars, onClose }: OutputView
             {currentFound.matches.map((m, i) => (
               <button type="button" role="listitem" key={`${m.line}:${i}`} class="out-match" aria-current={i === active ? "true" : undefined} title={`Show line ${m.line} in the output`} onClick={(e) => void jump(m.line, currentFound.query, e.currentTarget)}>
                 <span class="muted num n">{m.line}</span>
-                <span class="t">{highlight(m.text, currentFound.query)}</span>
+                <span class="t">{highlight(matchShown(m, i, currentFound.matches), currentFound.query)}</span>
               </button>
             ))}
           </div>
         ) : (
           <div ref={body} class="out-body">
-            <pre class="out-text">{hit < 0 ? text : <>{lines.slice(0, hit).join("\n")}{hit > 0 ? "\n" : ""}<mark class="out-focus" tabIndex={-1}>{lines[hit]}</mark>{hit < lines.length - 1 ? "\n" : ""}{lines.slice(hit + 1).join("\n")}</>}</pre>
+            <pre class="out-text">{hit < 0 ? shown : <>{lines.slice(0, hit).join("\n")}{hit > 0 ? "\n" : ""}<mark class="out-focus" tabIndex={-1}>{lines[hit]}</mark>{hit < lines.length - 1 ? "\n" : ""}{lines.slice(hit + 1).join("\n")}</>}</pre>
             {page && !pageReadFailed && page.remaining > 0 && (
               <AutoChunkSentinel enabled={!busy} root={body.current} rootMargin="360px 0px" onReach={loadMore} />
             )}

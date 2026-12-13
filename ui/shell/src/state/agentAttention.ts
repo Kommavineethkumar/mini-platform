@@ -12,6 +12,7 @@ import { inboxOpen } from "./inbox";
 import { appById, eventTaps, failToast, islands, openView, pendingRequests, readSetting, refreshRequests, toast } from "./store";
 import { decideRefusal } from "./trustModel";
 import { stainLabOn } from "./stainLab";
+import { summaryShown } from "./summaryShown";
 
 // The same test as `agentApp` in the store, but over every installed app, not only the launchable ones.
 const isAgent = (appId: string) => appById.value.get(appId)?.manifest.category === "agent" || appId.split(".").pop() === "agent";
@@ -73,7 +74,7 @@ export async function denyRequest(id: string): Promise<boolean> {
   try {
     await decideShown(r, "deny");
     await refreshRequests();
-    toast(`Declined: ${r.summary}`, { icon: "x", private: true });
+    toast(`Declined: ${summaryShown(r)}`, { icon: "x", private: true });
     return true;
   } catch (e) {
     const no = decideRefusal(e);

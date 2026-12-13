@@ -7,6 +7,7 @@ import { Icon } from "@mini/kit";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { timelineLine, timelineValueText } from "../core/replay-timeline";
 import type { WorldStep } from "../core/replay-world";
+import { shownMasked } from "./numbersShown";
 
 export interface ReplayStepScrubProps {
   /** Every tool step of the chat, in thread order (`worldSteps`). */
@@ -58,6 +59,8 @@ export function ReplayStepScrub({ steps, at, onPick }: ReplayStepScrubProps) {
   const onPointerMove = (e: PointerEvent) => { if (drag.current === e.pointerId) fromPointer(e); };
   const onPointerUp = (e: PointerEvent) => { if (drag.current === e.pointerId) drag.current = null; };
 
+  // Round two hundred and thirty: the lines name each step with a card or routing number masked, before its title is cut.
+  const named = steps.map((s) => ({ ...s, title: shownMasked(s.title) }));
   const pos = (i: number) => (last <= 0 ? 100 : (i / last) * 100);
   const flagged = steps.some((s) => s.undo === "outside");
   const fill = at < 0 ? 0 : pos(at) / 100;
@@ -66,7 +69,7 @@ export function ReplayStepScrub({ steps, at, onPick }: ReplayStepScrubProps) {
       style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)", minWidth: 0 }}>
       <b>Scrub the steps</b>
       <div ref={track} role="slider" tabIndex={0} class="mk-rewind-track ag-replay-steps-track" aria-label="Steps of this chat"
-        aria-valuemin={at < 0 ? 0 : 1} aria-valuemax={steps.length} aria-valuenow={at + 1} aria-valuetext={timelineValueText(steps, at)}
+        aria-valuemin={at < 0 ? 0 : 1} aria-valuemax={steps.length} aria-valuenow={at + 1} aria-valuetext={timelineValueText(named, at)}
         onKeyDown={onKeyDown} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}>
         <span class="mk-rewind-rail" aria-hidden="true" />
         <span class="mk-rewind-fill" aria-hidden="true" style={{ transform: `scaleX(${fill})` }} />
@@ -74,7 +77,7 @@ export function ReplayStepScrub({ steps, at, onPick }: ReplayStepScrubProps) {
           const out = s.undo === "outside";
           return (
             <span key={s.id} class={`mk-rewind-tick${i <= at ? " on" : ""}${i === at ? " cur" : ""}${out ? " ag-replay-steps-flag" : ""}`} aria-hidden="true"
-              title={timelineValueText(steps, i)} data-step={s.id}
+              title={timelineValueText(named, i)} data-step={s.id}
               style={{ left: `${pos(i)}%`, ...(out ? { background: "var(--warn-ink)" } : {}) }} />
           );
         })}
@@ -85,7 +88,7 @@ export function ReplayStepScrub({ steps, at, onPick }: ReplayStepScrubProps) {
         ))}
         {at >= 0 && <span class="mk-rewind-thumb" aria-hidden="true" style={{ left: `${pos(at)}%` }} />}
       </div>
-      <div role="status" class="muted" style={{ fontSize: "var(--fs-sm)" }}>{timelineLine(steps, at)}</div>
+      <div role="status" class="muted" style={{ fontSize: "var(--fs-sm)" }}>{timelineLine(named, at)}</div>
       {flagged && <span class="muted" style={{ fontSize: "var(--fs-meta)" }}><Icon name="warn" size={11} /> marks a step that can't be taken back. Rewind leaves it as it is.</span>}
     </div>
   );

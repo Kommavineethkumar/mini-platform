@@ -14,6 +14,7 @@ import {
   givenText, rowChipWords, scopeChips,
   goneCount, goneWords, searchMatchText,
   detailHits, detailOnlyText, detailSearchRows, matchesOnlyInDetails,
+  DETAILS_OPEN_BUTTON, DETAILS_OPEN_MAX, detailsOpenAlone,
 } from "./trustLogic";
 
 const DAY = 86_400_000;
@@ -861,6 +862,17 @@ describe("a search reads what a row's Details shows (round two hundred and twent
     expect(detailOnlyText(0)).toBe("");
     expect(detailOnlyText(1)).toBe(" 1 matches only in its details, which are open.");
     expect(detailOnlyText(2)).toBe(" 2 match only in their details, which are open.");
+  });
+
+  // Round two hundred and twenty-nine: past a handful, a search leaves those Details shut and says how many, with one press to open them.
+  it("opens a handful of Details alone, and past that says how many without saying they are open", () => {
+    expect(DETAILS_OPEN_MAX).toBe(3);
+    expect([0, 1, 3].map(detailsOpenAlone)).toEqual([true, true, true]);
+    expect([4, 12].map(detailsOpenAlone)).toEqual([false, false]);
+    expect(detailOnlyText(0, false)).toBe("");
+    expect(detailOnlyText(1, false)).toBe(" 1 matches only in its details.");
+    expect(detailOnlyText(9, false)).toBe(" 9 match only in their details.");
+    expect(DETAILS_OPEN_BUTTON).toBe("Open their details");
   });
 
   it("counts the other list's matches by Details too", () => {

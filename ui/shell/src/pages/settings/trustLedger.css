@@ -1,7 +1,8 @@
 /* The Trust ledger (TRUST-SPEC.md 6.11). */
 .tl-bar { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; padding: var(--sp-2) 0; }
 .tl-bar > :nth-child(2) { flex: 1; min-width: 160px; }
-.tl-summary { font-size: var(--fs-sm); padding-bottom: var(--sp-2); }
+.tl-summary-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); padding-bottom: var(--sp-2); }
+.tl-summary { font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .tl-banner { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); padding: var(--sp-15) var(--sp-25); border-radius: var(--r-md); background: var(--warn-wash); color: var(--warn-ink); margin-bottom: var(--sp-2); }
 .tl-banner > span { flex: 1; min-width: 200px; }
 .tl-groups { display: flex; flex-direction: column; gap: var(--sp-3); padding-bottom: var(--sp-2); }

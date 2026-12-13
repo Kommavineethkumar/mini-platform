@@ -61,6 +61,10 @@
 // `keepPaneBack`); Undo layout change puts the panes back and asks those panes, and the stack stays, as before.
 // Round one hundred and eighty-three: Undo layout change also takes that stack apart, as its toast does (`openBesideStack`'s
 // `apart`, `STACK_APART_BACK`); the Browser still checks the group, so a stack changed since stays.
+// Round two hundred and thirty-four: the window `showTabWindow` brings forward is also asked, over the window bus, to bring the
+// tab itself to the front in the Browser view that holds it (`showTab`, ids only), so the person meets the page they pressed
+// rather than whichever tab that window had in front. The asked window acts only with Kin on there (frame/sidebar/kinShowTab.ts).
+import { rowIsPrivate, sidebarRowsPrivate } from "@mini/types";
 import { announce } from "../../state/announce";
 import { recordLabUse } from "../../state/labUse";
 import { columnSlots, type ShellLayout, type ViewItem } from "../../state/layout";
@@ -498,16 +502,22 @@ export const awayWindowName = (e: SbEntry): string | null => tabAwayOf(e)?.name 
  * Bring forward the window that holds the tab `e` (round one hundred and fourteen), as the window switcher's Focus does: the
  * main window shown again when it is hidden, else the window bus asked to focus it. Only when the shell knows which window
  * (`tabAwayOf`); otherwise it only says where to look. Round one hundred and forty-seven: the window is named when the words
- * name it. Nothing moves between windows and nothing is stored.
+ * name it. Nothing moves between windows and nothing is stored. Round two hundred and twenty-eight: `name` is what the words
+ * call the tab (a found page's press names the page as its row does), the tab's own title by default. Round two hundred and
+ * thirty-four: that window is also asked to bring the tab to the front in its Browser view (`RuntimeBus.showTab`, ids only).
  */
-export function showTabWindow(e: SbEntry): boolean {
+export function showTabWindow(e: SbEntry, name: string = e.title): boolean {
   if (!labKin.peek()) return false;
   const away = tabAwayOf(e);
   if (!away) return false;
   const w = away.window;
-  if (!w) { announce(`${e.title} is in another window. Switch to it from your window list.`); return false; }
-  if (w.main && w.hidden) showMainWindow(); else runtimeBus().focus(w.windowId);
-  announce(away.name ? `Showing ${away.name}, the window ${e.title} is in.` : `Showing the window ${e.title} is in.`);
+  if (!w) { announce(`${name} is in another window. Switch to it from your window list.`); return false; }
+  const bus = runtimeBus();
+  if (w.main && w.hidden) showMainWindow(); else bus.focus(w.windowId);
+  // Round two hundred and thirty-four: that window is also asked to bring the tab itself to the front in the Browser view that
+  // holds it (ids only; browser windows, as the desktop's IPC cannot carry it). Never a tab its app declares private.
+  if (e.ownerInstance && !rowIsPrivate(sidebarRowsPrivate(appById.peek().get(e.appId)?.manifest), e)) bus.showTab?.(w.windowId, { view: e.ownerInstance, id: e.id });
+  announce(away.name ? `Showing ${away.name}, the window ${name} is in.` : `Showing the window ${name} is in.`);
   recordLabUse("kin");
   return true;
 }

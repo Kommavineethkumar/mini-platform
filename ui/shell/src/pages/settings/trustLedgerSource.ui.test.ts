@@ -8,7 +8,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { Rule, TrustLine as HostTrustLine } from "@mini/types";
 import { api } from "../../api/client";
-import { TrustLedger } from "./TrustLedger";
+import { SUMMARY_SAY_MS, TrustLedger } from "./TrustLedger";
 import { forgetLedgerPicks } from "./trustPick";
 
 const DAY = 86_400_000;
@@ -143,5 +143,24 @@ describe("filter the Trust ledger by source", () => {
     await flush();
     expect(rows()).toHaveLength(1);
     expect(must(rows()[0].querySelector(".tl-chip")).textContent).toBe("Guest");
+  });
+});
+
+// Round two hundred and thirty-five: the words for a pick with no match for the search are heard once typing pauses, from the
+// same unseen polite live region as the words for a search the other list holds; the words beside Show all sources show at once.
+describe("the words for a pick with no match, while the person types", () => {
+  it("are heard only once typing pauses", async () => {
+    await mount();
+    pick("task");
+    await flush();
+    const heard = () => root.querySelector(".tl-elsewhere-said")?.textContent ?? "";
+    search("mini-docs");
+    await flush();
+    expect(root.querySelector(".tl-elsewhere")?.textContent).toContain("Nothing marked Task under Yeses matches “mini-docs”.");
+    expect(heard()).toBe("");
+    await flush(SUMMARY_SAY_MS + 50);
+    expect(heard()).toBe("Nothing marked Task under Yeses matches “mini-docs”.");
+    expect(revoke).not.toHaveBeenCalled();
+    expect(restore).not.toHaveBeenCalled();
   });
 });

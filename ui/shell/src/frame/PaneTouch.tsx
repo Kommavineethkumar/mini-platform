@@ -17,6 +17,9 @@
 // Round two hundred and seventeen: the links to one line the shell draws itself, not an app's frame, do the same: a refusal's
 // card and toast (through the store's `setLedgerLinkOpener`, set by `wireLedgerLinks`), the Activity page's refusal card and
 // the Library's Open beside an app's yes (`openLedgerLinkOr`). Each falls back to Settings › Trust exactly as before.
+// Round two hundred and thirty-five: an app with no actions of its own gets the menu's row too. While the switch is on, its split
+// pane's header asks for the same lines the other headers read (`watchPaneTrustForMenu` in PaneLeash.tsx), so the row no longer
+// waits for another pane to have read them; with the switch off nothing is read for it.
 import type { TrustLine } from "@mini/types";
 import { signal } from "@preact/signals";
 import { MenuItem, MenuSep } from "@mini/kit";
@@ -40,7 +43,8 @@ export function openPaneTrust(appId: string, line?: string): void {
 }
 
 /** The `/trust` lines the pane headers read (ask lines included, so level 2 shows), or null before the first read or on an older
- *  host. Read by `watchPaneLeash` (PaneLeash.tsx); the menu below only looks at what is already here. */
+ *  host. Read by `watchPaneLeash` (PaneLeash.tsx), and, while What it can touch is on, by `watchPaneTrustForMenu` for a split
+ *  pane of an app with no actions of its own (round two hundred and thirty-five); the menu below only looks at what is here. */
 export const paneTrustLines = signal<TrustLine[] | null>(null);
 
 /** Whether the pane's Trust ledger sheet lists the line for the app: a grant the app holds, or a line whose action reaches one
@@ -108,6 +112,9 @@ export function openLedgerLinkOr(params: Record<string, unknown>, toSettings: ()
  *  line in the pane's sheet (called once by the frame). It only hands over the function: nothing is read until a link is pressed. */
 export function wireLedgerLinks(): void { setLedgerLinkOpener(openLedgerLinkInPane); }
 
+/** Whether the view is a pane with a split open, where the menu can offer the ledger's sheet (round two hundred and eight). */
+export const paneSplit = (item: ViewItem): boolean => item.slot === "pane" && Math.min(layout.value.mode, maxPanes.value) > 1;
+
 /** The menu item's words: "What Notes can touch". */
 export const paneTouchLabel = (name: string): string => `What ${name} can touch`;
 
@@ -118,8 +125,7 @@ function paneTouchRows(item: ViewItem) {
   const a = apps.value.find((x) => x.id === item.appId);
   if (!a) return null;
   // Round two hundred and eight: the ledger's sheet straight from the menu, with a split pane open and a line for it to show.
-  const split = item.slot === "pane" && Math.min(layout.value.mode, maxPanes.value) > 1;
-  return { a, ledger: split && paneTrustOffered(paneTrustLines.value, a.id, a.manifest.actions ?? []) };
+  return { a, ledger: paneSplit(item) && paneTrustOffered(paneTrustLines.value, a.id, a.manifest.actions ?? []) };
 }
 
 /** How many rows the item below adds to the menu (0, 1 or 2), so the menu can keep inside its budget (frame/ViewActions.tsx). */

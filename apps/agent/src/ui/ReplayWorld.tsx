@@ -22,6 +22,7 @@ import { canGhost, type GhostSent } from "../core/replay-ghost";
 import type { DiskRead, WorldAt, WorldCache, WorldCut, WorldFile, WorldStep } from "../core/replay-world";
 import type { Conversation } from "../core/types";
 import { DiffView } from "./DiffView";
+import { linesMasked, shownMasked } from "./numbersShown";
 import { markOf, ReplayApps } from "./ReplayApps";
 import { ReplayInverse, type InverseSource } from "./ReplayInverse";
 import { ReplayKept, type KeptSource } from "./ReplayKept";
@@ -86,10 +87,11 @@ export interface ReplayWorldProps {
 
 /** "Rewrote it · changed src/a.ts", for a step's button and screen readers. */
 function stepText(s: WorldStep): string {
-  const bits = [s.title];
+  // Round two hundred and thirty: the step's title and its files with a card or routing number masked.
+  const bits = [shownMasked(s.title)];
   if (STATUS[s.status]) bits.push(STATUS[s.status]!);
   if (s.simulated) bits.push("simulated");
-  if (s.files.length) bits.push(`changed ${s.files.join(", ")}`);
+  if (s.files.length) bits.push(`changed ${s.files.map(shownMasked).join(", ")}`);
   if (s.outside) bits.push("done outside Mini");
   return bits.join(" · ");
 }
@@ -138,12 +140,12 @@ function DiskNow({ label, id, readNow, scope }: { label: string; id: string; rea
         )}
       </div>
       <div role="status" style={differs ? { color: "var(--warn-ink)" } : undefined}>
-        {disk ? `${disk.summary} Read at ${clock(disk.at)}.` : ""}
+        {disk ? `${shownMasked(disk.summary)} Read at ${clock(disk.at)}.` : ""}
       </div>
-      {error && <div role="alert" style={{ color: "var(--danger-ink)" }}>{error}</div>}
+      {error && <div role="alert" style={{ color: "var(--danger-ink)" }}>{shownMasked(error)}</div>}
       {diffOpen && disk?.diff && (
         <div role="group" aria-label={`${label}: from how the runs left it to the disk now`}>
-          <DiffView diff={disk.diff} collapsedLines={12} />
+          <DiffView diff={disk.diff} collapsedLines={12} maskNumbers />
           {disk.diff.complete === false && <span class="muted">Only part of the difference is shown.</span>}
         </div>
       )}
@@ -175,7 +177,7 @@ function GhostInEditor({ label, id, where, ghost }: { label: string; id: string;
         </Button>
       </div>
       <div role="status" style={said && !said.ok && !said.same ? { color: "var(--warn-ink)" } : undefined}>
-        {said ? (said.ok ? said.text : said.error) : ""}
+        {said ? shownMasked(said.ok ? said.text : said.error) : ""}
       </div>
     </div>
   );
@@ -185,13 +187,17 @@ function FileThen({ f, id, readNow, readScope, ghost, where }: { f: WorldFile; i
   const [diffOpen, setDiffOpen] = useState(false);
   const [textOpen, setTextOpen] = useState(false);
   const pill = f.state === "same" ? undefined : f.state === "changed" ? "warn" : f.state === "unknown" ? "neutral" : "agent";
+  // Round two hundred and thirty: the file's name, its line, the change since and the file as it was show a card or routing
+  // number masked; reading it now and showing it in the Editor still go by the real file.
+  const label = shownMasked(f.label);
+  const summary = shownMasked(f.summary);
   return (
     <li class="ag-replay-world-file" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)", minWidth: 0 }}>
       <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-15)" }}>
-        <span class="p" style={{ fontFamily: "var(--mono)", overflowWrap: "anywhere" }}>{f.label}</span>
-        {pill ? <Pill kind={pill}>{f.summary}</Pill> : <span class="muted">{f.summary}</span>}
+        <span class="p" style={{ fontFamily: "var(--mono)", overflowWrap: "anywhere" }}>{label}</span>
+        {pill ? <Pill kind={pill}>{summary}</Pill> : <span class="muted">{summary}</span>}
       </div>
-      {(readNow || ghost) && <span id={`${id}-l`} class="sr-only">{f.label}</span>}
+      {(readNow || ghost) && <span id={`${id}-l`} class="sr-only">{label}</span>}
       {(f.diff || f.then !== undefined) && (
         <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-1)" }}>
           {f.diff && (
@@ -204,23 +210,23 @@ function FileThen({ f, id, readNow, readScope, ghost, where }: { f: WorldFile; i
               {textOpen ? "Hide the file as it was" : "Show the file as it was"}
             </Button>
           )}
-          {!readNow && !ghost && <span id={`${id}-l`} class="sr-only">{f.label}</span>}
+          {!readNow && !ghost && <span id={`${id}-l`} class="sr-only">{label}</span>}
         </div>
       )}
       {diffOpen && f.diff && (
-        <div role="group" aria-label={`${f.label}: from then to now`}>
-          <DiffView diff={f.diff} collapsedLines={12} />
+        <div role="group" aria-label={`${label}: from then to now`}>
+          <DiffView diff={f.diff} collapsedLines={12} maskNumbers />
           {f.diff.complete === false && <span class="muted">Only part of the change is shown.</span>}
         </div>
       )}
       {textOpen && f.then !== undefined && (
-        <pre tabIndex={0} aria-label={`${f.label} as it was, read only`} class="ag-replay-world-text"
+        <pre tabIndex={0} aria-label={`${label} as it was, read only`} class="ag-replay-world-text"
           style={{ margin: 0, padding: "var(--sp-15) var(--sp-2)", maxHeight: "16em", overflow: "auto", background: "var(--wash)", borderRadius: "var(--r-md)", fontFamily: "var(--mono)", fontSize: "var(--fs-meta)", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
-          {f.then || "(empty)"}
+          {f.then ? linesMasked(f.then) : "(empty)"}
         </pre>
       )}
-      {ghost && <GhostInEditor key={where} label={f.label} id={id} where={where} ghost={ghost} />}
-      {readNow && <DiskNow label={f.label} id={id} readNow={readNow} scope={readScope} />}
+      {ghost && <GhostInEditor key={where} label={label} id={id} where={where} ghost={ghost} />}
+      {readNow && <DiskNow label={label} id={id} readNow={readNow} scope={readScope} />}
     </li>
   );
 }
@@ -256,7 +262,7 @@ function ReplayWorldView({ c, conv, runs, turn, focusStep, allSteps, onTurn }: R
 
   // While the next point loads, the last one stays up (marked busy) rather than flickering away.
   const at = world;
-  const where = at?.step ? `after “${at.step.title}” in turn ${at.turn}` : `after turn ${at?.turn ?? turn}`;
+  const where = at?.step ? `after “${shownMasked(at.step.title)}” in turn ${at.turn}` : `after turn ${at?.turn ?? turn}`;
   const shown = at ? at.steps.slice(-WORLD_STEPS_SHOWN) : [];
   const earlier = at ? at.steps.length - shown.length : 0;
   const pick = (id: string) => setStep(step === id ? undefined : id);
@@ -291,7 +297,7 @@ function ReplayWorldView({ c, conv, runs, turn, focusStep, allSteps, onTurn }: R
         <span class="muted">Read only, from the copies this chat kept. Each file is compared with how the chat left it{c.replayReadNow ? "; Read the file now checks it on disk" : ""}.</span>
       </div>
       <div role="status" class="sr-only">{at ? `Showing files as they were ${where}.` : ""}</div>
-      {error && <div role="alert" style={{ color: "var(--danger-ink)" }}>{error}</div>}
+      {error && <div role="alert" style={{ color: "var(--danger-ink)" }}>{shownMasked(error)}</div>}
       {at && <ReplayApps at={at} />}
       {allSteps && allSteps.length > 0 && <ReplayStepScrub steps={allSteps} at={timelineAt} onPick={pickOnTimeline} />}
       {at && (

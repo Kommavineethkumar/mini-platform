@@ -117,11 +117,26 @@ export function detailSearchRows(l: TrustLine, now: number): [string, string[]][
 /**
  * Round two hundred and twenty-six: the summary line's words for the matches found only in Details, after the count: "1 matches
  * only in its details, which are open." Empty when there are none.
+ * Round two hundred and twenty-nine: with `open` false, the words for matches whose Details the search left shut, because there
+ * are more than `DETAILS_OPEN_MAX` of them: "9 match only in their details." The summary line then offers to open them.
  */
-export function detailOnlyText(n: number): string {
+export function detailOnlyText(n: number, open = true): string {
   if (n <= 0) return "";
-  return n === 1 ? " 1 matches only in its details, which are open." : ` ${n} match only in their details, which are open.`;
+  const end = open ? ", which are open." : ".";
+  return n === 1 ? ` 1 matches only in its details${end}` : ` ${n} match only in their details${end}`;
 }
+
+/**
+ * Round two hundred and twenty-nine: the most lines a search opens the Details of by itself. A word most lines' Details hold (a
+ * year, Everywhere, Medium) used to open every row's Details at once, so the list grew to many times its height and the rows the
+ * person was looking for scrolled away. Past this many, the summary line says how many match only in their Details and offers
+ * `DETAILS_OPEN_BUTTON`, one press that opens them for that search.
+ */
+export const DETAILS_OPEN_MAX = 3;
+/** The press beside the summary line that opens the Details a search found its words in, once there are too many to open alone. */
+export const DETAILS_OPEN_BUTTON = "Open their details";
+/** Whether a search opens the Details of `n` lines it found only there by itself, without a press. */
+export const detailsOpenAlone = (n: number): boolean => n <= DETAILS_OPEN_MAX;
 
 /**
  * Round two hundred and five: the chips a row shows between its source and its place, the scope it was given for. A harness

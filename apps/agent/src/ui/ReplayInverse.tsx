@@ -14,6 +14,7 @@ import type { GhostSent } from "../core/replay-ghost";
 import { appName, type WorldStep } from "../core/replay-world";
 import type { Conversation } from "../core/types";
 import type { UndoHint } from "../core/undo-hint";
+import { shownMasked } from "./numbersShown";
 
 /** What the panel needs from the controller. */
 export interface InverseSource {
@@ -142,23 +143,24 @@ export function ReplayInverse({ c, conv, step }: { c: InverseSource; conv: Conve
           </Button>
           <span class="muted">No copy was kept, but {name} named its own way back. The chat and the other steps stay.</span>
         </div>
-        {error && <div role="alert" style={{ color: "var(--danger-ink)" }}>{error}</div>}
+        {error && <div role="alert" style={{ color: "var(--danger-ink)" }}>{shownMasked(error)}</div>}
       </div>
     );
   }
 
   return (
     <fieldset ref={panel} class="ag-replay-takeback ag-replay-inverse" aria-labelledby="ag-replay-inverse-h" style={box}>
-      <b id="ag-replay-inverse-h">Take back “{step.title}” only</b>
+      {/* Round two hundred and thirty: the step's title and the app's lines show a card or routing number masked; the take-back runs as before. */}
+      <b id="ag-replay-inverse-h">Take back “{shownMasked(step.title)}” only</b>
       {phase.at === "refused" && (
         <>
-          <span>{phase.reason}</span>
+          <span>{shownMasked(phase.reason)}</span>
           <div style={row}><Button size="sm" kind="ghost" onClick={close}>Done</Button></div>
         </>
       )}
       {(phase.at === "checked" || phase.at === "doing") && (
         <>
-          <span>{inverseLine(phase.scope)}</span>
+          <span>{shownMasked(inverseLine(phase.scope))}</span>
           {phase.scope.destructive && <span>It removes or overwrites something in {phase.scope.appName}, so read the line above first.</span>}
           <span class="muted">{phase.scope.appName} leaves it alone if it changed since this step. If {phase.scope.appName} answers with its own way back, Undo is offered after.</span>
           <span class="muted" data-leash-before>{LEASH_BEFORE}</span>
@@ -176,8 +178,8 @@ export function ReplayInverse({ c, conv, step }: { c: InverseSource; conv: Conve
             <Button size="sm" kind="ghost" disabled={phase.at === "doing"} onClick={close}>Cancel</Button>
           </div>
           {lookSaid && (lookSaid.ok
-            ? <span class="muted" role="status">{lookSaid.text}</span>
-            : <span role="alert" style={{ color: "var(--danger-ink)" }}>{lookSaid.error}</span>)}
+            ? <span class="muted" role="status">{shownMasked(lookSaid.text)}</span>
+            : <span role="alert" style={{ color: "var(--danger-ink)" }}>{shownMasked(lookSaid.error)}</span>)}
         </>
       )}
       {phase.at === "waiting" && (
@@ -195,7 +197,7 @@ export function ReplayInverse({ c, conv, step }: { c: InverseSource; conv: Conve
           <div style={row}>
             {phase.again && (
               <Button size="sm" kind="ghost" icon="history" disabled={phase.at === "undoing"} onClick={() => void undo()}
-                title={phase.again.line ?? `Put it back as the step left it, through ${phase.scope.appName}`}>
+                title={phase.again.line ? shownMasked(phase.again.line) : `Put it back as the step left it, through ${phase.scope.appName}`}>
                 {phase.at === "undoing" ? "Undoing…" : "Undo"}
               </Button>
             )}
@@ -206,12 +208,12 @@ export function ReplayInverse({ c, conv, step }: { c: InverseSource; conv: Conve
       {phase.at === "undone" && (
         <>
           <span role="status">
-            {phase.waiting ? "Waiting for your OK in Requests to undo it." : `Undone through ${phase.scope.appName}${phase.again.line ? `: ${phase.again.line}` : ""}.`}
+            {phase.waiting ? "Waiting for your OK in Requests to undo it." : `Undone through ${phase.scope.appName}${phase.again.line ? `: ${shownMasked(phase.again.line)}` : ""}.`}
           </span>
           <div style={row}><Button size="sm" kind="ghost" onClick={close}>Done</Button></div>
         </>
       )}
-      {error && <div role="alert" style={{ color: "var(--danger-ink)" }}>{error}</div>}
+      {error && <div role="alert" style={{ color: "var(--danger-ink)" }}>{shownMasked(error)}</div>}
     </fieldset>
   );
 }

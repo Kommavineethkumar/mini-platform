@@ -4,6 +4,7 @@
 import type { ApprovalRequest } from "@mini/types";
 import type { IslandEntry, IslandKind } from "./island";
 import { requestStainHint } from "./trustModel";
+import { summaryShown } from "./summaryShown";
 
 /** An agent run that ended: what the island showed as "done" before it was swept away. */
 export interface FinishedRun { appId: string; text: string; at: number }
@@ -66,7 +67,7 @@ export function agentGroups(i: AgentInput): AgentGroup[] {
     asked.add(r.id);
     const appId = r.actor.kind === "agent" ? r.actor.appId : "";
     const stain = r.kind === "question" ? undefined : requestStainHint({ detail: r.detail ?? {} }, i.stainLab === true);
-    needs.push(row("needs", `request/${r.id}`, appId, i.nameOf(appId), r.summary, r.createdAt, { requestId: r.id, deniable: r.kind !== "question", stain }));
+    needs.push(row("needs", `request/${r.id}`, appId, i.nameOf(appId), summaryShown(r), r.createdAt, { requestId: r.id, deniable: r.kind !== "question", stain }));
   }
   const agents = i.entries.filter((e) => i.isAgent(e.appId));
   for (const e of agents) {

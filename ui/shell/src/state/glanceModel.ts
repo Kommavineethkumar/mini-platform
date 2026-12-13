@@ -5,6 +5,7 @@
 import type { ApprovalRequest, RequestKind, Risk } from "@mini/types";
 import type { PresentedActivity } from "@mini/sdk/island";
 import { cardFor, hostCard, inPlace as cellsAllowInPlace, requestStainHint, safeText, type ApprovalCard, type CardCell, type OfferId, type UndoState } from "./trustModel";
+import { summaryShown } from "./summaryShown";
 
 export const GLANCE_VERSION = 1 as const;
 export const GLANCE_REQUESTS_MAX = 3;
@@ -194,7 +195,7 @@ function request(r: ApprovalRequest, input: GlanceInput, card: ApprovalCard | un
   const stain = opt(requestStainHint(r, input.stainLab === true));
   return {
     id: r.id, appId, appName: appId ? cut(input.nameOf(appId)) : "Mini",
-    summary: cut(card ? safeText(card.title) : r.summary), risk, inPlace: glanceInPlace(r, card, line, input.refused?.[r.id]),
+    summary: cut(card ? safeText(card.title) : summaryShown(r)), risk, inPlace: glanceInPlace(r, card, line, input.refused?.[r.id]),
     ...(line ? { line: { ...line, what: cut(line.what), where: cut(line.where), cost: cut(line.cost), undo: cut(line.undo) } } : {}),
     ...(stain ? { stain } : {}),
   };

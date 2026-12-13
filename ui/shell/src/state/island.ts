@@ -1,6 +1,7 @@
 // Island state: one entry per app, the top-band island shows the winner by priority, latest wins on ties.
 // Priority (S5): Needs you › Listening › Working › Done › Admin › Rest.
 import type { ApprovalRequest } from "@mini/types";
+import { summaryShown } from "./summaryShown";
 
 export type IslandKind = "needs" | "listening" | "working" | "done" | "admin" | "rest";
 export const ISLAND_PRIORITY: Record<IslandKind, number> = { needs: 5, listening: 4, working: 3, done: 2, admin: 1, rest: 0 };
@@ -82,7 +83,7 @@ export function requestEntry(reqs: Pick<ApprovalRequest, "id" | "summary" | "cre
   return {
     appId: "core.requests",
     kind: "needs",
-    text: live.length === 1 ? latest.summary : `${live.length} requests need you`,
+    text: live.length === 1 ? summaryShown(latest) : `${live.length} requests need you`,
     at: latest.createdAt,
     requestId: live.length === 1 ? latest.id : undefined,
   };
