@@ -21848,3 +21848,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When the typed query no longer matches the current search, show a local polite status instead of previous snippets and open controls. Keep the existing debounce, request keys, folder return, and data behaviors unchanged.
 
 **Verification:** The rendered test reproduced obsolete snippets before the next request. All 70 offline Knowledge checks and scoped TypeScript passed. Exactly two existing mocked reads and zero document opens. No native or deployment verification.
+
+## Prompt 2535: Explain an unlisted project in Agent Chats
+
+**Status:** Verified on main (3fd5385c804ef194ab3106b5ea0410c8a6af8079). Not deployed.
+
+**Prompt:** Keep the exact selected project and typed query when the confirmed chat list no longer contains it; explain that scope without substituting a same-named project or implying lost access. Leave pending and unavailable reads unchanged, restore the exact project option if it returns, and widen only when the user deliberately chooses another filter.
+
+**Verification:** Both rendered regressions failed on the old source and passed with the fix; 5 scoped offline tests and full Agent TypeScript passed. No new actions or native/live verification.
