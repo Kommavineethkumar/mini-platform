@@ -25,6 +25,7 @@ vi.mock("@mini/sdk", () => ({
     ui: { setTitle: vi.fn(), toast: vi.fn() },
   },
 }));
+import { mini } from "@mini/sdk";
 import { App } from "../src/App";
 
 if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as any;
@@ -192,6 +193,32 @@ describe("Notes history", () => {
       expect(apiMocks.restoreRevision).toHaveBeenCalledTimes(2);
       expect(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Note text"]')?.value).toBe("Plan\nfirst");
     } finally { refuse(new Error("Fixture cleanup")); }
+  });
+
+  it("does not replace the note with a response naming another note", async () => {
+    apiMocks.list.mockResolvedValue([NOTE]);
+    apiMocks.revisions.mockClear().mockResolvedValue(REVS);
+    apiMocks.restoreRevision.mockClear().mockResolvedValueOnce({
+      ...NOTE, id:"n_other", title:"Unrelated note", text:"Text from another note", updatedAt:5_000,
+    });
+    vi.mocked(mini.ui.toast).mockClear();
+    await act(() => render(<App />, host));
+    await tick();
+    await act(() => button(/^History$/)?.click());
+    await tick();
+    const slider = host.querySelector('.mk-rewind [role="slider"]')!;
+    await act(() => { slider.dispatchEvent(new KeyboardEvent("keydown", {key:"Home", bubbles:true})); });
+    const reads = apiMocks.revisions.mock.calls.length;
+    await act(() => button(/^Restore$/)?.click());
+    await tick();
+    expect(apiMocks.restoreRevision).toHaveBeenCalledExactlyOnceWith("n_1", "r_a", "local:ws_1");
+    expect(host.querySelector(".rev-preview")?.textContent).toBe("Plan\nfirst");
+    expect(host.textContent).toContain("Notes could not confirm this restore.");
+    expect(host.textContent).not.toContain("Unrelated note");
+    expect(apiMocks.revisions.mock.calls).toHaveLength(reads);
+    expect(mini.ui.toast).not.toHaveBeenCalled();
+    await act(() => button(/^History$/)?.click());
+    expect(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Note text"]')?.value).toBe(NOTE.text);
   });
 
   it("keeps a different revision preview selected after an earlier restore finishes", async () => {
