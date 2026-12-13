@@ -3273,6 +3273,49 @@ describe("Comments on frames", () => {
     expect(button("Apply my text")).toBeNull();
   });
 
+  it("recovers the exact shared Comments room after an initial read failure", async () => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    await notes.update(noteId("t"), newThread("asha1:1", ASHA, "Keep the earlier teammate feedback", 1), { ifSeq: 0 });
+    const client = fakeCollab(teamScope("member"), net);
+    const open = client.collab.room.bind(client.collab);
+    let commentReads = 0;
+    let resolve = () => {};
+    const paused = new Promise<void>(ok => { resolve = ok; });
+    client.collab.room = (async (name, opts) => {
+      if (name === FEEDBACK_ROOM) {
+        if (++commentReads === 1) throw new Error("Fixture comment room read failed");
+        await paused;
+      }
+      return open(name, opts);
+    }) as MiniCollab["room"];
+    mocks.collab = client.collab;
+    await act(() => { render(<App />, host); });
+    await waitFor(() => expect(button("Comments")).toBeTruthy());
+    await click(button("Comments"));
+    await waitFor(() => expect(host.querySelector(".feedback")?.textContent).toContain("Fixture comment room read failed"));
+    expect(commentReads).toBe(1);
+    expect(shownThreads()).toHaveLength(0);
+    const commentWrites = net.room(FEEDBACK_ROOM).log.length;
+
+    await click(button("Close comments"));
+    await click(button("Comments"));
+    expect(commentReads).toBe(1);
+    const retry = button("Retry opening comments");
+    expect(retry, "comments need a deliberate read-only recovery after the initial failure").toBeTruthy();
+    await act(() => { retry?.click(); retry?.click(); });
+    expect(commentReads).toBe(2);
+    expect(shownThreads()).toHaveLength(0);
+    expect(host.querySelector(".feedback")?.textContent).not.toContain("Fixture comment room read failed");
+
+    await act(() => { resolve(); });
+    await waitFor(() => expect(shownThreads()[0]?.textContent).toContain("Keep the earlier teammate feedback"));
+    expect(shownThreads()).toHaveLength(1);
+    expect(button("Retry opening comments")).toBeNull();
+    expect(net.room(FEEDBACK_ROOM).log).toHaveLength(commentWrites);
+  });
+
   it("does not call an offline Canvas comment list empty", async () => {
     await mount(teamScope("member"));
     await click(button("Comments"));

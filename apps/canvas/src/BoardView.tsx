@@ -5,7 +5,7 @@ import { useLayoutEffect, useRef, type Dispatch, type MutableRef, type StateUpda
 import type { SurfaceState, SurfaceView } from "@mini/types/oneSurface";
 import type { BoardBotsView } from "./useBoardBots";
 import type { BoardHistory } from "./useBoardHistory";
-import type { CanvasChat, FeedbackRoom, WorkshopRoom } from "./panelHooks";
+import type { CanvasChat, FeedbackRoomView, WorkshopRoom } from "./panelHooks";
 import type { DiagramFeature } from "./diagram";
 import type { DocOp } from "./model";
 import type { FrameTally, ThreadView } from "./feedback";
@@ -92,7 +92,7 @@ export interface BoardViewProps {
   editing: ShapeId | null;
   error: string | null;
   retryOpen?: () => void;
-  feedback: { room: FeedbackRoom | null; error: string | null; };
+  feedback: FeedbackRoomView;
   feedbackMod: typeof import("./FeedbackPanel") | null;
   feedbackOpen: boolean;
   finishText: (id: ShapeId, text: string) => void;
@@ -372,7 +372,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
           draftStorage={kv?.compareExchange && draftWorkspace && chatDraftKey ? { kv, workspace: draftWorkspace, key: chatDraftKey } : undefined}
           onClose={() => setChatOpen(false)} />}
         {feedbackOpen && room && feedbackMod && (
-          <feedbackMod.FeedbackPanel room={feedback.room} state={fs} error={feedback.error} views={views} focus={focus} frameName={frameName} me={me}
+          <feedbackMod.FeedbackPanel room={feedback.room} state={fs} error={feedback.error} onRetryOpen={feedback.retry} views={views} focus={focus} frameName={frameName} me={me}
             draftStorage={kv?.compareExchange ? { kv, workspace: mini.context.workspace } : undefined}
             framesReady={rs.status === "live"} frameExists={(id) => store.current.doc.get(id)?.kind === "frame"}
             composeRequest={composeRequest} focusFromInspect={focusFromInspect} onShow={(id) => setSelection(id ? [id] : [])} onClose={() => setFeedbackOpen(false)}
