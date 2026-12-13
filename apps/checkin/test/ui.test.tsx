@@ -971,6 +971,35 @@ it("does not create a second local milestone when checking a lost reply after sw
   expect(mocks.beforeSet).toHaveBeenCalledTimes(1);
 });
 
+it("retries an incomplete team check-in list without showing or marking partial rows", async () => {
+  const scope = { account: "fixture", org: "org", workspace: "workspace", project: "project" };
+  const row = { id: "existing", body: "Previously recorded team update", createdAt: 100, health: "on_track" };
+  let reads = 0;
+  mocks.portalRequest.mockImplementation(async (_account, method, path) => {
+    if (method === "GET" && path === "projects/project/updates") {
+      return ++reads === 1 ? { updates: [row, { ...row, id: "incomplete", body: undefined }] } : { updates: [row] };
+    }
+    if (method === "POST" && path.endsWith("/seen")) return {};
+    throw new Error("Unexpected fixture call");
+  });
+  await act(async () => { render(<App />, host); });
+  await act(async () => { listeners.get("context")?.(scope); });
+  await vi.waitFor(() => expect(host.textContent).toContain("Portal returned an incomplete check-in list."));
+  expect(host.querySelector("article")).toBeNull();
+  expect(host.textContent).not.toContain("No check-ins yet");
+  expect(mocks.portalRequest.mock.calls.filter(([,method]) => method === "POST")).toEqual([]);
+  const field = host.querySelector("textarea")!;
+  await act(() => { field.value = "Unsent team draft"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+  const retry = [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry recent check-ins")!;
+  await act(async () => { retry.click(); retry.click(); });
+  await vi.waitFor(() => expect(host.querySelector("article")?.textContent).toContain(row.body));
+  expect(field.value).toBe("Unsent team draft");
+  expect(reads).toBe(2);
+  expect(mocks.portalRequest.mock.calls.filter(([,method]) => method === "POST")).toEqual([
+    ["fixture", "POST", "project-updates/existing/seen", {}],
+  ]);
+});
+
 it("retries recent check-ins in place without replacing a private draft or posting", async () => {
   mocks.beforeGet.mockRejectedValueOnce(new Error("Recent check-ins temporarily unavailable"));
   await act(async () => { render(<App />, host); });
