@@ -20694,3 +20694,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If Portal confirms the exact recorded share but the existing private check cannot be cleared, show those two outcomes separately. Offer a local-only retry for the same recorded check when exact conditional cleanup and readback can prove it. Never resend the share, retry Portal unnecessarily, or change a replacement marker.
 
 **Acceptance:** In the rendered fake Walkthrough, confirm the exact share and fail local cleanup. The shared step remains confirmed. A deliberate retry uses only the exact local operation and optional readback, with no new Portal calls. Scopes that change, malformed responses, or replacement markers cannot clear newer state.
+
+## Prompt 2410: Check only the selected Agent handoff attempt’s result
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** When a recipient checks a saved result, pin that read to the exact attempt and open handoff. If Portal reports a different current step, do not show it as the checked result. Show a confirmed closure only for the exact old attempt, otherwise say it could not be confirmed. A separate deliberate reload may show the current step. No automatic request, run, or write.
+
+**Acceptance:** Use a fictional handoff with pending attempt A. The checked reply contains finished B and A’s closure. The screen reports A’s closure without showing B’s result or controls until deliberate reload. Check same-A completion, missing proof, and replies after the view changes. No writes or models.
