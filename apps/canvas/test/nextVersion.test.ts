@@ -135,7 +135,7 @@ describe("placing a version", () => {
 
   it("writes the frame, then its record, then a receipt from Mini in each answered thread", async () => {
     const commits: DocOp[][] = [];
-    const versions = { readOnly: false, update: vi.fn(async () => ({ pending: false })) };
+    const versions = { readOnly: false, update: vi.fn(async (id: string, value: Version) => ({ id, value, seq: 5, by: ME.id, at: 5 })) };
     const feedback = { readOnly: false, update: vi.fn(async () => ({ pending: false })) };
     let n = 0;
     const r = await placeVersion({
@@ -183,11 +183,16 @@ describe("placing a version", () => {
       const feedback = { readOnly: false, update: vi.fn(async () => ({ pending: false })) };
       const canLinkReply = vi.fn(() => condition !== "board changed");
       let n = 0;
-      await placeVersion({
+      const result = await placeVersion({
         doc, tree, proposal: proposal(), me: ME, now: 7, round: 1, count: doc.size, nextId: () => `c2:${++n}` as ShapeId,
         commit: async () => "confirmed", versions, feedback: feedback as never, canLinkReply,
         rand: () => "v:aaaaaaaa", replyId: () => "r:aaaaaaaa",
       });
+      if (condition === "missing thread" || condition === "board changed") {
+        expect(result).toEqual({ frame: "c2:1", receipts: 1 });
+      } else {
+        expect(result).toEqual({ frame: "c2:1", receipts: 1, problem: "The version is on this board. Could not confirm its place in version history." });
+      }
       expect(versions.update).toHaveBeenCalledTimes(1);
       expect(feedback.update).toHaveBeenCalledTimes(1);
       expect(feedback.update).toHaveBeenCalledWith("r:aaaaaaaa", expect.not.objectContaining({ reviewRevision: expect.anything() }));

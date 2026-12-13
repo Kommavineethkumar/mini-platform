@@ -167,6 +167,7 @@ export async function placeVersion(d: PlaceDeps): Promise<{ frame: ShapeId; rece
   const late: string[] = [];
   const pending: string[] = [];
   const history = "its place in version history";
+  let historyUnconfirmed = false;
   let confirmed: { revision: ReviewRevision; seq: number; answered: readonly ThreadId[] } | undefined;
   if (d.versions && !d.versions.readOnly) {
     try {
@@ -178,7 +179,7 @@ export async function placeVersion(d: PlaceDeps): Promise<{ frame: ShapeId; rece
           validVersion(id, saved.value) === null && saved.value.of === record.of && saved.value.frame === record.frame &&
           saved.value.by.id === record.by.id && saved.value.at === record.at) {
         confirmed = { revision: { version: id, source: record.of, target: record.frame }, seq: saved.seq, answered: saved.value.answered };
-      }
+      } else historyUnconfirmed = true;
     } catch { late.push(history); }
   } else late.push(history);
   let receipts = 0, pendingReceipts = 0;
@@ -201,6 +202,7 @@ export async function placeVersion(d: PlaceDeps): Promise<{ frame: ShapeId; rece
   if (pendingReceipts) pending.push(receiptCount(pendingReceipts));
   if (failedReceipts) late.push(receiptCount(failedReceipts));
   const notes = [
+    ...(historyUnconfirmed ? [`Could not confirm ${history}.`] : []),
     ...(pending.length ? [`Waiting for confirmation: ${pending.join(" and ")}.`] : []),
     ...(late.length ? [`Could not save ${late.join(" and ")}.`] : []),
   ];
