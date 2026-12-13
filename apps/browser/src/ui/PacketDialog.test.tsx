@@ -1200,8 +1200,10 @@ it("P121 reviews closure, recovers a lost reply by reading, and keeps the newer 
   await openCheck();
   await click("Review closing send");
   failAction(new Error("Portal closed the send but its reply was lost."));
+  control("Confirm closing send").focus();
   await click("Confirm closing send");
   await vi.waitFor(() => expect(root.textContent).toContain("Check the saved send before trying to close it again."));
+  expect(document.activeElement).toBe(control("Check packet send"));
   expect(root.textContent).not.toContain("Review closing send");
   expect(posts()).toEqual([["fixture", "POST", `/projects/p-1/research-packets/${address.packetId}/submissions/${address.submissionId}/close`, { baseRevision: 0 }]]);
   expect(await readPacketDraft(client.kv, scope)).toEqual(newer);
