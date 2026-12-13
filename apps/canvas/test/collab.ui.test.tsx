@@ -3418,6 +3418,40 @@ describe("Comments on frames", () => {
     expect([net.log.length, net.room(FEEDBACK_ROOM).log.length]).toEqual(writes);
   });
 
+  it.each(["Escape", "Close reply", "newer outside focus"])("returns keyboard focus only when a Canvas reply closes by %s", async action => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    await notes.update(noteId("t"), newThread("asha1:1", ASHA, "Review the first frame", 1), { ifSeq: 0 });
+    await notes.update(noteId("t"), newThread("asha1:2", ASHA, "Review the other frame", 2), { ifSeq: 0 });
+    if (action !== "Escape") mocks.kv = fakeKv();
+    await mount(teamScope("member"));
+    await click(button("Comments"));
+    const thread = () => shownThreads().find(t => t.querySelector(".chat-body")?.textContent === "Review the first frame");
+    const reply = () => [...(thread()?.querySelectorAll("button") ?? [])].find(b => b.textContent?.trim() === "Reply");
+    await waitFor(() => expect(reply()).toBeTruthy());
+    const writes = net.room(FEEDBACK_ROOM).log.length;
+    const trigger = must(reply(), "first thread Reply");
+    trigger.focus();
+    await click(trigger);
+    const composer = () => field("Reply to Asha");
+    await waitFor(() => expect(document.activeElement).toBe(must(composer())));
+    const input = must(composer());
+    if (action === "Escape") {
+      await act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    } else {
+      const close = must(button("Close reply"), "Close reply");
+      close.focus();
+      await act(() => {
+        close.click();
+        if (action === "newer outside focus") canvas().focus();
+      });
+    }
+    await waitFor(() => expect(composer()).toBeNull());
+    expect(document.activeElement).toBe(action === "newer outside focus" ? canvas() : must(reply()));
+    expect(net.room(FEEDBACK_ROOM).log).toHaveLength(writes);
+  });
+
   it("keeps keyboard focus in Comments when switching between a frame and all comments", async () => {
     const asha = await teammate();
     await twoFrames(asha);

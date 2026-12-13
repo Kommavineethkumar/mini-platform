@@ -391,6 +391,21 @@ function ThreadItem(p: {
   canCheckReply(): boolean; canSend(): boolean; onReplying(on: boolean): void; onReply(text: string): Promise<boolean>; onResolve(done: boolean): Promise<void>; onShow(source: EventTarget | null): void;
 }) {
   const { view: v } = p;
+  const row = useRef<HTMLLIElement>(null);
+  const closingFocus = useRef<Element | null>(null);
+  const closeReply = () => {
+    const active = row.current?.ownerDocument.activeElement;
+    closingFocus.current = active?.closest(".chat-compose") && row.current?.contains(active) ? active : null;
+    p.onReplying(false);
+  };
+  useLayoutEffect(() => {
+    const from = closingFocus.current;
+    closingFocus.current = null;
+    const doc = row.current?.ownerDocument;
+    if (!p.replying && from && doc && (!doc.activeElement || doc.activeElement === from || doc.activeElement === doc.body)) {
+      row.current?.querySelector<HTMLButtonElement>("button.fb-reply-trigger")?.focus({ preventScroll: true });
+    }
+  }, [p.replying]);
   const [draft, setDraft] = useState("");
   const draftEdit = useRef(0);
   const localKey = p.localReply && feedbackDraftKey(p.localReply.room, p.me.id, v.id, "reply");
@@ -405,7 +420,7 @@ function ThreadItem(p: {
   const name = (a: Author) => (a.id === p.me.id ? "You" : a.name || "Someone");
   const who = (a: Author) => <span class="chat-who">{name(a)}{isBotAuthor(a) && <> <Pill kind="neutral">{isMyBot(a, p.me) ? "Your bot" : "Bot"}</Pill></>}</span>;
   return (
-    <li class="fb-thread" data-resolved={v.value.resolved && !p.resolutionPending ? "" : undefined} data-orphan={v.orphan ? "" : undefined}>
+    <li ref={row} class="fb-thread" data-resolved={v.value.resolved && !p.resolutionPending ? "" : undefined} data-orphan={v.orphan ? "" : undefined}>
       {(p.overview || v.orphan) && (
         <div class="fb-frame">
           {v.orphan ? <Pill kind="warn" icon="warn">Frame removed</Pill> : <Button size="sm" kind="ghost" class="flush" onClick={e => p.onShow(e.currentTarget)}>{p.frameName(v.value.frame)}</Button>}
@@ -431,7 +446,7 @@ function ThreadItem(p: {
         : v.value.resolved && <p class="fb-resolved"><Pill kind="ok" icon="check">Resolved by {name(v.value.resolved.by)}</Pill></p>}
       {(!p.readOnly || offerCheck) && (
         <div class="fb-actions">
-          {!p.readOnly && !v.value.resolved && !p.replying && !checkingCopy && <Button size="sm" kind="ghost" class="flush" onClick={() => p.onReplying(true)}>Reply</Button>}
+          {!p.readOnly && !v.value.resolved && !p.replying && !checkingCopy && <Button size="sm" kind="ghost" class="flush fb-reply-trigger" onClick={() => p.onReplying(true)}>Reply</Button>}
           {!p.readOnly && <Button size="sm" kind="ghost" disabled={!p.resolutionReady || p.resolutionPending} onClick={() => void p.onResolve(!v.value.resolved)}>{v.value.resolved ? "Reopen" : "Resolve"}</Button>}
           {offerCheck && <Button size="sm" kind="ghost" class="flush" aria-expanded={checkingCopy} onClick={() => {
             if (checkingCopy) setChecked(undefined);
@@ -444,10 +459,10 @@ function ThreadItem(p: {
             storage={p.localReply.storage} room={p.localReply.room} target={{ kind: "reply", id: v.id }} me={p.me} canSend={p.canSend} {...(p.tags ? { tags: p.tags } : {})}
             visible={showReply || showSavedReply} label={`Reply to ${name(v.value.author)}`}
             copyLabel={showSavedReply ? `Saved reply to ${name(v.value.author)}` : undefined} checkingCopy={checkingCopy}
-            {...(!checkingCopy ? { onCancel: () => p.onReplying(false) } : {})} />
+            {...(!checkingCopy ? { onCancel: closeReply } : {})} />
         : showReply && <Composer {...(p.tags ? { tags: p.tags } : {})} label={`Reply to ${name(v.value.author)}`} draft={draft}
             setDraft={text => { draftEdit.current++; setDraft(text); }} submit="Reply" autoFocus
-            onCancel={() => p.onReplying(false)} onSubmit={async (t) => {
+            onCancel={closeReply} onSubmit={async (t) => {
               const sentEdit = draftEdit.current;
               if (await p.onReply(t) && draftEdit.current === sentEdit) { setDraft(""); p.onReplying(false); }
             }} />}
