@@ -21269,8 +21269,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2467: Restore full Browser type checking for the existing offscreen fixture
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (01e5b6be3). Not deployed.
 
 **Prompt:** In the synthetic offscreen wire fixture only, pass the already allocated typed-array views into the parser so their existing byte window and valid type are preserved. Do not change production, timing thresholds or assertions, and stop if already fixed upstream. This is test maintenance, not a product fix.
+
+**Verification:** Test maintenance only. Complete Browser TypeScript cleared five baseline errors, and the same 48 offline tests passed before and after. Production code and timing assertions are unchanged. No claim about native performance or runtime behavior.
 
 **Acceptance:** Capture exact full Browser TypeScript failure before edits, run unchanged offscreen and wire fixture assertions on both versions, and verify complete Browser type checking afterward. Do not claim native output or performance.
