@@ -438,9 +438,37 @@ function ImportBundleDialog({ email, onClose }: { email: string; onClose: () => 
   </Dialog>;
 }
 
+function OrganisationDirectory({ account }: { account: string }) {
+  const orgs = useResource(() => api.adminOrgs(account), []);
+  const checking = useRef(false);
+  const check = async () => {
+    if (checking.current || orgs.loading) return;
+    checking.current = true;
+    try { await orgs.reload(); }
+    finally { checking.current = false; }
+  };
+
+  return <section aria-label="Organisations on this server">
+    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "var(--sp-3)" }}>
+      <h3>Organisations on this server</h3>
+      <Button size="sm" disabled={orgs.loading} onClick={() => void check()}>
+        {orgs.loading ? "Checking organisations…" : orgs.error ? "Retry organisation list" : "Check organisations"}
+      </Button>
+    </div>
+    {orgs.loading ? <LoadingRows rows={2} /> : orgs.error ?
+      <p role="alert">Organisation list unavailable. {orgs.error.message}</p> :
+      orgs.data?.length === 0 ? <EmptyState icon="org" title="No organisations" sub="Organisations created on this portal appear here." /> :
+      orgs.data && <Table rows={orgs.data} columns={[
+        { key: "n", title: "Organisation", render: o => <b style={{ fontWeight: "var(--fw-semibold)" }}>{o.name}</b> },
+        { key: "s", title: "Short name", render: o => <span class="mono">{o.slug}</span> },
+        { key: "m", title: "Members", width: 100, render: o => o.memberCount ?? o.members ?? "—" },
+        { key: "c", title: "Created", width: 130, render: o => <span class="muted">{o.createdAt ? fmtDate(o.createdAt) : ""}</span> },
+      ]} />}
+  </section>;
+}
+
 function OperatorServer({ session: s }: { session: Session }) {
   const stats = useResource(() => api.adminStats(), []);
-  const orgs = useResource(() => api.adminOrgs(), []);
   const bundle = useResource(() => api.catalogBundle(), []);
   return (
     <Page>
@@ -459,17 +487,7 @@ function OperatorServer({ session: s }: { session: Session }) {
           ) : <EmptyState icon="server" title="No statistics reported" />;
         }}
       </Async>
-      <div style={{ fontWeight: 650, fontSize: 13.5 }}>Organisations on this server</div>
-      <Async res={orgs} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="org" title="No organisations" sub="Organisations created on this portal appear here." />}>
-        {(rows) => (
-          <Table rows={rows} columns={[
-            { key: "n", title: "Organisation", render: (o: any) => <b style={{ fontWeight: "var(--fw-semibold)" }}>{o.name}</b> },
-            { key: "s", title: "Short name", render: (o: any) => <span class="mono">{o.slug}</span> },
-            { key: "m", title: "Members", width: 100, render: (o: any) => o.memberCount ?? o.members ?? "—" },
-            { key: "c", title: "Created", width: 130, render: (o: any) => <span class="muted">{o.createdAt ? fmtDate(o.createdAt) : ""}</span> },
-          ]} />
-        )}
-      </Async>
+      <OrganisationDirectory account={s.account} />
     </Page>
   );
 }

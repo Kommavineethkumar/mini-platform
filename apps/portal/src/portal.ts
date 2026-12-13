@@ -1566,7 +1566,20 @@ export const adminSetBackupPolicy = (backupMaxAgeHours: number) => req<{ backupM
 export const adminHealth = (targetAccount?: string) => req<HealthReport>("GET", "/admin/health", undefined, targetAccount);
 export const recordRestoreReceipt = (targetAccount: string, receipt: RestoreReceipt) =>
   req<{ changed: boolean }>("POST", "/admin/health/restore-proof", receipt, targetAccount);
-export const adminOrgs = async () => asList(await req("GET", "/admin/orgs"), "orgs");
+type ServerOrganisation = { id: string; name: string; slug: string; members?: number; memberCount?: number; createdAt?: number };
+
+export async function adminOrgs(targetAccount: string): Promise<ServerOrganisation[]> {
+  const response = await readPortalReviewFresh<{ orgs?: unknown }>(targetAccount, "/admin/orgs");
+  const rows = response?.orgs;
+  if (!Array.isArray(rows) || !rows.every((row): row is ServerOrganisation => !!row &&
+    typeof row.id === "string" && !!row.id && typeof row.name === "string" && !!row.name &&
+    typeof row.slug === "string" && !!row.slug &&
+    [row.members, row.memberCount].every(value => value === undefined || Number.isSafeInteger(value) && value >= 0) &&
+    (row.createdAt === undefined || Number.isSafeInteger(row.createdAt)))) {
+    throw new Error("Portal did not return an organisation list.");
+  }
+  return rows;
+}
 
 export { bare };
 

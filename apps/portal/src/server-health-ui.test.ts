@@ -37,7 +37,7 @@ vi.mock("@mini/sdk", async (orig) => {
   shellViews.drive = (visible) => deliver({ type: "visibility", visible });
   const driven = new Set<PropertyKey>(["visible", "onActive", "activeInterval"]);
   return { ...real, mini: new Proxy(real.mini, {
-    get: (target, key, recv) => key === "on" ? on : driven.has(key) ? Reflect.get(shell, key) : Reflect.get(target, key, recv),
+    get: (target, key, recv) => key === "on" ? on : key === "request" ? fixture.orgs : driven.has(key) ? Reflect.get(shell, key) : Reflect.get(target, key, recv),
   }) };
 });
 vi.mock("./session", async (orig) => ({
@@ -46,7 +46,7 @@ vi.mock("./session", async (orig) => ({
 }));
 vi.mock("./portal", async (orig) => ({
   ...(await orig<typeof import("./portal")>()),
-  getAccount: () => fixture.account, adminHealth: fixture.health, adminStats: fixture.stats, adminOrgs: fixture.orgs, adminHealthExport: fixture.export, recordRestoreReceipt: fixture.record,
+  getAccount: () => fixture.account, adminHealth: fixture.health, adminStats: fixture.stats, adminHealthExport: fixture.export, recordRestoreReceipt: fixture.record,
 }));
 vi.mock("./kitx", async (orig) => ({
   ...(await orig<typeof import("./kitx")>()), downloadText: fixture.download,
@@ -65,10 +65,74 @@ const sample = (label: string, ttl = 60_000): HealthReport => ({
 beforeEach(() => {
   shellViews.cbs.clear();
   fixture.account = "first"; fixture.operator = true;
-  fixture.health.mockReset(); fixture.stats.mockResolvedValue({}); fixture.orgs.mockResolvedValue([]); fixture.export.mockReset(); fixture.record.mockReset(); fixture.download.mockReset().mockReturnValue(true);
+  fixture.health.mockReset(); fixture.stats.mockResolvedValue({}); fixture.orgs.mockReset().mockResolvedValue({ orgs: [] }); fixture.export.mockReset(); fixture.record.mockReset(); fixture.download.mockReset().mockReturnValue(true);
 });
 afterEach(() => { render(null, root); vi.useRealTimers(); vi.restoreAllMocks(); });
 const open = async () => { await act(async () => { render(h(Server, {}), root); }); await settle(); };
+
+const directory = () => root.querySelector('section[aria-label="Organisations on this server"]');
+const directoryCheck = () => directory()?.querySelector<HTMLButtonElement>("button");
+const organisation = (name: string) => ({ id: "o_fixture", name, slug: "fixture", members: 1, createdAt: 1000 });
+
+it("checks the organisation directory independently and replaces an unconfirmed result with Retry", async () => {
+  fixture.health.mockResolvedValue(sample("Healthy"));
+  let release!: (value: unknown) => void;
+  const next = new Promise(resolve => { release = resolve; });
+  fixture.orgs.mockResolvedValueOnce({ orgs: [] }).mockReturnValueOnce(next)
+    .mockRejectedValueOnce({ status: 503, message: "Directory connection interrupted" })
+    .mockResolvedValueOnce({ unexpected: [] })
+    .mockResolvedValueOnce({ orgs: [organisation("First organisation")] });
+  try {
+    await open();
+    expect(directory()?.textContent ?? "").toContain("No organisations");
+    const check = directoryCheck();
+    expect(check?.textContent).toBe("Check organisations");
+    await act(async () => { check?.click(); check?.click(); });
+    expect(fixture.orgs).toHaveBeenCalledTimes(2);
+    expect(directory()?.textContent ?? "").not.toContain("No organisations");
+    await act(async () => { release({ orgs: [organisation("First organisation")] }); });
+    await settle();
+    expect(directory()?.textContent ?? "").toContain("First organisation");
+    await act(async () => { directoryCheck()?.click(); });
+    await settle();
+    expect(directory()?.textContent ?? "").toContain("Organisation list unavailable");
+    expect(directory()?.textContent ?? "").not.toContain("First organisation");
+    expect(directoryCheck()?.textContent).toBe("Retry organisation list");
+    await act(async () => { directoryCheck()?.click(); });
+    await settle();
+    expect(directory()?.textContent ?? "").toContain("Organisation list unavailable");
+    expect(directory()?.textContent ?? "").not.toContain("No organisations");
+    await act(async () => { directoryCheck()?.click(); });
+    await settle();
+    expect(directory()?.textContent ?? "").toContain("First organisation");
+    expect(fixture.orgs.mock.calls).toEqual(Array.from({ length: 5 }, () =>
+      ["GET", "/api/v1/portal/first/admin/orgs", undefined, { cache: "no-store" }]));
+    expect(fixture.health).toHaveBeenCalledTimes(1);
+    expect(fixture.stats).toHaveBeenCalledTimes(1);
+  } finally { release({ orgs: [] }); }
+});
+
+it("shows neither a late organisation list from the previous operator account nor a directory for members", async () => {
+  fixture.health.mockResolvedValue(sample("Healthy"));
+  let release!: (value: unknown) => void;
+  fixture.orgs.mockReturnValueOnce(new Promise(resolve => { release = resolve; }))
+    .mockResolvedValueOnce({ orgs: [organisation("Second organisation")] });
+  try {
+    await open();
+    fixture.account = "second";
+    await open();
+    await act(async () => { release({ orgs: [organisation("Previous organisation")] }); });
+    expect(directory()?.textContent ?? "").toContain("Second organisation");
+    expect(directory()?.textContent ?? "").not.toContain("Previous organisation");
+    expect(fixture.orgs.mock.calls.map(([, p]) => p)).toEqual([
+      "/api/v1/portal/first/admin/orgs", "/api/v1/portal/second/admin/orgs",
+    ]);
+    fixture.operator = false;
+    await open();
+    expect(directory()).toBeNull();
+    expect(fixture.orgs).toHaveBeenCalledTimes(2);
+  } finally { release({ orgs: [] }); }
+});
 
 it("polls after 30 seconds, expires an old healthy report during a held refresh, and never overlaps", async () => {
   vi.useFakeTimers();
