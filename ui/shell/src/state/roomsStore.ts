@@ -21,7 +21,7 @@ import { noteSeenTitles } from "./kinSeen";
 import { labKin } from "./labs";
 import { appName, entries, sidebarLayoutEntries } from "./sidebar";
 import { keyOf, type SbEntry } from "./sidebarModel";
-import { activeWorkspaceId, appById, focusView, focusedId, itemTitle, layout, maxPanes, recordLayout, replaceLayout, setLayout, tabletMode, toast } from "./store";
+import { activeWorkspaceId, apps, focusView, focusedId, itemTitle, layout, maxPanes, recordLayout, replaceLayout, setLayout, tabletMode, toast } from "./store";
 import { paneCountWords } from "./tabletRooms";
 
 export const ROOMS_KEY = "mini.rooms.v1";
@@ -77,21 +77,29 @@ export const hiddenKinKeys = computed(() => {
 export const kinSeen = signal<ReadonlyMap<string, string>>(new Map());
 /** Nobody else may be looking: Mini is not locked, not Presenting, and Glance-safe says it is just you. */
 const onlyYou = () => { const a = audienceContext.value; return !a.locked && !a.presenting && glanceAudience.value === "you"; };
-let kinSeenWs = activeWorkspaceId.peek();
+/** The workspace the notes are for; undefined while the lab is off, so the one on hand when it is switched on is taken as is. */
+let kinSeenWs: string | undefined = activeWorkspaceId.peek();
 effect(() => {
-  const on = labKin.value;
+  // With the lab off nothing else is read (no rows, apps, workspace or audience), so the lab costs nothing.
+  if (!labKin.value) {
+    kinSeenWs = undefined;
+    if (kinSeen.peek().size) kinSeen.value = new Map();
+    return;
+  }
   const ws = activeWorkspaceId.value;
-  const rows = roomEntries.value;
-  const plain = onlyYou();
-  const byId = appById.value;
-  if (!on || ws !== kinSeenWs) {
+  if (kinSeenWs === undefined) kinSeenWs = ws;
+  if (ws !== kinSeenWs) {
     // The rows on hand may still be the last workspace's, so nothing is noted until they change.
     kinSeenWs = ws;
     if (kinSeen.peek().size) kinSeen.value = new Map();
     return;
   }
   // While someone else may see the screen, titles may be stand-ins (Glance-safe, a redacted row): note nothing.
-  if (!plain) return;
+  if (!onlyYou()) return;
+  const rows = roomEntries.value;
+  // A store value that is not a list (a host answer gone wrong, a test's stand-in) is read as no apps.
+  const list = apps.value;
+  const byId = new Map(Array.isArray(list) ? list.map((a) => [a.id, a] as const) : []);
   const next = noteSeenTitles(kinSeen.peek(), rows, (e) => isPrivate(e) || rowIsPrivate(sidebarRowsPrivate(byId.get(e.appId)?.manifest), e));
   if (next !== kinSeen.peek()) kinSeen.value = next;
 });
