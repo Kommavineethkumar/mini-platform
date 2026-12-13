@@ -20606,3 +20606,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Verification:** 59 offline Browser tests and Browser TypeScript passed. Failed or malformed whole-page reads never stage an Agent draft; a fresh successful click still stages the expected contents. No real pages, Agent runs, or native tests.
 
 **Acceptance:** In the fake Page Actions flow, a refused or malformed read stages no Agent draft. A fresh click after a successful read stages the exact harmless text once. A late failure after the page changes must not stage a draft or overwrite the existing stale-page explanation.
+
+## Prompt 2401: Avoid creating a duplicate shared note when a teammate fills a missing wiki link
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** If the same shared note opening already shows a live note with the missing link’s title when Create is pressed, retire the stale confirmation. Check again after any existing source save. Keep the source open and ask the person to open the link again. Make no extra request or destination write, and leave private notes unchanged. This is not a uniqueness guarantee.
+
+**Acceptance:** In the two-member fake Notes fixture, one member opens Create from a missing link and the other creates that destination. The stale confirmation leaves only one destination and the source open. A fresh click opens the existing note. An unrelated title must still create normally.
