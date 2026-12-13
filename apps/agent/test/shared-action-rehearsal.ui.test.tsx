@@ -1,11 +1,13 @@
 // @vitest-environment happy-dom
+import type { Mini } from "@mini/sdk";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
 import { SharedActionRehearsal } from "../src/ui/SharedActionRehearsal";
 import type { SharedPlaybookSelection } from "../src/ui/controllerPlaybooks";
-import type { FixtureRehearsal } from "../src/ui/playbookFixtureRehearsal";
-import type { PlaybookRevision } from "../src/core/playbooks";
+import { fixtureRehearsal, type FixtureRehearsal, type FixturePending } from "../src/ui/playbookFixtureRehearsal";
+import { schemaHash, type PlaybookRevision } from "../src/core/playbooks";
+import { MemoryKv } from "../src/core/store";
 import { previewServiceFixtureAction } from "../src/core/shared-action-fixture";
 
 const pin = { actionId: "mini.fixture.service-record", ownerTeamId: "fixture-team", revision: 1, contractHash: "fixture-hash" };
@@ -219,3 +221,63 @@ it("requires a read-only status retry when both the rehearsal reply and saved ch
     root.remove();
   }
 });
+
+it.each(["Check rehearsal result", "Confirm local dismissal"] as const)(
+  "does not use a replacement receipt through the old %s control", async staleAction => {
+    const selected = { ...revision, sharedAction: { ...pin, contractHash: schemaHash(policy.contract) } };
+    const { target, entry } = shared;
+    const journal = `fixture-rehearsal:v1:${schemaHash([null, target.key, target.account, target.author,
+      target.projectId, entry.publisherId, entry.playbookId, entry.revision, entry.methodHash])}`;
+    const old: FixturePending = { v: 1, requestId: "original-fixture-request", binding: "a".repeat(64) };
+    const current: FixturePending = { v: 1, requestId: "replacement-fixture-request", binding: "b".repeat(64) };
+    const kv = new MemoryKv();
+    const request = vi.fn(async (_account: string, method: string, path: string) => {
+      expect(method).toBe("GET");
+      expect(path).toContain("/fixture-receipts/");
+      return { state: "unconfirmed" };
+    });
+    const mini = { portal: { request } } as unknown as Mini;
+    const actions = { fixtureRehearsal: () => fixtureRehearsal({
+      mini, kv, store: { getRun: async () => undefined }, catalog: () => [], mode: () => "read",
+    }, shared, selected, () => {}) };
+    const root = document.body.appendChild(document.createElement("div"));
+    const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+    const press = async (label: string) => {
+      await vi.waitFor(() => expect(button(label)?.disabled).toBe(false));
+      await act(async () => button(label)?.click());
+    };
+    try {
+      await kv.set(journal, old);
+      await act(() => render(<SharedActionRehearsal actions={actions} shared={shared} revision={selected} />, root));
+      await press("Check rehearsal result");
+      expect(request.mock.calls.map(call => call[2].split("/").at(-1)?.split("?")[0])).toEqual([old.requestId]);
+      if (staleAction === "Confirm local dismissal") await press("Dismiss local check");
+
+      // A second pane replaced the old local check while this review was still displayed.
+      await kv.set(journal, current);
+      await press(staleAction);
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+      expect(await kv.get(journal)).toEqual(current);
+      expect(request).toHaveBeenCalledTimes(1);
+      expect(root.textContent).toContain("This rehearsal check changed.");
+      expect(button("Confirm local dismissal")).toBeUndefined();
+      expect(button("Review fixture read")).toBeUndefined();
+
+      await press("Retry rehearsal status");
+      expect(request).toHaveBeenCalledTimes(1);
+      await press("Check rehearsal result");
+      expect(request.mock.calls.map(call => call[2].split("/").at(-1)?.split("?")[0])).toEqual([old.requestId, current.requestId]);
+      expect(await kv.get(journal)).toEqual(current);
+      if (staleAction === "Confirm local dismissal") {
+        await press("Dismiss local check");
+        await press("Confirm local dismissal");
+        await vi.waitFor(async () => expect(await kv.get(journal)).toBeUndefined());
+        expect(request.mock.calls.map(call => call[2].split("/").at(-1)?.split("?")[0]))
+          .toEqual([old.requestId, current.requestId, current.requestId]);
+      }
+    } finally {
+      await act(() => render(null, root));
+      root.remove();
+    }
+  },
+);

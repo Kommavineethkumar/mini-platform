@@ -2,7 +2,7 @@ import { Button, ErrorNote, Field, Section } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { PlaybookRevision } from "../core/playbooks";
 import type { PlaybookActions, SharedPlaybookSelection } from "./controllerPlaybooks";
-import type { FixtureRehearsal, FixtureRunReceipt } from "./playbookFixtureRehearsal";
+import { fixtureCheckId, FixtureCheckChangedError, type FixtureRehearsal, type FixtureRunReceipt } from "./playbookFixtureRehearsal";
 
 type FixtureReview = { input: string; result: Awaited<ReturnType<FixtureRehearsal["preview"]>> };
 const validInput = (input: string) => /^[a-z][a-z0-9-]{0,31}$/.test(input);
@@ -28,7 +28,7 @@ function Rehearsal({ api, actionRevision }: { api: FixtureRehearsal; actionRevis
     showReview(value);
   };
   const [result, setResult] = useState<FixtureRunReceipt>();
-  const [pending, setPending] = useState(false);
+  const [pendingId, setPendingId] = useState<string>();
   const [ready, showReady] = useState(false);
   const statusKnown = useRef(false);
   const setReady = (known: boolean) => {
@@ -55,7 +55,7 @@ function Rehearsal({ api, actionRevision }: { api: FixtureRehearsal; actionRevis
     setReady(false);
     setError(undefined);
     api.pending().then(saved => {
-      if (live) { setPending(!!saved); setReady(true); }
+      if (live) { setPendingId(saved && fixtureCheckId(saved.requestId)); setReady(true); }
     }, e => { if (live) setError(errorText(e)); });
     return () => { live = false; active.current = false; };
   }, [api, statusAttempt]);
@@ -64,7 +64,14 @@ function Rehearsal({ api, actionRevision }: { api: FixtureRehearsal; actionRevis
     if (running.current || !active.current || !statusKnown.current) return;
     running.current = true; setBusy(true); setError(undefined);
     try { await task(); }
-    catch (e) { if (active.current) setError(errorText(e)); }
+    catch (e) {
+      if (active.current) {
+        if (e instanceof FixtureCheckChangedError) {
+          setPendingId(undefined); setMissing(false); setDiscard(); setReady(false);
+        }
+        setError(errorText(e));
+      }
+    }
     finally { running.current = false; if (active.current) setBusy(false); }
   };
 
@@ -74,12 +81,12 @@ function Rehearsal({ api, actionRevision }: { api: FixtureRehearsal; actionRevis
       ? <Button size="sm" onClick={() => { setError(undefined); retryStatus((n) => n + 1); }}>Retry rehearsal status</Button>
       : <p role="status">Checking for a previous rehearsal…</p>)}
     {result && <p role="status">Action revision {result.revision} · {api.contract.output}: {result.value} · rehearsal {result.runId}</p>}
-    {ready && (pending ? <>
+    {ready && (pendingId ? <>
       <p>Check the previous rehearsal before submitting another. Checking does not run the action again.</p>
       <Button size="sm" disabled={busy} onClick={() => void perform(async () => {
-        const saved = await api.check();
+        const saved = await api.check(pendingId);
         if (!active.current) return;
-        if (saved) { setPending(false); setMissing(false); setDiscard(); setResult(saved); }
+        if (saved) { setPendingId(undefined); setMissing(false); setDiscard(); setResult(saved); }
         else setMissing(true);
       })}>Check rehearsal result</Button>
       {missing && <p role="status">No result is recorded yet. The original confirmation could still arrive.</p>}
@@ -90,9 +97,9 @@ function Rehearsal({ api, actionRevision }: { api: FixtureRehearsal; actionRevis
         <Button size="sm" disabled={busy} onClick={() => void perform(async () => {
           if (discardReview.current !== discard) return;
           setDiscard();
-          const saved = await api.dismiss();
+          const saved = await api.dismiss(pendingId);
           if (active.current) {
-            setPending(false); setMissing(false);
+            setPendingId(undefined); setMissing(false);
             if (saved) setResult(saved);
           }
         })}>Confirm local dismissal</Button>
@@ -124,7 +131,7 @@ function Rehearsal({ api, actionRevision }: { api: FixtureRehearsal; actionRevis
             if (active.current) {
               try {
                 const saved = await api.pending();
-                if (active.current) setPending(!!saved);
+                if (active.current) setPendingId(saved && fixtureCheckId(saved.requestId));
               } catch {
                 if (active.current) setReady(false);
                 throw new Error("Mini could not confirm the rehearsal or read its saved check. Retry the status check before preparing another.");
