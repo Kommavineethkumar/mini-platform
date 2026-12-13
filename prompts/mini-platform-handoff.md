@@ -18702,3 +18702,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** In the Files save recovery Lab, offer a read-only disk comparison after a full-disk error rather than inviting a retry with the old revision. Keep the draft open; only claim a checkpoint when it was found.
 
 **Verification:** 32 offline Files tests and strict TypeScript passed. Simulated partial-write fixture showed disk bytes versus intact draft with one read and no retry write. Lab off unchanged.
+
+## Prompt 2189: Show newly granted Portal workspace access after an unconfirmed request
+
+**Status:** Verified on main (23d796a9e). Not deployed.
+
+**Prompt:** If an explicit request status check no longer finds the exact offer, refresh current workspace membership. Show Open only for a role-bearing row; do not infer approval of a specific request or post another.
+
+**Verification:** Two rendered onboarding cases and Portal TypeScript passed. The new case checks exact workspace despite a same-name row, one original POST and one read each on repeated Check clicks.
