@@ -1421,6 +1421,9 @@ function QuickAdd({ column, defs, people, agents, meId, onSubmit, onClose }: {
   const currentValues = useRef<FieldValues>({});
   const [sending, setSending] = useState(false);
   const submitting = useRef(false);
+  const composingTitle = useRef(false);
+  const [titleComposing, setTitleComposing] = useState(false);
+  const updateTitle = (title: string) => { currentTitle.current = title; setText(title); };
   const ref = useRef<HTMLInputElement>(null);
   useEffect(() => { ref.current?.focus(); ref.current?.scrollIntoView({ block: "nearest" }); }, []);
   const missing = missingRequired(defs, values);
@@ -1428,7 +1431,7 @@ function QuickAdd({ column, defs, people, agents, meId, onSubmit, onClose }: {
   const submit = async () => {
     const title = currentTitle.current;
     const fields = currentValues.current;
-    if (submitting.current || !title.trim() || missingRequired(defs, fields).length) return;
+    if (submitting.current || composingTitle.current || !title.trim() || missingRequired(defs, fields).length) return;
     submitting.current = true;
     setSending(true);
     try {
@@ -1448,9 +1451,14 @@ function QuickAdd({ column, defs, people, agents, meId, onSubmit, onClose }: {
   return (
     <div class="quick">
       <input ref={ref} class="inp" value={text} aria-label={`New task in ${column}`} placeholder="Task title" maxLength={200} readOnly={sending} aria-busy={sending}
-        onInput={(e) => { if (!submitting.current) { currentTitle.current = e.currentTarget.value; setText(currentTitle.current); } }}
+        onInput={(e) => { if (!submitting.current) updateTitle(e.currentTarget.value); }}
+        onCompositionStart={() => { composingTitle.current = true; setTitleComposing(true); }}
+        onCompositionEnd={(e) => {
+          composingTitle.current = false; setTitleComposing(false);
+          if (!submitting.current) updateTitle(e.currentTarget.value);
+        }}
         onKeyDown={(e) => {
-          if (e.isComposing || e.keyCode === 229) return;
+          if (composingTitle.current || e.isComposing || e.keyCode === 229) return;
           if (e.key === "Enter") { e.preventDefault(); if (!e.repeat) void submit(); }
           else if (e.key === "Escape") { e.stopPropagation(); close(); }
         }} />
@@ -1468,7 +1476,7 @@ function QuickAdd({ column, defs, people, agents, meId, onSubmit, onClose }: {
         );
       })}
       <div class="quick-actions">
-        <Button kind="primary" size="sm" onClick={() => void submit()} disabled={!ready || sending} label={missing.length ? `Fill in ${missing.map((m) => m.name).join(", ")} first` : undefined}>Add task</Button>
+        <Button kind="primary" size="sm" onClick={() => void submit()} disabled={!ready || sending || titleComposing} label={missing.length ? `Fill in ${missing.map((m) => m.name).join(", ")} first` : undefined}>Add task</Button>
         <Button size="sm" kind="ghost" disabled={sending} onClick={close}>Done</Button>
       </div>
     </div>
