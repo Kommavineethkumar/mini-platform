@@ -19887,11 +19887,13 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2325: Tell independent reviewers when a saved Agent rehearsal is historical
 
-**Status:** Proposed. Not implemented.
+**Status:** Read-only directory comparison verified on main (08c37f734). Not deployed.
 
 **Prompt:** In the existing authorized exact rehearsal read, compare its frozen service revision against the same service listing only if the reader can already view that listing. Add an optional freshness result outside the immutable evidence: current, historical, or unavailable. In Agent’s review, label historical evidence as not applying to the current listing; old Portal versions or readers without listing visibility get an unknown state without extra listing metadata. Preserve the exact evidence, digest, decision, audience, and all approval or pilot rules. Do not rerun the rehearsal or change any state.
 
 **Acceptance:** Use a disposable Portal with two teams. Both the author and named independent reviewer can see revision 1 as current. Advance that same service to revision 2 while retaining a same-name neighbor, reopen revision 1 by exact reference, and verify the immutable comparison and decision remain while the historical label appears. Verify the old acknowledgment cannot qualify revision 2, and an old Portal or a reviewer without listing visibility reveals no new data. Confirm the reads cause no execution, model calls, Gateway requests, or mutations.
+
+**Verified slice:** Check service revision uses the viewer’s existing scoped directory and a fresh exact review read. Current and Historical reflect only the visible directory at the time of the check; missing, malformed, or unavailable evidence stays unverified. No decision, approval, pilot, or server policy changed. 24 focused synthetic tests and Portal TypeScript passed; two failures in a separate legacy suite reproduced unchanged before and after. No live two-team deployment tested.
 
 ## Prompt 2326: Don’t count apps already updating as finished by Library Update all
 
