@@ -17744,3 +17744,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Make explicit Pilot Checks and promotion recovery use current reads, refresh the offer after a confirmed receipt, and avoid carrying in-flight capability reads across the user’s workspace change.
 
 **Verification:** Shipped `f24d191b3`. The same cache-reset fixture had 23 passed, six failed and one skipped on baseline; patched 29 passed, one live opt-in skipped. Strict scoped Portal TypeScript passed. No live rollout or deployment.
+
+## Prompt 2070: Keep your place while reading earlier Canvas room chat
+
+**Status:** Verified on main (7619a4042). Not deployed.
+
+**Prompt:** New teammate messages must not jump the reader to the end. Follow the newest again when the reader returns to the bottom.
+
+**Verification:** Shipped `7619a4042`. Synthetic rendered regression reproduced the jump on baseline; 20 focused chat tests and Canvas TypeScript passed. No live chat or native verification.
