@@ -180,6 +180,37 @@ describe("Inspect", () => {
     expect(writes).toEqual([[{ op: "update", id: R, patch: { w: 240 } }]]);
   });
 
+  it("keeps an unsaved width when a teammate changes it and requires an explicit choice", async () => {
+    const { el, props, writes } = mount();
+    const width = input(el, "Width in pixels");
+    width.focus();
+    await typeIn(width, "245");
+    const shareWidth = async (w: number) => {
+      const next = new Map(props.doc);
+      next.set(R, shape({ w }));
+      await act(() => render(<ReviewPanel {...props} doc={next} />, el));
+    };
+    const button = (label: string) => must([...el.querySelectorAll("button")].find(b => b.textContent?.trim() === label));
+    await shareWidth(160);
+    const current = input(el, "Width in pixels");
+    expect(current.value, "the teammate's width must not replace the unsaved number").toBe("245");
+    expect(current).toBe(width);
+    expect(el.textContent).toContain("Width changed on the board to 160px");
+    await blur(current);
+    await key(current, "Enter");
+    expect(writes).toEqual([]);
+
+    await act(() => button("Use board width").click());
+    expect(current.value).toBe("160");
+    expect(writes).toEqual([]);
+    await typeIn(current, "275");
+    await shareWidth(180);
+    expect(el.textContent).toContain("Width changed on the board to 180px");
+    expect(current.value).toBe("275");
+    await act(() => button("Apply my width").click());
+    expect(writes).toEqual([[{ op: "update", id: R, patch: { w: 275 } }]]);
+  });
+
   it("does not apply a cancelled or composing geometry edit", async () => {
     const { el, writes } = mount();
     const w = input(el, "Width in pixels");
