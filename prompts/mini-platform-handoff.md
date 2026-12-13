@@ -20331,9 +20331,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2373: Keep confirmed Browser History when the Host response is incomplete
 
-**Status:** Proposed. Not implemented.
+**Status:** Browser History refresh verified on main (ac56b64f956dc57a4d367d2f2c4d3763439c1c40). Not deployed.
 
 **Prompt:** Validate the existing Host history envelope and required fields before replacing the confirmed list: an explicit entries array with coherent IDs, URL, title and finite timestamp. A missing array or incomplete row is an unconfirmed refresh, not empty history. Preserve the same-scope last confirmed entries and local visits, show the existing read error and Retry. Accept a valid empty list and ordinary supported optional metadata without changing history serialization, writes, navigation or request count. Never retain a prior workspace’s rows or present a definitive access refusal as merely empty.
+
+**Verification:** 184 focused Browser tests passed, with one opt-in skipped; full TypeScript passed. The revised patch tests import before SDK readiness, a fresh existing GET on context change, valid empty versus malformed data, and ordinary client hold/refusal behavior. It changes client cache retention and freshness, not Host-wide history authorization. No real histories, native app or live navigation were tested.
 
 **Acceptance:** In the ordinary rendered History fixture, follow a confirmed Host-only visit by a resolved missing envelope and a mixed incomplete row. The visit stays visible in the same scope with a retry warning. One explicit Retry returning complete rows replaces it, and a separate valid empty array clears it legitimately. Change workspace or account while the read is held and confirm no old row is carried over. No live visits, new scans, writes or native test.
 
