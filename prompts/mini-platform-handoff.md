@@ -17632,3 +17632,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Do not treat Enter or a comma used during text composition as a new custom tag. Accept the final chosen text only on a deliberate action.
 
 **Verification:** a5be8d64f; both premature tags reproduced, then 23 focused tests and strict Team Board TypeScript passed on the updated SDK and Kit. No live Save.
+
+## Prompt 2056: Agent can refresh an empty teammate list without sending the handoff
+
+**Status:** Verified on main (377928faa). Not deployed.
+
+**Prompt:** Add a read-only refresh for the exact open offer when no eligible teammate is listed. Keep the draft, don’t preselect anyone, and require separate confirmation to send.
+
+**Verification:** 377928faa; intended baseline failure, 27 focused mocks and full Agent TypeScript passed again on latest SDK/Kit; one installed Portal opt-in skipped.
