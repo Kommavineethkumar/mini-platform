@@ -20799,8 +20799,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2420: Warn before an Agent excerpt is too long to save to Notes
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (0f495b7a6). Not deployed.
 
 **Prompt:** When somebody explicitly selects an excerpt longer than the existing Notes capture limit, neither the answer menu nor Research Report should open Notes with silently clipped text. Tell them to select a shorter passage, preserve the selection, and do not fall back to the whole answer. Keep exact at-limit and shorter excerpts, existing whole-answer size notice, real open failures, and the existing Notes contract unchanged.
+
+**Verification:** Three targeted regressions reproduced a clipped payload and two premature view opens. Both Agent entry points now show a shorter-selection notice and send nothing for oversized selected text, with exact shorter and at-limit requests preserved. All 35 offline checks and scoped Agent typechecking passed; no system clipboard, real Notes save, or native test.
 
 **Acceptance:** With synthetic answer and report selections over the limit, check the actionable notice and zero Notes open requests. Reselect a shorter excerpt and assert one request with those exact characters. Confirm exact-limit capture and the no-selection whole-answer path still work.
