@@ -442,27 +442,45 @@ function WorktreeSetup({ c, convId, setup }: {
   c: Pick<Controller, "worktreeSetupStatus" | "worktreeSetupOutput" | "stopWorktreeSetup">; convId: string; setup: NonNullable<WorktreeInfo["setup"]>;
 }) {
   const [status, setStatus] = useState<SetupStatus | null>(null);
+  const [statusFailed, setStatusFailed] = useState(false);
+  const [checkingStatus, setCheckingStatus] = useState(false);
   const [output, setOutput] = useState<{ state: "hidden" | "reading" | "failed" } | { state: "shown"; text: string }>({ state: "hidden" });
   const reading = useRef(false);
   const [stopping, setStopping] = useState(false);
   const active = useRef(true);
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const poll = useRef<() => Promise<void>>(async () => {});
-  poll.current = async () => {
-    clearTimeout(timer.current);
-    let next: SetupStatus;
-    try { next = await c.worktreeSetupStatus(convId); } catch { next = { state: "gone" }; }
-    if (!active.current) return;
-    setStatus(next);
-    if (next.state === "running") timer.current = setTimeout(() => void poll.current(), SETUP_POLL_MS);
-  };
   useEffect(() => {
     active.current = true;
-    if (setup.taskId) void poll.current();
-    return () => { active.current = false; clearTimeout(timer.current); };
+    let here = true;
+    let checking = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const check = async () => {
+      if (!here || checking || !setup.taskId) return;
+      checking = true;
+      clearTimeout(timer);
+      setCheckingStatus(true);
+      try {
+        const next = await c.worktreeSetupStatus(convId);
+        if (!here) return;
+        setStatus(next);
+        setStatusFailed(false);
+        if (next.state === "running") timer = setTimeout(() => void check(), SETUP_POLL_MS);
+      } catch {
+        if (here) setStatusFailed(true);
+      } finally {
+        checking = false;
+        if (here) setCheckingStatus(false);
+      }
+    };
+    poll.current = check;
+    setStatus(null);
+    setStatusFailed(false);
+    setCheckingStatus(false);
+    void check();
+    return () => { here = false; active.current = false; clearTimeout(timer); };
   }, [c, convId, setup.taskId]);
   if (setup.skipped) return <div class="muted" role="status">{SETUP_SKIPPED[setup.skipped]}</div>;
-  if (!setup.taskId || !status) return null;
+  if (!setup.taskId) return null;
   const toggleOutput = async () => {
     if (!active.current || reading.current) return;
     if (output.state === "shown") { setOutput({ state: "hidden" }); return; }
@@ -480,12 +498,17 @@ function WorktreeSetup({ c, convId, setup }: {
   return (
     <div class="ag-wt-setup">
       <div class="ag-commit-acts">
-        <span role="status">{setupLine(status)}</span>
-        {status.state === "running" && <Button size="sm" disabled={stopping} onClick={() => {
+        <span role="status">{statusFailed && !checkingStatus ? "Could not check setup status." : status && !statusFailed ? setupLine(status) : "Checking setup status…"}</span>
+        {statusFailed && <>
+          {status && <span class="muted">Last confirmed: {setupLine(status)}</span>}
+          <Button size="sm" disabled={checkingStatus} onClick={() => void poll.current()}>Retry setup status</Button>
+        </>}
+        {status?.state === "running" && <Button size="sm" disabled={stopping || statusFailed || checkingStatus} onClick={() => {
+          const check = poll.current;
           setStopping(true);
-          void c.stopWorktreeSetup(convId).catch(() => {}).then(() => poll.current()).finally(() => { if (active.current) setStopping(false); });
+          void c.stopWorktreeSetup(convId).catch(() => {}).then(check).finally(() => { if (active.current) setStopping(false); });
         }}>Stop</Button>}
-        {status.state !== "gone" && <Button size="sm" kind="ghost" disabled={output.state === "reading"} onClick={() => void toggleOutput()}>
+        {(output.state === "shown" || status && status.state !== "gone") && <Button size="sm" kind="ghost" disabled={output.state === "reading"} onClick={() => void toggleOutput()}>
           {output.state === "shown" ? "Hide output" : output.state === "reading" ? "Reading output…" : output.state === "failed" ? "Retry output" : "Show output"}
         </Button>}
       </div>
