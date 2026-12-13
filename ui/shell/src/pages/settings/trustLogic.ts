@@ -4,7 +4,7 @@
 // restores them under the same id. An older host without it (404) gets the PR 7 ledger: lines built from the rules it keeps
 // (GET /api/v1/rules), with a struck line kept on this computer for 30 days so it can be made again.
 import type { ActionKind, TrustLine as HostTrustLine, LeashMeta, LeashMetaProposal, LeashTick, Risk, Rule, TrustExport, TrustLineDraft, TrustRevokeBody } from "@mini/types";
-import { KIND_TITLE, displayedRisk, lineFromHost, lineFromRule, riskForKind, vouchCountRows, type TrustLine } from "../../state/trustModel";
+import { KIND_TITLE, displayedRisk, lineFromHost, lineFromRule, riskForKind, vouchCountRows, vouchVerb, type TrustLine } from "../../state/trustModel";
 import { LEASH_LEVEL_LABEL, defaultFormatDay, leashBecause, type LeashLevel, type LeashProposal } from "../../state/leash";
 
 export const STRUCK_KEY = "mini.trust.struck.v1";
@@ -24,7 +24,7 @@ export function parseStruck(raw: string | null, now: number): Struck[] {
 }
 
 export type LedgerView = "yes" | "blocks";
-export type LedgerSort = "expiry" | "newest";
+export type LedgerSort = "expiry" | "newest" | "used";
 
 export interface LedgerGroup { who: string; lines: TrustLine[] }
 
@@ -46,17 +46,160 @@ export function ledgerLines(rules: Rule[], struck: Struck[], now: number, orgNam
  * task) is a yes, and so is one a rewind or an end took back to asking every time, for 30 days, so the row the person knew
  * changes in place instead of moving away (spec 6.12).
  */
-export function viewLines(lines: TrustLine[], view: LedgerView, query = "", sort: LedgerSort = "expiry", now: number = Date.now()): TrustLine[] {
+export function viewLines(lines: TrustLine[], view: LedgerView, query = "", sort: LedgerSort = "expiry", now: number = Date.now(), source: SourceFilter = "all"): TrustLine[] {
   const q = query.trim().toLowerCase();
   const end = (l: TrustLine) => (l.expiresAt === null ? Number.MAX_SAFE_INTEGER : l.expiresAt);
+  const by = (a: TrustLine, b: TrustLine): number =>
+    sort === "expiry" ? end(a) - end(b)
+      : sort === "newest" ? b.givenAt - a.givenAt
+      // Round one hundred and ninety: the most recently used first; a line not used yet after every used one, soonest end first.
+      : usedAt(b) - usedAt(a) || end(a) - end(b);
   return lines
     .filter((l) => (view === "yes") === isYesLine(l, now))
+    .filter((l) => source === "all" || l.source === source)
     .filter((l) => !q || l.sentence.toLowerCase().includes(q) || l.whereLabel.toLowerCase().includes(q) || l.action.toLowerCase().includes(q))
     .sort((a, b) =>
       Number(!!b.locked) - Number(!!a.locked)
       || Number(isGone(a)) - Number(isGone(b))
-      || (sort === "expiry" ? end(a) - end(b) : b.givenAt - a.givenAt)
+      || by(a, b)
       || a.sentence.localeCompare(b.sentence));
+}
+
+/** When a line was last used, from the host's count (`core:trust-use`); 0 for a line not used yet or one an older host built. */
+const usedAt = (l: Pick<TrustLine, "lastUsedAt">): number => (typeof l.lastUsedAt === "number" && l.lastUsedAt > 0 ? l.lastUsedAt : 0);
+const usedOnce = (l: Pick<TrustLine, "uses" | "lastUsedAt">): boolean => usedAt(l) > 0 || (l.uses ?? 0) > 0;
+
+/**
+ * Round one hundred and ninety: the ledger's sort (spec 6.11 "sort by soonest expiry (default) or last used"). Last used is
+ * offered only where the host counts uses (its read model); an older host's lines built from rules know nothing of them.
+ */
+export function sortOptions(usesKnown: boolean): { value: LedgerSort; label: string }[] {
+  return [
+    { value: "expiry", label: "Ends soonest" },
+    { value: "newest", label: "Newest" },
+    ...(usesKnown ? [{ value: "used" as const, label: "Last used" }] : []),
+  ];
+}
+
+/** The chip a row shows while sorted by last used (spec 6.11 "Used {n} times, last {date}"): "Used 3 times, last 2 Dec". */
+export function usedText(l: Pick<TrustLine, "uses" | "lastUsedAt">, fmt: (ms: number) => string = shortDay): string {
+  if (!usedOnce(l)) return "Not used yet";
+  const n = l.uses ?? 0;
+  const at = usedAt(l);
+  if (!n) return `Last used ${fmt(at)}`;
+  const times = `Used ${n} ${n === 1 ? "time" : "times"}`;
+  return at ? `${times}, last ${fmt(at)}` : times;
+}
+const shortDay = (ms: number): string => new Date(ms).toLocaleDateString([], { day: "numeric", month: "short" });
+
+/**
+ * The status line once the person sorts by last used, about the lines then shown: "Sorted by last used, most recent first.
+ * 2 yeses not used yet come after them." Struck and ended lines still come last and are not counted.
+ */
+export function usedSortSaid(shown: readonly TrustLine[], view: LedgerView): string {
+  const live = shown.filter((l) => !l.locked && !isGone(l));
+  const unused = live.filter((l) => !usedOnce(l)).length;
+  const head = "Sorted by last used, most recent first.";
+  if (!unused) return head;
+  if (unused === live.length) return `${head} ${unused === 1 ? `This ${view === "yes" ? "yes" : "block"} has not` : `None of these ${countOf(view, unused)} has`} been used yet.`;
+  return `${head} ${countOf(view, unused)} not used yet ${unused === 1 ? "comes" : "come"} after them.`;
+}
+
+/**
+ * Round one hundred and ninety-three: the ledger's filter by source (spec 6.11 "filter by source and Blocks"). The words are the
+ * row's own source chip, so a person picks what they already read on the rows: You, Task, Agent, Guest, Organisation, App, and
+ * Vouch or Wash for a vouch record.
+ */
+export type SourceFilter = TrustLine["source"] | "all";
+const SOURCE_WORD: Record<TrustLine["source"], string> = { you: "You", task: "Task", harness: "Agent", guest: "Guest", org: "Organisation", app: "App", vouch: "Vouch" };
+/** The order sources are offered in: the organisation's first, as its lines lead the list, then the person's own. */
+const SOURCE_ORDER: readonly TrustLine["source"][] = ["org", "you", "task", "harness", "guest", "app", "vouch"];
+
+/** A row's source chip: "Wash" for a vouch record that was only a wash, else the source's word. */
+export const sourceChip = (l: Pick<TrustLine, "source" | "vouch">): string =>
+  (l.source === "vouch" && l.vouch && vouchVerb(l.vouch) === "Washed" ? "Wash" : SOURCE_WORD[l.source]);
+
+/** A source's name in the filter: the chip words its lines show in this list, "Vouch or wash" when they show both. */
+function sourceName(source: TrustLine["source"], of: readonly TrustLine[]): string {
+  const words = [...new Set(of.map(sourceChip))];
+  if (!words.length) return SOURCE_WORD[source];
+  return words.map((w, i) => (i ? w.toLowerCase() : w)).join(" or ");
+}
+
+/** The sources a list holds, in the order offered, each with its lines (every status, as they are all shown). */
+function sourcesIn(lines: readonly TrustLine[], view: LedgerView, now: number): { source: TrustLine["source"]; lines: TrustLine[] }[] {
+  const here = lines.filter((l) => (view === "yes") === isYesLine(l, now));
+  return SOURCE_ORDER.map((source) => ({ source, lines: here.filter((l) => l.source === source) })).filter((g) => g.lines.length);
+}
+
+/**
+ * The Source list beside Sort: "All sources", then each source the list on screen holds with its count ("Task (2)"). Empty, so
+ * nothing shows, when the list holds fewer than two sources and none is picked (a choice with one option is not a choice). A
+ * picked source the list no longer holds stays offered, with its count of 0, so the person can see what is picked and undo it.
+ */
+export function sourceOptions(lines: readonly TrustLine[], view: LedgerView, picked: SourceFilter, now: number = Date.now()): { value: SourceFilter; label: string }[] {
+  const held = sourcesIn(lines, view, now);
+  if (held.length < 2 && picked === "all") return [];
+  const opts = held.map((g) => ({ value: g.source as SourceFilter, label: `${sourceName(g.source, g.lines)} (${g.lines.length})` }));
+  if (picked !== "all" && !held.some((g) => g.source === picked)) opts.push({ value: picked, label: `${SOURCE_WORD[picked]} (0)` });
+  return [{ value: "all", label: "All sources" }, ...opts];
+}
+
+/** The name a picked source is said by, from the lines of this list (its chip words). */
+export const sourceLabel = (lines: readonly TrustLine[], view: LedgerView, source: TrustLine["source"], now: number = Date.now()): string =>
+  sourceName(source, sourcesIn(lines, view, now).find((g) => g.source === source)?.lines ?? []);
+
+/** The status line once a source is picked: "Showing 2 yeses marked Task." or "Showing all sources." */
+export function sourceSaid(shown: number, view: LedgerView, source: SourceFilter, label: string): string {
+  if (source === "all") return "Showing all sources.";
+  return `Showing ${countOf(view, shown)} marked ${label}.`;
+}
+
+/** Where the list would be when the picked source has nothing here: "Nothing under Yeses is marked Task." */
+export function sourceEmptyText(view: LedgerView, label: string, query: string): string {
+  const q = query.trim();
+  return q ? `Nothing marked ${label} under ${VIEW_NAME[view]} matches “${saidQuery(q)}”.` : `Nothing under ${VIEW_NAME[view]} is marked ${label}.`;
+}
+
+/** The one button beside those words. It clears only the source; the search and the list stay. */
+export const SOURCE_ALL_BUTTON = "Show all sources";
+
+/**
+ * Round one hundred and eighty-seven: when a search finds nothing in the list on screen, what it finds in the other one. A yes
+ * searched for under Blocks, or a block under Yeses, used to read only "Nothing matches.", as if the ledger did not hold it.
+ * `undefined` with no search or when the list on screen has a match; a count of 0 when neither list has one.
+ */
+export interface SearchElsewhere { view: LedgerView; count: number; query: string }
+export function searchElsewhere(lines: TrustLine[], view: LedgerView, query: string, now: number = Date.now()): SearchElsewhere | undefined {
+  const q = query.trim();
+  if (!q || viewLines(lines, view, q, "expiry", now).length) return undefined;
+  const other: LedgerView = view === "yes" ? "blocks" : "yes";
+  return { view: other, count: viewLines(lines, other, q, "expiry", now).length, query: q };
+}
+
+const VIEW_NAME: Record<LedgerView, string> = { yes: "Yeses", blocks: "Blocks" };
+/** The search as said back, cut so a pasted paragraph does not fill the line. */
+export const SAID_QUERY_MAX = 40;
+const saidQuery = (q: string): string => (q.length > SAID_QUERY_MAX ? `${q.slice(0, SAID_QUERY_MAX - 1).trimEnd()}…` : q);
+const countOf = (view: LedgerView, n: number): string =>
+  view === "yes" ? `${n} ${n === 1 ? "yes" : "yeses"}` : `${n} ${n === 1 ? "block" : "blocks"}`;
+
+/** The words where the list would be: "Nothing under Yeses matches “notes”. 2 blocks do." */
+export function searchElsewhereText(e: SearchElsewhere): string {
+  const here: LedgerView = e.view === "yes" ? "blocks" : "yes";
+  const q = saidQuery(e.query);
+  if (!e.count) return `Nothing under ${VIEW_NAME.yes} or ${VIEW_NAME.blocks} matches “${q}”.`;
+  return `Nothing under ${VIEW_NAME[here]} matches “${q}”. ${countOf(e.view, e.count)} ${e.count === 1 ? "does" : "do"}.`;
+}
+
+/** The one button beside those words: to the other list ("Show blocks"), or Clear search when neither has a match. */
+export function searchElsewhereButton(e: SearchElsewhere): string {
+  return e.count ? `Show ${VIEW_NAME[e.view].toLowerCase()}` : "Clear search";
+}
+
+/** The status line once the button is pressed: "Showing 2 blocks that match “notes”." or "Search cleared." */
+export function searchElsewhereSaid(e: SearchElsewhere): string {
+  return e.count ? `Showing ${countOf(e.view, e.count)} that ${e.count === 1 ? "matches" : "match"} “${saidQuery(e.query)}”.` : "Search cleared.";
 }
 
 /** A line that no longer applies: struck, or ended (TRUST-HOST.md Part 6 lists ended lines for 30 days). It sorts last. */

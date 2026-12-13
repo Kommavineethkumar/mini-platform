@@ -14,6 +14,8 @@
 // Round ninety-five: that forget asks with `undo: true`, so the Agent keeps what it removed for a short while and answers an
 // id; the sheet's Undo asks `agent.stain.carried.restore.v1` with it (again only with the lab on), and the relay is told
 // only once the Agent put the value back, so its marks come back in the open notes and files.
+// Round one hundred and ninety-one: a row's Forget and Forget all ask Mini's own record and the Agent with `undo: true` too, and
+// their Undo (`restoreKeptThenTell`) asks Mini's record to put back what went, then the Agent to put back its marks.
 import { signal } from "@preact/signals";
 import { api } from "../api/client";
 import { labById, readLab } from "./labs";
@@ -64,29 +66,63 @@ export async function forgetStainMark(value: string, origin: string): Promise<nu
 
 /**
  * After the sheet forgot a row: ask the Agent to forget the same value too, then tell the relay (whatever the Agent said, so
- * a failure there never undoes or holds up what the sheet forgot).
+ * a failure there never undoes or holds up what the sheet forgot). Round one hundred and ninety-one: asked with `undo: true`,
+ * so the row's Undo can bring the value's marks back too; answers the Agent's undo id, if it kept one.
  */
-export async function forgetMarkThenTell(value: string | undefined, origin: string): Promise<void> {
+export async function forgetMarkThenTell(value: string | undefined, origin: string): Promise<string | undefined> {
+  let undo: string | undefined;
   try {
-    if (value) await forgetStainMark(value, origin);
+    if (value) {
+      const r = await api.invoke({ action: STAIN_FORGET_ACTION, input: { value, origin, undo: true } });
+      if (r.status !== "ok") throw new Error(r.status === "denied" ? r.error?.message || "The Agent did not forget it." : "The Agent did not forget it.");
+      undo = undoIdOf(r.output);
+    }
   } catch (e) {
     console.warn("[mini] stain: the Agent did not forget the value", e);
   }
   stainForgot();
+  return undo;
 }
 
 /**
  * After the sheet forgot everything: ask the Agent, as the person, to forget every value it kept for this workspace, then tell
- * the relay (whatever the Agent said, so a failure there never undoes or holds up what the sheet forgot).
+ * the relay (whatever the Agent said, so a failure there never undoes or holds up what the sheet forgot). Round one hundred
+ * and ninety-one: asked with `undo: true`; answers the Agent's undo id, if it kept one.
  */
-export async function forgetAllMarksThenTell(): Promise<void> {
+export async function forgetAllMarksThenTell(): Promise<string | undefined> {
+  let undo: string | undefined;
   try {
-    const r = await api.invoke({ action: STAIN_FORGET_ACTION, input: { all: true } });
+    const r = await api.invoke({ action: STAIN_FORGET_ACTION, input: { all: true, undo: true } });
     if (r.status !== "ok") throw new Error(r.status === "denied" ? r.error?.message || "The Agent did not forget them." : "The Agent did not forget them.");
+    undo = undoIdOf(r.output);
   } catch (e) {
     console.warn("[mini] stain: the Agent did not forget its values", e);
   }
   stainForgot();
+  return undo;
+}
+
+/**
+ * Round one hundred and ninety-one, the Undo beside a row's Forget or Forget all in What Stain kept: with the lab on, ask Mini's
+ * own record to put back what that forget took out (`undo`, the host's id), and only once something came back, the Agent to
+ * put back the marks it forgot with it (`agent`, the id its forget answered, if any; its failure is not shown, as the forget's
+ * was not), then tell the relay so the marks come back in the open notes and files. Answers "off" with the lab off and
+ * "gone" when nothing came back, having asked the Agent and told no one; else how many entries came back. Throws when Mini's
+ * own record did not do it, having asked the Agent and told no one.
+ */
+export async function restoreKeptThenTell(undo: string, agent: Promise<string | undefined> | undefined, labOnNow: () => Promise<boolean> = stainLabOn): Promise<"off" | "gone" | number> {
+  if (!(await labOnNow())) return "off";
+  const { restored } = await api.restoreStainKept(undo);
+  if (!(typeof restored === "number" && restored > 0)) return "gone";
+  try {
+    const id = await agent;
+    if (id && (await restoreValueMarks(id, async () => true)) === "back") return restored;
+  } catch (e) {
+    console.warn("[mini] stain: the Agent did not bring its values back", e);
+  }
+  // Mini's own record came back whatever the Agent said: the places and marks are asked again.
+  stainForgot();
+  return restored;
 }
 
 /** Whether the Stain lab is on now (the Agent's `labsStain`), read again on each call; off when it cannot be read. */

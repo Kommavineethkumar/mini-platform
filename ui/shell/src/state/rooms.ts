@@ -624,7 +624,7 @@ export interface KinRelative {
   dir: KinDir;
   /** The live row, or null when it is closed (or not published here). */
   entry: SbEntry | null;
-  /** What to call it: its title, the title a room remembered, or null when nothing is known. */
+  /** What to call it: its title, the title a room remembered, the title it had when last seen (`kinGraph`'s `names`), or null. */
   title: string | null;
   /** A private or redacted row: drawn as "A private tab", never with its title. */
   private: boolean;
@@ -686,14 +686,16 @@ export interface KinGraph {
   threadAll(key: string, max?: number): KinRelative[];
 }
 
-/**
- * Every kin link the sidebar knows: the `from` of live rows (`kinEntries` already applied) and the copies rooms keep on
- * their refs, so a link outlives the row it sits on. Children are capped at 12 per entry, opener chains are not walked.
- */
 /** The app part of a `keyOf` key. */
 const appOfKey = (key: string): string => key.slice(0, Math.max(0, key.indexOf("\u001f")));
 
-export function kinGraph(entries: readonly SbEntry[], rooms: readonly Room[], hidden?: ReadonlySet<string>): KinGraph {
+/**
+ * Every kin link the sidebar knows: the `from` of live rows (`kinEntries` already applied) and the copies rooms keep on
+ * their refs, so a link outlives the row it sits on. Children are capped at 12 per entry, opener chains are not walked.
+ * `names` (round one hundred and eighty-six, state/kinSeen.ts): the last titles of rows seen while Kin was on, by key. A relative
+ * with no row and no title a room kept is called by its name there, so a tab closed in the hallway still says which it was.
+ */
+export function kinGraph(entries: readonly SbEntry[], rooms: readonly Room[], hidden?: ReadonlySet<string>, names?: ReadonlyMap<string, string>): KinGraph {
   const byKey = new Map(entries.map((e) => [keyOf(e), e] as const));
   const refs = new Map<string, EntryRef>();
   for (const r of rooms) {
@@ -727,7 +729,7 @@ export function kinGraph(entries: readonly SbEntry[], rooms: readonly Room[], hi
     const priv = !!e && isPrivate(e);
     const other = dir === "from" ? edge.child : edge.parent;
     const across = appOfKey(k) !== appOfKey(other);
-    return { key: k, rel: edge.rel, dir, entry: e ?? null, title: priv ? null : e?.title || refs.get(k)?.title || null, private: priv, room: roomOfKey(k, e), ...(across ? { acrossApps: true } : {}) };
+    return { key: k, rel: edge.rel, dir, entry: e ?? null, title: priv ? null : e?.title || refs.get(k)?.title || (e ? null : names?.get(k)) || null, private: priv, room: roomOfKey(k, e), ...(across ? { acrossApps: true } : {}) };
   };
   const childrenOf = (key: string, perStep = 12) => (down.get(key) ?? []).filter((x) => !privateKey(x.child)).sort((a, b) => b.at - a.at).slice(0, perStep);
   /**

@@ -76,6 +76,17 @@ describe("looseThreads", () => {
     expect(t.origin).toBe("Old search");
   });
 
+  it("names a set whose start has gone by the name the graph was given for it, after a room's title (round one hundred and eighty-nine)", () => {
+    const rows = [tab("a", opened("gone")), tab("b", opened("gone"))];
+    const names = new Map([[`${B}\u001fgone`, "Ring buffers"]]);
+    expect(looseThreads(rows, kinGraph(rows, [])).map((t) => t.origin)).toEqual([null]);
+    const [t] = looseThreads(rows, kinGraph(rows, [], undefined, names));
+    expect(t.origin).toBe("Ring buffers");
+    expect(looseThreadWords(t)).toBe("2 tabs from the Ring buffers thread");
+    const room = { id: "r1", name: "Queues", tabs: {}, members: [{ appId: B, id: "gone", title: "Old search" }] } as unknown as Room;
+    expect(looseThreads(rows, kinGraph(rows, [room], undefined, names))[0]?.origin).toBe("Old search");
+  });
+
   it("never walks through a private tab, and never gathers private, pinned or agent tabs", () => {
     const rows = [
       tab("p", { private: true }), tab("a", opened("p")), tab("b", opened("p")),

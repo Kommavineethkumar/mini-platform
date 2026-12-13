@@ -558,6 +558,35 @@ pub struct Index {
     /// Run key → the chat its app named for it and when ([`Index::link`]), for a run that has kept nothing yet: its first
     /// read then carries the chat into its row. Forgotten a day after it was named, at most [`MAX_RUNS`].
     chats: HashMap<String, (Chat, i64)>,
+    /// What the person's latest forget took out, for its Undo ([`Index::restore`]): in memory only, never in the database,
+    /// for [`UNDO_KEEP_MS`], and only the latest (any later forget replaces or drops it).
+    undo: Option<Undo>,
+}
+
+/// How long the host keeps what a forget took out for its Undo (Settings › Labs › Stain, round one hundred and ninety-one).
+pub const UNDO_KEEP_MS: i64 = 120_000;
+
+/// What one forget took out, by run key, under a random id (`sto_` and 32 hex digits): each part holds only what went from
+/// that run (tokens, a card or routing number as its hash, sites and times, as the index keeps them), with the run's chat
+/// and last time so a run that went whole comes back as it was.
+#[derive(Debug, Clone)]
+struct Undo {
+    id: String,
+    at: i64,
+    runs: Vec<(String, Run)>,
+}
+
+/// A new id for an Undo: `sto_` and 32 random hex digits.
+fn new_undo_id() -> String {
+    use rand::RngCore;
+    let mut b = [0u8; 16];
+    rand::rng().fill_bytes(&mut b);
+    format!("sto_{}", hex::encode(b))
+}
+
+/// Whether `s` is an id [`new_undo_id`] makes.
+pub fn undo_id_ok(s: &str) -> bool {
+    s.len() == 36 && s.starts_with("sto_") && s[4..].bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 /// Whether `key` is a run of `app` (`agent:<app>:<run id>`).
@@ -594,6 +623,7 @@ impl Index {
     pub fn clear(&mut self) {
         self.runs.clear();
         self.chats.clear();
+        self.undo = None;
         self.dirty.clear();
         self.gone.clear();
     }
@@ -906,18 +936,37 @@ impl Index {
     /// of one kind. A run left with nothing goes. Whether anything was forgotten; the rows to write or delete are marked
     /// (see [`persist`]).
     pub fn forget_entry(&mut self, id: &str, now: i64) -> bool {
+        !self.take_entry(id, now).is_empty()
+    }
+
+    /// [`Index::forget_entry`], answering what went from each run (with the run's chat and last time), for an Undo.
+    fn take_entry(&mut self, id: &str, now: i64) -> Vec<(String, Run)> {
         self.prune(now);
         let key = self.id_key();
-        let mut any = false;
+        let mut took: Vec<(String, Run)> = Vec::new();
         for (run_key, run) in self.runs.iter_mut() {
             let before = run.size();
-            run.origins.retain(|o| entry_id(&key, token_part(&o.token, &o.source)) != id);
+            let mut part = Run { chat: run.chat.clone(), last: run.last, ..Default::default() };
+            run.origins.retain(|o| {
+                let keep = entry_id(&key, token_part(&o.token, &o.source)) != id;
+                if !keep {
+                    part.origins.push(o.clone());
+                }
+                keep
+            });
             for k in Kind::ALL {
-                run.overflow_of(k).retain(|(site, _)| entry_id(&key, spill_part(k, site)) != id);
+                let went = part.overflow_of(k);
+                run.overflow_of(k).retain(|(site, at)| {
+                    let keep = entry_id(&key, spill_part(k, site)) != id;
+                    if !keep {
+                        went.push((site.clone(), *at));
+                    }
+                    keep
+                });
             }
             if run.size() < before {
-                any = true;
                 self.dirty.insert(run_key.clone());
+                took.push((run_key.clone(), part));
             }
         }
         let (dirty, gone) = (&mut self.dirty, &mut self.gone);
@@ -929,7 +978,60 @@ impl Index {
             gone.insert(k.clone());
             false
         });
-        any
+        took
+    }
+
+    /// Undo the forget kept as `id` (round one hundred and ninety-one): put back what it took out, once, within
+    /// [`UNDO_KEEP_MS`] and only what is still within a day of being seen, each part into its own run (a run that went
+    /// whole comes back with its chat), within the run bounds ([`Run::absorb`]); a run kept since takes it in. It only
+    /// marks more. How many listed entries came back (a token and its site, or a site's overflow of one kind, counted once
+    /// however many runs held it): 0 when the id names no forget kept now (too late, replaced, or already undone).
+    pub fn restore(&mut self, id: &str, now: i64) -> usize {
+        self.prune(now);
+        let Some(undo) = self.undo.take_if(|u| u.id == id) else { return 0 };
+        if now < undo.at || now - undo.at > UNDO_KEEP_MS {
+            return 0;
+        }
+        let since = now - TTL_MS;
+        let mut back: HashSet<(usize, String, String)> = HashSet::new();
+        for (key, mut part) in undo.runs {
+            part.origins.retain(|o| o.at > since);
+            for k in Kind::ALL {
+                part.overflow_of(k).retain(|(_, at)| *at > since);
+            }
+            if part.size() == 0 {
+                continue;
+            }
+            for o in &part.origins {
+                back.insert((KINDS, o.token.clone(), o.source.clone()));
+            }
+            for k in Kind::ALL {
+                for (site, _) in part.overflows()[k as usize] {
+                    back.insert((k as usize, String::new(), site.clone()));
+                }
+            }
+            match self.runs.get_mut(&key) {
+                Some(mine) => {
+                    if mine.chat.is_none() {
+                        mine.chat = part.chat.take();
+                    }
+                    mine.absorb(part);
+                }
+                None => {
+                    if self.runs.len() >= MAX_RUNS {
+                        if let Some(oldest) = self.runs.iter().min_by_key(|(_, r)| r.last).map(|(k, _)| k.clone()) {
+                            self.runs.remove(&oldest);
+                            self.dirty.remove(&oldest);
+                            self.gone.insert(oldest);
+                        }
+                    }
+                    self.runs.insert(key.clone(), part);
+                }
+            }
+            self.gone.remove(&key);
+            self.dirty.insert(key);
+        }
+        back.len()
     }
 
     /// Everything kept, as (run key, origin): for tests that check the index holds tokens only.
@@ -3072,6 +3174,14 @@ pub fn list(state: &HostState) -> mini_contract::MiniResult<(Vec<Kept>, usize)> 
 /// write or delete that fails is tried again with the next change and by the housekeeping, see [`persist`]). How many
 /// listed entries went. `not_found` with the lab off, and for an id that names nothing kept (`reason: "not_kept"`).
 pub fn forget_kept(state: &HostState, id: Option<&str>) -> mini_contract::MiniResult<usize> {
+    forget_kept_undo(state, id, false).map(|(n, _)| n)
+}
+
+/// [`forget_kept`]; with `undo` (round one hundred and ninety-one), what it took out is kept in memory for
+/// [`UNDO_KEEP_MS`] and its id answered, so [`restore_kept`] can put it back. Only the latest forget is kept: any forget
+/// replaces what an earlier one kept (without `undo`, it drops it), so an Undo never brings back what was forgotten since.
+/// No id when nothing was kept for one (forgetting all before the rows could be read back).
+pub fn forget_kept_undo(state: &HostState, id: Option<&str>, undo: bool) -> mini_contract::MiniResult<(usize, Option<String>)> {
     let mut ix = state.stain_origins.lock().map_err(|_| mini_contract::MiniError::internal("Stain's index is unavailable."))?;
     if !lab_on(state) {
         return Err(lab_off());
@@ -3081,18 +3191,49 @@ pub fn forget_kept(state: &HostState, id: Option<&str>) -> mini_contract::MiniRe
     let Some(id) = id else {
         // Read first, so the count covers what the database held; forgetting all needs no read (every row is deleted).
         let n = if ix.loaded { ix.kept(now).len() } else { 0 };
+        let took: Vec<(String, Run)> = if undo && ix.loaded { ix.runs.iter().map(|(k, r)| (k.clone(), r.clone())).collect() } else { Vec::new() };
         forget_locked(state, &mut ix);
-        return Ok(n);
+        return Ok((n, keep_undo(&mut ix, took, now)));
     };
     if !ix.loaded {
         // A forget before the rows were read back would be undone when they are.
         return Err(mini_contract::MiniError::internal("Mini could not read what Stain kept. Try again."));
     }
-    if !ix.forget_entry(id, now) {
+    let took = ix.take_entry(id, now);
+    if took.is_empty() {
         return Err(mini_contract::MiniError::not_found("Stain keeps nothing by that id.").with_detail(serde_json::json!({ "reason": "not_kept" })));
     }
+    let kept = keep_undo(&mut ix, if undo { took } else { Vec::new() }, now);
     persist(state, &mut ix);
-    Ok(1)
+    Ok((1, kept))
+}
+
+/// Keep `took` as the one forget an Undo can bring back (or, empty, keep none), answering its id.
+fn keep_undo(ix: &mut Index, took: Vec<(String, Run)>, now: i64) -> Option<String> {
+    if took.is_empty() {
+        ix.undo = None;
+        return None;
+    }
+    let id = new_undo_id();
+    ix.undo = Some(Undo { id: id.clone(), at: now, runs: took });
+    Some(id)
+}
+
+/// Undo the forget [`forget_kept_undo`] answered `undo` for, and write the database to match: how many listed entries
+/// came back, 0 when it can no longer be undone. `not_found` with the lab off, as for every route of the lab.
+pub fn restore_kept(state: &HostState, undo: &str) -> mini_contract::MiniResult<usize> {
+    let mut ix = state.stain_origins.lock().map_err(|_| mini_contract::MiniError::internal("Stain's index is unavailable."))?;
+    if !lab_on(state) {
+        return Err(lab_off());
+    }
+    let now = mini_contract::now_ms();
+    ensure_loaded(state, &mut ix, now);
+    if !ix.loaded {
+        return Err(mini_contract::MiniError::internal("Mini could not read what Stain kept. Try again."));
+    }
+    let n = ix.restore(undo, now);
+    persist(state, &mut ix);
+    Ok(n)
 }
 
 /// `actions.invoke/stainChat {task, chat}`: the app that made agent run `actor` says which of its chats the run belongs to
@@ -5192,6 +5333,106 @@ mod tests {
         settings_changed(st, AGENT_APP);
         assert_eq!(list(st).unwrap_err().code, mini_contract::ErrorCode::NotFound);
         assert_eq!(forget_kept(st, None).unwrap_err().code, mini_contract::ErrorCode::NotFound);
+    }
+
+    /// Round one hundred and ninety-one: a forget kept for an Undo is put back once, into every run it went from (a run that
+    /// went whole comes back, its row written again), and stains again; Forget all too. Only the latest forget is kept (a
+    /// forget without undo drops it), a restart forgets it (memory only), and the lab off drops it with the index.
+    #[test]
+    fn an_undo_puts_back_the_latest_forget_once() {
+        let (_d, h) = on();
+        let st = &h.state;
+        note_action_output(st, &run("r1"), Some("r1"), &page("Write to tips@news.example or pay 4242 4242 4242 4242.", &[]));
+        note_action_output(st, &run("r2"), Some("r2"), &page("Write to tips@news.example.", &[]));
+        let (kept, _) = list(st).unwrap();
+        let tips = kept.iter().find(|k| k.display.as_deref() == Some("tips@news.example")).unwrap().id.clone();
+        let card = kept.iter().find(|k| k.display.as_deref() == Some("••••")).unwrap().id.clone();
+        let (n, undo) = forget_kept_undo(st, Some(&tips), true).unwrap();
+        let undo = undo.expect("an id for the Undo");
+        assert!(n == 1 && undo_id_ok(&undo), "{undo}");
+        assert_eq!(stored_keys(st), ["agent:dev.test.agent:r1"], "r2's row is deleted");
+        assert!(mail(st, &run("r2"), "tips@news.example").is_empty());
+        assert_eq!(restore_kept(st, &undo).unwrap(), 1, "one entry, however many runs kept it");
+        assert_eq!(stored_keys(st), ["agent:dev.test.agent:r1", "agent:dev.test.agent:r2"], "r2's row is written again");
+        assert_eq!(mail(st, &run("r2"), "tips@news.example"), ["news.example"], "it stains again");
+        assert_eq!(restore_kept(st, &undo).unwrap(), 0, "once");
+        restart(st);
+        let (kept, _) = list(st).unwrap();
+        assert_eq!(kept.len(), 2, "kept across a restart");
+        // ids are made with the index's own key, so they are read again after a restart
+        let tips = kept.iter().find(|k| k.display.as_deref() == Some("tips@news.example")).unwrap().id.clone();
+        let card = kept.iter().find(|k| k.display.as_deref() == Some("••••")).unwrap().id.clone();
+        // a forget without undo keeps nothing, and drops what an earlier forget kept
+        let (_, first) = forget_kept_undo(st, Some(&tips), true).unwrap();
+        let (_, none) = forget_kept_undo(st, Some(&card), false).unwrap();
+        assert!(none.is_none());
+        assert_eq!(restore_kept(st, &first.unwrap()).unwrap(), 0, "replaced");
+        assert!(list(st).unwrap().0.is_empty());
+        // everything, with each run as it was
+        note_action_output(st, &run("r3"), Some("r3"), &page("Write to tips@news.example or text +44 20 7946 0958.", &[]));
+        note_action_output(st, &run("r4"), Some("r4"), &page("Write to new@news.example.", &[]));
+        let (n, all) = forget_kept_undo(st, None, true).unwrap();
+        assert_eq!(n, 3);
+        assert!(stored_keys(st).is_empty() && list(st).unwrap().0.is_empty());
+        assert_eq!(restore_kept(st, &all.unwrap()).unwrap(), 3);
+        assert_eq!(stored_keys(st), ["agent:dev.test.agent:r3", "agent:dev.test.agent:r4"]);
+        assert_eq!(mail(st, &run("r4"), "new@news.example"), ["news.example"]);
+        assert!(mail(st, &run("r4"), "tips@news.example").is_empty(), "each run gets back only its own");
+        // memory only: a restart forgets the Undo
+        let (_, kept_for) = forget_kept_undo(st, None, true).unwrap();
+        restart(st);
+        assert_eq!(restore_kept(st, &kept_for.unwrap()).unwrap(), 0);
+        // the lab off drops it with the index, and the routes are not there
+        note_action_output(st, &run("r5"), Some("r5"), &page("Write to tips@news.example.", &[]));
+        let (_, off) = forget_kept_undo(st, None, true).unwrap();
+        let off = off.unwrap();
+        lab(st, false);
+        settings_changed(st, AGENT_APP);
+        assert_eq!(restore_kept(st, &off).unwrap_err().code, mini_contract::ErrorCode::NotFound);
+        lab(st, true);
+        assert_eq!(restore_kept(st, &off).unwrap(), 0, "gone with the index");
+        assert!(list(st).unwrap().0.is_empty());
+    }
+
+    /// An Undo is too late after two minutes, gives back nothing past a day, takes back only what went, and never fills a run
+    /// past its bounds; a forget of all that found nothing keeps nothing.
+    #[test]
+    fn an_undo_is_too_late_after_two_minutes_and_gives_back_only_what_is_still_within_a_day() {
+        let mut ix = Index::default();
+        let now = 1_796_256_000_000;
+        ix.record("agent:a:r1", "news.example", &["tips@news.example".to_string()], now - TTL_MS + 300_000);
+        ix.record("agent:a:r1", "news.example", &["EUR 22.00".to_string()], now);
+        let id_of = |ix: &mut Index, d: &str| ix.kept(now).into_iter().find(|k| k.display.as_deref() == Some(d)).unwrap().id;
+        let amount = id_of(&mut ix, "EUR 22.00");
+        let tips = id_of(&mut ix, "tips@news.example");
+        let took = ix.take_entry(&amount, now);
+        assert_eq!(took.len(), 1);
+        assert_eq!(took[0].1.origins.iter().map(|o| o.token.as_str()).collect::<Vec<_>>(), ["EUR 22.00"], "only what went");
+        ix.undo = Some(Undo { id: "sto_a".into(), at: now, runs: took });
+        assert_eq!(ix.restore("sto_b", now), 0, "another id");
+        assert!(ix.undo.is_some(), "kept for its own id");
+        assert_eq!(ix.restore("sto_a", now + UNDO_KEEP_MS + 1), 0, "too late");
+        assert!(ix.undo.is_none());
+        assert_eq!(ix.dump().iter().map(|(_, o)| o.token.as_str()).collect::<Vec<_>>(), ["tips@news.example"]);
+        // within two minutes, but seen nearly a day before: past a day by then, so nothing comes back
+        let took = ix.take_entry(&tips, now + 250_000);
+        assert_eq!(took.len(), 1);
+        ix.undo = Some(Undo { id: "sto_c".into(), at: now + 250_000, runs: took });
+        assert_eq!(ix.restore("sto_c", now + 340_000), 0);
+        assert!(ix.dump().is_empty() && ix.runs.is_empty());
+        // a run that read the most addresses since: one put back past its bound is kept as its site's overflow
+        let many: Vec<String> = (0..MAX_PER_RUN).map(|i| format!("a{i}@news.example")).collect();
+        ix.record("agent:a:r2", "news.example", &["back@other.example".to_string()], now);
+        let back = id_of(&mut ix, "back@other.example");
+        let took = ix.take_entry(&back, now);
+        for chunk in many.chunks(MAX_PER_RESPONSE) {
+            ix.record("agent:a:r2", "flood.example", chunk, now);
+        }
+        assert_eq!(ix.runs["agent:a:r2"].origins.len(), MAX_PER_RUN);
+        ix.undo = Some(Undo { id: "sto_d".into(), at: now, runs: took });
+        assert_eq!(ix.restore("sto_d", now), 1);
+        assert_eq!(ix.runs["agent:a:r2"].origins.len(), MAX_PER_RUN);
+        assert!(ix.runs["agent:a:r2"].overflow.iter().any(|(s, _)| s == "news.example"), "a bound still hides nothing");
     }
 
     /// At most eight values are listed, in input order, and the rest counted; a value or path past 120 characters is cut.

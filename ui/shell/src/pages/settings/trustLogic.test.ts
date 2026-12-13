@@ -7,6 +7,9 @@ import {
   lineRisk, mismatchSentence, parseStruck, restoreBody, restoreRefusal, showsNoEnd, struckMessage, summary, typedBack, viewLines, type LineForm,
   EXPORT_FORMAT, detailRows, disconnectTarget, expiredWhileStruck, exportCsv, exportHostJson, exportJson, exportName, hasLiveTwin, isLegacyLine, ledgerRowId,
   gaveMessage, keptEnd, keptLineMessage, canRenew, canStrike, renewDaysTo, renewRefusal, renewedMessage, isConnectionLine, sessionWords, RENEW_MISSING,
+  SAID_QUERY_MAX, searchElsewhere, searchElsewhereButton, searchElsewhereSaid, searchElsewhereText,
+  sortOptions, usedSortSaid, usedText,
+  SOURCE_ALL_BUTTON, sourceChip, sourceEmptyText, sourceLabel, sourceOptions, sourceSaid,
 } from "./trustLogic";
 
 const DAY = 86_400_000;
@@ -468,5 +471,155 @@ describe("a vouch record (Labs Stain)", () => {
     rows = Object.fromEntries(detailRows(both, NOW));
     expect([rows["Vouched for"], rows.Washed]).toEqual(["You vouched for 1 of its 3 marked values", "You washed 2 of its 3 marked values"]);
     expect(Object.fromEntries(detailRows(vouch(), NOW))["Vouched for"]).toBe("You vouched for 1 of its 2 marked values");
+  });
+});
+
+describe("a search that finds nothing in the list on screen (round one hundred and eighty-seven)", () => {
+  const lines = ledgerLines([
+    rule({ id: "a", actionPattern: "editor.write.v1", where: "~/Projects/mini-docs" }),
+    rule({ id: "d", decision: "deny", actionPattern: "notes.delete.v1" }),
+    rule({ id: "k", decision: "ask", actionPattern: "notes.share.v1" }),
+  ], [], NOW);
+
+  it("says nothing with no search, or when the list on screen has a match", () => {
+    expect(searchElsewhere(lines, "yes", "", NOW)).toBeUndefined();
+    expect(searchElsewhere(lines, "yes", "   ", NOW)).toBeUndefined();
+    expect(searchElsewhere(lines, "yes", "mini-docs", NOW)).toBeUndefined();
+    expect(searchElsewhere(lines, "blocks", "notes", NOW)).toBeUndefined();
+  });
+
+  it("counts the matches in the other list, and says when neither has one", () => {
+    const blocks = searchElsewhere(lines, "yes", " notes ", NOW);
+    expect(blocks).toEqual({ view: "blocks", count: 2, query: "notes" });
+    expect(searchElsewhereText(must(blocks))).toBe("Nothing under Yeses matches “notes”. 2 blocks do.");
+    expect(searchElsewhereButton(must(blocks))).toBe("Show blocks");
+    expect(searchElsewhereSaid(must(blocks))).toBe("Showing 2 blocks that match “notes”.");
+
+    const yes = searchElsewhere(lines, "blocks", "mini-docs", NOW);
+    expect(yes).toEqual({ view: "yes", count: 1, query: "mini-docs" });
+    expect(searchElsewhereText(must(yes))).toBe("Nothing under Blocks matches “mini-docs”. 1 yes does.");
+    expect(searchElsewhereButton(must(yes))).toBe("Show yeses");
+    expect(searchElsewhereSaid(must(yes))).toBe("Showing 1 yes that matches “mini-docs”.");
+
+    const none = searchElsewhere(lines, "yes", "northwind", NOW);
+    expect(none).toEqual({ view: "blocks", count: 0, query: "northwind" });
+    expect(searchElsewhereText(must(none))).toBe("Nothing under Yeses or Blocks matches “northwind”.");
+    expect(searchElsewhereButton(must(none))).toBe("Clear search");
+    expect(searchElsewhereSaid(must(none))).toBe("Search cleared.");
+  });
+
+  it("cuts a long search when it says it back", () => {
+    const long = "x".repeat(SAID_QUERY_MAX + 20);
+    const e = must(searchElsewhere(lines, "yes", long, NOW));
+    expect(e.query).toBe(long);
+    expect(searchElsewhereText(e)).toBe(`Nothing under Yeses or Blocks matches “${"x".repeat(SAID_QUERY_MAX - 1)}…”.`);
+  });
+});
+
+function must<T>(v: T | undefined): T { if (v === undefined) throw new Error("Expected a value"); return v; }
+
+describe("sort by last used (round one hundred and ninety)", () => {
+  const host = (o: Partial<HostTrustLine>): HostTrustLine => ({
+    id: "x", ref: { store: "rule", id: "x" }, source: "you", decision: "allow", who: { kind: "agent", name: "the agent" }, kind: "edit",
+    action: "notes.*", where: "*", whereLabel: "Anywhere", scope: { kind: "everywhere", label: "Everywhere" }, risk: "medium",
+    givenAt: NOW - 5 * DAY, expiresAt: NOW + 20 * DAY, endsWith: "time", revocable: "now", status: "active", ...o,
+  });
+  const lines = () => hostLedgerLines([
+    host({ id: "old", action: "editor.*", uses: 4, lastUsedAt: NOW - 9 * DAY }),
+    host({ id: "never-late", action: "mail.*", expiresAt: NOW + 25 * DAY }),
+    host({ id: "recent", action: "files.*", uses: 1, lastUsedAt: NOW - DAY }),
+    host({ id: "never-soon", action: "calendar.*", expiresAt: NOW + 5 * DAY }),
+    host({ id: "struck", action: "chat.*", uses: 9, lastUsedAt: NOW - 60_000, status: "revoked", revokedAt: NOW - 2 * DAY }),
+    host({ id: "org", action: "sheets.*", locked: { orgId: "o1" }, expiresAt: null }),
+  ], NOW, () => "Halden Studio");
+
+  it("puts the most recently used first, then lines not used yet by soonest end, with org lines first and struck lines last", () => {
+    expect(viewLines(lines(), "yes", "", "used", NOW).map((l) => l.id)).toEqual(["org", "recent", "old", "never-soon", "never-late", "struck"]);
+  });
+
+  it("leaves the other sorts as they were", () => {
+    expect(viewLines(lines(), "yes", "", "expiry", NOW).map((l) => l.id)).toEqual(["org", "never-soon", "old", "recent", "never-late", "struck"]);
+  });
+
+  it("offers Last used only where the host counts uses", () => {
+    expect(sortOptions(true).map((o) => o.label)).toEqual(["Ends soonest", "Newest", "Last used"]);
+    expect(sortOptions(false).map((o) => o.value)).toEqual(["expiry", "newest"]);
+  });
+
+  it("says on the row how often and when it was last used", () => {
+    const day = (ms: number) => (ms === NOW - DAY ? "9 Dec" : "?");
+    expect(usedText({ uses: 3, lastUsedAt: NOW - DAY }, day)).toBe("Used 3 times, last 9 Dec");
+    expect(usedText({ uses: 1, lastUsedAt: NOW - DAY }, day)).toBe("Used 1 time, last 9 Dec");
+    expect(usedText({ uses: 2 }, day)).toBe("Used 2 times");
+    expect(usedText({ lastUsedAt: NOW - DAY }, day)).toBe("Last used 9 Dec");
+    expect(usedText({}, day)).toBe("Not used yet");
+    expect(usedText({ uses: 0, lastUsedAt: 0 }, day)).toBe("Not used yet");
+  });
+
+  it("says how the list reads once sorted, counting only live lines not used yet", () => {
+    const shown = viewLines(lines(), "yes", "", "used", NOW);
+    expect(usedSortSaid(shown, "yes")).toBe("Sorted by last used, most recent first. 2 yeses not used yet come after them.");
+    expect(usedSortSaid(shown.filter((l) => l.id !== "never-late"), "yes")).toBe("Sorted by last used, most recent first. 1 yes not used yet comes after them.");
+    expect(usedSortSaid(shown.filter((l) => !l.id.startsWith("never")), "yes")).toBe("Sorted by last used, most recent first.");
+    expect(usedSortSaid(shown.filter((l) => l.id.startsWith("never")), "yes")).toBe("Sorted by last used, most recent first. None of these 2 yeses has been used yet.");
+    expect(usedSortSaid(shown.filter((l) => l.id === "never-soon"), "blocks")).toBe("Sorted by last used, most recent first. This block has not been used yet.");
+    expect(usedSortSaid([], "yes")).toBe("Sorted by last used, most recent first.");
+  });
+});
+
+describe("filter by source (round one hundred and ninety-three)", () => {
+  const host = (o: Partial<HostTrustLine>): HostTrustLine => ({
+    id: "x", ref: { store: "rule", id: "x" }, source: "you", decision: "allow", who: { kind: "agent", name: "the agent" }, kind: "edit",
+    action: "notes.*", where: "*", whereLabel: "Anywhere", scope: { kind: "everywhere", label: "Everywhere" }, risk: "medium",
+    givenAt: NOW - 5 * DAY, expiresAt: NOW + 20 * DAY, endsWith: "time", revocable: "now", status: "active", ...o,
+  });
+  const lines = () => hostLedgerLines([
+    host({ id: "you1", action: "editor.*" }),
+    host({ id: "task1", source: "task", action: "mail.*", expiresAt: NOW + 2 * DAY }),
+    host({ id: "task2", source: "task", action: "files.*", status: "revoked", revokedAt: NOW - DAY }),
+    host({ id: "org1", source: "org", action: "sheets.*", locked: { orgId: "o1" }, expiresAt: null }),
+    host({ id: "block", source: "you", decision: "deny", action: "notes.delete.v1" }),
+    host({ id: "wash", ref: { store: "vouch", id: "w" }, source: "vouch", kind: "send", action: "mail.send.v1", vouch: { from: ["a.example"], to: "b.example", washed: { count: 1, of: 1 } } }),
+    host({ id: "vouch", ref: { store: "vouch", id: "v" }, source: "vouch", kind: "send", action: "mail.send.v1", vouch: { from: ["a.example"], to: "b.example", count: 1, of: 1 } }),
+  ], NOW, () => "Halden Studio");
+
+  it("shows only the picked source's lines, every status, in the usual order", () => {
+    expect(viewLines(lines(), "yes", "", "expiry", NOW, "task").map((l) => l.id)).toEqual(["task1", "task2"]);
+    expect(viewLines(lines(), "yes", "mail", "expiry", NOW, "task").map((l) => l.id)).toEqual(["task1"]);
+    expect(viewLines(lines(), "yes", "", "expiry", NOW, "all")).toHaveLength(viewLines(lines(), "yes", "", "expiry", NOW).length);
+    expect(viewLines(lines(), "blocks", "", "expiry", NOW, "task")).toEqual([]);
+  });
+
+  it("names each source by the chip its rows show, with a count, organisation first", () => {
+    expect(sourceOptions(lines(), "yes", "all", NOW)).toEqual([
+      { value: "all", label: "All sources" },
+      { value: "org", label: "Organisation (1)" },
+      { value: "you", label: "You (1)" },
+      { value: "task", label: "Task (2)" },
+      { value: "vouch", label: "Wash or vouch (2)" },
+    ]);
+    const [wash, vouch] = lines().filter((l) => l.source === "vouch");
+    expect([sourceChip(wash), sourceChip(vouch)]).toEqual(["Wash", "Vouch"]);
+    expect(sourceLabel(lines(), "yes", "task", NOW)).toBe("Task");
+  });
+
+  it("offers no choice when the list holds one source, unless one is picked", () => {
+    expect(sourceOptions(lines(), "blocks", "all", NOW)).toEqual([]);
+    expect(sourceOptions(lines(), "blocks", "task", NOW)).toEqual([
+      { value: "all", label: "All sources" },
+      { value: "you", label: "You (1)" },
+      { value: "task", label: "Task (0)" },
+    ]);
+    expect(sourceLabel(lines(), "blocks", "task", NOW)).toBe("Task");
+  });
+
+  it("says what a pick shows, and what an empty pick holds", () => {
+    expect(sourceSaid(2, "yes", "task", "Task")).toBe("Showing 2 yeses marked Task.");
+    expect(sourceSaid(1, "blocks", "you", "You")).toBe("Showing 1 block marked You.");
+    expect(sourceSaid(5, "yes", "all", "")).toBe("Showing all sources.");
+    expect(sourceEmptyText("blocks", "Task", "")).toBe("Nothing under Blocks is marked Task.");
+    expect(sourceEmptyText("yes", "Task", " northwind ")).toBe("Nothing marked Task under Yeses matches “northwind”.");
+    expect(sourceEmptyText("yes", "Task", "x".repeat(SAID_QUERY_MAX + 5))).toBe(`Nothing marked Task under Yeses matches “${"x".repeat(SAID_QUERY_MAX - 1)}…”.`);
+    expect(SOURCE_ALL_BUTTON).toBe("Show all sources");
   });
 });

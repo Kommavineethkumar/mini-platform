@@ -2351,6 +2351,84 @@ async fn the_shell_alone_lists_and_forgets_what_stain_kept() {
     t.host.stop().await.unwrap();
 }
 
+/// Labs Stain, Undo in What Stain kept (round one hundred and ninety-one): a forget sent with `undo: true` answers an id, and
+/// `.../restore` with it puts back what went, once, written to the database too; Forget all the same. Only the shell may ask,
+/// a bad body is refused, and with the lab off the route is not there.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_shell_alone_undoes_a_forget_of_what_stain_kept() {
+    let t = T::start().await;
+    let shown = || async {
+        let (st, r) = t.sh("GET", "/api/v1/trust/stain-origins", None).await;
+        assert_eq!(st, 200, "{r}");
+        r["entries"].as_array().unwrap().iter().map(|e| (e["display"].as_str().unwrap().to_string(), e["id"].as_str().unwrap().to_string())).collect::<Vec<_>>()
+    };
+    let forget = |body: Value| t.sh("POST", "/api/v1/trust/stain-origins/forget", Some(body));
+    let restore = |body: Value| t.sh("POST", "/api/v1/trust/stain-origins/restore", Some(body));
+    let unknown = "sto_0123456789abcdef0123456789abcdef";
+
+    // Off (the default): the route is not there.
+    let (st, r) = restore(json!({"undo": unknown})).await;
+    assert_eq!(st, 404, "{r}");
+
+    t.host.set_stain_lab(true).unwrap();
+    t.runs("work.read.v1", json!({"url": "https://harbour-ferries.example/changes", "page": FERRY_PAGE}), "run_u1").await;
+    let before = shown().await;
+    assert_eq!(before.len(), 4, "{before:?}");
+    let id_of = |display: &str| before.iter().find(|(d, _)| d == display).unwrap().1.clone();
+    let refunds = id_of("refunds@harbourferries-claims.example");
+
+    // Nobody but the shell.
+    let guest = guest_token(&t).await;
+    for (who, token) in [("cli", t.host.cli_token.clone()), ("agent app", t.agent.clone()), ("guest", guest)] {
+        let (st, r) = call("POST", format!("{}/api/v1/trust/stain-origins/restore", t.host.url()), &token, Some(json!({"undo": unknown}))).await;
+        assert_eq!(st, 403, "{who} restores: {r}");
+        let (st, r) = call("POST", format!("{}/api/v1/trust/stain-origins/forget", t.host.url()), &token, Some(json!({"id": refunds, "undo": true}))).await;
+        assert_eq!(st, 403, "{who} forgets for an undo: {r}");
+    }
+    // Bad bodies change nothing.
+    for bad in [json!({"id": refunds, "undo": false}), json!({"all": true, "undo": 1}), json!({"undo": true}), json!({"id": refunds, "undo": true, "x": 1})] {
+        let (st, r) = forget(bad.clone()).await;
+        assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (400, Some("bad_request")), "{bad}: {r}");
+    }
+    for bad in [json!({}), json!({"undo": 3}), json!({"undo": "x"}), json!({"undo": "sto_0123"}), json!({"undo": unknown, "all": true})] {
+        let (st, r) = restore(bad.clone()).await;
+        assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (400, Some("bad_request")), "{bad}: {r}");
+    }
+    assert_eq!(shown().await, before, "nothing was forgotten");
+    let (st, r) = restore(json!({"undo": unknown})).await;
+    assert_eq!((st, &r), (200, &json!({"restored": 0})), "an id that names nothing: {r}");
+
+    // One row: forgotten, then back once, kept across a restart and logged with counts only.
+    let (st, r) = forget(json!({"id": refunds, "undo": true})).await;
+    assert_eq!((st, r["forgotten"].as_u64()), (200, Some(1)), "{r}");
+    let undo = r["undo"].as_str().expect("an undo id").to_string();
+    assert!(undo.starts_with("sto_") && undo.len() == 36, "{undo}");
+    assert_eq!(shown().await.len(), 3);
+    let (st, r) = restore(json!({"undo": undo})).await;
+    assert_eq!((st, &r), (200, &json!({"restored": 1})), "{r}");
+    assert_eq!(shown().await, before, "back as it was");
+    let (st, r) = restore(json!({"undo": undo})).await;
+    assert_eq!((st, &r), (200, &json!({"restored": 0})), "once: {r}");
+    let (_, acts) = t.sh("GET", "/api/v1/activity?limit=50", None).await;
+    let row = acts.as_array().unwrap().iter().find(|a| a["kind"] == "trust.stain_restored").cloned().expect("a trust.stain_restored row");
+    assert_eq!(row["detail"], json!({"count": 1}), "{row}");
+    // A forget without undo answers no id.
+    let (st, r) = forget(json!({"id": refunds})).await;
+    assert_eq!((st, &r), (200, &json!({"forgotten": 1})), "{r}");
+
+    // Everything: back, and in the database.
+    let (st, r) = forget(json!({"all": true, "undo": true})).await;
+    assert_eq!((st, r["forgotten"].as_u64()), (200, Some(3)), "{r}");
+    assert!(t.host.stain_origins_stored().is_empty());
+    let (st, r) = restore(json!({"undo": r["undo"].as_str().unwrap()})).await;
+    assert_eq!((st, &r), (200, &json!({"restored": 3})), "{r}");
+    assert!(!t.host.stain_origins_stored().is_empty());
+    let t = t.restart().await;
+    let (_, r) = t.sh("GET", "/api/v1/trust/stain-origins", None).await;
+    assert_eq!(r["entries"].as_array().unwrap().len(), 3, "{r}");
+    t.host.stop().await.unwrap();
+}
+
 // ---------------------------------------------------------------- lines made in the ledger
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

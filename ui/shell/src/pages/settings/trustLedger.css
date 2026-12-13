@@ -20,6 +20,9 @@
 .tl-act { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-1); }
 .tl-lock { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-meta); color: var(--muted); }
 .tl-said:empty { display: none; }
+/* Round one hundred and eighty-seven: a search that found nothing here, and what the other list holds for it. */
+.tl-elsewhere { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); padding: var(--sp-3) 0; }
+.tl-elsewhere > span { overflow-wrap: anywhere; }
 /* Add a line (TRUST-SPEC.md 6.8): every field typed out, the sentence typed back. */
 .tl-add { display: flex; flex-direction: column; gap: var(--sp-25); min-width: 0; margin: 0 0 var(--sp-3); padding: var(--sp-3); border: 0; border-radius: var(--c-card-r, var(--r-md)); box-shadow: inset 0 0 0 var(--bw) var(--hair); background: var(--fill); }
 .tl-add-head { float: left; width: 100%; padding: 0; font-weight: var(--fw-semibold); }

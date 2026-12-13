@@ -110,10 +110,12 @@ describe("Undo for Forget this value", () => {
     expect(restoreInputOf({ undo: "stu_0123456789abcdef" })).toBe("stu_0123456789abcdef");
   });
 
-  it("takes undo only as true beside a value and site, never beside all", async () => {
+  it("takes undo only as true, beside a value and site or beside all", async () => {
     expect(forgetInputOf({ value: PAY, origin: SITE, undo: true })).toEqual({ value: PAY, origin: SITE, undo: true });
     expect(forgetInputOf({ value: PAY, origin: SITE })).toEqual({ value: PAY, origin: SITE });
-    for (const input of [{ value: PAY, origin: SITE, undo: false }, { value: PAY, origin: SITE, undo: "yes" }, { all: true, undo: true }, { undo: true }]) {
+    // Round one hundred and ninety-one: Forget all in the shell's What Stain kept asks with undo too.
+    expect(forgetInputOf({ all: true, undo: true })).toEqual({ all: true, undo: true });
+    for (const input of [{ value: PAY, origin: SITE, undo: false }, { value: PAY, origin: SITE, undo: "yes" }, { all: true, undo: false }, { all: true, undo: "yes" }, { undo: true }]) {
       expect(forgetInputOf(input)).toBeUndefined();
       const s = store();
       await expect(forget(s.ctx(), input)).rejects.toMatchObject({ code: "invalid_input" });
@@ -137,6 +139,26 @@ describe("Undo for Forget this value", () => {
     expect(await restore(t.ctx(), { undo: second.undo })).toEqual({ restored: 0 });
     // Another workspace's Undo is not touched by this one's Forget all.
     expect(await restore(t.ctx({ workspace: "local:ws_2" }), { undo: other.undo })).toEqual({ restored: 1 });
+  });
+
+  it("keeps Forget all with undo as one record of this workspace and puts every value back once (round one hundred and ninety-one)", async () => {
+    const s = store();
+    const before = shape(s.box.get(STAIN_CARRY_KEY));
+    const out = await forget(s.ctx(), { all: true, undo: true });
+    expect(out.forgot).toBe(4);
+    expect(out.undo).toMatch(/^stu_[a-f0-9]{24}$/);
+    expect((await notes(s.ctx())).values).toEqual([]);
+    // Another workspace's value stays, and its Undo cannot reach this record.
+    expect(shape(s.box.get(STAIN_CARRY_KEY))).toEqual([[PAY, SITE, "local:ws_2", "Notes", []]]);
+    expect(await restore(s.ctx({ workspace: "local:ws_2" }), { undo: out.undo })).toEqual({ restored: 0 });
+    expect(await restore(s.ctx({ settings: {} }), { undo: out.undo })).toEqual({ restored: 0 });
+    expect(await restore(s.ctx(), { undo: out.undo })).toEqual({ restored: 4 });
+    expect(shape(s.box.get(STAIN_CARRY_KEY)).sort()).toEqual(before.sort());
+    expect(await restore(s.ctx(), { undo: out.undo })).toEqual({ restored: 0 });
+    // Nothing to forget: no id and no record.
+    const t = store({ [STAIN_CARRY_KEY]: [] });
+    expect(await forget(t.ctx(), { all: true, undo: true })).toEqual({ forgot: 0 });
+    expect(t.box.get(STAIN_UNDO_KEY) ?? []).toEqual([]);
   });
 
   it("works while the lab is off for the forget, but the Undo waits for the lab", async () => {

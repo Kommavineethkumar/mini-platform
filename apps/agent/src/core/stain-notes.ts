@@ -110,20 +110,21 @@ export const forgetKey = (v: string): string => normalizeStain(v).toLowerCase().
 
 /**
  * What `agent.stain.carried.forget.v1` was asked: one value for its site (with `undo`, kept for an Undo, round ninety-five), or
- * everything in the workspace (round eighty-one).
+ * everything in the workspace (round eighty-one; with `undo`, kept for the Undo of Forget all in the shell's What Stain kept,
+ * round one hundred and ninety-one).
  */
-export type ForgetInput = { value: string; origin: string; undo?: true } | { all: true };
+export type ForgetInput = { value: string; origin: string; undo?: true } | { all: true; undo?: true };
 
 /**
- * The input of `agent.stain.carried.forget.v1`: a value of 1 to 200 characters and a lower-case site, with `undo: true` or
- * without it, or `{ all: true }` with none of them; undefined for anything else (`all` or `undo` that is not true, or `all`
- * beside a value, a site or `undo`).
+ * The input of `agent.stain.carried.forget.v1`: a value of 1 to 200 characters and a lower-case site, or `{ all: true }` with
+ * neither, each with `undo: true` or without it; undefined for anything else (`all` or `undo` that is not true, or `all`
+ * beside a value or a site).
  */
 export function forgetInputOf(input: unknown): ForgetInput | undefined {
   if (!input || typeof input !== "object") return undefined;
   const { value, origin, all, undo } = input as { value?: unknown; origin?: unknown; all?: unknown; undo?: unknown };
-  if (all !== undefined) return all === true && value === undefined && origin === undefined && undo === undefined ? { all: true } : undefined;
   if (undo !== undefined && undo !== true) return undefined;
+  if (all !== undefined) return all === true && value === undefined && origin === undefined ? (undo ? { all: true, undo: true } : { all: true }) : undefined;
   if (typeof value !== "string" || typeof origin !== "string" || value.length > 200 || !SITE.test(origin)) return undefined;
   if (!forgetKey(value)) return undefined;
   return undo ? { value, origin, undo: true } : { value, origin };
@@ -154,7 +155,14 @@ export async function forgetCarriedIn(kv: KvStore, workspace: string, now: numbe
   const keep = id ? { id, workspace, at: now, entries: gone } : undefined;
   await updateUndos(kv, now, (list) => {
     const want = forgetKey(value);
-    const left = list.filter((u) => !(u.workspace === workspace && u.entries.some((e) => e.origin === origin && forgetKey(e.value) === want)));
+    // Round one hundred and eighty-eight: only this value's entries leave an earlier record, so a Forget all kept for an Undo
+    // still brings back the other values; a row's record holds this value only, so it goes whole, as before.
+    const left = list.flatMap((u) => {
+      if (u.workspace !== workspace) return [u];
+      const entries = u.entries.filter((e) => !(e.origin === origin && forgetKey(e.value) === want));
+      if (entries.length === u.entries.length) return [u];
+      return entries.length ? [{ ...u, entries }] : [];
+    });
     return keep ? [...left, keep].slice(-MAX_UNDOS) : left;
   });
   return id ? { forgot: gone.length, undo: id } : { forgot: gone.length };
@@ -169,19 +177,30 @@ export function forgetAllCarried(list: readonly CarriedStain[], workspace: strin
 /**
  * Forget every entry of `workspace` in the stored list. Writes only when something matched. Answers how many. Every record
  * kept for an Undo in `workspace` is dropped too (round ninety-five), so Forget all can't be undone from an earlier forget.
+ * Round one hundred and eighty-eight: with `undo` (an id maker) and something forgotten, everything it removed is kept as one
+ * record for an Undo, the same two minutes as a row's, and its id is answered.
  */
-export async function forgetAllCarriedIn(kv: KvStore, workspace: string, now: number): Promise<number> {
-  let forgot = 0;
+export async function forgetAllCarriedIn(kv: KvStore, workspace: string, now: number): Promise<number>;
+export async function forgetAllCarriedIn(kv: KvStore, workspace: string, now: number, undo: () => string): Promise<{ forgot: number; undo?: string }>;
+export async function forgetAllCarriedIn(kv: KvStore, workspace: string, now: number, undo?: () => string): Promise<number | { forgot: number; undo?: string }> {
+  let gone: CarriedStain[] = [];
   await updateKv<unknown>(kv, STAIN_CARRY_KEY, (cur) => {
-    const out = forgetAllCarried(cleanCarried(cur, now), workspace);
-    forgot = out.forgot;
+    const list = cleanCarried(cur, now);
+    const out = forgetAllCarried(list, workspace);
+    gone = list.filter((e) => e.workspace === workspace);
     return out.forgot ? out.list : undefined;
   });
-  await updateUndos(kv, now, (list) => list.filter((u) => u.workspace !== workspace));
-  return forgot;
+  const id = undo && gone.length ? undo() : undefined;
+  const keep = id ? { id, workspace, at: now, entries: gone } : undefined;
+  await updateUndos(kv, now, (list) => {
+    const left = list.filter((u) => u.workspace !== workspace);
+    return keep ? [...left, keep].slice(-MAX_UNDOS) : left;
+  });
+  if (!undo) return gone.length;
+  return id ? { forgot: gone.length, undo: id } : { forgot: gone.length };
 }
 
-/** What a "Forget this value" removed, kept for an Undo (round ninety-five). */
+/** What a "Forget this value" removed, kept for an Undo (round ninety-five); or a Forget all (round one hundred and eighty-eight). */
 export interface CarriedUndo {
   /** The id the forget answered, which the Undo asks with. */
   id: string;
@@ -234,7 +253,8 @@ async function updateUndos(kv: KvStore, now: number, change: (list: CarriedUndo[
 }
 
 /**
- * Undo a "Forget this value": put back the entries the forget with id `undo` removed in `workspace`, as they were, and drop
+ * Undo a "Forget this value" (or, round one hundred and eighty-eight, the memory sheet's Forget all): put back the entries the
+ * forget with id `undo` removed in `workspace`, as they were, and drop
  * its record. Answers how many came back: 0 when there is no such record any more (undone already, past its two minutes,
  * forgotten again since, or another workspace's). An entry kept again meanwhile is merged with it, as any two writes are.
  */

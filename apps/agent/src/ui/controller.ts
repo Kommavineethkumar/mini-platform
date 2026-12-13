@@ -127,7 +127,7 @@ import { SETUP_OUTPUT_CHARS, WORKTREE_CONFIG_PATH, parseWorktreeConfig, readSeed
 import { MAX_PASTED, WASH_KEEP_MS, liveWashes, rootRunId, sentRecipients, stainItems, stainOn, swapChoices, takeBackWash, unwashValue, vouchPicked, vouchedForHost, washableBy, washedForHost, vouchValue, washKey, washShelf, washValue, type KnownRecipients, type ShelfAddress, type VouchSaid, type WashEntry, type WashRecord } from "../core/stain-wash";
 import { stainForHost } from "../core/stain";
 import { CLIPBOARD_VIA, STAIN_CARRY_KEY, cleanCarried, moveCarriedIn, rememberCarried, type CarriedSpot } from "../core/stain-carry";
-import { forgetAllCarriedIn, forgetCarriedIn, writtenRows, type WrittenRow } from "../core/stain-notes";
+import { forgetAllCarriedIn, forgetCarriedIn, newUndoId, restoreCarriedIn, writtenRows, type WrittenRow } from "../core/stain-notes";
 import { chatStainTable, clipFlavour, clipValues, readClipFlavour } from "../core/stain-clipboard";
 import { FILE_SWAP_MAX_BYTES, MAX_COPIES_ALL, NOTE_UNDO_MS, fileCopyOf, filesReadText, isFilesRevision, noteOf, stainCopies, swapInNote, sweepSaid, type StainCopies } from "../core/stain-copies";
 import { STAIN_SENT_KEY, cleanStainSent, forgetStainSent, loadStainPeople, rememberStainSent, stainAddress, stainPeopleKey, stainSentIn, type StainSentEntry } from "./stainKnown";
@@ -4671,18 +4671,53 @@ export class Controller {
   /**
    * Stain (labs, round ninety-eight): forget one value for its site (`row`), or every value of this workspace, from what the
    * agent put into Mini, the person's own press in the memory sheet. The same forget the shell's sheet asks of the worker
-   * (core/stain-notes.ts), with no Undo: a later run that reads the value back from Mini no longer marks it. It only removes,
-   * in this workspace only. Answers how many entries went; throws when storage fails.
+   * (core/stain-notes.ts): a later run that reads the value back from Mini no longer marks it. It only removes, in this
+   * workspace only. Answers how many entries went; throws when storage fails. Round one hundred and eighty-five: a row's forget
+   * is kept for an Undo when `kept` is given, which hears the id once something went; round one hundred and eighty-eight: so is
+   * Forget all.
    *
    * Round one hundred and one: once something went, with the lab on, the view tells Mini's window (`stain.forgot`, carrying
    * nothing), so the Notes and Editor relays ask again and the value's marks leave the notes and files already open.
    */
-  async forgetStainWritten(row?: { value: string; origin: string }): Promise<number> {
+  async forgetStainWritten(row?: { value: string; origin: string }, kept?: (undo: string) => void): Promise<number> {
     const ws = this.mini.context?.workspace ?? "";
     const now = Date.now();
-    const forgot = row ? (await forgetCarriedIn(this.platform.store, ws, now, row.value, row.origin)).forgot : await forgetAllCarriedIn(this.platform.store, ws, now);
+    let forgot: number;
+    if (row) {
+      // Round one hundred and eighty-five: with `kept`, the forget is kept for an Undo, as "Forget this value" from a mark is
+      // (round ninety-five): the Agent keeps what it removed on this device for two minutes and answers an id.
+      const out = await forgetCarriedIn(this.platform.store, ws, now, row.value, row.origin, kept ? newUndoId : undefined);
+      forgot = out.forgot;
+      if (out.undo && kept) kept(out.undo);
+    } else if (kept) {
+      // Round one hundred and eighty-eight: Forget all is kept for an Undo the same way, as one record of everything it took.
+      const out = await forgetAllCarriedIn(this.platform.store, ws, now, newUndoId);
+      forgot = out.forgot;
+      if (out.undo) kept(out.undo);
+    } else forgot = await forgetAllCarriedIn(this.platform.store, ws, now);
     if (forgot > 0 && stainOn(this.mini.settings)) tellStainForgot(this.stainShellPost);
     return forgot;
+  }
+
+  /**
+   * Stain (labs, round one hundred and eighty-five): undo a row's Forget (round one hundred and eighty-eight: or Forget all) in
+   * the memory sheet, the person's own press on its Undo.
+   * Puts back, once, the entries the forget with id `undo` removed in this workspace, with the same `restoreCarriedIn` the
+   * worker's `agent.stain.carried.restore.v1` uses (round ninety-five): 0 when it is past the Agent's two minutes, undone or
+   * forgotten again since, or another workspace's. Only with the lab on, since restoring only marks more. Once something came
+   * back, Mini's window is told (`stain.forgot`, carrying nothing, which only makes its relays and places read again), so the
+   * value's marks return in the notes and files open in this window, and the Agent's other views hear a keep, as a run's keep
+   * is told. Throws when storage fails.
+   */
+  async restoreStainWritten(undo: string): Promise<number> {
+    if (!stainOn(this.mini.settings) || this.disposed) return 0;
+    const ws = this.mini.context?.workspace ?? "";
+    const back = await restoreCarriedIn(this.platform.store, ws, Date.now(), undo);
+    if (back > 0 && stainOn(this.mini.settings) && !this.disposed) {
+      tellStainForgot(this.stainShellPost);
+      this.stainKept(ws);
+    }
+    return back;
   }
 
   /**

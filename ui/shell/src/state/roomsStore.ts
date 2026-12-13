@@ -10,14 +10,18 @@ import { announce } from "./announce";
 import { MIN_PANE, applyWidths, columns, dockOf, resizePair, weights, type Mode, type ShellLayout } from "./layout";
 import {
   MAX_ROOMS, addMember, addRoom, arrangementSig, creditArrangement, deleteRoom, dismissSuggestion, emptyRooms, isRoomOnScreen, moveRoom, newRoomId, noteArrangement, orderedRooms, placeExactly,
-  kinEntries, kinGraph, kinAnnouncement, kinThreadListed, panesShowing, parseRooms, putRoom, removeMember, renameRoom, restoreRoom, roomFromArrangement, roomLayout, serializeRooms, shouldSuggest, suggestionText, syncRoom, unpinRoom, viewAt, visitRoom,
+  isPrivate, kinEntries, kinGraph, kinAnnouncement, kinThreadListed, panesShowing, parseRooms, putRoom, removeMember, renameRoom, restoreRoom, roomFromArrangement, roomLayout, serializeRooms, shouldSuggest, suggestionText, syncRoom, unpinRoom, viewAt, visitRoom,
   snapWeight, zoomRoom, type KinRelative, type PaneKey, type Room, type RoomOrigin, type RoomsState,
 } from "./rooms";
 import { bundleEnv, suggestName } from "./savedLayouts";
+import { rowIsPrivate, sidebarRowsPrivate } from "@mini/types";
+import { audienceContext } from "./audience";
+import { glanceAudience } from "./glanceSafeStore";
+import { noteSeenTitles } from "./kinSeen";
 import { labKin } from "./labs";
 import { appName, entries, sidebarLayoutEntries } from "./sidebar";
 import { keyOf, type SbEntry } from "./sidebarModel";
-import { activeWorkspaceId, focusView, focusedId, itemTitle, layout, maxPanes, recordLayout, replaceLayout, setLayout, tabletMode, toast } from "./store";
+import { activeWorkspaceId, apps, focusView, focusedId, itemTitle, layout, maxPanes, recordLayout, replaceLayout, setLayout, tabletMode, toast } from "./store";
 import { paneCountWords } from "./tabletRooms";
 
 export const ROOMS_KEY = "mini.rooms.v1";
@@ -64,6 +68,43 @@ export const hiddenKinKeys = computed(() => {
   const visible = new Set(sidebarLayoutEntries.value);
   return new Set(entries.value.filter(e => !visible.has(e)).map(keyOf));
 });
+/**
+ * Kin, round one hundred and eighty-six (state/kinSeen.ts): the last title of each row seen while the lab is on and only the
+ * person is looking, by key, so a relative that has gone since is still called by it on a pulled thread and in a row's mark.
+ * In memory only: nothing is stored or sent, it is let go when the lab is turned off or the workspace changes, and a private
+ * row (its own mark, or its app's) is never noted.
+ */
+export const kinSeen = signal<ReadonlyMap<string, string>>(new Map());
+/** Nobody else may be looking: Mini is not locked, not Presenting, and Glance-safe says it is just you. */
+const onlyYou = () => { const a = audienceContext.value; return !a.locked && !a.presenting && glanceAudience.value === "you"; };
+/** The workspace the notes are for; undefined while the lab is off, so the one on hand when it is switched on is taken as is. */
+let kinSeenWs: string | undefined = activeWorkspaceId.peek();
+effect(() => {
+  // With the lab off nothing else is read (no rows, apps, workspace or audience), so the lab costs nothing.
+  if (!labKin.value) {
+    kinSeenWs = undefined;
+    if (kinSeen.peek().size) kinSeen.value = new Map();
+    return;
+  }
+  const ws = activeWorkspaceId.value;
+  if (kinSeenWs === undefined) kinSeenWs = ws;
+  if (ws !== kinSeenWs) {
+    // The rows on hand may still be the last workspace's, so nothing is noted until they change.
+    kinSeenWs = ws;
+    if (kinSeen.peek().size) kinSeen.value = new Map();
+    return;
+  }
+  // While someone else may see the screen, titles may be stand-ins (Glance-safe, a redacted row): note nothing.
+  if (!onlyYou()) return;
+  const rows = roomEntries.value;
+  // A store value that is not a list (a host answer gone wrong, a test's stand-in) is read as no apps.
+  const list = apps.value;
+  const byId = new Map(Array.isArray(list) ? list.map((a) => [a.id, a] as const) : []);
+  const next = noteSeenTitles(kinSeen.peek(), rows, (e) => isPrivate(e) || rowIsPrivate(sidebarRowsPrivate(byId.get(e.appId)?.manifest), e));
+  if (next !== kinSeen.peek()) kinSeen.value = next;
+});
+/** The names `kinGraph` may give a relative that has gone: none while the lab is off or someone else may be looking. */
+export const kinSeenNames = computed<ReadonlyMap<string, string> | undefined>(() => (labKin.value && onlyYou() ? kinSeen.value : undefined));
 /** "You keep opening Browser beside Editor." when a split is worth saving, else null. */
 export const suggestion = signal<string | null>(null);
 /** Set while `enterRoom` applies a room, so the transition is not autosaved into it (E5). */
@@ -480,5 +521,6 @@ export function __resetRoomsForTests(ws = activeWorkspaceId.peek()) {
   clearTimeout(writeTimer); writeTimer = undefined;
   clearTimeout(autoTimer); autoTimer = undefined;
   applying = false; lastSig = ""; lastSigAt = 0; loadedWs = ws;
-  batch(() => { roomsState.value = read(ws); currentRoomId.value = readCurrent(ws); suggestion.value = null; roomResizing.value = false; kinShown.value = null; kinAllFor.value = null; roomsFlat.value = false; });
+  kinSeenWs = activeWorkspaceId.peek();
+  batch(() => { roomsState.value = read(ws); currentRoomId.value = readCurrent(ws); suggestion.value = null; roomResizing.value = false; kinShown.value = null; kinAllFor.value = null; roomsFlat.value = false; kinSeen.value = new Map(); });
 }

@@ -150,7 +150,7 @@ it("asks before Forget all, does nothing on Cancel, and empties the list once co
   expect(forget).toHaveBeenCalledWith("all");
   // Then the Agent is asked, once, to forget every value it kept for this workspace (round eighty-one).
   expect(api.invoke).toHaveBeenCalledTimes(1);
-  expect(api.invoke).toHaveBeenCalledWith({ action: "agent.stain.carried.forget.v1", input: { all: true } });
+  expect(api.invoke).toHaveBeenCalledWith({ action: "agent.stain.carried.forget.v1", input: { all: true, undo: true } });
   expect(dialog()).toBeNull();
   expect(titles()).toEqual([]);
   expect(document.querySelector(".mini-empty")?.textContent).toContain("Stain has kept nothing");

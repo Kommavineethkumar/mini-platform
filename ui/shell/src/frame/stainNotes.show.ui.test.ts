@@ -208,7 +208,7 @@ describe("wired to the bridge", () => {
       await flushUi();
       await flush();
       expect(forgetKept).toHaveBeenCalledWith({ id: "k1" });
-      expect(invoke).toHaveBeenCalledWith({ action: STAIN_FORGET_ACTION, input: ADDR });
+      expect(invoke).toHaveBeenCalledWith({ action: STAIN_FORGET_ACTION, input: { ...ADDR, undo: true } });
       expect(notes.heard().at(-1)).toEqual({ on: true, values: [LINK] });
       expect(editor.heard().at(-1)).toEqual({ on: true, values: [] });
       // The mark is gone: a press on it now opens nothing.
@@ -239,7 +239,7 @@ describe("wired to the bridge", () => {
       await flushUi();
       await flush();
       expect(forgetKept).toHaveBeenCalledWith("all");
-      expect(invoke).toHaveBeenCalledWith({ action: STAIN_FORGET_ACTION, input: { all: true } });
+      expect(invoke).toHaveBeenCalledWith({ action: STAIN_FORGET_ACTION, input: { all: true, undo: true } });
       expect(notes.heard().at(-1)).toEqual({ on: true, values: [] });
       expect(editor.heard().at(-1)).toEqual({ on: true, values: [] });
       // No mark is left: a press on one now opens nothing.
