@@ -18072,3 +18072,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Close the original menu at the copy click. Its deferred result may show feedback but must not close a newer confirmation or steal focus.
 
 **Verification:** The rendered baseline closed the new Fork dialog. 25 focused tests and scoped Agent TypeScript passed with an in-memory clipboard fixture. No system clipboard or real fork changed.
+
+## Prompt 2111: Offer retry after a Team Board Inbox refresh fails
+
+**Status:** Verified on main (a17b2b35e). Not deployed.
+
+**Prompt:** Keep already loaded conversations visible when refresh fails. Offer an explicit read-only retry with one pending request; recovered results replace the stale list and clear the warning.
+
+**Verification:** The rendered baseline had no retry after a refresh failure. All 24 Inbox tests and scoped Team Board TypeScript passed. No message was sent or created.
