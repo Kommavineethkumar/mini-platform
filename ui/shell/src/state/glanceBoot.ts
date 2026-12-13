@@ -6,7 +6,7 @@ import { api } from "../api/client";
 import { routeEnv } from "../frame/voice/routeEnv";
 import { audienceContext, lockedNow } from "./audience";
 import { glancePopoverOpen, postGlance, postGlanceResult, setGlanceDispatchHandler, setGlanceResendHandler } from "./desktopBridge";
-import { buildGlance, type GlanceAudience, type GlanceTarget } from "./glanceModel";
+import { buildGlance, GLANCE_TEXT_MAX, type GlanceAudience, type GlanceTarget } from "./glanceModel";
 import { createGlancePublisher, performGlanceAct, type GlanceEnv } from "./glanceWire";
 import { activityNow, activityState, buildPresented, routeAct } from "./islandActivities";
 import { wireIsland } from "./islandWire";
@@ -20,6 +20,7 @@ import { pressTopbarAction } from "./topbarActions";
 import { audienceFilter } from "./widgetAudience";
 import { unwatchWidgets, watchWidgets, widgetStates, wireWidgets } from "./widgets";
 import { instanceKey, topbarChip } from "./widgetsModel";
+import { takenGlanceText, widgetTakenBy } from "./widgetsTaken";
 
 /** Opens the Customize menu bar dialog in the main window (it clears it). The popover's "Customize…" now opens Settings › Menu bar. */
 export const menubarCustomizeOpen = signal(false);
@@ -37,11 +38,17 @@ const placed = computed(() => placedInMenubar(menubarPrefs.value, manifestOf));
 /**
  * A placed widget as one line: its title and the text of its `glance`, after the shared redaction function for the top bar surface
  * (never above a glance, whoever is looking). A widget that has not answered yet, or is off, shows its title alone.
+ *
+ * Round one hundred and eighteen: a widget stopped because the person took back an area it needs (round one hundred and nine's
+ * record, widgetsTaken.ts) says so in place of the value it last showed, which would otherwise read as live. A widget the
+ * redaction hides still shows nothing. The record ending (a put-back) brings the value back, read at once by widgets.ts.
  */
 export const glanceWidgets = computed(() => placed.value.widgets.map((w) => {
   const st = widgetStates.value[instanceKey(w.appId, w.widget)];
   const def = manifestOf(w.appId)?.widgets?.find((x) => x.id === w.widget);
   const chip = st && st.status !== "off" && st.data ? topbarChip(audienceFilter(st.data, def?.privacy, "topbar"), w.title) : null;
+  const taken = st?.status === "off" ? undefined : widgetTakenBy({ app: w.appId, widget: w.widget });
+  if (taken && (chip || !st?.data)) return { ...w, text: takenGlanceText(taken, nameOf(w.appId), GLANCE_TEXT_MAX) };
   return { ...w, text: chip?.text ?? "" };
 }));
 

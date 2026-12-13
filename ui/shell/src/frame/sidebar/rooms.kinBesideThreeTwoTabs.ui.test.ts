@@ -18,7 +18,7 @@ import { keyOf, type SbEntry } from "../../state/sidebarModel";
 import { apps, focusedId, layout, sidebarSheet, toasts, winW } from "../../state/store";
 import { frameById } from "../bridge";
 import { sidebarCommand } from "./commands";
-import { kinBesidePlan, openKinBesidePlan, openThreeBeside, tabMovesFor, threeBesideFor } from "./kinBeside";
+import { TAB_BACK_WAIT_MS, kinBesidePlan, openKinBesidePlan, openThreeBeside, tabMovesFor, threeBesideFor } from "./kinBeside";
 import { RoomsList } from "./Rooms";
 
 vi.mock("./commands", () => ({ sidebarCommand: vi.fn(async () => null) }));
@@ -110,8 +110,11 @@ describe("Open 3 side by side with two Browser tabs", () => {
     const words = `Ring buffers chat, ${left.title} and ${right.title} side by side. ${left.title} moved to a new Browser pane.`;
     expect(politeText.value).toBe(words);
     expect(lastToast()).toMatchObject({ text: words, action: "Undo", ttl: 10_000 });
+    // With the shared pane's frame not up, nothing can be sent to it: the panes go back at once and Undo says so.
     act(() => must(lastToast().onAction)());
     expect(layout.value).toEqual(saved);
+    await settle();
+    expect(politeText.value).toBe(`Panes put back as they were. ${left.title} could not be moved back, so the Browser keeps it open where it can.`);
   });
 
   it("from a tab's own thread: the tab it was opened from moves out of the shared pane, the row keeps it and focus", async () => {
@@ -174,5 +177,103 @@ describe("Open 3 side by side with two Browser tabs", () => {
     expect(openKinBesidePlan(CHAT, CHAT_THREAD())).toBe(true);
     expect(added()).toHaveLength(1);
     expect(added()[0]?.params).toMatchObject({ adoptFrom: "b", moveTab: true });
+  });
+});
+
+// Round one hundred and seventeen: the toast's Undo brings the moved tab back into the Browser pane it left.
+describe("Undo after two Browser tabs were put side by side", () => {
+  /** What the shell posted to Browser view "b" (its frame is up; the others' frames are there but not ready). */
+  let sent: { type?: string; name?: string; args?: Record<string, unknown> }[] = [];
+  beforeEach(() => {
+    sent = [];
+    vi.mocked(frameById).mockImplementation(((id: string) => (id === "b" ? { ready: true, win: { postMessage: (m: never) => sent.push(m) } } : {})) as never);
+  });
+  afterEach(() => { vi.useRealTimers(); });
+  /** The Browser says which view holds a tab now (its row's owner), as it does once a take-over is done. */
+  const heldBy = (id: string, owner: string) => { sidebarEntries.value = sidebarEntries.value.map((e) => (e.id === id ? { ...e, ownerInstance: owner } : e)); };
+  const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+  /** Press "Open 3 side by side" from the chat's thread, with `frontOf` the tab view "b" shows in front. */
+  function pressThree(frontOf: "moves" | "stays") {
+    const rows = must(threeBesideFor(CHAT, CHAT_THREAD()));
+    const moves = must(tabMovesFor(rows));
+    const stays = must(rows.find((e) => e.kind === "tab" && e !== moves));
+    const front = frontOf === "moves" ? moves : stays;
+    sidebarEntries.value = sidebarEntries.value.map((e) => (e.id === front.id ? { ...e, state: { active: true } } : e));
+    const saved = layout.value;
+    expect(openThreeBeside(CHAT, CHAT_THREAD())).toBe(true);
+    const fresh = must(added()[0]);
+    // The new view takes the tab over.
+    heldBy(moves.id, fresh.id);
+    return { moves, stays, fresh, saved };
+  }
+
+  it("sends the tab back to the pane it left, brings the front tab forward there, then puts the panes back", async () => {
+    const { moves, stays, fresh, saved } = pressThree("stays");
+    act(() => must(lastToast().onAction)());
+    // A second press while it waits sends nothing more.
+    act(() => must(lastToast().onAction)());
+    // The same take-over params a tab drop sends, now from the new view, then the tab that was in front; both only to "b".
+    expect(sent.map((m) => m.args?.params)).toEqual([{ tabId: moves.id, adoptFrom: fresh.id, moveTab: true }, { tabId: stays.id }]);
+    expect(sent.every((m) => m.type === "command" && m.name === "view.params")).toBe(true);
+    // The panes stay until the Browser says the tab is back, so the new view does not close before it lets the tab go.
+    expect(shownCols()).toEqual(["a", fresh.id, "b"]);
+    heldBy(moves.id, "b");
+    await act(() => wait(120));
+    expect(layout.value).toEqual(saved);
+    expect(politeText.value).toBe(`Panes put back as they were. ${moves.title} is back in its Browser pane.`);
+    // Nothing was asked by a row press, so focus and the other panes are as before.
+    expect(vi.mocked(sidebarCommand).mock.calls.filter(([e]) => e.id === moves.id)).toHaveLength(0);
+  });
+
+  it("sends only the tab when it was the one in front", async () => {
+    const { moves, fresh, saved } = pressThree("moves");
+    act(() => must(lastToast().onAction)());
+    expect(sent.map((m) => m.args?.params)).toEqual([{ tabId: moves.id, adoptFrom: fresh.id, moveTab: true }]);
+    heldBy(moves.id, "b");
+    await act(() => wait(120));
+    expect(layout.value).toEqual(saved);
+  });
+
+  it("puts the panes back anyway when the tab does not come back in time, and says so", async () => {
+    const { moves, saved } = pressThree("stays");
+    vi.useFakeTimers();
+    act(() => must(lastToast().onAction)());
+    await vi.advanceTimersByTimeAsync(TAB_BACK_WAIT_MS - 100);
+    expect(layout.value).not.toEqual(saved);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(layout.value).toEqual(saved);
+    expect(politeText.value).toBe(`Panes put back as they were. ${moves.title} did not come back in time, so the Browser keeps it open where it can.`);
+  });
+
+  it("does not put the panes back when they changed while it waited, but says the tab is back", async () => {
+    const { moves, fresh } = pressThree("stays");
+    act(() => must(lastToast().onAction)());
+    const changed = { ...layout.value, mode: 2 as const };
+    layout.value = changed;
+    heldBy(moves.id, "b");
+    await act(() => wait(120));
+    expect(layout.value).toBe(changed);
+    expect(layout.value.items.some((i) => i.id === fresh.id)).toBe(true);
+    expect(politeText.value).toBe(`${moves.title} is back in its Browser pane. The panes changed since, so they were not put back.`);
+  });
+
+  it("sends nothing when the panes changed before Undo, and is as before when no tab moved", async () => {
+    pressThree("stays");
+    layout.value = { ...layout.value, mode: 2 };
+    act(() => must(lastToast().onAction)());
+    expect(sent).toHaveLength(0);
+    await settle();
+    expect(politeText.value).toBe("The panes changed since, so nothing was put back.");
+    // Two tabs in two Browser panes: nothing moved, so Undo only puts the panes back.
+    const other: SbEntry = { ...TAB2, ownerInstance: "b2" };
+    sidebarEntries.value = [CHAT, TAB, other];
+    layout.value = { mode: 2, items: [v("a", A), v("e", "editor"), v("b", B), v("b2", B)] };
+    const saved = layout.value;
+    expect(openThreeBeside(CHAT, [relOf(TAB, "to"), relOf(other, "to")])).toBe(true);
+    act(() => must(lastToast().onAction)());
+    expect(sent).toHaveLength(0);
+    expect(layout.value).toEqual(saved);
+    await settle();
+    expect(politeText.value).toBe("Panes put back as they were.");
   });
 });

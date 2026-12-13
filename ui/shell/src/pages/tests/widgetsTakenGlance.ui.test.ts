@@ -1,0 +1,165 @@
+// @vitest-environment happy-dom
+// What it can touch, round one hundred and eighteen: the menu bar's glance says why a widget stopped. Round one hundred and nine
+// took a widget whose area the person took back out of what the shell tells the host it shows, and the sidebar card and top-bar
+// chip said so; the menu bar popover's row kept the value it last showed as if it were live. Now, from round one hundred and
+// nine's own record, the row says one short line in its place, and the put-back brings the value back, read at once.
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { InstalledApp, WidgetState } from "@mini/types";
+import { api, bootstrap } from "../../api/client";
+import { apps, contexts } from "../../state/store";
+import { labTouch, resetLabsForTest } from "../../state/labs";
+import { orgAudience, presenting } from "../../state/audience";
+import { GLANCE_TEXT_MAX } from "../../state/glanceModel";
+import { glanceNow, glanceWidgets } from "../../state/glanceBoot";
+import { EMPTY_MENUBAR, menubarPrefs } from "../../state/menubarPrefs";
+import { audienceFilter } from "../../state/widgetAudience";
+import { unwatchWidgets, watchWidgets, widgetStates, wireWidgets } from "../../state/widgets";
+import { instanceKey } from "../../state/widgetsModel";
+import { noteWidgetAccess, resetWidgetsTakenForTest, takenGlanceText } from "../../state/widgetsTaken";
+import { tellAccess } from "../../frame/touchTold";
+
+const chart = (text: string) => ({ kind: "chart", title: "System use", series: [{ name: "CPU", points: [[1, 2], [2, 3]] }], glance: { text, icon: "cpu" } });
+const def = (id: string, title: string, o: Record<string, unknown> = {}) => ({ id, title, action: `${id}.read`, sizes: ["s"], defaultSize: "s", refreshSec: 30, placements: ["sidebar", "topbar", "menubar"], ...o });
+const app = (id: string, name: string, widgets: unknown[]): InstalledApp => ({
+  id, version: "1.0.0", enabled: true, required: false, scope: { kind: "user" }, source: "test", sha256: "", installedAt: 0, dir: "",
+  manifest: { schema: "mini.app/v1", id, name, version: "1.0.0", entry: { worker: "w.js" }, views: [{ id: "main", title: name, slots: ["full-page"] }], capabilities: [], widgets,
+    actions: widgets.map((w) => ({ id: (w as { action: string }).action, title: "x", sideEffect: "none", handler: "worker" })) },
+}) as unknown as InstalledApp;
+
+const SYS = app("dev.mini.sysmon", "System Monitor", [def("summary", "System use", { needs: ["host.metrics"] }), def("secret", "Private use", { needs: ["host.metrics"], privacy: "private" })]);
+const NOTES = app("dev.test.notes", "Notes", [def("recent", "Recent notes")]);
+const W = { workspace: "w" };
+const OTHER = { workspace: "x" };
+const tree = (active: object) => ({ local: [{ id: "w", name: "W" }, { id: "x", name: "X" }], accounts: [], active }) as never;
+const at = new Date(2026, 11, 13, 15, 32).getTime();
+const updatedAt = new Date(2026, 11, 13, 15, 31).getTime();
+const STOPPED = "Stopped: you took back Mini's resource use from System Monitor today at 15:32.";
+
+beforeAll(async () => {
+  (window as unknown as Record<string, unknown>).__MINI__ = Object.freeze({ token: "shell-token", hostUrl: "http://127.0.0.1:7410", desktop: false, platform: "linux" });
+  vi.stubGlobal("fetch", async () => new Response("{}", { status: 200, headers: { "content-type": "application/json" } }));
+  await bootstrap();
+});
+
+let watch: { mock: { calls: unknown[][] } };
+let reading = "CPU 12%";
+const st = (appId: string, widget: string, text = reading): WidgetState => ({ key: instanceKey(appId, widget), appId, widget, status: "ok", data: chart(text) as never, updatedAt, refreshSec: 30, effectiveRefreshSec: 30, throttled: false, visible: true });
+const settle = async () => { for (let i = 0; i < 4; i++) await new Promise((r) => setTimeout(r, 5)); };
+const lastWatch = (holder: string) => [...watch.mock.calls].reverse().find((c) => c[0] === holder)?.[1] as { app: string; widget: string }[] | undefined;
+const keys = (list: { app: string; widget: string }[] | undefined) => (list ?? []).map((w) => `${w.app}/${w.widget}`);
+const texts = () => glanceWidgets.value.map((w) => `${w.title}: ${w.text}`);
+const place = (...ids: [string, string][]) => { menubarPrefs.value = { ...EMPTY_MENUBAR, widgets: ids.map(([a, w]) => ({ app: a, widget: w })) }; };
+const shown = (...ids: [string, string][]) => { widgetStates.value = Object.fromEntries(ids.map(([a, w]) => [instanceKey(a, w), st(a, w)])); };
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"], now: at + 60_000 });
+  vi.stubGlobal("fetch", async () => new Response("{}", { status: 200, headers: { "content-type": "application/json" } }));
+  resetLabsForTest();
+  labTouch.value = true;
+  presenting.value = false;
+  orgAudience.value = {};
+  resetWidgetsTakenForTest();
+  contexts.value = tree(W);
+  apps.value = [SYS, NOTES];
+  menubarPrefs.value = EMPTY_MENUBAR;
+  widgetStates.value = {};
+  reading = "CPU 12%";
+  watch = vi.spyOn(api, "widgetWatch").mockResolvedValue({ watching: 1 });
+  vi.spyOn(api, "widgetRead").mockImplementation((async (appId: string, widget: string) => st(appId, widget)) as never);
+  vi.spyOn(api, "grants").mockResolvedValue([]);
+  wireWidgets();
+});
+afterEach(async () => {
+  await unwatchWidgets("menubar");
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  resetWidgetsTakenForTest();
+  resetLabsForTest();
+  presenting.value = false;
+  orgAudience.value = {};
+  menubarPrefs.value = EMPTY_MENUBAR;
+  widgetStates.value = {};
+  apps.value = [];
+  contexts.value = null;
+});
+
+describe("the menu bar's glance says why a widget stopped", () => {
+  it("words: what was taken back, from whom and when, leaving the time out rather than cutting a long line", () => {
+    expect(takenGlanceText({ cap: "host.metrics", at }, "System Monitor", GLANCE_TEXT_MAX, at + 60_000)).toBe(STOPPED);
+    expect(takenGlanceText({ cap: "host.metrics", at: at - 86_400_000 }, "System Monitor", GLANCE_TEXT_MAX, at + 60_000)).toBe("Stopped: you took back Mini's resource use from System Monitor yesterday at 15:32.");
+    const long = "A".repeat(60);
+    const line = takenGlanceText({ cap: "host.metrics", at }, long, GLANCE_TEXT_MAX, at + 60_000);
+    expect(line).toBe(`Stopped: you took back Mini's resource use from ${long}.`);
+    expect(line.length).toBeLessThanOrEqual(GLANCE_TEXT_MAX);
+  });
+
+  it("shows the stopped line in place of the old value, in the model sent to the popover, and the value again on put-back", async () => {
+    place([SYS.id, "summary"], [NOTES.id, "recent"]);
+    shown([SYS.id, "summary"], [NOTES.id, "recent"]);
+    await watchWidgets("menubar", [{ app: SYS.id, widget: "summary" }, { app: NOTES.id, widget: "recent" }]);
+    await settle();
+    expect(texts()).toEqual(["System use: CPU 12%", "Recent notes: CPU 12%"]);
+
+    noteWidgetAccess(SYS.id, { lost: ["host.metrics"], back: [] }, at);
+    await settle();
+    // Round one hundred and nine already stops asking; now the row says why, and the other app's row is untouched.
+    expect(keys(lastWatch("menubar"))).toEqual([`${NOTES.id}/recent`]);
+    expect(texts()).toEqual([`System use: ${STOPPED}`, "Recent notes: CPU 12%"]);
+    expect(glanceNow.value.widgets.map((w) => w.text)).toEqual([STOPPED, "CPU 12%"]);
+    expect(glanceNow.value.widgets[0]?.text).not.toContain("12%");
+
+    // Put back: the record ends, the widget is given to the host again and read at once, and the row shows the new value.
+    reading = "CPU 30%";
+    noteWidgetAccess(SYS.id, { lost: [], back: ["host.metrics"] }, at + 1000);
+    await settle();
+    expect(keys(lastWatch("menubar"))).toEqual([`${SYS.id}/summary`, `${NOTES.id}/recent`]);
+    expect(texts()[0]).toBe("System use: CPU 30%");
+  });
+
+  it("hears the person's own revoke through the same word the app's views hear", async () => {
+    place([SYS.id, "summary"]);
+    shown([SYS.id, "summary"]);
+    await tellAccess(SYS.id, ["host.metrics"], [], 20);
+    await settle();
+    expect(glanceWidgets.value[0]?.text.startsWith("Stopped: you took back Mini's resource use from System Monitor")).toBe(true);
+  });
+
+  it("says it even before anything was read, and says nothing for a widget that is off", () => {
+    place([SYS.id, "summary"]);
+    noteWidgetAccess(SYS.id, { lost: ["host.metrics"], back: [] }, at);
+    expect(glanceWidgets.value[0]?.text).toBe(STOPPED);
+    widgetStates.value = { [instanceKey(SYS.id, "summary")]: { ...st(SYS.id, "summary"), status: "off", data: null } };
+    expect(glanceWidgets.value[0]?.text).toBe("");
+  });
+
+  it("leaves a widget the redaction hides showing nothing", () => {
+    // Presenting under an organisation that hides widgets from an audience: nothing of the row is drawn, stopped or not.
+    presenting.value = true;
+    orgAudience.value = { presenting: "hidden" };
+    expect(audienceFilter(chart("x"), "private", "topbar").level).toBe("hidden");
+    place([SYS.id, "secret"]);
+    shown([SYS.id, "secret"]);
+    expect(glanceWidgets.value[0]?.text).toBe("");
+    noteWidgetAccess(SYS.id, { lost: ["host.metrics"], back: [] }, at);
+    expect(glanceWidgets.value[0]?.text).toBe("");
+  });
+
+  it("follows only what the widget declared, in its own context, and nothing with the switch off", () => {
+    place([SYS.id, "summary"], [NOTES.id, "recent"]);
+    shown([SYS.id, "summary"], [NOTES.id, "recent"]);
+    noteWidgetAccess(NOTES.id, { lost: ["host.metrics"], back: [] }, at);
+    expect(texts()).toEqual(["System use: CPU 12%", "Recent notes: CPU 12%"]);
+    noteWidgetAccess(SYS.id, { lost: ["host.metrics"], back: [] }, at);
+    expect(texts()[0]).toBe(`System use: ${STOPPED}`);
+    // Another context: the record does not hold there (what it shows there is that context's own read).
+    contexts.value = tree(OTHER);
+    shown([SYS.id, "summary"], [NOTES.id, "recent"]);
+    expect(texts()[0]).toBe("System use: CPU 12%");
+    contexts.value = tree(W);
+    shown([SYS.id, "summary"], [NOTES.id, "recent"]);
+    expect(texts()[0]).toBe(`System use: ${STOPPED}`);
+    labTouch.value = false;
+    expect(texts()[0]).toBe("System use: CPU 12%");
+  });
+});

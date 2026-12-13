@@ -4,13 +4,14 @@
 import "./approvalCard.css";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Fragment, type ComponentChildren } from "preact";
-import { Button, textPx, useFocusScope } from "@mini/kit";
+import { Button, LinkButton, textPx, useFocusScope } from "@mini/kit";
 import {
   CLICK_GUARD_MS, EXPIRY_CHOICES, RISK_CLASS_LABEL, RISK_WORD, UNDO_GLYPH, UNDO_TONE, cardKey, guestBadge, guestWaiting, middleEllipsis, placeChoices,
   sentenceFor, stainNote, stainValueRows, waitLeft,
   type ApprovalCard, type CardCell, type CardFlag, type CardStainSwap, type Offer, type UndoCell,
 } from "../state/trustModel";
-import { StainKeptCardOpener } from "../pages/settings/StainKept";
+import { PLACES_LEAD, StainKeptCardOpener } from "../pages/settings/StainKept";
+import { openStainPlace, placeButton, placeFailedSaid, placeLabel, placeOpenedSaid, placeTitle, placeTrashSaid, type StainPlace } from "../state/stainPlaces";
 
 const FLAG_TEXT: Record<string, string> = {
   injection: "A page asked the agent to do this. Only a one-time yes is possible during this task.",
@@ -121,6 +122,16 @@ export interface StainKeptLink {
 export type StainCopyLines = ReadonlyMap<string, string>;
 
 /**
+ * Round one hundred and sixteen (Labs Stain): a marked value → the notes and files the Agent had put it in
+ * (frame/useStainPlaces.ts, the same read-only ask as What Stain kept), and how an Open opens one (the shell's own `openView`
+ * by default; true when a view opened). An Open decides nothing and closes nothing.
+ */
+export interface StainPlacesOnCard {
+  of: ReadonlyMap<string, readonly StainPlace[]>;
+  open?: (p: StainPlace) => boolean;
+}
+
+/**
  * "Send to my address instead": one button for one own address, or a button that opens a short list of up to three. Pressing
  * an address in the list puts the focus back on the button that opened it before the list goes, so it never falls out of the
  * card; Escape in the open list closes the list only (it is the top Escape layer while open), never the dialog under it.
@@ -188,13 +199,18 @@ type SwapFocus = "undo" | { swapBack: true } | { refused: string };
  * With `copies` (the review dialog, Labs Stain on, a send of one of Mini's own Agent's runs; round eighty-two), under a
  * marked value the Agent's one line of where else the run put it ("Also in this run: Notes (Create note), another send that
  * waits (Send mail)."), muted and read-only: no button, and the choices don't depend on it.
+ *
+ * With `places` (the review dialog, Labs Stain on; round one hundred and sixteen), under a marked value the Agent had put
+ * into Mini, "The Agent put it in" and a quiet Open for each note or file, as What Stain kept shows them. An Open shows the
+ * note or file beside what is in front and says so in the line under the values; it never decides or closes the card.
  */
-function StainValues({ card, swap, kept, copies }: { card: ApprovalCard; swap?: StainSwapControls; kept?: StainKeptLink; copies?: StainCopyLines }) {
+function StainValues({ card, swap, kept, copies, places }: { card: ApprovalCard; swap?: StainSwapControls; kept?: StainKeptLink; copies?: StainCopyLines; places?: StainPlacesOnCard }) {
   const rows = stainValueRows(card.stain, swap?.swapped ?? [], swap?.own ?? [], !!swap?.canSwap);
   // The marked rows come first, one for each listed value, in the host's order.
   const marked = card.stain?.values ?? [];
   const list = useRef<HTMLUListElement>(null);
   const [said, setSaid] = useState("");
+  const [placeSaid, setPlaceSaid] = useState("");
   const [focusTo, setFocusTo] = useState<SwapFocus | undefined>();
   const busy = !!swap?.busy;
   // While a swap or its undo runs, the row with the pressed button can go before the focus is placed: the list holds it
@@ -237,6 +253,16 @@ function StainValues({ card, swap, kept, copies }: { card: ApprovalCard; swap?: 
     },
   };
   const also = rows.map((row, i) => (row.kind === "marked" && copies ? copies.get(marked[i]?.value ?? "") : undefined));
+  const went = rows.map((row, i) => (row.kind === "marked" && places ? places.of.get(marked[i]?.value ?? "") : undefined));
+  // An Open only shows the note or file beside what is in front: the card stays, nothing is decided, and the keyboard stays
+  // on the button (put back there if the opened view took it). A note in Trash is not opened; the line says where it is.
+  const openPlace = (p: StainPlace, btn: EventTarget | null) => {
+    if (busy) return;
+    if (p.app === "notes" && p.trashed) { setPlaceSaid(placeTrashSaid(p)); return; }
+    const opened = (places?.open ?? openStainPlace)(p);
+    setPlaceSaid(opened ? placeOpenedSaid(p) : placeFailedSaid(p));
+    if (btn instanceof HTMLElement) setTimeout(() => { if (btn.isConnected && document.activeElement !== btn) btn.focus(); }, 0);
+  };
   const lastSwap = rows.map((r) => r.kind).lastIndexOf("swapped");
   const swaps = rows.filter((r) => r.kind === "swapped").length;
   const undoName = n > 1 ? `Undo all ${n} swaps on this send` : `Undo swap: put ${one?.from ?? "the address"} back on this send`;
@@ -247,6 +273,15 @@ function StainValues({ card, swap, kept, copies }: { card: ApprovalCard; swap?: 
           <li key={i} class={row.kind === "swapped" ? "ac-swapped" : undefined} data-from={row.kind === "marked" ? row.value : undefined}>
             <span>{row.text}</span>
             {also[i] && <span class="ac-stain-copies">{also[i]}</span>}
+            {went[i]?.length ? (
+              <span class="ac-stain-places" data-stain-places="">
+                <span>{PLACES_LEAD}</span>
+                {went[i]?.map((p) => (
+                  <LinkButton key={p.app === "notes" ? p.note : p.path} tone="muted" size="sm" class="ac-open-place" disabled={busy} label={placeLabel(p)}
+                    title={placeTitle(p)} onClick={(e: Event) => openPlace(p, e.currentTarget)}>{placeButton(p)}</LinkButton>
+                ))}
+              </span>
+            ) : null}
             {c && row.kind === "marked" && row.value && row.swapTo.length > 0 && <SwapChoice from={row.value} swapTo={row.swapTo} c={c} />}
             {c?.canSwap && i === lastSwap && (
               <Button size="sm" kind="ghost" class="ac-unswap" disabled={c.busy} label={undoName} onClick={() => void c.onUndo()}>{swaps > 1 ? "Undo swaps" : "Undo swap"}</Button>
@@ -257,6 +292,7 @@ function StainValues({ card, swap, kept, copies }: { card: ApprovalCard; swap?: 
       {kept && rows.some((r) => r.kind === "marked") && <div class="ac-stain-kept"><StainKeptCardOpener onClose={kept.onClose} /></div>}
       {swap?.error && <div class="ac-note warn ac-swap-error" role="alert">{swap.error}</div>}
       {swap && <span class="sr-only" role="status">{said}</span>}
+      {places && <div class="ac-stain-places-said" role="status" data-stain-places-said="">{placeSaid}</div>}
     </>
   );
 }
@@ -266,8 +302,10 @@ function StainValues({ card, swap, kept, copies }: { card: ApprovalCard; swap?: 
  * words for a decision the host just refused (`decideRefusal`), said on the card above the buttons it left. `swap`: "Send to my
  * address instead" under the marked values (`StainValues`). `kept`: "See what Stain kept" under them (Labs Stain on).
  * `copies`: where else the run put each marked value, one read-only line each (Labs Stain on, round eighty-two).
+ * `places`: the notes and files the Agent had put each marked value into, with an Open for each (Labs Stain on, round one
+ * hundred and sixteen).
  */
-export function ApprovalCardBody({ card, extra, refusal, swap, kept, copies }: { card: ApprovalCard; extra?: ComponentChildren; refusal?: string; swap?: StainSwapControls; kept?: StainKeptLink; copies?: StainCopyLines }) {
+export function ApprovalCardBody({ card, extra, refusal, swap, kept, copies, places }: { card: ApprovalCard; extra?: ComponentChildren; refusal?: string; swap?: StainSwapControls; kept?: StainKeptLink; copies?: StainCopyLines; places?: StainPlacesOnCard }) {
   const who = guestBadge(card) ?? card.who.name;
   const riskLabel = card.riskClass ? RISK_CLASS_LABEL[card.riskClass] : undefined;
   return (
@@ -295,7 +333,7 @@ export function ApprovalCardBody({ card, extra, refusal, swap, kept, copies }: {
         ? (
           <Fragment key={f}>
             <div class="ac-note warn ac-stain" role="note"><span class="ac-stain-mark" aria-hidden="true" /><span>{note}</span></div>
-            <StainValues card={card} swap={swap} kept={kept} copies={copies} />
+            <StainValues card={card} swap={swap} kept={kept} copies={copies} places={places} />
           </Fragment>
         )
         : <div key={f} class={`ac-note ${DANGER_FLAGS.has(f) ? "danger" : "warn"}`} role="note">{note}</div>)}

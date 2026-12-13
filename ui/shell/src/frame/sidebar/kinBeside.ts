@@ -17,7 +17,8 @@
 // new Browser view (`tabMovesFor`), as Open beside does for two tabs of one view, so nothing closes. Round one hundred and
 // fourteen: a tab whose Browser view is in another window is still never one of the three (`tabAwayOf`), but the thread says so
 // (`threeAway`), and when the shell can tell which window holds it, the tab's line can bring that window forward
-// (`showTabWindow`), as the window switcher does.
+// (`showTabWindow`), as the window switcher does. Round one hundred and seventeen: the toast's Undo brings a tab that moved
+// back into the Browser pane it left, with the same take-over params sent the other way, before that view closes (`bringTabBack`).
 import { announce } from "../../state/announce";
 import { recordLabUse } from "../../state/labUse";
 import { columnSlots, type ViewItem } from "../../state/layout";
@@ -32,7 +33,7 @@ import { tabAdoptParams } from "../../state/tabDrop";
 import { placePanes } from "../../state/gravityPlacePane";
 import { showMainWindow } from "../../state/popWindows";
 import { runtimeBus, type RuntimePeer } from "../../state/runtimeBus";
-import { appById, focusView, focusedId, layout, maxPanes, newItemId, peerWindows, replaceLayout, toast, undoLayout, withPane } from "../../state/store";
+import { appById, deliverParams, focusView, focusedId, layout, maxPanes, newItemId, peerWindows, replaceLayout, toast, undoLayout, withPane } from "../../state/store";
 import { frameById } from "../bridge";
 import { sidebarCommand } from "./commands";
 import { tabOf } from "./dnd";
@@ -395,7 +396,8 @@ export const awayWords = (rows: readonly { title: string }[]): string =>
  * a pane that leaves the screen stays a hidden column. One layout change, so Undo layout change steps it back, and a toast
  * offers Undo for ten seconds while those three panes are still the ones on screen. Each pane is asked to show its own row
  * only, once its frame is up, and focus stays with the row whose thread is shown. When the three panes are already on screen
- * in that order, only the rows are brought forward (no layout change, no toast) and it returns false.
+ * in that order, only the rows are brought forward (no layout change, no toast) and it returns false. Round one hundred and
+ * seventeen: when a tab moved, the toast's Undo brings it back into the pane it left first (`bringTabBack`).
  */
 export function openThreeBeside(row: SbEntry, list: readonly KinRelative[]): boolean {
   const rows = threeBesideFor(row, list);
@@ -428,12 +430,59 @@ export function openThreeBeside(row: SbEntry, list: readonly KinRelative[]): boo
     announce(words);
     return false;
   }
+  // Round one hundred and seventeen: what Undo needs to bring a moved tab back, read before anything changes: the pane it
+  // leaves, the view it moves to, and the tab that pane showed in front.
+  const home = moves ? tabPaneOf(moves) : undefined;
+  const to = moves ? panes[rows.indexOf(moves)]?.id : undefined;
+  const front = home ? entries.peek().find((e) => isOpenTab(e) && e.ownerInstance === home.id && e.state?.active) : undefined;
   replaceLayout(besideLayout(layout.peek(), panes), [], rowPane);
   const after = shownPair();
   void show(after);
-  undoToast(words, after);
+  undoToast(words, after, moves && home && to ? { tab: moves, home, to, front } : undefined);
   recordLabUse("kin");
   return true;
+}
+
+/** A tab "Open 3 side by side" moved out of a Browser pane (round one hundred and seventeen), for the toast's Undo. */
+interface MovedTab {
+  tab: SbEntry;
+  /** The Browser pane it left, which keeps the other tab. */
+  home: ViewItem;
+  /** The new Browser view it moved to. */
+  to: string;
+  /** The tab `home` showed in front before the press, when its row said so. */
+  front: SbEntry | undefined;
+}
+
+/** How long Undo waits for the Browser to say the tab is back in its pane before it puts the panes back anyway. */
+export const TAB_BACK_WAIT_MS = 4000;
+
+/**
+ * Round one hundred and seventeen: Undo for a press that moved a tab to a new Browser view. Before that view closes, the pane
+ * the tab left is sent the same take-over params a tab drop sends (`tabAdoptParams`, now from the new view), so the Browser
+ * moves the tab and its page back there; then, if another tab was in front there, that pane is asked to show it again (a
+ * plain `tabId`, which the Browser only brings forward). Both go to that pane's frame only, in order, and change no layout.
+ * Once the tab's row says that pane holds it again (or after `TAB_BACK_WAIT_MS`), the panes are put back, only while they are
+ * still the ones the press made. When the pane's frame is not up, nothing is sent and the toast says where the tab stays.
+ */
+async function bringTabBack(m: MovedTab, after: string): Promise<void> {
+  const title = m.tab.title;
+  const isHome = () => entries.peek().some((e) => keyOf(e) === keyOf(m.tab) && e.ownerInstance === m.home.id);
+  if (!frameById(m.home.id)?.ready) {
+    if (undoLayout()) announce(`Panes put back as they were. ${title} could not be moved back, so the Browser keeps it open where it can.`);
+    return;
+  }
+  deliverParams(m.home.id, tabAdoptParams({ tabId: m.tab.id, sourceInstance: m.to }));
+  if (m.front && keyOf(m.front) !== keyOf(m.tab)) deliverParams(m.home.id, { tabId: m.front.id });
+  for (let i = 0; i < TAB_BACK_WAIT_MS / 50 && !isHome(); i++) await new Promise((r) => setTimeout(r, 50));
+  const back = isHome();
+  if (shownPair() !== after) {
+    announce(back ? `${title} is back in its Browser pane. The panes changed since, so they were not put back.` : "The panes changed since, so nothing was put back.");
+    return;
+  }
+  if (!undoLayout()) return;
+  announce(back ? `Panes put back as they were. ${title} is back in its Browser pane.`
+    : `Panes put back as they were. ${title} did not come back in time, so the Browser keeps it open where it can.`);
 }
 
 /** What "Open side by side from this thread" in the palette would do for a row (round one hundred and five). */
@@ -468,13 +517,15 @@ export function openKinBesidePlan(row: SbEntry, list: readonly KinRelative[]): b
   return plan.kind === "three" ? openThreeBeside(row, list) : openKinBeside(row, plan.rel);
 }
 
-function undoToast(words: string, after: string): void {
+function undoToast(words: string, after: string, moved?: MovedTab): void {
   announce(words);
+  let undoing = false;
   toast(words, {
     action: "Undo", ttl: BESIDE_UNDO_MS, icon: "beside", undo: true,
     onAction: () => {
       // Only while the panes are still the two this press made: an Undo must never step back a change made since.
       if (shownPair() !== after) { announce("The panes changed since, so nothing was put back."); return; }
+      if (moved) { if (!undoing) { undoing = true; void bringTabBack(moved, after); } return; }
       if (undoLayout()) announce("Panes put back as they were.");
     },
   });

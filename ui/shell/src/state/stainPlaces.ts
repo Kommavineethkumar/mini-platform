@@ -240,3 +240,62 @@ export function openStainPlace(p: StainPlace, open: (req: OpenRequest) => string
     return false;
   }
 }
+
+// Round one hundred and sixteen (round one hundred and seven's gap, "the places on Mini's own approval card and its island"):
+// Mini's own card for a stained step lists the values the host marked ("Marked: …"), and now, under each, where the Agent had
+// put that value into Mini, with an Open for each note or file; the island's card says only how many ("Went into 2 notes").
+// The same read-only ask as the sheet (`readStainPlaces`), as the person, with the lab on, once per card shown.
+
+/** A marked value on a stained card, as the card has it (`CardStainValue` in ./trustModel.ts): its kind, value and sites. */
+export interface MarkedValue { kind: string; value: string; from: readonly string[] }
+
+/** Kinds the card never asks about: a card or routing number stays where it is (the sheet never asks for one either). */
+const NOT_ASKED = new Set(["card", "routing"]);
+
+/** The asks for a card's marked values: each value with each of its sites, once each, never a card or routing number. Pure. */
+export function cardPlacesAsks(values: readonly MarkedValue[]): PlacesAsk[] {
+  return placesAsks(values.filter((v) => !NOT_ASKED.has(v.kind)).flatMap((v) => v.from.map((origin) => ({ value: v.value, origin }))));
+}
+
+const placeId = (p: StainPlace): string => (p.app === "notes" ? `note\n${p.note}` : `file\n${p.path}`);
+
+/**
+ * The places by marked value: each value's places across its sites, in the order of its sites and then the Agent's (newest
+ * first), once each, at most `PLACES_SHOWN_MAX`. A value with none is left out. Pure.
+ */
+export function placesByValue(got: ReadonlyMap<string, readonly StainPlace[]>, values: readonly MarkedValue[]): Map<string, StainPlace[]> {
+  const out = new Map<string, StainPlace[]>();
+  for (const v of values) {
+    if (NOT_ASKED.has(v.kind) || out.has(v.value)) continue;
+    const seen = new Set<string>();
+    const list: StainPlace[] = [];
+    for (const origin of v.from) {
+      for (const p of got.get(placesKey(v.value, origin)) ?? []) {
+        if (list.length >= PLACES_SHOWN_MAX || seen.has(placeId(p))) continue;
+        seen.add(placeId(p));
+        list.push(p);
+      }
+    }
+    if (list.length) out.set(v.value, list);
+  }
+  return out;
+}
+
+/** What the card's status line says once a place opened: the card still waits for the person's answer. */
+export function placeOpenedSaid(p: StainPlace): string {
+  const what = p.app === "notes" ? (p.title ? `the note “${p.title}”` : "the note") : baseName(p.path);
+  return `Opened ${what} in ${placeAppName(p)}. This request still waits for your answer.`;
+}
+
+const count = (n: number, one: string): string => `${n} ${one}${n === 1 ? "" : "s"}`;
+
+/**
+ * The island's one line: how many notes and files the marked values went into ("Went into 2 notes", "Went into 1 note and
+ * 2 files"), naming no value, note or file, as the island's hint names none. Undefined when there are none. Pure.
+ */
+export function placesCountLine(byValue: ReadonlyMap<string, readonly StainPlace[]>): string | undefined {
+  const notes = new Set<string>(), files = new Set<string>();
+  for (const list of byValue.values()) for (const p of list) (p.app === "notes" ? notes : files).add(p.app === "notes" ? p.note : p.path);
+  const parts = [notes.size ? count(notes.size, "note") : "", files.size ? count(files.size, "file") : ""].filter(Boolean);
+  return parts.length ? `Went into ${parts.join(" and ")}` : undefined;
+}

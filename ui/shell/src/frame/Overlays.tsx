@@ -45,6 +45,7 @@ import { loadCommands } from "./commandsLoader";
 import { lassoPrefs } from "../state/lasso";
 import { ApprovalCardBody, ApprovalCardButtons, ScopeSheet, useClickGuard, type StainKeptLink, type StainSwapControls } from "./ApprovalCard";
 import { useStainCopies } from "./useStainCopies";
+import { useStainPlaces } from "./useStainPlaces";
 
 // ---------------------------------------------------------------- occlusion snapshots (CONTRACT § 5)
 /** Pictures of the native pages, painted exactly where the pages are while an overlay holds occlusion.
@@ -517,7 +518,12 @@ function ActionReview({ r, close }: { r: ApprovalRequest; close: () => void }) {
   const kept: StainKeptLink | undefined = stainLab ? { onClose: () => setKeptClosed((n) => n + 1) } : undefined;
   const marked = useMemo(() => (card.stain?.values ?? []).map((v) => v.value), [card.stain]);
   const copies = useStainCopies(r, marked, stainLab);
-  const armed = useClickGuard(card, keptClosed);
+  // Round one hundred and sixteen: where the Agent had put each marked value, with an Open for each note or file, read once
+  // for this card with the lab on. The grant buttons wait the guard again as the line comes, so a press aimed before it never
+  // lands on a grant the line moved.
+  const placesOf = useStainPlaces(r.id, card.stain?.values ?? [], stainLab);
+  const places = placesOf ? { of: placesOf } : undefined;
+  const armed = useClickGuard(card, keptClosed * 2 + (placesOf ? 1 : 0));
   const key = cardKey(card);
   // Initial focus (spec 5.10): Don't allow at high risk; the primary button at low and medium, once the guard lets it be pressed.
   // A Stain swap changes the send, so the card's key, and this runs again: where the person is working on the marked values
@@ -579,7 +585,7 @@ function ActionReview({ r, close }: { r: ApprovalRequest; close: () => void }) {
         <span style={{ flex: 1 }} />
         {!sheet && <ApprovalCardButtons card={card} busy={busy} armed={armed} onPick={pick} />}
       </>}>
-      <ApprovalCardBody card={card} refusal={refused.at(-1)?.text} swap={swap} kept={kept} copies={copies}
+      <ApprovalCardBody card={card} refusal={refused.at(-1)?.text} swap={swap} kept={kept} copies={copies} places={places}
         extra={sheet && place ? <ScopeSheet card={card} offer={sheet} action={r.action ?? r.capability ?? ""} place={place} isSite={placeIsSite(r)} busy={busy}
           onCancel={() => setSheet(undefined)} onConfirm={(ms, parent) => void decide("allow_always", alwaysLimits(sheet, ms, !base.guest, parent))} /> : null} />
       <div class="muted" style={{ fontSize: textPx(12.5), display: "flex", gap: "var(--sp-2)", flexWrap: "wrap", alignItems: "center" }}>

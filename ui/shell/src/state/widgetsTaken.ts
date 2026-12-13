@@ -129,6 +129,17 @@ export function takenWidgetText(t: Pick<WidgetTaken, "cap" | "at">, appName: str
   return `${first} Not updated since ${since}.`;
 }
 
+/**
+ * Round one hundred and eighteen: what the menu bar's glance says on the widget's row while it is stopped, in place of the value
+ * it last showed: "Stopped: you took back Mini's resource use from System Monitor today at 15:32." The row's title names the
+ * widget. When a long app name would not fit the glance's line, the time is left out rather than cutting the sentence.
+ */
+export function takenGlanceText(t: Pick<WidgetTaken, "cap" | "at">, appName: string, max: number, now = Date.now()): string {
+  const head = `Stopped: you took back ${tileName(t.cap)} from ${appName}`;
+  const full = `${head} ${whenText(t.at, now)}.`;
+  return full.length <= max ? full : `${head}.`;
+}
+
 /** A top-bar chip's tooltip suffix: " (stopped: Mini's resource use was taken back)". */
 export const takenChipNote = (t: Pick<WidgetTaken, "cap">): string => ` (stopped: ${tileName(t.cap)} was taken back)`;
 
