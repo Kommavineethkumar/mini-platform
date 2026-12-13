@@ -197,6 +197,51 @@ describe("organisation board", () => {
     expect((document.querySelector('input[aria-label="Task title"]') as HTMLInputElement | null)?.value).toBe("Fix login redirect");
   });
 
+  it("keeps a local task draft while following a teammate and follows again when clean", async () => {
+    const listeners = new Set<(event: unknown) => void>();
+    let peer = { session: "fixture-peer", name: "Teammate", hue: 0, selection: ["t1"] };
+    const room = {
+      scope: {
+        kind: "project", key: "j:acct/org_1/ws_1/prj_1", account: "acct", orgId: "org_1",
+        workspaceId: "ws_1", projectId: "prj_1", role: "member",
+        label: { workspace: "Engineering", project: "Mini 1.4" },
+        capabilities: { canRead: true, canWrite: true, canArrange: false, isPersonal: false },
+      },
+      readOnly: false, status: "live", entries: () => [], arrangement: () => ({}), presence: () => [peer],
+      subscribe: (kind: string, fn: (event: unknown) => void) => {
+        if (kind === "presence") listeners.add(fn);
+        return () => { listeners.delete(fn); };
+      },
+      setPresence: () => {}, close: () => {},
+    };
+    Object.assign(sdk.mini, { collab: { room: async () => room, onScope: () => () => {} } });
+    try {
+      await mount();
+      const follow = must(host.querySelector<HTMLSelectElement>('[aria-label="Follow teammate"]'), "follow control");
+      await act(() => { follow.value = peer.session; follow.dispatchEvent(new Event("change", { bubbles: true })); });
+      const title = () => host.querySelector<HTMLInputElement>('[aria-label="Task title"]')?.value;
+      await vi.waitFor(() => expect(title()).toBe("Fix login redirect"));
+      const notes = must(host.querySelector<HTMLTextAreaElement>("#ts-notes"), "followed task notes");
+      const original = notes.value;
+      const write = (value: string) => { notes.value = value; notes.dispatchEvent(new Event("input", { bubbles: true })); };
+      const pick = (id: string) => {
+        peer = { ...peer, selection: [id] };
+        for (const notify of [...listeners]) notify({ peers: [peer], joined: [], left: [] });
+      };
+      await act(() => { write("Private unsaved notes"); pick("t2"); });
+      await flush();
+      expect(title()).toBe("Fix login redirect");
+      expect(host.querySelector<HTMLTextAreaElement>("#ts-notes")?.value).toBe("Private unsaved notes");
+      await act(() => write(original));
+      await act(() => pick("t2"));
+      await vi.waitFor(() => expect(title()).toBe("Write release notes"));
+      expect(sdk.mini.portal.request.mock.calls.filter(([, method]) => method === "PATCH" || method === "POST")).toHaveLength(0);
+    } finally {
+      await act(() => render(null, host));
+      Reflect.deleteProperty(sdk.mini, "collab");
+    }
+  });
+
   it("keeps Board keyboard shortcuts out of the completion review dialog", async () => {
     reviewWorkflow = { reviewColumn: "review", doneColumn: "done", reviewerId: "u1", revision: "rule-1" };
     tasks.push(mk("t5", "Review fixture", "review", 0));

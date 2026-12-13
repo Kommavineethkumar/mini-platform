@@ -29,7 +29,7 @@ import type { PersonalHeld } from "./personal";
 
 const NEW_AGENT = "agent:+new";
 
-export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "", task, data, meId, api, today, agents, milestones = [], canApprove = false, onClose, onSaved, onReviewCompletion, onCommented, onDeleted, onRunWithAgent, onBotAssigned, onStartWork, heldReport, onPostReport, onDeclineWork, onOpenTask }: {
+export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "", task, data, meId, api, today, agents, milestones = [], canApprove = false, onClose, onSaved, onReviewCompletion, onCommented, onDeleted, onRunWithAgent, onBotAssigned, onStartWork, heldReport, onPostReport, onDeclineWork, onOpenTask, blockFollowing }: {
   presenceRoom?: CollabRoom<unknown, unknown> | null;
   /** One surface (labs): where else this card lives, with its open buttons and "Make a separate copy". */
   linked?: ComponentChildren;
@@ -54,6 +54,8 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   onBotAssigned?: (t: Task) => void;
   /** Opens another task of this board in the sheet (a blocker). */
   onOpenTask?: (id: string) => void;
+  /** Passive teammate following may change the task only when no draft or active operation would be lost. */
+  blockFollowing?: { current: (() => boolean) | null };
 }) {
   // what the portal last said, for the patch and its conflict check
   const base = useRef(task);
@@ -278,6 +280,15 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
     } catch (e) { if (sheet.open) setError(approvalError(e, step)); }
     finally { decisionInFlight.current = false; if (sheet.open) setDeciding(false); }
   };
+  useLayoutEffect(() => {
+    if (!blockFollowing) return;
+    const blocked = () => !sheet.open || dirty || !draftReviewed() ||
+      !!commentDraft.current.text.trim() || composingComment.current || decisionDraftDirty.current ||
+      savingTask.current || postingComment.current || decisionInFlight.current || sendingDelete.current ||
+      !!currentDiscard.current || !!reviewDraft || showProposals || !!held || !!deletionHere;
+    blockFollowing.current = blocked;
+    return () => { if (blockFollowing.current === blocked) blockFollowing.current = null; };
+  });
   const requestLeave = (then: () => void) => {
     if (!sheet.open || savingTask.current || reviewDraft || showProposals || currentDiscard.current) return;
     const unsentComment = !postingComment.current && (composingComment.current || !!commentDraft.current.text.trim());

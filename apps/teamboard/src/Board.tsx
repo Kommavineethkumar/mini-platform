@@ -181,7 +181,12 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const [kind, setKind] = useState<KindFilter>("all");
   const [openId, paintOpenId] = useState<string | null>(null);
   const openEpoch = useRef(0);
-  const setOpenId = useCallback((id: string | null) => { openEpoch.current++; paintOpenId(id); }, []);
+  const openIdNow = useRef<string | null>(null);
+  const blockFollowing = useRef<(() => boolean) | null>(null);
+  const setOpenId = useCallback((id: string | null) => { openEpoch.current++; openIdNow.current = id; paintOpenId(id); }, []);
+  const followTask = useCallback((id: string) => {
+    if (id !== openIdNow.current && !blockFollowing.current?.()) setOpenId(id);
+  }, [setOpenId]);
   useLayoutEffect(() => () => { openEpoch.current++; }, [api]);
   const presenceRoom = useBoardPresence(!personal, openId);
   const [adding, setAdding] = useState<string | null>(null);
@@ -993,7 +998,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
         ) : (
           <PageHead icon="kanban" title="Board" count={data ? tasks.length : undefined} sub={headSub} right={headRight} />
         )}
-        {!personal && <><BoardCollaboration room={presenceRoom} onOpen={setOpenId} /><BoardMentions account={ctx.account??""} org={bare(ctx.org)} onOpen={openMention}/></>}
+        {!personal && <><BoardCollaboration room={presenceRoom} onOpen={followTask} /><BoardMentions account={ctx.account??""} org={bare(ctx.org)} onOpen={openMention}/></>}
         {!!pendingChecks.length && data && (
           <section aria-label="Pending completion checks" class="gate">
             <div class="cap">Pending completion checks</div>
@@ -1132,7 +1137,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       )}
 
       {data && open && (
-        <TaskSheet presenceRoom={presenceRoom} key={open.id} task={open} data={data} linked={surface.strip(open.id)} deleteNote={surface.deleteNote(open.id)} meId={meId} api={api} today={today} agents={allAgents} milestones={milestones} canApprove={canApprove}
+        <TaskSheet presenceRoom={presenceRoom} blockFollowing={blockFollowing} key={open.id} task={open} data={data} linked={surface.strip(open.id)} deleteNote={surface.deleteNote(open.id)} meId={meId} api={api} today={today} agents={allAgents} milestones={milestones} canApprove={canApprove}
           onClose={() => setOpenId(null)} onSaved={afterSave} onReviewCompletion={(column) => {
             if (reviewWorkflow?.doneColumn !== column || open.column === column) {
               mini.ui.toast("The task or its review workflow changed. Open the current task again.");
