@@ -1504,3 +1504,72 @@ it.each(["same", "changed", "failed"] as const)("guards unsent private revision 
   expect(portal.mock.calls.every(([,method]) => method === "GET")).toBe(true);
   expect(f.complete).not.toHaveBeenCalled();
 });
+
+it.each(["same", "changed", "failed"] as const)("guards unsent version 3 text when the revised decision recheck is %s", async outcome => {
+  const source = { account: seed.account, hostWorkspace: seed.hostWorkspace, projectId: null, ownerId: "alice",
+    taskId: "task", admissionId: "admission", originalResultId: "result", planDigest: "b".repeat(64),
+    reviewerId: "reviewer", workflowRevision: "workflow", reviewedRevision: seed.reviewedRevision,
+    feedbackRecordedAt: 1, path: "/fixture-plan" };
+  const publication = { id: "saved-revision", digest: "d".repeat(64), previewDigest: "e".repeat(64) };
+  const decisionPath = "/tasks/task/assigned-agent/review-plan/result/published-revision/saved-revision/decision";
+  let reads = 0;
+  let finish!: () => void;
+  const gate = new Promise<void>(resolve => { finish = resolve; });
+  const portal = vi.fn(async (_account: string, method: string, route: string) => {
+    if (method !== "GET") throw Error("Unexpected write");
+    if (route === "/me") return {user:{id:source.ownerId}};
+    if (route === "/fixture-plan/revision-publication") return { kind: "text-plan-revision-published", receipt: {
+      ...source, draftId: publication.id, digest: publication.digest, publishedAt: 2,
+    } };
+    if (route === decisionPath) {
+      const checkingAgain = ++reads === 2;
+      if (checkingAgain) {
+        await gate;
+        if (outcome === "failed") throw Error("Fixture Portal unavailable");
+      }
+      return { kind: "revised-text-plan-decision", version: 2, receipt: {
+        ...source, draftId: publication.id, planDigest: publication.digest, decision: "changes-requested", recordedAt: 3,
+        feedback: checkingAgain && outcome === "changed" ? "A different review" : "Add the test result.",
+      } };
+    }
+    throw Error("Unexpected fixture request");
+  });
+  const f = fixture(seed, portal);
+  const scope = [source.account, source.hostWorkspace, source.projectId, source.ownerId, source.taskId, source.admissionId,
+    source.originalResultId, source.reviewedRevision, source.feedbackRecordedAt];
+  const address = `assigned-plan-revision:${createHash("sha256").update(JSON.stringify(scope)).digest("hex")}`;
+  f.journal.set(`${address}:publication`, publication);
+  await act(async () => render(h(AssignedPlanRevision, { mini: f.mini, source, current: () => true }), root));
+  const button = (name: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === name);
+  const click = async (name: string) => {
+    await vi.waitFor(() => expect(button(name)?.disabled).toBe(false));
+    await act(() => need(button(name), name).click());
+  };
+  await click("Check revision publication");
+  await click("Check revised decision");
+  await click("Write version 3");
+  await instructions("Unsent author evidence for version 3");
+  const again = need(button("Check revised decision"), "revised decision check");
+  const preview = need(button("Preview private version 3"), "private preview");
+  try {
+    await act(() => { again.click(); preview.click(); });
+    await vi.waitFor(() => expect(reads).toBe(2));
+    const during = root.querySelector("textarea");
+    expect(during?.value).toBe("Unsent author evidence for version 3");
+    expect(during?.closest("fieldset")?.disabled).toBe(true);
+  } finally {
+    await act(async () => { finish(); await gate; });
+  }
+  if (outcome === "same") {
+    await vi.waitFor(() => expect(root.querySelector("textarea")?.closest("fieldset")?.disabled).toBe(false));
+    expect(root.querySelector("textarea")?.value).toBe("Unsent author evidence for version 3");
+    expect(root.textContent).toContain("Add the test result.");
+  } else {
+    await waitText("Mini could not verify the decision for this exact revised plan.");
+    expect(root.querySelector("textarea")).toBeNull();
+    expect(root.textContent).not.toContain("A different review");
+  }
+  expect(portal.mock.calls.filter(([, , route]) => route === decisionPath)).toHaveLength(2);
+  expect(portal.mock.calls.every(([account, method]) => account === seed.account && method === "GET")).toBe(true);
+  expect(f.complete).not.toHaveBeenCalled();
+});

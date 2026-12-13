@@ -15,6 +15,8 @@ type Saved = PendingSave & { id: string; output: string };
 type PendingPublication = PendingSave & { id: string };
 const samePublication = (a: PendingPublication, b?: PendingPublication) => a.id === b?.id && sameSave(a,b);
 type Decision = { decision: "signed-off" } | { decision: "changes-requested"; feedback: string; recordedAt: number };
+const sameDecision = (a: Decision, b: Decision) => a.decision === b.decision &&
+  (a.decision === "signed-off" || (b.decision === "changes-requested" && a.feedback === b.feedback && a.recordedAt === b.recordedAt));
 type DecisionReply = { kind?: string; version?: number; parentId?: string; receipt?: {
   taskId?: string; originalResultId?: string; draftId?: string; planDigest?: string; reviewerId?: string;
   workflowRevision?: string; reviewedRevision?: string; decision?: string; feedback?: unknown; recordedAt?: number;
@@ -43,8 +45,8 @@ const plainPlan = (text: string) => !!text.trim() && new TextEncoder().encode(te
   ![...text].some(ch => /\p{Cc}/u.test(ch) && !"\r\n\t".includes(ch));
 
 /** Human-edited private revision. The original Agent run and shared review are untouched. */
-export function AssignedPlanRevision({ mini, source, current, parent }: {
-  mini: Pick<Mini,"portal"|"kv">; source: RevisionSource; current: () => boolean; parent?: ParentRevision;
+export function AssignedPlanRevision({ mini, source, current, parent, parentBusy }: {
+  mini: Pick<Mini,"portal"|"kv">; source: RevisionSource; current: () => boolean; parent?: ParentRevision; parentBusy?: () => boolean;
 }) {
   const [editing,setEditing] = useState(false);
   const [text,paintText] = useState("");
@@ -74,6 +76,7 @@ export function AssignedPlanRevision({ mini, source, current, parent }: {
   const active = useRef(true);
   const lock = useRef(false);
   const here = () => active.current && current();
+  const canStart = () => here() && !parentBusy?.();
   const draftRoute = parent ? `${source.path}/successor-drafts/${encodeURIComponent(parent.id)}` : `${source.path}/revision-draft`;
   const address = async () => {
     const scope = [source.account,source.hostWorkspace,source.projectId,source.ownerId,source.taskId,source.admissionId,
@@ -96,7 +99,7 @@ export function AssignedPlanRevision({ mini, source, current, parent }: {
     return record;
   };
   const readChecks = async () => {
-    if (!here() || lock.current) return;
+    if (!canStart() || lock.current) return;
     lock.current = true;
     setReadFailed(false); setStatus("");
     try {
@@ -144,7 +147,7 @@ export function AssignedPlanRevision({ mini, source, current, parent }: {
   };
   const run = async (action: "preview" | "save" | "check") => {
     const candidateText = inputText.current;
-    if (!here() || !ready || lock.current || (action !== "check" && (composing.current || (pending && !saveMissing) || saved || !plainPlan(candidateText))) ||
+    if (!canStart() || !ready || lock.current || (action !== "check" && (composing.current || (pending && !saveMissing) || saved || !plainPlan(candidateText))) ||
         (action === "save" && (!preview || exactPreview.current !== preview || candidateText !== preview.output || (pending && !sameSave(pending,preview))))) return;
     lock.current = true;
     setBusy(true); setStatus("");
@@ -222,7 +225,7 @@ export function AssignedPlanRevision({ mini, source, current, parent }: {
   const runPublication = async (action: "review" | "publish" | "check", review?: typeof publicationReview) => {
     const draft = saved;
     const confirmed = publication ?? draft;
-    if (!here() || !ready || lock.current || !confirmed || published ||
+    if (!canStart() || !ready || lock.current || !confirmed || published ||
       (action !== "check" && (!draft || (publication && (!publicationMissing || !samePublication(publication,draft))))) ||
       (action === "publish" && (!review || review !== exactPublicationReview.current))) return;
     lock.current = true;
@@ -295,9 +298,10 @@ export function AssignedPlanRevision({ mini, source, current, parent }: {
   };
 
   const checkDecision = async () => {
-    if (!published || !here() || lock.current) return;
+    if (!published || !canStart() || lock.current) return;
+    const previous = decision;
     lock.current = true;
-    setBusy(true); setStatus(""); setDecision(undefined);
+    setBusy(true); setStatus("Checking the revised decision…");
     try {
       await checkIdentity();
       if (!here()) return;
@@ -313,12 +317,20 @@ export function AssignedPlanRevision({ mini, source, current, parent }: {
         r.reviewerId !== source.reviewerId || r.workflowRevision !== source.workflowRevision || r.reviewedRevision !== source.reviewedRevision ||
         typeof r.recordedAt !== "number" || !Number.isSafeInteger(r.recordedAt) || r.recordedAt < 1)
         throw new Error("Unexpected revised decision.");
-      if (r.decision === "signed-off" && r.feedback === null) setDecision({decision:r.decision});
-      else if (r.decision === "changes-requested" && exactFeedback(r.feedback)) setDecision({decision:r.decision,feedback:r.feedback,recordedAt:r.recordedAt});
-      else throw new Error("Unrecognized revised decision.");
+      let confirmed: Decision;
+      if (r.decision === "signed-off" && r.feedback === null) confirmed = {decision:r.decision};
+      else if (r.decision === "changes-requested" && exactFeedback(r.feedback)) {
+        confirmed = {decision:r.decision,feedback:r.feedback,recordedAt:r.recordedAt};
+      } else throw new Error("Unrecognized revised decision.");
+      if (previous && !sameDecision(previous, confirmed)) throw new Error("The revised decision changed.");
+      setDecision(previous ?? confirmed);
+      setStatus("");
     } catch (e) {
-      if (here()) setStatus(e instanceof MiniApiError && e.status === 404 ? "No decision on the revised plan was found." :
-        "Mini could not verify the decision for this exact revised plan.");
+      if (here()) {
+        setDecision(undefined);
+        setStatus(e instanceof MiniApiError && e.status === 404 ? "No decision on the revised plan was found." :
+          "Mini could not verify the decision for this exact revised plan.");
+      }
     } finally { lock.current = false; if (here()) setBusy(false); }
   };
 
@@ -335,8 +347,11 @@ export function AssignedPlanRevision({ mini, source, current, parent }: {
         {decision.decision === "changes-requested" && <p style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{decision.feedback}</p>}
       </section>}
       {!parent && decision?.decision === "changes-requested" &&
-        <AssignedPlanRevision key={`${published.id}:${published.digest}:${decision.recordedAt}`} mini={mini}
-          source={source} current={here} parent={{id:published.id,digest:published.digest,decisionRecordedAt:decision.recordedAt}} />}
+        <fieldset disabled={busy} style={{ border: 0, padding: 0, margin: 0, minInlineSize: 0 }}>
+          <AssignedPlanRevision key={`${published.id}:${published.digest}:${decision.recordedAt}`} mini={mini}
+            source={source} current={here} parentBusy={() => lock.current}
+            parent={{id:published.id,digest:published.digest,decisionRecordedAt:decision.recordedAt}} />
+        </fieldset>}
     </>}
     {!published && publication && <>
       <p>A revision publication needs checking before another can be made.</p>
