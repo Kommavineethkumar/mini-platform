@@ -3,14 +3,21 @@
 // took a widget whose area the person took back out of what the shell tells the host it shows, and the sidebar card and top-bar
 // chip said so; the menu bar popover's row kept the value it last showed as if it were live. Now, from round one hundred and
 // nine's own record, the row says one short line in its place, and the put-back brings the value back, read at once.
+// Round one hundred and thirty-six: that row also offers Open in Library, to the app's own page there.
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import "../../frame/AppFrame";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
 import type { InstalledApp, WidgetState } from "@mini/types";
 import { api, bootstrap } from "../../api/client";
-import { apps, contexts } from "../../state/store";
+import { apps, contexts, layout, route } from "../../state/store";
 import { labTouch, resetLabsForTest } from "../../state/labs";
 import { orgAudience, presenting } from "../../state/audience";
-import { GLANCE_TEXT_MAX } from "../../state/glanceModel";
-import { glanceNow, glanceWidgets } from "../../state/glanceBoot";
+import { buildGlance, GLANCE_TEXT_MAX, glanceAllows, parseGlanceAct, parseGlance, type GlanceModel } from "../../state/glanceModel";
+import { glanceEnv, glanceNow, glanceWidgets } from "../../state/glanceBoot";
+import { performGlanceAct } from "../../state/glanceWire";
+import * as presenter from "../../state/glancePresenter";
+import { StatusRow } from "../menubar/GlanceSections";
 import { EMPTY_MENUBAR, menubarPrefs } from "../../state/menubarPrefs";
 import { audienceFilter } from "../../state/widgetAudience";
 import { unwatchWidgets, watchWidgets, widgetStates, wireWidgets } from "../../state/widgets";
@@ -161,5 +168,113 @@ describe("the menu bar's glance says why a widget stopped", () => {
     expect(texts()[0]).toBe(`System use: ${STOPPED}`);
     labTouch.value = false;
     expect(texts()[0]).toBe("System use: CPU 12%");
+  });
+});
+
+describe("Open in Library on the glance's row (round one hundred and thirty-six)", () => {
+  const LIB = { kind: "open", target: { library: SYS.id } } as const;
+  const offered = () => glanceNow.value.widgets.map((w) => `${w.widget}:${w.library === true ? "library" : "-"}`);
+
+  it("is offered only on the row that says the widget stopped, in the model sent to the popover, and gone on put-back", async () => {
+    place([SYS.id, "summary"], [NOTES.id, "recent"]);
+    shown([SYS.id, "summary"], [NOTES.id, "recent"]);
+    expect(offered()).toEqual(["summary:-", "recent:-"]);
+    expect("library" in (glanceNow.value.widgets[0] ?? {})).toBe(false); // nothing extra on an ordinary row
+    noteWidgetAccess(SYS.id, { lost: ["host.metrics"], back: [] }, at);
+    expect(offered()).toEqual(["summary:library", "recent:-"]);
+    expect(glanceNow.value.widgets[0]?.text).toBe(STOPPED);
+    // No id is shown: the row's words are its title and the stopped line, the app named by its name.
+    expect(glanceNow.value.widgets[0]?.text).not.toContain(SYS.id);
+    noteWidgetAccess(SYS.id, { lost: [], back: ["host.metrics"] }, at + 1000);
+    await settle();
+    expect(offered()).toEqual(["summary:-", "recent:-"]);
+  });
+
+  it("is offered before anything was read, and not on a row that is off, hidden by the redaction, in another context or with the switch off", () => {
+    place([SYS.id, "summary"]);
+    noteWidgetAccess(SYS.id, { lost: ["host.metrics"], back: [] }, at);
+    expect(offered()).toEqual(["summary:library"]);
+    widgetStates.value = { [instanceKey(SYS.id, "summary")]: { ...st(SYS.id, "summary"), status: "off", data: null } };
+    expect(offered()).toEqual(["summary:-"]);
+    shown([SYS.id, "summary"]);
+    contexts.value = tree(OTHER);
+    expect(offered()).toEqual(["summary:-"]);
+    contexts.value = tree(W);
+    expect(offered()).toEqual(["summary:library"]);
+    labTouch.value = false;
+    expect(offered()).toEqual(["summary:-"]);
+    labTouch.value = true;
+    presenting.value = true;
+    orgAudience.value = { presenting: "hidden" };
+    place([SYS.id, "secret"]);
+    shown([SYS.id, "secret"]);
+    expect(glanceNow.value.widgets.map((w) => [w.text, w.library ?? "-"])).toEqual([["", "-"]]);
+  });
+
+  it("is said in the press's own words and checked against the model on screen", () => {
+    expect(parseGlanceAct(LIB)).toEqual(LIB);
+    expect(parseGlanceAct({ kind: "open", target: { library: "" } })).toBeNull();
+    expect(parseGlanceAct({ kind: "open", target: { library: 7 } })).toBeNull();
+    expect(parseGlanceAct({ kind: "open", target: { library: "x".repeat(201) } })).toBeNull();
+    const base = { audience: "open" as const, requests: [], activities: [], status: [], actions: [], nameOf: (a: string) => a };
+    const row = { appId: SYS.id, widget: "summary", title: "System use", text: STOPPED };
+    const live = buildGlance({ ...base, widgets: [{ ...row, text: "CPU 12%" }] });
+    const stopped = buildGlance({ ...base, widgets: [{ ...row, library: true }] });
+    expect(stopped.widgets[0]?.library).toBe(true);
+    expect(glanceAllows(stopped, LIB)).toBe(true);
+    expect(glanceAllows(live, LIB)).toBe(false); // a forged press for a row that offers nothing does nothing
+    expect(glanceAllows(stopped, { kind: "open", target: { library: NOTES.id } })).toBe(false);
+    expect(glanceAllows({ ...stopped, audience: "locked" }, LIB)).toBe(false);
+    expect(glanceAllows(stopped, { kind: "open", target: { appId: SYS.id } })).toBe(true); // the row itself still opens the app
+    // An older model with no `library` on its rows still parses, and a newer one is read by the same parser.
+    expect(parseGlance(JSON.parse(JSON.stringify(live)))?.widgets[0]?.library).toBeUndefined();
+    expect(parseGlance(JSON.parse(JSON.stringify(stopped)))?.widgets[0]?.library).toBe(true);
+  });
+
+  it("opens the app's own page in the Library, at what it can reach, and asks the host nothing", async () => {
+    place([SYS.id, "summary"], [NOTES.id, "recent"]);
+    shown([SYS.id, "summary"], [NOTES.id, "recent"]);
+    noteWidgetAccess(SYS.id, { lost: ["host.metrics"], back: [] }, at);
+    await settle();
+    const fetches = vi.fn(async () => new Response("{}", { status: 200, headers: { "content-type": "application/json" } }));
+    vi.stubGlobal("fetch", fetches);
+    watch.mock.calls.length = 0;
+    route.value = "";
+    expect(await performGlanceAct(glanceNow.value, LIB, glanceEnv, "menubar")).toEqual({ ok: true });
+    expect(route.value).toBe(`library/app/${SYS.id}`);
+    const page = layout.value.items.find((i) => (i as { viewId?: string }).viewId === "library") as { params?: Record<string, unknown> } | undefined;
+    expect(page?.params).toMatchObject({ sub: `app/${SYS.id}`, appId: SYS.id, section: "granted" });
+    expect(fetches).not.toHaveBeenCalled();
+    expect(watch.mock.calls.length).toBe(0);
+    // Not for the row that offers nothing, nor once the area is back.
+    route.value = "";
+    expect(await performGlanceAct(glanceNow.value, { kind: "open", target: { library: NOTES.id } }, glanceEnv, "menubar")).toEqual({ ok: false, message: "No longer available" });
+    noteWidgetAccess(SYS.id, { lost: [], back: ["host.metrics"] }, at + 1000);
+    await settle();
+    expect(await performGlanceAct(glanceNow.value, LIB, glanceEnv, "menubar")).toEqual({ ok: false, message: "No longer available" });
+    expect(route.value).toBe("");
+  });
+
+  it("draws Open in Library on the popover's row and sends the press, and draws nothing new on an ordinary row", async () => {
+    const send = vi.spyOn(presenter, "sendGlanceAct").mockResolvedValue({ ok: true });
+    const root = document.createElement("div");
+    document.body.append(root);
+    const model = (widgets: GlanceModel["widgets"]): GlanceModel => ({ v: 1, audience: "open", requests: [], requestsMore: 0, activities: [], status: [], widgets, actions: [], counts: { requests: 0, urgent: 0, activities: 0 } });
+    const buttons = () => [...root.querySelectorAll("button")].map((b) => b.textContent?.trim());
+    try {
+      await act(() => { render(h(StatusRow, { model: model([{ appId: NOTES.id, widget: "recent", title: "Recent notes", text: "3 new" }]) }), root); });
+      expect(buttons()).not.toContain("Open in Library");
+      await act(() => { render(h(StatusRow, { model: model([{ appId: SYS.id, widget: "summary", title: "System use", text: STOPPED, library: true }]) }), root); });
+      expect(root.textContent).toContain(STOPPED);
+      expect(root.textContent).not.toContain(SYS.id);
+      const lib = [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Open in Library");
+      if (!lib) throw new Error("Open in Library not drawn");
+      expect(lib.getAttribute("aria-label")).toBe("Open in Library: System use");
+      await act(() => { lib.click(); });
+      expect(send.mock.calls.map((c) => c[0])).toEqual([LIB]);
+    } finally {
+      act(() => render(null, root));
+      root.remove();
+    }
   });
 });

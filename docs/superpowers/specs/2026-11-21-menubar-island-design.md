@@ -119,6 +119,10 @@ show, exactly as the Island app is, over the relay the command palette already u
   (`glance_dispatch_script`). The main shell performs it with the functions it already has:
   `api.decide` for a request, `routeAct` for an activity action, the existing action invoker for a
   pinned action, and the existing open-app and open-request navigation.
+- A widget row may carry `library: true` (added later, round one hundred and thirty-six): the widget stopped because the
+  person took back an area it needs, and the row offers Open in Library, sent as `{ kind: "open", target: { library: appId } }`.
+  The main shell opens the app's page in the Library, and only when the model it last published has such a row for that app.
+  The field is optional; a presenter that does not know it ignores it.
 - The result goes back as a short `glance.result { id, ok, message? }` so a failed decide is shown in
   place. Success needs no special handling: the model changes and is pushed.
 - Menu bar widgets are watched by the main shell under a new holder, `"menubar"`, only while the
