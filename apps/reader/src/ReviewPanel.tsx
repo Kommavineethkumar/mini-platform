@@ -137,15 +137,27 @@ function ReviewPane(p: ReviewPanelProps) {
     return () => { live = false; };
   }, [replyStorage, replyReadAttempt]);
   const [stored, setStored] = useState<Awaited<ReturnType<NonNullable<typeof storage>["list"]>>>([]);
-  const [ready, setReady] = useState(false);
+  const [readyStore, setReadyStore] = useState<typeof storage>(null);
+  const [failedStore, setFailedStore] = useState<typeof storage>(null);
+  const failedLoad = useRef<typeof storage>(null);
+  const [readAttempt, retryRead] = useState(0);
+  const ready = !!storage && readyStore === storage && scopeCurrent();
+  const commentReadFailed = !!storage && failedStore === storage && scopeCurrent();
   useEffect(() => {
     if (!storage) return;
     let live = true;
+    failedLoad.current = null;
+    setFailedStore(null);
     void storage.list().then(rows => {
-      if (live && scopeCurrent()) { setStored(rows); setReady(true); }
-    }, () => { if (live) setError("Mini couldn't read the drafts saved on this device."); });
+      if (live && scopeCurrent()) { setStored(rows); setReadyStore(storage); }
+    }, () => {
+      if (live && scopeCurrent()) {
+        failedLoad.current = storage;
+        setFailedStore(storage);
+      }
+    });
     return () => { live = false; };
-  }, [storage]);
+  }, [storage, readAttempt]);
   const visibleKey = useRef(key);
   visibleKey.current = key;
   const visiblePage = useRef(p.page);
@@ -340,10 +352,11 @@ function ReviewPane(p: ReviewPanelProps) {
     await finishConfirmedReply(pending, receipt, client);
   });
 
-  const storedHere = stored.filter(x => draftKey(x.draft.ref, x.hash) === key);
+  const availableStored = ready ? stored : [];
+  const storedHere = availableStored.filter(x => draftKey(x.draft.ref, x.hash) === key);
   const pendingComment = storedHere.find(x => x.state === "pending");
   const saved = pendingComment ?? storedHere.find(x => x.state === "saved");
-  const storedElsewhere = stored.filter(x => draftKey(x.draft.ref, x.hash) !== key && x.draft.ref.reviewId === active?.view.review.id);
+  const storedElsewhere = availableStored.filter(x => draftKey(x.draft.ref, x.hash) !== key && x.draft.ref.reviewId === active?.view.review.id);
   const saveLocal = (d: OpenDraft) => run(async () => {
     if (!storage || !meta || !scopeCurrent() || saved) return;
     const { ref, body, passage } = d;
@@ -511,7 +524,7 @@ function ReviewPane(p: ReviewPanelProps) {
       <div class="side-body">
         {!p.client ? <EmptyPanel size="compact" icon={null} title={p.unavailable} attrs={{ role: "note" }} />
           : active && meta ? <Thread key={key} {...p} onOpen={openRef} onGoto={goToNote} active={active} meta={meta} draft={draft} mayDraft={mayDraft} setDraft={setDraft}
-            keep={storage && ready ? saveLocal : undefined} hasSaved={!!saved} sendBlocked={!!pendingComment} submit={submitComment}
+            keep={storage && ready ? saveLocal : undefined} hasSaved={!!saved} sendBlocked={!!pendingComment || (active.view.commentReceipts === 1 && !ready)} submit={submitComment}
             compositionIn={compositionIn} getReply={getReply} mayEditReply={mayEditReply} editReply={editReply} pendingReply={pendingReply} replyBlock={replyBlock}
             checkReply={checkReply} replyCleanup={pending => confirmedReplyChecks.current.has(pending.requestId)}
             retryReplyCleanup={pending => void run(async () => {
@@ -521,6 +534,15 @@ function ReviewPane(p: ReviewPanelProps) {
             busy={busy} />
           : p.local ? <Share key={JSON.stringify([p.client.account, p.draftWorkspace])} {...p} local={p.local} client={p.client} busy={busy} run={run} />
           : <EmptyPanel size="compact" icon={null} title="Open a PDF to share it for review, or open a review link." />}
+        {commentReadFailed && <div>
+          <p class="note-status" role="status">Mini couldn't read the drafts saved on this device.</p>
+          <LinkButton size="inline" disabled={busy} onClick={() => {
+            if (closed.current || submitting.current || failedLoad.current !== storage || !scopeCurrent()) return;
+            failedLoad.current = null;
+            setFailedStore(null);
+            retryRead(attempt => attempt + 1);
+          }}>Retry saved comment drafts</LinkButton>
+        </div>}
         {saved && <section aria-label="Saved review draft">
           {saved.state === "pending"
             ? confirmedCommentChecks.current.has(saved.id)

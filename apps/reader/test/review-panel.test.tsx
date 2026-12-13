@@ -56,6 +56,41 @@ async function press(label: string) {
 }
 
 describe("review panel", () => {
+  it("retries unreadable private comment storage without sending or losing new text", async () => {
+    const { c, request } = client();
+    const kv = draftDevice();
+    const original = kv.get.bind(kv);
+    let reads = 0;
+    let finish!: () => void;
+    const hold = new Promise<void>(resolve => { finish = resolve; });
+    kv.get = async <T,>(key: string, workspace?: string) => {
+      if (key === "reader.review-drafts.v1:acct") {
+        expect(workspace).toBe("fixture-workspace");
+        if (++reads === 1) throw new Error("temporarily unreadable");
+        await hold;
+      }
+      return original<T>(key, workspace);
+    };
+    const writes = vi.spyOn(kv, "compareExchange");
+    await act(async () => render(<ReviewPanel {...base} client={c} draftKv={kv} draftWorkspace="fixture-workspace"
+      active={active({view:{...view, commentReceipts:1}})} selection={() => ""} />, host));
+    const box = must(host.querySelector<HTMLTextAreaElement>("#note-body"));
+    await type(box, "A new comment still in progress.");
+    await vi.waitFor(() => expect(host.textContent).toContain("Mini couldn't read the drafts saved on this device."));
+    const retry = must(control("Retry saved comment drafts"), "Retry saved comment drafts");
+    await act(() => { retry.click(); retry.click(); });
+    expect(reads).toBe(2);
+    expect(control("Keep draft on device")).toBeUndefined();
+    expect(control("Add comment")?.disabled).toBe(true);
+    await act(async () => { finish(); await hold; });
+    await vi.waitFor(() => expect(control("Keep draft on device")).toBeDefined());
+    expect(box.value).toBe("A new comment still in progress.");
+    expect(control("Add comment")?.disabled).toBe(false);
+    expect(host.textContent).not.toContain("Mini couldn't read the drafts saved on this device.");
+    expect(request).not.toHaveBeenCalled();
+    expect(writes).not.toHaveBeenCalled();
+  });
+
   it("retries an unreadable pending-reply list locally without posting", async () => {
     const {c, request} = client();
     const kv = draftDevice();
