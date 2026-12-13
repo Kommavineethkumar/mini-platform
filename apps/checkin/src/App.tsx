@@ -37,6 +37,11 @@ export function App() {
   };
   const setHealth = (next: Health) => { currentHealth.current = next; paintHealth(next); };
   const setShare = (next: boolean) => { currentShare.current = next; paintShare(next); };
+  const feedWrites = useRef(0);
+  const showConfirmedCheckin = (u: Update) => {
+    feedWrites.current++;
+    setFeed(f => f?.some(x => x.id === u.id) ? f : [u, ...(f ?? [])]);
+  };
   const [feed, setFeed] = useState<Update[] | null>(null), [list, setList] = useState<Milestone[]>([]), [selected, setSelected] = useState("");
   const [tasks, setTasks] = useState<Task[]>([]), [doneColumn, setDoneColumn] = useState("done"), [checklist, setChecklist] = useState<Signoff[]>([]);
   const [loadingSigns, setLoadingSigns] = useState(false);
@@ -78,15 +83,17 @@ export function App() {
     const seq = ++generation.current;
     if (mode === "check") { setError(null); return; }
     if (mode === "checkins") {
+      const writes = feedWrites.current;
+      const current = () => generation.current === seq && feedWrites.current === writes;
       try {
         const u = await updates(client, ctx);
-        if (generation.current !== seq) return;
+        if (!current()) return;
         setFeed(u);
         setError(null);
         // Opening the project's updates here counts as seeing them (Prompt 34); the portal ignores the author's own.
         if (!personal(ctx) && ctx.project) for (const x of u) if (!seenSent.current.has(x.id)) { seenSent.current.add(x.id); void client.request("POST", `project-updates/${encodeURIComponent(x.id)}/seen`, {}).catch(() => seenSent.current.delete(x.id)); }
       } catch (e) {
-        if (generation.current === seq) setError(explain(e));
+        if (current()) setError(explain(e));
       }
       return;
     }
@@ -206,7 +213,7 @@ export function App() {
         setHeldCheckin(null);
         if (receipt.state === "recorded") {
           const u = receipt.update;
-          setFeed(f => f?.some(x => x.id === u.id) ? f : [u, ...(f ?? [])]);
+          showConfirmedCheckin(u);
           setNotice(sent ? "The reviewed check-in is recorded." : "Portal confirmed the original check-in. Nothing was sent again.");
         } else setNotice("Portal recorded this check-in, but it was removed. Nothing was posted again.");
       } catch (e) {
@@ -399,7 +406,7 @@ export function App() {
               }
             }
             if (isCurrent()) {
-              setFeed(f => f?.some(x => x.id === u.id) ? f : [u, ...(f ?? [])]);
+              showConfirmedCheckin(u);
               if (revision === draftRevision.current) setForm(empty);
             }
             if (shareSnapshot && isCurrent()) {

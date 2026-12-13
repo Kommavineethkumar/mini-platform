@@ -836,3 +836,35 @@ it.each(["unavailable", "malformed"])("leaves a local milestone draft alone when
   expect(mocks.beforeSet).not.toHaveBeenCalled();
   expect(mocks.store.get(localMilestoneKey)).toEqual(reason === "unavailable" ? undefined : { invalid: true });
 });
+
+it("keeps a confirmed check-in visible when an earlier feed refresh returns", async () => {
+  let release!: () => void;
+  let hold = false;
+  mocks.portalRequest.mockImplementation(async (_account, method, path, body) => {
+    if (method === "GET" && path === "projects/project-a/updates") {
+      if (hold) await new Promise<void>(resolve => { release = resolve; });
+      return { updates: [] };
+    }
+    if (method === "POST" && path === "projects/project-a/updates") {
+      return { update: { id: "sent", createdAt: 10, ...(body as object) } };
+    }
+    throw Error("Unexpected mocked Portal request: " + method + " " + path);
+  });
+  await act(async () => { render(<App />, host); });
+  await act(async () => listeners.get("context")?.({ account:"fixture-a", org:"org-a", workspace:"workspace-a", project:"project-a" }));
+  await vi.waitFor(() => expect(host.textContent).toContain("No check-ins yet."));
+  hold = true;
+  await act(async () => listeners.get("portal.invalidate")?.({}));
+  await vi.waitFor(() => expect(release).toBeTypeOf("function"));
+  const field = host.querySelector("textarea")!;
+  await act(() => {
+    field.value = "Confirmed later than the list";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Post check-in")?.click();
+  });
+  await vi.waitFor(() => expect(host.querySelector(".entry")?.textContent).toContain("Confirmed later than the list"));
+  await act(async () => { release(); await new Promise(r => setTimeout(r, 10)); });
+  expect(host.querySelector(".entry")?.textContent).toContain("Confirmed later than the list");
+  expect(host.textContent).toContain("Check-in posted.");
+  expect(mocks.portalRequest.mock.calls.filter(([, method]) => method === "POST")).toHaveLength(1);
+});
