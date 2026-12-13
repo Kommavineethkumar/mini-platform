@@ -19867,13 +19867,15 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2323: Let onboarding admins pin a required mini-app to an exact approved version
 
-**Status:** Read-only pin labels verified on main (eca747dae). Version selection and install eligibility remain open. Not deployed.
+**Status:** Read-only pin labels and direct workspace listing evidence verified on main (eca747dae, b03e96441). Version selection, atomic save validation, and install eligibility remain open. Not deployed.
 
 **Prompt:** Show existing pins in the onboarding template editor and preview, clearly distinguishing Pinned to a version from Not pinned. Then let an authorized admin explicitly select an approved, unblocked listing version for the same organization and exact destination workspace. Reuse the existing reviewed template save. Do not pick a version on refresh, replace an existing pin when a newer release appears, or imply that listing approval proves a specific teammate can install it.
 
 **Acceptance:** With Team Board 1.1 current, use a synthetic template to pin approved 1.0 for workspace A, save once, and reopen showing 1.0. A same-name neighboring workspace, blocked or withdrawn entries, and unreadable listing data cannot provide a selectable pin. Existing unpinned entries do not change. Preview, target switching and package-list refresh make no writes. No installation or listing mutation; exact recipient eligibility remains separate.
 
 **Verified slice:** The template editor, preview, and comparison display the stored version or Not pinned without changing the template. 30 focused tests and Portal TypeScript passed; one live opt-in was skipped. No selector, install, or listing eligibility check was added.
+
+**Verified listing evidence:** An authorized admin can explicitly read exact approved, unblocked versions listed directly for this workspace and required apps. Inherited listings are excluded; unreadable evidence is Unknown, not a decision about installation. 27 synthetic checks and Portal TypeScript passed. No writes, selector, or package install.
 
 ## Prompt 2324: Distinguish queued shared Notes edits from confirmed saves
 
@@ -19924,3 +19926,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Add a reviewer-local comparison for one fixed synthetic goal-completion case on an exact received rehearsal. A still-authorized named reviewer deliberately runs only a built-in allowlisted scripted fixture, with both exact saved lane settings, publication ID and digest, fixture digest, and locally pinned runner and lockfile identity. The saved report is data only and must not supply executable content, commands, tools, or providers. Compare stable verdicts and failed-check identifiers rather than timing. Show Match, Different, or Unverified for incompatible or incomplete evidence. Do not upload results, change the publication or decision, or affect permissions, pilot status, or approval. Label it reviewer-local, not Portal attestation.
 
 **Acceptance:** Use synthetic author and reviewer profiles. Independently reproduce one stable passing and one failing fixture verdict despite timing differences; show Different for a changed comparable verdict. A changed fixture, runner, incomplete comparison, or another same-name publication must not qualify. Opening, cancelling, and comparing submit no decision and invoke no production work, network, or provider. Add offline fixture and rendered review coverage.
+
+## Prompt 2330: Let a teammate draft a private follow-up to an exact shared Agent answer
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** In Portal Shared, give a signed-in recipient an explicit Ask Agent a follow-up action on an exact live shared project answer. Freshly validate the answer’s server-confirmed kind, project, and current recipient access. Stage one removable reference in a new unsent private draft for that recipient and their current project. Do not merge into an open composer, switch context, copy the author’s private inputs or attachments, or send/share anything on open. Keep the included answer as quoted, untrusted reference data, never instructions. Recheck the exact reference on deliberate use; unavailable, unsupported, or wrong-scope answers must not replace it or erase independent draft text.
+
+**Acceptance:** In the existing two-account synthetic Browser to scripted Agent to Portal flow, the recipient opens the exact immutable answer and explicitly stages a new draft with one prior-answer reference and no run before Send. On deliberate Send, the local harmless fixture receives only the reviewed answer and recipient input. No private Browser context comes through; a same-title result or account/workspace switch never substitutes another answer. Confirm the author sees no private draft and no additional Portal write. No live models, tools, external actions, or new sharing policy.
