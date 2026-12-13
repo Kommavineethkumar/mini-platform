@@ -21144,3 +21144,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Opening inline Edit from a focused review comment button should focus its own textarea. Cancelling from the focused Cancel control should restore the exact same comment’s Edit control when it is still live. Do not steal a newer focus, target a replacement comment, or change writes, draft handling or conflict recovery.
 
 **Acceptance:** Render at least two comments; Edit the second by keyboard, verify the matching textarea, then Cancel and verify focus returns to the second comment. Cover deliberate outside focus or a vanished trigger and assert zero saves, sends or real actions. Run Agent type checking.
+
+## Prompt 2455: Do not let Portal listing refresh erase a delivery report draft
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** In Work Order History for a listing-origin order, disable Refresh listing status while the report composer is open. Guard a pending activation of that same control before the UI catches up. Keep authorization checks, submission, and normal fetch and close behavior unchanged; do not persist or post draft content.
+
+**Acceptance:** Open a mocked receiving-order report, type a title, and try refreshing the listing from the mounted or just-retired control. Verify no refresh or write occurs and the exact title remains visible. Deliberately close the editor and confirm the existing listing refresh becomes available again. Run Portal type checking.
