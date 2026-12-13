@@ -185,6 +185,7 @@ export function App() {
 
   // ---- the Properties sheet ------------------------------------------------------------------------------------
   const propertiesOpen = ready && propertiesFor === s.generation;
+  const currentPageSize = readSize?.gen === s.generation && readSize.page === s.page ? readSize : null;
   // Answers stay with their exact open document (and page). Metadata refusal is distinct from a file with no metadata.
   useEffect(() => {
     if (!propertiesOpen) return;
@@ -198,6 +199,8 @@ export function App() {
     if (!propertiesOpen) return;
     const gen = s.generation, page = s.page;
     let live = true;
+    // A fresh measurement is pending; don’t carry an earlier failure into it.
+    setReadSize((previous) => previous?.value === null ? null : previous);
     session.pageSize(page).then((value) => { if (live) setReadSize({ gen, page, value }); },
       (e: unknown) => { if (live && (e as Error | null)?.name !== "AbortError") setReadSize({ gen, page, value: null }); });
     return () => { live = false; };
@@ -1148,8 +1151,9 @@ export function App() {
       {propertiesOpen && (
         <Properties name={s.name} size={session.size()} pages={s.pages} page={s.page}
           properties={readProps?.gen === s.generation ? readProps.value : null}
-          pageSize={readSize?.gen === s.generation && readSize.page === s.page ? readSize.value : null}
-          loaded={readProps?.gen === s.generation && readSize?.gen === s.generation && readSize.page === s.page}
+          pageSize={currentPageSize?.value ?? null}
+          loaded={readProps?.gen === s.generation && currentPageSize !== null}
+          pageSizeUnavailable={currentPageSize?.value === null}
           metadataUnavailable={readProps?.gen === s.generation && readProps.value === null}
           onClose={closeProperties} />
       )}
