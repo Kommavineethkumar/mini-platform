@@ -2363,8 +2363,16 @@ effect(() => { if (!PREVIEW) applyThemePack(packById(themePackPref.value)); }); 
 startAppLookBridge(resolvedTheme);
 // Apps hear when the sidebar is shown or hidden (the Browser draws its own tab strip only while it is hidden).
 effect(() => { broadcast({ type: "sidebar", visible: sidebarShown.value }); });
-effect(() => { ls.set("mini.sidebarCollapsed", sidebarCollapsed.value); });
-effect(() => { ls.set("mini.sidebarHidden", sidebarHidden.value); });
+let sbPersistTimer: ReturnType<typeof setTimeout> | null = null;
+const scheduleSbPersist = () => {
+  if (sbPersistTimer) return;
+  sbPersistTimer = setTimeout(() => {
+    sbPersistTimer = null;
+    ls.set("mini.sidebarCollapsed", sidebarCollapsed.peek());
+    ls.set("mini.sidebarHidden", sidebarHidden.peek());
+  }, 0);
+};
+effect(() => { sidebarCollapsed.value; sidebarHidden.value; scheduleSbPersist(); });
 effect(() => { ls.set("mini.hideSidebarOnCollapse", hideSidebarOnCollapse.value); });
 effect(() => { ls.set("mini.sidebarToggleStyle", sidebarToggleStyle.value); });
 effect(() => { ls.set("mini.sidebarHoverReveal", sidebarHoverReveal.value); });

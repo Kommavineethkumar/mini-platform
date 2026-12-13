@@ -1,4 +1,5 @@
 // The frame: sidebar + top band + panes + overlays, global shortcuts and focus tracking.
+import { memo } from "preact/compat";
 import { browserShortcutCommand } from "./browserKeys";
 import { wireCables } from "../state/cablesStore";
 import { wireCircleIt } from "../state/circleitStore";
@@ -353,16 +354,19 @@ export function Frame() {
   };
   // A press on the edge reveals at once; preventing the press keeps focus where it was.
   const pressEdge = (event: MouseEvent) => { if (event.button !== 0) return; event.preventDefault(); cancelPeek(); showPeek(); };
-  const leavePeek = (event: MouseEvent, menuFocused = false) => {
+  const onOverlayPeekEnter = useRef(() => { peekHovered.current = true; }).current;
+  const leavePeekRef = useRef((event: MouseEvent, menuFocused = false) => {
     cancelPeek();
     if (event.relatedTarget instanceof Node && document.querySelector(".sidebar.sheet")?.contains(event.relatedTarget)) return;
     peekHovered.current = false;
-    if (peek && !menuFocused && !document.querySelector(".sidebar.sheet")?.contains(document.activeElement)) sidebarSheet.value = false;
-  };
-  const blurPeek = (event: FocusEvent) => {
+    if (sidebarPeeking.peek() && !menuFocused && !document.querySelector(".sidebar.sheet")?.contains(document.activeElement)) sidebarSheet.value = false;
+  }).current;
+  const blurPeekRef = useRef((event: FocusEvent) => {
     const next = event.relatedTarget;
     if (!peekHovered.current && !(next instanceof Node && document.querySelector(".sidebar.sheet")?.contains(next))) sidebarSheet.value = false;
-  };
+  }).current;
+  const leavePeek = leavePeekRef;
+  const blurPeek = blurPeekRef;
   // Turning the setting off, a lock, Presenting or Glance-safe puts a pointer peek away (and stops one on its way).
   useEffect(() => { if (edgeRevealOn.value) return; cancelPeek(); if (peek) sidebarSheet.value = false; }, [edgeRevealOn.value, peek]);
   useEffect(() => { cancelPeek(); }, [mode]);
@@ -446,14 +450,41 @@ export function Frame() {
       <ChromeSeam band={!def} traffic={trafficRoom()} />
       <main id="main" class={`main${resumeShown.value ? " has-resume" : ""}${bandDockHeight() ? " has-banddock" : ""}`} style={bandDockHeight() ? { "--bdock-h": `${bandDockHeight()}px` } : undefined} data-glass="" data-glass-id="stage" data-glass-tint="content"><ResumeStrip /><BandDock /><Panes />{firstRunChoice.value && <FirstRunChoice />}</main>
       {/* Every app iframe of the window: placed over the slots above, never re-parented (frame/layer/). */}
-      <FrameLayer />
-      {!def && sidebarSheet.value && (mode !== "full") && (
-        <>
-          {!peek && <SidebarScrim clear={sidebarToggleStyle.value === "overlay"} />}
-          <Sidebar sheet peek={peek} onPeekEnter={() => { peekHovered.current = true; }} onPeekLeave={leavePeek} onPeekBlur={blurPeek} />
-        </>
+      <MemoFrameLayer />
+      {!def && sidebarToggleStyle.value === "overlay" && mode === "hidden" && !peek ? (
+        <OverlaySidebarHost onPeekEnter={onOverlayPeekEnter} onPeekLeave={leavePeek} onPeekBlur={blurPeek} />
+      ) : (
+        !def && sidebarSheet.value && (mode !== "full") && (
+          <>
+            {!peek && <SidebarScrim />}
+            <Sidebar sheet peek={peek} onPeekEnter={onOverlayPeekEnter} onPeekLeave={leavePeek} onPeekBlur={blurPeek} />
+          </>
+        )
       )}
       {lm === "shell" && stage === "full-skin" && <SkinExit onExit={exitSkin} />}
+      <StaticShellLayers />
+    </div>
+  );
+}
+
+const MemoFrameLayer = memo(FrameLayer);
+const MemoSheetSidebar = memo(function MemoSheetSidebar({ onPeekEnter, onPeekLeave, onPeekBlur }: { onPeekEnter: () => void; onPeekLeave: (e: MouseEvent, menuFocused?: boolean) => void; onPeekBlur: (e: FocusEvent) => void }) {
+  return <Sidebar sheet onPeekEnter={onPeekEnter} onPeekLeave={onPeekLeave} onPeekBlur={onPeekBlur} />;
+});
+function OverlaySidebarHost({ onPeekEnter, onPeekLeave, onPeekBlur }: { onPeekEnter: () => void; onPeekLeave: (e: MouseEvent, menuFocused?: boolean) => void; onPeekBlur: (e: FocusEvent) => void }) {
+  const open = sidebarSheet.value;
+  return (
+    <>
+      {open && <SidebarScrim clear />}
+      <div class={open ? "sb-overlay-host open" : "sb-overlay-host"} aria-hidden={!open ? "true" : undefined} {...({ inert: !open } as object)}>
+        <MemoSheetSidebar onPeekEnter={onPeekEnter} onPeekLeave={onPeekLeave} onPeekBlur={onPeekBlur} />
+      </div>
+    </>
+  );
+}
+const StaticShellLayers = memo(function StaticShellLayers() {
+  return (
+    <>
       <MagnetOverlay />
       <RuntimeSwitcher />
       {/* The layout editor (frame/layoutEdit/): outside every region, so overrides never reach it. */}
@@ -471,9 +502,9 @@ export function Frame() {
       {/* After an update (UPD-06): the "What's new" note the restored-session strip offers. */}
       <WhatsNewMount />
       <Overlays />
-    </div>
+    </>
   );
-}
+});
 
 /** First run: the real shell, with the onboarding core page (shell-pages) where the panes go. The sidebar is the real
  *  one, in full and locked: it shows what setup has chosen (state/setupDraft.ts) and takes no input. A bare band keeps

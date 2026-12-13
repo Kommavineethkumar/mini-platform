@@ -298,6 +298,30 @@
 @keyframes sb-in-end { from { opacity: 0; transform: translateX(16px) } to { opacity: 1; transform: none } }
 .sb-scrim { position: fixed; inset: 0; background: var(--scrim-modal); z-index: var(--z-sheet-scrim); animation: mini-fade var(--t-quick) var(--e-quick); }
 .sb-scrim.sb-scrim-clear { background: transparent; animation: none; }
+/* Pre-mounted Overlay sidebar host: zero DOM mount/unmount stall on Cmd+S; pure GPU 120Hz slide in & out. */
+.sb-overlay-host { position: fixed; inset: 0; pointer-events: none; z-index: 45; }
+.sb-overlay-host > .sidebar.sheet {
+  animation: none;
+  will-change: transform;
+  transform: translate3d(-276px, 0, 0);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: transform var(--sb-motion), opacity var(--dur-fast) var(--ease), visibility 0s linear var(--dur-layout);
+}
+.sb-overlay-host.open > .sidebar.sheet {
+  transform: translate3d(0, 0, 0);
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition: transform var(--sb-motion), opacity var(--dur-fast) var(--ease), visibility 0s linear 0s;
+}
+:root[data-motion="reduced"] .sb-overlay-host > .sidebar.sheet,
+:root[data-motion="reduced"] .sb-overlay-host.open > .sidebar.sheet { transition: none; transform: none; }
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .sb-overlay-host > .sidebar.sheet,
+  :root:not([data-motion="full"]) .sb-overlay-host.open > .sidebar.sheet { transition: none; transform: none; }
+}
 
 /* rail (narrow window or collapsed) */
 /* The rail's pinned apps give up height before the footer does: in a short window they scroll, and Library, the spark and the

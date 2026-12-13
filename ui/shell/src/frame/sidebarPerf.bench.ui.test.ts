@@ -14,7 +14,7 @@ import { act } from "preact/test-utils";
 import type { ShellApp } from "../api/client";
 import {
   apps, contexts, hideSidebarOnCollapse, layout, sidebarCollapsed, sidebarHidden,
-  sidebarWidth, titles, winH, winW,
+  sidebarToggleStyle, sidebarWidth, titles, winH, winW,
 } from "../state/store";
 import { Frame } from "./Frame";
 import { toggleSidebar } from "./TopBand";
@@ -247,7 +247,34 @@ describe("sidebar toggle & collapse performance benchmark", () => {
       act(() => toggleSidebar());
     }
     const dtMs = performance.now() - t0;
-    console.log(`[BENCH] toggleSidebar() x${TOGGLES}: ${(dtMs / TOGGLES).toFixed(3)} ms/toggle (${dtMs.toFixed(2)} ms total)`);
+    console.log(`[BENCH] toggleSidebar() docked x${TOGGLES}: ${(dtMs / TOGGLES).toFixed(3)} ms/toggle (${dtMs.toFixed(2)} ms total)`);
     expect(dtMs).toBeLessThan(5000);
+  });
+
+  it("5. Cmd+S pre-mounted Overlay toggleSidebar() latency (40 toggles, zero DOM remount)", () => {
+    sidebarToggleStyle.value = "overlay";
+    sidebarHidden.value = true;
+    try {
+      act(() => render(h(Frame, {}), root));
+      const host = root.querySelector(".sb-overlay-host");
+      expect(host).not.toBeNull();
+      // Warmup
+      act(() => toggleSidebar());
+      act(() => toggleSidebar());
+
+      const TOGGLES = 40;
+      const t0 = performance.now();
+      for (let i = 0; i < TOGGLES; i++) {
+        act(() => toggleSidebar());
+      }
+      const dtMs = performance.now() - t0;
+      const usPerToggle = (dtMs * 1000) / TOGGLES;
+      console.log(`[BENCH] toggleSidebar() pre-mounted Overlay x${TOGGLES}: ${usPerToggle.toFixed(1)} µs/toggle (${(dtMs / TOGGLES).toFixed(3)} ms/toggle, ${dtMs.toFixed(2)} ms total)`);
+      // Same DOM node kept mounted across all 40 toggles (0 mount/unmount stalls).
+      expect(root.querySelector(".sb-overlay-host")).toBe(host);
+      expect(dtMs / TOGGLES).toBeLessThan(10);
+    } finally {
+      sidebarToggleStyle.value = "instant";
+    }
   });
 });
