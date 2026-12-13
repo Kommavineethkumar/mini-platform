@@ -289,6 +289,31 @@ describe("following a presenter", () => {
 });
 
 describe("presenting to teammates", () => {
+  it.each(["two presses", "jump then step"] as const)("keeps the order of Canvas presentation navigation: %s", async action => {
+    await asha.update(F3, frame("e", 2000, "Next steps"), { ifSeq: 0 });
+    await mount("member");
+    await click("Present frames as slides");
+    expect(said()).toBe("Slide 1 of 3: Intro");
+    const before = board(), sent = net.log.length;
+    const press = (key: string) => view()?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    await act(() => {
+      if (action === "two presses") {
+        press("ArrowRight");
+        button("Next slide")?.click();
+      } else {
+        press("End");
+        press("ArrowLeft");
+      }
+    });
+    const last = action === "two presses";
+    expect(said()).toBe(last ? "Slide 3 of 3: Next steps" : "Slide 2 of 3: Plan");
+    const result = last ? { slide: F3, index: 2 } : { slide: F2, index: 1 };
+    await vi.waitFor(() => expect(mine(asha)).toEqual(result));
+    expect(mine(ben)).toEqual(result);
+    expect(board()).toBe(before);
+    expect(net.log).toHaveLength(sent);
+  });
+
   it("ends a slideshow when the same shared room receives a replacement board generation", async () => {
     await mount("member");
     const written = net.log.length;
