@@ -19068,3 +19068,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep Undo’s screen-reader success announcement tied to the exact confirmed task and destination in the same board. Preserve existing refusal refresh and avoid duplicate moves.
 
 **Verification:** A delayed or refused Undo never announces Move undone; a confirmed one still does. 42 synthetic collaboration tests and Team Board TypeScript passed; two opt-ins skipped.
+
+## Prompt 2233: Honor Hide suggestions after an older New Tab settings read finishes
+
+**Status:** Verified on main (f291d82d2). Not deployed.
+
+**Prompt:** Do not let an earlier New Tab read overwrite the current Hide or Show choice, whether it succeeds late or fails.
+
+**Verification:** Both old success and old failure leave a deliberate Hide in effect after reopening. 80 focused offline tests and Browser TypeScript passed; no native test.
