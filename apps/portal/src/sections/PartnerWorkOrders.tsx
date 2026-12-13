@@ -162,7 +162,7 @@ function PrivateDrafts({ account, org, author }: { account: string; org: string;
   async function reviewCounter(id: string) {
     setCounterReview(undefined); setWithdrawalReview(undefined);
     try {
-      const v = exactCounter(await api.partnerCounterReview(account, org, id), id);
+      const v = exactCounter(await api.withFreshPortalReads(() => api.partnerCounterReview(account, org, id)), id);
       if (alive.current) setCounterReview(v);
     } catch (e) {
       if (!alive.current) return;
