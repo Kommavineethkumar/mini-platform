@@ -20441,9 +20441,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2384: Jump from a Portfolio timeline marker to its exact commitment
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (688881b50e062a15ca527f65aa5217edd5cbd036). Not deployed.
 
 **Prompt:** Name each timeline marker’s project for keyboard and screen-reader users. On deliberate activation, bring only its already visible exact commitment into view and focus its existing title button. Keep table navigation and passive refresh unchanged; do not add requests or cross-board navigation.
+
+**Verification:** 28 offline Portfolio tests and Team Board TypeScript passed. Activated markers focus the exact visible commitment, with project names in their accessible labels. No request during focus transfer and no change to passive refresh or table arrows. Native and live Portal were not tested.
 
 **Acceptance:** Use two visible commitments with the same title and date in distinct projects. Activating the second marker must focus only its exact row. Verify stale/removed or ambiguous markers do not move focus and existing keyboard navigation still works.
 
