@@ -19867,8 +19867,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2323: Let onboarding admins pin a required mini-app to an exact approved version
 
-**Status:** Proposed. Not implemented.
+**Status:** Read-only pin labels verified on main (eca747dae). Version selection and install eligibility remain open. Not deployed.
 
 **Prompt:** Show existing pins in the onboarding template editor and preview, clearly distinguishing Pinned to a version from Not pinned. Then let an authorized admin explicitly select an approved, unblocked listing version for the same organization and exact destination workspace. Reuse the existing reviewed template save. Do not pick a version on refresh, replace an existing pin when a newer release appears, or imply that listing approval proves a specific teammate can install it.
 
 **Acceptance:** With Team Board 1.1 current, use a synthetic template to pin approved 1.0 for workspace A, save once, and reopen showing 1.0. A same-name neighboring workspace, blocked or withdrawn entries, and unreadable listing data cannot provide a selectable pin. Existing unpinned entries do not change. Preview, target switching and package-list refresh make no writes. No installation or listing mutation; exact recipient eligibility remains separate.
+
+**Verified slice:** The template editor, preview, and comparison display the stored version or Not pinned without changing the template. 30 focused tests and Portal TypeScript passed; one live opt-in was skipped. No selector, install, or listing eligibility check was added.
