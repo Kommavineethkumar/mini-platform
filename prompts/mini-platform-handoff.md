@@ -20165,8 +20165,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2357: Keep Browser Find open when Escape cancels a page-number draft
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (0dbe68e9a63fe147eb502ac528da0a670e4918a0). Not deployed.
 
 **Prompt:** In Browser Typeset, treat Escape as belonging to Go to page while that field has an uncommitted draft. Clear its own draft and validation without closing the open Find bar or changing the current page. Do not let the held key’s repeat close Find. During text composition keep Escape in the field even if the event omits composing state; leave the native default intact. A separate deliberate Escape in the clean field should still reach the normal Find shortcut. Do not change any page-jump or Find command outside this narrow case.
+
+**Verification:** 41 focused Browser tests and full Browser TypeScript passed. Combined field and Find regressions reproduced before the fix; synthetic composition and repeat handling are covered. Native IME and the installed app were not tested.
 
 **Acceptance:** In the combined Typeset and Find renderer, type an invalid page-number draft with an existing Find query, press Escape and verify the same query, current page and field focus remain. A repeat stays local; another explicit press on the clean field closes Find. Simulate missing composing flag while the local composition tracker is active; no default prevention or Find close. Existing localized page-jump and Find focus tests continue to pass. Native IME behavior is separately unverified.
