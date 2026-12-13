@@ -269,6 +269,24 @@ describe("App keys act on the state the previous key left", () => {
     expect(host.querySelector('input[aria-label="Find in PDF"]')).toBe(field);
   });
 
+  it("does not cascade through panels when Escape is held", async () => {
+    await pressAll("s");
+    await act(() => { key("f", {ctrlKey:true}); });
+    expect(host.querySelector('[role="search"]')).not.toBeNull();
+    const tab = host.querySelector<HTMLButtonElement>('.side [role="tab"]')!;
+    expect(tab).toBeTruthy();
+    await act(() => { key("Escape"); });
+    expect(host.querySelector('[role="search"]')).toBeNull();
+    expect(host.querySelector(".side")).not.toBeNull();
+    await act(() => { key("Escape", {repeat:true}); });
+    expect(host.querySelector(".side")).not.toBeNull();
+    tab.focus();
+    await act(() => tab.dispatchEvent(new KeyboardEvent("keydown", {key:"Escape", repeat:true, bubbles:true, cancelable:true})));
+    expect(host.querySelector(".side")).not.toBeNull();
+    await act(() => tab.dispatchEvent(new KeyboardEvent("keydown", {key:"Escape", bubbles:true, cancelable:true})));
+    expect(host.querySelector(".side")).toBeNull();
+  });
+
   it("Escape right after s closes the sidebar s opened", async () => {
     await pressAll("s", "Escape");
     expect(host.querySelector(".side")).toBeNull();

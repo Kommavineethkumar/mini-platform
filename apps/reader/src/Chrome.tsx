@@ -315,7 +315,7 @@ export function Sidebar<H extends ResultHit>(p: SidebarProps<H>) {
       if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
       e.preventDefault();
       e.stopPropagation();
-      p.onClose();
+      if (!e.repeat) p.onClose();
     }}>
       <div class="side-head" data-mini-region="sidebar/header" data-mini-region-label="Sidebar header">
         <div role="tablist" aria-label="Sidebar" onKeyDown={onTabKey}>
