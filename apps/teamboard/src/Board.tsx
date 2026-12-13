@@ -603,12 +603,17 @@ export function Board({ ctx }: { ctx: Ctx }) {
   };
   /** A timeline bar dragged to another day: the task's due date moves there. */
   const reschedule = async (t: Task, due: string) => {
-    if (!data || t.due === due) return;
+    if (!data || t.due === due || liveBoardApi.current !== api) return;
     try {
       const fresh = await api.updateTask(t.id, { due, ...(!data.board.personal ? { base: t } : {}) });
+      if (liveBoardApi.current !== api) return;
+      if (fresh?.id !== t.id || fresh.due !== due) {
+        mini.ui.toastError("Team Board could not confirm this due date. Check the task before trying again.");
+        return;
+      }
       replaceTask(fresh);
       say(`${t.title}: ${t.due ? shortDay(t.due) : "no date"} → ${shortDay(due)}`);
-    } catch (e) { setError(explain(e)); }
+    } catch (e) { if (liveBoardApi.current === api) mini.ui.toastError(explain(e)); }
   };
   const afterSave = (t: Task) => {
     const old = tasks.find((x) => x.id === t.id);

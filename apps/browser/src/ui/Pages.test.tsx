@@ -573,6 +573,43 @@ describe("StartPage", () => {
     expect(root.querySelector('section[aria-label="Suggested sites"]')).toBeNull();
   });
 
+  it.each([false, true])("keeps rapid Hide then Show preference saves ordered (workspace changes: %s)", async (changed) => {
+    context.workspace = "start-fixture";
+    await mount();
+    let finish = () => {};
+    const held = new Promise<void>(resolve => { finish = resolve; });
+    const set = mini.kv.set.bind(mini.kv);
+    const key = P.HIDE_STARTERS_KEY;
+    const attempted: { hide: unknown; workspace?: string }[] = [];
+    const write = vi.spyOn(mini.kv, "set").mockImplementation(async (name, value, workspace) => {
+      if (name === key) {
+        attempted.push({ hide: value, workspace });
+        if (value === true) await held;
+      }
+      await set(name, value, workspace);
+    });
+    try {
+      await act(() => must(btn("Hide suggestions")).click());
+      await vi.waitFor(() => expect(attempted[0]?.hide).toBe(true));
+      await act(() => must(btn("Show suggestions")).click());
+      expect(q('[aria-label="Suggested sites"]')).not.toBeNull();
+      if (changed) context.workspace = "another-start-workspace";
+      await act(async () => { finish(); await held; });
+      await flush();
+      if (changed) {
+        expect(attempted.map(action => action.hide)).toEqual([true]);
+      } else {
+        expect(store.get(key)).toBe(false);
+        expect(attempted.map(action => action.hide)).toEqual([true, false]);
+        await act(() => { render(null, root); });
+        P.startersHidden.value = null;
+        await mount();
+        expect(q('[aria-label="Suggested sites"]')).not.toBeNull();
+      }
+      expect(attempted.every(action => action.workspace === "start-fixture")).toBe(true);
+    } finally { finish(); write.mockRestore(); }
+  });
+
   it.each(["old reply", "old failure"] as const)("keeps suggestions hidden after the earlier start page returns an %s", async (result) => {
     let resolve!: (v: boolean) => void;
     let reject!: (e: Error) => void;

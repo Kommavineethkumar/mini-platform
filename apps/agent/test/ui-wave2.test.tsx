@@ -158,6 +158,85 @@ async function interruptedChat() {
   return { c: restarted, runId: savedRun.id };
 }
 
+describe("reopening a saved chat draft", () => {
+  it.each(["previous words only", "pending handoff"] as const)("keeps the stored draft safe when its first read fails: %s", async scenario => {
+    const { c, mini, data } = await setup();
+    const fixture = chat([], [], { id: "saved-draft-chat", title: "Saved draft" });
+    const words = "My unfinished fixture notes.";
+    await seed(c, fixture);
+    await c.store.setDraft(fixture.id, words);
+    if (scenario === "pending handoff") c.set({ prefill: { n: 1, text: "Read the example paragraph." } });
+    const read = vi.spyOn(c.store, "getDraft").mockRejectedValueOnce(new Error("Temporary draft read failure"));
+    const write = vi.spyOn(c.store, "setDraft");
+    const send = vi.spyOn(mini, "capStream");
+    const input = () => need(root.querySelector<HTMLTextAreaElement>("#ag-input"), "message box");
+    await show(c);
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+    await act(async () => { await c.flushDrafts(); });
+    expect(data.get(K.draft(fixture.id))).toBe(words);
+    expect(input().readOnly).toBe(true);
+    expect(write).not.toHaveBeenCalled();
+    const retry = need(btn("Retry saved draft"), "retry saved draft");
+    await act(async () => { retry.click(); retry.click(); });
+    const next = scenario === "pending handoff" ? `${words}\n\nRead the example paragraph.` : words;
+    await vi.waitFor(() => { expect(input().value).toBe(next); expect(input().readOnly).toBe(false); });
+    expect(send).not.toHaveBeenCalled();
+    expect(btn("Retry saved draft")).toBeUndefined();
+    expect(read.mock.calls.every(([id]) => id === fixture.id)).toBe(true);
+    if (scenario === "previous words only") {
+      expect(read).toHaveBeenCalledTimes(2);
+      expect(write).not.toHaveBeenCalled();
+      await act(() => { retry.click(); });
+      expect(read).toHaveBeenCalledTimes(2);
+    } else {
+      await act(async () => { await c.flushDrafts(); });
+      expect(write).toHaveBeenCalledExactlyOnceWith(fixture.id, next);
+    }
+  });
+  it("does not carry an unresolved draft retry or handoff to a replacement chat", async () => {
+    const { c, data, mini } = await setup();
+    const original = chat([], [], { id: "draft-origin", title: "Original draft chat" });
+    const next = chat([], [], { id: "draft-next", title: "Different draft chat" });
+    await seed(c, next);
+    await seed(c, original);
+    await c.store.setDraft(original.id, "Original kept text.");
+    await c.store.setDraft(next.id, "Different kept text.");
+    c.set({ prefill: { n: 1, text: "Original-only handoff." } });
+    let entered!: () => void, release!: () => void;
+    const retrying = new Promise<void>((resolve) => { entered = resolve; });
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const savedDraft = c.store.getDraft.bind(c.store);
+    const read = vi.spyOn(c.store, "getDraft").mockRejectedValueOnce(new Error("Fixture temporarily unavailable"))
+      .mockImplementation(async (id) => {
+        if (id === original.id) { entered(); await held; }
+        return savedDraft(id);
+      });
+    const write = vi.spyOn(c.store, "setDraft");
+    const send = vi.spyOn(mini, "capStream");
+    try {
+      await show(c);
+      await vi.waitFor(() => expect(read).toHaveBeenCalledExactlyOnceWith(original.id));
+      await act(async () => { await c.flushDrafts(); });
+      expect(data.get(K.draft(original.id))).toBe("Original kept text.");
+      const retry = need(btn("Retry saved draft"), "retry original saved draft");
+      await act(() => retry.click());
+      await retrying;
+      await act(async () => { await c.open(next.id); });
+      await act(async () => { release(); await held; });
+      await vi.waitFor(() => {
+        const input = need(root.querySelector<HTMLTextAreaElement>("#ag-input"), "next message box");
+        expect(input.value).toBe("Different kept text.");
+        expect(input.readOnly).toBe(false);
+      });
+      expect(c.state.prefill).toBeUndefined();
+      expect(data.get(K.draft(original.id))).toBe("Original kept text.");
+      expect(data.get(K.draft(next.id))).toBe("Different kept text.");
+      expect(write).not.toHaveBeenCalled();
+      expect(send).not.toHaveBeenCalled();
+    } finally { release(); }
+  });
+});
+
 describe("interrupted runs in the chat", () => {
   it("detects an interrupted run on startup and resumes it from the card", async () => {
     const { c, runId } = await interruptedChat();
@@ -622,6 +701,62 @@ describe("4 · Images in the composer and in the thread", () => {
     expect(c.state.attachments.map((x) => x.label)).toEqual(["Pasted image", "Pasted image 2"]);
     await act(() => { byLabel<HTMLButtonElement>("Remove Pasted image")!.click(); });
     expect(c.state.attachments.map((x) => x.label)).toEqual(["Pasted image 2"]);
+  });
+
+  it.each(["paste", "screenshot"] as const)("keeps a late %s out of a different composer", async source => {
+    vi.stubGlobal("createImageBitmap", undefined);
+    let entered!: () => void, release!: () => void;
+    const reading = new Promise<void>((resolve) => { entered = resolve; });
+    const hold = new Promise<void>((resolve) => { release = resolve; });
+    const { c, mini } = await setup({
+      actions: [action("browser.screenshot.v1", "none", "browser")],
+      invoke: async (name) => {
+        if (name === "browser.screenshot.v1") {
+          entered();
+          await hold;
+          return { status: "ok", output: { mime: "image/png", data: B64 } };
+        }
+        return { status: "ok", output: {} };
+      },
+    });
+    const model = vi.spyOn(mini, "capStream");
+    const image = png(8, "old.png");
+    const bytes = image.arrayBuffer.bind(image);
+    vi.spyOn(image, "arrayBuffer").mockImplementation(async () => { entered(); await hold; return bytes(); });
+    const ta = () => need(root.querySelector<HTMLTextAreaElement>("#ag-input"), "composer");
+    const from = chat([], [], { id: "image-origin", title: "Image origin" });
+    const next = chat([], [], { id: "next-chat", title: "Next chat" });
+    const openScreenshot = async () => {
+      await act(() => need(btn("Add"), "Add").click());
+      await act(() => need(btnStarting("Add an image"), "image group").click());
+      await act(() => need(btnStarting("Browser screenshot"), "screenshot").click());
+    };
+    try {
+      await seed(c, next);
+      await seed(c, from);
+      await show(c);
+      await type(ta(), "Draft about the original diagram.");
+      const attach = [vi.spyOn(c, "attachImageFiles"), vi.spyOn(c, "attach")];
+      if (source === "paste") await act(() => { paste(ta(), [image]); });
+      else await openScreenshot();
+      await reading;
+      expect(c.state.conv?.id).toBe(from.id);
+      await act(async () => { await c.open(next.id); });
+      await type(ta(), "My new draft.");
+      await act(async () => {
+        release();
+        await Promise.all(attach.flatMap(spy => spy.mock.results.map(r => r.value)));
+      });
+      expect(c.state.conv?.id).toBe(next.id);
+      expect(ta().value).toBe("My new draft.");
+      expect(c.state.attachments).toEqual([]);
+      expect(root.querySelector(".img-chip")).toBeNull();
+      expect(model).not.toHaveBeenCalled();
+      const fresh = png(12, "fresh.png");
+      await attaching(c, () => { paste(ta(), [fresh]); });
+      expect(c.state.attachments.map(a => a.label)).toEqual(["fresh.png"]);
+      expect(ta().value).toBe("My new draft.");
+    } finally { release(); }
   });
 
   it("dropping images on the composer shows the drop target and attaches them; other files are refused in words", async () => {

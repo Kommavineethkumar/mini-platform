@@ -106,7 +106,9 @@ function RewindPanel({ c, cp, locked, active }: { c: Controller; cp: RunCheckpoi
 /** The one-line outcome of an undo: what was put back and what was left alone because it changed since. */
 const undoNote = (r: RestoreFilesResult, alreadyLeft = 0, noun: (m: number) => string = (m) => `file${m === 1 ? "" : "s"}`): string => {
   const left = alreadyLeft + (r.conflicts ?? []).length;
-  const put = r.restored ? `Put back ${r.restored} ${noun(r.restored)}.` : "Nothing needed putting back.";
+  const put = r.restored ? `Put back ${r.restored} ${noun(r.restored)}.`
+    : r.errors.length ? "No restores were confirmed."
+      : `No ${noun(2)} were put back.`;
   const kept = left ? ` ${left} changed since and ${left === 1 ? "was" : "were"} left alone.` : "";
   return [r.errors.length ? `${put} ${r.errors.join(" ")}` : put + kept, r.recordWarning].filter(Boolean).join(" ");
 };

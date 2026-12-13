@@ -23,6 +23,8 @@ export interface MermaidHost {
   /** The board is loaded. */
   ready: boolean;
   boardIdentity: () => string | null;
+  /** The readable board opening and generation the person copied from. */
+  copyTarget: () => (() => boolean) | null;
   readOnly: boolean;
   selection: readonly ShapeId[];
   layout: () => World;
@@ -92,10 +94,14 @@ export function useMermaid(host: MermaidHost): Mermaid {
   }, []);
 
   const copy = useCallback((ids?: readonly ShapeId[]) => {
-    const h = live.current, world = h.layout(), from = ids ?? h.selection;
+    const h = live.current, current = h.copyTarget();
+    if (!h.ready || !current?.()) return;
+    const world = h.layout(), from = ids ?? h.selection;
     const out = boardMermaid(world.doc, world.tree, from);
     if (out.text === null) { h.say(from.length ? "Nothing in the selection can be written as Mermaid." : "Nothing to copy: the board has no shapes.", false); return; }
-    void copyText(out.text).then((ok) => live.current.say(ok ? copyWords(out) : "Could not copy the Mermaid text here: the clipboard was refused.", ok));
+    void copyText(out.text, current).then((ok) => {
+      if (current()) h.say(ok ? copyWords(out) : "Could not copy the Mermaid text here: the clipboard was refused.", ok);
+    });
   }, []);
 
   // The two commands. `enabled` reads the menu's own context, so they follow the board as it changes.

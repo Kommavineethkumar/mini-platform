@@ -53,6 +53,32 @@ it("retries unreadable saved downloads without calling the list empty", async ()
   expect(live.downloads.value).toMatchObject([{ id: saved.id }]);
 });
 
+it.each([
+  { malformed: [null], active: false },
+  { malformed: [{ id: "partial", name: "Invalid fixture row" }], active: true },
+])("keeps Retry for an incomplete saved download list (live row: $active)", async ({ malformed, active }) => {
+  const key = "browser.downloads";
+  const liveRow: Download = { id: "running", name: "Existing transfer fixture", url: "", state: "started", startedAt: Date.now() };
+  const saved: Download = { id: "recovered", name: "Recovered download fixture", url: "", state: "completed", startedAt: 1 };
+  live.downloads.value = active ? [liveRow] : [];
+  storage.set(key, malformed);
+  const read = vi.spyOn(mini.kv, "get");
+  const write = vi.spyOn(mini.kv, "set");
+  await act(() => render(<DownloadsPopover x={0} y={0} onClose={() => {}} />, root));
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Saved downloads couldn’t be loaded"));
+  expect(document.body.textContent).not.toMatch(/No downloads yet|Invalid fixture row/);
+  expect(live.downloads.peek()).toEqual(active ? [liveRow] : []);
+  expect(storage.get(key)).toEqual(malformed);
+  storage.set(key, [saved]);
+  const retry = buttonWithText("Retry downloads");
+  await act(() => { retry.click(); retry.click(); });
+  await vi.waitFor(() => expect(document.body.textContent).toContain(saved.name));
+  expect(document.body.textContent).not.toContain("Saved downloads couldn’t be loaded");
+  expect(live.downloads.peek().map(row => row.id)).toEqual(active ? [liveRow.id, saved.id] : [saved.id]);
+  expect(read.mock.calls.filter(([name]) => name === key)).toHaveLength(2);
+  expect(write).not.toHaveBeenCalled();
+});
+
 it("keeps the oldest active transfer cancellable beyond the Downloads history limit", async () => {
   const saved = { id: "older-finished", name: "Previously finished fixture", state: "completed", url: "", startedAt: 1 };
   storage.set("browser.downloads", [saved]);

@@ -251,6 +251,29 @@ it.each(["profiles", "default", "other workspace"] as const)("does not mistake a
   } finally { kvGet.mockImplementation(read); }
 });
 
+it("keeps the selected profile for this session when remembering it is unconfirmed", async () => {
+  kvSet.mockRejectedValueOnce(new Error("Synthetic default profile write failure"));
+  const choice = { kind: "project", key: acme.key } as const;
+  const result = await P.chooseNewTabIdentity(choice);
+  expect(PS.newTabIdentity.peek()).toEqual(choice);
+  expect(store.get(KV.newTabProfile)).toBeUndefined();
+  expect(result).toMatchObject({ label: "Acme", outcome: "unconfirmed" });
+  expect(kvSet).toHaveBeenCalledTimes(1);
+});
+
+it("retires a pending default profile receipt after the workspace changes", async () => {
+  let finish = () => {};
+  const held = new Promise<void>(resolve => { finish = resolve; });
+  kvSet.mockImplementationOnce(() => held);
+  const result = P.chooseNewTabIdentity({ kind: "project", key: acme.key });
+  try {
+    await vi.waitFor(() => expect(kvSet).toHaveBeenCalledTimes(1));
+    context.workspace = "different";
+  } finally { finish(); }
+  expect((await result).outcome).toBe("superseded");
+  expect(kvSet).toHaveBeenCalledTimes(1);
+});
+
 it("keeps the latest new-tab profile after two quick choices and a reload", async () => {
   let release = () => {};
   const held = new Promise<void>(resolve => { release = resolve; });
@@ -263,7 +286,8 @@ it("keeps the latest new-tab profile after two quick choices and a reload", asyn
     const second = P.chooseNewTabIdentity({ kind: "project", key: beta.key });
     expect(PS.newTabIdentity.peek()).toEqual({ kind: "project", key: beta.key });
     release();
-    await Promise.all([first, second]);
+    const results = await Promise.all([first, second]);
+    expect(results.map(result => result.outcome)).toEqual(["superseded", "saved"]);
     expect(store.get(KV.newTabProfile)).toBe(`project-${beta.key}`);
     await P.loadProfiles();
     expect(PS.newTabIdentity.peek()).toEqual({ kind: "project", key: beta.key });

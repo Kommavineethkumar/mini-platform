@@ -3,11 +3,15 @@ import type { Template, TemplateItem } from "./types";
 
 export interface TemplatePreviewRow { packageId: string; name: string; required: boolean; pill: "Required" | "Suggested"; line: string }
 
-export function templatePreview(items: Pick<TemplateItem, "packageId" | "required">[], nameOf: (id: string) => string): TemplatePreviewRow[] {
+export function templateVersionLabel(version: TemplateItem["version"]): string {
+  return version ? `Pinned to ${version}` : "Not pinned";
+}
+
+export function templatePreview(items: readonly TemplateItem[], nameOf: (id: string) => string): TemplatePreviewRow[] {
   return items.map((i) => ({
     packageId: i.packageId, name: nameOf(i.packageId), required: i.required,
     pill: i.required ? "Required" : "Suggested",
-    line: i.required ? "Required by this template" : "Optional in this template",
+    line: `${i.required ? "Required by this template" : "Optional in this template"} · ${templateVersionLabel(i.version)}`,
   }));
 }
 

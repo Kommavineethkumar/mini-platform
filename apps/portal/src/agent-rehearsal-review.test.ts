@@ -1121,3 +1121,39 @@ if (process.env.MINI_P122_LEGACY_PHASE) it("P122 keeps linked rehearsal drafts i
   expect(posts()).toHaveLength(2);
   expect(posts()[1]?.[3]).toMatchObject({ preview:{ respondingTo:first, reviewerWorkspaceId:receiver, reviewerId } });
 });
+
+it.each([false, true])("retries the saved rehearsal share check without sending (saved: %s)", async saved => {
+  const team = { id: "support-team-fixture", name: "Support" };
+  const service = ownerService("owner", "eng", [team]);
+  const marker = { v: 1, serviceId: service.id, revision: service.revision, requestId: "request-fixture-001",
+    reviewerId: "reviewer-fixture-001", reviewerWorkspaceId: team.id, comparisonDigest: "b".repeat(64), reviewBinding: "c".repeat(64) };
+  const report = { kind: "mini.agent.shadow-rehearsal.v1", fixtureDigest: "a".repeat(64),
+    names: { current: "standard", candidate: "codex-wire" },
+    configs: { current: agentRehearsalConfig("standard"), candidate: agentRehearsalConfig("codex-wire") },
+    rows: suite.map(row => ({ id: row.id, team: row.team })) };
+  let reads = 0;
+  fx.device.host = {
+    get: async () => { if (++reads === 1) throw new Error("Temporary fixture storage failure"); return saved ? marker : undefined; },
+    compareExchange: async () => { throw new Error("Reading the existing receipt must not write."); },
+  };
+  fx.kv.get.mockClear();
+  fx.kv.compareExchange.mockClear();
+  await showPrepare("fixture-author-share-retry", "owner", "eng", service, [team]);
+  const picker = need(root.querySelector<HTMLInputElement>('input[type="file"]'), "rehearsal file picker");
+  const contents = JSON.stringify(report);
+  const file = new File([contents], "fixture.json", { type: "application/json" });
+  Object.defineProperty(file, "text", { value: async () => contents });
+  Object.defineProperty(picker, "files", { configurable: true, value: [file] });
+  await act(() => { picker.dispatchEvent(new Event("change", { bubbles: true })); });
+  await vi.waitFor(() => expect(text()).toContain("Offline rehearsal loaded. Nothing shared."));
+  await vi.waitFor(() => expect(root.querySelector('[role="alert"]')).not.toBeNull());
+  const retry = need([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry saved share check"), "read-only retry");
+  await act(() => { retry.click(); retry.click(); });
+  await vi.waitFor(() => expect(fx.kv.get.mock.calls).toHaveLength(2));
+  expect(fx.kv.get.mock.calls[1]).toEqual(fx.kv.get.mock.calls[0]);
+  await vi.waitFor(() => expect(root.querySelector('[role="alert"]')).toBeNull());
+  if (saved) await vi.waitFor(() => expect(text()).toContain("Check the exact share for revision 2."));
+  else expect(text()).toContain("Offline rehearsal loaded. Nothing shared.");
+  expect(fx.request).not.toHaveBeenCalled();
+  expect(fx.kv.compareExchange).not.toHaveBeenCalled();
+});

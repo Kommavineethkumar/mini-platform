@@ -12,12 +12,21 @@ const apiMocks = vi.hoisted(() => ({
   update: vi.fn(async (id: string, patch: { text?: string }) => ({ id, text: patch.text ?? "", title: "Plan", pinned: false, createdAt: 1, updatedAt: 4_000 })),
   remove: vi.fn(), restore: vi.fn(), trash: vi.fn(async () => [] as unknown[]), revisions: vi.fn(async () => [] as unknown[]), restoreRevision: vi.fn(),
 }));
+const contexts = vi.hoisted(() => new Set<(ctx: { workspace: string }) => void>());
 const commands = vi.hoisted(() => new Set<(cmd: { name: string; args?: unknown }) => void>());
 vi.mock("../src/api", () => ({ api: apiMocks, explain: (e: unknown) => String((e as Error)?.message ?? e) }));
 vi.mock("@mini/sdk", () => ({
   mini: {
     context: { workspace: "local:ws_1" }, settings: {}, view: { params: { noteId: "n_1" }, slot: "pane" },
-    on: (ev: string, fn: (cmd: { name: string; args?: unknown }) => void) => { if (ev !== "command") return () => {}; commands.add(fn); return () => { commands.delete(fn); }; },
+    on: (ev: string, fn: (cmd: { name: string; args?: unknown }) => void) => {
+      if (ev === "context") {
+        const listener = fn as unknown as (ctx: { workspace: string }) => void;
+        contexts.add(listener);
+        return () => { contexts.delete(listener); };
+      }
+      if (ev !== "command") return () => {};
+      commands.add(fn); return () => { commands.delete(fn); };
+    },
     handle: () => () => {}, sidebar: { on: () => () => {} }, ui: { setTitle: vi.fn(), toast: vi.fn(), toastError: vi.fn(), openView: vi.fn() },
   },
 }));
@@ -84,6 +93,86 @@ describe("a failed save in Notes with Pre-mended", () => {
     expect(apiMocks.update).toHaveBeenLastCalledWith("n_1", { text: "Plan\nfirst line\nmore" }, "local:ws_1");
     expect(card()).toBeNull();
     expect(host.querySelector(".foot")?.textContent).toContain("Saved");
+  });
+
+  it.each(["wrong note", "older text"])("holds the draft after a resolved save with %s", async mode => {
+    const text = "Plan\nMy unsaved change";
+    apiMocks.update.mockResolvedValueOnce({ ...PLAN, id: mode === "wrong note" ? "n_other" : PLAN.id, text: mode === "older text" ? PLAN.text : text });
+    await type(text);
+    expect(host.querySelector(".foot")?.textContent).toContain("Notes could not confirm this save.");
+    expect(host.querySelector(".foot")?.textContent).not.toContain("Not saved:");
+    expect(editor().value).toBe(text);
+    await act(async () => { window.dispatchEvent(new Event("pagehide")); await vi.advanceTimersByTimeAsync(60_000); });
+    expect(apiMocks.update).toHaveBeenCalledTimes(1);
+    const check = must([...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Check saved note"));
+    apiMocks.list.mockResolvedValue([PLAN, { ...PLAN, id: "n_other", text }]);
+    await act(async () => { check.click(); });
+    await tick();
+    expect(host.querySelector(".foot")?.textContent).toContain("could not confirm");
+    expect(apiMocks.update).toHaveBeenCalledTimes(1);
+    apiMocks.list.mockResolvedValue([{ ...PLAN, id: "n_other", text }, { ...PLAN, text }]);
+    await act(async () => { check.click(); });
+    await tick();
+    expect(host.querySelector(".foot")?.textContent).toContain("Stored text matches your draft");
+    expect(apiMocks.update).toHaveBeenCalledExactlyOnceWith("n_1", { text }, "local:ws_1");
+  });
+
+  it("checks an older save once without sending the newer draft", async () => {
+    const old = "Plan\nFirst submitted draft";
+    const newer = "Plan\nNewer unsent draft";
+    apiMocks.update.mockResolvedValueOnce(PLAN);
+    await type(old);
+    await type(newer);
+    const check = must([...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Check saved note"));
+    const startReads = apiMocks.list.mock.calls.length;
+    let release!: (rows: (typeof PLAN)[]) => void;
+    const receipt = new Promise<(typeof PLAN)[]>(resolve => { release = resolve; });
+    apiMocks.list.mockReturnValueOnce(receipt);
+    try {
+      await act(async () => { check.click(); check.click(); });
+      expect(apiMocks.list.mock.calls.length - startReads).toBe(1);
+      expect(apiMocks.update).toHaveBeenCalledTimes(1);
+    } finally {
+      await act(async () => { release([{ ...PLAN, text:old }]); await receipt; });
+      await tick();
+    }
+    expect(apiMocks.update).toHaveBeenCalledExactlyOnceWith("n_1", { text:old }, "local:ws_1");
+    expect(editor().value).toBe(newer);
+    expect(host.querySelector(".foot")?.textContent).toContain("Unsaved changes");
+    expect(host.querySelector(".foot")?.textContent).not.toContain("Saved");
+    await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key:"s", ctrlKey:true })); });
+    await tick();
+    expect(apiMocks.update).toHaveBeenLastCalledWith("n_1", { text:newer }, "local:ws_1");
+    expect(apiMocks.update).toHaveBeenCalledTimes(2);
+    expect(host.querySelector(".foot")?.textContent).toContain("Saved");
+  });
+
+  it("ignores a held disk read when the personal workspace changes", async () => {
+    const shell = mini as unknown as { context: { workspace: string } };
+    const draft = "Plan\nWorkspace one only";
+    apiMocks.update.mockResolvedValueOnce(PLAN);
+    await type(draft);
+    const check = must([...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Check saved note"));
+    let release!: (rows: (typeof PLAN)[]) => void;
+    const held = new Promise<(typeof PLAN)[]>(resolve => { release = resolve; });
+    apiMocks.list.mockReturnValueOnce(held);
+    const before = apiMocks.list.mock.calls.length;
+    try {
+      await act(async () => check.click());
+      expect(apiMocks.list.mock.calls.length - before).toBe(1);
+      await act(() => {
+        shell.context.workspace = "local:ws_2";
+        for (const listener of contexts) listener(shell.context);
+      });
+      await act(async () => { release([{ ...PLAN, text:draft }]); await held; });
+      await tick();
+      expect(host.querySelector(".foot")?.textContent).not.toContain("Stored text matches");
+      expect(editor().value).toBe(draft);
+      expect(apiMocks.update).toHaveBeenCalledExactlyOnceWith("n_1", { text:draft }, "local:ws_1");
+    } finally {
+      release([{ ...PLAN, text:draft }]);
+      shell.context.workspace = "local:ws_1";
+    }
   });
 
   it("a note deleted since offers only Copy the text, which copies what is open and saves nothing", async () => {

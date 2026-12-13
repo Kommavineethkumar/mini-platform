@@ -71,6 +71,11 @@ export function IdentityPanel({ tab, x, y, onClose, onAdd, onClear }: { tab: Tab
   const chose = async (to: Identity) => {
     if (!close()) return;
     const r = await chooseNewTabIdentity(to);
+    if (r.outcome === "superseded") return;
+    if (r.outcome === "unconfirmed") {
+      quietToast(`New tabs open in ${r.label} now, but Browser couldn’t confirm this choice will be remembered.`);
+      return;
+    }
     quietToast(r.others ? `New tabs open in ${r.label}. ${r.others} open ${r.others === 1 ? "tab stays" : "tabs stay"} in ${r.others === 1 ? "its" : "their"} own profile.` : `New tabs open in ${r.label}.`);
   };
   return (

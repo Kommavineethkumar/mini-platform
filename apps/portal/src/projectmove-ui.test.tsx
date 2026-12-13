@@ -170,6 +170,55 @@ it("submits the reviewed import once and preserves its terms until Portal replie
   expect(cancel.disabled).toBe(false);
 });
 
+it.each([
+  { code: "timeout", status: 0 },
+  { code: "internal", status: 503 },
+])("keeps the destination and pauses another submission after an unconfirmed import ($code)", async failure => {
+  const imported = vi.fn();
+  mock.importProject.mockRejectedValueOnce(Object.assign(new Error("Fixture dropped the reply."), failure));
+  await act(() => render(<ImportProjectDialog org="target-org" workspaces={workspaces} onClose={() => {}} onImported={imported} />, root));
+  const blob = bundle("Reviewed project", [{ sourceUserId: "source-member", name: "Fixture teammate", usedAs: ["assignee"] }]);
+  await pick(async () => blob);
+  await vi.waitFor(() => expect(document.body.textContent).toContain("From: Reviewed project"));
+  const [destination, identitySelect] = [...document.querySelectorAll<HTMLSelectElement>('[role="dialog"] select')];
+  const identity = must(identitySelect, "the identity select");
+  const name = must(document.querySelector<HTMLInputElement>('[role="dialog"] input:not([type="file"])'), "the project name");
+  await act(() => {
+    identity.value = "-";
+    identity.dispatchEvent(new Event("change", { bubbles: true }));
+    name.value = "Reviewed name";
+    name.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const original = button("Import");
+  await act(async () => original.click());
+  const alert = [...root.querySelectorAll('[role="alert"]')].find(el => el.textContent?.includes("Import not confirmed"));
+  expect(must(alert, "the unconfirmed import alert").textContent).toContain("Destination");
+  expect(alert?.textContent).toContain("Check Projects");
+  expect(document.body.textContent).not.toContain("Import receipt");
+  expect(imported).not.toHaveBeenCalled();
+  expect(bundleInput().disabled).toBe(true);
+  expect(name.disabled).toBe(true);
+  expect(identity.disabled).toBe(true);
+  expect(destination?.disabled).toBe(true);
+  await vi.waitFor(() => expect(button("Review import again").disabled).toBe(false));
+  await act(() => original.click());
+  expect(mock.importProject).toHaveBeenCalledTimes(1);
+  await act(() => button("Review import again").click());
+  expect(mock.importProject).toHaveBeenCalledTimes(1);
+  expect(name.value).toBe("Reviewed name");
+  expect(identity.value).toBe("-");
+  expect(destination?.value).toBe("target-ws");
+  expect(button("Import").disabled).toBe(false);
+  mock.importProject.mockRejectedValueOnce(Object.assign(new Error("Fixture explicitly refused the import."), { code: "forbidden", status: 403 }));
+  await act(async () => button("Import").click());
+  expect(mock.importProject.mock.calls).toEqual(Array.from({ length: 2 }, () => ["target-ws", {
+    bundle: JSON.parse(blob), identityMap: { "source-member": null }, name: "Reviewed name",
+  }]));
+  await vi.waitFor(() => expect(button("Import").disabled).toBe(false));
+  expect(root.textContent).not.toContain("Import not confirmed");
+  expect(imported).not.toHaveBeenCalled();
+});
+
 it("does not import a superseded project file even before the new selection renders", async () => {
   await mount();
   await pick(async () => bundle("Previously reviewed file"));
@@ -205,13 +254,13 @@ it("requires a fresh destination when the selected workspace is removed during i
   expect(mock.importProject.mock.calls.map(([workspace]) => workspace)).toEqual(["neighbor-ws"]);
 });
 
-it.each(["matching", "workspace", "export"] as const)("reports only the matching import receipt (%s)", async receiptKind => {
+it.each(["matching", "workspace", "export", "digest"] as const)("reports only the matching import receipt (%s)", async receiptKind => {
   const payload = bundle("Reviewed project");
   const { manifest } = JSON.parse(payload);
   const saved = vi.fn();
   mock.importProject.mockResolvedValue({
     exportId: receiptKind === "export" ? "another-export" : manifest.exportId,
-    payloadSha256: manifest.payloadSha256, source: manifest.source,
+    payloadSha256: receiptKind === "digest" ? "different-digest" : manifest.payloadSha256, source: manifest.source,
     project: { id: "new-project", name: `Fixture ${receiptKind}`, workspaceId: receiptKind === "workspace" ? "neighbor-ws" : "target-ws" },
     moved: {}, expected: {}, artifacts: [], identities: [], lead: null, notApplied: [], assigneesDropped: 0,
     unavailableLinks: 0, excluded: [], grantsCarried: false, alreadyImported: false,
@@ -229,6 +278,8 @@ it.each(["matching", "workspace", "export"] as const)("reports only the matching
     expect(document.body.textContent).not.toContain("Import receipt");
     expect(document.body.textContent).not.toContain(`Imported Fixture ${receiptKind}`);
     expect(saved).not.toHaveBeenCalled();
+    expect(root.textContent).toContain("Import not confirmed");
+    expect(button("Review import again")).toBeDefined();
   }
   expect(mock.importProject).toHaveBeenCalledTimes(1);
 });

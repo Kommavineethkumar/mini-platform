@@ -9,7 +9,7 @@ import { bare, fmtDate, plural } from "../util";
 import { scopeLabel, usePackageNames } from "./common";
 import { StagedRollouts } from "./StagedRollouts";
 import { CapabilitiesCard, ScanCard } from "./ListingFacts";
-import { templatePreview, templateSummary, type SavedRequiredTemplate } from "../templatepreview";
+import { templatePreview, templateSummary, templateVersionLabel, type SavedRequiredTemplate } from "../templatepreview";
 import { templateCreationJournal } from "../templateCreationJournal";
 import { importSummary, originLine, type BundleStatus } from "../catalogbundle";
 import type { Listing, Template, TemplateItem } from "../types";
@@ -554,7 +554,7 @@ function ScopedTemplateEditor({ target, targetName, existing: incoming, catalog,
       </div>}
       {changed && <Section title="Current Portal template" sub="Your unsaved draft is below. No change has been sent.">
         {incoming ? <ul aria-label="Current Portal template">
-          {incoming.items.map(item => <li key={item.packageId}>{item.packageId}{item.version ? ` ${item.version}` : ""} · {item.required ? "Required" : "Suggested"}</li>)}
+          {incoming.items.map(item => <li key={item.packageId}>{item.packageId} · {templateVersionLabel(item.version)} · {item.required ? "Required" : "Suggested"}</li>)}
           {incoming.items.length === 0 && <li>No default apps.</li>}
         </ul> : <Note>The reviewed template is no longer listed for this target.</Note>}
         {canReviewLatest
@@ -569,7 +569,13 @@ function ScopedTemplateEditor({ target, targetName, existing: incoming, catalog,
       </Section>}
       {items.length === 0 ? <div class="muted" style={{ fontSize: 12.5 }}>{existing ? "This template has no apps." : "No template yet. Add apps below and save to create one."}</div> : (
         <Table rows={items} columns={[
-          { key: "app", title: "App", render: (i) => <span style={{ display: "inline-flex", gap: "var(--sp-2)", alignItems: "center" }}><Tile icon="box" size={24} /><b style={{ fontWeight: "var(--fw-semibold)" }}>{nameOf(i.packageId)}</b></span> },
+          { key: "app", title: "App", render: (i) => <span style={{ display: "inline-flex", gap: "var(--sp-2)", alignItems: "center" }}>
+            <Tile icon="box" size={24} />
+            <span>
+              <b style={{ fontWeight: "var(--fw-semibold)" }}>{nameOf(i.packageId)}</b>
+              <small class="muted" style={{ display: "block" }}>{templateVersionLabel(i.version)}</small>
+            </span>
+          </span> },
           { key: "req", title: "Template setting", width: 210, render: (i) => <Segmented label={`${nameOf(i.packageId)} availability`} value={i.required ? "required" : "suggested"} onChange={(v) => { if (!editLocked()) setItems(activeItems.current.map((x) => (x.packageId === i.packageId ? { ...x, required: v === "required" } : x))); }} items={[{ value: "required", label: "Required" }, { value: "suggested", label: "Suggested" }]} /> },
           { key: "rm", title: "", width: 50, align: "right", render: (i) => <Button size="sm" kind="ghost" label={`Remove ${nameOf(i.packageId)}`} disabled={busy} onClick={() => { if (!editLocked()) setItems(activeItems.current.filter((x) => x.packageId !== i.packageId)); }}>Remove</Button> },
         ]} />

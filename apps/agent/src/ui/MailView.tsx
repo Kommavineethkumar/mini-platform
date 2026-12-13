@@ -4,7 +4,7 @@
 import type { Address } from "@mini/types";
 import { Button, Empty, EmptyPanel, Icon, IconSwapButton, Pill, Skeleton, Tabs, ago } from "@mini/kit";
 import { BotFaceOf } from "./BotFace";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { MAIL_OFF_TEXT, mailRecordLine, mailTabsOf, parseMailAllow, type BotMailRecord, type MailTab } from "../core/mail";
 import type { Controller, UiState } from "./controller";
 import { toastError } from "./common";
@@ -69,6 +69,46 @@ function recordTone(r: BotMailRecord): "ok" | "warn" | "neutral" | "danger" | "a
 /** A mail just deleted from the page, kept here so Undo can put it back. */
 interface Deleted { botId: string; id: string; from: string; subject?: string }
 
+function DeletedMailRow({ c, deleted, onDone, onNote }: {
+  c: Controller; deleted: Deleted; onDone: () => void; onNote: (note: string) => void;
+}) {
+  const current = useRef<Deleted>();
+  const restoring = useRef<Deleted>();
+  const [pending, setPending] = useState<Deleted>();
+  useLayoutEffect(() => {
+    current.current = deleted;
+    return () => { current.current = undefined; };
+  }, [c, deleted]);
+  const undo = async () => {
+    if (current.current !== deleted || restoring.current === deleted) return;
+    restoring.current = deleted;
+    setPending(deleted);
+    onNote("");
+    try {
+      const ok = await c.restoreMail(deleted.botId, deleted.id);
+      if (current.current !== deleted) return;
+      // Keep a confirmed result from being repeated by this row before it leaves the page.
+      current.current = undefined;
+      onDone();
+      if (!ok) onNote("That mail can't be brought back now.");
+    } catch (e) {
+      if (current.current === deleted) onNote(e instanceof Error ? e.message : String(e));
+    } finally {
+      if (restoring.current === deleted) {
+        restoring.current = undefined;
+        if (current.current === deleted) setPending(undefined);
+      }
+    }
+  };
+  const name = deleted.subject ? `“${deleted.subject}”` : `the mail from ${deleted.from}`;
+  return <span class="ag-mail-undo-row">
+    <span>Deleted {name}.</span>
+    <Button size="sm" kind="ghost" label={`Undo deleting ${name}`} disabled={pending === deleted} onClick={() => void undo()}>
+      {pending === deleted ? "Restoring…" : "Undo"}
+    </Button>
+  </span>;
+}
+
 /** Start, ignore or delete one mail that waits for the owner. */
 function WaitingActions({ c, botId, r, onDeleted }: { c: Controller; botId: string; r: BotMailRecord; onDeleted: (d: Deleted) => void }) {
   const [busy, setBusy] = useState(false);
@@ -126,15 +166,6 @@ export function MailView({ c, s, onNewBot }: { c: Controller; s: UiState; onNewB
     const count = complete ? mail.bots.reduce((n, b) => n + (b.records?.filter((r) => mailTabsOf(r).includes(t.value)).length ?? 0), 0) : undefined;
     return { value: t.value, label: <>{t.label}<span class="ag-mail-count num" aria-hidden="true">{count ?? "?"}</span><span class="visually-hidden">, {count ?? "count unavailable"}</span></> };
   });
-  const undo = async (d: Deleted) => {
-    setUndoNote("");
-    try {
-      if (await c.restoreMail(d.botId, d.id)) setDeleted((x) => x.filter((y) => y !== d));
-      else { setDeleted((x) => x.filter((y) => y !== d)); setUndoNote("That mail can't be brought back now."); }
-    } catch (e) {
-      setUndoNote(e instanceof Error ? e.message : String(e));
-    }
-  };
   return (
     <div class="ag-scroll">
       <div class="ag-mail">
@@ -146,10 +177,8 @@ export function MailView({ c, s, onNewBot }: { c: Controller; s: UiState; onNewB
         {(deleted.length > 0 || undoNote) && (
           <div class="ag-mail-undo" role="status">
             {deleted.map((d) => (
-              <span key={`${d.botId}:${d.id}`} class="ag-mail-undo-row">
-                <span>Deleted {d.subject ? `“${d.subject}”` : `the mail from ${d.from}`}.</span>
-                <Button size="sm" kind="ghost" label={`Undo deleting ${d.subject ? `“${d.subject}”` : `the mail from ${d.from}`}`} onClick={() => void undo(d)}>Undo</Button>
-              </span>
+              <DeletedMailRow key={`${d.botId}:${d.id}`} c={c} deleted={d} onNote={setUndoNote}
+                onDone={() => setDeleted((rows) => rows.filter((row) => row !== d))} />
             ))}
             {undoNote && <span class="muted">{undoNote}</span>}
           </div>

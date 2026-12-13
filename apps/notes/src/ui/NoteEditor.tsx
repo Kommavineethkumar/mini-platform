@@ -56,7 +56,7 @@ export interface NoteEditorProps {
   toggleTask: (line: number, checked: boolean) => void; followLink: (title: string) => void; pickTag: (tag: string) => void; hasNote: (title: string) => boolean;
   openWebLink: (url: string) => boolean; openLinkInWrite: (e: MouseEvent) => void;
   backlinks: { id: string; title: string }[]; openNote: (id: string) => Promise<boolean>;
-  failCard: NoteSaveFailureCard | null; announce: Announce; save: SaveState; saveErr: string | null; wordsCount: number;
+  failCard: NoteSaveFailureCard | null; announce: Announce; save: SaveState; saveErr: string | null; checkSavedNote?: () => void; wordsCount: number;
   /** Replay (Agent labs): a take-back drawn over the open note (rewindLook.ts), and how to put it away. */
   rewindLook?: RewindLook; onHideRewind: () => void;
   /** Stain (labs): the Agent's values from web pages in this note, as a line above the text and as marks in the preview. */
@@ -68,7 +68,7 @@ export function NoteEditor({
   sel, compact, shell, inTrash, readOnly, team, personalCopy, notes, room, ctx, error, setError, trashed, purging, restoreNote, setConfirmPurge,
   back, startNew, startFrom, startKind, focusSearch, current, draft, draftTitle, previewDraft, mode, setMode, peerEditing, togglePin, changeKind, deleting, onDelete, onShareBrief, copy,
   surface, baton, history, actionItems, handOff, conflict, conflictErr, settle, locked, composition, quoteCaret, onInput, setDraft, setFocused, flush,
-  toggleTask, followLink, pickTag, hasNote, openWebLink, openLinkInWrite, rewindLook, onHideRewind, stainHere, stainMarks, backlinks, openNote, failCard, announce, save, saveErr, wordsCount,
+  toggleTask, followLink, pickTag, hasNote, openWebLink, openLinkInWrite, rewindLook, onHideRewind, stainHere, stainMarks, backlinks, openNote, failCard, announce, save, saveErr, checkSavedNote, wordsCount,
 }: NoteEditorProps) {
   const { historyOpen, previewing, toggleHistory } = history;
   const editing = sel.kind !== "none";
@@ -195,8 +195,10 @@ export function NoteEditor({
             {save === "saving" && <><Spinner /> Saving…</>}
             {save === "saved" && <><Icon name="check" size={11} /> Saved</>}
             {save === "error" && (failCard ? <span class="err">Not saved</span>
-              : <span class="err">Not saved: {saveErr} <button type="button" class="btn sm" onClick={() => void flush()}>Retry</button></span>)}
+              : <span class="err">{checkSavedNote ? saveErr : `Not saved: ${saveErr}`} <button type="button" class="btn sm" onClick={checkSavedNote ?? (() => void flush())}>{checkSavedNote ? "Check saved note" : "Retry"}</button></span>)}
             {previewing && <><Icon name="history" size={11} /> Previewing a version from {ago(previewing.at)} · read only</>}
+            {save === "unsaved" && <>Unsaved changes</>}
+            {save === "stored" && <>Stored text matches your draft</>}
             {!previewing && save === "idle" && current && <>Last edited · {ago(current.updatedAt)}</>}
             <span style={{ flex: 1 }} />
             <span class="num">{wordsCount} words</span>

@@ -73,6 +73,8 @@ export function PrepareRehearsalShare({ account, person, workspace, service, tea
   };
   const [shareBusy, setShareBusy] = useState(false);
   const [shareError, setShareError] = useState("");
+  const [receiptReadError, setReceiptReadError] = useState("");
+  const receiptRead = useRef<"idle" | "reading" | "failed" | "done">("idle");
   const [missing, setMissing] = useState(false);
   const [published, setPublished] = useState<RehearsalPublication>();
   const mutation = useRef(false);
@@ -93,11 +95,23 @@ export function PrepareRehearsalShare({ account, person, workspace, service, tea
   const matchesPrevious = (value?: PreviousRehearsal) => prior ? value?.publicationId === prior.publicationId &&
     value.comparisonDigest === prior.comparisonDigest && value.serviceRevision === prior.serviceRevision &&
     value.decision === prior.decision && value.decisionRecordedAt === prior.decisionRecordedAt : value === undefined;
+  const loadReceipt = async () => {
+    if (!validScope || !current() || (receiptRead.current !== "idle" && receiptRead.current !== "failed")) return;
+    receiptRead.current = "reading";
+    setReceiptReadError("");
+    try {
+      const saved = await receipts.read();
+      if (current()) { receiptRead.current = "done"; setPending(saved); setReceiptReady(true); }
+    } catch {
+      if (current()) {
+        receiptRead.current = "failed";
+        setReceiptReadError("Mini could not read the saved rehearsal share check.");
+      }
+    }
+  };
   useEffect(() => {
     live.current = true;
-    if (validScope) void receipts.read().then(saved => {
-      if (current()) { setPending(saved); setReceiptReady(true); }
-    }).catch(e => { if (current()) setShareError(toPortalError(e).message); });
+    void loadReceipt();
     return () => { live.current = false; };
   }, []);
   const clearPreview = () => { previewEpoch.current++; reviewShare(); setPreview(undefined); setPreviewError(""); setPreviewing(false); };
@@ -282,6 +296,7 @@ export function PrepareRehearsalShare({ account, person, workspace, service, tea
     <h4>{followUp ? "Prepare follow-up rehearsal" : "Prepare rehearsal"} · {service.name} · revision {service.revision}</h4>
     {followUp && <p>In response to comparison <code>{followUp.previous.comparisonDigest.slice(0, 12)}</code>. The original review stays unchanged.</p>}
     {shareError && <p role="alert">{shareError}</p>}
+    {receiptReadError && <div role="alert">{receiptReadError} <Button size="sm" onClick={() => void loadReceipt()}>Retry saved share check</Button></div>}
     {published && <p role="status">{published.previousReview?.publicationId !== respondingTo ? "Recovered a previous share; this preparation was not sent. " : ""}
       Shared with {published.reviewer.name} for revision {published.service.revision}. Find it in Sent rehearsals.</p>}
     {pending && <section aria-label="Pending rehearsal share">

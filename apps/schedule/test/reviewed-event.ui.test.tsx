@@ -209,6 +209,61 @@ it.each([true, false])("only closes the recurring deletion editor for a confirme
   expect(privateUpdate).not.toHaveBeenCalled();
 });
 
+it.each([
+  ["event", true], ["event", false], ["series", true], ["series", false],
+] as const)("waits for the exact whole %s deletion (queued: %s)", async (kind, queued) => {
+  const start = new Date(); start.setHours(11, 0, 0, 0);
+  const recurring = kind === "series";
+  const original: CollabEntry<ScheduleEvent> = {
+    id: "delete-review", seq: 12, at: +start, by: "fixture",
+    value: { title: "Design review to remove", kind: "meeting", start: +start, end: +start + 3600000,
+      host: { id: "fixture", name: "Fixture" }, attendees: [], ...(recurring ? { repeat: "daily" as const } : {}) },
+  };
+  const other = { ...original, id: "unrelated", seq: 13, value: { ...original.value, title: "Keep this event" } };
+  fixture.entries = [original, other];
+  const update = vi.fn();
+  const remove = vi.fn(async (_id: string, _expected: { ifSeq?: number }) => {
+    // The SDK hides even an optimistic tombstone; lookup absence is not a Portal receipt.
+    fixture.entries = [other];
+  });
+  const batch: CollabRoom<ScheduleEvent, never>["batch"] = async ([op], receipt) => {
+    if (op?.op !== "del") throw new Error("Expected exactly the reviewed deletion.");
+    await remove(op.id, { ifSeq: op.ifSeq });
+    if (!queued) receipt?.onApplied?.(0, 14);
+  };
+  fixture.room.mockImplementation(async (name: string) => ({
+    name, scope: { key: name, kind: "workspace", label: { workspace: "Fixture" } }, status: queued ? "offline" : "live",
+    close() {}, update, remove, batch,
+    get: (id: string) => name === "schedule" ? fixture.entries.find(e => e.id === id) : undefined,
+  }));
+  document.body.append(root);
+  await act(() => render(<App />, root));
+  await vi.waitFor(() => expect(root.querySelector(".ev-body")).not.toBeNull());
+  await openEvent(original.value.title);
+  const confirmLabel = recurring ? "All of them" : "Delete";
+  await choose("Delete");
+  const confirm = button(confirmLabel);
+  await act(() => { confirm.click(); confirm.click(); });
+  expect(remove).toHaveBeenCalledExactlyOnceWith(original.id, { ifSeq: original.seq });
+  await vi.waitFor(() => expect(root.textContent).not.toContain("Deleting…"));
+  if (queued) {
+    expect(selected(), "An optimistic disappearance is not a confirmed whole deletion").not.toBeNull();
+    expect(selected().value).toBe(original.value.title);
+    expect(root.textContent).toContain("The deletion has not been confirmed. It may still sync.");
+    expect(root.textContent).toContain("Closing the editor does not cancel it.");
+    await choose("Delete");
+    await choose(confirmLabel);
+    await vi.waitFor(() => expect(root.textContent).toContain("Look at it again"));
+    expect(remove).toHaveBeenCalledTimes(1);
+    await choose("Cancel");
+  }
+  expect(selected()).toBeNull();
+  expect(root.textContent).not.toContain(original.value.title);
+  expect(root.textContent).toContain(other.value.title);
+  expect(fixture.entries).toEqual([other]);
+  expect(update).not.toHaveBeenCalled();
+});
+
 it.each(["append", "replace"] as const)("uses the exact attendee identities on a Schedule People %s", async action => {
   const start = new Date(); start.setHours(11, 0, 0, 0);
   const attendees = [
@@ -341,10 +396,15 @@ it.each(["save", "skip", "remove"] as const)("requires a fresh review after a te
   const next = { ...original, seq: 11, by: "b", value: { ...original.value, title: "Teammate changed it", notes: "Keep this note" } };
   fixture.entries = [original];
   const update = vi.fn(async () => {});
-  const remove = vi.fn(async () => {});
+  const remove = vi.fn(async (_id: string, _expected: { ifSeq?: number }) => {});
+  const batch: CollabRoom<ScheduleEvent, never>["batch"] = async ([op], receipt) => {
+    if (op?.op !== "del") throw new Error("Expected the reviewed event removal.");
+    await remove(op.id, { ifSeq: op.ifSeq });
+    receipt?.onApplied?.(0, 12);
+  };
   fixture.room.mockImplementation(async (name: string) => ({
     name, scope: { key: name, kind: "workspace", label: { workspace: "Fixture" } }, status: "connected",
-    close() {}, update, remove, get: (id: string) => fixture.entries.find(e => e.id === id),
+    close() {}, update, remove, batch, get: (id: string) => fixture.entries.find(e => e.id === id),
   }));
   document.body.append(root);
   await act(async () => { render(<App />, root); });
@@ -502,5 +562,50 @@ it.each(["title", "date", "end time"] as const)("uses the intended times when ch
   } else {
     expect(update).toHaveBeenCalledExactlyOnceWith(original.id,
       { ...original.value, title: "Corrected gathering title" }, { ifSeq: 10 });
+  }
+});
+
+
+it.each([
+  ["spring forward", 2, 14, 23],
+  ["fall back", 10, 7, 25],
+  ["ordinary day", 2, 21, 24],
+] as const)("keeps Agenda's exact calendar date on %s", async (_label, month, date, hours) => {
+  const prior = process.env.TZ;
+  process.env.TZ = "America/New_York";
+  const language = vi.spyOn(navigator, "language", "get").mockReturnValue("en-US");
+  const clock = vi.spyOn(Date, "now").mockReturnValue(+new Date(2027, month, date, 12));
+  try {
+    const dates = [0, 1, 2].map(offset => new Date(2027, month, date + offset));
+    expect((+dates[1]! - +dates[0]!) / 3_600_000, "fixture crosses the expected local day length").toBe(hours);
+    fixture.entries = dates.map((_, index) => {
+      const start = +new Date(2027, month, date + index, 13);
+      return { id: `agenda-${index}`, seq: 10 + index, at: start, by: "fixture",
+        value: { title: `Team review ${index + 1}`, kind: "meeting", start, end: start + 3_600_000,
+          host: { id: "fixture", name: "Fixture" }, attendees: [] } };
+    });
+    const write = vi.fn();
+    fixture.room.mockImplementation(async (name: string) => ({
+      name, scope: { key: name, kind: "workspace", label: { workspace: "Fixture" } }, status: "live",
+      close() {}, update: write, remove: write, batch: write, get: (id: string) => fixture.entries.find(e => e.id === id),
+    }));
+    document.body.append(root);
+    await act(() => render(<App />, root));
+    await vi.waitFor(() => expect(button("Agenda")).toBeTruthy());
+    await choose("Agenda");
+    const heading = (i: number) => {
+      const row = [...root.querySelectorAll(".agenda-day")].find(day => day.textContent?.includes(`Team review ${i + 1}`));
+      return row?.querySelector("h2")?.textContent;
+    };
+    const formatted = dates.map(day => day.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }));
+    expect(heading(0)).toBe(`Today · ${formatted[0]}`);
+    expect(heading(1)).toBe(`Tomorrow · ${formatted[1]}`);
+    expect(heading(2)).toBe(formatted[2]);
+    expect(write).not.toHaveBeenCalled();
+  } finally {
+    clock.mockRestore();
+    language.mockRestore();
+    if (prior === undefined) delete process.env.TZ;
+    else process.env.TZ = prior;
   }
 });

@@ -70,9 +70,17 @@ async function loadStartersHidden() {
   // Another start page or the person's Hide/Show choice may already have settled it.
   if (startersHidden.peek() === null) startersHidden.value = hidden;
 }
+let starterVisibilityWrites = Promise.resolve();
 function setStartersHidden(v: boolean) {
+  const { account, workspace, project } = mini.context ?? {};
   startersHidden.value = v;
-  void mini.kv.set(HIDE_STARTERS_KEY, v).catch(() => { /* still hidden for this session */ });
+  // Paint each deliberate choice immediately, but do not let an older save win on disk.
+  starterVisibilityWrites = starterVisibilityWrites.then(async () => {
+    const live = mini.context;
+    if (live?.account === account && live?.workspace === workspace && live?.project === project) {
+      await mini.kv.set(HIDE_STARTERS_KEY, v, workspace);
+    }
+  }).catch(() => { /* kept for this session */ });
 }
 
 export type StartPick = "recent" | "bookmarks";

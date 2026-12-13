@@ -1199,6 +1199,44 @@ describe("a facilitated workshop", () => {
     expect(entries).toHaveLength(2);
   });
 
+  it("keeps exact unfinished idea text private and copyable while the teammate moves the workshop on", async () => {
+    const net = relay();
+    const { a, b } = await startWorkshop(net);
+    const shared = "A shorter guide";
+    const unsaved = "  My unfinished idea\n  with its exact spacing  ";
+    await a.addIdea(shared);
+    await vi.waitFor(() => expect(b.button("Add idea")).not.toBeNull());
+    const localSet = vi.spyOn(b.kv, "set");
+    const localExchange = vi.spyOn(b.kv, "compareExchange");
+    const localDelete = vi.spyOn(b.kv, "delete");
+    const sharedUpdate = vi.spyOn(b.room, "update");
+    const copyField = () => b.host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Unsaved idea text"]');
+    const authorKey = draftKey(must(sessionIn(net), "collecting workshop").id, b.room.scope.key, ben.id);
+    await b.type('textarea[name="idea"]', unsaved);
+    expect(copyField()).toBeNull();
+    expect(await b.kv.get(authorKey)).toBeUndefined();
+
+    await a.click("Open review and vote");
+    await vi.waitFor(() => expect(b.ideas()).toEqual([shared]));
+    expect(b.button("Add idea")).toBeNull();
+    expect(copyField()?.value, "Opening voting should not make unfinished text inaccessible").toBe(unsaved);
+    expect(copyField()?.readOnly).toBe(true);
+    expect(b.text()).toContain("not saved or shared");
+    expect(a.host.querySelector('[aria-label="Unsaved idea text"]')).toBeNull();
+    expect(ideasIn(net)).toEqual([shared]);
+    await vi.waitFor(() => expect(numberedIdea(a.room, shared)).toBe(true));
+    await a.click("Close voting");
+    await vi.waitFor(() => expect(sessionIn(net)?.stage).toBe("decide"));
+    expect(copyField()?.value).toBe(unsaved);
+    expect(b.ideas()).toEqual([]);
+    expect(ideasIn(net)).toEqual([shared]);
+    expect(await b.kv.get(authorKey)).toBeUndefined();
+    expect(localSet).not.toHaveBeenCalled();
+    expect(localExchange).not.toHaveBeenCalled();
+    expect(localDelete).not.toHaveBeenCalled();
+    expect(sharedUpdate).not.toHaveBeenCalled();
+  });
+
   it("does not show optimistic selections as shared voting totals", async () => {
     const net = relay();
     const { a, b } = await startWorkshop(net);

@@ -19841,8 +19841,52 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2320: Check an interrupted Portal project import without resubmitting
 
-**Status:** Proposed. Not implemented.
+**Status:** Unconfirmed-import warning verified on main (eeb2e3e14). Read-only receipt lookup remains proposed. Not deployed.
 
 **Prompt:** After an unconfirmed import response, keep the reviewed destination workspace, export ID and exact bundle digest available for a read-only check. Add an authenticated lookup of the existing receipt and require current permission to import into that workspace and view the resulting project. Report that the exact bundle was already imported here, not that this particular attempt or mapping succeeded. Show only the current project's identity, and distinguish no matching import confirmed from unable to check. Never submit an import, guess by name, or reveal identity mappings during the check.
 
 **Acceptance:** Extend the existing disposable two-Portal transfer fixture: confirm the exact project after a committed import with a lost response; when no receipt exists, do not imply the import did not run. A different digest, another workspace, and lost access cannot confirm the original project. Verify the read does not change project, task, artifact, or audit counts. Add rendered controls confirming no automatic retry and no reuse of the old destination after switching workspaces.
+
+**Verified UI slice:** If the response is unconfirmed, name the reviewed destination, keep the reviewed file, name and mappings, and require another explicit review before permitting the existing import action. Do not resend automatically. 33 focused tests and Portal TypeScript passed; the disposable live opt-in was skipped. No lookup endpoint or actual receipt check is implemented here.
+
+## Prompt 2321: Measure what Mini frees after its last Chromium tab closes on Linux
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Compare Mini's installed Chromium engine pack with Built-in on one disposable visible Ubuntu desktop. Pin the Mini Host, Browser, Chromium pack and executable with exact versions and hashes. Use the same loopback page and comparable fresh profiles. Record process counts, proportional memory and reopen-to-first-successful-input before launch, after the last tab closes in the foreground, and after leaving Mini in the background through its normal idle period. Keep the existing runtime and policy; do not substitute headless Chromium, override the idle timer, or use a real profile.
+
+**Acceptance:** Follow the identified engine process tree rather than summing resident memory across shared processes. Confirm that Chromium reclaims the idle zero-page runtime within the configured policy plus normal watchdog and exit time, then accepts actual page input in a reopened tab. Report Built-in separately without assuming it follows the same policy, and report failed or unavailable stages as such. If a matching installed pack or visible desktop is unavailable, leave this unverified rather than presenting CI as a desktop result.
+
+## Prompt 2322: Replace an unavailable Agent rehearsal reviewer without rerunning it
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Let the original author preview one eligible independent lead from the same team when the reviewer is no longer eligible for an undecided saved rehearsal. Use the same stored comparison and current service revision, without re-uploading a report or running Agent. After explicit confirmation, atomically create one linked undecided review for the new reviewer and retire the old request as historical. Keep the comparison and history intact; never copy a decision or change service, Gateway, or pilot settings.
+
+**Acceptance:** Use one author and two synthetic team leads. After the first lead loses eligibility, preview has no writes; a deliberate confirmation repeated twice produces one successor with the same comparison digest and a new review binding. The new lead can review it. The old request stays historical even if the original lead returns. Changed service revision, a decided predecessor, or an ineligible reviewer must leave everything unchanged. No model or real service calls.
+
+## Prompt 2323: Let onboarding admins pin a required mini-app to an exact approved version
+
+**Status:** Read-only pin labels verified on main (eca747dae). Version selection and install eligibility remain open. Not deployed.
+
+**Prompt:** Show existing pins in the onboarding template editor and preview, clearly distinguishing Pinned to a version from Not pinned. Then let an authorized admin explicitly select an approved, unblocked listing version for the same organization and exact destination workspace. Reuse the existing reviewed template save. Do not pick a version on refresh, replace an existing pin when a newer release appears, or imply that listing approval proves a specific teammate can install it.
+
+**Acceptance:** With Team Board 1.1 current, use a synthetic template to pin approved 1.0 for workspace A, save once, and reopen showing 1.0. A same-name neighboring workspace, blocked or withdrawn entries, and unreadable listing data cannot provide a selectable pin. Existing unpinned entries do not change. Preview, target switching and package-list refresh make no writes. No installation or listing mutation; exact recipient eligibility remains separate.
+
+**Verified slice:** The template editor, preview, and comparison display the stored version or Not pinned without changing the template. 30 focused tests and Portal TypeScript passed; one live opt-in was skipped. No selector, install, or listing eligibility check was added.
+
+## Prompt 2324: Distinguish queued shared Notes edits from confirmed saves
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** In ordinary shared Notes autosave, show Queued for sync when the existing collaboration queue accepts the edit without a server receipt. Preserve the editor draft and the SDK queue; neither a no-op Save, reconnect, nor matching text in the optimistic list proves this edit landed. Report Saved only after confirmation tied to the exact account, room generation, note and edit. If delayed queue confirmation is not observable through the existing SDK, keep the status unconfirmed and treat that receipt as its own follow-up. Do not add application-level replay or change personal Notes.
+
+**Acceptance:** In two synthetic teammate panes on the same board, pause only the author’s send while editing an existing note. The author sees Queued for sync; the teammate still sees the earlier numbered revision. Allow the original operation to arrive once and verify the teammate sees the exact new revision once; only a receipt for that operation may confirm the author's save. Cover an ordinary immediate confirmed save, a newer local edit, and switching to a different note or workspace. No real Portal or model calls.
+
+## Prompt 2325: Tell independent reviewers when a saved Agent rehearsal is historical
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** In the existing authorized exact rehearsal read, compare its frozen service revision against the same service listing only if the reader can already view that listing. Add an optional freshness result outside the immutable evidence: current, historical, or unavailable. In Agent’s review, label historical evidence as not applying to the current listing; old Portal versions or readers without listing visibility get an unknown state without extra listing metadata. Preserve the exact evidence, digest, decision, audience, and all approval or pilot rules. Do not rerun the rehearsal or change any state.
+
+**Acceptance:** Use a disposable Portal with two teams. Both the author and named independent reviewer can see revision 1 as current. Advance that same service to revision 2 while retaining a same-name neighbor, reopen revision 1 by exact reference, and verify the immutable comparison and decision remain while the historical label appears. Verify the old acknowledgment cannot qualify revision 2, and an old Portal or a reviewer without listing visibility reveals no new data. Confirm the reads cause no execution, model calls, Gateway requests, or mutations.

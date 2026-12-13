@@ -2,7 +2,7 @@
 // PTL-49: the editor distinguishes template settings from recipient eligibility or installation.
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { SessionProvider, type Session } from "./session";
 import { TemplateEditor } from "./sections/Catalog";
 import { templatePreview, templateSummary } from "./templatepreview";
@@ -22,10 +22,10 @@ describe("template summary", () => {
 });
 
 describe("template preview", () => {
-  it("labels required and optional apps as template settings", () => {
-    expect(templatePreview([{ packageId: "board", required: true }, { packageId: "focus", required: false }], nameOf)).toEqual([
-      { packageId: "board", name: "Team board", required: true, pill: "Required", line: "Required by this template" },
-      { packageId: "focus", name: "Focus", required: false, pill: "Suggested", line: "Optional in this template" },
+  it("labels required and optional apps and their saved version setting", () => {
+    expect(templatePreview([{ packageId: "board", required: true, version: "1.0.0" }, { packageId: "focus", required: false }], nameOf)).toEqual([
+      { packageId: "board", name: "Team board", required: true, pill: "Required", line: "Required by this template · Pinned to 1.0.0" },
+      { packageId: "focus", name: "Focus", required: false, pill: "Suggested", line: "Optional in this template · Not pinned" },
     ]);
     expect(templatePreview([], nameOf)).toEqual([]);
   });
@@ -44,6 +44,27 @@ describe("template preview", () => {
     expect(required).toBeTruthy();
     await act(async () => { required!.click(); });
     expect(list().textContent).not.toContain("Optional in this template");
+  });
+  it("shows the exact saved pin and an unpinned neighbor without editing the template", async () => {
+    const session = { org: { id: "org/one", name: "Org" }, role: "admin", isOperator: false } as Session;
+    const existing: Template = { id: "t1", name: "Pilot defaults", scopeKind: "workspace", scopeId: "pilot", updatedAt: 17, items: [
+      { packageId: "board", version: "1.0.0", required: true },
+      { packageId: "focus", required: true },
+    ] };
+    const onSaved = vi.fn(async () => {});
+    document.body.append(root);
+    await act(() => render(h(SessionProvider, { session }, h(TemplateEditor, {
+      target: "pilot", targetName: "Pilot", existing, catalog: [{ id: "board", name: "Team board" }, { id: "focus", name: "Focus" }], onSaved,
+    })), root));
+    const rows = [...root.querySelectorAll("table tbody tr")];
+    expect(rows.find(row => row.textContent?.includes("Team board"))?.textContent).toContain("Pinned to 1.0.0");
+    expect(rows.find(row => row.textContent?.includes("Focus"))?.textContent).toContain("Not pinned");
+    const settings = [...root.querySelectorAll('[aria-label="App settings for new members"] li')];
+    expect(settings.find(row => row.textContent?.includes("Team board"))?.textContent).toContain("Pinned to 1.0.0");
+    expect(settings.find(row => row.textContent?.includes("Focus"))?.textContent).toContain("Not pinned");
+    expect(root.textContent).toContain("This preview does not check whether a teammate can receive or install these apps.");
+    expect([...root.querySelectorAll("button")].find(button => button.textContent === "Save template")?.disabled).toBe(true);
+    expect(onSaved).not.toHaveBeenCalled();
   });
   it("shows no preview for an empty template", () => {
     const session = { org: { id: "org/one", name: "Org" }, role: "admin", isOperator: false } as Session;
