@@ -99,6 +99,17 @@ describe("the line a yes made", () => {
     expect(lineMadeFrom([line("req:req_t", { source: "task", ref: { store: "request", id: "req_t" }, createdFrom: { requestId: "req_t" } })], "req_t")?.id).toBe("req:req_t");
   });
 
+  it("finds the grant line an app's Always made, in the host's own shape (round 259)", () => {
+    // `trust::line_from_grant` (crates/mini-host/src/trust.rs): an app's capability Always is a grant, not a rule. Its line
+    // names the request only since round 259 (kv `core:trust-from`); before, `createdFrom` was absent and the toast opened the
+    // whole ledger. Mini's main window decides with no `via`, so the host leaves it out.
+    const grant = line("grant:g_1", { ref: { store: "grant", id: "g_1" }, source: "app", who: { kind: "app", name: "Notes", id: NOTES }, kind: "other",
+      action: "cap:host.fs", where: "*", whereLabel: "Anywhere", scope: { kind: "everywhere", label: "Everywhere" }, risk: "medium",
+      endsWith: "time", revocable: "now", createdFrom: { requestId: "req_cap" } });
+    expect(lineMadeFrom([line("rule:r2", { createdFrom: { requestId: "req_b" } }), grant], "req_cap")?.id).toBe("grant:g_1");
+    expect(decidedLedgerParams(lineMadeFrom([grant], "req_cap"))).toEqual({ section: "agent", row: "trust", line: "grant:g_1" });
+  });
+
   it("opens that line, or the whole ledger when none was found", () => {
     expect(decidedLedgerParams(line("rule:r9"))).toEqual({ section: "agent", row: "trust", line: "rule:r9" });
     expect(decidedLedgerParams(undefined)).toEqual({ section: "agent", row: "trust" });

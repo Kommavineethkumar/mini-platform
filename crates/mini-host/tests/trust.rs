@@ -2784,6 +2784,29 @@ async fn renew_keeps_the_line_its_id_its_limits_and_its_uses() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn renewing_a_line_that_has_gone_says_so_with_a_reason() {
+    // Round 262: the ledger asks to renew a line that was removed meanwhile. The host answers 404 "No such line." as before,
+    // with `detail.reason: "gone"`, so the shell can tell it from a host that has no renew route (a 404 with no reason).
+    let t = T::start().await;
+    let (_, r) = t.sh("POST", "/api/v1/rules", Some(json!({"actorKind": "agent", "actionPattern": "work.edit.v1", "decision": "allow", "expiresAt": now_ms() + DAY}))).await;
+    let rule_id = r["id"].as_str().unwrap().to_string();
+    let line_id = format!("rule:{rule_id}");
+    let (st, _) = t.sh("POST", &format!("/api/v1/trust/{line_id}/renew/preview"), Some(json!({}))).await;
+    assert_eq!(st, 200, "a live line can be renewed");
+    let (st, _) = t.sh("DELETE", &format!("/api/v1/rules/{rule_id}"), None).await;
+    assert!(st == 200 || st == 204, "{st}");
+    for id in [line_id.as_str(), "rule:r_never_made"] {
+        for p in [format!("/api/v1/trust/{id}/renew/preview"), format!("/api/v1/trust/{id}/renew")] {
+            let (st, r) = t.sh("POST", &p, Some(json!({}))).await;
+            assert_eq!(st, 404, "{p}: {r}");
+            assert_eq!((r["error"]["code"].as_str(), r["error"]["message"].as_str()), (Some("not_found"), Some("No such line.")), "{p}: {r}");
+            assert_eq!(r["error"]["detail"]["reason"].as_str(), Some("gone"), "{p}: {r}");
+        }
+    }
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn keep_gives_a_line_with_no_end_an_end_in_place() {
     let t = T::start().await;
     let ws = json!({"kind": "workspace", "id": "ws_elsewhere"});

@@ -22,7 +22,7 @@ import { canGhost, type GhostSent } from "../core/replay-ghost";
 import type { DiskRead, WorldAt, WorldCache, WorldCut, WorldFile, WorldStep } from "../core/replay-world";
 import type { Conversation } from "../core/types";
 import { DiffView } from "./DiffView";
-import { linesMasked, shownMasked } from "./numbersShown";
+import { linesMasked, shownMasked, worldTitleMasked } from "./numbersShown";
 import { markOf, ReplayApps } from "./ReplayApps";
 import { ReplayInverse, type InverseSource } from "./ReplayInverse";
 import { ReplayKept, type KeptSource } from "./ReplayKept";
@@ -262,7 +262,13 @@ function ReplayWorldView({ c, conv, runs, turn, focusStep, allSteps, onTurn }: R
 
   // While the next point loads, the last one stays up (marked busy) rather than flickering away.
   const at = world;
-  const where = at?.step ? `after “${shownMasked(at.step.title)}” in turn ${at.turn}` : `after turn ${at?.turn ?? turn}`;
+  // Round two hundred and sixty: each step is named for these lines by its title read against the step its run keeps, so a
+  // sub-agent's task or the agent's question the engine cut part way through a card or routing number shows none of its
+  // digits (`worldTitleMasked`). Only the title of the copy changes; every press goes by the step's id, turn and files.
+  const named = (s: WorldStep): WorldStep => ({ ...s, title: worldTitleMasked(s, runs) });
+  const namedSteps = useMemo(() => allSteps?.map(named), [allSteps, runs]);
+  const atStep = at?.step ? named(at.step) : undefined;
+  const where = atStep ? `after “${atStep.title}” in turn ${at?.turn}` : `after turn ${at?.turn ?? turn}`;
   const shown = at ? at.steps.slice(-WORLD_STEPS_SHOWN) : [];
   const earlier = at ? at.steps.length - shown.length : 0;
   const pick = (id: string) => setStep(step === id ? undefined : id);
@@ -282,7 +288,7 @@ function ReplayWorldView({ c, conv, runs, turn, focusStep, allSteps, onTurn }: R
           onClick={() => pick(s.id)}
           style={{ display: "flex", gap: "var(--sp-15)", alignItems: "baseline", flex: "1 1 auto", minWidth: 0, textAlign: "left", background: current ? "var(--wash)" : "transparent", border: 0, borderRadius: "var(--r-sm)", padding: "var(--sp-1) var(--sp-15)", color: "inherit", font: "inherit", cursor: "pointer" }}>
           <span class="muted" style={{ fontVariantNumeric: "tabular-nums", flex: "none" }}>{s.turn}</span>
-          <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{stepText(s)}{later ? " · after this point" : ""}</span>
+          <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{stepText(named(s))}{later ? " · after this point" : ""}</span>
         </button>
         {mark && <span class="ag-replay-world-mark"><Pill kind={mark.kind}>{mark.text}</Pill></span>}
       </li>
@@ -299,7 +305,7 @@ function ReplayWorldView({ c, conv, runs, turn, focusStep, allSteps, onTurn }: R
       <div role="status" class="sr-only">{at ? `Showing files as they were ${where}.` : ""}</div>
       {error && <div role="alert" style={{ color: "var(--danger-ink)" }}>{shownMasked(error)}</div>}
       {at && <ReplayApps at={at} />}
-      {allSteps && allSteps.length > 0 && <ReplayStepScrub steps={allSteps} at={timelineAt} onPick={pickOnTimeline} />}
+      {namedSteps && namedSteps.length > 0 && <ReplayStepScrub steps={namedSteps} at={timelineAt} onPick={pickOnTimeline} />}
       {at && (
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "var(--sp-3)" }}>
           <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)", minWidth: 0 }}>
@@ -318,16 +324,16 @@ function ReplayWorldView({ c, conv, runs, turn, focusStep, allSteps, onTurn }: R
                       <span class="muted">Rewind to here still works by turn: it keeps all of turn {at.turn}.</span>
                     </div>
                     {c.replayToStepCheck && c.replayToStep && c.replayUndoToStep && (
-                      <ReplayToStep key={`to:${at.step.id}`} conv={conv} step={at.step}
+                      <ReplayToStep key={`to:${at.step.id}`} conv={conv} step={atStep ?? at.step}
                         c={{ replayToStepCheck: c.replayToStepCheck.bind(c), replayToStep: c.replayToStep.bind(c), replayUndoToStep: c.replayUndoToStep.bind(c),
                           ...(c.replayUndoToStepApps ? { replayUndoToStepApps: c.replayUndoToStepApps.bind(c) } : {}) }} />
                     )}
                     {c.replayStepCheck && c.replayTakeBackStep && c.replayUndoStep && (
-                      <ReplayTakeBack key={at.step.id} conv={conv} step={at.step}
+                      <ReplayTakeBack key={at.step.id} conv={conv} step={atStep ?? at.step}
                         c={{ replayStepCheck: c.replayStepCheck.bind(c), replayTakeBackStep: c.replayTakeBackStep.bind(c), replayUndoStep: c.replayUndoStep.bind(c) }} />
                     )}
                     {c.replayInverseCheck && c.replayInverseRun && c.replayInverseUndo && (
-                      <ReplayInverse key={`inv:${at.step.id}`} conv={conv} step={at.step}
+                      <ReplayInverse key={`inv:${at.step.id}`} conv={conv} step={atStep ?? at.step}
                         c={{ replayInverseCheck: c.replayInverseCheck.bind(c), replayInverseRun: c.replayInverseRun.bind(c), replayInverseUndo: c.replayInverseUndo.bind(c),
                           ...(c.replayNoteLook ? { replayNoteLook: c.replayNoteLook.bind(c) } : {}) }} />
                     )}

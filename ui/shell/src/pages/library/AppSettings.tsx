@@ -1,11 +1,11 @@
 // App settings page (L3): grants with revoke, settings form from the manifest, exported actions, data, uninstall.
 import { useEffect, useRef, useState } from "preact/hooks";
-import type { ContextsTree, SettingDef, TrustLine as HostTrustLine } from "@mini/types";
+import type { ContextsTree, Grant, SettingDef, TrustLine as HostTrustLine } from "@mini/types";
 import { Button, ErrorNote, Field, Icon, Locked, Pill, Radio, Section, SettingRow, Select, Table, TextArea, Toggle, textPx } from "@mini/kit";
 import { api } from "../../api/client";
 import { capabilityInfo, capabilitySummary } from "../common/capabilities";
 import { CapabilityMap, useMapRevoke } from "../common/CapabilityMap";
-import { agentUse, andList, heldLines, heldSince, lastUsedByAgent, touchAreas } from "../common/touchMap";
+import { REVOKED_RESTORABLE, agentUse, andList, heldLines, heldSince, lastUsedByAgent, revokeOneGrant, touchAreas } from "../common/touchMap";
 import { labTouch } from "../../state/labs";
 import { labLibRollBack, labPremended, labTypedFields } from "../../state/labSignals";
 import { probation } from "../../state/probation";
@@ -84,6 +84,15 @@ export function AppSettings(props: {
   const [agentsRead, setAgentsRead] = useState(0);
 
   const a = app.data;
+  // Round two hundred and sixty-two: the Granted table's Revoke. With What it can touch on, a grant given on a request (a Trust
+  // line, `grant:<id>`) is struck through the ledger as the map strikes it (`revokeOneGrant`), so it can be restored from the
+  // Trust ledger for 30 days; an install grant, a host without the ledger, and every grant with the lab off are deleted as before.
+  const revokeRow = async (g: Pick<Grant, "id" | "grantedBy">) => {
+    const done = await revoke.run(async () => ({ line: labTouch.peek() ? await revokeOneGrant(api, g) : (await api.revokeGrant(g.id), undefined) }));
+    if (done === undefined) return;
+    props.toast(done.line ? REVOKED_RESTORABLE : "Permission revoked");
+    void app.reload();
+  };
   // What it can touch: press a lit tile to revoke, with Undo where the host can put that very grant back.
   const mapRevoke = useMapRevoke({ api, grants: a?.grants ?? [], appId: props.appId, appName: a?.manifest.name ?? props.appId, notify, reload: () => { void app.reload(); } });
   // "Don't allow any of it": one press takes back every permission given on a request and every agent yes that reaches only
@@ -385,7 +394,7 @@ export function AppSettings(props: {
               { key: "for", title: "For", render: (g) => <span title={capabilityInfo(g.capability, m.capabilities.find((c) => c.id === g.capability)).sentence}>{capabilityInfo(g.capability, m.capabilities.find((c) => c.id === g.capability)).sentence}</span> },
               { key: "dec", title: "Decision", render: (g) => <Pill kind={g.decision === "allow" ? "ok" : g.decision === "deny" ? "danger" : "warn"}>{g.decision === "allow" ? "Allowed" : g.decision === "deny" ? "Denied" : "Asks"}</Pill> },
               { key: "until", title: "Until", render: (g) => grantUntil(g.expiresAt) },
-              { key: "rev", title: "", align: "right", width: 80, render: (g) => <Button size="sm" kind="ghost" disabled={revoke.busy} onClick={async () => { const ok = await revoke.run(() => api.revokeGrant(g.id)); if (ok !== undefined) { props.toast("Permission revoked"); void app.reload(); } }}>Revoke</Button> },
+              { key: "rev", title: "", align: "right", width: 80, render: (g) => <Button size="sm" kind="ghost" disabled={revoke.busy} onClick={() => { void revokeRow(g); }}>Revoke</Button> },
             ]} />
         </Section></div>
 

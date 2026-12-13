@@ -16,7 +16,8 @@ import { labKin, resetLabsForTest } from "../../state/labs";
 import { __resetRoomsForTests } from "../../state/roomsStore";
 import { folded, now, setSidebarLayout, sidebarEntries } from "../../state/sidebar";
 import type { SbEntry } from "../../state/sidebarModel";
-import { apps, focusedId, layout, paletteOpen, toasts, winW } from "../../state/store";
+import { apps, focusedId, hiddenFrames, layout, paletteOpen, toasts, winW } from "../../state/store";
+import { markReady, registerFrame } from "../bridge";
 import { paletteCommands, runCommand } from "../commands";
 import { kinChatTarget } from "../roomsCommands";
 import { sidebarCommand } from "./commands";
@@ -24,6 +25,7 @@ import { foundChatOf, foundChatWords, openFoundChat } from "./kinFoundChat";
 import { EntryMenu } from "./rows";
 
 vi.mock("./commands", () => ({ sidebarCommand: vi.fn(), sidebarQuery: vi.fn() }));
+const realCommands = await vi.importActual<typeof import("./commands")>("./commands");
 function must<T>(v: T | null | undefined, what = "value"): T { if (v == null) throw new Error(`missing ${what}`); return v; }
 
 const A = "dev.mini.agent";
@@ -224,5 +226,56 @@ describe("the chat a row came from, in the palette", () => {
     expect(must(chatRow(), "palette row").available()).toBe(false);
     runCommand("rooms.kinChat");
     expect(vi.mocked(sidebarCommand)).not.toHaveBeenCalled();
+  });
+});
+
+describe("a chat the Agent no longer has, with the Agent's real answer (round two hundred and sixty-one)", () => {
+  // Round two hundred and fifty-eight: the Agent answered `sidebar.activate` with `opened: true` for any chat id, so the words
+  // below never came. It now answers `{ opened: false }` for a chat that is not there, asked before opening
+  // (apps/agent/test/sidebar-activate-gone.test.ts runs its real handler). Here the shell's real `sidebarCommand` meets an
+  // Agent frame that answers as that handler does, as the SDK carries a handler's return (`commandResult` with `output`).
+  const regs: { unregister(): void }[] = [];
+  afterEach(() => { regs.splice(0).forEach((r) => { r.unregister(); }); });
+  const agentFrame = (output: unknown) => {
+    const asked: Record<string, unknown>[] = [];
+    const win = {
+      postMessage: (m: Record<string, unknown>) => {
+        if (m.type !== "command") return;
+        asked.push(m);
+        queueMicrotask(() => window.dispatchEvent(new MessageEvent("message", { data: { mini: 1, type: "commandResult", re: m.id, output }, source: win as unknown as MessageEventSource, origin: "null" })));
+      },
+    } as unknown as Window;
+    const r = registerFrame({ itemId: "a", appId: A, win, hostOrigin: "http://127.0.0.1:7410", handler: () => {} });
+    regs.push(r);
+    markReady(r.ctx);
+    return asked;
+  };
+  const withAgentPane = () => {
+    layout.value = { mode: 2, items: [v("b", B), v("a", A)] };
+    focusedId.value = "b";
+    hiddenFrames.value = [];
+    vi.mocked(sidebarCommand).mockImplementation(realCommands.sidebarCommand);
+  };
+
+  it("says the chat is no longer in the Agent when the Agent answers that it has no such chat", async () => {
+    labKin.value = true;
+    withAgentPane();
+    const asked = agentFrame({ opened: false });
+    expect(await openFoundChat(TAB)).toBe(false);
+    expect(asked.map((m) => [m.name, m.args])).toEqual([["sidebar.activate", { id: "c1" }]]);
+    expect(politeText.value).toBe("Queues chat is no longer in the Agent, so nothing opened.");
+    expect(toasts.value).toEqual([]);
+    expect(hiddenFrames.value).toEqual([]);
+  });
+
+  it("says it opened when the Agent has the chat, from the menu's press too", async () => {
+    labKin.value = true;
+    withAgentPane();
+    const asked = agentFrame({ opened: true });
+    drawMenu(TAB);
+    act(() => must(itemNamed("Open the chat that found it"), "item").click());
+    for (let i = 0; i < 4; i++) await act(async () => { await Promise.resolve(); });
+    expect(asked.map((m) => [m.name, m.args])).toEqual([["sidebar.activate", { id: "c1" }]]);
+    expect(politeText.value).toBe("Opened Queues chat in the Agent.");
   });
 });

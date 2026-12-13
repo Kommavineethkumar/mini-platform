@@ -392,8 +392,9 @@ export function summary(lines: TrustLine[], now: number): string {
 export function endText(l: TrustLine, now: number): string {
   if (l.locked) return "Until your organisation changes it";
   if (l.status === "revoked") return expiredWhileStruck(l, now) ? "Expired while struck" : l.revokedAt ? `Struck ${agoWords(now - l.revokedAt)}` : "Struck";
-  if (isHarnessLine(l)) return "Ends with the conversation";
-  if (isConnectionLine(l)) return "Until you disconnect it";
+  // An ended harness line (`?include=ended`, its end set to when it ended) reads like any ended line, below.
+  if (isHarnessLine(l) && l.status !== "expired") return "Ends with the conversation";
+  if (isConnectionLine(l) && l.status !== "expired") return "Until you disconnect it";
   if (l.endsWith === "task" && (l.expiresAt === null || l.expiresAt > now)) return l.session ? "Ends with the MCP session" : "Ends with the task";
   // An ask line the earned leash knows: it has no end because it asks every time.
   if (l.expiresAt === null && l.decision === "ask" && l.leash) return LEASH_LEVEL_LABEL[1];
@@ -419,9 +420,9 @@ export function endTone(l: TrustLine): string {
   // A task yes always ends within hours (the 8-hour cap): it is not amber for that.
   if (l.endsWith === "task") return l.status === "expiring" ? "active" : l.status;
   // A harness line ends with its conversation: it has no date, and that is not a missing end.
-  if (isHarnessLine(l)) return "active";
+  if (isHarnessLine(l)) return l.status === "expired" ? l.status : "active";
   // A guest's connection lasts until it is disconnected: that is its end, not a missing one.
-  if (isConnectionLine(l)) return "active";
+  if (isConnectionLine(l)) return l.status === "expired" ? l.status : "active";
   if (l.expiresAt === null && l.decision === "ask" && l.leash) return "active";
   if (l.expiresAt === null && !l.locked) return "never";
   return l.status;
@@ -649,6 +650,7 @@ export const renewingSaid = (l: TrustLine, now: number): string => `Renewing: ${
 export function renewRefusal(e: unknown): string | undefined {
   if ((e as { status?: number } | null)?.status === 404 && !reasonOf(e)) return RENEW_MISSING;
   const reason = reasonOf(e);
+  if (reason === "gone") return RENEW_GONE;
   if (reason === "confirm_mismatch") return lineRefusal(e);
   if (reason === "renew_by_proposal") return "The earned leash widened this line, so it renews only when you accept a new proposal.";
   if (reason === "use_restore") return "This line was struck and can still be restored. Use Restore instead.";
@@ -659,6 +661,16 @@ export function renewRefusal(e: unknown): string | undefined {
 
 /** What the ledger says to a host that has no renew endpoint (404). */
 export const RENEW_MISSING = "This version of Mini can't renew lines here yet.";
+
+/**
+ * Round two hundred and sixty-two: what the ledger says when the host no longer knows the line it was asked to renew (404 with
+ * `detail.reason: "gone"`, `plan_renew`): it ended or was removed for good meanwhile. The ledger then reads its lines again, so
+ * the row goes. A 404 with no reason is still an older host (`RENEW_MISSING`).
+ */
+export const RENEW_GONE = "This line is no longer in the ledger, so there is nothing to renew.";
+
+/** Whether a refused renewal means the line has gone from the host (round two hundred and sixty-two). */
+export const renewGone = (e: unknown): boolean => (e as { status?: number } | null)?.status === 404 && reasonOf(e) === "gone";
 
 const reasonOf = (e: unknown): unknown => {
   const d = (e as { detail?: unknown } | null)?.detail;

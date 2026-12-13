@@ -888,6 +888,26 @@ const postToShell: PostMarks = (msg) => { try { window.parent?.postMessage({ min
 export interface SidebarMarks { lab?: GravityWord; post?: PostMarks; kinMoves?: KinMovesHeard }
 
 /**
+ * Whether chat `id` is there to open, asked before `sidebar.activate` opens it (round two hundred and sixty-one). A chat whose
+ * deletion has finished is gone, even while this view still lists it (another view deleted it); one this view lists is there
+ * otherwise (a deletion that stopped part way leaves it listed, to be deleted again); one it does not list is there only with
+ * a stored record and no deletion begun. Null when storage could not be read, so the press opens the chat as before rather
+ * than calling it gone on a failed read. Reads ids only.
+ */
+export async function chatThere(c: Pick<Controller, "state" | "store">, id: string): Promise<boolean | null> {
+  const listed = c.state.convs.some((x) => x.id === id);
+  try {
+    const deletion = await c.store.deletionState(id);
+    if (deletion === "done") return false;
+    if (listed) return true;
+    if (deletion === "pending") return false;
+    return (await c.store.getConversation(id)) !== undefined;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Keep the sidebar in step with the controller (debounced, only when something changed). Returns the stop function.
  * With Gravity on (`marks.lab`), also tell the shell how far through each pinned chat its kept spots are (core/placeMarks.ts).
  */
@@ -1000,8 +1020,13 @@ export function publishSidebar(mini: Mini, c: Controller, marks: SidebarMarks = 
       // Round two hundred and forty: a row a sub-agent wrote opens the chat it worked for, not its own sub-task.
       const held = runId ? c.state.runs?.[runId] : undefined;
       const conv = runId ? c.state.convs.find((x) => x.lastRunId === runId)?.id ?? (held ? chatOfRun(held) : undefined) : id;
-      if (conv) await c.open(conv);
-      return { opened: !!conv };
+      if (!conv) return { opened: false };
+      // Round two hundred and sixty-one: a chat that is gone (deleted here or in another view) is said to be gone, so the
+      // shell's Kin can say "… is no longer in the Agent". Asked before opening, never read from `open`'s own result, which
+      // is also false when the person moved to another chat meanwhile.
+      if ((await chatThere(c, conv)) === false) return { opened: false };
+      await c.open(conv);
+      return { opened: true };
     }),
     mini.sidebar.on("action", async (args) => {
       const { id, action } = args;

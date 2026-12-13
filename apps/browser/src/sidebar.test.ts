@@ -574,6 +574,19 @@ describe("Kin's kin:kept question (labs.kin): which closed tabs Reopen could sti
     expect(await ask(["a"])).toEqual({ ok: true, kept: [] });
   });
 
+  it("refuses a tab it no longer keeps in words the shell shows, never as `not_found` (the shell's \"no handler here\")", async () => {
+    // Round 258: the shell's own reading of a frame's error (ui/shell/src/state/uiFrames.ts), not a copy of it.
+    const { isNoHandler } = await import("../../../ui/shell/src/state/uiFrames");
+    await open("a");
+    await cmd("sidebar.close", { id: "a" });
+    expect(await cmd("sidebar.action", { id: "a", action: "kin:reopen" })).toMatchObject({ ok: true, ids: ["a"] });
+    for (const id of ["a", "never"]) {
+      const err: unknown = await cmd("sidebar.action", { id, action: "kin:reopen" }).then(() => null, (e: unknown) => e);
+      expect(err).toMatchObject({ code: "conflict", message: "That tab is no longer in recently closed tabs, so it can't be reopened." });
+      expect(isNoHandler(err as { code?: string })).toBe(false);
+    }
+  });
+
   it("drops what is not a list of tab ids", async () => {
     expect(await ask("a")).toEqual({ ok: true, kept: [] });
     expect(await ask([5, null, "<x>"])).toEqual({ ok: true, kept: [] });

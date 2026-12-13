@@ -285,7 +285,9 @@ async function runSidebarCommand(name: string, args: unknown): Promise<{ ok: tru
   // Kin's "Reopen" names a tab that is closed, so it is not planned against the open tabs.
   if (name === "sidebar.action" && a.action === KIN_REOPEN_ACTION) {
     const back = typeof a.id === "string" ? await reopenKinTab(a.id) : null;
-    if (!back) throw new MiniApiError("not_found", "That tab is no longer in recently closed tabs, so it can't be reopened.");
+    // Not `not_found`, as with Undo close below: the shell takes that for "no handler here" (ui/shell/src/state/uiFrames.ts
+    // `isNoHandler`), asks the next frame and then says nothing, so these words never reached the person (round 258).
+    if (!back) throw new MiniApiError("conflict", "That tab is no longer in recently closed tabs, so it can't be reopened.");
     schedulePublish(0);
     return { ok: true, ...back };
   }

@@ -486,3 +486,52 @@ describe("sidebarQuery: a question for frames that are already there", () => {
     expect(hiddenFrames.value).toEqual([]);
   });
 });
+
+describe("the Browser's refusal reaches the person (round 258)", () => {
+  // Round forty-one: "When the Browser no longer keeps the tab, its words say so and Reopen goes for the session." The real
+  // Browser answered `not_found` (apps/browser/src/sidebar.ts), which the shell's `sidebarCommand` reads as "no handler here",
+  // so its words never showed. It now refuses with `conflict`, as its Undo close does; apps/browser/src/sidebar.test.ts holds
+  // the real handler to that against the shell's own `isNoHandler`. Here the real `sidebarCommand` meets a Browser frame.
+  const regs: { unregister(): void }[] = [];
+  afterEach(() => { regs.splice(0).forEach((r) => { r.unregister(); }); });
+  const browserFrame = (error: { code: string; message: string }) => {
+    const asked: Record<string, unknown>[] = [];
+    const win = {
+      postMessage: (m: Record<string, unknown>) => {
+        if (m.type !== "command") return;
+        asked.push(m);
+        queueMicrotask(() => window.dispatchEvent(new MessageEvent("message", { data: { mini: 1, type: "commandResult", re: m.id, error }, source: win as unknown as MessageEventSource, origin: "null" })));
+      },
+    } as unknown as Window;
+    const r = registerFrame({ itemId: "b", appId: B, win, hostOrigin: "http://127.0.0.1:7410", handler: () => {} });
+    regs.push(r);
+    markReady(r.ctx);
+    return asked;
+  };
+  const WORDS = "That tab is no longer in recently closed tabs, so it can't be reopened.";
+
+  it("says the Browser's own words, then the button goes for the session, as round forty-one meant", async () => {
+    vi.mocked(sidebarCommand).mockImplementation(realCommands.sidebarCommand);
+    const asked = browserFrame({ code: "conflict", message: WORDS });
+    draw();
+    pull("t2");
+    act(() => must(reopenBtns()[0], "reopen").click());
+    await flush();
+    expect(asked.map((m) => [m.name, m.args])).toEqual([["sidebar.action", { id: "t0", action: KIN_REOPEN_ACTION }]]);
+    expect(toasts.value.map((t) => t.text)).toEqual([WORDS]);
+    expect(politeText.value).toBe("A closed tab was not reopened.");
+    expect(reopenBtns()).toHaveLength(0);
+    expect(hiddenFrames.value).toEqual([]);
+  });
+
+  it("the answer the Browser gave before says nothing at all: `not_found` is read as no handler", async () => {
+    vi.mocked(sidebarCommand).mockImplementation(realCommands.sidebarCommand);
+    browserFrame({ code: "not_found", message: WORDS });
+    draw();
+    pull("t2");
+    act(() => must(reopenBtns()[0], "reopen").click());
+    await flush();
+    expect(toasts.value).toEqual([]);
+    expect(politeText.value).toBe("A closed tab was not reopened.");
+  });
+});
