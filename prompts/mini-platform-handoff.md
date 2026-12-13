@@ -20499,8 +20499,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2390: Save the finished name in the personal Agent skill preview
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (82dd917f0c68bf0ff16ac1896e5bd2e5bc3ed027). Not deployed.
 
 **Prompt:** Make the personal skill preview save exactly the current input, even before the next repaint, and block Save and Enter while text composition is active. Keep the same validation, existing save confirmation and refusal messages; never save as part of composition.
+
+**Verification:** 14 rendered synthetic cases and Agent TypeScript passed. Save uses the finished name after composition; rapid input and activation use the current field, not the previous render. Existing cancellation and refusal remain. No real skill or provider was used.
 
 **Acceptance:** Use the rendered fake preview and a mocked save. Edit the name and activate Save before repaint; the exact new name is passed once. Simulate keyboard and pointer activation while composing (no calls), then a deliberate save after composition ends (one call). No real skill is saved or run.
