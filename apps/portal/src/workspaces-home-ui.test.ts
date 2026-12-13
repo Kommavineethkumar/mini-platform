@@ -6,7 +6,7 @@ import { WorkspacesHome, roleLabel, splitWorkspaces, workspaceSub } from "./sect
 import { Workspaces, TEAM_DESCRIPTION_MAX } from "./sections/Workspaces";
 import { SessionProvider, useBoot, type Session } from "./session";
 import { ConfirmHost, ToastHost } from "./kitx";
-import { setAccount } from "./portal";
+import { setAccount, clearPortalGetCache } from "./portal";
 
 const state = vi.hoisted(() => ({ role: "member", workspaces: [] as unknown[], failCounts: false, accessStatus: 200, accessHold: null as Promise<void> | null, requests: [] as string[], asked: false, askFails: false, lostAskReply: false, offer: false, patchTeam: vi.fn(),
   withdrawStatus: 200, withdrawMessage: "", exactWithdrawal: "pending", readHold: null as Promise<void> | null, meWorkspaces: [] as unknown[] }));
@@ -74,9 +74,9 @@ function Harness({ edit }: { edit?: boolean }) {
   return h(SessionProvider, { session: s }, h("span", {}, `at:${s.nav.section}:${s.nav.params.workspace ?? ""}`), edit ? h(Workspaces, { manage: true }) : h(WorkspacesHome, {}), h(ConfirmHost, {}), h(ToastHost, {}));
 }
 const ws = (id: string, name: string, role?: string, more: Record<string, unknown> = {}) => ({ id, slug: id, name, ...(role ? { role } : {}), ...more });
-beforeEach(() => { state.role = "member"; state.failCounts = false; state.accessStatus = 200; state.accessHold = null; state.asked = false; state.askFails = false; state.lostAskReply = false; state.offer = false; state.requests.length = 0;
+beforeEach(() => { clearPortalGetCache(); state.role = "member"; state.failCounts = false; state.accessStatus = 200; state.accessHold = null; state.asked = false; state.askFails = false; state.lostAskReply = false; state.offer = false; state.requests.length = 0;
   state.withdrawStatus = 200; state.withdrawMessage = ""; state.exactWithdrawal = "pending"; state.readHold = null; state.meWorkspaces = []; document.body.append(root); });
-afterEach(() => { act(() => render(null, root)); root.remove(); });
+afterEach(() => { act(() => render(null, root)); clearPortalGetCache(); root.remove(); });
 const mount = () => act(() => render(h(Harness, { edit: false }), root));
 
 it("splits the member's workspaces into Mine and Available with people and project counts", async () => {
