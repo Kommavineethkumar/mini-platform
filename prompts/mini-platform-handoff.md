@@ -19682,3 +19682,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Use Mini’s current motion preference for message jumps from Timeline and the rail. System Reduce Motion, Mini Reduced, and Mini Off must avoid smooth scrolling; Full keeps it. Retain the current target cue and reveal of earlier messages.
 
 **Verification:** Three cases reproduced hard-coded smooth scrolling. 21 selected rendered checks and Agent TypeScript passed; native animation and OS integration were not tested.
+
+## Prompt 2304: Retire canceled Joint Runs proposal forms before repaint
+
+**Status:** Verified on main (511e4b521). Not deployed.
+
+**Prompt:** Cancel must retire the exact form immediately. An old Propose control cannot create a proposal ID or request. Opening a new form still requires the current workspace, work order, and chosen ceiling.
+
+**Verification:** A rendered stale submission reproduced an unwanted ID; the fixed scenario starts no ID, check, or POST after Cancel and sends one deliberate valid synthetic proposal. The focused test and Portal TypeScript passed. Separate lost-reply fixture failed unchanged; no real proposal or payment.
