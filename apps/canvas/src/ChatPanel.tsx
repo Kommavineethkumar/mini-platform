@@ -1,6 +1,6 @@
 // The canvas's chat panel: the room's channel (chat.ts), a composer with @ suggestions of the people here and in the
 // channel, sends that wait offline, and the read mark kept while the panel is open and the window is shown.
-import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, ErrorNote, Icon, IconButton, Spinner, useScrollEdges } from "@mini/kit";
 import type { Kv } from "@mini/sdk";
 import { addressParts, noticeText, userAddress, type Address } from "@mini/types";
@@ -58,6 +58,10 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
   const input = useRef<HTMLTextAreaElement>(null);
   const composing = useRef(false);
   const list = useRef<HTMLOListElement>(null);
+  const followingLatest = useRef(true);
+  const updateFollowing = (el: HTMLOListElement) => {
+    followingLatest.current = el.scrollHeight - el.clientHeight - el.scrollTop <= 8;
+  };
   const [saved, setSaved] = useState<SavedDraft>();
   const [held, setHeld] = useState<HeldSend>();
   const [confirmedAttempt, setConfirmedAttempt] = useState<string>();
@@ -178,7 +182,11 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
     document.addEventListener("visibilitychange", mark);
     return () => document.removeEventListener("visibilitychange", mark);
   }, [chat.items, chat.status]);
-  useEffect(() => { const el = list.current; if (el) el.scrollTop = el.scrollHeight; }, [chat.items.length]);
+  useLayoutEffect(() => { followingLatest.current = true; }, [chat.identity, chat.status]);
+  useLayoutEffect(() => {
+    const el = list.current;
+    if (el && followingLatest.current) el.scrollTop = el.scrollHeight;
+  }, [chat.identity, chat.status, chat.items]);
   // The log is the "ready" branch only, so the status is part of the key: the box is attached when the branch appears.
   useScrollEdges(list, `${chat.status}:${chat.items.length}`);
 
@@ -323,7 +331,7 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
       {chat.status === "ready" && (
         <div class="chat-log" role="log" aria-label="Messages" data-mini-region="chat/messages" data-mini-region-label="Chat messages">
           {!chat.items.length && <p class="chat-note">No messages yet. Say something to the people on this canvas.</p>}
-          <ol ref={list} class="mini-scroll-fade">
+          <ol ref={list} class="mini-scroll-fade" onScroll={(e) => updateFollowing(e.currentTarget)}>
             {chat.items.filter(m => !m.pending || !chat.refusals.some(row => row.clientId === m.clientId)).map((m) => {
               // The portal's own line ("not delivered"): not something anyone here wrote.
               if (m.notice) return <li key={rowKey(m)} class="chat-note" role="note"><Icon name="warn" size={12} /> {noticeText(m.notice)}</li>;
