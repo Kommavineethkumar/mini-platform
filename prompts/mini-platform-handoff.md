@@ -19789,8 +19789,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2315: Check exact Recipe actions before a manual run starts
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (bb26ce3b4). Not deployed.
 
 **Prompt:** In Recipe detail, validate the exact action IDs the recipe is about to use against the current enabled apps before starting a manual run. Today Recipe detail treats an app as connected if any action is registered (`apps/recipes/src/ui/Detail.tsx`), while the worker can finish an earlier step before noticing a later action is unavailable. Reuse the existing read-only planning semantics from `apps/recipes/src/barPreview.ts` where they fit manual runs. Preserve input and explicit approvals. Distinguish a confirmed missing action from a lookup that could not be verified. Do not change schedules, worker behavior, allowlists, or approval behavior in this slice.
 
 **Acceptance:** Extend the rendered manual-run fixture with a local two-step recipe, Create note then Update note. Use a Notes fixture that lists Create but not Update; the Run attempt identifies Update note and makes zero run calls. A refused read leaves input untouched and says verification failed, not that Notes is missing. Restore the exact action and verify one deliberate Run with the original inputs, respecting the existing confirmation. No automatic update, execution retry, or production data.
+
+**Verification:** 55 focused tests and scoped Recipes TypeScript passed. Missing actions, unreadable action lists, and attempts abandoned after input or workspace change never call Run. One deliberate retry uses the saved inputs with the existing confirmation. No actual Recipe actions or scheduled runs were executed.
