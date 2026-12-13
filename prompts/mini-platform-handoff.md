@@ -19076,3 +19076,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Do not let an earlier New Tab read overwrite the current Hide or Show choice, whether it succeeds late or fails.
 
 **Verification:** Both old success and old failure leave a deliberate Hide in effect after reopening. 80 focused offline tests and Browser TypeScript passed; no native test.
+
+## Prompt 2234: Retry opening the exact shared Schedule
+
+**Status:** Verified on main (4a3113b04). Not deployed.
+
+**Prompt:** Recover a failed calendar open in the same workspace without closing the pane. Coalesce Retry clicks and ignore old controls or responses after the user switches workspaces.
+
+**Verification:** Same workspace recovers an existing teammate event, switching before the click starts no old request, and switching during a read closes the old room without repainting it. 60 focused tests and Schedule TypeScript passed; zero event writes.
