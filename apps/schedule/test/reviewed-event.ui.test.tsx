@@ -3,6 +3,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
 import type { CollabEntry } from "@mini/types";
+import type { CollabRoom } from "@mini/sdk";
 import type { ScheduleEvent } from "../src/model";
 
 const fixture = vi.hoisted(() => ({ room: vi.fn(), entries: [] as CollabEntry<ScheduleEvent>[] }));
@@ -271,7 +272,7 @@ it("leaves both copies alone when the new Schedule audience already has that eve
   expect(selected().value).toBe("Reviewed team event");
 });
 
-it.each([false, true])("removes the original only if the destination copy is still confirmed (%s)", async retained => {
+it.each(["missing", "confirmed", "queued"] as const)("checks the exact source removal when moving a Schedule event (%s)", async outcome => {
   const start = new Date(); start.setHours(11, 0, 0, 0);
   const original: CollabEntry<ScheduleEvent> = {
     id: "move-review", seq: 12, at: +start, by: "fixture",
@@ -282,14 +283,23 @@ it.each([false, true])("removes the original only if the destination copy is sti
   let copy: CollabEntry<ScheduleEvent> | undefined;
   const update = vi.fn(async (id: string, value: ScheduleEvent) => {
     const committed = { ...original, id, value, seq: 23 };
-    if (retained) copy = committed;
+    if (outcome !== "missing") copy = committed;
     return committed;
   });
-  const remove = vi.fn(async () => {});
+  let source: CollabEntry<ScheduleEvent> | undefined = original;
+  const remove = vi.fn(async (_id: string, _expected: { ifSeq?: number }) => {
+    source = undefined; // SDK hides a deletion optimistically whether or not it is numbered.
+    fixture.entries = [];
+  });
+  const batch: CollabRoom<ScheduleEvent, never>["batch"] = async ([op], receipt) => {
+    if (op?.op !== "del") throw new Error("Expected just the original event removal.");
+    await remove(op.id, { ifSeq: op.ifSeq });
+    if (outcome === "confirmed") receipt?.onApplied?.(0, 13);
+  };
   fixture.room.mockImplementation(async (name: string) => ({
     name, scope: { key: name, kind: "workspace", label: { workspace: "Fixture" } }, status: "connected",
-    close() {}, update, remove,
-    get: (id: string) => id === original.id ? (name === "schedule" ? original : copy) : undefined,
+    close() {}, update, remove, batch,
+    get: (id: string) => id === original.id ? (name === "schedule" ? source : copy) : undefined,
   }));
   document.body.append(root);
   await act(async () => { render(<App />, root); });
@@ -298,9 +308,22 @@ it.each([false, true])("removes the original only if the destination copy is sti
   await choose("Only me");
   await choose("Save");
   expect(update).toHaveBeenCalledExactlyOnceWith(original.id, expect.objectContaining({ title: original.value.title }), { ifSeq: 0 });
-  if (retained) {
+  if (outcome === "confirmed") {
     await vi.waitFor(() => expect(selected()).toBeNull());
     expect(remove).toHaveBeenCalledExactlyOnceWith(original.id, { ifSeq: 12 });
+  } else if (outcome === "queued") {
+    await vi.waitFor(() => expect(root.textContent).not.toContain("Saving…"));
+    expect(selected(), "An unconfirmed original removal is not a completed move").not.toBeNull();
+    expect(selected().value).toBe("Move this event");
+    expect(root.textContent).toContain("The new copy was saved, but removal from the original calendar is not confirmed.");
+    expect(root.textContent).toContain("Closing the editor does not cancel it.");
+    const savedCopy = copy;
+    expect(savedCopy?.seq).toBe(23);
+    await choose("Save");
+    await vi.waitFor(() => expect(root.textContent).toContain("Look at it again"));
+    expect(remove).toHaveBeenCalledExactlyOnceWith(original.id, { ifSeq: 12 });
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(copy).toBe(savedCopy);
   } else {
     expect(remove).not.toHaveBeenCalled();
     await vi.waitFor(() => expect(root.textContent).toContain("original event was kept"));
