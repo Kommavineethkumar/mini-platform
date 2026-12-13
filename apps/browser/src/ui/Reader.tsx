@@ -63,7 +63,7 @@ export function ReaderView({ article, prefs, gather, onOpenPage, zoom, tab }: { 
   useEffect(() => setLength(undefined), [lengthScope, !!zoom]);
   const plain = useMemo(() => article.blocks.map((b) => b.text).join("\n\n"), [article.blocks]);
   const keep = useMemo(() => items.flatMap((h) => h.parts.map((p) => p.text)), [items]);
-  const blocks = article.blocks.map((b, i) => {
+  const blocks = useMemo(() => article.blocks.map((b, i) => {
     switch (b.t) {
       case "h": return b.level <= 2 ? <h2 key={i} data-b={i}>{text(b, marks, i)}</h2> : <h3 key={i} data-b={i}>{text(b, marks, i)}</h3>;
       case "quote": return <blockquote key={i} data-b={i}>{text(b, marks, i)}</blockquote>;
@@ -71,7 +71,7 @@ export function ReaderView({ article, prefs, gather, onOpenPage, zoom, tab }: { 
       case "li": return <ul key={i}><li data-b={i}>{text(b, marks, i)}</li></ul>;
       default: return <p key={i} data-b={i}>{text(b, marks, i)}</p>;
     }
-  });
+  }), [article.blocks, marks]);
   return (
     <article ref={scrollEl} class={`reader ${prefs.theme} ${prefs.font}${gather ? " gathered" : ""}`} aria-label={article.title}>
       <div ref={inEl} class="reader-in" style={{ fontSize: prefs.size }}>

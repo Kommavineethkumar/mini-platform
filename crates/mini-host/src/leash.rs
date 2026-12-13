@@ -87,7 +87,20 @@ impl LeashEvent {
         }
     }
     pub fn parse(s: &str) -> Option<Self> {
-        serde_json::from_value(Value::String(s.to_string())).ok()
+        match s {
+            "used" => Some(LeashEvent::Used),
+            "rewound" => Some(LeashEvent::Rewound),
+            "forgiven" => Some(LeashEvent::Forgiven),
+            "proposed" => Some(LeashEvent::Proposed),
+            "widened" => Some(LeashEvent::Widened),
+            "declined" => Some(LeashEvent::Declined),
+            "shortened" => Some(LeashEvent::Shortened),
+            "expired" => Some(LeashEvent::Expired),
+            "struck" => Some(LeashEvent::Struck),
+            "denied" => Some(LeashEvent::Denied),
+            "reported" => Some(LeashEvent::Reported),
+            _ => None,
+        }
     }
     fn resets(self) -> bool {
         matches!(self, LeashEvent::Rewound | LeashEvent::Struck | LeashEvent::Denied | LeashEvent::Reported)
@@ -648,7 +661,24 @@ pub fn flag_run(state: &HostState, task: &str) {
 }
 
 fn run_flagged(state: &HostState, task: Option<&str>) -> bool {
-    task.is_some_and(|t| state.store.kv_get(FLAGGED_NS, t).ok().flatten().is_some())
+    let Some(t) = task else { return false };
+    let rev = state.store.kv_leash_flagged_revision();
+    if let Ok(g) = state.caches.leash_flagged.read() {
+        if g.0 == rev {
+            if let Some(&hit) = g.1.get(t) {
+                return hit;
+            }
+        }
+    }
+    let hit = state.store.kv_get(FLAGGED_NS, t).ok().flatten().is_some();
+    if let Ok(mut g) = state.caches.leash_flagged.write() {
+        if g.0 != rev || g.1.len() > 256 {
+            g.0 = rev;
+            g.1.clear();
+        }
+        g.1.insert(t.to_string(), hit);
+    }
+    hit
 }
 
 /// A call ran on a line (`rule:<id>`: an allow rule, or an ask line whose question the person said yes to): append `used`,
@@ -658,12 +688,42 @@ pub fn note_use(state: &HostState, line_id: &str, task: Option<&str>) {
         return;
     }
     let flagged = run_flagged(state, task);
-    if task.is_some_and(|t| counted_in_run(&history(state, line_id), t, flagged)) {
-        return;
+    if let Some(t) = task {
+        let rev = state.store.leash_revision();
+        let key = (line_id.to_string(), t.to_string());
+        if let Ok(g) = state.caches.leash_counted.read() {
+            if g.0 == rev {
+                if let Some(&was_flagged) = g.1.get(&key) {
+                    if was_flagged || !flagged {
+                        return;
+                    }
+                }
+            }
+        }
+        if counted_in_run(&history(state, line_id), t, flagged) {
+            if let Ok(mut g) = state.caches.leash_counted.write() {
+                if g.0 != rev || g.1.len() > 512 {
+                    g.0 = rev;
+                    g.1.clear();
+                }
+                g.1.insert(key, flagged);
+            }
+            return;
+        }
     }
     let detail = if flagged { json!({ "flaggedRun": true }) } else { Value::Null };
     if state.store.leash_append(&[row(line_id, now_ms(), LeashEvent::Used, task, None, detail)]).is_err() {
         return;
+    }
+    if let Some(t) = task {
+        let rev = state.store.leash_revision();
+        if let Ok(mut g) = state.caches.leash_counted.write() {
+            if g.0 != rev || g.1.len() > 512 {
+                g.0 = rev;
+                g.1.clear();
+            }
+            g.1.insert((line_id.to_string(), t.to_string()), flagged);
+        }
     }
     maybe_propose(state, line_id);
 }
@@ -674,7 +734,7 @@ pub fn note_use(state: &HostState, line_id: &str, task: Option<&str>) {
 fn counted_in_run(rows: &[LeashRow], task: &str, flagged: bool) -> bool {
     let mut seen: Option<bool> = None; // Some(flagged) of the run's use since the last reset
     for r in rows {
-        let Ok(event) = serde_json::from_value::<LeashEvent>(json!(r.event)) else { continue };
+        let Some(event) = LeashEvent::parse(&r.event) else { continue };
         if event == LeashEvent::Used && r.run_id.as_deref() == Some(task) {
             let was = r.detail["flaggedRun"].as_bool().unwrap_or(false);
             seen = Some(seen.unwrap_or(false) || was);

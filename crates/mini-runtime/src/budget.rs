@@ -20,6 +20,7 @@ pub(crate) struct Timed<F> {
     inner: Pin<Box<F>>,
     stats: Arc<Mutex<RunStats>>,
     in_js: Arc<AtomicUsize>,
+    local_micros: u64,
 }
 
 impl<F> Timed<F> {
@@ -28,7 +29,22 @@ impl<F> Timed<F> {
             inner: Box::pin(inner),
             stats,
             in_js,
+            local_micros: 0,
         }
+    }
+
+    fn flush_stats(&mut self) {
+        if self.local_micros > 0 {
+            let mut s = self.stats.lock().unwrap_or_else(|e| e.into_inner());
+            s.cpu_micros = s.cpu_micros.saturating_add(self.local_micros);
+            self.local_micros = 0;
+        }
+    }
+}
+
+impl<F> Drop for Timed<F> {
+    fn drop(&mut self) {
+        self.flush_stats();
     }
 }
 
@@ -36,30 +52,34 @@ impl<F> Timed<F> {
 struct InJs<'a>(&'a AtomicUsize);
 
 impl<'a> InJs<'a> {
+    #[inline]
     fn enter(n: &'a AtomicUsize) -> Self {
-        n.fetch_add(1, Ordering::SeqCst);
+        n.fetch_add(1, Ordering::AcqRel);
         InJs(n)
     }
 }
 
 impl Drop for InJs<'_> {
+    #[inline]
     fn drop(&mut self) {
-        self.0.fetch_sub(1, Ordering::SeqCst);
+        self.0.fetch_sub(1, Ordering::AcqRel);
     }
 }
 
 impl<F: Future> Future for Timed<F> {
     type Output = F::Output;
-    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<F::Output> {
-        let in_js = self.in_js.clone();
+    fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<F::Output> {
+        let this = self.get_mut();
         let t = Instant::now();
         let r = {
-            let _in_js = InJs::enter(&in_js);
-            self.inner.as_mut().poll(cx)
+            let _in_js = InJs::enter(&this.in_js);
+            this.inner.as_mut().poll(cx)
         };
         let micros = t.elapsed().as_micros() as u64;
-        let mut s = self.stats.lock().unwrap_or_else(|e| e.into_inner());
-        s.cpu_micros = s.cpu_micros.saturating_add(micros);
+        this.local_micros = this.local_micros.saturating_add(micros);
+        if r.is_ready() {
+            this.flush_stats();
+        }
         r
     }
 }

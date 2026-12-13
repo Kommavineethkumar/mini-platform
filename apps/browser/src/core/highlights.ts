@@ -447,6 +447,17 @@ export interface Echo { url: string; title: string; highlight: Highlight; shared
  * using count a little more. At most two from one page, so one long-ago article does not fill the list. Pure and local:
  * nothing leaves this device to find them.
  */
+const highlightWordsCache = new WeakMap<Highlight, Set<string>>();
+
+function highlightWordsOf(h: Highlight): Set<string> {
+  let words = highlightWordsCache.get(h);
+  if (!words) {
+    words = new Set(termsOf(`${quoteOf(h)}\n${h.note ?? ""}`).keys());
+    highlightWordsCache.set(h, words);
+  }
+  return words;
+}
+
 export function echoesFor(store: HighlightStore, articleUrl: string, terms: Map<string, number>, limit = 3): Echo[] {
   const here = pageKey(articleUrl);
   if (!terms.size) return [];
@@ -454,7 +465,7 @@ export function echoesFor(store: HighlightStore, articleUrl: string, terms: Map<
   const df = new Map<string, number>();
   for (const [key, page] of Object.entries(store)) {
     for (const h of page.items) {
-      const words = new Set(termsOf(`${quoteOf(h)}\n${h.note ?? ""}`).keys());
+      const words = highlightWordsOf(h);
       for (const w of words) df.set(w, (df.get(w) ?? 0) + 1);
       if (key !== here) docs.push({ url: page.url, title: page.title, key, h, words });
     }

@@ -365,6 +365,7 @@ export function LookAgainPanel({ tab, now = Date.now }: { tab: PageTab; now?: ()
   useEffect(() => { if (!open) setProblem(false); }, [open]);
   useEffect(() => { setEarlier(open ? new Set(note?.seenIds ?? []) : null); }, [open, tabId, at]);
   /** The rows on screen now count as seen. */
+  const scrollRaf = useRef<number | null>(null);
   const look = () => {
     const box = ref.current;
     const n = tab ? noteFor(tab) : undefined;
@@ -374,6 +375,15 @@ export function LookAgainPanel({ tab, now = Date.now }: { tab: PageTab; now?: ()
     const ids = changeIds(n.entries);
     markChangesSeen(tab.id, items.flatMap((li, i) => (on[i] ? [ids[Number(li.dataset.change)]] : [])).filter((id): id is string => !!id));
   };
+  const lookOnScroll = () => {
+    if (typeof requestAnimationFrame !== "function") { look(); return; }
+    if (scrollRaf.current !== null) return;
+    scrollRaf.current = requestAnimationFrame(() => {
+      scrollRaf.current = null;
+      look();
+    });
+  };
+  useEffect(() => () => { if (scrollRaf.current !== null && typeof cancelAnimationFrame === "function") cancelAnimationFrame(scrollRaf.current); }, []);
   useEffect(() => { if (open) look(); }, [open, tabId, at]);
   // Closed: the strip with what the current mark said before, when that is on.
   if (!open || !note || !tab) return note && tab ? <BeforeStrip tab={tab} note={note} /> : null;
@@ -405,7 +415,7 @@ export function LookAgainPanel({ tab, now = Date.now }: { tab: PageTab; now?: ()
   const allSeen = () => { acknowledgeChanges(tab.id); setTimeout(() => ref.current?.focus(), 0); };
   return (
     <section ref={ref} class="la-panel" role="region" aria-label={`Changes since ${sinceWord(note.since, t)}`} tabIndex={-1} data-mini-region="look-again" data-mini-region-label="Changes since you last looked"
-      onScroll={look}
+      onScroll={lookOnScroll}
       onKeyDown={(e) => {
         if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
         e.preventDefault(); e.stopPropagation();

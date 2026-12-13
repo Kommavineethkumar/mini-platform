@@ -265,14 +265,6 @@ function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
   return blocks;
 }
 
-interface SplitCache {
-  text: string;
-  committed: string[];
-  tailStart: number;
-  tailFenced: boolean;
-}
-let splitCache: SplitCache | null = null;
-
 function splitBlocksFrom(text: string, startOffset: number, startFenced: boolean, committedPrefix: string[]): { blocks: string[]; nextCommitted: string[]; nextTailStart: number; nextTailFenced: boolean } {
   const slice = startOffset > 0 ? text.slice(startOffset) : text;
   const normalized = slice.includes("\r") ? slice.replace(/\r\n/g, "\n") : slice;
@@ -322,6 +314,16 @@ function splitBlocksFrom(text: string, startOffset: number, startFenced: boolean
 const BLOCK_SPLIT_LRU_MAX = 512;
 const blockSplitLru = new Map<string, string[]>();
 
+type StreamSplitEntry = {
+  text: string;
+  prefix: string;
+  committed: string[];
+  tailStart: number;
+  tailFenced: boolean;
+};
+const streamSplitCache: StreamSplitEntry[] = [];
+const STREAM_SPLIT_MAX = 4;
+
 /** The text cut into its top-level blocks: a cut falls on a blank line outside a code fence, unless the next line carries on a list
  * item or is indented under one. Each piece reads the same alone as inside the whole, so a finished one never needs parsing again. */
 export function splitBlocks(text: string): string[] {
@@ -331,15 +333,33 @@ export function splitBlocks(text: string): string[] {
     blockSplitLru.set(text, hit);
     return hit;
   }
-  const c = splitCache;
-  // Fast append-only streaming path: reuse all previously committed blocks and only scan from `tailStart`.
-  if (c && c.tailStart > 0 && text.length >= c.text.length && text.charCodeAt(0) === c.text.charCodeAt(0) && text.charCodeAt(c.tailStart - 1) === c.text.charCodeAt(c.tailStart - 1) && text.startsWith(c.text.slice(0, c.tailStart))) {
-    const res = splitBlocksFrom(text, c.tailStart, c.tailFenced, c.committed);
-    splitCache = { text, committed: res.nextCommitted, tailStart: res.nextTailStart, tailFenced: res.nextTailFenced };
-    return res.blocks;
+  // Fast append-only streaming path: check cached pre-sliced prefixes without allocating text.slice(0, tailStart) per frame.
+  for (let idx = streamSplitCache.length - 1; idx >= 0; idx--) {
+    const c = streamSplitCache[idx];
+    if (
+      c.tailStart > 0 &&
+      text.length >= c.text.length &&
+      text.charCodeAt(0) === c.prefix.charCodeAt(0) &&
+      text.charCodeAt(c.tailStart - 1) === c.prefix.charCodeAt(c.tailStart - 1) &&
+      text.startsWith(c.prefix)
+    ) {
+      const res = splitBlocksFrom(text, c.tailStart, c.tailFenced, c.committed);
+      const nextPrefix = res.nextTailStart === c.tailStart ? c.prefix : text.slice(0, res.nextTailStart);
+      streamSplitCache[idx] = { text, prefix: nextPrefix, committed: res.nextCommitted, tailStart: res.nextTailStart, tailFenced: res.nextTailFenced };
+      return res.blocks;
+    }
   }
   const res = splitBlocksFrom(text, 0, false, []);
-  splitCache = res.nextTailStart > 0 ? { text, committed: res.nextCommitted, tailStart: res.nextTailStart, tailFenced: res.nextTailFenced } : null;
+  if (res.nextTailStart > 0) {
+    if (streamSplitCache.length >= STREAM_SPLIT_MAX) streamSplitCache.shift();
+    streamSplitCache.push({
+      text,
+      prefix: text.slice(0, res.nextTailStart),
+      committed: res.nextCommitted,
+      tailStart: res.nextTailStart,
+      tailFenced: res.nextTailFenced,
+    });
+  }
   if (text.length <= 65_536) {
     if (blockSplitLru.size >= BLOCK_SPLIT_LRU_MAX) {
       const oldest = blockSplitLru.keys().next().value;

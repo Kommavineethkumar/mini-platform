@@ -339,14 +339,14 @@ impl PageAuto {
     }
     /// The `docCache` result (CONTRACT § 3.1.1).
     pub fn doc_cache_read(&self) -> Value {
-        let top = self.sites.lock().unwrap().result(true)["top"].as_str().map(str::to_string);
+        let top = self.sites.lock().unwrap().top().map(str::to_string);
         super::sites::doc_cache_result(top.as_deref(), self.doc.lock().unwrap().current())
     }
 
     /// The current document's origin and the hosts it and the other origins it reached have (X-ray, "Stored about you").
     pub fn sites_hosts(&self) -> (Option<String>, Vec<String>) {
         let s = self.sites.lock().unwrap();
-        (s.result(true)["top"].as_str().map(str::to_string), s.hosts())
+        (s.top().map(str::to_string), s.hosts())
     }
 
     // ---- prompts

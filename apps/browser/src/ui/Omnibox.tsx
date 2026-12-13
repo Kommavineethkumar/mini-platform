@@ -44,7 +44,7 @@ interface OmniboxProps {
 }
 
 export function Omnibox(props: OmniboxProps) {
-  return <TabOmnibox key={props.tab?.id ?? null} {...props} />;
+  return <TabOmnibox {...props} />;
 }
 
 function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside, onAsk, onSwitch, onSite, onCuts }: OmniboxProps) {
@@ -55,7 +55,11 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside, on
   const [draft, setDraft] = useState<"initial" | "edited" | "dismissed">("initial");
   const [paintedIndex, renderSelection] = useState(0);
   const selection = useRef(0);
-  const setSel = (index: number) => { selection.current = index; renderSelection(index); };
+  const setSel = (index: number) => {
+    if (selection.current === index) return;
+    selection.current = index;
+    renderSelection(index);
+  };
   const moved = useRef(false);
   const reviewedRow = useRef<Suggestion>();
   const suggestionsDismissed = useRef(false);
@@ -69,6 +73,25 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside, on
   const [composingText, setComposingText] = useState(false);
   const url = tab?.url ?? "";
   const blank = !url || url === "mini://newtab";
+  const tabId = tab?.id ?? null;
+  const prevTabId = useRef(tabId);
+  useLayoutEffect(() => {
+    if (prevTabId.current === tabId) return;
+    prevTabId.current = tabId;
+    if (document.activeElement === input.current) input.current?.blur();
+    composing.current = false;
+    committed.current = false;
+    suggestionsDismissed.current = false;
+    moved.current = false;
+    reviewedRow.current = undefined;
+    selection.current = 0;
+    renderSelection(0);
+    setComposingText(false);
+    setFocused(false);
+    setText("");
+    setDraft("initial");
+    setTurned(false);
+  }, [tabId]);
 
   // The lens turned (the engine of the shown tab changed): the ring pulses once, unless motion is reduced (styles.css).
   const lensKey = lens ? `${tab?.id}:${lens.kind}` : "";
@@ -106,6 +129,7 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside, on
   };
   const sel = moved.current ? selectedIndex(rows) : paintedIndex;
   const reviewRow = (index: number) => {
+    if (moved.current && reviewedRow.current === rows[index] && selection.current === index) return;
     reviewedRow.current = rows[index];
     moved.current = true;
     setSel(index);

@@ -220,5 +220,90 @@ describe("agent perf baseline", () => {
       kbRead: +(stats.bytesRead / 1024).toFixed(1),
     }));
     expect(saveOps).toBeLessThanOrEqual(10);
+
+    // Benchmark saveRun 2-RPC fast path (20 step updates -> 40 KV ops: 20 getMany + 20 compareExchangeMany)
+    const liveRun: Run = {
+      id: "run_live_bench",
+      conversationId: "conv_big",
+      title: "Live Bench Run",
+      prompt: "Run benchmark",
+      status: "running",
+      startedAt: now,
+      mode: "full",
+      research: false,
+      maxSteps: 20,
+      steps: [],
+      segments: [],
+      tokens: { inputTokens: 1000, outputTokens: 200 },
+      grantsUsed: [],
+      sources: [],
+      origin: "ui",
+    };
+    await store.saveRun(liveRun);
+    resetStats();
+    const tRun0 = performance.now();
+    for (let step = 0; step < 20; step++) {
+      await store.saveRun({ ...liveRun, tokens: { inputTokens: 1000 + step * 50, outputTokens: 200 + step * 20 } });
+    }
+    const runMs = performance.now() - tRun0;
+    const runOps = stats.gets + stats.getMany + stats.sets + stats.cas + stats.casMany;
+    console.log(JSON.stringify({
+      bench: "agent.store_saveRun_2rpc_x20",
+      saves: 20,
+      totalMs: +runMs.toFixed(2),
+      msPerSave: +(runMs / 20).toFixed(3),
+      kvGetMany: stats.getMany,
+      kvCasMany: stats.casMany,
+      totalOps: runOps,
+    }));
+    expect(runOps).toBe(40);
+
+    // Benchmark casConversation 2-RPC fast path (10 updates -> 20 KV ops)
+    resetStats();
+    const tCas0 = performance.now();
+    for (let i = 0; i < 10; i++) {
+      const ok = await store.modifyConversation("conv_big", (c) => { c.updatedAt = now + 10_000 + i; });
+      expect(ok?.updatedAt).toBe(now + 10_000 + i);
+    }
+    const casMs = performance.now() - tCas0;
+    const casOps = stats.gets + stats.getMany + stats.sets + stats.cas + stats.casMany;
+    console.log(JSON.stringify({
+      bench: "agent.store_casConversation_2rpc_x10",
+      updates: 10,
+      totalMs: +casMs.toFixed(2),
+      msPerCas: +(casMs / 10).toFixed(3),
+      kvGetMany: stats.getMany,
+      kvCasMany: stats.casMany,
+      totalOps: casOps,
+    }));
+    expect(casOps).toBe(20);
+  });
+
+  it("benchmarks estimateTokens WeakMap cache on 40-tool, 80-message session", async () => {
+    const { estimateTokens } = await import("./core/compact");
+    const tools = Array.from({ length: 40 }, (_, i) => ({
+      name: `tool_action_${i}`,
+      description: `Performs specialized platform action #${i} with structured input validation`,
+      inputSchema: { type: "object", properties: { target: { type: "string" }, count: { type: "number" }, flags: { type: "array", items: { type: "string" } } } },
+    }));
+    const messages = Array.from({ length: 80 }, (_, i) => ({
+      role: i % 2 === 0 ? ("user" as const) : ("assistant" as const),
+      content: i % 2 === 0
+        ? [{ type: "text" as const, text: `User turn ${i}: ${"detail ".repeat(40)}` }]
+        : [{ type: "tool_use" as const, id: `tu_${i}`, name: `tool_action_${i % 40}`, input: { target: `/path/to/file_${i}.ts`, count: i, flags: ["a", "b", "c"] } }],
+    }));
+    const runs = 100;
+    const t0 = performance.now();
+    let total = 0;
+    for (let r = 0; r < runs; r++) total += estimateTokens(messages, "System prompt".repeat(20), tools);
+    const ms = performance.now() - t0;
+    console.log(JSON.stringify({
+      bench: "agent.compact_estimateTokens_cached",
+      runs,
+      totalMs: +ms.toFixed(2),
+      usPerCall: +((ms * 1000) / runs).toFixed(2),
+      tokens: total / runs,
+    }));
+    expect(total).toBeGreaterThan(0);
   });
 });

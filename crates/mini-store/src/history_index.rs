@@ -131,6 +131,14 @@ impl HistoryIndex {
         }
     }
 
+    fn remove_id(&mut self, id: &str) {
+        let Some(at) = self.at_of.remove(id) else { return };
+        if let Ok(i) = self.find(at, id) {
+            self.rows.remove(i);
+            self.masks.remove(i);
+        }
+    }
+
     fn apply(&mut self, op: Op) {
         match op {
             Op::Upsert(e) => self.upsert(e),
@@ -243,6 +251,19 @@ impl HistoryIndexCache {
         drop(self.reset());
     }
 
+    /// One row was deleted by id: patch an already-built index incrementally instead of dropping up to 200k rows
+    /// (which would force 400k AEAD decryptions on the next search). Any in-flight build is still poisoned so it
+    /// cannot install a stale snapshot containing the deleted row.
+    pub(crate) fn removed_id(&self, id: &str) {
+        let mut s = self.write();
+        if let Some(b) = s.build.as_mut() {
+            b.poisoned = true;
+        }
+        if let Some(ix) = s.index.as_mut() {
+            ix.remove_id(id);
+        }
+    }
+
     /// A committed insert or import (call under the write guard).
     pub(crate) fn inserted(&self, e: &HistoryEntry) {
         let mut s = self.write();
@@ -351,10 +372,11 @@ impl Store {
                 .map_err(db_err)?;
             rows.collect::<Result<_, _>>().map_err(db_err)?
         };
+        let opener = self.protection.batch_opener("history");
         let mut out = Vec::with_capacity(raw.len());
         for (id, at, kind, run, app, url, title, profile) in raw {
-            let url = self.protection.open("history", &hist_aad(&id, "url"), &url)?;
-            let title = self.protection.open("history", &hist_aad(&id, "title"), &title)?;
+            let url = opener.open(&hist_aad(&id, "url"), &url)?;
+            let title = opener.open(&hist_aad(&id, "title"), &title)?;
             out.push(HistoryEntry { id, url, title, visited_at: at, actor: HistoryActor { kind, run, app, profile } });
         }
         Ok(out)
@@ -470,8 +492,11 @@ mod tests {
         assert_eq!(s.history_query(&renamed).unwrap().len(), 1);
 
         s.history_delete_id("hv_00500").unwrap();
-        assert!(!s.history_index_built(), "a delete drops the index");
-        assert!(s.history_query(&q).unwrap().is_empty(), "and the rebuilt one no longer has the row");
+        assert!(s.history_index_built(), "a single-row delete patches the index incrementally");
+        assert!(s.history_query(&q).unwrap().is_empty(), "the deleted row is gone from the index");
+
+        s.history_delete_since(i64::MAX).unwrap();
+        assert!(!s.history_index_built(), "a bulk delete drops the index");
     }
 
     #[test]

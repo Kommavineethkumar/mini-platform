@@ -1720,16 +1720,22 @@ export function botRuntimeOf(c: BotRuntimeSource, deadLetterCount = 0): BotRunti
 /** Every bot of the workspace (archived ones only with `includeDisabled`), most recently updated first. */
 export async function readBotRuntime(kv: KvStore, o: { includeDisabled?: boolean } = {}): Promise<BotRuntimeState[]> {
   const store = new AgentStore(kv);
-  const bots = (await store.listConversations()).filter((s) => s.bot && (o.includeDisabled === true || !s.archived));
-  if (!bots.length) return [];
-  const [records, dlq] = await Promise.all([
-    Promise.all(bots.map((s) => store.getConversation(s.id).catch(() => undefined))),
+  const [convs, dlq] = await Promise.all([
+    store.listConversations(),
     allDeadLetters(kv).catch(() => [] as DeadLetterEntry[]),
   ]);
+  const bots = convs.filter((s) => s.bot && (o.includeDisabled === true || !s.archived));
+  if (!bots.length) return [];
   const open = openDeadLettersByBot(dlq);
-  return records
-    // A record gone since the index was read (a bot being deleted) is left out, as is anything that is no longer a bot.
-    .filter((c): c is Conversation => !!c?.bot && (o.includeDisabled === true || !c.archived))
-    .map((c) => botRuntimeOf(c, open.get(c.id) ?? 0))
-    .sort((a, b) => b.updatedAt - a.updatedAt);
+  const keys = bots.map((b) => K.conv(b.id));
+  const batched = kv.getMany ? await kv.getMany(keys).catch(() => undefined) : undefined;
+  const rawList = batched && batched.length === keys.length && batched.some((v) => v && typeof v === "object")
+    ? batched
+    : await Promise.all(bots.map((b) => store.getConversation(b.id)));
+  const out: BotRuntimeState[] = [];
+  for (let i = 0; i < bots.length; i++) {
+    const c = rawList[i] as Conversation | undefined;
+    if (c && c.bot && (o.includeDisabled === true || !c.archived)) out.push(botRuntimeOf(c, open.get(c.id) ?? 0));
+  }
+  return out.sort((a, b) => b.updatedAt - a.updatedAt);
 }

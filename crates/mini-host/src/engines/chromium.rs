@@ -926,21 +926,30 @@ impl Chromium {
 
     /// Running browsers of a pack, for the registry.
     pub fn running(&self, pack: &str) -> Vec<Value> {
-        let tabs = self.tabs.lock().unwrap();
-        let mut v: Vec<Value> = self
-            .browsers
-            .lock()
-            .unwrap()
-            .values()
-            .filter(|b| b.pack == pack && b.running())
-            .map(|b| {
+        let snapshot: Vec<(String, Option<u32>, String, i64, usize)> = {
+            let tabs = self.tabs.lock().unwrap();
+            let browsers = self.browsers.lock().unwrap();
+            browsers
+                .values()
+                .filter(|b| b.pack == pack && b.running())
+                .map(|b| {
+                    let pages = tabs.values().filter(|t| t.pack == pack && t.store == b.store).count();
+                    (b.store.as_str().to_string(), b.pid, b.product.clone(), b.started_at, pages)
+                })
+                .collect()
+        };
+        // Both mutexes are dropped before spawning `ps` / reading `/proc` in `group_stats`,
+        // so 5s engine polling never stalls 60fps screencasts or input dispatch.
+        let mut v: Vec<Value> = snapshot
+            .into_iter()
+            .map(|(store, pid, product, started_at, pages)| {
                 json!({
-                    "store": b.store.as_str(),
-                    "pid": b.pid,
-                    "product": b.product,
-                    "startedAt": b.started_at,
-                    "pages": tabs.values().filter(|t| t.pack == pack && t.store == b.store).count(),
-                    "stats": b.pid.and_then(crate::service::group_stats),
+                    "store": store,
+                    "pid": pid,
+                    "product": product,
+                    "startedAt": started_at,
+                    "pages": pages,
+                    "stats": pid.and_then(crate::service::group_stats),
                 })
             })
             .collect();

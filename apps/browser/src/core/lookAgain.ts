@@ -38,10 +38,11 @@ export const MIN_PARAGRAPH_WORDS = 4;
 /** A page that changed on each of this many visits in a row rewrites itself (a front page, a feed): no chip for it. */
 export const CHURN_VISITS = 3;
 
-/** storage.kv keys: one index, one value per page. */
+/** storage.kv keys: one index, one companion metadata index for O(1) site/profile/expiry filtering, one value per page. */
 export const LOOK_KV = {
   prefix: "browser.lookAgain.",
   index: "browser.lookAgain.index",
+  meta: "browser.lookAgain.meta",
   page: (k: string) => `browser.lookAgain.p.${k}`,
 } as const;
 
@@ -242,14 +243,24 @@ export function applyCapture(existing: Snapshot | undefined, cap: { url: string;
   if (base.latest.text === text) {
     return { ...who, latest: { ...base.latest, seen: now }, ...(base.prev ? { prev: base.prev } : {}), ...(base.pending && base.prev ? { pending: true as const } : {}), ...(base.pending && base.prev && base.seen?.length ? { seen: base.seen } : {}), ...(base.pending && base.prev && base.marksKept ? { marksKept: true as const } : {}) };
   }
-  const changed = worthShowing(base.latest.text, text);
+  const latestDiff = meaningfulChanges(base.latest.text, text);
+  const changed = latestDiff.entries.length > 0;
   const streak = changed ? (base.streak ?? 0) + 1 : 0;
   const baseline = base.pending && base.prev ? base.prev : base.latest;
-  let pending = streak < CHURN_VISITS && baseline.text !== text && (baseline === base.latest ? changed : worthShowing(baseline.text, text));
+  let baselineDiff: Meaningful | undefined;
+  let pending = false;
+  if (streak < CHURN_VISITS && baseline.text !== text) {
+    if (baseline === base.latest) {
+      pending = changed;
+    } else {
+      baselineDiff = meaningfulChanges(baseline.text, text);
+      pending = baselineDiff.entries.length > 0;
+    }
+  }
   // Changes already seen against the same baseline stay seen; when the page now holds only seen changes, the baseline moves on.
   let seen: string[] = [];
   if (pending && baseline !== base.latest && base.seen?.length) {
-    const entries = meaningfulChanges(baseline.text, text).entries;
+    const entries = (baselineDiff ?? meaningfulChanges(baseline.text, text)).entries;
     seen = seenAmong(entries, base.seen);
     if (allSeen(entries, seen)) { pending = false; seen = []; }
   }
@@ -573,31 +584,41 @@ export function meaningfulChanges(before: string, after: string): Meaningful {
   const fold = (t: string) => t.replace(/\s+/g, " ").trim();
   if (fold(before) === fold(after)) return { entries: [], added: 0, removed: 0, changed: 0 };
   const steps = diffParagraphs(paragraphsOf(before), paragraphsOf(after)).filter((e) => e.kind !== "same") as { kind: "added" | "removed"; text: string }[];
-  const removedByKey = new Map<string, number[]>();
-  steps.forEach((e, i) => {
-    if (e.kind !== "removed") return;
+  const removedByKey = new Map<string, { list: number[]; head: number }>();
+  for (let i = 0; i < steps.length; i++) {
+    const e = steps[i]!;
+    if (e.kind !== "removed") continue;
     const k = noiseKey(e.text);
-    removedByKey.set(k, [...(removedByKey.get(k) ?? []), i]);
-  });
+    const bucket = removedByKey.get(k);
+    if (bucket) bucket.list.push(i);
+    else removedByKey.set(k, { list: [i], head: 0 });
+  }
   const drop = new Set<number>();
   const swapped = new Map<number, ChangedEntry>();
-  steps.forEach((e, i) => {
-    if (e.kind !== "added") return;
+  for (let i = 0; i < steps.length; i++) {
+    const e = steps[i]!;
+    if (e.kind !== "added") continue;
     const twin = removedByKey.get(noiseKey(e.text));
-    if (!twin?.length) return;
-    const j = twin.shift()!;
+    if (!twin || twin.head >= twin.list.length) continue;
+    const j = twin.list[twin.head++]!;
     drop.add(j);
-    const c = figureChange(steps[j].text, e.text);
+    const c = figureChange(steps[j]!.text, e.text);
     if (c) swapped.set(i, c); else drop.add(i);
-  });
+  }
   const entries: DiffEntry[] = [];
-  steps.forEach((e, i) => {
+  let added = 0, removed = 0, changed = 0;
+  for (let i = 0; i < steps.length; i++) {
+    const e = steps[i]!;
     const c = swapped.get(i);
-    if (c) entries.push(c);
-    else if (!drop.has(i) && wordCount(e.text) >= MIN_PARAGRAPH_WORDS) entries.push({ kind: e.kind, text: e.text });
-  });
-  const count = (k: DiffEntry["kind"]) => entries.filter((e) => e.kind === k).length;
-  return { entries, added: count("added"), removed: count("removed"), changed: count("changed") };
+    if (c) {
+      entries.push(c);
+      changed++;
+    } else if (!drop.has(i) && wordCount(e.text) >= MIN_PARAGRAPH_WORDS) {
+      entries.push({ kind: e.kind, text: e.text });
+      if (e.kind === "added") added++; else removed++;
+    }
+  }
+  return { entries, added, removed, changed };
 }
 
 /** Whether two texts differ by more than noise. */
@@ -709,6 +730,8 @@ export interface SnapshotStore {
   keptKeys(): Promise<Set<string>>;
   /** Delete one page's snapshot. */
   forgetPage(url: string, profile?: string): Promise<void>;
+  /** Delete a batch of pages' snapshots in one index write and one deleteMany. */
+  forgetPages(pages: readonly { url: string; profile?: string }[]): Promise<void>;
   /** Delete every page kept from a site (`siteOf`: the host and its subdomains), in every profile. Answers how many went. */
   forgetSite(host: string): Promise<number>;
   /**
@@ -744,6 +767,46 @@ export function createSnapshotStore(opts: { kv: SnapshotKv; enabled: () => boole
     else for (const k of keys) await kv.delete(k, expectedWorkspace);
   };
 
+  /** Run bounded-concurrency lookups for legacy/unindexed snapshot keys only. */
+  async function mapConcurrent<T, R>(items: readonly T[], concurrency: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+    const out = new Array<R>(items.length);
+    let next = 0;
+    const worker = async () => {
+      while (next < items.length) {
+        const i = next++;
+        out[i] = await fn(items[i]!);
+      }
+    };
+    const workers = Array.from({ length: Math.min(concurrency, items.length) }, worker);
+    await Promise.all(workers);
+    return out;
+  }
+
+  type MetaEntry = [string, string, number]; // [site, profile, oldestSeen]
+  type MetaMap = Record<string, MetaEntry>;
+  const oldestSeenOf = (snap: Snapshot) => snap.prev ? Math.min(snap.prev.seen, snap.latest.seen) : snap.latest.seen;
+  const readMeta = (raw: unknown): MetaMap => {
+    const out: MetaMap = {};
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+    for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+      if (Array.isArray(v) && typeof v[0] === "string" && typeof v[1] === "string" && typeof v[2] === "number" && Number.isFinite(v[2])) {
+        out[k] = [v[0], v[1], v[2]];
+      }
+    }
+    return out;
+  };
+  let metaCache: MetaMap | null = null;
+  async function loadMeta(): Promise<MetaMap> {
+    if (metaCache) return metaCache;
+    metaCache = readMeta(await kv.get<unknown>(LOOK_KV.meta));
+    return metaCache;
+  }
+  async function saveMeta(mutate: (m: MetaMap) => boolean): Promise<void> {
+    const m = await loadMeta();
+    if (!mutate(m)) return;
+    await kv.set(LOOK_KV.meta, m);
+  }
+
   /** Change the index; a compare-and-swap where the host has one, so two Browser views do not lose each other's rows. */
   async function mutateIndex(fn: (rows: IndexRow[]) => IndexRow[]): Promise<void> {
     for (let attempt = 0; attempt < 4; attempt++) {
@@ -778,8 +841,18 @@ export function createSnapshotStore(opts: { kv: SnapshotKv; enabled: () => boole
         drop = r.drop;
         return r.keep;
       });
+      const s = siteOf(url) ?? "";
+      const p = cap.profile ?? "";
+      const o = oldestSeenOf(snap);
+      const kept = !drop.includes(k);
+      await saveMeta((m) => {
+        if (kept) m[k] = [s, p, o];
+        else delete m[k];
+        for (const d of drop) delete m[d];
+        return true;
+      });
       await removeKeys(drop.map(LOOK_KV.page));
-      return !drop.includes(k);
+      return kept;
     }),
     refresh: (cap, expectAt) => serial(async () => {
       if (!enabled()) return null;
@@ -801,8 +874,18 @@ export function createSnapshotStore(opts: { kv: SnapshotKv; enabled: () => boole
         drop = r.drop;
         return r.keep;
       });
+      const s = siteOf(url) ?? "";
+      const p = cap.profile ?? "";
+      const o = oldestSeenOf(snap);
+      const dropped = drop.includes(k);
+      await saveMeta((m) => {
+        if (!dropped) m[k] = [s, p, o];
+        else delete m[k];
+        for (const d of drop) delete m[d];
+        return true;
+      });
       await removeKeys(drop.map(LOOK_KV.page));
-      return drop.includes(k) ? null : snap.latest.at;
+      return dropped ? null : snap.latest.at;
     }),
     async read(url, profile) {
       const u = normalisePageUrl(url);
@@ -874,20 +957,57 @@ export function createSnapshotStore(opts: { kv: SnapshotKv; enabled: () => boole
       const k = snapshotKey(u, profile);
       await kv.delete(LOOK_KV.page(k));
       await mutateIndex((rows) => rows.filter((r) => r.k !== k));
+      await saveMeta((m) => { if (!(k in m)) return false; delete m[k]; return true; });
+    }),
+    forgetPages: (pages) => serial(async () => {
+      const ks = new Set<string>();
+      for (const p of pages) {
+        const u = normalisePageUrl(p.url);
+        if (u) ks.add(snapshotKey(u, p.profile));
+      }
+      if (!ks.size) return;
+      await removeKeys([...ks].map(LOOK_KV.page));
+      await mutateIndex((rows) => rows.filter((r) => !ks.has(r.k)));
+      await saveMeta((m) => {
+        let dirty = false;
+        for (const k of ks) if (k in m) { delete m[k]; dirty = true; }
+        return dirty;
+      });
     }),
     forgetSite: (host) => serial(async () => {
       const site = host.toLowerCase().replace(/^www\./, "");
       if (!site) return 0;
       const pagePrefix = LOOK_KV.page("");
+      const [metaRaw, keys] = await Promise.all([kv.get<unknown>(LOOK_KV.meta), kv.list(pagePrefix)]);
+      const meta = readMeta(metaRaw);
+      metaCache = meta;
       const gone: string[] = [];
-      for (const key of await kv.list(pagePrefix)) {
-        const s = readSnapshot(await kv.get<unknown>(key));
-        const h = s ? siteOf(s.url) : null;
-        if (!s || (h && hostMatches(h, site))) gone.push(key);
+      const fallback: string[] = [];
+      for (const key of keys) {
+        const entry = meta[key.slice(pagePrefix.length)];
+        if (entry) {
+          if (entry[0] && hostMatches(entry[0], site)) gone.push(key);
+        } else {
+          fallback.push(key);
+        }
+      }
+      if (fallback.length) {
+        await mapConcurrent(fallback, 16, async (key) => {
+          const s = readSnapshot(await kv.get<unknown>(key));
+          const h = s ? siteOf(s.url) : null;
+          if (!s || (h && hostMatches(h, site))) gone.push(key);
+        });
       }
       await removeKeys(gone);
       const ks = new Set(gone.map((key) => key.slice(pagePrefix.length)));
-      if (ks.size) await mutateIndex((rows) => rows.filter((r) => !ks.has(r.k)));
+      if (ks.size) {
+        await mutateIndex((rows) => rows.filter((r) => !ks.has(r.k)));
+        await saveMeta((m) => {
+          let dirty = false;
+          for (const k of ks) if (k in m) { delete m[k]; dirty = true; }
+          return dirty;
+        });
+      }
       return gone.length;
     }),
     forgetRows: (drop) => serial(async () => {
@@ -896,40 +1016,125 @@ export function createSnapshotStore(opts: { kv: SnapshotKv; enabled: () => boole
       if (!readIndex(await kv.get<unknown>(LOOK_KV.index)).rows.some(drop)) return [];
       await mutateIndex((rows) => { const ks = new Set(rows.filter(drop).map((r) => r.k)); gone = [...ks]; return rows.filter((r) => !ks.has(r.k)); });
       await removeKeys(gone.map(LOOK_KV.page));
+      if (gone.length) {
+        await saveMeta((m) => {
+          let dirty = false;
+          for (const k of gone) if (k in m) { delete m[k]; dirty = true; }
+          return dirty;
+        });
+      }
       return gone;
     }),
     forgetProfile: (profile) => serial(async () => {
       const pagePrefix = LOOK_KV.page("");
+      const [metaRaw, keys] = await Promise.all([kv.get<unknown>(LOOK_KV.meta), kv.list(pagePrefix)]);
+      const meta = readMeta(metaRaw);
+      metaCache = meta;
       const gone: string[] = [];
-      for (const key of await kv.list(pagePrefix)) {
-        const s = readSnapshot(await kv.get<unknown>(key));
-        if (s && (s.profile ?? "") === profile) gone.push(key);
+      const fallback: string[] = [];
+      for (const key of keys) {
+        const entry = meta[key.slice(pagePrefix.length)];
+        if (entry) {
+          if (entry[1] === profile) gone.push(key);
+        } else {
+          fallback.push(key);
+        }
+      }
+      if (fallback.length) {
+        await mapConcurrent(fallback, 16, async (key) => {
+          const s = readSnapshot(await kv.get<unknown>(key));
+          if (s && (s.profile ?? "") === profile) gone.push(key);
+        });
       }
       await removeKeys(gone);
       const ks = new Set(gone.map((key) => key.slice(pagePrefix.length)));
-      if (ks.size) await mutateIndex((rows) => rows.filter((r) => !ks.has(r.k)));
+      if (ks.size) {
+        await mutateIndex((rows) => rows.filter((r) => !ks.has(r.k)));
+        await saveMeta((m) => {
+          let dirty = false;
+          for (const k of ks) if (k in m) { delete m[k]; dirty = true; }
+          return dirty;
+        });
+      }
       return gone.length;
     }),
     expireStored: () => serial(async () => {
       const t = now();
       const pagePrefix = LOOK_KV.page("");
+      const [indexRaw, metaRaw, keys] = await Promise.all([
+        kv.get<unknown>(LOOK_KV.index),
+        kv.get<unknown>(LOOK_KV.meta),
+        kv.list(pagePrefix),
+      ]);
+      const indexRows = readIndex(indexRaw).rows;
+      const byKey = new Map<string, IndexRow>();
+      for (const row of indexRows) byKey.set(row.k, row);
+      const meta = readMeta(metaRaw);
+      metaCache = meta;
       const gone: string[] = [];
-      for (const key of await kv.list(pagePrefix)) {
-        const s = readSnapshot(await kv.get<unknown>(key));
-        const kept = expire(s, t, limits.keepMs);
-        if (!kept) gone.push(key);
-        else if (s && kept !== s) await kv.set(key, kept);
+      const check: string[] = [];
+      const updatedOldest = new Map<string, { o: number; size: number; s: string; p: string }>();
+      for (const key of keys) {
+        const k = key.slice(pagePrefix.length);
+        const row = byKey.get(k);
+        const entry = meta[k];
+        if (row && entry) {
+          if (t - row.seen > limits.keepMs) {
+            gone.push(key);
+          } else if (t - entry[2] > limits.keepMs) {
+            check.push(key);
+          }
+          // Otherwise neither latest nor prev is expired: skip KV read completely.
+        } else {
+          check.push(key);
+        }
+      }
+      if (check.length) {
+        await mapConcurrent(check, 16, async (key) => {
+          const s = readSnapshot(await kv.get<unknown>(key));
+          const kept = expire(s, t, limits.keepMs);
+          if (!kept) gone.push(key);
+          else if (s && kept !== s) {
+            await kv.set(key, kept);
+            updatedOldest.set(key.slice(pagePrefix.length), {
+              o: oldestSeenOf(kept),
+              size: sizeOf(kept),
+              s: siteOf(kept.url) ?? "",
+              p: kept.profile ?? "",
+            });
+          }
+        });
       }
       await removeKeys(gone);
       const ks = new Set(gone.map((key) => key.slice(pagePrefix.length)));
+      if (!gone.length && indexRaw === undefined) return 0;
+      const preview = pruneIndex(indexRows.filter((row) => !ks.has(row.k)), t, limits);
+      if (!gone.length && !updatedOldest.size && !preview.drop.length) return 0;
       let over: string[] = [];
-      if (!gone.length && (await kv.get<unknown>(LOOK_KV.index)) === undefined) return 0;
-      await mutateIndex((rows) => { const r = pruneIndex(rows.filter((row) => !ks.has(row.k)), t, limits); over = r.drop; return r.keep; });
+      await mutateIndex((rows) => {
+        const nextRows = rows
+          .filter((row) => !ks.has(row.k))
+          .map((row) => {
+            const u = updatedOldest.get(row.k);
+            return u ? { ...row, size: u.size } : row;
+          });
+        const r = pruneIndex(nextRows, t, limits);
+        over = r.drop;
+        return r.keep;
+      });
+      await saveMeta((m) => {
+        let dirty = false;
+        for (const k of ks) if (k in m) { delete m[k]; dirty = true; }
+        for (const k of over) if (k in m) { delete m[k]; dirty = true; }
+        for (const [k, u] of updatedOldest) { m[k] = [u.s, u.p, u.o]; dirty = true; }
+        return dirty;
+      });
       await removeKeys(over.map(LOOK_KV.page));
       return gone.length + over.length;
     }),
     forgetAll: (expectedWorkspace) => serial(async () => {
       // Every key under the prefix, not only the indexed ones: a page whose index write failed is gone too.
+      metaCache = null;
       const keys = await kv.list(LOOK_KV.prefix, expectedWorkspace);
       await removeKeys(keys.filter((k) => k !== LOOK_KV.index), expectedWorkspace);
       if (keys.includes(LOOK_KV.index)) await kv.delete(LOOK_KV.index, expectedWorkspace);

@@ -216,6 +216,11 @@ const MIGRATIONS: &[&str] = &[
     CREATE INDEX IF NOT EXISTS history_profile_at_id ON history (profile, visited_at DESC, id DESC);
     CREATE INDEX IF NOT EXISTS activity_task_kind_at ON activity (task, kind, at DESC, id DESC);
     "#,
+    // v10: partial index for live unconsumed allowance checks (`request_take_allowance_opts`) so
+    // looking up live AllowOnce / AllowTask rows never scans historical consumed rows.
+    r#"
+    CREATE INDEX IF NOT EXISTS requests_allowed_unconsumed ON requests (action, created_at DESC) WHERE status = 'allowed' AND consumed = 0;
+    "#,
 ];
 
 // ---------------------------------------------------------------- row types
@@ -670,6 +675,11 @@ pub struct Store {
     workspace_revision: AtomicU64,
     account_revision: AtomicU64,
     kv_core_revision: AtomicU64,
+    kv_data_version_revision: AtomicU64,
+    kv_app_settings_revision: AtomicU64,
+    kv_leash_flagged_revision: AtomicU64,
+    kv_mcp_revision: AtomicU64,
+    leash_revision: AtomicU64,
 }
 
 impl Store {
@@ -718,6 +728,11 @@ impl Store {
             workspace_revision: AtomicU64::new(0),
             account_revision: AtomicU64::new(0),
             kv_core_revision: AtomicU64::new(0),
+            kv_data_version_revision: AtomicU64::new(0),
+            kv_app_settings_revision: AtomicU64::new(0),
+            kv_leash_flagged_revision: AtomicU64::new(0),
+            kv_mcp_revision: AtomicU64::new(0),
+            leash_revision: AtomicU64::new(0),
         };
         store.migrate()?;
         let pool_max = std::thread::available_parallelism()
@@ -756,6 +771,11 @@ impl Store {
             workspace_revision: AtomicU64::new(0),
             account_revision: AtomicU64::new(0),
             kv_core_revision: AtomicU64::new(0),
+            kv_data_version_revision: AtomicU64::new(0),
+            kv_app_settings_revision: AtomicU64::new(0),
+            kv_leash_flagged_revision: AtomicU64::new(0),
+            kv_mcp_revision: AtomicU64::new(0),
+            leash_revision: AtomicU64::new(0),
         };
         store.migrate()?;
         Ok(store)
@@ -803,6 +823,62 @@ impl Store {
     }
     pub fn kv_core_revision(&self) -> u64 {
         self.kv_core_revision.load(Ordering::SeqCst)
+    }
+    pub fn kv_data_version_revision(&self) -> u64 {
+        self.kv_data_version_revision.load(Ordering::SeqCst)
+    }
+    pub fn kv_app_settings_revision(&self) -> u64 {
+        self.kv_app_settings_revision.load(Ordering::SeqCst)
+    }
+    pub fn kv_leash_flagged_revision(&self) -> u64 {
+        self.kv_leash_flagged_revision.load(Ordering::SeqCst)
+    }
+    pub fn kv_mcp_revision(&self) -> u64 {
+        self.kv_mcp_revision.load(Ordering::SeqCst)
+    }
+    pub fn leash_revision(&self) -> u64 {
+        self.leash_revision.load(Ordering::SeqCst)
+    }
+
+    fn note_kv_mutation(&self, namespace: &str, skip_portalevents: bool) {
+        if namespace == "core:rule-expiry" {
+            self.rules_revision.fetch_add(1, Ordering::SeqCst);
+        } else if namespace == "core:data-version" {
+            self.kv_data_version_revision.fetch_add(1, Ordering::SeqCst);
+        } else if namespace == "core:app-settings" {
+            self.kv_app_settings_revision.fetch_add(1, Ordering::SeqCst);
+        } else if namespace == "core:leash-flagged" {
+            self.kv_leash_flagged_revision.fetch_add(1, Ordering::SeqCst);
+        } else if namespace == "core:mcp" {
+            self.kv_mcp_revision.fetch_add(1, Ordering::SeqCst);
+        }
+        if namespace.starts_with("core:") && (!skip_portalevents || namespace != "core:portalevents") {
+            self.kv_core_revision.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    fn note_kv_prefix_mutation(&self, prefix: &str) {
+        let overlaps = |target: &str| {
+            prefix.is_empty() || target.starts_with(prefix) || prefix.starts_with(target)
+        };
+        if overlaps("core:rule-expiry") {
+            self.rules_revision.fetch_add(1, Ordering::SeqCst);
+        }
+        if overlaps("core:data-version") {
+            self.kv_data_version_revision.fetch_add(1, Ordering::SeqCst);
+        }
+        if overlaps("core:app-settings") {
+            self.kv_app_settings_revision.fetch_add(1, Ordering::SeqCst);
+        }
+        if overlaps("core:leash-flagged") {
+            self.kv_leash_flagged_revision.fetch_add(1, Ordering::SeqCst);
+        }
+        if overlaps("core:mcp") {
+            self.kv_mcp_revision.fetch_add(1, Ordering::SeqCst);
+        }
+        if overlaps("core:") {
+            self.kv_core_revision.fetch_add(1, Ordering::SeqCst);
+        }
     }
 
     pub fn path(&self) -> Option<&Path> {
@@ -1962,6 +2038,9 @@ impl Store {
         if rule.is_some() {
             self.rules_revision.fetch_add(1, Ordering::SeqCst);
         }
+        if !rows.is_empty() {
+            self.leash_revision.fetch_add(1, Ordering::SeqCst);
+        }
         Ok(true)
     }
 
@@ -2822,47 +2901,35 @@ impl Store {
         if keys.is_empty() {
             return Ok(out);
         }
-        // Single-key fast path avoids building dynamic SQL.
+        // Single-key fast path avoids JSON-encoding the keys list.
         if keys.len() == 1 {
             if let Some(val) = self.kv_get(namespace, &keys[0])? {
                 out.insert(keys[0].clone(), val);
             }
             return Ok(out);
         }
+        let keys_json = to_json(&keys)?;
         let raw: Vec<(String, String)> = {
             let conn = self.reader();
+            let mut st = conn
+                .prepare_cached(
+                    "SELECT k.key, k.value FROM json_each(?2) j CROSS JOIN kv k ON k.namespace = ?1 AND k.key = j.value",
+                )
+                .map_err(db_err)?;
+            let mapped = st
+                .query_map([namespace, keys_json.as_str()], |r| {
+                    Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+                })
+                .map_err(db_err)?;
             let mut rows = Vec::with_capacity(keys.len());
-            // Chunk to stay well within SQLite's default SQLITE_MAX_VARIABLE_NUMBER (999 / 32766).
-            const CHUNK: usize = 500;
-            for chunk in keys.chunks(CHUNK) {
-                let mut sql = String::with_capacity(56 + chunk.len() * 2);
-                sql.push_str("SELECT key, value FROM kv WHERE namespace = ?1 AND key IN (");
-                for i in 0..chunk.len() {
-                    if i > 0 {
-                        sql.push(',');
-                    }
-                    sql.push('?');
-                }
-                sql.push(')');
-                let mut st = conn.prepare_cached(&sql).map_err(db_err)?;
-                let mut params: Vec<&dyn rusqlite::ToSql> = Vec::with_capacity(1 + chunk.len());
-                params.push(&namespace);
-                for k in chunk {
-                    params.push(k);
-                }
-                let mapped = st
-                    .query_map(params.as_slice(), |r| {
-                        Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
-                    })
-                    .map_err(db_err)?;
-                for row in mapped {
-                    rows.push(row.map_err(db_err)?);
-                }
+            for row in mapped {
+                rows.push(row.map_err(db_err)?);
             }
             rows
         };
+        let opener = self.protection.batch_opener("kv");
         for (k, s) in raw {
-            let v = self.kv_value(namespace, &k, &s)?;
+            let v = self.kv_value_with(&opener, namespace, &k, &s)?;
             out.insert(k, v);
         }
         Ok(out)
@@ -2927,9 +2994,10 @@ impl Store {
                 rows.collect::<Result<_, _>>().map_err(db_err)?
             }
         };
+        let opener = self.protection.batch_opener("kv");
         let mut out = Vec::with_capacity(raw.len());
         for (k, s) in raw {
-            let v = self.kv_value(namespace, &k, &s)?;
+            let v = self.kv_value_with(&opener, namespace, &k, &s)?;
             out.push((k, v));
         }
         Ok(out)
@@ -2957,12 +3025,7 @@ impl Store {
                 .map_err(db_err)?;
         }
         self.docs_touch(namespace, key, false);
-        if namespace == "core:rule-expiry" {
-            self.rules_revision.fetch_add(1, Ordering::SeqCst);
-        }
-        if namespace.starts_with("core:") && namespace != "core:portalevents" {
-            self.kv_core_revision.fetch_add(1, Ordering::SeqCst);
-        }
+        self.note_kv_mutation(namespace, true);
         Ok(())
     }
 
@@ -2999,12 +3062,7 @@ impl Store {
         for (k, _) in entries {
             self.docs_touch(namespace, k, false);
         }
-        if namespace == "core:rule-expiry" {
-            self.rules_revision.fetch_add(1, Ordering::SeqCst);
-        }
-        if namespace.starts_with("core:") && namespace != "core:portalevents" {
-            self.kv_core_revision.fetch_add(1, Ordering::SeqCst);
-        }
+        self.note_kv_mutation(namespace, true);
         Ok(())
     }
 
@@ -3034,12 +3092,7 @@ impl Store {
             for k in keys {
                 self.docs_touch(namespace, k, true);
             }
-            if namespace == "core:rule-expiry" {
-                self.rules_revision.fetch_add(1, Ordering::SeqCst);
-            }
-            if namespace.starts_with("core:") {
-                self.kv_core_revision.fetch_add(1, Ordering::SeqCst);
-            }
+            self.note_kv_mutation(namespace, false);
         }
         Ok(deleted)
     }
@@ -3055,17 +3108,28 @@ impl Store {
         expected: Option<&Value>,
         value: Option<&Value>,
     ) -> MiniResult<bool> {
+        let value_json = value.map(to_json).transpose()?;
+        self.kv_compare_exchange_raw(namespace, key, expected, None, value_json.as_deref())
+    }
+
+    /// Like [`Store::kv_compare_exchange`], accepting pre-serialized JSON for `value_json` (and optional
+    /// `expected_json` for a zero-parse byte-exact match fast path) to avoid redundant serialization of large values.
+    pub fn kv_compare_exchange_raw(
+        &self,
+        namespace: &str,
+        key: &str,
+        expected: Option<&Value>,
+        expected_json: Option<&str>,
+        value_json: Option<&str>,
+    ) -> MiniResult<bool> {
         const SELECT: &str = "SELECT value FROM kv WHERE namespace = ?1 AND key = ?2";
-        let epoch = value.and_then(|_| self.kv_write_epoch(namespace));
-        let sealed_new = value
-            .map(|v| self.kv_seal(namespace, key, &to_json(v)?))
+        let epoch = value_json.and_then(|_| self.kv_write_epoch(namespace));
+        let sealed_new = value_json
+            .map(|json| self.kv_seal(namespace, key, json))
             .transpose()?;
+        let opener = self.protection.batch_opener("kv");
         let matches = |stored: Option<&str>| -> MiniResult<bool> {
-            Ok(stored
-                .map(|s| self.kv_value(namespace, key, s))
-                .transpose()?
-                .as_ref()
-                == expected)
+            self.kv_matches_expected(&opener, namespace, key, stored, expected, expected_json)
         };
         let mut attempt = 0;
         loop {
@@ -3110,13 +3174,8 @@ impl Store {
             self.kv_commit(tx, epoch)?;
             break;
         }
-        self.docs_touch(namespace, key, value.is_none());
-        if namespace == "core:rule-expiry" {
-            self.rules_revision.fetch_add(1, Ordering::SeqCst);
-        }
-        if namespace.starts_with("core:") {
-            self.kv_core_revision.fetch_add(1, Ordering::SeqCst);
-        }
+        self.docs_touch(namespace, key, value_json.is_none());
+        self.note_kv_mutation(namespace, false);
         Ok(true)
     }
 
@@ -3183,13 +3242,10 @@ impl Store {
             .iter()
             .map(|(key, json)| self.kv_seal(namespace, key, json))
             .collect::<MiniResult<Vec<String>>>()?;
+        let opener = self.protection.batch_opener("kv");
         let matches = |i: usize, stored: Option<&str>| -> MiniResult<bool> {
             let (key, expected) = &checks[i];
-            Ok(stored
-                .map(|s| self.kv_value(namespace, key, s))
-                .transpose()?
-                .as_ref()
-                == expected.as_ref())
+            self.kv_matches_expected(&opener, namespace, key, stored, expected.as_ref(), None)
         };
         // The stored text each check last matched against; one slot per check after the first read.
         let mut seen: Vec<Option<String>> = Vec::with_capacity(checks.len());
@@ -3273,12 +3329,7 @@ impl Store {
         for key in delete_keys {
             self.docs_touch(namespace, key, true);
         }
-        if namespace == "core:rule-expiry" {
-            self.rules_revision.fetch_add(1, Ordering::SeqCst);
-        }
-        if namespace.starts_with("core:") {
-            self.kv_core_revision.fetch_add(1, Ordering::SeqCst);
-        }
+        self.note_kv_mutation(namespace, false);
         Ok(true)
     }
 
@@ -3292,12 +3343,7 @@ impl Store {
         };
         if n > 0 {
             self.docs_touch(namespace, key, true);
-            if namespace == "core:rule-expiry" {
-                self.rules_revision.fetch_add(1, Ordering::SeqCst);
-            }
-            if namespace.starts_with("core:") {
-                self.kv_core_revision.fetch_add(1, Ordering::SeqCst);
-            }
+            self.note_kv_mutation(namespace, false);
         }
         Ok(n > 0)
     }
@@ -3376,15 +3422,7 @@ impl Store {
         };
         if n > 0 {
             self.docs_clear_prefix(namespace_prefix);
-            if "core:rule-expiry".starts_with(namespace_prefix) {
-                self.rules_revision.fetch_add(1, Ordering::SeqCst);
-            }
-            if namespace_prefix.is_empty()
-                || namespace_prefix.starts_with("core:")
-                || "core:".starts_with(namespace_prefix)
-            {
-                self.kv_core_revision.fetch_add(1, Ordering::SeqCst);
-            }
+            self.note_kv_prefix_mutation(namespace_prefix);
         }
         Ok(n)
     }
@@ -3518,12 +3556,7 @@ impl Store {
             self.kv_commit(tx, guarded.then_some(epoch))?;
         }
         self.docs_clear_prefix(namespace_prefix);
-        if namespace_prefix.is_empty()
-            || namespace_prefix.starts_with("core:")
-            || "core:".starts_with(namespace_prefix)
-        {
-            self.kv_core_revision.fetch_add(1, Ordering::SeqCst);
-        }
+        self.note_kv_prefix_mutation(namespace_prefix);
         Ok(())
     }
 
@@ -3534,12 +3567,11 @@ impl Store {
     }
 
     fn layout_get_on(conn: &Connection, workspace: &str) -> MiniResult<Option<Value>> {
-        let s: Option<String> = conn
-            .query_row(
-                "SELECT json FROM layouts WHERE workspace = ?1",
-                [workspace],
-                |r| r.get(0),
-            )
+        let mut st = conn
+            .prepare_cached("SELECT json FROM layouts WHERE workspace = ?1")
+            .map_err(db_err)?;
+        let s: Option<String> = st
+            .query_row([workspace], |r| r.get(0))
             .optional()
             .map_err(db_err)?;
         s.map(|s| from_json(&s)).transpose()
@@ -3550,11 +3582,14 @@ impl Store {
     }
 
     fn layout_set_on(conn: &Connection, workspace: &str, layout: &Value) -> MiniResult<()> {
-        conn.execute(
-            "INSERT INTO layouts (workspace, json, updated_at) VALUES (?1, ?2, ?3)
-             ON CONFLICT(workspace) DO UPDATE SET json = excluded.json, updated_at = excluded.updated_at",
-            params![workspace, to_json(layout)?, now_ms()],
-        ).map_err(db_err)?;
+        let mut st = conn
+            .prepare_cached(
+                "INSERT INTO layouts (workspace, json, updated_at) VALUES (?1, ?2, ?3)
+                 ON CONFLICT(workspace) DO UPDATE SET json = excluded.json, updated_at = excluded.updated_at",
+            )
+            .map_err(db_err)?;
+        st.execute(params![workspace, to_json(layout)?, now_ms()])
+            .map_err(db_err)?;
         Ok(())
     }
 

@@ -538,7 +538,8 @@ function FanoutCard({ step, c }: { step: Step; c?: Controller }) {
 function CustomsStopRow({ step, c }: { step: Step; c?: Controller }) {
   const stop = step.customs!;
   const st = c?.state.customs?.[step.id];
-  const runId = c ? Object.values(c.state.runs).find((r) => r?.steps?.some((x) => x.id === step.id))?.id : undefined;
+  const ctxRunId = useContext(ReplayRunContext);
+  const runId = ctxRunId ?? (c ? Object.values(c.state.runs).find((r) => r?.steps?.some((x) => x.id === step.id))?.id : undefined);
   const crossing = c?.state.customsCrossing?.stepId === step.id;
   // Round nineteen: a note's press opens the customs note to read and edit first (CustomsBring); results cross as before.
   const bringing = c?.state.customsBring?.stepId === step.id;

@@ -320,11 +320,29 @@ export function tabsToSleep(s: TabsState, now: number, minutes: number): string[
 
 /** Split into the sections the tab list shows: pinned, groups (in order), loose, private. Agent tabs sit among the others and carry a mark. */
 export function sections(s: TabsState) {
-  const shown = s.tabs.filter((t) => !t.snoozedUntil);
-  const pinned = shown.filter((t) => t.pinned && !t.private);
-  const grouped = s.groups.map((g) => ({ group: g, tabs: shown.filter((t) => t.group === g.id && !t.private && !t.pinned) }));
-  const loose = shown.filter((t) => !t.private && !t.pinned && !t.group);
-  const priv = shown.filter((t) => t.private);
+  const pinned: Tab[] = [];
+  const loose: Tab[] = [];
+  const priv: Tab[] = [];
+  const grouped = new Array<{ group: Group; tabs: Tab[] }>(s.groups.length);
+  const byGroup = new Map<string, Tab[]>();
+  for (let i = 0; i < s.groups.length; i++) {
+    const g = s.groups[i]!;
+    const list: Tab[] = [];
+    grouped[i] = { group: g, tabs: list };
+    byGroup.set(g.id, list);
+  }
+  for (let i = 0; i < s.tabs.length; i++) {
+    const t = s.tabs[i]!;
+    if (t.snoozedUntil) continue;
+    if (t.private) { priv.push(t); continue; }
+    if (t.pinned) { pinned.push(t); continue; }
+    if (t.group) {
+      const bucket = byGroup.get(t.group);
+      if (bucket) bucket.push(t);
+      continue;
+    }
+    loose.push(t);
+  }
   return { pinned, grouped, loose, priv };
 }
 

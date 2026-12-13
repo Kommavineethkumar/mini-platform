@@ -40,6 +40,45 @@ impl Store {
             .open_with("kv", &kv_aad(namespace, key), stored, from_json)
     }
 
+    /// Unseal and parse a stored kv value using a pre-fetched [`protect::BatchOpener`].
+    #[inline]
+    pub(crate) fn kv_value_with(
+        &self,
+        opener: &protect::BatchOpener,
+        namespace: &str,
+        key: &str,
+        stored: &str,
+    ) -> MiniResult<Value> {
+        opener.open_with(&kv_aad(namespace, key), stored, from_json)
+    }
+
+    /// Compare a stored kv value against `expected`, short-circuiting without parsing JSON when a
+    /// pre-serialized `expected_json` matches the unsealed plaintext byte-for-byte.
+    pub(crate) fn kv_matches_expected(
+        &self,
+        opener: &protect::BatchOpener,
+        namespace: &str,
+        key: &str,
+        stored: Option<&str>,
+        expected: Option<&Value>,
+        expected_json: Option<&str>,
+    ) -> MiniResult<bool> {
+        match (stored, expected) {
+            (None, None) => Ok(true),
+            (None, Some(_)) => Ok(false),
+            (Some(_), None) => Ok(false),
+            (Some(s), Some(exp)) => {
+                opener.open_with(&kv_aad(namespace, key), s, |plain| {
+                    if expected_json.is_some_and(|ej| ej == plain) {
+                        return Ok(true);
+                    }
+                    let val: Value = from_json(plain)?;
+                    Ok(&val == exp)
+                })
+            }
+        }
+    }
+
     /// A `kv` value from a saved copy (an app data-migration journal), made ready to be put back under the keys held
     /// now, before anything is deleted. A plain namespace keeps its stored text. A protected value is opened against
     /// its own namespace and key, so one sealed with a retired key, damaged, or copied under another name is refused,
@@ -372,13 +411,10 @@ impl Store {
             .seal("history", &hist_aad(id, "title"), title)?;
         let conn = self.conn();
         let _guard = self.protection.write_guard(epoch)?;
-        let changed = conn
-            .execute(
-                "UPDATE history SET title = ?2 WHERE id = ?1",
-                params![id, t],
-            )
-            .map_err(db_err)?
-            > 0;
+        let mut st = conn
+            .prepare_cached("UPDATE history SET title = ?2 WHERE id = ?1")
+            .map_err(db_err)?;
+        let changed = st.execute(params![id, t]).map_err(db_err)? > 0;
         if changed {
             self.protection.history_index().titled(id, title);
         }
@@ -458,6 +494,7 @@ impl Store {
             500
         };
         let mut out = Vec::new();
+        let opener = self.protection.batch_opener("history");
         // Keyset paging on `(visited_at DESC, id DESC)` (index `history_at_id`): each page seeks past the last row
         // instead of re-reading every earlier row with OFFSET.
         let mut cursor = before_row.map(|(at, id)| (at, id.to_owned()));
@@ -512,12 +549,8 @@ impl Store {
                 cursor = Some((*at, id.clone()));
             }
             for (id, at, kind, run, app, url, title, profile) in raw {
-                let url = self
-                    .protection
-                    .open("history", &hist_aad(&id, "url"), &url)?;
-                let title = self
-                    .protection
-                    .open("history", &hist_aad(&id, "title"), &title)?;
+                let url = opener.open(&hist_aad(&id, "url"), &url)?;
+                let title = opener.open(&hist_aad(&id, "title"), &title)?;
                 // A token has no whitespace, so matching title and url separately equals matching "{title} {url}".
                 if !sql_filtered
                     && !tokens
@@ -590,7 +623,17 @@ impl Store {
         self.history_delete_where("actor_kind = 'agent'", None)
     }
     pub fn history_delete_id(&self, id: &str) -> MiniResult<usize> {
-        self.history_delete_where("id = ?1", Some(Box::new(id.to_string())))
+        let n = {
+            let conn = self.conn();
+            let mut st = conn
+                .prepare_cached("DELETE FROM history WHERE id = ?1")
+                .map_err(db_err)?;
+            st.execute([id]).map_err(db_err)?
+        };
+        if n > 0 {
+            self.protection.history_index().removed_id(id);
+        }
+        Ok(n)
     }
 }
 

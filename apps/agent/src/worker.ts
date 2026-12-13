@@ -2518,10 +2518,12 @@ export default {
     const kv = createWorkerPlatform(ctx).store;
     const conv = await new AgentStore(kv).getConversation(botId);
     if (!conv?.bot) throw notFound("That bot does not exist.", { conversation: botId });
-    const [entries, all] = await Promise.all([
-      listBotRunLedger(kv, botId, { limit: clampInt(input.limit, 1, 200, 50), status: input.status, includeDryRun: input.includeDryRun === true }),
-      listBotRunLedger(kv, botId, { limit: 200 }),
-    ]);
+    const allWithDry = await listBotRunLedger(kv, botId, { limit: 200, includeDryRun: true });
+    const limit = clampInt(input.limit, 1, 200, 50);
+    const entries = allWithDry
+      .filter((e) => (input.includeDryRun === true || !e.dryRun) && (input.status === undefined || e.status === input.status))
+      .slice(0, limit);
+    const all = allWithDry.filter((e) => !e.dryRun);
     const now = Date.now();
     const nextRuns = (conv.botTriggers ?? [])
       .filter((t) => t.kind === "schedule" && t.enabled && t.scheduleHint)
@@ -2571,11 +2573,14 @@ export default {
     let states: Record<string, Record<string, unknown>> | undefined;
     if (input?.includeState === true) {
       states = {};
-      for (const b of bots) {
-        // Customs (labs), round sixty-three: with the lab on, a pack another caller exports carries only the shared values.
-        const room = await backgroundRoom(kv);
-        const read = await readBotMemoryDoc(kv, b.id);
-        const doc = room ? botMemoryFor(read, room.id).doc : read;
+      // Customs (labs), round sixty-three: with the lab on, a pack another caller exports carries only the shared values.
+      const [room, reads] = await Promise.all([
+        backgroundRoom(kv),
+        Promise.all(bots.map((b) => readBotMemoryDoc(kv, b.id))),
+      ]);
+      for (let i = 0; i < bots.length; i++) {
+        const b = bots[i];
+        const doc = room ? botMemoryFor(reads[i], room.id).doc : reads[i];
         const flat = Object.fromEntries(Object.entries(doc.keys).map(([k, e]) => [k, e.value]));
         if (Object.keys(flat).length && jsonSize(flat) <= MAX_LEGACY_STATE_BYTES) states[b.id] = flat;
       }

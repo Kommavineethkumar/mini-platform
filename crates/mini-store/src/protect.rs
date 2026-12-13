@@ -388,8 +388,69 @@ impl Protection {
         // Kept inside its `Zeroizing` buffer: moving the `String` out (as before) left the plaintext unwiped.
         sealer.open_text(stored, aad).map(Some).map_err(open_err)
     }
+    /// Snapshot the sealer state once for a batch read loop, avoiding per-row `RwLock` and `Arc` clone overhead.
+    pub(crate) fn batch_opener(&self, store: &str) -> BatchOpener {
+        match &*self.state.read().unwrap_or_else(|p| p.into_inner()) {
+            State::Off => BatchOpener(OpenerState::Off),
+            State::Locked(r) => BatchOpener(OpenerState::Locked(r.clone())),
+            State::Ready(m) => match m.get(store) {
+                Some(s) => BatchOpener(OpenerState::Ready(s.clone())),
+                None => BatchOpener(OpenerState::Missing),
+            },
+        }
+    }
     /// Whether a stored value is sealed at all.
     pub fn is_sealed_value(stored: &str) -> bool {
         !matches!(classify_text(stored), Classification::Plain)
     }
 }
+
+enum OpenerState {
+    Off,
+    Locked(String),
+    Missing,
+    Ready(Arc<XChaChaSealer>),
+}
+
+/// Hoisted per-store sealer snapshot for batch reads (`history_read_all`, `kv_get_many`, `kv_get_prefix`, etc.).
+pub(crate) struct BatchOpener(OpenerState);
+
+impl BatchOpener {
+    #[inline]
+    pub(crate) fn open(&self, aad: &Aad, stored: &str) -> MiniResult<String> {
+        if !stored.starts_with(TEXT_PREFIX) {
+            return Ok(stored.to_owned());
+        }
+        match &self.0 {
+            OpenerState::Ready(sealer) => {
+                let plain = sealer.open_text(stored, aad).map_err(open_err)?;
+                Ok(plain.as_str().to_owned())
+            }
+            OpenerState::Locked(r) => Err(no_key_err(stored, r)),
+            OpenerState::Off => Err(no_key_err(stored, "off")),
+            OpenerState::Missing => Err(MiniError::internal("no key for this store")),
+        }
+    }
+
+    #[inline]
+    pub(crate) fn open_with<R>(
+        &self,
+        aad: &Aad,
+        stored: &str,
+        f: impl FnOnce(&str) -> MiniResult<R>,
+    ) -> MiniResult<R> {
+        if !stored.starts_with(TEXT_PREFIX) {
+            return f(stored);
+        }
+        match &self.0 {
+            OpenerState::Ready(sealer) => {
+                let plain = sealer.open_text(stored, aad).map_err(open_err)?;
+                f(&plain)
+            }
+            OpenerState::Locked(r) => Err(no_key_err(stored, r)),
+            OpenerState::Off => Err(no_key_err(stored, "off")),
+            OpenerState::Missing => Err(MiniError::internal("no key for this store")),
+        }
+    }
+}
+

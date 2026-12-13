@@ -91,103 +91,164 @@ fn token_chars(t: &str, ok: impl Fn(char) -> bool) -> bool {
 /// Does a token (no spaces) look like a credential by its shape? Prefixes of well-known providers with the
 /// length they really have, or a JWT. Deliberately narrow: a false alarm replaces text the model needed.
 fn secret_shape(t: &str) -> bool {
-    let key = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
     let n = t.len();
+    if n < 20 {
+        return false;
+    }
+    let key = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
     for (prefix, min) in [("sk-ant-", 24), ("sk-", 28), ("sk_live_", 24), ("sk_test_", 24), ("rk_live_", 24), ("ghp_", 36), ("gho_", 36), ("ghu_", 36), ("ghs_", 36), ("ghr_", 36), ("github_pat_", 40), ("glpat-", 20), ("xoxb-", 24), ("xoxp-", 24), ("xoxa-", 24), ("xoxs-", 24), ("npm_", 36), ("AIza", 39)] {
-        if t.starts_with(prefix) && n >= min && token_chars(&t[prefix.len()..], key) {
+        if n >= min && t.starts_with(prefix) && token_chars(&t[prefix.len()..], key) {
             return true;
         }
     }
-    if (t.starts_with("AKIA") || t.starts_with("ASIA")) && n == 20 && token_chars(t, |c| c.is_ascii_uppercase() || c.is_ascii_digit()) {
+    if n == 20 && (t.starts_with("AKIA") || t.starts_with("ASIA")) && token_chars(t, |c| c.is_ascii_uppercase() || c.is_ascii_digit()) {
         return true;
     }
     // JWT: header and payload are base64url JSON ("eyJ…"), then a signature.
-    let parts: Vec<&str> = t.split('.').collect();
-    parts.len() == 3 && n >= 40 && parts[0].starts_with("eyJ") && parts[1].starts_with("eyJ") && parts.iter().all(|p| !p.is_empty() && token_chars(p, key))
+    if n >= 40 && t.starts_with("eyJ") {
+        let mut parts = t.split('.');
+        if let (Some(p0), Some(p1), Some(p2), None) = (parts.next(), parts.next(), parts.next(), parts.next()) {
+            return p1.starts_with("eyJ")
+                && !p2.is_empty()
+                && token_chars(p0, key)
+                && token_chars(p1, key)
+                && token_chars(p2, key);
+        }
+    }
+    false
 }
 
 /// Names that make the value after `=` or `:` a secret (`password=hunter2`, `API_KEY: abc123`).
 fn secret_name(name: &str) -> bool {
-    let n: String = name.trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '_').to_ascii_lowercase().replace(['-', '_'], "");
-    ["password", "passwd", "pwd", "secret", "apikey", "accesstoken", "authtoken", "privatekey", "clientsecret"].iter().any(|k| n.ends_with(k))
+    let trimmed = name.trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '_');
+    if trimmed.len() < 3 {
+        return false;
+    }
+    let mut buf = [0u8; 64];
+    let mut len = 0usize;
+    for b in trimmed.bytes() {
+        if b == b'-' || b == b'_' {
+            continue;
+        }
+        if len >= buf.len() {
+            let n: String = trimmed.to_ascii_lowercase().replace(['-', '_'], "");
+            return ["password", "passwd", "pwd", "secret", "apikey", "accesstoken", "authtoken", "privatekey", "clientsecret"].iter().any(|k| n.ends_with(k));
+        }
+        buf[len] = b.to_ascii_lowercase();
+        len += 1;
+    }
+    let tail = &buf[..len];
+    [b"password".as_slice(), b"passwd", b"pwd", b"secret", b"apikey", b"accesstoken", b"authtoken", b"privatekey", b"clientsecret"]
+        .iter()
+        .any(|k| tail.ends_with(k))
 }
 
 fn placeholder(v: &str) -> bool {
     v.chars().all(|c| matches!(c, '*' | 'x' | 'X' | '.' | '•')) || v.starts_with('$') || v.starts_with("<") || v.eq_ignore_ascii_case("null") || v.eq_ignore_ascii_case("none") || v.eq_ignore_ascii_case("true") || v.eq_ignore_ascii_case("false")
 }
 
-fn scrub_token(t: &str, hits: &mut usize, out: &mut String) {
+/// Returns `Some(prefix_keep_bytes)` if `t` should be replaced with `t[..prefix_keep_bytes] + SECRET_MARK`.
+#[inline]
+fn token_scrub_split(t: &str) -> Option<usize> {
+    if t.is_empty() {
+        return None;
+    }
     if secret_shape(t) {
-        *hits += 1;
-        out.push_str(SECRET_MARK);
-        return;
+        return Some(0);
     }
     if let Some(i) = t.find(['=', ':']) {
         let (name, rest) = (&t[..i], &t[i + 1..]);
         let rest = rest.trim_start_matches(['=', ':']);
-        if !name.is_empty() && secret_name(name) && rest.len() >= 6 && !placeholder(rest) {
-            *hits += 1;
-            out.push_str(&t[..i + 1]);
-            out.push_str(SECRET_MARK);
-            return;
+        if !name.is_empty() && rest.len() >= 6 && secret_name(name) && !placeholder(rest) {
+            return Some(i + 1);
         }
         if secret_shape(rest) {
-            *hits += 1;
-            out.push_str(&t[..i + 1]);
-            out.push_str(SECRET_MARK);
-            return;
+            return Some(i + 1);
         }
     }
-    out.push_str(t);
+    None
+}
+
+fn scrub_cow(text: &str) -> (std::borrow::Cow<'_, str>, usize) {
+    let mut hits = 0usize;
+    // Fast path: most prompts have no PEM blocks; only allocate `body` if one is actually scrubbed.
+    let body: std::borrow::Cow<'_, str> = if text.contains("-----BEGIN ") {
+        let mut buf = String::with_capacity(text.len());
+        let mut rest = text;
+        while let Some(start) = rest.find("-----BEGIN ") {
+            let after = &rest[start..];
+            let Some(label_end) = after[11..].find("-----") else { break };
+            if !after[11..11 + label_end].contains("PRIVATE KEY") {
+                buf.push_str(&rest[..start + 11]);
+                rest = &rest[start + 11..];
+                continue;
+            }
+            buf.push_str(&rest[..start]);
+            hits += 1;
+            buf.push_str(SECRET_MARK);
+            rest = match after.find("-----END ") {
+                Some(e) => match after[e + 9..].find("-----") {
+                    Some(close) => &after[e + 9 + close + 5..],
+                    None => "",
+                },
+                None => "",
+            };
+        }
+        if hits == 0 {
+            std::borrow::Cow::Borrowed(text)
+        } else {
+            buf.push_str(rest);
+            std::borrow::Cow::Owned(buf)
+        }
+    } else {
+        std::borrow::Cow::Borrowed(text)
+    };
+
+    let src = body.as_ref();
+    let mut out: Option<String> = None;
+    let mut copied = 0usize;
+    let mut tok_start = 0usize;
+    for (idx, c) in src.char_indices() {
+        if is_sep(c) {
+            let tok = &src[tok_start..idx];
+            if let Some(keep) = token_scrub_split(tok) {
+                let buf = out.get_or_insert_with(|| String::with_capacity(src.len() + 64));
+                buf.push_str(&src[copied..tok_start + keep]);
+                buf.push_str(SECRET_MARK);
+                copied = idx;
+                hits += 1;
+            }
+            tok_start = idx + c.len_utf8();
+        }
+    }
+    let tok = &src[tok_start..];
+    if let Some(keep) = token_scrub_split(tok) {
+        let buf = out.get_or_insert_with(|| String::with_capacity(src.len() + 64));
+        buf.push_str(&src[copied..tok_start + keep]);
+        buf.push_str(SECRET_MARK);
+        copied = src.len();
+        hits += 1;
+    }
+    if let Some(mut buf) = out {
+        buf.push_str(&src[copied..]);
+        (std::borrow::Cow::Owned(buf), hits)
+    } else {
+        (body, hits)
+    }
 }
 
 /// Replace what looks like a credential in `text`; returns the new text and how many things were replaced.
 pub fn scrub(text: &str) -> (String, usize) {
-    let mut hits = 0;
-    // PEM blocks first: they contain spaces and newlines.
-    let mut body = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(start) = rest.find("-----BEGIN ") {
-        let after = &rest[start..];
-        let Some(label_end) = after[11..].find("-----") else { break };
-        if !after[11..11 + label_end].contains("PRIVATE KEY") {
-            body.push_str(&rest[..start + 11]);
-            rest = &rest[start + 11..];
-            continue;
-        }
-        body.push_str(&rest[..start]);
-        hits += 1;
-        body.push_str(SECRET_MARK);
-        rest = match after.find("-----END ") {
-            Some(e) => match after[e + 9..].find("-----") {
-                Some(close) => &after[e + 9 + close + 5..],
-                None => "",
-            },
-            None => "",
-        };
-    }
-    body.push_str(rest);
-    let mut out = String::with_capacity(body.len());
-    let mut tok = String::new();
-    for c in body.chars() {
-        if is_sep(c) {
-            scrub_token(&tok, &mut hits, &mut out);
-            tok.clear();
-            out.push(c);
-        } else {
-            tok.push(c);
-        }
-    }
-    scrub_token(&tok, &mut hits, &mut out);
-    (out, hits)
+    let (cow, hits) = scrub_cow(text);
+    (cow.into_owned(), hits)
 }
 
 fn scrub_value(v: &mut Value, hits: &mut usize) {
     match v {
         Value::String(s) => {
-            let (t, n) = scrub(s);
+            let (cow, n) = scrub_cow(s);
             if n > 0 {
-                *s = t;
+                *s = cow.into_owned();
                 *hits += n;
             }
         }

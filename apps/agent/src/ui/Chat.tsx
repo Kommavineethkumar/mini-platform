@@ -752,7 +752,10 @@ export function Chat({ c }: { c: Controller }) {
   const pillStatus = shownRunStatus(s, liveRun ?? currentRun);
   // A sub-agent's card opens it in the Agents list beside the thread, where there is one (the chat page).
   const viewAgent = typeof c.openAgents === "function" && page === "chat" ? (runId: string, id: string) => c.openAgents({ runId, id }) : undefined;
-  const tick = conv ? `${conv.items.length}:${Object.values(s.runs).map((r) => r.segments.length + ":" + (r.segments[r.segments.length - 1] as { text?: string })?.text?.length + r.status).join(",")}` : "";
+  const lastSeg = carryingRun?.segments[carryingRun.segments.length - 1] as { text?: string } | undefined;
+  const tick = conv
+    ? `${conv.items.length}:${carryingRun ? `${carryingRun.id}:${carryingRun.segments.length}:${lastSeg?.text?.length ?? 0}:${carryingRun.status}:${carryingRun.steps.length}` : ""}`
+    : "";
   const { attach: attachScroll, el: scroll } = useStickToBottom(tick);
   // Preserve viewport scroll anchor when auto-prepending earlier messages so scrolling up never jumps.
   const earlierAnchor = useRef<{ h: number; top: number } | null>(null);

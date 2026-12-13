@@ -465,17 +465,31 @@ export function clearHistory(pred?: (h: HistoryEntry) => boolean) {
         return true;
       } catch { return false; }
     }
-    const gone = hostHistory.value.filter(pred);
-    for (const g of gone) {
-      if (!g.id) continue;
-      try {
-        await mini.request("DELETE", `/api/v1/history?id=${encodeURIComponent(g.id)}`);
-        requireHistoryWorkspace(workspace);
-        hostHistoryRead++;
-        hostHistory.value = hostHistory.value.filter(h => h.id !== g.id);
-      } catch { return false; }
+    const gone = hostHistory.value.filter((h) => !!h.id && pred(h));
+    const deletedIds = new Set<string>();
+    let ok = true;
+    for (let i = 0; i < gone.length; i += 8) {
+      const chunk = gone.slice(i, i + 8);
+      const results = await Promise.all(chunk.map(async (g) => {
+        try {
+          await mini.request("DELETE", `/api/v1/history?id=${encodeURIComponent(g.id!)}`);
+          return g.id!;
+        } catch {
+          return null;
+        }
+      }));
+      requireHistoryWorkspace(workspace);
+      for (const id of results) {
+        if (id) deletedIds.add(id);
+        else ok = false;
+      }
+      if (!ok) break;
     }
-    return true;
+    if (deletedIds.size) {
+      hostHistoryRead++;
+      hostHistory.value = hostHistory.value.filter((h) => !h.id || !deletedIds.has(h.id));
+    }
+    return ok;
   });
 }
 

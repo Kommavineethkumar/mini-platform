@@ -1703,6 +1703,36 @@ export class Controller {
     const loaded: Record<string, Run | undefined> = {};
     let historyUnreadable = false;
     const loadRunsP = (async () => {
+      const canBatchRuns = Boolean(this.platform.store.getMany) && this.store.getRun === AgentStore.prototype.getRun;
+      if (canBatchRuns) {
+        const toFetch = runIds.filter((r) => !(this.state.sessions[id]?.runId === r && this.state.runs[r]));
+        if (!toFetch.length) return true;
+        if (seq !== this.navSeq) return false;
+        let fetched: Map<string, Run>;
+        try {
+          fetched = await this.store.getRuns(toFetch);
+        } catch {
+          historyUnreadable = true;
+          return true;
+        }
+        if (seq !== this.navSeq) return false;
+        const entries = [...fetched.entries()];
+        for (let i = 0; i < entries.length; i += 8) {
+          if (seq !== this.navSeq) return false;
+          await Promise.all(entries.slice(i, i + 8).map(async ([r, run]) => {
+            if (this.state.sessions[id]?.runId === r && this.state.runs[r]) return;
+            if (run.bgTasks?.length) {
+              loaded[r] = await this.pollBackgroundOutput(run, true).catch(() => {
+                historyUnreadable = true;
+                return run;
+              });
+            } else {
+              loaded[r] = run;
+            }
+          }));
+        }
+        return true;
+      }
       for (let i = 0; i < runIds.length; i += 8) {
         if (seq !== this.navSeq) return false;
         await Promise.all(runIds.slice(i, i + 8).map(async (r) => {
@@ -1712,10 +1742,14 @@ export class Controller {
             return undefined;
           });
           if (run) {
-            loaded[r] = await this.pollBackgroundOutput(run, true).catch(() => {
-              historyUnreadable = true;
-              return run;
-            });
+            if (run.bgTasks?.length) {
+              loaded[r] = await this.pollBackgroundOutput(run, true).catch(() => {
+                historyUnreadable = true;
+                return run;
+              });
+            } else {
+              loaded[r] = run;
+            }
           }
         }));
       }
@@ -9089,7 +9123,19 @@ export class Controller {
       if (s && (s.updatedAt !== cur.updatedAt || s.lastStatus === "running" || s.lastStatus === "waiting")) {
         const moved = s.updatedAt !== cur.updatedAt;
         changed ||= moved;
-        await this.open(cur.id);
+        if (!moved && s.lastRunId && this.state.runs[s.lastRunId]) {
+          // Only the live run's own record may have progressed; fetch just that 1 run instead of reloading the entire chat.
+          const freshRun = await this.store.getRun(s.lastRunId).catch(() => undefined);
+          if (freshRun && this.state.conv?.id === cur.id) {
+            const prev = this.state.runs[s.lastRunId];
+            if (prev?.steps.length !== freshRun.steps.length || prev?.segments.length !== freshRun.segments.length || prev?.status !== freshRun.status || prev?.endedAt !== freshRun.endedAt) {
+              changed = true;
+              this.set({ runs: { ...this.state.runs, [freshRun.id]: freshRun } });
+            }
+          }
+        } else {
+          await this.open(cur.id);
+        }
         // A responsibility just ran (or one is going): its next run time moved.
         if (moved && cur.bot) void this.loadRoutines(cur.id);
       } else if (cur.bot) await this.refreshBotStatus(cur.id);

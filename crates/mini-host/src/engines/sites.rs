@@ -82,6 +82,11 @@ impl SiteCounts {
         }
     }
 
+    /// The current document's origin (`scheme://host[:port]`), without sorting or building JSON.
+    pub fn top(&self) -> Option<&str> {
+        self.top.as_deref()
+    }
+
     /// The `origins` result: `{top, origins:[{origin, count, failed, kinds}], other, since, complete}`, most requests
     /// first. `complete: false` where the engine sees only resource timing (some requests may be missing).
     pub fn result(&self, complete: bool) -> Value {
@@ -114,10 +119,11 @@ pub fn host_of_origin(origin: &str) -> Option<&str> {
 impl SiteCounts {
     /// The hosts of this document: its own first, then those of the other origins it reached, each once.
     pub fn hosts(&self) -> Vec<String> {
-        let mut out: Vec<String> = Vec::new();
+        let mut seen = std::collections::HashSet::with_capacity(self.rows.len() + 1);
+        let mut out: Vec<String> = Vec::with_capacity(self.rows.len() + 1);
         for o in self.top.iter().chain(self.rows.iter().map(|r| &r.origin)) {
             if let Some(h) = host_of_origin(o) {
-                if !out.iter().any(|x| x == h) {
+                if seen.insert(h) {
                     out.push(h.to_string());
                 }
             }
@@ -139,10 +145,38 @@ pub const MAX_COOKIE_DOMAINS: usize = 60;
 const DAY_MS: i64 = 86_400_000;
 
 /// Whether a cookie for `domain` (a leading dot dropped, any case) is one `host` gets: the same host or a parent of it.
+#[inline]
 pub fn domain_matches(host: &str, domain: &str) -> bool {
-    let d = domain.trim_start_matches('.').to_ascii_lowercase();
-    let h = host.to_ascii_lowercase();
-    !d.is_empty() && (h == d || (h.len() > d.len() && h.ends_with(&d) && h.as_bytes()[h.len() - d.len() - 1] == b'.'))
+    let d = domain.trim_start_matches('.');
+    if d.is_empty() || host.len() < d.len() {
+        return false;
+    }
+    let hb = host.as_bytes();
+    let db = d.as_bytes();
+    if hb.len() == db.len() {
+        return host.eq_ignore_ascii_case(d);
+    }
+    hb[hb.len() - db.len() - 1] == b'.' && host[hb.len() - db.len()..].eq_ignore_ascii_case(d)
+}
+
+/// Build the set of all lowercase cookie domains that match at least one host in `hosts` (every host and every
+/// dot-separated parent suffix), enabling O(1) lookups per cookie instead of O(cookies * hosts).
+fn host_domain_set(hosts: &[String]) -> std::collections::HashSet<String> {
+    let mut set = std::collections::HashSet::with_capacity(hosts.len().saturating_mul(3));
+    for h in hosts {
+        let low = h.to_ascii_lowercase();
+        let mut s = low.as_str();
+        while !s.is_empty() {
+            if !set.insert(s.to_string()) {
+                break;
+            }
+            match s.find('.') {
+                Some(i) => s = &s[i + 1..],
+                None => break,
+            }
+        }
+    }
+    set
 }
 
 #[derive(Default)]
@@ -158,20 +192,21 @@ struct Kept {
 /// `{count, session, longestDays, domains:[{domain, count, session, longestDays, own}], otherDomains}`, the page's own
 /// domains first, then most cookies first. `own`: the page's own host gets these cookies.
 pub fn cookie_summary(cookies: impl IntoIterator<Item = (String, Option<i64>)>, hosts: &[String], now_ms: i64) -> Value {
-    let mut by: Vec<(String, Kept)> = Vec::new();
+    let allowed = host_domain_set(hosts);
+    let mut by_map: std::collections::HashMap<String, Kept> = std::collections::HashMap::new();
     for (domain, expires) in cookies {
-        if expires.is_some_and(|e| e <= now_ms) || !hosts.iter().any(|h| domain_matches(h, &domain)) {
+        if expires.is_some_and(|e| e <= now_ms) {
             continue;
         }
-        let d = domain.trim_start_matches('.').to_ascii_lowercase();
-        let i = match by.iter().position(|(x, _)| *x == d) {
-            Some(i) => i,
-            None => {
-                by.push((d, Kept::default()));
-                by.len() - 1
-            }
-        };
-        let k = &mut by[i].1;
+        let d_raw = domain.trim_start_matches('.');
+        if d_raw.is_empty() {
+            continue;
+        }
+        let d = d_raw.to_ascii_lowercase();
+        if !allowed.contains(&d) {
+            continue;
+        }
+        let k = by_map.entry(d).or_default();
         k.count += 1;
         match expires {
             None => k.session += 1,
@@ -179,15 +214,22 @@ pub fn cookie_summary(cookies: impl IntoIterator<Item = (String, Option<i64>)>, 
         }
     }
     let days = |ms: i64| if ms > 0 { (ms + DAY_MS - 1) / DAY_MS } else { 0 };
-    let own = |d: &str| hosts.first().is_some_and(|h| domain_matches(h, d));
-    by.sort_by(|a, b| own(&b.0).cmp(&own(&a.0)).then_with(|| b.1.count.cmp(&a.1.count)).then_with(|| a.0.cmp(&b.0)));
-    let (count, session, longest) = by.iter().fold((0, 0, 0), |(c, s, l), (_, k)| (c + k.count, s + k.session, l.max(k.longest)));
+    let own_host = hosts.first().map(String::as_str);
+    let mut by: Vec<(String, Kept, bool)> = by_map
+        .into_iter()
+        .map(|(d, k)| {
+            let is_own = own_host.is_some_and(|h| domain_matches(h, &d));
+            (d, k, is_own)
+        })
+        .collect();
+    by.sort_by(|a, b| b.2.cmp(&a.2).then_with(|| b.1.count.cmp(&a.1.count)).then_with(|| a.0.cmp(&b.0)));
+    let (count, session, longest) = by.iter().fold((0, 0, 0), |(c, s, l), (_, k, _)| (c + k.count, s + k.session, l.max(k.longest)));
     let other = by.len().saturating_sub(MAX_COOKIE_DOMAINS);
     json!({
         "count": count,
         "session": session,
         "longestDays": days(longest),
-        "domains": by.iter().take(MAX_COOKIE_DOMAINS).map(|(d, k)| json!({ "domain": d, "count": k.count, "session": k.session, "longestDays": days(k.longest), "own": own(d) })).collect::<Vec<_>>(),
+        "domains": by.iter().take(MAX_COOKIE_DOMAINS).map(|(d, k, is_own)| json!({ "domain": d, "count": k.count, "session": k.session, "longestDays": days(k.longest), "own": is_own })).collect::<Vec<_>>(),
         "otherDomains": other,
     })
 }
@@ -203,29 +245,46 @@ pub const DATA_KINDS: [&str; 4] = ["databases", "workers", "caches", "httpCache"
 /// a domain none of `hosts` belongs to is left out. `{sites:[{domain, own, kinds, bytes}], otherDomains}`, the page's
 /// own domains first, then the largest. Never a database's, worker's or cache's name.
 pub fn data_summary(entries: impl IntoIterator<Item = (String, Vec<String>, Option<u64>)>, hosts: &[String]) -> Value {
-    let mut by: Vec<(String, Vec<&'static str>, Option<u64>)> = Vec::new();
+    let allowed = host_domain_set(hosts);
+    let mut by_map: std::collections::HashMap<String, (Vec<&'static str>, Option<u64>)> = std::collections::HashMap::new();
     for (domain, kinds, bytes) in entries {
-        let d = domain.trim_start_matches('.').to_ascii_lowercase();
-        let kinds: Vec<&'static str> = DATA_KINDS.iter().copied().filter(|k| kinds.iter().any(|x| x == k)).collect();
-        if kinds.is_empty() || !hosts.iter().any(|h| domain_matches(h, &d)) {
+        let d_raw = domain.trim_start_matches('.');
+        if d_raw.is_empty() {
             continue;
         }
-        match by.iter_mut().find(|(x, _, _)| *x == d) {
-            Some(row) => {
-                row.1 = DATA_KINDS.iter().copied().filter(|k| row.1.contains(k) || kinds.contains(k)).collect();
-                row.2 = match (row.2, bytes) {
+        let d = d_raw.to_ascii_lowercase();
+        if !allowed.contains(&d) {
+            continue;
+        }
+        let kinds: Vec<&'static str> = DATA_KINDS.iter().copied().filter(|k| kinds.iter().any(|x| x == k)).collect();
+        if kinds.is_empty() {
+            continue;
+        }
+        match by_map.get_mut(&d) {
+            Some((ks, total)) => {
+                *ks = DATA_KINDS.iter().copied().filter(|k| ks.contains(k) || kinds.contains(k)).collect();
+                *total = match (*total, bytes) {
                     (Some(a), Some(b)) => Some(a.saturating_add(b)),
                     (a, b) => a.or(b),
                 };
             }
-            None => by.push((d, kinds, bytes)),
+            None => {
+                by_map.insert(d, (kinds, bytes));
+            }
         }
     }
-    let own = |d: &str| hosts.first().is_some_and(|h| domain_matches(h, d));
-    by.sort_by(|a, b| own(&b.0).cmp(&own(&a.0)).then_with(|| b.2.unwrap_or(0).cmp(&a.2.unwrap_or(0))).then_with(|| a.0.cmp(&b.0)));
+    let own_host = hosts.first().map(String::as_str);
+    let mut by: Vec<(String, Vec<&'static str>, Option<u64>, bool)> = by_map
+        .into_iter()
+        .map(|(d, (ks, b))| {
+            let is_own = own_host.is_some_and(|h| domain_matches(h, &d));
+            (d, ks, b, is_own)
+        })
+        .collect();
+    by.sort_by(|a, b| b.3.cmp(&a.3).then_with(|| b.2.unwrap_or(0).cmp(&a.2.unwrap_or(0))).then_with(|| a.0.cmp(&b.0)));
     let other = by.len().saturating_sub(MAX_COOKIE_DOMAINS);
     json!({
-        "sites": by.iter().take(MAX_COOKIE_DOMAINS).map(|(d, k, b)| json!({ "domain": d, "own": own(d), "kinds": k, "bytes": b })).collect::<Vec<_>>(),
+        "sites": by.iter().take(MAX_COOKIE_DOMAINS).map(|(d, k, b, is_own)| json!({ "domain": d, "own": is_own, "kinds": k, "bytes": b })).collect::<Vec<_>>(),
         "otherDomains": other,
     })
 }

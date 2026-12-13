@@ -6,7 +6,7 @@ import type { RunGuard } from "./guard";
 import { parseModelKey } from "./tools";
 import { verifiedResumeSkills } from "./skillUse";
 import { READ_ONLY_VIRTUAL } from "./virtual-names";
-import type { ActionInfo, AgentPlatform, AskResult, BotTriggerOutput, ContentBlock, Conversation, DeadLetterEntry, Goal, ResumePoint, ResumeTool, Run, RunOptions, RunSummary } from "./types";
+import type { ActionInfo, AgentPlatform, AskResult, BotTriggerOutput, ContentBlock, Conversation, DeadLetterEntry, Goal, KvStore, ResumePoint, ResumeTool, Run, RunOptions, RunSummary } from "./types";
 import type { TurnResult } from "./loop";
 import { chatScope, provideResume } from "./session";
 
@@ -18,13 +18,21 @@ type ToolResult = Extract<ContentBlock, { type: "tool_result" }>;
 
 export class ResumeDecisionRequired extends Error {}
 
+const checkpointSupportCache = new WeakMap<KvStore, boolean>();
+
 export async function supportsExecutionCheckpoint(store: AgentStore): Promise<boolean> {
   if (!store.kv.compareExchange) return false;
+  const cached = checkpointSupportCache.get(store.kv);
+  if (cached !== undefined) return cached;
   try {
     await store.kv.compareExchange(`resume-probe:${OWNER_ID}`, undefined, undefined);
+    checkpointSupportCache.set(store.kv, true);
     return true;
   } catch (error) {
-    if (unsupportedAtomic(error)) return false;
+    if (unsupportedAtomic(error)) {
+      checkpointSupportCache.set(store.kv, false);
+      return false;
+    }
     throw error;
   }
 }
@@ -57,11 +65,19 @@ export class ExecutionCheckpoint {
 
   async assertOwned(): Promise<void> {
     const expected = this.run.resume;
-    const current = await this.store.getRun(this.run.id);
-    if (!expected || !current?.resume || current.resume.ownerId !== expected.ownerId || current.resume.generation !== expected.generation) {
+    if (!expected) throw new Error("This run was taken over by another owner.");
+    let current: Run | undefined;
+    let conv: Conversation | undefined;
+    if (this.store.kv.getMany) {
+      const [rawRun, rawConv] = await this.store.kv.getMany([K.run(this.run.id), K.conv(this.conv.id)]);
+      current = rawRun && typeof rawRun === "object" && typeof (rawRun as { id?: unknown }).id === "string" ? rawRun as Run : undefined;
+      conv = rawConv && typeof rawConv === "object" && typeof (rawConv as { id?: unknown }).id === "string" ? rawConv as Conversation : undefined;
+    } else {
+      [current, conv] = await Promise.all([this.store.getRun(this.run.id), this.store.getConversation(this.conv.id)]);
+    }
+    if (!current?.resume || current.resume.ownerId !== expected.ownerId || current.resume.generation !== expected.generation) {
       throw new Error("This run was taken over by another owner.");
     }
-    const conv = await this.store.getConversation(this.conv.id);
     if (conv?.lastRunId !== this.run.id || conv.executionOwner?.ownerId !== expected.ownerId || conv.executionOwner.generation !== expected.generation || conv.executionOwner.runId !== this.run.id) {
       throw new Error("This conversation is owned by another run.");
     }

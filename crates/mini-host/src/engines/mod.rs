@@ -294,6 +294,32 @@ fn du(p: &Path) -> u64 {
     }
 }
 
+/// Cached `du(p)` with a short TTL so 5s `GET /api/v1/engines` polling does not recursively `stat()`
+/// thousands of Chromium bundle & cache files on every poll.
+fn du_cached(p: &Path) -> u64 {
+    use std::sync::OnceLock;
+    use std::time::{Duration, Instant};
+    const TTL: Duration = Duration::from_secs(30);
+    static CACHE: OnceLock<std::sync::Mutex<std::collections::HashMap<PathBuf, (Instant, u64)>>> = OnceLock::new();
+    let map = CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+    let now = Instant::now();
+    if let Ok(g) = map.lock() {
+        if let Some(&(at, bytes)) = g.get(p) {
+            if now.duration_since(at) < TTL {
+                return bytes;
+            }
+        }
+    }
+    let bytes = du(p);
+    if let Ok(mut g) = map.lock() {
+        if g.len() > 64 {
+            g.clear();
+        }
+        g.insert(p.to_path_buf(), (now, bytes));
+    }
+    bytes
+}
+
 // ---------------------------------------------------------------- engine block
 
 #[derive(Debug, Clone)]
@@ -628,7 +654,7 @@ impl Engines {
             let mut e = json!({
                 "id": app.id, "label": app.manifest.name, "builtIn": false, "installed": true, "enabled": app.enabled,
                 "platform": platform(), "selected": selected == app.id, "download": progress, "local": local,
-                "diskBytes": du(&root), "offscreen": true,
+                "diskBytes": du_cached(&root), "offscreen": true,
                 "running": self.chromium.running(&app.id),
             });
             match spec {

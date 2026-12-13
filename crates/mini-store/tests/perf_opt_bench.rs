@@ -166,4 +166,48 @@ fn bench_store_hot_paths() {
         "{{\"bench\":\"rust.store_history_index_5000\",\"iters\":{h_iters},\"totalMs\":{hist_ms:.2},\"msPerQuery\":{:.3},\"hits\":{h_hits}}}",
         hist_ms / h_iters as f64
     );
+
+    // 4. Incremental history_delete_id + immediate query on 5,000 rows (must patch index in O(log N), not rebuild)
+    let del_iters = 10usize;
+    let t3 = Instant::now();
+    for i in 0..del_iters {
+        assert_eq!(store.history_delete_id(&format!("h_{i:05}")).unwrap(), 1);
+        let rows = store
+            .history_query_page(
+                &HistoryQuery {
+                    q: Some("performance guide".into()),
+                    limit: 50,
+                    ..Default::default()
+                },
+                None,
+            )
+            .unwrap();
+        assert_eq!(rows.len(), 50);
+    }
+    let del_ms = t3.elapsed().as_secs_f64() * 1e3;
+    println!(
+        "{{\"bench\":\"rust.store_history_delete_incremental_5000\",\"iters\":{del_iters},\"totalMs\":{del_ms:.2},\"msPerDeleteAndQuery\":{:.3}}}",
+        del_ms / del_iters as f64
+    );
+
+    // 5. Batched kv_get_many (50 keys x 50 iters) via cached json_each statement + BatchOpener
+    let keys: Vec<String> = (0..50).map(|i| format!("k_{i:03}")).collect();
+    for (i, k) in keys.iter().enumerate() {
+        store
+            .kv_set("bench.app", k, &json!({ "id": i, "payload": "data".repeat(16) }))
+            .unwrap();
+    }
+    let kv_iters = 50usize;
+    let t4 = Instant::now();
+    let mut kv_found = 0usize;
+    for _ in 0..kv_iters {
+        let got = store.kv_get_many("bench.app", &keys).unwrap();
+        kv_found += got.len();
+    }
+    let kv_ms = t4.elapsed().as_secs_f64() * 1e3;
+    assert_eq!(kv_found, kv_iters * keys.len());
+    println!(
+        "{{\"bench\":\"rust.store_kv_get_many_50\",\"iters\":{kv_iters},\"totalMs\":{kv_ms:.2},\"usPerBatch\":{:.2}}}",
+        kv_ms * 1000.0 / kv_iters as f64
+    );
 }

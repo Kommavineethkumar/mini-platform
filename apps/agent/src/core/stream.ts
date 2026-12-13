@@ -5,18 +5,36 @@ import type { ContentBlock, ModelChunk, StepStatus, Usage } from "./types";
 export class SseParser {
   private buf = "";
   push(text: string): unknown[] {
-    this.buf += text.includes("\r") ? text.replace(/\r\n/g, "\n") : text;
+    const chunk = text.includes("\r") ? text.replace(/\r\n/g, "\n") : text;
+    const buf = this.buf ? this.buf + chunk : chunk;
     const out: unknown[] = [];
     let pos = 0;
     for (;;) {
-      const i = this.buf.indexOf("\n\n", pos);
+      const i = buf.indexOf("\n\n", pos);
       if (i < 0) break;
-      const raw = this.buf.slice(pos, i);
+      // Fast path for the 99% case: single-line `data: {...}` frame (no split, no array alloc, no join).
+      const nl = buf.indexOf("\n", pos);
+      if ((nl < 0 || nl >= i) && i - pos >= 5 && buf.charCodeAt(pos) === 100 /* d */ && buf.startsWith("data:", pos)) {
+        const start = pos + (buf.charCodeAt(pos + 5) === 32 ? 6 : 5);
+        const payload = buf.slice(start, i);
+        pos = i + 2;
+        if (payload === "[DONE]") {
+          out.push({ type: "done" });
+        } else {
+          try {
+            out.push(JSON.parse(payload));
+          } catch {
+            out.push({ type: "text", text: payload });
+          }
+        }
+        continue;
+      }
+      const raw = buf.slice(pos, i);
       pos = i + 2;
       const ev = parseEvent(raw);
       if (ev !== undefined) out.push(ev);
     }
-    if (pos > 0) this.buf = pos >= this.buf.length ? "" : this.buf.slice(pos);
+    this.buf = pos === 0 ? buf : pos >= buf.length ? "" : buf.slice(pos);
     return out;
   }
   /** Flush a trailing event without the final blank line. */
@@ -31,18 +49,36 @@ export class SseParser {
 
 function parseEvent(raw: string): unknown {
   let event = "";
-  const data: string[] = [];
-  for (const line of raw.split("\n")) {
-    if (!line || line.startsWith(":")) continue;
-    const c = line.indexOf(":");
-    const field = c < 0 ? line : line.slice(0, c);
-    let value = c < 0 ? "" : line.slice(c + 1);
-    if (value.startsWith(" ")) value = value.slice(1);
-    if (field === "data") data.push(value);
-    else if (field === "event") event = value;
+  let firstData: string | undefined;
+  let extraData: string[] | undefined;
+  let pos = 0;
+  const len = raw.length;
+  while (pos <= len) {
+    let end = raw.indexOf("\n", pos);
+    if (end < 0) end = len;
+    if (end > pos && raw.charCodeAt(pos) !== 58 /* : */) {
+      const c = raw.indexOf(":", pos);
+      const hasColon = c >= 0 && c < end;
+      const fieldEnd = hasColon ? c : end;
+      const fieldLen = fieldEnd - pos;
+      if (fieldLen === 4 && raw.startsWith("data", pos)) {
+        const vStart = hasColon ? c + (c + 1 < end && raw.charCodeAt(c + 1) === 32 ? 2 : 1) : end;
+        const val = raw.slice(vStart, end);
+        if (firstData === undefined) firstData = val;
+        else {
+          if (!extraData) extraData = [firstData];
+          extraData.push(val);
+        }
+      } else if (fieldLen === 5 && raw.startsWith("event", pos)) {
+        const vStart = hasColon ? c + (c + 1 < end && raw.charCodeAt(c + 1) === 32 ? 2 : 1) : end;
+        event = raw.slice(vStart, end);
+      }
+    }
+    if (end === len) break;
+    pos = end + 1;
   }
-  if (!data.length) return undefined;
-  const text = data.join("\n");
+  if (firstData === undefined) return undefined;
+  const text = extraData ? extraData.join("\n") : firstData;
   if (text === "[DONE]") return { type: "done" };
   try {
     const v = JSON.parse(text);

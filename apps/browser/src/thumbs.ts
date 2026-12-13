@@ -165,14 +165,20 @@ export async function maybeCapture(tabId: string, capture: () => Promise<{ png?:
   }
 }
 
+const thumbsEncoder = new TextEncoder();
+const PLAIN_ASCII_THUMB_RE = /^[\x20-\x21\x23-\x5b\x5d-\x7e]*$/;
+
 /** Persist the newest thumbnails that fit without reducing this session's in-memory cache. */
 function thumbsForStorage(cache: Record<string, string>) {
-  const encoder = new TextEncoder();
   const entries = Object.entries(cache);
   const kept: [string, string][] = [];
   let remaining = MAX_STORED_BYTES - 2; // object braces
-  for (const [id, url] of entries.reverse()) {
-    const bytes = encoder.encode(`${JSON.stringify(id)}:${JSON.stringify(url)}`).length + (kept.length ? 1 : 0);
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const [id, url] = entries[i]!;
+    // Base64 data URLs and tab ids are plain unescaped ASCII: exact JSON byte length is id.length + url.length + 5.
+    const bytes = (PLAIN_ASCII_THUMB_RE.test(id) && PLAIN_ASCII_THUMB_RE.test(url)
+      ? id.length + url.length + 5
+      : thumbsEncoder.encode(`${JSON.stringify(id)}:${JSON.stringify(url)}`).length) + (kept.length ? 1 : 0);
     if (bytes > remaining) break;
     remaining -= bytes;
     kept.push([id, url]);

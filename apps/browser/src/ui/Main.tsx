@@ -1,6 +1,6 @@
 import { computed, effect, signal, untracked, useComputed } from "@preact/signals";
 import { readerFinder } from "../typesetFind";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Banner, Button, Chip, Icon, IconButton, MenuItem, MenuSep, Pill, Spinner, isApplePlatform } from "@mini/kit";
 import { isHistoryShortcut } from "../core/history";
 import { isReadable, type Article } from "../core/reader";
@@ -912,6 +912,27 @@ export function Main() {
     return t ? { url: t.url, title: t.title, private: t.private, agent: t.agent } : null;
   }, (mini as unknown as { bar?: FillBarLike }).bar);
 
+  const handlePageContextMenu = useCallback((m: PageMenu) => { setMenu(null); setPageMenu(m); }, []);
+  const readerUrl = rd?.state === "ready" ? rd.article.url : "";
+  const readerTitle = rd?.state === "ready" ? rd.article.title || tab?.title || "" : "";
+  const readerOpenerId = tab?.parentId ?? null;
+  const readerOpenedById = tab?.openedBy ? `${tab.openedBy.appId}:${tab.openedBy.id}` : null;
+  const readerTabPrivate = !!tab?.private;
+  const readerGathered = settings.value.labsGathered;
+  const readerZoomOn = settings.value.labsZoom;
+  const readerGatherProp = useMemo(
+    () => (readerGathered && tab && !readerTabPrivate && readerUrl ? { url: readerUrl, title: readerTitle, ...openerOf(tab) } : undefined),
+    [readerGathered, readerTabPrivate, readerUrl, readerTitle, readerOpenerId, readerOpenedById, tab?.id],
+  );
+  const typesetPageProp = useMemo(
+    () => (tab && !readerTabPrivate && readerUrl ? { url: readerUrl, title: readerTitle, ...openerOf(tab) } : undefined),
+    [readerTabPrivate, readerUrl, readerTitle, readerOpenerId, readerOpenedById, tab?.id],
+  );
+  const readerZoomProp = useMemo(
+    () => (readerZoomOn ? { condenser: mini.condense, private: readerTabPrivate } : undefined),
+    [readerZoomOn, readerTabPrivate],
+  );
+
   return (
     <div class="br" onDragOver={allowTabDrop} onDrop={(e) => void dropTab(e).catch(toastErr)} onKeyDown={(e) => { if (e.key === "Escape" && find.open && !menu && !findComposing.current && !e.isComposing && e.keyCode !== 229) closeFind(); }}>
       {/* A local address dropdown opens downward. Keep every tab and the plus button above it. */}
@@ -989,7 +1010,7 @@ export function Main() {
               style={{ display: t.id === tab?.id && !covered ? "block" : "none", zoom: t.zoom ?? 1 }} />
           ))}
           {pageStill.value && pageStill.value.tabId === tab?.id && !covered && <img class="page-still" src={pageStill.value.src} alt="" aria-hidden="true" draggable={false} />}
-          <OffscreenPages interactive={!agentDriving} onContextMenu={(m) => { setMenu(null); setPageMenu(m); }} shownId={!covered && !info?.failed && !info?.askEngine && !blockedInfo ? tab?.id ?? null : null} />
+          <OffscreenPages interactive={!agentDriving} onContextMenu={handlePageContextMenu} shownId={!covered && !info?.failed && !info?.askEngine && !blockedInfo ? tab?.id ?? null : null} />
           {/* Visible hands (Labs): only over a page the Browser paints itself; a native page would cover it. Empty with the switch off. */}
           {tab?.agent && offscreenTab && info?.wvId && !covered && !info.failed && !info.askEngine && !blockedInfo && <HandsLayer tab={tab} wvId={info.wvId} />}
           {internal === "newtab" && <StartPage privateTab={!!tab?.private} viewer={tab} onOpen={go} onOpenAtChange={(u) => go(u, true)} />}
@@ -1002,13 +1023,13 @@ export function Main() {
           {/* Typeset Reader (Labs): the same article set as a typeset page with notes in the margin; never marks a private tab. It scales
               with the tab's zoom, and Pinch to shorten works in it as in the plain Reader. */}
           {rd?.state === "ready" && !internal && !rewriteFront && !settings.value.labsTypeset && <LazyReaderView key={tab?.id} article={rd.article} prefs={prefs}
-            gather={settings.value.labsGathered && tab && !tab.private ? { url: rd.article.url, title: rd.article.title || tab.title || "", ...openerOf(tab) } : undefined}
+            gather={readerGatherProp}
             onOpenPage={(u, id) => void openGathered(u, id)} tab={kinTabOf(tab)}
-            zoom={settings.value.labsZoom ? { condenser: mini.condense, private: !!tab?.private } : undefined} />}
+            zoom={readerZoomProp} />}
           {rd?.state === "ready" && !internal && !rewriteFront && settings.value.labsTypeset && <LazyTypesetView key={tab?.id} article={rd.article} prefs={prefs}
-            page={tab && !tab.private ? { url: rd.article.url, title: rd.article.title || tab.title || "", ...openerOf(tab) } : undefined}
+            page={typesetPageProp}
             gathered={settings.value.labsGathered} onOpenPage={(u, id) => void openGathered(u, id)} pageZoom={zoomed} tab={kinTabOf(tab)}
-            zoom={settings.value.labsZoom ? { condenser: mini.condense, private: !!tab?.private } : undefined} />}
+            zoom={readerZoomProp} />}
           {/* The web, rewritten for you (Labs): the rewrite in front of Reader, or the way into it. The original stays as it is. */}
           {rd?.state === "ready" && !internal && tab && rewriteFront && <LazyRewriteView tabId={tab.id} article={rd.article} prefs={prefs} condenser={mini.condense} isPrivate={!!tab.private} />}
           {rd?.state === "ready" && !internal && tab && settings.value.labsRewrite && !rewriteFront && (

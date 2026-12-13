@@ -9,6 +9,7 @@ use mini_contract::{
 use serde_json::{json, Value};
 use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 pub mod migrate;
 #[cfg(feature = "first-party-release-review")]
@@ -461,7 +462,28 @@ pub fn list_json_view(state: &HostState, ctx: &Context, view: ManifestView) -> M
         .collect())
 }
 
-pub fn visible_app(state: &HostState, ctx: &Context, id: &str) -> MiniResult<Option<InstalledApp>> {
+pub fn visible_app_arc(state: &HostState, ctx: &Context, id: &str) -> MiniResult<Option<Arc<InstalledApp>>> {
+    let rev = state.store.app_revision();
+    let key = (id.to_string(), ctx.workspace.clone(), ctx.project.clone(), ctx.org.clone());
+    if let Ok(g) = state.caches.visible_apps.read() {
+        if g.0 == rev {
+            if let Some(hit) = g.1.get(&key) {
+                return Ok(hit.clone());
+            }
+        }
+    }
+    let computed = visible_app_uncached(state, ctx, id)?.map(Arc::new);
+    if let Ok(mut g) = state.caches.visible_apps.write() {
+        if g.0 != rev || g.1.len() > 256 {
+            g.0 = rev;
+            g.1.clear();
+        }
+        g.1.insert(key, computed.clone());
+    }
+    Ok(computed)
+}
+
+fn visible_app_uncached(state: &HostState, ctx: &Context, id: &str) -> MiniResult<Option<InstalledApp>> {
     let all = state.cached_apps()?;
     let mut best: Option<(&InstalledApp, bool)> = None;
     for raw in all.iter() {
@@ -484,39 +506,24 @@ pub fn visible_app(state: &HostState, ctx: &Context, id: &str) -> MiniResult<Opt
     }))
 }
 
+pub fn visible_app(state: &HostState, ctx: &Context, id: &str) -> MiniResult<Option<InstalledApp>> {
+    Ok(visible_app_arc(state, ctx, id)?.map(|a| (*a).clone()))
+}
+
+/// The install of `id` most relevant now: visible in the current context, else any install (zero-clone `Arc` when cached).
+pub fn find_app_arc(state: &HostState, id: &str) -> MiniResult<Option<Arc<InstalledApp>>> {
+    let ctx = state.current_context()?;
+    if let Some(app) = visible_app_arc(state, &ctx, id)? {
+        return Ok(Some(app));
+    }
+    let all = state.cached_apps()?;
+    let fallback = all.iter().find(|raw| raw.id == id);
+    Ok(fallback.cloned().map(guarded).map(runtime_guard).map(Arc::new))
+}
+
 /// The install of `id` most relevant now: visible in the current context, else any install.
 pub fn find_app(state: &HostState, id: &str) -> MiniResult<Option<InstalledApp>> {
-    let ctx = state.current_context()?;
-    let all = state.cached_apps()?;
-    let mut best: Option<(&InstalledApp, bool)> = None;
-    let mut fallback: Option<&InstalledApp> = None;
-    for raw in all.iter() {
-        if raw.id != id {
-            continue;
-        }
-        if fallback.is_none() {
-            fallback = Some(raw);
-        }
-        if !in_context(raw, &ctx) {
-            continue;
-        }
-        let enabled = raw.enabled && !violates_namespace(raw);
-        match best {
-            Some((existing, existing_enabled)) if run_rank_as(raw, enabled) > run_rank_as(existing, existing_enabled) => {
-                best = Some((raw, enabled));
-            }
-            None => best = Some((raw, enabled)),
-            _ => {}
-        }
-    }
-    Ok(best
-        .map(|(raw, enabled)| {
-            let mut app = raw.clone();
-            app.enabled = enabled;
-            app
-        })
-        .or_else(|| fallback.cloned().map(guarded))
-        .map(runtime_guard))
+    Ok(find_app_arc(state, id)?.map(|a| (*a).clone()))
 }
 
 /// Log each action `preview` that reading the manifest dropped (CONTRACT § 3 "Action previews"): a bad hint never fails an

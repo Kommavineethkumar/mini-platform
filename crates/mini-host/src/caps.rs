@@ -9,6 +9,7 @@ use mini_contract::{
     RequestStatus, Scope, SideEffect,
 };
 use serde_json::{json, Value};
+use std::sync::Arc;
 
 const BUILTIN: &[&str] = &["actions.invoke", "shell.views", "activity.read", "portal.api", "browser.data", "skills.write"];
 const CAP_WAIT_MS: u64 = 120_000;
@@ -102,15 +103,15 @@ pub(crate) async fn call_in(
     if !mini_contract::CAPABILITIES.contains(&cap) {
         return Err(MiniError::not_found(format!("Unknown capability {cap}.")));
     }
-    let app = if let Some(view) = view {
+    let app: Arc<InstalledApp> = if let Some(view) = view {
         if ctx != view.context {
             return Err(MiniError::forbidden("This view cannot use that workspace or project."));
         }
-        view.app(state, &app_id)?
+        Arc::new(view.app(state, &app_id)?)
     } else {
-        match apps::visible_app(state, &ctx, &app_id)? {
+        match apps::visible_app_arc(state, &ctx, &app_id)? {
             Some(a) => a,
-            None => apps::find_app(state, &app_id)?.ok_or_else(|| MiniError::forbidden("This app is not installed."))?,
+            None => apps::find_app_arc(state, &app_id)?.ok_or_else(|| MiniError::forbidden("This app is not installed."))?,
         }
     };
     if !app.enabled {

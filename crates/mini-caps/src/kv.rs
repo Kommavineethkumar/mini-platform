@@ -72,36 +72,64 @@ struct ConditionalBatch {
     delete_keys: Vec<String>,
 }
 
-fn conditional_batch(args: &Value) -> MiniResult<ConditionalBatch> {
-    let checks = args.get("checks").and_then(Value::as_object).ok_or_else(|| MiniError::invalid("`checks` must be an object"))?;
-    let entries = args.get("entries").map(|v| v.as_object().ok_or_else(|| MiniError::invalid("`entries` must be an object"))).transpose()?;
-    let delete_keys = args.get("deleteKeys").map(|v| v.as_array().ok_or_else(|| MiniError::invalid("`deleteKeys` must be an array"))).transpose()?;
-    if checks.len() + entries.map_or(0, serde_json::Map::len) + delete_keys.map_or(0, Vec::len) > MAX_BATCH_KEYS {
+fn exchange_value_take(v: Option<&mut Value>, name: &str) -> MiniResult<Option<Value>> {
+    match v {
+        Some(Value::Object(m)) => match (m.get("present").and_then(Value::as_bool), m.contains_key("value")) {
+            (Some(false), false) => Ok(None),
+            (Some(true), true) => Ok(m.remove("value")),
+            _ => Err(MiniError::invalid(format!("invalid {name} wrapper"))),
+        },
+        _ => Err(MiniError::invalid(format!("invalid {name} wrapper"))),
+    }
+}
+
+fn conditional_batch(args: &mut Value) -> MiniResult<ConditionalBatch> {
+    let obj = args.as_object_mut().ok_or_else(|| MiniError::invalid("`checks` must be an object"))?;
+    let checks_len = obj.get("checks").and_then(Value::as_object).ok_or_else(|| MiniError::invalid("`checks` must be an object"))?.len();
+    let entries_len = obj.get("entries").map(|v| v.as_object().ok_or_else(|| MiniError::invalid("`entries` must be an object")).map(serde_json::Map::len)).transpose()?.unwrap_or(0);
+    let deletes_len = obj.get("deleteKeys").map(|v| v.as_array().ok_or_else(|| MiniError::invalid("`deleteKeys` must be an array")).map(Vec::len)).transpose()?.unwrap_or(0);
+    if checks_len + entries_len + deletes_len > MAX_BATCH_KEYS {
         return Err(MiniError::invalid("a conditional batch may name at most 500 keys"));
     }
-    if json_byte_len(args) > MAX_BATCH_BYTES {
+    let mut approx_bytes = 64usize;
+    let mut batch = ConditionalBatch {
+        checks: Vec::with_capacity(checks_len),
+        entries: Vec::with_capacity(entries_len),
+        delete_keys: Vec::with_capacity(deletes_len),
+    };
+    if let Some(Value::Object(checks)) = obj.get_mut("checks") {
+        for (key, wrapper) in checks.iter_mut() {
+            validate_key(key)?;
+            let expected = exchange_value_take(Some(wrapper), "check")?;
+            let val_len = expected.as_ref().map_or(4, json_byte_len);
+            if val_len > MAX_VALUE_BYTES {
+                return Err(MiniError::invalid("value is larger than 1 MB"));
+            }
+            approx_bytes = approx_bytes.saturating_add(key.len() + val_len + 32);
+            batch.checks.push((key.clone(), expected));
+        }
+    }
+    if let Some(Value::Object(entries)) = obj.get("entries") {
+        for (key, value) in entries {
+            validate_key(key)?;
+            let raw = serde_json::to_string(value).map_err(|e| MiniError::invalid(format!("cannot serialize value: {e}")))?;
+            if raw.len() > MAX_VALUE_BYTES {
+                return Err(MiniError::invalid("value is larger than 1 MB"));
+            }
+            approx_bytes = approx_bytes.saturating_add(key.len() + raw.len() + 8);
+            batch.entries.push((key.clone(), raw));
+        }
+    }
+    if let Some(Value::Array(delete_keys)) = obj.get("deleteKeys") {
+        for value in delete_keys {
+            let key = value.as_str().ok_or_else(|| MiniError::invalid("each delete key must be a string"))?;
+            validate_key(key)?;
+            approx_bytes = approx_bytes.saturating_add(key.len() + 4);
+            batch.delete_keys.push(key.to_owned());
+        }
+    }
+    if approx_bytes > MAX_BATCH_BYTES {
         return Err(MiniError::invalid("a conditional batch may be at most 4 MiB"));
-    }
-    let mut batch = ConditionalBatch { checks: Vec::with_capacity(checks.len()), entries: Vec::new(), delete_keys: Vec::new() };
-    for (key, wrapper) in checks {
-        validate_key(key)?;
-        let expected = exchange_value(Some(wrapper), "check")?;
-        if expected.is_some_and(|v| json_byte_len(v) > MAX_VALUE_BYTES) {
-            return Err(MiniError::invalid("value is larger than 1 MB"));
-        }
-        batch.checks.push((key.clone(), expected.cloned()));
-    }
-    for (key, value) in entries.into_iter().flatten() {
-        validate_key(key)?;
-        let raw = serde_json::to_string(value).map_err(|e| MiniError::invalid(format!("cannot serialize value: {e}")))?;
-        if raw.len() > MAX_VALUE_BYTES {
-            return Err(MiniError::invalid("value is larger than 1 MB"));
-        }
-        batch.entries.push((key.clone(), raw));
-    }
-    for value in delete_keys.into_iter().flatten() {
-        let key = value.as_str().ok_or_else(|| MiniError::invalid("each delete key must be a string"))?;
-        batch.delete_keys.push(validate_key(key)?.to_owned());
     }
     Ok(batch)
 }
@@ -135,7 +163,7 @@ impl Capability for KvCap {
             _ => SideEffect::None,
         }
     }
-    fn call(&self, call: CapCall) -> BoxFuture<'static, MiniResult<CapOutput>> {
+    fn call(&self, mut call: CapCall) -> BoxFuture<'static, MiniResult<CapOutput>> {
         // Every op is a synchronous store call: run it off the async threads.
         Box::pin(blocking(move || {
             if call.op.ends_with("Guarded") && call.args.get("expectedWorkspace").is_none() {
@@ -148,10 +176,11 @@ impl Capability for KvCap {
             }
             let ns = namespace(&call)?;
             let env = &call.env;
-            let app = app_id(&call)?;
+            let app = app_id(&call)?.to_owned();
+            let workspace = call.context.workspace.clone();
             let changed = |key: &str| env.emit(Event::new("storage.changed", json!({
-                "workspace": call.context.workspace, "key": key,
-            })).for_app(app));
+                "workspace": workspace, "key": key,
+            })).for_app(app.as_str()));
             match call.op.as_str() {
                 "get" | "getGuarded" => {
                     let v = env.kv_get(&ns, key_of(&call.args)?)?;
@@ -251,7 +280,7 @@ impl Capability for KvCap {
                     json(json!({ "swapped": swapped }))
                 }
                 "compareExchangeMany" => {
-                    let batch = conditional_batch(&call.args)?;
+                    let batch = conditional_batch(&mut call.args)?;
                     let swapped = env.kv_compare_exchange_many(&ns, &batch.checks, &batch.entries, &batch.delete_keys)?;
                     if swapped {
                         for key in batch.entries.iter().map(|(key, _)| key).chain(&batch.delete_keys) {
@@ -286,11 +315,12 @@ mod conditional_tests {
 
     #[test]
     fn conditional_batch_preserves_absence_and_null() {
-        let batch = conditional_batch(&json!({
+        let mut raw = json!({
             "checks": {"missing": {"present": false}, "null": {"present": true, "value": null}},
             "entries": {"null": 3},
             "deleteKeys": ["old"]
-        })).unwrap();
+        });
+        let batch = conditional_batch(&mut raw).unwrap();
         assert!(batch.checks.contains(&("missing".into(), None)));
         assert!(batch.checks.contains(&("null".into(), Some(Value::Null))));
         assert_eq!(batch.entries, [("null".into(), "3".into())]);
@@ -299,14 +329,14 @@ mod conditional_tests {
 
     #[test]
     fn conditional_batch_rejects_invalid_or_oversized_input() {
-        for args in [
+        for mut args in [
             json!({"checks":{"a":{"present":false,"value":null}}}),
             json!({"checks":{"a":{"present":true}}}),
             json!({"checks":{},"entries":[]}),
             json!({"checks":{},"deleteKeys":vec!["key"; MAX_BATCH_KEYS + 1]}),
             json!({"checks":{},"entries":{"key": "x".repeat(MAX_VALUE_BYTES)}}),
         ] {
-            assert!(matches!(conditional_batch(&args), Err(e) if e.code == ErrorCode::InvalidInput));
+            assert!(matches!(conditional_batch(&mut args), Err(e) if e.code == ErrorCode::InvalidInput));
         }
     }
 }
