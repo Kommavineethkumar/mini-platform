@@ -137,6 +137,40 @@ describe("Canvas in a team workspace", () => {
     expect(net.log.length).toBe(count);
   });
 
+  it("leaves Space for a focused Layers button and still pans on the Canvas", async () => {
+    const asha = await teammate();
+    await asha.batch([
+      { op: "set", id: "asha1:1", value: rect({ parent: { id: "root", pos: "A" } }), ifSeq: 0 },
+      { op: "set", id: "asha1:2", value: rect({ kind: "ellipse", parent: { id: "root", pos: "B" }, x: 200 }), ifSeq: 0 },
+    ]);
+    await mount(teamScope("member"));
+    await click(button("Layers"));
+    const layer = must(host.querySelector<HTMLButtonElement>('.layers [data-layer-id="asha1:2"]'), "exact ellipse layer");
+    const writes = net.log.length;
+    const space = (type = "keydown") => new KeyboardEvent(type, { key: " ", code: "Space", bubbles: true, cancelable: true });
+    layer.focus();
+    const activate = space();
+    await act(() => { layer.dispatchEvent(activate); layer.dispatchEvent(space("keyup")); });
+    expect(activate.defaultPrevented, "the board must leave the layer button's native Space activation alone").toBe(false);
+    // Happy DOM does not synthesize the browser's Space-to-click action; exercise the same button handler separately.
+    await click(layer);
+    expect(document.activeElement).toBe(layer);
+    expect(layer.getAttribute("aria-pressed")).toBe("true");
+    expect(host.querySelectorAll('.layers [aria-pressed="true"]')).toHaveLength(1);
+    expect(net.log).toHaveLength(writes);
+
+    await click(button("Rectangle"));
+    canvas().focus();
+    const pan = space();
+    await act(() => { canvas().dispatchEvent(pan); });
+    expect(pan.defaultPrevented).toBe(true);
+    await drag([400, 280], [480, 360]);
+    expect(net.log, "a Space-drag must pan, not draw a shared shape").toHaveLength(writes);
+    await act(() => { canvas().dispatchEvent(space("keyup")); });
+    await drag([400, 280], [480, 360]);
+    await waitFor(() => expect(net.log).toHaveLength(writes + 1));
+  });
+
   it("keeps Layers keyboard focus usable when a teammate removes the focused shape", async () => {
     const asha = await teammate();
     await asha.batch([
