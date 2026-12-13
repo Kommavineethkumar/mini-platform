@@ -19594,3 +19594,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Show Refresh portfolios when the available list is confirmed empty. A failed refresh shows a read error and Retry, not another empty result. Collapse repeated clicks and use the exact returned portfolio.
 
 **Verification:** One rendered regression reproduced missing Refresh. All 11 portfolio UI tests and scoped TypeScript passed; the viewer fixture loaded newly available data with GETs only. No real access change.
+
+## Prompt 2295: Wait for finished text before sending a Portal listing decision
+
+**Status:** Verified on main (d7b6a7f36). Not deployed.
+
+**Prompt:** When the reviewer is composing a reason, neither Send back nor Approve may submit. Use the completed field text and preserve the existing one-decision guard.
+
+**Verification:** Rendered fixture reproduced an unfinished reason sent before the fix. A completed Japanese reason was submitted once despite opposing rapid clicks. One focused test and full Portal TypeScript passed; no real decision.
