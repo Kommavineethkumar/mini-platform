@@ -20659,8 +20659,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2406: Refresh work order evidence metadata without showing an earlier count
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (186b7836ef19c165507bbb41f90a26e7203f820e). Not deployed.
 
 **Prompt:** Read the existing metadata for the exact selected work order on open and explicit Refresh without reusing a cached value. Keep existing checks on account and order, row limits, and supported/unavailable states. Do not request evidence contents or change any grant.
+
+**Verification:** Both rendered evidence-lifecycle tests and Portal TypeScript passed. Explicit Refresh reads the current exact work-order metadata; no evidence contents were opened, and access and writes are unchanged. No live service test.
 
 **Acceptance:** In the fake Timeline and Evidence panel, show a harmless existing count then change it before an immediate Refresh. The same metadata route should show the new count without another read or write. A failed refresh hides stale data and a late reply after close cannot repopulate the panel.
