@@ -469,6 +469,64 @@ describe("Canvas in a team workspace", () => {
     expect(net.log).toHaveLength(writes + 1);
   });
 
+  it.each(["dismiss", "replace board"] as const)("keeps a conflicting on-canvas label draft private through %s", async exit => {
+    const asha = await teammate();
+    const id = "asha1:1";
+    const original = rect({ text: "First shared label" });
+    await asha.update(id, original);
+    const client = fakeCollab(teamScope("member"), net);
+    const open = client.collab.room.bind(client.collab);
+    let mine: CanvasRoom | undefined;
+    client.collab.room = (async (name, opts) => {
+      const room = await open(name, opts);
+      if (name === "canvas") mine = room as unknown as CanvasRoom;
+      return room;
+    }) as MiniCollab["room"];
+    mocks.collab = client.collab;
+    await act(() => { render(<App />, host); });
+    await waitFor(() => expect(canvas().getAttribute("aria-label")).toBe("Canvas with 1 shape"));
+
+    const editor = () => host.querySelector<HTMLTextAreaElement>("textarea.text-edit");
+    const copy = () => host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your unsaved shape text"]');
+    const edit = async () => {
+      await act(() => { canvas().dispatchEvent(new MouseEvent("dblclick", { clientX: 90, clientY: 90, bubbles: true })); });
+      return must(editor(), "on-canvas Text editor");
+    };
+    const field = await edit();
+    const draft = "  My edited label\nwith exact spacing  ";
+    await act(() => {
+      field.value = draft;
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => { await asha.update(id, { ...original, text: "The teammate’s newer text" }); });
+    await waitFor(() => expect(mine?.get(id)?.value).toMatchObject({ text: "The teammate’s newer text" }));
+    const writes = net.log.length;
+
+    await act(() => { field.dispatchEvent(new FocusEvent("blur")); });
+    await tick(50);
+    expect(net.log, "closing a conflicting text editor must not send a write").toHaveLength(writes);
+    expect(asha.get(id)?.value).toMatchObject({ text: "The teammate’s newer text" });
+    expect(editor()).toBeNull();
+    expect(copy()?.value).toBe(draft);
+    expect(copy()?.readOnly).toBe(true);
+
+    // After reviewing the current shape, the person can deliberately draft a new label.
+    const fresh = await edit();
+    expect(fresh.value).toBe("The teammate’s newer text");
+    await act(() => {
+      fresh.value = "A new reviewed label";
+      fresh.dispatchEvent(new Event("input", { bubbles: true }));
+      fresh.dispatchEvent(new FocusEvent("blur"));
+    });
+    await waitFor(() => expect(asha.get(id)?.value).toMatchObject({ text: "A new reviewed label" }));
+    expect(net.log).toHaveLength(writes + 1);
+    expect(copy()?.value).toBe(draft);
+    if (exit === "dismiss") await click(button("Dismiss unsaved text"));
+    else await act(() => net.replace());
+    await waitFor(() => expect(copy()).toBeNull());
+    expect(net.log).toHaveLength(writes + 1);
+  });
+
   it("still removes a new blank on-canvas text shape when its editor closes untouched", async () => {
     const asha = await teammate();
     await mount(teamScope("member"));

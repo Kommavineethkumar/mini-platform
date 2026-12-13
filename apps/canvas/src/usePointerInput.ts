@@ -40,6 +40,7 @@ export interface PointerHost {
   setSelection(ids: ShapeId[]): void;
   setEditing(id: ShapeId | null): void;
   setDraft(text: string): void;
+  keepConflictingText?(text: string): void;
   setComposeFor(id: ShapeId | null): void;
   commit: EditHistoryApi["commit"];
   create(kind: BoxKind, rect: Rect): void;
@@ -159,10 +160,17 @@ export function usePointerInput(host: PointerHost): PointerApi {
     invalidate();
   };
   const finishText = (id: ShapeId, text: string) => {
-    const { store, mode, mind, fresh, roomRef, commit } = hostRef.current;
+    const { store, mode, mind, fresh, roomRef, commit, keepConflictingText } = hostRef.current;
     const started = textStart.current;
     if (!started || started.id !== id || started.room !== roomRef.current || mode.current.kind !== "editingText" || mode.current.id !== id) return;
     const s = store.current.doc.get(id);
+    const latest = textOf(s) ?? "";
+    if (isKnown(s) && text !== started.value && latest !== started.value && latest !== text) {
+      keepConflictingText?.(text);
+      fresh.current = null;
+      dispatch({ type: "editDone" });
+      return;
+    }
     // With no local edit, preserve any teammate wording received while this editor was open.
     // A newly created, still-blank text shape is the exception: leaving it empty cleans it up.
     const blankNew = fresh.current === id && isKnown(s) && s.kind === "text" && !text.trim() && s.text === started.value;
