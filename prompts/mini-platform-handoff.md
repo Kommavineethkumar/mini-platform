@@ -20544,3 +20544,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep the ordinary successful draft flow, but offer an explicit check of existing proposal history when drafts are unavailable. Show a confirmed history independently of the private composer and give history its own Retry. Use the same authorized route for the same sender; never resend or open an artifact implicitly.
 
 **Acceptance:** In the fake Portal, fail the draft read and confirm no automatic extra history request. Explicitly check twice quickly, verify one read and an existing accepted proposal appears. A failed history read must not say empty; Retry recovers without any write or opened artifact.
+
+## Prompt 2395: Keep unsaved Reader review typing when closing the panel
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Before closing an idle Reader Review panel with an unsaved comment or reply, offer Keep editing and a separate explicit Discard and close action. Preserve the exact typed text and return focus if the reviewer stays. Keep clean and explicitly saved drafts easy to close; do not change composition, active submission, or receipt behavior.
+
+**Acceptance:** Use the existing rendered Review panel with fictional comment and reply drafts. Verify both Close and Escape ask before discarding, Keep editing preserves text and focus, and explicit Discard closes once. No new reads, writes, saving or posting.
