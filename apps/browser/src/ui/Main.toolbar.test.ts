@@ -341,6 +341,29 @@ it("ignores a late Find error and runs a new query once when Enter beats debounc
   expect(root.querySelector(".find-count")?.textContent).toBe("1 of 2");
 });
 
+it.each(["address bar", "page body"] as const)("preserves deliberate focus and still paints a held Find result (%s)", async (where) => {
+  await call("toolbar.hosted", { on: false, tabs: false });
+  await call("toolbar.commit", { text: "https://find-focus.invalid/", row: null, alt: false, meta: false });
+  await call("toolbar.item", { id: "menu:find" });
+  const field = must(root.querySelector<HTMLInputElement>('input[aria-label="Find in page"]'));
+  const address = must(root.querySelector<HTMLInputElement>('input[aria-label="Address and search"]'));
+  findIn.mockClear();
+  let finish!: (value: { count: number; index: number }) => void;
+  findIn.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  await act(async () => {
+    field.focus();
+    field.value = "fixture passage";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  });
+  expect(findIn).toHaveBeenCalledTimes(1);
+  await act(() => { if (where === "address bar") address.focus(); else field.blur(); });
+  expect(document.activeElement).toBe(where === "address bar" ? address : document.body);
+  await act(async () => { finish({ count: 7, index: 1 }); });
+  expect(root.querySelector(".find-count")?.textContent).toBe("1 of 7");
+  expect(document.activeElement).toBe(where === "address bar" ? address : field);
+});
+
 it("closes Find when switching tabs and never carries the old search into the next tab", async () => {
   await call("toolbar.commit", { text: "https://fixture.example/", row: null, alt: false, meta: false });
   await call("toolbar.item", { id: "menu:find" });

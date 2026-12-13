@@ -655,8 +655,12 @@ export function Main() {
       const local = typesetFinder(tab.id);
       const r = local ? local(text, backwards) : await findIn(tab.id, text, backwards);
       if (seq !== findSeq.current || !currentPage()) return;
-      // Selecting a match can pull keyboard focus into the page; keep typing in the find field.
-      if (document.activeElement !== findInput.current) findInput.current?.focus({ preventScroll: true });
+      // A match can pull focus into the page. Restore Find there, not over another focused Browser control.
+      const focused = document.activeElement;
+      if (focused !== findInput.current &&
+        (!focused || focused === document.body || focused.closest(".find-bar, .br-page iframe"))) {
+        findInput.current?.focus({ preventScroll: true });
+      }
       setFind((f) => {
         let idx = r.count === 0 ? 0 : typeof r.index === "number" ? r.index : fresh ? 1 : backwards ? (f.idx <= 1 ? r.count : f.idx - 1) : f.idx >= r.count ? 1 : f.idx + 1;
         if (r.count === 0) idx = 0;
