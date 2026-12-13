@@ -18408,3 +18408,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** While Stop is releasing the exact tab, block Pause, Resume, Take over and Hand back, including same-turn stale clicks. If Stop is unconfirmed, show the existing honest status and re-enable controls once it settles.
 
 **Verification:** The rendered baseline issued Resume after Stop. The fix made one Stop and no competing calls, showed the refusal, then restored controls. All 40 final targeted tests and Browser TypeScript passed; no real Agent or browsing.
+
+## Prompt 2153: Show unconfirmed Agent handoff starts and results accurately
+
+**Status:** Verified on main (43577e90f). Not deployed.
+
+**Prompt:** When a teammate starts an accepted handoff, distinguish waiting for confirmation from an unknown outcome. Never say nothing started while a write might have succeeded. Checking Portal must only read and never repeat the start or result write.
+
+**Verification:** Both delayed or lost reply cases failed before the patch and passed afterward. Explicit readback made one GET and did not repeat any action. Thirty-seven focused tests and scoped TypeScript passed with scripted fixtures.
