@@ -20394,3 +20394,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** For Browser’s existing first/recovery tab, resolve a bare Home hostname using existing address parsing where it preserves startup navigation policy. Keep supported explicit destinations, never search invalid preference text, and do not change the saved setting or ordinary New Tab behavior.
 
 **Acceptance:** Use fake preferences and tabs to check a bare host with path/query, an explicit web URL, a supported internal page, and unsupported or plain-text input. Check the resulting tab and that fallback makes no search request.
+
+## Prompt 2380: Show when pending invitations have not been checked
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** On Portal Members, distinguish an unknown or failed invitation count from a confirmed successful count for the active organization. Preserve existing invitation actions and unrelated Members data. If the paged data cannot prove a total, describe only the current rows rather than claiming completeness.
+
+**Acceptance:** Hold the existing scoped invitation read, fail refresh, then return a confirmed empty result after Retry in a rendered fake Portal. Zero must appear only for known empty data, stale results must not switch organizations, and no writes occur.
+
+## Prompt 2381: Keep Run Details Copy reply tied to the open run
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Scope Copy reply to the exact mounted Run Details view and reply. Before starting or falling back, confirm the same open run/reply and context generation. Do not try to undo a clipboard write already sent, and leave sharing and ordinary chat copy unchanged.
+
+**Acceptance:** Use distinct fictional replies and a mocked Clipboard. Hold a copy request through close or scope change, then reject it; assert no fallback copies the stale reply and no late success appears. Verify a new explicit copy and a still-current fallback work.
