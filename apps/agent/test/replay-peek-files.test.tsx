@@ -6,7 +6,7 @@
 // written, switched or invoked.
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MAIN_BRANCH_ID, branchFromItem } from "../src/core/branch";
 import { PEEK_FILE_WORDS, PEEK_FILES_SHOWN, peekStepFiles } from "../src/core/replay-peek-files";
 import type { Conversation, ConvItem, FileSnapshot, ModelMessage, Run, RunCheckpoint, Step } from "../src/core/types";
@@ -222,6 +222,22 @@ describe("Replay's look: a set-aside step's files, in the Agent", () => {
     expect(c.state.conv?.activeBranchId).toBe(active);
     expect(c.state.conv?.items.map((i) => i.id)).toEqual(["m1", "i1"]);
     expect(c.state.conv?.checkpoints?.map((x) => x.id)).toEqual(["cp_r2", "cp_r3"]);
+  });
+
+  it("clears an old kept-copy error when refreshed checkpoints load successfully", async () => {
+    const { c } = await setup();
+    const read = vi.spyOn(c, "replayPeekFiles").mockRejectedValueOnce(new Error("old read failed"));
+    await act(async () => { await c.openReplayPeek(MAIN_BRANCH_ID, "r2"); });
+    await settleUntil(() => !!peekEl());
+    const look = must(peekEl(), "look");
+    await press(button("See its files", look));
+    const box = must(look.querySelector(".ag-replay-peek-filebox"), "files");
+    expect(box.querySelector('[role="alert"]')?.textContent).toContain("old read failed");
+    const conv = must(c.state.conv, "chat");
+    await act(() => c.set({ conv: { ...conv, checkpoints: [...(conv.checkpoints ?? [])] } }));
+    await settleUntil(() => read.mock.calls.length >= 2 && !!box.querySelector(".ag-replay-peek-file"));
+    expect(box.textContent).toContain("src/a.ts");
+    expect(box.querySelector('[role="alert"]')).toBeNull();
   });
 
   it("reads nothing with the lab off or no look open", async () => {

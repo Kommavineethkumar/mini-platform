@@ -77,14 +77,15 @@ function PeekFileRow({ f, id }: { f: PeekFile; id: string }) {
 
 /** See its files: read once on opening, from the kept copies only. */
 function PeekStepFilesBox({ id, title, load }: { id: string; title: string; load: () => Promise<PeekStepFiles | undefined> }) {
-  const [got, setGot] = useState<PeekStepFiles | undefined>(undefined);
-  const [busy, setBusy] = useState(true);
-  const [error, setError] = useState("");
+  const [result, setResult] = useState<{ load: typeof load; got?: PeekStepFiles; error?: string }>();
+  const current = result?.load === load ? result : undefined;
+  const busy = !current;
+  const { got, error } = current ?? {};
   useEffect(() => {
     let live = true;
     load().then(
-      (r) => { if (live) { setGot(r); setBusy(false); } },
-      (e: unknown) => { if (live) { setError(`Mini could not read the kept copies: ${e instanceof Error ? e.message : String(e)}`); setBusy(false); } },
+      (got) => { if (live) setResult({ load, got }); },
+      (e: unknown) => { if (live) setResult({ load, error: `Mini could not read the kept copies: ${e instanceof Error ? e.message : String(e)}` }); },
     );
     return () => { live = false; };
   }, [load]);
