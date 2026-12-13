@@ -18821,6 +18821,8 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 **Repair-link boundary (pending):** The existing Library app settings route selects a bare app ID and falls back to an install outside the current workspace. Do not link a readiness result to that route. Add a read-only, exact account/organisation/workspace and package detail view that returns unavailable instead of falling back. For a missing app, navigate only to a uniquely identified catalog entry with source, version and digest where known; do not launch the installer. Verify a same-ID app in another workspace never appears as the repair target and no inspect action changes an install or grant.
 
+**Installed-copy inspection (proposed, not implemented):** Split an exact read-only entry from the Library catalog and settings routes. Read only scoped local inventory and confirm current member, workspace, install scope, package ID, artifact source, version, digest, and installation timestamp against the reviewed row; mismatches or unreadable values show unavailable. No catalog fallback, remote read, install, enable, grants, or launch. The effective template rule source is not package provenance. Leave missing apps unlinked until the exact published package source and release can be proved. Extend the existing identity-switch fixture to verify that a stale row after A-to-B-to-A cannot navigate or issue an additional request.
+
 ## Prompt 2201: Retire a canceled Browser walkthrough End immediately
 
 **Status:** Verified on main (d3c265f72). Not deployed.
