@@ -17824,3 +17824,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** An explicit workspace PDF path should not wait for Continue reading. Recent-row clicks still require current recent-list data, and older workspace controls must stay blocked.
 
 **Verification:** Shipped `7f8af5ded`. 49 focused tests and strict Reader TypeScript passed; fixture verified the intended mock file stat while the recent list was pending. No real PDF opened.
+
+## Prompt 2080: Fetch current Agent Services on explicit directory refresh
+
+**Status:** Verified on main (2b7c6fdec). Not deployed.
+
+**Prompt:** A user-triggered directory refresh should not reuse the old successful list. If the current read fails, show the failure and avoid leaving stale management controls enabled.
+
+**Verification:** Shipped `2b7c6fdec`. Existing mock regression reproduced stale cache behavior; 15 tests and strict scoped Portal TypeScript passed. No live calls.
