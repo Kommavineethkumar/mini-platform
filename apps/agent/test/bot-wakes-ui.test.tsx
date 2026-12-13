@@ -3,7 +3,7 @@
 // lab off the card is absent and nothing is read; a deleted bot leaves no wake-ups behind in storage.
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { botWakesKey, WAKE_PREFIX } from "../src/core/bot-wakes";
 import { AgentStore, convKeys, K, MemoryKv } from "../src/core/store";
 import type { Conversation } from "../src/core/types";
@@ -92,6 +92,23 @@ describe("the wake-ups card in Bot Studio (Labs: Wake me later)", () => {
     expect(JSON.stringify(data.get(botWakesKey(id)))).not.toContain("Check the build");
     // the host's schedules were re-synced, so its entry for the cancelled wake-up goes at once
     expect(sched).toContainEqual(expect.objectContaining({ name: "agent.bot.work.v1", input: expect.objectContaining({ op: "schedules" }) }));
+  });
+
+  it("offers a read-only retry when the first wake-ups read fails", async () => {
+    const { c, id } = await setup({ labsWakeLater: true }, [{ id: "a", at: Date.now() + 90 * MIN, note: "Check the build" }]);
+    const read = vi.spyOn(c, "getBotWakes").mockRejectedValueOnce(new Error("Temporary storage error"));
+    const cancel = vi.spyOn(c, "cancelBotWake");
+    await act(async () => { render(<Studio c={c} />, root); });
+    await act(() => { c.openBotStudio(id, "triggers"); });
+    await settle();
+    expect(card()?.querySelector('[role="alert"]')?.textContent ?? "").toContain("Temporary storage error");
+    const retry = [...(card()?.querySelectorAll("button") ?? [])].find(button => button.textContent?.trim() === "Retry wake-ups");
+    await act(() => retry?.click());
+    await settle();
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(card()?.textContent).toContain("Check the build");
+    expect(card()?.querySelector('[role="alert"]')).toBeNull();
+    expect(cancel).not.toHaveBeenCalled();
   });
 
   it("is absent with the lab off, even for a bot that has wake-ups on record", async () => {
