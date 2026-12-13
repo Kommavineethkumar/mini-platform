@@ -21728,3 +21728,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If Reader has drawn the current page’s image but the current text layer fails, show a noninteractive status for that exact draw. Don’t imply the source has no text or change reading, copying, links, focus, or selection. Remove the notice when the draw or PDF changes.
 
 **Verification:** A fake layer failure reproduced missing feedback while the image remained visible. All 337 related offline checks and Reader TypeScript passed, including pending, healthy, failed image, and late prior document cases. Native placement has not been verified.
+
+## Prompt 2520: Separate Canvas version placement from unconfirmed review history
+
+**Status:** Verified on main (b38574106cf84a0583c23842b9a69e72b7fa87f9). Not deployed.
+
+**Prompt:** When placement is confirmed but the existing exact version-history check cannot confirm its write result, explain both facts. Do not claim history failed or change receipt matching, placement, linking, comments, or retries.
+
+**Verification:** Four mismatched history receipts reproduced the missing warning. All 65 related offline Canvas checks and full TypeScript passed. No real board writes or deployment.
