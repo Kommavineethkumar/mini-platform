@@ -455,6 +455,20 @@ describe("the view by itself", () => {
     expect(button("Play")).not.toBeNull();
     expect(button("Pause")).toBeNull();
   });
+  it("leaves History playing or paused while Space is held", async () => {
+    await show({ playMs: 60_000 });
+    await key(" ");
+    expect(button("Pause")).not.toBeNull();
+    await key(" ", { repeat: true });
+    expect(button("Pause")).not.toBeNull();
+
+    await key(" ");
+    expect(button("Play")).not.toBeNull();
+    await key(" ", { repeat: true });
+    expect(button("Play")).not.toBeNull();
+    expect(status()).toContain("Moment 1 of 3");
+  });
+
   it("pauses where it stands, and Space plays on from there", async () => {
     await show({ playMs: 150 });
     await click("Play");

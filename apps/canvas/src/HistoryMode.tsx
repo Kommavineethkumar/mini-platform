@@ -132,7 +132,7 @@ export function HistoryMode({ timeline, state, problem, onRetry, live, readOnly,
       const control = !!t?.closest?.("button, input, select, a[href]");
       if (e.key === "Escape") { e.preventDefault(); n.exit(); return; }
       if (e.metaKey || e.ctrlKey || e.altKey) { if (!control) e.preventDefault(); return; }
-      if (e.key === " " && !control) { e.preventDefault(); toggle(); return; }
+      if (e.key === " " && !control) { e.preventDefault(); if (!e.repeat) toggle(); return; }
       if (t?.tagName === "INPUT") return;
       if (e.key === "ArrowLeft") { e.preventDefault(); setPlaying(false); n.step(-1); }
       else if (e.key === "ArrowRight") { e.preventDefault(); setPlaying(false); n.step(1); }
