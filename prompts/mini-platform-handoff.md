@@ -20976,3 +20976,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Verification:** Two regressions reproduced revived previews after rechecking. A verified unchanged digest keeps the draft but needs a fresh preview; changed terms require a new draft, and detached controls cannot submit. 39 offline checks and scoped Portal typechecking passed, with five live opt-ins skipped. Already-submitted recovery remained unchanged.
 
 **Acceptance:** Using a synthetic exact proposal, type a private draft and preview it, then fail and retry the original status read. On the same verified digest with no counter recorded, keep the draft but never restore the old Confirm button. A new preview is required; make no counter submission during checks.
+
+## Prompt 2438: Check a Team Board decision’s current approved version before submitting a draft
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Add a deliberate Check current decision to the ordinary open decision draft using the existing fresh authorized read for the exact current task and viewer scope. Preserve all draft fields and block submission during uncertainty. If there is a newer confirmed version, present the existing explicit adoption choice; do not automatically rebase, submit, or change access.
+
+**Acceptance:** With two synthetic teammates, hold the explicit check after A types a draft against version 2 and B approves version 3. Double-click produces one fresh exact read and no write. Confirm that A’s text remains and Submit is blocked until explicit adoption. A refused or late result from a retired scope cannot qualify.
