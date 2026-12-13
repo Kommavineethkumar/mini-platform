@@ -211,8 +211,9 @@ describe("Canvas in a team workspace", () => {
     await pointer("pointerdown", 50, 50);
     await pointer("pointermove", 80, 50);
     await pointer("pointermove", 100, 60);
-    await tick(150);
-    expect(peerOf(asha, "usr_me")?.live).toEqual({ drag: { ids: ["asha1:1"], dx: 50, dy: 10 } });
+    // Canvas and the SDK throttle independently; wait for the actual peer payload, not their phase at test start.
+    await waitFor(() => expect(peerOf(asha, "usr_me")?.live).toEqual({ drag: { ids: ["asha1:1"], dx: 50, dy: 10 } }),
+      { timeout: 600, interval: 10 });
     expect(asha.get("asha1:1")?.value).toMatchObject({ x: 0, y: 0 });
     expect(net.log.length).toBe(sent); // nothing numbered while the drag is short
 
