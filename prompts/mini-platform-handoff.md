@@ -18008,3 +18008,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If focus was still inside following controls, return it to the Canvas when you stop following or the presenter stops. Leave focus alone if it has already moved elsewhere.
 
 **Verification:** Both baseline focus failures reproduced. 51 rendered navigation and synthetic two-member tests plus full Canvas TypeScript passed. No real board writes or native test.
+
+## Prompt 2103: Make Browser History Forget act only on the confirmed page
+
+**Status:** Verified on main (f6d3a5559). Not deployed.
+
+**Prompt:** Ignore a stale confirmation when the selected page changes. A fresh confirmation removes only the exact retained snapshot shown.
+
+**Verification:** In-memory rendered baseline removed the wrong snapshot. 30 focused tests and full Browser TypeScript passed. No live history records were touched.
