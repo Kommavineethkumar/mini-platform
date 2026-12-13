@@ -38,7 +38,7 @@ describe("one durable reviewed answer", () => {
     expect(posts()).toHaveLength(1);
     expect(posts()[0][3]).toEqual({ title: review.title, content: review.content });
     expect(JSON.stringify([...saved.values()])).not.toContain(review.content);
-    const confirmed = await journal().check(review.runId);
+    const confirmed = await journal().check(review);
     expect(confirmed).toMatchObject({ state: "shared" });
     expect(posts()).toHaveLength(1);
     expect(request.mock.calls.some(([account, method, path]) => account === target.account && method === "GET" && path === posts()[0][2])).toBe(true);
@@ -49,8 +49,8 @@ describe("one durable reviewed answer", () => {
     const open = journal();
     await expect(open.submit(review)).resolves.toEqual({ state: "unconfirmed" });
     request.mockRejectedValueOnce(new Error("Portal temporarily unreachable"));
-    await expect(open.check(review.runId)).resolves.toEqual({ state: "unconfirmed" });
-    await expect(open.check(review.runId)).resolves.toMatchObject({ state: "shared" });
+    await expect(open.check(review)).resolves.toEqual({ state: "unconfirmed" });
+    await expect(open.check(review)).resolves.toMatchObject({ state: "shared" });
     expect(request.mock.calls.filter(([, method]) => method === "POST")).toHaveLength(1);
   });
 
@@ -59,12 +59,12 @@ describe("one durable reviewed answer", () => {
     const open = journal();
     await expect(open.submit(review)).resolves.toEqual({ state: "unconfirmed" });
     request.mockResolvedValueOnce({ ...identity, user: { id: "replacement" } });
-    await expect(open.check(review.runId)).resolves.toEqual({ state: "stale" });
+    await expect(open.check(review)).resolves.toEqual({ state: "stale" });
     expect(request.mock.calls.at(-1)?.[2]).toBe("/me");
     const renamed = structuredClone(identity);
     renamed.orgs[0].workspaces[0].projects[0].name = "Renamed brief review";
     request.mockResolvedValueOnce(renamed);
-    await expect(open.check(review.runId)).resolves.toMatchObject({ state: "shared" });
+    await expect(open.check(review)).resolves.toMatchObject({ state: "shared" });
     expect(request.mock.calls.filter(([, method]) => method === "POST")).toHaveLength(1);
   });
 

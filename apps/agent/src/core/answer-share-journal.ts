@@ -7,7 +7,7 @@ type Review = { runId: string; title: string; content: string };
 type Entry = { attempt: AnswerShareAttempt; receipt?: AnswerShareReceipt };
 export type AnswerShareOutcome =
   | { state: "shared" | "unavailable"; receipt: AnswerShareReceipt }
-  | { state: "not-started" | "unconfirmed" | "stale" };
+  | { state: "not-started" | "unconfirmed" | "stale" | "different-answer" };
 
 const marker = (target: AnswerShareTarget, runId: string) =>
   "answer-share/v1/" + sha256Hex(JSON.stringify([target.account, target.org, target.workspace, target.project, target.author, runId]));
@@ -67,13 +67,15 @@ export function answerShareJournal(portal: AnswerSharePortal, kv: KvStore, revie
       return settle(key, entry, receipt);
     },
 
-    async check(runId: string): Promise<AnswerShareOutcome> {
+    async check({ runId, content }: Pick<Review, "runId" | "content">): Promise<AnswerShareOutcome> {
       if (!current()) return stale();
       const key = marker(target, runId);
       const entry = await kv.get<Entry>(key);
       if (!current()) return stale();
       if (!entry) return { state: "not-started" };
       if (!sameTarget(entry.attempt, target)) return stale();
+      // A durable attempt is indexed by run, not by the text currently shown for that run.
+      if (entry.attempt.contentSha256 !== sha256Hex(content)) return { state: "different-answer" };
       const support = await answerShareSupport(portal, target);
       if (!current()) return stale();
       if (support.state === "unconfirmed") return unconfirmed();
