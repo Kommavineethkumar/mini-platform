@@ -1374,10 +1374,39 @@ export class Controller {
     return out;
   }
 
+  private attachmentRead?: object;
+
+  private retireAttachmentRead() {
+    if (!this.attachmentRead) return;
+    this.attachmentRead = undefined;
+    this.set({ attaching: undefined });
+  }
+
+  /** An attachment is for the composer that asked for it, not whichever chat is open after reading. */
+  private startAttachmentRead(kind: AttachSource["kind"]) {
+    const nav = this.navSeq, id = this.openId(), slot = this.state.newChatKey;
+    const scope = this.goalWorkspaceScope();
+    const read = {};
+    const current = () => !this.disposed && this.navSeq === nav && this.openId() === id &&
+      this.state.newChatKey === slot && this.goalWorkspaceScope() === scope;
+    this.attachmentRead = read;
+    this.set({ attaching: kind, error: undefined });
+    return {
+      current,
+      finish: (error?: string) => {
+        if (this.disposed || this.attachmentRead !== read) return;
+        this.attachmentRead = undefined;
+        this.set({ attaching: undefined, ...(error && current() ? { error } : {}) });
+      },
+    };
+  }
+
   async attach(src: AttachSource, path?: string) {
-    this.set({ attaching: src.kind, error: undefined });
+    const read = this.startAttachmentRead(src.kind);
+    let error: string | undefined;
     try {
       const res = await this.mini.invoke(src.action, src.needsPath ? { path } : {});
+      if (!read.current()) return;
       if (res.status !== "ok") throw new Error(res.status === "denied" ? res.error.message : "Waiting for approval to read it.");
       if (src.kind === "image") {
         // A screenshot goes through the same checks and shrinking as a picture the person pastes.
@@ -1385,6 +1414,7 @@ export class Controller {
         if (!shot) throw new Error("it did not return an image");
         if (this.state.attachments.filter((a) => a.kind === "image").length >= MAX_IMAGES) throw new Error(IMAGE_ERRORS.tooMany);
         const img = await readImage(blobOf(shot));
+        if (!read.current()) return;
         this.set({ attachments: [...this.state.attachments, imageAttachment(uniqueLabel(src.label, this.state.attachments), img)] });
         return;
       }
@@ -1400,9 +1430,9 @@ export class Controller {
       if (text.length > ATTACH_MAX_CHARS) this.cutAttachments.set(a, text.length);
       this.set({ attachments: [...this.state.attachments.filter((x) => !(x.kind === a.kind && x.label === a.label)), a] });
     } catch (e) {
-      this.set({ error: `Could not attach ${src.label.toLowerCase()}: ${errMessage(e)}` });
+      error = `Could not attach ${src.label.toLowerCase()}: ${errMessage(e)}`;
     } finally {
-      this.set({ attaching: undefined });
+      read.finish(error);
     }
   }
 
@@ -1424,15 +1454,17 @@ export class Controller {
   async attachImageFiles(files: readonly File[], label = "Image"): Promise<number> {
     const errors: string[] = [];
     let added = 0;
-    this.set({ attaching: "image", error: undefined });
+    const read = this.startAttachmentRead("image");
     try {
       for (const f of files) {
+        if (!read.current()) break;
         if (this.state.attachments.filter((a) => a.kind === "image").length >= MAX_IMAGES) {
           errors.push(IMAGE_ERRORS.tooMany);
           break;
         }
         try {
           const img = await readImage(f);
+          if (!read.current()) break;
           this.set({ attachments: [...this.state.attachments, imageAttachment(uniqueLabel(imageLabel(f, label), this.state.attachments), img)] });
           added++;
         } catch (e) {
@@ -1440,7 +1472,7 @@ export class Controller {
         }
       }
     } finally {
-      this.set({ attaching: undefined, ...(errors.length ? { error: [...new Set(errors)].join(" ") } : {}) });
+      read.finish(errors.length ? [...new Set(errors)].join(" ") : undefined);
     }
     return added;
   }
@@ -1666,6 +1698,7 @@ export class Controller {
       return true;
     }
     const seq = ++this.navSeq;
+    this.retireAttachmentRead();
     const gen = this.failedSendGen;
     const sameBot = this.state.conv?.id === id;
     const summary = this.state.convs.find((c) => c.id === id);
@@ -2272,6 +2305,7 @@ export class Controller {
     this.binding = undefined;
     this.draftSession = undefined;
     this.navSeq++;
+    this.retireAttachmentRead();
     this.botsLoaded?.forgetRecheck();
     // Coming from another chat, the new chat's own chips come back (none if they were just held); asked again from an
     // unused new chat, it starts with none as ever.

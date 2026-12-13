@@ -624,6 +624,62 @@ describe("4 · Images in the composer and in the thread", () => {
     expect(c.state.attachments.map((x) => x.label)).toEqual(["Pasted image 2"]);
   });
 
+  it.each(["paste", "screenshot"] as const)("keeps a late %s out of a different composer", async source => {
+    vi.stubGlobal("createImageBitmap", undefined);
+    let entered!: () => void, release!: () => void;
+    const reading = new Promise<void>((resolve) => { entered = resolve; });
+    const hold = new Promise<void>((resolve) => { release = resolve; });
+    const { c, mini } = await setup({
+      actions: [action("browser.screenshot.v1", "none", "browser")],
+      invoke: async (name) => {
+        if (name === "browser.screenshot.v1") {
+          entered();
+          await hold;
+          return { status: "ok", output: { mime: "image/png", data: B64 } };
+        }
+        return { status: "ok", output: {} };
+      },
+    });
+    const model = vi.spyOn(mini, "capStream");
+    const image = png(8, "old.png");
+    const bytes = image.arrayBuffer.bind(image);
+    vi.spyOn(image, "arrayBuffer").mockImplementation(async () => { entered(); await hold; return bytes(); });
+    const ta = () => need(root.querySelector<HTMLTextAreaElement>("#ag-input"), "composer");
+    const from = chat([], [], { id: "image-origin", title: "Image origin" });
+    const next = chat([], [], { id: "next-chat", title: "Next chat" });
+    const openScreenshot = async () => {
+      await act(() => need(btn("Add"), "Add").click());
+      await act(() => need(btnStarting("Add an image"), "image group").click());
+      await act(() => need(btnStarting("Browser screenshot"), "screenshot").click());
+    };
+    try {
+      await seed(c, next);
+      await seed(c, from);
+      await show(c);
+      await type(ta(), "Draft about the original diagram.");
+      const attach = [vi.spyOn(c, "attachImageFiles"), vi.spyOn(c, "attach")];
+      if (source === "paste") await act(() => { paste(ta(), [image]); });
+      else await openScreenshot();
+      await reading;
+      expect(c.state.conv?.id).toBe(from.id);
+      await act(async () => { await c.open(next.id); });
+      await type(ta(), "My new draft.");
+      await act(async () => {
+        release();
+        await Promise.all(attach.flatMap(spy => spy.mock.results.map(r => r.value)));
+      });
+      expect(c.state.conv?.id).toBe(next.id);
+      expect(ta().value).toBe("My new draft.");
+      expect(c.state.attachments).toEqual([]);
+      expect(root.querySelector(".img-chip")).toBeNull();
+      expect(model).not.toHaveBeenCalled();
+      const fresh = png(12, "fresh.png");
+      await attaching(c, () => { paste(ta(), [fresh]); });
+      expect(c.state.attachments.map(a => a.label)).toEqual(["fresh.png"]);
+      expect(ta().value).toBe("My new draft.");
+    } finally { release(); }
+  });
+
   it("dropping images on the composer shows the drop target and attaches them; other files are refused in words", async () => {
     const { c } = await setup();
     await show(c);
