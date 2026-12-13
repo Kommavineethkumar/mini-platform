@@ -72,8 +72,24 @@
 // Enter once more cannot close the sheet and lose the Undo with it; with no Undo offered it goes to Close, as before. With rows
 // left the keyboard still goes to the next row's Forget, so a run of Forgets works as before. Undo keeps its 10 seconds while
 // it has the keyboard, as before, and the status line is unchanged.
-import { Button, IconButton, ago } from "@mini/kit";
+// Round two hundred and three: the values past the first eight. The list showed the newest eight and counted the rest ("And 3
+// more."), so a ninth value could be seen, opened or forgotten only by Forget all. Now the count has a quiet "Show them"
+// (named "Show 3 more values", `aria-expanded` false) that lists every value kept here, each with its places, Opens and Forget,
+// and the same button then reads "Show fewer" ("Show only the newest 8 values", `aria-expanded` true), so the keyboard keeps its
+// place. Notes' Trash is asked once for the notes the newly listed rows name. A Forget, an Undo and a value forgotten elsewhere
+// move the keyboard within all the rows listed; when the list falls to eight or fewer the button goes, and the keyboard on it
+// moves to Forget all (or Close once nothing is left). Which way it shows is kept in memory for this showing only.
+// Round two hundred and nine (round two hundred and six's search, in the Agent's own sheet): once more than eight values are
+// kept, a find box sits over the list ("Find a value or site"). Typing lists every value whose value, site or kind holds the
+// words (`writtenMatches`, What Stain kept's rules: an amount also by its amount written another way, a card or routing number
+// only by its site and kind, never a digit), the fold of eight set aside while words are typed, and a line says how many
+// match. A quiet Clear brings the list back with the keyboard in the box. Forgets, Undo and the keyboard count among the rows
+// listed: a Forget moves to the next row listed, or the one before it, and once none listed is left while rows are, to the Undo
+// just offered, else the box. Forget all still forgets everything; while the box hides rows its question says so, and it
+// clears the words, as an Undo of a row the words no longer ask for does. The words live in this showing only.
+import { Button, Field, IconButton, LinkButton, ago } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { amountOf, sameAmount } from "../core/stain-amount";
 import { forgetKey, type WrittenRow } from "../core/stain-notes";
 import { CLIPBOARD_VIA, MEMORY_VIA } from "../core/stain-carry";
 import { stainOn } from "../core/stain-wash";
@@ -82,8 +98,68 @@ import { keptKind, keptSpoken } from "./StainKeptList";
 import type { CarriedSpot } from "../core/stain-carry";
 import { spotButton, spotFailedSaid, spotLabel, spotOpenedSaid, spotTrashSaid } from "./stainSpot";
 
-/** The most rows listed; the rest are counted. */
-const SHOWN = 8;
+/** The most rows listed until the person asks to see them all (round two hundred and three); the rest are counted. */
+export const SHOWN = 8;
+
+/** Round two hundred and three: the count's button, named for what a press does. */
+export const writtenMoreLabel = (more: number): string => `Show ${more} more ${more === 1 ? "value" : "values"}`;
+export const WRITTEN_FEWER_LABEL = `Show only the newest ${SHOWN} values`;
+
+/** Round two hundred and three: the line beside it: "And 3 more." while folded, "All 11 shown." once every row is listed. */
+export const writtenMoreLine = (total: number, all: boolean): string => (all ? `All ${total} shown.` : `And ${total - SHOWN} more.`);
+
+/** How the find box's words and a row's words are compared (round two hundred and nine): case-blind, runs of spaces as one. */
+const findForm = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
+
+/**
+ * Round two hundred and nine: the names of a value's kind, as the find box knows them. A card or routing number by the kind
+ * the row is listed as; otherwise an amount, an email address or a link when the value reads as one. Never a digit.
+ */
+function kindWords(value: string): readonly string[] {
+  const kind = keptKind(value);
+  if (kind === "card") return ["card number", "card numbers"];
+  if (kind === "routing") return ["routing number", "routing numbers"];
+  const v = value.trim();
+  if (amountOf(v)) return ["amount", "amounts"];
+  if (/^[^\s@/]+@[^\s@/]+\.[^\s@/]+$/.test(v)) return ["email address", "email addresses"];
+  if (/^https?:\/\//i.test(v)) return ["link", "links"];
+  return [];
+}
+
+/**
+ * Round two hundred and nine (round two hundred and six's rules, from What Stain kept): whether a row is one the find box's
+ * words ask for. They are looked for in the value as written, its site and the name of its kind ("card number", "email
+ * addresses"), case-blind; an amount also matches an amount written another way ("€22" or "22 euros" finds "EUR 22.00"). A card
+ * or routing number is listed by its kind and last digits, so only its site and kind find it, never a digit or its mask. Empty
+ * words match every row. Pure.
+ */
+export function writtenMatches(row: Pick<WrittenRow, "value" | "origin">, words: string): boolean {
+  const want = findForm(words);
+  if (!want) return true;
+  const masked = keptKind(row.value) !== undefined;
+  const said = [row.origin, ...kindWords(row.value), masked ? "" : row.value];
+  if (said.some((s) => s !== "" && findForm(s).includes(want))) return true;
+  if (masked) return false;
+  const asked = amountOf(words);
+  const shown = amountOf(row.value);
+  return !!asked && !!shown && sameAmount(shown, asked);
+}
+
+/** Round two hundred and nine: the find box's name and hint. */
+export const WRITTEN_FIND_LABEL = "Find a value or site";
+
+/** Round two hundred and nine: what the line under the find box says while words are typed in it. */
+export function writtenFoundSaid(shown: number, of: number, words: string): string {
+  if (shown === 0) return `No value here matches “${words.trim()}”. Clear the search to see all ${of}.`;
+  return shown === of ? `All ${of} match.` : `${shown} of ${of} match.`;
+}
+
+/** Forget all's question; round two hundred and nine: while the find box hides rows (`matching` shown), it says it takes all. */
+export function writtenForgetAllAsk(all: number, matching?: number): string {
+  const what = all === 1 ? "1 value" : `${all} values`;
+  const notOnly = matching !== undefined && matching < all ? `, not only the ${matching} that match the search` : "";
+  return `Forget all ${what}${notOnly}? A later chat that reads them back won't mark them.`;
+}
 
 /** Round one hundred and thirty-seven: the least time between two asks of Notes' Trash while the sheet stays open. */
 export const TRASH_AGAIN_MS = 5_000;
@@ -306,6 +382,18 @@ function StainWrittenWorkspace({ c, scope }: { c: Controller; scope: string }) {
   const trashAt = useRef(0);
   const live = useRef<{ timer?: ReturnType<typeof setTimeout>; out: boolean; again: boolean }>({ out: false, again: false });
   const [confirming, setConfirming] = useState(false);
+  // Round two hundred and three: whether every row is listed (the person pressed Show them), and how many rows that makes.
+  const [all, setAll] = useState(false);
+  const allShown = useRef(false);
+  const cap = (count: number) => (allShown.current ? count : Math.min(count, SHOWN));
+  // Round two hundred and nine: the find box's words, for this showing only (the ref for answers that arrive later).
+  const [words, setWordsShown] = useState("");
+  const wordsNow = useRef("");
+  const setWords = (w: string) => { wordsNow.current = w; setWordsShown(w); };
+  const searching = () => findForm(wordsNow.current) !== "";
+  /** The rows listed, in order: those the words ask for while words are typed, else the newest eight or every row. */
+  const listedOf = <R extends Pick<WrittenRow, "value" | "origin">>(list: readonly R[]): readonly R[] =>
+    searching() ? list.filter((r) => writtenMatches(r, wordsNow.current)) : list.slice(0, cap(list.length));
   const busy = useRef(false);
   // Round one hundred and eighty-five: the last row Forget that can be undone (round one hundred and eighty-eight: or Forget
   // all), its button, and whether its 10 seconds ran out while it had the keyboard (it goes once the keyboard leaves it).
@@ -314,7 +402,8 @@ function StainWrittenWorkspace({ c, scope }: { c: Controller; scope: string }) {
   const undoDue = useRef(false);
   const box = useRef<HTMLElement>(null);
   // Where the keyboard goes next: the `at`-th row's Forget; -1 the sheet's Close (else this list's heading); -2 Forget all;
-  // -3 the confirm's Cancel; -4 the read-only Retry; -5 Undo (round two hundred; else Close).
+  // -3 the confirm's Cancel; -4 the read-only Retry; -5 Undo (round two hundred; else Close); -6 the find box (round two
+  // hundred and nine; else Close).
   const [focusReq, setFocusReq] = useState<{ n: number; at: number }>({ n: 0, at: -1 });
   const askFocus = (at: number) => setFocusReq((x) => ({ n: x.n + 1, at }));
 
@@ -334,7 +423,12 @@ function StainWrittenWorkspace({ c, scope }: { c: Controller; scope: string }) {
       void markTrash(left);
       // Round one hundred and fifty-five: a keep heard before the first read was shown is read once it is.
       if (first && live.current.again) { live.current.again = false; heardKept(); }
-      if (at !== undefined) askFocus(left.length ? Math.min(at, Math.min(left.length, SHOWN) - 1) : none);
+      // Round two hundred and nine: among the rows listed; with rows left but none the words ask for, to the Undo just offered,
+      // else the find box.
+      if (at !== undefined) {
+        const listed = listedOf(left);
+        askFocus(listed.length ? Math.min(at, listed.length - 1) : left.length ? (none === -5 ? -5 : -6) : none);
+      }
       return left;
     } catch {
       if (!current()) return;
@@ -356,9 +450,10 @@ function StainWrittenWorkspace({ c, scope }: { c: Controller; scope: string }) {
    * Ask Notes' Trash, one call for the notes the list shows, and mark them as it answers (rounds one hundred and thirty-four
    * and thirty-seven). A press answered since the ask began is fresher, so it stays as the press said.
    */
-  const askTrash = async (left: readonly WrittenRow[]) => {
+  const askTrash = async (left: readonly WrittenRow[], every = false) => {
     if (typeof c.stainNotesInTrash !== "function") return;
-    const notes = left.slice(0, SHOWN).flatMap((r) => r.spots.flatMap((s) => (s.app === "notes" ? [s.note] : [])));
+    // Round two hundred and nine: the rows listed (those the words ask for while words are typed), or `every` row.
+    const notes = (every ? left : listedOf(left)).flatMap((r) => r.spots.flatMap((s) => (s.app === "notes" ? [s.note] : [])));
     if (!notes.length) return;
     trashAsked.current = true;
     trashAt.current = Date.now();
@@ -429,11 +524,17 @@ function StainWrittenWorkspace({ c, scope }: { c: Controller; scope: string }) {
       const goneKeys = new Set(gone.map(rowKey));
       const li = inBox.closest<HTMLElement>("li");
       const at = li ? [...(box.current?.querySelectorAll<HTMLElement>("ul.mem-list > li") ?? [])].indexOf(li) : -1;
-      const wasRow = at >= 0 ? was[at] : undefined;
+      // Round two hundred and nine: the rows listed, which are those the find box's words ask for while words are typed.
+      const wasListed = listedOf(was);
+      const wasRow = at >= 0 ? wasListed[at] : undefined;
       if (wasRow && goneKeys.has(rowKey(wasRow))) {
-        const before = was.slice(0, at).filter((r) => !goneKeys.has(rowKey(r))).length;
-        moveTo = next.length ? Math.min(before, Math.min(next.length, SHOWN) - 1) : -1;
+        const before = wasListed.slice(0, at).filter((r) => !goneKeys.has(rowKey(r))).length;
+        const nextListed = listedOf(next);
+        moveTo = nextListed.length ? Math.min(before, nextListed.length - 1) : next.length ? -6 : -1;
       } else if (!next.length && !inBox.matches(".menu-head, [data-stain-written-said]")) moveTo = -1;
+      // Round two hundred and three: Show them / Show fewer goes once eight or fewer are left; the keyboard on it goes to
+      // Forget all beside it.
+      else if (next.length <= SHOWN && inBox.matches(".stain-written-more")) moveTo = -2;
     }
     refocus.current = moveTo === undefined && inBox?.matches(OPEN) ? { el: inBox, row: inBox.closest<HTMLElement>("li") } : undefined;
     shownRows.current = next;
@@ -550,14 +651,45 @@ function StainWrittenWorkspace({ c, scope }: { c: Controller; scope: string }) {
     // Each row's own Forget, never one of its Open buttons (round one hundred and four).
     const row = focusReq.at >= 0 ? el?.querySelectorAll<HTMLButtonElement>("ul.mem-list > li > button")[focusReq.at] : undefined;
     const target = focusReq.at === -2 ? named("Forget all") : focusReq.at === -3 ? named("Cancel") : focusReq.at === -4 ? named("Retry saved values")
-      : focusReq.at === -5 ? undoBtn.current ?? undefined : row;
+      : focusReq.at === -5 ? undoBtn.current ?? undefined
+      : focusReq.at === -6 ? el?.querySelector<HTMLElement>("[data-stain-written-find] input") ?? undefined : row;
     const close = el?.closest(".mini-sheet")?.querySelector<HTMLButtonElement>(".dh button[aria-label='Close']");
     (target ?? close ?? el?.querySelector<HTMLElement>(".menu-head"))?.focus();
   }, [focusReq.n]);
 
   // Once the last row went, the heading and the status line stay, so the keyboard and the words have somewhere to be.
   if (!rows.length && !said && !failed) return null;
-  const more = rows.length - SHOWN;
+  // Round two hundred and nine: while words are typed the rows they ask for are listed, every one, and the fold of eight waits.
+  const filtered = findForm(words) !== "";
+  const more = filtered ? 0 : rows.length - SHOWN;
+  const listed = filtered ? rows.filter((r) => writtenMatches(r, words)) : rows.slice(0, all ? rows.length : SHOWN);
+  const finding = rows.length > SHOWN || words !== "";
+
+  /**
+   * Round two hundred and three: list every row, or only the newest eight again. The button stays the same element, so the
+   * keyboard stays on it; listing more asks Notes' Trash once for the notes now listed (one call, so an ask still out for the
+   * first eight, which it replaces, is covered too). Nothing is asked when the newly listed rows name no note.
+   */
+  const toggleAll = () => {
+    const next = !allShown.current;
+    allShown.current = next;
+    setAll(next);
+    const fresh = shownRows.current.slice(SHOWN).some((r) => r.spots.some((s) => s.app === "notes"));
+    if (next && fresh && current()) void askTrash(shownRows.current);
+  };
+
+  /**
+   * Round two hundred and nine: the find box's words changed. A search lists rows past the newest eight, so as one starts with
+   * the list folded, Notes' Trash is asked once for the notes of every row when those past the eighth name one (as Show them
+   * does); the words typed after that ask nothing.
+   */
+  const find = (w: string) => {
+    const was = searching();
+    setWords(w);
+    if (was || !searching() || allShown.current || !current()) return;
+    const fresh = shownRows.current.slice(SHOWN).some((r) => r.spots.some((s) => s.app === "notes"));
+    if (fresh) void askTrash(shownRows.current, true);
+  };
 
   const retry = async () => {
     if (!current() || !retryable.current || busy.current) return;
@@ -602,6 +734,9 @@ function StainWrittenWorkspace({ c, scope }: { c: Controller; scope: string }) {
       // Round one hundred and eighty-five: a row's Forget offers Undo (the latest only). Round one hundred and eighty-eight:
       // Forget all offers its own, in place of a row's.
       setUndo(!kept ? undefined : row ? { id: kept, row: { value: row.value, origin: row.origin } } : { id: kept, all: count });
+      // Round two hundred and nine: Forget all took every row, not only those the words asked for, so the words go and its Undo
+      // brings every row back unfiltered.
+      if (!row) setWords("");
       // Round two hundred: with no row left (Forget all, or the last row's Forget) the keyboard goes to the Undo just offered,
       // not to Close, where one more press would close the sheet and its Undo with it. With rows left it still goes to the
       // next row's Forget, so a run of Forgets works as before.
@@ -631,6 +766,9 @@ function StainWrittenWorkspace({ c, scope }: { c: Controller; scope: string }) {
       if (!current()) return;
       setUndo(undefined);
       if (back > 0) {
+        // Round two hundred and nine: the person sees what came back: Forget all's Undo, or a row the words no longer ask for,
+        // clears the find box's words.
+        if ("all" in u || !writtenMatches(u.row, wordsNow.current)) setWords("");
         const left = await read();
         if (!current()) return;
         if ("all" in u) {
@@ -639,7 +777,7 @@ function StainWrittenWorkspace({ c, scope }: { c: Controller; scope: string }) {
           return;
         }
         const want = forgetKey(u.row.value);
-        const at = (left ?? []).slice(0, SHOWN).findIndex((r) => r.origin === u.row.origin && forgetKey(r.value) === want);
+        const at = listedOf(left ?? []).findIndex((r) => r.origin === u.row.origin && forgetKey(r.value) === want);
         askFocus(at >= 0 ? at : -1);
         setSaid(left ? writtenBackSaid(u.row, left.length) : "The Undo request finished.");
       } else {
@@ -663,8 +801,15 @@ function StainWrittenWorkspace({ c, scope }: { c: Controller; scope: string }) {
             Kept on this device for 7 days for Stain (Labs). When a later chat reads one back from a note, a file, memory or a paste, it is marked
             again with its site. Forget one and it is read back unmarked, and its marks leave the notes and files open in this window.
           </div>
+          {finding && (
+            <div data-stain-written-find>
+              <Field type="search" icon="search" ariaLabel={WRITTEN_FIND_LABEL} placeholder={WRITTEN_FIND_LABEL} value={words} onInput={find}
+                trailing={words !== "" && <LinkButton tone="muted" size="sm" class="stain-written-find-clear" label="Clear the search" onClick={() => { setWords(""); askFocus(-6); }}>Clear</LinkButton>} />
+              {filtered && <div class="muted" role="status" style={{ fontSize: "var(--fs-sm)" }} data-stain-written-found>{writtenFoundSaid(listed.length, rows.length, words)}</div>}
+            </div>
+          )}
           <ul class="mem-list">
-            {rows.slice(0, SHOWN).map((r, i) => (
+            {listed.map((r, i) => (
               <li key={`${r.value}\n${r.origin}`}>
                 <div class="mem-text">
                   {writtenShown(r.value)}
@@ -693,7 +838,7 @@ function StainWrittenWorkspace({ c, scope }: { c: Controller; scope: string }) {
           {confirming ? (
             <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", flexWrap: "wrap" }} data-stain-written-confirm>
               <span style={{ fontSize: "var(--fs-sm)", flex: 1 }}>
-                Forget all {rows.length === 1 ? "1 value" : `${rows.length} values`}? A later chat that reads them back won't mark them.
+                {writtenForgetAllAsk(rows.length, filtered ? listed.length : undefined)}
               </span>
               <Button size="sm" kind="danger" onClick={() => void forget(undefined, -1)}>
                 Forget all
@@ -704,7 +849,12 @@ function StainWrittenWorkspace({ c, scope }: { c: Controller; scope: string }) {
             </div>
           ) : (
             <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}>
-              <span class="muted" style={{ fontSize: "var(--fs-sm)", flex: 1 }}>{more > 0 ? `And ${more} more.` : ""}</span>
+              <span class="muted" style={{ fontSize: "var(--fs-sm)", flex: 1 }}>{more > 0 ? writtenMoreLine(rows.length, all) : ""}</span>
+              {more > 0 && (
+                <Button size="sm" kind="ghost" class="stain-written-more" expanded={all} label={all ? WRITTEN_FEWER_LABEL : writtenMoreLabel(more)} onClick={toggleAll}>
+                  {all ? "Show fewer" : "Show them"}
+                </Button>
+              )}
               <Button size="sm" kind="ghost" label="Forget all values the agent put into Mini" onClick={() => { setConfirming(true); askFocus(-3); }}>
                 Forget all
               </Button>

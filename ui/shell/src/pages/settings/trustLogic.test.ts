@@ -11,6 +11,7 @@ import {
   sortOptions, usedSortSaid, usedText,
   SOURCE_ALL_BUTTON, sourceChip, sourceEmptyText, sourceLabel, sourceOptions, sourceSaid,
   lineMatches, whoHeading,
+  givenText, rowChipWords, scopeChips,
 } from "./trustLogic";
 
 const DAY = 86_400_000;
@@ -566,6 +567,66 @@ describe("a search reads who set a line and its source chip (round one hundred a
 
   it("keeps the groups' headings as they were", () => {
     expect(groupLines(viewLines(lines(), "yes", "", "expiry", NOW)).map((g) => g.who).sort()).toEqual(["Claude Code", "Set by Northwind", "The agent"]);
+  });
+});
+
+describe("a search reads every chip a row shows (round two hundred and five)", () => {
+  const host = (o: Partial<HostTrustLine>): HostTrustLine => ({
+    id: "x", ref: { store: "rule", id: "x" }, source: "you", decision: "allow", who: { kind: "agent", name: "the agent" }, kind: "edit",
+    action: "editor.write.v1", where: "*", whereLabel: "Anywhere", scope: { kind: "everywhere", label: "Everywhere" }, risk: "medium",
+    givenAt: NOW - 5 * DAY, expiresAt: NOW + 20 * DAY, endsWith: "time", revocable: "now", status: "active", ...o,
+  });
+  const lines = () => hostLedgerLines([
+    host({ id: "you1" }),
+    host({ id: "conv1", source: "harness", action: "harness.bash", endsWith: "session", revocable: "end-session", expiresAt: null, scope: { kind: "session", label: "This conversation" } }),
+    host({ id: "mcp1", source: "task", who: { kind: "external", name: "Claude Code" }, action: "notes.create.v1", endsWith: "task", expiresAt: NOW + 3_600_000, via: "mcp",
+      scope: { kind: "task", label: "" }, session: { id: "mcp_s1", startedAt: NOW - 600_000, endsAt: NOW + 3_600_000 } }),
+    host({ id: "struck1", action: "sheets.write.v1", status: "revoked", revokedAt: NOW - 3 * 60_000 }),
+    host({ id: "ended1", action: "files.write.v1", givenAt: NOW - 40 * DAY, expiresAt: NOW - DAY }),
+  ], NOW);
+  const ids = (q: string, sort: "expiry" | "used" = "expiry") => viewLines(lines(), "yes", q, sort, NOW).map((l) => l.id);
+  const one = (id: string) => must(lines().find((l) => l.id === id));
+
+  it("lists a row's chips in the order the row shows them", () => {
+    const mcp = one("mcp1");
+    expect(scopeChips(mcp)).toEqual([{ text: "This MCP session", title: "mcp_s1" }, { text: "via MCP" }]);
+    expect(rowChipWords(mcp, NOW)).toEqual(["Task", "This MCP session", "via MCP", "Anywhere", givenText(mcp), "Ends with the MCP session"]);
+    expect(scopeChips(one("conv1"))).toEqual([{ text: "This conversation" }]);
+    expect(scopeChips(one("you1"))).toEqual([]);
+    expect(givenText(mcp)).toMatch(/^Given /);
+  });
+
+  it("finds a line by its scope and channel chips, in any case", () => {
+    expect(ids("via mcp")).toEqual(["mcp1"]);
+    expect(ids(" MCP ")).toEqual(["mcp1"]);
+    expect(ids("this conversation")).toEqual(["conv1"]);
+    expect(ids("mcp session")).toEqual(["mcp1"]);
+  });
+
+  it("never reads a session's id, which is only the chip's tip", () => {
+    expect(ids("mcp_s1")).toEqual([]);
+  });
+
+  it("finds a line by its Given chip and its end chip", () => {
+    const ended = one("ended1");
+    expect(ids(givenText(ended).toLowerCase())).toContain("ended1");
+    expect(ids("struck")).toEqual(["struck1"]);
+    expect(ids("it asks again")).toEqual(["ended1"]);
+    expect(ids("ends with the conversation")).toEqual(["conv1"]);
+  });
+
+  it("reads the Used chip only while the rows show it, sorted by last used", () => {
+    expect(ids("not used yet")).toEqual([]);
+    expect(ids("not used yet", "used")).toHaveLength(5);
+    expect(lineMatches(one("you1"), "not used yet", NOW, "used")).toBe(true);
+    expect(lineMatches(one("you1"), "not used yet", NOW)).toBe(false);
+  });
+
+  it("counts the other list's match by the same chips, in the sort on screen", () => {
+    const e = must(searchElsewhere(lines(), "blocks", "via mcp", NOW));
+    expect(e).toEqual({ view: "yes", count: 1, query: "via mcp" });
+    expect(must(searchElsewhere(lines(), "blocks", "not used yet", NOW, "used")).count).toBe(5);
+    expect(must(searchElsewhere(lines(), "blocks", "not used yet", NOW)).count).toBe(0);
   });
 });
 

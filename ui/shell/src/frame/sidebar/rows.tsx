@@ -20,6 +20,7 @@ import { askingOf } from "../../state/askPulse";
 import { liveLineOf, liveRunOf } from "../../state/agentRow";
 import { askFor, canStack, clearPicked, makeStackAsk, pickedRows, stackMenuLabel, togglePicked } from "../../state/makeStack";
 import { foundFileMenu, KIN_OPEN_FILE } from "./kinFoundFile";
+import { foundNoteMenu, KIN_OPEN_NOTE } from "./kinFoundNote";
 import { foundPageMenu } from "./kinFoundPage";
 
 /** SF Symbols' moon, for snoozing (the kit has no moon). */
@@ -249,12 +250,15 @@ export function EntryMenu({ m, onClose, onSnooze, snooze }: { m: MenuAt; onClose
   // Round two hundred and one: a file an Agent run made or changed opens in the Editor (kinFoundFile.ts), named for the person
   // right after Open; the Agent's own action of the same id is not listed again below.
   const file = labKin.value ? foundFileMenu(e) : null;
-  const shownActs = file ? acts.filter((a) => a.id !== KIN_OPEN_FILE) : acts;
+  // Round two hundred and seven: a note an Agent run made opens in Notes (kinFoundNote.ts), the same way.
+  const madeNote = labKin.value ? foundNoteMenu(e) : null;
+  const shownActs = acts.filter((a) => !(file && a.id === KIN_OPEN_FILE) && !(madeNote && a.id === KIN_OPEN_NOTE));
   return (
     <Popover x={m.x} y={m.y} width={220} onClose={onClose} label={e.title}>
       <MenuItem icon="popout" onClick={() => { onClose(); void sidebarCommand(e, "activate"); }}>Open</MenuItem>
       {page && <MenuItem icon="globe" sub={page.site || undefined} onClick={() => { onClose(); page.open(); }}>{page.words}</MenuItem>}
       {file && <MenuItem icon="file" onClick={() => { onClose(); void file.open(); }}>{file.words}</MenuItem>}
+      {madeNote && <MenuItem icon="note" onClick={() => { onClose(); void madeNote.open(); }}>{madeNote.words}</MenuItem>}
       {kin && <MenuItem icon="branch" shortcut="K" onClick={() => { onClose(); kin.run(); }}>{kin.shown ? "Hide kin" : "Show kin"}</MenuItem>}
       {front && <MenuItem icon="beside" onClick={() => { onClose(); pairTabs(e, front); }}>Split with {front.title}</MenuItem>}
       {toAgent && <MenuItem icon="agent" onClick={() => { onClose(); pairTabWithAgent(tabOf(e), e); }}>Ask the Agent beside it</MenuItem>}

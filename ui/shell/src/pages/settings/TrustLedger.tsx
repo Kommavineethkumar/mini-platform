@@ -45,7 +45,7 @@ import {
   endLabel, endText, endTone, expiredWhileStruck, exportCsv, exportHostJson, exportJson, exportName, forgiveRefusal, forgivenMessage, groupCount, groupLines, hasLiveTwin, hostLedgerLines,
   gaveMessage, isConnectionLine, isHarnessLine, isLegacyLine, keptEnd, keptLineMessage, ledgerLines, ledgerRowId, linkedLine, leashCardId, leashDrops, leashRow, lineDraft, lineEnd, lineEnds, lineProblems, lineRefusal, lineRisk,
   mismatchSentence, parseStruck, proposalFor, renewDaysTo, renewRefusal, renewedMessage, replayRunLabel, replayRunParams, replayRuns, restoreBody, restoreRefusal, rewindTicks, showsNoEnd, struckMessage, summary, tickLabel, typedBack,
-  searchElsewhere, searchElsewhereButton, searchElsewhereSaid, searchElsewhereText, sortOptions, usedSortSaid, usedText, viewLines, wasShortened,
+  scopeChips, givenText, searchElsewhere, searchElsewhereButton, searchElsewhereSaid, searchElsewhereText, sortOptions, usedSortSaid, usedText, viewLines, wasShortened,
   SOURCE_ALL_BUTTON, sourceChip, sourceEmptyText, sourceLabel, sourceOptions, sourceSaid,
   type LedgerAreas, type LedgerSort, type LedgerView, type LineForm, type SearchElsewhere, type SourceFilter, type Struck,
 } from "./trustLogic";
@@ -142,7 +142,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
   const pickedLabel = source === "all" ? "" : sourceLabel(all, view, source, now);
   // Round one hundred and eighty-seven: a search that finds nothing here says what it finds in the other list, one press away.
   // With a source picked, the empty list offers Show all sources first instead.
-  const elsewhere = shown.length === 0 && source === "all" ? searchElsewhere(all, view, query, now) : undefined;
+  const elsewhere = shown.length === 0 && source === "all" ? searchElsewhere(all, view, query, now, sortBy) : undefined;
   // A rewind (or an end) that shortens a line changes its row at once (`trust.changed` reads the lines again) and says so.
   const seen = useRef<TrustLine[] | undefined>(undefined);
   useEffect(() => {
@@ -538,12 +538,9 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
                       )}
                       <div class="tl-chips">
                         <span class="tl-chip">{sourceChip(l)}</span>
-                        {isHarnessLine(l) && <span class="tl-chip">{l.scope?.label || "This conversation"}</span>}
-                        {l.source === "vouch" && <span class="tl-chip">{l.scope?.label || "This send only"}</span>}
-                        {l.session && <span class="tl-chip" title={l.session.id}>{l.scope?.label || "This MCP session"}</span>}
-                        {l.via === "mcp" && <span class="tl-chip">via MCP</span>}
+                        {scopeChips(l).map((c, i) => <span key={i} class="tl-chip" title={c.title}>{c.text}</span>)}
                         <span class="tl-chip">{l.whereLabel}</span>
-                        <span class="tl-chip">Given {new Date(l.givenAt).toLocaleDateString([], { day: "numeric", month: "short" })}</span>
+                        <span class="tl-chip">{givenText(l)}</span>
                         {sortBy === "used" && <span class="tl-chip tl-used">{usedText(l)}</span>}
                         <span class={`tl-chip end ${endTone(l)}`}>{endText(l, now)}</span>
                       </div>

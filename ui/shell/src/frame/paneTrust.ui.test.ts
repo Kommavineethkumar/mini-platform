@@ -9,9 +9,9 @@ import { act } from "preact/test-utils";
 import type { Grant, InstalledApp, TrustLine as HostTrustLine } from "@mini/types";
 import { api } from "../api/client";
 import { labTouch, resetLabsForTest } from "../state/labs";
-import { apps } from "../state/store";
+import { apps, layout, winW } from "../state/store";
 import type { ViewItem } from "../state/layout";
-import { PaneTouchMenuItem, PaneTouchMount, openPaneTrust, paneTouchFor, paneTouchLabel, paneTrustFor } from "./PaneTouch";
+import { PaneTouchMenuItem, PaneTouchMount, openPaneTrust, paneTouchFor, paneTouchLabel, paneTrustFor, paneTrustLines, paneTrustOffered, sheetListsLine } from "./PaneTouch";
 import { PaneTouchSheet, type PaneTouchApi } from "./PaneTouchSheet";
 import { PaneTrustSheet, ledgerAppOf } from "./PaneTrustSheet";
 
@@ -151,5 +151,76 @@ describe("the Trust ledger sheet over the pane", () => {
   it("reads the app from the apps the shell holds", () => {
     expect(ledgerAppOf(APP, apps.value)).toEqual({ id: APP, name: "Notes", actions: ACTIONS });
     expect(ledgerAppOf("dev.gone", apps.value)).toBeUndefined();
+  });
+});
+
+// Round two hundred and eight: the ledger's sheet straight from a pane's View options menu, with a split pane open, shown only
+// when the lines the pane headers already read hold one the sheet lists for the app. It only opens.
+describe("Trust ledger for Notes in a pane's View options menu", () => {
+  let savedLayout: typeof layout.value;
+  let savedW: number;
+  const split = (): ViewItem => ({ id: "v1", appId: APP, viewId: "main", slot: "pane" }) as unknown as ViewItem;
+  const entry = () => [...root.querySelectorAll<HTMLElement>("[role=menuitem]")].find((b) => b.textContent?.trim() === "Trust ledger for Notes");
+  beforeEach(() => {
+    labTouch.value = true;
+    savedLayout = layout.peek(); savedW = winW.peek();
+    winW.value = 1600;
+    layout.value = { mode: 2, items: [split(), { id: "v2", appId: "dev.mini.mail", viewId: "main", slot: "pane" } as unknown as ViewItem] };
+    paneTrustLines.value = ledger;
+  });
+  afterEach(() => { paneTrustLines.value = null; layout.value = savedLayout; winW.value = savedW; });
+
+  it("sits under What Notes can touch and opens the sheet over the pane, closing the menu and the map", async () => {
+    paneTouchFor.value = { appId: APP };
+    const onClose = vi.fn();
+    act(() => render(h("div", null, h(PaneTouchMenuItem, { item: split(), onClose }), h(PaneTouchMount, {})), root));
+    const items = [...root.querySelectorAll<HTMLElement>("[role=menuitem]")].map((b) => b.textContent?.trim());
+    expect(items).toEqual([paneTouchLabel("Notes"), "Trust ledger for Notes"]);
+    act(() => { must(entry()).click(); });
+    await flush();
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(paneTouchFor.value).toBeNull();
+    expect(paneTrustFor.value).toEqual({ appId: APP });
+    expect(document.body.textContent).toContain("Only the yeses and blocks that reach Notes. Strike one and it asks again next time.");
+    expect(rows()).toEqual(["tl-app-tl-line-rule_n1"]);
+    expect(revoke).not.toHaveBeenCalled();
+    expect(restore).not.toHaveBeenCalled();
+  });
+
+  it("is not offered when no line read reaches the app, before the lines are read, or with the lab off", () => {
+    paneTrustLines.value = [line("rule:m1", { action: "mail.send.v1", kind: "send" })];
+    act(() => render(h(PaneTouchMenuItem, { item: split(), onClose: () => {} }), root));
+    expect(entry()).toBeUndefined();
+    expect(root.textContent).toContain(paneTouchLabel("Notes"));
+    paneTrustLines.value = null;
+    act(() => render(h(PaneTouchMenuItem, { item: split(), onClose: () => {} }), root));
+    expect(entry()).toBeUndefined();
+    paneTrustLines.value = ledger;
+    labTouch.value = false;
+    act(() => render(h(PaneTouchMenuItem, { item: split(), onClose: () => {} }), root));
+    expect(root.textContent).toBe("");
+  });
+
+  it("is offered only with a split pane open, not for a view alone on the stage or docked", () => {
+    layout.value = { mode: 1, items: [split()] };
+    act(() => render(h(PaneTouchMenuItem, { item: split(), onClose: () => {} }), root));
+    expect(entry()).toBeUndefined();
+    layout.value = { mode: 2, items: [split()] };
+    act(() => render(h(PaneTouchMenuItem, { item: { ...split(), slot: "dock" } as ViewItem, onClose: () => {} }), root));
+    expect(entry()).toBeUndefined();
+    act(() => render(h(PaneTouchMenuItem, { item: split(), onClose: () => {} }), root));
+    expect(entry()).toBeDefined();
+  });
+
+  it("counts the lines the sheet lists: the app's own grant, its actions exact, by pattern or for every app, struck ones too", () => {
+    const acts = ACTIONS;
+    expect(sheetListsLine(line("g:1", { who: { kind: "app", name: "Notes", id: APP } as never }), APP, acts)).toBe(true);
+    expect(sheetListsLine(line("g:2", { who: { kind: "app", name: "Mail", id: "dev.mini.mail" } as never }), APP, acts)).toBe(false);
+    expect(sheetListsLine(line("rule:p", { action: "notes.*" }), APP, acts)).toBe(true);
+    expect(sheetListsLine(line("rule:a", { action: "*" }), APP, acts)).toBe(true);
+    expect(sheetListsLine(line("rule:c", { action: "cap:vault.fill" }), APP, acts)).toBe(false);
+    expect(paneTrustOffered([line("rule:s", { status: "revoked" })], APP, acts)).toBe(true);
+    expect(paneTrustOffered([], APP, acts)).toBe(false);
+    expect(paneTrustOffered(null, APP, acts)).toBe(false);
   });
 });

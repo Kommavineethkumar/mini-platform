@@ -14,6 +14,9 @@ export function choosePace(item: ViewItem, after: SettleAfter): void {
   toast(choiceWords(itemTitle(item).app || "This pane", after), { icon: "window" });
 }
 
+/** How many rows the item below adds to the menu while closed, so the menu can keep inside its budget (frame/ViewActions.tsx). */
+export const chromeMenuRows = (): number => (labChromeOnDemand.value ? 1 : 0);
+
 export function ChromeMenuItems({ item, onClose }: { item: ViewItem; onClose: () => void }) {
   const [pick, setPick] = useState(false);
   if (!labChromeOnDemand.value) return null;

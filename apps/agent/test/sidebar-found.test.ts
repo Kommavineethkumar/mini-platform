@@ -2,7 +2,7 @@
 // own row. The host keeps `from` only if it passes `checkEntryKin`, so every row here is run through it unchanged.
 import { checkEntryKin } from "@mini/types";
 import { describe, expect, it } from "vitest";
-import { chatEntries, FOUND_OPEN_FILE, foundEntries, foundFileOf, MAX_FOUND, publishSidebar, runMayShare, runOfFound, withFound, type FoundRun } from "../src/ui/sidebar";
+import { chatEntries, FOUND_OPEN_FILE, FOUND_OPEN_NOTE, foundEntries, foundFileOf, foundNoteOf, MAX_FOUND, publishSidebar, runMayShare, runOfFound, withFound, type FoundRun } from "../src/ui/sidebar";
 
 const conv = { id: "c1", title: "Ring buffers", updatedAt: 10, lastRunId: "r1", lastStatus: "done" as const };
 const run = (over: Partial<FoundRun> = {}): FoundRun => ({
@@ -174,6 +174,112 @@ describe("opening a found file in the Editor", () => {
     expect(await g.handlers.action?.({ id: "found:r1:p0", action: FOUND_OPEN_FILE })).toEqual({ done: false });
     expect(await g.handlers.action?.({ id: "found:r1:f0", action: "pin" })).toEqual({ done: false });
     expect(h.views).toEqual([]);
+    expect(g.views).toEqual([]);
+    g.stop();
+  });
+
+  // Kin, round two hundred and seven: a note the run created in Notes opens there, by the action's id only.
+  const noted = [
+    { action: "editor.write.v1", app: "dev.mini.editor", path: "/w/src/queue.ts", existed: false, at: 1 },
+    { action: "notes.create.v1", app: "dev.mini.notes", id: "n_mq1abcd", title: "Queue plan", existed: false, at: 2 },
+    { action: "notes.create.v1", app: "dev.mini.notes", id: "not a note id", title: "Odd", existed: false, at: 3 },
+  ];
+
+  it("offers Open in Notes only on a note the run created in Notes, with no note id in the row", () => {
+    const e = foundEntries(conv, run({ files: noted, sources: [] }));
+    expect(e.map((x) => [x.id, x.actions ?? null, x.from])).toEqual([
+      ["found:r1:f0", [{ id: FOUND_OPEN_FILE, label: "Open in the Editor" }], [{ rel: "made", id: "c1" }]],
+      ["found:r1:f1", [{ id: FOUND_OPEN_NOTE, label: "Open in Notes" }], [{ rel: "made", id: "c1" }]],
+      ["found:r1:f2", null, [{ rel: "made", id: "c1" }]],
+    ]);
+    expect(JSON.stringify(e)).not.toContain("n_mq1abcd");
+    for (const x of e) expect(checkEntryKin(x)).toEqual({ ok: true, from: x.from });
+    // Another app's create, or one with no Notes id, offers nothing.
+    const other = foundEntries(conv, run({ sources: [], files: [{ action: "notes.create.v1", app: "dev.example.notes", id: "n_abc", title: "Elsewhere", existed: false, at: 1 }, { action: "tasks.create.v1", app: "dev.mini.notes", id: "n_abc", title: "T", existed: false, at: 2 }] }));
+    expect(other.map((x) => x.actions ?? null)).toEqual([null, null]);
+  });
+
+  it("reads the note back only from the chat's newest run that may share", () => {
+    const runs = { r1: run({ files: noted }) };
+    expect(foundNoteOf("found:r1:f1", [conv], runs)).toEqual({ note: "n_mq1abcd", chat: "c1" });
+    expect(foundNoteOf("found:r1:f0", [conv], runs)).toBeUndefined(); // a file
+    expect(foundNoteOf("found:r1:f2", [conv], runs)).toBeUndefined(); // no Notes id
+    expect(foundNoteOf("found:r1:p0", [conv], runs)).toBeUndefined(); // a page
+    expect(foundNoteOf("c1", [conv], runs)).toBeUndefined();
+    expect(foundNoteOf("found:r1:f1", [{ ...conv, lastRunId: "r2" }], runs)).toBeUndefined();
+    expect(foundNoteOf("found:r1:f1", [{ ...conv, archived: true }], runs)).toBeUndefined();
+    expect(foundNoteOf("found:r1:f1", [conv], { r1: run({ files: noted, context: { incognito: true } }) })).toBeUndefined();
+    expect(foundFileOf("found:r1:f1", [conv], runs)).toBeUndefined();
+  });
+
+  it("opens the note in Notes on the row's action, and nothing for a file, another action or an older run", async () => {
+    const h = harness({ convs: [conv], runs: { r1: run({ files: noted }) } });
+    expect(await h.handlers.action?.({ id: "found:r1:f1", action: FOUND_OPEN_NOTE })).toEqual({ done: true });
+    expect(h.views).toEqual([{ app: "dev.mini.notes", view: "main", params: { noteId: "n_mq1abcd" } }]);
+    expect(await h.handlers.action?.({ id: "found:r1:f0", action: FOUND_OPEN_NOTE })).toEqual({ done: false });
+    expect(await h.handlers.action?.({ id: "found:r1:f1", action: FOUND_OPEN_FILE })).toEqual({ done: false });
+    expect(await h.handlers.action?.({ id: "found:r1:f1", action: "pin" })).toEqual({ done: false });
+    expect(h.views).toHaveLength(1);
+    h.stop();
+    const g = harness({ convs: [{ ...conv, lastRunId: "r2" }], runs: { r1: run({ files: noted }) } });
+    expect(await g.handlers.action?.({ id: "found:r1:f1", action: FOUND_OPEN_NOTE })).toEqual({ done: false });
+    expect(g.views).toEqual([]);
+    g.stop();
+  });
+  // Kin, round two hundred and ten: a note the run changed in Notes (`notes.update.v1`, a step, not a file record) is found by
+  // it and opens in Notes the same way, by the action's id only; the row carries the step's place, never the note's id.
+  const upd = (id: string, over: Record<string, unknown> = {}) => ({
+    id: `s${id}`, kind: "tool" as const, action: "notes.update.v1", title: "Update a note", status: "ok" as const, startedAt: 1,
+    input: { id, text: "Queue plan\nmore" }, output: { note: { id, title: "Queue plan v2" } }, ...over,
+  });
+  const steps = [
+    { id: "m", kind: "model" as const, title: "Think", status: "ok" as const, startedAt: 1 },
+    upd("n_old1"),
+    upd("n_old1"), // the same note again: listed once
+    upd("n_mq1abcd"), // also created by the run: made, not found
+    upd("n_fail1", { status: "error" }),
+    upd("n_sim1", { simulated: true }),
+    upd("not an id"),
+    upd("n_cut1", { input: { id: "n_cut1", text: "Cut short\nrest" }, output: { _truncated: true, preview: "{\"note\":" } }),
+    upd("n_pin1", { input: { id: "n_pin1", pinned: true }, output: { _truncated: true, preview: "{" } }), // no title to show
+  ];
+
+  it("lists a note the run changed as found, after its files, with Open in Notes and no note id", () => {
+    const e = foundEntries(conv, run({ files: noted.slice(1, 2), sources: [], steps: steps as never }));
+    expect(e.map((x) => [x.id, x.title, x.subtitle, x.actions ?? null, x.from])).toEqual([
+      ["found:r1:f0", "Queue plan", "Made in Ring buffers", [{ id: FOUND_OPEN_NOTE, label: "Open in Notes" }], [{ rel: "made", id: "c1" }]],
+      ["found:r1:u1", "Queue plan v2", "Found in Ring buffers", [{ id: FOUND_OPEN_NOTE, label: "Open in Notes" }], [{ rel: "found", id: "c1" }]],
+      ["found:r1:u7", "Cut short", "Found in Ring buffers", [{ id: FOUND_OPEN_NOTE, label: "Open in Notes" }], [{ rel: "found", id: "c1" }]],
+    ]);
+    expect(JSON.stringify(e)).not.toMatch(/n_old1|n_cut1|n_mq1abcd/);
+    for (const x of e) expect(checkEntryKin(x)).toEqual({ ok: true, from: x.from });
+    // Changed notes come before the pages the run cited, and the three-row cut still holds.
+    const withPages = foundEntries(conv, run({ files: [], steps: [upd("n_old1")] as never }));
+    expect(withPages.map((x) => x.id)).toEqual(["found:r1:u0", "found:r1:p0", "found:r1:p1"]);
+    // Nothing from a run that may not share.
+    expect(foundEntries(conv, run({ files: [], steps: steps as never, context: { incognito: true } }))).toEqual([]);
+  });
+
+  it("reads a changed note back only from the step that listed it, in the chat's newest run that may share", () => {
+    const runs = { r1: run({ files: noted.slice(1, 2), steps: steps as never }) };
+    expect(foundNoteOf("found:r1:u1", [conv], runs)).toEqual({ note: "n_old1", chat: "c1" });
+    expect(foundNoteOf("found:r1:u7", [conv], runs)).toEqual({ note: "n_cut1", chat: "c1" });
+    for (const n of [0, 2, 3, 4, 5, 6, 8, 99]) expect(foundNoteOf(`found:r1:u${n}`, [conv], runs)).toBeUndefined();
+    expect(foundNoteOf("found:r1:u1", [{ ...conv, lastRunId: "r2" }], runs)).toBeUndefined();
+    expect(foundNoteOf("found:r1:u1", [{ ...conv, archived: true }], runs)).toBeUndefined();
+    expect(foundFileOf("found:r1:u1", [conv], runs)).toBeUndefined();
+  });
+
+  it("opens a changed note in Notes on the row's action, and nothing for another action or an older run", async () => {
+    const h = harness({ convs: [conv], runs: { r1: run({ files: [], steps: steps as never }) } });
+    expect(await h.handlers.action?.({ id: "found:r1:u1", action: FOUND_OPEN_NOTE })).toEqual({ done: true });
+    expect(h.views).toEqual([{ app: "dev.mini.notes", view: "main", params: { noteId: "n_old1" } }]);
+    expect(await h.handlers.action?.({ id: "found:r1:u1", action: FOUND_OPEN_FILE })).toEqual({ done: false });
+    expect(await h.handlers.action?.({ id: "found:r1:u4", action: FOUND_OPEN_NOTE })).toEqual({ done: false });
+    expect(h.views).toHaveLength(1);
+    h.stop();
+    const g = harness({ convs: [{ ...conv, lastRunId: "r2" }], runs: { r1: run({ files: [], steps: steps as never }) } });
+    expect(await g.handlers.action?.({ id: "found:r1:u1", action: FOUND_OPEN_NOTE })).toEqual({ done: false });
     expect(g.views).toEqual([]);
     g.stop();
   });

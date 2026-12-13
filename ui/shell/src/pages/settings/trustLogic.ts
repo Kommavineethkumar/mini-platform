@@ -57,7 +57,7 @@ export function viewLines(lines: TrustLine[], view: LedgerView, query = "", sort
   return lines
     .filter((l) => (view === "yes") === isYesLine(l, now))
     .filter((l) => source === "all" || l.source === source)
-    .filter((l) => !q || lineMatches(l, q))
+    .filter((l) => !q || lineMatches(l, q, now, sort))
     .sort((a, b) =>
       Number(!!b.locked) - Number(!!a.locked)
       || Number(isGone(a)) - Number(isGone(b))
@@ -71,10 +71,44 @@ export function viewLines(lines: TrustLine[], view: LedgerView, query = "", sort
  * chip (Task, Guest, Organisation, Wash...). A person who searched for a word they could read on the screen, an organisation's
  * name above its lines or a chip on a row, used to be told nothing in the ledger matched it.
  */
-export function lineMatches(l: TrustLine, query: string): boolean {
+export function lineMatches(l: TrustLine, query: string, now: number = Date.now(), sort: LedgerSort = "expiry"): boolean {
   const q = query.trim().toLowerCase();
   if (!q) return true;
-  return [l.sentence, l.whereLabel, l.action, whoHeading(l), sourceChip(l)].some((t) => t.toLowerCase().includes(q));
+  return [l.sentence, l.action, whoHeading(l), ...rowChipWords(l, now, sort)].some((t) => t.toLowerCase().includes(q));
+}
+
+/**
+ * Round two hundred and five: the chips a row shows between its source and its place, the scope it was given for. A harness
+ * line's conversation, a vouch record's one send, a connected agent's session and the channel it came over ("via MCP"). The
+ * session's id is only the chip's tip, never its words, so a search never reads it.
+ */
+export interface RowChip { text: string; title?: string }
+export function scopeChips(l: TrustLine): RowChip[] {
+  const out: RowChip[] = [];
+  if (isHarnessLine(l)) out.push({ text: l.scope?.label || "This conversation" });
+  if (l.source === "vouch") out.push({ text: l.scope?.label || "This send only" });
+  if (l.session) out.push({ text: l.scope?.label || "This MCP session", title: l.session.id });
+  if (l.via === "mcp") out.push({ text: "via MCP" });
+  return out;
+}
+
+/** The Given chip: "Given 2 Dec" (the day as this computer writes it). */
+export const givenText = (l: Pick<TrustLine, "givenAt">): string => `Given ${shortDay(l.givenAt)}`;
+
+/**
+ * Round two hundred and five: every chip's words as the row shows them, in order: its source, its scope chips, its place, Given,
+ * Used (only while sorted by last used, as the row shows it only then) and its end ("Ends in 2 days", "Struck 3 min ago",
+ * "Ended 9 December. It asks again."). The search reads these, so a word a person reads on a row finds that row.
+ */
+export function rowChipWords(l: TrustLine, now: number, sort: LedgerSort = "expiry"): string[] {
+  return [
+    sourceChip(l),
+    ...scopeChips(l).map((c) => c.text),
+    l.whereLabel,
+    givenText(l),
+    ...(sort === "used" ? [usedText(l)] : []),
+    endText(l, now),
+  ];
 }
 
 /** When a line was last used, from the host's count (`core:trust-use`); 0 for a line not used yet or one an older host built. */
@@ -182,11 +216,11 @@ export const SOURCE_ALL_BUTTON = "Show all sources";
  * `undefined` with no search or when the list on screen has a match; a count of 0 when neither list has one.
  */
 export interface SearchElsewhere { view: LedgerView; count: number; query: string }
-export function searchElsewhere(lines: TrustLine[], view: LedgerView, query: string, now: number = Date.now()): SearchElsewhere | undefined {
+export function searchElsewhere(lines: TrustLine[], view: LedgerView, query: string, now: number = Date.now(), sort: LedgerSort = "expiry"): SearchElsewhere | undefined {
   const q = query.trim();
-  if (!q || viewLines(lines, view, q, "expiry", now).length) return undefined;
+  if (!q || viewLines(lines, view, q, sort, now).length) return undefined;
   const other: LedgerView = view === "yes" ? "blocks" : "yes";
-  return { view: other, count: viewLines(lines, other, q, "expiry", now).length, query: q };
+  return { view: other, count: viewLines(lines, other, q, sort, now).length, query: q };
 }
 
 const VIEW_NAME: Record<LedgerView, string> = { yes: "Yeses", blocks: "Blocks" };

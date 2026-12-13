@@ -173,3 +173,62 @@ describe("a search for who set a line or its source chip", () => {
     expect(document.activeElement?.id).toBe("tl-line-rule_o1");
   });
 });
+
+// Round two hundred and five: the search reads every chip a row shows, not only its source: the scope it was given for (This
+// conversation, This MCP session), the channel (via MCP), Given and its end (Struck 3 min ago, Ended ... It asks again.). The
+// session's id is the chip's tip only, so a search never reads it. It only changes what a search finds.
+describe("a search for the other chips on a row", () => {
+  const guest = line({
+    id: "req:q1", ref: { store: "request", id: "q1" }, source: "task", who: { kind: "external", name: "Claude Code" }, kind: "edit",
+    action: "notes.create.v1", where: "*", whereLabel: "Anywhere", scope: { kind: "task", label: "" }, endsWith: "task",
+    expiresAt: Date.now() + 3_600_000, via: "mcp", session: { id: "mcp_s1", startedAt: Date.now() - 600_000, endsAt: Date.now() + 3_600_000 },
+  });
+  const struck = line({ id: "rule:s1", ref: { store: "rule", id: "s1" }, action: "sheets.write.v1", status: "revoked", revokedAt: Date.now() - 3 * 60_000 });
+  const chips = () => [...root.querySelectorAll<HTMLElement>("li.tl-row:not(.static) .tl-chip")].map((c) => c.textContent ?? "");
+
+  it("finds a guest's line by via MCP and its session chip, and the chips stay as before", async () => {
+    lines = [...lines, guest];
+    await mount();
+    typeSearch("via mcp");
+    await flush();
+    expect(rows()).toHaveLength(1);
+    expect(note()).toBeNull();
+    expect(chips().slice(0, 3)).toEqual(["Task", "This MCP session", "via MCP"]);
+    expect(must(root.querySelector<HTMLElement>('li.tl-row:not(.static) .tl-chip[title="mcp_s1"]')).textContent).toBe("This MCP session");
+    expect(chips().some((c) => /^Given /.test(c))).toBe(true);
+    typeSearch("MCP session");
+    await flush();
+    expect(rows()).toHaveLength(1);
+    expect(revoke).not.toHaveBeenCalled();
+    expect(restore).not.toHaveBeenCalled();
+  });
+
+  it("never finds a line by its session's id", async () => {
+    lines = [...lines, guest];
+    await mount();
+    typeSearch("mcp_s1");
+    await flush();
+    expect(rows()).toEqual([]);
+    expect(must(note()).textContent).toContain("Nothing under Yeses or Blocks matches “mcp_s1”.");
+  });
+
+  it("finds a struck line by its end chip, with its Restore one press away", async () => {
+    lines = [...lines, struck];
+    await mount();
+    typeSearch("struck");
+    await flush();
+    expect(rows()).toHaveLength(1);
+    expect(chips().at(-1)).toMatch(/^Struck /);
+    expect(button("Restore")).toBeTruthy();
+    expect(restore).not.toHaveBeenCalled();
+  });
+
+  it("finds a line by the Given chip it shows", async () => {
+    await mount();
+    const given = must(chips().find((c) => /^Given /.test(c)));
+    typeSearch(given);
+    await flush();
+    expect(rows().length).toBeGreaterThan(0);
+    expect(note()).toBeNull();
+  });
+});
