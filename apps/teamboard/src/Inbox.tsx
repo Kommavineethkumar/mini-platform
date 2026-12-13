@@ -185,12 +185,21 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
   const load = useCallback(async () => {
     const ticket = ++listRead.current;
     try {
-      const [list, mail] = await Promise.all([msgs.conversations(), msgs.mail.inbox().catch(() => [] as MailItem[])]);
+      const [list, mail] = await Promise.all([msgs.conversations(), msgs.mail.inbox().then(
+        rows => ({ rows, error: "" }),
+        e => ({ rows: null, error: `Could not load mail previews: ${say(e)}` }),
+      )]);
       if (listRead.current !== ticket) return;
-      const last = new Map(mail.map((m) => [m.id, m.last]));
-      setConvs(list.map((c) => ({ ...c, last: (c as MailItem).last ?? last.get(c.id) })).sort(byRecent));
+      setConvs(previous => {
+        const last = new Map((mail.rows ?? previous).filter(c => c.kind === "mail").map(c => [c.id, c.last]));
+        return list.map(c => {
+          const preview = (c as MailItem).last ?? last.get(c.id);
+          // A mailbox response or cached excerpt can lag the conversation's confirmed head.
+          return { ...c, last: preview?.seq === c.head ? preview : undefined };
+        }).sort(byRecent);
+      });
       setState("ready");
-      setError("");
+      setError(mail.error);
     } catch (e) {
       if (listRead.current !== ticket) return;
       setError(say(e)); setState((x) => (x === "ready" ? x : "error"));

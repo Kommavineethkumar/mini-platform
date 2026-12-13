@@ -779,3 +779,38 @@ it.each(["body", "subject"] as const)("waits for composed %s text before sending
     expect(send).toHaveBeenCalledExactlyOnceWith(field === "body" ? { body: "確認済み" } : { body: "Reply body", subject: "確認済み" });
   } finally { spy.mockRestore(); }
 });
+
+it("preserves same-head mail previews on failure and refreshes newer heads without showing old excerpts", async () => {
+  seedTeam();
+  const first = fake.convs[2]!;
+  const last = first.last as { seq: number; preview: string };
+  const mailboxRow = { ...first, last };
+  delete first.last;
+  const summaries = vi.spyOn(sdk.mini.messages.mail, "inbox").mockImplementationOnce(async () => [mailboxRow] as never[]);
+  try {
+    await mount(TEAM);
+    const mail = () => need(rows().find(row => row.textContent?.includes("Launch")));
+    expect(mail().textContent).toContain("Dates attached");
+
+    summaries.mockRejectedValueOnce(new Error("Mailbox temporarily unavailable"));
+    await emitHost("visibility", true);
+    await vi.waitFor(() => expect(host.textContent).toContain("Could not load mail previews"));
+    expect(mail().textContent).toContain("Dates attached");
+    expect(rowTitles()).toEqual(["# design", "Priya Raman", "Launch"]);
+
+    fake.convs[2] = { ...first, head: 2 };
+    summaries.mockRejectedValueOnce(new Error("Mailbox still unavailable"));
+    await click(btn("Try again"));
+    await vi.waitFor(() => expect(host.textContent).toContain("Mailbox still unavailable"));
+    expect(mail().textContent).not.toContain("Dates attached");
+
+    summaries.mockImplementationOnce(async () => [{ ...mailboxRow, head: 2, last: { ...last, seq: 2, preview: "New agenda" } }] as never[]);
+    const retry = need(btn("Try again"));
+    await act(() => { retry.click(); retry.click(); });
+    await vi.waitFor(() => expect(mail().textContent).toContain("New agenda"));
+    expect(host.textContent).not.toContain("Could not load mail previews");
+    expect(summaries).toHaveBeenCalledTimes(4);
+    expect(fake.sent).toEqual([]);
+    expect(fake.created).toEqual([]);
+  } finally { summaries.mockRestore(); }
+});
