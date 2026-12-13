@@ -21936,3 +21936,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When a keyboard-focused Older or Newer revisions button is deliberately activated and may go away, move focus to the stable history heading immediately. Don’t move focus on pointer use with focus elsewhere or when a delayed response arrives. Leave paging and revision reads unchanged.
 
 **Verification:** The rendered regression reproduced missing focus on the old code. 29 offline Packet history tests and scoped TypeScript passed; 6 opt-in tests not run. Exactly the same mock GETs, no live/native verification or deployment.
+
+## Prompt 2546: Keep Team Board milestone drafts when creation is unconfirmed
+
+**Status:** Verified on main (2cbdf14d8e86596c23d4c56df948ac7a2f8335fa). Not deployed.
+
+**Prompt:** Close a new milestone draft only when the existing reply confirms the saved title, description and target date. If the reply is incomplete or mismatched, keep the exact draft and advise checking the milestone list before trying again. Don’t retry automatically or add a call.
+
+**Verification:** Five intended old-code failures. 72 focused offline tests, 1 rendered ordinary-create control and full Team Board TypeScript passed. Broader planning still has unrelated baseline Timeline and missing mock failures. No live write, native test or deployment.
