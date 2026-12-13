@@ -344,7 +344,7 @@ async function draftPlan(mini: AssignedPlanMini, request: ReturnType<typeof plan
 
 /** No Controller, tools, chat history or automatic task writes. Sharing needs a separate confirmation. */
 export function AssignedTaskPlan({ mini, params }: { mini: AssignedPlanMini; params: unknown }) {
-  const [state, setState] = useState<{ card?: ReviewedCard; models?: TextModel[]; error?: string }>({});
+  const [state, setState] = useState<{ card?: ReviewedCard; models?: TextModel[]; modelsState?: "loading" | "failed" | "ready"; error?: string }>({});
   const [instruction, setInstruction] = useState("Draft a short plan for this task and how I can verify it.");
   const [choice, setChoice] = useState("");
   const [busy, setBusy] = useState(false);
@@ -365,6 +365,7 @@ export function AssignedTaskPlan({ mini, params }: { mini: AssignedPlanMini; par
   const [pending, setPending] = useState<PendingAdmission>();
   const running = useRef(false);
   const valid = useRef<() => boolean>(() => false);
+  const retryModels = useRef<() => void>(() => {});
   useEffect(() => {
     const initialKey = key(mini);
     let active = true;
@@ -398,12 +399,24 @@ export function AssignedTaskPlan({ mini, params }: { mini: AssignedPlanMini; par
           setHold(saved.planSave ? "Check the saved plan without generating it again." : "A saved start can be checked, but it will not run again.");
           return;
         }
-        const { models, textOnlyOnce } = await mini.model.catalog();
-        if (!current()) return;
-        const available = textOnlyOnce ? models.flatMap(m => m.provider && m.id
-          && ["openai", "openai_compatible", "anthropic", "ollama"].includes(String(m.kind))
-          ? [{ provider: m.provider, id: m.id, name: m.name }] : []) : [];
-        setState({ card, models: available });
+        let loading = false;
+        const loadModels = async () => {
+          if (loading || !current()) return;
+          loading = true;
+          setState({ card, modelsState: "loading" });
+          try {
+            const { models, textOnlyOnce } = await mini.model.catalog();
+            if (!current()) return;
+            const available = textOnlyOnce ? models.flatMap(m => m.provider && m.id
+              && ["openai", "openai_compatible", "anthropic", "ollama"].includes(String(m.kind))
+              ? [{ provider: m.provider, id: m.id, name: m.name }] : []) : [];
+            setState({ card, models: available, modelsState: "ready" });
+          } catch {
+            if (current()) setState({ card, modelsState: "failed" });
+          } finally { loading = false; }
+        };
+        retryModels.current = () => void loadModels();
+        await loadModels();
       } catch { if (current()) setState({ error: reopen }); }
     })();
     return () => { active = false; offContext(); offParams(); };
@@ -663,7 +676,11 @@ export function AssignedTaskPlan({ mini, params }: { mini: AssignedPlanMini; par
       <TextArea label="Your planning instructions" rows={4} value={instruction} onInput={setInstruction} disabled={busy || !!result} />
       {state.models?.length ? <Select label="Text model" value={choice} disabled={busy || !!result}
         options={[{ value: "", label: "Choose a model" }, ...state.models.map((m, i) => ({ value: String(i), label: `${m.name ?? m.id} (${m.provider})` }))]}
-        onChange={setChoice} /> : <p role="status">No supported text model is available here.</p>}
+        onChange={setChoice} /> : state.modelsState === "loading" ? <p role="status">Loading text models…</p>
+        : state.modelsState === "failed" ? <>
+          <p role="alert">Mini could not load text models. Your assignment and instructions are still here.</p>
+          <Button onClick={() => retryModels.current()}>Retry models</Button>
+        </> : state.modelsState === "ready" ? <p role="status">No supported text model is available here.</p> : null}
       <Button kind="primary" disabled={!choice || !instruction.trim() || instruction.trim().length > 4000 || busy || !!result || !!hold || !!pending} onClick={() => void start()}>Draft plan</Button>
       {busy && <p role="status">Working on the current request…</p>}
       {hold && <p role="alert">{hold}</p>}

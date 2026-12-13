@@ -59,6 +59,54 @@ const start = () => act(async () => {
   expect(b).toBeDefined(); b?.click();
 });
 
+it("keeps the verified assignment and private instructions when retrying the model list", async () => {
+  const portal = vi.fn(async (_account: string, method: string, path: string) => {
+    if (method === "POST" && path.endsWith("/preflight")) return { verified: true };
+    return { reviewedRevision: seed.reviewedRevision, task: {
+      id: seed.taskId, orgId: seed.orgId, workspaceId: seed.workspaceId, projectId: seed.projectId,
+      boardId: seed.boardId, assignee: `user:${seed.assigneeId}`, title: "Confirmed card", notes: "Card notes",
+    } };
+  });
+  const f = fixture(seed, portal);
+  const catalog = vi.mocked(f.mini.model.catalog);
+  catalog.mockRejectedValueOnce(new Error("Temporary catalog outage"));
+  await mount(f.mini, seed);
+  await waitText("Mini could not load text models");
+  expect(root.textContent).toContain("Confirmed card");
+  const button = (name: string) => need([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === name), name);
+  expect(button("Draft plan").disabled).toBe(true);
+  await instructions("Keep my private notes");
+  const retry = button("Retry models");
+  await act(async () => { retry.click(); retry.click(); });
+  await waitText("Fixture model (fixture)");
+  expect(root.querySelector("textarea")?.value).toBe("Keep my private notes");
+  expect(catalog).toHaveBeenCalledTimes(2);
+  expect(portal).toHaveBeenCalledTimes(2);
+  expect(f.complete).not.toHaveBeenCalled();
+});
+
+it("ignores a late model retry after the workspace changes", async () => {
+  const portal = vi.fn(async (_account: string, method: string) => method === "POST" ? { verified: true } : {
+    reviewedRevision: seed.reviewedRevision, task: {
+      id: seed.taskId, orgId: seed.orgId, workspaceId: seed.workspaceId, projectId: seed.projectId,
+      boardId: seed.boardId, assignee: `user:${seed.assigneeId}`, title: "Confirmed card", notes: "Card notes",
+    },
+  });
+  const f = fixture(seed, portal);
+  const catalog = vi.mocked(f.mini.model.catalog);
+  let finish!: (value: Awaited<ReturnType<typeof catalog>>) => void;
+  catalog.mockRejectedValueOnce(new Error("Temporary catalog outage"))
+    .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  await mount(f.mini, seed);
+  await waitText("Mini could not load text models");
+  const retry = need([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry models"), "Retry models");
+  await act(async () => { retry.click(); f.switchWorkspace(); finish({ textOnlyOnce: true, models: [], providers: [] }); });
+  expect(root.textContent).toContain("Assignment unavailable");
+  expect(root.textContent).not.toContain("Confirmed card");
+  expect(root.textContent).not.toContain("No supported text model");
+  expect(f.complete).not.toHaveBeenCalled();
+});
+
 it("retries private revision records without saving or publishing", async () => {
   const source = { account: seed.account, hostWorkspace: seed.hostWorkspace, projectId: null, ownerId: "alice",
     taskId: "task", admissionId: "admission", originalResultId: "result", planDigest: "b".repeat(64),
