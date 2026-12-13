@@ -19006,3 +19006,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Offer an explicit read-only retry when Reader cannot load its local draft list. Keep typed feedback, block receipt-aware posting while the list is unknown, and coalesce duplicate Retry clicks.
 
 **Verification:** With local storage read failure, typed text remains available and no comment posts. Retry reads once and restores Add comment after recovery. 49 rendered tests and Reader TypeScript passed; two opt-ins skipped.
+
+## Prompt 2226: Keep a confirmed Check-in visible through a stale feed refresh
+
+**Status:** Verified on main (d34bec614). Not deployed.
+
+**Prompt:** Ignore older feed responses after recording a new check-in or recovering its receipt. Do not resend or add a background read.
+
+**Verification:** A held empty refresh can no longer remove the newly confirmed check-in. Exactly one post, 38 rendered tests and Check-ins TypeScript passed.
