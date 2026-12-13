@@ -19658,3 +19658,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** In Site information, report a denied or temporarily unavailable saved-login read without claiming none are saved. Reopening explicitly rechecks the same site; preserve the existing fill behavior.
 
 **Verification:** Two false-empty cases reproduced. 61 focused checks and full Browser TypeScript passed on a mocked vault; no credentials or real fill used.
+
+## Prompt 2302: Show when Team Board is displaying the last confirmed board
+
+**Status:** Verified on main (8bb8cf9a1). Not deployed.
+
+**Prompt:** Keep existing cards visible when a deliberate refresh fails, but show that they were not refreshed. Clear the warning after a successful exact read. Do not post or change a task.
+
+**Verification:** Rendered baseline reproduced hidden refresh failure. 43 synthetic checks and TypeScript passed, with two installed opt-ins skipped; no real task writes.
