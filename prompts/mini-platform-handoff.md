@@ -18320,3 +18320,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When a sender checks a partner result, reread the exact matching decision rather than briefly replaying the prior cached reply. Keep identity, result revision and request scope checks in place.
 
 **Verification:** The original rendered test detected stale data on a second check. Both targeted P125 checks and Portal TypeScript passed without fixture changes; no live Portal call.
+
+## Prompt 2142: Retry reading saved Team Board completion checks
+
+**Status:** Verified on main (96d34a322). Not deployed.
+
+**Prompt:** Distinguish failed local receipt storage from an empty list. Offer a same-scope retry that only rereads completion checks without resending the move, contacting Portal, or rewriting the marker.
+
+**Verification:** A rendered read failure previously hid the exact check. Double Retry used one extra read, exposed the check, and left all mutations untouched. Both focused tests and Team Board TypeScript passed.
