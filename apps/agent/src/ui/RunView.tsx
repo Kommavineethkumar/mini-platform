@@ -239,6 +239,16 @@ function InterruptedRunActions({ c, runId, current }: { c: Controller; runId: st
   </>;
 }
 
+function RunReplyCopy({ reply, current }: { reply: string; current: () => boolean }) {
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  return <IconSwapButton icon="copy" activeIcon="check" label="Copy reply" activeLabel="Copied" size={14}
+    onClick={() => copyText(reply, () => mounted.current && current())}>Copy reply</IconSwapButton>;
+}
+
 export function RunView(props: { c: Controller; runId?: string }) {
   return <RunDetails key={props.runId} {...props} />;
 }
@@ -255,15 +265,15 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
   const retryRead = useRef<() => void>(() => {});
   // What was loaded is kept with the run (or chat) it was loaded for, so one run's page never shows another's.
   const activityScope = runActivityScope(c, runId);
-  const recoveryView = useRef({ controller: c, scope: activityScope, retired: false });
-  const [recoveryRetired, setRecoveryRetired] = useState(false);
+  const opening = useRef({ controller: c, scope: activityScope, retired: false });
+  const [openingRetired, setOpeningRetired] = useState(false);
   useLayoutEffect(() => {
     if (!runId) return;
-    const opened = recoveryView.current;
+    const opened = opening.current;
     const retire = () => {
       if (!opened.retired && (opened.controller !== c || runActivityScope(c, runId) !== opened.scope)) {
         opened.retired = true;
-        setRecoveryRetired(true);
+        setOpeningRetired(true);
       }
     };
     retire();
@@ -433,9 +443,12 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
   const current = tools.findIndex((x) => x.status === "running" || x.status === "waiting");
   const live = run.status === "running" || run.status === "waiting";
   const currentScope = () => runActivityScope(c, run.id) === activityScope;
+  const inOpening = () => {
+    const opened = opening.current;
+    return !openingRetired && !opened.retired && opened.controller === c && runActivityScope(c, run.id) === opened.scope;
+  };
   const mayRecover = () => {
-    const opened = recoveryView.current;
-    if (recoveryRetired || opened.retired || opened.controller !== c || !c.mini.context?.workspace || runActivityScope(c, run.id) !== opened.scope) return false;
+    if (!inOpening() || !c.mini.context?.workspace) return false;
     const latest = c.state.runs[run.id];
     return !latest || (latest.id === run.id && latest.status === "interrupted" && latest.conversationId === run.conversationId &&
       latest.resume?.ownerId === run.resume?.ownerId && latest.resume?.generation === run.resume?.generation);
@@ -468,6 +481,13 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
   const infos: Pick<ActionInfo, "id" | "sideEffect" | "appName" | "title">[] = used.map((id) => s.actions.find((a) => a.id === id) ?? { id, sideEffect: "local", appName: "", title: id });
   const apps = [...new Set(infos.map((a) => a.appName).filter(Boolean))];
   const reply = live ? "" : replyText(run);
+  // The saved reply may still be painted after a context event or a newer observation of the same run.
+  const mayCopy = () => {
+    if (!inOpening()) return false;
+    const latest = c.state.runs[run.id];
+    return !latest || latest === run || (latest.id === run.id && latest.conversationId === run.conversationId &&
+      latest.status !== "running" && latest.status !== "waiting" && replyText(latest) === reply);
+  };
   // Where the steps reached (ui/runReach.ts), and whether that can be undone.
   const reach = runReach(run.steps, s.actions);
   const reversible = runReversibility(run, reach);
@@ -496,7 +516,7 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
           {run.status === "interrupted" && (mayRecover()
             ? <InterruptedRunActions c={c} runId={run.id} current={mayRecover} />
             : <span role="status">Reopen this run before resuming or discarding it.</span>)}
-          {reply && <IconSwapButton icon="copy" activeIcon="check" label="Copy reply" activeLabel="Copied" size={14} onClick={() => copyText(reply)}>Copy reply</IconSwapButton>}
+          {reply && mayCopy() && <RunReplyCopy key={reply} reply={reply} current={mayCopy} />}
           <Button onClick={() => openView(c, { view: "main", slot: "full-page", params: { conversationId: chatId } })}>Open chat</Button>
         </div>
 

@@ -26,7 +26,11 @@ export async function copyText(text: string, isCurrent: () => boolean = () => tr
   if (looking) {
     const flavour = await looking.catch(() => undefined);
     if (!isCurrent()) return false;
-    if (flavour && (await copyWithStain(text, flavour))) return isCurrent();
+    if (flavour) {
+      const copied = await copyWithStain(text, flavour);
+      if (!isCurrent()) return false;
+      if (copied) return true;
+    }
   }
   try {
     await navigator.clipboard.writeText(text);
