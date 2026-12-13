@@ -21592,3 +21592,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When the current Portal version-history read fails, say that history couldn’t load and label the existing fallback as the listed version, not latest. Keep listing release notes and controls intact. Leave genuine history and bundled app behavior unchanged.
 
 **Verification:** A temporary fake read failure reproduced the misleading latest label. All 41 related offline checks and Shell TypeScript passed. No new reads, install actions, or deployment.
+
+## Prompt 2503: Distinguish unavailable details from a genuinely empty Agent run panel
+
+**Status:** Verified on main (362c43c12105286e36a71b5e469a4bafd82d89ed). Not deployed.
+
+**Prompt:** If the already selected run ID is known but the exact record is unavailable, say its details aren’t available. Keep the genuine no-run hint and loaded details unchanged. Do not infer a cause, show a different run, or add a read or action.
+
+**Verification:** Two intended false-empty regressions reproduced on baseline. Three focused offline renders and Agent TypeScript passed. No real provider, live action, or native verification.
