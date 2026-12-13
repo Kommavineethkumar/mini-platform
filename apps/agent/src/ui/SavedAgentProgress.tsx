@@ -62,9 +62,9 @@ export function SavedAgentProgress({ c }: { c: Controller }) {
     }
   };
   const reviewedSequence = sequence.current;
+  const canCheckRevocation = phase === "unavailable" || phase === "revocation-unavailable" || phase === "not-recorded";
   const checkRevocation = async () => {
-    if (!valid || reviewedSequence !== sequence.current || pending.current ||
-        (phase !== "unavailable" && phase !== "revocation-unavailable")) return;
+    if (!valid || reviewedSequence !== sequence.current || pending.current || !canCheckRevocation) return;
     const seq = ++sequence.current;
     const active = () => seq === sequence.current && c.canPreviewTaskGraphProgress();
     pending.current = true;
@@ -94,8 +94,7 @@ export function SavedAgentProgress({ c }: { c: Controller }) {
     {phase === "revoked" && <p role="status">Portal recorded revocation for this checkpoint.</p>}
     {phase === "not-recorded" && <p role="status">Portal has not recorded revocation for this checkpoint.</p>}
     {phase === "revocation-unavailable" && <p role="status">Revocation status is unavailable or could not be verified here.</p>}
-    {(phase === "unavailable" || phase === "revocation-unavailable") &&
-      <Button size="sm" onClick={() => void checkRevocation()}>If you shared it, check revocation</Button>}
+    {canCheckRevocation && <Button size="sm" onClick={() => void checkRevocation()}>If you shared it, check revocation</Button>}
     {receipt?.canRevoke ? <RevokeAgentProgressAccess key={receipt.id} c={c} checkpointId={receipt.id}
       current={() => receipt.sequence === sequence.current}>
       {display}

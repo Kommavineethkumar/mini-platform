@@ -29,8 +29,10 @@ export function RevokeAgentProgressAccess({ c, checkpointId, current, children }
       () => { if (active()) setPhase("unknown"); },
     );
   };
+  const uncertain = phase === "unknown" || phase === "check-unavailable";
+  const canCheck = uncertain || phase === "not-recorded";
   const check = () => {
-    if (checking.current || !active() || (phase !== "unknown" && phase !== "check-unavailable")) return;
+    if (checking.current || !active() || !canCheck) return;
     checking.current = true;
     setPhase("checking");
     void c.checkAgentProgressRevocation(checkpointId, active).then(
@@ -55,7 +57,6 @@ export function RevokeAgentProgressAccess({ c, checkpointId, current, children }
     }}>Keep access</Button>
     <Button size="sm" onClick={confirm}>Confirm revoke access</Button>
   </>;
-  const uncertain = phase === "unknown" || phase === "check-unavailable";
   return <>
     <p role={uncertain ? "alert" : "status"}>{
       phase === "revoking" ? "Waiting for Portal to confirm revocation…" :
@@ -65,6 +66,6 @@ export function RevokeAgentProgressAccess({ c, checkpointId, current, children }
       phase === "check-unavailable" ? "Revocation status is unavailable or could not be verified here." :
       "Portal didn’t confirm revocation. Mini didn’t retry."
     }</p>
-    {uncertain && <Button size="sm" onClick={check}>Check revocation</Button>}
+    {canCheck && <Button size="sm" onClick={check}>Check revocation</Button>}
   </>;
 }
