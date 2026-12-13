@@ -19155,6 +19155,8 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 **Verification:** Three synthetic modified/composing keys are not consumed and change neither scope nor focus. Plain Right continues to choose and focus the next scope. 88 focused tests and Browser TypeScript passed.
 
+**Dismissal follow-up (3bb712a90):** Escape or an outside press immediately retires the exact Search with chooser; an old provider option cannot change the next search. Reopening still permits a deliberate choice. Both rendered failures reproduced; 90 focused checks and Browser TypeScript passed. No real query was sent.
+
 ## Prompt 2239: Wait for finished text before sending a Portal pilot report
 
 **Status:** Verified on main (47faa3d4e). Not deployed.
