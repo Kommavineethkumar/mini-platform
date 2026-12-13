@@ -299,8 +299,12 @@ export function AgentRehearsalReview({ account, person, workspace, workspaceName
   const link = opened?.followUpVersion === 1 ? previousReview(opened.publication.previousReview) : undefined;
   const [choice, setChoice] = useState<RehearsalAction>();
   const [feedback, setFeedback] = useState("");
+  const [feedbackComposing, setFeedbackComposing] = useState(false);
+  const feedbackComposition = useRef<HTMLTextAreaElement>();
   const decisionDraft = useRef<{ choice?: RehearsalAction; feedback: string }>({ feedback: "" });
   const editChoice = (value?: RehearsalAction) => {
+    feedbackComposition.current = undefined;
+    setFeedbackComposing(false);
     decisionDraft.current = { choice: value, feedback: "" };
     setFeedback(""); setChoice(value);
   };
@@ -411,7 +415,7 @@ export function AgentRehearsalReview({ account, person, workspace, workspaceName
   };
   const submit = () => {
     const { choice, feedback } = decisionDraft.current;
-    if (!choice || !opened || opened.decision || direction !== "received" || !canReceive || !receiptReady || unknown) return;
+    if (feedbackComposition.current || !choice || !opened || opened.decision || direction !== "received" || !canReceive || !receiptReady || unknown) return;
     const target = opened.publication;
     const note = opened.feedbackVersion === 1 && choice === "request_changes" ? feedbackText(feedback) || undefined : undefined;
     if (note && !validFeedback(note)) return;
@@ -570,12 +574,27 @@ export function AgentRehearsalReview({ account, person, workspace, workspaceName
             <p class="muted">This Portal supports a decision without a feedback note.</p>}
           {choice === "request_changes" && opened.feedbackVersion === 1 && <label style={{ display: "grid", gap: "var(--sp-1)", marginBlock: "var(--sp-2)" }}>
             <span>Feedback (optional)</span>
-            <textarea rows={3} maxLength={1000} value={feedback} disabled={busy} onInput={e => {
-              if (!running.current) { decisionDraft.current.feedback = e.currentTarget.value; setFeedback(decisionDraft.current.feedback); }
-            }} />
+            <textarea rows={3} maxLength={1000} value={feedback} disabled={busy}
+              onCompositionStart={e => {
+                if (running.current || decisionDraft.current.choice !== "request_changes") return;
+                feedbackComposition.current = e.currentTarget;
+                setFeedbackComposing(true);
+              }}
+              onCompositionEnd={e => {
+                if (running.current || feedbackComposition.current !== e.currentTarget) return;
+                feedbackComposition.current = undefined;
+                setFeedbackComposing(false);
+                decisionDraft.current.feedback = e.currentTarget.value;
+                setFeedback(decisionDraft.current.feedback);
+              }}
+              onInput={e => {
+                if (!running.current && !feedbackComposition.current) {
+                  decisionDraft.current.feedback = e.currentTarget.value; setFeedback(decisionDraft.current.feedback);
+                }
+              }} />
             <span class="muted">Only the author and named reviewer can read this note. Don’t include secrets. {feedbackLength(feedbackText(feedback))}/500 characters.</span>
           </label>}
-          <Button kind="primary" disabled={busy || !validFeedback(feedbackText(feedback))} onClick={submit}>Confirm decision</Button>{" "}
+          <Button kind="primary" disabled={busy || feedbackComposing || !validFeedback(feedbackText(feedback))} onClick={submit}>Confirm decision</Button>{" "}
           <Button disabled={busy} onClick={() => editChoice()}>Cancel decision</Button>
         </fieldset> : <div style={{ display: "flex", gap: "var(--sp-2)" }}>
           <Button disabled={busy} onClick={() => editChoice("acknowledge")}>Acknowledge</Button>
