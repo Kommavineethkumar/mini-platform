@@ -90,9 +90,11 @@ export const makeKv = (c: CapCaller, opts?: KvOptions): KvInternal => {
       return;
     }
     bumpKey(key);
-    const k = ck(key);
-    cache.delete(k);
-    inflight.delete(k);
+    const suffix = `\0${key}`;
+    cache.delete(suffix);
+    for (const k of inflight.keys()) {
+      if (k === suffix || k.endsWith(suffix)) inflight.delete(k);
+    }
   };
 
   // Microtask batching: concurrent kv.get calls in the same tick sharing an expectedWorkspace coalesce into one getMany RPC.
@@ -173,13 +175,13 @@ export const makeKv = (c: CapCaller, opts?: KvOptions): KvInternal => {
           queueMicrotask(flushBatches);
         }
       }).then(value => {
+        if (inflight.get(cacheKey) === promise) inflight.delete(cacheKey);
         if (start === revision && kStart === keyRev(key)) {
-          inflight.delete(cacheKey);
           setCache(key, expectedWorkspace, value !== undefined, value);
         }
         return value;
       }, error => {
-        if (start === revision && kStart === keyRev(key)) inflight.delete(cacheKey);
+        if (inflight.get(cacheKey) === promise) inflight.delete(cacheKey);
         throw error;
       });
       inflight.set(cacheKey, promise);

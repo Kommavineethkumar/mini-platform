@@ -33,27 +33,42 @@ try {
       let u = String(url);
       if (fx.inst && u.includes("/api/v1/events")) u = u.replace("//127.0.0.1:", "//localhost:") + "&probe=" + fx.inst;   // localhost -> ::1 -> the stall proxy (CSP allows it)
       const ws = p === undefined ? new OW(u) : new OW(u, p);
-      if (fx.inst && u.includes("/api/v1/events")) ws.addEventListener("message", (e) => {
-        const t = epoch();
-        // The SDK requests binary frames. Read only the MWF1 header and page id (frame_wire.rs),
-        // keeping the image buffer out of the measurement log. Older hosts may send text instead.
-        if (e.data instanceof ArrayBuffer) {
-          const v = new DataView(e.data);
-          if (v.byteLength < 36 || v.getUint32(0) !== 0x4d574631) throw new Error("Unexpected frame wire format");
-          const len = v.getUint8(6);
-          if (!len || 36 + len + v.getUint8(7) >= v.byteLength) throw new Error("Truncated MWF1 frame");
-          const id = utf8.decode(new Uint8Array(e.data, 36, len));
-          const seq = v.getUint32(8, true), gen = v.getUint8(5) & 1 ? v.getUint32(12, true) : null;
-          fx.frames.push({ t, id, seq, gen, bytes: v.byteLength });
-          return;
-        }
-        if (typeof e.data !== "string") throw new Error("Unexpected events socket payload");
-        if (e.data.startsWith('{"type":"webview.frame"') || e.data.includes('"type":"webview.frame"')) {
-          const id = /"id":"(cr_[^"]+)"/.exec(e.data)?.[1], seq = +/"seq":(\d+)/.exec(e.data)?.[1], gen = +/"generation":(\d+)/.exec(e.data)?.[1];
-          fx.frames.push({ t, id, seq, gen, bytes: e.data.length });
-        } else if (e.data.includes('"type":"events.lagged"')) fx.lagged.push({ t, raw: e.data.slice(0, 120) });
-        else if (e.data.includes('"type":"hello"')) fx.hello.push({ t });
-      });
+      if (fx.inst && u.includes("/api/v1/events")) {
+        const origSend = ws.send.bind(ws);
+        ws.send = (data) => {
+          if (typeof data === "string" && data.includes('"frame.ack"')) {
+            try {
+              const b = JSON.parse(data);
+              if (b?.type === "frame.ack") {
+                const t = epoch();
+                fx.acks.push({ t0: t, t1: t, id: b.id, seq: b.seq, gen: b.generation, status: 200, via: "ws" });
+              }
+            } catch { /* ignore */ }
+          }
+          return origSend(data);
+        };
+        ws.addEventListener("message", (e) => {
+          const t = epoch();
+          // The SDK requests binary frames. Read only the MWF1 header and page id (frame_wire.rs),
+          // keeping the image buffer out of the measurement log. Older hosts may send text instead.
+          if (e.data instanceof ArrayBuffer) {
+            const v = new DataView(e.data);
+            if (v.byteLength < 36 || v.getUint32(0) !== 0x4d574631) throw new Error("Unexpected frame wire format");
+            const len = v.getUint8(6);
+            if (!len || 36 + len + v.getUint8(7) >= v.byteLength) throw new Error("Truncated MWF1 frame");
+            const id = utf8.decode(new Uint8Array(e.data, 36, len));
+            const seq = v.getUint32(8, true), gen = v.getUint8(5) & 1 ? v.getUint32(12, true) : null;
+            fx.frames.push({ t, id, seq, gen, bytes: v.byteLength });
+            return;
+          }
+          if (typeof e.data !== "string") throw new Error("Unexpected events socket payload");
+          if (e.data.startsWith('{"type":"webview.frame"') || e.data.includes('"type":"webview.frame"')) {
+            const id = /"id":"(cr_[^"]+)"/.exec(e.data)?.[1], seq = +/"seq":(\d+)/.exec(e.data)?.[1], gen = +/"generation":(\d+)/.exec(e.data)?.[1];
+            fx.frames.push({ t, id, seq, gen, bytes: e.data.length });
+          } else if (e.data.includes('"type":"events.lagged"')) fx.lagged.push({ t, raw: e.data.slice(0, 120) });
+          else if (e.data.includes('"type":"hello"')) fx.hello.push({ t });
+        });
+      }
       return ws;
     }
     W.prototype = OW.prototype; Object.assign(W, { CONNECTING: 0, OPEN: 1, CLOSING: 2, CLOSED: 3 });
