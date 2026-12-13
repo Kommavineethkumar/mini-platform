@@ -18056,3 +18056,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When the first check finds no plan, offer an explicit read-only Check again within the same task. Do not create a plan, send feedback, or submit a decision. A double-click should issue one read.
 
 **Verification:** Mounted baseline lacked the action. All 26 reviewed-task-edits tests and scoped Team Board TypeScript passed. No live Portal writes.
+
+## Prompt 2109: Leave unrelated fullscreen views alone when Canvas presentation stops
+
+**Status:** Verified on main (41c5687d9). Not deployed.
+
+**Prompt:** Track which element entered fullscreen for the Canvas presentation, and exit fullscreen only if that exact presentation still owns it.
+
+**Verification:** Rendered baseline exited someone else’s simulated fullscreen. 17 presentation/follow tests and strict Canvas TypeScript passed. No native fullscreen claim.
