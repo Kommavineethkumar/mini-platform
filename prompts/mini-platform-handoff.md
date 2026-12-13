@@ -21054,3 +21054,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Bind a deliberate Library Update all batch to the exact authorized workspace visit that started it. Leave an already-dispatched update alone. After any scope transition, including away and back, stop before starting another item. Suppress only stale batch summary/refresh; keep current UI, exact package pins, policy and the normal deliberate new batch.
 
 **Acceptance:** Hold the first synthetic app update in workspace A, switch scope (including A to B to A), and resolve it. No next old request or summary is allowed. An explicit fresh batch in the current visit still runs with exact offers. No real install.
+
+## Prompt 2446: Keep Canvas Comments totals honest while a thread awaits confirmation
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Have the existing Comments summary use the same pending revision and in-flight status as the exact thread row. Do not count a pending Resolve or Reopen as confirmed open or resolved and do not say all threads are resolved while any are awaiting confirmation. Preserve settled counts, write, retry, queue, and authorization behavior.
+
+**Acceptance:** In the synthetic renderer, hold the normal Reopen of the sole resolved thread. The row and summary both show awaiting confirmation and there is one original request. A refusal restores the confirmed resolved total; success shows the confirmed open total. No extra requests or native run.
