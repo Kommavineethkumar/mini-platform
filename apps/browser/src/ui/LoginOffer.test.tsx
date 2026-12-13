@@ -119,6 +119,26 @@ describe("saved-login offer (BRW-31)", () => {
     await act(async () => { render(h(LoginOfferPanel, { offer, x: 0, y: 0, onClose: vi.fn() }), root); });
     await settle();
     expect(document.body.querySelector("[role=alert]")?.textContent).toContain("Allow it in Settings");
+    expect(button("Retry saved logins")).toBeUndefined();
+  });
+
+  it("retries a failed list explicitly, without closing the offer or filling anything", async () => {
+    list.mockRejectedValueOnce(new Error("Vault is temporarily unavailable."));
+    list.mockResolvedValueOnce([{ id: "fixture", title: "Fixture login" }]);
+    const onClose = vi.fn();
+    await act(() => render(h(LoginOfferPanel, { offer, x: 0, y: 0, onClose }), root));
+    await settle();
+    expect(document.body.querySelector("[role=alert]")?.textContent).toContain("Vault is temporarily unavailable.");
+    expect(document.body.textContent).not.toContain("No saved login");
+    const retry = button("Retry saved logins");
+    expect(retry).toBeDefined();
+    await act(() => { retry?.click(); retry?.click(); });
+    await settle();
+    expect(list.mock.calls).toEqual([[{ site: offer.host }], [{ site: offer.host }]]);
+    expect(button("Fixture login")).toBeDefined();
+    expect(document.body.querySelector("[role=alert]")).toBeNull();
+    expect(fill).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it("Not now closes the list and stops the offer on this page; closing releases the hold", async () => {
