@@ -411,6 +411,35 @@ export function TemplateEditor(props: TemplateEditorProps) {
     {...props} account={account} org={org} actor={actor} hostWorkspace={hostWorkspace} />;
 }
 
+function WorkspaceListingEvidence({ account, org, workspace, packages, nameOf, current }: {
+  account: string; org: string; workspace: string; packages: string[]; nameOf: (id: string) => string; current: () => boolean;
+}) {
+  const [state, setState] = useState<"idle" | "reading" | "unknown" | Awaited<ReturnType<typeof api.workspaceListingVersions>>>("idle");
+  const reading = useRef(false);
+  const mounted = useRef(false);
+  useLayoutEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const check = async () => {
+    if (!mounted.current || !current() || reading.current) return;
+    reading.current = true;
+    setState("reading");
+    try {
+      const versions = await api.workspaceListingVersions(account, org, workspace, packages);
+      if (mounted.current && current()) setState(versions);
+    } catch {
+      if (mounted.current && current()) setState("unknown");
+    } finally { reading.current = false; }
+  };
+  return <section aria-label="Workspace listing evidence">
+    <p>Approved, unblocked listings directly in this workspace. Inherited listings are not included. This is not an install check.</p>
+    <Button size="sm" disabled={state === "reading"} onClick={() => void check()}>{state === "idle" ? "Check workspace listing versions" : "Check again"}</Button>
+    {state === "reading" && <p role="status">Checking workspace listing evidence…</p>}
+    {state === "unknown" && <p role="alert">Workspace listing evidence is unknown. Check again.</p>}
+    {Array.isArray(state) && (state.length > 0
+      ? <ul>{state.map(row => <li key={JSON.stringify(row)}>{nameOf(row.packageId)} · {row.version}</li>)}</ul>
+      : <p>No approved, unblocked direct listings were found for these required apps.</p>)}
+  </section>;
+}
+
 type CreationCheck =
   | { kind: "loading" | "empty" | "unavailable" }
   | { kind: "pending"; operation: string; result?: api.TemplateCreationReceipt };
@@ -418,6 +447,7 @@ type CreationCheck =
 function ScopedTemplateEditor({ target, targetName, existing: incoming, catalog, onSaved, onCreated, account, actor, org, hostWorkspace }: TemplateEditorProps & {
   account: string; actor: string; org: string; hostWorkspace: string;
 }) {
+  const canCheckListingEvidence = useSession().isAdmin;
   const [existing, setReviewed] = useState(incoming);
   const [cleanItems, setCleanItems] = useState<TemplateItem[]>(incoming?.items ?? []);
   const [items, paintItems] = useState<TemplateItem[]>(incoming?.items ?? []);
@@ -580,6 +610,10 @@ function ScopedTemplateEditor({ target, targetName, existing: incoming, catalog,
           { key: "rm", title: "", width: 50, align: "right", render: (i) => <Button size="sm" kind="ghost" label={`Remove ${nameOf(i.packageId)}`} disabled={busy} onClick={() => { if (!editLocked()) setItems(activeItems.current.filter((x) => x.packageId !== i.packageId)); }}>Remove</Button> },
         ]} />
       )}
+      {target !== "org" && existing && !!account && items.some(item => item.required) && canCheckListingEvidence &&
+        <WorkspaceListingEvidence key={JSON.stringify(items.filter(item => item.required).map(item => item.packageId))}
+          account={account} org={org} workspace={target} packages={items.filter(item => item.required).map(item => item.packageId)}
+          nameOf={nameOf} current={sameContext} />}
       {items.length > 0 && (
         <Section title="App settings for new members" sub="This preview does not check whether a teammate can receive or install these apps.">
           <ul class="portal-list" aria-label="App settings for new members">

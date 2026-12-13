@@ -1266,6 +1266,25 @@ export async function pendingListings(o: string): Promise<Listing[]> {
 export async function orgListings(o: string, status?: string): Promise<Listing[]> {
   return asList(await req("GET", `/orgs/${enc(o)}/listings${qs({ status })}`), "listings").map(normListing);
 }
+/** Exact approved workspace listing evidence, not an assessment of who can install the package. */
+export async function workspaceListingVersions(accountId: string, org: string, workspace: string, packages: readonly string[]) {
+  const reply = await withFreshPortalReads(() => req<{ listings?: Listing[] }>(
+    "GET", `/orgs/${enc(org)}/listings?status=approved`, undefined, accountId));
+  if (!Array.isArray(reply?.listings)) throw new Error("Portal did not return workspace listing evidence.");
+  const versions = new Map<string, { packageId: string; version: string }>();
+  for (const listing of reply.listings) {
+    if (!listing || listing.orgId !== org || listing.scopeKind !== "workspace" || listing.scopeId !== workspace ||
+        !packages.includes(listing.packageId) || listing.status !== "approved") continue;
+    if (listing.versionBlockedAt === undefined || typeof listing.version !== "string" || !listing.version.trim() ||
+        typeof listing.sha256 !== "string" || !/^[a-f0-9]{64}$/.test(listing.sha256)) {
+      throw new Error("Portal returned incomplete workspace listing evidence.");
+    }
+    if (listing.versionBlockedAt === null) {
+      versions.set(JSON.stringify([listing.packageId, listing.version]), { packageId: listing.packageId, version: listing.version });
+    }
+  }
+  return [...versions.values()];
+}
 export const decideListing = (id: string, body: { decision: "approve" | "reject" | "block"; note?: string; availability?: "available" | "required" }) => req("POST", `/listings/${enc(id)}/decide`, body);
 export const withdrawListing = (id: string, targetAccount: string) => req("POST", `/listings/${enc(id)}/withdraw`, undefined, targetAccount);
 /** Operator only: block or unblock one package version in every scope. The note goes to the audit log. */

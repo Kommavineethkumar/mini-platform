@@ -3,7 +3,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
 import { setAccount } from "./portal";
-import { ReviewSheet } from "./sections/Catalog";
+import { ReviewSheet, TemplateEditor } from "./sections/Catalog";
 import type { Listing } from "./types";
 
 const { world, request } = vi.hoisted(() => ({
@@ -173,4 +173,35 @@ it("retires the check at Close before another click can read", async () => {
   await act(() => { root.querySelector<HTMLButtonElement>('[aria-label="Close"]')!.click(); check.click(); });
   expect(close).toHaveBeenCalledOnce();
   expect(request).not.toHaveBeenCalled();
+});
+
+it("checks explicit same-workspace listings without changing a saved onboarding pin", async () => {
+  const existing = { ...template("Design defaults", "1.0.0", true, "w_design"), updatedAt: 2, items: [{ packageId, version: "1.0.0", required: true }] };
+  const candidate = (version: string, other: Partial<Listing> = {}) => listing({
+    scopeKind: "workspace", scopeId: "w_design", version, versionBlockedAt: null, sha256: "a".repeat(64), ...other,
+  });
+  request.mockResolvedValueOnce({ listings: [
+    candidate("1.0.0"), candidate("2.0.0", { versionBlockedAt: 7 }),
+    candidate("3.0.0", { scopeId: "w_studio" }), candidate("4.0.0", { status: "withdrawn" }),
+    candidate("5.0.0", { scopeKind: "org", scopeId: world.org }),
+  ] }).mockRejectedValueOnce(new Error("Fixture unavailable"))
+    .mockResolvedValueOnce({ listings: [candidate("6.0.0")] });
+  setAccount(world.account);
+  await act(() => render(h(TemplateEditor, { existing, target: "w_design", targetName: "Design",
+    catalog: [{ id: packageId, name: "Fixture App" }], onSaved: async () => {} }), root));
+  expect(request).not.toHaveBeenCalled();
+  await act(async () => { const check = button("Check workspace listing versions"); check.click(); check.click(); });
+  const evidence = () => root.querySelector('[aria-label="Workspace listing evidence"]');
+  await vi.waitFor(() => expect(evidence()?.textContent).toContain("Fixture App · 1.0.0"));
+  expect(evidence()?.textContent).not.toMatch(/[2345]\.0\.0/);
+  expect(evidence()?.textContent).toContain("This is not an install check");
+  expect(root.textContent).toContain("Pinned to 1.0.0");
+  expect(button("Save template").disabled).toBe(true);
+  await click("Check again");
+  await vi.waitFor(() => expect(evidence()?.textContent).toContain("Workspace listing evidence is unknown"));
+  expect(evidence()?.textContent).not.toContain("Fixture App · 1.0.0");
+  await click("Check again");
+  await vi.waitFor(() => expect(evidence()?.textContent).toContain("Fixture App · 6.0.0"));
+  expect(root.textContent).toContain("Pinned to 1.0.0");
+  expect(request.mock.calls).toEqual(Array.from({ length: 3 }, () => ["acct_a", "GET", "/orgs/org_a/listings?status=approved", undefined]));
 });
