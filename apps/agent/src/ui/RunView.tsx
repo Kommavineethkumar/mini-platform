@@ -265,7 +265,11 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
   }, [c, activityScope, liveControls]);
   const [activity, setActivity] = useState<{ scope: string; controller: Controller; events: ActivityEvent[]; failed: boolean }>();
   const retryActivity = useRef<() => void>(() => {});
-  const [triggers, setTriggers] = useState<{ of: string; list: RunStarterContext["triggers"] } | null>(null);
+  const triggerOrigin = useRef({ scope: activityScope, controller: c });
+  const [triggers, setTriggers] = useState<{
+    of: string; source: string; scope: string; controller: Controller;
+    list?: RunStarterContext["triggers"]; retry?: () => void;
+  }>();
 
   useEffect(() => {
     if (!runId) return;
@@ -357,16 +361,33 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
   const shownActivity = activity?.scope === activityScope && activity.controller === c ? activity : undefined;
   const events = shownActivity?.events ?? [];
 
-  // A run that one of the bot's triggers started names that trigger, so the bot's triggers are read (only then).
-  const triggersOf = run?.triggerSource?.startsWith("trigger:") ? run.conversationId : undefined;
+  // Read the named trigger only within the run pane's original scope; reopening a run makes a fresh lookup.
+  const triggerSource = !readFailed && run?.id === runId && run?.triggerSource?.startsWith("trigger:") ? run.triggerSource : undefined;
+  const triggersOf = triggerSource ? run?.conversationId : undefined;
   useEffect(() => {
-    if (!triggersOf) return;
-    let alive = true;
-    c.store.getConversation(triggersOf)
-      .then((conv) => { if (alive) setTriggers({ of: triggersOf, list: conv?.botTriggers }); })
-      .catch(() => { if (alive) setTriggers(null); });
+    if (!triggersOf || !triggerSource || triggerOrigin.current.scope !== activityScope || triggerOrigin.current.controller !== c) return;
+    const target = { of: triggersOf, source: triggerSource, scope: activityScope, controller: c };
+    let alive = true, failed = false;
+    const current = () => alive && runActivityScope(c, runId) === target.scope;
+    const load = async () => {
+      if (!current()) return;
+      failed = false;
+      setTriggers(undefined);
+      try {
+        const conv = await c.store.getConversation(target.of);
+        if (current()) setTriggers({ ...target, list: conv?.id === target.of ? conv?.botTriggers : undefined });
+      } catch {
+        if (!current()) return;
+        failed = true;
+        setTriggers({ ...target, retry });
+      }
+    };
+    const retry = () => { if (failed) void load(); };
+    void load();
     return () => { alive = false; };
-  }, [triggersOf]);
+  }, [c, runId, triggersOf, triggerSource, activityScope]);
+  const visibleTrigger = triggers?.scope === activityScope && triggers.controller === c &&
+    triggers.of === triggersOf && triggers.source === triggerSource ? triggers : undefined;
 
   if (!runId) return <Empty icon="list" title="No run selected" sub="Open a run from a chat to inspect it." />;
   if (readFailed) return <div style={{ padding: "var(--sp-6)" }}>
@@ -377,7 +398,7 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
   if (run === null) return <Empty icon="list" title="This run is gone" sub="It may have been deleted with its chat." />;
   // Whose run this is (when its chat is a bot this view lists) and who started it, in words.
   const bot = s.convs.find((x) => x.id === run.conversationId && x.bot);
-  const startedBy = runStartedBy(run, { triggers: triggers?.of === run.conversationId ? triggers.list : undefined, convs: s.convs });
+  const startedBy = runStartedBy(run, { triggers: visibleTrigger?.list, convs: s.convs });
   // A piece of another run's work leads back to what began it, and its chat is the one that work belongs to (a
   // sub-task's own conversation is never saved).
   const from = runCameFrom(run, s.convs);
@@ -469,6 +490,10 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
         </div>
         {run.dryRun && <div class="muted" style={{ fontSize: 12.5 }}>A dry run: actions that change things were recorded, not carried out.</div>}
 
+        {!from && visibleTrigger?.retry && <div>
+          <span class="muted" role="status">Could not read trigger details. </span>
+          <Button size="sm" onClick={visibleTrigger.retry}>Retry trigger details</Button>
+        </div>}
         {live && stopStatus === "requested" && <Banner role="status" icon="clock">Stop requested. Waiting for the run to stop.</Banner>}
         {live && stopStatus === "unconfirmed" && <ErrorNote error="Could not confirm the stop request. Check that the run is still going before trying again." />}
         {pausing && <Banner role="status" icon="clock">Pausing. The run holds at its next step; a step that is already going finishes first.</Banner>}
