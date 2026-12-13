@@ -540,3 +540,84 @@ it.each(["empty", "another task", "different decision"])("does not claim task ap
   await act(() => { approve.click(); must(button("Reject")).click(); });
   expect(approveTask).toHaveBeenCalledExactlyOnceWith(task.id, 40);
 });
+
+async function sharedTitleFixture() {
+  const seed = personalApi({ get: async () => undefined, set: async () => {} }, { workspace: "local:fixture" });
+  const board = await seed.board();
+  const first: Task = { ...must(board.tasks[0]), title: "Original task title", notes: "Original notes",
+    workspaceId: "fixture-workspace", projectId: "fixture-project", updatedAt: 10, blocked: false, blockedBy: [] };
+  let current = first;
+  const updateTask = vi.fn<typeof seed.updateTask>(async (id, patch) => {
+    expect(id).toBe(first.id);
+    if (patch.title !== undefined && patch.base?.title !== current.title && patch.title !== current.title) {
+      throw new Error("A teammate changed title. Review the latest task before saving.");
+    }
+    const { title, notes } = patch;
+    current = { ...current, title: title ?? current.title, notes: notes ?? current.notes };
+    return current;
+  });
+  const api = { ...seed, comments: vi.fn(async () => []), botMembers: vi.fn(async () => []), updateTask };
+  const saved = vi.fn(), closed = vi.fn();
+  document.body.append(root);
+  const show = (next: Task = current) => {
+    current = next;
+    const data = { ...board, board: { ...board.board, personal: false }, tasks: [current] };
+    return act(() => render(<TaskSheet task={current} data={data} api={api} today="2026-12-13" meId="me" agents={[]}
+      onClose={closed} onSaved={saved} onCommented={() => {}} onDeleted={() => {}} />, root));
+  };
+  return { first, show, updateTask, saved, closed, current: () => current,
+    title: () => must(root.querySelector<HTMLInputElement>('[aria-label="Task title"]')),
+    notes: () => must(root.querySelector<HTMLTextAreaElement>("#ts-notes")) };
+}
+
+const editTaskText = (field: HTMLInputElement | HTMLTextAreaElement, value: string) => {
+  field.value = value;
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+};
+
+it("shows the refreshed teammate title and blocker without resending them or losing unsaved notes", async () => {
+  const fx = await sharedTitleFixture();
+  await fx.show();
+  const sameSheet = fx.title();
+  await act(() => editTaskText(fx.notes(), "Unsent notes on the original task"));
+  await fx.show({ ...fx.first, title: "Teammate renamed this task", blocked: true,
+    blockedBy: [{ id: "fixture-blocker", title: "Teammate’s new blocker" }], updatedAt: 11 });
+  expect(fx.title()).toBe(sameSheet);
+  expect(root.querySelector('[aria-label="Blocked by"]')?.textContent).toContain("Teammate’s new blocker");
+  expect(fx.notes().value).toBe("Unsent notes on the original task");
+  expect(fx.updateTask).not.toHaveBeenCalled();
+  expect(fx.title().value).toBe("Teammate renamed this task");
+
+  await act(async () => { const save = must(button("Save")); save.click(); save.click(); });
+  expect(fx.updateTask).toHaveBeenCalledExactlyOnceWith(fx.first.id, { notes: "Unsent notes on the original task", base: fx.first });
+  expect(fx.current()).toMatchObject({ title: "Teammate renamed this task", notes: "Unsent notes on the original task",
+    blockedBy: [{ id: "fixture-blocker", title: "Teammate’s new blocker" }] });
+  expect(fx.saved).toHaveBeenCalledOnce();
+  expect(fx.closed).toHaveBeenCalledOnce();
+});
+
+it("keeps an in-progress title and its own reviewed base when a teammate changes it again", async () => {
+  const fx = await sharedTitleFixture();
+  await fx.show();
+  const firstRefresh = { ...fx.first, title: "Teammate’s first title", updatedAt: 11 };
+  await fx.show(firstRefresh);
+  expect(fx.title().value).toBe(firstRefresh.title);
+
+  await act(() => { fx.title().dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })); });
+  const nextRefresh = { ...firstRefresh, title: "Teammate’s second title", updatedAt: 12 };
+  await fx.show(nextRefresh);
+  expect(fx.title().value).toBe(firstRefresh.title);
+  expect(fx.updateTask).not.toHaveBeenCalled();
+  await act(() => {
+    fx.title().value = "My completed title draft";
+    fx.title().dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+  });
+  await act(async () => must(button("Save")).click());
+  expect(fx.updateTask).toHaveBeenCalledExactlyOnceWith(fx.first.id, {
+    title: "My completed title draft", base: { ...fx.first, title: firstRefresh.title },
+  });
+  expect(fx.current().title).toBe(nextRefresh.title);
+  expect(fx.title().value).toBe("My completed title draft");
+  expect(fx.closed).not.toHaveBeenCalled();
+  expect(root.textContent).toContain("A teammate changed title.");
+});

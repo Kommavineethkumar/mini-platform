@@ -77,6 +77,8 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   const canEdit = data.can.write;
   const canDelete = canEdit && (task.createdBy.id === meId || data.can.delete);
   const [title, paintTitle] = useState(task.title);
+  const titleReview = useRef({ sheet, value: task.title });
+  const titleBase = titleReview.current.value;
   const [notes, paintNotes] = useState(task.notes);
   const currentText = useRef({ title, notes });
   const setTitle = (value: string) => { currentText.current.title = value; paintTitle(value); };
@@ -166,6 +168,16 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   const [values, setValues] = useState<FieldValues>({ ...(task.fields ?? {}) });
   const [saving, setSaving] = useState(false);
   const savingTask = useRef(false);
+  useLayoutEffect(() => {
+    const review = titleReview.current;
+    if (data.board.personal || review.sheet !== sheet || !sheet.open || savingTask.current ||
+        composingTaskText.current.has("title") || currentText.current.title !== review.value || task.title === review.value) return;
+    if (task.id !== baseTask.id || task.boardId !== baseTask.boardId ||
+        task.workspaceId !== baseTask.workspaceId || task.projectId !== baseTask.projectId) return;
+    // Follow the board for an untouched title only. Leave Notes and other conflict bases as reviewed.
+    review.value = task.title;
+    setTitle(task.title);
+  }, [sheet, task, title, unfinishedTaskText, saving, data.board.personal]);
   const editDraft = (change: () => void) => { if (sheet.open && canEdit && !savingTask.current) change(); };
   const [error, setError] = useState<string | null>(null);
   const [deletion, setDeletion] = useState<{
@@ -270,7 +282,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   // everything that is not "unchanged" goes into one patch
   const patch = useMemo(() => {
     const p: TaskPatch = {};
-    if (title.trim() !== baseTask.title) p.title = title.trim();
+    if (title.trim() !== titleBase) p.title = title.trim();
     if (notes.trimEnd() !== baseTask.notes) p.notes = notes;
     if (column !== baseTask.column) p.column = column;
     const a: AssigneeIn | null | undefined = assignee === NEW_AGENT ? (agentName.trim() ? { kind: "agent", name: agentName.trim() } : undefined) : assigneeFromValue(assignee);
@@ -287,7 +299,9 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
     const f = fieldsPatch(defs, baseTask.fields, values);
     if (Object.keys(f).length) p.fields = f;
     return p;
-  }, [title, notes, column, assignee, agentName, bots, due, labels, milestoneId, risk, values, task]);
+  }, [title, titleBase, notes, column, assignee, agentName, bots, due, labels, milestoneId, risk, values, task]);
+  const textBase = (change: Pick<TaskPatch, "title">) =>
+    change.title !== undefined && titleBase !== baseTask.title ? { ...baseTask, title: titleBase } : baseTask;
   const decision = isDecision({ labels: parseLabels(labels) });
   const toggleDecision = () => setLabels(withDecisionLabel(parseLabels(labels), !decision).join(", "));
   const reviewDate = decision ? parseReviewDate(notes) : null;
@@ -309,7 +323,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
     savingTask.current = true;
     setSaving(true); setError(null); setHeld(null);
     try {
-      const t = await api.updateTask(task.id, { ...patch, ...(patch.column ? { workflowRevision } : {}), ...(!data.board.personal ? {base:baseTask}:{}), ...(force?{force:true}:{}) });
+      const t = await api.updateTask(task.id, { ...patch, ...(patch.column ? { workflowRevision } : {}), ...(!data.board.personal ? {base:textBase(patch)}:{}), ...(force?{force:true}:{}) });
       onSaved(t);
       // Assigning a bot only queues its work: its owner's device and the work gate decide whether and when it runs.
       if (patch.assignee !== undefined && t.work?.state === "queued") onBotAssigned?.(t);
@@ -716,7 +730,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
       {showProposals && api.proposals && <TaskProposals key={JSON.stringify([account,workspace,task.projectId,meId,task.id])}
         id={task.id} tools={api.proposals} writable={canEdit} receiptStore={mergeReceipt}
         onClose={() => setShowProposals(false)} onApplied={(saved) => { setShowProposals(false); onSaved(saved); onClose(); }} />}
-      {reviewDraft && canEdit && <ReviewedTaskEdits key={task.id} api={api} base={baseTask} draft={reviewDraft}
+      {reviewDraft && canEdit && <ReviewedTaskEdits key={task.id} api={api} base={textBase(reviewDraft)} draft={reviewDraft}
         onClose={() => setReviewDraft(undefined)}
         onFinishWithoutEdits={() => { setReviewDraft(undefined); retire(); }}
         onSaved={(saved) => { setReviewDraft(undefined); onSaved(saved); onClose(); }} />}
