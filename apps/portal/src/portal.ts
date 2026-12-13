@@ -1990,7 +1990,14 @@ export const revokePartnerShare = async (o: string, id: string) => {
 export const openPartnerShare = async (reference: string) => normOpened(await req("POST", "/me/partner-shares/open", { reference }));
 
 /** Mentions and assignments (docs/PORTAL_API.md § Team board). */
-export const notifications = (accountId: string, org: string) => req<{ notifications: OrgNotification[] }>("GET", `/orgs/${enc(org)}/notifications`, undefined, accountId).then((r) => r.notifications);
+// Inbox refreshes must not join a list request that started before the live signal.
+export async function notifications(accountId: string, org: string): Promise<OrgNotification[]> {
+  if (!accountId) throw toPortalError({ code: "not_found", message: "No portal account is active." });
+  try {
+    const result = await mini.portal.request<{ notifications: OrgNotification[] }>(accountId, "GET", `/orgs/${enc(org)}/notifications`, undefined);
+    return result.notifications;
+  } catch (e) { throw toPortalError(e); }
+}
 export const readNotification = (accountId: string, org: string, id: string) => req("POST", `/orgs/${enc(org)}/notifications/${enc(id)}/read`, {}, accountId);
 export type AssignedPlanNotice = Extract<OrgNotification,{
   kind:"assigned_plan_changes" | "assigned_plan_revision_ready" | "assigned_plan_revision_decided" |

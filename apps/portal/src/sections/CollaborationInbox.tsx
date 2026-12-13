@@ -46,7 +46,7 @@ export function CollaborationInbox({ layout }: RenderableProps<InboxProps>) {
 }
 
 function ScopedInbox({ s, org, layout: Layout }: InboxProps & { s: Session; org: string }) {
-  const rows = useResource(() => withFreshPortalReads(() => notifications(s.account, org)), [], false, []);
+  const rows = useResource(() => notifications(s.account, org), [], false, []);
   const needs = (extra?: NeedsExtra) => <InboxRows s={s} org={org} rows={rows} extra={extra} />;
   return Layout ? <Layout inbox={rows} needs={needs} /> : needs();
 }
