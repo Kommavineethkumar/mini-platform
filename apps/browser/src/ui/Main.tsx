@@ -205,6 +205,8 @@ export function Main() {
   const [narrow, setNarrow] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const findInput = useRef<HTMLInputElement>(null);
+  const findOpen = useRef(find.open);
+  findOpen.current = find.open;
   useEffect(() => { if (find.open) { findInput.current?.focus(); findInput.current?.select(); } }, [find.open]);
 
   const tab = activeTab.value;
@@ -715,12 +717,19 @@ export function Main() {
     }
   }, [findPage]);
   function closeFind() {
+    const from = document.activeElement;
     clearFind();
     if (!tab) return;
     typesetFinder(tab.id)?.("", false);
     void findIn(tab.id, "").catch(() => {});
+    if (from && from !== document.body && !from.closest(".find-bar")) return;
+    const closed = findSeq.current;
     setTimeout(() => {
-      if (activeTab.peek()?.id === tab.id) focusSurface(pages.value[tab.id]?.wvId);
+      const page = pages.peek()[tab.id];
+      const focused = document.activeElement;
+      if (findOpen.current || findSeq.current !== closed || findDocument(activeTab.peek(), page) !== findPage ||
+          (focused && focused !== document.body && focused !== from)) return;
+      focusSurface(page?.wvId);
     }, 0);
   }
 
@@ -771,7 +780,8 @@ export function Main() {
   const auth = waiting.find((p) => p.kind === "auth");
   const pageDialog = waiting.find((p) => p.kind === "dialog");
   const fileAsk = waiting.find((p) => p.kind === "file");
-  useEffect(() => { if (!pageDialog && !auth && !find.open && !agentDriving) focusSurface(info?.wvId); }, [pageDialog?.requestId, auth?.requestId, info?.wvId, agentDriving, find.open]);
+  // Explicit Find closure owns its own scoped restore. Do not run a second restore from this dialog/engine effect.
+  useEffect(() => { if (!pageDialog && !auth && !findOpen.current && !agentDriving) focusSurface(info?.wvId); }, [pageDialog?.requestId, auth?.requestId, info?.wvId, agentDriving]);
   useEffect(() => { setPageMenu(null); }, [tab?.id]);
   const askAccess = accessRequests.value;
   const tabHost = tab ? hostOf(tab.url) : "";
