@@ -20779,8 +20779,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2418: Retry reading a saved Portal assignment offer without resending
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (ade3ea6c9). Not deployed.
 
 **Prompt:** Give Portal Work Orders’ Assignment Offer a local-only Retry when the first saved marker read is unconfirmed. Read only the same account, owner, workspace and order key, once per attempt; ignore stale results after a scope switch. A valid marker restores the existing Check control, not a new send. Do not write or clear a marker, change permissions, reset a draft, or bypass fresh attestation on any later deliberate action.
+
+**Verification:** Two independent renders reproduced the missing Retry. Four tests and scoped Portal typechecking passed. Retry coalesces duplicate clicks and reads only the exact saved marker, ignores an old scope even after returning, and restores Check only for confirmed valid state. Zero Portal reads, sends, or local writes from Retry; no live verification.
 
 **Acceptance:** Render the ordinary receiving recovery entry with a failed first local read, hold a retry and double-click it, proving one exact key read and no Portal calls or writes. Restore the saved marker and show Check. In a second scenario switch workspace while the read is held and verify the old marker never appears.
