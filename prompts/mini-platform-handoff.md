@@ -18460,3 +18460,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Retire Save and Publish immediately when the form closes or Cancel is pressed, including a detached click before repaint. A valid fresh double-click makes one request; preserve readback for an already-started save.
 
 **Verification:** Rendered red sent one PATCH after Cancel. Afterward Cancel sent none and a valid double-click sent exactly one. All eight Team Bots tests and Portal TypeScript passed; no real Bot change.
+
+## Prompt 2159: Distinguish an unconfirmed Browser tab reopen from empty history
+
+**Status:** Verified on main (9f97c2cbd). Not deployed.
+
+**Prompt:** If storage cannot read or update closed-tab history, say the reopen could not be confirmed and ask the user to check open tabs before trying again. Reserve No closed tabs for a confirmed empty list. Preserve exact Sidebar and Undo behavior.
+
+**Verification:** Both rendered read and write failures previously claimed history was empty. An explicit fresh retry recovered the exact tab once, without duplicating it. All 47 focused tests and full Browser TypeScript passed.
