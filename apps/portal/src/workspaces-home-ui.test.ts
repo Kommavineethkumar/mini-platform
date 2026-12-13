@@ -544,3 +544,28 @@ it.each(["withdrawn", "approved", "denied"] as const)("checks an unconfirmed wit
   expect(state.requests.filter(r => r === "GET /workspaces/platform/access-requests/war_1")).toHaveLength(2);
   expect(withdrawWrites()).toHaveLength(1);
 });
+
+it("finds newly granted membership when checking a lost access request reply", async () => {
+  state.workspaces = [];
+  state.offer = true;
+  state.lostAskReply = true;
+  mount();
+  await findText("Request goes to Priya Nair");
+  await click("Request access");
+  await findText("Check request status");
+
+  state.offer = false;
+  state.workspaces = [ws("platform", "Platform", "member"), ws("other", "Platform")];
+  const from = state.requests.length;
+  const check = buttons().find(b => b.textContent === "Check request status");
+  if (!check) throw new Error("Missing request status button");
+  await act(() => { check.click(); check.click(); });
+  await vi.waitFor(() => expect(root.querySelector('button[aria-label="Open Platform"]')).not.toBeNull());
+  expect(root.querySelectorAll('button[aria-label="Open Platform"]')).toHaveLength(1);
+  expect(state.requests.slice(from).filter(s => s === "GET /orgs/acme/workspace-access")).toHaveLength(1);
+  expect(state.requests.slice(from).filter(s => s === "GET /orgs/acme/workspaces")).toHaveLength(1);
+  expect(state.requests.filter(s => s === "POST /workspaces/platform/access-requests")).toHaveLength(1);
+  expect(root.textContent).not.toContain("This workspace request was approved.");
+  await click("Open");
+  await findText("at:workspaces:platform");
+});
