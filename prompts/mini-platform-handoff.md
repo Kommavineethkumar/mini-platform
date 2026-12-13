@@ -21209,8 +21209,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2461: Show confirmed pending Portal workspace requests during a directory outage
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (dba2b8621). Not deployed.
 
 **Prompt:** When the general Workspaces directory fails, show a passive list only from the current member and organization’s independently confirmed pending access requests. Require the exact pending request ID; do not use optimistic, denied, missing or stale rows. No new action, read, grant, or claim of membership. Normal directory Retry still works.
+
+**Verification:** Three focused Portal tests and TypeScript passed. A confirmed pending request stays visible only during the current directory outage; refusal or scope change hides it. Ordinary Retry restores the list without duplication, additional access read, or writes. Broader suite has the same 13 baseline failures; no live Portal.
 
 **Acceptance:** Mock successful access options with one pending and one available item while directory GET fails. Show only the confirmed pending row, then restore ordinary rows with no duplicate on Retry. An access failure or member/organization switch hides the fallback; assert no writes. Run Portal type checking.
