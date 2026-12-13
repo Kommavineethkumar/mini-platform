@@ -119,3 +119,54 @@ it.each(["next day", "week view"] as const)("does not make a draft from an old e
     root.remove();
   }
 });
+
+
+it.each(["move", "resize", "draw", "click", "grip press"] as const)("uses the primary pointer's release coordinates for %s", async action => {
+  const day = +new Date(2026, 11, 9), next = addDays(day, 1);
+  const original = { id: "review", eventId: "review", day: dayKey(day), readOnly: false, private: false, repeating: false,
+    value: { title: "Design review", kind: "meeting", start: atMinute(day, 9 * 60), end: atMinute(day, 10 * 60 + 7), host: { id: "me", name: "Me" }, attendees: [] },
+  } satisfies Occurrence;
+  const onChange = vi.fn(), onCreate = vi.fn(), onOpen = vi.fn();
+  const root = document.body.appendChild(document.createElement("div"));
+  const fire = (target: EventTarget, name: string, x: number, minute: number) => {
+    target.dispatchEvent(new PointerEvent(name, { pointerId: 11, button: 0, clientX: x, clientY: minute * HOUR_PX / 60, bubbles: true }));
+  };
+  try {
+    await act(() => render(<WeekGrid days={[day, next]} entries={action === "draw" ? [] : [original]} overlays={[]} now={day}
+      hour12={false} readOnly={false} onOpen={onOpen} onOpenItem={() => {}} onCreate={onCreate} onChange={onChange} />, root));
+    const cols = root.querySelector(".cols");
+    const target = root.querySelector(action === "draw" ? ".col" : action === "resize" || action === "grip press" ? ".ev-grip" : ".ev-body");
+    if (!cols || !target) throw new Error("Missing Schedule grid control");
+    cols.getBoundingClientRect = () => new DOMRect(0, 0, 400, 24 * HOUR_PX);
+    const start = action === "resize" || action === "grip press" ? 10 * 60 + 7 : 9 * 60;
+    await act(() => fire(target, "pointerdown", 20, start));
+    if (action === "move" || action === "resize" || action === "draw") {
+      // A last move painted one preview, but the pointer reached a different slot by release.
+      await act(() => fire(window, "pointermove", 20, 10 * 60 + 30));
+      expect(onChange).not.toHaveBeenCalled();
+      expect(onCreate).not.toHaveBeenCalled();
+      await act(() => fire(window, "pointerup", action === "move" ? 240 : 20, 11 * 60 + 15));
+      if (action === "draw") {
+        expect(onCreate).toHaveBeenCalledExactlyOnceWith({ start: atMinute(day, 9 * 60), end: atMinute(day, 11 * 60 + 15) });
+        expect(onChange).not.toHaveBeenCalled();
+      } else {
+        const expected = action === "move"
+          ? { start: atMinute(next, 11 * 60 + 15), end: atMinute(next, 12 * 60 + 22) }
+          : { start: original.value.start, end: atMinute(day, 11 * 60 + 15) };
+        expect(onChange).toHaveBeenCalledExactlyOnceWith(original.id, expect.objectContaining(expected));
+        expect(onCreate).not.toHaveBeenCalled();
+      }
+      expect(onOpen).not.toHaveBeenCalled();
+    } else {
+      // The grip's off-grid end and a touch's tiny release jitter must not count as intent to resize.
+      await act(() => fire(window, "pointerup", 21, start + 1));
+      expect(onChange).not.toHaveBeenCalled();
+      expect(onCreate).not.toHaveBeenCalled();
+      if (action === "click") expect(onOpen).toHaveBeenCalledExactlyOnceWith(original.id);
+      else expect(onOpen).not.toHaveBeenCalled();
+    }
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
