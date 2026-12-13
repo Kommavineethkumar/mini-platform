@@ -18614,3 +18614,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** On the live presenter bar, show when Portal has only queued the page or highlight. Keep the confirmed Shared feedback for acknowledged writes. Do not retry automatically.
 
 **Verification:** 70 offline Walkthrough tests and Browser TypeScript passed, with two opt-ins skipped. Rendered test verifies immediate feedback only, not later Portal delivery or native.
+
+## Prompt 2178: Open a counteroffer review from the current Portal terms
+
+**Status:** Verified on main (9b1989697). Not deployed.
+
+**Prompt:** Read the exact counteroffer afresh when the sender explicitly opens Review. A previously absent offer must not hide newer terms; late replies after switching accounts must not permit an old decision.
+
+**Verification:** Existing rendered test failed before and passed after; Portal TypeScript passed. Separate broad baseline was 5 of 19; addressed focused cases are not proof of broad success.
