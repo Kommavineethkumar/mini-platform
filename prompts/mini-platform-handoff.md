@@ -21920,3 +21920,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Show a quiet loading status for the exact selected checkpoint comparison. An older result or refusal must not clear the current status. Clear it when the current comparison settles, Current file is chosen, or Rewind closes; leave Restore behavior unchanged.
 
 **Verification:** Four focused cases failed on the old source. 178 related offline tests and full Files TypeScript passed. Existing synthetic diff calls are unchanged; no test writes, native test or deployment.
+
+## Prompt 2544: Keep unknown archived Agent Trace durations honest
+
+**Status:** Verified on main (47bea88b65800ba60efa9bf0f5989c2306cef3fa). Not deployed.
+
+**Prompt:** Don’t infer a finished step duration from the end of the run or current wall clock. For an archived step with no recorded end, show that duration is unavailable and omit its measured bar. Keep recorded and live timing intact.
+
+**Verification:** Three intended red cases reproduced false recorded time or drift. All 9 selected offline checks and full Agent TypeScript passed; 28 unrelated fixture cases not selected. No tool/model actions, native test or deployment.
