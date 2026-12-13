@@ -3,10 +3,11 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
 import { BUNDLE_FORMAT, BUNDLE_VERSION } from "./projectmove";
+import type { Member } from "./types";
 import { ToastHost } from "./kitx";
 import { ExportProjectDialog, ImportProjectDialog } from "./sections/ProjectMove";
 
-const mock = vi.hoisted(() => ({ members: vi.fn(async () => []), importProject: vi.fn(), previewProjectExport: vi.fn(), exportProject: vi.fn() }));
+const mock = vi.hoisted(() => ({ members: vi.fn(async (): Promise<Member[]> => []), importProject: vi.fn(), previewProjectExport: vi.fn(), exportProject: vi.fn() }));
 const downloadText = vi.hoisted(() => vi.fn(() => true));
 vi.mock("./kitx", async original => ({ ...(await original<object>()), downloadText }));
 vi.mock("./portal", async original => ({ ...(await original<object>()), ...mock }));
@@ -32,7 +33,7 @@ const chooseFile = (read: () => Promise<string>) => {
 };
 const pick = (read: () => Promise<string>) => act(() => chooseFile(read));
 
-afterEach(() => { render(null, root); mock.importProject.mockReset(); mock.exportProject.mockReset(); mock.previewProjectExport.mockReset(); downloadText.mockClear(); });
+afterEach(() => { render(null, root); mock.members.mockReset().mockResolvedValue([]); mock.importProject.mockReset(); mock.exportProject.mockReset(); mock.previewProjectExport.mockReset(); downloadText.mockClear(); });
 
 it("does not export from a canceled project review and drops an in-flight download on close", async () => {
   const close = vi.fn();
@@ -254,4 +255,20 @@ it("waits for the latest project export preview before downloading", async () =>
   await act(() => button("Export").click());
   expect(mock.exportProject).toHaveBeenCalledExactlyOnceWith("project-a", ["current-artifact"]);
   expect(downloadText).toHaveBeenCalledTimes(1);
+});
+
+it("retries destination people during project import without losing the selected bundle", async () => {
+  mock.members.mockRejectedValueOnce(new Error("Temporary fixture directory outage"))
+    .mockResolvedValueOnce([{ userId: "dest-person", name: "New teammate", email: "new@fixture.invalid", role: "member", status: "active" }]);
+  await mount();
+  await pick(async () => bundle("Mapping recovery", [{ sourceUserId: "source-person", name: "Source teammate", usedAs: ["assignee"] }]));
+  await vi.waitFor(() => expect(root.textContent).toContain("Could not load the people you can map to"));
+  expect(button("Import").disabled).toBe(true);
+  const retry = button("Retry people list");
+  await act(async () => { retry.click(); retry.click(); });
+  await vi.waitFor(() => expect(root.textContent).toContain("New teammate"));
+  expect(root.textContent).toContain("From: Mapping recovery");
+  expect(root.textContent).not.toContain("Could not load the people you can map to");
+  expect(mock.members.mock.calls).toEqual([["target-org"], ["target-org"]]);
+  expect(mock.importProject).not.toHaveBeenCalled();
 });
