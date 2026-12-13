@@ -3392,6 +3392,32 @@ describe("Comments on frames", () => {
     expect(notes.get(second)?.value).toMatchObject({ resolved: { by: { id: "usr_me" } } });
   });
 
+  it.each(["member", "viewer"] as const)("brings an off-screen frame into view from a teammate's comment for a %s", async role => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const distant = await asha.update("asha1:1", rect({ kind: "frame", x: 1500, y: 150, w: 300, h: 200 }));
+    const notes = await notesOf();
+    await notes.update(noteId("t"), newThread("asha1:1", ASHA, "Check the distant frame", 1), { ifSeq: 0 });
+    await mount(teamScope(role));
+    await click(button("Comments"));
+    const control = () => host.querySelector<HTMLButtonElement>(".fb-thread .fb-frame button");
+    await waitFor(() => expect(control()?.textContent?.trim()).toBe("Frame 1"));
+    await waitFor(() => expect(pinAt(distant.id)).toContain("translate(1840px, 190px)"));
+    const writes = [net.log.length, net.room(FEEDBACK_ROOM).log.length];
+    const open = must(control(), "frame link in Comments");
+    open.focus();
+    await click(open);
+    await waitFor(() => expect(document.activeElement?.textContent).toBe("Comments on Frame 1"));
+    expect(canvas().getAttribute("aria-label")).toContain("1 selected");
+    await waitFor(() => expect(pinAt(distant.id), "the referenced frame must be visible, not just selected").toContain("translate(550px, 200px)"));
+
+    await click(button("All comments"));
+    await waitFor(() => expect(control()?.textContent?.trim()).toBe("Frame 1"));
+    expect(pinAt(distant.id)).toContain("translate(550px, 200px)");
+    expect(canvas().getAttribute("aria-label")).not.toContain("selected");
+    expect([net.log.length, net.room(FEEDBACK_ROOM).log.length]).toEqual(writes);
+  });
+
   it("keeps keyboard focus in Comments when switching between a frame and all comments", async () => {
     const asha = await teammate();
     await twoFrames(asha);
