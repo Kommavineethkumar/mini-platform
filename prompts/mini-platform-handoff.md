@@ -16851,6 +16851,8 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 **Verification:** The regression reproduced an extra fake-file write; 68 focused tests and full Agent TypeScript passed after scoping the action. No live file or provider changed.
 
+**Empty confirmation follow-up (9c8ffacc8):** If the exact file check leaves nothing eligible, explain that nothing can be put back and do not enable or dispatch Undo. Both teammate-edited and already-removed cases reproduced before the fix; 33 synthetic checkpoint/receipt checks and Agent TypeScript passed, including a fresh eligible review. Not deployed.
+
 ## Prompt 1957: Keep an untouched Browser address field current after redirect
 
 **Status:** Verified on main (db176dee0). Not deployed.
