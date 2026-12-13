@@ -221,7 +221,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const [msFilter, setMsFilter] = useState("");
   const [msManager, setMsManager] = useState<{ focus: string | "new" | null } | null>(null);
   // a blocked move waiting on the reader; `refused` once the portal turned down "move anyway" (the reader cannot force)
-  const [held, setHeld] = useState<{ id: string; column: string; at: number | undefined; blockers: BlockedBy[]; refused?: boolean } | null>(null);
+  const [held, setHeld] = useState<{ id: string; fromColumn: string; column: string; at: number | undefined; blockers: BlockedBy[]; refused?: boolean } | null>(null);
   type CompletionRequest = { api: typeof api; id: string; column: string; at: number | undefined; record: boolean; force: boolean; workflowRevision: string };
   type CompletionReview = { task: string; workflow: string; view: ReviewedTaskView; authorized?: boolean };
   type CompletionPreview = { request: CompletionRequest } & (
@@ -741,7 +741,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       return;
     }
     // a blocked task leaving the first column: ask before starting it anyway (the portal would answer 409)
-    if (!force && leavesFirstColumnBlocked(cur, columns, column)) { setHeld({ id, column, at, blockers: openBlockers(cur) }); return; }
+    if (!force && leavesFirstColumnBlocked(cur, columns, column)) { setHeld({ id, fromColumn: cur.column, column, at, blockers: openBlockers(cur) }); return; }
     const plan = record ? planUndo(tasks, columns, id, column, at, Date.now()) : null;
     const before = tasks;
     const place = () => {
@@ -796,7 +796,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
             setData((d) => (d ? { ...d, tasks: before } : d));
             setMilestones((ms) => adjustProgress(ms, { milestoneId: cur.milestoneId, column }, cur.column, doneColumn));
           }
-          setHeld({ id, column, at, blockers: gate.blockers, refused: force });
+          setHeld({ id, fromColumn: cur.column, column, at, blockers: gate.blockers, refused: force });
         } else {
           const reason = typeof e === "object" && e !== null && "detail" in e
             && typeof e.detail === "object" && e.detail !== null && "reason" in e.detail ? e.detail.reason : undefined;
@@ -1279,7 +1279,14 @@ export function Board({ ctx }: { ctx: Ctx }) {
       {held && (
         <BlockedMoveDialog title={tasks.find((t) => t.id === held.id)?.title ?? "This task"} columnName={columns.find((c) => c.id === held.column)?.name ?? held.column} blockers={held.blockers}
           onCancel={() => setHeld(null)}
-          onConfirm={canForce(can) && !held.refused ? () => { const h = held; setHeld(null); void applyMove(h.id, h.column, h.at, true, true); } : undefined} />
+          onConfirm={canForce(can) && !held.refused ? () => {
+            setHeld(null);
+            if (tasks.find((t) => t.id === held.id)?.column !== held.fromColumn) {
+              mini.ui.toast("The task changed columns. Review its current status before moving it.");
+              return;
+            }
+            void applyMove(held.id, held.column, held.at, true, true);
+          } : undefined} />
       )}
       {helpOpen && <ShortcutsDialog canWrite={can.write} onClose={() => setHelpOpen(false)} />}
       {data && shareOpen && !personal && (
