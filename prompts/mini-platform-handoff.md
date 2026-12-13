@@ -18264,3 +18264,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Append local milestones against the current saved list rather than each window's copy. Retry only confirmed storage conflicts, keep unfinished or unconfirmed input, and read back an uncertain same-window save before any explicit retry writes.
 
 **Verification:** The two-window rendered fixture previously lost one confirmed milestone; both now persist once. A lost response kept the draft and explicit recheck found the prior save without a second write. Forty-seven synthetic tests and Check-ins TypeScript passed; no restart or live coverage.
+
+## Prompt 2135: Check live Portal identity and invitation receipts after an explicit recheck
+
+**Status:** Verified on main (8f4703ffa). Not deployed.
+
+**Prompt:** Explicit invitation checks should reread the current issuer and exact operation or replacement status instead of accepting recent cached results. Preserve permission and scope checks; do not resend or reveal invite codes.
+
+**Verification:** Both original invitation recovery tests failed against the previous source and passed without changing any fixture assertion. All 27 focused Members/invitation tests and Portal TypeScript passed; no live Portal test.
