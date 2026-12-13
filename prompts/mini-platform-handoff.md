@@ -20699,9 +20699,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2410: Check only the selected Agent handoff attempt’s result
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (374a1bb066d204e2daafbc6bbbb82408229d874b). Not deployed.
 
 **Prompt:** When a recipient checks a saved result, pin that read to the exact attempt and open handoff. If Portal reports a different current step, do not show it as the checked result. Show a confirmed closure only for the exact old attempt, otherwise say it could not be confirmed. A separate deliberate reload may show the current step. No automatic request, run, or write.
+
+**Verification:** 23 selected offline Agent handoff tests and Agent TypeScript passed. The result check stays on the exact attempt and requires a separate explicit reload for a different current step. A stale read cannot restart a closed attempt. No real Portal reads, model, or write; mutation paths were not run.
 
 **Acceptance:** Use a fictional handoff with pending attempt A. The checked reply contains finished B and A’s closure. The screen reports A’s closure without showing B’s result or controls until deliberate reload. Check same-A completion, missing proof, and replies after the view changes. No writes or models.
 
