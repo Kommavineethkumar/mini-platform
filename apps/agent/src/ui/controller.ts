@@ -16,6 +16,7 @@ import { refreshBg } from "../core/bg-tasks";
 import { activeHandoffScope } from "./handoffScope";
 import { SEAM_CHAT_GONE, SEAM_ITEM_GONE, seamItemOf, showSeamItem } from "./chatPlace";
 import type { ProjectDraftReview } from "./ProjectDraftChoice";
+import type { ReviewFixOutcome } from "./PlanReviewCards";
 import { playbookScopeKey, watchPlaybookScope } from "./playbookScope";
 import type { TaskGraph, GraphProgressObservation } from "../core/task-graph";
 import type { SavedProgress } from "./SavedAgentProgress";
@@ -5843,11 +5844,16 @@ export class Controller {
   }
 
   /** Have the agent fix a review finding: act mode, and the finding's fix prompt as the message. */
-  async applyReviewFix(fixPrompt: string): Promise<void> {
+  async applyReviewFix(fixPrompt: string): Promise<ReviewFixOutcome> {
     const text = fixPrompt.trim();
-    if (!text) return;
+    if (!text) return "not-sent";
+    if (this.state.modelsLoaded && !this.state.models.length) {
+      this.set({ error: this.unavailableModelMessage() });
+      return "not-sent";
+    }
     this.set({ interactionMode: "act" });
-    await this.send(text, { literal: true });
+    // Other non-success outcomes do not prove dispatch never began.
+    return await this.send(text, { literal: true }) === true ? "accepted" : "unconfirmed";
   }
 
   // ---------------------------------------------------------------- Prompt 23: the chat's task graph
