@@ -20869,8 +20869,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2427: Preserve a Files draft reverted while an earlier save is pending
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (c5e886951). Not deployed.
 
 **Prompt:** When the open preview’s pending submission differs from the text now in the editor, keep the draft protected by the existing Cancel and navigation discard review even if it equals the original opened bytes. Limit the additional comparison to the exact same preview while that save is pending. Preserve existing revision checks, file writes, destination and subsequent deliberate Save; do not add I/O or cancel the already dispatched save.
+
+**Verification:** Four rendered regressions reproduced bypassed discard warnings while an earlier save is held. Same-preview original text now stays protected until that save settles. 113 offline checks and strict Files typechecking passed; expanded suite retained one identical unrelated list-fade failure. In-memory adapter only, no real file writes or native verification.
 
 **Acceptance:** Open A, submit B while holding the reply, return editor text to A, and press Cancel. The existing Keep editing option should preserve A with only one write so far. Resolve B, verify B is saved while A remains open, and deliberately save A against B’s revision. Include a refused first save and ordinary clean Cancel controls.
