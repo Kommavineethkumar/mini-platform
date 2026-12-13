@@ -21824,3 +21824,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If the exact presenter session disappears, say contact was lost. If it remains present and stops showing, keep the ordinary stopped message. Don’t change how following ends, focus, the viewport, or board data.
 
 **Verification:** The offline two-person fixture reproduced the misleading message. All 65 related tests and Canvas TypeScript passed, including the explicit-stop control. No actual presentation, native, or deployment proof.
+
+## Prompt 2532: Show the relevant time on each Agenda day for a multi-day event
+
+**Status:** Verified on main (2856a0dc4aba582c280344e33a598389593b2624). Not deployed.
+
+**Prompt:** Use the existing local day grouping. Label starts and continuation on the first day, all-day continuation in between, and the actual end on the final day. An exact midnight end must not create a next-day row. Keep other Agenda rows, clicks, recurrence, and event data unchanged.
+
+**Verification:** Two two-member offline fixtures reproduced ambiguous labels. All 327 applicable Schedule tests and full TypeScript passed in America/New_York; one opt-in Portal test skipped. No real requests, event changes, or deployment.
