@@ -20636,3 +20636,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Verification:** 25 scoped Canvas tests and Canvas TypeScript passed. When a fictional teammate reopens the thread, the saved reply becomes editable and an outside control retains focus. A deliberate Reply still focuses its editor. No live posts or native tests.
 
 **Acceptance:** In the fake two-person Canvas fixture, type a local reply, have the teammate resolve the thread, then focus a different mounted control. Reopen from the other actor: the same reply becomes editable, focus stays put and no author write occurs. A deliberate fresh Reply still focuses the editor.
+
+## Prompt 2404: Show the recorded events when an Agent handoff is reopened
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Add a read-only disclosure to the existing accepted handoff. From the already loaded Portal response, distinguish the current attempt’s recorded events from the one earlier closure it returns. Show only valid timestamps tied to each exact record. Do not infer that a model ran, a duration, or a complete timeline, and make no more requests.
+
+**Acceptance:** Reopen a fake completed handoff with a distinct earlier closed attempt. The disclosure shows only the supplied events tied to the correct attempt. Missing, conflicting, or old-scope values must not appear; expanding adds no request, write, or change to normal controls.
