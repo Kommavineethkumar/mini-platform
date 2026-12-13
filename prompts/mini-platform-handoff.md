@@ -21059,8 +21059,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2446: Keep Canvas Comments totals honest while a thread awaits confirmation
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (0eeca7fe4). Not deployed.
 
 **Prompt:** Have the existing Comments summary use the same pending revision and in-flight status as the exact thread row. Do not count a pending Resolve or Reopen as confirmed open or resolved and do not say all threads are resolved while any are awaiting confirmation. Preserve settled counts, write, retry, queue, and authorization behavior.
+
+**Verification:** A held Reopen reproduced the incorrect all-resolved summary. Totals now follow the same pending state as the thread to distinguish confirmation and the original settled count returned after refusal. 62 offline checks and Canvas typechecking passed. One request only; no live Portal.
 
 **Acceptance:** In the synthetic renderer, hold the normal Reopen of the sole resolved thread. The row and summary both show awaiting confirmation and there is one original request. A refusal restores the confirmed resolved total; success shows the confirmed open total. No extra requests or native run.
