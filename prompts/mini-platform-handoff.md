@@ -20729,9 +20729,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2413: Report when the requested Browser tab is gone before a move
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (575f2873f). Not deployed.
 
 **Prompt:** If the freshly loaded destination view confirms the exact requested tab is missing, do not record an explicit split or pop-out move as applied. Show that the tab is no longer available. Do not move a same-address substitute, change passive resume, or close the destination pane.
+
+**Verification:** Explicit split and pop-out now report a missing requested tab instead of recording success or operating on a same-address decoy. Passive resume and other moves retain their prior behavior. Three targeted regressions reproduced the problem; all 120 affected checks and Browser typechecking passed. SDK/Shell completion used an in-memory channel, not a native window or deployed Host.
 
 **Acceptance:** Use the fake view handoff fixture with a closed requested tab and a remaining same-address tab. The explicit move fails rather than reporting success; neither tab nor ownership is changed. A valid move and passive resume keep their existing behavior.
 
