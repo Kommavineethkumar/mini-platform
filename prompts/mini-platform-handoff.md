@@ -20969,8 +20969,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2437: Retire an unsent Portal counteroffer preview when checking original terms again
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (7a6fe4739). Not deployed.
 
 **Prompt:** When a recipient explicitly rechecks the incoming proposal, retire any unsent counteroffer review immediately. Preserve private draft text in the editor only against the unchanged exact base and require a newly generated preview before Confirm. If terms change, do not silently rebase or allow submission from the old preview. Keep already-submitted response recovery, ordinary status reads, authorization and withdrawal behavior unchanged.
+
+**Verification:** Two regressions reproduced revived previews after rechecking. A verified unchanged digest keeps the draft but needs a fresh preview; changed terms require a new draft, and detached controls cannot submit. 39 offline checks and scoped Portal typechecking passed, with five live opt-ins skipped. Already-submitted recovery remained unchanged.
 
 **Acceptance:** Using a synthetic exact proposal, type a private draft and preview it, then fail and retry the original status read. On the same verified digest with no counter recorded, keep the draft but never restore the old Confirm button. A new preview is required; make no counter submission during checks.
