@@ -1042,3 +1042,31 @@ it("P127 sender checks the exact revised decision without repeating the original
   expect(reads()).toHaveLength(base ? 1 : 4);
   expect(request.mock.calls.every(([, method]) => method === "GET")).toBe(true);
 });
+
+it("dismisses a team's private partner draft discard review when changing organisation", async () => {
+  const id = "fixture-draft-scope";
+  request.mockImplementation(async (_account, method, path) => {
+    if (method === "DELETE") return { state: "discarded", requestId: id };
+    if (path.endsWith("/drafts")) return { drafts: [{ requestId: id, recipient, savedAt: 1 }], next: null };
+    if (path.endsWith("/proposals")) return { proposals: [], next: null };
+    if (path.endsWith(`/drafts/${id}`)) return {
+      state: "privateDraft", requestId: id, reviewDigest: "a".repeat(64), savedAt: 1, blockers: [],
+      candidate: { recipient: { address: recipient, portal: "fixture.test" }, objective: "Review a release", acceptanceCondition: "Share two notes" },
+    };
+    throw new Error("Unexpected fixture request");
+  });
+  await show("author", "original-org");
+  await click("Open draft");
+  await click("Review discard");
+  const stale = need(button("Discard draft"), "original discard");
+  await show("author", "next-org");
+  expect(button("Discard draft")).toBeUndefined();
+  await act(() => stale.click());
+  expect(request.mock.calls.filter(([, method]) => method === "DELETE")).toEqual([]);
+  await click("Open draft");
+  await click("Review discard");
+  await click("Discard draft");
+  expect(request.mock.calls.filter(([, method]) => method === "DELETE")).toEqual([
+    ["author", "DELETE", `/orgs/next-org/partner-work-orders/drafts/${id}`, undefined],
+  ]);
+});

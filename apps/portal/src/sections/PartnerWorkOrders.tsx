@@ -46,8 +46,9 @@ function PrivateDrafts({ account, org, author }: { account: string; org: string;
   const [withdrawalReview, setWithdrawalReview] = useState<api.PartnerWithdrawalPreview>();
   const [withdrawalAttempt, setWithdrawalAttempt] = useState<api.PartnerWithdrawalPreview>();
   const alive = useRef(false);
+  const [discardScope] = useState(() => new AbortController());
   const locked = useRef(false);
-  useLayoutEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  useLayoutEffect(() => { alive.current = true; return () => { alive.current = false; discardScope.abort(); }; }, [discardScope]);
 
   async function refresh(before?: string) {
     setLoading(true);
@@ -341,7 +342,7 @@ function PrivateDrafts({ account, org, author }: { account: string; org: string;
               <Button kind="primary" disabled={busy || !!pending || !!pendingSend || sendPreview.blockers.length > 0} onClick={() => void act(() => confirmSend(sendPreview))}>Confirm and send proposal</Button>
             </Section>}
             <Button kind="danger" disabled={busy || !!pending || !!pendingSend} onClick={() => void act(async () => {
-              const ok = await confirmDialog({ title: "Discard this private draft?", body: "The saved terms will be removed. Nothing will be sent to the partner.", confirmLabel: "Discard draft" });
+              const ok = await confirmDialog({ title: "Discard this private draft?", body: "The saved terms will be removed. Nothing will be sent to the partner.", confirmLabel: "Discard draft", signal: discardScope.signal });
               if (!ok || !alive.current) return;
               const receipt = await api.discardPartnerWork(account, org, opened.requestId);
               if (!alive.current) return;
