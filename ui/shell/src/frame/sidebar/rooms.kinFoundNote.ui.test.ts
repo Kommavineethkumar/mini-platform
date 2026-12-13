@@ -10,6 +10,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { ViewItem } from "../../state/layout";
 import { politeText } from "../../state/announce";
+import { presenting } from "../../state/audience";
 import { labKin, resetLabsForTest } from "../../state/labs";
 import { __resetRoomsForTests, kinShown, saveAsRoom } from "../../state/roomsStore";
 import { folded, lensByApp, now, setSidebarLayout, sidebarEntries } from "../../state/sidebar";
@@ -73,7 +74,7 @@ beforeEach(() => {
   vi.mocked(sidebarCommand).mockReset();
   vi.mocked(sidebarCommand).mockResolvedValue({ done: true });
 });
-afterEach(() => {
+afterEach(() => { presenting.value = false;
   act(() => { render(null, root); render(null, host); });
   root.remove();
   host.remove();
@@ -154,7 +155,12 @@ describe("a note an Agent run made, on a pulled thread", () => {
     expect(foundNoteOf({ entry: { ...MADE_NOTE, url: "https://example.com/" }, private: false })).toBeNull();
     expect(foundNoteOf({ entry: NOTE, private: false })).toBeNull();
     apps.value = [app(A, "Agent", true), app(B, "Browser"), app(N, "Notes"), app(E, "Editor")];
+    // Round two hundred and fifty-five: the app's declaration alone no longer hides a row the sidebar draws in full (state/kinMayShow.ts);
+    // while Presenting, when the sidebar shows it as a stand-in, nothing is offered.
+    expect(foundNoteOf({ entry: MADE_NOTE, private: false })).toBe(MADE_NOTE);
+    presenting.value = true;
     expect(foundNoteOf({ entry: MADE_NOTE, private: false })).toBeNull();
+    presenting.value = false;
     apps.value = [app(A, "Agent"), app(B, "Browser"), app(N, "Notes", false, false), app(E, "Editor")];
     expect(foundNoteOf({ entry: MADE_NOTE, private: false })).toBeNull();
     apps.value = [app(A, "Agent"), app(B, "Browser"), app(E, "Editor")];
@@ -275,7 +281,12 @@ describe("a note the chat in front made, from the palette", () => {
     sidebarEntries.value = [CHAT, MADE_NOTE];
     expect(noteRows().length).toBe(1);
     apps.value = [app(A, "Agent", true), app(B, "Browser"), app(N, "Notes"), app(E, "Editor")];
+    // Round two hundred and fifty-five: the app's declaration alone no longer hides a row the sidebar draws in full (state/kinMayShow.ts);
+    // while Presenting, when the sidebar shows it as a stand-in, nothing is offered.
+    expect(noteRows().length).toBe(1);
+    presenting.value = true;
     expect(noteRows()).toEqual([]);
+    presenting.value = false;
   });
 
   it("lists at most three", () => {

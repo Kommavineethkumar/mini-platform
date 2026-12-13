@@ -5,19 +5,19 @@
 // bring the tab to the front (`RuntimeBus.showTab`, `{view, id}`: the Browser view's item id and the tab row's id, nothing
 // else). This window does it as pressing the tab's row here would (`sidebarCommand(tab, "activate")`), and only when: Kin is
 // on here, the Browser view is one of this window's own, the tab row is a live tab of that view, and it is not private (its own
-// mark, a stand-in, or its app's declaration). Anything else is dropped without a word: nothing is opened, moved, stored or
+// mark, a stand-in, or not drawn in full on the sidebar now: state/kinMayShow.ts). Anything else is dropped without a word: nothing is opened, moved, stored or
 // sent back. Browser windows only (`mini serve`); the desktop's IPC carries a window id alone, so there the window comes
 // forward as before. Tested in rooms.kinShowTab.ui.test.ts.
-import { rowIsPrivate, sidebarRowsPrivate } from "@mini/types";
+import { kinMayShow } from "../../state/kinMayShow";
 import { BROWSER_APP, labKin } from "../../state/labs";
 import { setShowTabHandler, type ShowTab } from "../../state/runtimeBus";
 import { entries } from "../../state/sidebar";
 import type { SbEntry } from "../../state/sidebarModel";
-import { appById, layout } from "../../state/store";
+import { layout } from "../../state/store";
 import { sidebarCommand } from "./commands";
 
-/** A row nobody else may see named: its own private mark, a redacted stand-in, or its app's declaration. */
-const hidden = (e: SbEntry): boolean => !!(e.private || e.redacted) || rowIsPrivate(sidebarRowsPrivate(appById.peek().get(e.appId)?.manifest), e);
+/** A row Kin may not offer or name now: its own private mark, a stand-in, or not drawn in full on the sidebar now (`kinMayShow`). */
+const hidden = (e: SbEntry): boolean => !kinMayShow(e);
 
 /**
  * The live tab of this window's Browser view `t.view` whose row id is `t.id`, or null: with Kin off (then nothing else is

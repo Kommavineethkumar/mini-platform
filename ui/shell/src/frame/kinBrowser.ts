@@ -11,9 +11,9 @@
 // still one of the page's relatives now (still there, not private, not behind a Customs wall). Then it opens the row as a
 // press on it in the sidebar would (`sidebarCommand(entry, "activate")`). Nothing else: no new action or permission.
 import { effect } from "@preact/signals";
-import { sidebarRowsPrivate } from "@mini/types";
 import type { Mode } from "../state/layout";
 import { BROWSER_APP, labCustoms, labKin } from "../state/labs";
+import { kinMayShow } from "../state/kinMayShow";
 import { liveFrames } from "../state/liveFrames";
 import { kinPageLinks, kinPageSig, kinPageWire, type KinPageLink } from "../state/kinPage";
 import { frontEntryOf } from "../state/rooms";
@@ -33,7 +33,8 @@ const told = new Map<FrameCtx, Told>();
 const EMPTY = kinPageSig(null, []);
 let seq = 0;
 
-const rowPrivate = (e: SbEntry): boolean => e.private ?? sidebarRowsPrivate(appById.peek().get(e.appId)?.manifest);
+/** Round two hundred and fifty-five: a row Kin may not name now (its own mark, a stand-in, or not drawn in full on the sidebar now). */
+const rowPrivate = (e: SbEntry): boolean => !kinMayShow(e);
 
 /** The tab in front of `ctx`'s pane and its relatives, as things stand now. */
 function linksOf(ctx: FrameCtx): { front: SbEntry | null; links: KinPageLink[] } {

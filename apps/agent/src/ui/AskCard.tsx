@@ -392,7 +392,7 @@ function QuestionPart({ q, n, total, picks, texts, busy, readOnly, onPick, onTex
     <div class="ask-part" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)", minWidth: 0 }}>
       <div id={labelId} style={{ fontSize: "var(--fs-sm)", fontWeight: "var(--fw-semibold)", overflowWrap: "anywhere" }}>
         {total > 1 && <span class="num muted" style={{ fontWeight: "var(--fw-medium)", marginRight: "var(--sp-15)" }}>{n} of {total}</span>}
-        {q.prompt}
+        {numbersMasked(q.prompt)}
         {multi && <span class="muted" style={{ fontWeight: "var(--fw-regular)" }}> (pick any)</span>}
       </div>
       {choices.length > 0 && (
@@ -407,8 +407,8 @@ function QuestionPart({ q, n, total, picks, texts, busy, readOnly, onPick, onTex
                   {on && (multi ? <Icon name="check" size={9} stroke={2} /> : <span style={{ width: 5, height: 5, borderRadius: "var(--r-round)", background: "currentColor" }} />)}
                 </span>
                 <span style={{ display: "flex", flexDirection: "column", gap: 1, minWidth: 0 }}>
-                  <span>{ch.label}{ch.recommended && <span class="ask-rec" style={{ marginLeft: "var(--sp-15)", fontSize: "var(--fs-micro)", fontWeight: "var(--fw-semibold)", color: "var(--ok-ink)" }}>(Recommended)</span>}</span>
-                  {ch.description && <span class="muted" style={{ fontSize: "var(--fs-meta)", whiteSpace: "normal" }}>{ch.description}</span>}
+                  <span>{numbersMasked(ch.label)}{ch.recommended && <span class="ask-rec" style={{ marginLeft: "var(--sp-15)", fontSize: "var(--fs-micro)", fontWeight: "var(--fw-semibold)", color: "var(--ok-ink)" }}>(Recommended)</span>}</span>
+                  {ch.description && <span class="muted" style={{ fontSize: "var(--fs-meta)", whiteSpace: "normal" }}>{numbersMasked(ch.description)}</span>}
                 </span>
               </button>
             );
@@ -417,7 +417,7 @@ function QuestionPart({ q, n, total, picks, texts, busy, readOnly, onPick, onTex
       )}
       {q.allowText === true && (
         <div class="ask-text">
-          <input class="inp" aria-label={`${choices.length ? "Or write an answer" : "Your answer"}: ${q.prompt}`} placeholder={choices.length ? "Or write an answer" : "Your answer"} value={texts} maxLength={PART_TEXT_MAX} disabled={busy && !readOnly} readOnly={readOnly}
+          <input class="inp" aria-label={`${choices.length ? "Or write an answer" : "Your answer"}: ${numbersMasked(q.prompt)}`} placeholder={choices.length ? "Or write an answer" : "Your answer"} value={texts} maxLength={PART_TEXT_MAX} disabled={busy && !readOnly} readOnly={readOnly}
             onInput={(e) => onText(e.currentTarget.value.slice(0, PART_TEXT_MAX))}
             onCompositionStart={() => onCompose(true)}
             onCompositionEnd={(e) => { onText(e.currentTarget.value.slice(0, PART_TEXT_MAX)); onCompose(false); }} />
@@ -538,13 +538,17 @@ function QuestionCard({ step, c, scope }: { step: Step; c: Controller; scope: st
     void send("answer", { text: formatAnswers(parts, picks, texts) }, "all");
   };
   const typed = multi ? Object.values(texts).join("\n") : text;
+  // Round two hundred and fifty-four: the agent's own words (its question, each part's question, every choice's label and
+  // description) are shown with a card or routing number masked (`numbersMasked`), as the request card shows a call's; the
+  // choice sent is its id and a typed reply quotes them as written (`formatAnswers`), so nothing the shell is sent changes.
+  const prompt = ask?.prompt === undefined ? undefined : numbersMasked(ask.prompt);
   const sub = [kind ? `${WAIT_LABEL[kind] ?? "Needs you"}${handoff ? ", then press Done." : ", then answer to let it carry on."}` : "", shellHere ? expiresIn(step.requestExpiresAt) : `Answer in Requests. ${expiresIn(step.requestExpiresAt)}`].filter(Boolean).join(" ");
   return (
-    <div class="req ask-card" role="group" aria-label={`The agent asks: ${ask?.prompt ?? "a question"}`}>
+    <div class="req ask-card" role="group" aria-label={`The agent asks: ${prompt ?? "a question"}`}>
       <Dot />
       <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
         <div>
-          <div class="q">{ask?.prompt ?? "The agent has a question"}</div>
+          <div class="q">{prompt ?? "The agent has a question"}</div>
           {sub.trim() && <div class="sub">{sub}</div>}
         </div>
         {shellHere && !state.done && multi && (
@@ -572,7 +576,7 @@ function QuestionCard({ step, c, scope }: { step: Step; c: Controller; scope: st
                       const text = latest.current.text;
                       void send("answer", { choiceId: ch.id, ...(allowText && text.trim() ? { text } : {}) }, `choice:${ch.id}`);
                     }}>
-                    {state.busy === `choice:${ch.id}` && <Spinner size={10} />}{ch.label}
+                    {state.busy === `choice:${ch.id}` && <Spinner size={10} />}{numbersMasked(ch.label)}
                   </button>
                 ))}
               </div>
@@ -600,7 +604,7 @@ function QuestionCard({ step, c, scope }: { step: Step; c: Controller; scope: st
         {state.done && <div class="muted ask-note" role="status"><Icon name="check" size={12} /> {state.done}</div>}
         {state.error && <div class="ask-error" role="alert">{state.error}</div>}
         {state.unconfirmed && <div class="ask-error" role="alert">
-          {state.unconfirmed.message}{state.unconfirmed.choice && <div>Choice: {state.unconfirmed.choice}</div>}
+          {state.unconfirmed.message}{state.unconfirmed.choice && <div>Choice: {numbersMasked(state.unconfirmed.choice)}</div>}
           <div>Check the request before answering again.</div>
         </div>}
       </div>

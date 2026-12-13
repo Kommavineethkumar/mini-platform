@@ -21,6 +21,7 @@ import { liveLineOf, liveRunOf } from "../../state/agentRow";
 import { askFor, canStack, clearPicked, makeStackAsk, pickedRows, stackMenuLabel, togglePicked } from "../../state/makeStack";
 import { checkFoundFiles, foundFileGone, foundFileMenu, KIN_OPEN_FILE } from "./kinFoundFile";
 import { foundNoteMenu, KIN_OPEN_NOTE } from "./kinFoundNote";
+import { foundChatOf, openFoundChat } from "./kinFoundChat";
 import { foundPageMenu } from "./kinFoundPage";
 
 /** SF Symbols' moon, for snoozing (the kit has no moon). */
@@ -264,6 +265,9 @@ export function EntryMenu({ m, onClose, onSnooze, snooze }: { m: MenuAt; onClose
   const file = fileGoneNow ? null : offered;
   // Round two hundred and seven: a note an Agent run made opens in Notes (kinFoundNote.ts), the same way.
   const madeNote = labKin.value ? foundNoteMenu(e) : null;
+  // Round two hundred and fifty-two: a tab, note, file or shell an Agent run found, made or started opens the chat it came from
+  // (kinFoundChat.ts), named for the person right after Open, with the chat's name beside it.
+  const fromChat = labKin.value ? foundChatOf(e) : null;
   const shownActs = acts.filter((a) => !(offered && a.id === KIN_OPEN_FILE) && !(madeNote && a.id === KIN_OPEN_NOTE));
   return (
     <Popover x={m.x} y={m.y} width={220} onClose={onClose} label={e.title}>
@@ -271,6 +275,7 @@ export function EntryMenu({ m, onClose, onSnooze, snooze }: { m: MenuAt; onClose
       {page && <MenuItem icon={page.away ? "window" : "globe"} sub={page.site || undefined} onClick={() => { onClose(); page.open(); }}>{page.words}</MenuItem>}
       {file && <MenuItem icon="file" onClick={() => { onClose(); void file.open(); }}>{file.words}</MenuItem>}
       {madeNote && <MenuItem icon="note" onClick={() => { onClose(); void madeNote.open(); }}>{madeNote.words}</MenuItem>}
+      {fromChat && <MenuItem icon="agent" sub={fromChat.name} onClick={() => { onClose(); void openFoundChat(e); }}>{fromChat.words}</MenuItem>}
       {kin && <MenuItem icon="branch" shortcut="K" onClick={() => { onClose(); kin.run(); }}>{kin.shown ? "Hide kin" : "Show kin"}</MenuItem>}
       {front && <MenuItem icon="beside" onClick={() => { onClose(); pairTabs(e, front); }}>Split with {front.title}</MenuItem>}
       {toAgent && <MenuItem icon="agent" onClick={() => { onClose(); pairTabWithAgent(tabOf(e), e); }}>Ask the Agent beside it</MenuItem>}

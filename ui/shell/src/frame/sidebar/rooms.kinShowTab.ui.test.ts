@@ -10,6 +10,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { ViewItem } from "../../state/layout";
 import { politeText } from "../../state/announce";
+import { presenting } from "../../state/audience";
 import { labKin, resetLabsForTest } from "../../state/labs";
 import { showMainWindow } from "../../state/popWindows";
 import { __resetRoomsForTests, kinShown, saveAsRoom } from "../../state/roomsStore";
@@ -79,7 +80,7 @@ beforeEach(() => {
   vi.mocked(showMainWindow).mockClear();
   vi.mocked(sidebarCommand).mockClear();
 });
-afterEach(() => { act(() => render(null, root)); root.remove(); peerWindows.value = []; selfWindowTitle.value = ""; resetLabsForTest(); __resetRoomsForTests(""); });
+afterEach(() => { presenting.value = false; act(() => render(null, root)); root.remove(); peerWindows.value = []; selfWindowTitle.value = ""; resetLabsForTest(); __resetRoomsForTests(""); });
 
 const said = async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); return politeText.value; };
 const itemOf = (title: string) => must([...root.querySelectorAll<HTMLElement>(".rm-kin-item")].find((b) => b.querySelector(".t")?.textContent === title), `item ${title}`);
@@ -125,17 +126,24 @@ describe("the pressing window asks the other window to bring the tab to the fron
     expect(focus).toHaveBeenCalledWith("w3");
   });
 
-  it("never asks for a tab its app declares private, and asks nothing with the lab off", () => {
+  it("never asks for a tab its app declares private while the sidebar shows it as a stand-in, and asks nothing with the lab off", () => {
     expect(showTabWindow(AWAY)).toBe(false);
     expect(focus).not.toHaveBeenCalled();
     expect(showTab).not.toHaveBeenCalled();
     labKin.value = true;
     apps.value = [app(A, "Agent"), app(B, "Browser", [{ id: "shell.sidebar", privacy: "private" }])];
+    // Round two hundred and fifty-five: the app's declaration alone no longer stops it while the sidebar draws the tab in full
+    // (state/kinMayShow.ts); while Presenting, when the sidebar shows it as a stand-in, the window comes forward but no tab is asked for.
+    presenting.value = true;
     expect(showTabWindow(AWAY)).toBe(true);
     expect(focus).toHaveBeenCalledWith("w3");
     expect(showTab).not.toHaveBeenCalled();
     // A tab of that app that says it is not private is asked for (the row's own mark wins).
     expect(showTabWindow({ ...AWAY, private: false })).toBe(true);
+    expect(showTab).toHaveBeenCalledWith("w3", ASK);
+    showTab.mockClear();
+    presenting.value = false;
+    expect(showTabWindow(AWAY)).toBe(true);
     expect(showTab).toHaveBeenCalledWith("w3", ASK);
   });
 });
@@ -164,8 +172,13 @@ describe("the asked window brings its own tab to the front", () => {
     expect(heldTabOf({ view: "b", id: "gone" })).toBeNull();
     expect(heldTabOf({ view: "b", id: "t1" })).toBe(HERE);
     apps.value = [app(A, "Agent"), app(B, "Browser", [{ id: "shell.sidebar", privacy: "private" }])];
+    // Round two hundred and fifty-five: a tab of a Browser that declares its rows private is shown while this window's sidebar
+    // draws it in full, and never while it is a stand-in here (Presenting).
+    expect(heldTabOf({ view: "b", id: "t1" })).toBe(HERE);
+    presenting.value = true;
     expect(heldTabOf({ view: "b", id: "t1" })).toBeNull();
     expect(vi.mocked(sidebarCommand)).not.toHaveBeenCalled();
+    presenting.value = false;
   });
 
   it("takes other windows' asks once started, and reads nothing to start", () => {

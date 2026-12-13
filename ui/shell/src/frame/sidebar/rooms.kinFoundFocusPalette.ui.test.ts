@@ -10,6 +10,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { ViewItem } from "../../state/layout";
 import { politeText } from "../../state/announce";
+import { presenting } from "../../state/audience";
 import { labKin, resetLabsForTest } from "../../state/labs";
 import { openUrl } from "../../state/openUrl";
 import { __resetRoomsForTests } from "../../state/roomsStore";
@@ -88,7 +89,7 @@ beforeEach(() => {
   vi.mocked(sidebarCommand).mockResolvedValue({ done: true });
   vi.mocked(openUrl).mockClear();
 });
-afterEach(() => {
+afterEach(() => { presenting.value = false;
   releaseFoundFocus();
   for (const el of rowEls.splice(0)) el.remove();
   resetLabsForTest();
@@ -177,9 +178,14 @@ describe("the found row the sidebar's focus is on as the palette opens", () => {
       expect(heldFoundRow()).toBeNull();
     }
     apps.value = [app(A, "Agent", true), app(B, "Browser"), app(N, "Notes"), app(E, "Editor")];
+    // Round two hundred and fifty-five: the app's declaration alone no longer hides a row the sidebar draws in full (state/kinMayShow.ts);
+    // while Presenting, when the sidebar shows it as a stand-in, nothing is offered.
+    presenting.value = true;
     holdFoundFocus(focusRow(FILE));
     expect(heldFoundRow()).toBeNull();
     expect(paletteCommands().some((c) => /secret|Hidden|queue\.ts/.test(c.title))).toBe(false);
+    presenting.value = false;
+    expect(paletteCommands().some((c) => /secret|Hidden/.test(c.title))).toBe(false);
   });
 
   it("keeps no file without the Editor, and a held row leaves once its menu would no longer offer it", () => {

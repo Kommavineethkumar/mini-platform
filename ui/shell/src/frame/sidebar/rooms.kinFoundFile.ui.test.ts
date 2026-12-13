@@ -9,6 +9,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { ViewItem } from "../../state/layout";
 import { politeText } from "../../state/announce";
+import { presenting } from "../../state/audience";
 import { labKin, resetLabsForTest } from "../../state/labs";
 import { openUrl } from "../../state/openUrl";
 import { __resetRoomsForTests, kinShown, saveAsRoom } from "../../state/roomsStore";
@@ -66,7 +67,7 @@ beforeEach(() => {
   vi.mocked(sidebarCommand).mockResolvedValue({ done: true });
   vi.mocked(openUrl).mockClear();
 });
-afterEach(() => {
+afterEach(() => { presenting.value = false;
   act(() => { render(null, root); render(null, host); });
   root.remove();
   host.remove();
@@ -145,7 +146,12 @@ describe("a file an Agent run made, on a pulled thread", () => {
     expect(foundFileOf({ entry: { ...FILE, url: "https://example.com/" }, private: false })).toBeNull();
     expect(foundFileOf({ entry: { ...FILE, appId: N }, private: false })).toBeNull();
     apps.value = [app(A, "Agent", true), app(B, "Browser"), app(N, "Notes"), app(E, "Editor")];
+    // Round two hundred and fifty-five: the app's declaration alone no longer hides a row the sidebar draws in full (state/kinMayShow.ts);
+    // while Presenting, when the sidebar shows it as a stand-in, nothing is offered.
+    expect(foundFileOf({ entry: FILE, private: false })).toBe(FILE);
+    presenting.value = true;
     expect(foundFileOf({ entry: FILE, private: false })).toBeNull();
+    presenting.value = false;
     apps.value = [app(A, "Agent"), app(B, "Browser"), app(N, "Notes"), app(E, "Editor", false, false)];
     expect(foundFileOf({ entry: FILE, private: false })).toBeNull();
     apps.value = [app(A, "Agent"), app(B, "Browser"), app(N, "Notes")];

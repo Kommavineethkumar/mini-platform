@@ -33,9 +33,9 @@
 // the palette offer "Open ring.ts in the Editor" with no change here; a press that the Agent followed this way says so
 // ("Opened ring.ts in the Editor (renamed from queue.ts)."), with the new name from the Agent's answer (a title, never a path).
 // Tested in rooms.kinFoundFileGitMoved.ui.test.ts.
-import { rowIsPrivate, sidebarRowsPrivate } from "@mini/types";
 import { announce } from "../../state/announce";
 import { AGENT_APP, labKin } from "../../state/labs";
+import { kinMayShow } from "../../state/kinMayShow";
 import type { KinRelative } from "../../state/rooms";
 import { entries } from "../../state/sidebar";
 import type { SbEntry } from "../../state/sidebarModel";
@@ -46,10 +46,8 @@ import { sidebarCommand, sidebarQuery } from "./commands";
 export const KIN_OPEN_FILE = "openFile";
 const EDITOR_APP = "dev.mini.editor";
 
-/** A row nobody else may see named: its own private mark, a redacted stand-in, or its app's declaration. */
-function hidden(e: SbEntry): boolean {
-  return !!(e.private || e.redacted) || rowIsPrivate(sidebarRowsPrivate(appById.peek().get(e.appId)?.manifest), e);
-}
+/** A row Kin may not offer or name now: its own private mark, a stand-in, or not drawn in full on the sidebar now (`kinMayShow`). */
+const hidden = (e: SbEntry): boolean => !kinMayShow(e);
 
 /**
  * The found row of a file an Agent run made or changed that the Editor can open, or null: with the lab off, with no Editor,

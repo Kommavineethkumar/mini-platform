@@ -10,6 +10,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { ViewItem } from "../../state/layout";
 import { politeText } from "../../state/announce";
+import { presenting } from "../../state/audience";
 import { labKin, resetLabsForTest } from "../../state/labs";
 import { openUrl } from "../../state/openUrl";
 import { __resetRoomsForTests, saveAsRoom } from "../../state/roomsStore";
@@ -64,7 +65,7 @@ beforeEach(() => {
   vi.mocked(sidebarCommand).mockReset();
   vi.mocked(openUrl).mockClear();
 });
-afterEach(() => {
+afterEach(() => { presenting.value = false;
   act(() => { render(null, root); render(null, host); });
   root.remove();
   host.remove();
@@ -144,7 +145,12 @@ describe("a found page's own row menu", () => {
     expect(foundPageMenu({ ...PAGE, url: "javascript:alert(1)" })).toBeNull();
     expect(foundPageMenu({ ...PAGE, url: undefined })).toBeNull();
     apps.value = [app(A, "Agent", true), app(B, "Browser"), app(N, "Notes")];
+    // Round two hundred and fifty-five: the app's declaration alone no longer hides a row the sidebar draws in full (state/kinMayShow.ts);
+    // while Presenting, when the sidebar shows it as a stand-in, nothing is offered.
+    expect(foundPageMenu(PAGE)).not.toBeNull();
+    presenting.value = true;
     expect(foundPageMenu(PAGE)).toBeNull();
+    presenting.value = false;
   });
 
   it("goes from an open menu when the lab is turned off", () => {

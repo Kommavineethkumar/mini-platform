@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { ViewItem } from "../../state/layout";
+import { presenting } from "../../state/audience";
 import { labKin, resetLabsForTest } from "../../state/labs";
 import { openUrl } from "../../state/openUrl";
 import { __resetRoomsForTests, kinShown, saveAsRoom } from "../../state/roomsStore";
@@ -52,7 +53,7 @@ beforeEach(() => {
   __resetRoomsForTests("");
   vi.mocked(sidebarCommand).mockReset();
 });
-afterEach(() => { act(() => render(null, root)); root.remove(); vi.unstubAllGlobals(); resetLabsForTest(); __resetRoomsForTests(""); });
+afterEach(() => { presenting.value = false; act(() => render(null, root)); root.remove(); vi.unstubAllGlobals(); resetLabsForTest(); __resetRoomsForTests(""); });
 
 /** The params the Browser was opened with, newest last. */
 const browserParams = () => layout.value.items.filter((i) => i.appId === B).map((i) => i.params);
@@ -73,7 +74,12 @@ describe("the chat a found page was found by", () => {
     expect(foundChatOf({ ...PAGE, from: [{ rel: "made", id: "c1" }] })).toBeNull();
     expect(foundChatOf({ ...PAGE, from: undefined })).toBeNull();
     apps.value = [app(A, "Agent", true), app(B, "Browser")];
+    // Round two hundred and fifty-five: the app's declaration alone no longer hides a row the sidebar draws in full (state/kinMayShow.ts);
+    // while Presenting, when the sidebar shows it as a stand-in, nothing is offered.
+    expect(foundChatOf(PAGE)).toEqual({ appId: A, id: "c1" });
+    presenting.value = true;
     expect(foundChatOf(PAGE)).toBeNull();
+    presenting.value = false;
   });
 });
 
@@ -87,13 +93,19 @@ describe("a found page opened in Mini's Browser", () => {
     expect(browserParams().at(-1)).toEqual({ url: URL_DQ, kinFrom: FROM_CHAT });
   });
 
-  it("opens with the address alone for a chat nobody may see or that has gone", () => {
+  it("opens with the address alone for a chat that has gone, and not at all under a chat nobody may see", () => {
     labKin.value = true;
-    for (const rows of [[{ ...CHAT, private: true }, PAGE], [{ ...CHAT, redacted: true }, PAGE], [PAGE]]) {
+    sidebarEntries.value = [PAGE];
+    expect(openFoundPage(page(), "Durable queues")).toBe(true);
+    expect(browserParams()).toEqual([{ url: URL_DQ }]);
+    // Round two hundred and fifty-five (state/kinMayShow.ts): a found row is offered only while the chat it sits under is drawn in
+    // full too, so under a chat marked private, or a stand-in, the page is not offered and nothing opens (before, it opened with
+    // the address alone).
+    for (const rows of [[{ ...CHAT, private: true }, PAGE], [{ ...CHAT, redacted: true }, PAGE]]) {
       layout.value = { mode: 2, items: [v("a", A)] };
       sidebarEntries.value = rows;
-      expect(openFoundPage(page(), "Durable queues")).toBe(true);
-      expect(browserParams()).toEqual([{ url: URL_DQ }]);
+      expect(openFoundPage(page(), "Durable queues")).toBe(false);
+      expect(browserParams()).toEqual([]);
     }
   });
 

@@ -46,6 +46,7 @@ import { loadCommands } from "./commandsLoader";
 import { lassoPrefs } from "../state/lasso";
 import { ApprovalCardBody, ApprovalCardButtons, ScopeSheet, useClickGuard, type StainKeptLink, type StainSwapControls } from "./ApprovalCard";
 import { useStainCopies } from "./useStainCopies";
+import { decidedLedgerAction } from "./decidedLedger";
 import { useStainPlaces } from "./useStainPlaces";
 import { readStainPlaces, rereadStainPlaces } from "../state/stainPlaces";
 
@@ -555,7 +556,9 @@ function ActionReview({ r, close }: { r: ApprovalRequest; close: () => void }) {
     setBusy(true); setErr("");
     try {
       await decideShown(r, d, limits); await refreshRequests();
-      toast(d === "deny" ? `Denied. ${card.who.name} was told no.` : d === "allow_always" ? "Allowed for a while. You can strike it in Settings." : "Allowed.", { private: true, icon: d === "deny" ? "x" : "check" });
+      // Round two hundred and fifty-six: a yes that leaves a line in the Trust ledger offers Open the Trust ledger, at that line.
+      const ledger = decidedLedgerAction(r.id, d);
+      toast(d === "deny" ? `Denied. ${card.who.name} was told no.` : d === "allow_always" ? "Allowed for a while. You can strike it in Settings." : "Allowed.", { private: true, icon: d === "deny" ? "x" : "check", ...(ledger ?? {}) });
       close();
     } catch (e) {
       const no = decideRefusal(e);

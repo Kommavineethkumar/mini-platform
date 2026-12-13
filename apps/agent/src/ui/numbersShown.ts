@@ -3,8 +3,8 @@
 // Only what is shown goes through here: what a step sends, replays or undoes, and anything copied to run it again, keeps
 // the value as written.
 import { createContext } from "preact";
-import { digitsMasked, numberMasked, numbersMasked } from "../core/stain-number";
-import type { FanoutChild } from "../core/types";
+import { cardNumbersIn, digitsMasked, numberMasked, numbersMasked, routingNumbersIn } from "../core/stain-number";
+import type { FanoutChild, Step } from "../core/types";
 
 /**
  * Whether the steps drawn below show card and routing numbers masked: on in the Inspector, the run inspector and (round two
@@ -50,6 +50,135 @@ export function piecesMasked(text: string | undefined, cut: { start?: boolean; e
   if (cut.start) lines[0] = edgeHidden(lines[0] ?? "", false);
   if (cut.end) lines[last] = edgeHidden(lines[last] ?? "", true);
   return lines.join("\n");
+}
+
+/**
+ * Round two hundred and fifty-one: where in `title` a card or routing number begins that the engine's cut ran through, or -1.
+ * The engine names a sub-agent's step by the task it was given, cut at seventy characters (core/loop.ts: "Sub-agent · ", a
+ * role's label or "Handed to … · " before it), and the sub-agent's own run by its first sentence, cut on a word and closed
+ * with "…" (core/store.ts `titleFrom`), so a number can be cut in two ("card 4242 4242 42") and its first digits are no
+ * longer one the shared rule finds. `whole` is the text the title was cut from (the task as the step's input keeps it): the
+ * title, less a closing "…", must end with its start (after nothing or after " · "), stop short of its end, and the rule
+ * must find a card or routing number in the whole text across the place it stopped. Dates, versions, order and phone
+ * numbers cut the same way are not numbers the rule finds, so they stay as written.
+ */
+export function cutNumberAt(title: string, whole: unknown): number {
+  if (typeof whole !== "string") return -1;
+  const body = title.endsWith("…") ? title.slice(0, -1) : title;
+  if (!/\p{Nd}/u.test(body)) return -1;
+  const norm = whole.replace(/\s+/g, " ");
+  for (const w of new Set([norm, norm.trimStart()])) {
+    for (let k = Math.min(body.length, w.length); k > 0; k--) {
+      if (!body.endsWith(w.slice(0, k))) continue;
+      const at = body.length - k;
+      if (at > 0 && !body.slice(0, at).endsWith(" · ")) continue;
+      if (k >= w.trimEnd().length) return -1;
+      const across = [...cardNumbersIn(w), ...routingNumbersIn(w)].filter((s) => s.index < k && s.end > k).sort((a, b) => a.index - b.index)[0];
+      return across ? at + across.index : -1;
+    }
+  }
+  return -1;
+}
+
+/**
+ * Round two hundred and fifty-one: a title the engine cut from `whole`, as it is shown where numbers are masked: `mask`
+ * (`shownMasked` by default) over it, and, where the cut ran through a card or routing number (`cutNumberAt`), every digit
+ * of the part of it left in the title hidden as `•` first and the title closed with "…", so "Sub-agent · Pay the ferry with
+ * card 4242 4242 42" shows as "Sub-agent · Pay the ferry with card •••• •••• ••…", as the full output viewer hides a number
+ * cut at a page's end (`piecesMasked`). What the engine stored, where it cut and the task as given are never changed.
+ */
+export function titleMasked(title: string, whole: unknown, mask: (text: string) => string = shownMasked): string {
+  const from = cutNumberAt(title, whole);
+  if (from < 0) return mask(title);
+  const body = title.endsWith("…") ? title.slice(0, -1) : title;
+  return `${mask(`${body.slice(0, from)}${body.slice(from).replace(/\p{Nd}/gu, "•")}`).trimEnd()}…`;
+}
+
+/** How the engine titles the agent's question (core/loop.ts: "Asked you: " and the prompt, cut at eighty characters). */
+const ASKED = "Asked you: ";
+
+/**
+ * Round two hundred and fifty-one: a step's title as it is shown where numbers are masked. A sub-agent's or a hand-off's
+ * step is titled with its task cut by the engine, so a number the cut ran through is hidden (`titleMasked`, from the task
+ * its input keeps); any other step's title is `mask`ed as before. Round two hundred and fifty-four: the agent's question too
+ * (read against its prompt).
+ */
+export function stepTitleMasked(step: Pick<Step, "title" | "input" | "subRunId" | "virtual" | "ask">, mask: (text: string) => string = shownMasked): string {
+  // Round two hundred and fifty-four: the agent's question is titled "Asked you: " and its prompt cut at eighty characters
+  // (core/loop.ts, the ask tool's call of `askPerson`), so a number the cut ran through is read against the prompt the step keeps.
+  if (step.virtual === "ask" && step.title.startsWith(ASKED) && typeof step.ask?.prompt === "string") {
+    return `${ASKED}${titleMasked(step.title.slice(ASKED.length).replace(/\s+/g, " "), step.ask.prompt, mask)}`;
+  }
+  if (!step.subRunId && step.virtual !== "delegate" && step.virtual !== "handoff") return mask(step.title);
+  const input = step.input;
+  const task = input && typeof input === "object" && !Array.isArray(input) ? (input as Record<string, unknown>).task : undefined;
+  return titleMasked(step.title, task, mask);
+}
+
+const collapsed = (text: unknown): string => (typeof text === "string" ? text.replace(/\s+/g, " ").trim() : "");
+
+/** What a reply to the agent's question can quote of the agent's own words with a digit in them: its prompts and labels. */
+function askWords(ask: Step["ask"]): string[] {
+  const out = new Set<string>();
+  const add = (text: unknown) => {
+    const t = collapsed(text);
+    if (/\p{Nd}/u.test(t)) out.add(t);
+  };
+  add(ask?.prompt);
+  for (const ch of ask?.choices ?? []) add(ch?.label);
+  for (const q of ask?.questions ?? []) {
+    add(q?.prompt);
+    for (const ch of q?.choices ?? []) add(ch?.label);
+  }
+  return [...out].sort((a, b) => b.length - a.length);
+}
+
+/**
+ * Round two hundred and fifty-four: the reply to the agent's question as the thread's quiet line quotes it ("You answered:
+ * …", childRequests.ts `answeredLine`). The engine keeps what the person wrote, else the label of the choice they picked, cut
+ * at ninety characters (core/loop.ts `askPerson`), and several questions travel back as one text that quotes each question
+ * and the labels picked (AskCard.tsx `formatAnswers`, which cuts a long question at 160, 80 or 40 characters). So each piece
+ * of the reply that is the agent's own words (a question, whole or as that cut it, or a choice's label) is shown with a card
+ * or routing number in it masked, and the piece the cut at the end ran through has the digits left of a number it cut hidden
+ * (`titleMasked`); what the person wrote themselves stays as written, as their own words do elsewhere. White space is
+ * collapsed, as the line shows it; `said` is never changed.
+ */
+export function answerMasked(said: string, ask: Step["ask"]): string {
+  const text = collapsed(said);
+  const words = askWords(ask);
+  if (!words.length) return text;
+  const taken: { at: number; end: number; shown: string }[] = [];
+  const free = (at: number, end: number) => taken.every((t) => end <= t.at || at >= t.end);
+  for (const w of words) {
+    const forms = [w, ...[160, 80, 40].filter((n) => w.length > n).map((n) => `${w.slice(0, n - 1)}…`)];
+    for (const form of forms) {
+      for (let at = text.indexOf(form); at >= 0; at = text.indexOf(form, at + 1)) {
+        if (free(at, at + form.length)) taken.push({ at, end: at + form.length, shown: titleMasked(form, w) });
+      }
+    }
+  }
+  // The engine's cut at the end: the longest start of one of the agent's words that the text ends with, from the text's
+  // start or after a space, read against the whole word.
+  if (text.endsWith("…")) {
+    const body = text.slice(0, -1);
+    let best: { at: number; w: string } | undefined;
+    for (const w of words) {
+      for (let k = Math.min(body.length, w.length - 1); k > 0; k--) {
+        const at = body.length - k;
+        if (!body.endsWith(w.slice(0, k)) || (at > 0 && body[at - 1] !== " ") || !free(at, text.length)) continue;
+        if (!best || at < best.at) best = { at, w };
+        break;
+      }
+    }
+    if (best) taken.push({ at: best.at, end: text.length, shown: titleMasked(text.slice(best.at), best.w) });
+  }
+  let out = "";
+  let from = 0;
+  for (const t of taken.sort((a, b) => a.at - b.at)) {
+    out += text.slice(from, t.at) + t.shown;
+    from = t.end;
+  }
+  return out + text.slice(from);
 }
 
 /**

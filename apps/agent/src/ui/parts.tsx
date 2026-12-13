@@ -24,7 +24,7 @@ import { AGENT_STATE_WORD, agentName, agentStateWord, fanoutChildId, fanoutLine,
 import { AgentTime, AgentViewContext, familyRootId } from "./agents/view";
 import { answeredLine, childAskLine, childRequests, heldStep, shownRunStatus, stepHeldOnPerson, withoutHeldStep, type ChildRequest } from "./childRequests";
 import { DiffView } from "./DiffView";
-import { NumbersMasked, childMasked, linesMasked, shownMasked, valueMasked } from "./numbersShown";
+import { NumbersMasked, childMasked, linesMasked, shownMasked, stepTitleMasked, titleMasked, valueMasked } from "./numbersShown";
 import { HaltedCard } from "./HaltedCard";
 import { bringLabel, crossingLabel, customsChipText, sendBackLabel } from "../core/memory/customs";
 import { isHallway, roomOfContext } from "../core/memory/rooms";
@@ -204,7 +204,7 @@ function StepOutputNote({ step, shown, c, masked }: OutputNoteProps) {
       {label && <span class="out-trunc muted" role="note" style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-1)" }}><Icon name="info" size={11} />{label}</span>}
       {ref && <LinkButton haspopup="dialog" busy={view === "loading"} onClick={open}>{view === "loading" ? "Opening…" : "View full output"}</LinkButton>}
       {view === "failed" && <span role="alert" style={{ color: "var(--danger)" }}>The full output could not be opened. Try again.</span>}
-      {typeof view === "object" && ref && kv && <view.Viewer store={kv} outputRef={ref} title={masked ? shownMasked(step.title) : step.title} totalChars={step.outputChars} masked={masked} onClose={() => setView(undefined)} />}
+      {typeof view === "object" && ref && kv && <view.Viewer store={kv} outputRef={ref} title={masked ? stepTitleMasked(step) : step.title} totalChars={step.outputChars} masked={masked} onClose={() => setView(undefined)} />}
     </div>
   );
 }
@@ -420,7 +420,9 @@ export function SubagentCard({ step, sub, c, all }: { step: Step; sub?: Run; c?:
   const going = unfinished && !unconfirmed;
   // Where numbers are masked (`NumbersMasked`: the thread, the Inspector, the run inspector), its name and report are too.
   const masked = useContext(NumbersMasked);
-  const name = masked ? shownMasked(sub?.title ?? step.title) : sub?.title ?? step.title;
+  // Round two hundred and fifty-one: its run's title is the task's first sentence cut on a word (core/store.ts `titleFrom`),
+  // and the step's is the task cut at seventy characters, so a number either cut runs through is hidden (`titleMasked`).
+  const name = masked ? (sub?.title !== undefined ? titleMasked(sub.title, rec(step.input).task) : stepTitleMasked(step)) : sub?.title ?? step.title;
   const t = sub?.tokens;
   const tokens = t ? t.inputTokens + t.outputTokens : 0;
   // Counts a screen reader still reads; on screen they wait behind Open trace.
@@ -728,9 +730,11 @@ export function TrustMarkRow({ mark, c }: { mark: TrustMark; c: Controller }) {
 
 /**
  * A step as a row names it where card and routing numbers are masked (`NumbersMasked`): its title and its input masked
- * (`shownMasked`, `valueMasked`), so a sub-agent's task is cut on a word after masking. The step given is never changed.
+ * (`shownMasked`, `valueMasked`), so a sub-agent's task is cut on a word after masking. Round two hundred and fifty-one: a
+ * sub-agent's title the engine cut part way through a number has the digits left of it hidden (`stepTitleMasked`). The step
+ * given is never changed.
  */
-export const namedMasked = (step: Step): Step => ({ ...step, title: shownMasked(step.title), input: valueMasked(step.input) });
+export const namedMasked = (step: Step): Step => ({ ...step, title: stepTitleMasked(step), input: valueMasked(step.input) });
 
 export function StepRow({ step, compact, c, trace, mark, runId }: { step: Step; compact?: boolean; c?: Controller; trace?: boolean; mark?: TrustMark; runId?: string }) {
   const [open, setOpen] = useState(false);

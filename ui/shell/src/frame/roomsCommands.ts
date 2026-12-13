@@ -14,6 +14,7 @@ import { awayWindowName, awayWords, kinBesidePlan, openKinBesidePlan, stayWords,
 import { foundPageMenu, foundPagesOf } from "./sidebar/kinFoundPage";
 import { checkFoundFiles, foundFileGone, foundFileMenu, foundFilesOf } from "./sidebar/kinFoundFile";
 import { foundNoteMenu, foundNotesOf } from "./sidebar/kinFoundNote";
+import { foundChatOf, openFoundChat, type FoundChat } from "./sidebar/kinFoundChat";
 import { foundKindOf, heldFoundRow, type FoundKind } from "./sidebar/kinFoundFocus";
 import { threeNames } from "../state/kinThree";
 import { announce } from "../state/announce";
@@ -313,6 +314,29 @@ export function kinFocusName(): string | null {
   const [targets, nameOf] = kind === "page" ? [kinPageTargets, kinPageName] : kind === "file" ? [kinFileTargets, kinFileName] : [kinNoteTargets, kinNoteName];
   return targets().some((e) => keyOf(e) === k) ? nameOf(h) : null;
 }
+/**
+ * Kin, round two hundred and fifty-two: the chat of Mini's Agent that the row in front of the focused pane came from (a tab its
+ * run found, a note or file its run made, a shell its run started), in any sidebar layout, as that row's own menu offers it.
+ * Null with the lab off, without the Agent, or when what is in front is not such a row (kinFoundChat.ts `foundChatOf`).
+ */
+export function kinChatTarget(): { entry: SbEntry; chat: FoundChat } | null {
+  if (!labKin.value) return null;
+  const live = roomEntries.value;
+  const front = frontEntryOf(layout.value, focusedId.value, live, maxPanes.value as Mode);
+  const chat = front ? foundChatOf(front, live) : null;
+  return front && chat ? { entry: front, chat } : null;
+}
+/** Search words for the chat's palette row: what it does, and the chat's own name. */
+function kinChatKeywords(): string[] {
+  const name = kinChatTarget()?.chat.name ?? "";
+  return ["kin", "related", "chat", "agent", "conversation", "came from", "where", "found", "made", "started", "back", ...name.toLowerCase().split(/\s+/).filter(Boolean)];
+}
+/** Run the chat's palette row: the chat is looked for again from what is in front now, and opened only while it still is one. */
+function openKinChatNow(): void {
+  const t = kinChatTarget();
+  close();
+  if (t) void openFoundChat(t.entry, roomEntries.peek());
+}
 /** "Show kin for this tab": the sidebar comes into view (as a sheet when it is hidden) and the row's thread is listed. */
 function showKinForFront() {
   close();
@@ -332,6 +356,7 @@ export const ROOMS_COMMANDS: Record<string, () => void> = {
   "rooms.kin": showKinForFront,
   "rooms.kinHide": () => { close(); hideKin(); },
   "rooms.kinBeside": openKinBesideNow,
+  "rooms.kinChat": openKinChatNow,
   "rooms.kinStack": () => { close(); const p = kinStackTarget(); if (p) void stackTabs(p); },
   "rooms.kinLoose": () => { close(); const t = kinLooseTarget(); if (t) void stackTabs(t); },
   // Rooms that drift (labs.drift): the Room list's order, kept on this device.
@@ -353,6 +378,7 @@ export const ROOMS_PALETTE_COMMANDS: PaletteRow[] = [
   { name: "rooms.kinHide", title: "Hide kin", sub: "Show all tabs in the sidebar again", keywords: ["kin", "thread", "related", "hide", "done", "all tabs"], icon: "branch", available: () => labKin.value && kinLayout() && kinShown.value !== null },
   { name: "rooms.kinStack", get title() { const p = kinStackTarget(); return p ? `${stackLabel(p)} from this thread` : "Stack tabs from this thread"; }, sub: "The tab in front with the tabs it came from and opened, in one new stack, with Undo", keywords: ["kin", "stack", "group", "thread", "related", "tidy", "tabs", "rooms"], icon: "layers", available: () => kinStackTarget() !== null },
   { name: "rooms.kinBeside", get title() { return kinBesideTitle(kinBesideTarget()); }, get sub() { return kinBesideSub(kinBesideTarget()); }, keywords: ["kin", "related", "side by side", "beside", "split", "panes", "thread", "chat", "note", "terminal", "rooms"], icon: "beside", available: () => kinBesideTarget() !== null },
+  { name: "rooms.kinChat", get title() { return kinChatTarget()?.chat.title ?? "Open the chat this came from"; }, get sub() { const t = kinChatTarget(); return t ? `${t.chat.name}, in the Agent` : "The Agent chat whose run found, made or started what is in front"; }, get keywords() { return kinChatKeywords(); }, icon: "agent", available: () => kinChatTarget() !== null },
   { name: "rooms.allTabs", title: "All tabs of every room", sub: "Every room's tabs in one list in the sidebar, newest first", keywords: ["all tabs", "every tab", "flatten", "flat", "rooms", "list", "newest"], icon: "list", available: () => sidebarLayout.value === "rooms" && rooms.value.length > 0 && !roomsFlat.value },
   { name: "rooms.showRooms", title: "Show rooms again", sub: "Back from all tabs to the rooms in the sidebar", keywords: ["rooms", "back", "all tabs", "unflatten"], icon: "columns", available: () => sidebarLayout.value === "rooms" && roomsFlat.value },
   { name: "rooms.orderPull", title: "Order rooms by pull", sub: "Rooms that need you, or that you keep coming back to, first; each moved row says why", keywords: ["room", "rooms", "order", "sort", "pull", "drift", "needs me", "waiting", "why here"], icon: "columns", available: () => driftShown.value && sidebarLayout.value === "rooms" && driftSortPref.value !== "pull" },

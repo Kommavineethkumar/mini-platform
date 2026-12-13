@@ -6,6 +6,7 @@
 // offered as live.
 import type { Run, RunStatus, Step } from "../core/types";
 import { fanoutChildId, flatFamily, runFamily, type AgentNode, type FamilyView } from "./agents/family";
+import { answerMasked, shownMasked } from "./numbersShown";
 
 /** One request a sub-agent holds on the person. */
 export interface ChildRequest {
@@ -109,23 +110,25 @@ const askedFor = (step: Pick<Step, "title">): string => (step.title.split(" · "
  * "Request declined: Send the mail", "You cancelled: Which folder?". Read only from the run's record (core/loop.ts):
  * an answered question is `ok` with the answer in its summary, and a cancelled question is `denied`. An allowed action
  * goes on (`running`, then `ok`); a declined request has a generic denial error, not evidence of who declined it.
- * Nothing for a pending, expired, stopped or failed request, or a step that never asked.
+ * Nothing for a pending, expired, stopped or failed request, or a step that never asked. Round two hundred and fifty-four: a
+ * card or routing number in the agent's question, a choice it offered or the step's title is masked (`shownMasked`,
+ * `answerMasked`); what the person wrote themselves stays as written, and the step is never changed.
  */
 export function answeredLine(step: Pick<Step, "kind" | "status" | "title" | "request" | "virtual" | "ask" | "summary" | "error">): string | undefined {
   if (step.kind !== "tool") return undefined;
   if (step.virtual === "ask" || step.ask) {
-    if (step.status === "denied") return `You cancelled: ${(step.ask?.prompt ?? step.title).replace(/\s+/g, " ").trim()}`;
+    if (step.status === "denied") return `You cancelled: ${shownMasked((step.ask?.prompt ?? step.title).replace(/\s+/g, " ").trim())}`;
     if (step.status !== "ok") return undefined;
     const said = (step.summary ?? "").replace(/\s+/g, " ").trim();
     if (!said) return undefined;
     // A hand-off (sign in, then Done) is answered with "Done": nothing was picked or written.
     if (said === "Done" && step.ask?.waitFor && !step.ask.choices?.length && step.ask.allowText !== true) return "You marked it done";
-    return `You answered: ${said}`;
+    return `You answered: ${answerMasked(said, step.ask)}`;
   }
   if (!step.request) return undefined;
-  if (step.status === "ok" || step.status === "running") return `You allowed: ${askedFor(step)}`;
+  if (step.status === "ok" || step.status === "running") return `You allowed: ${shownMasked(askedFor(step))}`;
   // The same stored message can follow a local or Portal refusal. It identifies a decline, not its origin.
-  if (step.status === "denied" && /^The person denied it/.test(step.error ?? "")) return `Request declined: ${askedFor(step)}`;
+  if (step.status === "denied" && /^The person denied it/.test(step.error ?? "")) return `Request declined: ${shownMasked(askedFor(step))}`;
   return undefined;
 }
 
