@@ -21648,3 +21648,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** In Reader Contents, distinguish a genuine empty outline from bookmarks still loading, a failed bookmark read, and unavailable heading extraction. Keep existing valid bookmark and heading links, navigation, Find and Reflow independent. Do not add reads or retries.
 
 **Verification:** Three full rendered false-empty cases failed before the fix. All 247 related offline checks and Reader TypeScript passed, including true-empty and existing generation controls. No native run or deployment.
+
+## Prompt 2510: Do not claim a shared Schedule Agenda is empty while offline
+
+**Status:** Verified on main (bd85b8f0b1eb9efa0e03feed307caea79ba6982e). Not deployed.
+
+**Prompt:** In an offline shared Agenda with no rows to show, say that current shared events can’t be confirmed. Keep cached matching rows and the query. Restore normal empty and no-match results when live. Leave personal Schedule and all actions unchanged.
+
+**Verification:** Two offline two-client fixtures reproduced misleading empty or no-match text. All 129 related checks and Schedule TypeScript passed. No added requests or real Calendar operations.
