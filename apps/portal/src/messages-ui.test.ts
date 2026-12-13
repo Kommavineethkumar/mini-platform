@@ -56,7 +56,7 @@ vi.mock("./host", async (orig) => {
       if (world.listError) throw world.listError;
       return value;
     },
-    async get(id: string) { call("get", id); const c = convOf(id); return { ...c, names: { "user:amy": "Amy", "user:bea": "Bea Lund", "user:cal": "Cal", "bot:bea/scout": "scout" } }; },
+    async get(id: string) { call("get", id); const c = convOf(id); if (c.title === "Confirmed mail with failed opening") throw new Error("Could not load conversation"); return { ...c, names: { "user:amy": "Amy", "user:bea": "Bea Lund", "user:cal": "Cal", "bot:bea/scout": "scout" } }; },
     async create(o: any) {
       call("create", o);
       await world.createGate;
@@ -633,6 +633,23 @@ describe("new conversations", () => {
     await act(() => button(/^Create channel$/).click());
     await vi.waitFor(() => expect(dialog()).toBeNull());
     expect(calls()).toHaveLength(2);
+  });
+
+  it("closes confirmed mail without resending when opening its thread fails", async () => {
+    await mount();
+    await newOne();
+    await kind("Mail");
+    const to = dialog().querySelector<HTMLInputElement>("#msg-new-to")!;
+    await type(to, "user:bea");
+    await key(to, "Enter");
+    const labels = [...dialog().querySelectorAll("label")];
+    await type(document.getElementById(labels.find(l => l.textContent === "Subject")!.htmlFor) as HTMLInputElement, "Confirmed mail with failed opening");
+    await type(document.getElementById(labels.find(l => l.textContent === "Message")!.htmlFor) as HTMLTextAreaElement, "One copy.");
+    await act(async () => button(/^Send mail$/).click());
+    await vi.waitFor(() => expect(world.calls.filter(c => c[0] === "mail.send")).toHaveLength(1));
+    await vi.waitFor(() => expect(dialog()).toBeNull());
+    await vi.waitFor(() => expect(root.textContent).toContain("Confirmed mail with failed opening"));
+    expect(world.calls.filter(c => c[0] === "mail.send")).toHaveLength(1);
   });
 
   it("refuses a remote address while the org does not exchange mail outside, and sends mail to it once it does", async () => {

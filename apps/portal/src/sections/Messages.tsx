@@ -320,7 +320,8 @@ export function Messages() {
     <div ref={rootRef} class="msg-root" data-narrow={narrow ? "" : undefined}>
       {narrow ? (openId ? thread : list) : <>{list}{thread}</>}
       {creating && <NewConversation initial={creating} initialTo={startTo} msgs={msgs} me={me} directory={directory} outside={outside} onClose={() => { setCreating(null); setStartTo(""); }}
-        onOpened={(c) => { setCreating(null); setStartTo(""); opened(c); }} onQueued={() => { setCreating(null); setStartTo(""); toast("Your mail waits to be sent: it goes out once the portal can be reached."); }} />}
+        onOpened={(c) => { setCreating(null); setStartTo(""); opened(c); }}
+        onSentWithoutThread={() => { setCreating(null); setStartTo(""); toast("Mail was sent, but its conversation could not open. Look for it in Messages."); void load(); }} onQueued={() => { setCreating(null); setStartTo(""); toast("Your mail waits to be sent: it goes out once the portal can be reached."); }} />}
     </div>
   );
 }
@@ -830,9 +831,9 @@ function scopeOptions(s: Session): { value: string; label: string }[] {
   return out;
 }
 
-function NewConversation({ initial, initialTo = "", msgs, me, directory, outside, onClose, onOpened, onQueued }: {
+function NewConversation({ initial, initialTo = "", msgs, me, directory, outside, onClose, onOpened, onQueued, onSentWithoutThread }: {
   initial: ConversationKind; initialTo?: string; msgs: MiniMessages; me: Address; directory: Person[]; outside: boolean;
-  onClose: () => void; onOpened: (c: Conversation) => void; onQueued: () => void;
+  onClose: () => void; onOpened: (c: Conversation) => void; onQueued: () => void; onSentWithoutThread: () => void;
 }) {
   const s = useSession();
   const [kind, setKind] = useState<ConversationKind>(initial);
@@ -924,7 +925,9 @@ function NewConversation({ initial, initialTo = "", msgs, me, directory, outside
         const m = await msgs.mail.send({ to: to.map((c) => c.address), subject: subject.trim(), body });
         if (!live.current) return;
         if (m.pending || !m.conversation) { onQueued(); return; }
-        const conversation = await msgs.get(m.conversation);
+        let conversation: Conversation;
+        try { conversation = await msgs.get(m.conversation); }
+        catch { if (live.current) onSentWithoutThread(); return; }
         if (live.current) onOpened(conversation);
       }
     } catch (e) { if (live.current) setError(explain(e)); } finally { submitting.current = false; if (live.current) setBusy(false); }
