@@ -85,6 +85,8 @@ function WorkshopPane(p: WorkshopProps) {
   };
   const start = async (title: string) => {
     if (!isOpen() || starting.current || busy || readOnly || !starter || room?.status !== "live" || !title.trim()) return;
+    const current = readSession(room.entries());
+    if (current?.id !== session?.id || current?.stage !== session?.stage) return;
     const draft = newSession(newId(), title, me, Date.now());
     starting.current = true;
     setWaitingForStart(true);
