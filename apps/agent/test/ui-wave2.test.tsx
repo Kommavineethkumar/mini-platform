@@ -857,6 +857,24 @@ describe("5 · Questions answered inline; requests reviewed over the pane", () =
     await act(async () => { reply(shell, sent(shell)[0].id, true); });
   });
 
+  it("labels each grouped question from its own request even when question IDs match", async () => {
+    const shell = shellWindow();
+    const { c } = await setup();
+    const first = asking({ prompt: "Plan this review", allowText: true, questions: [
+      { id: "q1", prompt: "Which day should we review?", choices },
+    ] });
+    const second = { ...asking({ prompt: "Plan this handoff", allowText: true, questions: [
+      { id: "q1", prompt: "Which topics should we send?", multiSelect: true, choices: [{ id: "docs", label: "Docs" }, { id: "tests", label: "Tests" }] },
+    ] }, { request: "req_2" }), id: "run_ask_2" };
+    await act(() => render(<><RunBody run={first} c={c} /><RunBody run={second} c={c} /></>, root));
+    const groups = [...root.querySelectorAll(".ask-part .ask-choices")];
+    expect(groups.map((group) => group.getAttribute("role"))).toEqual(["radiogroup", "group"]);
+    const labels = groups.map((group) => need(root.ownerDocument.getElementById(group.getAttribute("aria-labelledby") ?? ""), "question label"));
+    expect(labels.map((label) => label.textContent?.trim())).toEqual(["Which day should we review?", "Which topics should we send? (pick any)"]);
+    expect(labels.every((label, i) => label.closest(".ask-card") === groups[i]?.closest(".ask-card"))).toBe(true);
+    expect(sent(shell)).toEqual([]);
+  });
+
   it("locks a question reply before paint and allows an explicit retry after refusal", async () => {
     const shell = shellWindow();
     const { c } = await setup();
