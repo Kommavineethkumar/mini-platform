@@ -14,8 +14,13 @@ import { RunView } from "../src/ui/RunView";
 function stub() {
   const data = new Map<string, unknown>();
   const toasts: string[] = [];
+  const contextListeners = new Set<() => void>();
   const mini = {
-    context: { workspace: "test" }, settings: {}, on: () => () => {},
+    context: { workspace: "test" }, settings: {},
+    on: (event: string, listener: () => void) => {
+      if (event === "context") contextListeners.add(listener);
+      return () => { contextListeners.delete(listener); };
+    },
     kv: { get: async (k: string) => data.get(k), set: async (k: string, v: unknown) => void data.set(k, structuredClone(v)), delete: async (k: string) => void data.delete(k) },
     model: { models: async () => [{ id: "fake", provider: "test", default: true }] },
     cap: async (cap: string, op: string, arg: { key: string; expected: { present: boolean; value?: unknown }; replacement: { present: boolean; value?: unknown } }) => {
@@ -33,7 +38,7 @@ function stub() {
     ui: { setTitle() {}, island() {}, toast(t: string) { toasts.push(t); }, openView() {} },
     invoke: async () => ({ status: "ok", output: {} }),
   };
-  return { mini, data, toasts };
+  return { mini, data, toasts, announceContext: () => contextListeners.forEach(listener => listener()) };
 }
 
 const init = { settings: {}, token: "fake", hostUrl: "http://invalid", app: { id: "dev.mini.agent", version: "1" }, view: { id: "main", instance: "i", slot: "pane" }, context: { workspace: "test" }, theme: "light" } as never;
@@ -379,4 +384,69 @@ it("serializes competing recovery choices in the Agent Run details", async () =>
     await act(async () => { finish(); await held; });
     expect(resume).toHaveBeenCalledTimes(1);
   } finally { finish(); }
+});
+
+const recoveryButton = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+
+it.each(["account", "project"] as const)("does not dispatch an old recovery control after %s changes before repaint", async (field) => {
+  const { c, id, announceContext } = await setup();
+  Object.assign(c.mini.context, { account: "fixture-account", org: "fixture-org", project: "fixture-project" });
+  const r = run("scope-interrupted", id, { status: "interrupted" });
+  const resume = vi.spyOn(c, "resumeInterrupted").mockResolvedValue();
+  const discard = vi.spyOn(c, "discardInterrupted").mockResolvedValue();
+  await started(c, r);
+  const oldResume = recoveryButton("Resume")!;
+  const oldDiscard = recoveryButton("Discard")!;
+  expect(oldResume).toBeDefined();
+  expect(oldDiscard).toBeDefined();
+  await act(async () => {
+    Object.assign(c.mini.context, { [field]: `other-${field}` });
+    oldResume.click(); oldDiscard.click();
+    announceContext();
+  });
+  expect(resume).not.toHaveBeenCalled();
+  expect(discard).not.toHaveBeenCalled();
+  expect(root.textContent).toContain("Reopen this run before resuming or discarding it.");
+});
+
+it("keeps an interrupted recovery view retired when the same project is restored without reopening", async () => {
+  const { c, id, announceContext } = await setup();
+  Object.assign(c.mini.context, { account: "fixture-account", org: "fixture-org", project: "fixture-project" });
+  const r = run("returned-interrupted", id, { status: "interrupted" });
+  const resume = vi.spyOn(c, "resumeInterrupted").mockResolvedValue();
+  const discard = vi.spyOn(c, "discardInterrupted").mockResolvedValue();
+  await started(c, r);
+  const oldResume = recoveryButton("Resume")!;
+  const oldDiscard = recoveryButton("Discard")!;
+  await act(async () => {
+    Object.assign(c.mini.context, { project: "other-project" });
+    announceContext();
+    Object.assign(c.mini.context, { project: "fixture-project" });
+    announceContext();
+    oldResume.click(); oldDiscard.click();
+  });
+  expect(resume).not.toHaveBeenCalled();
+  expect(discard).not.toHaveBeenCalled();
+  expect(recoveryButton("Resume")).toBeUndefined();
+  expect(recoveryButton("Discard")).toBeUndefined();
+  await act(() => render(null, root));
+  await started(c, r);
+  await act(async () => { recoveryButton("Discard")!.click(); });
+  expect(discard).toHaveBeenCalledExactlyOnceWith(r.id);
+});
+
+it("does not dispatch an old recovery control when the same run is no longer interrupted", async () => {
+  const { c, id } = await setup();
+  const r = run("observed-completed", id, { status: "interrupted" });
+  const resume = vi.spyOn(c, "resumeInterrupted").mockResolvedValue();
+  const discard = vi.spyOn(c, "discardInterrupted").mockResolvedValue();
+  await started(c, r);
+  const oldResume = recoveryButton("Resume")!;
+  const oldDiscard = recoveryButton("Discard")!;
+  await act(async () => {
+    c.set({ runs: { ...c.state.runs, [r.id]: { ...r, status: "done" } } });
+    oldResume.click(); oldDiscard.click();
+  });
+  expect(resume).not.toHaveBeenCalled();
+  expect(discard).not.toHaveBeenCalled();
 });
