@@ -17440,3 +17440,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Do not post while the title or body is being composed. A deliberate Post after completion sends only the final text.
 
 **Verification:** d2cd9a135; reproduced premature mock posts from both fields, then 15 focused tests and strict scoped Portal TypeScript passed; one opt-in skipped. No real posts.
+
+## Prompt 2032: Reader review links distinguish unique highlights from ambiguous quotes
+
+**Status:** Verified on main (e22811917). Not deployed.
+
+**Prompt:** Only claim an exact review highlight for a unique match within a single text block. Use the reviewed page text for repeated or cross-block quotes.
+
+**Verification:** e22811917; reproduced two false exact highlights, then 23 focused tests and full Reader TypeScript passed with no new lint diagnostics. No live document or Portal.
