@@ -1165,19 +1165,63 @@ describe("BRW-17: rename and search in the Bookmarks manager", () => {
     expect(field.isConnected).toBe(false);
   });
 
-  it("Escape leaves the name as it was and writes nothing", async () => {
+  it.each([
+    { kind: "bookmark", name: "Team docs" },
+    { kind: "folder", name: "Travel" },
+  ])("Escape cancels the $kind draft and focuses the exact Rename button", async ({ kind, name }) => {
     await seed();
+    const opener = must(byLabel(`Rename ${kind} ${name}`));
+    opener.focus();
+    await act(() => opener.click());
+    const field = must(q<HTMLInputElement>(`input[aria-label="New name for ${kind} ${name}"]`));
+    expect(document.activeElement).toBe(field);
+    const original = structuredClone(saved());
     const write = vi.spyOn(mini.kv, "set");
     try {
-      await act(() => must(byLabel("Rename bookmark Team docs"), "rename").click());
-      const field = must(q<HTMLInputElement>('input[aria-label="New name for bookmark Team docs"]'), "field");
       await typeIn(field, "Something else");
       await key_(field, "Escape");
       await flush();
-      expect(q('input[aria-label^="New name"]')).toBeNull();
+      expect(field.isConnected).toBe(false);
       expect(write).not.toHaveBeenCalled();
-      expect(btn("Team docsdocs.example")).toBeTruthy();
+      expect(saved()).toEqual(original);
+      expect(document.activeElement === opener).toBe(true);
     } finally { write.mockRestore(); }
+  });
+
+  it("leaves focus at the next control when leaving a bookmark rename", async () => {
+    await seed();
+    const opener = must(byLabel("Rename bookmark Team docs"));
+    await act(() => opener.click());
+    const field = must(q<HTMLInputElement>('input[aria-label="New name for bookmark Team docs"]'));
+    const next = must(q<HTMLSelectElement>('select[aria-label="Folder for Team docs"]'));
+    expect(document.activeElement).toBe(field);
+    await typeIn(field, "Team handbook");
+    const tab = new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true });
+    await act(() => {
+      field.dispatchEvent(tab);
+      next.focus();
+    });
+    expect(tab.defaultPrevented).toBe(false);
+    await vi.waitFor(() => expect(saved().items[1].title).toBe("Team handbook"));
+    expect(field.isConnected).toBe(false);
+    expect(document.activeElement).toBe(next);
+  });
+
+  it("leaves composing Escape to the input method before ordinary Escape returns focus", async () => {
+    await seed();
+    const opener = must(byLabel("Rename folder Travel"));
+    await act(() => opener.click());
+    const field = must(q<HTMLInputElement>('input[aria-label="New name for folder Travel"]'));
+    await act(() => { field.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })); });
+    await typeIn(field, "旅");
+    await key_(field, "Escape");
+    expect(field.isConnected).toBe(true);
+    expect(document.activeElement).toBe(field);
+    await act(() => { field.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true })); });
+    await key_(field, "Escape");
+    expect(field.isConnected).toBe(false);
+    expect(saved().folders[0].name).toBe("Travel");
+    expect(document.activeElement === opener).toBe(true);
   });
 
   it("renames a folder, and refuses a name another folder has", async () => {

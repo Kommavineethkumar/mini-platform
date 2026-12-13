@@ -2,7 +2,7 @@
 // Escape puts the name back. A blank name saves nothing.
 import { useLayoutEffect, useRef } from "preact/hooks";
 
-export function RenameField(props: { value: string; label: string; onSave: (name: string) => void; onCancel: () => void }) {
+export function RenameField(props: { value: string; label: string; opener: HTMLButtonElement; onSave: (name: string) => void; onCancel: () => void }) {
   const input = useRef<HTMLInputElement>(null);
   const settled = useRef(false);
   const composing = useRef(false);
@@ -13,10 +13,14 @@ export function RenameField(props: { value: string; label: string; onSave: (name
     if (el) { el.focus(); el.select(); }
     return () => clearTimeout(settleBlur.current);
   }, []);
-  const finish = (save: boolean) => {
+  const finish = (save: boolean, restoreFocus = false) => {
     if (settled.current) return;
     settled.current = true;
     const name = input.current?.value.trim() ?? "";
+    // Restore before the input unmounts; the resulting blur must not save the canceled draft.
+    if (restoreFocus && document.activeElement === input.current && props.opener.isConnected && !props.opener.disabled) {
+      props.opener.focus({ preventScroll: true });
+    }
     if (save && name && name !== props.value) props.onSave(name); else props.onCancel();
   };
   return (
@@ -24,7 +28,7 @@ export function RenameField(props: { value: string; label: string; onSave: (name
       onKeyDown={(e) => {
         if (composing.current || e.isComposing || e.keyCode === 229) return;
         if (e.key === "Enter") { e.preventDefault(); finish(true); }
-        else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); finish(false); }
+        else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); finish(false, true); }
       }}
       onFocus={() => { blurred.current = false; }}
       onCompositionStart={() => {

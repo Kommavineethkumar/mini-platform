@@ -616,7 +616,8 @@ export function BookmarksPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: 
   // BRW-17: search, and rename in place (a bookmark or a folder) with an Undo that stands until the next change.
   const [search, setSearch] = useState("");
   type Renamed = { kind: "bookmark" | "folder"; id: string; from: string; to: string };
-  const [renaming, setRenaming] = useState<Omit<Renamed, "to"> | null>(null);
+  type RenameDraft = Omit<Renamed, "to"> & { opener: HTMLButtonElement };
+  const [renaming, setRenaming] = useState<RenameDraft | null>(null);
   const [renamed, setRenamed] = useState<Renamed | null>(null);
   const b = bookmarks.value;
   const read = bookmarksRead.value;
@@ -687,6 +688,13 @@ export function BookmarksPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: 
       setFolderProblem(`Couldn’t rename the ${r.kind}. Check its name before retrying.`);
     }
   };
+  const startRename = (event: MouseEvent, kind: Renamed["kind"], id: string, from: string) => {
+    if (event.currentTarget instanceof HTMLButtonElement) setRenaming({ kind, id, from, opener: event.currentTarget });
+  };
+  const renameInput = ({ kind, id, from, opener }: RenameDraft) => (
+    <RenameField value={from} label={`New name for ${kind} ${from}`} opener={opener}
+      onCancel={() => setRenaming(null)} onSave={(to) => void rename({ kind, id, from, to })} />
+  );
   const nav = (id: string | "all" | "none", label: string, count: number) => (
     <button type="button" class="row" aria-current={folder === id ? "page" : undefined} onClick={() => setFolder(id)} style={{ border: 0, textAlign: "left", width: "100%", background: folder === id ? "var(--sel)" : "transparent", fontWeight: folder === id ? 600 : 400 }}>
       <Icon name={id === "all" ? "bookmark" : "folder"} size={14} /><span class="t">{label}</span><span class="muted" style={{ fontSize: 11.5 }}>{count}</span>
@@ -758,9 +766,9 @@ export function BookmarksPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: 
           {b.folders.map((f) => (
             <div style={{ display: "flex", alignItems: "center" }} key={f.id}>
               {renaming?.kind === "folder" && renaming.id === f.id
-                ? <RenameField value={renaming.from} label={`New name for folder ${renaming.from}`} onCancel={() => setRenaming(null)} onSave={(to) => void rename({ ...renaming, to })} />
+                ? renameInput(renaming)
                 : <div style={{ flex: 1, minWidth: 0 }}>{nav(f.id, f.name, folderCounts.counts.get(f.id) ?? 0)}</div>}
-              <IconButton icon="edit" label={`Rename folder ${f.name}`} size={13} disabled={creating || deletingFolder} onClick={() => setRenaming({ kind: "folder", id: f.id, from: f.name })} />
+              <IconButton icon="edit" label={`Rename folder ${f.name}`} size={13} disabled={creating || deletingFolder} onClick={(e) => startRename(e, "folder", f.id, f.name)} />
               <IconButton icon="trash" label={`Delete folder ${f.name}`} size={13} disabled={creating || deletingFolder} onClick={() => void removeFolder(f.id)} />
             </div>
           ))}
@@ -788,11 +796,11 @@ export function BookmarksPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: 
             <div class="hist-row" key={x.id}>
               <SiteTile url={x.url} title={x.title} />
               {renaming?.kind === "bookmark" && renaming.id === x.id
-                ? <RenameField value={renaming.from} label={`New name for bookmark ${renaming.from}`} onCancel={() => setRenaming(null)} onSave={(to) => void rename({ ...renaming, to })} />
+                ? renameInput(renaming)
                 : (() => { const ch = lookOn ? tileChangeFor(x.url, viewer) : undefined; return (
                   <button type="button" class="lnk" data-bookmark-id={x.id} onClick={(e) => openPage(x.url, ch, e, onOpen, onOpenAtChange)} title={historyRowTitle(x.url, ch, now)}><span class="ti">{x.title}</span><span class="ho">{hostOf(x.url)}</span>{ch && <Chip class="hist-changes" size="sm" icon="eye">{historyChipText(ch, now)}</Chip>}</button>
                 ); })()}
-              <IconButton icon="edit" label={`Rename bookmark ${x.title}`} size={13} onClick={() => setRenaming({ kind: "bookmark", id: x.id, from: x.title })} />
+              <IconButton icon="edit" label={`Rename bookmark ${x.title}`} size={13} onClick={(e) => startRename(e, "bookmark", x.id, x.title)} />
               {b.folders.length > 0 && (
                 <div style={{ width: 130 }}><Select ariaLabel={`Folder for ${x.title || hostOf(x.url) || x.url}`} value={x.folder ?? ""} onChange={(v) => void moveToFolder(x.id, v || null)} options={folderOptions} /></div>
               )}
