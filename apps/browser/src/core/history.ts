@@ -165,10 +165,10 @@ export function rangeConfirm(range: HistoryRange, count: number, more = false): 
   return `Delete ${pages(count, more)} ${PHRASE[range]}?`;
 }
 
-/** What is said once it is done: "Deleted 12 pages from the last hour." */
-export function rangeDone(range: HistoryRange, count: number): string {
+/** The confirmed range; the count shown before deletion is only a preview. */
+export function rangeDone(range: HistoryRange): string {
   if (range === "all") return "Deleted all history.";
-  return `Deleted ${pages(count)} ${PHRASE[range]}.`;
+  return `Cleared history ${PHRASE[range]}.`;
 }
 
 /** Undo: the entries put back among the ones there now, oldest first, none twice. */
