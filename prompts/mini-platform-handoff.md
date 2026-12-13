@@ -20205,9 +20205,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2361: Follow older PDF feedback to its matching page in the revision already open
 
-**Status:** Proposed. Not implemented.
+**Status:** Current verified PDF page jump verified on main (0bbfb430670c51a3fd4d7ef38d759d1515b6f1a2). Not deployed.
 
 **Prompt:** Add a separately labeled View matching page in this revision only when an earlier visible comment has exactly one readable in-bounds same-page or moved mapping to the currently open latest verified PDF digest and revision. Keep the original citation and its existing navigation. Recheck current account, organization, workspace, project, authorized review visit, comment ID, generation and mapping when clicked. Use only an in-document page jump; do not open or download a revision, fetch content, move or copy the comment, change its original anchor, write or grant anything. One matching page is not proof of a unique passage. Omit the action for ambiguous or capped mapping, removed passage, denied scope, unseen newer revision or uncertain state.
+
+**Verification:** 106 focused Reader tests passed, two skipped; full Reader TypeScript passed. The synthetic flow confirms the same open PDF moves to its matching page without changing the old citation, either private draft or Host/API request counts. Multiple passages on one matching page do not imply a unique anchor. No real two-account Portal or installed run.
 
 **Acceptance:** B comments on r1 page 2 and A publishes r2 with one moved page match at page 3. B opens r2 page 1 and types an unsent reply. An explicit mapped jump visits page 3 on the same open PDF without losing the reply or original r1 citation, and makes zero Portal calls. A different hash/revision, multiple matches, deleted passage, same-title different review, held old callback, changed project or denied access produces no jump. Verify the renderer and report installed behavior separately.
 
