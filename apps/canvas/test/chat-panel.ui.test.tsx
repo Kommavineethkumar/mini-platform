@@ -352,9 +352,11 @@ it("fades the message log at the edge that hides messages", async () => {
   if (!log) throw new Error("the message log is missing");
   expect(log.classList.contains("mini-scroll-fade")).toBe(true);
   // The log sits at the bottom after mount (scrollTop is not clamped by happy-dom), so the edge above is the hidden one.
+  expect(log.dataset.more).toBe("above");
   log.scrollTop = 250;
   await act(async () => { log.dispatchEvent(new Event("scroll")); });
-  expect(log.dataset.more).toBe("both");
+  // Kit coalesces scroll measurements into the next animation frame.
+  await vi.waitFor(() => expect(log.dataset.more).toBe("both"));
   vi.restoreAllMocks();
 });
 
