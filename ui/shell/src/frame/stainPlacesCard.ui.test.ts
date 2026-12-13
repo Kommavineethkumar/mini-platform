@@ -20,6 +20,7 @@ import { apps, contexts, islandOpen, layout, pendingRequests, reviewRequestId } 
 import { ApprovalCardBody } from "./ApprovalCard";
 import { IslandCard } from "./Island";
 import { RequestReview } from "./Overlays";
+import { laidAgain } from "./useStainPlaces";
 
 const SITE = "harbourferries.example";
 const PAGE = "refunds@claims.example";
@@ -117,6 +118,20 @@ describe("the places' asks, merge and words", () => {
     expect(keepShownOrder(shown, new Map([[PAGE, [{ ...NOTE, trashed: true as const }, FILE]]]))?.get(PAGE)).toEqual([{ ...NOTE, trashed: true }, FILE]);
     expect(keepShownOrder(shown, new Map([[PAGE, [FILE]]]))?.get(PAGE)).toEqual([FILE]);
     expect([...(keepShownOrder(shown, new Map([[PAGE, [NOTE, FILE]], ["GBP 45.00", [FILE]]])) ?? new Map()).keys()]).toEqual([PAGE, "GBP 45.00"]);
+  });
+
+  it("round one hundred and sixty-seven: an answer asked again with no places takes those shown away, else lays them as before", () => {
+    const shown = new Map([[PAGE, [NOTE, FILE]], ["GBP 45.00", [FILE]]]);
+    const none = laidAgain(shown, new Map());
+    expect(none).not.toBe(shown);
+    expect(none?.size).toBe(0);
+    expect(laidAgain(undefined, new Map())).toBeUndefined();
+    const empty = new Map<string, StainPlace[]>();
+    expect(laidAgain(empty, new Map())).toBe(empty);
+    expect(laidAgain(shown, new Map([[PAGE, [NOTE, FILE]], ["GBP 45.00", [FILE]]]))).toBe(shown);
+    const one = laidAgain(shown, new Map([[PAGE, [FILE]]]));
+    expect([...(one ?? new Map())]).toEqual([[PAGE, [FILE]]]);
+    expect(laidAgain(empty, new Map([[PAGE, [NOTE]]]))?.get(PAGE)).toEqual([NOTE]);
   });
 
   it("says what an Open did and, on the island, only how many", () => {
@@ -435,7 +450,8 @@ describe("a place the run wrote while the card stays open (Labs Stain)", () => {
     expect(texts()).toEqual(["Open note “Ferry refund”", "Open refund.md", "Open note “Claim draft”"]);
   });
 
-  it("a failure, a refusal, an odd answer, an answer with no places or Notes away leaves the rows as they are", async () => {
+  // Round one hundred and sixty-seven: an answer with no places at all now takes them away (below), so it is not here.
+  it("a failure, a refusal, an odd answer or Notes away leaves the rows as they are", async () => {
     trash = ["n_ferry1"];
     await open(req());
     const shown = ["Note “Ferry refund” is in Trash", "Open refund.md"];
@@ -445,7 +461,6 @@ describe("a place the run wrote while the card stays open (Labs Stain)", () => {
       () => { throw new Error("The Agent is away"); },
       () => ({ status: "denied", error: { code: "forbidden" } }),
       () => ({ status: "ok", output: { nothing: true }, invocation: "i1" }),
-      () => ({ status: "ok", output: { places: [] }, invocation: "i1" }),
     ];
     for (const a of answers) {
       placesAnswer = a;
@@ -453,7 +468,7 @@ describe("a place the run wrote while the card stays open (Labs Stain)", () => {
       await back();
       expect(texts()).toEqual(shown);
     }
-    expect(asked()).toHaveLength(5);
+    expect(asked()).toHaveLength(4);
     expect(asked(NOTES_TRASH_ACTION)).toHaveLength(1);
     placesAnswer = undefined;
     spots = { [PAGE]: [CLAIM, NOTE, FILE] };
@@ -514,6 +529,97 @@ describe("a place the run wrote while the card stays open (Labs Stain)", () => {
     expect(texts()).toEqual(["Open note “Ferry refund”"]);
     expect(document.activeElement).toBe(document.querySelector(".ac-stain-values"));
     expect(reviewRequestId.value).toBe("req_3");
+  });
+});
+
+// Round one hundred and sixty-seven (round one hundred and sixty-four's gap): a place forgotten elsewhere while the card stays
+// open. An answer asked again that went through and gives a value none takes that value's places away, as a first open with
+// none shows them; a failure leaves them; the keyboard stays in the row or on the list; the status line is untouched.
+describe("a place forgotten elsewhere while the card stays open (Labs Stain)", () => {
+  let seen: DocumentVisibilityState = "visible";
+  beforeEach(() => {
+    seen = "visible";
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => seen });
+  });
+  afterEach(() => { Reflect.deleteProperty(document, "visibilityState"); });
+  const back = async () => { act(() => { window.dispatchEvent(new Event("focus")); }); await settle(); };
+  const later = async (ms: number) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); await settle(); };
+  const texts = () => opens().map((b) => b.textContent);
+  const rows = () => [...document.querySelectorAll<HTMLElement>(".ac-stain-values > li")];
+  const SHEET: StainPlace = { app: "files", path: "money/claims.csv" };
+
+  it("an answer with no places takes a value's last Opens away, its rows and the status line kept; a later answer shows them again", async () => {
+    await open(req());
+    const lines = rows().map((li) => li.querySelector("span")?.textContent);
+    const button = opens()[0];
+    act(() => { button?.click(); });
+    await later(10);
+    const line = said();
+    expect(line).toBe("Notes could not be opened here.");
+    spots = {};
+    await later(6_000);
+    await back();
+    expect(opens()).toHaveLength(0);
+    expect(document.querySelector(".ac-stain-places")).toBeNull();
+    expect(rows().map((li) => li.querySelector("span")?.textContent)).toEqual(lines);
+    expect(said()).toBe(line);
+    expect(reviewRequestId.value).toBe("req_3");
+    spots = { [PAGE]: [FILE] };
+    await later(6_000);
+    await back();
+    expect(texts()).toEqual(["Open refund.md"]);
+  });
+
+  it("a failure, a refusal or an odd answer leaves the last places; an older answer with none is dropped", async () => {
+    await open(req());
+    const shown = ["Open note “Ferry refund”", "Open refund.md"];
+    for (const a of [
+      () => { throw new Error("The Agent is away"); },
+      () => ({ status: "denied", error: { code: "forbidden" } }),
+      () => ({ status: "ok", output: { places: "none" }, invocation: "i1" }),
+    ]) {
+      placesAnswer = a;
+      await later(6_000);
+      await back();
+      expect(texts()).toEqual(shown);
+    }
+    let release: (() => void) | undefined;
+    placesAnswer = () => new Promise((resolve) => { release = () => resolve({ status: "ok", output: { places: [] }, invocation: "i1" }); });
+    await later(6_000);
+    await back();
+    const earlier = release;
+    placesAnswer = undefined;
+    await later(6_000);
+    await back();
+    await act(async () => { earlier?.(); });
+    await settle();
+    expect(texts()).toEqual(shown);
+  });
+
+  it("one of two places goes with the other kept; then the other value's last place goes, the first value's kept", async () => {
+    spots = { [PAGE]: [NOTE, FILE], "GBP 45.00": [SHEET] };
+    await open(req());
+    expect(texts()).toEqual(["Open note “Ferry refund”", "Open refund.md", "Open claims.csv"]);
+    spots = { [PAGE]: [FILE], "GBP 45.00": [SHEET] };
+    await later(6_000);
+    await back();
+    expect(texts()).toEqual(["Open refund.md", "Open claims.csv"]);
+    spots = { [PAGE]: [FILE] };
+    await later(6_000);
+    await back();
+    expect(texts()).toEqual(["Open refund.md"]);
+    expect(rows()[1]?.querySelector(".ac-open-place")).toBeNull();
+  });
+
+  it("where the Open the keyboard was on goes with the last places, the keyboard goes to the list", async () => {
+    await open(req());
+    await later(CLICK_GUARD_MS + 50);
+    opens()[1]?.focus();
+    spots = {};
+    await later(6_000);
+    await back();
+    expect(opens()).toHaveLength(0);
+    expect(document.activeElement).toBe(document.querySelector(".ac-stain-values"));
   });
 });
 
@@ -619,7 +725,8 @@ describe("the island's count asked again when the view comes back (Labs Stain)",
     expect(count()).toEqual(["Went into 2 notes and 1 file"]);
   });
 
-  it("a failure, a refusal, an odd answer, an answer with no places or Notes away leaves the count as it is", async () => {
+  // Round one hundred and sixty-seven: an answer with no places at all now takes the count away (below), so it is not here.
+  it("a failure, a refusal, an odd answer or Notes away leaves the count as it is", async () => {
     await island();
     const shown = ["Went into 1 note and 1 file"];
     expect(count()).toEqual(shown);
@@ -627,7 +734,6 @@ describe("the island's count asked again when the view comes back (Labs Stain)",
       () => { throw new Error("The Agent is away"); },
       () => ({ status: "denied", error: { code: "forbidden" } }),
       () => ({ status: "ok", output: { nothing: true }, invocation: "i1" }),
-      () => ({ status: "ok", output: { places: [] }, invocation: "i1" }),
     ];
     for (const a of answers) {
       placesAnswer = a;
@@ -635,7 +741,7 @@ describe("the island's count asked again when the view comes back (Labs Stain)",
       await back();
       expect(count()).toEqual(shown);
     }
-    expect(asked()).toHaveLength(5);
+    expect(asked()).toHaveLength(4);
     placesAnswer = undefined;
     spots = { [PAGE]: [CLAIM, NOTE, FILE] };
     const real = invoke.getMockImplementation();
@@ -645,7 +751,7 @@ describe("the island's count asked again when the view comes back (Labs Stain)",
     });
     await later(6_000);
     await back();
-    expect(asked()).toHaveLength(6);
+    expect(asked()).toHaveLength(5);
     expect(count()).toEqual(shown);
   });
 
@@ -683,5 +789,51 @@ describe("the island's count asked again when the view comes back (Labs Stain)",
     await later(6_000);
     await back();
     expect(asked()).toHaveLength(1);
+  });
+});
+
+// Round one hundred and sixty-seven: the island's count follows an answer asked again with none, or with fewer places.
+describe("the island's count after a place forgotten elsewhere (Labs Stain)", () => {
+  let seen: DocumentVisibilityState = "visible";
+  beforeEach(() => {
+    seen = "visible";
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => seen });
+  });
+  afterEach(() => { Reflect.deleteProperty(document, "visibilityState"); });
+  const back = async () => { act(() => { window.dispatchEvent(new Event("focus")); }); await settle(); };
+  const later = async (ms: number) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); await settle(); };
+  const island = async () => {
+    await act(() => {
+      pendingRequests.value = [req()];
+      presenter.value = "builtin";
+      islandOpen.value = true;
+      stainLabOn.value = true;
+      render(h(IslandCard, {}), root);
+    });
+    await settle();
+  };
+  const count = () => [...root.querySelectorAll<HTMLElement>(".isl-need [data-stain-places]")].map((el) => el.textContent);
+
+  it("one of two places going lowers the count; an answer with none takes it away; a failure leaves it; a later answer shows it", async () => {
+    await island();
+    expect(count()).toEqual(["Went into 1 note and 1 file"]);
+    spots = { [PAGE]: [FILE] };
+    await later(6_000);
+    await back();
+    expect(count()).toEqual(["Went into 1 file"]);
+    placesAnswer = () => { throw new Error("The Agent is away"); };
+    await later(6_000);
+    await back();
+    expect(count()).toEqual(["Went into 1 file"]);
+    placesAnswer = undefined;
+    spots = {};
+    await later(6_000);
+    await back();
+    expect(count()).toEqual([]);
+    expect(root.querySelector(".isl-need")).not.toBeNull();
+    spots = { [PAGE]: [NOTE] };
+    await later(6_000);
+    await back();
+    expect(count()).toEqual(["Went into 1 note"]);
   });
 });

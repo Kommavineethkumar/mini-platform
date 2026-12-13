@@ -44,6 +44,10 @@
 // where a place the keyboard was on goes, it goes to the first Open left in that line, or to the list
 // (../../frame/useStainPlaces.ts `useOpenFocusKept`). A value forgotten or read again since that ask began stays as it is now,
 // and an answer older than the latest ask is dropped (the first read's too). The status line is untouched.
+// Round one hundred and sixty-four (rounds one hundred and forty-nine's and fifty-two's gap): a place forgotten elsewhere takes
+// a value's last places away while the sheet stays open. Where the Agent's answer asked again (current, well-formed, after a
+// read that went through) gives a value that showed places none, its Opens go, as on a fresh open with none; a place gone
+// from a value's list goes while the others keep their order. A refusal, a failure or an odd answer still leaves them.
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { StainKept, StainKeptList } from "@mini/types";
 import { Button, Empty, ErrorNote, LinkButton, Portal, Sheet } from "@mini/kit";
@@ -326,7 +330,9 @@ export function StainKeptSheet({ onClose, scrim = false, focus, labOn = stainLab
         setPlacesBy((cur) => {
           const shown = new Map(keys.flatMap((k) => { const v = cur.get(k); return v ? [[k, v] as const] : []; }));
           const now = new Map(keys.flatMap((k) => { const v = got.get(k); return v ? [[k, v] as const] : []; }));
-          const laid = keepShownOrder(shown, now);
+          // Round one hundred and sixty-four: an answer with no places at all takes the last places of the values that showed
+          // some away (`keepShownOrder` alone leaves them), so each shows as a fresh open with none would.
+          const laid = now.size ? keepShownOrder(shown, now) : shown.size ? new Map<string, readonly StainPlace[]>() : shown;
           if (!laid || laid === shown) return cur;
           const next = new Map(cur);
           for (const k of keys) next.delete(k);

@@ -478,6 +478,47 @@ export const ledgerRowId = (lineId: string): string => `tl-line-${lineId.replace
 export const GONE_LINE = "That yes is no longer in the ledger. It may have ended or been struck.";
 
 /**
+ * Round one hundred and seventy-two: the app and the areas (capability ids) the Library's line about an area the map does not
+ * draw names, carried to the ledger in memory as the settings param `areasOf`. Never shown; only used to find lines.
+ */
+export interface LedgerAreas { app: string; areas: string[] }
+
+/** The `areasOf` param read back: an app id and at least one area id, else nothing. */
+export function ledgerAreasFrom(v: unknown): LedgerAreas | undefined {
+  if (!v || typeof v !== "object") return undefined;
+  const o = v as { app?: unknown; areas?: unknown };
+  if (typeof o.app !== "string" || !o.app || !Array.isArray(o.areas)) return undefined;
+  const areas = [...new Set(o.areas.filter((a): a is string => typeof a === "string" && a.length > 0))];
+  return areas.length ? { app: o.app, areas } : undefined;
+}
+
+/** What a line needs to be matched to an app's area (the host's wire line and the shell's line both have it). */
+type AreaLine = { ref: { store: string }; who: { kind: string; id?: string }; action: string; decision: string };
+
+/**
+ * The ledger's lines for those areas of that app: a grant the person gave on a request (`grant:<id>`, an `app` line whose
+ * action is `cap:<area>`), live or struck. Taking access back on the app's map strikes exactly these (`revokeFromMap`); a
+ * grant from the install review has no line, so it never matches.
+ */
+export function areaLines<L extends AreaLine>(lines: readonly L[], at: LedgerAreas): L[] {
+  const caps = new Set(at.areas.map((a) => `cap:${a}`));
+  return lines.filter((l) => l.ref.store === "grant" && l.who.kind === "app" && l.who.id === at.app && l.decision === "allow" && caps.has(l.action));
+}
+
+/** A line struck in the last 30 days that Restore can still put back: one that did not end while it was struck. */
+export const restorableAreaLine = (l: { status: string; revocable: string; expiresAt: number | null }, now: number): boolean =>
+  l.status === "revoked" && l.revocable === "now" && (l.expiresAt === null || l.expiresAt > now);
+
+/** What the ledger says when the Library's button names areas no line matches; it opens as before otherwise. */
+export const noAreaLine = (areas: number): string => `Nothing in the ledger matches ${areas === 1 ? "that area" : "those areas"}.`;
+
+/** What the ledger says over the lines it lit for those areas, and that Restore puts the access back where it can. */
+export function areaLinesSaid(found: readonly TrustLine[], areas: number, now: number): string {
+  const lead = `${found.length === 1 ? "This is the line" : "These are the lines"} for ${areas === 1 ? "that area" : "those areas"}.`;
+  return found.some((l) => restorableAreaLine(l, now)) ? `${lead} Restore puts that access back.` : lead;
+}
+
+/**
  * Where a link to one line shows it and what the ledger says. The view is the one the line is listed in (`viewLines`), so
  * a yes a rewind took back to asking every time (Replay's note opens it) is found under Yeses, not Blocks. A block line
  * opened from a refusal (Pre-mended) says it stopped it; a line a rewind shortened or struck says so with its because.

@@ -169,9 +169,9 @@ describe("a tab whose Browser view is in another window", () => {
   it("leaves Open beside off for it beside another app's row, so the palette's two skip it", () => {
     expect(canOpenBeside(CHAT, relOf(TAB, "to", "found"))).toBe(false);
     expect(canOpenBeside(TAB, relOf(CHAT, "from", "found"))).toBe(false);
-    // Two tabs keep Open beside as before.
+    // Round one hundred and sixty-five: nor beside another tab (rooms.kinBesideTabsAway.ui.test.ts).
     const HERE: SbEntry = { ...TAB, id: "t2", title: "Durable queues", ownerInstance: "b" };
-    expect(canOpenBeside(HERE, relOf(TAB, "from", "opened"))).toBe(true);
+    expect(canOpenBeside(HERE, relOf(TAB, "from", "opened"))).toBe(false);
     // Only the tab and the note: no three, and the palette offers the note beside the chat, not the tab.
     winW.value = 1200; // room for two panes only
     const plan = kinBesidePlan(CHAT, [relOf(TAB, "to", "found"), relOf(NOTE, "to")]);

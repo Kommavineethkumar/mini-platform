@@ -338,6 +338,19 @@ describe("the memory sheet follows a run as it writes (Labs: Stain)", () => {
     expect(values()).toEqual([CLAIMS, ADDR]);
   });
 
+  it("round one hundred and seventy: a value forgotten elsewhere leaves with the read a run's keep makes, the new one still comes", async () => {
+    const { c, s } = await setup({ labsStain: true });
+    await show(c);
+    const kept = opens()[0];
+    kept?.focus();
+    write(s, [entry(ADDR, 2 * H, [NOTE_A, FILE_E]), entry(CLAIMS, 0, [FILE_E])]);
+    keptOf(c)?.("test");
+    await waitLive();
+    expect(values()).toEqual([ADDR, CLAIMS]);
+    expect(document.activeElement).toBe(kept);
+    expect(status()).toBe(`No longer kept: ${DESK} from ${SITE}. 2 are still kept.`);
+  });
+
   it("a failure or an odd answer leaves the rows", async () => {
     const { c } = await setup({ labsStain: true });
     await show(c);

@@ -5,7 +5,7 @@ import { Button, ErrorNote, Field, Icon, Locked, Pill, Radio, Section, SettingRo
 import { api } from "../../api/client";
 import { capabilityInfo, capabilitySummary } from "../common/capabilities";
 import { CapabilityMap, useMapRevoke } from "../common/CapabilityMap";
-import { agentUse, andList, heldLines, heldSince, lastUsedByAgent } from "../common/touchMap";
+import { agentUse, andList, heldLines, heldSince, lastUsedByAgent, touchAreas } from "../common/touchMap";
 import { labTouch } from "../../state/labs";
 import { labLibRollBack, labPremended, labTypedFields } from "../../state/labSignals";
 import { probation } from "../../state/probation";
@@ -29,6 +29,8 @@ import { installedCells } from "./reviewCells";
 import { DontAllowAll, useDontAllow } from "./DontAllowAll";
 import { recentUpdate, updateNote, withUpdateMarks } from "./trialTouch";
 import { UpdateTrialNote } from "./UpdateTrialNote";
+import { UNDRAWN_LEDGER_TEXT, undrawnAreas, undrawnLedgerText, undrawnText } from "./areasNote";
+import type { LedgerAreas } from "../settings/trustLogic";
 import { agentAccess, buildSettings, grantUntil, initialValues, settingsChanged, sideEffectText, slotsOf, sourceText, uninstallSub } from "./logic";
 import { isJsonDef, jsonError, rangeHint, typedBuildSettings, typedInitialValues } from "./typedFields";
 import { appPartCount, appPartDefs, appPartMarksStatus, appPartSays, type AppPartFilter } from "./appPartFilter";
@@ -49,6 +51,11 @@ export function AppSettings(props: {
   askUninstall?: unknown;
   /** Open one line in the Trust ledger (Settings): an agent's yes this page can't revoke with Undo. */
   openLedgerLine?: (lineId: string) => void;
+  /**
+   * Round one hundred and sixty-nine: open the Trust ledger in Settings, from the line about an area the map does not draw.
+   * Round one hundred and seventy-two: with the app and those areas, so the ledger can show their lines.
+   */
+  openLedger?: (at: LedgerAreas) => void;
 }) {
   const app = useLoad(() => api.app(props.appId), [props.appId, appsSignal.value]);
   const [values, setValues] = useState<Record<string, string | boolean>>({});
@@ -214,6 +221,11 @@ export function AppSettings(props: {
   const now = Date.now();
   const recent = labTouch.value ? recentUpdate(history, a, probation.value, now) : undefined;
   const trialNote = recent ? updateNote(recent, m.name, held, now, labLibRollBack.value) : undefined;
+  const mapLines = labTouch.value ? withUpdateMarks(held, recent) : [];
+  // Round one hundred and sixty-nine: an area a stopped widget names that the map does not draw (no fixed tile, and no longer
+  // held, so no "Other" tile either) gets one plain line in Granted in place of nothing lit.
+  const undrawn = labTouch.value ? undrawnAreas(props.focus?.areas, m.capabilities, new Set(touchAreas(mapLines).flatMap((x) => x.tiles.map((t) => t.id)))) : [];
+  const undrawnSays = undrawnText(undrawn, m.name);
   const defaultView = m.views.find((v) => v.default) ?? m.views[0];
   const slots = slotsOf(a);
 
@@ -321,7 +333,13 @@ export function AppSettings(props: {
           {labTouch.value && (
             <div class="card" style={{ padding: "var(--sp-3) var(--sp-35)" }}>
               {trialNote && <UpdateTrialNote note={trialNote} />}
-              <CapabilityMap lines={withUpdateMarks(held, recent)} appName={m.name} busy={revoke.busy || mapRevoke.busy || dontAllow.busy} onRevoke={(id) => { void mapRevoke.revoke(id); }}
+              {undrawnSays && (
+                <div class="app-areas-note" data-areas-note="" data-testid="areas-note">
+                  <p>{undrawnSays}</p>
+                  {props.openLedger && <UndrawnLedger appId={a.id} areas={undrawn} open={props.openLedger} />}
+                </div>
+              )}
+              <CapabilityMap lines={mapLines} appName={m.name} busy={revoke.busy || mapRevoke.busy || dontAllow.busy} onRevoke={(id) => { void mapRevoke.revoke(id); }}
                 recent={mapRevoke.recent} taken={mapRevoke.taken} lastUsed={lastUse.data?.last} use={lastUse.data?.use} heldSince={heldSince(a.grants)} />
               {/* The Installed view's four cells (portal.html#touch): what a press here does, and what Mini can put back. Only says. */}
               <FourCells testid="installed-cells" label="Revoking here, in four cells" cells={installedCells({
@@ -467,6 +485,8 @@ export function focusAreas(raw: unknown): string[] | undefined {
  * Granted, bring the first of those areas the page shows into view, light each of them as a row is lit, and put the keyboard on
  * the first one's put-back when its tile is one ("tick it again"); a tile that would revoke never takes the keyboard. Areas the
  * page does not show are passed by; with none shown it lights nothing and returns an empty list, so the page opens as before.
+ * Round one hundred and sixty-nine: the page's line about named areas the map does not draw is lit too, and scrolled to when no
+ * tile was found; it never takes the keyboard.
  */
 export function lightAppAreas(root: ParentNode, areas: readonly string[], ms = 1800): HTMLElement[] {
   if (!areas.length) return [];
@@ -478,6 +498,10 @@ export function lightAppAreas(root: ParentNode, areas: readonly string[], ms = 1
     const el = sec.querySelector<HTMLElement>(`[data-cap="${clean(id)}"]`);
     if (el && !lit.includes(el)) lit.push(el);
   }
+  // Round one hundred and sixty-nine: the line about areas the map does not draw is lit with them, and is what comes into view
+  // when none of them has a tile.
+  const note = sec.querySelector<HTMLElement>("[data-areas-note]");
+  if (note) lit.push(note);
   const first = lit[0];
   if (!first) return [];
   first.scrollIntoView?.({ block: "center", behavior: "smooth" });
@@ -489,4 +513,25 @@ export function lightAppAreas(root: ParentNode, areas: readonly string[], ms = 1
   }
   if (first.matches("button[data-revoked]")) first.focus({ preventScroll: true });
   return lit;
+}
+
+/**
+ * Round one hundred and seventy-two: the words and the button beside the line about an area the map does not draw. The ledger's
+ * lines are read once, the way the Trust page reads them (read-only), so the words say plainly when a struck line for that area
+ * can be restored; until they are read, or when they can't be, they say "may" as before. The button carries the app and the
+ * areas to the ledger, in memory.
+ */
+function UndrawnLedger(props: { appId: string; areas: readonly string[]; open: (at: LedgerAreas) => void }) {
+  const key = props.areas.join("\n");
+  const [said, setSaid] = useState(UNDRAWN_LEDGER_TEXT);
+  useEffect(() => {
+    let live = true;
+    setSaid(UNDRAWN_LEDGER_TEXT);
+    api.trust().then((t) => { if (live) setSaid(undrawnLedgerText(t?.lines, props.appId, props.areas, Date.now())); }).catch(() => { /* unread: "may" stays */ });
+    return () => { live = false; };
+  }, [props.appId, key]);
+  return <>
+    <p class="muted">{said}</p>
+    <Button size="sm" onClick={() => props.open({ app: props.appId, areas: [...props.areas] })}>Open the Trust ledger</Button>
+  </>;
 }

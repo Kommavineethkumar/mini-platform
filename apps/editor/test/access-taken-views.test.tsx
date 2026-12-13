@@ -4,6 +4,9 @@
 // folder nothing: Quick Open's list and Find in Files' results show the one calm line with Open in Library, the pinned rows keep
 // what each file was last found to be, and a Copy is refused calmly. An answer sent before the word is dropped. Put back, Quick
 // Open reads the folder again, an open Find in Files runs again and each pinned file is checked once more.
+// Round one hundred and sixty-six: while taken, Quick Open still lists the open tabs (they need no read of the folder) under the
+// calm line, and picking one works; the word publishes the pinned rows at once, not after a check still at the host; and a Copy
+// refused while taken says why on the banner.
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
@@ -74,9 +77,17 @@ const clearAsks = () => { for (const m of [mocks.list, mocks.stat, mocks.read, m
 const rows = () => (sidebar.set.mock.calls.at(-1)?.[0] ?? []) as { id: string; subtitle?: string }[];
 const subtitleOf = (id: string) => rows().find((r) => r.id === id)?.subtitle;
 const call = async (name: string, input: unknown) => { let out: unknown; await act(async () => { out = await need(host.handlers.get(name))(input); }); await flush(); return out; };
-const openA = async () => {
-  await act(async () => { need(root.querySelector<HTMLElement>('.trow[title="a.txt"]')).click(); });
+const openTree = async (name: string) => {
+  await act(async () => { need(root.querySelector<HTMLElement>(`.trow[title="${name}"]`)).click(); });
   await vi.waitFor(() => expect(root.querySelector(".cm-editor")).toBeTruthy());
+  await vi.waitFor(() => expect(root.querySelector(`.tab[aria-selected="true"][title="${name}"]`)).toBeTruthy());
+  await flush();
+};
+const openA = () => openTree("a.txt");
+const activeTab = () => root.querySelector('.tab[aria-selected="true"]')?.getAttribute("title");
+const quickType = async (text: string) => {
+  const input = need(root.querySelector<HTMLInputElement>('input[aria-label="Go to file"]'));
+  await act(async () => { input.value = text; input.dispatchEvent(new Event("input", { bubbles: true })); });
   await flush();
 };
 
@@ -140,6 +151,37 @@ it("Quick Open drops an index begun before the word, and the next open reads aga
   await key("p");
   await vi.waitFor(() => expect(quickRows()).toEqual(["a.txt", "b.md"]));
   expect(mocks.list).toHaveBeenCalled();
+});
+
+it("Quick Open lists the open tabs under the calm line while taken, and picking one works, asking nothing", async () => {
+  // Indexed once while the folder was there: c.txt is in that index but not open.
+  disk.files.set("c.txt", "three");
+  await key("p");
+  await vi.waitFor(() => expect(quickRows()).toEqual(["a.txt", "b.md", "c.txt"]));
+  await act(async () => { root.querySelector<HTMLElement>(".qo-scrim")?.click(); });
+  await openA();
+  await openTree("b.md");
+  await say(["host.fs"]);
+  clearAsks();
+  await key("p");
+  // The calm line and Open in Library stand above the open tabs, in place of the folder's index.
+  expect(held("quick-open")?.textContent).toContain(LINE);
+  expect(need(held("quick-open")).compareDocumentPosition(need(root.querySelector(".qo-list"))) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(quickRows()).toEqual(["a.txt", "b.md"]);
+  await quickType("a.t");
+  expect(quickRows()).toEqual(["a.txt"]);
+  await quickType("three");
+  expect(quickRows()).toEqual([]);
+  expect(root.querySelector(".qo")?.textContent).toContain("No open file matches");
+  await quickType("");
+  expect(quickRows()).toEqual(["a.txt", "b.md"]);
+  // Picking an open tab brings it to the front; nothing is held and nothing is read.
+  await act(async () => { need([...root.querySelectorAll<HTMLElement>(".qo .res")].find((r) => r.textContent?.includes("a.txt"))).click(); });
+  await flush();
+  expect(root.querySelector(".qo")).toBeNull();
+  expect(activeTab()).toBe("a.txt");
+  expect(root.querySelector('[data-access-taken="folder"]')?.textContent).not.toContain("can't be opened");
+  expect(askedFolder()).toBe(0);
 });
 
 it("Find in Files searches nothing while taken, shows the calm line, and runs again once it is put back", async () => {
@@ -209,12 +251,37 @@ it("the pinned files' check begun before the word is dropped", async () => {
   await act(async () => { need(root.querySelector<HTMLButtonElement>('button[aria-label="Pin this file"]')).click(); });
   await vi.waitFor(() => expect(release).not.toBeNull()); // the check is under way at the host
   expect(sidebar.set).not.toHaveBeenCalled();
+  clearAsks();
   await say(["host.fs"]);
+  // The word publishes the rows at once, without waiting for that check: each keeps what it was last found to be, the new pin included.
+  expect(sidebar.set).toHaveBeenCalledTimes(1);
+  expect(askedFolder()).toBe(0);
+  expect(subtitleOf("gone.md")).toBe("Not in the folder now · Workspace folder");
+  expect(subtitleOf("a.txt")).toBe("Workspace folder");
   await act(async () => { release?.(); });
   await flush();
-  // The answer sent before the word never shows: the rows the word published keep what was last found.
-  expect(sidebar.set).toHaveBeenCalled();
+  // The answer sent before the word never shows.
+  expect(sidebar.set).toHaveBeenCalledTimes(1);
   expect(subtitleOf("gone.md")).toBe("Not in the folder now · Workspace folder");
+});
+
+it("the word that the folder is back publishes at once too, not after a check begun while it was taken", async () => {
+  await vi.waitFor(() => expect(subtitleOf("gone.md")).toBe("Not in the folder now · Workspace folder"));
+  await say(["host.fs"]);
+  disk.files.set("gone.md", "here now");
+  // Put back: the word's own check of b.md waits at the host, the others answer.
+  let release: (() => void) | null = null;
+  mocks.stat.mockImplementationOnce((p: string) => new Promise((done) => { release = () => done({ kind: "file", size: 8, mtime: 1, path: p }); }));
+  sidebar.set.mockClear();
+  await say([], ["host.fs"]);
+  await vi.waitFor(() => expect(release).not.toBeNull());
+  // Taken again while that check is out: the rows are published at once, as last found, and its answer is dropped.
+  await say(["host.fs"]);
+  expect(sidebar.set).toHaveBeenCalledTimes(1);
+  expect(subtitleOf("gone.md")).toBe("Not in the folder now · Workspace folder");
+  await act(async () => { release?.(); });
+  await flush();
+  expect(sidebar.set).toHaveBeenCalledTimes(1);
 });
 
 it("Copy is refused with the calm line while taken, writing and reading nothing", async () => {
@@ -224,6 +291,8 @@ it("Copy is refused with the calm line while taken, writing and reading nothing"
   await say(["host.fs"]);
   clearAsks();
   expect(await call("view.duplicate", { params: null })).toBeNull();
+  // The answer carries no words, so the banner says why nothing was copied.
+  expect(root.querySelector('[data-access-taken="folder"]')?.textContent).toContain("a.txt can't be copied until access comes back.");
   expect(await call("view.duplicate.discard", { params: made.params })).toEqual({ deleted: false, reason: LINE });
   expect(askedFolder()).toBe(0);
   expect(mocks.remove).not.toHaveBeenCalled();

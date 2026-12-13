@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { STAIN_CARRY_KEY, type CarriedSpot, type CarriedStain } from "../src/core/stain-carry";
 import type { WrittenRow } from "../src/core/stain-notes";
 import { Controller } from "../src/ui/controller";
-import { StainWritten, keepSpotsOrder, placesAgainRows } from "../src/ui/StainWritten";
+import { StainWritten, keepSpotsOrder, keptRows, liveRows, placesAgainRows, writtenGoneSaid } from "../src/ui/StainWritten";
 
 const SITE = "harbourferries.example";
 const ADDR = "refunds@harbourferries-claims.example";
@@ -35,7 +35,10 @@ describe("places read again laid over those shown (Labs: Stain)", () => {
     expect(keepSpotsOrder(shown, [NOTE_B, FILE_E, NOTE_A])).toEqual([NOTE_A, FILE_E, NOTE_B]);
     expect(keepSpotsOrder(shown, [FILE_E, NOTE_A])).toBe(shown);
     expect(keepSpotsOrder(shown, [FILE_F, NOTE_A])).toEqual([NOTE_A, FILE_F]);
-    expect(keepSpotsOrder(shown, [])).toBe(shown);
+    // Round one hundred and sixty-four: a row read with none loses the last places shown.
+    expect(keepSpotsOrder(shown, [])).toEqual([]);
+    const none: CarriedSpot[] = [];
+    expect(keepSpotsOrder(none, [])).toBe(none);
     expect(keepSpotsOrder(shown, [{ app: "notes", note: "n_abc1", title: "Ferry refund 2" }, FILE_E])).toEqual([{ app: "notes", note: "n_abc1", title: "Ferry refund 2" }, FILE_E]);
     expect(keepSpotsOrder([], [FILE_E])).toEqual([FILE_E]);
   });
@@ -194,10 +197,9 @@ describe("the Agent's places read again while the memory sheet stays open (Labs:
     expect(trashAsks(invoke)).toHaveLength(1);
   });
 
-  it("a failure, an odd answer or an answer with no places leaves the rows; a failure asks Notes nothing", async () => {
-    const { c, s, invoke } = await setup({ labsStain: true });
+  it("a failure or an odd answer leaves the rows; a failure asks Notes nothing", async () => {
+    const { c, invoke } = await setup({ labsStain: true });
     await show(c);
-    const real = c.stainWrittenList.bind(c);
     c.stainWrittenList = async () => { throw new Error("Storage is busy"); };
     shift = 6_000;
     await focused();
@@ -205,13 +207,6 @@ describe("the Agent's places read again while the memory sheet stays open (Labs:
     expect(trashAsks(invoke)).toHaveLength(1);
     c.stainWrittenList = async () => "odd" as never;
     shift = 12_000;
-    await focused();
-    c.stainWrittenList = async () => [];
-    shift = 18_000;
-    await focused();
-    c.stainWrittenList = real;
-    write(s, [entry(ADDR, 2 * H, []), entry(DESK, 3 * H, [])]);
-    shift = 24_000;
     await focused();
     expect(rowWords()).toEqual([["Open note “Ferry refund”", "Open refund.md"], ["Open claims.txt"]]);
     expect(status()).toBe("");
@@ -276,5 +271,205 @@ describe("the Agent's places read again while the memory sheet stays open (Labs:
     older?.();
     await settle();
     expect(rowWords()).toEqual([["Open note “Ferry refund”", "Open refund.md", "Open claims.txt"]]);
+  });
+});
+
+// Round one hundred and sixty-four (rounds one hundred and forty-nine's and fifty-two's gap, "a place forgotten elsewhere taking
+// a value's last places away while the sheet stays open"): a read that went through and names a row with no notes or files
+// takes its Opens away, as a fresh open with none shows it; a place gone from a row goes while the others keep their order; a
+// failure, an odd answer, an answer with no rows or an older answer leaves them.
+describe("a place forgotten elsewhere leaves the memory sheet while it stays open (Labs: Stain)", () => {
+  it("the rows laid over: a row read with no places loses them, a card number's row never changes", () => {
+    const shown = [row(ADDR, [NOTE_A, FILE_E]), row(CARD, [FILE_F]), row(DESK, [FILE_F])];
+    const asked = new Set([`${ADDR}\n${SITE}`, `${CARD}\n${SITE}`, `${DESK}\n${SITE}`]);
+    const next = placesAgainRows(shown, [row(ADDR, []), row(CARD, []), row(DESK, [FILE_F])], asked);
+    expect(next.map((r) => r.spots)).toEqual([[], [FILE_F], [FILE_F]]);
+    expect(next[1]).toBe(shown[1]);
+    expect(next[2]).toBe(shown[2]);
+    expect(liveRows(shown, [row(DESK, []), row(ADDR, [FILE_E])]).map((r) => r.spots)).toEqual([[FILE_E], [FILE_F], []]);
+  });
+
+  it("a value whose places were forgotten elsewhere shows none, its row and line kept, the keyboard on its Forget", async () => {
+    const { c, s } = await setup({ labsStain: true });
+    await show(c);
+    const line = root.querySelector("ul.mem-list > li .mem-sub")?.textContent;
+    opens()[1]?.focus();
+    write(s, [entry(ADDR, 2 * H, []), entry(DESK, 3 * H, [FILE_F])]);
+    shift = 6_000;
+    await focused();
+    expect(rowWords()).toEqual([[], ["Open claims.txt"]]);
+    const first = root.querySelector("ul.mem-list > li");
+    expect(first?.querySelector("[data-stain-written-spots]")).toBeNull();
+    expect(first?.querySelector(".mem-sub")?.textContent).toBe(line);
+    expect(document.activeElement).toBe(first?.querySelector(":scope > button"));
+    expect(status()).toBe("");
+    expect(s.opened).toEqual([]);
+  });
+
+  it("one of two places goes and the other keeps its place; the keyboard goes to the next Open in its row", async () => {
+    const { c, s } = await setup({ labsStain: true }, [entry(ADDR, 2 * H, [NOTE_A, FILE_E, NOTE_B]), entry(DESK, 3 * H, [FILE_F])]);
+    await show(c);
+    expect(rowWords()).toEqual([["Open note “Ferry refund”", "Open refund.md", "Open note"], ["Open claims.txt"]]);
+    opens()[0]?.focus();
+    write(s, [entry(ADDR, 2 * H, [NOTE_B, FILE_E]), entry(DESK, 3 * H, [FILE_F])]);
+    shift = 6_000;
+    await focused();
+    expect(rowWords()).toEqual([["Open refund.md", "Open note"], ["Open claims.txt"]]);
+    expect(document.activeElement).toBe(opens()[0]);
+  });
+
+  it("a failure leaves the places; an older answer with none is dropped", async () => {
+    const { c, s } = await setup({ labsStain: true });
+    await show(c);
+    const shown = [["Open note “Ferry refund”", "Open refund.md"], ["Open claims.txt"]];
+    const real = c.stainWrittenList.bind(c);
+    write(s, [entry(ADDR, 2 * H, []), entry(DESK, 3 * H, [])]);
+    c.stainWrittenList = async () => { throw new Error("Storage is busy"); };
+    shift = 6_000;
+    await focused();
+    expect(rowWords()).toEqual(shown);
+    shift = 12_000;
+    // An older read that says none, answered after a newer one that says the places are there, is dropped.
+    const held: (() => void)[] = [];
+    c.stainWrittenList = async () => {
+      const answer = await real();
+      await new Promise<void>((r) => { held.push(r); });
+      return answer;
+    };
+    shift = 18_000;
+    await focused();
+    write(s, TWO);
+    shift = 24_000;
+    await focused();
+    held[1]?.();
+    await settle();
+    held[0]?.();
+    await settle();
+    expect(rowWords()).toEqual(shown);
+  });
+});
+
+// Round one hundred and seventy (round one hundred and sixty-four's gap, "a value forgotten elsewhere leaving the list while the
+// sheet stays open"): a read that went through, is current and is wholly well formed takes away the rows it no longer names, an
+// answer with no rows taking them all; the status line says what went, and the keyboard in a row that went goes to the next
+// row's Forget, the one before it, or the sheet's Close. A failure, an odd answer or an older answer leaves the rows.
+describe("a value forgotten elsewhere leaves the memory sheet while it stays open (Labs: Stain)", () => {
+  const forgets = () => [...root.querySelectorAll<HTMLButtonElement>("ul.mem-list > li > button")];
+  const values = () => [...root.querySelectorAll("ul.mem-list > li")].map((li) => li.querySelector(".mem-text")?.firstChild?.textContent?.trim());
+
+  it("the rows kept: those named stay in order, the rest go; an odd entry takes nothing; no rows takes them all", () => {
+    const shown = [row(ADDR, [NOTE_A]), row(CARD, []), row(DESK, [FILE_F])];
+    const { rows, gone } = keptRows(shown, [row(DESK, []), row(ADDR, [])]);
+    expect(rows).toEqual([shown[0], shown[2]]);
+    expect(gone).toEqual([shown[1]]);
+    expect(keptRows(shown, [row(DESK, []), row(CARD, []), row(ADDR, [])]).rows).toBe(shown);
+    expect(keptRows(shown, [row(ADDR, []), { value: DESK }]).rows).toBe(shown);
+    expect(keptRows(shown, [row(ADDR, []), "odd"]).gone).toEqual([]);
+    expect(keptRows(shown, [])).toEqual({ rows: [], gone: shown });
+    expect(writtenGoneSaid([shown[2] as WrittenRow], 2)).toBe(`No longer kept: ${DESK} from ${SITE}. 2 are still kept.`);
+    expect(writtenGoneSaid([shown[1] as WrittenRow], 1)).toBe(`No longer kept: a card number from ${SITE}. 1 is still kept.`);
+    expect(writtenGoneSaid(shown, 0)).toBe("No longer kept: 3 values. None is kept now.");
+  });
+
+  it("a value forgotten elsewhere leaves as the view comes back; the keyboard on its Forget goes to the one before it", async () => {
+    const { c, s } = await setup({ labsStain: true });
+    await show(c);
+    forgets()[1]?.focus();
+    write(s, [entry(ADDR, 2 * H, [NOTE_A, FILE_E])]);
+    shift = 6_000;
+    await focused();
+    expect(values()).toEqual([ADDR]);
+    expect(rowWords()).toEqual([["Open note “Ferry refund”", "Open refund.md"]]);
+    expect(status()).toBe(`No longer kept: ${DESK} from ${SITE}. 1 is still kept.`);
+    expect(document.activeElement).toBe(forgets()[0]);
+    expect(s.opened).toEqual([]);
+  });
+
+  it("the keyboard on an Open of a row that went goes to the next row's Forget; a row elsewhere keeps the keyboard", async () => {
+    const third = entry("claims@harbourferries.example", 4 * H, [NOTE_B]);
+    const { c, s } = await setup({ labsStain: true }, [...TWO, third]);
+    await show(c);
+    opens()[1]?.focus();
+    write(s, [entry(DESK, 3 * H, [FILE_F]), third]);
+    shift = 6_000;
+    await focused();
+    expect(values()).toEqual([DESK, "claims@harbourferries.example"]);
+    expect(document.activeElement).toBe(forgets()[0]);
+    const kept = opens()[1];
+    kept?.focus();
+    write(s, [third]);
+    shift = 12_000;
+    await focused();
+    expect(values()).toEqual(["claims@harbourferries.example"]);
+    expect(document.activeElement).toBe(kept);
+    expect(status()).toBe(`No longer kept: ${DESK} from ${SITE}. 1 is still kept.`);
+  });
+
+  it("every value forgotten elsewhere: the heading and the status line stay, the keyboard goes to the sheet's Close", async () => {
+    const { c, s } = await setup({ labsStain: true });
+    await show(c);
+    const all = [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Forget all");
+    await act(() => all?.click());
+    await settle();
+    expect(root.querySelector("[data-stain-written-confirm]")).not.toBeNull();
+    write(s, []);
+    shift = 6_000;
+    await focused();
+    expect(root.querySelector("ul.mem-list")).toBeNull();
+    expect(root.querySelector("[data-stain-written-confirm]")).toBeNull();
+    expect(root.textContent).toContain("Values from web pages the agent put into Mini");
+    expect(status()).toBe("No longer kept: 2 values. None is kept now.");
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Close");
+  });
+
+  it("a card number forgotten elsewhere goes too, named by its kind; a list of only card numbers is read again", async () => {
+    const { c, s, reads } = await setup({ labsStain: true }, [entry(CARD, H, [])]);
+    await show(c);
+    expect(root.textContent).toContain("Card number ending 1111");
+    write(s, []);
+    shift = 6_000;
+    await focused();
+    expect(reads).toHaveBeenCalledTimes(2);
+    expect(root.textContent).not.toContain("Card number ending 1111");
+    expect(status()).toBe(`No longer kept: a card number from ${SITE}. None is kept now.`);
+    expect(root.textContent).not.toContain(CARD);
+  });
+
+  it("a failure, an odd answer or an answer older than the latest read leaves the rows; nothing with the lab off", async () => {
+    const { c, s } = await setup({ labsStain: true });
+    await show(c);
+    const real = c.stainWrittenList.bind(c);
+    write(s, [entry(ADDR, 2 * H, [NOTE_A, FILE_E])]);
+    c.stainWrittenList = async () => { throw new Error("Storage is busy"); };
+    shift = 6_000;
+    await focused();
+    c.stainWrittenList = async () => [...(await real()), { value: DESK }] as never;
+    shift = 12_000;
+    await focused();
+    expect(values()).toEqual([ADDR, DESK]);
+    // An older read that no longer names a value, answered after a newer one that names it again, is dropped.
+    const held: (() => void)[] = [];
+    c.stainWrittenList = async () => {
+      const answer = await real();
+      await new Promise<void>((r) => { held.push(r); });
+      return answer;
+    };
+    shift = 18_000;
+    await focused();
+    write(s, TWO);
+    shift = 24_000;
+    await focused();
+    held[1]?.();
+    await settle();
+    held[0]?.();
+    await settle();
+    expect(values()).toEqual([ADDR, DESK]);
+    expect(status()).toBe("");
+    c.stainWrittenList = real;
+    write(s, []);
+    s.settings.labsStain = false;
+    shift = 30_000;
+    await focused();
+    expect(status()).toBe("");
   });
 });

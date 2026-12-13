@@ -11,6 +11,9 @@
 // and "Give them 30 days", which gives them an end in place (spec step 13; TRUST-HOST.md Part 6).
 // A step the Agent ran under a line links here ("the mark left after a permission", spec 5.9): `focusLine` names the line, whose
 // row is shown, opened and focused once.
+// Round one hundred and seventy-two: the Library's line about an area the map does not draw opens the ledger with `focusAreas`
+// (the app and its areas): the lines for them are shown under Yeses, scrolled to and lit for a moment, without taking the keyboard;
+// when none matches, one calm line says so and the ledger opens as before.
 // Earned leash (spec 6.12, step 9c): proposals sit above the list as a "1 proposal" strip; a row the leash touched shows its
 // beads, its level, its end and its because sentence; a rewind that shortens a line changes its row and is announced. A line
 // the leash widened renews only through a new proposal, so its Renew moves to that card. Its Strike ends the widening and keeps
@@ -29,12 +32,12 @@ import { humanError } from "../common/errors";
 import { ConfirmDialog, Loading } from "../common/ui";
 import { downloadText } from "../onboarding/Recovery";
 import {
-  EXACT_KINDS, GONE_LINE, HARNESS_ENDS, LEGACY_KEEP_DAYS, LINE_KIND_OPTIONS, PI_ROW, STRUCK_DAYS, STRUCK_KEY, canRenew, canStrike, detailRows, disconnectTarget, emptyLineForm,
+  EXACT_KINDS, GONE_LINE, areaLines, areaLinesSaid, noAreaLine, HARNESS_ENDS, LEGACY_KEEP_DAYS, LINE_KIND_OPTIONS, PI_ROW, STRUCK_DAYS, STRUCK_KEY, canRenew, canStrike, detailRows, disconnectTarget, emptyLineForm,
   endLabel, endText, endTone, expiredWhileStruck, exportCsv, exportHostJson, exportJson, exportName, forgiveRefusal, forgivenMessage, groupCount, groupLines, hasLiveTwin, hostLedgerLines,
   gaveMessage, isConnectionLine, isHarnessLine, isLegacyLine, keptEnd, keptLineMessage, ledgerLines, ledgerRowId, linkedLine, leashCardId, leashDrops, leashRow, lineDraft, lineEnd, lineEnds, lineProblems, lineRefusal, lineRisk,
   mismatchSentence, parseStruck, proposalFor, renewDaysTo, renewRefusal, renewedMessage, replayRunLabel, replayRunParams, replayRuns, restoreBody, restoreRefusal, rewindTicks, showsNoEnd, struckMessage, summary, tickLabel, typedBack,
   viewLines, wasShortened,
-  type LedgerSort, type LedgerView, type LineForm, type Struck,
+  type LedgerAreas, type LedgerSort, type LedgerView, type LineForm, type Struck,
 } from "./trustLogic";
 import { KIND_TITLE, RISK_WORD, kindOf, vouchVerb, type TrustLine } from "../../state/trustModel";
 import { RowMenu, SettingGroup } from "./SettingsUi";
@@ -48,6 +51,8 @@ const kvSet = (k: string, v: string) => { try { localStorage.setItem(k, v); } ca
 const MENU_TRIGGER = 'button[aria-label^="More for: "]';
 /** Where the keyboard goes after a strike: Restore, else Renew, else the row's words ("It will ask again.", "Forgotten."). */
 const AFTER_STRIKE = [".tl-restore", ".tl-renew-btn", ".tl-gone"];
+/** How long the lines for an app's areas stay lit once the ledger opens at them. */
+export const AREA_LIT_MS = 4000;
 
 /** Open the Agent's main view at a rewound run (view params `replay`); the Agent finds the run's chat and turn. */
 function openReplayRun(run: string): void {
@@ -60,10 +65,15 @@ type FocusReq = { n: number; id: string; want: string[]; order: string[] } & Foc
 
 const SOURCE_WORD: Record<TrustLine["source"], string> = { you: "You", task: "Task", harness: "Agent", guest: "Guest", org: "Organisation", app: "App", vouch: "Vouch" };
 
-export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, openReplay = openReplayRun, replayOn }: {
+export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusAreas, openReplay = openReplayRun, replayOn }: {
   rules: Rule[]; orgNameOf: (id: string) => string | undefined; reload: () => void; toast: (t: string) => void;
   /** A line to show, from a link (a step's "Allowed by your yes" mark): its row is opened and focused once the lines load. */
   focusLine?: string;
+  /**
+   * Round one hundred and seventy-two: an app's areas, from the Library's line about an area the map does not draw. Their lines
+   * are shown, scrolled to and lit for a moment once the lines load (the keyboard stays where it is); none says so in one line.
+   */
+  focusAreas?: LedgerAreas;
   /**
    * Replay (labs): open the Agent at a run a rewind tick names. Only opens a view; the Agent says why when it can't (Replay
    * off, the run no longer kept). Tests pass their own.
@@ -138,6 +148,31 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, openRe
       el?.focus();
     }, 0);
   }, [focusLine, trust.loading, all]);
+  // The lines for an app's areas (round one hundred and seventy-two): shown under Yeses, scrolled to and lit for a moment, once
+  // per open. It never moves the keyboard; with no line for them it says so and changes nothing else.
+  const [areaLit, setAreaLit] = useState<ReadonlySet<string>>(() => new Set());
+  const areasKey = focusAreas ? [focusAreas.app, ...focusAreas.areas].join("\n") : "";
+  const areasDone = useRef("");
+  useEffect(() => {
+    if (!focusAreas || !areasKey || areasDone.current === areasKey || trust.loading) return;
+    areasDone.current = areasKey;
+    const found = areaLines(all, focusAreas);
+    if (!found.length) { setSaid(noAreaLine(focusAreas.areas.length)); return; }
+    const ids = new Set(found.map((l) => ledgerRowId(l.id)));
+    setView("yes");
+    setQuery("");
+    setAreaLit(new Set(found.map((l) => l.id)));
+    setSaid(areaLinesSaid(found, focusAreas.areas.length, Date.now()));
+    setTimeout(() => {
+      const rows = [...document.querySelectorAll<HTMLElement>("li.tl-row")];
+      rows.find((r) => ids.has(r.id))?.scrollIntoView?.({ block: "center" });
+    }, 0);
+  }, [areasKey, trust.loading, all]);
+  useEffect(() => {
+    if (!areaLit.size) return;
+    const t = setTimeout(() => setAreaLit(new Set()), AREA_LIT_MS);
+    return () => clearTimeout(t);
+  }, [areaLit]);
   const keep = (next: Struck[]) => { setStruck(next); kvSet(STRUCK_KEY, JSON.stringify(next)); };
 
   // Where the keyboard goes after a row's control is pressed: the first of `want` on the row, else its menu, else the row
@@ -398,7 +433,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, openRe
               <ul class="tl-list">
                 {g.lines.map((l) => { const lr = leashRow(l, now); const target = disconnectTarget(l); const runs = replayLab ? replayRuns(l) : []; return (
                   <li key={l.id} id={ledgerRowId(l.id)} tabIndex={-1}
-                    class={`tl-row ${l.status}${l.locked ? " locked" : ""}${wasShortened(l, now) ? " shortened" : ""}${lit === l.id ? " lit" : ""}`}>
+                    class={`tl-row ${l.status}${l.locked ? " locked" : ""}${wasShortened(l, now) ? " shortened" : ""}${lit === l.id || areaLit.has(l.id) ? " lit" : ""}`}>
                     <div class="tl-main">
                       <div class="tl-sentence">{l.sentence}</div>
                       {lr && (
