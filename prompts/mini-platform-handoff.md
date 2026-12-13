@@ -19900,3 +19900,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Acceptance:** Use the Library rendered fixture: start Browser separately and hold its Host reply, then choose Update all with Browser and Notes. Assert one request per app, complete Notes, and show only Notes updated in this batch and Browser already updating. Completing or refusing Browser later must not rewrite the batch result. Also retain the ordinary permission-review stop and confirmed failure controls. Use synthetic data only.
 
 **Verification:** 59 focused synthetic Library checks and full Shell TypeScript passed. The batch reports only its confirmed update and notes the already-running update separately; no live package install was tested.
+
+## Prompt 2327: Let teammates open the original Canvas Workshop from a Team Board decision
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** For new compatible Workshop publications, store a bounded immutable record of the already-shared outcome alongside the exact decision task and its follow-up IDs in the existing transaction. Team Board should display an Original workshop section separately from editable notes. Use the exact closed round and current access to both the decision and its Canvas source; never guess from a title, pasted link, or most recent round. Do not include ballots, drafts, or the facilitator’s private receipt. Mark older publications without verified provenance as unavailable. Opening the record must not replay or write anything.
+
+**Acceptance:** In a disposable two-member workspace, publish Workshop A, then start a second Workshop with the same title. On a separate teammate profile, open A’s exact decision and confirm it shows A’s original published outcome and exact follow-up IDs; the new same-title round and ordinary tasks do not substitute for the record. Confirm ordinary scope changes and removal of access update the UI appropriately. Verify that the read changes no task, room, vote, or run.
