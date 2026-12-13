@@ -53,6 +53,33 @@ it.each(["cancel", "delete", "save"] as const)("keeps the intended milestone ope
   }
 });
 
+it.each(["missing", "different", "exact"] as const)("checks the milestone edit reply (%s) before leaving the draft", async outcome => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const milestone: Milestone = { id: "one", title: "Old title", dueDate: null, status: "open" };
+  const edited = { ...milestone, title: "Edited title" };
+  const request = vi.fn(async () => outcome === "missing" ? {} : { milestone: outcome === "exact" ? edited : { ...edited, id: "two" } });
+  const api = boardApi({ request } as Parameters<typeof boardApi>[0], { account: "acct", workspace: "work", project: "proj" });
+  const changed = vi.fn();
+  try {
+    await act(() => render(<MilestoneManager milestones={[milestone]} tasks={[]} doneColumn={undefined} api={api}
+      canWrite focus="one" onClose={() => {}} onChanged={changed} onOpenTask={() => {}} />, root));
+    const title = must(root.querySelector<HTMLInputElement>("#ms-title"));
+    await act(() => { title.value = edited.title; title.dispatchEvent(new Event("input", { bubbles: true })); });
+    const save = must([...root.querySelectorAll("button")].find(button => button.textContent?.trim() === "Save"));
+    await act(async () => { save.click(); save.click(); });
+    expect(request).toHaveBeenCalledExactlyOnceWith("PATCH", "/milestones/one", { title: edited.title });
+    if (outcome === "exact") expect(changed).toHaveBeenCalledTimes(1);
+    else {
+      await vi.waitFor(() => expect(root.textContent).toContain("Check the milestone before saving again."));
+      expect(root.querySelector<HTMLInputElement>("#ms-title")?.value).toBe(edited.title);
+      expect(changed).not.toHaveBeenCalled();
+    }
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
 it("saves the current milestone fields together even before repaint", async () => {
   const root = document.body.appendChild(document.createElement("div"));
   const milestone: Milestone = { id: "one", title: "Early title", description: "Early notes", dueDate: "2040-04-05", status: "open" };

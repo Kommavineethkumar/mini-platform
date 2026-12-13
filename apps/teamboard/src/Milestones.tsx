@@ -170,7 +170,13 @@ function MilestoneForm({ milestone, tasks, doneColumn, api, canWrite, onBack, on
     const { title, description, due } = submitted;
     begin();
     try {
-      if (milestone) await api.updateMilestone(milestone.id, patch);
+      if (milestone) {
+        const saved = await api.updateMilestone(milestone.id, patch);
+        if (saved?.id !== milestone.id) {
+          if (active.current) setError("Team Board could not confirm this save. Your draft is still here. Check the milestone before saving again.");
+          return;
+        }
+      }
       else await api.createMilestone({ title: title.trim(), ...(description.trim() ? { description } : {}), ...(due ? { dueDate: due } : {}) });
       finish();
     } catch (e) { if (active.current) setError(explain(e)); } finally { end(); }
