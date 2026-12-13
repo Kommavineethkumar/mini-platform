@@ -19496,3 +19496,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When a joined room’s history read fails, retry just that read. Block duplicate and closed-panel clicks; do not create a channel, send a message, or mark messages read as part of recovery.
 
 **Verification:** One rendered synthetic failure reproduced; 23 focused chat/receipt checks and full Canvas TypeScript passed. Relevant test inputs unchanged at integration; no native coverage.
+
+## Prompt 2285: Keep the current PDF when a saved named place is gone
+
+**Status:** Verified on main (35fc9fdfc). Not deployed.
+
+**Prompt:** Validate that the exact named place still exists before opening a PDF from a sidebar command. If it was forgotten, leave the current PDF and scroll position alone; keep the primary place fallback unchanged.
+
+**Verification:** Rendered regression reproduced the unwanted PDF switch. 38 Reader places tests and strict TypeScript passed, including the exact restored bookmark. No native PDF file or production storage used.
