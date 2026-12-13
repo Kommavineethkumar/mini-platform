@@ -868,3 +868,32 @@ it("keeps a confirmed check-in visible when an earlier feed refresh returns", as
   expect(host.textContent).toContain("Check-in posted.");
   expect(mocks.portalRequest.mock.calls.filter(([, method]) => method === "POST")).toHaveLength(1);
 });
+
+it("does not let a feed refresh erase or replace an unrelated post refusal", async () => {
+  await act(async () => { render(<App />, host); });
+  await vi.waitFor(() => expect(host.textContent).toContain("No check-ins yet."));
+  const field = host.querySelector("textarea")!;
+  const post = [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Post check-in")!;
+  mocks.beforeSet.mockRejectedValueOnce(new Error("Submission confirmation lost"));
+  await act(() => {
+    field.value = "My unsent check-in";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    post.click();
+  });
+  await vi.waitFor(() => expect(host.textContent).toContain("Could not confirm the check-in."));
+  const invalidate = () => listeners.get("portal.invalidate")?.({});
+  const drain = async () => { await act(async () => { invalidate(); await new Promise(r => setTimeout(r, 10)); }); };
+  await drain();
+  expect(host.textContent).toContain("Could not confirm the check-in.");
+  expect(field.value).toBe("My unsent check-in");
+
+  mocks.beforeGet.mockRejectedValueOnce(new Error("Recent history temporarily offline"));
+  await drain();
+  expect(host.textContent).toContain("Could not confirm the check-in.");
+  expect(host.textContent).toContain("Recent history temporarily offline");
+  expect(host.textContent).not.toContain("No check-ins yet.");
+  await drain();
+  expect(host.textContent).not.toContain("Recent history temporarily offline");
+  expect(host.textContent).toContain("Could not confirm the check-in.");
+  expect(mocks.beforeSet).toHaveBeenCalledTimes(1);
+});

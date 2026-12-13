@@ -38,6 +38,7 @@ export function App() {
   const setHealth = (next: Health) => { currentHealth.current = next; paintHealth(next); };
   const setShare = (next: boolean) => { currentShare.current = next; paintShare(next); };
   const feedWrites = useRef(0);
+  const [feedError, setFeedError] = useState<string | null>(null);
   const showConfirmedCheckin = (u: Update) => {
     feedWrites.current++;
     setFeed(f => f?.some(x => x.id === u.id) ? f : [u, ...(f ?? [])]);
@@ -89,11 +90,11 @@ export function App() {
         const u = await updates(client, ctx);
         if (!current()) return;
         setFeed(u);
-        setError(null);
+        setFeedError(null);
         // Opening the project's updates here counts as seeing them (Prompt 34); the portal ignores the author's own.
         if (!personal(ctx) && ctx.project) for (const x of u) if (!seenSent.current.has(x.id)) { seenSent.current.add(x.id); void client.request("POST", `project-updates/${encodeURIComponent(x.id)}/seen`, {}).catch(() => seenSent.current.delete(x.id)); }
       } catch (e) {
-        if (current()) setError(explain(e));
+        if (current()) setFeedError(explain(e));
       }
       return;
     }
@@ -122,6 +123,7 @@ export function App() {
       contextRevision.current++;
       generation.current++;
       setFeed(null);
+      setFeedError(null);
       setError(null);
       setNotice("");
       setHeldCheckin(null); setShare(false); setForm(empty); setHealth("on_track"); setSelected(""); setList([]); setMilestonesLoaded(false); setTasks([]); setGatesLoaded(false); setSignsLoaded(false); setChecklist([]); setGathered(null); setPicked(new Set()); setMoved({}); healthTouched.current = false;
@@ -420,7 +422,10 @@ export function App() {
         });
       }}>Post check-in</Button>
       </div>
-      <h2>Recent check-ins</h2>{feed?.length === 0 && <p class="muted">No check-ins yet.</p>}{feed === null && !error && <p class="muted" role="status">Loading check-ins…</p>}
+      <h2>Recent check-ins</h2>
+      <ErrorNote error={feedError} />
+      {feed?.length === 0 && !feedError && <p class="muted">No check-ins yet.</p>}
+      {feed === null && !feedError && <p class="muted" role="status">Loading check-ins…</p>}
       {feed?.map(u => <article class="entry" key={u.id}><div class="entry-head"><strong>{u.author?.name ?? u.title ?? "Check-in"}</strong><Pill kind={u.health === "on_track" ? "ok" : u.health === "at_risk" ? "warn" : "danger"}>{healthLabel(u.health)}</Pill></div><time class="muted num">{new Date(u.createdAt).toLocaleString()}</time><p class="body">{u.body}</p></article>)}
     </section> : <section class="stack">
       {personal(ctx) && <div class="actions"><Field label="Local milestone" value={newMilestone} onInput={setNewMilestone} /><Button disabled={busy || !milestonesLoaded || !newMilestone.trim()} onClick={() => {
