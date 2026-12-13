@@ -6,7 +6,7 @@ import { capabilitiesFor, collabScopeKey } from "@mini/types";
 import type { CollabDriver, CollabDriverEvent, CollabRoom, MiniCollab } from "@mini/sdk";
 import { fakeCollab, relay, teamScope } from "../../canvas/test/teamNet";
 import { App } from "../src/App";
-import { rangeLabel, SCHEDULE_ROOM, validEvent, type ScheduleEvent, type Span } from "../src/model";
+import { clock, rangeLabel, SCHEDULE_ROOM, validEvent, type ScheduleEvent, type Span } from "../src/model";
 
 const fx = vi.hoisted(() => ({
   collab: undefined as MiniCollab | undefined,
@@ -608,6 +608,33 @@ it.each(["match", "different value", "room replacement", "role changes and retur
   } else expect(root.textContent).not.toContain(matched);
   expect(net.log.filter(op => op.by === "a")).toEqual(scenario === "conflicting recreation under the pending overlay"
     ? [] : [expect.objectContaining({ id:"first", value:submit })]);
+});
+
+it.each([
+  { name: "multiple days", end: local(8, 1, 15), expected: (hour12: boolean) => [
+    `Starts ${clock(local(6, 22, 30), hour12)} · continues`, "Continues all day", `Until ${clock(local(8, 1, 15), hour12)}`,
+  ] },
+  { name: "an exclusive midnight end", end: local(7, 0, 0), expected: (hour12: boolean) => [
+    `${clock(local(6, 22, 30), hour12)} – midnight`,
+  ] },
+])("shows only the shared event’s local-day segment with $name in Agenda", async ({ end, expected }) => {
+  const { net, source, roomLoads, queuedSends, original, saved } = await setup({ start: local(6, 22, 30), end }, true);
+  await act(() => button("Cancel").click());
+  const eventsBefore = [...net.log];
+  const loads = roomLoads.mock.calls.length;
+  const requests = fx.request.mock.calls.length;
+  await act(() => button("Agenda").click());
+  const rows = [...root.querySelectorAll<HTMLButtonElement>('[aria-label="Agenda"] .agenda-day .row-open')];
+  const times = rows.map(row => row.querySelector(".row-time")?.textContent);
+  const hour12 = new Intl.DateTimeFormat(undefined, { hour: "numeric" }).resolvedOptions().hour12 ?? true;
+  expect(rows.map(row => row.querySelector(".row-title .t")?.textContent)).toEqual(Array(expected(hour12).length + 1).fill("Design review"));
+  expect(times).toEqual([...expected(hour12), rangeLabel(local(9, 11, 0), local(9, 11, 30), hour12)]);
+  expect(new Set(rows.map(row => row.closest(".agenda-day"))).size).toBe(rows.length);
+  expect(source().get("first")).toMatchObject({ seq: saved.seq, value: original });
+  expect(net.log).toEqual(eventsBefore);
+  expect(queuedSends).not.toHaveBeenCalled();
+  expect(roomLoads).toHaveBeenCalledTimes(loads);
+  expect(fx.request).toHaveBeenCalledTimes(requests);
 });
 
 it.each(["empty week", "no matching events"] as const)("does not assert an offline shared Agenda has %s", async scenario => {
