@@ -539,10 +539,17 @@ export function Board({ ctx }: { ctx: Ctx }) {
 
   const openMention = async (id: string, active: () => boolean): Promise<boolean | "routed"> => {
     if (!active() || liveBoardApi.current !== api) return false;
+    const keepCurrentTask = () => {
+      if (openIdNow.current !== id && blockFollowing.current?.()) {
+        throw new Error("Finish or close the current task before opening this mention. It stays unread.");
+      }
+    };
+    keepCurrentTask();
     if (tasks.some(task => task.id === id)) { setOpenId(id); return true; }
     const ticket = ++openEpoch.current;
     const { task } = await api.task(id);
     if (!active() || liveBoardApi.current !== api || openEpoch.current !== ticket) return false;
+    keepCurrentTask();
     const org = bare(ctx.org);
     const taskOrg = (task as Task & { orgId?: string } | undefined)?.orgId;
     if (!ctx.account || !org || task?.id !== id || taskOrg !== org || !task.workspaceId) {
