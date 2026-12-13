@@ -21149,8 +21149,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2455: Do not let Portal listing refresh erase a delivery report draft
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (4a5f0cad0). Not deployed.
 
 **Prompt:** In Work Order History for a listing-origin order, disable Refresh listing status while the report composer is open. Guard a pending activation of that same control before the UI catches up. Keep authorization checks, submission, and normal fetch and close behavior unchanged; do not persist or post draft content.
+
+**Verification:** Three focused Portal tests and TypeScript passed. Refresh listing status cannot reset an open draft, including a click before the control repaints. The existing refresh still works after intentional close. No real submission or live Portal test.
 
 **Acceptance:** Open a mocked receiving-order report, type a title, and try refreshing the listing from the mounted or just-retired control. Verify no refresh or write occurs and the exact title remains visible. Deliberately close the editor and confirm the existing listing refresh becomes available again. Run Portal type checking.
