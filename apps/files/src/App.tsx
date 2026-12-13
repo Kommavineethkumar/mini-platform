@@ -906,6 +906,10 @@ export function App() {
       const current = await api.read(selection);
       if (!currentView()) return;
       if (workspace !== mini.context?.workspace) { setDiskReview({ text: changed }); return; }
+      if (current?.path !== selection) {
+        setDiskReview({ text: "Files could not verify this disk comparison. Close it and compare again." });
+        return;
+      }
       const disk = current.revision ? rawText(current.preview) : undefined;
       const text = disk === undefined ? "The current file is not readable as text."
         : disk === opened ? "The current file matches the text you opened."
