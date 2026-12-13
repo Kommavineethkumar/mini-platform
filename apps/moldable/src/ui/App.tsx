@@ -8,6 +8,8 @@ import { requestNav } from "./nav";
 import { pushPane, type DockState } from "./panes";
 import { Playground } from "./Playground";
 import { SURFACES, type SurfaceId } from "./surfaces";
+import { TakenNote } from "./Taken";
+import { useFolder } from "./useFolder";
 
 const loadNotebook = () => import("./Notebook").then((m) => m.Notebook);
 const loadExamples = () => import("./Examples").then((m) => m.Examples);
@@ -120,6 +122,7 @@ export function App({ services, labs, open }: { services: Services; labs?: Labs;
   const [message, setMessage] = useState("");
   const [incoming, setIncoming] = useState<{ text: string } | null>(null);
   const [rev, setRev] = useState(0);
+  const { taken } = useFolder(services);
 
   useEffect(() => services.session.onToolsChange(() => setRev((n) => n + 1)), [services]);
   // Spotter (Cmd/Ctrl+K) is fetched once the app is idle, so the first press draws it at once. A press before that waits on
@@ -186,6 +189,7 @@ export function App({ services, labs, open }: { services: Services; labs?: Labs;
         {dock.panes.length > 0 && <IconButton icon="sidepanel" label={dock.open ? "Hide inspector" : "Show inspector"} active={dock.open} onClick={() => setDock((d) => ({ ...d, open: !d.open }))} />}
         <IconButton icon="search" label="Search everything" onClick={() => setSpotter(true)} />
       </header>
+      {services.folder && <TakenNote taken={taken} openLibrary={services.folder.openLibrary} />}
       <div class="mo-body" ref={body} data-layout={layout} style={`--dock:${pct}%`}>
         <main class="mo-surface" role="tabpanel" aria-label={label} tabIndex={-1} data-region="surface" data-mini-region="surface" data-mini-region-label="Surface" hidden={shown && layout === "full"}>
           <div class="mo-fill" hidden={surface !== "play"}>

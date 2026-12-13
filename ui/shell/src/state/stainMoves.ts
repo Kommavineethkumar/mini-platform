@@ -23,7 +23,8 @@ export const STAIN_MOVES_KEEP_MS = 7 * 24 * 60 * 60 * 1000;
 
 /**
  * One rename the person made in Files: `from` became `to` in `workspace`, at `at` (unix ms). `told` (round one hundred and
- * twenty-two) once an Agent frame of a window was told it (../frame/stainRenames.ts), so a view opened later is told only the rest.
+ * twenty-two) once an Agent frame of a window was told it (../frame/stainRenames.ts), so a view opened later is told only the rest;
+ * since round one hundred and twenty-five, only once an Agent view answered that it followed it.
  */
 export interface StainMove { workspace: string; from: string; to: string; at: number; told?: true }
 

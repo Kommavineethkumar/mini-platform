@@ -205,19 +205,10 @@ describe("Undo layout change after a press that moved a tab", () => {
     expect(politeText.value).toBe("Panes put back as they were. Ring buffers could not be moved back, so the Browser keeps it open where it can.");
   });
 
-  it("undoes as before once the toast's time is up, after a later layout change, or with the lab off", async () => {
-    // The toast's time is up.
-    const now = Date.now();
-    pressBeside();
-    const later = vi.spyOn(Date, "now").mockReturnValue(now + BESIDE_UNDO_MS + 1000);
-    act(() => undoLayoutCommand());
-    later.mockRestore();
-    expect(sent).toHaveLength(0);
-    await settle();
-    expect(politeText.value).toBe("Layout change undone.");
+  it("undoes as before for a later layout change, or with the lab off", async () => {
+    // Round one hundred and twenty-six: once the toast's time is up, the tab still comes back
+    // (rooms.kinBesideTabBackLater.ui.test.ts).
     // A layout change made since: the command undoes that one, as before, and sends nothing.
-    sidebarEntries.value = [CHAT, TAB, TAB2];
-    layout.value = { mode: 2, items: [v("b", B), v("e", "editor"), v("a", A)] };
     const { fresh } = pressBeside();
     act(() => swapItems(0, 1));
     act(() => undoLayoutCommand());
@@ -285,20 +276,15 @@ describe("Every other Undo of that press's change (round one hundred and twenty-
     expect(politeText.value).toBe("Panes put back as they were. Ring buffers is back in its Browser pane.");
   });
 
-  it("undoes as before when the change is not the press's, the toast's time is up, or the lab is off", async () => {
+  it("undoes as before when the change is not the press's, or the lab is off", async () => {
     // No press: the shared undo is the plain one.
     const saved = layout.value;
     act(() => swapItems(0, 1));
     expect(undoLayoutStep()).toBe(true);
     expect(layout.value).toEqual(saved);
     expect(undoLayoutStep()).toBe(false);
-    // The toast's time is up.
-    const now = Date.now();
-    pressBeside();
-    const later = vi.spyOn(Date, "now").mockReturnValue(now + BESIDE_UNDO_MS + 1000);
-    expect(undoLayoutStep()).toBe(true);
-    later.mockRestore();
-    expect(sent).toHaveLength(0);
+    // Round one hundred and twenty-six: once the toast's time is up, the tab still comes back
+    // (rooms.kinBesideTabBackLater.ui.test.ts).
     // The lab turned off.
     sidebarEntries.value = [CHAT, TAB, TAB2];
     layout.value = { mode: 2, items: [v("b", B), v("e", "editor"), v("a", A)] };

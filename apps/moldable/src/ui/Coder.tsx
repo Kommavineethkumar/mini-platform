@@ -1,4 +1,4 @@
-import { useMemo, useState } from "preact/hooks";
+import { useEffect, useMemo, useState } from "preact/hooks";
 import { Button, Empty, Field, Segmented } from "@mini/kit";
 import { fileStats } from "../core/code";
 import { rank, type Candidate } from "../core/spotter";
@@ -11,6 +11,7 @@ import { useDebounced } from "./hooks";
 import { ImportsTab } from "./ImportsTab";
 import { OutlineTab } from "./OutlineTab";
 import { useNav } from "./nav";
+import { useFolder } from "./useFolder";
 import { useOpenFile } from "./useOpenFile";
 import { ViewHost } from "./ViewHost";
 import "./surfaces.css";
@@ -28,6 +29,10 @@ export function Coder(p: SurfaceProps) {
   const [query, setQuery] = useState("");
   const [note, setNote] = useState("");
   const q = useDebounced(query, 150);
+  // The workspace folder taken back (accessTaken.ts): the App's banner says why. Once it comes back, the tree is listed again
+  // and a file that could not be read meanwhile is read again.
+  const { taken, opened } = useFolder(p.services);
+  useEffect(() => { if (opened && file?.status === "error") void open(file.path); }, [opened]);
 
   const show = (path: string, at?: number) => { setTab("files"); setLine(at); void open(path); };
   useNav("code", (r) => { if (ws.available) show(r.path, r.line); });
@@ -66,7 +71,7 @@ export function Coder(p: SurfaceProps) {
         </section>
       )}
       <div role="tabpanel" aria-label="Files" hidden={tab !== "files"} class="sf-panel">
-        <FilesTab ws={ws} file={file} line={line} onOpen={(path) => show(path)} inspect={p.inspect} />
+        <FilesTab key={opened} ws={ws} file={file} line={line} held={taken !== null} onOpen={(path) => show(path)} inspect={p.inspect} />
       </div>
       <div role="tabpanel" aria-label="Outline" hidden={tab !== "outline"} class="sf-panel"><OutlineTab file={file} line={line} onLine={setLine} inspect={p.inspect} /></div>
       <div role="tabpanel" aria-label="Imports" hidden={tab !== "imports"} class="sf-panel"><ImportsTab ws={ws} inspect={p.inspect} /></div>

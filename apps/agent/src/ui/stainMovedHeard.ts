@@ -11,6 +11,13 @@
 // Round one hundred and twenty-two: a view that gets ready later is told, at once, the kept renames of its workspace that no
 // Agent view in that window was told yet, oldest first, in the same command. The view listens before anything awaits
 // (src/main.tsx), and following a rename twice changes nothing the second time (`renameSpots`).
+//
+// Round one hundred and twenty-five: the window now sends the command with an id and waits for an answer, and marks a rename
+// told only once a view answered that it followed it. A view with a chat controller answers it (`answerStainMoved`):
+// `{followed: true}` once it followed the rename in its own storage with the lab on, `{followed: false}` otherwise (a malformed
+// rename, the lab off, storage that failed). A view without one (Stream, a task plan or proposal card, the hand-off preview)
+// does not handle the command, the SDK answers `not_found`, and the window keeps the rename for the next view. The answer
+// carries nothing else.
 import { workspacePath } from "../core/stain-carry";
 
 /** The command Mini's window sends (ui/shell/src/frame/stainRenames.ts `STAIN_MOVED_COMMAND`). */
@@ -40,5 +47,24 @@ export function watchStainMoved(
     if (cmd?.name !== STAIN_MOVED_COMMAND) return;
     const move = stainMovedOf(cmd.args);
     if (move) apply(move);
+  });
+}
+
+/** Round one hundred and twenty-five: what a view answers the window's `labs.stain.moved`. */
+export interface StainMovedAnswer { followed: boolean }
+
+/**
+ * Answer Mini's window's `labs.stain.moved` command: `follow` gets each well-formed rename and resolves whether this view
+ * followed it; the answer is `{followed}` and nothing else (false for anything malformed, or when `follow` fails). Returns a
+ * function that stops it.
+ */
+export function answerStainMoved(
+  m: { handle(name: string, fn: (input: unknown) => Promise<StainMovedAnswer>): () => void },
+  follow: (move: StainMoved) => Promise<boolean>,
+): () => void {
+  return m.handle(STAIN_MOVED_COMMAND, async (args) => {
+    const move = stainMovedOf(args);
+    if (!move) return { followed: false };
+    try { return { followed: (await follow(move)) === true }; } catch { return { followed: false }; }
   });
 }

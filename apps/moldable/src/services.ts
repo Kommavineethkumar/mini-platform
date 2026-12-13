@@ -1,5 +1,6 @@
 // What the UI needs from its surroundings. `main.tsx` builds these from the Mini SDK; tests pass in-memory fakes.
 import type { Session } from "./core/session";
+import type { FolderGate } from "./folderGate";
 
 /** A capability call: `mini.cap` in the UI, `ctx.cap` in the worker. */
 export type Cap = <T = any>(capability: string, op: string, args?: unknown) => Promise<T>;
@@ -38,6 +39,17 @@ export interface Services {
    * True once Notes has it; false when it was cancelled or there is no Notes. Absent where there is no Mini to hand it to.
    */
   keepInNotes?(markdown: string): Promise<boolean>;
+  /**
+   * The workspace folder taken back on the map (accessTaken.ts): the gate every read of `workspace` passes, and the way to
+   * Moldable's page in the Library. Absent where Mini sends no word.
+   */
+  folder?: FolderAccess;
+}
+
+export interface FolderAccess {
+  gate: FolderGate;
+  /** Opens Moldable's own page in the Library. It only opens the page; nothing is asked or granted. */
+  openLibrary(): void;
 }
 
 /** Moldable's Labs switches (its own manifest settings), followed live. */

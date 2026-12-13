@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Icon } from "@mini/kit";
 import type { DirEntry, Workspace } from "../services";
+import { isFolderHeld } from "../accessTaken";
 import { IGNORE_DIRS } from "../workspace";
 
 interface Row { path: string; name: string; level: number; dir: boolean; size: number }
@@ -10,9 +11,10 @@ const sorted = (entries: DirEntry[]) =>
   entries.filter((e) => !(e.kind === "dir" ? IGNORE_DIRS.has(e.name) : e.name === ".DS_Store"))
     .sort((a, b) => (a.kind === b.kind ? a.name.localeCompare(b.name) : a.kind === "dir" ? -1 : 1));
 
-interface Props { ws: Workspace; selected?: string; onSelect(path: string, size: number): void }
+/** `held`: the workspace folder is taken back (accessTaken.ts); what was listed stays, and the rest is listed once it comes back. */
+interface Props { ws: Workspace; selected?: string; held?: boolean; onSelect(path: string, size: number): void }
 
-export function FileTree({ ws, selected, onSelect }: Props) {
+export function FileTree({ ws, selected, held, onSelect }: Props) {
   const [dirs, setDirs] = useState<Map<string, DirEntry[]>>(new Map());
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [active, setActive] = useState("");
@@ -22,7 +24,13 @@ export function FileTree({ ws, selected, onSelect }: Props) {
   const load = async (dir: string) => {
     if (loaded.current.has(dir)) return;
     loaded.current.add(dir);
-    const entries = await ws.list(dir).catch(() => []);
+    let entries: DirEntry[];
+    try { entries = await ws.list(dir); }
+    catch (e) {
+      // Taken back: nothing was asked, and the folder is not shown as empty; opening it again once access comes back lists it.
+      if (isFolderHeld(e)) { loaded.current.delete(dir); return; }
+      entries = [];
+    }
     setDirs((d) => new Map(d).set(dir, sorted(entries)));
   };
   useEffect(() => { void load(""); }, []);
@@ -69,7 +77,7 @@ export function FileTree({ ws, selected, onSelect }: Props) {
     if (handled) { e.preventDefault(); handled(); }
   };
 
-  if (!rows.length) return <p class="sf-muted">This folder is empty.</p>;
+  if (!rows.length) return <p class="sf-muted">{held ? "The folder's files show here once access comes back." : "This folder is empty."}</p>;
   const tabStop = rows.some((r) => r.path === active) ? active : rows[0].path;
   return (
     <div ref={root} role="tree" aria-label="Files" class="sf-tree" onKeyDown={onKeyDown}>

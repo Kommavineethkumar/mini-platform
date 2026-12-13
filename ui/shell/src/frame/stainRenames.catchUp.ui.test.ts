@@ -11,7 +11,7 @@ import { AGENT_APP } from "../state/labs";
 import { STAIN_MOVES_KEY, keptStainMoves, markStainMovesTold, noteStainMove, readStainMoves, untoldStainMoves } from "../state/stainMoves";
 import { markReady, registerFrame } from "./bridge";
 import { FILES_APP } from "./kinMoves";
-import { STAIN_MOVED_COMMAND, catchUpStainMoved, resetStainRenamesForTest, wireStainRenames } from "./stainRenames";
+import { STAIN_MOVED_ANSWER_MS, STAIN_MOVED_COMMAND, catchUpStainMoved, resetStainRenamesForTest, stainMovedFollowed, wireStainRenames } from "./stainRenames";
 
 const NOW = Date.now();
 let labOn = true;
@@ -27,15 +27,25 @@ afterEach(() => {
 });
 const flush = async () => { for (let i = 0; i < 6; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
 
-/** A frame of `appId`: what it was posted, a way to send from it, and to make it ready (again, as a reload does). */
-const frame = (appId: string, itemId: string, workspace: string | null = "ws-a", ready = true) => {
+/**
+ * A frame of `appId`: what it was posted, a way to send from it, and to make it ready (again, as a reload does). It answers each
+ * `labs.stain.moved` it is asked with `answer` (round one hundred and twenty-five: a chat view answers `{followed: true}`), as
+ * the SDK does with `commandResult`; `answer` null answers nothing.
+ */
+type Answer = Record<string, unknown> | null;
+const frame = (appId: string, itemId: string, workspace: string | null = "ws-a", ready = true, answer: Answer | ((args: unknown) => Answer) = { output: { followed: true } }) => {
   const got: unknown[] = [];
-  const win = { postMessage: (m: unknown) => { got.push(m); } } as unknown as Window;
+  const send = (data: Record<string, unknown>) => window.dispatchEvent(new MessageEvent("message", { data: { mini: 1, ...data }, source: win as unknown as MessageEventSource, origin: "null" }));
+  const win = { postMessage: (m: unknown) => {
+    got.push(m);
+    const { type, name, id } = m as { type?: unknown; name?: unknown; id?: unknown };
+    const said = typeof answer === "function" ? answer((m as { args?: unknown }).args) : answer;
+    if (said && type === "command" && name === STAIN_MOVED_COMMAND && typeof id === "string") setTimeout(() => { send({ type: "commandResult", re: id, ...said }); }, 0);
+  } } as unknown as Window;
   const r = registerFrame({ itemId, appId, win, hostOrigin: "http://127.0.0.1:7410", handler: () => {}, ...(workspace ? { context: { workspace } } : {}) });
   regs.push(r);
   const makeReady = () => { r.ctx.ready = false; markReady(r.ctx); };
   if (ready) makeReady();
-  const send = (data: Record<string, unknown>) => window.dispatchEvent(new MessageEvent("message", { data: { mini: 1, ...data }, source: win as unknown as MessageEventSource, origin: "null" }));
   return { got, send, ctx: r.ctx, makeReady, unregister: () => { r.unregister(); } };
 };
 const moved = (got: unknown[]) => got
@@ -163,5 +173,97 @@ describe("an Agent view opened later hears the renames it missed", () => {
     expect(untoldStainMoves("ws-a")).toHaveLength(1);
     expect(await catchUpStainMoved(agent2.ctx, async () => true)).toBe(1);
     expect(moved(agent2.got)).toEqual([args("a.md", "b.md")]);
+  });
+});
+
+// Round one hundred and twenty-five (round one hundred and twenty-two's gap): a view that is not a chat (Stream, a task plan or
+// proposal card, the hand-off preview) does not handle the command, and the SDK answers `not_found`. Only a view's answer that
+// it followed the rename marks it told; anything else leaves it for the next view.
+const NOT_HANDLED = { error: { code: "not_found", message: "This view does not handle \"labs.stain.moved\"." } };
+
+describe("a rename is marked told only once an Agent view followed it", () => {
+  it("reads only a followed true without an error as followed", () => {
+    expect(stainMovedFollowed({ output: { followed: true } })).toBe(true);
+    expect(stainMovedFollowed({ output: { followed: false } })).toBe(false);
+    expect(stainMovedFollowed({ output: { followed: "yes" } })).toBe(false);
+    expect(stainMovedFollowed({ output: { received: true } })).toBe(false);
+    expect(stainMovedFollowed({ output: null })).toBe(false);
+    expect(stainMovedFollowed({})).toBe(false);
+    expect(stainMovedFollowed({ output: { followed: true }, error: { code: "timeout" } })).toBe(false);
+    expect(stainMovedFollowed(NOT_HANDLED)).toBe(false);
+  });
+
+  it("a view that is not a chat is told but marks nothing; the chat opened later hears it and marks it", async () => {
+    settings();
+    wireStainRenames();
+    const files = frame(FILES_APP, "files-1");
+    files.send({ type: "files.moved", from: "docs/refund.md", to: "docs/refund-v2.md" });
+    await flush();
+    const stream = frame(AGENT_APP, "agent-stream", "ws-a", true, NOT_HANDLED);
+    await flush();
+    expect(moved(stream.got)).toEqual([args("docs/refund.md", "docs/refund-v2.md")]);
+    expect(untoldStainMoves("ws-a")).toHaveLength(1);
+    // A live rename with only that view open: told, still untold, the earlier one first.
+    files.send({ type: "files.moved", from: "docs/refund-v2.md", to: "papers/refund-final.md" });
+    await flush();
+    expect(moved(stream.got).slice(1)).toEqual([args("docs/refund.md", "docs/refund-v2.md"), args("docs/refund-v2.md", "papers/refund-final.md")]);
+    expect(untoldStainMoves("ws-a")).toHaveLength(2);
+    // A plan card that answers it did not follow is the same.
+    const plan = frame(AGENT_APP, "agent-plan", "ws-a", true, { output: { followed: false } });
+    await flush();
+    expect(moved(plan.got)).toHaveLength(2);
+    expect(untoldStainMoves("ws-a")).toHaveLength(2);
+    const chat = frame(AGENT_APP, "agent-chat");
+    await flush();
+    expect(moved(chat.got)).toEqual([args("docs/refund.md", "docs/refund-v2.md"), args("docs/refund-v2.md", "papers/refund-final.md")]);
+    expect(untoldStainMoves("ws-a")).toEqual([]);
+    // Followed once, a later view or a reload is told nothing.
+    stream.makeReady();
+    const chat2 = frame(AGENT_APP, "agent-chat-2");
+    await flush();
+    expect(moved(chat2.got)).toEqual([]);
+    expect(moved(stream.got)).toHaveLength(3);
+  });
+
+  it("a live rename told to a chat and a view that is not one is marked once the chat followed it", async () => {
+    settings();
+    wireStainRenames();
+    const stream = frame(AGENT_APP, "agent-stream", "ws-a", true, NOT_HANDLED);
+    const chat = frame(AGENT_APP, "agent-chat");
+    await flush();
+    frame(FILES_APP, "files-1").send({ type: "files.moved", from: "a.md", to: "b.md" });
+    await flush();
+    expect(moved(stream.got)).toEqual([args("a.md", "b.md")]);
+    expect(moved(chat.got)).toEqual([args("a.md", "b.md")]);
+    expect(untoldStainMoves("ws-a")).toEqual([]);
+  });
+
+  it("marks only from the oldest up to the first rename no view followed, so a later one is never marked first", async () => {
+    await noteStainMove({ workspace: "ws-a", from: "a.md", to: "b.md" }, async () => true, () => NOW - 2);
+    await noteStainMove({ workspace: "ws-a", from: "b.md", to: "c.md" }, async () => true, () => NOW - 1);
+    await noteStainMove({ workspace: "ws-a", from: "c.md", to: "d.md" }, async () => true, () => NOW);
+    const agent = frame(AGENT_APP, "agent-1", "ws-a", false, (a) => ({ output: { followed: (a as { from?: unknown }).from !== "b.md" } }));
+    agent.ctx.ready = true;
+    expect(await catchUpStainMoved(agent.ctx, async () => true)).toBe(3);
+    expect(moved(agent.got)).toEqual([args("a.md", "b.md"), args("b.md", "c.md"), args("c.md", "d.md")]);
+    expect(untoldStainMoves("ws-a").map((m) => m.from)).toEqual(["b.md", "c.md"]);
+  });
+
+  it("a view that does not answer in time leaves it untold", async () => {
+    vi.useFakeTimers();
+    try {
+      await noteStainMove({ workspace: "ws-a", from: "a.md", to: "b.md" }, async () => true);
+      const agent = frame(AGENT_APP, "agent-1", "ws-a", false, null);
+      agent.ctx.ready = true;
+      const told = catchUpStainMoved(agent.ctx, async () => true);
+      await vi.advanceTimersByTimeAsync(STAIN_MOVED_ANSWER_MS - 1);
+      expect(untoldStainMoves("ws-a")).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(2);
+      expect(await told).toBe(1);
+      expect(moved(agent.got)).toEqual([args("a.md", "b.md")]);
+      expect(untoldStainMoves("ws-a")).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

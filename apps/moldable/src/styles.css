@@ -154,3 +154,4 @@ th[aria-sort="descending"] .mo-sort::after { content: " \25BC"; }
 @media (prefers-reduced-motion: reduce) {
   :root:not([data-motion="full"]) .mo *, :root:not([data-motion="full"]) .mo *::before, :root:not([data-motion="full"]) .mo *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
+.mo-taken { flex: none; margin: var(--sp-2) var(--sp-3) 0; }

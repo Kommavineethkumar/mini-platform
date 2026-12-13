@@ -23,9 +23,12 @@
 // shell's own "Undo layout change" while the toast is up, when it would undo one of these presses (`layoutUndoFirst`). Round one
 // hundred and twenty-three: so does every other Undo that steps back that change (the desk's own, the Undo toasts that undo
 // whatever change is last), since they all go through the store's `undoLayoutStep`.
+// Round one hundred and twenty-six: the press is kept with its layout step (in memory, the last few), so Undo layout change
+// brings the tab back too once the toast is gone, or when it steps back to that press past later changes, while nothing
+// changed since (`stillAsPressed`).
 import { announce } from "../../state/announce";
 import { recordLabUse } from "../../state/labUse";
-import { columnSlots, type ViewItem } from "../../state/layout";
+import { columnSlots, type ShellLayout, type ViewItem } from "../../state/layout";
 import { BROWSER_APP, labCustoms, labKin } from "../../state/labs";
 import { KIN_THREE, kinThreePlan, threeNames } from "../../state/kinThree";
 import { besideLayout, canPair, pairLayout, paneItemFor } from "../../state/pair";
@@ -37,7 +40,7 @@ import { tabAdoptParams } from "../../state/tabDrop";
 import { placePanes } from "../../state/gravityPlacePane";
 import { showMainWindow } from "../../state/popWindows";
 import { runtimeBus, type RuntimePeer } from "../../state/runtimeBus";
-import { appById, deliverParams, focusView, focusedId, layout, layoutHistory, maxPanes, newItemId, peerWindows, replaceLayout, toast, undoLayout, withPane } from "../../state/store";
+import { appById, deliverParams, focusView, focusedId, layout, layoutHistory, layoutUndoTaps, maxPanes, newItemId, peerWindows, replaceLayout, toast, undoLayout, withPane } from "../../state/store";
 import { layoutUndoFirst } from "../../state/layoutUndoFirst";
 import { frameById } from "../bridge";
 import { sidebarCommand } from "./commands";
@@ -534,38 +537,77 @@ export function openKinBesidePlan(row: SbEntry, list: readonly KinRelative[]): b
 }
 
 /**
- * A press that moved a tab, while its toast is up (round one hundred and twenty): the layout step it made (`step`), so the
- * shell's own Undo layout change can tell it is undoing that press, and the one bring-back the toast and the command share.
+ * A press that moved a tab (round one hundred and twenty): the layout step it made (`step`, the history right after the press,
+ * so the shell's own Undo layout change can tell it is undoing that press while the toast is up), and the one bring-back the
+ * toast and the command share. Round one hundred and twenty-six: also the arrangement the press pushed onto the history
+ * (`entry`), which stays the newest one whenever the undo about to run is the one that reverts that press, even after the
+ * toast is gone or once later changes have been stepped back, so Undo layout change can still bring the tab back then.
  */
-interface TabBack { moved: MovedTab; after: string; step: ReturnType<typeof layoutHistory.peek>; until: number; undoing: Promise<boolean> | null }
-let tabBack: TabBack | null = null;
+interface TabBack { moved: MovedTab; after: string; step: ReturnType<typeof layoutHistory.peek>; entry: ShellLayout | undefined; until: number; undoing: Promise<boolean> | null }
+/** Round one hundred and twenty-six: how many presses that moved a tab are remembered (in memory only), newest last. */
+export const TAB_BACK_KEEP = 3;
+const tabBacks: TabBack[] = [];
+const forget = (t: TabBack) => { const at = tabBacks.indexOf(t); if (at >= 0) tabBacks.splice(at, 1); };
 
 /** Bring the tab back once, whichever Undo asks first; a second ask while it waits sends nothing more. */
 function undoTabBack(t: TabBack): Promise<boolean> {
-  if (!t.undoing) t.undoing = bringTabBack(t.moved, t.after).finally(() => { if (tabBack === t) tabBack = null; });
+  if (!t.undoing) t.undoing = bringTabBack(t.moved, t.after).finally(() => forget(t));
   return t.undoing;
+}
+
+/** The newest arrangement on the layout history: the one the next undo puts back. */
+const newestStep = (): ShellLayout | undefined => { const past = layoutHistory.peek().past; return past[past.length - 1]; };
+
+/**
+ * Round one hundred and twenty-six: may the tab still be brought back once the toast is gone, or after later changes were
+ * stepped back. Only while nothing changed since the press: its panes are the ones on screen, both Browser views are still
+ * here, and the tab's row still says the new view holds it. Otherwise the step is undone as any other, and nothing is sent.
+ */
+function stillAsPressed(t: TabBack): boolean {
+  const items = layout.peek().items;
+  const { tab, home, to } = t.moved;
+  return shownPair() === t.after && items.some((i) => i.id === home.id) && items.some((i) => i.id === to)
+    && entries.peek().some((e) => isOpenTab(e) && keyOf(e) === keyOf(tab) && e.ownerInstance === to);
 }
 
 /**
  * Round one hundred and twenty: "Undo layout change" (frame/paneCommands.ts) asks this first; round one hundred and
  * twenty-three: so does every Undo through the store's `undoLayoutStep`. While the toast of a press that
  * moved a tab is up, and the step it would undo is that press's own with its panes still on screen, the tab goes back first
- * (`bringTabBack`, the same fallbacks and words). Anything else (a change made since, the toast gone, the lab off) is undone
- * as before.
+ * (`bringTabBack`, the same fallbacks and words). Round one hundred and twenty-six: the same once the toast is gone, or when
+ * the undo reaches that press's step by stepping back past later changes, only while nothing changed since the press
+ * (`stillAsPressed`). Anything else (another change's step, the press changed since, the lab off) is undone as before.
  */
 function tabBackFirst(): Promise<boolean> | null {
-  const t = tabBack;
-  if (!t || !labKin.peek()) return null;
-  if (t.undoing) return t.undoing.then(() => false);
-  if (Date.now() > t.until || layoutHistory.peek() !== t.step || shownPair() !== t.after) return null;
+  if (!labKin.peek()) return null;
+  const busy = tabBacks.find((x) => x.undoing);
+  if (busy?.undoing) return busy.undoing.then(() => false);
+  // A press whose step is no longer on the history (stepped back by other means, or a new workspace) is let go.
+  const past = layoutHistory.peek().past;
+  for (const x of [...tabBacks]) if (!x.entry || !past.includes(x.entry)) forget(x);
+  const top = newestStep();
+  const t = top ? [...tabBacks].reverse().find((x) => x.entry === top) : undefined;
+  if (!t) return null;
+  if (Date.now() <= t.until && layoutHistory.peek() === t.step && shownPair() === t.after) return undoTabBack(t);
+  if (!stillAsPressed(t)) { forget(t); return null; }
   return undoTabBack(t);
 }
 layoutUndoFirst.add(tabBackFirst);
+// Round one hundred and twenty-six: once a press's step is undone without its tab (an Undo that does not ask first, or after
+// `stillAsPressed` said no), the press is forgotten, so a later step can never be taken for it.
+layoutUndoTaps.add((h) => {
+  const popped = h.past[h.past.length - 1];
+  for (const x of [...tabBacks]) if (x.entry === popped && !x.undoing) forget(x);
+});
 
 function undoToast(words: string, after: string, moved?: MovedTab): void {
   announce(words);
-  const t: TabBack | null = moved ? { moved, after, step: layoutHistory.peek(), until: Date.now() + BESIDE_UNDO_MS, undoing: null } : null;
-  tabBack = t;
+  const t: TabBack | null = moved ? { moved, after, step: layoutHistory.peek(), entry: newestStep(), until: Date.now() + BESIDE_UNDO_MS, undoing: null } : null;
+  if (t) {
+    tabBacks.push(t);
+    // Bounded: only the last few presses that moved a tab are kept, oldest let go first (unless one is on its way back).
+    for (const x of tabBacks.filter((y) => !y.undoing).slice(0, Math.max(0, tabBacks.length - TAB_BACK_KEEP))) forget(x);
+  }
   toast(words, {
     action: "Undo", ttl: BESIDE_UNDO_MS, icon: "beside", undo: true,
     onAction: () => {
