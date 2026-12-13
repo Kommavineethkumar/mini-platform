@@ -782,8 +782,9 @@ export function App() {
         const refresh = loadFolder(folder, true);
         const refreshRequest = folderRequest.current;
         await refresh;
-        if (refreshRequest === folderRequest.current && samePreview()) void openFile(created.path, true);
-        else if (workspace === mini.context?.workspace) mini.ui.toast(`Created ${created.path}`);
+        if (refreshRequest === folderRequest.current && samePreview() && !dirtyRef.current && !fileTextComposing()) {
+          void openFile(created.path, true);
+        } else if (workspace === mini.context?.workspace) mini.ui.toast(`Created ${created.path}`);
       } else if (nameDialog.mode === "copy") {
         const original = nameDialog.target;
         const workspace = nameDialog.workspace, originalView = previewRequest.current;

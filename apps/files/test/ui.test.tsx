@@ -889,6 +889,66 @@ describe("Checkpoints rewind", () => {
       expect(apiMocks.read).not.toHaveBeenCalledWith(receipt.path);
     });
 
+
+  it.each(["dirty", "composing", "clean"] as const)(
+    "finishes a confirmed New file with the previous preview %s during its folder refresh",
+    async mode => {
+      await mount();
+      const created = "created-after-refresh-" + mode + ".md";
+      const row = (path: string, size: number) => ({ path, name: path, kind: "file", size, mtime: 1, hidden: false, blocked: false });
+      const listed = { path: "", entries: [row("README.md", 9), row(created, 0)] };
+      let finish!: (value: Awaited<ReturnType<typeof apiMocks.list>>) => void;
+      const pending = new Promise<Awaited<ReturnType<typeof apiMocks.list>>>(resolve => { finish = resolve; });
+      apiMocks.list.mockReturnValueOnce(pending);
+      const createBefore = apiMocks.create.mock.calls.length, readBefore = apiMocks.read.mock.calls.length;
+      const writeBefore = apiMocks.write.mock.calls.length, toastBefore = sdkMocks.toast.mock.calls.length;
+      const currentPath = () => host.querySelector(".preview-path")?.textContent;
+      const draft = "# New text during folder refresh";
+      let editor: HTMLTextAreaElement | null = null;
+      try {
+        await click(host.querySelector('[aria-label="New file"]'));
+        await type(host.querySelector<HTMLInputElement>('input[aria-label="Name"]')!, created);
+        await click(byText("Create file"));
+        expect(apiMocks.create.mock.calls.slice(createBefore)).toEqual([[created]]);
+        expect(host.querySelector('input[aria-label="Name"]')).toBeNull();
+        expect(currentPath()).toBe("README.md");
+
+        if (mode !== "clean") {
+          await click(byText("Edit"));
+          editor = host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Edit README.md"]')!;
+          if (mode === "dirty") await type(editor, draft);
+          else await act(() => { editor!.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })); });
+        }
+
+        await act(async () => { finish(listed); await pending; });
+        expect([...host.querySelectorAll(".file-row .file-name")].map(el => el.textContent)).toContain(created);
+        expect(apiMocks.create.mock.calls.slice(createBefore)).toEqual([[created]]);
+        expect(apiMocks.write.mock.calls).toHaveLength(writeBefore);
+        if (mode === "clean") {
+          expect(apiMocks.read.mock.calls.slice(readBefore)).toEqual([[created]]);
+          expect(currentPath()).toBe(created);
+          return;
+        }
+
+        expect(currentPath()).toBe("README.md");
+        expect(apiMocks.read.mock.calls.slice(readBefore)).toEqual([]);
+        expect(host.querySelector('textarea[aria-label="Edit README.md"]')).toBe(editor);
+        expect(sdkMocks.toast.mock.calls.slice(toastBefore)).toEqual([["Created " + created]]);
+        expect(host.textContent).not.toContain("Discard unsaved changes?");
+        if (mode === "composing") {
+          await act(() => {
+            editor!.value = draft;
+            editor!.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: draft }));
+          });
+        }
+        expect(editor!.value).toBe(draft);
+      } finally {
+        await act(async () => { finish(listed); await pending; });
+        apiMocks.create.mockClear();
+      }
+    },
+  );
+
   it("creates a new file from the dialog and shows the validation error for a bad name", async () => {
     await mount();
     await click(host.querySelector('[aria-label="New file"]'));
