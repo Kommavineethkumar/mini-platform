@@ -18556,3 +18556,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** After a lost reply, check the exact counteroffer decision against fresh Portal data, retaining the digest, revision and choice checks and never resubmitting.
 
 **Verification:** Focused rendered counteroffer regression failed before and passed after; Portal TypeScript passed. Broader partner suite not yet green.
+
+## Prompt 2171: Retry reading a private Team Board bot report
+
+**Status:** Verified on main (443a08b20). Not deployed.
+
+**Prompt:** On the personal Task Sheet, show when the held report could not load, and allow one current-sheet read retry without posting, declining, or rerunning the report.
+
+**Verification:** 27 scoped tests and Team Board TypeScript passed; one live opt-in skipped. Retry clicked twice produced one read and no disposition.
