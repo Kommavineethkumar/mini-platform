@@ -60,10 +60,12 @@ function relay() {
   let head = 0;
   const members = new Set<{ deliver: (m: CollabDriverEvent) => void }>();
   const log: WireOp[] = [];
+  const traffic = { loads: 0, sends: 0 };
   let refuseNext = false;
   let generation = 0;
   return {
-    log,
+    log, traffic,
+    setStatus(status: "offline" | "live") { for (const member of members) member.deliver({ k: "status", status }); },
     refuseNextWrite() { refuseNext = true; },
     replaceWithSameRows() { generation++; for (const member of members) member.deliver({ k: "resync" }); },
     driver: (ctx: CollabDriverContext): CollabDriver => {
@@ -73,8 +75,9 @@ function relay() {
       members.add(me);
       const others = (m: CollabDriverEvent) => { for (const x of members) if (x !== me) x.deliver(m); };
       return {
-        async load() { const generationChanged = seen !== generation; seen = generation; return { ops: copy(log), head, ...(generationChanged ? { generationChanged: true as const } : {}) }; },
+        async load() { traffic.loads++; const generationChanged = seen !== generation; seen = generation; return { ops: copy(log), head, ...(generationChanged ? { generationChanged: true as const } : {}) }; },
         async send(ops) {
+          traffic.sends++;
           if (refuseNext) {
             refuseNext = false;
             return { head, applied: [], rejected: ops.map((_, i) => ({ i, code: "storage", message: "Test write refused" })) };
@@ -620,6 +623,136 @@ describe("A note's kind in a team workspace", () => {
     expect(net.log.length).toBe(sent);
     expect(asha.get("n_a")?.value.kind).toBe("clip");
   });
+});
+
+
+const beforeReading = "Release plan\nAlpha handoff";
+const laterReading = "Release plan\nBeta handoff";
+const newestReading = "Release plan\nGamma handoff";
+const compareLabel = "View changes since opening";
+const reviewDialog = () => host.querySelector(".shared-note-changes");
+const displayedComparison = () => [...(reviewDialog()?.querySelectorAll("pre") ?? [])].map(block => block.textContent);
+
+async function openProjectNoteAsReader(role: CollabRole = "viewer", project = "proj_1", offline = false) {
+  mocks.state.context = { workspace: "ws_1", account: "acc_1", org: "org_1", project: project || undefined };
+  const asha = await teammate();
+  await asha.update("n_b", note("n_b", "Release plan\nUnrelated note", false, 1));
+  await asha.update("n_a", note("n_a", beforeReading, false, 2));
+  const c = await mount(teamScope(role));
+  if (offline) {
+    await act(() => { net.setStatus("offline"); });
+    await vi.waitFor(() => expect(polite()).toContain("Offline."));
+  }
+  await click(host.querySelector(".item"));
+  expect(textarea().value).toBe(beforeReading);
+  return { asha, c };
+}
+
+it("compares only the two received texts in an open shared note and keeps that pair stable when a teammate updates it", async () => {
+  const { asha, c } = await openProjectNoteAsReader();
+  expect(textarea().readOnly).toBe(true);
+  expect(byText(compareLabel)).toBeUndefined();
+
+  await asha.update("n_b", note("n_b", "Release plan\nOther project note update", false, 3));
+  await asha.update("n_a", note("n_a", beforeReading, true, 4));
+  await tick();
+  expect(byText(compareLabel)).toBeUndefined();
+
+  await asha.update("n_a", note("n_a", laterReading, true, 5));
+  await vi.waitFor(() => expect(textarea().value).toBe(laterReading));
+  const firstTraffic = { ...net.traffic }, rooms = [...c.rooms], saved = [...c.kv.store];
+  await click(byText(compareLabel));
+  expect(displayedComparison()).toEqual([beforeReading, laterReading]);
+  expect(textarea().value).toBe(laterReading);
+  expect(net.traffic).toEqual(firstTraffic);
+  expect(c.rooms).toEqual(rooms);
+  expect([...c.kv.store]).toEqual(saved);
+  expect(mocks.api.revisions).not.toHaveBeenCalled();
+  expect(mocks.request).not.toHaveBeenCalled();
+  expect(mocks.openView).not.toHaveBeenCalled();
+
+  await asha.update("n_a", note("n_a", newestReading, true, 6));
+  await vi.waitFor(() => expect(textarea().value).toBe(newestReading));
+  expect(reviewDialog()?.textContent).toContain("A newer change arrived.");
+  expect(displayedComparison()).toEqual([beforeReading, laterReading]);
+  const secondTraffic = { ...net.traffic };
+  await click(byText("Compare latest received text"));
+  expect(displayedComparison()).toEqual([beforeReading, newestReading]);
+  expect(reviewDialog()?.textContent).not.toContain("A newer change arrived.");
+  expect(net.traffic).toEqual(secondTraffic);
+  expect(mocks.api.revisions).not.toHaveBeenCalled();
+  expect(mocks.request).not.toHaveBeenCalled();
+});
+
+it.each(["editable at opening", "personal fork", "workspace without a project", "offline at opening"] as const)("does not invent a confirmed reader opening from %s", async condition => {
+  const { asha, c } = await openProjectNoteAsReader(condition === "editable at opening" ? "member" : "viewer", condition === "workspace without a project" ? "" : "proj_1", condition === "offline at opening");
+  if (condition === "editable at opening") {
+    c.setScope(teamScope("viewer"));
+    await vi.waitFor(() => expect(textarea().readOnly).toBe(true));
+  }
+  if (condition === "offline at opening") await act(() => { net.setStatus("live"); });
+  if (condition === "personal fork") {
+    await click(host.querySelector(".collab-pill"));
+    await click(byText("Switch to my personal copy"));
+    await click(host.querySelector(".item"));
+    expect(textarea().readOnly).toBe(false);
+  }
+  await asha.update("n_a", note("n_a", laterReading, true, 5));
+  await tick();
+  expect(byText(compareLabel)).toBeUndefined();
+  expect(reviewDialog()).toBeNull();
+  expect(mocks.api.revisions).not.toHaveBeenCalled();
+});
+
+it("never reveals earlier text from a still-visible comparison button after the project has changed", async () => {
+  const { asha } = await openProjectNoteAsReader();
+  await asha.update("n_a", note("n_a", laterReading, false, 5));
+  await vi.waitFor(() => expect(textarea().value).toBe(laterReading));
+  const held = must(byText(compareLabel));
+  const traffic = { ...net.traffic };
+  await act(() => {
+    mocks.state.context = { ...mocks.state.context, project: "other_project" };
+    expect(held.isConnected).toBe(true);
+    held.click();
+  });
+  expect(reviewDialog()).toBeNull();
+  expect(net.traffic).toEqual(traffic);
+  expect(mocks.api.revisions).not.toHaveBeenCalled();
+  expect(mocks.request).not.toHaveBeenCalled();
+});
+
+it.each(["room replacement", "other note", "read loss", "actor change", "project change", "deleted note"] as const)("retires confirmed comparison on %s", async change => {
+  const { asha, c } = await openProjectNoteAsReader();
+  await asha.update("n_a", note("n_a", laterReading, false, 5));
+  await vi.waitFor(() => expect(textarea().value).toBe(laterReading));
+  const control = byText(compareLabel);
+  await click(control);
+  expect(displayedComparison()).toEqual([beforeReading, laterReading]);
+  if (change === "room replacement") await act(() => { net.replaceWithSameRows(); });
+  else if (change === "other note") await click([...host.querySelectorAll(".item")][1]);
+  else if (change === "read loss") {
+    const scope = teamScope("viewer");
+    await act(() => { c.setScope({ ...scope, capabilities: { ...scope.capabilities, canRead: false } }); });
+  } else if (change === "actor change") {
+    await act(() => { c.setScope(teamScope("viewer", { id: "usr_else", name: "A different reader" })); });
+  } else if (change === "project change") {
+    await act(() => {
+      mocks.state.context = { ...mocks.state.context, project: "proj_other" };
+      c.setScope(teamScope("viewer"));
+    });
+  } else await asha.remove("n_a");
+  await vi.waitFor(() => expect(reviewDialog()).toBeNull());
+  const traffic = { ...net.traffic };
+  await act(() => { control?.click(); });
+  expect(reviewDialog()).toBeNull();
+  expect(byText(compareLabel)).toBeUndefined();
+  expect(net.traffic.sends).toBe(traffic.sends);
+  expect(mocks.api.revisions).not.toHaveBeenCalled();
+  if (change === "room replacement" || change === "actor change") {
+    await asha.update("n_a", note("n_a", newestReading, false, 6));
+    await vi.waitFor(() => expect(textarea().value).toBe(newestReading));
+    expect(byText(compareLabel)).toBeUndefined();
+  }
 });
 
 describe("Notes for a view-only role", () => {
