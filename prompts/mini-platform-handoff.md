@@ -19486,3 +19486,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Tie the in-session draft and its pending save ID to the exact milestone storage key. Switching away must not move the draft. Back in its original workspace, an explicit retry after a lost reply checks the same ID before any new write. No restart recovery.
 
 **Verification:** Two rendered regressions reproduced: draft followed the switch, and retry duplicated the milestone. All 42 Check-ins UI tests and scoped TypeScript passed with synthetic storage.
+
+## Prompt 2284: Retry Canvas Chat history without rejoining the room
+
+**Status:** Verified on main (39dc93fdc). Not deployed.
+
+**Prompt:** When a joined room’s history read fails, retry just that read. Block duplicate and closed-panel clicks; do not create a channel, send a message, or mark messages read as part of recovery.
+
+**Verification:** One rendered synthetic failure reproduced; 23 focused chat/receipt checks and full Canvas TypeScript passed. Relevant test inputs unchanged at integration; no native coverage.
