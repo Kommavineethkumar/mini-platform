@@ -17696,3 +17696,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Block Remove while the name is still being composed. After composition ends, a deliberate Remove still works once.
 
 **Verification:** 76fa6158f; reproduced premature removal then 13 focused mock tests and full Browser TypeScript passed. No actual bookmarks removed.
+
+## Prompt 2064: Reader remembers review selections only on their original page
+
+**Status:** Verified on main (330b4bcf9). Not deployed.
+
+**Prompt:** Keep selection text when focus moves into the comment field, but never reuse another page or PDF generation’s selection, even if its wording repeats.
+
+**Verification:** 330b4bcf9; reproduced a stale passage being proposed on page 2, then 24 mock tests and full Reader TypeScript passed. No live comment or PDF.
