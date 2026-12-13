@@ -18192,3 +18192,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Move focus from Reply in Comments to the selected frame's Comments heading. Preserve newer focus elsewhere and do not reopen the composer from a previous action.
 
 **Verification:** Two rendered regressions failed before the fix, then passed without writes. Four targeted collaboration tests, 41 Review tests and Canvas TypeScript passed. No native or live testing.
+
+## Prompt 2126: Keep every rapid page turn in Browser Reader
+
+**Status:** Verified on main (2abf63274). Not deployed.
+
+**Prompt:** Make Previous and Next use the current page even if another keypress or click arrived before repaint. Retain page bounds and ordinary navigation.
+
+**Verification:** The rendered fixture previously dropped the second Next press. All 107 focused Typeset tests and the full Browser TypeScript check passed; no native or live testing.
