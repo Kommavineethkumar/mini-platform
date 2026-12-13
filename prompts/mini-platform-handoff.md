@@ -19864,3 +19864,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Let the original author preview one eligible independent lead from the same team when the reviewer is no longer eligible for an undecided saved rehearsal. Use the same stored comparison and current service revision, without re-uploading a report or running Agent. After explicit confirmation, atomically create one linked undecided review for the new reviewer and retire the old request as historical. Keep the comparison and history intact; never copy a decision or change service, Gateway, or pilot settings.
 
 **Acceptance:** Use one author and two synthetic team leads. After the first lead loses eligibility, preview has no writes; a deliberate confirmation repeated twice produces one successor with the same comparison digest and a new review binding. The new lead can review it. The old request stays historical even if the original lead returns. Changed service revision, a decided predecessor, or an ineligible reviewer must leave everything unchanged. No model or real service calls.
+
+## Prompt 2323: Let onboarding admins pin a required mini-app to an exact approved version
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Show existing pins in the onboarding template editor and preview, clearly distinguishing Pinned to a version from Not pinned. Then let an authorized admin explicitly select an approved, unblocked listing version for the same organization and exact destination workspace. Reuse the existing reviewed template save. Do not pick a version on refresh, replace an existing pin when a newer release appears, or imply that listing approval proves a specific teammate can install it.
+
+**Acceptance:** With Team Board 1.1 current, use a synthetic template to pin approved 1.0 for workspace A, save once, and reopen showing 1.0. A same-name neighboring workspace, blocked or withdrawn entries, and unreadable listing data cannot provide a selectable pin. Existing unpinned entries do not change. Preview, target switching and package-list refresh make no writes. No installation or listing mutation; exact recipient eligibility remains separate.
