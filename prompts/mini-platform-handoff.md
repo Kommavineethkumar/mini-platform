@@ -21984,3 +21984,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** In Reader’s existing polite live region, announce the ready document’s page and count, including when both old and new documents open at page one. Retire obsolete passive cues during replacement. Keep Find and review action cues ahead of the passive page they led to.
 
 **Verification:** Four pinned offline failures covered missing first-page feedback, shown and queued stale counts, and a Find cue overwritten by the old effect. 246 related tests, final six focused checks and Reader TypeScript passed. No speech, native UI or deployment tested.
+
+## Prompt 2552: Protect unsent Team Board organization template drafts
+
+**Status:** Verified on main (7952973dc4d977e3b758db57c120dcacb6a249c4). Not deployed.
+
+**Prompt:** Keep exact name and description when Escape, backdrop or the close icon would discard an unsent template. Leave unfinished composition untouched. Explicit Cancel still discards; pending and confirmed Save behavior are unchanged.
+
+**Verification:** All six displayed/composing scenarios failed on the old source and passed after the change. 44 related offline tests and full Team Board TypeScript passed; no real saves, native test or deployment.
