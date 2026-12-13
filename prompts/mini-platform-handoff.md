@@ -18400,3 +18400,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When the initial room open fails, keep the same board and show an explicit Retry. Coalesce rapid presses, recover the original teammate feedback, and do not write a replacement comment or retry automatically on reopen.
 
 **Verification:** Two-member rendered relay reproduced the blocked room on unchanged source. After the fix Retry opened the room once and restored original feedback with no new writes. Forty-eight focused tests and Canvas TypeScript passed; no native or hosted Portal coverage.
+
+## Prompt 2152: Let Browser Stop settle before accepting other Agent-tab controls
+
+**Status:** Verified on main (b74e47b70). Not deployed.
+
+**Prompt:** While Stop is releasing the exact tab, block Pause, Resume, Take over and Hand back, including same-turn stale clicks. If Stop is unconfirmed, show the existing honest status and re-enable controls once it settles.
+
+**Verification:** The rendered baseline issued Resume after Stop. The fix made one Stop and no competing calls, showed the refusal, then restored controls. All 40 final targeted tests and Browser TypeScript passed; no real Agent or browsing.
