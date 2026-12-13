@@ -5,9 +5,10 @@ import { request as http } from "node:http";
 import { act } from "preact/test-utils";
 import { render } from "preact";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { BoardMentions } from "../src/Collaboration";
+import { BoardCollaboration, BoardMentions } from "../src/Collaboration";
 import { TaskSheet } from "../src/TaskSheet";
 import { TASK_REFRESH_MS, onTaskChanges } from "../src/taskRefresh";
+import type { CollabRoom } from "@mini/sdk";
 import type { BoardData, Comment, Task } from "../src/core";
 import { boardApi, type PortalClient } from "../src/portal";
 
@@ -395,6 +396,31 @@ describe("task sheet comments", () => {
     await burst();
     expect(reads(request)).toBe(1);
   });
+});
+
+it("shows only this Board's exact scoped task events in its activity stream", async () => {
+  const fixtureRoom = {
+    scope: {
+      kind: "project", key: "j:acct/org_1/w1/p1", account: "acct", orgId: "org_1", workspaceId: "w1", projectId: "p1",
+      role: "member", label: { workspace: "Engineering", project: "Releases" },
+      capabilities: { canRead: true, canWrite: true, canArrange: false, isPersonal: false },
+    },
+    readOnly: false, status: "live", entries: () => [], arrangement: () => ({}), presence: () => [], subscribe: () => () => {},
+  } satisfies Pick<CollabRoom<unknown, unknown>, "scope" | "readOnly" | "status" | "entries" | "arrangement" | "presence" | "subscribe">;
+  await act(() => render(<BoardCollaboration room={fixtureRoom} onOpen={vi.fn()} />, root));
+  const event = { action: "task.updated", account: "acct", orgId: "org_1", workspaceId: "w1", projectId: "p1" };
+  const emit = (title: string, scope: Record<string, unknown>) => sdk.emit("portal.event", {
+    ...event, ...scope, detail: { title },
+  });
+  await act(() => {
+    emit("Other project task", { projectId: "p2" });
+    emit("Workspace-only task", { projectId: undefined });
+    emit("Other account task", { account: "other" });
+    emit("Other org task", { orgId: "org_2" });
+    emit("Other workspace task", { workspaceId: "w2" });
+    emit("Release task", {});
+  });
+  expect([...root.querySelectorAll(".collab-disclosure li")].map(row => row.textContent)).toEqual(["Release task: updated"]);
 });
 
 describe("board mentions", () => {

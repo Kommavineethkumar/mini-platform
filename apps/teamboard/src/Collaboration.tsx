@@ -50,7 +50,7 @@ export function BoardCollaboration({
   room,
   onOpen,
 }: {
-  room: CollabRoom<unknown, unknown> | null;
+  room: Pick<CollabRoom<unknown, unknown>, "scope" | "readOnly" | "status" | "entries" | "arrangement" | "presence" | "subscribe"> | null;
   onOpen(id: string): void;
 }) {
   const state = useCollabRoom(room);
@@ -89,12 +89,10 @@ export function BoardCollaboration({
     return mini.on("portal.event", (event) => {
       if (typeof event.action !== "string" || !event.action.startsWith("task."))
         return;
-      if (
-        event.workspaceId &&
-        room.scope.workspaceId &&
-        event.workspaceId !== room.scope.workspaceId
-      )
-        return;
+      const { account, orgId, workspaceId, projectId } = room.scope;
+      // The organization feed includes other boards this person can read. This list is for the open board.
+      if (event.account !== account || event.orgId !== orgId || event.workspaceId !== workspaceId ||
+          (event.projectId ?? undefined) !== projectId) return;
       const action = event.action;
       const detail =
         event.detail && typeof event.detail === "object" ? event.detail : {};
