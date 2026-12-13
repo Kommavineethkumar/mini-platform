@@ -10573,6 +10573,8 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 **Verification:** Rendered fixture previously posted unfinished section text to Portal Preview. Now it sends nothing during composition and retires an open confirmation; the completed section is sent once after another review. 31 Portal tests and typecheck passed.
 
+**Composition-end follow-up (2e9bba159):** The finished value is now captured before the final input event arrives. The focused regression and Portal TypeScript passed; exact broad comparison removed the target failure and added none. Diagnostic fixture normalization leaves two existing stale-read failures for exact delivery revisions. No live submissions.
+
 ## Prompt 1179: Keep confirmed Portal delivery visible after local cleanup errors
 
 **Status:** Implemented and verified in `cff65c359` on main. Not deployed.
