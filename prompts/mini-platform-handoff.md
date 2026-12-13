@@ -21560,3 +21560,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** For a same-audience one-off shared date move, keep the draft and explain when either preserved clock time doesn’t exist on the chosen date. Do not save a normalized hour. A valid date must retain the original clock and precision. Leave recurrence and permissions unchanged.
 
 **Verification:** Two America/New_York cases reproduced silent 02:30-to-03:30 normalization. All 135 focused offline tests and Schedule TypeScript passed, including one mock save with exact clocks on a valid date. No real Calendar operations or deployment.
+
+## Prompt 2499: Warn before discarding an unsaved Canvas Workshop idea
+
+**Status:** Verified on main (5b5c42651b5ba14653175d27fd98fe88e7ccebb7). Not deployed.
+
+**Prompt:** After a teammate advances the workshop, protect the existing copy-only idea from explicit header Close. Keep open must preserve its exact text; deliberate discard must close once, only if it still reviews the same visible draft. Do not save or share it. Ordinary Close with no draft remains unchanged.
+
+**Verification:** A two-actor offline fixture reproduced immediate loss. All 93 Workshop checks and Canvas TypeScript passed, including stale confirmation and no-write checks; five opt-ins skipped. No native or deployment verification.
