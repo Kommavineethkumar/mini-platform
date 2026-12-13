@@ -371,6 +371,12 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   const reactionPending = useMemo(() => new Set<string>(), [sheet]);
   const [, paintReactions] = useState(0);
   const reactionKey = (id: string, emoji: string) => JSON.stringify([id, emoji]);
+  const chooseReply = (id: string) => {
+    const { text, parent } = commentDraft.current;
+    if (postingComment.current || currentDiscard.current || composingComment.current ||
+        (parent && parent !== id && text.trim())) return;
+    setReplyTo(id);
+  };
   const reactToComment = async (id: string, emoji: string) => {
     const key = reactionKey(id, emoji);
     if (!sheet.open || !canEdit || reactionPending.has(key)) return;
@@ -603,7 +609,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
                   <div class="cm-head">{c.from && c.fromName ? <><b>{c.fromName}</b><span class="muted">bot of {c.author.name}</span></> : <b>{c.author.name}</b>}{c.via && <Pill kind="agent" icon="agent">via {c.via}</Pill>}<span class="muted">{ago(c.createdAt)}</span></div>
                   {c.thread?.parentId && <small class="muted">Reply to {comments?.find(parent=>parent.id===c.thread?.parentId)?.author.name ?? "a comment"}</small>}
                   <div class="cm-body">{c.body.replace(/@\{([^}]+)\}/g,(_,id)=>`@${data.people.find(p=>p.id===id)?.name??id}`)}</div>
-                  {!personal && canEdit && <div style={{display:"flex",gap:"var(--sp-1)"}}><button class="btn ghost sm" disabled={posting || !!discard} onClick={() => { if (!postingComment.current && !currentDiscard.current) setReplyTo(c.id); }}>Reply</button>{["👍","❤️","🎉","👀","✅"].map(emoji=><button class="btn ghost sm" aria-label={`React ${emoji}`} disabled={reactionPending.has(reactionKey(c.id, emoji))} aria-pressed={c.thread?.reactions.some(r=>r.emoji===emoji&&r.userId===meId)} onClick={() => void reactToComment(c.id, emoji)}>{emoji} {c.thread?.reactions.filter(r=>r.emoji===emoji).length||""}</button>)}</div>}
+                  {!personal && canEdit && <div style={{display:"flex",gap:"var(--sp-1)"}}><button class="btn ghost sm" disabled={posting || !!discard || unfinishedComment || (!!replyTo && replyTo !== c.id && !!text.trim())} onClick={() => chooseReply(c.id)}>Reply</button>{["👍","❤️","🎉","👀","✅"].map(emoji=><button class="btn ghost sm" aria-label={`React ${emoji}`} disabled={reactionPending.has(reactionKey(c.id, emoji))} aria-pressed={c.thread?.reactions.some(r=>r.emoji===emoji&&r.userId===meId)} onClick={() => void reactToComment(c.id, emoji)}>{emoji} {c.thread?.reactions.filter(r=>r.emoji===emoji).length||""}</button>)}</div>}
                 </div>
               </div>
             ))}

@@ -164,6 +164,29 @@ describe("task sheet comments", () => {
     expect(reads(request)).toBe(2);
   });
 
+  it("does not move an unsent reply to another teammate's comment", async () => {
+    const first: Comment = { id: "first", taskId: task.id, author: task.createdBy, via: null, body: "First comment", createdAt: 10 };
+    const other: Comment = { ...first, id: "other", body: "Other comment", createdAt: 20 };
+    const body = "Reply intended for the first comment";
+    const request = await show(false, async (method, path) => {
+      if (method === "GET" && path.endsWith("/comments")) return { comments: [first, other] };
+      if (method === "POST" && path.endsWith("/comments")) return { comment: { ...first, id: "reply", body } };
+      return { members: [] };
+    });
+    const buttons = () => [...root.querySelectorAll<HTMLButtonElement>("button")].filter(b => b.textContent?.trim() === "Reply");
+    const input = root.querySelector<HTMLInputElement>('input[aria-label="Write a comment"]')!;
+    const post = root.querySelector<HTMLButtonElement>('button[aria-label="Post comment"]')!;
+    await act(() => buttons()[0]!.click());
+    await act(() => {
+      input.value = body;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      buttons()[1]!.click(); // May happen before the typed value has repainted.
+    });
+    expect(input.value).toBe(body);
+    await act(() => post.click());
+    expect(request.mock.calls.filter(c => c[0] === "POST")).toEqual([["POST", "/tasks/t1/comments", { body, via: undefined, parentId: first.id }]]);
+  });
+
   it("lets a teammate keep an unsent reply when closing its task sheet", async () => {
     const original: Comment = { id: "root", taskId: task.id, author: task.createdBy, via: null, body: "Teammate's comment", createdAt: 10 };
     const reply = "Unsent response to the teammate";
