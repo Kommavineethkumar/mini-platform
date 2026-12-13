@@ -141,6 +141,19 @@ it("flushes reading progress when the Shell parks the view or the document hides
   }
 });
 
+it("persists pending Reader preferences before a frame is discarded", async () => {
+  const notify = h.lifecycle;
+  if (!notify) throw new Error("Reader did not subscribe to the frame lifecycle");
+  await pressAll("r");
+  notify({ state: "active" });
+  expect(h.saved).toEqual([]);
+  notify({ state: "discarding" });
+  expect(h.saved).toEqual([{ view: "reflow" }]);
+  notify({ state: "hidden" });
+  await settle(450);
+  expect(h.saved).toEqual([{ view: "reflow" }]);
+});
+
 it.each([false, true])("keeps an early Reader shortcut and unrelated saved preferences (after save=%s)", async afterSave => {
   await pressAll("r");
   expect(view()).toBe("reflow");

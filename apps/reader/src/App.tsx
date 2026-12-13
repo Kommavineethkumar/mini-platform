@@ -237,6 +237,14 @@ export function App() {
   const saveACopy = () => { setPopover(""); copy.start(); };
 
   // ---- preferences ------------------------------------------------------------------------------------------
+  const flushPrefs = useCallback(() => {
+    clearTimeout(saveTimer.current);
+    const toSave = pendingPrefEdits.current;
+    if (!Object.keys(toSave).length) return;
+    pendingPrefEdits.current = {};
+    void api.savePrefs(toSave).catch(() => {});
+  }, []);
+
   /** Changes compose against the latest value (not the last render), so a held key or a fast double press never drops a step. */
   const change = useCallback((patch: Partial<Prefs> | ((p: Prefs) => Partial<Prefs>)) => {
     const base = prefsRef.current;
@@ -248,12 +256,8 @@ export function App() {
     if (initialPrefEdits.current) Object.assign(initialPrefEdits.current, delta);
     Object.assign(pendingPrefEdits.current, delta);
     clearTimeout(saveTimer.current);
-    saveTimer.current = setTimeout(() => {
-      const toSave = pendingPrefEdits.current;
-      pendingPrefEdits.current = {};
-      void api.savePrefs(toSave).catch(() => {});
-    }, 400);
-  }, []);
+    saveTimer.current = setTimeout(flushPrefs, 400);
+  }, [flushPrefs]);
 
   // ---- chrome that gets out of the way while reading --------------------------------------------------------
   const reveal = useCallback((stay = false) => {
@@ -387,18 +391,19 @@ export function App() {
 
   // ---- title, announcements, reading position ---------------------------------------------------------------
   useEffect(() => {
+    const flushReading = () => { session.flushSave(); flushPrefs(); };
     const off = mini.on("lifecycle", ({ state }) => {
-      if (state !== "active") session.flushSave();
+      if (state !== "active") flushReading();
     });
     const visibility = () => {
-      if (document.hidden) session.flushSave();
+      if (document.hidden) flushReading();
     };
     document.addEventListener("visibilitychange", visibility);
     return () => {
       off();
       document.removeEventListener("visibilitychange", visibility);
     };
-  }, []);
+  }, [flushPrefs]);
   useEffect(() => { try { mini.ui?.setTitle?.(...readerTitle(ready, s.title, s.page, s.pages)); } catch { /* not hosted */ } }, [ready, s.title, s.page, s.pages]);
   const announceTimer = useRef<ReturnType<typeof setTimeout>>();
   const say = useCallback((text: string) => { clearTimeout(announceTimer.current); announceTimer.current = setTimeout(() => setAnnounce(text), 250); }, []);
