@@ -221,7 +221,7 @@ describe("Remove… opens the usual confirmation", () => {
   it("asks with the app's own dialog and uninstalls only on its confirm", async () => {
     const app = fixture("dev.test.paint", "Paint");
     vi.spyOn(api, "app").mockResolvedValue(app);
-    const uninstall = vi.spyOn(api, "uninstallReviewed").mockResolvedValue({ ok: true });
+    const uninstall = vi.spyOn(api, "uninstallReviewed").mockResolvedValue({ removed: app.id, scope: app.scope, purged: false, stillRunning: 0 });
     const gone = vi.fn();
     await act(async () => render(h(AppSettings, { appId: app.id, tree: undefined, onBack() {}, openApp() {}, toast() {}, onGone: gone, askUninstall: 1 }), root));
     await vi.waitFor(() => expect(dialog()?.textContent).toContain("Uninstall Paint?"));
@@ -229,7 +229,7 @@ describe("Remove… opens the usual confirmation", () => {
     const confirm = button("Uninstall", dialog() ?? root);
     await act(async () => confirm?.click());
     expect(uninstall).toHaveBeenCalledExactlyOnceWith(app.id, "workspace:w", "keep-dev.test.paint", false);
-    expect(gone).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(gone).toHaveBeenCalledTimes(1));
   });
 
   it("never asks for an app the organisation requires", async () => {

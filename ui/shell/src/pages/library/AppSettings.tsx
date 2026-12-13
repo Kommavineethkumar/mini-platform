@@ -66,7 +66,12 @@ export function AppSettings(props: {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [reviewedInstall, setReviewedInstall] = useState<string | null>(null);
   const uninstalling = useRef(false);
-  const [uninstallNeedsCheck, setUninstallNeedsCheck] = useState(false);
+  const uninstallCheckRequired = useRef(false);
+  const [uninstallNeedsCheck, paintUninstallNeedsCheck] = useState(false);
+  const setUninstallNeedsCheck = (required: boolean) => {
+    uninstallCheckRequired.current = required;
+    paintUninstallNeedsCheck(required);
+  };
   const [purge, setPurge] = useState(false);
   const save = useAction();
   const toggle = useAction();
@@ -274,12 +279,18 @@ export function AppSettings(props: {
 
   const doUninstall = async () => {
     const proof = purge ? removalReview?.purge : removalReview?.keep;
-    if (!proof || !reviewedInstall || reviewedInstall !== liveInstall.current || uninstalling.current || uninstallNeedsCheck) return;
+    if (!proof || !reviewedInstall || reviewedInstall !== liveInstall.current || uninstalling.current || uninstallCheckRequired.current) return;
     uninstalling.current = true;
     try {
-      const ok = await uninstall.run(() => api.uninstallReviewed(a.id, scopeParam(a.scope), proof, purge));
+      const receipt = await uninstall.run(() => api.uninstallReviewed(a.id, scopeParam(a.scope), proof, purge)) as {
+        removed?: unknown; scope?: typeof a.scope; purged?: unknown;
+      } | null | undefined;
       if (liveInstall.current !== reviewedInstall) return;
-      if (ok === undefined) { setUninstallNeedsCheck(true); return; }
+      if (receipt?.removed !== a.id || receipt.scope?.kind !== a.scope.kind || receipt.scope?.id !== a.scope.id || receipt.purged !== purge) {
+        if (receipt !== undefined) uninstall.setError("Mini could not confirm this removal. Check installation before trying again.");
+        setUninstallNeedsCheck(true);
+        return;
+      }
       setReviewedInstall(null);
       props.toast(purge ? `${m.name} and its data were removed` : `${m.name} uninstalled. Its data is kept for 30 days.`);
       props.onGone();

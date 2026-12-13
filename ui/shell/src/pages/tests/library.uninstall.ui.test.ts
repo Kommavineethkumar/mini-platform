@@ -16,6 +16,8 @@ const fixture = (id: string, name: string, version = "1.0.0", workspace = "test-
   manifest: { id, name, version, publisher: { name: "Fixture" }, actions: [], views: [], capabilities: [] },
 }) as unknown as Awaited<ReturnType<typeof api.app>>;
 
+const removalReceipt = (app: ReturnType<typeof fixture>, purged = false) => ({ removed: app.id, scope: app.scope, purged, stillRunning: 0 });
+
 let root: HTMLElement;
 beforeEach(() => {
   vi.stubGlobal("fetch", async () => new Response("", { status: 404 }));
@@ -27,8 +29,8 @@ afterEach(() => { act(() => render(null, root)); root.remove(); vi.restoreAllMoc
 const dialog = () => document.body.querySelector('[role="dialog"]');
 const button = (label: string, within: ParentNode = root) =>
   [...within.querySelectorAll("button")].find(btn => btn.textContent?.trim() === label);
-const mount = (id: string, onGone = vi.fn()) => act(async () => {
-  render(h(AppSettings, { appId: id, tree: undefined, onBack() {}, openApp() {}, toast() {}, onGone }), root);
+const mount = (id: string, onGone = vi.fn(), toast = vi.fn()) => act(async () => {
+  render(h(AppSettings, { appId: id, tree: undefined, onBack() {}, openApp() {}, toast, onGone }), root);
 });
 const openReview = async () => {
   await vi.waitFor(() => expect(button("Uninstall")).toBeDefined());
@@ -40,7 +42,7 @@ it("does not carry an uninstall confirmation over to a different app", async () 
   const first = fixture("dev.fixture.first", "First fixture");
   const second = fixture("dev.fixture.second", "Second fixture", "1.0.0", "test-b");
   vi.spyOn(api, "app").mockImplementation(async id => id === first.id ? first : second);
-  const uninstall = vi.spyOn(api, "uninstallReviewed").mockResolvedValue({ ok: true });
+  const uninstall = vi.spyOn(api, "uninstallReviewed").mockResolvedValue(removalReceipt(second));
   await mount(first.id);
   await openReview();
   expect(dialog()?.textContent).toContain("Uninstall First fixture?");
@@ -56,8 +58,8 @@ it("does not carry an uninstall confirmation over to a different app", async () 
 it("sends only one uninstall when Confirm is pressed twice before repaint", async () => {
   const app = fixture("dev.fixture.first", "First fixture");
   vi.spyOn(api, "app").mockResolvedValue(app);
-  let finish!: (v: { ok: boolean }) => void;
-  const pending = new Promise<{ ok: boolean }>(resolve => { finish = resolve; });
+  let finish!: (v: ReturnType<typeof removalReceipt>) => void;
+  const pending = new Promise<ReturnType<typeof removalReceipt>>(resolve => { finish = resolve; });
   const uninstall = vi.spyOn(api, "uninstallReviewed").mockReturnValue(pending);
   const gone = vi.fn();
   await mount(app.id, gone);
@@ -65,7 +67,7 @@ it("sends only one uninstall when Confirm is pressed twice before repaint", asyn
   const confirm = button("Uninstall", dialog()!)!;
   await act(() => { confirm.click(); confirm.click(); });
   expect(uninstall).toHaveBeenCalledExactlyOnceWith(app.id, "workspace:test-a", "keep-" + app.id, false);
-  await act(async () => { finish({ ok: true }); await pending; });
+  await act(async () => { finish(removalReceipt(app)); await pending; });
   expect(gone).toHaveBeenCalledTimes(1);
 });
 
@@ -73,8 +75,8 @@ it("does not navigate away from a replacement app when the original removal fini
   const first = fixture("dev.fixture.first", "First fixture");
   const second = fixture("dev.fixture.second", "Second fixture", "1.0.0", "test-b");
   vi.spyOn(api, "app").mockImplementation(async id => id === first.id ? first : second);
-  let finish!: (v: { ok: boolean }) => void;
-  const pending = new Promise<{ ok: boolean }>(resolve => { finish = resolve; });
+  let finish!: (v: ReturnType<typeof removalReceipt>) => void;
+  const pending = new Promise<ReturnType<typeof removalReceipt>>(resolve => { finish = resolve; });
   const uninstall = vi.spyOn(api, "uninstallReviewed").mockReturnValue(pending);
   const gone = vi.fn();
   await mount(first.id, gone);
@@ -83,7 +85,7 @@ it("does not navigate away from a replacement app when the original removal fini
   expect(uninstall).toHaveBeenCalledExactlyOnceWith(first.id, "workspace:test-a", "keep-" + first.id, false);
   await mount(second.id, gone);
   await vi.waitFor(() => expect(root.querySelector("h1")?.textContent).toBe("Second fixture"));
-  await act(async () => { finish({ ok: true }); await pending; });
+  await act(async () => { finish(removalReceipt(first)); await pending; });
   expect(dialog()).toBeNull();
   expect(gone).not.toHaveBeenCalled();
   expect(root.querySelector("h1")?.textContent).toBe("Second fixture");
@@ -119,6 +121,58 @@ it.each([409, 404])("uses the exact Delete data proof and requires a read after 
   expect(dialog()).toBeNull();
   expect(read).toHaveBeenCalledTimes(2);
   expect(guarded).toHaveBeenCalledTimes(1);
+});
+
+
+it.each(["empty response", "generic success", "other app", "other workspace", "other scope kind", "other data choice"])(
+  "checks the installation without claiming success from %s",
+  async outcome => {
+    const app = fixture("dev.fixture.first", "First fixture");
+    const exact = removalReceipt(app, true);
+    const response = outcome === "empty response" ? undefined
+      : outcome === "generic success" ? { ok: true }
+      : outcome === "other app" ? { ...exact, removed: "dev.fixture.other" }
+      : outcome === "other workspace" ? { ...exact, scope: { kind: "workspace", id: "test-b" } }
+      : outcome === "other scope kind" ? { ...exact, scope: { kind: "project", id: app.scope.id } }
+      : { ...exact, purged: false };
+    const read = vi.spyOn(api, "app").mockResolvedValue(app);
+    const legacy = vi.spyOn(api, "uninstall");
+    const guarded = vi.spyOn(api, "uninstallReviewed").mockResolvedValue(response);
+    const gone = vi.fn(), toast = vi.fn();
+    await mount(app.id, gone, toast);
+    await openReview();
+    await act(() => dialog()!.querySelectorAll<HTMLInputElement>('input[type="radio"]')[1]!.click());
+    const confirm = button("Uninstall", dialog()!)!;
+    await act(() => confirm.click());
+    expect(guarded).toHaveBeenCalledExactlyOnceWith(app.id, "workspace:test-a", "purge-" + app.id, true);
+    await vi.waitFor(() => expect(gone.mock.calls.length > 0 || !!button("Check installation", dialog() ?? root)).toBe(true));
+    expect(gone).not.toHaveBeenCalled();
+    expect(toast).not.toHaveBeenCalled();
+    expect(dialog()?.textContent).toContain("Mini could not confirm this removal.");
+    expect(confirm.disabled).toBe(true);
+    await act(() => confirm.click());
+    await act(() => button("Check installation", dialog()!)!.click());
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(guarded).toHaveBeenCalledTimes(1);
+    expect(legacy).not.toHaveBeenCalled();
+    expect(gone).not.toHaveBeenCalled();
+    expect(toast).not.toHaveBeenCalled();
+  },
+);
+
+it("confirms the exact reviewed Delete data receipt", async () => {
+  const app = fixture("dev.fixture.first", "First fixture");
+  vi.spyOn(api, "app").mockResolvedValue(app);
+  const guarded = vi.spyOn(api, "uninstallReviewed").mockResolvedValue(removalReceipt(app, true));
+  const gone = vi.fn(), toast = vi.fn();
+  await mount(app.id, gone, toast);
+  await openReview();
+  await act(() => dialog()!.querySelectorAll<HTMLInputElement>('input[type="radio"]')[1]!.click());
+  await act(() => button("Uninstall", dialog()!)!.click());
+  expect(guarded).toHaveBeenCalledExactlyOnceWith(app.id, "workspace:test-a", "purge-" + app.id, true);
+  await vi.waitFor(() => expect(gone).toHaveBeenCalledTimes(1));
+  expect(toast).toHaveBeenCalledExactlyOnceWith("First fixture and its data were removed");
+  expect(dialog()).toBeNull();
 });
 
 it.skipIf(!process.env.MINI_P380_BASE)("keeps replacement data when the real Host refuses an old Library review", async () => {
