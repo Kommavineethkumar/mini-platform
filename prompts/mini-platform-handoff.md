@@ -21129,9 +21129,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2453: Keep a newer Files draft open when a different file finishes creating
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (d02243139). Not deployed.
 
 **Prompt:** After a confirmed create, keep the normal folder refresh and listed new file. If the current preview acquired unsaved text or an active composition during the refresh, do not auto-open the newly created file. Keep the draft intact and show the confirmed creation in the original workspace. Preserve the normal clean-create path.
+
+**Verification:** One hundred thirty focused offline tests and Files TypeScript passed. Dirty and composing preview tests keep the exact editor, list the created file and perform no new-file read; clean create still opens normally. No real files or live services touched.
 
 **Acceptance:** Hold the existing folder refresh after the mocked create returns and type in the old preview, with a separate IME-only control. Verify the exact old editor remains, the new row appears, no new-file read occurs, and only one create was sent. Also verify clean create still auto-opens and run Files type checking.
 
