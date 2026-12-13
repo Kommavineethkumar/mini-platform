@@ -22024,3 +22024,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When the exact focused Browser pane owns Reopen, consume held Ctrl/Cmd+Shift+T without forwarding more commands. Forward each deliberate press once; leave ordinary next-tab repeat handling unchanged.
 
 **Verification:** The old exact rendered Shell toolbar posted four commands for two deliberate presses plus two repeats; patched sends two to the intended test frame. One focused rendered check, 10 keyboard controls and full Shell TypeScript passed. Not a native menu, actual tab or deployment test.
+
+## Prompt 2557: Say when an Agent outside effect is not confirmed
+
+**Status:** Verified on main (0838830ef2ff9735db70de161ffec80626f0cf84). Not deployed.
+
+**Prompt:** In a finished Run Details receipt, don’t say that nothing left Mini when the existing record marks a failed, stopped or unsettled step as potentially affecting something outside Mini. Report uncertainty without double-counting, and keep confirmed steps separate. Leave every action and classification unchanged.
+
+**Verification:** Four intended failures on baseline, nine selected offline checks and full Agent TypeScript passed; 47 unrelated cases not selected. No model or tool calls, actual outside changes, native test or deployment.
