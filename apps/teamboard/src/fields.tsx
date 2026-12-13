@@ -1,5 +1,5 @@
 // Controls and read-outs for the board's custom fields. One control per field type; the same file draws the chips on cards.
-import { useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import { Checkbox, Chip, DateField, Icon, NumberField } from "@mini/kit";
 import { colorHue, dueInfo, hostOf, isEmptyValue, isWebUrl, optionById, valueWords } from "./core";
 import type { FieldDef, FieldOption, FieldValue, Person } from "./core";
@@ -96,6 +96,7 @@ export function FieldControl(p: ControlProps) {
 /** Tags as removable chips and an input: Enter or a comma adds, Backspace on an empty input removes the last. */
 function TagsInput({ id, value, onChange, disabled }: { id: string; value: string[]; onChange: (t: string[]) => void; disabled?: boolean }) {
   const [text, setText] = useState("");
+  const composing = useRef(false);
   const add = (raw: string) => {
     const next = [...value];
     for (const part of raw.split(",")) {
@@ -112,12 +113,23 @@ function TagsInput({ id, value, onChange, disabled }: { id: string; value: strin
       ))}
       {!disabled && (
         <input id={id} class="tag-in" value={text} placeholder={value.length ? "" : "Add a tag"} maxLength={40} aria-label="Add a tag"
-          onInput={(e) => { const v = (e.target as HTMLInputElement).value; if (v.includes(",")) add(v); else setText(v); }}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") { e.preventDefault(); add(text); }
-            else if (e.key === "Backspace" && !text && value.length) onChange(value.slice(0, -1));
+          onCompositionStart={() => { composing.current = true; }}
+          onCompositionEnd={(e) => { composing.current = false; setText(e.currentTarget.value); }}
+          onInput={(e) => {
+            const draft = e.currentTarget.value;
+            if (!composing.current && !(e as InputEvent).isComposing && draft.includes(",")) add(draft);
+            else setText(draft);
           }}
-          onBlur={() => text.trim() && add(text)} />
+          onKeyDown={(e) => {
+            if (composing.current || e.isComposing || e.keyCode === 229) return;
+            const draft = e.currentTarget.value;
+            if (e.key === "Enter") { e.preventDefault(); add(draft); }
+            else if (e.key === "Backspace" && !draft && value.length) onChange(value.slice(0, -1));
+          }}
+          onBlur={(e) => {
+            const draft = e.currentTarget.value;
+            if (!composing.current && draft.trim()) add(draft);
+          }} />
       )}
       {disabled && value.length === 0 && <span class="muted">None</span>}
     </div>
