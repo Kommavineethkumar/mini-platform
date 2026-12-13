@@ -19214,3 +19214,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Browser History should only erase Look Again saved text after the bulk history clear is confirmed. Keep the history row and retained text on failure; leave narrower ranges and explicit Forget unchanged.
 
 **Verification:** A simulated host refusal keeps the visit and sends no separate text cleanup. A deliberate successful retry clears both exactly once. 109 focused tests and Browser TypeScript passed; one opt-in test skipped.
+
+## Prompt 2251: Retain current Portal Goal Reviews if the next page cannot load
+
+**Status:** Verified on main (a3e0ec392). Not deployed.
+
+**Prompt:** Keep the confirmed page visible while reading older reviews. On failure, offer a read-only retry for the same exact cursor and replace the page only after a valid response.
+
+**Verification:** A held older-page failure leaves the current review visible. A double-click starts one GET for the encoded cursor; success shows the older page, with no writes. Nine focused tests and Portal TypeScript passed.
