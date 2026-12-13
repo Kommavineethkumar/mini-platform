@@ -83,6 +83,8 @@ function TaskProposalView({ mini, params }: TaskProposalProps) {
   const issue = useRef(0);
   const lock = useRef<number>();
   const [review, setReview] = useState<Review>();
+  const [readFailed, setReadFailed] = useState(false);
+  const retryRead = useRef<() => void>();
   const [draft, paintDraft] = useState<Draft>();
   const currentDraft = useRef<Draft>();
   const composing = useRef<Partial<Record<keyof Draft, HTMLInputElement | HTMLTextAreaElement>>>({});
@@ -125,14 +127,27 @@ function TaskProposalView({ mini, params }: TaskProposalProps) {
 
   useLayoutEffect(() => {
     const token = ++issue.current;
-    setReview(undefined); setDraft(undefined); setAlternative(undefined); setModels([]); setModelChoice(""); setError(""); setStatus(""); setBusy(false); setPublicationAttempted(false); setReviewRetired(false);
+    setReview(undefined); setDraft(undefined); setAlternative(undefined); setModels([]); setModelChoice(""); setStatus(""); setBusy(false); setPublicationAttempted(false); setReviewRetired(false);
+    const read = () => {
+      if (issue.current !== token) return;
+      // Consume Retry before the read so rapid clicks can't start additional requests.
+      retryRead.current = undefined;
+      setReadFailed(false); setError("");
+      void load(mini, params).then(r => { if (issue.current === token) setReview(r); }, e => {
+        if (issue.current !== token) return;
+        setError(e instanceof Error && e.message ? e.message : "Could not load the task.");
+        try { scope(mini, params); } catch { return; }
+        retryRead.current = read;
+        setReadFailed(true);
+      });
+    };
     const off = mini.on("context", () => {
-      issue.current++; setReview(undefined); setDraft(undefined); setAlternative(undefined); setModels([]);
+      issue.current++; retryRead.current = undefined; setReadFailed(false);
+      setReview(undefined); setDraft(undefined); setAlternative(undefined); setModels([]);
       setError("The active project changed. Reopen this task from Team Board.");
     });
-    void load(mini, params).then(r => { if (issue.current === token) setReview(r); },
-      e => { if (issue.current === token) setError(e instanceof Error ? e.message : "Could not load the task."); });
-    return () => { issue.current++; off(); };
+    read();
+    return () => { issue.current++; retryRead.current = undefined; off(); };
   }, [mini, params]);
 
   const token = issue.current;
@@ -199,6 +214,7 @@ function TaskProposalView({ mini, params }: TaskProposalProps) {
     <Section title="Draft a task proposal" sub="Nothing runs or gets shared automatically." gap={10}>
       {!review && !error && <p role="status">Loading the reviewed task…</p>}
       {error && <p role="alert">{error}</p>}
+      {readFailed && <Button size="sm" onClick={() => retryRead.current?.()}>Retry task read</Button>}
       {status && <p role="status">{status}</p>}
       {review && <>
         <h3>{review.task.title}</h3>

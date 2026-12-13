@@ -297,6 +297,52 @@ it("does not draft through an older host or after a stale task read", async () =
   await vi.waitFor(() => expect(root.textContent).toContain("The task changed"));
 });
 
+it("retries an unreadable proposal task without running or sharing anything", async () => {
+  const f = fixture();
+  f.request.mockRejectedValueOnce(new Error("Fixture Portal offline"));
+  let restore!: (value: { task: typeof task; reviewedRevision: string }) => void;
+  f.request.mockImplementationOnce(() => new Promise(resolve => { restore = resolve; }));
+  await show(f.mini);
+  expect(root.querySelector('[role="alert"]')?.textContent).toBe("Fixture Portal offline");
+  expect(button("Choose a text model")).toBeUndefined();
+  const retry = need(button("Retry task read"), "read-only proposal retry");
+  await act(() => { retry.click(); retry.click(); });
+  expect(root.textContent).toContain("Loading the reviewed task");
+  expect(button("Choose a text model")).toBeUndefined();
+  expect(f.request.mock.calls).toEqual([["fixture", "GET", "/tasks/t1"], ["fixture", "GET", "/tasks/t1"]]);
+  await act(async () => {
+    restore({ task, reviewedRevision: rev });
+    for (let i = 0; i < 8; i++) await Promise.resolve();
+  });
+  expect(root.textContent).toContain("Release checklist");
+  expect(button("Choose a text model")).toBeDefined();
+  expect(root.querySelector('[role="alert"]')).toBeNull();
+  expect(f.catalog).not.toHaveBeenCalled();
+  expect(f.complete).not.toHaveBeenCalled();
+});
+
+it("ignores an in-flight proposal task retry after the original project changes", async () => {
+  const f = fixture();
+  f.request.mockRejectedValueOnce(new Error("Fixture Portal offline"));
+  let restore!: (value: { task: typeof task; reviewedRevision: string }) => void;
+  f.request.mockImplementationOnce(() => new Promise(resolve => { restore = resolve; }));
+  await show(f.mini);
+  const retry = need(button("Retry task read"), "read-only proposal retry");
+  await act(() => retry.click());
+  await act(() => { f.context.project = "fixture/p2"; f.contextChanged(); retry.click(); });
+  await act(async () => {
+    restore({ task, reviewedRevision: rev });
+    for (let i = 0; i < 8; i++) await Promise.resolve();
+  });
+  expect(root.querySelector('[role="alert"]')?.textContent).toContain("active project changed");
+  expect(root.textContent).not.toContain("Release checklist");
+  expect(button("Retry task read")).toBeUndefined();
+  expect(button("Choose a text model")).toBeUndefined();
+  expect(f.request.mock.calls).toEqual([["fixture", "GET", "/tasks/t1"], ["fixture", "GET", "/tasks/t1"]]);
+  expect(f.catalog).not.toHaveBeenCalled();
+  expect(f.complete).not.toHaveBeenCalled();
+});
+
 it("does not open a high-risk task without approval", async () => {
   const f = fixture();
   f.request.mockResolvedValueOnce({ task: { ...task, risk: "high" }, reviewedRevision: rev });
