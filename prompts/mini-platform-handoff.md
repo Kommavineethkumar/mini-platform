@@ -18622,3 +18622,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Read the exact counteroffer afresh when the sender explicitly opens Review. A previously absent offer must not hide newer terms; late replies after switching accounts must not permit an old decision.
 
 **Verification:** Existing rendered test failed before and passed after; Portal TypeScript passed. Separate broad baseline was 5 of 19; addressed focused cases are not proof of broad success.
+
+## Prompt 2179: Keep edits to a private Team Board bot report until explicit discard
+
+**Status:** Verified on main (bc408c077). Not deployed.
+
+**Prompt:** Treat unsent private report edits as a draft when closing a task or following another. Offer Keep editing or Discard, and block stale Post or Turn down while confirmation is up.
+
+**Verification:** 28 offline Task Sheet tests and Team Board TypeScript passed, one opt-in skipped. The rendered regression preserved the draft on Keep editing and performed no post or decline.
