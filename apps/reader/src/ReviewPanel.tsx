@@ -780,6 +780,12 @@ function Share(p: ReviewPanelProps & { local: NonNullable<ReviewPanelProps["loca
     if (p.isDraftScopeCurrent?.(p.client.account, p.draftWorkspace) === false) return;
     const body = uploadBody(plan, bytes, p.local.texts);
     const view = existing ? await p.client.revise(existing.id, existing.latestRevision, body) : await p.client.share(project, reviewedTitle, body);
+    const receipt = view?.review;
+    const expectedRevision = existing ? existing.latestRevision + 1 : 1;
+    if (receipt?.projectId !== project || typeof receipt.id !== "string" || !receipt.id.trim()
+        || (existing && receipt.id !== existing.id) || receipt.latestRevision !== expectedRevision) {
+      throw new Error("Reader could not confirm this share. Check the selected project in Portal before trying again.");
+    }
     p.onChanged(view);
   });
   return (
