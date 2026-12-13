@@ -548,6 +548,39 @@ describe("5 · Command palette and shortcuts", () => {
     expect(c.state.paletteOpen).toBe(false);
   });
 
+  it.each(["reordered", "removed"] as const)("does not open a different chat when the selected palette row is %s", async (change) => {
+    const { c } = await setup();
+    const alpha = { id: "alpha", title: "Sketchbook Alpha", updatedAt: 20 };
+    const beta = { id: "beta", title: "Sketchbook Beta", updatedAt: 10 };
+    const open = vi.spyOn(c, "open").mockResolvedValue(true);
+    await show(c);
+    await act(() => { c.set({ convs: [alpha, beta] }); c.togglePalette(true); });
+    const box = root.querySelector<HTMLInputElement>(".ag-palette-input")!;
+    const selected = () => root.querySelector('[role="option"][aria-selected="true"]');
+    await type(box, "sketchbook");
+    await key(box, "ArrowDown");
+    expect(selected()?.querySelector(".t")?.textContent).toBe("Sketchbook Beta");
+
+    await act(() => c.set({ convs: change === "reordered" ? [alpha, { ...beta, updatedAt: 30 }] : [alpha] }));
+    const active = selected(), announced = box.getAttribute("aria-activedescendant");
+    await key(box, "Enter");
+
+    if (change === "reordered") {
+      expect(open).toHaveBeenCalledExactlyOnceWith(beta.id);
+      expect(active?.querySelector(".t")?.textContent).toBe("Sketchbook Beta");
+      expect(announced).toBe(active?.id);
+    } else {
+      expect(open).not.toHaveBeenCalled();
+      expect(active).toBeNull();
+      expect(announced).toBeNull();
+      expect(c.state.paletteOpen).toBe(true);
+      await key(box, "ArrowDown");
+      expect(selected()?.querySelector(".t")?.textContent).toBe("Sketchbook Alpha");
+      await key(box, "Enter");
+      expect(open).toHaveBeenCalledExactlyOnceWith(alpha.id);
+    }
+  });
+
   it("closes on Escape and on a click outside; a click runs a command; chats and templates are a keystroke away", async () => {
     const { c } = await setup();
     await seed(c, chat({ id: "conv_2", title: "Launch plan" }), [], false);
