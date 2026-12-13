@@ -1603,6 +1603,24 @@ export const portfolios = async (o: string) => asList<LinkListing>(await req("GE
 /** One portfolio as the caller may see it: the lead's full view or the limited viewer's. */
 export const portfolio = (id: string) => req<LinkData>("GET", `/portfolios/${enc(id)}`);
 
+/** Project Home starts only from this account's current authorized directory. */
+export async function readProjectLinkPortfolios(account: string, org: string, signal: AbortSignal): Promise<string[]> {
+  const received = await readPortalReviewFresh<{ portfolios?: LinkListing[] }>(account, `/orgs/${enc(org)}/portfolios`, signal);
+  const rows = received?.portfolios;
+  if (!Array.isArray(rows) || rows.some(row => typeof row?.id !== "string" || !row.id.trim())) {
+    throw new Error("Portal did not confirm the portfolio list.");
+  }
+  return [...new Set(rows.map(row => row.id))];
+}
+
+export async function readProjectLinkPortfolio(account: string, id: string, signal: AbortSignal): Promise<LinkData> {
+  const data = await readPortalReviewFresh<LinkData>(account, `/portfolios/${enc(id)}`, signal);
+  if (data?.portfolio?.id !== id || !Array.isArray(data.projects) || !Array.isArray(data.items) || !Array.isArray(data.dependencies)) {
+    throw new Error("Portal did not confirm this portfolio.");
+  }
+  return data;
+}
+
 export async function snapshots(o: string, f: { kind?: string; workspace?: string; project?: string; mine?: boolean; limit?: number; before?: number } = {}): Promise<SnapshotMeta[]> {
   return asList<unknown>(await req("GET", `/orgs/${enc(o)}/snapshots${qs({ kind: f.kind, workspace: f.workspace, project: f.project, mine: f.mine ? 1 : undefined, limit: f.limit, before: f.before })}`), "snapshots").map(snapshotMetaOf);
 }
