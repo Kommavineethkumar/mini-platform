@@ -19116,3 +19116,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** The search-provider picker should only use ordinary arrow keys for scope selection; leave shortcuts and input-method navigation alone.
 
 **Verification:** Three synthetic modified/composing keys are not consumed and change neither scope nor focus. Plain Right continues to choose and focus the next scope. 88 focused tests and Browser TypeScript passed.
+
+## Prompt 2239: Wait for finished text before sending a Portal pilot report
+
+**Status:** Verified on main (47faa3d4e). Not deployed.
+
+**Prompt:** Block pilot report and stage action submission while optional note text is still composing. Read the finished note on composition end and retain the duplicate-flight guard.
+
+**Verification:** Synthetic partial Japanese sends nothing; deliberate repeats after composition send one report with the exact finished note. Two focused tests and Portal TypeScript passed. The broader run has the same four failures as pristine baseline. No live reports.
