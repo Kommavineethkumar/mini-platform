@@ -35,3 +35,11 @@ export const WHOLE_LEDGER_BUTTON = "Open the whole ledger";
 
 /** Where the whole ledger opens: Settings, Agent and access, Trust. */
 export const WHOLE_LEDGER_PARAMS = { section: "agent", row: "trust" } as const;
+
+/**
+ * Round two hundred and forty-seven: the empty ledger's link to how modes work (TRUST-SPEC.md 6.11, Empty: "A link to how modes
+ * work."), in the words a refusal's card already uses for the same place. With no lasting yes, what asks first is the agent's
+ * mode, so the empty list (in Settings and in a pane's sheet) offers it: Settings, Agent and access, Default mode.
+ */
+export const MODE_BUTTON = "Open the agent’s mode";
+export const MODE_PARAMS = { section: "agent", row: "agent-mode" } as const;

@@ -1,5 +1,8 @@
 // AGT-09 · The "Halted safely" card: what a stopped (or paused) run finished and what it left, worked out from the run's
 // own record. It only reads the run: nothing here starts, stops or changes anything.
+// Round two hundred and forty-five: where numbers are masked (HaltedCard under `NumbersMasked`, or in the thread), every
+// step title, item, sub-task and reason the words name goes through `mask` before a quote cuts it, so a card or routing
+// number shows masked; the run and its steps are never changed.
 import { changesMade } from "../core/unresolved";
 import type { Run, Step } from "../core/types";
 
@@ -79,18 +82,27 @@ export function haltedWhy(run: Run): string {
   }
 }
 
+/** Text as it is shown: as written, or (where numbers are masked) with each card or routing number masked. */
+type Shown = (text: string) => string;
+const asWritten: Shown = (text) => text;
+
 /** A step the stop may have caught half way, as a sentence; undefined for one that can have changed nothing. */
-function unsureLine(s: Step): string | undefined {
+function unsureLine(s: Step, mask: Shown): string | undefined {
   if (s.kind !== "tool" || s.simulated || s.blocked || s.virtual) return undefined;
-  if (s.status === "ok" && s.unsettled) return `${quote(s.title)} was started and did not confirm it took effect; it may still.`;
+  const title = quote(mask(s.title));
+  if (s.status === "ok" && s.unsettled) return `${title} was started and did not confirm it took effect; it may still.`;
   if (s.status !== "stopped" || !s.risk || s.risk === "read") return undefined;
   // A stop while it waited for approval says what became of the request (core/loop.ts `execTool`).
-  if (s.request && s.error) return `${quote(s.title)}: ${s.error}`;
-  return `${quote(s.title)} was going when it stopped and may not have finished.`;
+  if (s.request && s.error) return `${title}: ${mask(s.error)}`;
+  return `${title} was going when it stopped and may not have finished.`;
 }
 
-/** The card's words for a stopped run, or a live one that holds paused. Undefined for any other run. */
-export function haltedSummary(run: Run, shown = 3): HaltedSummary | undefined {
+/**
+ * The card's words for a stopped run, or a live one that holds paused. Undefined for any other run. `mask` is applied to
+ * every step title, plan step, checklist item, sub-task and reason before it is quoted or cut (round two hundred and
+ * forty-five); by default they are as written.
+ */
+export function haltedSummary(run: Run, shown = 3, mask: Shown = asWritten): HaltedSummary | undefined {
   const paused = (run.status === "running" || run.status === "waiting") && !!run.paused;
   if (run.status !== "stopped" && !paused) return undefined;
   const steps = workSteps(run);
@@ -106,15 +118,15 @@ export function haltedSummary(run: Run, shown = 3): HaltedSummary | undefined {
   let where: string;
   if (!steps.length) where = paused ? "It is holding before its first step." : "It stopped before it took any step.";
   else if (unsettled) {
-    where = last ? `The last confirmed step was step ${at} of ${steps.length}, ${quote(last.title)}.` : "No step was confirmed complete.";
+    where = last ? `The last confirmed step was step ${at} of ${steps.length}, ${quote(mask(last.title))}.` : "No step was confirmed complete.";
   }
   else if (!last) {
     const stop = cut[0] ?? steps[steps.length - 1];
-    where = paused ? "No step has finished yet; it is holding before its next step." : `No step finished. It stopped at step ${steps.indexOf(stop) + 1}, ${quote(stop.title)}.`;
+    where = paused ? "No step has finished yet; it is holding before its next step." : `No step finished. It stopped at step ${steps.indexOf(stop) + 1}, ${quote(mask(stop.title))}.`;
   }
-  else if (batch) where = `It finished ${quote(last.title)} and ${before}.`;
-  else where = `It finished step ${at} of ${steps.length}, ${quote(last.title)}, and ${before}.`;
-  if (!batch && last && cut.length && !paused) where += ` It was stopped during step ${steps.indexOf(cut[0]) + 1}, ${quote(cut[0].title)}.`;
+  else if (batch) where = `It finished ${quote(mask(last.title))} and ${before}.`;
+  else where = `It finished step ${at} of ${steps.length}, ${quote(mask(last.title))}, and ${before}.`;
+  if (!batch && last && cut.length && !paused) where += ` It was stopped during step ${steps.indexOf(cut[0]) + 1}, ${quote(mask(cut[0].title))}.`;
 
   let counts: string | undefined;
   let open: string[] = [];
@@ -122,11 +134,11 @@ export function haltedSummary(run: Run, shown = 3): HaltedSummary | undefined {
     const done = batch.items.filter((i) => i.state === "done").length;
     const failed = batch.items.filter((i) => i.state === "failed").length;
     const left = batch.items.filter((i) => i.state === "left");
-    open = left.map((i) => i.text);
+    open = left.map((i) => mask(i.text));
     counts = `${done} of ${count(batch.items.length, batch.noun)} ${is(done)} done${failed ? `, ${failed} failed` : ""}; ${left.length} ${is(left.length)} left.`;
   }
-  const made = changesMade(run.steps);
-  const unsure = steps.map(unsureLine).filter((x): x is string => !!x);
+  const made = changesMade(run.steps).map(mask);
+  const unsure = steps.map((s) => unsureLine(s, mask)).filter((x): x is string => !!x);
   return {
     title: unsure.length ? "Halted" : "Halted safely",
     why: haltedWhy(run),

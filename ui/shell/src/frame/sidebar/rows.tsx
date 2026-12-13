@@ -19,7 +19,7 @@ import { AGENT_APP, BROWSER_APP, labKin } from "../../state/labs";
 import { askingOf } from "../../state/askPulse";
 import { liveLineOf, liveRunOf } from "../../state/agentRow";
 import { askFor, canStack, clearPicked, makeStackAsk, pickedRows, stackMenuLabel, togglePicked } from "../../state/makeStack";
-import { foundFileMenu, KIN_OPEN_FILE } from "./kinFoundFile";
+import { checkFoundFiles, foundFileGone, foundFileMenu, KIN_OPEN_FILE } from "./kinFoundFile";
 import { foundNoteMenu, KIN_OPEN_NOTE } from "./kinFoundNote";
 import { foundPageMenu } from "./kinFoundPage";
 
@@ -249,10 +249,22 @@ export function EntryMenu({ m, onClose, onSnooze, snooze }: { m: MenuAt; onClose
   const page = labKin.value ? foundPageMenu(e) : null;
   // Round two hundred and one: a file an Agent run made or changed opens in the Editor (kinFoundFile.ts), named for the person
   // right after Open; the Agent's own action of the same id is not listed again below.
-  const file = labKin.value ? foundFileMenu(e) : null;
+  const offered = labKin.value ? foundFileMenu(e) : null;
+  // Round two hundred and forty-three: as the menu opens, the Agent is asked whether that file is still in the workspace; once it
+  // says the file is gone, the menu stops offering it (the row is published again without it too). A file it said was gone is
+  // asked about again, in case it is back, so its row offers it again.
+  const [fileGoneNow, setFileGoneNow] = useState(false);
+  const fileId = offered || foundFileGone(e.id) ? e.id : "";
+  useEffect(() => {
+    if (!fileId) return;
+    let live = true;
+    void checkFoundFiles([e]).then((gone) => { if (live && gone.includes(fileId)) setFileGoneNow(true); });
+    return () => { live = false; };
+  }, [fileId]);
+  const file = fileGoneNow ? null : offered;
   // Round two hundred and seven: a note an Agent run made opens in Notes (kinFoundNote.ts), the same way.
   const madeNote = labKin.value ? foundNoteMenu(e) : null;
-  const shownActs = acts.filter((a) => !(file && a.id === KIN_OPEN_FILE) && !(madeNote && a.id === KIN_OPEN_NOTE));
+  const shownActs = acts.filter((a) => !(offered && a.id === KIN_OPEN_FILE) && !(madeNote && a.id === KIN_OPEN_NOTE));
   return (
     <Popover x={m.x} y={m.y} width={220} onClose={onClose} label={e.title}>
       <MenuItem icon="popout" onClick={() => { onClose(); void sidebarCommand(e, "activate"); }}>Open</MenuItem>

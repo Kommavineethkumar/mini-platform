@@ -1199,13 +1199,13 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
         </div>
       )}
       {run.status === "stopped" && (
-        <HaltedCard run={run} actions={<>
+        <HaltedCard run={run} masked actions={<>
           {maxSteps && acts.latest && <Button size="sm" kind="primary" icon="play" onClick={() => void c.continueAfterMaxSteps(run.id)}>Continue</Button>}
           {!maxSteps && acts.can && <Button size="sm" kind="ghost" icon="refresh" onClick={retry}>Retry</Button>}
           <Button size="sm" kind="ghost" onClick={() => openRun(c, run.id)}>Look at where it stopped</Button>
         </>} />
       )}
-      {live && run.paused && <HaltedCard run={run} actions={<PausedActions run={run} c={c} />} />}
+      {live && run.paused && <HaltedCard run={run} masked actions={<PausedActions run={run} c={c} />} />}
       {(reply || (acts.latest && run.status === "done")) && (
         <div class="msg-actions">
           {shareAnswer && !compact && !live && <ChatAnswerShare run={run} c={c} />}

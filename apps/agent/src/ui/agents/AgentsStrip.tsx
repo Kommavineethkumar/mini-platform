@@ -2,6 +2,7 @@
 import { Icon } from "@mini/kit";
 import type { Run } from "../../core/types";
 import type { Controller, UiState } from "../controller";
+import { shownMasked } from "../numbersShown";
 import { AgentFace, AgentFaceStack } from "./AgentFace";
 import { agentGoing, agentStateWord, familyCounts, familyLine, flatFamily, sortFamily } from "./family";
 import { AgentTime, useFamily } from "./view";
@@ -46,7 +47,8 @@ export function AgentsStrip({ c, s, run, onOpen }: { c: Controller; s: UiState; 
           <span class="ag-strip-chips">
             {going.slice(0, CHIPS).map((n) => (
               // The label names the piece and its state only: the time beside it ticks, and a label that changed each second would be read out each second.
-              <button key={n.id} type="button" class="ag-strip-chip" data-state={n.queued ? "queued" : n.state} title={n.task} aria-label={`${n.name}: ${agentStateWord(n).toLowerCase()}. Open it`} onClick={() => open(n.id)}>
+              // Its title shows the task with a card or routing number masked, as the thread beside it does (round two hundred and forty-two).
+              <button key={n.id} type="button" class="ag-strip-chip" data-state={n.queued ? "queued" : n.state} title={shownMasked(n.task)} aria-label={`${n.name}: ${agentStateWord(n).toLowerCase()}. Open it`} onClick={() => open(n.id)}>
                 <AgentFace s={s} role={n.role} botId={n.botId} id={n.id} kind={n.kind} state={n.state} queued={n.queued} size="xs" />
                 <span class="ag-strip-name">{n.name}</span>
                 {/* "Waiting for you" is the summary's words already ("1 waiting for you"): the chip leaves them to it and shows the face, its badge, the name and the time. */}

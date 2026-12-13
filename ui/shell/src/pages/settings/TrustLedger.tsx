@@ -45,16 +45,22 @@
 // Round two hundred and forty-one: a change made elsewhere while the ledger is open (a yes on a card in another pane, a revoke on
 // the Library's map, a task that ended, a strike in another window) is said in the status line (`ledgerChanges`), and when it
 // takes the control that held the keyboard, the keyboard lands on what that row shows now, else a row beside it, never the page.
+// Round two hundred and forty-four: the banner about yeses that end within 3 days has its own Renew (spec 6.11 "Expiring"), which
+// opens the renewal of the one that ends first, in its row, and brings the keyboard back to the banner while more are left.
+// Round two hundred and forty-seven: the empty list offers Open the agent’s mode (spec 6.11 Empty, "A link to how modes work"),
+// since with no lasting yes the agent's mode alone decides what asks first (`openAgentMode`).
+// Round two hundred and fifty: when the first read fails (spec 6.11 "Error"), the standard `ErrorState` says so with Try again,
+// the lines built from the rules stay below, said to be only those, and the keyboard lands on the list once a read works.
 import "./trustLedger.css";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ActionKind, LeashTick, Risk, Rule, TrustRenewPreview, TrustRevokeBody } from "@mini/types";
 import { Button, Empty, ErrorNote, Field, Icon, MenuItem, Popover, Segmented, Select, textPx } from "@mini/kit";
 import { api } from "../../api/client";
-import { openView, rulesTick } from "../../state";
+import { openCore, openView, rulesTick } from "../../state";
 import { AGENT_APP } from "./harnessLogic";
 import { useAction, useLoad, useWatch } from "../common/hooks";
 import { humanError } from "../common/errors";
-import { ConfirmDialog, Loading } from "../common/ui";
+import { ConfirmDialog, ErrorState, Loading } from "../common/ui";
 import { downloadText } from "../onboarding/Recovery";
 import {
   EXACT_KINDS, GONE_LINE, areaLines, areaLinesSaid, ledgerAreasKey, noAreaLine, HARNESS_ENDS, LEGACY_KEEP_DAYS, LINE_KIND_OPTIONS, PI_ROW, STRUCK_DAYS, STRUCK_KEY, canRenew, canStrike, DETAILS_OPEN_BUTTON, detailHits, detailOnlyText, detailRows, detailsOpenAlone, disconnectTarget, matchesOnlyInDetails, emptyLineForm,
@@ -62,15 +68,17 @@ import {
   gaveMessage, isConnectionLine, isHarnessLine, isLegacyLine, keptEnd, keptLineMessage, ledgerLines, ledgerRowId, linkedLine, leashCardId, leashDrops, leashRow, lineDraft, lineEnd, lineEnds, lineProblems, lineRefusal, lineRisk,
   mismatchSentence, parseStruck, proposalFor, renewDaysTo, renewRefusal, renewedMessage, replayRunLabel, replayRunParams, replayRuns, restoreBody, restoreRefusal, rewindTicks, showsNoEnd, struckMessage, summary, tickLabel, typedBack,
   OWN_CHANGE_MS, changedElsewhereText, ledgerChanges, ownChange,
+  expiringText, renewSoonLabel, renewingSaid, soonestToRenew,
+  LOAD_FAILED_SAFE, LOAD_FAILED_TITLE, LOADED_AFTER_FAILING, STILL_FAILING, loadFailedText,
   scopeChips, givenText, searchElsewhere, searchElsewhereButton, searchMatchText, searchElsewhereSaid, searchElsewhereText, sortOptions, usedSortSaid, usedText, viewLines, wasShortened,
   SOURCE_ALL_BUTTON, sourceChip, sourceEmptyText, sourceLabel, sourceOptions, sourceSaid,
   type LedgerAreas, type LedgerSort, type LedgerView, type LineForm, type SearchElsewhere, type SourceFilter, type Struck,
 } from "./trustLogic";
 import { KIND_TITLE, RISK_WORD, kindOf, type TrustLine } from "../../state/trustModel";
-import { RowMenu, SettingGroup } from "./SettingsUi";
+import { RowMenu, SettingGroup, focusSetting, settingEl } from "./SettingsUi";
 import { LeashBeads } from "../../frame/LeashProposal";
 import { LeashStrip } from "./LeashStrip";
-import { APP_EMPTY_SUB, appEmptyTitle, appLedgerLines, type LedgerApp } from "./trustForApp";
+import { APP_EMPTY_SUB, MODE_BUTTON, MODE_PARAMS, appEmptyTitle, appLedgerLines, type LedgerApp } from "./trustForApp";
 import { ledgerPlace, openLedgerPick, openingQuery, openingSource, rememberPick } from "./trustPick";
 import { labTouch } from "../../state/labSignals";
 
@@ -86,8 +94,28 @@ const AFTER_STRIKE = [".tl-restore", ".tl-renew-btn", ".tl-gone"];
  * it was on is tried first, then what a strike or a restore leaves (`AFTER_STRIKE`, Strike), then the row's menu, then the row.
  */
 const ROW_CONTROLS = [".tl-strike", ".tl-restore", ".tl-renew-btn", ".tl-forget", ".tl-keep", MENU_TRIGGER];
+/** Round two hundred and forty-four: the expiring banner's Renew, where a renewal it opened gives the keyboard back. */
+const RENEW_SOON = ".tl-renew-soon";
 /** How long the lines for an app's areas stay lit once the ledger opens at them. */
 export const AREA_LIT_MS = 4000;
+
+/**
+ * Round two hundred and forty-seven: the empty ledger's Open the agent’s mode. In Settings the Default mode group sits just above
+ * the ledger, so it is found from `from` (the ledger, or nothing for a sheet that has closed), scrolled to and lit as a search
+ * jump lights a row, and the keyboard lands on the mode that is picked (else the first), whose name says what that mode asks.
+ * With no such group on screen, Settings opens at it (Agent and access, Default mode), as a refusal's card opens it. It only
+ * moves the view and the keyboard: no mode, rule or line changes.
+ */
+export function openAgentMode(from?: Element | null): void {
+  let root: ParentNode | null = from ?? null;
+  while (root && !settingEl(MODE_PARAMS.row, root)) root = (root as Element).parentElement;
+  root ??= settingEl(MODE_PARAMS.row) ? document : null;
+  if (!root || !focusSetting(MODE_PARAMS.row, root)) { openCore("settings", "", { ...MODE_PARAMS }); return; }
+  const group = settingEl(MODE_PARAMS.row, root);
+  const pick = group?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]') ?? group?.querySelector<HTMLElement>('[role="radio"]');
+  pick?.focus();
+}
+
 /**
  * Round two hundred and thirty-two: how long after the last key typed in the search the summary line's live region says the new
  * count (the pause WAI-ARIA's typeahead takes as the end of a word, as the kit's `createTypeahead` does).
@@ -120,7 +148,7 @@ function openReplayRun(run: string): void {
 type FocusMore = { first?: string; among?: string[]; onRow?: boolean };
 type FocusReq = { n: number; id: string; want: string[]; order: string[] } & FocusMore;
 
-export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusAreas, openReplay = openReplayRun, replayOn, forApp }: {
+export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusAreas, openReplay = openReplayRun, replayOn, forApp, openMode }: {
   rules: Rule[]; orgNameOf: (id: string) => string | undefined; reload: () => void; toast: (t: string) => void;
   /** A line to show, from a link (a step's "Allowed by your yes" mark): its row is opened and focused once the lines load. */
   focusLine?: string;
@@ -138,6 +166,11 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
   replayOn?: boolean;
   /** Round one hundred and ninety-nine: show only the lines that reach this app (the pane's sheet). Nothing else changes. */
   forApp?: LedgerApp;
+  /**
+   * Round two hundred and forty-seven: what the empty list's Open the agent’s mode does. Settings leaves it out (the Default mode
+   * group above the ledger is found, lit and given the keyboard); a pane's sheet closes first, then opens it.
+   */
+  openMode?: () => void;
 }) {
   // The sheet's rows get their own ids, so a row in the sheet is never mistaken for the same line's row in Settings behind it.
   const rowIdOf = (lineId: string): string => `${forApp ? "tl-app-" : ""}${ledgerRowId(lineId)}`;
@@ -168,8 +201,8 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
   // The harness line whose two ways to end are showing (TRUST-HOST.md Part 3).
   const [ending, setEnding] = useState<string | undefined>();
   // The line being renewed with the host's preview (its end, and the sentence to type back when it needs one), the agent
-  // Disconnect asks about, and the rows whose details are open.
-  const [renewing, setRenewing] = useState<{ id: string; preview: TrustRenewPreview } | undefined>();
+  // Disconnect asks about, and the rows whose details are open. `from: "banner"` when the expiring banner's Renew opened it.
+  const [renewing, setRenewing] = useState<{ id: string; preview: TrustRenewPreview; from?: "banner" } | undefined>();
   // `from`: the row Disconnect was pressed on, where the keyboard goes once it is done.
   const [disconnecting, setDisconnecting] = useState<{ id: string; name: string; from: string } | undefined>();
   const [details, setDetails] = useState<ReadonlySet<string>>(() => new Set());
@@ -179,6 +212,50 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
   const trust = useLoad(() => api.trust({ includeBlocks: true, includeEnded: true }), [], { cacheKey: "settings:trust" });
   useWatch(() => rulesTick.value, () => { void trust.reload(); });
   const fromHost = !!trust.data;
+  // Round two hundred and fifty: the first read failed (an older host's 404 is `null`, not a failure). The lines built from the
+  // rules are still shown, said to be only those, with the spec's `ErrorState` and its Try again above them (TRUST-SPEC 6.11
+  // "Error"). Nothing that waits for the lines (a link to a line, an app's areas, a remembered source or search) is settled
+  // against those until a read works, so a line is never said to be gone only because the ledger could not be read.
+  const readFailed = trust.data === undefined && !!trust.error;
+  const failBox = useRef<HTMLDivElement>(null);
+  // When a read works after a failed one, the card and its Try again go: if the keyboard was in the card, it lands on the first
+  // row now shown, else on what the empty list offers, else the search field, never the page; the status line says it loaded.
+  // A link to a line or an app's areas, settled by the effects after this one, still says its own words and takes the keyboard.
+  const failedWas = useRef(readFailed);
+  const landAfterLoad = useRef(false);
+  if (failedWas.current !== readFailed) {
+    if (failedWas.current) {
+      const a = typeof document === "undefined" ? null : document.activeElement;
+      landAfterLoad.current = !!(a && failBox.current?.contains(a));
+    }
+    failedWas.current = readFailed;
+  }
+  const failing = useRef(false);
+  useEffect(() => {
+    if (readFailed) { failing.current = true; return; }
+    if (!failing.current) return;
+    failing.current = false;
+    setSaid(LOADED_AFTER_FAILING);
+    if (!landAfterLoad.current) return;
+    landAfterLoad.current = false;
+    const box = bar.current?.parentElement;
+    const to = box?.querySelector<HTMLElement>("li.tl-row:not(.static)")
+      ?? box?.querySelector<HTMLElement>(".mini-empty button, .tl-elsewhere button")
+      ?? bar.current?.querySelector<HTMLElement>("input");
+    to?.focus();
+  }, [readFailed]);
+  // The card's Try again reads the ledger again. Still failing, the card stays, the status line says so, and the keyboard stays
+  // on Try again (put back there if the redraw dropped it to the page).
+  const retryLoad = async () => {
+    await trust.reload();
+    setTimeout(() => {
+      const card = failBox.current;
+      if (!card?.isConnected) return;
+      setSaid(STILL_FAILING);
+      const a = document.activeElement;
+      if (!a || a === document.body || !a.isConnected) card.querySelector<HTMLElement>("button")?.focus();
+    }, 0);
+  };
   // Only a host with the read model can make lines; one without the lines endpoint (404) never shows the button.
   const lines = useLoad(() => (fromHost ? api.trustLinesSupported() : Promise.resolve(false)), [fromHost], { cacheKey: "settings:trust:lines" });
   const canAdd = fromHost && lines.data === true && !noLines && !forApp;
@@ -231,7 +308,10 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
       words.push(...(seen.current ? leashDrops(seen.current, all) : []));
       seen.current = all;
     }
-    if (!trust.loading || changeBase.current) {
+    // Round two hundred and fifty: lines built from the rules while the read fails are not the ledger, so the first read that
+    // works starts the count afresh rather than saying every task's or app's yes was added elsewhere.
+    if (readFailed) changeBase.current = undefined;
+    else if (!trust.loading || changeBase.current) {
       const base = changeBase.current;
       changeBase.current = { lines: all, app: forAppKey };
       const text = base && base.app === forAppKey && base.lines !== all
@@ -249,7 +329,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
   const sourceChecked = useRef(opened.source === "all");
   const queryChecked = useRef(!opened.query.trim());
   useEffect(() => {
-    if (trust.loading) return;
+    if (trust.loading || readFailed) return;
     let q = query;
     if (!queryChecked.current) {
       queryChecked.current = true;
@@ -269,6 +349,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
   // The summary line under the bar: a search's count while it has matches, else the list's own count.
   const summaryText = searching
     ? `${searchMatchText(shown, view, query)}${manyInDetails ? detailOnlyText(detailOnly.size, false) : detailOnlyText(shown.filter((l) => detailsOpen(l.id) && detailOnly.has(l.id)).length)}${view === "blocks" && !forApp ? " Edit them in Rules below." : ""}`
+    : readFailed ? loadFailedText(all, view, now)
     : view === "yes" ? summary(all, now) : `${shown.length} ${shown.length === 1 ? "block" : "blocks"}.${forApp ? "" : " Edit them in Rules below."}`;
   // Round two hundred and thirty-two: the line shows each new count at once, but what a screen reader hears (`heard`, the polite
   // live region beside it) waits until `SUMMARY_SAY_MS` after the last key typed in the search, so typing "phone" is heard once,
@@ -278,7 +359,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
   // 2 blocks do.), or with a source picked (Nothing marked Task under Yeses matches “notes”.), are shown at once beside their
   // button, and heard the same way as the summary line: from an unseen polite live region that waits for the pause in typing.
   const listLoading = trust.loading && trust.data === undefined && !trust.error;
-  const emptyText = listLoading || shown.length > 0 || (view === "yes" && !query && source === "all") ? ""
+  const emptyText = listLoading || shown.length > 0 || ((view === "yes" || readFailed) && !query && source === "all") ? ""
     : source !== "all" ? sourceEmptyText(view, pickedLabel, query)
     : elsewhere ? searchElsewhereText(elsewhere) : "";
   const emptyHeard = useSaidAfterTyping(emptyText, typedAt, query);
@@ -286,7 +367,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
   const [lit, setLit] = useState<string | undefined>();
   const focused = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (!focusLine || focused.current === focusLine || trust.loading) return;
+    if (!focusLine || focused.current === focusLine || trust.loading || readFailed) return;
     focused.current = focusLine;
     const l = all.find((x) => x.id === focusLine);
     if (!l) { setSaid(GONE_LINE); return; }
@@ -313,7 +394,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
   const areasKey = ledgerAreasKey(focusAreas);
   const areasDone = useRef("");
   useEffect(() => {
-    if (!focusAreas || !areasKey || areasDone.current === areasKey || trust.loading) return;
+    if (!focusAreas || !areasKey || areasDone.current === areasKey || trust.loading || readFailed) return;
     areasDone.current = areasKey;
     const found = areaLines(all, focusAreas);
     if (!found.length) { setSaid(noAreaLine(focusAreas.areas.length)); return; }
@@ -514,15 +595,31 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
   // Whether a line can be renewed here: the host renews it in place; a line that ended and was made again needs no second Renew.
   const renewable = (l: TrustLine) => canRenew(l, now) && !((l.status === "revoked" || l.status === "expired") && hasLiveTwin(l, all));
   // Renew asks the host first: the end it would get, and the sentence to type back when the line is one only the ledger makes.
-  const startRenew = async (l: TrustLine) => {
+  // Round two hundred and forty-four: from the expiring banner (`from: "banner"`), a refusal, Cancel or Escape gives the keyboard
+  // back to the banner's Renew, and so does a renewal that worked while another yes still ends soon.
+  const backTo = (from?: "banner"): FocusMore => (from ? { first: RENEW_SOON } : {});
+  const startRenew = async (l: TrustLine, from?: "banner") => {
     const preview = await held(l.id, async () => {
       try { return await api.previewRenewTrust(l.id); } catch (e) { const plain = renewRefusal(e); throw plain ? new Error(plain) : e; }
     });
-    if (preview === undefined) { askFocus(l.id, [".tl-renew-btn"]); return; }
+    if (preview === undefined) { askFocus(l.id, [".tl-renew-btn"], backTo(from)); return; }
     setAdding(false);
-    setRenewing({ id: l.id, preview });
+    setRenewing({ id: l.id, preview, from });
+  };
+  // The expiring banner's Renew: the yes that ends first (one on screen if any), shown with its search and source cleared when
+  // they hide it (as a link to a line does, leaving what is remembered as it was), its renewal opened in its row and named.
+  const renewSoonest = (l: TrustLine) => {
+    if (!shown.some((x) => x.id === l.id)) {
+      queryChecked.current = true;
+      sourceChecked.current = true;
+      setQuery("");
+      setSource("all");
+    }
+    setSaid(renewingSaid(l, Date.now()));
+    void startRenew(l, "banner");
   };
   const renew = async (l: TrustLine, confirm?: string): Promise<string | undefined> => {
+    const from = renewing?.id === l.id ? renewing.from : undefined;
     markMine([l]);
     const got: { sentence?: string } = {};
     const res = await held(l.id, async () => {
@@ -540,9 +637,10 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
     setRenewing(undefined);
     setSaid(renewedMessage(l, res.line?.expiresAt));
     toast("Renewed");
-    // The renewed line moves (it no longer ends soon): the keyboard follows it to its menu.
+    // The renewed line moves (it no longer ends soon): the keyboard follows it to its menu, or from the banner back to its Renew
+    // while another yes still ends soon.
     await trust.reload();
-    askFocus(l.id, []);
+    askFocus(l.id, [], backTo(from));
     reload();
     return undefined;
   };
@@ -652,7 +750,14 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
   // Legacy yeses: the host gives them an end in place, limits and all (TRUST-HOST.md Part 6).
   const legacy = fromHost ? all.filter(isLegacyLine) : [];
   // Spec 6.11 "Expiring": a banner when a yes that can be renewed here ends within 3 days.
-  const expiringSoon = yeses.filter((l) => l.status === "expiring" && renewable(l)).length;
+  const expiring = yeses.filter((l) => l.status === "expiring" && renewable(l));
+  const expiringSoon = expiring.length;
+  // Round two hundred and forty-four: the line the banner's Renew opens, the one that ends first.
+  const soonest = soonestToRenew(expiring, shown);
+  // Round two hundred and forty-seven: with no lasting yes, the agent's mode alone decides what asks first (spec 6.11 Empty).
+  const modeLink = (
+    <Button size="sm" class="tl-mode" onClick={() => (openMode ? openMode() : openAgentMode(bar.current))}>{MODE_BUTTON}</Button>
+  );
   return (
     <SettingGroup id={forApp ? undefined : "trust"} title={forApp ? undefined : "Trust"}
       sub={forApp ? undefined : "Every lasting yes, where it applies and when it ends. Strike one and the agent asks again next time."}>
@@ -666,12 +771,17 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
             <Button size="sm" icon="plus" expanded={adding} disabled={adding} onClick={() => { setRenewing(undefined); setAdding(true); }}>Add a line</Button>
           </span>
         )}
-        <ExportMenu disabled={shown.length === 0} onPick={(ext) => void exportShown(ext)} />
+        <ExportMenu disabled={shown.length === 0 || readFailed} onPick={(ext) => void exportShown(ext)} />
       </div>
       {adding && canAdd && (
         <AddLine onCancel={closeAdd} onMaking={(sentence) => markMine([], [`s:${sentence}`])}
           onMissing={() => { setNoLines(true); setAdding(false); setSaid("This version of Mini can't make lines here yet."); }}
           onMade={(sentence) => { closeAdd(); setSaid(`Made: ${sentence}.`); toast("Line made"); void trust.reload(); reload(); }} />
+      )}
+      {readFailed && (
+        <div class="tl-load-failed" ref={failBox}>
+          <ErrorState error={trust.error ?? ""} cause={trust.cause} onRetry={() => void retryLoad()} title={LOAD_FAILED_TITLE} safe={LOAD_FAILED_SAFE} />
+        </div>
       )}
       <div class="tl-summary-row">
         <div class="tl-summary muted" aria-hidden="true">{summaryText}</div>
@@ -679,7 +789,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
         <div class="tl-elsewhere-said sr-only" aria-live="polite" aria-atomic="true">{emptyHeard}</div>
         {searching && manyInDetails && <Button size="sm" class="tl-open-details" onClick={openDetailOnly}>{DETAILS_OPEN_BUTTON}</Button>}
       </div>
-      {view === "yes" && yeses.some(showsNoEnd) && (
+      {view === "yes" && !readFailed && yeses.some(showsNoEnd) && (
         <div class="tl-banner" role="note">
           <span>{!fromHost
             ? "Some yeses show no end date. They were made before yeses had an end, or Mini can't read the end yet. Still right? Strike any you don't need."
@@ -689,18 +799,24 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
           {legacy.length > 0 && <Button size="sm" class="tl-keep-all" disabled={act.busy} onClick={() => void keepLegacy(legacy, "banner")}>Give them {LEGACY_KEEP_DAYS} days</Button>}
         </div>
       )}
-      {view === "yes" && expiringSoon > 0 && (
-        <div class="tl-banner" role="note"><span>{expiringSoon === 1 ? "1 yes ends" : `${expiringSoon} yeses end`} within 3 days. Renew any you still need from its menu. Nothing renews on its own.</span></div>
+      {view === "yes" && soonest && (
+        <div class="tl-banner" role="note">
+          <span>{expiringText(expiringSoon)}</span>
+          <Button size="sm" class="tl-renew-soon" disabled={act.busy} label={renewSoonLabel(soonest, now)} title={renewSoonLabel(soonest, now)}
+            onClick={() => renewSoonest(soonest)}>Renew</Button>
+        </div>
       )}
       {fromHost && (
         <LeashStrip lines={all} surface="ledger" now={now}
           onAnswered={(text) => { markMine(all.filter((l) => proposalFor(l, Date.now()))); setSaid(text); refreshed(); }} onStale={() => void trust.reload()} />
       )}
       {listLoading ? <Loading rows={2} /> : shown.length === 0 ? (
-        view === "yes" && !query && source === "all"
+        // Round two hundred and fifty: with the read failed, an empty list proves nothing, so the summary line's words stand alone.
+        readFailed && !query && source === "all" ? null
+        : view === "yes" && !query && source === "all"
           ? forApp
-            ? <Empty icon="shield" title={appEmptyTitle(forApp.name)} sub={APP_EMPTY_SUB} />
-            : <Empty icon="shield" title="No lasting yeses" sub="Everything that can change something outside Mini asks first." />
+            ? <Empty icon="shield" title={appEmptyTitle(forApp.name)} sub={APP_EMPTY_SUB} action={modeLink} />
+            : <Empty icon="shield" title="No lasting yeses" sub="Everything that can change something outside Mini asks first." action={modeLink} />
           : source !== "all"
             ? (
               <div class="tl-elsewhere">
@@ -762,7 +878,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
                       ); })()}
                       {renewing?.id === l.id && (
                         <RenewLine key={`${l.id}:${renewing.preview.sentence}`} preview={renewing.preview} now={now} busy={act.busy}
-                          onRenew={(confirm) => renew(l, confirm)} onCancel={() => { setRenewing(undefined); askFocus(l.id, [".tl-renew-btn"]); }} />
+                          onRenew={(confirm) => renew(l, confirm)} onCancel={() => { const from = renewing.from; setRenewing(undefined); askFocus(l.id, [".tl-renew-btn"], backTo(from)); }} />
                       )}
                     </div>
                     <div class="tl-act">
@@ -808,7 +924,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
       )}
       <div role="status" class="tl-said" style={{ fontSize: textPx(12.5) }}>{said}</div>
       <div class="muted" style={{ fontSize: textPx(12) }}>A struck yes can be restored for {STRUCK_DAYS} days{fromHost ? "" : " from this computer"}.</div>
-      <ErrorNote error={act.error ?? (trust.data === undefined ? trust.error : undefined)} />
+      <ErrorNote error={act.error} />
       {disconnecting && (
         <ConfirmDialog title={`Disconnect ${disconnecting.name}?`} sub="Its token stops working at once, and its yeses for panes are struck." confirm="Disconnect" danger busy={act.busy} error={act.error}
           onClose={() => setDisconnecting(undefined)} onConfirm={() => void disconnect(disconnecting)}>

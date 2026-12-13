@@ -423,7 +423,8 @@ describe("the expiring banner (spec 6.11)", () => {
   it("counts the yeses that end within 3 days and can be renewed", async () => {
     lines = [line(), line({ id: "rule:r2", ref: { store: "rule", id: "r2" }, action: "notes.edit.v1" }), line({ id: "rule:r3", ref: { store: "rule", id: "r3" }, expiresAt: Date.now() + 40 * DAY, status: "active" })];
     await mount();
-    expect(root.querySelector(".tl-banner")?.textContent).toBe("2 yeses end within 3 days. Renew any you still need from its menu. Nothing renews on its own.");
+    // Round two hundred and forty-four: the banner has its own Renew, so its words no longer send the person to each row's menu.
+    expect(root.querySelector(".tl-banner span")?.textContent).toBe("2 yeses end within 3 days. Renew any you still need, the soonest first. Nothing renews on its own.");
   });
   it("is not shown when nothing ends soon", async () => {
     lines = [line({ expiresAt: Date.now() + 40 * DAY, status: "active" })];

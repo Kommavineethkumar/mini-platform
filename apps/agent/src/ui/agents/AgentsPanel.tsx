@@ -1,12 +1,13 @@
 // The Agents list: every sub-agent of a run as a tree, each one openable in place to read what it did.
 import { Button, EmptyPanel, Icon, IconButton, LinkButton, Pill } from "@mini/kit";
 import type { ComponentChildren } from "preact";
-import { useCallback, useEffect, useMemo, useRef } from "preact/hooks";
+import { useCallback, useContext, useEffect, useMemo, useRef } from "preact/hooks";
 import type { Run } from "../../core/types";
 import { kTokens, openRun } from "../common";
 import type { Controller, UiState } from "../controller";
 import { replyText } from "../copy";
 import { Markdown } from "../markdown";
+import { NumbersMasked, agentMasked, shownMasked } from "../numbersShown";
 import { StepList } from "../parts";
 import { AgentFace } from "./AgentFace";
 import { agentElapsedLabel, agentGoing, agentStateWord, familyCounts, familyLine, roleName, rolePill, sortFamily, type AgentNode } from "./family";
@@ -28,7 +29,10 @@ function rowLine(node: AgentNode): string {
 interface RowProps { c: Controller; s: UiState; node: AgentNode; onOpen: (id: string) => void }
 
 /** One sub-agent: its face, name, state and time, then its model and task; Stop while it is going, and its trace. */
-function AgentRow({ c, s, node, onOpen }: RowProps) {
+function AgentRow({ c, s, node: given, onOpen }: RowProps) {
+  // Where numbers are masked (`NumbersMasked`: the Inspector, where this list sits), its task and its line are too (round
+  // two hundred and forty-two), as the fan-out's child card under the same step shows them; the piece is unchanged.
+  const node = useContext(NumbersMasked) ? agentMasked(given) : given;
   const going = agentGoing(node);
   const runId = node.runId;
   return (
@@ -71,9 +75,13 @@ function AgentTree({ nodes, label, ...row }: Omit<RowProps, "node"> & { nodes: r
 }
 
 /** One sub-agent opened in place: who it is and how it went, the steps it took, what it reported, and whom it started. */
-function AgentDetail({ c, s, node, above, onOpen, onBack, stepsUnavailable, onRetrySteps }: RowProps & {
+function AgentDetail({ c, s, node: given, above, onOpen, onBack, stepsUnavailable, onRetrySteps }: RowProps & {
   above: AgentNode[]; onBack: () => void; stepsUnavailable: boolean; onRetrySteps: () => void;
 }) {
+  // Where numbers are masked (the Inspector), its task, its failed reason and its report are too, as its steps below already
+  // are (round two hundred and forty-two); the piece, its run and its reply are unchanged.
+  const masked = useContext(NumbersMasked);
+  const node = masked ? agentMasked(given) : given;
   const own = node.runId ? s.runs[node.runId] : undefined;
   const tools = useMemo(() => (own?.steps ?? []).filter((x) => x.kind === "tool"), [own]);
   const going = agentGoing(node);
@@ -88,7 +96,7 @@ function AgentDetail({ c, s, node, above, onOpen, onBack, stepsUnavailable, onRe
     () => (tools.length ? <AgentViewContext.Provider value={viewHere}><div class="steps ag-agent-steps"><StepList steps={tools} c={c} trace /></div></AgentViewContext.Provider> : null),
     [tools, c, s.convs, ...started],
   );
-  const reply = own ? replyText(own) : "";
+  const reply = own ? (masked ? shownMasked(replyText(own)) : replyText(own)) : "";
   const report = reply || (going || node.state === "failed" ? "" : node.preview ?? "");
   const runId = node.runId;
   const role = rolePill(node.name, roleWord(node));

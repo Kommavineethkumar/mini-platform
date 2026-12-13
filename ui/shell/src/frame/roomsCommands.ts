@@ -12,7 +12,7 @@ import { looseOfferLabels, looseOffersNow } from "./sidebar/kinLoose";
 import { stackLabel, stackPlanFor, stackTabs } from "./sidebar/kinStack";
 import { awayWindowName, awayWords, kinBesidePlan, openKinBesidePlan, stayWords, type KinBesidePlan } from "./sidebar/kinBeside";
 import { foundPageMenu, foundPagesOf } from "./sidebar/kinFoundPage";
-import { foundFileMenu, foundFilesOf } from "./sidebar/kinFoundFile";
+import { checkFoundFiles, foundFileGone, foundFileMenu, foundFilesOf } from "./sidebar/kinFoundFile";
 import { foundNoteMenu, foundNotesOf } from "./sidebar/kinFoundNote";
 import { foundKindOf, heldFoundRow, type FoundKind } from "./sidebar/kinFoundFocus";
 import { threeNames } from "../state/kinThree";
@@ -232,9 +232,27 @@ export function runKinFileCommand(name: string): boolean {
   const e = kinFileTargets().find((x) => kinFileName(x) === name);
   close();
   const m = e ? foundFileMenu(e) : null;
-  if (!m) return false;
+  if (!m) {
+    // Round two hundred and forty-three: the Agent said, as the palette opened, that the file is gone, and its row offers it no
+    // more: say so, as a press that found it gone would, rather than nothing.
+    let id = "";
+    try { id = decodeURIComponent(name.slice(KIN_FILE_PREFIX.length)); } catch { id = ""; }
+    const row = id && foundFileGone(id) ? roomEntries.peek().find((x) => x.id === id) : undefined;
+    const title = typeof row?.title === "string" ? row.title.trim() : "";
+    if (title) announce(`${title} is no longer in the workspace, so nothing opened.`);
+    return false;
+  }
   void m.open();
   return true;
+}
+/**
+ * Kin, round two hundred and forty-three: as the palette opens, ask the Agent whether the files it is about to list (the chat in
+ * front's, and the found row the sidebar's focus was on) are still in the workspace (kinFoundFile.ts `checkFoundFiles`), so a
+ * file deleted since its run wrote it is not offered the next time. Nothing with the lab off.
+ */
+export function checkKinFileTargets(): void {
+  if (!labKin.peek()) return;
+  void checkFoundFiles(kinFileTargets());
 }
 /**
  * Kin, round two hundred and seven: "Open Queue plan in Notes" for each note the chat in front made or changed (the found rows under it

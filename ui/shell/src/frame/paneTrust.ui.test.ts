@@ -123,6 +123,43 @@ describe("the Trust ledger sheet over the pane", () => {
     expect(openWhole).toHaveBeenCalledTimes(1);
   });
 
+  // Round two hundred and forty-seven: with no line for the app, the sheet's empty list links to how modes work. The sheet closes
+  // first and the mode is opened once it has gone (it gives the keyboard back as it closes); with Settings on screen behind it,
+  // Default mode there is lit and the keyboard lands on the mode picked. Nothing is struck, restored or changed.
+  it("closes, then opens the agent's mode, from the empty list", async () => {
+    ledger = [line("rule:m1", { action: "mail.send.v1", kind: "send" })];
+    const onClose = vi.fn();
+    const openMode = vi.fn();
+    act(() => render(h(PaneTrustSheet, { appId: APP, onClose, openMode }), root));
+    await flush();
+    expect(document.body.textContent).toContain("No lasting yeses reach Notes");
+    act(() => { must(button("Open the agent’s mode")).click(); });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(openMode).not.toHaveBeenCalled();
+    await flush();
+    expect(openMode).toHaveBeenCalledTimes(1);
+    expect(revoke).not.toHaveBeenCalled();
+    expect(restore).not.toHaveBeenCalled();
+  });
+
+  it("lights Default mode in Settings behind it once closed, the keyboard on the mode picked", async () => {
+    ledger = [];
+    const behind = document.createElement("div");
+    behind.innerHTML = '<div class="set-group" data-setting="agent-mode"><button type="button" role="radio" aria-checked="false" data-name="ask">Ask</button>'
+      + '<button type="button" role="radio" aria-checked="true" data-name="read">Read</button></div>';
+    document.body.appendChild(behind);
+    const onClose = vi.fn(() => { act(() => render(null, root)); });
+    act(() => render(h(PaneTrustSheet, { appId: APP, onClose }), root));
+    await flush();
+    act(() => { must(button("Open the agent’s mode")).click(); });
+    await flush();
+    expect(document.body.querySelector("[data-testid=pane-trust]")).toBeNull();
+    expect(document.activeElement).toBe(behind.querySelector('[data-name="read"]'));
+    expect(must(behind.querySelector("[data-setting]")).classList.contains("set-flash")).toBe(true);
+    behind.remove();
+    expect(revoke).not.toHaveBeenCalled();
+  });
+
   it("says so when the app is no longer installed", async () => {
     act(() => render(h(PaneTrustSheet, { appId: "dev.gone", onClose: () => {} }), root));
     await flush();
