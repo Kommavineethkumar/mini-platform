@@ -126,7 +126,9 @@ function ConfigForm({ app, cfg, scopeName, targetId, onSaved }: { app: AppWithSe
   const level = cfg.level;
   const writable = !!(level === "org" ? cfg.can.org : level === "workspace" ? cfg.can.workspace : cfg.can.project);
   const defs = settingsAt(cfg.schema, level);
-  const [edits, setEdits] = useState<Record<string, unknown>>({});
+  const [edits, paintEdits] = useState<Record<string, unknown>>({});
+  const currentEdits = useRef(edits);
+  const setEdits = (next: Record<string, unknown>) => { currentEdits.current = next; paintEdits(next); };
   const [problems, setProblems] = useState<Record<string, string>>({});
   const [busy, wrap] = useBusy();
   const writing = useRef(false);
@@ -154,14 +156,16 @@ function ConfigForm({ app, cfg, scopeName, targetId, onSaved }: { app: AppWithSe
   const pending = changedEdits(cfg, edits);
   const dirty = Object.keys(pending).length > 0;
 
-  const setEdit = (key: string, v: unknown) => { if (!writable || writing.current) return; setEdits((e) => ({ ...e, [key]: v })); setProblems((p) => { const { [key]: _, ...rest } = p; return rest; }); };
-  const dropEdit = (key: string) => setEdits((e) => { const { [key]: _, ...rest } = e; return rest; });
+  const setEdit = (key: string, v: unknown) => { if (!writable || writing.current) return; setEdits({ ...currentEdits.current, [key]: v }); setProblems((p) => { const { [key]: _, ...rest } = p; return rest; }); };
+  const dropEdit = (key: string) => { const { [key]: _, ...rest } = currentEdits.current; setEdits(rest); };
 
   const save = async () => {
-    if (!writable || writing.current || !dirty) return;
+    if (!writable || writing.current) return;
+    const latest = Object.entries(changedEdits(cfg, currentEdits.current));
+    if (!latest.length) return;
     const out: Record<string, unknown> = {};
     const bad: Record<string, string> = {};
-    for (const [k, raw] of Object.entries(pending)) {
+    for (const [k, raw] of latest) {
       const def = defs.find((d) => d.key === k)!;
       const r = checkInput(def, raw);
       if (r.ok) out[k] = r.value; else bad[k] = r.problem;

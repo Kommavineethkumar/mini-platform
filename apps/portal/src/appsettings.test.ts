@@ -291,13 +291,17 @@ describe("Portal app settings form", () => {
   it("locks text and open JSON controls while sending one set of app settings", async () => {
     await mount(true);
     await act(() => button("Advanced: edit as code").click());
-    await act(() => { field(3).value = "Save this exact message"; field(3).dispatchEvent(new Event("input", { bubbles:true })); });
+    await act(() => { field(3).value = "Earlier draft message"; field(3).dispatchEvent(new Event("input", { bubbles:true })); });
     let release!: () => void;
     const gate = new Promise<void>(resolve => { release = resolve; });
     ui.put.mockReturnValue(gate);
     const save = button("Save for Fixture org");
     try {
-      await act(() => { save.click(); save.click(); });
+      await act(() => {
+        field(3).value = "Save this exact message";
+        field(3).dispatchEvent(new Event("input", { bubbles: true }));
+        save.click(); save.click();
+      });
       expect(field(3).disabled).toBe(true);
       expect(field(10).disabled).toBe(true);
       expect(button("Use this code").disabled).toBe(true);
