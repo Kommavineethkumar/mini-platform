@@ -5,7 +5,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-const fx = vi.hoisted(() => ({ trees: [] as unknown[], fail: false, account: "acme", treeReads: 0, readEntry: vi.fn(), useEntryCache: false, request: vi.fn(), search: vi.fn(), role: "member", disconnect: vi.fn() }));
+const fx = vi.hoisted(() => ({ trees: [] as unknown[], fail: false, account: "acme", treeReads: 0, readEntry: vi.fn(), useEntryCache: false, request: vi.fn(), search: vi.fn(), role: "member", disconnect: vi.fn(), sync: vi.fn() }));
 vi.mock("./session", () => ({
   useSession: () => ({ account: fx.account, org: { id: "org-1", name: "Halcyon Works" }, role: fx.role, isOperator: false }),
 }));
@@ -18,6 +18,7 @@ vi.mock("./portal", async (orig) => {
   return {
   ...actual,
   knowledgeRepo: async () => normStatus({ available: true, connected: true, repo: { url: "https://example.invalid/fixture" } }),
+  syncKnowledge: (...args: unknown[]) => fx.sync(...args),
   disconnectKnowledge: (...args: unknown[]) => fx.disconnect(...args),
   knowledgeSearch: (...args: unknown[]) => fx.search(...args),
   knowledgeEntry: (org: string, path: string) => fx.useEntryCache ? actual.knowledgeEntry(org, path) : fx.readEntry(org, path),
@@ -35,7 +36,7 @@ const entry = (path: string, updatedAt: number) => ({ path, title: path, kind: "
 const tree = (entries: unknown[]) => normTree({ connected: true, path: "", folders: [], entries, stamp: { commit: "abc", syncedAt: Date.now() - 60_000 } });
 
 const root = document.createElement("div");
-beforeEach(() => { fx.fail = false; fx.account = "acme"; fx.treeReads = 0; fx.readEntry.mockReset(); fx.search.mockReset(); fx.role = "member"; fx.disconnect.mockReset(); document.body.append(root); });
+beforeEach(() => { fx.fail = false; fx.account = "acme"; fx.treeReads = 0; fx.readEntry.mockReset(); fx.search.mockReset(); fx.role = "member"; fx.disconnect.mockReset(); fx.sync.mockReset(); document.body.append(root); });
 afterEach(() => { render(null, root); root.remove(); });
 const settle = async () => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
 const refresh = () => {
@@ -288,4 +289,20 @@ it("reopens the current Knowledge note instead of reusing a recently cached body
     api.clearPortalGetCache("note-refresh-fixture");
     api.setAccount("");
   }
+});
+
+it("starts one Knowledge sync for a rapid double click and allows a later retry", async () => {
+  fx.role = "admin";
+  fx.trees = [tree([])];
+  let finish!: () => void;
+  fx.sync.mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve; })).mockResolvedValue(undefined);
+  await act(() => render(h(Knowledge, null), root));
+  const button = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Sync now");
+  await vi.waitFor(() => expect(button()?.disabled).toBe(false));
+  await act(() => { button()?.click(); button()?.click(); });
+  expect(fx.sync.mock.calls).toEqual([["org-1"]]);
+  await act(async () => finish());
+  await vi.waitFor(() => expect(button()?.disabled).toBe(false));
+  await act(() => button()?.click());
+  expect(fx.sync.mock.calls).toEqual([["org-1"], ["org-1"]]);
 });
