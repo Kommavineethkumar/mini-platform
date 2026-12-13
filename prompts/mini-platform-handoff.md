@@ -20744,3 +20744,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** In the Agent side panel Result Cards, distinguish recorded file changes from pre-dispatch diff previews. A diff-only path should contribute to the changed-files card only when its persisted edit step succeeded and was not simulated, blocked, or unsettled. Do not represent a dry run as applied. Keep confirmed paths and Open run intact; do not change dispatch, approvals, or Change Set apply behavior. Avoid broad claims about ambiguous legacy path-only records.
 
 **Acceptance:** Render a completed benign run with distinct confirmed, denied, simulated, and unsettled diff paths; only the confirmed diff-only path counts as changed. Render a dry-run-only history with a preview diff and assert there is no completed changed-files claim. Confirm that ordinary recorded changes and exact Open run navigation still work. Test offline without a provider.
+
+## Prompt 2415: Avoid blaming the previous teammate for an unidentified Notes conflict
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** In ordinary shared Notes, use only the current change event’s author when describing a concurrent edit or deletion of the open dirty note. Reconnect events without an author should say Someone. Preserve both exact versions and existing controls; do not change queued acknowledgements, identity access, or save behavior.
+
+**Acceptance:** Offline rendered regression: a known teammate modifies a different note, then an authorless catch-up change conflicts with the open unsaved note. Show neutral attribution and exact local and remote texts, without an automatic author save. A later change with its own named author should still name that author.
