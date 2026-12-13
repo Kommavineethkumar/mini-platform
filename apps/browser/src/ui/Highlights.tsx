@@ -346,11 +346,11 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
   };
   const [view, setView] = useState<"page" | "all">("page");
   const [q, setQ] = useState("");
-  const [editing, paintEditing] = useState<{ id: string; original?: string } | null>(null);
+  const [editing, paintEditing] = useState<{ id: string; original?: string; row: HTMLLIElement | null; scope: symbol } | null>(null);
   const activeEdit = useRef<typeof editing>(null);
-  const setEditing = (id: string | null) => {
-    activeEdit.current = id === null ? null : { id, original: items.find((h) => h.id === id)?.note };
-    paintEditing(activeEdit.current);
+  const setEditing = (review: typeof editing) => {
+    activeEdit.current = review;
+    paintEditing(review);
   };
   useEffect(() => { if (editing && !items.some((h) => h.id === editing.id)) setEditing(null); }, [items, editing]);
   const [said, setSaid] = useState<{ n: number; text: string }>({ n: 0, text: "" });
@@ -369,14 +369,22 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
   const pages = useMemo(() => (view === "all" ? gatheredPages(store, q) : []), [view, store, q]);
   const total = useMemo(() => Object.values(store).reduce((n, p) => n + p.items.length, 0), [store]);
   const elsewhere = Object.keys(store).some((k) => k !== here);
-  const copyScope = useMemo(() => Symbol(), [page.url, page.private, tab?.id, workspace]);
-  const activeCopyScope = useRef<symbol>();
+  const railScope = useMemo(() => Symbol(), [page.url, page.private, tab?.id, workspace]);
+  const activeRailScope = useRef<symbol>();
   useLayoutEffect(() => {
-    activeCopyScope.current = copyScope;
-    return () => { activeCopyScope.current = undefined; };
-  }, [copyScope]);
+    activeRailScope.current = railScope;
+    return () => { activeRailScope.current = undefined; };
+  }, [railScope]);
+  const restoreThought = useRef<{ row: HTMLLIElement; scope: symbol }>();
+  useLayoutEffect(() => {
+    const restore = restoreThought.current;
+    restoreThought.current = undefined;
+    if (!restore || editing || restore.scope !== railScope || !restore.row.isConnected ||
+        document.activeElement !== document.body) return;
+    restore.row.querySelector<HTMLButtonElement>(".hl-thought-action > button")?.focus();
+  }, [editing, railScope]);
   const copy = async (text: string, what: string) => {
-    const current = () => activeCopyScope.current === copyScope && workspace === mini.context?.workspace;
+    const current = () => activeRailScope.current === railScope && workspace === mini.context?.workspace;
     const ok = await copyText(text, current);
     if (current()) quietToast(ok ? `${what} copied` : "Couldn't copy. Select the text and copy it instead.");
   };
@@ -394,10 +402,21 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
     }) && fit.cut) quietToast(`Notes got ${fit.count} highlights. ${fit.cut} more didn't fit.`);
   };
   const fail = (e: unknown) => quietToast((e as Error).message);
+  const thoughtOwnsFocus = (review: typeof editing) =>
+    review?.row?.querySelector(".hl-note-edit")?.contains(document.activeElement) === true;
+  const finishThought = (review: typeof editing, wasFocused = false) => {
+    if (!review || activeEdit.current !== review || !visible.current) return;
+    if (review.row && review.scope === activeRailScope.current && workspace === mini.context?.workspace &&
+        (thoughtOwnsFocus(review) || (wasFocused && document.activeElement === document.body))) {
+      restoreThought.current = { row: review.row, scope: review.scope };
+    }
+    setEditing(null);
+  };
   const saveNote = async (review: typeof editing, text: string) => {
     if (!review || activeEdit.current !== review || !visible.current || workspace !== mini.context?.workspace) return false;
+    const wasFocused = thoughtOwnsFocus(review);
     const saved = await setHighlightNote(page, review.id, text, review.original);
-    if (saved && activeEdit.current === review && visible.current) setEditing(null);
+    if (saved) finishThought(review, wasFocused);
     return saved;
   };
   const say = (text: string) => setSaid((p) => ({ n: p.n + 1, text }));
@@ -481,9 +500,11 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
                 {quoteOf(h)}
               </button>
               {!h.found && <div class="hl-lost">No longer on this page</div>}
-              <Thought note={h.note} editing={editing?.id === h.id} onSave={(t) => saveNote(editing, t)} onCancel={() => setEditing(null)} />
+              <Thought note={h.note} editing={editing?.id === h.id} onSave={(t) => saveNote(editing, t)} onCancel={() => finishThought(editing)} />
               {editing?.id !== h.id && <div class="hl-acts">
-                <IconButton icon="edit" size={13} label={h.note ? "Edit thought" : "Add a thought"} onClick={() => setEditing(h.id)} />
+                <span class="hl-thought-action"><IconButton icon="edit" size={13} label={h.note ? "Edit thought" : "Add a thought"} onClick={(e) => setEditing({
+                  id: h.id, original: h.note, row: (e.currentTarget as HTMLButtonElement).closest("li"), scope: railScope,
+                })} /></span>
                 <IconButton icon="copy" size={13} label="Copy" onClick={() => void copy(highlightMarkdown(h), "Highlight")} />
                 <IconButton icon="note" size={13} label="Save to Notes" onClick={() => toNotes([h])} />
                 <IconButton icon="send" size={13} label="Share…" onClick={() => void share(quoteOf(h))} />
