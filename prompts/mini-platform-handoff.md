@@ -21720,3 +21720,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep the current new or existing milestone draft when the user dismisses through Escape, the backdrop, or the close icon while changes or text composition are present. Explain how to save or cancel. Explicit Cancel and clean dismissal still close normally.
 
 **Verification:** Two rendered draft-loss cases reproduced, including clearing a saved title. All 21 applicable offline checks and scoped Portal TypeScript passed; one opt-in was skipped. No real or mocked milestone mutation in the new cases.
+
+## Prompt 2519: Say when a drawn PDF page has no available text selection
+
+**Status:** Verified on main (80caaaa9100b756dcf44ab1720d1897cf66d9596). Not deployed.
+
+**Prompt:** If Reader has drawn the current page’s image but the current text layer fails, show a noninteractive status for that exact draw. Don’t imply the source has no text or change reading, copying, links, focus, or selection. Remove the notice when the draw or PDF changes.
+
+**Verification:** A fake layer failure reproduced missing feedback while the image remained visible. All 337 related offline checks and Reader TypeScript passed, including pending, healthy, failed image, and late prior document cases. Native placement has not been verified.
