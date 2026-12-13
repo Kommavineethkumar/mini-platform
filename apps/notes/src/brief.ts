@@ -264,6 +264,7 @@ export function briefSession(room: BriefRoom, drafts: DraftStore, now = () => Da
     async recover(id: string, choice: "mine" | "both" | "theirs", compared?: Draft): Promise<SaveResult> {
       const draft = await drafts.get(id);
       if (!draft) return { ok: true, merged: false };
+      if (choice !== "theirs" && room.status !== "live") return { ok: false, draft };
       if (compared && (compared.savedAt !== draft.savedAt || !sameText(compared, draft))) {
         changed();
         return { ok: false, draft };

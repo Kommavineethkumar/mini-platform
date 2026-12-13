@@ -259,11 +259,13 @@ export function BriefPanel({ open, kv, share, publishShare, onShareDone, onClose
 
   async function recover(draft: Draft, choice: "mine" | "both" | "theirs") {
     if (closed.current || !readable() || !session || busy || recovering.current || !comparing || activeComparison.current !== comparing || comparing.sectionId !== draft.sectionId) return;
+    if (choice !== "theirs" && room?.status !== "live") return;
     recovering.current = true;
     setBusy(true);
     try {
       const r = await session.recover(draft.sectionId, choice, draft);
       if (r.ok) { setComparison(null); announce(choice === "theirs" ? "Draft discarded; the shared text is kept." : "Draft recovered into the brief."); }
+      else if (choice !== "theirs" && room?.status !== "live") announce("Reconnect to recover this draft into the shared brief.");
       else announce("The brief or your draft changed. Your draft is still kept; compare again.");
     } catch (e) { setError(msg(e)); } finally { recovering.current = false; setBusy(false); }
   }
@@ -450,10 +452,11 @@ export function BriefPanel({ open, kv, share, publishShare, onShareDone, onClose
           sub={draft.theirs ? "Lines marked “Yours” are only in your draft; lines marked “Shared” are only in the brief." : "This section was deleted from the brief after you started editing."}
           footer={<>
             <Button onClick={() => void recover(draft, "theirs")} disabled={busy}>{draft.theirs ? "Keep theirs" : "Discard my draft"}</Button>
-            {!readOnly && draft.theirs ? <Button onClick={() => void recover(draft, "both")} disabled={busy}>Keep both</Button> : null}
-            {!readOnly ? <Button kind="primary" onClick={() => void recover(draft, "mine")} disabled={busy}>{draft.theirs ? "Keep mine" : "Restore as shared section"}</Button> : null}
+            {!readOnly && draft.theirs ? <Button onClick={() => void recover(draft, "both")} disabled={busy || room?.status !== "live"}>Keep both</Button> : null}
+            {!readOnly ? <Button kind="primary" onClick={() => void recover(draft, "mine")} disabled={busy || room?.status !== "live"}>{draft.theirs ? "Keep mine" : "Restore as shared section"}</Button> : null}
           </>}>
           {readOnly ? <p class="brief-note">You cannot write to this brief now, so your draft can only be read or discarded. Copy what you need first.</p> : null}
+          {!readOnly && room?.status !== "live" && <p class="brief-note" role="status">Reconnect to recover this draft into the shared brief.</p>}
           {draft.theirs && draft.heading !== draft.theirs.heading && (
             <dl aria-label="Heading differences">
               <dt>Your heading</dt><dd>{draft.heading || "Untitled section"}</dd>

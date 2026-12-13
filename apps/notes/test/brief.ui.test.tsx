@@ -564,6 +564,52 @@ describe("brief screen", () => {
     expect(portal.log).toHaveLength(writes);
   });
 
+  it.each(["already offline", "goes offline during the private draft read"] as const)("keeps a Brief recovery private when the author %s", async when => {
+    const { portal, ada, ben } = await team();
+    const seed = await ada.open();
+    const goal = must(seed.entries().find(row => row.value.heading === "Goal"));
+    const local = "Exact kept private recovery.";
+    const store = draftStore(ada.kv, seed.scope.key);
+    await store.put({ sectionId: goal.id, heading: goal.value.heading, body: local, theirs: { ...goal.value, seq: goal.seq, by: goal.by }, savedAt: 1, reason: "conflict" });
+    seed.close();
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const get = vi.fn(ada.kv.get);
+    const a = await mount({ open: ada.open, kv: { ...ada.kv, get } }), b = await mount(ben);
+    await act(() => { button(a.host, "Compare…").click(); });
+    const dialog = () => must(a.host.querySelector<HTMLElement>('[aria-label="Compare draft"]'));
+    const writes = portal.log.length;
+    try {
+      if (when === "goes offline during the private draft read") {
+        get.mockImplementationOnce(async k => { await held; return ada.kv.get(k); });
+        const beforeRead = get.mock.calls.length;
+        await act(() => { button(dialog(), "Keep mine").click(); });
+        expect(get).toHaveBeenCalledTimes(beforeRead + 1);
+      }
+      ada.offline();
+      await vi.waitFor(() => expect(a.host.textContent).toContain("Offline: edits wait"));
+      if (when === "already offline") await act(() => { button(dialog(), "Keep mine").click(); });
+      await act(async () => { release(); await held; });
+      await settle();
+      expect(a.host.querySelector('[aria-label="Compare draft"]'), "offline recovery must not close the private comparison as if confirmed").not.toBeNull();
+      expect(dialog().textContent).toContain(local);
+      expect(button(dialog(), "Keep mine").disabled).toBe(true);
+      expect(button(dialog(), "Keep both").disabled).toBe(true);
+      expect(button(dialog(), "Keep theirs").disabled).toBe(false);
+      expect((await store.get(goal.id))?.body).toBe(local);
+      expect(orderedSections(a.room()).find(section => section.id === goal.id)?.body).toBe(goal.value.body);
+      expect(orderedSections(b.room()).find(section => section.id === goal.id)?.body).toBe(goal.value.body);
+      expect(portal.log).toHaveLength(writes);
+      await ada.online();
+      await vi.waitFor(() => expect(button(dialog(), "Keep mine").disabled).toBe(false));
+      expect(portal.log).toHaveLength(writes);
+      await act(() => { button(dialog(), "Keep mine").click(); });
+      await vi.waitFor(() => expect(orderedSections(b.room()).find(section => section.id === goal.id)?.body).toBe(local));
+      await vi.waitFor(async () => expect(await store.get(goal.id)).toBeUndefined());
+      expect(portal.log).toHaveLength(writes + 1);
+    } finally { release(); }
+  });
+
   it("keeps a same-lines clash as a draft and recovers it with Keep both", async () => {
     const { ada, ben } = await team();
     const a = await mount(ada);
