@@ -21456,3 +21456,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Verification:** Two intended failures reproduced; 94 targeted Browser tests and full Browser TypeScript passed. Failed or malformed extraction no longer opens capture; real empty strings retain the bookmark fallback. Notes source unchanged; no live capture, writes, or native verification.
 
 **Acceptance:** Use the Browser integration mock to verify rejected and malformed reads do not open Notes, stale source still produces the existing warning, and empty-string and valid text reads open the existing capture sheet. No live pages, writes, or extra reads.
+
+## Prompt 2486: Keep unsaved Team Board Project workflow settings when switching scope
+
+**Status:** Verified on main (6deba8dfa77242fb158229a707bac286b34faeff). Not deployed.
+
+**Prompt:** Preserve an unsaved Project review workflow when switching Board Settings to Workspace or Organization. Keep the normal discard confirmation; require a return to Project before saving or using templates. Never write the draft to another scope, and keep ordinary saves unchanged when no draft is hidden.
+
+**Verification:** Three intended regressions reproduced on baseline; 35 offline rendered settings/template tests and full Team Board TypeScript passed. No Portal calls, permission changes, or native/deployment verification.
