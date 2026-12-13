@@ -19264,3 +19264,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Wait for local persistence before changing the roster or mention choices. On a refused Add or Remove, keep the previously stored list and let the user explicitly retry.
 
 **Verification:** Two rendered storage-refusal cases preserve the last roster and optional purpose. A confirmed retry updates just the roster once. 39 focused tests and Canvas TypeScript passed; two bot-reply tests skipped and no bot invoked.
+
+## Prompt 2257: Keep both versions when an Agent review note changes while editing
+
+**Status:** Verified on main (bf936875d). Not deployed.
+
+**Prompt:** Guard Save against the inspected note version. If another pane updated it, preserve the newer saved wording and your private draft. Keep my draft allows a separate deliberate Save, not a send or pin.
+
+**Verification:** Old Save before and after repaint cannot overwrite a concurrent edit. Choosing Keep my draft preserves it for a fresh Save. 52 focused tests and Agent TypeScript passed.
