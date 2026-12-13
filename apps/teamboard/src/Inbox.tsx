@@ -326,6 +326,25 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
   const [rootRef, width] = useWidth<HTMLDivElement>();
   const narrow = width > 0 && width < NARROW;
   const open = convs.find((c) => c.id === openId);
+  const listRef = useRef<HTMLElement>(null);
+  const backFocus = useRef<{ id: string; revision: number }>();
+  const backToList = (cid: string, keyboard: boolean) => {
+    if (!navigation.open || openIdRef.current !== cid) return;
+    backFocus.current = keyboard ? { id:cid, revision:navigation.revision + 1 } : undefined;
+    chooseConversation(null);
+  };
+  useLayoutEffect(() => {
+    const request = backFocus.current;
+    backFocus.current = undefined;
+    const list = listRef.current;
+    if (!request || !narrow || openId || creating || !navigation.open || request.revision !== navigation.revision || !list) return;
+    const document = list.ownerDocument;
+    const active = document.activeElement;
+    if (active?.isConnected && active !== document.body) return;
+    const row = [...list.querySelectorAll<HTMLButtonElement>("button[data-conversation]")]
+      .find(button => button.dataset.conversation === request.id);
+    (row ?? list.querySelector<HTMLInputElement>('input[type="search"]'))?.focus();
+  }, [navigation, narrow, openId, creating]);
 
   const opened = (c: Conversation, navigate = true) => {
     if (!navigation.open) return;
@@ -343,7 +362,7 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
   };
 
   const list = (
-    <section class="tb-in-list" aria-label="Conversations">
+    <section ref={listRef} class="tb-in-list" aria-label="Conversations">
       <div class="tb-in-list-head">
         <h1 class={inShell() ? "sr-only" : "tb-in-h1"}>Inbox</h1>
         <span class="grow" />
@@ -373,7 +392,7 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
             const remote = c.members.some((a) => addressParts(a)?.host);
             return (
               <li key={c.id}>
-                <button type="button" class="tb-in-row" aria-current={c.id === openId ? "true" : undefined} data-unread={unread ? "" : undefined} onClick={() => chooseConversation(c.id)}
+                <button type="button" class="tb-in-row" data-conversation={c.id} aria-current={c.id === openId ? "true" : undefined} data-unread={unread ? "" : undefined} onClick={() => chooseConversation(c.id)}
                   aria-label={`${KIND_LABEL[c.kind]}: ${title}${unread ? `, ${unread} unread` : ""}${line ? `. ${line}` : ""}`}>
                   <span class="tb-in-icon" aria-hidden="true"><Icon name={KIND_ICON[c.kind]} size={14} /></span>
                   <span class="tb-in-main">
@@ -396,7 +415,7 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
 
   const thread = openId ? (
     <Thread key={openId} cid={openId} drafts={drafts} summary={open} msgs={msgs} me={me} names={names} learn={learn} directory={dir}
-      onRead={markedRead} onBack={narrow ? () => chooseConversation(null) : undefined} onDm={dm}
+      onRead={markedRead} onBack={narrow ? keyboard => backToList(openId, keyboard) : undefined} onDm={dm}
       onLeft={() => {
         if (!navigation.open) return;
         drafts.forget(openId);
@@ -422,7 +441,7 @@ type Msgs = typeof mini.messages;
 
 function Thread({ cid, drafts, summary, msgs, me, names, learn, directory, onRead, onBack, onDm, onLeft, onChanged }: {
   cid: string; drafts: Drafts; summary?: MailItem; msgs: Msgs; me: Address; names: Names; learn: (n?: Names) => void; directory: Directory;
-  onRead: (id: string, seq: number) => void; onBack?: () => void; onDm: (a: Address) => void; onLeft: () => void; onChanged: () => void;
+  onRead: (id: string, seq: number) => void; onBack?: (keyboard: boolean) => void; onDm: (a: Address) => void; onLeft: () => void; onChanged: () => void;
 }) {
   const [conv, setConv] = useState<Conversation | null>(summary ?? null);
   const [items, setItems] = useState<ChatMessage[]>([]);
@@ -543,7 +562,11 @@ function Thread({ cid, drafts, summary, msgs, me, names, learn, directory, onRea
   return (
     <section class="tb-in-thread" aria-label={title ? `${conv ? KIND_LABEL[conv.kind] : ""}: ${title}` : "Conversation"}>
       <header class="tb-in-thread-head">
-        {onBack && <IconButton icon="left" label="All conversations" onClick={onBack} />}
+        {onBack && <IconButton icon="left" label="All conversations"
+          onClick={event => {
+            const button = event.currentTarget;
+            onBack(event.detail === 0 && button instanceof HTMLElement && button.ownerDocument.activeElement === button);
+          }} />}
         <span class="tb-in-icon" aria-hidden="true"><Icon name={KIND_ICON[kind ?? "channel"]} size={14} /></span>
         <div class="tb-in-thread-title">
           <h2 class="ell">{kind === "channel" ? `# ${title}` : title || " "}</h2>

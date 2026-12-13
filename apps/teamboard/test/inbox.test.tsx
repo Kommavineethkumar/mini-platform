@@ -565,6 +565,71 @@ it.each(["success", "refusal", "unchanged success"] as const)("fences a late exi
   } finally { spy.mockRestore(); }
 });
 
+it.each(["exact row", "removed row", "pointer"] as const)(
+  "returns keyboard focus from a narrow Inbox conversation: %s", async scenario => {
+    seedTeam();
+    fake.convs = [
+      conv({ id:"first", kind:"channel", title:"same", head:1, lastAt:3000 }),
+      conv({ id:"second", kind:"channel", title:"same", head:1, lastAt:2000 }),
+    ];
+    fake.hist = {
+      first:[msg("first", 1, PRIYA, "The other conversation")],
+      second:[msg("second", 1, PRIYA, "The exact conversation")],
+    };
+    const measure = HTMLElement.prototype.getBoundingClientRect;
+    const narrow = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains("tb-in") ? new DOMRect(0, 600, 620, 720) : measure.call(this);
+    });
+    const get = vi.spyOn(sdk.mini.messages, "get");
+    const list = vi.spyOn(sdk.mini.messages, "conversations");
+    try {
+      await mount(TEAM);
+      expect(host.querySelector(".tb-in")?.hasAttribute("data-narrow")).toBe(true);
+      expect(rowTitles()).toEqual(["# same", "# same"]);
+      const origin = need(rows()[1]);
+      await focus(origin);
+      await click(origin); // The click emitted by keyboard activation has detail 0.
+      expect(host.querySelector(".tb-in-log")?.textContent).toContain("The exact conversation");
+      const draft = () => need(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]'));
+      await type(draft(), "Unsent text belongs to this conversation");
+      if (scenario === "removed row") {
+        fake.convs = fake.convs.filter(row => row.id !== "second");
+        await emitHost("visibility", true);
+        await flush();
+      }
+
+      const back = need(host.querySelector<HTMLButtonElement>('button[aria-label="All conversations"]'));
+      await focus(back);
+      expect(document.activeElement).toBe(back);
+      const counts = () => [get.mock.calls.length, list.mock.calls.length, fake.read.length, fake.sent.length];
+      const before = counts();
+      await act(() => {
+        back.dispatchEvent(new MouseEvent("click", { detail:scenario === "pointer" ? 1 : 0, bubbles:true, cancelable:true }));
+      });
+      expect(host.querySelector(".tb-in-log")).toBeNull();
+      expect(counts()).toEqual(before);
+      if (scenario === "exact row") {
+        expect(rows()).toHaveLength(2);
+        expect(document.activeElement).toBe(rows()[1]);
+        expect(document.activeElement).not.toBe(origin);
+        await click(rows()[1]);
+        expect(draft().value).toBe("Unsent text belongs to this conversation");
+        expect(fake.sent).toEqual([]);
+      } else if (scenario === "removed row") {
+        expect(rows()).toHaveLength(1);
+        expect(document.activeElement).toBe(host.querySelector('input[type="search"]'));
+        expect(fake.sent).toEqual([]);
+      } else {
+        expect(host.querySelector(".tb-in-list")?.contains(document.activeElement)).toBe(false);
+      }
+    } finally {
+      list.mockRestore();
+      get.mockRestore();
+      narrow.mockRestore();
+    }
+  },
+);
+
 it("retires old thread drafts before a different account with identical conversation IDs is confirmed", async () => {
   seedTeam();
   const me = vi.spyOn(sdk.mini.messages, "me");
