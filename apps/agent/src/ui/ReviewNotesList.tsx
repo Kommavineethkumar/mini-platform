@@ -21,6 +21,17 @@ export function ReviewNotes({ notes, sendDisabled, running, onEdit, onRemove, on
   type Edit = { id: string; text: string; original: SentSnapshot; token: symbol; composing?: boolean };
   const [editing, paintEditing] = useState<Edit | null>(null);
   const activeEdit = useRef<Edit | null>(null);
+  const editor = useRef<HTMLTextAreaElement>(null);
+  const editButton = useRef<HTMLButtonElement>();
+  const focusChange = useRef<{ from: Element; to: "editor" | "edit" }>();
+  useLayoutEffect(() => {
+    const change = focusChange.current;
+    focusChange.current = undefined;
+    if (!change) return;
+    const focused = document.activeElement;
+    if (focused !== change.from && !(change.to === "edit" && !change.from.isConnected && focused === document.body)) return;
+    (change.to === "editor" ? editor.current : editButton.current)?.focus();
+  }, [editing?.id]);
   const setEditing = (next: Edit | null) => { activeEdit.current = next; paintEditing(next); };
   useLayoutEffect(() => () => { activeEdit.current = null; }, []);
   if (!notes.length) return null;
@@ -34,8 +45,11 @@ export function ReviewNotes({ notes, sendDisabled, running, onEdit, onRemove, on
   const pendingEdit = (edit: Edit | null) => edit && notes.find(n => n.id === edit.id && n.sentAt === undefined);
   const editingPath = pendingEdit(editing)?.path;
   const hasDraft = (edit: Edit | null) => !!edit && (edit.composing || edit.text !== edit.original.text) && notes.some(n => n.id === edit.id);
-  const openEdit = (note: ReviewNote) => {
+  const openEdit = (note: ReviewNote, target: EventTarget | null) => {
     if (activeEdit.current?.id === note.id || hasDraft(activeEdit.current)) return;
+    const trigger = target instanceof HTMLButtonElement ? target : undefined;
+    editButton.current = trigger;
+    if (trigger && document.activeElement === trigger) focusChange.current = { from: trigger, to: "editor" };
     setEditing({ id: note.id, text: note.text, original: noteVersion(note), token: Symbol() });
   };
   const editLocked = hasDraft(editing);
@@ -70,13 +84,13 @@ export function ReviewNotes({ notes, sendDisabled, running, onEdit, onRemove, on
                       {n.sentAt !== undefined && <Pill kind="ok">Sent</Pill>}
                       {n.stale && <Pill kind="warn">Stale</Pill>}
                       <span style={{ flex: 1 }} />
-                      <IconButton icon="edit" size={12} label={`Edit comment on ${path} ${where}`} disabled={editLocked} onClick={() => openEdit(n)} />
+                      <IconButton icon="edit" size={12} label={`Edit comment on ${path} ${where}`} disabled={editLocked} onClick={(e) => openEdit(n, e.currentTarget)} />
                       <IconButton icon="trash" size={12} label={`Delete comment on ${path} ${where}`} onClick={() => { if (activeEdit.current?.id === n.id) setEditing(null); onRemove(n.id); }} />
                     </div>
                     <blockquote class="ag-note-quote">{n.excerpt}</blockquote>
                     {draft === null ? <div class="ag-note-text">{n.text}</div> : (
                       <div class="ag-note-edit">
-                        <textarea class="inp" rows={2} aria-label="Edit comment" value={draft.text}
+                        <textarea ref={editor} class="inp" rows={2} aria-label="Edit comment" value={draft.text}
                           onInput={(e) => {
                             const edit = activeEdit.current;
                             if (edit?.token === draft.token) setEditing({ ...edit, text: e.currentTarget.value });
@@ -100,7 +114,14 @@ export function ReviewNotes({ notes, sendDisabled, running, onEdit, onRemove, on
                           }}>Keep my draft</Button>
                         </div>}
                         <div class="ag-notes-acts">
-                          <Button size="sm" kind="ghost" onClick={() => { if (activeEdit.current?.token === draft.token) setEditing(null); }}>Cancel</Button>
+                          <Button size="sm" kind="ghost" onClick={(e) => {
+                            if (activeEdit.current?.token !== draft.token) return;
+                            const focused = document.activeElement;
+                            if (focused && (focused === e.currentTarget || focused === editor.current)) {
+                              focusChange.current = { from: focused, to: "edit" };
+                            }
+                            setEditing(null);
+                          }}>Cancel</Button>
                           <Button size="sm" disabled={changed || draft.composing || !next || next === n.text} onClick={() => {
                             const edit = activeEdit.current;
                             if (edit?.token !== draft.token || edit.composing || !matchesNoteVersion(n, edit.original)) return;
