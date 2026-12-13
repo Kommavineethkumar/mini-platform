@@ -1183,6 +1183,26 @@ it("recovers the Files Recent filter without opening or forgetting any file", as
   expect(apiMocks.read.mock.calls).toHaveLength(opened);
 });
 
+it.each([{}, { items: [{ id: "later.md" }, { id: 42 }] }])("offers read-only Recent recovery instead of accepting malformed history: %j", async malformed => {
+  const files = ["README.md", "later.md"].map(path => ({ path, name: path, kind: "file", size: 1, mtime: 1, hidden: false, blocked: false }));
+  apiMocks.list.mockResolvedValueOnce({ path: "", entries: files });
+  apiMocks.read.mockRejectedValueOnce(new Error("Synthetic preview unavailable"));
+  apiMocks.recent.mockResolvedValueOnce(malformed as Awaited<ReturnType<typeof apiMocks.recent>>);
+  await mount();
+  const controls = (label: string) => [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+  const names = () => [...host.querySelectorAll(".file-row .file-name")].map(r => r.textContent);
+  await act(() => controls("Recent")?.click());
+  expect(host.textContent).toContain("Saved recent files could not be loaded");
+  expect(host.textContent).not.toContain("No recent files in this folder");
+  expect(names()).toEqual([]);
+  const opened = apiMocks.read.mock.calls.length;
+  apiMocks.recent.mockResolvedValueOnce({ kind: "empty", empty: { text: "Open a workspace file and it will appear here." } } as Awaited<ReturnType<typeof apiMocks.recent>>);
+  await act(() => controls("Retry recent files")?.click());
+  await vi.waitFor(() => expect(host.textContent).toContain("No recent files in this folder"));
+  expect(host.textContent).not.toContain("Saved recent files could not be loaded");
+  expect(apiMocks.read.mock.calls).toHaveLength(opened);
+});
+
 it("does not add a failed open to Recent until the preview retries successfully", async () => {
   const files = ["README.md", "later.md"].map(path => ({ path, name: path, kind: "file", size: 1, mtime: 1, hidden: false, blocked: false }));
   apiMocks.list.mockResolvedValueOnce({ path: "", entries: files });

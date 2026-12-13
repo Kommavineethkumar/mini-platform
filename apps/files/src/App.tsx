@@ -322,10 +322,15 @@ export function App() {
     try {
       const reply = await api.recent();
       if (!current()) return;
-      const saved = (reply.items ?? []).flatMap(item => {
+      const items = reply?.items === undefined && reply?.kind === "empty" && typeof reply.empty?.text === "string"
+        ? [] : reply?.items;
+      if (!Array.isArray(items)) { setRecentRead({ kind: "error", workspace }); return; }
+      const saved: string[] = [];
+      for (const item of items) {
         const id = (item as { id?: unknown } | null)?.id;
-        return typeof id === "string" ? [id] : [];
-      });
+        if (typeof id !== "string" || !id) { setRecentRead({ kind: "error", workspace }); return; }
+        saved.push(id);
+      }
       setRecent(paths => [...new Set([...paths, ...saved])].slice(0, 50));
       setRecentRead({ kind: "ready", workspace });
     } catch { if (current()) setRecentRead({ kind: "error", workspace }); }
