@@ -17952,3 +17952,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Show a failed log read separately from an empty log. Allow one pending read at a time and keep the setup status unchanged; retry must never start or stop setup.
 
 **Verification:** The rendered baseline interpreted a read rejection as no output. All 40 worktree tests and scoped Agent TypeScript passed with synthetic services.
+
+## Prompt 2096: Keep the Browser Lasso selection when Escape belongs to another control
+
+**Status:** Verified on main (e743c6d9d). Not deployed.
+
+**Prompt:** Ignore Escape already consumed by a control, during text composition, or when modified/held. A fresh plain Escape cancels as before.
+
+**Verification:** Rendered regression reproduced unintended cancellation. 29 focused Lasso tests and full Browser TypeScript passed. No native or live browser test.
+
+## Prompt 2097: Hand the presenting turn to a teammate in the same Browser walkthrough
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Build on the existing single presenter (P41), same-presenter resume (P120), and share recovery (P184). Let the owner offer the current turn to one already-invited teammate who has project write access. They accept or decline under their own account. Acceptance changes the presenter without changing the room, sequence, or audience, and without moving private tabs or resuming paused followers. The owner retains guest management and End. Bind each decision and reviewed share to the exact room and active turn; stop old or ended room actions and do not widen rights or silently use another writer.
+
+**Acceptance:** Use a disposable Portal and three independent Browser profiles. Decline changes nothing, two simultaneous accepts settle exactly once, and A’s reviewed share cannot post after the turn transfers. B deliberately records N+1 once in the same room; C follows under their own session. Verify paused C does not navigate; lost acceptance response is recovered without duplication; access loss, room replacement, and stale client writes are rejected. Audit only actor, room and turn outcome. Start with Portal transaction tests and a rendered three-profile replay; report native proof separately.
