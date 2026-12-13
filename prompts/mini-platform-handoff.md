@@ -19206,3 +19206,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Hold drafts in memory for the exact current scope and milestone. Switching between milestones restores their distinct text; switching workspace clears them. Reject clicks from the previous rendered milestone.
 
 **Verification:** A to B to A restores only each milestone’s own unsent text, a stale Add sends nothing, and a different workspace with the same milestone ID starts blank. 40 rendered tests and Check-ins TypeScript passed.
+
+## Prompt 2250: Preserve saved page text when Clear Everything fails
+
+**Status:** Verified on main (56f80f3fa). Not deployed.
+
+**Prompt:** Browser History should only erase Look Again saved text after the bulk history clear is confirmed. Keep the history row and retained text on failure; leave narrower ranges and explicit Forget unchanged.
+
+**Verification:** A simulated host refusal keeps the visit and sends no separate text cleanup. A deliberate successful retry clears both exactly once. 109 focused tests and Browser TypeScript passed; one opt-in test skipped.
