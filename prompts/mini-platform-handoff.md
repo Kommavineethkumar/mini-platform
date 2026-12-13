@@ -18208,3 +18208,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If the selected revision cannot load in the run form, offer Retry revision without preparing or starting a run. Keep the same account, project, publisher, Playbook and revision.
 
 **Verification:** Synthetic Portal failure reproduced the missing Retry; two quick Retry clicks made one exact GET and exposed Check only after fingerprint verification. 58 tests and scoped TypeScript passed; two opted-out tests skipped.
+
+## Prompt 2128: Keep Notes Back to team in the active workspace
+
+**Status:** Verified on main (a49bf1683). Not deployed.
+
+**Prompt:** After saving a personal copy, resume Back to team only for the original copy, account and workspace. A late save must not close or reset the destination room; a fresh action still works.
+
+**Verification:** A held save failed on the old code by closing the new room. After the fix it made no destination changes; a fresh click transitioned once. All 26 collaboration tests and Notes TypeScript passed.
