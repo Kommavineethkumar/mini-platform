@@ -19092,3 +19092,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Distinguish a failed scoped chat search from genuine no matches. Keep the entered words and eligible chats for explicit Retry, and ignore old failures after a newer result.
 
 **Verification:** A failed synthetic read shows Retry; duplicate clicks cause one same-query scoped read. Genuine empty still reports no matches. 88 offline tests and Agent TypeScript passed on the exact post-PR #321 source. No actual chats, models or native runtime.
+
+## Prompt 2236: Recover unreadable saved Reader reply drafts without replacing typed text
+
+**Status:** Verified on main (27f4c53be). Not deployed.
+
+**Prompt:** Offer a read-only retry for the exact private saved-reply list when it fails. Keep typed reply text and don't confuse a saved unsent reply with a pending delivery receipt.
+
+**Verification:** A first read failure displays Retry, two quick clicks issue one local read, and the saved reply reappears without overwriting typed text or posting. 50 rendered tests and Reader TypeScript passed; two opt-ins skipped.
