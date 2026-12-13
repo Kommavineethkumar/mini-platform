@@ -8,11 +8,14 @@ let root: HTMLElement;
 const onInstall = vi.fn();
 const zone = () => root.ownerDocument.querySelector<HTMLElement>('[data-testid="pkg-drop"]')!;
 const PASCAL: Record<string, string> = { dragover: "DragOver", drop: "Drop", dragenter: "DragEnter" };
-async function drop(type: string, data: Record<string, string>, files: unknown[] = []) {
+function dispatchDrop(type: string, data: Record<string, string>, files: unknown[] = []) {
   const el = zone();
   const ev = new Event(`on${type}` in el ? type : PASCAL[type]!, { bubbles: true, cancelable: true });
   Object.defineProperty(ev, "dataTransfer", { value: { getData: (t: string) => data[t] ?? "", files, dropEffect: "" } });
-  await act(async () => { el.dispatchEvent(ev); await new Promise((r) => setTimeout(r, 0)); });
+  el.dispatchEvent(ev);
+}
+async function drop(type: string, data: Record<string, string>, files: unknown[] = []) {
+  await act(async () => { dispatchDrop(type, data, files); await new Promise((r) => setTimeout(r, 0)); });
 }
 const pathField = () => root.ownerDocument.querySelector<HTMLInputElement>("input.inp")!;
 
@@ -77,5 +80,57 @@ it("does not replace a newer package selection with a delayed drop error", async
     expect(onInstall).toHaveBeenCalledExactlyOnceWith("/fixture/current.minipkg");
   } finally {
     read.mockRestore();
+  }
+});
+
+it.each(["being checked", "missing a path"] as const)("does not continue the previous package while the replacement is %s", async state => {
+  const previous = "/fixture/previous.minipkg", next = "/fixture/next.minipkg";
+  const go = () => [...root.ownerDocument.querySelectorAll("button")].find(b => b.textContent === "Continue")!;
+  const enter = () => pathField().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  let finish = () => {};
+  const complete = () => { const read = finish; finish = () => {}; read(); };
+  const fileRead = vi.spyOn(FileReader.prototype, "readAsArrayBuffer").mockImplementation(function (this: FileReader) {
+    finish = () => {
+      Object.defineProperty(this, "result", { value: new Uint8Array([0x50, 0x4b, 0x03, 0x04]).buffer });
+      this.dispatchEvent(new Event("load"));
+    };
+  });
+  try {
+    await drop("drop", { "text/uri-list": "file://" + previous });
+    expect(pathField().value).toBe(previous);
+    expect(root.ownerDocument.body.textContent).toContain("Ready to install previous.minipkg.");
+    const file = new File(["fixture"], "replacement.minipkg");
+    if (state === "being checked") {
+      const oldContinue = go();
+      await act(() => { dispatchDrop("drop", {}, [file]); oldContinue.click(); enter(); });
+    } else {
+      await drop("drop", {}, [file]);
+      await act(async () => { complete(); });
+      await act(() => { go().click(); enter(); });
+    }
+    expect(fileRead).toHaveBeenCalledTimes(1);
+    expect(onInstall).not.toHaveBeenCalled();
+    expect(go().disabled).toBe(true);
+    expect(pathField().value).toBe(previous);
+    expect(root.ownerDocument.body.textContent).not.toContain("Ready to install previous.minipkg.");
+
+    await act(async () => { complete(); });
+    expect(root.ownerDocument.body.textContent).toContain("Mini got replacement.minipkg but not where it is on disk.");
+    expect(go().disabled).toBe(true);
+    expect(pathField().value).toBe(previous);
+    if (state === "being checked") {
+      await act(() => {
+        pathField().value = next;
+        pathField().dispatchEvent(new Event("input", { bubbles: true }));
+        enter();
+      });
+    } else {
+      await drop("drop", { "text/uri-list": "file://" + next });
+      await act(() => go().click());
+    }
+    expect(onInstall).toHaveBeenCalledExactlyOnceWith(next);
+  } finally {
+    await act(async () => { complete(); });
+    fileRead.mockRestore();
   }
 });

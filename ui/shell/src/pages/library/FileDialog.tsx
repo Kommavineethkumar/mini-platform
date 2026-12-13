@@ -9,7 +9,13 @@ import { baseName, packageLine, readDrop, sniffPackage } from "./drop";
 import { current } from "../../state/environments";
 
 export function FileDialog(props: { onClose: () => void; onInstall: (path: string) => void }) {
-  const [path, setPath] = useState("");
+  const [draft, paintDraft] = useState({ path: "", needsPath: false });
+  const currentDraft = useRef(draft);
+  const { path, needsPath } = draft;
+  const setPath = (path: string, needsPath = false) => {
+    currentDraft.current = { path, needsPath };
+    paintDraft(currentDraft.current);
+  };
   const [err, setErr] = useState<string | undefined>();
   const [over, setOver] = useState(false);
   const [note, setNote] = useState("");
@@ -17,7 +23,9 @@ export function FileDialog(props: { onClose: () => void; onInstall: (path: strin
   useLayoutEffect(() => () => { selection.current++; }, []);
   /** What the last drop carried: the package's name and size, shown under the drop area while the path is the dropped one. */
   const [picked, setPicked] = useState<{ path: string; line: string } | undefined>();
-  const go = (p = path) => {
+  const go = () => {
+    const { path: p, needsPath } = currentDraft.current;
+    if (needsPath) return;
     const e = validatePackagePath(p);
     if (e) return setErr(e);
     props.onInstall(p.trim());
@@ -34,14 +42,17 @@ export function FileDialog(props: { onClose: () => void; onInstall: (path: strin
   const onDrop = async (e: DragEvent) => {
     e.preventDefault();
     const selected = ++selection.current;
+    // Keep the previous text editable, but the new drop must supply a usable path before it can continue.
+    setPath(currentDraft.current.path, true);
+    setNote("");
     setOver(false);
     setErr(undefined);
     const got = readDrop(e.dataTransfer);
     setPicked(undefined);
     if (got.kind === "path") {
-      setPath(got.path);
       const bad = validatePackagePath(got.path);
-      if (bad) { setErr(bad); setNote(""); return; }
+      setPath(got.path, !!bad);
+      if (bad) { setErr(bad); return; }
       setPicked({ path: got.path, line: packageLine(got.path, got.file) });
       setNote(`Ready to install ${baseName(got.path)}.`);
       return;
@@ -49,14 +60,12 @@ export function FileDialog(props: { onClose: () => void; onInstall: (path: strin
     if (got.kind === "file") {
       const pkg = /\.minipkg$/i.test(got.file.name) && (await sniffPackage(got.file));
       if (selection.current !== selected) return;
-      setNote("");
       setErr(pkg
         ? `Mini got ${got.file.name} but not where it is on disk. Drag it from Finder or Explorer, or paste its full path.`
         : `${got.file.name} is not a Mini package (.minipkg).`);
       return;
     }
     if (got.kind === "remote-unsupported") {
-      setNote("");
       setErr(`Installing from this computer isn't available in a remote environment. Type a path on ${current.value.name} instead.`);
       return;
     }
@@ -65,7 +74,7 @@ export function FileDialog(props: { onClose: () => void; onInstall: (path: strin
   const remote = current.value.kind === "remote";
   return (
     <Dialog title="Install from file" sub="Install a .minipkg you built or received. Mini shows its permissions first." width={500} onClose={props.onClose}
-      footer={<><Button onClick={props.onClose}>Cancel</Button><Button kind="primary" onClick={() => go()}>Continue</Button></>}>
+      footer={<><Button onClick={props.onClose}>Cancel</Button><Button kind="primary" disabled={needsPath} onClick={() => go()}>Continue</Button></>}>
       <div class={`pkg-drop${over ? " over" : ""}`} onDragEnter={onDragOver} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={(e) => void onDrop(e)} data-testid="pkg-drop">
         <div class="pkg-zone" aria-hidden="true">
           <Icon name="download" size={18} />
