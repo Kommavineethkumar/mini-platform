@@ -365,6 +365,43 @@ describe("Thumbnails", () => {
     expect(stops()).toEqual(["4"]);
   });
 
+  it("keeps a focused thumbnail in view when the PDF changes page independently", async () => {
+    const { doc } = fakeDoc(Array(6).fill(LETTER));
+    await show({ doc, current: 2 });
+    await flush();
+
+    const list = host.querySelector<HTMLElement>("[role=listbox]")!;
+    const rect = (top: number, height: number) => new DOMRect(0, top, 120, height);
+    Object.defineProperty(list, "clientHeight", { value: 200 });
+    vi.spyOn(list, "getBoundingClientRect").mockImplementation(() => rect(0, 200));
+    for (let n = 1; n <= 6; n++) {
+      const el = item(n);
+      Object.defineProperty(el, "offsetHeight", { value: 150 });
+      vi.spyOn(el, "getBoundingClientRect").mockImplementation(() => rect((n - 1) * 150 - list.scrollTop, 150));
+    }
+
+    await act(() => item(2).focus());
+    await act(() => { item(2).dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true, cancelable: true })); });
+    expect(document.activeElement).toBe(item(6));
+    expect(item(6).getBoundingClientRect().bottom).toBeLessThanOrEqual(list.clientHeight);
+    const browsingScroll = list.scrollTop;
+
+    await show({ doc, current: 3 });
+    expect(item(3).getAttribute("aria-selected")).toBe("true");
+    expect(document.activeElement).toBe(item(6));
+    expect(list.scrollTop).toBe(browsingScroll);
+    expect(item(6).getBoundingClientRect().bottom).toBeLessThanOrEqual(list.clientHeight);
+    expect(onPick).not.toHaveBeenCalled();
+
+    await act(() => { item(6).dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+    expect(onPick).toHaveBeenCalledExactlyOnceWith(6);
+
+    await act(() => item(6).blur());
+    await show({ doc, current: 1 });
+    expect(list.scrollTop).toBe(0);
+    expect(item(1).tabIndex).toBe(0);
+  });
+
   it("returns the tab stop to the selected page when focus leaves without choosing another page", async () => {
     const { doc } = fakeDoc(Array(6).fill(LETTER));
     await show({ doc, current: 2 });

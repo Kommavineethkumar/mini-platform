@@ -319,15 +319,17 @@ export function Thumbnails(p: ThumbnailsProps) {
     if (list && el) centre(list, el);
   }, [cellH]);
 
-  // A new current page: waiting jobs move in the queue, the tab stop follows it while the focus is outside the list,
-  // and the list moves by the least needed to show it.
+  // A new current page: waiting jobs move in the queue. The tab stop and scroll follow only while focus is outside the list,
+  // so reading the PDF does not scroll a different, keyboard-focused thumbnail out of view.
   const opened = useRef(false);
   useEffect(() => {
     shelf.current?.reprioritise();
     const list = listRef.current;
     if (!list) return;
-    if (!list.contains(document.activeElement)) setStop(current);
+    const focused = list.contains(list.ownerDocument.activeElement);
+    if (!focused) setStop(current);
     if (!opened.current) { opened.current = true; return; }
+    if (focused) return;
     const el = itemOf(current);
     if (el) reveal(list, el);
   }, [current]);
