@@ -3943,6 +3943,8 @@ The actual My Requests component rendered against a restarted disposable Portal.
 **Status:** Signed `957f9b6d3`; 43 Walkthrough tests and typecheck passed, one opt-in skipped. Clipboard fixture only; no native test or deployment.
 
 
+**Clipboard fallback follow-up (34003e7a8):** If the platform write rejects after switching project, skip the fallback write as well as the toast. The exact current-session fallback still works. 102 focused tests and Browser TypeScript passed, one opt-in skipped. No real clipboard use; an already accepted platform write cannot be undone.
+
 ## Prompt 336: Keep Canvas chat unread when Portal cannot save the read mark
 
 **Task:** Clear unread messages only after a confirmed read mark in the current Canvas chat. Deduplicate matching in-flight marks. A refusal keeps the badge and leaves a retry available when the person reopens chat.
