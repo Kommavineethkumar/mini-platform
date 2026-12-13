@@ -97,6 +97,11 @@ function useDirectory(ctx: Ctx, id: MessagesIdentity): Directory {
 // ---------------------------------------------------------------- the screen
 
 export function Inbox({ ctx }: { ctx: Ctx }) {
+  // Retire the old identity before rendering anything under a new requested scope.
+  return <ScopedInbox key={JSON.stringify([ctx.account, ctx.org, ctx.workspace, ctx.project])} ctx={ctx} />;
+}
+
+function ScopedInbox({ ctx }: { ctx: Ctx }) {
   const [id, setId] = useState<MessagesIdentity | null>(null);
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
@@ -118,10 +123,48 @@ export function Inbox({ ctx }: { ctx: Ctx }) {
       </div>
     );
   }
-  return <InboxBody ctx={ctx} id={id} me={me} />;
+  return <InboxBody key={JSON.stringify([id.account, id.org, me])} ctx={ctx} id={id} me={me} />;
 }
 
+type ThreadDraft = { draft: string; subject: string; picked: Person[] };
+const emptyThreadDraft: ThreadDraft = { draft: "", subject: "", picked: [] };
+
+/** Local to this mounted, verified Inbox. Never persisted or shared across accounts. */
+function threadDrafts(paint: () => void) {
+  const drafts = new Map<string, ThreadDraft>();
+  const sending = new Set<string>();
+  let live = true;
+  const get = (cid: string) => drafts.get(cid) ?? emptyThreadDraft;
+  const replace = (cid: string, next: ThreadDraft) => {
+    if (!live) return;
+    drafts.set(cid, next);
+    paint();
+  };
+  return {
+    get, replace,
+    isSending: (cid: string) => sending.has(cid),
+    begin: (cid: string, reviewed: ThreadDraft) => {
+      if (!live || sending.has(cid) || get(cid) !== reviewed) return false;
+      sending.add(cid);
+      paint();
+      return true;
+    },
+    finish: (cid: string, reviewed: ThreadDraft, sent: boolean) => {
+      if (!live) return;
+      sending.delete(cid);
+      if (sent && get(cid) === reviewed) drafts.delete(cid);
+      paint();
+    },
+    forget: (cid: string) => { if (live && drafts.delete(cid)) paint(); },
+    close: () => { live = false; drafts.clear(); sending.clear(); },
+  };
+}
+type Drafts = ReturnType<typeof threadDrafts>;
+
 function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Address }) {
+  const [, paintDrafts] = useState(0);
+  const [drafts] = useState(() => threadDrafts(() => paintDrafts(n => n + 1)));
+  useLayoutEffect(() => () => drafts.close(), [drafts]);
   const msgs = mini.messages;
   const dir = useDirectory(ctx, id);
 
@@ -343,10 +386,11 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
   );
 
   const thread = openId ? (
-    <Thread key={openId} cid={openId} summary={open} msgs={msgs} me={me} names={names} learn={learn} directory={dir}
+    <Thread key={openId} cid={openId} drafts={drafts} summary={open} msgs={msgs} me={me} names={names} learn={learn} directory={dir}
       onRead={markedRead} onBack={narrow ? () => chooseConversation(null) : undefined} onDm={dm}
       onLeft={() => {
         if (!navigation.open) return;
+        drafts.forget(openId);
         if (openIdRef.current === openId) chooseConversation(null);
         void load();
       }} onChanged={load} />
@@ -367,8 +411,8 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
 
 type Msgs = typeof mini.messages;
 
-function Thread({ cid, summary, msgs, me, names, learn, directory, onRead, onBack, onDm, onLeft, onChanged }: {
-  cid: string; summary?: MailItem; msgs: Msgs; me: Address; names: Names; learn: (n?: Names) => void; directory: Directory;
+function Thread({ cid, drafts, summary, msgs, me, names, learn, directory, onRead, onBack, onDm, onLeft, onChanged }: {
+  cid: string; drafts: Drafts; summary?: MailItem; msgs: Msgs; me: Address; names: Names; learn: (n?: Names) => void; directory: Directory;
   onRead: (id: string, seq: number) => void; onBack?: () => void; onDm: (a: Address) => void; onLeft: () => void; onChanged: () => void;
 }) {
   const [conv, setConv] = useState<Conversation | null>(summary ?? null);
@@ -401,6 +445,7 @@ function Thread({ cid, summary, msgs, me, names, learn, directory, onRead, onBac
       try {
         const [c, page] = await Promise.all([msgs.get(cid), h.history(undefined, PAGE)]);
         if (!live) return;
+        if (c.id !== cid) throw new Error("Mini did not confirm the requested conversation.");
         learn(c.names);
         setConv(c);
         setReadSeq(readSeqOf(c, me));
@@ -476,9 +521,9 @@ function Thread({ cid, summary, msgs, me, names, learn, directory, onRead, onBac
     stick.current = true;
     try {
       const m = await h.send({ body, ...(subject ? { subject } : {}) });
-      setItems((l) => upsert(l, m));
+      if (handle.current === h) setItems((l) => upsert(l, m));
       return true;
-    } catch (e) { mini.ui.toast(say(e)); return false; }
+    } catch (e) { if (handle.current === h) mini.ui.toast(say(e)); return false; }
   };
 
   const title = conv ? conversationTitle(conv as MailItem, names, me) : "";
@@ -519,7 +564,7 @@ function Thread({ cid, summary, msgs, me, names, learn, directory, onRead, onBac
         </ol>
       </div>
       {status === "ready" && conv && (member
-        ? <Composer key={cid} kind={conv.kind} subject={conv.kind === "mail" ? title : undefined} people={people} onSend={send} />
+        ? <Composer key={cid} cid={cid} drafts={drafts} kind={conv.kind} subject={conv.kind === "mail" ? title : undefined} people={people} onSend={send} />
         : <p class="tb-in-note tb-in-readonly" role="note">{bots.length ? `You read this through ${bots.join(", ")}; it answers from the Agent. ` : ""}You are not a member, so you cannot write here.</p>)}
       {membersOpen && conv && <MembersPanel conv={conv} msgs={msgs} me={me} self={me.slice(5)} names={names} directory={directory}
         onClose={() => setMembersOpen(false)} onChanged={(c) => { learn(c.names); setConv(c); onChanged(); }} onLeft={() => { setMembersOpen(false); onLeft(); }} />}
@@ -573,35 +618,35 @@ function Body({ text, names, me, onDm }: { text: string; names: Names; me: Addre
 
 // ---------------------------------------------------------------- composer
 
-function Composer({ kind, subject: thread, people, onSend }: { kind: ConversationKind; subject?: string; people: Person[]; onSend: (body: string, subject?: string) => Promise<boolean> }) {
-  const [draft, setDraft] = useState("");
-  const [subject, setSubject] = useState("");
-  const [picked, setPicked] = useState<Person[]>([]);
+function Composer({ cid, drafts, kind, subject: thread, people, onSend }: {
+  cid: string; drafts: Drafts; kind: ConversationKind; subject?: string; people: Person[]; onSend: (body: string, subject?: string) => Promise<boolean>;
+}) {
+  const reviewed = drafts.get(cid);
+  const { draft, subject, picked } = reviewed;
+  const edit = (patch: Partial<ThreadDraft>) => {
+    if (input.current) drafts.replace(cid, { ...drafts.get(cid), ...patch });
+  };
   const [query, setQuery] = useState<{ start: number; query: string } | null>(null);
   const [active, setActive] = useState(0);
-  const [busy, setBusy] = useState(false);
-  const sending = useRef(false);
+  const busy = drafts.isSending(cid);
   const composing = useRef(new Set<"body" | "subject">());
   const [isComposing, setIsComposing] = useState(false);
-  const draftVersion = useRef(0);
-  const renderedDraft = draftVersion.current;
   const input = useRef<HTMLTextAreaElement>(null);
   const options = query && !isComposing ? suggest(people, query.query) : [];
   const listId = "tb-in-people";
 
   const beginComposition = (field: "body" | "subject") => {
     composing.current.add(field);
-    draftVersion.current++;
+    edit({});
     setIsComposing(true);
   };
   const endComposition = (field: "body" | "subject") => {
     composing.current.delete(field);
     setIsComposing(composing.current.size > 0);
   };
-  const typeSubject = (value: string) => { draftVersion.current++; setSubject(value); };
+  const typeSubject = (value: string) => edit({ subject: value });
   const typed = (el: HTMLTextAreaElement) => {
-    draftVersion.current++;
-    setDraft(el.value);
+    edit({ draft: el.value });
     setQuery(mentionQuery(el.value, el.selectionStart ?? el.value.length));
     setActive(0);
   };
@@ -609,28 +654,25 @@ function Composer({ kind, subject: thread, people, onSend }: { kind: Conversatio
     const el = input.current;
     if (!el || !query || composing.current.size) return;
     const caret = el.selectionStart ?? draft.length;
-    draftVersion.current++;
-    setDraft(`${draft.slice(0, query.start)}@${p.name} ${draft.slice(caret)}`);
-    setPicked((x) => (x.some((y) => y.address === p.address) ? x : [...x, p]));
+    const latest = drafts.get(cid);
+    if (latest !== reviewed) return;
+    edit({
+      draft: `${draft.slice(0, query.start)}@${p.name} ${draft.slice(caret)}`,
+      picked: picked.some(y => y.address === p.address) ? picked : [...picked, p],
+    });
     setQuery(null);
     const at = query.start + p.name.length + 2;
-    setTimeout(() => { el.focus(); el.setSelectionRange(at, at); }, 0);
+    setTimeout(() => { if (input.current === el) { el.focus(); el.setSelectionRange(at, at); } }, 0);
   };
   const submit = async () => {
     const body = encodeMentions(draft, picked).trim();
-    if (!body || composing.current.size || sending.current || renderedDraft !== draftVersion.current) return;
-    sending.current = true;
-    setBusy(true);
+    if (!body || !input.current || composing.current.size || !drafts.begin(cid, reviewed)) return;
+    let ok = false;
     try {
-      const ok = await onSend(body, kind === "mail" && subject.trim() ? subject.trim() : undefined);
-      // The composer remains editable while sending; a reply can clear only the draft it sent.
-      if (ok && draftVersion.current === renderedDraft) {
-        draftVersion.current++;
-        setDraft(""); setPicked([]); setQuery(null); setSubject(""); input.current?.focus();
-      }
+      ok = await onSend(body, kind === "mail" && subject.trim() ? subject.trim() : undefined);
+      if (ok && drafts.get(cid) === reviewed && input.current) { setQuery(null); input.current.focus(); }
     } finally {
-      sending.current = false;
-      setBusy(false);
+      drafts.finish(cid, reviewed, ok);
     }
   };
   const onKey = (e: KeyboardEvent) => {
