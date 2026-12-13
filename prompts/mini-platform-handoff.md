@@ -19634,3 +19634,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Confirm both the original file path and the reviewed sibling name before moving the editor, refreshing the listing, or announcing success. If the reply is uncertain, retain the draft and entered name and ask the user to check the folder before retrying.
 
 **Verification:** Two rendered regressions reproduced a wrongly moved draft or missing warning. 78 focused Files checks and strict TypeScript passed; no actual rename or deployment.
+
+## Prompt 2299: Keep stale tasks hidden while Schedule reloads a restored source
+
+**Status:** Verified on main (9c8453ab3). Not deployed.
+
+**Prompt:** When hiding a Schedule source, clear only that source’s old rows. When re-enabled, wait for its exact fresh request; leave other sources available and explain the wait.
+
+**Verification:** Week and River both reproduced stale rows before the fix. 94 focused tests and full Schedule TypeScript passed, with no calendar/shared writes and only the exact refreshed task opened. No integrated Shell or native run.
