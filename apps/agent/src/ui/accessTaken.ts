@@ -42,15 +42,27 @@ export function libraryTarget(now = Date.now()) {
 }
 
 /**
+ * What a listener is told. `moved` (round one hundred and fifty-one): the workspace in view changed, so whatever a view read of
+ * the folder belongs to another repository and is dropped, and the folder is looked at once for the new one.
+ */
+export interface FolderWord { moved: boolean }
+
+/**
  * Whether the Agent's views may ask the host for the folder. Held only in memory, for the workspace the word was heard in: a
  * word heard in one workspace does not carry over to another, and holds again on coming back. A word about another area is
- * ignored. Listeners hear only a change in what `taken()` would say.
+ * ignored. Listeners hear a change in what `taken()` would say, and (`moved`) a change of the workspace in view.
  */
 export class FolderWatch {
   private heldIn: string | null | undefined;
-  private readonly listeners = new Set<() => void>();
+  /** The workspace listeners last knew of; a change of it is told once (`moved`). */
+  private at: string | null;
+  /** How many times another workspace came into view: one for each `moved` told, so a change and change back counts twice. */
+  private turned = 0;
+  private readonly listeners = new Set<(word: FolderWord) => void>();
 
-  constructor(private readonly workspace: () => string | undefined) {}
+  constructor(private readonly workspace: () => string | undefined) {
+    this.at = workspace() ?? null;
+  }
 
   /** The shell's word (`mini.on("access")`). */
   access(change: AccessWord): void {
@@ -58,7 +70,28 @@ export class FolderWatch {
     if (folderLost(change)) this.heldIn = this.workspace() ?? null;
     else if (folderBack(change)) this.heldIn = undefined;
     else return;
-    if (this.taken() !== was) this.tell();
+    if (this.taken() !== was) this.tell({ moved: false });
+  }
+
+  /**
+   * The shell's word that the context changed (`mini.on("context")`). Told once for each new workspace in view, whether or not
+   * the folder is taken there; another context word that leaves the workspace as it was says nothing.
+   */
+  moved(): void {
+    const now = this.workspace() ?? null;
+    if (now === this.at) return;
+    this.at = now;
+    this.turned++;
+    this.tell({ moved: true });
+  }
+
+  /**
+   * How many workspaces came into view since this watch began, each one told as `moved` (round one hundred and sixty). A
+   * read noted at one count and finished at another belongs to a workspace that was left, even when the one in view now is
+   * the same again, and every listener heard each step of it.
+   */
+  turns(): number {
+    return this.turned;
   }
 
   /** True while the folder is taken in the workspace in view: ask the host nothing for it. */
@@ -66,15 +99,15 @@ export class FolderWatch {
     return this.heldIn !== undefined && this.heldIn === (this.workspace() ?? null);
   }
 
-  /** Hear when `taken()` changes. Returns a way to stop listening. */
-  watch(fn: () => void): () => void {
+  /** Hear when `taken()` changes or the workspace in view changes. Returns a way to stop listening. */
+  watch(fn: (word: FolderWord) => void): () => void {
     this.listeners.add(fn);
     return () => { this.listeners.delete(fn); };
   }
 
-  private tell(): void {
+  private tell(word: FolderWord): void {
     for (const fn of [...this.listeners]) {
-      try { fn(); } catch { /* one listener's failure does not stop the others */ }
+      try { fn(word); } catch { /* one listener's failure does not stop the others */ }
     }
   }
 }

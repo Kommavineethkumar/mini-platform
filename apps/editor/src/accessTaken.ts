@@ -59,6 +59,16 @@ export function folderTakenBanner(taken: readonly string[], held?: Held | null):
   };
 }
 
+/**
+ * The one calm line a view that would read the folder shows in its own place while the folder is taken (Quick Open's list,
+ * Find in Files' results, the refusal of a Copy): the banner's own words, and where to allow it again. Undefined while the
+ * Editor still has the folder.
+ */
+export function folderTakenLine(taken: readonly string[]): string | undefined {
+  if (!taken.includes(FOLDER_CAP)) return undefined;
+  return "The Editor can no longer reach this folder. You can allow it again on the Editor's page in the Library.";
+}
+
 /** Why a press did nothing while the folder is taken, in the Editor's own words. */
 export function heldLine(held: Held): string {
   return held.kind === "save"

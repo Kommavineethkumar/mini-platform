@@ -12,7 +12,11 @@ function Hl({ text, pos, offset }: { text: string; pos: Set<number>; offset: num
   return <>{out}</>;
 }
 
-export function QuickOpen({ files, open, truncated, loading, onPick, onClose }: { files: string[]; open: string[]; truncated: boolean; loading: boolean; onPick(p: string): void; onClose(): void }) {
+/**
+ * `held`: the folder was taken back on Mini's map (accessTaken.ts `folderTakenLine`), so the list shows that one calm line with
+ * Open in Library (`onLibrary`) in place of files, and nothing can be picked from it.
+ */
+export function QuickOpen({ files, open, truncated, loading, held, onLibrary, onPick, onClose }: { files: string[]; open: string[]; truncated: boolean; loading: boolean; held?: string; onLibrary?(): void; onPick(p: string): void; onClose(): void }) {
   const [q, setQ] = useState("");
   const [i, renderSelection] = useState(0);
   const selection = useRef(0);
@@ -31,10 +35,11 @@ export function QuickOpen({ files, open, truncated, loading, onPick, onClose }: 
   const listId = useId();
   useEffect(() => { input.current?.focus(); }, []);
   const results = useMemo(() => {
+    if (held) return [];
     if (q.trim()) return rankFiles(files, q, 40);
     const seen = new Set(open);
     return [...open, ...files.filter((f) => !seen.has(f)).slice(0, 30)].map((path) => ({ path, score: 0, positions: [] as number[] }));
-  }, [q, files, open]);
+  }, [q, files, open, held]);
   const selected = Math.min(i, results.length - 1);
   const activeId = selected >= 0 ? `${listId}-${selected}` : undefined;
   const activePath = results[selected]?.path;
@@ -60,6 +65,7 @@ export function QuickOpen({ files, open, truncated, loading, onPick, onClose }: 
       <div class="qo-scrim" onClick={dismiss} />
       <div class="qo" role="dialog" aria-label="Quick open" onKeyDown={key}>
         <div class="qo-in"><Icon name="file" size={14} /><input ref={input} role="combobox" aria-expanded="true" aria-controls={listId} aria-activedescendant={activeId} aria-label="Go to file" placeholder="Go to file by name" value={q} onCompositionStart={() => { composing.current = true; }} onCompositionEnd={(e) => { composing.current = false; changeQuery(e.currentTarget.value); }} onInput={(e) => changeQuery(e.currentTarget.value)} /></div>
+        {held && <EmptyPanel size="compact" icon="lock" title={held} attrs={{ "data-access-taken": "quick-open" }} action={onLibrary ? { label: "Open in Library", onClick: onLibrary } : undefined} />}
         <div ref={list} class="qo-list" id={listId} role="listbox">
           {results.map((r, n) => {
             const name = basename(r.path), dir = dirname(r.path), off = r.path.length - name.length;
@@ -72,8 +78,8 @@ export function QuickOpen({ files, open, truncated, loading, onPick, onClose }: 
               </div>
             );
           })}
-          {!results.length && <EmptyPanel size="inline" icon={null} title={loading ? "Indexing files…" : `No file matches “${q}”.`} />}
-          {truncated && <EmptyPanel size="inline" icon={null} title={`Only the first ${files.length.toLocaleString()} files are indexed.`} />}
+          {!held && !results.length && <EmptyPanel size="inline" icon={null} title={loading ? "Indexing files…" : `No file matches “${q}”.`} />}
+          {!held && truncated && <EmptyPanel size="inline" icon={null} title={`Only the first ${files.length.toLocaleString()} files are indexed.`} />}
         </div>
         <div class="qo-foot"><Kbd>↑↓</Kbd> move <Kbd>↵</Kbd> open <Kbd>esc</Kbd> close · <Kbd>⌘G</Kbd> go to line · <Kbd>⌘F</Kbd> find</div>
       </div>

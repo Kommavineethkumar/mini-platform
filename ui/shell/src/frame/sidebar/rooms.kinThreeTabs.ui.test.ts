@@ -454,3 +454,268 @@ describe("Undo's place when only one of the two comes back", () => {
     expect(sent).toHaveLength(0);
   });
 });
+
+// Round one hundred and fifty-six: when Undo sends both moved tabs back and, once the wait ends, only one is back (the other's
+// take failed or did not finish in time), the place sent for the one that is back counted the other, so it is sent its place
+// again without it, then the tab in front again when one was sent. Nothing waits for it, and nothing more is sent otherwise.
+describe("Undo's place again when one of the two sent back does not come back", () => {
+  const OTHER: SbEntry = { appId: B, id: "tx", kind: "tab", title: "Other page", ownerInstance: "b", order: 1, lastActiveAt: 1 };
+  const withOther = () => { sidebarEntries.value = [CHAT, TAB, OTHER, { ...TAB2, order: 2 }, { ...TAB3, order: 3 }]; };
+  /** Round one hundred and fifty-nine: the Browser says Durable queues is back, at the end of the row (where `tabIndex` put it). */
+  const landsLast = () => { sidebarEntries.value = sidebarEntries.value.map((e) => (e.id === "t2" ? { ...e, ownerInstance: "b", order: 9 } : e)); };
+
+  it("Ring buffers does not come back: Durable queues is sent its place again without it, and the panes go back", async () => {
+    const { f1, f2, saved } = pressThree();
+    vi.useFakeTimers();
+    act(() => must(lastToast().onAction)());
+    expect(params()).toEqual(bothBack(f1, f2));
+    landsLast();
+    await vi.advanceTimersByTimeAsync(TAB_BACK_WAIT_MS - 100);
+    expect(params()).toHaveLength(3);
+    await vi.advanceTimersByTimeAsync(200);
+    // Ring buffers, noted in front, is not back here, so it is not asked for again.
+    expect(params()).toEqual([...bothBack(f1, f2), { tabId: "t2", adoptFrom: f2.id, moveTab: true, tabIndex: 0 }]);
+    expect(layout.value).toEqual(saved);
+    expect(politeText.value).toBe("Panes put back as they were. Durable queues is back in its Browser pane. Ring buffers did not come back in time, so the Browser keeps it open where it can.");
+  });
+
+  it("the tab the person brought forward since is shown again after the place sent again", async () => {
+    withOther();
+    const { f1, f2 } = pressThree();
+    // The person brought Other page forward in that pane since the press.
+    sidebarEntries.value = sidebarEntries.value.map((e) => (e.id === "tx" ? { ...e, state: { active: true } } : e));
+    vi.useFakeTimers();
+    act(() => must(lastToast().onAction)());
+    expect(params()).toEqual([
+      { tabId: "t1", adoptFrom: f1.id, moveTab: true, tabIndex: 0 },
+      { tabId: "t2", adoptFrom: f2.id, moveTab: true, tabIndex: 2 },
+      { tabId: "tx" },
+    ]);
+    landsLast();
+    await vi.advanceTimersByTimeAsync(TAB_BACK_WAIT_MS + 100);
+    expect(params().slice(3)).toEqual([{ tabId: "t2", adoptFrom: f2.id, moveTab: true, tabIndex: 1 }, { tabId: "tx" }]);
+  });
+
+  it("a pinned tab keeps tabPinned beside the place sent again", async () => {
+    sidebarEntries.value = [CHAT, TAB, { ...TAB2, pinned: true }, TAB3];
+    const { f2 } = pressThree();
+    vi.useFakeTimers();
+    act(() => must(lastToast().onAction)());
+    heldBy("t2", "b");
+    await vi.advanceTimersByTimeAsync(TAB_BACK_WAIT_MS + 100);
+    expect(params().at(-1)).toEqual({ tabId: "t2", adoptFrom: f2.id, moveTab: true, tabIndex: 0, tabPinned: true });
+  });
+
+  it("sends nothing more when both come back, or when only Ring buffers does, since nothing before it moved", async () => {
+    const { f1, f2 } = pressThree();
+    act(() => must(lastToast().onAction)());
+    heldBy("t1", "b");
+    heldBy("t2", "b");
+    await act(() => wait(120));
+    expect(params()).toEqual(bothBack(f1, f2));
+    sent = [];
+    const again = pressThree();
+    vi.useFakeTimers();
+    act(() => must(lastToast().onAction)());
+    heldBy("t1", "b");
+    await vi.advanceTimersByTimeAsync(TAB_BACK_WAIT_MS + 100);
+    expect(params()).toEqual(bothBack(again.f1, again.f2));
+  });
+
+  it("sends nothing more when the panes changed while it waited, or when no place was sent", async () => {
+    const { f1, f2, saved } = pressThree();
+    vi.useFakeTimers();
+    act(() => must(lastToast().onAction)());
+    heldBy("t2", "b");
+    layout.value = saved;
+    await vi.advanceTimersByTimeAsync(TAB_BACK_WAIT_MS + 100);
+    expect(params()).toEqual(bothBack(f1, f2));
+    vi.useRealTimers();
+    layout.value = START;
+    layoutHistory.value = emptyHistory;
+    sidebarEntries.value = sidebarEntries.value.map((e) => (e.appId === B ? { ...e, ownerInstance: "b", order: undefined } : e));
+    sent = [];
+    const again = pressThree();
+    vi.useFakeTimers();
+    act(() => must(lastToast().onAction)());
+    heldBy("t2", "b");
+    await vi.advanceTimersByTimeAsync(TAB_BACK_WAIT_MS + 100);
+    expect(params()).toEqual([
+      { tabId: "t1", adoptFrom: again.f1.id, moveTab: true },
+      { tabId: "t2", adoptFrom: again.f2.id, moveTab: true },
+      { tabId: "t1" },
+    ]);
+  });
+});
+
+// Round one hundred and fifty-nine: the place is sent again only when that pane's row is the one the take-over params were sent
+// to with the tab at the place sent (clamped as the Browser clamps it); a tab the person moved, added or closed there during the
+// wait is left as they left it, and the tab in front is sent again only while it is still the one sent.
+describe("Undo leaves what the person did in that pane during the wait", () => {
+  const OTHER: SbEntry = { appId: B, id: "tx", kind: "tab", title: "Other page", ownerInstance: "b", order: 1, lastActiveAt: 1 };
+  const NEW: SbEntry = { appId: B, id: "tn", kind: "tab", title: "New page", ownerInstance: "b", order: 7, lastActiveAt: 2 };
+  const withOther = () => { sidebarEntries.value = [CHAT, TAB, OTHER, { ...TAB2, order: 2 }, { ...TAB3, order: 3 }]; };
+  /** The Browser says the tab `id` is in pane "b" at `order` in its list. */
+  const at = (id: string, order: number) => { sidebarEntries.value = sidebarEntries.value.map((e) => (e.id === id ? { ...e, ownerInstance: "b", order } : e)); };
+  /** Undo, then Durable queues is back at the end of the row (where its `tabIndex` put it) and Ring buffers is not. */
+  async function undoOneBack(during: () => void = () => {}) {
+    const { f1, f2 } = pressThree();
+    vi.useFakeTimers();
+    act(() => must(lastToast().onAction)());
+    at("t2", 9);
+    during();
+    await vi.advanceTimersByTimeAsync(TAB_BACK_WAIT_MS + 100);
+    return { f1, f2 };
+  }
+
+  it("nothing changed but the take: the place is sent again, as in round one hundred and fifty-six", async () => {
+    const { f1, f2 } = await undoOneBack();
+    expect(params()).toEqual([...bothBack(f1, f2), { tabId: "t2", adoptFrom: f2.id, moveTab: true, tabIndex: 0 }]);
+  });
+
+  it("the person moved Durable queues during the wait: nothing is sent again", async () => {
+    const { f1, f2 } = await undoOneBack(() => at("t2", 1.5));
+    expect(params()).toEqual(bothBack(f1, f2));
+  });
+
+  it("the person moved another tab of that pane during the wait: nothing is sent again", async () => {
+    withOther();
+    const { f1, f2 } = await undoOneBack(() => at("t3", 0.5));
+    expect(params()).toEqual([
+      { tabId: "t1", adoptFrom: f1.id, moveTab: true, tabIndex: 0 },
+      { tabId: "t2", adoptFrom: f2.id, moveTab: true, tabIndex: 2 },
+      { tabId: "t1" },
+    ]);
+  });
+
+  it("a tab added to or closed in that pane during the wait: nothing is sent again", async () => {
+    const added = await undoOneBack(() => { sidebarEntries.value = [...sidebarEntries.value, NEW]; });
+    expect(params()).toEqual(bothBack(added.f1, added.f2));
+    vi.useRealTimers();
+    layout.value = START;
+    layoutHistory.value = emptyHistory;
+    withOther();
+    sent = [];
+    const closed = await undoOneBack(() => { sidebarEntries.value = sidebarEntries.value.filter((e) => e.id !== "tx"); });
+    expect(params()).toHaveLength(3);
+    expect(params()[1]).toEqual({ tabId: "t2", adoptFrom: closed.f2.id, moveTab: true, tabIndex: 2 });
+  });
+
+  it("the tab in front changed during the wait: the place is sent again, the tab sent in front before is not, the pick is", async () => {
+    withOther();
+    pressThree();
+    // The person brought Other page forward since the press, so Undo sends it in front after the take.
+    sidebarEntries.value = sidebarEntries.value.map((e) => (e.id === "tx" ? { ...e, state: { active: true } } : e));
+    vi.useFakeTimers();
+    act(() => must(lastToast().onAction)());
+    expect(params().at(-1)).toEqual({ tabId: "tx" });
+    at("t2", 9);
+    // During the wait they bring Queue intro forward.
+    sidebarEntries.value = sidebarEntries.value.map((e) => (e.id === "tx" ? { ...e, state: undefined } : e.id === "t3" ? { ...e, state: { active: true } } : e));
+    await vi.advanceTimersByTimeAsync(TAB_BACK_WAIT_MS + 100);
+    // Round one hundred and sixty-two: Queue intro, their pick, is sent after the place, so it ends in front again.
+    expect(params().slice(3)).toHaveLength(2);
+    expect(params()[3]).toMatchObject({ tabId: "t2", tabIndex: 1 });
+    expect(params().at(-1)).toEqual({ tabId: "t3" });
+  });
+
+  it("a pinned tab clamped among the pinned still counts as where it was sent", async () => {
+    sidebarEntries.value = [CHAT, TAB, { ...TAB2, pinned: true }, TAB3];
+    const { f2 } = pressThree();
+    vi.useFakeTimers();
+    act(() => must(lastToast().onAction)());
+    // Sent at place 1, the Browser clamps a pinned tab to the row's pinned tabs (none yet), so it stands first.
+    at("t2", 0.5);
+    await vi.advanceTimersByTimeAsync(TAB_BACK_WAIT_MS + 100);
+    expect(params().at(-1)).toEqual({ tabId: "t2", adoptFrom: f2.id, moveTab: true, tabIndex: 0, tabPinned: true });
+  });
+});
+
+// Round one hundred and sixty-two: the place sent again brings the tab that is back forward, so a tab the person brought forward
+// in that pane during the wait is sent after it (a plain `tabId`, which the Browser only brings forward) and ends in front again;
+// and a pin the person changed in that row during the wait, with its order unchanged, stops the place going out again.
+describe("Undo keeps the person's own front tab in front", () => {
+  const OTHER: SbEntry = { appId: B, id: "tx", kind: "tab", title: "Other page", ownerInstance: "b", order: 1, lastActiveAt: 1 };
+  const withOther = () => { sidebarEntries.value = [CHAT, TAB, OTHER, { ...TAB2, order: 2 }, { ...TAB3, order: 3 }]; };
+  const at = (id: string, order: number) => { sidebarEntries.value = sidebarEntries.value.map((e) => (e.id === id ? { ...e, ownerInstance: "b", order } : e)); };
+  const activeOnly = (id: string) => { sidebarEntries.value = sidebarEntries.value.map((e) => (e.ownerInstance === "b" ? { ...e, state: e.id === id ? { active: true } : undefined } : e)); };
+  async function undoOneBack(during: () => void = () => {}) {
+    const { f1, f2 } = pressThree();
+    vi.useFakeTimers();
+    act(() => must(lastToast().onAction)());
+    at("t2", 9);
+    during();
+    await vi.advanceTimersByTimeAsync(TAB_BACK_WAIT_MS + 100);
+    return { f1, f2 };
+  }
+
+  /** What Undo sends first with Other page in the row: each tab with its place, then Ring buffers asked for in front. */
+  const firstSend = (f1: ViewItem, f2: ViewItem) => [
+    { tabId: "t1", adoptFrom: f1.id, moveTab: true, tabIndex: 0 },
+    { tabId: "t2", adoptFrom: f2.id, moveTab: true, tabIndex: 2 },
+    { tabId: "t1" },
+  ];
+
+  it("Other page brought forward during the wait is sent after the place sent again, Ring buffers is not", async () => {
+    withOther();
+    const { f1, f2 } = await undoOneBack(() => activeOnly("tx"));
+    expect(params()).toEqual([...firstSend(f1, f2), { tabId: "t2", adoptFrom: f2.id, moveTab: true, tabIndex: 1 }, { tabId: "tx" }]);
+  });
+
+  it("the person's pick by the times alone counts too", async () => {
+    withOther();
+    const { f1, f2 } = await undoOneBack(() => { sidebarEntries.value = sidebarEntries.value.map((e) => (e.id === "tx" ? { ...e, lastActiveAt: 50 } : e)); });
+    expect(params()).toEqual([...firstSend(f1, f2), { tabId: "t2", adoptFrom: f2.id, moveTab: true, tabIndex: 1 }, { tabId: "tx" }]);
+  });
+
+  it("the tab that is back in front, or the tab sent in front still in front, sends no pick", async () => {
+    const back = await undoOneBack(() => activeOnly("t2"));
+    expect(params()).toEqual([...bothBack(back.f1, back.f2), { tabId: "t2", adoptFrom: back.f2.id, moveTab: true, tabIndex: 0 }]);
+    vi.useRealTimers();
+    layout.value = START;
+    layoutHistory.value = emptyHistory;
+    withOther();
+    sent = [];
+    const { f2 } = pressThree();
+    activeOnly("tx");
+    vi.useFakeTimers();
+    act(() => must(lastToast().onAction)());
+    expect(params().at(-1)).toEqual({ tabId: "tx" });
+    at("t2", 9);
+    await vi.advanceTimersByTimeAsync(TAB_BACK_WAIT_MS + 100);
+    // Other page, sent in front before and still in front, goes again once, as in round one hundred and fifty-nine.
+    expect(params().slice(3)).toEqual([{ tabId: "t2", adoptFrom: f2.id, moveTab: true, tabIndex: 1 }, { tabId: "tx" }]);
+  });
+
+  it("the front when the params went out, still in front, is not taken for a pick", async () => {
+    // Queue intro is in front before Undo (the press brought it forward there); Ring buffers, noted in front on the press, is
+    // the one asked for, and does not come back. Nothing says the person picked Queue intro during the wait.
+    const { f1, f2 } = pressThree();
+    activeOnly("t3");
+    vi.useFakeTimers();
+    act(() => must(lastToast().onAction)());
+    at("t2", 9);
+    await vi.advanceTimersByTimeAsync(TAB_BACK_WAIT_MS + 100);
+    expect(params()).toEqual([...bothBack(f1, f2), { tabId: "t2", adoptFrom: f2.id, moveTab: true, tabIndex: 0 }]);
+  });
+
+  it("a private tab brought forward is not sent", async () => {
+    withOther();
+    const { f1, f2 } = await undoOneBack(() => { sidebarEntries.value = sidebarEntries.value.map((e) => (e.id === "tx" ? { ...e, private: true, state: { active: true } } : e)); });
+    expect(params()).toEqual([...firstSend(f1, f2), { tabId: "t2", adoptFrom: f2.id, moveTab: true, tabIndex: 1 }]);
+  });
+
+  it("a pin the person changed in that row during the wait, with the order unchanged, stops the place going out again", async () => {
+    const { f1, f2 } = await undoOneBack(() => { sidebarEntries.value = sidebarEntries.value.map((e) => (e.id === "t3" ? { ...e, pinned: true } : e)); });
+    expect(params()).toEqual(bothBack(f1, f2));
+  });
+
+  it("with the lab off, nothing is sent", () => {
+    pressThree();
+    toastGone();
+    activeOnly("t3");
+    labKin.value = false;
+    act(() => undoLayoutCommand());
+    expect(sent).toHaveLength(0);
+  });
+});

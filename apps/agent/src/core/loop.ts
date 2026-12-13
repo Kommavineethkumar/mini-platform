@@ -988,6 +988,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   // back from there (./stain-carry.ts); the values it writes into Mini now are remembered on this device.
   const stainTable = guard.stainTable;
   const carry: CarryBook | undefined = stainTable ? await carryBookFor(stainTable, p.store, opts.context?.workspace) : undefined;
+  // Round one hundred and fifty-five: the view hears each keep that reached storage (its sub-agents share this book).
+  if (carry && !parent && opts.onStainKept) carry.onKept(opts.onStainKept);
   if (carry && !parent) {
     carry.markHistory(conv.history);
     // A page's value the person pasted into this message, or an earlier one of the chat, from a copy out of the Agent that

@@ -96,14 +96,15 @@ export function useStainPlaces(
  * Round one hundred and forty-three: where the places asked again take away the Open the keyboard was on, the keyboard goes
  * to the first Open left in the same row (its `li`), or else to the list itself (it takes focus from script only,
  * `tabIndex={-1}`), so it never falls out of the card or the page. An Open that stays keeps it. `open` selects the Opens;
- * call it before any early return, with the places shown.
+ * call it before any early return, with the places shown. Round one hundred and forty-nine: `rowOf` selects the row an Open
+ * belongs to (an `li` by default; the What Stain kept sheet passes its line of Opens).
  */
-export function useOpenFocusKept(list: { readonly current: HTMLElement | null }, open: string, places: unknown): void {
+export function useOpenFocusKept(list: { readonly current: HTMLElement | null }, open: string, places: unknown, rowOf = "li"): void {
   // Read as each render starts, so before new places replace the buttons.
   const before = useRef<{ el: HTMLElement; row: HTMLElement | null } | undefined>();
   const a = typeof document === "undefined" ? null : document.activeElement;
   before.current = a instanceof HTMLElement && a.matches(open) && list.current?.contains(a)
-    ? { el: a, row: a.closest<HTMLElement>("li") }
+    ? { el: a, row: a.closest<HTMLElement>(rowOf) }
     : undefined;
   useLayoutEffect(() => {
     const was = before.current;

@@ -38,7 +38,7 @@ import { dryTabMark } from "./barPreview";
 import { useBarFill } from "./barFill";
 import { readKept, sweepKept, undoKey } from "./undo";
 import { fileMarks, marksTeller, type MarksTeller } from "./placeMarks";
-import { afterComeBack, cameBack, FOLDER_CAP, folderTakenBanner, type AccessWord, type Held, libraryTarget, nextTaken, STORAGE_CAP, storageTakenLine } from "./accessTaken";
+import { afterComeBack, cameBack, FOLDER_CAP, folderTakenBanner, folderTakenLine, type AccessWord, type Held, libraryTarget, nextTaken, STORAGE_CAP, storageTakenLine } from "./accessTaken";
 
 const LazyDiffView = lazyModule(() => import("./DiffView").then((m) => m.DiffView));
 const LazyFindInFiles = lazyModule(() => import("./FindInFiles").then((m) => m.FindInFiles));
@@ -217,6 +217,13 @@ export function App() {
   const setTaken = useCallback((next: string[]) => { takenRef.current = next; paintTaken(next); }, []);
   const folderGone = taken.includes(FOLDER_CAP);
   const folderTaken = (): boolean => takenRef.current.includes(FOLDER_CAP);
+  /**
+   * Counts each time the folder was taken back or put back. A read begun under one count (Quick Open's index, Find in Files, a
+   * pinned file's check) is dropped when it lands under another, so an answer sent before the word never shows after it.
+   */
+  const folderTurns = useRef(0);
+  /** What each pinned file was last found to be, read while the folder was there: kept for the rows while it is taken. Not stored. */
+  const pinKnown = useRef(new Map<string, { missing: boolean; text: string | null }>());
   /** The last Save or open held back while the folder is taken, so the banner can say why nothing happened. */
   const [held, setHeld] = useState<Held | null>(null);
 
@@ -759,13 +766,17 @@ export function App() {
 
   const openQuick = useCallback(async () => {
     setFind(null); setQuick(true);
-    if (indexed.current) return;
+    // A folder taken back on the map is not read: the list says so (accessTaken.ts), and the next open after it is put back reads it.
+    if (indexed.current || folderTaken()) return;
     indexed.current = true;
-    const seq = contextSeq.current;
+    const seq = contextSeq.current, turn = folderTurns.current;
+    const current = () => live(seq) && turn === folderTurns.current;
     setIndex((i) => ({ ...i, loading: true }));
-    const r = await indexFiles(() => live(seq));
-    if (live(seq)) setIndex({ ...r, loading: false });
+    const r = await indexFiles(current);
+    if (current()) setIndex({ ...r, loading: false });
   }, []);
+  // Quick Open left open while the folder was taken reads it once it is put back.
+  useEffect(() => { if (quick && !folderGone && !indexed.current) void openQuick(); }, [quick, folderGone, openQuick]);
 
   const openNewFile = () => {
     if (newFileJob.current) return;
@@ -970,6 +981,10 @@ export function App() {
   };
 
   const runSearch = async (query: string, opts: SearchOptions, cancelled: () => boolean) => {
+    // A folder taken back on the map is not searched (the results say so); a search begun before the word is dropped.
+    const turn = folderTurns.current;
+    const stale = () => cancelled() || folderTaken() || turn !== folderTurns.current;
+    if (stale()) return null;
     const { searchWorkspace } = await import("./search");
     return searchWorkspace(query, opts, {
       // The Files app narrows the search to the files that contain the text; anything but a plain answer falls back to scanning here.
@@ -983,13 +998,13 @@ export function App() {
       walk: async () => {
         const w = walked.current, ws = wsRef.current;
         if (w && w.ws === ws && Date.now() - w.at < WALK_TTL_MS) return w.data;
-        const data = await walkFiles();
-        walked.current = { at: Date.now(), ws, data };
+        const data = await walkFiles(undefined, undefined, () => !stale());
+        if (!stale()) walked.current = { at: Date.now(), ws, data };
         return data;
       },
-      read: (path) => fsx.read(path),
+      read: (path) => (stale() ? Promise.reject(new Error("not read")) : fsx.read(path)),
       buffers: new Map(tabsRef.current.filter((t) => t.kind === "text").flatMap((t) => { const st = stateOf(t.path); return st ? [[t.path, st.doc.toString()] as [string, string]] : []; })),
-    }, cancelled);
+    }, stale);
   };
 
   const pickResult = (t: ResultTarget) => { void openFile(t.path, { line: t.line, column: t.column }).catch(() => {}); };
@@ -1078,19 +1093,31 @@ export function App() {
     const more = new Map<string, MorePlaceState[]>();
     /** The text of each pinned file read here, for the small page with the spot marked (placeMarks.ts); kept for this publish only. */
     const texts = new Map<string, string>();
+    // While the folder is taken back on the map it is not asked: each pinned file keeps what it was last found to be.
+    const turn = folderTurns.current, taken = folderTaken();
+    const found = new Map<string, { missing: boolean; text: string | null }>();
     await Promise.all(places.pins.map(async (p) => {
       const known = (text: string | null) => { status.set(p.path, placeStateOf(text, p.spot)); more.set(p.path, morePlaceStates(p, text)); if (text !== null) texts.set(p.path, text); };
+      const gone = () => { status.set(p.path, "missing"); found.set(p.path, { missing: true, text: null }); };
       const open = stateOf(p.path);
       if (open) { known(open.doc.toString()); return; }
+      if (taken) {
+        const last = pinKnown.current.get(p.path);
+        if (last?.missing) status.set(p.path, "missing"); else known(last?.text ?? null);
+        return;
+      }
       try {
         const st = await fsx.stat(p.path);
-        if (st.exists === false || st.kind === "dir") { status.set(p.path, "missing"); return; }
+        if (st.exists === false || st.kind === "dir") { gone(); return; }
         const text = (p.spot || p.more?.length) && st.size <= MAX_OPEN_BYTES ? await fsx.read(p.path).catch(() => null) : null;
         known(text);
-      } catch (e) { if ((e as { code?: unknown })?.code === "not_found") status.set(p.path, "missing"); else known(null); }
+        found.set(p.path, { missing: false, text });
+      } catch (e) { if ((e as { code?: unknown })?.code === "not_found") gone(); else known(null); }
     }));
     const made = new Map((await madeRead).map((m) => [m.path, m] as const));
-    if (!live(seq) || mine !== publishSeq.current) return;
+    // Checked before the folder was taken back (or put back): that answer is dropped, and the word's own publish shows the rows.
+    if (!live(seq) || mine !== publishSeq.current || turn !== folderTurns.current) return;
+    for (const [path, f] of found) pinKnown.current.set(path, f);
     // A pinned file that is gone no longer has the maker it had: one made at its path later is another file.
     const gone = new Set(places.pins.filter((p) => status.get(p.path) === "missing" && made.has(p.path)).map((p) => p.path));
     if (gone.size) { for (const p of gone) made.delete(p); void forgetMakers(gone, ws); }
@@ -1307,7 +1334,7 @@ export function App() {
   // does the shell ask to delete that copy, and the Editor removes it only while it is exactly as it was made.
   const dupDeps = useRef<DuplicateDeps | null>(null);
   dupDeps.current = {
-    refusal: () => (noWorkspace ? "There is no workspace folder to put a copy in." : null),
+    refusal: () => (noWorkspace ? "There is no workspace folder to put a copy in." : folderTakenLine(takenRef.current) ?? null),
     open: () => {
       const p = activeRef.current, t = tabsRef.current.find((x) => x.path === p), st = p ? stateOf(p) : undefined;
       if (!p || !t || t.kind !== "text" || !st) return null;
@@ -1535,6 +1562,7 @@ export function App() {
       tabsRef.current.forEach((t) => { states.current.delete(t.path); }); saved.current.clear(); setTabs([]); tabsRef.current = []; activeRef.current = null; setActive(null); setSel(null);
       flights.clear(); // work of the workspace being left must not be shared with the new one
       setDirs({}); setExpanded(new Set()); indexed.current = false; setIndex({ files: [], truncated: false, loading: false }); walked.current = null; lastQuery.current = "";
+      pinKnown.current.clear(); // what pinned files were found to be belongs to the workspace being left
       setFind(null); setQuick(false); setAskMenu(null); setAnswer(null); setCheckpoint(null); setMode("edit");
       setSaveAs(null); setConfirmClose(null); setDiskReview(null);
       newFileJob.current = null; setNewFile(null); setCreatingFile(false); setNewFileError(null);
@@ -1634,8 +1662,16 @@ export function App() {
   // touch on, to every window). The Editor follows: it stops watching and reading the folder and holds Save, keeping every open
   // buffer as it is, and picks up again once it is put back. It never asks for the access itself.
   useEffect(() => mini.on("access", (c: AccessWord) => {
-    const prev = takenRef.current;
-    setTaken(nextTaken(prev, c));
+    const prev = takenRef.current, next = nextTaken(prev, c);
+    setTaken(next);
+    if (prev.includes(FOLDER_CAP) !== next.includes(FOLDER_CAP)) {
+      // Taken or put back: what Quick Open and Find in Files read before is stale, and a read under way is dropped.
+      folderTurns.current++;
+      indexed.current = false; walked.current = null;
+      setIndex((i) => (i.loading ? { ...i, loading: false } : i));
+      // The pinned rows again: while taken each keeps what it was last found to be, asking nothing; put back, each is checked once more.
+      void act.current.refreshPlaces();
+    }
     if (cameBack(prev, c, STORAGE_CAP)) {
       // Recovery copies of unsaved text could not be kept while storage was taken: keep them now.
       const ws = wsRef.current;
@@ -1728,6 +1764,8 @@ export function App() {
   // What it can touch: one calm banner for a folder taken back (or the line for storage alone), with one next step.
   const takenBanner = folderTakenBanner(taken, held);
   const storageLine = storageTakenLine(taken);
+  /** Quick Open's list and Find in Files' results while the folder is taken: one calm line with Open in Library. */
+  const viewsHeld = folderTakenLine(taken);
   const openLibrary = () => { if (mounted.current) mini.ui.openView(libraryTarget()); };
 
   return (
@@ -1889,8 +1927,8 @@ export function App() {
           )}
 
           {dryRun && <BarDryRunView run={dryRun} />}
-          {quick && <LazyQuickOpen files={index.files} open={tabs.map((t) => t.path)} truncated={index.truncated} loading={index.loading} onPick={(p) => void openFile(p).catch(() => {})} onClose={() => { setQuick(false); view.current?.focus(); }} />}
-          {find !== null && <LazyFindInFiles initial={find} run={runSearch} onQuery={(q) => { lastQuery.current = q; }} onPick={pickResult} onClose={() => { setFind(null); view.current?.focus(); }} />}
+          {quick && <LazyQuickOpen files={index.files} open={tabs.map((t) => t.path)} truncated={index.truncated} loading={index.loading} held={viewsHeld} onLibrary={openLibrary} onPick={(p) => void openFile(p).catch(() => {})} onClose={() => { setQuick(false); view.current?.focus(); }} />}
+          {find !== null && <LazyFindInFiles initial={find} run={runSearch} held={viewsHeld} onLibrary={openLibrary} onQuery={(q) => { lastQuery.current = q; }} onPick={pickResult} onClose={() => { setFind(null); view.current?.focus(); }} />}
         </div>
 
         <div class="status" role="status" data-mini-region="status-bar" data-mini-region-label="Status bar">

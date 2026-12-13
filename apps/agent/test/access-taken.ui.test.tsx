@@ -6,7 +6,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setupHash, type WorktreeSeedPlan } from "../src/core/worktree-config";
-import { FOLDER_CAP, TAKEN_LINE, type AccessWord } from "../src/ui/accessTaken";
+import { FOLDER_CAP, TAKEN_LINE, type AccessWord, type FolderWord } from "../src/ui/accessTaken";
 import { Controller } from "../src/ui/controller";
 import { reviewNoteQueues } from "../src/ui/reviewNotes";
 import { WorktreeDialog } from "../src/ui/WorktreeDialog";
@@ -40,18 +40,18 @@ describe("New worktree thread dialog: the folder taken back", () => {
   /** A dialog over a stub controller whose plan answers are `plans`, in turn, the last one from then on. */
   async function dialog(plans: WorktreeSeedPlan[], withLibrary = true) {
     const make = vi.fn<Controller["newWorktreeThread"]>().mockResolvedValue("thread");
-    const listeners = new Set<() => void>();
+    const listeners = new Set<(word: FolderWord) => void>();
     const worktreeSeedPlan = vi.fn(async () => (plans.length > 1 ? plans.shift() : undefined) ?? plans[0] ?? null);
     const openFolderLibrary = vi.fn();
     const c = {
       newWorktreeThread: make,
       gitBranches: vi.fn<Controller["gitBranches"]>().mockResolvedValue({ branches: [], current: "main" }),
       worktreeSeedPlan,
-      watchFolder: (fn: () => void) => { listeners.add(fn); return () => { listeners.delete(fn); }; },
+      watchFolder: (fn: (word: FolderWord) => void) => { listeners.add(fn); return () => { listeners.delete(fn); }; },
       ...(withLibrary ? { openFolderLibrary } : {}),
     };
     await act(async () => { render(<WorktreeDialog c={c} onClose={() => {}} />, root); await settle(); });
-    const tell = async () => { await act(async () => { for (const fn of [...listeners]) fn(); await settle(); }); };
+    const tell = async () => { await act(async () => { for (const fn of [...listeners]) fn({ moved: false }); await settle(); }); };
     return { make, worktreeSeedPlan, openFolderLibrary, tell, listeners };
   }
 

@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentChild } from "preact";
-import { Button, Icon, Kbd, Spinner } from "@mini/kit";
+import { Button, EmptyPanel, Icon, Kbd, Spinner } from "@mini/kit";
 import { basename, dirname } from "./paths";
 import { MIN_QUERY, flatten, type ResultTarget, type SearchOptions, type SearchResult } from "./search";
 
@@ -15,8 +15,15 @@ export function Marked({ text, ranges }: { text: string; ranges: [number, number
 
 const plural = (n: number, one: string, many: string) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 
-export function FindInFiles({ initial = "", run, onQuery, onPick, onClose }: {
+/**
+ * `held`: the folder was taken back on Mini's map (accessTaken.ts `folderTakenLine`). Nothing is searched, an answer begun
+ * before is dropped, and the results show that one calm line with Open in Library (`onLibrary`). Once it is put back, the
+ * search runs again for what is typed.
+ */
+export function FindInFiles({ initial = "", run, held, onLibrary, onQuery, onPick, onClose }: {
   initial?: string;
+  held?: string;
+  onLibrary?(): void;
   run(query: string, opts: SearchOptions, cancelled: () => boolean): Promise<SearchResult | null>;
   onQuery?(query: string): void;
   onPick(target: ResultTarget): void;
@@ -69,11 +76,12 @@ export function FindInFiles({ initial = "", run, onQuery, onPick, onClose }: {
 
   useEffect(() => { input.current?.focus(); input.current?.select(); return () => { seq.current++; }; }, []);
 
+  const heldNow = !!held;
   useEffect(() => {
     const mine = ++seq.current;
     const query = q.trim();
     onQuery?.(q);
-    if (query.length < MIN_QUERY) { setAnswer(null); setBusy(false); setErr(null); return; }
+    if (heldNow || query.length < MIN_QUERY) { setAnswer(null); setBusy(false); setErr(null); return; }
     setBusy(true);
     const id = setTimeout(() => {
       if (retired.current || seq.current !== mine) return;
@@ -83,7 +91,7 @@ export function FindInFiles({ initial = "", run, onQuery, onPick, onClose }: {
         .catch((e) => { if (seq.current !== mine) return; setErr(e instanceof Error ? e.message : String(e)); setBusy(false); });
     }, 250);
     return () => clearTimeout(id);
-  }, [criteria]);
+  }, [criteria, heldNow]);
 
   const targets = useMemo(() => (res ? flatten(res.groups) : []), [res]);
   const indexOf = (index: number) => targets.length ? Math.max(0, Math.min(index, targets.length - 1)) : -1;
@@ -101,7 +109,7 @@ export function FindInFiles({ initial = "", run, onQuery, onPick, onClose }: {
   };
 
   const short = q.trim().length < MIN_QUERY;
-  const status = composition !== null ? "" : short ? `Type at least ${MIN_QUERY} characters.`
+  const status = composition !== null || held ? "" : short ? `Type at least ${MIN_QUERY} characters.`
     : err ? err
     : busy && !res ? "Searching…"
     : !res ? ""
@@ -127,8 +135,9 @@ export function FindInFiles({ initial = "", run, onQuery, onPick, onClose }: {
             onInput={(e) => { const next = e.currentTarget.value; if (composing.current) setComposition(next); else changeQuery(next); }} />
           <Button size="sm" kind="ghost" pressed={caseSensitive} title="Match case" label="Match case" disabled={composition !== null} onClick={() => { if (!composing.current) changeCriteria({ caseSensitive: !currentCriteria.current.caseSensitive }); }}>Aa</Button>
         </div>
-        <div class={`fif-status${err && !short ? " err" : ""}`} role="status" aria-live="polite">{status}</div>
-        {err && !short && composition === null && <div class="fif-status"><Button size="sm" onClick={retry}>Retry search</Button></div>}
+        <div class={`fif-status${err && !short && !held ? " err" : ""}`} role="status" aria-live="polite">{status}</div>
+        {held && <EmptyPanel size="compact" icon="lock" title={held} attrs={{ "data-access-taken": "find-in-files" }} action={onLibrary ? { label: "Open in Library", onClick: onLibrary } : undefined} />}
+        {!held && err && !short && composition === null && <div class="fif-status"><Button size="sm" onClick={retry}>Retry search</Button></div>}
         <div ref={list} class="qo-list" id={listId} role="listbox" aria-label="Results">
           {!short && res?.groups.map((g) => {
             const name = basename(g.path), dir = dirname(g.path);

@@ -419,6 +419,8 @@ export function personTexts(history: readonly ModelMessage[]): string[] {
  */
 export class CarryBook {
   private list: CarriedStain[] = [];
+  /** Round one hundred and fifty-five: who hears that this task's keep reached storage (the view's memory sheet, in-process). */
+  private readonly keptTaps = new Set<(workspace: string) => void>();
 
   constructor(
     private readonly table: StainTable,
@@ -523,6 +525,17 @@ export class CarryBook {
     return outcome.trim() ? this.keep(markedIn(this.table, { outcome }), MEMORY_VIA) : 0;
   }
 
+  /**
+   * Round one hundred and fifty-five: hear, with this task's workspace, each time a value or a place this task keeps (a new
+   * value, or a new note or file for one) was written to storage, so a memory sheet open in the same view reads its list
+   * again. Called only after the write went through and changed what is stored; never with storage that failed or with a keep
+   * storage already had. In-process only: nothing is sent or stored for it. Returns the unsubscribe.
+   */
+  onKept(fn: (workspace: string) => void): () => void {
+    this.keptTaps.add(fn);
+    return () => { this.keptTaps.delete(fn); };
+  }
+
   private keep(items: readonly { value: string; origin: string }[], via: string, spot?: CarriedSpot): number {
     if (!items.length) return 0;
     const now = this.now();
@@ -531,7 +544,15 @@ export class CarryBook {
     this.list = next;
     const kv = this.kv;
     if (kv) {
-      void updateKv<unknown>(kv, STAIN_CARRY_KEY, (cur) => rememberCarried(cleanCarried(cur, now), items, via, this.workspace, now, spot)).catch(() => {
+      let wrote = false;
+      void updateKv<unknown>(kv, STAIN_CARRY_KEY, (cur) => {
+        const stored = rememberCarried(cleanCarried(cur, now), items, via, this.workspace, now, spot);
+        wrote = stored !== undefined;
+        return stored;
+      }).then(() => {
+        if (!wrote) return;
+        for (const fn of [...this.keptTaps]) { try { fn(this.workspace); } catch { /* a closed view */ } }
+      }, () => {
         /* kept in memory for this task; the next write tries again */
       });
     }
