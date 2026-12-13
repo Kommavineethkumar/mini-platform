@@ -15,6 +15,8 @@ export function AssignmentOffer({ account, lead, order, workspace, proposal }: P
   const [pending, setPending] = useState<Pending>();
   const [receipt, setReceipt] = useState<AssignmentOfferReceipt>();
   const [error, setError] = useState("");
+  const [failedMarkerRead, setFailedMarkerRead] = useState<number>();
+  const [retryingMarker, setRetryingMarker] = useState(false);
   const [attestation, paintAttestation] = useState("");
   const currentAttestation = useRef("");
   const attest = (basis: string) => { currentAttestation.current = basis; paintAttestation(basis); };
@@ -38,20 +40,34 @@ export function AssignmentOffer({ account, lead, order, workspace, proposal }: P
     if (typeof ok !== "boolean") throw new Error("This Mini cannot save private offer checks.");
     return ok;
   };
+  const load = async (retry = false) => {
+    const turn = ++generation.current;
+    setFailedMarkerRead(undefined);
+    setRetryingMarker(retry);
+    setReady(false); setBusy(false); setPending(undefined); setReceipt(undefined); setError(""); attest("");
+    if (!active()) return;
+    try {
+      const address = await key();
+      if (!current(turn)) return;
+      const record = await read(address);
+      if (current(turn)) { setPending(record); setReady(true); }
+    } catch {
+      if (current(turn)) {
+        setFailedMarkerRead(turn);
+        setError("Mini couldn’t read the saved offer check on this device.");
+      }
+    } finally {
+      if (current(turn)) setRetryingMarker(false);
+    }
+  };
   useEffect(() => {
-    const load = async () => {
-      const turn = ++generation.current;
-      setReady(false); setBusy(false); setPending(undefined); setReceipt(undefined); setError(""); attest("");
-      if (!active()) return;
-      try {
-        const record = await read(await key());
-        if (current(turn)) { setPending(record); setReady(true); }
-      } catch { if (current(turn)) setError("Mini couldn’t read the saved offer check on this device."); }
-    };
     void load();
     const stop = mini.on?.("context", () => { void load(); });
     return () => { generation.current++; stop?.(); };
   }, []);
+  const retryMarker = (turn: number) => {
+    if (current(turn) && !writing.current) void load(true);
+  };
   const basis = proposal ? JSON.stringify([proposal.nomineeId, proposal.binding]) : "";
   useLayoutEffect(() => { attest(""); }, [basis]);
 
@@ -95,9 +111,11 @@ export function AssignmentOffer({ account, lead, order, workspace, proposal }: P
     }
   };
 
-  if (!active() || (!pending && !receipt && !error && !proposal)) return null;
+  if (!active() || (!pending && !receipt && !error && !proposal && !retryingMarker)) return null;
   return <section aria-label="Work-order handoff offer">
     {error && <p role="alert">{error}</p>}
+    {failedMarkerRead !== undefined && <Button size="sm" onClick={() => retryMarker(failedMarkerRead)}>Retry saved offer check</Button>}
+    {retryingMarker && <p role="status">Checking the saved offer on this device…</p>}
     {pending && <><p>There’s a saved check for this order. Checking won’t resend the offer.</p>
       <Button size="sm" disabled={!ready || busy} onClick={() => void action(false)}>Check that the offer was sent</Button></>}
     {receipt && <p role="status">{receipt.state === "offered" ? "Offer saved. The order hasn’t moved."
