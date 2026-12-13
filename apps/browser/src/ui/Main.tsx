@@ -727,6 +727,12 @@ export function Main() {
     if (atChange) { void openAtChange(t.id, url, () => navigate(t.id, url)).catch(toastErr); return; }
     void navigate(t.id, url).catch(toastErr);
   }
+  function goFromStart(source: Tab | null, url: string, atChange = false) {
+    const current = activeTab.peek();
+    if (current?.id !== source?.id || current?.url !== source?.url ||
+        current?.private !== source?.private || current?.profile !== source?.profile) return;
+    go(url, atChange);
+  }
   /** "Share page…": hand the page to whichever app the person picks (share.url, CONTRACT § 3.8). */
   async function sharePage(source?: PageActionSource) {
     const t = activeTab.peek();
@@ -1043,7 +1049,7 @@ export function Main() {
           <OffscreenPages interactive={!agentDriving} onContextMenu={handlePageContextMenu} shownId={!covered && !info?.failed && !info?.askEngine && !blockedInfo ? tab?.id ?? null : null} />
           {/* Visible hands (Labs): only over a page the Browser paints itself; a native page would cover it. Empty with the switch off. */}
           {tab?.agent && offscreenTab && info?.wvId && !covered && !info.failed && !info.askEngine && !blockedInfo && <HandsLayer tab={tab} wvId={info.wvId} />}
-          {internal === "newtab" && <StartPage key={tab?.id} privateTab={!!tab?.private} viewer={tab} onOpen={go} onOpenAtChange={(u) => go(u, true)} />}
+          {internal === "newtab" && <StartPage key={tab?.id} privateTab={!!tab?.private} viewer={tab} onOpen={(u) => goFromStart(tab, u)} onOpenAtChange={(u) => goFromStart(tab, u, true)} />}
           {internal === "history" && <HistoryPage viewer={tab} onOpen={(u, profile) => void openTab(u, { after: tab?.id, profile: profile ?? null })}
             onOpenAtChange={(u, profile) => void openNewTabAtChange(u, profile, () => openTab(u, { after: tab?.id, profile: profile ?? null })).catch(toastErr)} />}
           {internal === "bookmarks" && <BookmarksPage viewer={tab} onOpen={(u) => void openTab(u, { after: tab?.id })}
@@ -1093,7 +1099,7 @@ export function Main() {
               onOnce={() => void acceptEngine(tab.id)} onAlways={() => void alwaysEngine(tab.id)} onStay={() => void declineEngine(tab.id)} />
           )}
           {info?.elsewhere && web && !covered && tab && <PageNote icon="split" title="This tab is open in another Browser view" action={{ label: "Show it here", run: () => void takePage(tab.id) }}>A page can only be shown once. Move it here to use it in this view.</PageNote>}
-          {!tab && <StartPage privateTab={false} onOpen={go} />}
+          {!tab && <StartPage privateTab={false} onOpen={(u) => goFromStart(null, u)} />}
         </div>
         <div class="quiet-toasts" aria-live="polite">
           {toasts.value.map((t) => (
