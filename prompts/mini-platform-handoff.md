@@ -20321,9 +20321,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2372: Distinguish Agent branches awaiting you from branches still working
 
-**Status:** Proposed. Not implemented.
+**Status:** Ordinary parallel-group heading verified on main (272845a2c21306dd11147d194131da16c60e23be). Not deployed.
 
 **Prompt:** Correct the ordinary local parallel-group heading and its accessibility label using only already loaded records. Bind each child to the exact containing parent run and fanout step, not the first matching title. Only a live parent and an exact current unexpired held question justify Waiting for you. Distinguish linked working, queued, settled and unconfirmed counts; do not guess missing, expired or mismatched state. Keep existing child question actions, whole-run summary, Labs Crew, permissions, execution and telemetry unchanged. Add no fetch, provider, command, readback, sharing or write.
+
+**Verification:** All 75 focused family and child-request tests and scoped Agent TypeScript passed. The default visible and accessible heading separates exact loaded working, awaiting answer, queued and unconfirmed states; questions and controls are unchanged. It adds no reads or execution. No live, installed or provider test.
 
 **Acceptance:** With the existing synthetic child-requests renderer, show one linked read-only branch working, one asking a harmless note-selection question, and one queued. Include wrong-parent same-title and expired/missing controls. Visible and accessible counts agree, the existing exact question remains visible, and a settled worker updates the counts without other actions. No external requests, people, providers, or real work runs.
 
