@@ -348,9 +348,11 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
   const [q, setQ] = useState("");
   const [editing, paintEditing] = useState<{ id: string; original?: string; row: HTMLLIElement | null; scope: symbol } | null>(null);
   const activeEdit = useRef<typeof editing>(null);
+  const [readingBlocked, setReadingBlocked] = useState(false);
   const setEditing = (review: typeof editing) => {
     activeEdit.current = review;
     paintEditing(review);
+    setReadingBlocked(false);
   };
   useEffect(() => { if (editing && !items.some((h) => h.id === editing.id)) setEditing(null); }, [items, editing]);
   const [said, setSaid] = useState<{ n: number; text: string }>({ n: 0, text: "" });
@@ -482,8 +484,20 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
         </span>}
       </div>
       {(elsewhere || view === "all") && <div class="hl-views">
-        <Segmented label="Show highlights from" value={view} onChange={(v) => { setView(v); setEditing(null); setConfirmClear(); }}
-          items={[{ value: "page", label: "This page" }, { value: "all", label: "All reading" }]} />
+        <Segmented label="Show highlights from" value={view} onChange={(v) => {
+          // Switching views would unmount the thought and discard its local text, including unfinished composition.
+          const review = activeEdit.current;
+          if (review && review.scope === activeRailScope.current) {
+            if (v !== view) setReadingBlocked(true);
+            return;
+          }
+          setView(v);
+          setEditing(null);
+          setConfirmClear();
+        }} items={[{ value: "page", label: "This page" }, { value: "all", label: "All reading" }]} />
+        <div aria-live="polite" aria-atomic="true">
+          {readingBlocked && editing?.scope === railScope && <p class="hl-empty">Save or cancel your thought before switching views.</p>}
+        </div>
       </div>}
       {view === "page" && <>
         {items.length > 0 && thisFrom && <Source from={thisFrom} onOpen={openFrom} />}

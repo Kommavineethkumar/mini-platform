@@ -548,6 +548,46 @@ describe("gathered across your reading", () => {
     });
   });
 
+  it.each(["pointer", "keyboard"] as const)("keeps a current thought when All reading is requested by %s", async (method) => {
+    await show({ url: article.url, title: article.title });
+    select(2, 0, 4); await mouseup(block(2)); await press("Highlight pink");
+    await press("Add a thought");
+    const box = must(root.querySelector("textarea"), "The thought field");
+    await typeInto(box, "Keep this exact unsaved thought.");
+    if (method === "pointer") await act(() => { box.dispatchEvent(new Event("compositionstart", { bubbles: true })); });
+    const write = vi.spyOn(kv, "set");
+    const stored = structuredClone(kv.m.get(KV.highlights));
+    const requestAll = async () => {
+      if (method === "pointer") {
+        await act(() => must(tab("All reading"), "All reading").click());
+        await settle();
+      } else {
+        const selected = must(tab("This page"), "This page");
+        selected.focus();
+        await key(selected, "ArrowRight");
+      }
+    };
+    await requestAll();
+    expect(root.querySelector("textarea")).toBe(box);
+    expect(box.value).toBe("Keep this exact unsaved thought.");
+    expect(tab("This page")?.getAttribute("aria-selected")).toBe("true");
+    expect(root.querySelector('.hl-views [aria-live="polite"]')?.textContent).toContain("Save or cancel your thought before switching views.");
+    expect(root.querySelector('input[aria-label="Search highlights"]')).toBeNull();
+    if (method === "pointer") await act(() => { box.dispatchEvent(new Event("compositionend", { bubbles: true })); });
+    const cancel = must([...root.querySelectorAll<HTMLButtonElement>(".hl-note-edit button")].find(b => b.textContent === "Cancel"), "Cancel");
+    await act(() => cancel.click()); await settle();
+    expect(root.querySelector("textarea")).toBeNull();
+    expect(root.textContent).not.toContain("Save or cancel your thought before switching views.");
+    await requestAll();
+    expect(tab("All reading")?.getAttribute("aria-selected")).toBe("true");
+    expect(root.querySelector('input[aria-label="Search highlights"]')).not.toBeNull();
+    expect(write).not.toHaveBeenCalled();
+    expect(kv.m.get(KV.highlights)).toEqual(stored);
+    expect(sent).toEqual([]);
+    expect(opened).toEqual([]);
+    expect(openedPages).toEqual([]);
+  });
+
   it("lists every page's highlights with a search, and opens another page's passage in Reader", async () => {
     await show({ url: article.url, title: article.title });
     select(2, 0, 4); await mouseup(block(2)); await press("Highlight pink");
