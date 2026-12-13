@@ -21009,9 +21009,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2441: Retry Browser’s interrupted startup check without resetting the session
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (37952a4a5). Not deployed.
 
 **Prompt:** Offer an explicit Try again for a temporary failure of the first existing-Browser-session hint read, before normal startup. Retry only that exact read in the same mounted scope, coalesce duplicate clicks, and continue startup at most once on confirmed state. Unreadable or denied is not evidence of no other session. Do not rerun startup, reset persisted tabs or change existing first-session or private-tab rules.
+
+**Verification:** Two startup regressions reproduced missing Retry. Only typed temporary failures can retry the existing hint read; duplicate clicks coalesce and retired contexts do not boot. Existing other-pane and confirmed first-session policies are unchanged, and unrelated boot failures do not retry. 49 offline checks and Browser typechecking passed; no native runtime.
 
 **Acceptance:** In a rendered fake SDK fixture fail the first hint read, hold one explicit retry, double-click and return a valid other-instance hint. Confirm a single no-reset continuation and no delete or duplicate handler. An obsolete scope must not continue; preserve ordinary first-session policy and unrelated startup errors.
 
