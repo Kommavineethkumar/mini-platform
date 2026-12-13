@@ -21744,3 +21744,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Use the exact configured completion column. Show a neutral stored target date on completed Board cards and preserve ordinary due status for open or reopened cards. Don’t infer whether completion was on time or change task filters, other views, or dates.
 
 **Verification:** Two rendered cases reproduced overdue styling on completed cards. All 85 related tests and Team Board TypeScript passed. A known baseline fixture and two live opt-ins were excluded. No real task edits or deployment.
+
+## Prompt 2522: Protect a Browser Highlights thought while switching reading views
+
+**Status:** Verified on main (9695e699149002d33431154301be4544754059f8). Not deployed.
+
+**Prompt:** If the exact current thought is open, keep that editor mounted when This page or All reading would change the view, and explain how to finish. After explicit Save or Cancel, a new switch proceeds normally. Do not introduce storage or change tab navigation.
+
+**Verification:** Pointer and keyboard cases reproduced lost text before the fix. All 188 related offline tests and full Browser TypeScript passed. New cases preserved the exact textarea and made no writes or intents. No native verification.
