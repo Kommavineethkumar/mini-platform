@@ -207,6 +207,35 @@ describe("App keys act on the state the previous key left", () => {
     expect(h.saved.at(-1)).toEqual({ view: "reflow", fontPx: DEFAULT_PREFS.fontPx + FONT_STEP });
   });
 
+  it("uses arrows, Home and End to move between sidebar tabs without moving the PDF", async () => {
+    await pressAll("s");
+    const tabs = [...host.querySelectorAll<HTMLButtonElement>('.side [role="tab"]')];
+    const [contents, pages, results] = tabs;
+    if (!contents || !pages || !results) throw new Error("Expected the Reader sidebar tabs");
+    contents.focus();
+    const initialPage = session().state.page;
+    const press = (k: string) => {
+      document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }));
+    };
+    await act(() => { press("ArrowRight"); });
+    expect(session().state.page).toBe(initialPage);
+    const isOnlyStop = (selected: HTMLButtonElement) => {
+      expect(document.activeElement).toBe(selected);
+      expect(selected.getAttribute("aria-selected")).toBe("true");
+      expect(tabs.filter((tab) => tab.tabIndex === 0)).toEqual([selected]);
+    };
+    isOnlyStop(pages);
+    await act(() => { press("End"); });
+    isOnlyStop(results);
+    await act(() => { press("ArrowRight"); });
+    isOnlyStop(contents);
+    await act(() => { press("ArrowLeft"); });
+    isOnlyStop(results);
+    await act(() => { press("Home"); });
+    isOnlyStop(contents);
+    expect(session().state.page).toBe(initialPage);
+  });
+
   it("closes only the focused sidebar on Escape, keeping Find open", async () => {
     await act(() => { key("f", { ctrlKey: true }); });
     const field = host.querySelector<HTMLInputElement>('input[aria-label="Find in PDF"]');

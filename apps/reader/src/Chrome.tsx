@@ -296,6 +296,20 @@ export interface SidebarProps<H extends ResultHit> {
 export function Sidebar<H extends ResultHit>(p: SidebarProps<H>) {
   const hasPages = p.pagesPanel !== undefined && p.pagesPanel !== null;
   const tab: SidebarTab = p.tab === "pages" && !hasPages ? "outline" : p.tab;
+  const onTabKey = (e: KeyboardEvent) => {
+    if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight" && e.key !== "Home" && e.key !== "End") return;
+    if (!(e.currentTarget instanceof HTMLElement) || !(e.target instanceof HTMLButtonElement)) return;
+    const tabs = [...e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+    const at = tabs.indexOf(e.target);
+    if (at < 0) return;
+    const to = e.key === "Home" ? 0 : e.key === "End" ? tabs.length - 1
+      : (at + tabs.length + (e.key === "ArrowRight" ? 1 : -1)) % tabs.length;
+    e.preventDefault();
+    e.stopPropagation();
+    tabs[to]?.focus();
+    tabs[to]?.click();
+  };
   return (
     <aside class="side" aria-label="Document navigation" data-mini-region="sidebar" data-mini-region-label="Contents sidebar" onKeyDown={(e) => {
       if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
@@ -304,10 +318,10 @@ export function Sidebar<H extends ResultHit>(p: SidebarProps<H>) {
       p.onClose();
     }}>
       <div class="side-head" data-mini-region="sidebar/header" data-mini-region-label="Sidebar header">
-        <div role="tablist" aria-label="Sidebar">
-          <button type="button" role="tab" aria-selected={tab === "outline"} class={tab === "outline" ? "on" : ""} onClick={() => p.onTab("outline")}>Contents</button>
-          {hasPages && <button type="button" role="tab" aria-selected={tab === "pages"} class={tab === "pages" ? "on" : ""} onClick={() => p.onTab("pages")}>Pages</button>}
-          <button type="button" role="tab" aria-selected={tab === "results"} class={tab === "results" ? "on" : ""} onClick={() => p.onTab("results")}>Results{p.query && p.textReady ? ` (${p.totalHits}${p.atLeast ? "+" : ""})` : ""}</button>
+        <div role="tablist" aria-label="Sidebar" onKeyDown={onTabKey}>
+          <button type="button" role="tab" aria-selected={tab === "outline"} tabIndex={tab === "outline" ? 0 : -1} class={tab === "outline" ? "on" : ""} onClick={() => p.onTab("outline")}>Contents</button>
+          {hasPages && <button type="button" role="tab" aria-selected={tab === "pages"} tabIndex={tab === "pages" ? 0 : -1} class={tab === "pages" ? "on" : ""} onClick={() => p.onTab("pages")}>Pages</button>}
+          <button type="button" role="tab" aria-selected={tab === "results"} tabIndex={tab === "results" ? 0 : -1} class={tab === "results" ? "on" : ""} onClick={() => p.onTab("results")}>Results{p.query && p.textReady ? ` (${p.totalHits}${p.atLeast ? "+" : ""})` : ""}</button>
         </div>
         <button type="button" class="tool plain" aria-label="Close sidebar" onClick={p.onClose}><Icon name="x" size={14} /></button>
       </div>
