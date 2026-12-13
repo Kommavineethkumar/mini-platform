@@ -17864,3 +17864,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Before opening a Timeline review, confirm the displayed request still belongs to the current chat, current run and a live waiting step.
 
 **Verification:** Rendered baseline invoked obsolete review after interruption; 16 focused Timeline and history tests and full Agent TypeScript passed on the fresh upstream base. No live calls.
+
+## Prompt 2085: Keep Escape within input composition on Canvas shapes
+
+**Status:** Verified on main (fe64a7301). Not deployed.
+
+**Prompt:** While an input method is composing text, Escape should close only the candidate selection, without committing unfinished characters or leaving the shape editor. Normal Escape after composition still saves.
+
+**Verification:** Two synthetic rendered regressions failed at baseline; 67 tests and full Canvas TypeScript passed. Native input was not tested.
