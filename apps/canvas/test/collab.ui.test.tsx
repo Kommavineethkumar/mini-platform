@@ -3145,6 +3145,42 @@ describe("Comments on frames", () => {
     expect(notes.get(second)?.value).toMatchObject({ resolved: { by: { id: "usr_me" } } });
   });
 
+  it("keeps keyboard focus in Comments when switching between a frame and all comments", async () => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    await notes.update(noteId("t"), newThread("asha1:1", ASHA, "Review first frame", 1), { ifSeq: 0 });
+    await notes.update(noteId("t"), newThread("asha1:2", ASHA, "Review second frame", 2), { ifSeq: 0 });
+    await mount(teamScope("member"));
+    await click(button("Comments"));
+    const visibleTitle = () => host.querySelector<HTMLElement>(".feedback .chat-title");
+    const entry = () => [...host.querySelectorAll<HTMLButtonElement>(".fb-frame button")].find(b => b.textContent?.trim() === "Frame 1");
+    await waitFor(() => expect(entry()).toBeDefined());
+    const first = must(entry(), "Frame 1 comments button");
+    const writes = net.room(FEEDBACK_ROOM).log.length;
+    first.focus();
+    await click(first);
+    await waitFor(() => expect(visibleTitle()?.textContent).toBe("Comments on Frame 1"));
+    expect(document.activeElement?.textContent, "focus must move to the frame comment heading").toBe("Comments on Frame 1");
+    expect(document.activeElement).toBe(visibleTitle());
+    expect(visibleTitle()?.getAttribute("role")).toBe("heading");
+    expect(host.querySelector(".feedback")?.textContent).not.toContain("Review second frame");
+
+    const all = must(button("All comments"), "All comments button");
+    all.focus();
+    await click(all);
+    expect(visibleTitle()?.textContent).toBe("Comments");
+    expect(document.activeElement).toBe(visibleTitle());
+    expect(host.querySelector(".feedback")?.textContent).toContain("Review second frame");
+
+    // A click that does not start with keyboard focus inside the panel should leave other focus alone.
+    canvas().focus();
+    await click(must(entry(), "Frame 1 comments button again"));
+    expect(visibleTitle()?.textContent).toBe("Comments on Frame 1");
+    expect(document.activeElement).toBe(canvas());
+    expect(net.room(FEEDBACK_ROOM).log).toHaveLength(writes);
+  });
+
   it("does not call an offline Canvas comment list empty", async () => {
     await mount(teamScope("member"));
     await click(button("Comments"));
