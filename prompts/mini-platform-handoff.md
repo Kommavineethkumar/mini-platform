@@ -18598,3 +18598,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When the local reservation reply disappears before any Host request, clear only the exact marker for this still-running attempt and original scope. Require a fresh explicit recipient review. Preserve other and already-dispatched attempts.
 
 **Verification:** 12 selected offline tests and Agent TypeScript passed. Red retained the marker; green made no share call until a fresh review. Changed scope and replacement markers stayed untouched.
+
+## Prompt 2176: Recover the publication receipt for an exact replacement result
+
+**Status:** Verified on main (1fda1edf8). Not deployed.
+
+**Prompt:** When the Portal publication reply is missing, explicitly check the original and replacement identifiers against the latest saved result instead of a cached pre-publication read. Do not resubmit or confirm a different digest.
+
+**Verification:** Existing focused P126 rendered regression failed before and passed after; Portal TypeScript passed. Broader partner coverage and live Portal not verified.
