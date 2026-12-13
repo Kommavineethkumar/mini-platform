@@ -411,8 +411,8 @@ export function TemplateEditor(props: TemplateEditorProps) {
     {...props} account={account} org={org} actor={actor} hostWorkspace={hostWorkspace} />;
 }
 
-function WorkspaceListingEvidence({ account, org, workspace, packages, nameOf, current }: {
-  account: string; org: string; workspace: string; packages: string[]; nameOf: (id: string) => string; current: () => boolean;
+function WorkspaceListingEvidence({ account, org, workspace, pins, nameOf, current }: {
+  account: string; org: string; workspace: string; pins: TemplateItem[]; nameOf: (id: string) => string; current: () => boolean;
 }) {
   const [state, setState] = useState<"idle" | "reading" | "unknown" | Awaited<ReturnType<typeof api.workspaceListingVersions>>>("idle");
   const reading = useRef(false);
@@ -423,20 +423,27 @@ function WorkspaceListingEvidence({ account, org, workspace, packages, nameOf, c
     reading.current = true;
     setState("reading");
     try {
-      const versions = await api.workspaceListingVersions(account, org, workspace, packages);
+      const versions = await api.workspaceListingVersions(account, org, workspace, pins.map(item => item.packageId));
       if (mounted.current && current()) setState(versions);
     } catch {
       if (mounted.current && current()) setState("unknown");
     } finally { reading.current = false; }
   };
   return <section aria-label="Workspace listing evidence">
-    <p>Approved, unblocked listings directly in this workspace. Inherited listings are not included. This is not an install check.</p>
+    <p>Compare saved requirements with approved, unblocked listings directly in this workspace. Inherited offers and member eligibility aren’t checked. This is not an install check.</p>
     <Button size="sm" disabled={state === "reading"} onClick={() => void check()}>{state === "idle" ? "Check workspace listing versions" : "Check again"}</Button>
     {state === "reading" && <p role="status">Checking workspace listing evidence…</p>}
     {state === "unknown" && <p role="alert">Workspace listing evidence is unknown. Check again.</p>}
-    {Array.isArray(state) && (state.length > 0
-      ? <ul>{state.map(row => <li key={JSON.stringify(row)}>{nameOf(row.packageId)} · {row.version}</li>)}</ul>
-      : <p>No approved, unblocked direct listings were found for these required apps.</p>)}
+    {Array.isArray(state) && <ul>{pins.map(pin => {
+      const versions = state.filter(row => row.packageId === pin.packageId).map(row => row.version);
+      const match = pin.version
+        ? `Pinned version ${pin.version} ${versions.includes(pin.version) ? "found" : "not found"} in these direct listings`
+        : "No version pinned";
+      return <li key={pin.packageId}>
+        <strong>{nameOf(pin.packageId)}</strong>{versions.length ? ` · ${versions.join(", ")}` : " · No direct listings found"}
+        <div>{match}</div>
+      </li>;
+    })}</ul>}
   </section>;
 }
 
@@ -499,6 +506,7 @@ function ScopedTemplateEditor({ target, targetName, existing: incoming, catalog,
     typeof incoming.updatedAt === "number" && Number.isSafeInteger(incoming.updatedAt) &&
     incoming.updatedAt > (conflict ? revision ?? 0 : 0);
   const needsReview = changed || conflict;
+  const savedRequired = existing?.items.filter(item => item.required) ?? [];
   const latestChanged = useRef(needsReview);
   latestChanged.current = needsReview;
   useLayoutEffect(() => {
@@ -610,9 +618,10 @@ function ScopedTemplateEditor({ target, targetName, existing: incoming, catalog,
           { key: "rm", title: "", width: 50, align: "right", render: (i) => <Button size="sm" kind="ghost" label={`Remove ${nameOf(i.packageId)}`} disabled={busy} onClick={() => { if (!editLocked()) setItems(activeItems.current.filter((x) => x.packageId !== i.packageId)); }}>Remove</Button> },
         ]} />
       )}
-      {target !== "org" && existing && !!account && items.some(item => item.required) && canCheckListingEvidence &&
-        <WorkspaceListingEvidence key={JSON.stringify(items.filter(item => item.required).map(item => item.packageId))}
-          account={account} org={org} workspace={target} packages={items.filter(item => item.required).map(item => item.packageId)}
+      {target !== "org" && existing?.scopeKind === "workspace" && bare(existing.scopeId) === target &&
+        bare(existing.orgId) === org && !needsReview && !!account && savedRequired.length > 0 && canCheckListingEvidence &&
+        <WorkspaceListingEvidence key={JSON.stringify([existing.id, existing.updatedAt, itemSignature(savedRequired)])}
+          account={account} org={org} workspace={target} pins={savedRequired}
           nameOf={nameOf} current={sameContext} />}
       {items.length > 0 && (
         <Section title="App settings for new members" sub="This preview does not check whether a teammate can receive or install these apps.">

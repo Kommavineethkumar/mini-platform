@@ -6,11 +6,20 @@ import { setAccount } from "./portal";
 import { ReviewSheet, TemplateEditor } from "./sections/Catalog";
 import type { Listing } from "./types";
 
-const { world, request } = vi.hoisted(() => ({
+const { world, request, directCheck } = vi.hoisted(() => ({
   world: { account: "acct_a", org: "org_a", actor: "u_a", admin: true },
   request: vi.fn(),
+  directCheck: vi.fn(),
 }));
-vi.mock("./host", async (original) => ({ ...(await original<typeof import("./host")>()), mini: { portal: { request } } }));
+vi.mock("./host", async (original) => ({
+  ...(await original<typeof import("./host")>()),
+  mini: { portal: { request }, request: (method: string, route: string, body: unknown, init?: RequestInit) => {
+    directCheck(method, route, body, init);
+    const path = /^\/api\/v1\/portal\/([^/]+)(\/orgs\/[^/]+\/listings\?status=approved)$/.exec(route);
+    if (!path || method !== "GET" || body !== undefined || init?.cache !== "no-store") throw new Error("Unexpected listing check");
+    return request(decodeURIComponent(path[1]!), method, path[2]!, body);
+  } },
+}));
 vi.mock("./session", () => ({
   useSession: () => ({
     account: world.account, me: { user: { id: world.actor } }, isAdmin: world.admin,
@@ -60,6 +69,7 @@ afterEach(() => {
   Object.assign(world, { account: "acct_a", org: "org_a", actor: "u_a", admin: true });
   setAccount("");
   request.mockReset();
+  directCheck.mockReset();
   close.mockReset();
 });
 
@@ -204,4 +214,68 @@ it("checks explicit same-workspace listings without changing a saved onboarding 
   await vi.waitFor(() => expect(evidence()?.textContent).toContain("Fixture App · 6.0.0"));
   expect(root.textContent).toContain("Pinned to 1.0.0");
   expect(request.mock.calls).toEqual(Array.from({ length: 3 }, () => ["acct_a", "GET", "/orgs/org_a/listings?status=approved", undefined]));
+});
+
+
+it("matches each saved pin to just its own direct listing and retires a held prior pin", async () => {
+  const other = "com.fixture.other", unpinned = "com.fixture.unpinned";
+  const items = [{ packageId, required: true, version: "1.0.0" },
+    { packageId: other, required: true, version: "1.0.0" },
+    { packageId: unpinned, required: true }];
+  const initial = { ...template("Design defaults", "1.0.0", true, "w_design"), updatedAt: 2, items };
+  const row = (id: string, version: string, scopeId = "w_design") => listing({
+    packageId: id, version, scopeKind: "workspace", scopeId, versionBlockedAt: null, sha256: "a".repeat(64),
+  });
+  const listings = [row(packageId, "1.1.0"), row(packageId, "1.0.0", "w_studio"), row(other, "1.0.0")];
+  const held = hold();
+  request.mockResolvedValueOnce({ listings }).mockReturnValueOnce(held.promise).mockResolvedValueOnce({ listings });
+  const evidence = () => root.querySelector('[aria-label="Workspace listing evidence"]');
+  const textByApp = () => [...(evidence()?.querySelectorAll("li") ?? [])].map(r => r.textContent ?? "");
+  const show = async (existing = initial) => {
+    setAccount(world.account);
+    await act(() => render(h(TemplateEditor, { existing, target: "w_design", targetName: "Design",
+      catalog: [{ id: packageId, name: "Same name" }, { id: other, name: "Same name" }, { id: unpinned, name: "Unpinned app" }],
+      onSaved: async () => {} }), root));
+  };
+  try {
+    await show();
+    await click("Check workspace listing versions");
+    await vi.waitFor(() => expect(textByApp()).toHaveLength(3));
+    expect(textByApp()[0]).toContain("Pinned version 1.0.0 not found in these direct listings");
+    expect(textByApp()[0]).toContain("1.1.0");
+    expect(textByApp()[1]).toContain("Pinned version 1.0.0 found in these direct listings");
+    expect(textByApp()[2]).toContain("No version pinned");
+    expect(evidence()?.textContent).toContain("This is not an install check");
+    await click("Check again");
+    expect(evidence()?.textContent).toContain("Checking workspace listing evidence");
+    await show({ ...initial, updatedAt: 3, items: [{ ...items[0]!, version: "1.1.0" }, ...items.slice(1)] });
+    await vi.waitFor(() => expect(findButton("Check workspace listing versions")).toBeDefined());
+    await act(async () => { held.release({ listings }); await held.promise; });
+    expect(textByApp()).toEqual([]);
+    expect(request).toHaveBeenCalledTimes(2);
+    await click("Check workspace listing versions");
+    await vi.waitFor(() => expect(textByApp()[0]).toContain("Pinned version 1.1.0 found in these direct listings"));
+    expect(request.mock.calls).toEqual(Array.from({length:3}, () =>
+      ["acct_a", "GET", "/orgs/org_a/listings?status=approved", undefined]));
+    expect(directCheck.mock.calls).toEqual(Array.from({length:3}, () =>
+      ["GET", "/api/v1/portal/acct_a/orgs/org_a/listings?status=approved", undefined, { cache: "no-store" }]));
+  } finally { held.release({ listings }); }
+});
+
+it("keeps direct listing evidence tied to saved requirements, not an unsaved removal", async () => {
+  const existing = { ...template("Design defaults", "1.0.0", true, "w_design"), updatedAt: 2, items: [{ packageId, version: "1.0.0", required: true }] };
+  request.mockResolvedValueOnce({ listings: [listing({
+    scopeKind: "workspace", scopeId: "w_design", versionBlockedAt: null, sha256: "a".repeat(64),
+  })] });
+  setAccount(world.account);
+  await act(() => render(h(TemplateEditor, { existing, target: "w_design", targetName: "Design",
+    catalog: [{ id: packageId, name: "Fixture App" }], onSaved: async () => {} }), root));
+  const remove = root.querySelector<HTMLButtonElement>('button[aria-label="Remove Fixture App"]');
+  expect(remove).not.toBeNull();
+  await act(async () => { remove?.click(); });
+  expect(button("Save template").disabled).toBe(false);
+  await click("Check workspace listing versions");
+  await vi.waitFor(() => expect(root.querySelector('[aria-label="Workspace listing evidence"]')?.textContent)
+    .toContain("Pinned version 1.0.0 found in these direct listings"));
+  expect(request).toHaveBeenCalledExactlyOnceWith("acct_a", "GET", "/orgs/org_a/listings?status=approved", undefined);
 });
