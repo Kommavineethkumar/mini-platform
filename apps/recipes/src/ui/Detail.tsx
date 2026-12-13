@@ -3,6 +3,7 @@ import { Button, Checkbox, Field, Icon, Pill, Select, Sheet } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type Recipe, type RunOutput, AGENT_APP, MODE_INFO, appInfo, askSteps, composePrompt, dateVars, deviceTzOffset, render, resolveInputs } from "../core";
+import { planSteps } from "../barPreview";
 import { NOTES_APP, api, explain, handOff, openLibrary } from "./api";
 import { AppTiles, RunResult, StepsPreview } from "./parts";
 
@@ -43,14 +44,18 @@ export function Detail({ recipe, presetInputs, installed, onClose, onEdit, onRou
   useEffect(() => {
     if (presetInputs) editValues(initialValues(recipe, { ...draft.current, ...presetInputs }));
   }, [presetInputs]);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"checking" | "running" | null>(null);
   const running = useRef(false);
   const composing = useRef(new Set<string>());
   const [inputComposing, setInputComposing] = useState(false);
   const visible = useRef(false);
+  const contextVersion = useRef(0);
+  const currentRecipe = useRef(recipe);
+  currentRecipe.current = recipe;
   useLayoutEffect(() => {
     visible.current = true;
-    return () => { visible.current = false; };
+    const off = mini.on("context", () => { contextVersion.current++; });
+    return () => { visible.current = false; off(); };
   }, []);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<RunOutput | null>(null);
@@ -68,7 +73,7 @@ export function Detail({ recipe, presetInputs, installed, onClose, onEdit, onRou
   // Steps that ask first (recorded from a press you confirmed): Run asks about them here, every time, before anything runs.
   const asking = askSteps(recipe);
   const [review, setReview] = useState<symbol | null>(null);
-  const activeReview = useRef<{ token: symbol; recipe: Recipe; inputs: Record<string, string>; background: boolean } | null>(null);
+  const activeReview = useRef<{ token: symbol; recipe: Recipe; inputs: Record<string, string>; background: boolean; context: number } | null>(null);
   const closeReview = () => { activeReview.current = null; setReview(null); };
   const makeRoutine = () => {
     if (!visible.current || composing.current.size || running.current || activeReview.current) return;
@@ -77,10 +82,12 @@ export function Detail({ recipe, presetInputs, installed, onClose, onEdit, onRou
   };
   const run = async (confirmed?: number[], token?: symbol) => {
     const pending = activeReview.current;
-    if (!visible.current || composing.current.size > 0 || running.current || (confirmed ? !pending || token !== pending.token : pending !== null)) return;
+    if (!visible.current || currentRecipe.current !== recipe || composing.current.size > 0 || running.current || (confirmed ? !pending || token !== pending.token : pending !== null)) return;
     setError(null); setResult(null);
     const reviewed = draft.current;
-    if (pending && (pending.recipe !== recipe || pending.inputs !== reviewed || pending.background !== backgroundChoice.current)) {
+    const background = backgroundChoice.current;
+    const context = contextVersion.current;
+    if (pending && (pending.recipe !== recipe || pending.inputs !== reviewed || pending.background !== background || pending.context !== context)) {
       closeReview();
       setError("The recipe or its run settings changed. Review the run again.");
       return;
@@ -88,21 +95,34 @@ export function Detail({ recipe, presetInputs, installed, onClose, onEdit, onRou
     try { resolveInputs(recipe, reviewed); } catch (e) { setError((e as Error).message); return; }
     if (asking.length && !confirmed) {
       const token = Symbol();
-      activeReview.current = { token, recipe, inputs: reviewed, background: backgroundChoice.current };
+      activeReview.current = { token, recipe, inputs: reviewed, background, context };
       setReview(token);
       return;
     }
     closeReview();
     running.current = true;
-    setBusy(true);
+    const needsInventory = planSteps(recipe, [], []).some((step) => step.fate === "unknown");
+    setBusy(needsInventory ? "checking" : "running");
     try {
-      const out = confirmed?.length ? await api.run(recipe.id, reviewed, backgroundChoice.current, confirmed) : await api.run(recipe.id, reviewed, backgroundChoice.current);
+      if (needsInventory) {
+        const actions = await api.actions({ verified: true }).catch(() => null);
+        if (!visible.current) return;
+        if (currentRecipe.current !== recipe || draft.current !== reviewed || backgroundChoice.current !== background || contextVersion.current !== context || composing.current.size > 0) {
+          setError("The recipe or its run settings changed. Review the run again.");
+          return;
+        }
+        if (!actions) { setError("Couldn’t check this recipe’s steps. Try again. No steps ran."); return; }
+        const missing = planSteps(recipe, [], actions, true).find((step) => step.fate === "missing");
+        if (missing) { setError(`“${missing.name}” isn’t available in this workspace. No steps ran.`); return; }
+        setBusy("running");
+      }
+      const out = confirmed?.length ? await api.run(recipe.id, reviewed, background, confirmed) : await api.run(recipe.id, reviewed, background);
       if (!visible.current) return;
       setResult(out);
       if (out.handoff) { handOff(out); mini.ui.toast("Sent to the agent"); }
       else if (out.status === "ok") mini.ui.toast(`${recipe.title}: ${out.summary}`);
     } catch (e) { if (visible.current) setError(explain(e)); }
-    finally { running.current = false; if (visible.current) setBusy(false); }
+    finally { running.current = false; if (visible.current) setBusy(null); }
   };
 
   // "Keep in Notes" (a copy the person makes, as a recipe note): offered when Notes is there, or when the list is unknown.
@@ -121,8 +141,8 @@ export function Detail({ recipe, presetInputs, installed, onClose, onEdit, onRou
         <Button icon="edit" kind="ghost" onClick={onEdit}>Edit</Button>
         {notesThere && <Button icon="note" kind="ghost" onClick={() => void keep()} disabled={keeping} title="Make a copy of this recipe as a note in Notes, and run it from there">Keep in Notes</Button>}
         <span style={{ flex: 1 }} />
-        <Button icon="clock" onClick={makeRoutine} disabled={inputComposing || busy || review !== null}>Make it a routine</Button>
-        <Button kind="primary" icon="play" onClick={() => void run()} disabled={busy || review !== null || missing.length > 0}>{busy ? "Running…" : "Run"}</Button>
+        <Button icon="clock" onClick={makeRoutine} disabled={inputComposing || busy !== null || review !== null}>Make it a routine</Button>
+        <Button kind="primary" icon="play" onClick={() => void run()} disabled={busy !== null || review !== null || missing.length > 0}>{busy === "checking" ? "Checking steps…" : busy === "running" ? "Running…" : "Run"}</Button>
       </>}>
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
         <AppTiles recipe={recipe} installed={installed} />
