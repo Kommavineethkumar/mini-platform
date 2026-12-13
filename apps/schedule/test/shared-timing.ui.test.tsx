@@ -261,6 +261,68 @@ it.each([
   expect(status()).toBeNull();
 });
 
+const nudgeOneOffDay = async (span: Span, key: "ArrowLeft" | "ArrowRight") => {
+  const date = new Intl.DateTimeFormat(undefined, { weekday:"long", month:"long", day:"numeric" }).format(span.start);
+  const time = rangeLabel(span.start, span.end,
+    new Intl.DateTimeFormat(undefined, { hour:"numeric" }).resolvedOptions().hour12 ?? true);
+  const field = () => [...root.querySelectorAll<HTMLButtonElement>('.ev-body[aria-label^="Evening design review,"]')]
+    .find(el => el.getAttribute("aria-label")?.includes(`${date}, ${time}`));
+  await vi.waitFor(() => expect(field()).toBeTruthy());
+  await act(async () => {
+    field()!.dispatchEvent(new KeyboardEvent("keydown", { key, altKey:true, bubbles:true, cancelable:true }));
+  });
+};
+
+it.each([
+  ["ArrowLeft", 7],
+  ["ArrowRight", 9],
+] as const)("preserves the exact shared one-off event clock and duration on %s", async (key, nextDay) => {
+  const start = local(8, 10, 7) + 21_123;
+  const end = local(8, 10, 39) + 45_678;
+  const { net, peer, saved, original, sent } = await recurringFixture("member", { repeat:"none", start, end });
+  const neighbor = peer.get("decoy");
+  const requests = fx.request.mock.calls.length;
+  await nudgeOneOffDay(original, key);
+  const nextStart = local(nextDay, 10, 7) + 21_123;
+  const value = { ...original, start:nextStart, end:nextStart + (end - start) };
+  expect(sent).toHaveBeenCalledExactlyOnceWith([
+    expect.objectContaining({ op:"set", id:"series", ifSeq:saved.seq, value }),
+  ]);
+  await vi.waitFor(() => expect(peer.get("series")?.value).toEqual(value));
+  expect(net.log.filter(op => op.by === "a")).toEqual([expect.objectContaining({ id:"series", value })]);
+  expect(peer.get("decoy")).toEqual(neighbor);
+  expect(fx.request).toHaveBeenCalledTimes(requests);
+});
+
+it("does not move a shared one-off event into a nonexistent local clock time", async () => {
+  const prior = process.env.TZ;
+  process.env.TZ = "America/New_York";
+  try {
+    expect(new Date(local(10, 2, 7)).getHours()).toBe(3);
+    const { net, peer, original, sent } = await recurringFixture("member", {
+      repeat:"none", start:local(9, 2, 7) + 21_123, end:local(9, 2, 39) + 45_678,
+    });
+    const before = peer.get("series");
+    await nudgeOneOffDay(original, "ArrowRight");
+    expect(sent).not.toHaveBeenCalled();
+    expect(net.log.filter(op => op.by === "a")).toEqual([]);
+    expect(peer.get("series")).toEqual(before);
+  } finally {
+    if (prior === undefined) delete process.env.TZ;
+    else process.env.TZ = prior;
+  }
+});
+
+it("does not nudge a shared one-off event as a viewer", async () => {
+  const { peer, original, sent } = await recurringFixture("viewer", {
+    repeat:"none", start:local(8, 10, 7) + 21_123, end:local(8, 10, 39) + 45_678,
+  });
+  const before = peer.get("series");
+  await nudgeOneOffDay(original, "ArrowRight");
+  expect(sent).not.toHaveBeenCalled();
+  expect(peer.get("series")).toEqual(before);
+});
+
 const expectTimes = (original: ScheduleEvent, moved: ScheduleEvent) => expect(times())
   .toEqual([original.start, original.end, moved.start, moved.end].map(t => new Date(t).toISOString()));
 

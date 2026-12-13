@@ -206,7 +206,18 @@ export function WeekGrid({ days, entries, overlays, sharedMilestones, now, hour1
       if (end > v.start) onChange(entry.id, { ...v, end });
       return;
     }
-    if (side) { onChange(entry.id, moved(v, addDays(day, side), minuteOfDay(v.start), STEP)); return; }
+    if (side) {
+      if (v.repeat && v.repeat !== "none") {
+        onChange(entry.id, moved(v, addDays(day, side), minuteOfDay(v.start), STEP));
+        return;
+      }
+      // A day-only nudge keeps the one-off event's clock exactly; it is not a drop on the grid.
+      const next = new Date(v.start);
+      const start = next.setDate(next.getDate() + side);
+      if (minuteOfDay(start) !== minuteOfDay(v.start)) return; // The destination clock time falls in a DST gap.
+      onChange(entry.id, { ...v, start, end: start + (v.end - v.start) });
+      return;
+    }
     const minute = minuteOfDay(v.start) + dir * STEP;
     if (minute >= 0 && minute < DAY_MINUTES) onChange(entry.id, moved(v, day, minute, STEP));
   };
