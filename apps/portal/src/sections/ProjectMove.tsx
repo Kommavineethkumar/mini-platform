@@ -6,6 +6,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, Field, FilePicker, Pill, Section, Select } from "@mini/kit";
 import * as api from "../portal";
+import { toPortalError } from "../host";
 import { bare } from "../util";
 import { Async, Note, downloadText, run, useBusy, useResource } from "../kitx";
 import {
@@ -134,12 +135,16 @@ export function ImportProjectDialog({ org, workspaces, onClose, onImported }: { 
   const fileRead = useRef(0);
   const composingName = useRef<number>();
   const [receipt, setReceipt] = useState<ImportReceipt | null>(null);
+  const [unconfirmedDestination, setUnconfirmedDestination] = useState<string | null>(null);
   const [busy, wrap] = useBusy();
   const importing = useRef(false);
+  const awaitingReview = useRef(false);
+  const mayEdit = () => !importing.current && !awaitingReview.current;
+  const editingBlocked = busy || unconfirmedDestination !== null;
 
   useEffect(() => () => { fileRead.current++; }, []);
   const pick = async (f: File | null | undefined) => {
-    if (importing.current) return;
+    if (!mayEdit()) return;
     const read = ++fileRead.current;
     setPicked(null); setFileErr(""); setReading(!!f); setFileName(f?.name ?? "");
     if (!f) return;
@@ -168,21 +173,41 @@ export function ImportProjectDialog({ org, workspaces, onClose, onImported }: { 
     fileRead.current++;
     onClose();
   };
+  const reviewAgain = () => {
+    if (importing.current || !awaitingReview.current) return;
+    awaitingReview.current = false;
+    setUnconfirmedDestination(null);
+  };
   const submit = async () => {
-    if (importing.current || reading || !picked || picked.read !== fileRead.current || composingName.current === picked.read) return;
+    if (!mayEdit() || reading || !picked || picked.read !== fileRead.current || composingName.current === picked.read) return;
     const selected = currentOptions.current;
     const reviewedMap = identityMap(picked.bundle.manifest.identities, selected.choice);
-    if (!reviewedMap || !destinations.current.some(w => w.id === selected.workspaceId)) return;
+    const destination = destinations.current.find(w => w.id === selected.workspaceId);
+    if (!reviewedMap || !destination) return;
+    const unconfirmed = () => {
+      if (picked.read === fileRead.current) {
+        awaitingReview.current = true;
+        setUnconfirmedDestination(destination.name);
+      }
+      return new Error("Portal did not confirm the exact project import. Check the destination workspace before trying again.");
+    };
     importing.current = true;
     try {
       await wrap(() => run(
         { done: (r: ImportReceipt) => r.alreadyImported ? "Already imported; nothing new was created." : `Imported ${r.project.name}` },
         async () => {
-          const r = await api.importProject(selected.workspaceId, { bundle: picked.bundle, identityMap: reviewedMap, name: selected.name.trim() || undefined });
+          const r = await api.importProject(selected.workspaceId, { bundle: picked.bundle, identityMap: reviewedMap, name: selected.name.trim() || undefined })
+            .catch(e => {
+              const error = toPortalError(e);
+              // A lost reply can follow a committed import. A structured refusal stays a normal review error.
+              if (error.status === 408 || error.status >= 500 ||
+                  (error.status < 400 && ["network_error", "upstream_error", "timeout"].includes(error.code))) throw unconfirmed();
+              throw e;
+            });
           const { exportId, payloadSha256 } = picked.bundle.manifest;
           if (r?.exportId !== exportId || r.payloadSha256 !== payloadSha256 || !r.project?.id ||
               bare(r.project.workspaceId) !== bare(selected.workspaceId)) {
-            throw new Error("Portal did not confirm the exact project import. Check the destination workspace before trying again.");
+            throw unconfirmed();
           }
           setReceipt(r);
           return r;
@@ -195,24 +220,33 @@ export function ImportProjectDialog({ org, workspaces, onClose, onImported }: { 
 
   return (
     <Dialog title="Import project" sub="Nothing is shared until you say who each person becomes here." width={600} onClose={busy ? undefined : close}
-      footer={<><Button disabled={busy} onClick={close}>Cancel</Button><Button kind="primary" disabled={busy || reading || !bundle || !map || !destinationAvailable} onClick={submit}>{busy ? "Importing…" : "Import"}</Button></>}>
+      footer={<>
+        <Button disabled={busy} onClick={close}>{unconfirmedDestination === null ? "Cancel" : "Close"}</Button>
+        {unconfirmedDestination === null
+          ? <Button key="import" kind="primary" disabled={busy || reading || !bundle || !map || !destinationAvailable} onClick={submit}>{busy ? "Importing…" : "Import"}</Button>
+          : <Button key="review" kind="primary" disabled={busy} onClick={reviewAgain}>Review import again</Button>}
+      </>}>
       <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}>
-        <FilePicker label="Project file (.miniproject.json)" accept=".json,application/json" disabled={busy} onFiles={(fs) => void pick(fs[0])} />
+        {unconfirmedDestination !== null && <div role="alert">
+          <Note icon="warn"><strong>Import not confirmed.</strong> The project may already be in {unconfirmedDestination}.
+            Check Projects in that workspace before importing again.</Note>
+        </div>}
+        <FilePicker label="Project file (.miniproject.json)" accept=".json,application/json" disabled={editingBlocked} onFiles={(fs) => void pick(fs[0])} />
         {reading && <p role="status">Reading the selected project file…</p>}
         {bundle && <span class="muted">Selected file: {fileName}</span>}
         {fileErr && <div role="alert" style={{ color: "var(--danger-ink)" }}>{fileErr}</div>}
         {bundle && (
           <>
             <Section title={`From: ${bundle.manifest.source.projectName}`} sub={countsText(bundle.manifest.counts)}>{null}</Section>
-            <Select label="Into workspace" disabled={busy} value={destinationAvailable ? workspaceId : ""}
+            <Select label="Into workspace" disabled={editingBlocked} value={destinationAvailable ? workspaceId : ""}
               options={[{ value: "", label: "Choose a workspace…" }, ...workspaces.map((w) => ({ value: w.id, label: w.name }))]}
-              onChange={value => { if (!importing.current) editOptions(prev => ({ ...prev, workspaceId: value })); }} />
+              onChange={value => { if (mayEdit()) editOptions(prev => ({ ...prev, workspaceId: value })); }} />
             {!destinationAvailable && <Note>Choose an available workspace to continue.</Note>}
-            <Field label="Name here (optional)" disabled={busy} value={name}
-              onInput={value => { if (!importing.current) editOptions(prev => ({ ...prev, name: value })); }}
-              onCompositionStart={() => { if (!importing.current && picked?.read === fileRead.current) composingName.current = picked.read; }}
+            <Field label="Name here (optional)" disabled={editingBlocked} value={name}
+              onInput={value => { if (mayEdit()) editOptions(prev => ({ ...prev, name: value })); }}
+              onCompositionStart={() => { if (mayEdit() && picked?.read === fileRead.current) composingName.current = picked.read; }}
               onCompositionEnd={value => {
-                if (importing.current || picked?.read !== fileRead.current || composingName.current !== picked.read) return;
+                if (!mayEdit() || picked?.read !== fileRead.current || composingName.current !== picked.read) return;
                 editOptions(prev => ({ ...prev, name: value }));
                 composingName.current = undefined;
               }}
@@ -220,12 +254,12 @@ export function ImportProjectDialog({ org, workspaces, onClose, onImported }: { 
             <Section title="Who is who here" sub="Source access never carries over. Leave someone behind and their assignments are reported, not applied.">
               {ids.length > 0 && people.loading && <p role="status">Checking destination people…</p>}
               {ids.length > 0 && people.error && <div role="alert">
-                Could not load the people you can map to in this organisation. <Button size="sm" disabled={busy} onClick={() => void retryPeople()}>Retry people list</Button>
+                Could not load the people you can map to in this organisation. <Button size="sm" disabled={editingBlocked} onClick={() => void retryPeople()}>Retry people list</Button>
               </div>}
               {ids.map((i) => (
-                <Select key={i.sourceUserId} label={`${i.name} (${usedAsText(i.usedAs)})`} disabled={busy} value={choice[i.sourceUserId] === undefined ? "" : choice[i.sourceUserId] ?? "-"}
+                <Select key={i.sourceUserId} label={`${i.name} (${usedAsText(i.usedAs)})`} disabled={editingBlocked} value={choice[i.sourceUserId] === undefined ? "" : choice[i.sourceUserId] ?? "-"}
                   options={[{ value: "", label: "Choose…" }, { value: "-", label: "Leave behind" }, ...opts]}
-                  onChange={(v) => { if (!importing.current) editOptions(prev => ({ ...prev, choice: { ...prev.choice, [i.sourceUserId]: v === "" ? undefined : v === "-" ? null : v } })); }} />
+                  onChange={(v) => { if (mayEdit()) editOptions(prev => ({ ...prev, choice: { ...prev.choice, [i.sourceUserId]: v === "" ? undefined : v === "-" ? null : v } })); }} />
               ))}
               {open.length > 0 && <Note>Decide for {open.map((i) => i.name).join(", ")} to continue.</Note>}
               {deciders.length > 0 && <Note icon="warn">{deciders.map((i) => i.name).join(", ")} owned, wrote, decided or reviewed a decision record. Map each one to someone here; a decision record keeps who made it.</Note>}
