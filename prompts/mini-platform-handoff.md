@@ -19526,3 +19526,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Forget only the exact moved spot shown to the user. If a different pane saved a new spot, keep the replacement and unrelated pins, refresh the sidebar and explain what changed.
 
 **Verification:** A rendered atomic-storage fixture reproduced deletion of the replacement. 55 focused checks and full Canvas TypeScript passed; no claim for older Hosts without atomic storage.
+
+## Prompt 2288: Retire canceled Portal access review forms
+
+**Status:** Verified on main (605d64b1c). Not deployed.
+
+**Prompt:** Reject a Start click from a canceled form; acquire the submission lock before awaiting a reply so fast clicks cannot start twice. Keep the reviewed form fixed during the request and suppress late success or failure from a closed form. Do not change anyone’s access.
+
+**Verification:** Freshly pinned rendered test reproduced a stale POST after Cancel. Two focused checks and Portal TypeScript passed, including exactly one deliberate Start. Three neighboring failures already reproduced on the earlier baseline; no live changes.
