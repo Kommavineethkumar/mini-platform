@@ -26,6 +26,9 @@ const hash = (v: unknown): v is string => typeof v === "string" && /^[a-f0-9]{64
 
 export function GoalChangeProposal({ ctx, portfolio, owner, onClose }: { ctx: Ctx; portfolio: string; owner: string; onClose: () => void }) {
   const [options, setOptions] = useState<Options>();
+  const [discard, paintDiscard] = useState<symbol>();
+  const discardReview = useRef<symbol>();
+  const setDiscard = (review?: symbol) => { discardReview.current = review; paintDiscard(review); };
   const [selected, setSelected] = useState<Choice[]>([]);
   const currentSelection = useRef<Choice[]>([]);
   const changeSelection = (row: Choice, on: boolean) => {
@@ -84,7 +87,7 @@ export function GoalChangeProposal({ ctx, portfolio, owner, onClose }: { ctx: Ct
     setOptions(page);
   };
   const run = async (operation: () => Promise<void>) => {
-    if (lock.current || !current()) return;
+    if (lock.current || discardReview.current || !current()) return;
     lock.current = true; setBusy(true); setError(undefined);
     try { await operation(); }
     catch (err) { if (current()) setError(explain(err)); }
@@ -155,14 +158,26 @@ export function GoalChangeProposal({ ctx, portfolio, owner, onClose }: { ctx: Ct
     await complete(v, receipt);
   });
 
-  const close = () => {
+  const leave = () => {
     if (lock.current || !live.current) return;
     live.current = false;
     onClose();
   };
+  const close = () => {
+    if (lock.current || !live.current || discardReview.current) return;
+    if (!pending && !result && (currentText.current.trim() || currentSelection.current.length || composing.current)) {
+      setDiscard(Symbol());
+      return;
+    }
+    leave();
+  };
 
   return <Dialog title="Propose a goal change" sub="Review selected work orders for this workspace before recording a proposal." width={720}
-    onClose={close} footer={<Button disabled={busy} onClick={close}>Close</Button>}>
+    onClose={close} footer={discard ? <>
+      <span role="status">Discard your unsent goal proposal?</span>
+      <Button onClick={() => { if (discardReview.current === discard) setDiscard(); }}>Keep editing</Button>
+      <Button kind="danger" onClick={() => { if (discardReview.current === discard) leave(); }}>Discard proposal</Button>
+    </> : <Button disabled={busy} onClick={close}>Close</Button>}>
     <p>Saving a proposal does not change the goal, pause work, or carry approvals forward.</p>
     <ErrorNote error={error} />
     {busy && <p role="status">Checking Portal…</p>}
@@ -193,8 +208,8 @@ export function GoalChangeProposal({ ctx, portfolio, owner, onClose }: { ctx: Ct
         <ul>{review.preview.impact.map(i => <li key={i.workOrderId}>
           {selected.find(s => s.workOrderId === i.workOrderId)?.label} · {i.recipient.name} · {words[i.disposition] ?? "Needs review"}
         </li>)}</ul>
-        <Button disabled={busy} onClick={() => setReview(undefined)}>Edit goal proposal</Button>
-        <Button disabled={busy} kind="primary" onClick={() => void submit(review)}>Record reviewed proposal</Button>
+        <Button disabled={busy || !!discard} onClick={() => { if (!discardReview.current) setReview(undefined); }}>Edit goal proposal</Button>
+        <Button disabled={busy || !!discard} kind="primary" onClick={() => void submit(review)}>Record reviewed proposal</Button>
       </> : ready && <>
         <Button disabled={busy} onClick={() => void run(async () => {
           const answer = await client.request<{ proposal: Proposal | null }>("GET", `${proposals}/${encodeURIComponent(workspace)}/latest`);
@@ -212,12 +227,12 @@ export function GoalChangeProposal({ ctx, portfolio, owner, onClose }: { ctx: Ct
             composing.current = false;
             setGoalComposing(false);
           }}>
-          <TextArea label="Proposed goal" value={text} onInput={changeText} disabled={busy} maxLength={1800} />
+          <TextArea label="Proposed goal" value={text} onInput={changeText} disabled={busy || !!discard} maxLength={1800} />
         </div>
         <p>{selected.length} selected (up to 24)</p>
         {options && <ul aria-label="Work orders available to review">{options.orders.map(row => <li key={row.workOrderId}>
           <Checkbox label={`${row.label} · ${row.recipient.name} · ${row.status} · ${row.workOrderId.slice(-8)}`}
-            checked={selected.some(r => r.workOrderId === row.workOrderId)} disabled={busy}
+            checked={selected.some(r => r.workOrderId === row.workOrderId)} disabled={busy || !!discard}
             onChange={on => changeSelection(row, on)} />
         </li>)}</ul>}
         {options?.next && <Button disabled={busy} onClick={() => void run(() => showOptions(options.next ?? undefined))}>More work orders</Button>}
