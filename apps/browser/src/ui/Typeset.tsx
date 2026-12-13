@@ -13,7 +13,7 @@
 // Everything here is drawn from the article Reader already read on this device. Highlights and margin notes are kept in the
 // Browser's own storage (highlights.ts), never from a private tab, and nothing is sent anywhere.
 import { Fragment, type ComponentChildren, type JSX } from "preact";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Condensed, IconButton, ZoomControl, ZoomRegion, reducedMotion } from "@mini/kit";
 import type { ZoomLevel } from "@mini/types";
 import type { Article, ArticleNote, Block } from "../core/reader";
@@ -360,10 +360,18 @@ export function TypesetView({ article, prefs, page, gathered, onOpenPage, pageZo
     return () => mo.disconnect();
   }, [paged]);
   const [typed, setTyped] = useState<string | null>(null);
+  const [jumpInvalid, setJumpInvalid] = useState(false);
+  const jumpStatus = useId();
   const jumpComposing = useRef(false);
+  const editJump = (value: string | null) => { setTyped(value); setJumpInvalid(false); };
   const jump = (value: string) => {
     const p = jumpPage(value, countRef.current, perView);
-    setTyped(null);
+    if (p === null && value.trim()) {
+      setTyped(value);
+      setJumpInvalid(true);
+      return;
+    }
+    editJump(null);
     if (p !== null) goTo(p);
   };
 
@@ -471,17 +479,18 @@ export function TypesetView({ article, prefs, page, gathered, onOpenPage, pageZo
       {paged && <nav class="ts-pager" aria-label="Pages">
         {lengthSwitch && <div class="ts-zoom">{lengthSwitch}</div>}
         <IconButton icon="left" label={perView === 2 ? "Previous pages" : "Previous page"} disabled={!geom || at <= 0} onClick={() => goTo(atRef.current - perView)} />
-        <span class="ts-count" role="status" aria-live="polite">{geom ? label : "Laying out pages"}</span>
+        <span id={jumpStatus} class="ts-count" role="status" aria-live="polite">{jumpInvalid ? "Enter a whole page number." : geom ? label : "Laying out pages"}</span>
         <IconButton icon="right" label={perView === 2 ? "Next pages" : "Next page"} disabled={!geom || at >= lastAt} onClick={() => goTo(atRef.current + perView)} />
         <input class="inp ts-jump" type="text" inputMode="numeric" aria-label={`Go to page, 1 to ${count}`} placeholder={String(at + 1)} disabled={!geom}
-          value={typed ?? ""} onInput={(e) => setTyped(e.currentTarget.value)}
+          aria-invalid={jumpInvalid || undefined} aria-describedby={jumpInvalid ? jumpStatus : undefined}
+          value={typed ?? ""} onInput={(e) => editJump(e.currentTarget.value)}
           onCompositionStart={() => { jumpComposing.current = true; }}
-          onCompositionEnd={(e) => { jumpComposing.current = false; setTyped(e.currentTarget.value); }}
+          onCompositionEnd={(e) => { jumpComposing.current = false; editJump(e.currentTarget.value); }}
           onKeyDown={(e) => {
             if (jumpComposing.current || e.isComposing || e.keyCode === 229) return;
             if (e.key === "Enter") { e.preventDefault(); jump(e.currentTarget.value); }
-            else if (e.key === "Escape") setTyped(null);
-          }} onBlur={() => { jumpComposing.current = false; setTyped(null); }} />
+            else if (e.key === "Escape") editJump(null);
+          }} onBlur={() => { jumpComposing.current = false; editJump(null); }} />
         {railButton}
       </nav>}
       {gathered && rail && page && <HighlightRail page={{ ...page, title: page.title || article.title }} articleRoot={() => inEl.current} articleText={article.text} echoes={echoes} onOpen={onOpenPage} tab={tab}
