@@ -949,6 +949,68 @@ describe("Checkpoints rewind", () => {
     },
   );
 
+
+  it.each([false, true])("keeps the composing editor during a Mini file link (checkpoints: %s)", async checkpoints => {
+    await mount();
+    await click(byText("Edit"));
+    const editor = host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Edit README.md"]')!;
+    const currentPath = () => host.querySelector(".preview-path")?.textContent;
+    const readBefore = apiMocks.read.mock.calls.length, listBefore = apiMocks.list.mock.calls.length;
+    const checkpointsBefore = apiMocks.checkpoints.mock.calls.length, writes = apiMocks.write.mock.calls.length;
+    const toasts = sdkMocks.toast.mock.calls.length;
+    const path = "another/current.md";
+    const open = (includeCheckpoints = false) => sdkMocks.command?.({
+      name: "view.params", args: { path, checkpoints: includeCheckpoints },
+    });
+    const noNavigation = () => {
+      expect(currentPath()).toBe("README.md");
+      expect(host.querySelector('textarea[aria-label="Edit README.md"]')).toBe(editor);
+      expect(apiMocks.read.mock.calls).toHaveLength(readBefore);
+      expect(apiMocks.list.mock.calls).toHaveLength(listBefore);
+      expect(apiMocks.checkpoints.mock.calls).toHaveLength(checkpointsBefore);
+      expect(apiMocks.write.mock.calls).toHaveLength(writes);
+    };
+
+    await act(async () => {
+      editor.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+      editor.value = "# 途中"; // No input event yet.
+      open(checkpoints);
+    });
+    noNavigation();
+    expect(sdkMocks.toast.mock.calls.slice(toasts)).toEqual([["Finish composing your text, then open the file again."]]);
+    expect(host.textContent).not.toContain("Discard unsaved changes?");
+    const text = "# 完成した下書き";
+    await act(async () => {
+      editor.value = text;
+      editor.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: text }));
+    });
+    noNavigation();
+    expect(editor.value).toBe(text);
+
+    await act(async () => { open(); });
+    expect(host.textContent).toContain("Discard unsaved changes?");
+    noNavigation();
+    await click(byText("Keep editing"));
+    expect(editor.value).toBe(text);
+    await act(async () => { open(); });
+    await click(byText("Discard changes"));
+    expect(currentPath()).toBe(path);
+    expect(apiMocks.read.mock.calls.slice(readBefore)).toEqual([[path]]);
+    expect(apiMocks.list.mock.calls.slice(listBefore)).toEqual([["another", true]]);
+    expect(apiMocks.write.mock.calls).toHaveLength(writes);
+  });
+
+  it("opens a Mini file link from an untouched editor", async () => {
+    await mount();
+    await click(byText("Edit"));
+    const readBefore = apiMocks.read.mock.calls.length;
+    const path = "another/clean.md";
+    await act(async () => { sdkMocks.command?.({ name: "view.params", args: { path } }); });
+    expect(host.querySelector(".preview-path")?.textContent).toBe(path);
+    expect(apiMocks.read.mock.calls.slice(readBefore)).toEqual([[path]]);
+    expect(host.textContent).not.toContain("Discard unsaved changes?");
+  });
+
   it("creates a new file from the dialog and shows the validation error for a bad name", async () => {
     await mount();
     await click(host.querySelector('[aria-label="New file"]'));

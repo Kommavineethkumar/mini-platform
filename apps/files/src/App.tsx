@@ -524,6 +524,10 @@ export function App() {
       if (name !== "view.params") return;
       const next = (args as { path?: unknown; checkpoints?: boolean } | undefined);
       if (typeof next?.path === "string") {
+        if (fileTextComposing()) {
+          mini.ui.toast("Finish composing your text, then open the file again.");
+          return;
+        }
         try { const file = normalizePath(next.path); guard(() => { void loadFolder(parent(file), true); void openFile(file, true); }); }
         catch (e) { setError(explain(e)); }
       }
