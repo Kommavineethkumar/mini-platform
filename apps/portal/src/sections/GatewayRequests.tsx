@@ -189,6 +189,7 @@ function Reconcile({ org, account }: { org: string; account: string }) {
   const inFlight = useRef<AbortController>();
   const [lifetime] = useState(() => new AbortController());
   const [result, setResult] = useState<GatewayReconcile | null>(null);
+  const [wrongRun, setWrongRun] = useState(false);
   const [busy, setBusy] = useState(false);
   const retire = () => { inFlight.current?.abort(); inFlight.current = undefined; };
   useLayoutEffect(() => () => { lifetime.abort(); retire(); }, [lifetime]);
@@ -197,6 +198,7 @@ function Reconcile({ org, account }: { org: string; account: string }) {
     retire();
     setBusy(false);
     setResult(null);
+    setWrongRun(false);
     latest.current = { ...latest.current, [key]: value };
     setDraft(latest.current);
   };
@@ -216,9 +218,15 @@ function Reconcile({ org, account }: { org: string; account: string }) {
     inFlight.current = check;
     setBusy(true);
     setResult(null);
+    setWrongRun(false);
     return run({ signal: check.signal, done: (r: GatewayReconcile) => verdictView(r.verdict).label }, async () => {
       try {
         const r = await api.reconcileRun(org, { runId, inputTokens, outputTokens, requests });
+        if (r.runId !== runId) {
+          if (!check.signal.aborted && api.getAccount() === account) setWrongRun(true);
+          check.abort(); // Do not announce a successful comparison for these unrelated results.
+          return r;
+        }
         if (!check.signal.aborted && api.getAccount() === account) setResult(r);
         return r;
       } finally { if (api.getAccount() !== account) check.abort(); }
@@ -239,6 +247,7 @@ function Reconcile({ org, account }: { org: string; account: string }) {
         <Button size="sm" kind="primary" disabled={busy || invalid || !draft.runId.trim()} onClick={check}>Compare</Button>
       </div>
       {invalid && <p role="alert">Enter whole numbers of 0 or more within the supported range, or leave a count blank.</p>}
+      {wrongRun && <p role="alert">Portal returned a comparison for a different run. Try again.</p>}
       {result && (
         <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", marginTop: "var(--sp-3)" }} aria-live="polite">
           <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}>
