@@ -121,6 +121,23 @@ pub fn traffic_light_origins(container_h: f64, button_h: f64, centre_from_top: f
     [(x0, y), (x0 + spacing, y), (x0 + 2.0 * spacing, y)]
 }
 
+#[cfg(any(target_os = "macos", test))]
+/// Anchor the title bar to its parent's current top edge, even mid-resize when the
+/// window's screen frame and the view hierarchy may describe different sizes.
+pub(crate) fn traffic_bar_frame(parent: Bounds, flipped: bool, current_h: f64, centre: f64) -> Bounds {
+    let h = current_h.max(2.0 * centre);
+    Bounds { x: parent.x, y: parent.y + if flipped { 0.0 } else { parent.h - h }, w: parent.w, h }
+}
+
+#[cfg(any(target_os = "macos", test))]
+/// The shell reserves three buttons at a fixed 20 pt pitch. Never infer spacing
+/// from intermediate button positions while AppKit is laying out the title bar.
+pub(crate) fn window_button_origins(bar_h: f64, flipped: bool, heights: [f64; 3], centre: f64, x0: f64) -> [(f64, f64); 3] {
+    let inset = if flipped { bar_h - centre } else { centre };
+    let centres = traffic_light_origins(bar_h, 0.0, inset, x0, 20.0);
+    std::array::from_fn(|i| (centres[i].0, centres[i].1 - heights[i] / 2.0))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -200,6 +217,38 @@ mod tests {
         assert_eq!(o, [(20.0, 18.0), (40.0, 18.0), (60.0, 18.0)]);
         // centre line from the top = container_h - (y + h/2)
         assert_eq!(50.0 - (o[0].1 + 7.0), 25.0);
+    }
+
+    #[test]
+    fn traffic_lights_stay_top_left_through_live_resize() {
+        // Grow, reverse, then repeat the last size. AppKit may reset the bar to its
+        // native height or leave a taller bar, independently of the window size.
+        for (centre, left) in [(25.0, 20.0), (19.0, 14.0)] {
+            for parent_flipped in [false, true] {
+                for title_flipped in [false, true] {
+                    for step in (0..=1024).chain((0..=1024).rev()) {
+                        let delta = f64::from(step) * 0.5;
+                        let parent = b(-2.5, 3.0, 640.0 + 2.0 * delta, 360.0 + delta);
+                        for native_h in [22.0, centre * 2.0, 63.5] {
+                            let bar = traffic_bar_frame(parent, parent_flipped, native_h, centre);
+                            assert_eq!((bar.x, bar.w), (parent.x, parent.w));
+                            assert_eq!(bar.h, native_h.max(centre * 2.0));
+                            assert_eq!(traffic_bar_frame(parent, parent_flipped, bar.h, centre), bar);
+                            let top = if parent_flipped { bar.y - parent.y } else { parent.y + parent.h - bar.y - bar.h };
+                            assert_eq!(top, 0.0);
+                            let heights = [14.0, 13.0, 15.0];
+                            let origins = window_button_origins(bar.h, title_flipped, heights, centre, left);
+                            for (i, (x, y)) in origins.into_iter().enumerate() {
+                                let mid = y + heights[i] / 2.0;
+                                let from_top = if title_flipped { mid } else { bar.h - mid };
+                                assert_eq!(top + from_top, centre);
+                                assert_eq!(x, left + i as f64 * 20.0);
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     #[test]
