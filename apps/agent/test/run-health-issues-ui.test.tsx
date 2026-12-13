@@ -2,11 +2,15 @@
 // Run health: the Issues tab (grouped rows, one action per choice, a two-step Clear that works while health is off).
 import { ago } from "@mini/kit";
 import { render } from "preact";
+import { useState } from "preact/hooks";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { ISSUES_KEY } from "../src/core/run-health-store";
 import type { IssueView } from "../src/core/run-health-view";
+import { AgentStore, MemoryKv } from "../src/core/store";
 import type { Conversation } from "../src/core/types";
 import type { Controller, UiState } from "../src/ui/controller";
+import { HealthActions } from "../src/ui/controllerHealth";
 import { Inspector } from "../src/ui/Inspector";
 import { IssuesTab } from "../src/ui/IssuesTab";
 import { CHANGE_HINTS } from "../src/ui/runHealth";
@@ -156,6 +160,52 @@ it("says loading, empty, unread and off in their own words", async () => {
   expect(buttons().map((b) => b.textContent)).toEqual(["Clear run health data"]);
   await draw(fake(), { convs: [], actions: [] } as unknown as UiState);
   expect(root.textContent).toContain("Loading…");
+});
+
+it("retries an unreadable Issues list in place, once per deliberate click", async () => {
+  const kv = new MemoryKv();
+  await kv.set(ISSUES_KEY, { v: 1, issues: [{ ...view(), state: "open" }] });
+  const read = vi.spyOn(kv, "get").mockRejectedValueOnce(new Error("Fixture store temporarily unavailable"));
+  const write = vi.spyOn(kv, "set");
+  let current = { ...state([]), health: undefined } as UiState;
+  let paint = (_next: UiState) => {};
+  const host = new HealthActions({
+    store: new AgentStore(kv), kv, getState: () => current, on: () => true, isDisposed: () => false,
+    set(patch) { current = { ...current, ...patch }; paint(current); },
+  });
+  const load = vi.fn(() => host.loadIssues());
+  const c = fake({ loadIssues: load });
+  function Harness() {
+    const [model, setModel] = useState(current);
+    paint = setModel;
+    return <IssuesTab c={c as unknown as Controller} s={model} />;
+  }
+  await act(() => render(<Harness />, root));
+  await vi.waitFor(() => expect(root.textContent).toContain("Could not read the issue list."));
+  expect(load).toHaveBeenCalledTimes(1);
+  expect(root.textContent).not.toContain("No issues.");
+
+  const retry = named("Retry issue list")!;
+  expect(retry).toBeDefined();
+  let fail!: (e: Error) => void;
+  const held = new Promise<never>((_, reject) => { fail = reject; });
+  read.mockReturnValueOnce(held);
+  await act(() => { retry.click(); retry.click(); });
+  expect(load).toHaveBeenCalledTimes(2);
+  expect(named("Retry issue list")?.getAttribute("aria-busy")).toBe("true");
+  expect(root.textContent).toContain("Checking the issue list…");
+  await act(async () => { fail(new Error("Fixture still unreadable")); });
+  await vi.waitFor(() => expect(root.textContent).toContain("Could not read the issue list."));
+  expect(root.textContent).not.toContain("No issues.");
+
+  await press("Retry issue list");
+  await vi.waitFor(() => expect(root.textContent).toContain(TITLE));
+  expect(load).toHaveBeenCalledTimes(3);
+  expect(read.mock.calls.filter(([key]) => key === ISSUES_KEY)).toHaveLength(3);
+  expect(named("Retry issue list")).toBeUndefined();
+  expect(write).not.toHaveBeenCalled();
+  expect(c.changeIssue).not.toHaveBeenCalled();
+  expect(c.clearHealthData).not.toHaveBeenCalled();
 });
 
 it("loads when it opens, once", async () => {
