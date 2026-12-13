@@ -20709,9 +20709,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2411: Return keyboard focus to the exact Portal work order after its timeline
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (08cba9957). Not deployed.
 
 **Prompt:** On opening a work order timeline by keyboard or activating its control, focus the internal Back control or heading. On Back, restore the exact visible launcher by order identity and Sent/Received list. If it is no longer visible, focus the list heading rather than another order. Do not change Dialog close, loading, or requests.
+
+**Verification:** Two rendered regressions and Portal typechecking passed. Timeline focuses Back when opened, and returning restores the exact visible row or the list heading. The unchanged full baseline independently reproduced all 17 legacy failures. A diagnostic-only cache reset removes 12; the remaining five match with and without the fix. No live or native verification.
 
 **Acceptance:** Give two fake orders the same objective, one in each list. Open each timeline and return to its own exact button. A held reply resolving after Back must not move focus. Confirm order and timeline reads are unchanged and no write occurs.
 
