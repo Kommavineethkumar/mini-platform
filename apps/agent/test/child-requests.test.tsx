@@ -346,6 +346,70 @@ describe("a sub-agent's request in the full chat", () => {
     expect(head.textContent).not.toMatch(/0:0\d/);
   });
 
+
+  it("separates a parallel worker's current question from work and queued slots in the heading", async () => {
+    const { c, mini, views } = await setup();
+    const invoke = vi.spyOn(mini, "invoke");
+    const load = vi.spyOn(c, "loadRun");
+    const fan = step("f1", { action: "agent.delegate_parallel.v1", virtualKind: "fanout", status: "running", endedAt: undefined, children: [
+      { id: "first", subRunId: "child", task: "Identify the relevant Notes folder", status: "running", startedAt: NOW - 3000 },
+      { id: "second", subRunId: "other", task: "Identify the relevant Notes folder", status: "running", startedAt: NOW - 3000 },
+      { id: "queued", subRunId: "", task: "Check spelling", status: "waiting", startedAt: NOW - 3000 },
+    ] });
+    const p = parent({ steps: [fan], segments: [{ type: "step", stepId: fan.id }] });
+    // Ordinary questions have a request ID once posted; their run records do not require an expiry field.
+    const asking = child({ parentStepId: fan.id, steps: [question()] });
+    const other = going("other", { parentRunId: p.id, parentStepId: fan.id });
+    const show = (sibling: Run) => act(() => {
+      c.set({ runs: { parent: p, child: asking, other: sibling } });
+      render(<RunBody run={p} c={c} />, root);
+    });
+    const summary = (text: string) => {
+      expect(one(".fan-card").getAttribute("aria-label")).toBe(`Parallel sub-agents: ${text}`);
+      expect(one(".fan-top .num").textContent).toBe(text);
+    };
+    await show(other);
+    summary("1 working · 1 waiting for your answer · 1 queued");
+    expect(one(".child-ask .ask-card").textContent).toContain("Which folder should I use?");
+    await show({ ...other, status: "done", endedAt: NOW });
+    summary("1 waiting for your answer · 1 queued · 1 done");
+    expect(one(".child-ask .ask-card").textContent).toContain("Which folder should I use?");
+    expect(load).not.toHaveBeenCalled();
+    expect(invoke).not.toHaveBeenCalled();
+    expect(views).toEqual([]);
+  });
+
+  it.each(["wrong parent", "wrong step", "expired", "not posted", "stale parent", "missing record"] as const)(
+    "does not infer a live parallel question when its evidence is %s", async fault => {
+      const { c, mini, views } = await setup();
+      const invoke = vi.spyOn(mini, "invoke");
+      const load = vi.spyOn(c, "loadRun");
+      const fan = step("f1", { action: "agent.delegate_parallel.v1", virtualKind: "fanout", status: "running", endedAt: undefined, children: [
+        { id: "first", subRunId: "child", task: "Identify the relevant Notes folder", status: "running", startedAt: NOW - 3000 },
+      ] });
+      const p = parent({ steps: [fan], segments: [{ type: "step", stepId: fan.id }],
+        ...(fault === "stale parent" ? { resume: beat(NOW - 24 * 60 * 60 * 1000) } : {}),
+      });
+      const pending = question({
+        ...(fault === "expired" ? { requestExpiresAt: NOW - 1000 } : {}),
+        ...(fault === "not posted" ? { request: undefined } : {}),
+      });
+      const asking = child({ parentRunId: fault === "wrong parent" ? "not-this-run" : p.id,
+        parentStepId: fault === "wrong step" ? "not-this-step" : fan.id, steps: [pending],
+      });
+      await act(() => {
+        c.set({ runs: { parent: p, ...(fault === "missing record" ? {} : { child: asking }) } });
+        render(<RunBody run={p} c={c} />, root);
+      });
+      expect(one(".fan-card").getAttribute("aria-label")).toBe("Parallel sub-agents: 1 unconfirmed");
+      expect(one(".fan-top .num").textContent).toBe("1 unconfirmed");
+      // Missing sub-agent cards retain only their pre-existing attempt to load a run; the heading introduces none.
+      expect(load).toHaveBeenCalledTimes(fault === "missing record" ? 1 : 0);
+      expect(invoke).not.toHaveBeenCalled();
+      expect(views).toEqual([]);
+    },
+  );
+
   it("a fan-out child says Working, not Running, and Queued before it begins", async () => {
     const { c } = await setup();
     const fan = step("f1", { title: "In parallel", action: "agent.delegate_parallel.v1", virtualKind: "fanout", status: "running", endedAt: undefined, children: [

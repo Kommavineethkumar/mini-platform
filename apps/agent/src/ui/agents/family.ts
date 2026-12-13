@@ -277,10 +277,12 @@ export function fanoutLine(children: readonly { status: string }[]): string {
   const parts: string[] = [];
   const add = (count: number, word: string) => { if (count) parts.push(`${count} ${word}`); };
   add(n("running"), "working");
+  add(n("needs-answer"), "waiting for your answer");
   add(n("waiting"), "queued");
   add(n("done"), "done");
   add(n("error"), "failed");
   add(n("stopped", "interrupted"), "stopped");
+  add(n("unconfirmed"), "unconfirmed");
   return parts.join(" · ");
 }
 
