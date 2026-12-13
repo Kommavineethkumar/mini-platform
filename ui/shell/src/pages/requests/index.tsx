@@ -17,6 +17,7 @@ import { orgName } from "../common/scopes";
 import { decideRefusal, requestStainHint, type DecideRefusal } from "../../state/trustModel";
 import { stainLabOn } from "../../state/stainLab";
 import { StainHint } from "../common/StainHint";
+import { RequestStainPlaces } from "./RequestStainPlaces";
 import { narrowDecisions } from "../../state/refusalWords";
 import { AppIcon, ErrorState, Loading, Page } from "../common/ui";
 import type { PageProps } from "../common/shell";
@@ -221,6 +222,9 @@ function Detail({ r, names, now, orgOf, onDecided }: { r: ApprovalRequest; names
           {!dv.text && dv.rows.length === 0 && <div class="muted" style={{ fontSize: textPx(12.5) }}>No more detail was given. {r.action ? `It wants to run ${r.action}.` : r.capability ? `It wants to use ${r.capability}.` : ""}</div>}
           <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Every decision is saved in Activity.</div>
         </div>
+
+        {/* Labs Stain (round one hundred and nineteen): where the Agent had put this request's marked values, with an Open each. */}
+        <RequestStainPlaces r={r} on={stainLabOn.value} />
 
         {dv.checks.length > 0 && (
           <div class="card" style={{ padding: "var(--sp-4)" }}>

@@ -19,6 +19,8 @@
 // (`threeAway`), and when the shell can tell which window holds it, the tab's line can bring that window forward
 // (`showTabWindow`), as the window switcher does. Round one hundred and seventeen: the toast's Undo brings a tab that moved
 // back into the Browser pane it left, with the same take-over params sent the other way, before that view closes (`bringTabBack`).
+// Round one hundred and twenty: Open beside's Undo does the same for the left of two tabs of one Browser view, and so does the
+// shell's own "Undo layout change" while the toast is up, when it would undo one of these presses (`layoutUndoFirst`).
 import { announce } from "../../state/announce";
 import { recordLabUse } from "../../state/labUse";
 import { columnSlots, type ViewItem } from "../../state/layout";
@@ -33,7 +35,8 @@ import { tabAdoptParams } from "../../state/tabDrop";
 import { placePanes } from "../../state/gravityPlacePane";
 import { showMainWindow } from "../../state/popWindows";
 import { runtimeBus, type RuntimePeer } from "../../state/runtimeBus";
-import { appById, deliverParams, focusView, focusedId, layout, maxPanes, newItemId, peerWindows, replaceLayout, toast, undoLayout, withPane } from "../../state/store";
+import { appById, deliverParams, focusView, focusedId, layout, layoutHistory, maxPanes, newItemId, peerWindows, replaceLayout, toast, undoLayout, withPane } from "../../state/store";
+import { layoutUndoFirst } from "../../state/layoutUndoFirst";
 import { frameById } from "../bridge";
 import { sidebarCommand } from "./commands";
 import { tabOf } from "./dnd";
@@ -99,11 +102,14 @@ function tabsBeside(row: SbEntry, a: SbEntry, b: SbEntry): boolean {
   const own = browserPane(a.ownerInstance);
   const left: ViewItem = own && own.id !== right.id ? own : { id: newItemId(), appId: BROWSER_APP, viewId: "main", slot: "pane", params: tabAdoptParams(tabOf(a)) };
   const focus = a === row ? left.id : right.id;
+  // Round one hundred and twenty: when `a` leaves the Browser pane here that holds both tabs, Undo brings it back there, as
+  // round one hundred and seventeen's does (read before anything changes). A tab whose view is not here is let go, as before.
+  const moved = own && left !== own ? movedTab(a, own, left.id) : undefined;
   replaceLayout(pairLayout(layout.peek(), left, right), [], focus);
   const after = shownPair();
   void sidebarCommand(b, "activate");
   if (left === own) void sidebarCommand(a, "activate");
-  undoToast(`${a.title} and ${b.title} side by side.`, after);
+  undoToast(`${a.title} and ${b.title} side by side.`, after, moved);
   return true;
 }
 
@@ -434,11 +440,11 @@ export function openThreeBeside(row: SbEntry, list: readonly KinRelative[]): boo
   // leaves, the view it moves to, and the tab that pane showed in front.
   const home = moves ? tabPaneOf(moves) : undefined;
   const to = moves ? panes[rows.indexOf(moves)]?.id : undefined;
-  const front = home ? entries.peek().find((e) => isOpenTab(e) && e.ownerInstance === home.id && e.state?.active) : undefined;
+  const moved = moves && home && to ? movedTab(moves, home, to) : undefined;
   replaceLayout(besideLayout(layout.peek(), panes), [], rowPane);
   const after = shownPair();
   void show(after);
-  undoToast(words, after, moves && home && to ? { tab: moves, home, to, front } : undefined);
+  undoToast(words, after, moved);
   recordLabUse("kin");
   return true;
 }
@@ -454,6 +460,10 @@ interface MovedTab {
   front: SbEntry | undefined;
 }
 
+/** `tab` leaves the Browser pane `home` for the new view `to`: what Undo needs, with the tab `home` shows in front now. */
+const movedTab = (tab: SbEntry, home: ViewItem, to: string): MovedTab =>
+  ({ tab, home, to, front: entries.peek().find((e) => isOpenTab(e) && e.ownerInstance === home.id && e.state?.active) });
+
 /** How long Undo waits for the Browser to say the tab is back in its pane before it puts the panes back anyway. */
 export const TAB_BACK_WAIT_MS = 4000;
 
@@ -464,13 +474,16 @@ export const TAB_BACK_WAIT_MS = 4000;
  * plain `tabId`, which the Browser only brings forward). Both go to that pane's frame only, in order, and change no layout.
  * Once the tab's row says that pane holds it again (or after `TAB_BACK_WAIT_MS`), the panes are put back, only while they are
  * still the ones the press made. When the pane's frame is not up, nothing is sent and the toast says where the tab stays.
+ * Round one hundred and twenty: also for Open beside's two tabs of one view, and from Undo layout change. True when the panes
+ * were put back.
  */
-async function bringTabBack(m: MovedTab, after: string): Promise<void> {
+async function bringTabBack(m: MovedTab, after: string): Promise<boolean> {
   const title = m.tab.title;
   const isHome = () => entries.peek().some((e) => keyOf(e) === keyOf(m.tab) && e.ownerInstance === m.home.id);
   if (!frameById(m.home.id)?.ready) {
-    if (undoLayout()) announce(`Panes put back as they were. ${title} could not be moved back, so the Browser keeps it open where it can.`);
-    return;
+    const undone = undoLayout();
+    if (undone) announce(`Panes put back as they were. ${title} could not be moved back, so the Browser keeps it open where it can.`);
+    return undone;
   }
   deliverParams(m.home.id, tabAdoptParams({ tabId: m.tab.id, sourceInstance: m.to }));
   if (m.front && keyOf(m.front) !== keyOf(m.tab)) deliverParams(m.home.id, { tabId: m.front.id });
@@ -478,11 +491,12 @@ async function bringTabBack(m: MovedTab, after: string): Promise<void> {
   const back = isHome();
   if (shownPair() !== after) {
     announce(back ? `${title} is back in its Browser pane. The panes changed since, so they were not put back.` : "The panes changed since, so nothing was put back.");
-    return;
+    return false;
   }
-  if (!undoLayout()) return;
+  if (!undoLayout()) return false;
   announce(back ? `Panes put back as they were. ${title} is back in its Browser pane.`
     : `Panes put back as they were. ${title} did not come back in time, so the Browser keeps it open where it can.`);
+  return true;
 }
 
 /** What "Open side by side from this thread" in the palette would do for a row (round one hundred and five). */
@@ -517,15 +531,44 @@ export function openKinBesidePlan(row: SbEntry, list: readonly KinRelative[]): b
   return plan.kind === "three" ? openThreeBeside(row, list) : openKinBeside(row, plan.rel);
 }
 
+/**
+ * A press that moved a tab, while its toast is up (round one hundred and twenty): the layout step it made (`step`), so the
+ * shell's own Undo layout change can tell it is undoing that press, and the one bring-back the toast and the command share.
+ */
+interface TabBack { moved: MovedTab; after: string; step: ReturnType<typeof layoutHistory.peek>; until: number; undoing: Promise<boolean> | null }
+let tabBack: TabBack | null = null;
+
+/** Bring the tab back once, whichever Undo asks first; a second ask while it waits sends nothing more. */
+function undoTabBack(t: TabBack): Promise<boolean> {
+  if (!t.undoing) t.undoing = bringTabBack(t.moved, t.after).finally(() => { if (tabBack === t) tabBack = null; });
+  return t.undoing;
+}
+
+/**
+ * Round one hundred and twenty: "Undo layout change" (frame/paneCommands.ts) asks this first. While the toast of a press that
+ * moved a tab is up, and the step it would undo is that press's own with its panes still on screen, the tab goes back first
+ * (`bringTabBack`, the same fallbacks and words). Anything else (a change made since, the toast gone, the lab off) is undone
+ * as before.
+ */
+function tabBackFirst(): Promise<boolean> | null {
+  const t = tabBack;
+  if (!t || !labKin.peek()) return null;
+  if (t.undoing) return t.undoing.then(() => false);
+  if (Date.now() > t.until || layoutHistory.peek() !== t.step || shownPair() !== t.after) return null;
+  return undoTabBack(t);
+}
+layoutUndoFirst.add(tabBackFirst);
+
 function undoToast(words: string, after: string, moved?: MovedTab): void {
   announce(words);
-  let undoing = false;
+  const t: TabBack | null = moved ? { moved, after, step: layoutHistory.peek(), until: Date.now() + BESIDE_UNDO_MS, undoing: null } : null;
+  tabBack = t;
   toast(words, {
     action: "Undo", ttl: BESIDE_UNDO_MS, icon: "beside", undo: true,
     onAction: () => {
       // Only while the panes are still the two this press made: an Undo must never step back a change made since.
       if (shownPair() !== after) { announce("The panes changed since, so nothing was put back."); return; }
-      if (moved) { if (!undoing) { undoing = true; void bringTabBack(moved, after); } return; }
+      if (t) { void undoTabBack(t); return; }
       if (undoLayout()) announce("Panes put back as they were.");
     },
   });
