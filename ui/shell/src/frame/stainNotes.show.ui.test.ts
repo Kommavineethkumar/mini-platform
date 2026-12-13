@@ -249,7 +249,7 @@ describe("wired to the bridge", () => {
       expect(asked()).toBeNull();
     });
 
-    it("a marked value not in the list is forgotten with Forget this mark, and its mark leaves", async () => {
+    it("a marked value not in the list is forgotten with Forget this value, and its mark leaves", async () => {
       vi.spyOn(api, "stainKept").mockResolvedValue({ entries: [], more: 0 });
       const forgetKept = vi.spyOn(api, "forgetStainKept").mockResolvedValue({ forgotten: 1 });
       wireStainNotes();
@@ -265,6 +265,90 @@ describe("wired to the bridge", () => {
       expect(forgetKept).not.toHaveBeenCalled();
       expect(invoke).toHaveBeenCalledWith({ action: STAIN_FORGET_ACTION, input: LINK });
       expect(notes.heard().at(-1)).toEqual({ on: true, values: [ADDR] });
+    });
+  });
+
+  // Round ninety-two: Forget this value, offered under the sheet a press opened even when the list has the value. It asks
+  // only the Agent, the marks leave the open note and file only once that went through, and their text is not touched (the
+  // frames hear only the command that lists what is still marked). With the lab off it does nothing.
+  describe("Forget this value in the sheet a press opened", () => {
+    let kept: Record<string, NoteStain[]>;
+    let failNext: boolean;
+    let root: HTMLElement;
+    const flushUi = async () => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
+    const ROW = { id: "k1", kind: "address" as const, display: ADDR.value, site: SITE, seenAt: Date.now(), overflowed: false };
+    beforeEach(() => {
+      kept = { notes: [ADDR, LINK], editor: [ADDR] };
+      failNext = false;
+      invoke.mockImplementation(async (req: { action: string; input: { app?: string; value?: string; origin?: string } }) => {
+        if (req.action === STAIN_FORGET_ACTION) {
+          if (failNext) { failNext = false; return { status: "denied", error: { code: "internal", message: "Storage is busy." } }; }
+          for (const app of Object.keys(kept)) kept[app] = (kept[app] ?? []).filter((v) => !(v.value === req.input.value && v.origin === req.input.origin));
+          return { status: "ok", output: { forgot: 1 } };
+        }
+        return { status: "ok", output: { values: kept[req.input.app ?? "notes"] } };
+      });
+      root = document.createElement("div");
+      document.body.appendChild(root);
+    });
+    afterEach(() => { act(() => render(null, root)); root.remove(); vi.restoreAllMocks(); });
+    const forgetCalls = () => invoke.mock.calls.filter(([r]) => (r as { action: string }).action === STAIN_FORGET_ACTION);
+    const pressForgetValue = async () => {
+      act(() => document.querySelector<HTMLButtonElement>("button.stain-forget-mark")?.click());
+      await flushUi();
+      await flush();
+    };
+
+    for (const from of ["notes", "editor"] as const) {
+      it(`from a mark in ${from === "notes" ? "a note" : "an Editor file"}: the marks leave only after the Agent forgot the value`, async () => {
+        vi.spyOn(api, "stainKept").mockResolvedValue({ entries: [ROW], more: 0 });
+        const forgetKept = vi.spyOn(api, "forgetStainKept").mockResolvedValue({ forgotten: 1 });
+        wireStainNotes();
+        const notes = frame(NOTES_APP);
+        const editor = frame(STAIN_EDITOR_APP);
+        await flush();
+        (from === "notes" ? notes : editor).say({ type: "stain.show", ...ADDR });
+        await flush();
+        act(() => render(h(StainKeptAskSheet, {}), root));
+        await flushUi();
+        const notesTold = notes.heard().length;
+        const editorTold = editor.heard().length;
+        // A failure: one plain line, nothing told, the marks stay.
+        failNext = true;
+        await pressForgetValue();
+        expect(document.body.textContent).toContain("It was not forgotten. Storage is busy.");
+        expect(notes.heard()).toHaveLength(notesTold);
+        expect(editor.heard()).toHaveLength(editorTold);
+        // Then it goes through: the value's marks leave the note and the file, the other value stays marked.
+        await pressForgetValue();
+        expect(forgetCalls()).toEqual([[{ action: STAIN_FORGET_ACTION, input: ADDR }], [{ action: STAIN_FORGET_ACTION, input: ADDR }]]);
+        expect(forgetKept).not.toHaveBeenCalled();
+        expect(notes.heard().at(-1)).toEqual({ on: true, values: [LINK] });
+        expect(editor.heard().at(-1)).toEqual({ on: true, values: [] });
+        expect(document.querySelector('[data-stain-row="k1"]')).not.toBeNull();
+        closeStainKept();
+        notes.say({ type: "stain.show", ...ADDR });
+        await flush();
+        expect(asked()).toBeNull();
+      });
+    }
+
+    it("with the lab switched off after the press, it asks the Agent nothing and the marks stay", async () => {
+      vi.spyOn(api, "stainKept").mockResolvedValue({ entries: [ROW], more: 0 });
+      wireStainNotes();
+      const notes = frame(NOTES_APP);
+      await flush();
+      notes.say({ type: "stain.show", ...ADDR });
+      await flush();
+      act(() => render(h(StainKeptAskSheet, {}), root));
+      await flushUi();
+      const told = notes.heard().length;
+      labOnNow.on = false;
+      await pressForgetValue();
+      expect(forgetCalls()).toEqual([]);
+      expect(notes.heard()).toHaveLength(told);
+      expect(kept.notes).toEqual([ADDR, LINK]);
+      expect(document.querySelector("button.stain-forget-mark")).toBeNull();
     });
   });
 

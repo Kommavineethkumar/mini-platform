@@ -3,7 +3,7 @@
 // PDF) publishes `opened` with that app; the model names that row, walks the thread through it, and calls it honestly once
 // it is gone: "a Terminal session that ended" (another app's row "something now closed"), never "a closed tab", since it was no tab.
 import { describe, expect, it } from "vitest";
-import { closedName, kinEntries, kinGraph, kinMarkLabel } from "./rooms";
+import { closedName, kinEntries, kinGraph, kinMarkLabel, kinRelLabel } from "./rooms";
 import { keyOf, type SbEntry } from "./sidebarModel";
 
 const B = "dev.mini.browser", T = "dev.mini.terminal", R = "dev.mini.reader";
@@ -40,5 +40,32 @@ describe("a tab opened from a link in another app", () => {
   it("with Kin off, the tab carries no link", () => {
     const off = kinEntries([session, t1], false) as SbEntry[];
     expect(off.find((e) => e.id === "t1")?.from).toBeUndefined();
+  });
+});
+
+// Round ninety-three: a shell another app's own screen started in one of its folders (the Agent's "Open a terminal here", a
+// chat's worktree) publishes `opened` from that app's row (apps/terminal/src/kinStarted.ts), so it sits on the chat's thread.
+describe("a shell started from a chat's folder", () => {
+  const A = "dev.mini.agent";
+  const chat: SbEntry = { appId: A, id: "c1", kind: "chat", title: "Fix login", openedAt: 800 };
+  const shell: SbEntry = { appId: T, id: "s2", kind: "session", title: "zsh · fix-login", openedAt: 950, from: [{ rel: "opened", id: "c1", appId: A }] };
+  const t5 = tab("t5", { from: [{ rel: "opened", id: "s2", appId: T }] });
+
+  it("reads Opened from the chat, and the chat's thread lifts the shell and what was opened from it", () => {
+    const g = kinGraph(kinEntries([chat, shell, t5], true) as SbEntry[], []);
+    expect(kinMarkLabel(g.of(K("s2", T)))).toBe("Opened from Fix login, 2 related");
+    const thread = g.thread(K("c1", A));
+    expect(thread.map((r) => r.key)).toEqual([K("s2", T), K("t5")]);
+    expect(kinRelLabel(thread[0] as (typeof thread)[number])).toBe("opened from it");
+    expect(g.thread(K("t5")).map((r) => r.key)).toEqual([K("c1", A), K("s2", T)]);
+  });
+
+  it("once the chat has no row, the shell only says something now closed", () => {
+    expect(kinMarkLabel(kinGraph([shell], []).of(K("s2", T)))).toBe("Opened from something now closed");
+  });
+
+  it("with Kin off, the shell carries no link", () => {
+    const off = kinEntries([chat, shell], false) as SbEntry[];
+    expect(off.find((e) => e.id === "s2")?.from).toBeUndefined();
   });
 });

@@ -8,7 +8,7 @@ import { act } from "preact/test-utils";
 import type { StainKept } from "@mini/types";
 import { api } from "../../api/client";
 import { askStainKept, closeStainKept, onStainForgot, stainKeptAsk } from "../../state/stainKeptAsk";
-import { StainKeptAskSheet, StainKeptSheet, keptRowFor, markForgotSaid, markValueOf, notKeptSaid } from "./StainKept";
+import { StainKeptAskSheet, StainKeptSheet, keptRowFor, markForgotSaid, markLabOffSaid, markValueOf, notKeptSaid } from "./StainKept";
 
 const now = Date.now();
 const entry = (over: Partial<StainKept>): StainKept => ({ id: "id", kind: "address", display: "tips@news.example", site: "news.example", seenAt: now - 60_000, overflowed: false, ...over });
@@ -68,9 +68,14 @@ it("says plainly when the pressed value is not in the list, and highlights nothi
   expect(document.querySelector("[data-stain-row]")).toBeNull();
   expect(said()).toBe(notKeptSaid("harbourferries.example"));
   expect(said()).toBe("This value from harbourferries.example is not in the list now. Stain keeps what the Agent read for a day.");
-  // A value that is in the list has no Forget this mark: its row has its Forget.
+  // Round ninety-two: a value that is in the list also has the one quiet Forget this value, beside its row's Forget.
   act(() => render(null, root));
   act(() => render(h(StainKeptSheet, { onClose: () => {}, focus: { value: "EUR 22.00", origin: "harbourferries.example" } }), root));
+  await flush();
+  expect(document.querySelectorAll("button.stain-forget-mark")).toHaveLength(1);
+  // Opened from Settings (no press), there is none.
+  act(() => render(null, root));
+  act(() => render(h(StainKeptSheet, { onClose: () => {} }), root));
   await flush();
   expect(document.querySelector("button.stain-forget-mark")).toBeNull();
 });
@@ -174,16 +179,16 @@ it("asks the Agent with a row's shown value, never a masked card's or an overflo
   expect(markValueOf(overflow, undefined, undefined)).toBeUndefined();
 });
 
-it("a marked value not in the list gets one Forget this mark, which asks only the Agent and is heard", async () => {
+it("a marked value not in the list gets one Forget this value, which asks only the Agent and is heard", async () => {
   vi.spyOn(api, "stainKept").mockResolvedValue({ entries: ENTRIES, more: 0 });
   const forgetKept = vi.spyOn(api, "forgetStainKept").mockResolvedValue({ forgotten: 1 });
   const invoke = vi.spyOn(api, "invoke").mockResolvedValueOnce({ status: "denied", error: { code: "internal", message: "Storage is busy." }, invocation: "i0" } as never).mockResolvedValue({ status: "ok", output: { forgot: 2 }, invocation: "i1" });
   const heard = vi.fn();
   const stop = onStainForgot(heard);
-  act(() => render(h(StainKeptSheet, { onClose: () => {}, focus: { value: "gone@harbourferries.example", origin: "harbourferries.example" } }), root));
+  act(() => render(h(StainKeptSheet, { onClose: () => {}, labOn: async () => true, focus: { value: "gone@harbourferries.example", origin: "harbourferries.example" } }), root));
   await flush();
   const buttons = () => [...document.querySelectorAll<HTMLButtonElement>("button.stain-forget-mark")];
-  expect(buttons().map((b) => [b.textContent, b.getAttribute("aria-label")])).toEqual([["Forget this mark", "Forget this mark from harbourferries.example"]]);
+  expect(buttons().map((b) => [b.textContent, b.getAttribute("aria-label")])).toEqual([["Forget this value", "Forget this value from harbourferries.example in notes and files"]]);
   // A failure says so, and the button stays.
   act(() => buttons()[0]?.click());
   await flush();
@@ -196,9 +201,102 @@ it("a marked value not in the list gets one Forget this mark, which asks only th
   expect(forgetKept).not.toHaveBeenCalled();
   expect(buttons()).toEqual([]);
   expect(said()).toBe(markForgotSaid("harbourferries.example"));
+  expect(said()).toBe("Forgot this value from harbourferries.example in notes and files.");
   expect(heard).toHaveBeenCalledTimes(1);
   expect(document.activeElement?.classList.contains("stain-kept-close")).toBe(true);
   stop();
+});
+
+// Round ninety-two: a pressed value the list has gets the same quiet Forget this value. It asks only the Agent (never Mini's
+// own record), keeps the row, and is heard only once the Agent forgot it; a failure says one plain line and keeps the marks.
+it("Forget this value for a listed value asks only the Agent, keeps the row, and is heard only after it went through", async () => {
+  vi.spyOn(api, "stainKept").mockResolvedValue({ entries: ENTRIES, more: 0 });
+  const forgetKept = vi.spyOn(api, "forgetStainKept").mockResolvedValue({ forgotten: 1 });
+  const invoke = vi.spyOn(api, "invoke")
+    .mockResolvedValueOnce({ status: "denied", error: { code: "internal", message: "Storage is busy." }, invocation: "i0" } as never)
+    .mockRejectedValueOnce(new Error("The Agent is not running."))
+    .mockResolvedValue({ status: "ok", output: { forgot: 1 }, invocation: "i1" });
+  const heard = vi.fn();
+  const stop = onStainForgot(heard);
+  act(() => render(h(StainKeptSheet, { onClose: () => {}, labOn: async () => true, focus: { value: "pay@harbourferries.example", origin: "harbourferries.example" } }), root));
+  await flush();
+  const button = () => document.querySelector<HTMLButtonElement>("button.stain-forget-mark");
+  expect(button()?.textContent).toBe("Forget this value");
+  expect(button()?.getAttribute("aria-label")).toBe("Forget this value from harbourferries.example in notes and files");
+  // A quiet link-style button, not a second Forget beside the row's.
+  expect(button()?.classList.contains("mini-linkbtn")).toBe(true);
+  for (const why of ["Storage is busy.", "The Agent is not running."]) {
+    act(() => button()?.click());
+    await flush();
+    expect(document.body.textContent).toContain(`It was not forgotten. ${why}`);
+    expect(heard).not.toHaveBeenCalled();
+    expect(button()).not.toBeNull();
+    expect(document.activeElement).toBe(button());
+  }
+  act(() => button()?.click());
+  await flush();
+  expect(invoke).toHaveBeenLastCalledWith({ action: "agent.stain.carried.forget.v1", input: { value: "pay@harbourferries.example", origin: "harbourferries.example" } });
+  expect(invoke).toHaveBeenCalledTimes(3);
+  expect(forgetKept).not.toHaveBeenCalled();
+  expect(heard).toHaveBeenCalledTimes(1);
+  expect(button()).toBeNull();
+  expect(said()).toBe(markForgotSaid("harbourferries.example", true));
+  expect(said()).toBe("Forgot this value from harbourferries.example in notes and files. The list still keeps what the Agent read.");
+  expect(document.querySelector(".mini-error, [role=alert]")).toBeNull();
+  // The row stays, with the keyboard on it.
+  const row = document.querySelector<HTMLElement>('[data-stain-row="b2"]');
+  expect(row).not.toBeNull();
+  expect(document.activeElement).toBe(row);
+  stop();
+});
+
+it("Forget this value does nothing with the lab off: the Agent is not asked and nothing is heard", async () => {
+  vi.spyOn(api, "stainKept").mockResolvedValue({ entries: ENTRIES, more: 0 });
+  const forgetKept = vi.spyOn(api, "forgetStainKept").mockResolvedValue({ forgotten: 1 });
+  const invoke = vi.spyOn(api, "invoke").mockResolvedValue({ status: "ok", output: { forgot: 1 }, invocation: "i1" });
+  const heard = vi.fn();
+  const stop = onStainForgot(heard);
+  for (const focus of [{ value: "pay@harbourferries.example", origin: "harbourferries.example" }, { value: "gone@harbourferries.example", origin: "harbourferries.example" }]) {
+    act(() => render(h(StainKeptSheet, { onClose: () => {}, labOn: async () => false, focus }), root));
+    await flush();
+    act(() => document.querySelector<HTMLButtonElement>("button.stain-forget-mark")?.click());
+    await flush();
+    expect(said()).toBe(markLabOffSaid);
+    expect(document.querySelector("button.stain-forget-mark")).toBeNull();
+    expect(document.activeElement?.classList.contains("stain-kept-close")).toBe(true);
+    act(() => render(null, root));
+  }
+  expect(invoke).not.toHaveBeenCalled();
+  expect(forgetKept).not.toHaveBeenCalled();
+  expect(heard).not.toHaveBeenCalled();
+  stop();
+});
+
+it("the row's own Forget for the pressed value takes Forget this value away, and so does Forget all", async () => {
+  vi.spyOn(api, "stainKept").mockResolvedValue({ entries: ENTRIES, more: 0 });
+  vi.spyOn(api, "forgetStainKept").mockResolvedValue({ forgotten: 1 });
+  vi.spyOn(api, "invoke").mockResolvedValue({ status: "ok", output: { forgot: 1 }, invocation: "i1" });
+  act(() => render(h(StainKeptSheet, { onClose: () => {}, labOn: async () => true, focus: { value: "pay@harbourferries.example", origin: "harbourferries.example" } }), root));
+  await flush();
+  // Another row's Forget leaves it.
+  act(() => document.querySelector<HTMLButtonElement>('button.stain-forget[aria-label^="Forget EUR 22.00"]')?.click());
+  await flush();
+  expect(document.querySelector("button.stain-forget-mark")).not.toBeNull();
+  act(() => document.querySelector<HTMLButtonElement>('[data-stain-row="b2"] button.stain-forget')?.click());
+  await flush();
+  expect(document.querySelector("button.stain-forget-mark")).toBeNull();
+  // Forget all, once confirmed and done, takes it away too.
+  act(() => render(null, root));
+  act(() => render(h(StainKeptSheet, { onClose: () => {}, labOn: async () => true, focus: { value: "gone@harbourferries.example", origin: "harbourferries.example" } }), root));
+  await flush();
+  expect(document.querySelector("button.stain-forget-mark")).not.toBeNull();
+  const all = (scope: ParentNode | null) => [...(scope?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((b) => b.textContent?.trim() === "Forget all");
+  act(() => all(document)?.click());
+  await flush();
+  act(() => all(document.querySelector('[role="dialog"].mini-dialog'))?.click());
+  await flush();
+  expect(said()).toBe("Forgot everything Stain kept.");
+  expect(document.querySelector("button.stain-forget-mark")).toBeNull();
 });
 
 it("the window shows the sheet for an ask, focused on its value, and Close ends the ask", async () => {

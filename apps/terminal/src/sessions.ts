@@ -1,5 +1,6 @@
 // Pure helpers for session lists (no DOM, no SDK): titles, status words, ordering, output slicing.
 import type { PtySession, SidebarEntry } from "@mini/sdk";
+import type { KinLink } from "@mini/types/sidebar";
 import { agentSidebarState, agentTitle, parseAgent, type AgentInfo, type WatchedSession } from "./agents";
 
 export interface SessionView {
@@ -155,15 +156,20 @@ export function explainIntent(selection: string, title: string, cwd?: string, la
  * flagged like a chat in the Agent app: `agent`, `loading` while it works, `unread` while it waits for the person or
  * (`unseen`) finished while its tab was not being looked at.
  */
-export function sidebarEntries(list: SessionView[], activeId: string | null, unseen: ReadonlySet<string> = new Set()): SidebarEntry[] {
-  return list.filter((v) => !v.ended).map((v) => ({
-    id: v.id,
-    kind: "session" as const,
-    title: v.title,
-    ...(v.cwd ? { subtitle: v.cwd } : {}),
-    ...(v.startedAt ? { openedAt: v.startedAt } : {}),
-    state: { active: v.id === activeId, ...(v.agent ? agentSidebarState(v.agent, unseen.has(v.id)) : {}) },
-  }));
+export function sidebarEntries(list: SessionView[], activeId: string | null, unseen: ReadonlySet<string> = new Set(), openedFrom: (id: string) => KinLink | undefined = () => undefined): SidebarEntry[] {
+  return list.filter((v) => !v.ended).map((v) => {
+    // Kin (round ninety-three, src/kinStarted.ts): the row in another app that started this session, ids only.
+    const from = openedFrom(v.id);
+    return {
+      id: v.id,
+      kind: "session" as const,
+      title: v.title,
+      ...(v.cwd ? { subtitle: v.cwd } : {}),
+      ...(v.startedAt ? { openedAt: v.startedAt } : {}),
+      state: { active: v.id === activeId, ...(v.agent ? agentSidebarState(v.agent, unseen.has(v.id)) : {}) },
+      ...(from ? { from: [from] } : {}),
+    };
+  });
 }
 
 /** The same list with one session's agent replaced (the host's `pty.agent` event), or the list itself when nothing changes. */

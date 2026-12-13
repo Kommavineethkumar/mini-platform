@@ -8,8 +8,12 @@
 // and only then tells the relay, so its new answer leaves the mark out. Nothing leaves Mini.
 // Round eighty-one: Forget all asks the Agent to forget every value it kept for this workspace (`{ all: true }`), then tells
 // the relay, so every mark leaves the open notes and files.
+// Round ninety-two: the sheet a press opened offers "Forget this value" for the pressed value whether or not the list has it.
+// It asks only the Agent (the same action, `{value, origin}`), and only with the lab on when it reads the switch again; the
+// relay is told only once the Agent forgot it, so a mark leaves only after the forget went through.
 import { signal } from "@preact/signals";
 import { api } from "../api/client";
+import { labById, readLab } from "./labs";
 
 /** The Agent's action that forgets a value for its site from what it wrote into Mini (only the person may call it). */
 export const STAIN_FORGET_ACTION = "agent.stain.carried.forget.v1";
@@ -78,4 +82,24 @@ export async function forgetAllMarksThenTell(): Promise<void> {
     console.warn("[mini] stain: the Agent did not forget its values", e);
   }
   stainForgot();
+}
+
+/** Whether the Stain lab is on now (the Agent's `labsStain`), read again on each call; off when it cannot be read. */
+export async function stainLabOn(): Promise<boolean> {
+  const lab = labById("stain");
+  if (!lab) return false;
+  try { return await readLab(lab); } catch { return false; }
+}
+
+/**
+ * Round ninety-two, "Forget this value" from a pressed mark: with the lab on, ask the Agent, as the person, to forget `value`
+ * from `origin` in this workspace, then tell the relay so the value's marks leave the open notes and files (their text is
+ * never touched). Answers "off" with the lab off, having asked and told no one; "forgot" once done. Throws when the Agent did
+ * not forget it, having told no one, so the marks stay.
+ */
+export async function forgetValueMarks(value: string, origin: string, labOnNow: () => Promise<boolean> = stainLabOn): Promise<"off" | "forgot"> {
+  if (!(await labOnNow())) return "off";
+  await forgetStainMark(value, origin);
+  stainForgot();
+  return "forgot";
 }
