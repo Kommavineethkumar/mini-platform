@@ -85,7 +85,7 @@ function kitEnv(): KitEnv {
   return {
     ...bundleEnv(),
     hostVersion: status.value?.version ?? "0.0.0",
-    installed: (appId) => { const a = appById.value.get(appId); return !!a && a.enabled !== false; },
+    installed: (appId) => { const a = appById.value.get(appId); return a?.enabled !== false ? a?.manifest : undefined; },
   };
 }
 
@@ -105,6 +105,11 @@ export async function applyKit(t: KitTeam, kit: KitVersion, input: { workspace: 
   const plan = planKit(kit.body, input, kitEnv());
   if (plan.status === "blocked") { toast(plan.problems[0] ?? "This kit cannot be applied here.", { icon: "warn" }); return { ok: false, plan }; }
   if (!(await confirm(plan))) return { ok: false, plan };
+  const current = previewKit(kit.body, input.workspace, input.declined);
+  if (current.status === "blocked") {
+    toast(current.problems[0] ?? "This kit cannot be applied here.", { icon: "warn" });
+    return { ok: false, plan: current };
+  }
   try {
     const w = await api.createLocalWorkspace(plan.workspace);
     await writeWorkspaceLayout(w.id, plan.layout);
@@ -163,6 +168,8 @@ export async function adoptKitUpdate(workspace: string, update: KitUpdate): Prom
   const { plan, latest, adoption } = update;
   if (!update.available || !plan) return false;
   if (plan.status === "blocked") { toast(plan.problems[0] ?? "This update cannot be applied here.", { icon: "warn" }); return false; }
+  const current = previewKit(latest.body, workspace || "workspace", adoption.declined);
+  if (current.status === "blocked") { toast(current.problems[0] ?? "This update cannot be applied here.", { icon: "warn" }); return false; }
   try {
     if (activeWorkspaceId.value === workspace) {
       const recipe = kitAsRecipe(latest.body, "kit", "Kit", new Set([...plan.declinedApps, ...plan.missingOptional]));

@@ -26,7 +26,8 @@ const leaks = (x: unknown) => { const s = JSON.stringify(x); return PRIVATE.filt
 
 const env = (installed: string[], hostVersion = "1.4.0"): KitEnv => ({
   maxCols: 3, canDock: () => true, available: (a) => installed.includes(a), reuse: () => undefined, makeId: (() => { let n = 0; return () => `n${++n}`; })(),
-  hostVersion, installed: (a) => installed.includes(a),
+  hostVersion,
+  installed: (a) => installed.includes(a) ? { name: a, views: [{ id: "main", title: "Main", slots: ["pane", "dock", "sidebar-panel"] }] } : undefined,
 });
 const ALL = [BROWSER_APP, EDITOR, TERM, AGENT];
 const kitV1 = (): KitBody => exportKit({

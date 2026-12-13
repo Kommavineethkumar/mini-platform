@@ -67,6 +67,7 @@ const EDITOR = "dev.mini.editor";
 const TERM = "dev.mini.terminal";
 const AGENT = "dev.mini.agent";
 const NOTES = "dev.mini.notes";
+const BOARD = "dev.mini.teamboard";
 const v = (id: string, appId: string, slot: ViewItem["slot"] = "pane", extra: Partial<ViewItem> = {}): ViewItem => ({ id, appId, viewId: "main", slot, ...extra });
 const app = (id: string, name: string) => ({ id, enabled: true, manifest: { name, views: [{ id: "main", title: name, slots: ["pane", "dock", "sidebar-panel"] }] } }) as never;
 const install = (ids: Record<string, string>) => { apps.value = Object.entries(ids).map(([id, n]) => app(id, n)); };
@@ -120,6 +121,16 @@ const publishV1 = () => publishKit(T, "review", "How we review", {
   links: [{ title: "Handbook", url: "https://handbook.acme.test/review" }, { title: "Board", url: "https://board.acme.test/q3", optional: true }],
   instructions: "Review small PRs first.",
 });
+const boardKit = () => captureLayout({
+  mode: 2,
+  items: [v("board", BOARD), v("portfolio", BOARD, "pane", { viewId: "portfolio" })],
+}, 3, { id: "R3", name: "Delivery review", kind: "recipe", pinned: false, now: 3 });
+const boardInstall = (portfolioSlots: string[]) => ({
+  id: BOARD, enabled: true, manifest: { name: "Board", views: [
+    { id: "main", title: "Board", slots: ["pane"] },
+    ...(portfolioSlots.length ? [{ id: "portfolio", title: "Portfolio", slots: portfolioSlots }] : []),
+  ] },
+}) as never;
 const publishV2 = () => publishKit(T, "review", "How we review", {
   layout: captureLayout({ mode: 3, items: [v("b", BROWSER_APP), v("e", EDITOR), v("n", NOTES)] }, 3, { id: "R2", name: "PR review", kind: "recipe", pinned: false, now: 2 }),
   optionalApps: [NOTES], minVersion: "1.3.0", links: [{ title: "Handbook", url: "https://handbook.acme.test/review" }], instructions: "Review small PRs first. Page on-call for sev1.",
@@ -240,6 +251,54 @@ describe("browse and preview", () => {
     expect(host.created).toHaveLength(0);
   });
 
+  it.each([
+    { description: "is missing", slots: [] },
+    { description: "cannot open in a pane", slots: ["full-page"] },
+  ])("does not create a partial kit when an enabled Board's required view $description", async ({ slots }) => {
+    apps.value = [boardInstall(["pane"])];
+    await publishKit(T, "delivery", "", { layout: boardKit() });
+    apps.value = [boardInstall(slots)];
+    tree("member");
+    await mount(h(KitBrowseDialog, {}));
+    await click(/Preview kit delivery/);
+    expect(text()).toContain("This kit needs Portfolio from Board, but your installed copy can’t open it here.");
+    expect(button("Create workspace")?.disabled).toBe(true);
+    await click("Create workspace");
+    expect(host.created).toEqual([]);
+    expect(host.layouts.size).toBe(0);
+    expect(host.switched).toEqual([]);
+    expect(kitAdoptions.value).toEqual({});
+    expect(host.posts).toHaveLength(1);
+
+    await click("Back");
+    apps.value = [boardInstall(["pane"])];
+    await click(/Preview kit delivery/);
+    await click("Create workspace");
+    expect(host.created).toHaveLength(1);
+    const ws = host.created[0].id;
+    expect((host.layouts.get(ws) as { items: ViewItem[] }).items.map((i) => [i.appId, i.viewId, i.slot]))
+      .toEqual([[BOARD, "main", "pane"], [BOARD, "portfolio", "pane"]]);
+    expect(host.switched).toEqual([ws]);
+    expect(adoptionOf(ws)).toMatchObject({ kit: "delivery", version: 1 });
+    expect(host.posts).toHaveLength(1);
+  });
+
+  it("blocks Create when the installed views cannot all fit in their required panes", async () => {
+    apps.value = [boardInstall(["pane"])];
+    await publishKit(T, "delivery", "", { layout: boardKit() });
+    tree("member");
+    winW.value = 480;
+    await mount(h(KitBrowseDialog, {}));
+    await click(/Preview kit delivery/);
+    expect(text()).toContain("This window cannot fit all the views this kit needs.");
+    expect(button("Create workspace")?.disabled).toBe(true);
+    await click("Create workspace");
+    expect(host.created).toEqual([]);
+    expect(host.layouts.size).toBe(0);
+    expect(host.switched).toEqual([]);
+    expect(kitAdoptions.value).toEqual({});
+  });
+
   it("blocks Create when this host is older than the kit needs", async () => {
     await publishV1();
     status.value = { version: "1.1.0" } as never;
@@ -355,6 +414,22 @@ describe("update dialog", () => {
     render(null, root);
     await mount(h(KitUpdateDialog, { workspace: "local:plain" }));
     expect(text()).toContain("not made from a kit");
+  });
+
+  it("does not save or record adoption when a kit's required view disappeared after the update preview", async () => {
+    const ws = await adoptV1();
+    apps.value = [...apps.value, boardInstall(["pane"])];
+    await publishKit(T, "review", "", { layout: boardKit() });
+    await mount(h(KitUpdateDialog, { workspace: ws }));
+    expect(button(/Adopt version 2/)?.disabled).toBe(false);
+    const before = host.layouts.get(ws);
+    apps.value = apps.value.map((a) => a.id === BOARD ? boardInstall([]) : a);
+    await click(/Adopt version 2/);
+    expect(host.layouts.get(ws)).toEqual(before);
+    expect(adoptionOf(ws)?.version).toBe(1);
+    expect(host.created).toHaveLength(1);
+    expect(host.switched).toEqual([ws]);
+    expect(host.posts).toHaveLength(2);
   });
 
   it("is keyboard-reachable: Escape closes it and nothing is adopted", async () => {
