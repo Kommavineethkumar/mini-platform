@@ -21752,3 +21752,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If the exact current thought is open, keep that editor mounted when This page or All reading would change the view, and explain how to finish. After explicit Save or Cancel, a new switch proceeds normally. Do not introduce storage or change tab navigation.
 
 **Verification:** Pointer and keyboard cases reproduced lost text before the fix. All 188 related offline tests and full Browser TypeScript passed. New cases preserved the exact textarea and made no writes or intents. No native verification.
+
+## Prompt 2523: Label the current Portal People results without implying an organization total
+
+**Status:** Verified on main (3a20ac434902c8b89bc2f7843a58b13bc029ad77). Not deployed.
+
+**Prompt:** Show settled current rows as people shown or matching people shown in List. Pending, failed and independent Chart or Network views must not inherit the list count. Leave search, filters and directory reads unchanged.
+
+**Verification:** The old rendered heading described one filtered row as an organization count. All 24 applicable offline tests and scoped Portal TypeScript passed; one opt-in skipped. No added calls, writes, or deployment.
