@@ -194,7 +194,7 @@ pub async fn guard(State(state): State<S>, mut req: Request, next: Next) -> Resp
                 return ([(header::CONTENT_TYPE, "font/woff2"), (header::CACHE_CONTROL, "public, max-age=31536000, immutable")], font).into_response();
             }
             // An app's sandboxed frame asks for the shared fonts and kit stylesheet with no cookie: public bytes, by exact name only.
-            if let Some(asset) = crate::assets::shared_asset_at(&path, req.headers()) {
+            if let Some(asset) = crate::assets::shared_asset_at(&path, req.uri().query(), req.headers()) {
                 return asset;
             }
         }

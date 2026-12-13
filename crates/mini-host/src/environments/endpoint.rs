@@ -500,7 +500,7 @@ async fn answer(inner: Arc<Inner>, mut request: Request, sandboxed: bool) -> Res
     // An app's sandboxed frame has no token for shared kit assets. Serve this computer's public copy;
     // the window's own request for the asset goes on to the server.
     if sandboxed && *request.method() == Method::GET {
-        if let Some(asset) = crate::assets::shared_asset_at(path, request.headers()) {
+        if let Some(asset) = crate::assets::shared_asset_at(path, request.uri().query(), request.headers()) {
             return asset;
         }
     }
