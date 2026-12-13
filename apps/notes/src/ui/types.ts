@@ -11,7 +11,10 @@ export const MODES: { value: Mode; label: string }[] = [{ value: "write", label:
 export const WS_CHANGED = "Workspace changed; return to the original workspace to save.";
 export type SaveState = "idle" | "stored" | "unsaved" | "saving" | "saved" | "error";
 export type DeleteReview = { id: string; workspace: string | undefined; room: NotesRoom | null; navigation: number };
-export type LinkReview = { title: string; workspace: string | undefined; navigation: number };
+export type LinkReview = {
+  title: string; workspace: string | undefined; navigation: number;
+  shared?: { room: NotesRoom; scope: string; actor?: string; context: string };
+};
 /** Two versions of the open note that disagree, both texts held until a button settles it. */
 export type NoteConflict = ConflictView & { mine: string; theirsSeq?: number };
 export type Announce = (text: string, assertive?: boolean) => void;

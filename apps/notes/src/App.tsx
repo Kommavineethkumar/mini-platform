@@ -900,8 +900,12 @@ export function App() {
     followLink: (title: string) => {
       const target = findNoteByTitle(notesRef.current ?? [], title);
       if (target) void openNote(target.id);
-      else if (!readOnlyRef.current) setCreateLink({ title, workspace: workspace.current, navigation: navigation.current });
-      else denied();
+      else if (!readOnlyRef.current) {
+        const r = roomRef.current;
+        const shared = r && r === teamRoom.current && !copyRef.current && r.scope.kind !== "personal"
+          ? { room: r, scope: r.scope.key, actor: r.scope.self?.id, context: readingContextKey() } : undefined;
+        setCreateLink({ title, workspace: workspace.current, navigation: navigation.current, shared });
+      } else denied();
     },
     pickTag: (t: string) => { setViewScope("notes"); setTag((cur) => (cur === t ? null : t)); if (compact && selRef.current.kind !== "none") void back(); },
   };
@@ -913,15 +917,37 @@ export function App() {
   const createLinked = async (review: LinkReview) => {
     if (activeLink.current !== review) return;
     setCreateLink(null);
-    const { title, workspace: ws } = review;
-    if (review.navigation !== navigation.current || ws !== workspace.current || ws !== mini.context?.workspace) return;
-    if (readOnlyRef.current) { denied(); return; }
+    const { title, workspace: ws, shared } = review;
+    const sameSharedScope = () => {
+      if (!shared) return true;
+      const r = shared.room, s = r.scope, c = mini.context;
+      return r === roomRef.current && r === teamRoom.current && !copyRef.current && !connecting.current &&
+        r.status !== "closed" && s.kind !== "personal" && s.key === shared.scope && s.self?.id === shared.actor &&
+        readingContextKey() === shared.context && s.account === c?.account && s.orgId === c?.org &&
+        s.workspaceId === c?.workspace && s.projectId === c?.project;
+    };
+    const stillHere = () => ws === workspace.current && ws === mini.context?.workspace && sameSharedScope();
+    const alreadyAvailable = () => {
+      const r = shared?.room;
+      if (!r || !shared?.actor || r.status !== "live" || !r.capabilities.canRead) return false;
+      // Only refuse on a numbered note already received in this room. No read, auto-open or title uniqueness claim.
+      const received = r.entries().filter(row => !row.pending && Number.isSafeInteger(row.seq) && row.seq > 0 && row.id === row.value.id);
+      if (!findNoteByTitle(received.map(row => row.value), title)) return false;
+      const message = "A note with that title is now available. Open the link again.";
+      mini.ui.toast(message);
+      announce(message);
+      return true;
+    };
+    if (review.navigation !== navigation.current || !stillHere()) return;
+    if (readOnlyRef.current || (shared && !shared.room.capabilities.canWrite)) { denied(); return; }
+    if (alreadyAvailable()) return;
     const nav = ++navigation.current;
-    if (!await flush() || nav !== navigation.current || ws !== workspace.current || ws !== mini.context?.workspace) return;
+    if (!await flush() || nav !== navigation.current || !stillHere()) return;
+    if (shared && (!shared.room.capabilities.canWrite || alreadyAvailable())) return;
     try {
       const text = `${title}\n\n`;
       const r = await store.current.create(text, false, ws);
-      if (ws !== workspace.current || ws !== mini.context?.workspace) return;
+      if (!stillHere()) return;
       // Recipes by doing (labs): the person pressed Create note here, so a recipe being recorded may keep it as a step, with the
       // same input the action takes (never the workspace guard). The shell keeps it only while recording; it runs nothing.
       mini.actions?.did?.("notes.create.v1", { text });
@@ -932,7 +958,7 @@ export function App() {
       setMode((m) => (m === "preview" ? "write" : m));
       setTimeout(() => { const ta = taRef.current; if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); } }, 0);
     } catch (e) {
-      if (nav === navigation.current && ws === workspace.current && ws === mini.context?.workspace) setError(explain(e));
+      if (nav === navigation.current && stillHere()) setError(explain(e));
     }
   };
   const pickTag = useCallback((t: string) => mdActs.current.pickTag(t), []);
