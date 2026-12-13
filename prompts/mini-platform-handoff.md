@@ -18288,3 +18288,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep older confirmed answer pins intact when a new annotation starts during a slow or failed history read. Offer an explicit read retry, merge old and new pins once, and never resend the Agent action.
 
 **Verification:** Two rendered cases previously overwrote saved history; both now restore old and new pins on reopen after reading or retrying. Fifty-three focused tests and full Canvas TypeScript passed. If the user leaves before retry, unsaved new pins remain only in memory; same-board concurrent writes are out of scope.
+
+## Prompt 2138: Wait for finished Browser Design Pick notes before Agent handoff
+
+**Status:** Verified on main (68df6ff08). Not deployed.
+
+**Prompt:** Keep unfinished input-method text local. Neither clicking Ask nor using its shortcut while composing should hand off the partial note. Require a fresh action after the person finishes typing.
+
+**Verification:** The rendered regression reached the mock early before the fix. Afterward it handed off the exact finished Japanese note once when explicitly asked. All 118 focused tests and full Browser TypeScript passed; no real Agent or native input.
