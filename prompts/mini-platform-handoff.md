@@ -19406,3 +19406,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Block Add and Enter while the name is being composed and capture the finished name at composition end. Keep the duplicate-submit guard.
 
 **Verification:** A synthetic Japanese composition creates nothing while unfinished, then sends exactly one request with the completed name. Three focused milestone checks and Portal TypeScript passed; no real milestones.
+
+## Prompt 2274: Scope cached Schedule widgets to the exact active calendar
+
+**Status:** Verified on main (fb2715f4b). Not deployed.
+
+**Prompt:** Use the same account, organisation, workspace and project identity as the room writer. Match a qualified room exactly; retain Only me reminders without guessing another shared room.
+
+**Verification:** Synthetic Up next and River show only this scope’s events and personal reminders. Exact qualified IDs never fall back. 91 focused checks and Schedule TypeScript passed; no real data exposure observed or tested.
