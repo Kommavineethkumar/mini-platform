@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { AccessReviews } from "./sections/AccessReviews";
 import { Shared, SnapshotSheet } from "./sections/Shared";
 import { ConfirmHost } from "./kitx";
-import { setAccount } from "./portal";
+import { clearPortalGetCache, setAccount } from "./portal";
 import { comparePacketEntries } from "./packetComparison";
 import { packetOf } from "./collab";
 
@@ -70,7 +70,7 @@ beforeEach(() => {
   });
 });
 
-afterEach(() => { render(null, root); setAccount(""); });
+afterEach(() => { render(null, root); clearPortalGetCache(); setAccount(""); });
 
 function Viewer({ initial }: { initial: string }) {
   const [id, setId] = useState(initial);
