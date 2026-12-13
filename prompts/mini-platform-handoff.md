@@ -19150,3 +19150,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Validate the whole saved Recent list before applying it. Show the existing read-only Retry on an incomplete response while preserving genuine empty and legacy explicit-empty responses.
 
 **Verification:** Missing items and partially malformed lists both show Retry. The recovered empty response renders normally without opening any file. 67 rendered tests and Files TypeScript passed.
+
+## Prompt 2243: Stop pending Team Board mention navigation when the inbox closes
+
+**Status:** Verified on main (5a9c1cc66). Not deployed.
+
+**Prompt:** Honor the actual open state of the Mentions disclosure before and after a task lookup, even if its change event has not fired.
+
+**Verification:** Closing before a held lookup returns starts no navigation or read receipt. A fresh click after reopening navigates once and marks only that mention. 29 synthetic tests passed, one opt-in skipped, plus Team Board TypeScript.
