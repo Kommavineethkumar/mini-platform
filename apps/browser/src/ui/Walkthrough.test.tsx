@@ -422,6 +422,50 @@ describe("presenter", () => {
     expect(savedWalkthroughs.size).toBe(1);
   });
 
+  it.each(["same project", "switched project"] as const)("retries only the saved presenter share read (%s)", async (scope) => {
+    const owner = JSON.stringify(["acct-a", "org-a", "ws-a", "project-a", "u-me"]);
+    const key = `browser.walkthrough.share.v1.${createHash("sha256").update(owner).digest("hex")}`;
+    const saved = { v: 1, owner, room: "walkthrough-abc", operationId: "fixture-operation-001",
+      started: 12, expectedHead: 3, expectedEpoch: 42, reservedAt: Date.now() };
+    savedWalkthroughs.set(key, saved);
+    const get = need(localWalkthrough.get.getMockImplementation(), "local storage fixture");
+    let readCount = 0;
+    let allowRead!: () => void;
+    const held = new Promise<void>(resolve => { allowRead = resolve; });
+    localWalkthrough.get.mockImplementation(async (name) => {
+      if (name !== key) return get(name);
+      if (++readCount === 1) throw new Error("Fixture read temporarily unavailable");
+      if (readCount === 2) await held;
+      return get(name);
+    });
+    try {
+      await open();
+      await vi.waitFor(() => expect(root.textContent).toContain("could not read the saved share check"));
+      expect(button("Check recorded share")).toBeUndefined();
+      expect(readCount).toBe(1);
+      await act(() => { press("Retry saved share check"); press("Retry saved share check"); });
+      await vi.waitFor(() => expect(readCount).toBe(2));
+      expect(localWalkthrough.get).toHaveBeenCalledWith(key, "ws-a");
+      if (scope === "switched project") await changeContext({ ...originalContext, project: "elsewhere" });
+      await act(async () => { allowRead(); await held; });
+      await flush();
+      expect(readCount).toBe(2);
+      expect(button("Retry saved share check")).toBeUndefined();
+      expect(button("Review sharing current page")).toBeUndefined();
+      expect(checkWalkthrough).not.toHaveBeenCalled();
+      expect(openRoom).not.toHaveBeenCalled();
+      expect(openTab).not.toHaveBeenCalled();
+      expect(evalIn).not.toHaveBeenCalled();
+      expect(localWalkthrough.compareExchange).not.toHaveBeenCalled();
+      if (scope === "switched project") expect(button("Check recorded share")).toBeUndefined();
+      else {
+        await act(async () => { press("Check recorded share"); });
+        await vi.waitFor(() => expect(checkWalkthrough).toHaveBeenCalledExactlyOnceWith("GET",
+          "/api/v1/collab/project/project-a/walkthrough-abc/walkthrough-share-receipt?account=acct-a&org=org-a&operationId=fixture-operation-001"));
+      }
+    } finally { allowRead(); localWalkthrough.get.mockImplementation(get); }
+  });
+
   it("reviews only the loaded public visit and checks the exact saved share after a lost reply and reopening Browser", async () => {
     const scope = mini.collab.scope();
     fixtureScope = { ...scope, self: presenter.self };
