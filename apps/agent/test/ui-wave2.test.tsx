@@ -3054,16 +3054,40 @@ describe("unsent messages: one durable owner at a time, across reloads, competin
     const [rec] = drafts(s.data);
     expect(rec).toMatchObject({ text: "Then tidy up", attachments: [chip], owner: me(a) });
     const b = await view(s);
+    await show(b);
     expect(b.state.recovered).toEqual([]);
-    await act(async () => { await b.restoreRecovered(rec!.id); });
-    expect(b.state.error).toContain("open in another view");
+    expect(byLabel("Unsent messages")).toBeNull();
     await act(async () => { await b.discardRecovered(rec!.id); });
     expect(b.state.error).toContain("not discarded");
     expect(drafts(s.data)).toEqual([rec]);
-    // The first view stops renewing (it crashed): after its lease, the next new chat in the second view takes it over.
+
+    // B briefly sees the expired draft. A wakes and renews before B's still-visible Restore reaches storage.
+    lapse(s, rec!.id);
+    await act(async () => { await b.refreshUnsent(); });
+    expect(byLabel("Unsent messages")?.textContent).toContain("Then tidy up");
+    const restore = need(btn("Restore in new chat"), "expired draft's Restore button");
+    const restoreRecovered = vi.spyOn(b, "restoreRecovered");
+    let renewed: Rec | undefined;
+    await act(async () => {
+      await a.flushDrafts();
+      [renewed] = drafts(s.data);
+      expect(renewed).toMatchObject({ id: rec!.id, owner: me(a), text: "Then tidy up", attachments: [chip] });
+      expect(renewed?.leaseUntil).toBeGreaterThan(Date.now());
+      expect(restore.isConnected).toBe(true);
+      restore.click();
+      expect(restoreRecovered).toHaveBeenCalledExactlyOnceWith(rec!.id);
+      await restoreRecovered.mock.results[0]!.value;
+    });
+    expect(b.state.error).toBe("That message is open in another view.");
+    expect(byLabel("Unsent messages")).toBeNull();
+    expect(input().value).toBe("");
+    expect(b.state.attachments).toEqual([]);
+    expect(drafts(s.data)).toEqual([renewed]);
+
+    // A stops renewing again: after its lease, B's next new chat takes the text and attachment over together.
     lapse(s, rec!.id);
     await act(async () => { b.newChat(); });
-    await settle(10);
+    await vi.waitFor(() => { expect(input().value).toBe("Then tidy up"); }, { timeout: 1000 });
     expect(await b.draftOf(undefined)).toBe("Then tidy up");
     expect(b.state.attachments).toEqual([chip]);
     expect(drafts(s.data).map((r) => r.owner)).toEqual([me(b)]);
