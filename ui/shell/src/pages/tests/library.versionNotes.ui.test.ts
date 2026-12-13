@@ -20,12 +20,57 @@ beforeEach(() => {
 });
 afterEach(() => { act(() => render(null, root)); root.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
+const show = (e: RichEntry) => act(async () => {
+  render(h(AppDetail, { entry: e, tree: undefined, onClose: () => {}, onGet: () => {}, onUpdate: () => {}, onSettings: () => {} }), root);
+});
+
 async function open(e: RichEntry) {
   vi.spyOn(api, "portal").mockImplementation((async () => [{ version: "1.2.0", createdAt: 1 }, { version: "1.1.0", createdAt: 0 }]) as typeof api.portal);
-  await act(async () => { render(h(AppDetail, { entry: e, tree: undefined, onClose: () => {}, onGet: () => {}, onUpdate: () => {}, onSettings: () => {} }), root); });
+  await show(e);
   await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 }
 const notes = () => [...document.body.querySelectorAll("[data-testid=version-notes]")];
+
+it("distinguishes a failed Portal history read from the listed version", async () => {
+  let refuse!: (error: Error) => void;
+  let confirm!: (data: { versions: { version: string }[] }) => void;
+  const previous = new Promise<never>((_, reject) => { refuse = reject; });
+  const current = new Promise<{ versions: { version: string }[] }>((resolve) => { confirm = resolve; });
+  const portal = vi.spyOn(api, "portal").mockReturnValueOnce(previous).mockReturnValueOnce(current);
+  const unavailable = "Version history couldn’t be loaded. Showing the listed version only.";
+  const releaseRow = () => [...(notes()[0]?.previousElementSibling?.children ?? [])].map((node) => node.textContent);
+
+  await show(entry({ whatsNew: "First listing notes." }));
+  expect(document.body.textContent).toContain("Loading...");
+  expect(document.body.textContent).not.toContain(unavailable);
+  await act(async () => { refuse(new Error("Synthetic temporary read failure")); });
+  await vi.waitFor(() => expect(document.body.textContent).toContain(unavailable));
+  expect(document.body.textContent).not.toContain("Synthetic temporary read failure");
+  expect(releaseRow()).toEqual(["1.2.0", "listed"]);
+  expect(notes()[0]?.textContent).toBe("First listing notes.");
+
+  await show(entry({ source: "portal:prt_2", version: "2.0.0", whatsNew: "Second listing notes." }));
+  expect(document.body.textContent).toContain("Loading...");
+  expect(document.body.textContent).not.toContain(unavailable);
+  expect(notes()).toHaveLength(0);
+  await act(async () => { confirm({ versions: [{ version: "2.0.0" }, { version: "1.9.0" }] }); });
+  await vi.waitFor(() => expect(releaseRow()).toEqual(["2.0.0", "latest"]));
+  expect(document.body.textContent).toContain("1.9.0");
+  expect(document.body.textContent).not.toContain(unavailable);
+  expect(notes()[0]?.textContent).toBe("Second listing notes.");
+  expect(portal.mock.calls).toEqual([
+    ["prt_1", "GET", "/packages/dev.acme.notes/versions"],
+    ["prt_2", "GET", "/packages/dev.acme.notes/versions"],
+  ]);
+});
+
+it("does not need Portal history to show the bundled version and its notes", async () => {
+  const portal = vi.spyOn(api, "portal");
+  await show(entry({ source: "local", whatsNew: "Bundled notes." }));
+  await vi.waitFor(() => expect(notes()[0]?.textContent).toBe("Bundled notes."));
+  expect(document.body.textContent).not.toContain("Version history couldn’t be loaded");
+  expect(portal).not.toHaveBeenCalled();
+});
 
 describe("release notes in the versions list", () => {
   it("shows the current version's notes under that row only", async () => {

@@ -28,7 +28,7 @@ interface VersionRow { version: string; createdAt?: number; sha256?: string; blo
 
 function useVersions(e: RichEntry) {
   const key = JSON.stringify([e.source, e.packageId, e.version]);
-  const versions = useLoad<{ key: string; rows: VersionRow[] }>(async () => {
+  const versions = useLoad<{ key: string; rows: VersionRow[]; unavailable?: boolean }>(async () => {
     const fallback = [{ version: e.version }];
     if (e.source === "local") return { key, rows: fallback };
     try {
@@ -37,11 +37,11 @@ function useVersions(e: RichEntry) {
       const rows = arr.map((x) => ({ version: String(x.version), createdAt: x.createdAt ?? x.created_at, sha256: x.sha256, blockedAt: typeof x.blockedAt === "number" ? x.blockedAt : undefined })).filter((x) => x.version);
       return { key, rows: rows.length ? rows : fallback };
     } catch {
-      return { key, rows: fallback };
+      return { key, rows: fallback, unavailable: true };
     }
   }, [key]);
-  const current = versions.data?.key === key;
-  return { data: current ? versions.data?.rows : undefined, loading: !current || versions.loading };
+  const current = versions.data?.key === key ? versions.data : undefined;
+  return { data: current?.rows, unavailable: current?.unavailable === true, loading: !current || versions.loading };
 }
 
 export function AppDetail(props: {
@@ -176,11 +176,12 @@ export function AppDetail(props: {
         <Cap>Versions</Cap>
         {versions.loading && !versions.data ? <div class="muted" style={{ fontSize: textPx(12.5) }}>Loading...</div>
           : <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
+              {versions.unavailable && <p class="muted" style={{ margin: 0, fontSize: textPx(12.5) }}>Version history couldn’t be loaded. Showing the listed version only.</p>}
               {(versions.data ?? []).map((v) => (
                 <div>
                   <div style={{ display: "flex", gap: "var(--sp-2)", fontSize: textPx(12.5) }}>
                     <span class="num" style={{ fontWeight: "var(--fw-semibold)" }}>{v.version}</span>
-                    {v.version === e.version && <span class="muted">latest</span>}
+                    {v.version === e.version && <span class="muted">{versions.unavailable ? "listed" : "latest"}</span>}
                     {v.blockedAt !== undefined && <Pill kind="danger">Blocked</Pill>}
                     {v.createdAt && <span class="muted" style={{ marginLeft: "auto" }}>{new Date(v.createdAt).toLocaleDateString()}</span>}
                   </div>
