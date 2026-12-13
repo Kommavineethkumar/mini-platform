@@ -20926,3 +20926,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Verification:** Two synthetic members reproduced the missing warning. The existing shared-weekly editor now distinguishes matching saved cancellations from unrelated dates before a weekday change. Save preserves skips and Until exactly and does not change the separate grid move. 98 offline tests and Schedule typechecking passed, one live opt-in skipped.
 
 **Acceptance:** Seed a shared Saturday series with a matching saved skipped date, open it in a second synthetic member, and change to Sunday. The warning appears before a write, changes no notes or settings, and disappears when back on Saturday. No warning for skips unrelated to the original series. Keep conditional Save behavior unchanged.
+
+## Prompt 2433: Clear a stale Reader copy failure when the same retry starts a download
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** When an explicit Save a copy retry for the same current PDF successfully reaches the existing browser handoff, retire only that preceding failure notice. Leave newer or unrelated notices, repeat failures, cancellation, permission and Print fallback unchanged. Do not claim that a file reached disk.
+
+**Acceptance:** In the rendered Reader fixture, fail one copy, then deliberately retry the same PDF. Assert one handoff with exact filename and bytes, and the preceding failure disappears. Hold another retry while a newer unrelated notice appears; the newer notice remains after success. No real browser download.
