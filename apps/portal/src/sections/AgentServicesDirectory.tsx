@@ -95,11 +95,12 @@ export function AgentServicesDirectory({ account, person, workspace, workspaceNa
     if (current()) setPending(undefined);
   };
   const checkReceipt = () => run(async () => {
-    if (!pending) return;
+    const receipt = pending;
+    if (!receipt) return;
     setNote(""); setCanRetry(false); setDiscard();
-    const result = await agentServices.receipt(account, workspace, pending.id, pending.revision, pending.key);
+    const result = await withFreshPortalReads(() => agentServices.receipt(account, workspace, receipt.id, receipt.revision, receipt.key));
     if (!current()) return;
-    if (result.state === "recorded") await finish(pending, result.order);
+    if (result.state === "recorded") await finish(receipt, result.order);
     else if (result.state === "unconfirmed") {
       setNote("No recorded order is visible yet. The original send could still arrive.");
       setCanRetry(true);

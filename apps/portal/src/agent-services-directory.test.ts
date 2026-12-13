@@ -551,3 +551,30 @@ it("keeps a replacement local receipt visible in the status after the original w
   expect([...fx.saved.values()]).toEqual([expect.objectContaining({ key: newerKey })]);
   expect(sent()).toHaveLength(1);
 });
+
+it("checks a newly recorded service order without reusing a cached unconfirmed receipt", async () => {
+  let recorded = false;
+  fx.request.mockImplementation(async (_account: string, method: string, path: string) => {
+    if (method === "GET" && path.endsWith("/agent-services")) return { offered: [listing] };
+    if (method === "GET" && path.endsWith("/revisions/1")) return { listing };
+    if (method === "GET" && path.includes("/receipt?")) return recorded ? { state: "recorded", order } : { state: "unconfirmed" };
+    if (method === "POST" && path.endsWith("/request")) throw { code: "network_error", message: "Fixture lost reply" };
+    throw new Error("Unknown fixture route");
+  });
+  await show();
+  await draft();
+  await click("Send work order");
+  await vi.waitFor(() => expect(button("Check request status")?.disabled).toBe(false));
+  await click("Check request status");
+  await vi.waitFor(() => expect(root.textContent).toContain("No recorded order is visible yet"));
+  expect(fx.saved.size).toBe(1);
+  recorded = true;
+  await click("Check request status");
+  await vi.waitFor(() => expect(root.textContent).toContain("Work order recorded."));
+  expect(root.textContent).toContain(order.id);
+  expect(fx.saved.size).toBe(0);
+  expect(sent()).toHaveLength(1);
+  const reads = fx.request.mock.calls.filter(([, method, path]) => method === "GET" && path.includes("/receipt?"));
+  expect(reads).toHaveLength(2);
+  expect(reads[1]).toEqual(reads[0]);
+});
