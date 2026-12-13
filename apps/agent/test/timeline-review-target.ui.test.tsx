@@ -3,7 +3,7 @@ import { applyMotion } from "@mini/kit";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
-import { TimelinePane } from "../src/ui/TimelinePane";
+import { REVEAL_ITEM, TimelinePane } from "../src/ui/TimelinePane";
 import { TurnRail } from "../src/ui/TurnRail";
 import type { Controller, UiState } from "../src/ui/controller";
 
@@ -84,3 +84,49 @@ it.each([
     vi.unstubAllGlobals();
   }
 });
+
+it.each(["chat changes", "workspace changes", "run is removed"] as const)(
+  "cannot jump from an old Timeline row when the %s before repaint",
+  async (change) => {
+    const root = document.createElement("div");
+    const row = (chat: string, run: string) => ({
+      conv: {
+        id: chat,
+        items: [{ kind: "run", id: `item-${run}`, runId: run, at: 1 }],
+      },
+      runs: {},
+    });
+    const openView = vi.fn();
+    const reveal = vi.fn();
+    document.addEventListener(REVEAL_ITEM, reveal);
+    const c = {
+      mini: { context: { workspace: "first" }, ui: { openView } },
+      state: row("first-chat", "first-run"),
+    };
+    const show = () => act(() => render(<TimelinePane c={c as unknown as Controller} s={c.state as unknown as UiState} />, root));
+    const button = () => {
+      const row = root.querySelector<HTMLButtonElement>(".ag-timeline-body");
+      if (!row) throw new Error("Expected a clickable Timeline row");
+      return row;
+    };
+    try {
+      await show();
+      if (change === "workspace changes") c.mini.context.workspace = "second";
+      else c.state = row(change === "chat changes" ? "second-chat" : "first-chat", "second-run");
+
+      await act(() => button().click());
+      expect([reveal.mock.calls.length, openView.mock.calls.length]).toEqual([0, 0]);
+
+      c.state = row("current-chat", "current-run");
+      await show();
+      // An unrelated chat record refresh shouldn't retire the same, still-current run.
+      c.state = row("current-chat", "current-run");
+      await act(() => button().click());
+      expect(reveal).toHaveBeenCalledTimes(1);
+      expect(openView.mock.calls).toEqual([[{ view: "run", params: { runId: "current-run" }, slot: "pane" }]]);
+    } finally {
+      document.removeEventListener(REVEAL_ITEM, reveal);
+      await act(() => render(null, root));
+    }
+  },
+);
