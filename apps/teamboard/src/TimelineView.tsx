@@ -63,8 +63,8 @@ export function TimelineView(p: {
   return (
     <div class="tl">
       <div class="tl-bar">
-        <Segmented<TimelineGroup> label="Group the timeline by" value={group} onChange={setGroup}
-          items={[{ value: "milestone", label: "Milestone" }, { value: "status", label: "Status" }]} />
+        {!narrow && <Segmented<TimelineGroup> label="Group the timeline by" value={group} onChange={setGroup}
+          items={[{ value: "milestone", label: "Milestone" }, { value: "status", label: "Status" }]} />}
         <span class="grow" />
         <span class="muted num tl-sum">{scheduled} scheduled · {tl.unscheduled.length} unscheduled</span>
       </div>

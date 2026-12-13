@@ -841,6 +841,7 @@ describe("the timeline view", () => {
     const list = [mk("x1", "Overdue thing", "todo", 0, { due: offset(-3) }), mk("x2", "Later thing", "todo", 1, { due: offset(5) }), mk("x3", "No date", "todo", 2), mk("x4", "Finished", "done", 0, { due: offset(-1) })];
     await act(async () => { render(h(TimelineView, { tasks: list, milestones: [must(milestones[0], "milestones[0]")], columns, today, selected: null, narrow: true, onOpen, onOpenMilestone }), host); });
     expect(host.querySelector(".tl-grid")).toBeNull();
+    expect(host.querySelector('[aria-label="Group the timeline by"]')).toBeNull();
     const sections = [...host.querySelectorAll(".tl-day")];
     expect(must(sections[0], "sections[0]").getAttribute("aria-label")).toBe("Overdue");
     expect(must(sections[0], "sections[0]").textContent).toContain("Overdue thing");
