@@ -19364,3 +19364,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep already-loaded rows, stop automatic pagination on a self-repeating cursor, and allow one deliberate read of the same cursor rather than looping.
 
 **Verification:** A synthetic source that repeats the cursor shows a warning without changing rows. A subsequent advancing page clears it and continues. 39 focused tests and Notes TypeScript passed. Longer cursor cycles are not covered.
+
+## Prompt 2269: Ignore a delayed Canvas mind-map paste after the board changes
+
+**Status:** Verified on main (a2f92af5c). Not deployed.
+
+**Prompt:** Bind the async command-palette clipboard result to the original writable board, exact generation and latest Paste request. Do not insert from older results after a replacement or another paste.
+
+**Verification:** Two rendered synthetic relay cases produce zero stale board writes and allow one fresh paste. 71 focused checks and Canvas TypeScript passed, with the two key cases reverified after upstream runtime changes. No real clipboard, native or Host acceptance.
