@@ -46,6 +46,7 @@ const localWalkthrough = {
   }),
 };
 const checkWalkthrough = vi.fn();
+const readExactWalkthrough = vi.fn();
 let fixtureScope: CollabScope | undefined;
 let fixtureRoomName: string | undefined;
 
@@ -79,7 +80,7 @@ const mini = { collab:{ onScope: () => () => {}, scope: (): CollabScope => fixtu
   kind: "project", account: mini.context.account, orgId: mini.context.org, workspaceId: mini.context.workspace,
   projectId: mini.context.project, self: { id: "u-me", name: "Me" }, capabilities: capabilitiesFor("member", "project"),
   key: "fixture-project", label: { workspace: "Fixture" }, role: "member",
-}) }, kv: localWalkthrough, request: checkWalkthrough, ui:{toast, toastError}, context:originalContext, activeInterval, on: (event: string, fn: () => void) => {
+}) }, kv: localWalkthrough, cap: readExactWalkthrough, request: checkWalkthrough, ui:{toast, toastError}, context:originalContext, activeInterval, on: (event: string, fn: () => void) => {
   if (event === "context") contextListeners.add(fn);
   return () => { contextListeners.delete(fn); };
 }};
@@ -164,6 +165,7 @@ beforeEach(() => {
   savedWalkthroughs.clear();
   room.get.mockReset();
   checkWalkthrough.mockReset();
+  readExactWalkthrough.mockReset();
 });
 afterEach(async () => {
   setFrameActive(true);
@@ -527,6 +529,72 @@ describe("presenter", () => {
       }
     } finally { allowRead(); localWalkthrough.get.mockImplementation(get); }
   });
+
+  it.each(["clears exact check", "lost cleanup reply", "replacement", "explicit null", "scope changed"] as const)(
+    "keeps the verified share separate from local cleanup (%s)", async outcome => {
+      const owner = JSON.stringify(["acct-a", "org-a", "ws-a", "project-a", "u-me"]);
+      const key = "browser.walkthrough.share.v1." + createHash("sha256").update(owner).digest("hex");
+      const ref = { v: 1, owner, room: "walkthrough-abc", operationId: "fixture-operation-001",
+        expectedHead: 3, expectedEpoch: 42, started: 12, reservedAt: Date.now() };
+      const replacement = { ...ref, operationId: "fixture-operation-002" };
+      savedWalkthroughs.set(key, ref);
+      const receipt = { operationId: ref.operationId, started: ref.started, expectedEpoch: ref.expectedEpoch,
+        head: ref.expectedHead + 1, stepSeq: 5, expiresAt: Date.now() + 60_000 };
+      checkWalkthrough.mockResolvedValueOnce(receipt);
+      localWalkthrough.compareExchange.mockImplementationOnce(async () => {
+        if (outcome === "lost cleanup reply") savedWalkthroughs.delete(key);
+        throw new Error("Fixture could not confirm local cleanup");
+      });
+
+      await open();
+      await vi.waitFor(() => expect(button("Check recorded share")).toBeDefined());
+      await act(async () => { press("Check recorded share"); });
+      await vi.waitFor(() => expect(root.textContent).toContain("Confirmed shared step 5."));
+      await vi.waitFor(() => expect(button("Retry clearing saved check")).toBeDefined());
+      expect(root.textContent).toContain("Confirmed shared step 5. The saved check could not be cleared.");
+      expect(root.querySelector('[aria-label="Unconfirmed walkthrough share"]')).toBeNull();
+      expect(button("Check recorded share")).toBeUndefined();
+      expect(checkWalkthrough).toHaveBeenCalledExactlyOnceWith("GET",
+        "/api/v1/collab/project/project-a/walkthrough-abc/walkthrough-share-receipt?account=acct-a&org=org-a&operationId=fixture-operation-001");
+      expect(localWalkthrough.compareExchange).toHaveBeenCalledExactlyOnceWith(key, ref, undefined, "ws-a");
+
+      if (outcome === "replacement") savedWalkthroughs.set(key, replacement);
+      if (outcome === "explicit null") savedWalkthroughs.set(key, null);
+      let release!: (v: unknown) => void;
+      const held = new Promise<unknown>(resolve => { release = resolve; });
+      const values = () => savedWalkthroughs.has(key) ? { [key]: savedWalkthroughs.get(key) } : {};
+      readExactWalkthrough.mockImplementationOnce(async () => outcome === "scope changed" ? held : { values: values() });
+      try {
+        await act(async () => { press("Retry clearing saved check"); press("Retry clearing saved check"); });
+        await vi.waitFor(() => expect(readExactWalkthrough).toHaveBeenCalledExactlyOnceWith("storage.kv", "getMany", {
+          keys: [key], expectedWorkspace: "ws-a",
+        }));
+        if (outcome === "scope changed") {
+          await changeContext({ ...originalContext, project: "elsewhere" });
+          await act(async () => render(null, root));
+          await open();
+        }
+        await act(async () => { release({ values: values() }); await held; });
+        await flush();
+
+        if (outcome === "clears exact check" || outcome === "lost cleanup reply") {
+          expect(button("Retry clearing saved check")).toBeUndefined();
+          expect(root.textContent).toContain("Confirmed shared step 5. No saved check remains.");
+          expect(savedWalkthroughs.size).toBe(0);
+        } else {
+          expect(savedWalkthroughs.get(key)).toEqual(outcome === "replacement" ? replacement : outcome === "explicit null" ? null : ref);
+          if (outcome === "replacement") expect(root.textContent).toContain("The saved check changed.");
+          if (outcome === "explicit null") expect(root.textContent).toContain("Mini could not confirm the saved check was cleared.");
+          if (outcome === "scope changed") expect(button("Retry clearing saved check")).toBeUndefined();
+        }
+        expect(localWalkthrough.compareExchange).toHaveBeenCalledTimes(outcome === "clears exact check" ? 2 : 1);
+        expect(checkWalkthrough).toHaveBeenCalledTimes(1);
+        expect(openRoom).not.toHaveBeenCalled();
+        expect(openTab).not.toHaveBeenCalled();
+        expect(evalIn).not.toHaveBeenCalled();
+      } finally { release({}); }
+    },
+  );
 
   it("reviews only the loaded public visit and checks the exact saved share after a lost reply and reopening Browser", async () => {
     const scope = mini.collab.scope();

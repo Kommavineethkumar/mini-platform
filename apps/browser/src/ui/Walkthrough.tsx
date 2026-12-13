@@ -267,6 +267,13 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
   };
   const [presentationCanShare, setPresentationCanShare] = useState(false);
   const [pendingShare, setPendingShare] = useState<PendingWalkthroughShare>();
+  type ConfirmedShare = { pending: PendingWalkthroughShare; step: number };
+  const activeConfirmedShare = useRef<ConfirmedShare>();
+  const [confirmedShare, paintConfirmedShare] = useState<ConfirmedShare>();
+  const setConfirmedShare = (share?: ConfirmedShare) => {
+    activeConfirmedShare.current = share;
+    paintConfirmedShare(share);
+  };
   const [pendingShareReady, setPendingShareReady] = useState(false);
   const [pendingShareRead, setPendingShareRead] = useState<"failed" | "retrying">();
   const retryPendingShareRead = useRef<() => void>();
@@ -347,6 +354,7 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
         setReviewEnd(false);
         setPresentationCanShare(false);
         setPendingShare(undefined);
+        setConfirmedShare(undefined);
         setPendingShareReady(false);
         setPendingShareRead(undefined);
         setShareReview(undefined);
@@ -452,7 +460,7 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
 
   async function checkPendingShare() {
     const binding = presenterBinding, pending = pendingShare;
-    if (!binding || !pending || !presentationCurrent(binding) || savedAction.current || busy) return;
+    if (!binding || !pending || activeConfirmedShare.current || !presentationCurrent(binding) || savedAction.current || busy) return;
     savedAction.current = true;
     setSavedBusy(true);
     setPresentationNote("");
@@ -472,12 +480,53 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
         setPresentationNote("Mini could not confirm this share. Nothing was sent again.");
         return;
       }
-      const cleared = await local.clear(pending).catch(() => false);
+      const cleared = await local.clear(pending, () => presentationCurrent(binding)).catch(() => false);
       if (!presentationCurrent(binding)) return;
-      if (cleared) setPendingShare(undefined);
-      setPresentationNote(`Confirmed shared step ${step}. Nothing was sent again.`);
+      if (cleared) {
+        setPendingShare(undefined);
+        setPresentationNote(`Confirmed shared step ${step}. Nothing was sent again.`);
+      } else setConfirmedShare({ pending, step });
     } catch {
       if (presentationCurrent(binding)) setPresentationNote("Mini could not confirm this share. Nothing was sent again.");
+    } finally {
+      savedAction.current = false;
+      if (canConnect()) setSavedBusy(false);
+    }
+  }
+
+  async function clearConfirmedShare(reviewed: ConfirmedShare) {
+    const binding = presenterBinding;
+    if (!binding || activeConfirmedShare.current !== reviewed || savedAction.current || busy || !presentationCurrent(binding)) return;
+    const current = () => activeConfirmedShare.current === reviewed && presentationCurrent(binding);
+    savedAction.current = true;
+    setSavedBusy(true);
+    setPresentationNote("");
+    try {
+      const local = walkthroughShareStore(mini.kv, binding);
+      const readExact = () => local.readExact((key, expectedWorkspace) => {
+        if (!current()) throw new Error("The saved share changed.");
+        return mini.cap<unknown>("storage.kv", "getMany", { keys: [key], expectedWorkspace });
+      });
+      const exact = (marker: PendingWalkthroughShare) => JSON.stringify(marker) === JSON.stringify(reviewed.pending);
+      let stored = await readExact();
+      if (!current()) return;
+      if (stored && exact(stored)) {
+        const cleared = await local.clear(reviewed.pending, current).catch(() => false);
+        if (!current()) return;
+        // On an unknown cleanup reply, prove scoped raw absence, not expiry/normalization.
+        stored = cleared ? undefined : await readExact();
+        if (!current()) return;
+      }
+      if (stored) {
+        setPresentationNote(exact(stored) ? "Mini could not confirm the saved check was cleared."
+          : "The saved check changed. Reopen the walkthrough to check the current share.");
+        return;
+      }
+      setPendingShare(undefined);
+      setConfirmedShare(undefined);
+      setPresentationNote("Confirmed shared step " + reviewed.step + ". No saved check remains.");
+    } catch {
+      if (current()) setPresentationNote("Mini could not confirm the saved check was cleared.");
     } finally {
       savedAction.current = false;
       if (canConnect()) setSavedBusy(false);
@@ -833,9 +882,12 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
           <p role="alert">Mini could not read the saved share check from this device.</p>
           <Button disabled={savedBusy || busy} onClick={() => retryPendingShareRead.current?.()}>Retry saved share check</Button>
         </div>}
-        {pendingShare && <section aria-label="Unconfirmed walkthrough share">
+        {pendingShare && (confirmedShare ? <section aria-label="Confirmed walkthrough share">
+          <p role="status">Confirmed shared step {confirmedShare.step}. The saved check could not be cleared.</p>
+          <Button disabled={savedBusy || busy} onClick={() => void clearConfirmedShare(confirmedShare)}>Retry clearing saved check</Button>
+        </section> : <section aria-label="Unconfirmed walkthrough share">
           <Button disabled={savedBusy || busy} onClick={() => void checkPendingShare()}>Check recorded share</Button>
-        </section>}
+        </section>)}
         {presentation && <section aria-label="Saved presentation" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-2)" }}>
           <span>Saved presentation from this project</span>
           <Button disabled={savedBusy || busy} onClick={() => void doPresentation("check")}>Check saved presentation</Button>

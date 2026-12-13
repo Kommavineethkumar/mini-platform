@@ -205,8 +205,17 @@ export function walkthroughShareStore(kv: Store, binding: WalkthroughBinding) {
       const next = verify({ v: 1, owner, room: saved.room, operationId: crypto.randomUUID(), reservedAt: now, ...fence });
       return await kv.compareExchange?.(storageKey, prior, next, binding.workspace) === true ? next : undefined;
     },
-    async clear(exact: PendingWalkthroughShare) {
-      return await kv.compareExchange?.(await key(), verify(exact), undefined, binding.workspace) === true;
+    /** Read exactly this raw key without expiry filtering or coalescing explicit null into a missing key. */
+    async readExact(read: (key: string, workspace: string) => Promise<unknown>) {
+      const storageKey = await key();
+      const values = record(record(await read(storageKey, binding.workspace))?.values);
+      if (!values || Object.keys(values).some(name => name !== storageKey)) throw failure();
+      return Object.hasOwn(values, storageKey) ? verify(values[storageKey]) : undefined;
+    },
+    async clear(exact: PendingWalkthroughShare, stillCurrent?: () => boolean) {
+      const storageKey = await key();
+      return (!stillCurrent || stillCurrent()) &&
+        await kv.compareExchange?.(storageKey, verify(exact), undefined, binding.workspace) === true;
     },
   };
 }
