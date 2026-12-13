@@ -18590,3 +18590,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Fence each Liveboard Apply to the board generation it began on. A replacement ends the continuation without claiming an already-issued write was canceled. A new explicit Apply can proceed on the replacement and preserve the teammate edit.
 
 **Verification:** 72 synthetic Liveboard tests and Canvas TypeScript passed. Actual rendered same-handle replacement reproduced the stale write before the fix; fresh Apply passed. No real models, native app, or deployment.
+
+## Prompt 2175: Recover an Agent progress share interrupted before dispatch
+
+**Status:** Verified on main (db0d94fce). Not deployed.
+
+**Prompt:** When the local reservation reply disappears before any Host request, clear only the exact marker for this still-running attempt and original scope. Require a fresh explicit recipient review. Preserve other and already-dispatched attempts.
+
+**Verification:** 12 selected offline tests and Agent TypeScript passed. Red retained the marker; green made no share call until a fresh review. Changed scope and replacement markers stayed untouched.
