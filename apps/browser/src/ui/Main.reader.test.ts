@@ -132,6 +132,47 @@ it("ignores a cancelled read's late error instead of clearing the replacement re
 });
 
 
+it.each([
+  ["background", "rejected"],
+  ["background", "not an article"],
+  ["foreground", "rejected"],
+  ["foreground", "not an article"],
+] as const)("Reader failure notice belongs to the current tab (%s, %s)", async (where, outcome) => {
+  const read = pending();
+  await click("Reader mode");
+  const other = `${tabId}-notice-other`;
+  if (where === "background") {
+    await act(async () => { await dispatch({ type: "open", id: other, url: B, private: false, agent: false, activate: true, now: Date.now() }); });
+  }
+  const message = outcome === "rejected" ? "Synthetic extraction error for tab A" : "This page doesn't look like an article";
+  await act(async () => {
+    if (outcome === "rejected") read.reject(new Error(message));
+    else read.finish({ ...result("Short fixture"), words: 2, blocks: [] });
+  });
+  expect(fetchArticle).toHaveBeenCalledExactlyOnceWith(tabId);
+  expect(activeTab.value?.id).toBe(where === "background" ? other : tabId);
+  if (where === "background") {
+    expect(root.textContent).not.toContain(message);
+    await act(async () => { await dispatch({ type: "activate", id: tabId, now: Date.now() }); });
+    expect(root.textContent).not.toContain(message);
+  } else {
+    expect(root.textContent).toContain(message);
+  }
+  expect(button("Reader mode")).not.toBeNull();
+  expect(root.querySelector(".reader-loading-status")?.textContent).toBe("");
+});
+
+it("keeps successful Reader extraction available when returning to its background tab", async () => {
+  const read = pending();
+  await click("Reader mode");
+  await act(async () => { await dispatch({ type: "open", id: `${tabId}-ready-other`, url: B, private: false, agent: false, activate: true, now: Date.now() }); });
+  await act(async () => { read.finish(result("Ready background article")); });
+  expect(root.textContent).not.toContain("Ready background article");
+  await act(async () => { await dispatch({ type: "activate", id: tabId, now: Date.now() }); });
+  await articleVisible("Ready background article");
+  expect(fetchArticle).toHaveBeenCalledExactlyOnceWith(tabId);
+});
+
 it("shares current text but not an excerpt from a background tab's previous visit", async () => {
   const send = vi.spyOn(mini.intents, "send").mockResolvedValue({ ok: true, status: "handled", results: [] } as never);
   const share = async () => {
