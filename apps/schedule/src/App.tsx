@@ -488,7 +488,11 @@ export function App() {
   const saveEdit = async (s: Stored, seq: number, value: ScheduleEvent, visibility: Visibility) => {
     const toPrivate = chooseVisibility ? visibility === "me" : s.private;
     const source = reviewedRoom(s, seq);
-    if (toPrivate === s.private) { await source.update(s.id, value, { ifSeq: seq }); return; }
+    if (toPrivate === s.private) {
+      const saved = await source.update(s.id, value, { ifSeq: seq });
+      if (saved?.pending) throw new Error("The event change is queued for syncing and has not been confirmed. Closing the editor does not cancel it.");
+      return;
+    }
     const destination = roomFor(toPrivate);
     if (!destination) throw new Error("Your Only me events are not available right now.");
     if (destination.get(s.id)) throw new Error("That audience already has a copy of this event. Check both copies before moving it.");
