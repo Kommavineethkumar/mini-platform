@@ -154,6 +154,16 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
     }
   }, [msgs]);
   useEffect(() => { setState("loading"); void load(); }, [load]);
+  const refreshRetry = useRef(false);
+  const [retryingRefresh, setRetryingRefresh] = useState(false);
+  const retryRefresh = async () => {
+    if (refreshRetry.current) return;
+    refreshRetry.current = true;
+    setRetryingRefresh(true);
+    try { await load(); }
+    finally { refreshRetry.current = false; setRetryingRefresh(false); }
+  };
+
 
   // The last line of each channel and DM, fetched again only when its head moves.
   const [previews, setPreviews] = useState<Record<string, ChatMessage | undefined>>({});
@@ -294,7 +304,9 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
       </search>
       {state === "loading" && <p class="tb-in-note"><Spinner /> Loading your conversations</p>}
       {state === "error" && <div class="tb-in-note"><ErrorNote error={error} /><Button size="sm" onClick={() => { setState("loading"); void load(); }}>Try again</Button></div>}
-      {state === "ready" && error && <ErrorNote error={error} />}
+      {state === "ready" && error && <div class="tb-in-note"><ErrorNote error={error} />
+        <Button size="sm" disabled={retryingRefresh} onClick={() => void retryRefresh()}>{retryingRefresh ? "Retrying…" : "Try again"}</Button>
+      </div>}
       {state === "ready" && !shown.length && (
         convs.length
           ? <p class="tb-in-note">Nothing matches. Try another search or show all kinds.</p>
