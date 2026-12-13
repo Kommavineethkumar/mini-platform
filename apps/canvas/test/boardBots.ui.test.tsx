@@ -655,3 +655,29 @@ it("does not attach a different personal bot when an explicitly selected bot dis
   await submit();
   expect(add).toHaveBeenCalledExactlyOnceWith(alpha, "");
 });
+
+it("keeps a frame comment re-entered during an older send even if the text matches", async () => {
+  const room = fakeRoom([]);
+  let acknowledge: (() => void) | undefined;
+  const held = new Promise<void>(resolve => { acknowledge = resolve; });
+  vi.mocked(room.update).mockImplementationOnce(async (id, value) => {
+    await held;
+    return { id, value, seq: 2, by: ME.id, at: 2 };
+  });
+  const el = mount(undefined, [], room);
+  const area = must(el.querySelector<HTMLTextAreaElement>("textarea[aria-label='Comment on Frame 1']"));
+  await type(area, "Review this version");
+  await act(async () => { area.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+  expect(room.update).toHaveBeenCalledTimes(1);
+  await type(area, "Another draft");
+  await type(area, "Review this version");
+  await act(async () => {
+    acknowledge?.(); await held;
+    for (let i = 0; i < 8; i++) await Promise.resolve();
+  });
+  expect(area.value).toBe("Review this version");
+  expect(room.update).toHaveBeenCalledTimes(1);
+  await act(async () => { area.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+  expect(room.update).toHaveBeenCalledTimes(2);
+  await vi.waitFor(() => expect(area.value).toBe(""));
+});
