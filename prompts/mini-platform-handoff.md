@@ -19344,3 +19344,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Retire a pending grid pointer and preview when the viewed range changes so releasing the old gesture cannot draft an event on the previous date.
 
 **Verification:** Next day and switching to Week suppress the old create callback. A new drag opens exactly one correct event draft. 80 offline tests and Schedule TypeScript passed.
+
+## Prompt 2267: Let Agent retry loading a workspace’s saved chat list
+
+**Status:** Verified on main (712faa804). Not deployed.
+
+**Prompt:** Distinguish unreadable from confirmed empty in Navigator. Retry only the exact current workspace list and ignore responses from a workspace the user left. Do not open or send any chat as a side effect.
+
+**Verification:** Storage failure shows Retry rather than No chats yet. Two clicks read once, genuine empty is shown after a successful check, and a held previous workspace never appears. 16 focused tests and Agent TypeScript passed; no model or real chats.
