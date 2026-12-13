@@ -19856,3 +19856,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Compare Mini's installed Chromium engine pack with Built-in on one disposable visible Ubuntu desktop. Pin the Mini Host, Browser, Chromium pack and executable with exact versions and hashes. Use the same loopback page and comparable fresh profiles. Record process counts, proportional memory and reopen-to-first-successful-input before launch, after the last tab closes in the foreground, and after leaving Mini in the background through its normal idle period. Keep the existing runtime and policy; do not substitute headless Chromium, override the idle timer, or use a real profile.
 
 **Acceptance:** Follow the identified engine process tree rather than summing resident memory across shared processes. Confirm that Chromium reclaims the idle zero-page runtime within the configured policy plus normal watchdog and exit time, then accepts actual page input in a reopened tab. Report Built-in separately without assuming it follows the same policy, and report failed or unavailable stages as such. If a matching installed pack or visible desktop is unavailable, leave this unverified rather than presenting CI as a desktop result.
+
+## Prompt 2322: Replace an unavailable Agent rehearsal reviewer without rerunning it
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Let the original author preview one eligible independent lead from the same team when the reviewer is no longer eligible for an undecided saved rehearsal. Use the same stored comparison and current service revision, without re-uploading a report or running Agent. After explicit confirmation, atomically create one linked undecided review for the new reviewer and retire the old request as historical. Keep the comparison and history intact; never copy a decision or change service, Gateway, or pilot settings.
+
+**Acceptance:** Use one author and two synthetic team leads. After the first lead loses eligibility, preview has no writes; a deliberate confirmation repeated twice produces one successor with the same comparison digest and a new review binding. The new lead can review it. The old request stays historical even if the original lead returns. Changed service revision, a decided predecessor, or an ineligible reviewer must leave everything unchanged. No model or real service calls.
