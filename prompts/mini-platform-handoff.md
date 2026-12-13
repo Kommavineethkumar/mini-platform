@@ -21536,3 +21536,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When the focused inline Close is activated, return focus to the same version’s existing disclosure button. If focus is elsewhere, leave it there. Do not restore a version, change profile settings, or add a read or tab stop.
 
 **Verification:** The exact row regression failed on baseline. Two focused offline cases and Agent TypeScript passed; 28 other tests were not run in this slice. No real settings or restore action.
+
+## Prompt 2496: Show when Reader Properties couldn’t measure the current page
+
+**Status:** Verified on main (5bc293aa63de45a4b6f2901dae52a43ed3669ca5). Not deployed.
+
+**Prompt:** For the exact current PDF and page, distinguish an unreadable size from genuine pending and absent properties. Keep other metadata independent and reopening on its existing read. Do not add a retry action or reveal parsing details.
+
+**Verification:** A held-metadata case reproduced the wrong loading label. All 143 related offline Reader checks and scoped TypeScript passed; reopening still displays a later valid measurement. No native or deployment verification.
+
+## Prompt 2497: Consider keeping a Start search draft when returning to the same ordinary tab
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Decide whether an ordinary Start tab should remember its completed unsent query and provider when switching tabs. Reuse an existing per-tab draft owner if available; do not add persisted state. Keep the existing keyed Start view and focus/navigation behavior. Do not implement if the only safe option requires retaining private, agent, or different-profile state.
+
+**Acceptance:** In a rendered A→B→A fixture, retain only A’s eligible draft and provider, never transfer it to B, never submit or focus on return, exclude private and agent tabs, and clear on closing, replacing, leaving Start, or scope/pane/profile changes. No unfinished IME text or restart restore.
