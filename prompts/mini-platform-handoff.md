@@ -17752,3 +17752,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** New teammate messages must not jump the reader to the end. Follow the newest again when the reader returns to the bottom.
 
 **Verification:** Shipped `7619a4042`. Synthetic rendered regression reproduced the jump on baseline; 20 focused chat tests and Canvas TypeScript passed. No live chat or native verification.
+
+## Prompt 2071: Show only the open Team Board's activity
+
+**Status:** Verified on main (b95e1ae82). Not deployed.
+
+**Prompt:** Filter delivered task activity to the current board’s exact account, organization, workspace, and project. Preserve workspace-level activity only on workspace-level boards; do not change event delivery or permissions.
+
+**Verification:** Shipped `b95e1ae82`. Synthetic mounted regression: activity from other boards no longer appears. 24 focused tests and strict TypeScript passed; one live opt-in skipped.
