@@ -20519,11 +20519,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2392: Reopen a Browser tab in its original group, even when names match
 
-**Status:** Candidate tested; publication held.
+**Status:** Verified on main (24b12ac142a9d9bb3f86edcf8cab93e1eec0e99a). Not deployed.
 
 **Prompt:** For ordinary Reopen Closed Tab and its Undo entry point, use the saved group identity rather than its display name. Reuse the original group if present or restore it under the existing rules without making duplicate groups on retry. Leave same-name groups, optional Kin behavior, and private handling unchanged.
 
-**Verification:** 145 focused checks passed with the candidate. The same five Browser TypeScript errors occur on unpatched main and the candidate after a separate Browser change; full validation has not passed. No source publication or native test for this change.
+**Verification:** After the separate Browser TypeScript repair, all 145 offline checks and Browser TypeScript passed. Regular Reopen and Undo preserve exact saved group identity, keep same-name neighbors, and avoid duplicates on a storage retry. No native or real browser data tested.
 
 **Acceptance:** Use fake regular tabs with two distinct IDs that share a group name. Reopen after the original group is removed; it restores the saved group and color without touching the other. Verify a same-ID renamed group is reused and a replay cannot duplicate it.
 
