@@ -152,6 +152,8 @@ export function App() {
   const [notice, setNotice] = useState<string | null>(null);
   /** Something that is not wrong, but the person should know: a drag that did less than it looked like. */
   const [info, setInfo] = useState<string | null>(null);
+  const [queuedGridRoom, setQueuedGridRoom] = useState<Room>();
+  const gridGesture = useRef(0);
   const [now, setNow] = useState(() => Date.now());
   const [anchor, setAnchor] = useState(() => startOfDay(Date.now()));
   const [view, setView] = useState<View>(() => (typeof window !== "undefined" && window.innerWidth < 640 ? "day" : "week"));
@@ -245,6 +247,7 @@ export function App() {
       setOpenFailure(null);
       setPrivateRecovery(null);
       setNotice(null);
+      setQueuedGridRoom(undefined);
       const ctx = mini.context as { account?: string; workspace?: string } | undefined;
       const expectTeam = scopeKind ? scopeKind !== "personal" : !!(ctx?.account && ctx.workspace && !ctx.workspace.startsWith("local:"));
       const openPrivate = () => c.room<ScheduleEvent, never>(PRIVATE_ROOM, { scope: "personal", validate: validEvent })
@@ -488,6 +491,8 @@ export function App() {
     const reviewed = isPrivate ? privateRoom : room;
     return roomContext.current === scheduleContext() && reviewed === (isPrivate ? privateRef.current : roomRef.current) ? reviewed : null;
   };
+  const showGridReceipt = (view === "week" || view === "day") && queuedGridRoom === room && roomFor(false) === room &&
+    room.capabilities.canRead && rs.status !== "closed" && rs.status !== "access-removed";
   // A shared schedule this role cannot change still lets the person keep their own events beside it.
   const canCreate = !rs.readOnly || (privateRoom !== null && !ps.readOnly);
   const defaultVisibility: Visibility = rs.readOnly && privateRoom ? "me" : "everyone";
@@ -557,7 +562,8 @@ export function App() {
 
   /** An occurrence was moved or resized: a single event takes the change, a series shifts by the same amount. */
   const change = (id: string, to: ScheduleEvent) => {
-    setNotice(null); setInfo(null);
+    const gesture = ++gridGesture.current;
+    setNotice(null); setInfo(null); setQueuedGridRoom(undefined);
     const occ = occurrences.find((o) => o.id === id);
     const target = occ && roomFor(occ.private);
     const source = occ && stored.find((s) => s.id === occ.eventId && s.private === occ.private);
@@ -576,8 +582,11 @@ export function App() {
       if (onlyTime) setInfo(`This event repeats every ${cadence}. Moving it to another day without changing its time didn’t change the schedule.`);
       return;
     }
-    target.update(occ.eventId, series, { ifSeq: reviewed.seq }).then(() => {
-      if (onlyTime && roomFor(occ.private) === target) indicateTime();
+    target.update(occ.eventId, series, { ifSeq: reviewed.seq }).then((saved) => {
+      if (roomFor(occ.private) !== target) return;
+      if (saved?.pending) {
+        if (gesture === gridGesture.current && !occ.private && target.scope.kind !== "personal") setQueuedGridRoom(target);
+      } else if (onlyTime) indicateTime();
     }, (e) => {
       if (roomFor(occ.private) === target) setNotice(explain(e));
     });
@@ -875,8 +884,10 @@ export function App() {
       {notice && (
         <Banner class="notice" layout="bleed" tone="danger" role="alert" onDismiss={() => setNotice(null)}>{notice}</Banner>
       )}
-      {info && (
-        <Banner class="notice" layout="bleed" role="status" onDismiss={() => setInfo(null)}>{info}</Banner>
+      {(showGridReceipt || info) && (
+        <Banner class="notice" layout="bleed" role="status" onDismiss={() => {
+          if (showGridReceipt) setQueuedGridRoom(undefined); else setInfo(null);
+        }}>{showGridReceipt ? "The timing change was queued for syncing. It wasn’t confirmed at submission." : info}</Banner>
       )}
 
       {next.length > 0 && (

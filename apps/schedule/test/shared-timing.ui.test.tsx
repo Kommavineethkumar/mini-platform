@@ -6,6 +6,7 @@ import { capabilitiesFor, collabScopeKey } from "@mini/types";
 import type { CollabDriver, CollabDriverEvent, CollabRoom, MiniCollab } from "@mini/sdk";
 import { fakeCollab, relay, teamScope } from "../../canvas/test/teamNet";
 import { App } from "../src/App";
+import { HOUR_PX } from "../src/WeekGrid";
 import { clock, rangeLabel, SCHEDULE_ROOM, validEvent, type ScheduleEvent, type Span } from "../src/model";
 
 const fx = vi.hoisted(() => ({
@@ -38,7 +39,7 @@ afterEach(async () => {
   vi.resetAllMocks();
 });
 
-async function setup(span?: Span, queueFirst = false) {
+async function setup(span?: Span & { repeat?: ScheduleEvent["repeat"] }, queueFirst = false) {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(local(9, 8, 0));
   const net = relay(SCHEDULE_ROOM);
@@ -702,4 +703,73 @@ it.each(["room replacement", "role change", "offline", "lost access"] as const)(
     expect(section()).toBeNull();
   }
   expect(net.log.filter(row => row.by === "a")).toEqual([]);
+});
+
+it.each([
+  { label: "queued one-off", daily: false, queues: true },
+  { label: "queued daily across days", daily: true, queues: true },
+  { label: "confirmed daily across days", daily: true, queues: false },
+])("distinguishes the existing shared grid timing receipt for $label", async ({ daily, queues }) => {
+  const start = local(8, 10, 0), end = local(8, 10, 30);
+  const { a, project, net, peer, source, original, saved, flush, queuedSends, roomLoads } =
+    await setup({ start, end, ...(daily ? { repeat: "daily" } : {}) }, queues);
+  await act(() => button("Cancel").click());
+  const prior = peer.get("first"), decoy = peer.get("decoy");
+  const expected = { ...original, start: local(8, 10, 30), end: local(8, 11, 0) };
+  const day = new Intl.DateTimeFormat(undefined, { weekday: "long", month: "long", day: "numeric" }).format(start);
+  const event = [...root.querySelectorAll<HTMLButtonElement>('.ev-body[aria-label^="Design review,"]')]
+    .find(el => el.getAttribute("aria-label")?.includes(day))!;
+  const cols = root.querySelector(".cols")!;
+  const columns = [...cols.querySelectorAll(".col")];
+  const col = columns.indexOf(event.closest(".col")!);
+  expect(col).toBeGreaterThan(daily ? 0 : -1);
+  cols.getBoundingClientRect = () => new DOMRect(0, 0, columns.length * 100, 24 * HOUR_PX);
+  const drag = (target: EventTarget, type: string, x: number, y: number) =>
+    target.dispatchEvent(new PointerEvent(type, { button: 0, pointerId: 11, clientX: x, clientY: y, bubbles: true }));
+  const requests = fx.request.mock.calls.length, initialLoads = roomLoads.mock.calls.length;
+  const status = () => root.querySelector('.notice [aria-live="polite"] .mini-banner-body')?.textContent;
+  const queuedMessage = "The timing change was queued for syncing. It wasn’t confirmed at submission.";
+  const timeChanged = "This event repeats every day, so only its time changed.";
+  if (queues) await act(() => net.status("offline"));
+  await act(() => { drag(event, "pointerdown", col * 100 + 50, 10 * HOUR_PX); });
+  await act(() => { drag(window, "pointerup", (col - Number(daily)) * 100 + 50, 10.5 * HOUR_PX); });
+
+  if (queues) {
+    await vi.waitFor(() => expect(source().get("first")).toMatchObject({ pending: true, value: expected }));
+    await vi.waitFor(() => expect(status()).toBe(queuedMessage));
+    expect(root.textContent).not.toContain(timeChanged);
+    expect(queuedSends).toHaveBeenCalledExactlyOnceWith([expect.objectContaining({ op: "set", id: "first", ifSeq: saved.seq, value: expected })]);
+    expect(net.log.filter(row => row.by === "a")).toEqual([]);
+    expect(peer.get("first")).toEqual(prior);
+    expect(peer.get("decoy")).toEqual(decoy);
+    expect(roomLoads).toHaveBeenCalledTimes(initialLoads);
+    expect(fx.request).toHaveBeenCalledTimes(requests);
+    if (daily) {
+      const old = source();
+      const replacement = { ...project, projectId: "prj_2" };
+      replacement.key = collabScopeKey("project", replacement);
+      await act(() => a.setScope(replacement));
+      await vi.waitFor(() => expect(source()).not.toBe(old));
+      expect(root.textContent).not.toContain(queuedMessage);
+      expect(net.log.filter(row => row.by === "a")).toEqual([]);
+    } else {
+      await act(() => root.querySelector<HTMLButtonElement>('.notice button[aria-label="Dismiss"]')!.click());
+      expect(status()).toBeUndefined();
+      expect(net.log.filter(row => row.by === "a")).toEqual([]);
+      // The fake transport, not the UI or its dismiss button, sends the original held change once.
+      await act(() => net.status("live"));
+      await act(flush);
+      await vi.waitFor(() => expect(peer.get("first")?.value).toEqual(expected));
+      expect(status()).toBeUndefined();
+      expect(net.log.filter(row => row.by === "a")).toEqual([expect.objectContaining({ id: "first", value: expected })]);
+      expect(queuedSends).toHaveBeenCalledTimes(1);
+      expect(fx.request).toHaveBeenCalledTimes(requests);
+    }
+  } else {
+    await vi.waitFor(() => expect(status()).toBe(timeChanged));
+    expect(root.textContent).not.toContain(queuedMessage);
+    expect(peer.get("first")?.value).toEqual(expected);
+    expect(net.log.filter(row => row.by === "a")).toEqual([expect.objectContaining({ id: "first", value: expected })]);
+  }
+  expect(peer.get("decoy")).toEqual(decoy);
 });
