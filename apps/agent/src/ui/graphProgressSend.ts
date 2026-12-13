@@ -36,8 +36,8 @@ export function progressSendJournal(
     let removed = false;
     try { removed = await store.compareExchange?.(key, attempt, undefined) === true; }
     catch { /* The local deletion may have landed before its reply was lost. */ }
-    // The Portal outcome is already verified. If the same scoped journal is empty, cleanup is done without a retry.
-    // An existing (including replacement) record or an unreadable journal is not proof of cleanup.
+    // The outcome is already verified, or this caller knows its attempt never dispatched. An empty journal
+    // confirms cleanup without retrying it; a replacement or unreadable journal does not.
     if (!removed && await read(key) !== undefined)
       throw new Error("The saved check changed. No status was sent again.");
     ensure();
@@ -58,8 +58,16 @@ export function progressSendJournal(
       const requestKey = hex(crypto.getRandomValues(new Uint8Array(16)));
       const attempt = { requestKey, witness: await witness(requestKey, item) };
       ensure();
-      if (await store.compareExchange?.(key, undefined, attempt) !== true)
-        throw new Error("Check the previous send first. Nothing new was sent.");
+      let reserved: boolean | undefined;
+      try { reserved = await store.compareExchange?.(key, undefined, attempt); }
+      catch {
+        // Only this still-running caller knows its attempt never reached dispatch.
+        // If our reservation was written before the reply was lost, clear only that exact marker in this scope.
+        const saved = await read(key).catch(() => undefined);
+        if (saved?.requestKey === attempt.requestKey && saved.witness === attempt.witness) await clear(key, attempt);
+        throw new Error("Mini could not confirm its local send reservation. Nothing was sent.");
+      }
+      if (reserved !== true) throw new Error("Check the previous send first. Nothing new was sent.");
       try { await recheck(); ensure(); }
       catch (error) {
         if (current()) await store.compareExchange?.(key, attempt, undefined);

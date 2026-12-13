@@ -5,6 +5,8 @@ import { expect, it, vi } from "vitest";
 import type { GraphProgressObservation } from "../src/core/task-graph";
 import { GraphProgressSenderReview } from "../src/ui/GraphProgressSenderReview";
 import type { Controller } from "../src/ui/controller";
+import type { KvStore } from "../src/core/types";
+import { progressSendJournal } from "../src/ui/graphProgressSend";
 
 it("requires a recipient review for a replacement progress snapshot before sending", async () => {
   const root = document.createElement("div");
@@ -108,3 +110,100 @@ it.each(["initial read", "after checking a receipt", "before changing project"] 
     }
   },
 );
+
+const reservationScope = { account: "fixture", org: "org", workspace: "fixture/workspace", project: "project" };
+const reservationSnapshot = { status: "waiting-for-review", observedAt: 100 } as const;
+const reservationPeer = { userId: "fixture-peer", name: "Teammate", email: "peer@example.test", role: "member" };
+
+function lostReservation(scenario: "own marker" | "other marker" | "changed scope") {
+  const data = new Map<string, unknown>();
+  let current = true, failed = false;
+  const read = vi.fn(async (key: string) => data.get(key));
+  const swap = vi.fn(async (key: string, expected: unknown, replacement: unknown) => {
+    if (JSON.stringify(data.get(key)) !== JSON.stringify(expected)) return false;
+    if (replacement === undefined) data.delete(key);
+    else {
+      const attempt = replacement as { requestKey: string; witness: string };
+      data.set(key, structuredClone(attempt));
+      if (!failed) {
+        failed = true;
+        if (scenario === "other marker") data.set(key, { ...attempt, witness: "0".repeat(64) });
+        if (scenario === "changed scope") current = false;
+        throw new Error("Fixture lost the local reservation acknowledgment.");
+      }
+    }
+    return true;
+  });
+  const store: KvStore = { get: async <T,>(key: string) => (await read(key)) as T | undefined,
+    set: async () => { throw Error("Unexpected ordinary write"); }, compareExchange: swap };
+  const cap = vi.fn(async (name: string, op: string, input: { share: { toUserId: string; status: string; observedAt: number } }) => {
+    expect([name, op]).toEqual(["portal.api", "shareAgentProgress"]);
+    return { checkpoint: { ...input.share, id: "agp_" + "a".repeat(32), projectId: reservationScope.project, expiresAt: Date.now() + 60_000 } };
+  });
+  const mini = { cap, context: reservationScope, on: () => () => {} };
+  const journal = (active = () => true) => progressSendJournal(mini as unknown as Parameters<typeof progressSendJournal>[0], store,
+    reservationScope, () => current && active());
+  return { data, mini, cap, read, swap, journal };
+}
+
+it("releases an exact pre-dispatch reservation after the local reply is lost and needs a fresh review", async () => {
+  const f = lostReservation("own marker");
+  const root = document.createElement("div");
+  const recheck = vi.fn(async () => {});
+  const c = { mini: f.mini, canPreviewTaskGraphProgress: () => true,
+    hasPendingAgentProgressSend: () => f.journal().pending(), progressRecipients: async () => [reservationPeer],
+    reviewProgressRecipient: async () => {},
+    sendAgentProgress: (snapshot: GraphProgressObservation, recipient: typeof reservationPeer, active: () => boolean) =>
+      f.journal(active).submit({ ...snapshot, toUserId: recipient.userId }, recheck),
+  } as unknown as Controller;
+  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+  const click = async (label: string) => {
+    const el = await vi.waitFor(() => {
+      const found = button(label);
+      if (!found || found.disabled) throw Error("Missing or disabled: " + label);
+      return found;
+    });
+    await act(() => el.click());
+  };
+  try {
+    await act(() => render(<GraphProgressSenderReview c={c} snapshot={reservationSnapshot} />, root));
+    await click("Choose progress recipient");
+    const picker = root.querySelector("select");
+    if (!picker) throw Error("Missing teammate picker");
+    await act(() => { picker.value = reservationPeer.userId; picker.dispatchEvent(new Event("change", { bubbles: true })); });
+    await click("Review recipient");
+    const oldSend = button("Send progress checkpoint");
+    await click("Send progress checkpoint");
+    await vi.waitFor(() => expect(root.querySelector('[role="alert"]')).not.toBeNull());
+    expect(f.data.size, "Only this unsent marker should have been cleared").toBe(0);
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain("Nothing was sent.");
+    expect(f.cap).not.toHaveBeenCalled();
+    expect(recheck).not.toHaveBeenCalled();
+    expect(f.swap).toHaveBeenCalledTimes(2);
+    expect(f.swap.mock.calls[1]).toEqual([f.swap.mock.calls[0]?.[0], f.swap.mock.calls[0]?.[2], undefined]);
+    expect(button("Check sent progress")).toBeUndefined();
+    expect(button("Send progress checkpoint")).toBeUndefined();
+    await act(() => oldSend?.click());
+    expect(f.cap).not.toHaveBeenCalled();
+    await click("Review recipient");
+    await click("Send progress checkpoint");
+    await vi.waitFor(() => expect(root.textContent).toContain("Portal confirmed the exact saved progress."));
+    expect(f.cap).toHaveBeenCalledTimes(1);
+    expect(recheck).toHaveBeenCalledTimes(1);
+    expect(f.data.size).toBe(0);
+  } finally { await act(() => render(null, root)); }
+});
+
+it.each(["other marker", "changed scope"] as const)("keeps the pre-dispatch reservation unchanged for %s", async scenario => {
+  const f = lostReservation(scenario);
+  const recheck = vi.fn(async () => {});
+  await expect(f.journal().submit({ ...reservationSnapshot, toUserId: reservationPeer.userId }, recheck)).rejects.toThrow();
+  expect(f.data.size).toBe(1);
+  if (scenario === "other marker") {
+    const [saved] = f.data.values();
+    expect(saved).toEqual({ ...(f.swap.mock.calls[0]?.[2] as object), witness: "0".repeat(64) });
+  } else expect(f.read).not.toHaveBeenCalled();
+  expect(f.swap).toHaveBeenCalledTimes(1);
+  expect(f.cap).not.toHaveBeenCalled();
+  expect(recheck).not.toHaveBeenCalled();
+});
