@@ -1132,6 +1132,43 @@ it("keeps a History row’s saved page text until its deletion is confirmed", as
   } finally { retained.mockRestore(); write.mockRestore(); }
 });
 
+it("keeps Look Again text when deleting all History is not confirmed", async () => {
+  const { snapshots } = await import("../lookAgain");
+  const row = { id: "host-visit", url: "https://retained.fixture.invalid/page", title: "Host visit kept", visitedAt: Date.now() };
+  let refused = true;
+  const request = vi.spyOn(mini, "request").mockImplementation(async <T,>(method: string, path: string): Promise<T> => {
+    if (method === "POST" && path === "/api/v1/data/clear-browsing") {
+      if (refused) throw new Error("Fixture refused bulk History clear");
+      return { cleared: 1 } as T;
+    }
+    return { entries: [row] } as T;
+  });
+  const forget = vi.spyOn(snapshots(), "forgetAll").mockResolvedValue(undefined);
+  const click = (label: string) => act(() => { must(btn(label), label).click(); });
+  const clearEverything = async () => {
+    await click("Clear history");
+    await click("Everything");
+    await click("Delete");
+  };
+  const clearRequests = () => request.mock.calls.filter(([method, path]) => method === "POST" && path === "/api/v1/data/clear-browsing");
+  try {
+    await act(() => { render(<P.HistoryPage onOpen={onOpen} />, root); });
+    await vi.waitFor(() => expect(root.textContent).toContain(row.title));
+    await clearEverything();
+    await vi.waitFor(() => expect(root.textContent).toContain("Browser couldn’t confirm the deletion"));
+    expect(root.textContent).toContain(row.title);
+    expect(clearRequests()).toHaveLength(1);
+    expect(forget).not.toHaveBeenCalled();
+
+    refused = false;
+    await clearEverything();
+    await vi.waitFor(() => expect(forget).toHaveBeenCalledTimes(1));
+    expect(clearRequests()).toHaveLength(2);
+    expect(root.textContent).not.toContain(row.title);
+    expect(root.textContent).not.toContain("Browser couldn’t confirm the deletion");
+  } finally { forget.mockRestore(); request.mockRestore(); S.hostHistory.value = []; }
+});
+
 it("lets the user retry History Undo after an unconfirmed restore without duplicating a visit", async () => {
   const key = "browser.history";
   const row = { url: "https://fixture.example/visit", title: "Kept fixture page", visitedAt: Date.now(), by: "you" as const };

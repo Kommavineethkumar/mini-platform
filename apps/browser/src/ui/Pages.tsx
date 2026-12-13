@@ -437,9 +437,10 @@ export function HistoryPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: st
       const cleared = await clearHistory(row ? entry => sameVisit(entry, row) : undefined);
       if (mini.context?.workspace !== workspace) return;
       setDeleteProblem(!cleared);
+      // A refused history clear must not separately discard what Look again retained.
+      if (!cleared) return;
       if (!row) await snapshots().forgetAll();
-      // A refused or blocked row delete must not separately discard what Look again retained.
-      else if (cleared && row.by === "you") void snapshots().forgetPage(row.url, row.profile).catch(() => {});
+      else if (row.by === "you") void snapshots().forgetPage(row.url, row.profile).catch(() => {});
     }
     catch { setDeleteProblem(true); }
     finally { deleting.current = false; setBusy(false); setConfirm(); }
