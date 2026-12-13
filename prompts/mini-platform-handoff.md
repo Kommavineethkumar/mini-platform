@@ -18844,3 +18844,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Track exact workspace and project IDs, not project counts, when reloading details and summaries. Fetch current rows when the roster changes so a newly listed card has its own description and progress.
 
 **Verification:** Three offline Portal project deep-link tests and TypeScript passed. Rendered replacement with unchanged count removed the former card and loaded the exact new description. No live Portal writes.
+
+## Prompt 2206: Keep Schedule from following an obsolete external meeting link
+
+**Status:** Verified on main (e39421d37). Not deployed.
+
+**Prompt:** Check the confirmed room entry, exact occurrence and link before opening from Up next or Agenda. Ignore stale clicks and middle-clicks after a teammate changes a link, skips an occurrence or the workspace changes. Fresh links keep ordinary browser behavior.
+
+**Verification:** 80 offline Schedule tests and TypeScript passed, including three rendered stale cases. No real navigation or room writes; native context-menu behavior not tested.
