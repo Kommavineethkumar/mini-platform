@@ -14,15 +14,21 @@ import { openRun, openView } from "../parts";
 /** How many names a card spells out before it counts the rest. */
 export const RESULT_NAMES = 3;
 
-/**
- * The files a run changed, once each, in the order it touched them: the paths of its steps that carry a diff, then the
- * files it recorded writing that no diff names (the same reading as the inspector's Files tab).
- */
-export function changedFiles(run: Pick<Run, "steps" | "files">): string[] {
+/** A step keeps its proposed diff even if the write never happened or its outcome is not known. */
+export function changedFiles(run: Pick<Run, "steps" | "files" | "dryRun">): string[] {
+  if (run.dryRun) return [];
   const out = new Set<string>();
-  for (const st of run.steps) if (st.diff?.path) out.add(st.diff.path);
-  for (const f of run.files ?? []) {
-    const name = f.path ?? f.title;
+  const unconfirmed = new Set<string>();
+  for (const step of run.steps) {
+    const path = step.diff?.path;
+    if (!path) continue;
+    if (step.status === "ok" && !step.simulated && !step.blocked && !step.unsettled) out.add(path);
+    else unconfirmed.add(path);
+  }
+  for (const file of run.files ?? []) {
+    // A path-only record can accompany the same unconfirmed step; it does not add evidence that the write took effect.
+    if (file.path && unconfirmed.has(file.path)) continue;
+    const name = file.path ?? file.title;
     if (name) out.add(name);
   }
   return [...out];
