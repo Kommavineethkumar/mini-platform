@@ -905,7 +905,6 @@ export function App() {
     },
     pickTag: (t: string) => { setViewScope("notes"); setTag((cur) => (cur === t ? null : t)); if (compact && selRef.current.kind !== "none") void back(); },
   };
-  const toggleTask = useCallback((line: number, checked: boolean) => mdActs.current.toggleTask(line, checked), []);
   const hasNote = useCallback((title: string) => !!findNoteByTitle(notesRef.current ?? [], title), []);
   const followLink = useCallback((title: string) => mdActs.current.followLink(title), []);
   const cancelLinked = (review: LinkReview) => {
@@ -1016,6 +1015,24 @@ export function App() {
     return () => clearTimeout(t);
   }, [draft, sel.kind, selId, mode]);
   const previewDraft = mode === "preview" ? draft : deferredDraft;
+  const previewVisit = navigation.current, previewContext = readingContextKey();
+  const previewScope = room?.scope.key, previewActor = room?.scope.self?.id;
+  const toggleTask = useCallback((line: number, checked: boolean) => {
+    const context = mini.context, scope = room?.scope;
+    if (selRef.current !== sel || navigation.current !== previewVisit || workspace.current !== context?.workspace ||
+        readingContextKey() !== previewContext || roomRef.current !== room ||
+        (room && (room.status === "closed" || !room.capabilities.canWrite || scope?.key !== previewScope || scope?.self?.id !== previewActor))) return;
+    if (scope && scope.kind !== "personal" && (scope.account !== context?.account || scope.orgId !== context?.org ||
+        scope.workspaceId !== context?.workspace || scope.projectId !== context?.project)) return;
+    // A Split checkbox is a line number in the text that drew it, not in whatever text won a moment later.
+    const row = room && sel.kind === "note" ? room.get(sel.id) : undefined;
+    if (previewDraft !== draftRef.current || (pending.current !== null && previewDraft !== pending.current) ||
+        (room && sel.kind === "note" && (!row || (pending.current === null && !saving.current && row.value.text !== previewDraft)))) {
+      announce("The checklist changed. Use the updated preview.");
+      return;
+    }
+    mdActs.current.toggleTask(line, checked);
+  }, [announce, previewActor, previewContext, previewDraft, previewScope, previewVisit, room, sel]);
   // Stain (labs): the values the Agent wrote into Notes from web pages, as the shell said (stainMarks.ts). Marks only show.
   const [stainMarks, setStainMarks] = useState(stainLab.marks);
   useEffect(() => stainLab.subscribe(setStainMarks), []);

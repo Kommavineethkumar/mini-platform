@@ -409,6 +409,66 @@ describe("Notes in a team workspace", () => {
     expect(textarea().value).toBe("Mine\nedited by Asha");
   });
 
+  it("does not toggle a teammate's inserted task through a stale Split preview", async () => {
+    mocks.state.context = { workspace: "ws_1", account: "acc_1", org: "org_1", project: "proj_1" };
+    const asha = await teammate();
+    const before = "# Release\n\n- [ ] Review plan";
+    const inserted = "# Release\n\n- [ ] Check fixtures\n- [ ] Review plan";
+    await asha.update("n_a", note("n_a", before));
+    await mount(teamScope("member"));
+    await click(host.querySelector(".item"));
+    await click(byText("Split"));
+    const checkbox = (label: string) => [...host.querySelectorAll(".preview .md-task")]
+      .find(row => row.textContent?.trim() === label)?.querySelector<HTMLInputElement>('input[type="checkbox"]');
+    const oldReview = must(checkbox("Review plan"));
+    expect(oldReview.disabled).toBe(false);
+
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      await act(async () => { await asha.update("n_a", note("n_a", inserted)); });
+      expect(textarea().value).toBe(inserted);
+      expect(checkbox("Check fixtures")).toBeUndefined();
+      expect(checkbox("Review plan")).toBe(oldReview);
+      const afterAsha = { ...net.traffic };
+      await act(async () => { oldReview.click(); });
+      expect(asha.get("n_a")?.value.text).toBe(inserted);
+      expect(net.traffic).toEqual(afterAsha);
+      expect(oldReview.disabled).toBe(true);
+
+      await act(async () => { await vi.advanceTimersByTimeAsync(120); });
+      const currentReview = must(checkbox("Review plan"));
+      expect(must(checkbox("Check fixtures")).checked).toBe(false);
+      expect(currentReview.disabled).toBe(false);
+      await act(async () => { currentReview.click(); });
+      expect(asha.get("n_a")?.value.text).toBe(inserted.replace("[ ] Review plan", "[x] Review plan"));
+      expect(net.traffic.sends).toBe(afterAsha.sends + 1);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it.each(["before repaint", "after repaint"] as const)("retires a still-visible checklist when the active project changes (%s)", async moment => {
+    mocks.state.context = { workspace: "ws_1", account: "acc_1", org: "org_1", project: "proj_1" };
+    const asha = await teammate();
+    const text = "# Release\n\n- [ ] Review plan";
+    await asha.update("n_a", note("n_a", text));
+    await mount(teamScope("member"));
+    await click(host.querySelector(".item"));
+    await click(byText("Split"));
+    const control = must(host.querySelector<HTMLInputElement>('.preview input[type="checkbox"]'));
+    expect(control.disabled).toBe(false);
+    const traffic = { ...net.traffic };
+
+    await act(async () => {
+      mocks.state.context = { ...mocks.state.context, project: "proj_next" };
+      if (moment === "before repaint") control.click();
+    });
+    if (moment === "after repaint") {
+      await click(byText("Preview"));
+      await click(host.querySelector('.preview input[type="checkbox"]'));
+    }
+    expect(asha.get("n_a")?.value.text).toBe(text);
+    expect(net.traffic).toEqual(traffic);
+  });
+
   it("copies just one reviewed Board task title from the exact observed shared note revision", async () => {
     mocks.state.context = { workspace: "ws_1", account: "acc_1", org: "org_1", project: "proj_1" };
     const clipboard = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
