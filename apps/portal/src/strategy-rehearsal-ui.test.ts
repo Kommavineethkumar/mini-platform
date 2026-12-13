@@ -36,10 +36,10 @@ async function show() {
   await vi.waitFor(() => expect(content()).toContain("AI budgets"));
 }
 async function open() { await act(async () => { button("Open rehearsal file")?.click(); }); }
-async function choose(text: string | Promise<string>) {
+async function choose(text: string | Promise<string> | null, name = "fixture.json") {
   const field = document.body.querySelector<HTMLInputElement>('input[type="file"]');
   if (!field) throw new Error("No rehearsal file picker");
-  Object.defineProperty(field, "files", { configurable: true, value: [{ size: 100, text: () => Promise.resolve(text) }] });
+  Object.defineProperty(field, "files", { configurable: true, value: text === null ? [] : [{ name, size: 100, text: () => Promise.resolve(text) }] });
   await act(async () => { field.dispatchEvent(new Event("change", { bubbles: true })); });
 }
 beforeEach(() => {
@@ -70,6 +70,38 @@ it("previews acceptance per team and usage provenance, does not transmit the fil
     .toContain("The release goal was completed or blocked with a reason");
   expect(fx.request.mock.calls).toHaveLength(requestsBefore);
   expect(button("Promote")).toBeUndefined();
+});
+
+it("shows the latest selected rehearsal filename and preserves a preview on picker cancellation", async () => {
+  await show(); await open();
+  const requestsBefore = fx.request.mock.calls.length;
+  const picked = () => document.body.querySelector(".mini-file-n")?.textContent;
+  let resolve!: (text: string) => void;
+  const held = new Promise<string>(done => { resolve = done; });
+  try {
+    await choose(held, "old-review.json");
+    expect(picked()).toBe("old-review.json");
+    expect(content()).toContain("Reading rehearsal");
+    await choose("{}", "current-invalid.json");
+    expect(picked()).toBe("current-invalid.json");
+    expect(content()).toContain("Mini Agent rehearsal file");
+    await act(async () => { resolve(JSON.stringify(fixture())); await held; });
+    expect(picked()).toBe("current-invalid.json");
+    expect(content()).not.toContain("Required checks failed");
+
+    await choose(JSON.stringify(fixture()), "current-review.json");
+    expect(picked()).toBe("current-review.json");
+    expect(content()).toContain("Required checks failed");
+    const field = document.body.querySelector('input[type="file"]');
+    if (!field) throw new Error("No rehearsal file picker");
+    await act(() => { field.dispatchEvent(new Event("cancel", { bubbles: true })); });
+    expect(picked()).toBe("current-review.json");
+    expect(content()).toContain("Required checks failed");
+    await choose(null);
+    expect(picked()).toBe("No file chosen");
+    expect(content()).not.toContain("Required checks failed");
+    expect(fx.request.mock.calls).toHaveLength(requestsBefore);
+  } finally { resolve(JSON.stringify(fixture())); }
 });
 
 it("refuses a rehearsal if the recorded lane settings do not match the displayed profile", async () => {
