@@ -18524,3 +18524,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Update the match count without stealing focus from the Address bar or another Browser control. Preserve Find focus restoration when the page itself took it. This is a rendered Browser fix, separate from native URL-bar click-away.
 
 **Verification:** The held result previously took the Address field’s focus. Both the newer-focus and page fallback cases now pass, with all 47 focused tests and Browser TypeScript. Native testing was not performed.
+
+## Prompt 2167: Read the current Portal withdrawal receipt after a lost reply
+
+**Status:** Verified on main (3b29cc0a4). Not deployed.
+
+**Prompt:** An explicit check after an unconfirmed withdrawal must reread the current exact proposal, not the pre-write preview. Keep request, revision, digest and recipient checks; never send another withdrawal as part of checking.
+
+**Verification:** The unchanged isolated regression failed before and passed after the fix with exactly one withdrawal POST and two exact reads. Full Portal TypeScript passed. Broader partner workflow testing remains separate.
