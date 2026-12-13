@@ -163,6 +163,20 @@ describe("the typeset page", () => {
     expect(lists.flatMap(list => [...list.children].map(li => li.getAttribute("data-b")))).toEqual(items.map(({ i }) => String(i)));
   });
 
+  it("preserves the deeper source headings beneath one Typeset article title", async () => {
+    const extracted = extractFromHtml(`<!doctype html><html lang="en"><head><title>Assembly guide</title></head>
+      <body><article><h1>Assembly guide</h1><p>${first}</p><h2>Assembly</h2><h3>Install the frame</h3>
+      <h4>Fasteners</h4><h5>Long screws</h5><h6>Final check</h6></article></body></html>`, { typeset: true });
+    const sourceHeadings = extracted.blocks.flatMap((b, i) => b.t === "h" ? [{ b, i }] : []);
+    expect(sourceHeadings.map(({ b }) => b.level)).toEqual([2, 3, 4, 5, 6]);
+    await show({ article: { ...extracted, url: article.url } });
+    expect([...root.querySelectorAll(".ts-in h1")].map(el => el.textContent)).toEqual(["Assembly guide"]);
+    const subsections = [...root.querySelectorAll(".ts-in :is(h2, h3, h4, h5, h6)[data-b]")];
+    expect(subsections.map(el => [el.tagName, el.getAttribute("data-b"), el.textContent])).toEqual(
+      sourceHeadings.map(({ b, i }) => [`H${b.level}`, String(i), b.text]),
+    );
+  });
+
   it("typesets an article read the old way (no notes, no language)", async () => {
     await show({ article: { ...article, typeset: undefined, notes: undefined, lang: undefined, blocks: [{ t: "p", text: first }, { t: "p", text: "Second." }] } });
     expect(root.querySelectorAll(".ts-side").length).toBe(0);

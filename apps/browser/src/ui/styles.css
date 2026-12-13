@@ -639,7 +639,7 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .reader.typeset .ts-in p.ts-drop::first-line { font-variant-caps: small-caps; letter-spacing: .03em; }
 .reader.typeset .ts-in h2 { font-size: var(--ts-h2); line-height: var(--ts-h2-lh); font-weight: 600; margin: calc(var(--ts-lh) * 2) 0 calc(var(--ts-lh) * 1); text-wrap: balance; }
 .reader.typeset .ts-in h3 { font-size: var(--ts-h3); line-height: var(--ts-h3-lh); font-weight: 600; margin: calc(var(--ts-lh) * 1) 0 0; font-style: italic; }
-.reader.typeset .ts-in h4 { font-size: var(--ts-h4); line-height: var(--ts-h4-lh); font-weight: 600; margin: calc(var(--ts-lh) * 1) 0 0; font-variant-caps: small-caps; letter-spacing: .04em; }
+.reader.typeset .ts-in :is(h4, h5, h6) { font-size: var(--ts-h4); line-height: var(--ts-h4-lh); font-weight: 600; margin: calc(var(--ts-lh) * 1) 0 0; font-variant-caps: small-caps; letter-spacing: .04em; }
 .reader.typeset .ts-in blockquote { margin: calc(var(--ts-lh) * 1) 0; padding: 0 0 0 calc(var(--ts-lh) * 1); border-left: 0; opacity: 1; line-height: var(--ts-lh); font-style: italic; }
 .reader.typeset .ts-in ul, .reader.typeset .ts-in ol { margin: calc(var(--ts-lh) * 1) 0; padding: 0 0 0 calc(var(--ts-lh) * 1); line-height: var(--ts-lh); }
 .reader.typeset .ts-in pre { margin: calc(var(--ts-lh) * 1) 0; font-size: var(--ts-small); line-height: calc(var(--ts-lh) * .75); }
@@ -693,7 +693,7 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 :root[data-motion="reduced"] .reader.typeset .ts-page.ts-pages .ts-in { transition: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .reader.typeset .ts-page.ts-pages .ts-in { transition: none; } }
 .reader.typeset .ts-page.ts-pages .ts-head, .reader.typeset .ts-page.ts-pages .ts-fig, .reader.typeset .ts-page.ts-pages pre { break-inside: avoid; }
-.reader.typeset .ts-page.ts-pages .ts-in h2, .reader.typeset .ts-page.ts-pages .ts-in h3, .reader.typeset .ts-page.ts-pages .ts-in h4 { break-after: avoid; }
+.reader.typeset .ts-page.ts-pages .ts-in :is(h2, h3, h4, h5, h6) { break-after: avoid; }
 .reader.typeset .ts-page.ts-pages .ts-fig img { width: auto; max-height: calc(var(--ts-page-h) - var(--ts-lh) * 3); }
 /* A page wide enough keeps its own margin for the notes: every piece of text leaves the margin free, and notes float into it. */
 .reader.typeset .ts-page.ts-pmargin .ts-in > * { margin-right: calc(var(--ts-margin) + var(--ts-gutter)); }

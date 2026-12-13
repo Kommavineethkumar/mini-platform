@@ -159,6 +159,9 @@ function MineView({ m, onLight, onEdit, onSave, onCancel }: { m: MarginNote; onL
   );
 }
 
+// The article title is the only H1; preserve the source depth of its subsections.
+const SECTION_HEADINGS = ["h2", "h2", "h3", "h4", "h5", "h6"] as const;
+
 /** The blocks as rows: consecutive items from the same source list stay together, and a block with notes carries them in an aside beside it. */
 function rows(blocks: readonly Block[]): { from: number; to: number }[] {
   const out: { from: number; to: number }[] = [];
@@ -410,7 +413,10 @@ export function TypesetView({ article, prefs, page, gathered, onOpenPage, pageZo
   const content = (b: Block, i: number) => <Content b={b} i={i} marks={marks} notes={noteMap} lit={lit} onRef={showNote} />;
   const one = (b: Block, i: number, indent: boolean): JSX.Element => {
     switch (b.t) {
-      case "h": return b.level <= 2 ? <h2 data-b={i}>{content(b, i)}</h2> : b.level === 3 ? <h3 data-b={i}>{content(b, i)}</h3> : <h4 data-b={i}>{content(b, i)}</h4>;
+      case "h": {
+        const Heading = SECTION_HEADINGS[b.level - 1] ?? "h2";
+        return <Heading data-b={i}>{content(b, i)}</Heading>;
+      }
       case "quote": return <blockquote data-b={i}>{content(b, i)}</blockquote>;
       case "code": return <pre data-b={i} tabIndex={0} aria-label="Code">{content(b, i)}</pre>;
       case "figure": return (
