@@ -11,8 +11,9 @@ import type { Note, RevisionPages, ReviewView } from "../src/review";
 import { synthPdf } from "./synth-pdf";
 
 const fx = vi.hoisted(() => ({
-  context: { account: "fixture", workspace: "fixture/work" },
+  context: { account: "fixture", workspace: "fixture/work" } as { account: string; workspace: string; org?: string; project?: string },
   request: vi.fn(),
+  freshRequest: vi.fn(),
   workspacePdf: "",
   modelHold: undefined as Promise<void> | undefined,
   modelStarted: vi.fn(),
@@ -30,6 +31,7 @@ vi.mock("@mini/sdk", () => ({
     handle: () => () => {},
     ui: { setTitle: () => {}, toast: () => {} },
     portal: { request: fx.request },
+    request: fx.freshRequest,
     intents: { initial: () => null },
     fs: {
       stat: async (path: string) => {
@@ -75,13 +77,15 @@ vi.mock("../src/pdf", async (load) => {
 });
 
 const host = document.createElement("div");
-const fixture = (revision: number): RevisionPages => {
-  const words = `Fixture text for revision ${revision}. It deliberately differs from the other revision.`;
-  const bytes = synthPdf([{ lines: [words] }]);
+const fixture = (revision: number, count = 1): RevisionPages => {
+  const pages = Array.from({ length: count }, (_, i) => ({
+    page: i + 1, text: count === 1 ? `Fixture text for revision ${revision}. It deliberately differs from the other revision.` : `Fixture revision ${revision}, page ${i + 1}.`, hasText: true,
+  }));
+  const bytes = synthPdf(pages.map(page => ({ lines: [page.text] })));
   return {
     revision: { revision, fileName: `revision-${revision}.pdf`, sha256: createHash("sha256").update(bytes).digest("hex"),
-      bytes: bytes.byteLength, pages: 1, textPages: 1, readable: true, createdAt: 0, createdBy: { id: "fixture-author", name: "Fixture author" } },
-    pages: [{ page: 1, text: words, hasText: true }], textLayer: true, pdf: Buffer.from(bytes).toString("base64"),
+      bytes: bytes.byteLength, pages: count, textPages: count, readable: true, createdAt: 0, createdBy: { id: "fixture-author", name: "Fixture author" } },
+    pages, textLayer: true, pdf: Buffer.from(bytes).toString("base64"),
   };
 };
 const first = fixture(1), second = fixture(2);
@@ -90,6 +94,103 @@ const view: ReviewView = {
   revisions: [first.revision, second.revision], comments: [],
 };
 
+const commentsScope = { orgId: "org_fixture", workspaceId: "ws_fixture" };
+const hostReviewPath = "/api/v1/portal/acct_fixture/document-reviews/review";
+const reviewed = fixture(1, 2);
+const sourceNote: Note = {
+  id: "source-note", revision: 1, contentHash: reviewed.revision.sha256, body: "Original teammate comment",
+  author: { id: "fixture-author", name: "Fixture author" }, createdAt: 1,
+  anchor: { kind:"page", page:1, quote:null, prefix:null, suffix:null },
+  outdated: false, onLatest: { revision: 1, state: "current", pages: [1] },
+  cites: { revision: 1, contentHash: reviewed.revision.sha256, page: 1, quote: null, text: "Original page" },
+  reference: { reviewId: "review", revision: 1, page: 1 }, replies: [],
+};
+
+it.each(["current", "different project", "different signed-in account", "changed hash", "denied", "foreign workspace prefix", "wrong owning workspace", "prefixed Portal workspace"] as const)("refreshes only authorized comments for the exact open Reader review (%s)", async scenario => {
+  const unavailableHere = scenario === "foreign workspace prefix" || scenario === "wrong owning workspace" || scenario === "prefixed Portal workspace";
+  fx.context.account = "acct_fixture";
+  fx.context.org = commentsScope.orgId;
+  fx.context.workspace = scenario === "foreign workspace prefix" ? "acct_someone_else/ws_fixture" : "acct_fixture/ws_fixture";
+  fx.context.project = "prj_fixture";
+  let complete!: (value: ReviewView) => void, refuse!: (reason: Error) => void;
+  const refreshed = new Promise<ReviewView>((resolve, reject) => { complete = resolve; refuse = reject; });
+  const owner = { ...commentsScope, projectId: "prj_fixture",
+    workspaceId: scenario === "wrong owning workspace" ? "ws_other" : scenario === "prefixed Portal workspace" ? "acct_fixture/ws_fixture" : commentsScope.workspaceId };
+  const initial = { ...view, review: { ...view.review, ...owner, latestRevision: 1 }, revisions: [reviewed.revision], comments: [sourceNote] };
+  const updated = { ...view, review: { ...view.review, ...owner }, revisions: [reviewed.revision, second.revision], comments: [{ ...sourceNote, replies: [
+    { id: "author-reply", body: "Teammate follow-up now available", author: sourceNote.author, createdAt: 2, cites: sourceNote.cites },
+  ] }] };
+  fx.request.mockImplementation(async (account: string, method: string, path: string) => {
+    expect(account).toBe("acct_fixture");
+    expect(method).toBe("GET");
+    if (path === "/document-reviews/review") return initial;
+    if (path === "/document-reviews/review/revisions/1?pdf=1") return reviewed;
+    throw new Error("Unexpected Reader read: " + path);
+  });
+  fx.freshRequest.mockImplementation(() => refreshed);
+  await act(async () => { render(<App />, host); });
+  await open(1, 2);
+  await vi.waitFor(() => expect(host.querySelector(".rev-line")?.textContent).toContain("Revision 1 of 1"), { timeout: 8000 });
+  const note = host.querySelector<HTMLTextAreaElement>("#note-body");
+  if (!note) throw new Error("Missing private comment field");
+  await act(() => { note.value = "Unsent private draft"; note.dispatchEvent(new Event("input", { bubbles: true })); });
+  const pageField = () => host.querySelector<HTMLInputElement>(".pageno input");
+  expect(pageField()?.value).toBe("2");
+  const refresh = [...host.querySelectorAll("button")].find(button => button.textContent?.trim() === "Refresh comments");
+  fx.request.mockClear();
+  try {
+    if (unavailableHere) {
+      expect(refresh).toBeUndefined();
+      expect(fx.freshRequest).not.toHaveBeenCalled();
+      expect(fx.request).not.toHaveBeenCalled();
+      return;
+    }
+    expect(refresh).toBeDefined();
+    if (!refresh) throw new Error("No Refresh comments");
+    await act(() => { refresh.click(); refresh.click(); });
+    expect(fx.freshRequest).toHaveBeenCalledExactlyOnceWith("GET", hostReviewPath, undefined, { cache: "no-store" });
+    expect(fx.request).not.toHaveBeenCalled();
+    if (scenario === "different project") fx.context.project = "prj_other";
+    if (scenario === "different signed-in account") fx.context.account = "acct_other";
+    await act(async () => {
+      if (scenario === "denied") refuse(Object.assign(new Error("Document review not found."), { status: 404, code: "not_found" }));
+      else complete(scenario === "changed hash" ? { ...updated, revisions: [{ ...first.revision, sha256: second.revision.sha256 }, second.revision] } : updated);
+      await refreshed.catch(() => {});
+    });
+    await vi.waitFor(() => expect(refresh.disabled).toBe(false));
+    if (scenario === "current") {
+      expect(host.textContent).toContain("Teammate follow-up now available");
+      expect(host.querySelector(".rev-line")?.textContent).toContain("Revision 1 of 2");
+    } else expect(host.textContent).not.toContain("Teammate follow-up now available");
+    if (scenario === "denied") {
+      expect(host.textContent).not.toContain("Original teammate comment");
+      expect(host.textContent).toContain("Review comments are no longer available");
+    } else if (scenario !== "different signed-in account") {
+      expect(host.querySelector("#note-body")).toBe(note);
+      expect(note.value).toBe("Unsent private draft");
+    }
+    expect(pageField()?.value).toBe("2");
+    expect(fx.freshRequest).toHaveBeenCalledTimes(1);
+    expect(fx.request).not.toHaveBeenCalled();
+    if (scenario === "denied") {
+      fx.freshRequest.mockResolvedValueOnce(updated);
+      await act(async () => { refresh.click(); });
+      await vi.waitFor(() => expect(host.textContent).toContain("Teammate follow-up now available"));
+      expect(host.querySelector<HTMLTextAreaElement>("#note-body")?.value).toBe("Unsent private draft");
+      expect(fx.freshRequest.mock.calls).toEqual([
+        ["GET", hostReviewPath, undefined, { cache: "no-store" }],
+        ["GET", hostReviewPath, undefined, { cache: "no-store" }],
+      ]);
+      expect(fx.request).not.toHaveBeenCalled();
+    }
+  } finally {
+    complete(initial);
+    fx.context.account = "fixture";
+    fx.context.workspace = "fixture/work";
+    delete fx.context.project;
+  }
+});
+
 // The first review link cold-loads the lazily imported review panel and pdf.js's 1.3 MB worker module (~0.7s alone, several
 // times that on a loaded machine), which would otherwise land inside the first test's 1s vi.waitFor: load both once here.
 beforeAll(async () => {
@@ -97,14 +198,18 @@ beforeAll(async () => {
   const { openPdf } = await import("../src/pdf");
   await (await openPdf(synthPdf([{ lines: ["Warm-up."] }]))).destroy();
 }, 30_000);
-beforeEach(() => { document.body.append(host); fx.request.mockReset(); fx.workspacePdf = ""; });
-afterEach(async () => { await act(async () => { render(null, host); }); host.remove(); fx.commands.clear(); });
+beforeEach(() => { document.body.append(host); fx.request.mockReset(); fx.freshRequest.mockReset(); fx.workspacePdf = ""; });
+afterEach(async () => {
+  await act(async () => { render(null, host); });
+  host.remove(); fx.commands.clear();
+  delete fx.context.org; delete fx.context.project;
+});
 
-async function open(revision: number) {
+async function open(revision: number, page = 1) {
   await act(async () => {
     const command = fx.commands.get("command");
     if (!command) throw new Error("Reader not listening for review links");
-    command({ name: "view.params", args: { review: { reviewId: "review", revision, page: 1 } } });
+    command({ name: "view.params", args: { review: { reviewId: "review", revision, page } } });
   });
 }
 

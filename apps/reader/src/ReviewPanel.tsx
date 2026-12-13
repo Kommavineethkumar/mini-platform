@@ -29,6 +29,8 @@ export interface ReviewPanelProps {
   unavailable: string;
   active: ActiveReview | null;
   page: number;
+  /** Present only when the normal review GET and the verified open PDF have the same active Portal scope. */
+  commentRefresh?: { key: string; current(): boolean; matches(view: ReviewView): boolean; apply(view: ReviewView): void; read(): Promise<ReviewView> };
   /** For sharing (only once its text is read, so a PDF with text is never shared as a scan): the open file's base name, bytes (null when it cannot be shared) and page text. */
   local: { name: string; bytes: Uint8Array | null; texts: string[]; title: string; textReady: boolean } | null;
   projects: () => Promise<ProjectChoice[]>;
@@ -86,9 +88,13 @@ function ReviewPane(p: ReviewPanelProps) {
   const meta = active?.view.revisions.find(r => r.revision === active.revision);
   const key = active && meta ? draftKey({ reviewId:active.view.review.id, revision:meta.revision }, meta.sha256) : "";
   const account = p.client?.account, workspace = p.draftWorkspace;
+  const openReviewKey = active && key ? JSON.stringify([key, active.generation]) : "";
+  const deniedComments = useRef("");
+  const commentsDenied = () => !!openReviewKey && deniedComments.current === openReviewKey;
+  const [refreshNote, setRefreshNote] = useState<{ key: string; message: string }>();
   const storage = useMemo(() => p.draftKv && account && workspace ? reviewDraftStore(p.draftKv, account, workspace) : null,
     [p.draftKv, account, workspace]);
-  const reviewScopeCurrent = () => !!account && (p.isDraftScopeCurrent?.(account, workspace) ?? true);
+  const reviewScopeCurrent = () => !!account && !commentsDenied() && (p.isDraftScopeCurrent?.(account, workspace) ?? true);
   const scopeCurrent = () => !!workspace && reviewScopeCurrent();
   const replyStorage = useMemo(() => p.draftKv && account && workspace ? replyReceiptStore(p.draftKv, account, workspace) : null,
     [p.draftKv, account, workspace]);
@@ -200,7 +206,7 @@ function ReviewPane(p: ReviewPanelProps) {
     closed.current = true;
     p.onClose();
   };
-  const currentNavigation = () => !closed.current && visibleKey.current === key && visiblePage.current === p.page &&
+  const currentNavigation = () => !closed.current && !commentsDenied() && visibleKey.current === key && visiblePage.current === p.page &&
     (!p.isDraftScopeCurrent || !account || !workspace || scopeCurrent());
   const openRef = (ref: ReviewRef) => { if (currentNavigation()) p.onOpen(ref); };
   const goToNote = (note: Note) => { if (currentNavigation()) p.onGoto(note); };
@@ -214,6 +220,37 @@ function ReviewPane(p: ReviewPanelProps) {
     try { await fn(); }
     catch (e) { setActionError({ key, message:explainReview(e) }); }
     finally { submitting.current = false; setBusy(false); }
+  };
+
+  const rereadComments = () => {
+    const scope = p.commentRefresh, client = p.client;
+    const current = () => !closed.current && visibleKey.current === key && !!scope?.current() &&
+      !!account && (p.isDraftScopeCurrent?.(account, workspace) ?? true);
+    if (!scope || !client || !openReviewKey || !current()) return;
+    void run(async () => {
+      setRefreshNote(undefined);
+      try {
+        const fresh = await scope.read();
+        if (!current()) return;
+        if (!scope.matches(fresh)) {
+          setRefreshNote({ key: scope.key, message: "Couldn’t verify fresh comments for this exact review." });
+          return;
+        }
+        deniedComments.current = "";
+        setReceiptNote(undefined);
+        setRefreshNote({ key: scope.key, message: "Review comments refreshed." });
+        scope.apply(fresh);
+      } catch (error) {
+        if (!current()) return;
+        const status = (error as { status?: number })?.status;
+        if (status === 401 || status === 403 || status === 404) {
+          deniedComments.current = openReviewKey;
+          setRefreshNote({ key: scope.key, message: "Review comments are no longer available. Your PDF is still open." });
+        } else {
+          setRefreshNote({ key: scope.key, message: "Couldn’t refresh review comments. Try again." });
+        }
+      }
+    });
   };
 
   const keepReply = (note: Note) => run(async () => {
@@ -532,10 +569,13 @@ function ReviewPane(p: ReviewPanelProps) {
         if (!e.repeat) close();
       }}>
       <div class="side-head">
-        <h2 class="review-title">{p.active ? p.active.view.review.title : "Review"}</h2>
+        <h2 class="review-title">{p.active && !commentsDenied() ? p.active.view.review.title : "Review"}</h2>
         <button type="button" class="tool plain" aria-label="Close review" onClick={close}><Icon name="x" size={14} /></button>
       </div>
       <div class="side-body">
+        {p.commentRefresh && <LinkButton size="inline" disabled={busy} onClick={rereadComments}>Refresh comments</LinkButton>}
+        {refreshNote && refreshNote.key === p.commentRefresh?.key && <p class="note-status" role="status">{refreshNote.message}</p>}
+        {commentsDenied() ? <p class="note-status">Shared comments are hidden. Any private draft stays in this review pane.</p> : <>
         {!p.client ? <EmptyPanel size="compact" icon={null} title={p.unavailable} attrs={{ role: "note" }} />
           : active && meta ? <Thread key={key} {...p} onOpen={openRef} onGoto={goToNote} active={active} meta={meta} draft={draft} mayDraft={mayDraft} setDraft={setDraft}
             keep={storage && ready ? saveLocal : undefined} hasSaved={!!saved} sendBlocked={!!pendingComment || (active.view.commentReceipts === 1 && !ready)} submit={submitComment}
@@ -601,6 +641,7 @@ function ReviewPane(p: ReviewPanelProps) {
           }}>Retry pending replies</LinkButton>
         </div>}
         {visibleError && <p class="err-line" role="alert">{visibleError}</p>}
+        </>}
       </div>
     </aside>
   );

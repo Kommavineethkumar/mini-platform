@@ -16,7 +16,7 @@ export interface OnLatest { revision: number; state: "current" | "same_page" | "
 export interface Cites { revision: number; contentHash: string; page: number; quote: string | null; text: string }
 export interface Reply { id: string; body: string; author: { id: string; name: string }; createdAt: number; cites: Cites }
 export interface Note { id: string; revision: number; contentHash: string; anchor: Anchor; body: string; author: { id: string; name: string }; createdAt: number; outdated: boolean; onLatest: OnLatest; cites: Cites; reference: ReviewRef; replies: Reply[] }
-export interface ReviewView { review: { id: string; title: string; projectId: string; latestRevision: number; canRevise: boolean }; revisions: RevisionMeta[]; comments: Note[]; commentReceipts?: number; replyReceipts?: number }
+export interface ReviewView { review: { id: string; title: string; orgId?: string; workspaceId?: string; projectId: string; latestRevision: number; canRevise: boolean }; revisions: RevisionMeta[]; comments: Note[]; commentReceipts?: number; replyReceipts?: number }
 export interface CommentReceipt { requestId: string; commentId: string; revision: number; contentHash: string; page: number }
 export interface ReplyReceipt extends CommentReceipt { replyId: string }
 export interface RevisionPages { revision: RevisionMeta; textLayer: boolean; pages: { page: number; text: string; hasText: boolean }[]; pdf?: string }

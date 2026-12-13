@@ -139,6 +139,7 @@ export function App() {
   const [dragging, setDragging] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
   const reviewVisit = useRef(0);
+  const commentsContextVisit = useRef(0);
   /** The document generation the Properties sheet was opened for: another document, or closing the PDF, closes it. */
   const [propertiesFor, setPropertiesFor] = useState<number | null>(null);
   const [printFor, setPrintFor] = useState<number | null>(null);
@@ -146,7 +147,7 @@ export function App() {
   /** What the sheet has read, tagged with the document (and page) it was read for, so an earlier one's never shows. */
   const [readProps, setReadProps] = useState<{ gen: number; value: DocProperties | null } | null>(null);
   const [readSize, setReadSize] = useState<{ gen: number; page: number; value: { w: number; h: number } | null } | null>(null);
-  const [review, setReview] = useState<(ActiveReview & { account?: string; workspace?: string }) | null>(null);
+  const [review, setReview] = useState<(ActiveReview & { account?: string; workspace?: string; verifiedHash?: string }) | null>(null);
   const [, refreshReviewContext] = useState(0);
   const pendingReview = useRef<symbol | null>(null);
   /** The last text the person selected in the document (typing a comment moves focus and drops the live selection). */
@@ -327,6 +328,7 @@ export function App() {
     const offContext = mini.on("context", () => {
       // What it can touch: a word about the folder holds only in the workspace it was heard in.
       session.folder.contextChanged();
+      commentsContextVisit.current++;
       refreshReviewContext(n => n + 1);
       const context = activeContext();
       if (!sameWorkspace(recentRequest.current?.context, context)) loadRecent(context);
@@ -533,7 +535,8 @@ export function App() {
       generation = session.state.generation; // openBytes starts a new document synchronously.
       await opening;
       if (!current()) return;
-      setReview({ view, revision: ref.revision, pages: rev.pages, textLayer: rev.textLayer, inexact: null, generation, account, workspace });
+      const verifiedHash = view.review.id === ref.reviewId && rev.meta.revision === ref.revision ? rev.meta.sha256 : undefined;
+      setReview({ view, revision: ref.revision, pages: rev.pages, textLayer: rev.textLayer, inexact: null, generation, account, workspace, verifiedHash });
       const openedPage = session.state.page;
       const model = await session.ensureModel();
       // The PDF is already readable in page view. Don't return someone who moved on to the original review page.
@@ -566,6 +569,42 @@ export function App() {
   }, []);
   const activeReview = ready && review && review.generation === s.generation ? review : null;
   const textReady = !!model || s.textless;
+
+  const commentRefresh = (() => {
+    const { account, org, workspace, project } = mini.context ?? {};
+    const opened = activeReview, hash = opened?.verifiedHash;
+    const bareId = (id: string | undefined): id is string => !!id && /^[A-Za-z0-9_-]{1,80}$/.test(id);
+    if (!opened || !hash || !bareId(account) || account === "acct_personal" || !bareId(org) || !bareId(project) ||
+        typeof mini.request !== "function" || opened.account !== account || opened.workspace !== workspace) return undefined;
+    // Active Host context uses the account-qualified workspace; Portal persists its bare workspace ID.
+    const prefix = `${account}/`;
+    const workspaceId = workspace?.startsWith(prefix) ? workspace.slice(prefix.length) : undefined;
+    const id = opened.view.review.id, revision = opened.revision;
+    if (!bareId(workspaceId) || !bareId(id)) return undefined;
+    const minimumRevision = opened.view.review.latestRevision;
+    const matches = (v: ReviewView) => {
+      if (v?.review?.id !== id || v.review.orgId !== org || v.review.workspaceId !== workspaceId || v.review.projectId !== project ||
+          !Array.isArray(v.revisions) || !Array.isArray(v.comments) ||
+          !Number.isSafeInteger(v.review.latestRevision) || v.review.latestRevision < minimumRevision) return false;
+      const exact = v.revisions.filter(r => r?.revision === revision);
+      return exact.length === 1 && exact[0]?.sha256 === hash && exact[0].readable === true;
+    };
+    if (!matches(opened.view)) return undefined;
+    const visit = reviewVisit.current, contextVisit = commentsContextVisit.current;
+    const current = () => {
+      const c = mini.context;
+      return reviewVisit.current === visit && commentsContextVisit.current === contextVisit &&
+        session.state.generation === opened.generation && c?.account === account && c.org === org &&
+        c.workspace === workspace && c.project === project;
+    };
+    const apply = (view: ReviewView) => setReview(previous =>
+      current() && previous?.generation === opened.generation && previous.revision === revision &&
+      previous.verifiedHash === hash && previous.view.review.id === id &&
+      view.review.latestRevision >= previous.view.review.latestRevision ? { ...previous, view } : previous);
+    // The same authenticated Host proxy as mini.portal.request, without an HTTP cache hit.
+    const read = () => mini.request<ReviewView>("GET", `/api/v1/portal/${encodeURIComponent(account)}/document-reviews/${encodeURIComponent(id)}`, undefined, { cache: "no-store" });
+    return { key: JSON.stringify([opened.generation, visit, contextVisit, id, revision, hash]), current, matches, apply, read };
+  })();
 
   const gotoNote = (n: Note) => {
     if (activeReview && n.revision === activeReview.revision) {
@@ -983,7 +1022,7 @@ export function App() {
       )}
       {reviewOpen && (
         <ReviewPanel client={activeReview && (review?.account !== mini.context?.account || review?.workspace !== mini.context?.workspace) ? null : reviewClient()} unavailable="Reviews need this workspace to be connected to a Portal, and Reader to be allowed to reach it (app settings). Reading PDFs works without either."
-          active={activeReview} page={s.page}
+          active={activeReview} page={s.page} commentRefresh={commentRefresh}
           draftKv={mini.kv} draftWorkspace={mini.context?.workspace ?? undefined}
           isDraftScopeCurrent={(account, workspace) => mini.context?.account === account && mini.context?.workspace === workspace}
           local={ready && !activeReview ? { name: s.name, bytes: session.wholeBytes(), texts: pageTexts(model, s.pages), title: s.title, textReady } : null}
