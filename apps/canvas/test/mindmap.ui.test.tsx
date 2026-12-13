@@ -345,16 +345,37 @@ describe("Escape in the text field keeps the text", () => {
     await type("plain, then more", "Escape");
     expect(field()).toBeNull();
     expect((await boxOf("plain, then more")).kind).toBe("rect");
+    expect(document.activeElement, "explicit keyboard finish returns focus to the board").toBe(canvas());
     await key("z", { ctrlKey: true });
     expect((await boxOf("plain")).kind).toBe("rect");
   });
 
-  it("keeps a mind map node's text and adds no node", async () => {
+  it.each(["Escape", "Enter"] as const)("keeps a mind map label and stage focus after %s", async (finish) => {
     await plan();
     await key("F2");
-    await type("B2", "Escape");
+    await type("B2", finish);
     expect(field()).toBeNull();
     expect(await maps()).toEqual(["Plan(A,B2)"]);
+    expect(document.activeElement, "explicit keyboard finish returns focus to the board").toBe(canvas());
+  });
+
+  it("keeps click-away focus and still focuses a new child after Tab", async () => {
+    await dbl(650, 490);
+    await type("Click away");
+    const other = el.querySelector<HTMLButtonElement>('button[aria-label="Layers"]');
+    if (!other) throw new Error("missing Layers button");
+    await act(() => other.focus());
+    await tick();
+    expect(field()).toBeNull();
+    expect((await boxOf("Click away")).kind).toBe("rect");
+    expect(document.activeElement).toBe(other);
+
+    await click("New mind map");
+    await type("Plan", "Tab");
+    const child = typing();
+    expect(document.activeElement).toBe(child);
+    await type("Child", "Enter");
+    expect(await maps()).toEqual(["Plan(Child)"]);
   });
 
   it("keeps a connector's label", async () => {

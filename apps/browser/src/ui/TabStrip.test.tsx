@@ -10,6 +10,10 @@ const audible = signal<ReadonlySet<string>>(new Set());
 const muteStatus = signal<Record<string, { muted: boolean; state: "pending" | "failed"; error?: string }>>({});
 const owners = signal<Record<string, { instance: string; at: number }>>({});
 const handleSidebarCommand = vi.fn(async () => {});
+const quietToast = vi.fn();
+const context = { account: "fixture-account", workspace: "fixture-workspace", project: "fixture-project" };
+vi.mock("../mini", () => ({ standalone: true, mini: { context } }));
+vi.mock("../live", () => ({ quietToast }));
 const setTabMuted = vi.fn(async () => {});
 const retryTabMute = vi.fn(async () => {});
 const activate = vi.fn(async () => {});
@@ -35,6 +39,7 @@ const show = async () => { await act(async () => render(h(TabStrip, {}), root));
 beforeEach(() => {
   root = document.createElement("div"); document.body.append(root);
   tabs.value = { tabs: [], groups: [] }; audible.value = new Set(); muteStatus.value = {}; askingLines.value = {}; activeTab.value = undefined;
+  context.account = "fixture-account"; quietToast.mockClear();
   owners.value = {}; handleSidebarCommand.mockClear(); setTabMuted.mockClear(); retryTabMute.mockClear(); activate.mockClear(); closeTabWithUndo.mockClear();
 });
 afterEach(() => { render(null, root); root.remove(); });
@@ -168,6 +173,29 @@ describe("TabStrip options", () => {
     if (!item) throw new Error(`Missing tab option: ${name}`);
     return item;
   };
+
+  it.each(["rejected", "account changed", "confirmed"] as const)("reports a Pin tab action honestly (%s)", async outcome => {
+    tabs.value = { tabs: [tab("a"), tab("b")], groups: [] };
+    activeTab.value = tabs.value.tabs[0];
+    let resolve!: () => void, reject!: (reason: Error) => void;
+    handleSidebarCommand.mockReturnValueOnce(new Promise<void>((ok, no) => { resolve = ok; reject = no; }));
+    await show();
+    await act(() => { openOptions("b"); });
+    const pin = option("Pin tab");
+    await act(() => pin.click());
+    expect(handleSidebarCommand).toHaveBeenCalledExactlyOnceWith("sidebar.action", { id: "b", action: "pin" });
+    expect(quietToast).not.toHaveBeenCalled();
+    if (outcome === "account changed") context.account = "another-fixture-account";
+    await act(async () => {
+      if (outcome === "confirmed") resolve();
+      else reject(new Error("Synthetic save failed"));
+    });
+    if (outcome === "rejected") {
+      expect(quietToast).toHaveBeenCalledExactlyOnceWith("Browser couldn’t confirm that tab action. Check the tab before trying again.");
+    } else expect(quietToast).not.toHaveBeenCalled();
+    expect(handleSidebarCommand).toHaveBeenCalledTimes(1);
+    expect(activate).not.toHaveBeenCalled();
+  });
 
   it.each(["Duplicate", "Close tab"])("accepts only the first action when %s follows Duplicate before redraw", async (second) => {
     tabs.value = { tabs: [tab("a"), tab("b")], groups: [] };

@@ -330,6 +330,54 @@ const key = async (el: Element | null, k: string, shiftKey = false) => {
 };
 
 describe("a thought beside a highlight", () => {
+  it.each(["Escape", "Cancel", "Enter"] as const)("returns %s to the thought action on the exact highlight row", async (action) => {
+    await show({ url: article.url, title: article.title });
+    select(0, 0, 6); await mouseup(block(0)); await press("Highlight yellow");
+    select(1, 0, 8); await mouseup(block(1)); await press("Highlight blue");
+    const involved = must(card(1), "The second highlight");
+    const opener = must(involved.querySelector<HTMLButtonElement>('[aria-label="Add a thought"]'), "Its Add a thought action");
+    opener.focus();
+    await act(() => opener.click()); await settle();
+    const box = must(involved.querySelector("textarea"), "The thought field");
+    expect(document.activeElement).toBe(box);
+    await typeInto(box, "A synthetic second thought");
+    if (action === "Cancel") {
+      const cancel = must([...involved.querySelectorAll("button")].find(b => b.textContent === "Cancel"), "Cancel");
+      cancel.focus();
+      await act(() => cancel.click()); await settle();
+    } else {
+      await key(box, action);
+    }
+    expect(involved.querySelector("textarea")).toBeNull();
+    const label = action === "Enter" ? "Edit thought" : "Add a thought";
+    const next = must(involved.querySelector<HTMLButtonElement>('button[aria-label="' + label + '"]'), label);
+    expect(document.activeElement === next).toBe(true);
+    expect(involved.querySelector(".hl-note")?.textContent).toBe(action === "Enter" ? "A synthetic second thought" : undefined);
+  });
+
+  it("keeps deliberate newer focus when a thought save finishes", async () => {
+    await show({ url: article.url, title: article.title });
+    select(0, 0, 6); await mouseup(block(0)); await press("Highlight yellow");
+    await press("Add a thought");
+    const box = must(root.querySelector("textarea"), "The thought field");
+    await typeInto(box, "A synthetic thought");
+    let release!: () => void;
+    const paused = new Promise<void>(resolve => { release = resolve; });
+    const write = kv.set;
+    kv.set = async (k, v) => { await paused; await write(k, v); };
+    try {
+      await key(box, "Enter");
+      expect(box.readOnly).toBe(true);
+      const elsewhere = must(byLabel("Copy all highlights"), "A different rail control");
+      elsewhere.focus();
+      release();
+      await settle();
+      expect(root.querySelector("textarea")).toBeNull();
+      expect(card()?.querySelector(".hl-note")?.textContent).toBe("A synthetic thought");
+      expect(document.activeElement === elsewhere).toBe(true);
+    } finally { release(); }
+  });
+
   it("is written in place, kept, and goes to Notes under its passage", async () => {
     await show({ url: article.url, title: article.title });
     select(0, 40, 58); await mouseup(block(0)); await press("Highlight yellow");

@@ -16,7 +16,7 @@ afterEach(() => { act(() => render(null, root)); root.remove(); });
 it("saves the finished organisation template once and keeps it on refusal", async () => {
   let refuse!: (error: Error) => void;
   const held = new Promise<never>((_, reject) => { refuse = reject; });
-  const saveTemplate = vi.fn().mockReturnValueOnce(held).mockResolvedValue({});
+  const saveTemplate = vi.fn().mockReturnValueOnce(held).mockResolvedValue({ id:"fixture-template", name:"Design review" });
   const onClose = vi.fn();
   document.body.append(root);
   await act(() => { render(<SaveTemplateDialog api={{ saveTemplate } as never}
@@ -51,6 +51,27 @@ it("saves the finished organisation template once and keeps it on refusal", asyn
   expect(saveTemplate).toHaveBeenCalledTimes(2);
   expect(saveTemplate).toHaveBeenLastCalledWith("Design review", "Use after peer review", source);
   expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+it.each([undefined, { id:"other", name:"Another template" }])("keeps the form open for an unconfirmed template save: %j", async reply => {
+  const saveTemplate = vi.fn().mockResolvedValue(reply);
+  const onClose = vi.fn();
+  document.body.append(root);
+  await act(() => render(<SaveTemplateDialog api={{ saveTemplate } as never}
+    board={{ workspaceId: "fixture-ws", projectId: "fixture-p" } as never} onClose={onClose} />, root));
+  const name = need(root.querySelector<HTMLInputElement>("#tpl-name"), "name");
+  const desc = need(root.querySelector<HTMLInputElement>("#tpl-desc"), "description");
+  await act(() => {
+    name.value = "New template"; name.dispatchEvent(new Event("input", { bubbles:true }));
+    desc.value = "Keep this description"; desc.dispatchEvent(new Event("input", { bubbles:true }));
+  });
+  const save = need([...root.querySelectorAll("button")].find(b => b.textContent === "Save template"), "Save template");
+  await act(async () => { save.click(); save.click(); });
+  expect(saveTemplate).toHaveBeenCalledExactlyOnceWith("New template", "Keep this description", { workspaceId:"fixture-ws", projectId:"fixture-p" });
+  expect(onClose).not.toHaveBeenCalled();
+  expect(root.querySelector('[role="alert"]')?.textContent).toContain("Check the saved templates before trying again.");
+  expect(name.value).toBe("New template");
+  expect(desc.value).toBe("Keep this description");
 });
 
 it("never creates a template from a dismissed draft", async () => {

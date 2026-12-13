@@ -4,11 +4,12 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Icon } from "@mini/kit";
 import {
-  DAY_MINUTES, KIND_ICON, KIND_LABEL, MINUTE, addDays, atMinute, clock, layoutDay, minuteOfDay, moved, rangeLabel, repeatSaid, resized, snap,
+  DAY_MINUTES, KIND_ICON, KIND_LABEL, MINUTE, addDays, atMinute, clock, dayKey, layoutDay, minuteOfDay, moved, rangeLabel, repeatSaid, resized, snap,
   startOfDay, statusOf, type Block, type Entry, type Occurrence, type ScheduleEvent, type Span,
 } from "./model";
 import { OVERLAY_APP, OVERLAY_ICON, overlaysOnDay, type OverlayItem } from "./overlays";
 import type { Visibility } from "./form";
+import type { SharedMilestone } from "./portfolioWeek";
 
 export const HOUR_PX = 56;
 const STEP = 15;
@@ -31,6 +32,8 @@ export interface WeekGridProps {
   entries: Occurrence[];
   /** Other apps' dates: drawn beside the events, never dragged or edited. */
   overlays: OverlayItem[];
+  /** Explicitly shown Portfolio dates are markers, never events or task links. */
+  sharedMilestones?: readonly SharedMilestone[];
   now: number;
   hour12: boolean;
   /** Nothing can be drawn on the days. Whether one event can be changed is its own `readOnly`. */
@@ -52,7 +55,7 @@ const dayName = (ts: number) => dayNameFmt.format(ts);
 const dayLabel = (ts: number) => dayLabelFmt.format(ts);
 const px = (minutes: number) => (minutes / 60) * HOUR_PX;
 
-export function WeekGrid({ days, entries, overlays, now, hour12, readOnly, draftAudience, onOpen, onOpenItem, onCreate, onChange }: WeekGridProps) {
+export function WeekGrid({ days, entries, overlays, sharedMilestones, now, hour12, readOnly, draftAudience, onOpen, onOpenItem, onCreate, onChange }: WeekGridProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const columns = useRef<HTMLDivElement>(null);
   const boxRef = useRef<DOMRect | null>(null);
@@ -179,7 +182,8 @@ export function WeekGrid({ days, entries, overlays, now, hour12, readOnly, draft
 
   const overlaysByDay = useMemo(() => days.map((d) => overlaysOnDay(overlays, d)), [days, overlays]);
   const allDay = useMemo(() => overlaysByDay.map((x) => x.allDay), [overlaysByDay]);
-  const anyAllDay = useMemo(() => allDay.some((x) => x.length > 0), [allDay]);
+  const sharedByDay = useMemo(() => days.map(d => sharedMilestones?.filter(item => item.day === dayKey(d)) ?? []), [days, sharedMilestones]);
+  const anyAllDay = !!sharedMilestones?.length || allDay.some(x => x.length > 0);
   const layouts = useMemo(() => {
     const shownCells: Entry<Cell>[] = shown.map((o) => ({ id: o.id, value: { start: o.value.start, end: o.value.end, occ: o } }));
     return days.map((d, i) => {
@@ -316,6 +320,11 @@ export function WeekGrid({ days, entries, overlays, now, hour12, readOnly, draft
           <div class="gutter"><span class="allday-label">All day</span></div>
           {days.map((d, i) => (
             <div key={d} class="allday-cell">
+              {(sharedByDay[i] ?? []).map(item =>
+                <span key={item.shareId} class="ov-chip portfolio-milestone" data-shared-day={item.day}>
+                  Shared milestone · {item.projectLabel}: {item.title}
+                </span>
+              )}
               {(allDay[i] ?? []).map((it) => (
                 <button key={it.id} type="button" class={`ov-chip ${it.source}`} aria-label={itemLabel(it, dayLabel(d))} title={`Open in ${OVERLAY_APP[it.source]}`} onClick={() => onOpenItem(it)}>
                   <Icon name={OVERLAY_ICON[it.source]} size={11} /><span class="t">{it.title}</span>

@@ -77,8 +77,13 @@ export function useViewport(host: ViewportHost): ViewportApi {
   const onWheel = (e: WheelEvent) => {
     e.preventDefault();
     const v = vpRef.current;
-    if (e.ctrlKey || e.metaKey) zoomAt(host.local(e), Math.exp(-e.deltaY * 0.01));
-    else setViewport({ ...v, x: v.x + e.deltaX / v.zoom, y: v.y + e.deltaY / v.zoom });
+    if (e.ctrlKey || e.metaKey) { zoomAt(host.local(e), Math.exp(-e.deltaY * 0.01)); return; }
+    // Like Mini's Shell, map a line to 16 CSS pixels. A page moves by the visible span of that axis.
+    const mode = e.deltaMode;
+    const line = mode === WheelEvent.DOM_DELTA_LINE ? 16 : 1;
+    const page = mode === WheelEvent.DOM_DELTA_PAGE ? host.stageRef.current : null;
+    const dx = e.deltaX * (page?.clientWidth || line), dy = e.deltaY * (page?.clientHeight || line);
+    setViewport({ ...v, x: v.x + dx / v.zoom, y: v.y + dy / v.zoom });
   };
   return { vp, vpRef, setViewport, zoomAt, zoomBy, fit, onWheel };
 }

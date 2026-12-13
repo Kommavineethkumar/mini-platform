@@ -4,13 +4,15 @@
 // The editor keeps the mark, and the person can change it.
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mini } from "@mini/sdk";
-import type { Recipe, RunOutput } from "../src/core";
+import { AGENT_APP, type Recipe, type RunOutput } from "../src/core";
 import { api } from "../src/ui/api";
 import { Detail } from "../src/ui/Detail";
 import { Sidebar } from "../src/ui/Sidebar";
 import { StepsPreview } from "../src/ui/parts";
+import type { BoardData, Comment, Task } from "../../teamboard/src/core";
+import type { PortalClient } from "../../teamboard/src/portal";
 
 const RECIPE: Recipe = {
   id: "tidy", title: "Tidy and note", description: "", icon: "wand", category: "notes", inputs: [], prompt: "",
@@ -52,8 +54,8 @@ afterEach(async () => {
 });
 const byText = (t: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === t);
 
-const showNoteRecipe = (recipe = TWO_STEP) => act(() => render(
-  <Detail recipe={recipe} installed={new Set([NOTES])} onClose={() => {}} onEdit={() => {}} onRoutine={() => {}} />, root,
+const showNoteRecipe = (recipe = TWO_STEP, installed = new Set([NOTES])) => act(() => render(
+  <Detail recipe={recipe} installed={installed} onClose={() => {}} onEdit={() => {}} onRoutine={() => {}} />, root,
 ));
 const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 const press = async (label: string) => act(async () => {
@@ -374,4 +376,298 @@ it("does not open routine setup from an already closed recipe sheet", async () =
   await act(() => { close.click(); routine.click(); });
   expect(onClose).toHaveBeenCalledOnce();
   expect(onRoutine).not.toHaveBeenCalled();
+});
+
+const BOARD_SCOPE = { account: "test-account", org: "test-account/org", workspace: "test-account/work", project: "test-account/project" };
+const BOARD_RUN_AT = Date.UTC(2026, 11, 13, 9, 15);
+const BOARD_RECIPE: Recipe = { ...RECIPE, title: "PRIVATE_TITLE", steps: [], apps: [], actions: [] };
+const BOARD_RESULT: RunOutput = {
+  ...OUT, id: "PRIVATE_RUN_ID", at: BOARD_RUN_AT, status: "partial", summary: "PRIVATE_SUMMARY",
+  error: "PRIVATE_ERROR", text: "PRIVATE_RESULT", prompt: "PRIVATE_PROMPT",
+  steps: [{ action: "private.action", label: "PRIVATE_STEP", status: "error", output: "PRIVATE_OUTPUT", error: "PRIVATE_PATH", ms: 1 }],
+};
+
+describe("reviewing a manual Recipe result for Team Board", () => {
+  let ctx: { account?: string; org?: string; workspace: string; project?: string };
+  let contextChanged: (() => void) | undefined;
+  let visibilityChanged: ((showing: boolean) => void) | undefined;
+  let writeText: ReturnType<typeof vi.fn<(text: string) => Promise<void>>>;
+  let oldClipboard: PropertyDescriptor | undefined;
+  const openView = vi.fn();
+  const toast = vi.fn();
+  const toastError = vi.fn();
+  const changeContext = (next: typeof ctx) => {
+    ctx = next;
+    contextChanged?.();
+  };
+  const noteField = () => {
+    const field = root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Board update note"]');
+    if (!field) throw new Error("Missing Board update note");
+    return field;
+  };
+  const typeNote = (text: string) => {
+    const field = noteField();
+    field.value = text;
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  const showAndRun = async (out = BOARD_RESULT, recipe = BOARD_RECIPE) => {
+    const run = vi.spyOn(api, "run").mockResolvedValue(out);
+    await showNoteRecipe(recipe);
+    await press("Run");
+    expect(run).toHaveBeenCalledTimes(1);
+    return run;
+  };
+
+  beforeEach(() => {
+    ctx = BOARD_SCOPE;
+    contextChanged = undefined;
+    visibilityChanged = undefined;
+    vi.spyOn(mini, "isReady", "get").mockReturnValue(true);
+    vi.spyOn(mini, "context", "get").mockImplementation(() => ctx);
+    vi.spyOn(mini, "visible", "get").mockReturnValue(true);
+    vi.spyOn(mini, "on").mockImplementation((event, receive) => {
+      if (event === "context") contextChanged = receive as () => void;
+      return () => {};
+    });
+    vi.spyOn(mini, "onActive").mockImplementation(receive => {
+      visibilityChanged = receive;
+      receive(true);
+      return () => {};
+    });
+    writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined);
+    oldClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    openView.mockClear();
+    toast.mockClear();
+    toastError.mockClear();
+    Object.defineProperty(mini, "ui", { configurable: true, value: { openView, toast, toastError } });
+  });
+  afterEach(() => {
+    if (oldClipboard) Object.defineProperty(navigator, "clipboard", oldClipboard);
+    else Reflect.deleteProperty(navigator, "clipboard");
+  });
+
+  it.each([
+    ["partial", "Partially completed"],
+    ["ok", "Completed"],
+    ["error", "Failed"],
+  ] as const)("copies only the reviewed %s outcome, time and human note", async (status, words) => {
+    const run = await showAndRun({ ...BOARD_RESULT, status });
+    expect(writeText).not.toHaveBeenCalled();
+    await press("Prepare Board update");
+    expect(writeText).not.toHaveBeenCalled();
+    await act(() => typeNote("A teammate can review the remaining item."));
+    const expected = "Manual Recipe check: " + words + " · Started: 2026-12-13T09:15:00.000Z · Note: A teammate can review the remaining item.";
+    expect(root.querySelector('fieldset[aria-label="Board update preview"] pre')?.textContent).toBe(expected);
+    await press("Copy update");
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(expected);
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(openView).not.toHaveBeenCalled();
+  });
+
+
+  it("preserves the exact reviewed update through the ordinary Board comment input and a separate teammate read", async () => {
+    const { TaskSheet } = await import("../../teamboard/src/TaskSheet");
+    const { boardApi } = await import("../../teamboard/src/portal");
+    const sender = { id: "sender", name: "Asha", email: "asha@fixture.test", role: "member" };
+    const recipient = { id: "recipient", name: "Dev", email: "dev@fixture.test", role: "member" };
+    const intended: Task = {
+      id: "reviewed-task", title: "Release check", boardId: "board", workspaceId: "work",
+      projectId: "project", column: "todo", order: 0, notes: "", assignee: null, assigneeLabel: null, due: null,
+      labels: [], fields: {}, via: null, createdBy: sender, createdAt: 1, updatedAt: 1, commentCount: 0,
+    };
+    const other: Task = { ...intended, id: "same-title-task", order: 1 };
+    const board: BoardData = {
+      board: { id: "board", orgId: "org", workspaceId: "work", projectId: "project", fields: [], cardFields: [],
+        workspace: { id: "work", name: "Workspace" }, project: { id: "project", name: "Project" },
+        columns: [{ id: "todo", name: "To do" }], onboarded: true },
+      tasks: [intended, other], people: [sender, recipient], can: { write: true, delete: false, columns: false },
+    };
+    // The local transport stores a comment only through the ordinary Board mutation. The recipient's view reads it again.
+    const stored = new Map<string, Comment[]>();
+    const writes: Array<{ taskId: string; body: string; actor: string }> = [];
+    const reads: Array<{ taskId: string; actor: string }> = [];
+    const client = (person: typeof sender): PortalClient => ({
+      async request<T>(method: string, path: string, payload?: unknown): Promise<T> {
+        if (method === "GET" && path === "/orgs/org/bots/members") return { bots: [] } as T;
+        const task = board.tasks.find(row => path === "/tasks/" + row.id + "/comments");
+        if (!task) throw new Error("Unexpected Board fixture request");
+        if (method === "GET") {
+          reads.push({ taskId: task.id, actor: person.id });
+          return { comments: structuredClone(stored.get(task.id) ?? []) } as T;
+        }
+        if (method !== "POST" || person !== sender) throw new Error("Unexpected Board fixture write");
+        const { body } = payload as { body: string };
+        writes.push({ taskId: task.id, body, actor: person.id });
+        const comment: Comment = { id: "comment-" + writes.length, taskId: task.id, author: person, via: null, body, createdAt: BOARD_RUN_AT };
+        stored.set(task.id, [...stored.get(task.id) ?? [], comment]);
+        return { comment } as T;
+      },
+    });
+    const openExactCard = async (task: Task, person: typeof sender) => {
+      const api = boardApi(client(person), BOARD_SCOPE);
+      await act(() => render(<TaskSheet key={person.id + ":" + task.id} task={task} data={board} meId={person.id} api={api}
+        today="2026-12-13" agents={[]} onClose={() => {}} onSaved={() => {}} onCommented={() => {}} onDeleted={() => {}} />, root));
+      await act(async () => { await settle(); });
+    };
+    const commentBodies = () => [...root.querySelectorAll(".cm-body")].map(node => node.textContent);
+
+    const run = await showAndRun();
+    await press("Prepare Board update");
+    await act(() => typeNote("A teammate can review the remaining item.\nLeave the status unchanged."));
+    const reviewed = root.querySelector('fieldset[aria-label="Board update preview"] pre')?.textContent;
+    await press("Copy update");
+    const copied = writeText.mock.calls[0]?.[0];
+    expect(copied).toBe(reviewed);
+    expect(writes).toEqual([]);
+
+    await openExactCard(intended, sender);
+    const input = root.querySelector<HTMLInputElement>('input[aria-label="Write a comment"]')!;
+    expect(input.type).toBe("text");
+    // Model the person's paste through the actual single-line input's value sanitizer, not a direct POST.
+    await act(() => {
+      input.value = copied!;
+      input.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertFromPaste" }));
+    });
+    expect(input.value).toBe(reviewed);
+    const exact = "Manual Recipe check: Partially completed · Started: 2026-12-13T09:15:00.000Z · Note: A teammate can review the remaining item. Leave the status unchanged.";
+    expect(input.value).toBe(exact);
+    expect(writes).toEqual([]);
+    const post = root.querySelector<HTMLButtonElement>('button[aria-label="Post comment"]')!;
+    await act(async () => { post.click(); await settle(); });
+    expect(writes).toEqual([{ taskId: intended.id, body: exact, actor: sender.id }]);
+
+    await openExactCard(other, recipient);
+    expect(commentBodies()).toEqual([]);
+    await openExactCard(intended, recipient);
+    expect(reads.filter(r => r.actor === recipient.id)).toEqual([
+      { taskId: other.id, actor: recipient.id }, { taskId: intended.id, actor: recipient.id },
+    ]);
+    expect(commentBodies()).toEqual([exact]);
+    expect(root.querySelector(".cm-head")?.textContent).toContain(sender.name);
+    expect(writes).toHaveLength(1);
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(openView).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["a skipped run", { status: "skipped" }],
+    ["a stopped run", { stopped: true }],
+    ["an Agent handoff", { status: "handoff" }],
+    ["an Agent run", { via: "agent" }],
+    ["a scheduled run", { via: "schedule" }],
+    ["a different recipe", { recipeId: "different" }],
+    ["an invalid run time", { at: Infinity }],
+  ] as [string, Partial<RunOutput>][])("does not offer an update for %s", async (_label, change) => {
+    await showAndRun({ ...BOARD_RESULT, ...change });
+    expect(byText("Prepare Board update")).toBeUndefined();
+    expect(writeText).not.toHaveBeenCalled();
+  });
+
+  it("does not prepare reporting without an exact team project, or for the background run", async () => {
+    changeContext({ ...BOARD_SCOPE, project: undefined });
+    const run = await showAndRun();
+    expect(byText("Prepare Board update")).toBeUndefined();
+    await act(() => changeContext(BOARD_SCOPE));
+    expect(byText("Prepare Board update")).toBeUndefined();
+    await act(() => render(null, root));
+    await showNoteRecipe({ ...BOARD_RECIPE, prompt: "Synthetic check" }, new Set([NOTES, AGENT_APP]));
+    const background = root.querySelector<HTMLInputElement>('input[type="checkbox"]');
+    if (!background) throw new Error("Missing background choice");
+    await act(() => background.click());
+    await press("Run");
+    expect(run).toHaveBeenLastCalledWith("tidy", {}, true);
+    expect(byText("Prepare Board update")).toBeUndefined();
+    expect(writeText).not.toHaveBeenCalled();
+  });
+
+  it("retires stale review/copy after Cancel or after switching projects away and back", async () => {
+    const run = await showAndRun();
+    await press("Prepare Board update");
+    await act(() => typeNote("Unsent draft"));
+    const firstCopy = byText("Copy update")!;
+    const cancel = byText("Cancel update")!;
+    await act(() => { cancel.click(); firstCopy.click(); });
+    expect(writeText).not.toHaveBeenCalled();
+    await press("Prepare Board update");
+    expect(noteField().value).toBe("");
+    await act(() => typeNote("Do not carry this across projects"));
+    const lastCopy = byText("Copy update")!;
+    await act(() => {
+      changeContext({ ...BOARD_SCOPE, project: "test-account/other" });
+      changeContext(BOARD_SCOPE);
+      lastCopy.click();
+    });
+    expect(byText("Prepare Board update")).toBeUndefined();
+    expect(root.textContent).not.toContain("Do not carry this across projects");
+    expect(writeText).not.toHaveBeenCalled();
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it("never adopts a result that was still held when the source scope changed", async () => {
+    const run = vi.spyOn(api, "run");
+    let finish!: (out: RunOutput) => void;
+    const held = new Promise<RunOutput>(resolve => { finish = resolve; });
+    run.mockReturnValueOnce(held);
+    await showNoteRecipe(BOARD_RECIPE);
+    await press("Run");
+    await act(async () => {
+      changeContext({ ...BOARD_SCOPE, account: "other" });
+      changeContext(BOARD_SCOPE);
+      finish(BOARD_RESULT);
+      await held;
+    });
+    expect(byText("Prepare Board update")).toBeUndefined();
+    expect(writeText).not.toHaveBeenCalled();
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it("never carries the old handwritten note to a new foreground result", async () => {
+    const run = await showAndRun();
+    await press("Prepare Board update");
+    await act(() => typeNote("For the first result only"));
+    const oldCopy = byText("Copy update")!;
+    const nextRun = byText("Run")!;
+    run.mockResolvedValueOnce({ ...BOARD_RESULT, id: "next-result", at: BOARD_RUN_AT + 60_000, status: "ok" });
+    await act(async () => { nextRun.click(); oldCopy.click(); await settle(); });
+    expect(writeText).not.toHaveBeenCalled();
+    await press("Prepare Board update");
+    expect(noteField().value).toBe("");
+    expect(root.querySelector('fieldset[aria-label="Board update preview"] pre')?.textContent)
+      .toBe("Manual Recipe check: Completed · Started: 2026-12-13T09:16:00.000Z");
+    expect(run).toHaveBeenCalledTimes(2);
+  });
+
+  it("requires finished note composition and retires the review when the pane hides", async () => {
+    await showAndRun();
+    await press("Prepare Board update");
+    const field = noteField();
+    const oldCopy = byText("Copy update")!;
+    await act(() => {
+      field.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+      typeNote("Unfinished composition");
+      oldCopy.click();
+    });
+    expect(writeText).not.toHaveBeenCalled();
+    await act(() => {
+      field.value = "Finished note";
+      field.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+      visibilityChanged?.(false);
+      oldCopy.click();
+    });
+    expect(byText("Prepare Board update")).toBeUndefined();
+    expect(writeText).not.toHaveBeenCalled();
+  });
+
+  it("keeps the visible reviewed text on clipboard refusal without reporting it copied", async () => {
+    writeText.mockRejectedValueOnce(new Error("Clipboard unavailable"));
+    await showAndRun();
+    await press("Prepare Board update");
+    await act(() => typeNote("Keep my report visible."));
+    await press("Copy update");
+    expect(root.textContent).toContain("Could not copy the update");
+    expect(root.querySelector('fieldset[aria-label="Board update preview"] pre')?.textContent).toContain("Keep my report visible.");
+    expect(toast).not.toHaveBeenCalled();
+    expect(openView).not.toHaveBeenCalled();
+  });
 });

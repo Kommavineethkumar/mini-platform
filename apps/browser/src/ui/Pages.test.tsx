@@ -1432,6 +1432,22 @@ describe("BRW-17: rename and search in the Bookmarks manager", () => {
     expect(root.textContent).toContain("No matching bookmarks");
   });
 
+  it.each([
+    ["ΟΔΗΓΟΣ ΧΡΗΣΤΗ", "οδηγοσ"],
+    ["Οδηγός χρήστη", "οδηγόσ"],
+    ["κόσμος", "κός"],
+  ])("finds the original bookmark %s using a different sigma form", async (title, query) => {
+    const book = { folders: [], items: [{ id: "greek", title, url: "https://guide.fixture.invalid/", folder: null, addedAt: 1 }] };
+    S.bookmarks.value = book;
+    store.set(key, structuredClone(book));
+    await act(() => { render(<P.BookmarksPage onOpen={onOpen} />, root); });
+    const search = must(q<HTMLInputElement>('input[placeholder="Search bookmarks"]'), "search");
+    await typeIn(search, query);
+    expect(q(".hist-row .ti")?.textContent).toBe(title);
+    expect(store.get(key)).toEqual(book);
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
   it("finds bookmarks by name or address", async () => {
     await seed();
     const search = must(q<HTMLInputElement>('input[placeholder="Search bookmarks"]'), "search");

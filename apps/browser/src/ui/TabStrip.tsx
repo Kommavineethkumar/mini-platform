@@ -6,6 +6,8 @@ import { Icon, IconButton, MenuItem, MenuSep } from "@mini/kit";
 import { canPlace, type Owners } from "../core/ownership";
 import { tabActions } from "../core/sidebar";
 import { handleSidebarCommand } from "../sidebar";
+import { quietToast } from "../live";
+import { mini } from "../mini";
 import { activeTab, instanceId, tabs } from "../state";
 import { allowTabDrop, dropTab, endTabDrag, startTabDrag } from "../tabDrag";
 import { audible, engineOfTab, owners, retryTabMute, setTabMuted, tabMuteStatus } from "../pages";
@@ -95,14 +97,21 @@ export const TabStrip = memo(function TabStrip() {
   useLayoutEffect(() => {
     if (menu && !mt) closeMenu(menu);
   }, [menu, mt, closeMenu]);
-  const runMenuAction = (menu: StripMenu, action: string) => {
-    if (!closeMenu(menu) || !currentStripTab(menu.id)) return;
-    void handleSidebarCommand("sidebar.action", { id: menu.id, action }).catch(() => {});
-  };
   // Labs, Ask from where it asked: tabs whose permission card waits for the person (empty with the switch off).
   const asking = askingLines.value;
   // Round forty-eight: a pointer at the strip's edge for an asking chip scrolled out of view (only scrolls to it).
   const stripRef = useRef<HTMLDivElement>(null);
+  const runMenuAction = (menu: StripMenu, action: string) => {
+    if (!closeMenu(menu) || !currentStripTab(menu.id)) return;
+    const from = stripRef.current;
+    const { account, workspace, project } = mini.context ?? {};
+    void handleSidebarCommand("sidebar.action", { id: menu.id, action }).catch(() => {
+      const current = mini.context;
+      if (from?.isConnected && current?.account === account && current?.workspace === workspace && current?.project === project) {
+        quietToast("Browser couldn’t confirm that tab action. Check the tab before trying again.");
+      }
+    });
+  };
   useLayoutEffect(() => {
     // Keep keyboard switches visible without moving focus out of the address field or page.
     stripRef.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView?.({ block: "nearest", inline: "nearest" });

@@ -9,10 +9,11 @@ import { Banner, Button, CollabStatusPill, EmptyPanel, ErrorNote, Field, Icon, I
 import { EventDialog } from "./EventDialog";
 import { River } from "./RiverView";
 import { WeekGrid } from "./WeekGrid";
+import { usePortfolioWeek, type PortfolioWeekScope } from "./portfolioWeek";
 import { draftOf, newDraft, type Draft, type Visibility } from "./form";
 import { APPS_PATH, joinInMini } from "./live";
 import {
-  KIND_ICON, KIND_LABEL, MINUTE, PRIVATE_ROOM, SCHEDULE_ROOM, addDays, daysBetween, eventProblem, expandEvents, ignoresDayChange, rangeLabel,
+  KIND_ICON, KIND_LABEL, MINUTE, PRIVATE_ROOM, SCHEDULE_ROOM, addDays, dayKey, daysBetween, eventProblem, expandEvents, ignoresDayChange, rangeLabel,
   repeatSaid, shiftSeries, skipDay, startOfDay, statusOf, upNext, validEvent, weekDays,
   type Occurrence, type Person, type ScheduleEvent, type Stored, type WeekStart,
 } from "./model";
@@ -378,6 +379,14 @@ export function App() {
   const q = query.trim().toLowerCase();
   const oneDay = view === "day" || view === "river";
   const days = useMemo(() => (oneDay ? [startOfDay(anchor)] : weekDays(anchor, weekStart)), [anchor, oneDay, weekStart]);
+  const portfolioWeekStart = view === "week" && room && ownsOverlayRoom() && room.scope.kind !== "personal" &&
+    room.status !== "closed" && room.status !== "access-removed" && mini.context?.account && mini.context?.org
+    ? dayKey(days[0]!) : null;
+  const portfolioRoomContext = roomContext.current;
+  const portfolioScope = useMemo<PortfolioWeekScope | null>(() => room && portfolioWeekStart
+    ? { weekStart: portfolioWeekStart, days: days.map(dayKey) } : null, [room, portfolioWeekStart, portfolioRoomContext, room?.scope.self?.id]);
+  const portfolio = usePortfolioWeek(portfolioScope, () => ownsOverlayRoom() &&
+    room?.status !== "closed" && room?.status !== "access-removed");
   const occurrences = useMemo(() => expandEvents(stored, { start: days[0]!, end: addDays(days[days.length - 1]!, 1) }), [stored, days]);
   const shown = useMemo(() => (q ? occurrences.filter((o) => matches(o.value, q)) : occurrences), [occurrences, q]);
   const overlays = useMemo<OverlayItem[]>(
@@ -687,14 +696,14 @@ export function App() {
     <main class="schedule-app">
       <header class="bar">
         <div class="group">
-          <IconButton icon="left" label={oneDay ? "Previous day" : "Previous week"} onClick={() => setAnchor(current => addDays(startOfDay(current), -step))} />
-          <IconButton icon="right" label={oneDay ? "Next day" : "Next week"} onClick={() => setAnchor(current => addDays(startOfDay(current), step))} />
-          <Button size="sm" onClick={() => setAnchor(startOfDay(now))}>Today</Button>
+          <IconButton icon="left" label={oneDay ? "Previous day" : "Previous week"} onClick={() => { portfolio.close(); setAnchor(current => addDays(startOfDay(current), -step)); }} />
+          <IconButton icon="right" label={oneDay ? "Next day" : "Next week"} onClick={() => { portfolio.close(); setAnchor(current => addDays(startOfDay(current), step)); }} />
+          <Button size="sm" onClick={() => { if (!days.includes(startOfDay(now))) portfolio.close(); setAnchor(startOfDay(now)); }}>Today</Button>
         </div>
         <h1 class="range" aria-live="polite">{rangeTitle(days)}</h1>
         <span class="grow" />
         <Field ariaLabel="Search events" value={query} onInput={setQuery} placeholder="Search" icon="search" width={170} />
-        <Segmented label="View" items={river ? RIVER_VIEWS : VIEWS} value={view} onChange={setView} />
+        <Segmented label="View" items={river ? RIVER_VIEWS : VIEWS} value={view} onChange={next => { if (next !== view) portfolio.close(); setView(next); }} />
         <PresenceStack peers={rs.peers} />
         <CollabStatusPill scope={scope} peers={rs.peers} status={rs.status} compact />
         <Button kind="primary" size="sm" icon="plus" disabled={!canCreate} title={!canCreate ? "You can see this schedule, but your role cannot change it" : undefined} onClick={() => setOpen({ mode: "new", id: crypto.randomUUID(), draft: newDraft(now, undefined, defaultVisibility) })}>New event</Button>
@@ -723,6 +732,8 @@ export function App() {
         {unavailableTasks && <Button size="sm" kind="ghost" onClick={retryTasks}>Retry Tasks due</Button>}
         {checkingTasks && <span role="status">Checking Tasks due…</span>}
       </div>}
+
+      {portfolio.controls}
 
       {privateRecovery === "loading"
         ? <Banner class="notice" layout="bleed" role="status">Opening your Only me events…</Banner>
@@ -837,6 +848,7 @@ export function App() {
             days={days}
             entries={shown}
             overlays={overlays}
+            sharedMilestones={portfolio.milestones}
             now={now}
             hour12={hour12}
             readOnly={!canCreate}

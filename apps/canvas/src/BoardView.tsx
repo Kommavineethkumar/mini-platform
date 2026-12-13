@@ -385,8 +385,15 @@ export function BoardView(p: BoardViewProps): JSX.Element {
               onKeyDown={(e) => {
                 const field = e.currentTarget;
                 if (composingText.current === field || e.isComposing || e.keyCode === 229) return;
-                if (e.key === "Escape") { e.preventDefault(); field.blur(); }
-                else mind.editKey(e, editing, field.value, finishText);
+                const focusBoard = () => {
+                  const stage = canvasRef.current;
+                  if (field.ownerDocument.activeElement === field && stage?.isConnected && !stage.hidden) stage.focus({ preventScroll: true });
+                };
+                if (e.key === "Escape") {
+                  e.preventDefault();
+                  focusBoard();
+                  field.blur();
+                } else if (mind.editKey(e, editing, field.value, finishText) && e.key === "Enter") focusBoard();
               }} />
           )}
           {room && rs.status === "loading" && <div class="hint"><Spinner /> Loading the canvas</div>}

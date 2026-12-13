@@ -215,6 +215,45 @@ describe("keeping and going back to a spot", () => {
     expect((kv.data.get(CHAT_PLACES_KEY) as { spots: unknown[] }).spots).toEqual([]);
   });
 
+  it("does not replace saved places when Remember this spot encounters an unreadable store", async () => {
+    const ids = ["u1", "r1", "u2"];
+    const { c, kv, toasts } = fakeController(ids);
+    for (const chat of c.state.convs) chat.pinned = true;
+    const original = { v: 1, spots: [{ conv: "c1", spot: spot("u1") }, { conv: "c2", spot: spot("other-reply") }] };
+    kv.data.set(CHAT_PLACES_KEY, original);
+    let refuse!: () => void;
+    kv.get.mockReturnValueOnce(new Promise((_, reject) => { refuse = () => reject(new Error("Temporary read failure")); }));
+
+    host = document.body.appendChild(document.createElement("div"));
+    await act(async () => { render(<Harness c={c} convId="c1" ids={ids} />, must(host, "the host")); });
+    layOut(host).scrollTop = 450;
+    const handlers: Record<string, (e: { id: string; action?: string }) => Promise<unknown>> = {};
+    const mini = { sidebar: { set: async () => {}, on: (n: string, h: never) => { handlers[n] = h; return () => {}; } } };
+    const stop = publishSidebar(mini as never, c as never);
+    const remember = () => must(handlers.action, "the action handler")({ id: "c1", action: "spot" });
+
+    try {
+      const first = remember().catch((error: Error) => error.message);
+      refuse();
+      const receipt = await first;
+      expect(readChatPlaces(kv.data.get(CHAT_PLACES_KEY))).toEqual(original);
+      expect(kv.set).not.toHaveBeenCalled();
+      expect(toasts).toEqual([]);
+      expect(receipt).toContain("couldn’t read the saved chat places");
+
+      expect(await remember()).toEqual({ done: true });
+      expect(kv.get).toHaveBeenCalledTimes(2);
+      expect(kv.set).toHaveBeenCalledTimes(1);
+      expect(readChatPlaces(kv.data.get(CHAT_PLACES_KEY)).spots).toEqual(expect.arrayContaining([
+        { conv: "c1", spot: expect.objectContaining({ item: "u2", frac: 0.25 }) },
+        { conv: "c2", spot: spot("other-reply") },
+      ]));
+      expect(toasts).toEqual(["Mini will bring you back to this message in Ring buffers"]);
+      expect(c.open).not.toHaveBeenCalled();
+      expect(c.send).not.toHaveBeenCalled();
+    } finally { stop(); }
+  });
+
   it("pinning a chat that is not open keeps no spot (and drops an old one)", async () => {
     const { c, kv } = fakeController(["u1"]);
     kv.data.set(CHAT_PLACES_KEY, { v: 1, spots: [{ conv: "c2", spot: spot("old") }] });

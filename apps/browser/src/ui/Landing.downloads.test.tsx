@@ -78,6 +78,36 @@ describe("Downloads land: unhappy paths", () => {
     }
   });
 
+  it.each(["read refused", "write refused", "saved"] as const)("reports only an unconfirmed shelf removal (%s)", async outcome => {
+    const key = "browser.downloadShelf";
+    const row = { id: "fixture-card", name: "fixture.pdf", url: "", state: "completed", startedAt: Date.now(), path: "/synthetic/fixture.pdf" };
+    storage.set("browser.downloads", [row]);
+    on(true); await show();
+    await act(async () => { await L.openShelf(); });
+    const previousNotice = live.toasts.peek().at(-1)?.id ?? 0;
+    const get = mini.kv.get.bind(mini.kv), set = mini.kv.set.bind(mini.kv);
+    const read = vi.spyOn(mini.kv, "get").mockImplementation((k, workspace) =>
+      k === key && outcome === "read refused" ? Promise.reject(new Error("Synthetic list read refused")) : get(k, workspace));
+    const write = vi.spyOn(mini.kv, "set").mockImplementation((k, value, workspace) =>
+      k === key && outcome === "write refused" ? Promise.reject(new Error("Synthetic list write refused")) : set(k, value, workspace));
+    try {
+      await act(async () => { btn("Take fixture.pdf off the shelf").click(); });
+      expect(cards()).toHaveLength(0);
+      expect(live.downloads.value.map(item => item.id)).toEqual([row.id]);
+      expect(read.mock.calls.filter(([k]) => k === key)).toHaveLength(1);
+      expect(write.mock.calls.filter(([k]) => k === key)).toHaveLength(outcome === "read refused" ? 0 : 1);
+      expect(storage.get(key)).toEqual(outcome === "saved" ? [row.id] : undefined);
+      await vi.waitFor(() => {
+        expect(live.toasts.peek().filter(item => item.id > previousNotice).map(item => item.text)).toEqual(outcome === "saved" ? [] : [
+          "Couldn’t confirm this shelf change was saved. The download may reappear on the shelf.",
+        ]);
+      }, { timeout: 250 });
+      expect(mini.intents.send).not.toHaveBeenCalled();
+    } finally {
+      read.mockRestore(); write.mockRestore();
+    }
+  });
+
   it("takes a private download off the shelf for the session, and never saves its id", async () => {
     on(true); await show();
     await finish("p", "secret.pdf", { private: true });

@@ -137,6 +137,28 @@ describe("Canvas in a team workspace", () => {
     expect(net.log.length).toBe(count);
   });
 
+  it.each([
+    { input: "pixel", mode: 0, deltaX: 80, deltaY: 48, panX: 80, panY: 48 },
+    { input: "line", mode: 1, deltaX: 5, deltaY: 3, panX: 80, panY: 48 },
+    { input: "page", mode: 2, deltaX: 1, deltaY: 1, panX: 800, panY: 600 },
+  ])("pans by the actual $input wheel unit before the next board selection", async ({ mode, deltaX, deltaY, panX, panY }) => {
+    const asha = await teammate();
+    await asha.batch([
+      { op: "set", id: "asha1:1", value: rect({ x: 90, y: 90, w: 20, h: 20, parent: { id: "root", pos: "A" } }), ifSeq: 0 },
+      { op: "set", id: "asha1:2", value: rect({ x: 90 + panX, y: 90 + panY, w: 20, h: 20, parent: { id: "root", pos: "B" } }), ifSeq: 0 },
+    ]);
+    await mount(teamScope("member"));
+    const before = net.log.length;
+    const wheel = new WheelEvent("wheel", { deltaMode: mode, deltaX, deltaY, bubbles: true, cancelable: true });
+    await act(() => { canvas().dispatchEvent(wheel); });
+    expect(wheel.defaultPrevented).toBe(true);
+    await pointer("pointerdown", 100, 100);
+    await pointer("pointerup", 100, 100);
+    await click(button("Layers"));
+    expect([...host.querySelectorAll<HTMLButtonElement>('.layers button[aria-pressed="true"]')].map(b => b.dataset.layerId)).toEqual(["asha1:2"]);
+    expect(net.log).toHaveLength(before);
+  });
+
   it("leaves Space for a focused Layers button and still pans on the Canvas", async () => {
     const asha = await teammate();
     await asha.batch([

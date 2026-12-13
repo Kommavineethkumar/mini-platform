@@ -784,14 +784,20 @@ export function App() {
     if (!reviewMod) return null;
     const { doc, tree } = store.current;
     const here = nextVersion.draft?.frame === frame ? nextVersion.draft : null;
-    const other = nextVersion.draft && !here && nextVersion.draft.status !== "problem";
+    const other = !here && nextVersion.draft?.status !== "problem" ? nextVersion.draft : null;
+    const removed = other?.status === "ready" && !nextVersion.placing && doc.get(other.frame)?.kind !== "frame" ? other : null;
+    const discardRemoved = removed ? () => {
+      if (!room || roomRef.current !== room || !room.capabilities.canRead ||
+          (room.status !== "live" && room.status !== "offline") || store.current.doc.get(removed.frame)?.kind === "frame") return;
+      nextVersion.discardReviewed(removed);
+    } : undefined;
     const prior = made.get(frame);
     const ready = here?.status === "ready" ? here.proposal : null;
     const text = new Map(views.map((v) => [v.id, v.value.text]));
     return (
       <reviewMod.NextVersion frame={frame} label={frameLabel({ text: textOf(doc.get(frame)) })} open={roundComments(views, frame).length}
         chain={lineage(made, frame).map((id) => ({ id, label: frameLabel({ text: textOf(doc.get(id)) }), exists: doc.get(id)?.kind === "frame" }))}
-        draft={here} busyElsewhere={!!other}
+        draft={here} busyElsewhere={!!other} onDiscardRemovedDraft={discardRemoved}
         blocked={readOnly ? "Your access to this canvas is view only, so Mini cannot add a version to it."
           : !feedback.room || fs.readOnly ? "Comments are not open on this board yet."
           : !versionHistoryWritable() ? "Version history needs to be available before Mini can add a version." : null}

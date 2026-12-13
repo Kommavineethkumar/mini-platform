@@ -6,6 +6,7 @@ import { type Recipe, type RunOutput, AGENT_APP, MODE_INFO, appInfo, askSteps, c
 import { planSteps } from "../barPreview";
 import { NOTES_APP, api, explain, handOff, openLibrary } from "./api";
 import { AppTiles, RunResult, StepsPreview } from "./parts";
+import { BoardUpdateDraft } from "./BoardUpdateDraft";
 
 export function initialValues(recipe: Recipe, given?: Record<string, string>): Record<string, string> {
   return Object.fromEntries(recipe.inputs.map((i) => [i.name, given?.[i.name] ?? i.default ?? ""]));
@@ -37,6 +38,25 @@ export function InputsForm({ recipe, values, onChange, onComposition }: {
   );
 }
 
+function projectKey() {
+  if (!mini.isReady) return null;
+  const { account, org, workspace, project } = mini.context;
+  return account && org && workspace && !workspace.startsWith("local:") && project
+    ? JSON.stringify([account, org, workspace, project]) : null;
+}
+
+function reportText(run: RunOutput, recipeId: string) {
+  if (typeof run.id !== "string" || !run.id || run.recipeId !== recipeId || run.via !== "manual" ||
+      run.stopped || run.handoff || !Number.isFinite(run.at)) return null;
+  const outcome = run.status === "ok" ? "Completed"
+    : run.status === "partial" ? "Partially completed" : run.status === "error" ? "Failed" : null;
+  const started = new Date(run.at);
+  return outcome && Number.isFinite(started.getTime())
+    ? 'Manual Recipe check: ' + outcome + ' · Started: ' + started.toISOString() : null;
+}
+
+type BoardUpdate = { scope: string; attempt: number; recipe: Recipe; text: string };
+
 export function Detail({ recipe, presetInputs, installed, onClose, onEdit, onRoutine }: { recipe: Recipe; presetInputs?: Record<string, string>; installed: Set<string>; onClose: () => void; onEdit: () => void; onRoutine: (values: Record<string, string>) => void }) {
   const [values, setValues] = useState(() => initialValues(recipe, presetInputs));
   const draft = useRef(values);
@@ -52,10 +72,16 @@ export function Detail({ recipe, presetInputs, installed, onClose, onEdit, onRou
   const contextVersion = useRef(0);
   const currentRecipe = useRef(recipe);
   currentRecipe.current = recipe;
+  const [boardUpdate, paintBoardUpdate] = useState<BoardUpdate | null>(null);
+  const boardAttempt = useRef(0);
+  const retireBoardUpdate = () => { boardAttempt.current++; paintBoardUpdate(null); };
+  const currentUpdate = (candidate: BoardUpdate) => visible.current && mini.visible &&
+    candidate.attempt === boardAttempt.current && candidate.recipe === currentRecipe.current && candidate.scope === projectKey();
   useLayoutEffect(() => {
     visible.current = true;
-    const off = mini.on("context", () => { contextVersion.current++; });
-    return () => { visible.current = false; off(); };
+    const off = mini.on("context", () => { contextVersion.current++; retireBoardUpdate(); });
+    const offVisibility = mini.onActive((shown) => { if (!shown) retireBoardUpdate(); });
+    return () => { visible.current = false; off(); offVisibility(); };
   }, []);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<RunOutput | null>(null);
@@ -83,10 +109,12 @@ export function Detail({ recipe, presetInputs, installed, onClose, onEdit, onRou
   const run = async (confirmed?: number[], token?: symbol) => {
     const pending = activeReview.current;
     if (!visible.current || currentRecipe.current !== recipe || composing.current.size > 0 || running.current || (confirmed ? !pending || token !== pending.token : pending !== null)) return;
-    setError(null); setResult(null);
+    setError(null); setResult(null); retireBoardUpdate();
+    const attempt = boardAttempt.current;
     const reviewed = draft.current;
     const background = backgroundChoice.current;
     const context = contextVersion.current;
+    const scope = !background && mini.visible ? projectKey() : null;
     if (pending && (pending.recipe !== recipe || pending.inputs !== reviewed || pending.background !== background || pending.context !== context)) {
       closeReview();
       setError("The recipe or its run settings changed. Review the run again.");
@@ -119,6 +147,11 @@ export function Detail({ recipe, presetInputs, installed, onClose, onEdit, onRou
       const out = confirmed?.length ? await api.run(recipe.id, reviewed, background, confirmed) : await api.run(recipe.id, reviewed, background);
       if (!visible.current) return;
       setResult(out);
+      // The same project view that started this foreground call must still own the exact result.
+      if (scope && mini.visible && attempt === boardAttempt.current && scope === projectKey() && currentRecipe.current === recipe) {
+        const text = reportText(out, recipe.id);
+        if (text) paintBoardUpdate({ scope, attempt, recipe, text });
+      }
       if (out.handoff) { handOff(out); mini.ui.toast("Sent to the agent"); }
       else if (out.status === "ok") mini.ui.toast(`${recipe.title}: ${out.summary}`);
     } catch (e) { if (visible.current) setError(explain(e)); }
@@ -138,7 +171,7 @@ export function Detail({ recipe, presetInputs, installed, onClose, onEdit, onRou
   return (
     <Sheet title={recipe.title} sub={recipe.description} width={460} onClose={() => { if (visible.current) { visible.current = false; closeReview(); onClose(); } }} label={`Recipe ${recipe.title}`}
       footer={<>
-        <Button icon="edit" kind="ghost" onClick={onEdit}>Edit</Button>
+        <Button icon="edit" kind="ghost" onClick={() => { retireBoardUpdate(); onEdit(); }}>Edit</Button>
         {notesThere && <Button icon="note" kind="ghost" onClick={() => void keep()} disabled={keeping} title="Make a copy of this recipe as a note in Notes, and run it from there">Keep in Notes</Button>}
         <span style={{ flex: 1 }} />
         <Button icon="clock" onClick={makeRoutine} disabled={inputComposing || busy !== null || review !== null}>Make it a routine</Button>
@@ -200,6 +233,8 @@ export function Detail({ recipe, presetInputs, installed, onClose, onEdit, onRou
       )}
       {error && <div class="rc-err" role="alert">{error}</div>}
       {result && <RunResult run={result} />}
+      {boardUpdate && currentUpdate(boardUpdate) &&
+        <BoardUpdateDraft key={boardUpdate.attempt} text={boardUpdate.text} current={() => currentUpdate(boardUpdate)} />}
     </Sheet>
   );
 }

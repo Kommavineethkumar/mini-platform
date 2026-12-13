@@ -11,7 +11,7 @@ import { premendedOn, usePremended } from "./premended";
 import { saveFailureCard, type SaveFailureCard } from "./saveFailure";
 import { baseRevision, HostDraftStore } from "./hostDrafts";
 import { EditorCoreError, loadEditorCore, loadedEditorCore, type EditorCore } from "./editorCoreLazy";
-import { explain, fsx, indexFiles, isNoWorkspace, isNotText, sortEntries, walkFiles } from "./files";
+import { explain, fsx, indexFiles, isNoWorkspace, isNotText, isTemporaryFolderRead, sortEntries, walkFiles } from "./files";
 import { Flights } from "./flights";
 import { loadLang } from "./lang";
 import { followSet, watchFolders } from "./liveWatch";
@@ -121,7 +121,7 @@ export function App() {
   const premended = usePremended();
   const [quick, setQuick] = useState(false);
   const [find, setFind] = useState<string | null>(null);
-  const [index, setIndex] = useState<{ files: string[]; truncated: boolean; loading: boolean }>({ files: [], truncated: false, loading: false });
+  const [index, setIndex] = useState<{ files: string[]; truncated: boolean; loading: boolean; error?: string }>({ files: [], truncated: false, loading: false });
   const [newFile, setNewFile] = useState<{ name: string; dir: string } | null>(null);
   const newFileJob = useRef<symbol | null>(null);
   const [creatingFile, setCreatingFile] = useState(false);
@@ -152,6 +152,8 @@ export function App() {
   const [mode, setMode] = useState<Mode>("edit");
   const [diffBase, setDiffBase] = useState<"saved" | "checkpoint">("saved");
   const [checkpoint, setCheckpoint] = useState<CheckpointDiff | null>(null);
+  const [checkpointAttempt, setCheckpointAttempt] = useState(0);
+  const retriedCheckpoint = useRef<CheckpointDiff>();
   const [rev, setRev] = useState(0);
   const [askMenu, setAskMenu] = useState<{ x: number; y: number } | null>(null);
   const [answer, setAnswer] = useState<{ title: string; text?: string } | null>(null);
@@ -197,7 +199,7 @@ export function App() {
   const seamFollow = useRef(createSeamFollow((token) => sourceChangedSeam(token)));
   /** Kin: the other apps' rows files were opened from this session (a hand-off that named its source). */
   const openedFrom = useRef(new OpenedFrom());
-  const indexed = useRef(false);
+  const indexed = useRef<boolean | "failed">(false);
   const saves = useRef(new Map<string, Promise<boolean>>());
   const wsRef = useRef(mini.context.workspace);
   const contextSeq = useRef(0);
@@ -403,12 +405,12 @@ export function App() {
       try {
         const entries = sortEntries(await fsx.list(rel));
         if (seq !== contextSeq.current) return;
-        setDirs((d) => sameEntries(d[rel]?.entries, entries) ? d : { ...d, [rel]: { entries } });
+        setDirs((d) => sameEntries(d[rel]?.entries, entries) && !d[rel]?.error ? d : { ...d, [rel]: { entries } });
         if (rel === "") { setNoWorkspace(false); setFatal(null); }
       } catch (e) {
         if (seq !== contextSeq.current) return;
         if (rel === "") { if (isNoWorkspace(e)) setNoWorkspace(true); else setFatal(explain(e)); }
-        setDirs((d) => ({ ...d, [rel]: { error: explain(e) } }));
+        setDirs((d) => ({ ...d, [rel]: { ...(rel && isTemporaryFolderRead(e) && d[rel]?.entries ? { entries:d[rel].entries } : {}), error: explain(e) } }));
       }
     }, { fresh, stale: () => seq !== contextSeq.current });
   }, [flights]);
@@ -766,16 +768,22 @@ export function App() {
     }
   };
 
-  const openQuick = useCallback(async () => {
+  const openQuick = useCallback(async (retry = false) => {
     setFind(null); setQuick(true);
     // A folder taken back on the map is not read: the list says so (accessTaken.ts), and the next open after it is put back reads it.
-    if (indexed.current || folderTaken()) return;
+    if (folderTaken() || (retry ? indexed.current !== "failed" : indexed.current)) return;
     indexed.current = true;
     const seq = contextSeq.current, turn = folderTurns.current;
     const current = () => live(seq) && turn === folderTurns.current;
-    setIndex((i) => ({ ...i, loading: true }));
-    const r = await indexFiles(current);
-    if (current()) setIndex({ ...r, loading: false });
+    setIndex((i) => ({ ...i, loading: true, error: undefined }));
+    try {
+      const r = await indexFiles(current);
+      if (current()) setIndex({ ...r, loading: false });
+    } catch (e) {
+      if (!current()) return;
+      indexed.current = "failed";
+      setIndex((i) => ({ ...i, loading: false, error: explain(e) }));
+    }
   }, []);
   // Quick Open left open while the folder was taken reads it once it is put back.
   useEffect(() => { if (quick && !folderGone && !indexed.current) void openQuick(); }, [quick, folderGone, openQuick]);
@@ -1755,21 +1763,27 @@ export function App() {
   // "Last checkpoint": the Files app keeps a copy of a file before it is overwritten there; its diff is against the file on disk.
   useEffect(() => {
     if (shown !== "diff" || diffBase !== "checkpoint" || !tab) return;
-    const path = tab.path;
-    let live = true;
+    const path = tab.path, seq = contextSeq.current;
+    let reading = true;
+    const current = () => reading && live(seq) && activeRef.current === path;
     setCheckpoint({ path, loading: true });
     void (async () => {
       try {
-        const list = await mini.call<{ checkpoints?: { id: string; label?: string; createdAt?: number }[] }>("files.checkpoint.list.v1", { path, limit: 1 });
-        const cp = list?.checkpoints?.[0];
-        if (!cp) { if (live) setCheckpoint({ path, none: true }); return; }
+        const list = await mini.call<{ checkpoints?: { id: string; path?: string; label?: string; createdAt?: number }[] }>("files.checkpoint.list.v1", { path, limit: 1 });
+        if (!current()) return;
+        if (!Array.isArray(list?.checkpoints)) throw new Error("Files did not return a checkpoint list.");
+        if (!list.checkpoints.length) { setCheckpoint({ path, none: true }); return; }
+        const cp = list.checkpoints[0];
+        if (cp?.path !== path || typeof cp.id !== "string" || !cp.id.trim()) throw new Error("Files could not confirm the checkpoint for this file.");
         const d = await mini.call<{ diff?: string }>("files.checkpoint.diff.v1", { id: cp.id });
-        const parsed = parseUnified(d?.diff ?? "");
-        if (live) setCheckpoint({ path, rows: collapse(parsed.rows), ...(parsed.note ? { note: parsed.note } : {}), label: `${cp.label || "Checkpoint"}${cp.createdAt ? `, ${clock(cp.createdAt)}` : ""}` });
-      } catch (e) { if (live) setCheckpoint({ path, error: explain(e) }); }
+        if (!current()) return;
+        if (typeof d?.diff !== "string") throw new Error("Files did not return a comparison.");
+        const parsed = parseUnified(d.diff);
+        setCheckpoint({ path, rows: collapse(parsed.rows), ...(parsed.note ? { note: parsed.note } : {}), label: `${cp.label || "Checkpoint"}${cp.createdAt ? `, ${clock(cp.createdAt)}` : ""}` });
+      } catch (e) { if (current()) setCheckpoint({ path, error: explain(e) }); }
     })();
-    return () => { live = false; };
-  }, [shown, diffBase, active, tab?.mtime]);
+    return () => { reading = false; };
+  }, [shown, diffBase, active, tab?.mtime, checkpointAttempt]);
 
   const dirtyPaths = useMemo(() => new Set(tabs.filter((t) => t.dirty).map((t) => t.path)), [tabs]);
   const onTreeOpen = useCallback((p: string) => { void openFile(p).catch(() => {}); if (compactRef.current) setShowTree(false); }, [openFile]);
@@ -1802,7 +1816,7 @@ export function App() {
             <IconButton icon="plus" label="New file" onClick={openNewFile} size={14} />
             <IconButton icon="refresh" label="Refresh files" onClick={refreshTree} size={14} />
           </div>
-          {dirs[""]?.entries ? <Tree dirs={dirs} expanded={expanded} active={active} dirty={dirtyPaths} selectedDir={selectedDir} onToggle={toggle} onOpen={onTreeOpen} onSelectDir={setSelectedDir} /> : <div class="tree-note" style={{ padding: "var(--sp-3)" }}><Spinner /> Loading files…</div>}
+          {dirs[""]?.entries ? <Tree dirs={dirs} expanded={expanded} active={active} dirty={dirtyPaths} selectedDir={selectedDir} onToggle={toggle} onRetry={loadDir} onOpen={onTreeOpen} onSelectDir={setSelectedDir} /> : <div class="tree-note" style={{ padding: "var(--sp-3)" }}><Spinner /> Loading files…</div>}
         </aside>
       )}
 
@@ -1933,7 +1947,12 @@ export function App() {
                 {diffBase === "saved" ? (
                   unsaved.length ? <LazyDiffView rows={unsaved} label={`Unsaved changes in ${tab.name}`} /> : <div class="center"><Empty icon="check" title="No unsaved changes" sub={`${tab.name} matches the saved file.`} /></div>
                 ) : !cp || "loading" in cp ? <div class="center"><Spinner /></div>
-                  : "error" in cp ? <div class="center"><Empty icon="warn" title="Can't compare with a checkpoint" sub={`Checkpoints are kept by the Files app. ${cp.error}`} /></div>
+                  : "error" in cp ? <div class="center"><Empty icon="warn" title="Can't compare with a checkpoint" sub={`Checkpoints are kept by the Files app. ${cp.error}`}
+                      action={<Button size="sm" icon="refresh" onClick={() => {
+                        if (retriedCheckpoint.current === cp || activeRef.current !== cp.path) return;
+                        retriedCheckpoint.current = cp;
+                        setCheckpointAttempt(n => n + 1);
+                      }}>Retry comparison</Button>} /></div>
                   : "none" in cp ? <div class="center"><Empty icon="history" title="No checkpoint yet" sub={`Files keeps a checkpoint of ${tab.name} before it is overwritten there.`} /></div>
                   : cp.rows.length ? <LazyDiffView rows={cp.rows} note={cp.note} label={`Changes to ${tab.name} since the last checkpoint`} />
                   : <div class="center"><Empty icon="check" title="No changes since the checkpoint" sub={cp.note ?? `${tab.name} on disk matches ${cp.label}.`} /></div>}
@@ -1949,7 +1968,7 @@ export function App() {
           )}
 
           {dryRun && <BarDryRunView run={dryRun} />}
-          {quick && <LazyQuickOpen files={index.files} open={tabs.map((t) => t.path)} truncated={index.truncated} loading={index.loading} held={viewsHeld} onLibrary={openLibrary} onPick={(p) => void openFile(p).catch(() => {})} onClose={() => { setQuick(false); view.current?.focus(); }} />}
+          {quick && <LazyQuickOpen files={index.files} open={tabs.map((t) => t.path)} truncated={index.truncated} loading={index.loading} error={index.error} onRetry={() => void openQuick(true)} held={viewsHeld} onLibrary={openLibrary} onPick={(p) => void openFile(p).catch(() => {})} onClose={() => { setQuick(false); view.current?.focus(); }} />}
           {find !== null && <LazyFindInFiles initial={find} run={runSearch} held={viewsHeld} onLibrary={openLibrary} onQuery={(q) => { lastQuery.current = q; }} onPick={pickResult} onClose={() => { setFind(null); view.current?.focus(); }} />}
         </div>
 

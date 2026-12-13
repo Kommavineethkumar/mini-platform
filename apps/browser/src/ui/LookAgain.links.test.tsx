@@ -17,7 +17,7 @@ vi.mock("../state", () => ({ settings, tabs, ready }));
 vi.mock("../mini", () => ({ mini: { kv: {} } }));
 
 const { LookAgainLinksChip, LookAgainLinksPanel } = await import("./LookAgainLinks");
-const { LINKS_SCRIPT } = await import("../core/lookAgainLinks");
+const { LINK_LOOKUPS, LINKS_SCRIPT } = await import("../core/lookAgainLinks");
 const { LOOK_FETCH_SCRIPT } = await import("../core/lookAgainCompose");
 const L = await import("../lookAgain");
 const K = await import("../lookAgainLinks");
@@ -118,6 +118,29 @@ beforeEach(() => {
 afterEach(() => { render(null, root); root.remove(); vi.restoreAllMocks(); });
 
 describe("linked pages that changed", () => {
+  it("makes every counted linked page reachable, in page order, without another lookup", async () => {
+    t = Date.now();
+    setTab("t1", { url: FRONT });
+    const counted = Array.from({ length: LINK_LOOKUPS }, (_, i) => ({
+      url: "https://links.fixture.invalid/page-" + (i + 1),
+      text: "Fixture page " + (i + 1),
+      change: { since: t - DAY, added: 1, removed: 0, changed: 0 },
+    }));
+    K.linkChanges.value = { t1: { tabId: "t1", url: FRONT, rows: counted } };
+    const read = vi.spyOn(L.snapshots(), "read");
+    await show();
+    expect(must(chip()).textContent).toBe(LINK_LOOKUPS + " linked pages changed");
+    await click(must(chip()));
+    expect(rows().map(row => row.querySelector(".lal-name")?.textContent)).toEqual(counted.map(row => row.text));
+    expect(document.activeElement).toBe(rows()[0]);
+    await key(must(rows()[0]), "End");
+    expect(document.activeElement).toBe(rows().at(-1));
+    await key(must(rows().at(-1)), "Enter");
+    expect(onOpen).toHaveBeenCalledExactlyOnceWith(must(counted.at(-1)).url, "change");
+    expect(read).not.toHaveBeenCalled();
+    expect(scripts).toEqual([]);
+  });
+
   it("counts the linked pages with unseen changes, lists them in page order, and opens one at the change", async () => {
     await history();
     const read = vi.spyOn(L.snapshots(), "read");

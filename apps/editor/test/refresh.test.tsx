@@ -6,11 +6,11 @@ import { act } from "preact/test-utils";
 import { EditorView } from "@codemirror/view";
 import { App } from "../src/App";
 
-const mocks = vi.hoisted(() => ({ write: vi.fn(), cap: vi.fn(), stat: vi.fn(), read: vi.fn(), list: vi.fn() }));
+const mocks = vi.hoisted(() => ({ call: vi.fn(), write: vi.fn(), cap: vi.fn(), stat: vi.fn(), read: vi.fn(), list: vi.fn() }));
 const listeners = vi.hoisted(() => new Map<string, (data: unknown) => void>());
 vi.mock("../src/lang", () => ({ loadLang: async () => null }));
 vi.mock("@mini/sdk", () => ({ mini: {
-  fs: mocks, cap: mocks.cap, context: { workspace: "ws-a" }, view: {}, ui: { setTitle: () => {}, toast: () => {} }, handle: () => () => {},
+  fs: mocks, cap: mocks.cap, call: mocks.call, context: { workspace: "ws-a" }, view: {}, ui: { setTitle: () => {}, toast: () => {} }, handle: () => () => {},
   on: (event: string, cb: (data: unknown) => void) => { listeners.set(event, cb); return () => { listeners.delete(event); }; },
 } }));
 
@@ -143,6 +143,43 @@ it("lists a folder one at a time and shows the newest listing", async () => {
   expect(rootCalls()).toBe(2); // one follow-up however many refreshes were asked for
   expect(root.querySelector('.trow[title="new.txt"]')).toBeTruthy();
   expect(root.querySelector('.trow[title="stale.txt"]')).toBeNull();
+});
+
+it("keeps focused files visible when an expanded folder refresh fails", async () => {
+  const child = root.querySelector<HTMLButtonElement>('.trow[title="d1/x.txt"]')!;
+  await act(() => child.focus());
+  const previous = mocks.list.getMockImplementation()!;
+  let reads = 0;
+  mocks.list.mockImplementation(async (path: string) => {
+    if (path.endsWith("/d1") && ++reads === 1) throw Object.assign(new Error("Synthetic folder read failed"), { code:"timeout" });
+    return previous(path);
+  });
+  await emit("visibility", true);
+  await vi.waitFor(() => expect(root.textContent).toContain("Synthetic folder read failed"));
+  expect(root.querySelector('.trow[title="d1/x.txt"]')).toBe(child);
+  expect(document.activeElement).toBe(child);
+  expect(root.textContent).toContain("Showing last loaded files.");
+  const before = mocks.list.mock.calls.length;
+  const retry = root.querySelector<HTMLButtonElement>('[aria-label="Retry reading d1"]')!;
+  await act(async () => { retry.click(); retry.click(); });
+  await vi.waitFor(() => expect(root.textContent).not.toContain("Synthetic folder read failed"));
+  expect(mocks.list.mock.calls.slice(before).map(([path]) => String(path).split("/").pop())).toEqual(["d1"]);
+  expect(root.querySelector('.trow[title="d1/x.txt"]')).toBe(child);
+  expect(mocks.write).not.toHaveBeenCalled();
+});
+
+it.each(["capability_not_granted", "forbidden", "not_found", undefined])("clears old folder rows on a non-transient read failure: %s", async code => {
+  const previous = mocks.list.getMockImplementation()!;
+  mocks.list.mockImplementation(async (path: string) => {
+    if (path.endsWith("/d1")) throw Object.assign(new Error("Could not read the folder"), { code });
+    return previous(path);
+  });
+  await emit("visibility", true);
+  await vi.waitFor(() => expect(root.querySelector('[aria-label="Retry reading d1"]')).not.toBeNull());
+  expect(root.querySelector('.trow[title="d1/x.txt"]')).toBeNull();
+  expect(root.querySelector('.trow[title="d2/y.txt"]')).not.toBeNull();
+  expect(root.textContent).not.toContain("Showing last loaded files.");
+  expect(mocks.write).not.toHaveBeenCalled();
 });
 
 it("drops a listing that finishes after the workspace changed", async () => {
@@ -291,6 +328,24 @@ it("ignores a late disk comparison after switching away and returning to the sam
   expect(root.querySelector('[aria-label="Disk version"] pre')?.textContent).toBe("different disk version");
 });
 
+it("retries Quick Open when the workspace could not be indexed", async () => {
+  mocks.list.mockRejectedValueOnce(new Error("Synthetic workspace listing unavailable"));
+  await click('[aria-label^="Quick open"]');
+  const input = root.querySelector<HTMLInputElement>('input[aria-label="Go to file"]')!;
+  await act(() => { input.value = "current"; input.dispatchEvent(new Event("input", { bubbles:true })); });
+  await vi.waitFor(() => expect(root.textContent).toContain("Could not index workspace files"));
+  expect(root.textContent).not.toContain("No file matches");
+  expect(mocks.list).toHaveBeenCalledTimes(1);
+  mocks.list.mockResolvedValueOnce([{ name:"current.txt", kind:"file" }]);
+  const retry = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry file index")!;
+  await act(async () => { retry.click(); retry.click(); });
+  await vi.waitFor(() => expect(root.querySelector('[role="listbox"] [role="option"]')?.textContent).toBe("current.txt"));
+  expect(input.value).toBe("current");
+  expect(document.activeElement).toBe(input);
+  expect(mocks.list).toHaveBeenCalledTimes(2);
+  expect(mocks.write).not.toHaveBeenCalled();
+});
+
 it("keeps Quick Open on the new workspace when a previous index arrives late", async () => {
   const old = deferred<unknown[]>();
   mocks.list.mockImplementationOnce(() => old.promise);
@@ -306,6 +361,37 @@ it("keeps Quick Open on the new workspace when a previous index arrives late", a
   await flush();
   expect(results()).toEqual(["current.txt"]);
   expect(mocks.list.mock.calls.some(([path]) => String(path).endsWith("old-only"))).toBe(false);
+});
+
+it.each(["list", "wrong file", "diff"] as const)("does not claim checkpoint status from an incomplete %s response", async incomplete => {
+  const cp = { id:"cp_a", path:"b.txt" };
+  let lists = 0;
+  mocks.call.mockReset().mockImplementation(async (action: string) => {
+    if (action === "files.checkpoint.list.v1") {
+      if (++lists === 1 && incomplete === "list") return {};
+      return { checkpoints: [lists === 1 && incomplete === "wrong file" ? { ...cp, path:"other.txt" } : cp] };
+    }
+    if (action === "files.checkpoint.diff.v1") return lists === 1 ? {} : { diff:"" };
+  });
+  const control = (name: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === name)!;
+  const press = (name: string) => act(async () => control(name).click());
+  try {
+    await press("Diff"); await press("Last checkpoint");
+    await vi.waitFor(() => expect(root.textContent).toContain("Can't compare with a checkpoint"));
+    expect(root.textContent).not.toContain("No checkpoint yet");
+    expect(root.textContent).not.toContain("No changes since the checkpoint");
+    const calls = () => mocks.call.mock.calls.filter(([name]) => name.startsWith("files.checkpoint."));
+    expect(calls().filter(([name]) => name.endsWith("diff.v1"))).toHaveLength(incomplete === "diff" ? 1 : 0);
+    const retry = control("Retry comparison");
+    await act(async () => { retry.click(); retry.click(); });
+    await vi.waitFor(() => expect(root.textContent).toContain("No changes since the checkpoint"));
+    expect(lists).toBe(2);
+    expect(calls().slice(-2)).toEqual([
+      ["files.checkpoint.list.v1", { path:"b.txt", limit:1 }],
+      ["files.checkpoint.diff.v1", { id:"cp_a" }],
+    ]);
+    expect(mocks.write).not.toHaveBeenCalled();
+  } finally { mocks.call.mockReset(); }
 });
 
 it("retires a canceled Editor copy and uses the latest name on a fresh confirmation", async () => {

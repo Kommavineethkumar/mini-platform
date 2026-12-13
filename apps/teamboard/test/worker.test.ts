@@ -265,3 +265,128 @@ describe("capClient", () => {
     await expect(bare.request("GET", "me")).rejects.toMatchObject({ code: "upstream_error" });
   });
 });
+
+const portfolioSchedule = worker["teamboard.portfolio.schedule.v1"];
+const scheduleActor = { kind: "app", appId: "dev.mini.schedule" } as const;
+const delivery = { id: "pf_delivery", name: "Delivery", role: "viewer" };
+const shared = {
+  portfolio: { ...delivery, leadUserId: "LEAD_PRIVATE" },
+  projects: [{ id: "prj_one", name: "Desktop" }, { id: "prj_two", name: "Portal" }],
+  items: [
+    { shareId: "pfs_b", projectId: "prj_two", kind: "milestone", itemId: "owning-board-item-b", title: "Release check", due: "2030-01-07", done: false },
+    { shareId: "pfs_a", projectId: "prj_one", kind: "milestone", itemId: "owning-board-item-a", title: "Release check", due: "2030-01-02", done: false, notes: "PRIVATE_NOTE" },
+    { shareId: "pfs_next", projectId: "prj_one", kind: "milestone", title: "Next week", due: "2030-01-08", done: false },
+    { shareId: "pfs_done", projectId: "prj_one", kind: "milestone", title: "Done milestone", due: "2030-01-03", done: true },
+    { shareId: "pfs_task", projectId: "prj_one", kind: "task", title: "Shared Board task", due: "2030-01-02", done: false },
+    { shareId: "pfs_undated", projectId: "prj_one", kind: "milestone", title: "No agreed date yet", due: null, done: false },
+  ],
+  dependencies: [{ dependentId: "UNSHARED_DEPENDENT" }],
+  removedSince: { items: [{ itemId: "SAVED_OLD_HISTORY" }] },
+  withdrawn: [{ shareId: "pfs_old", title: "WITHDRAWN_MILESTONE" }],
+};
+const week = { portfolioId: delivery.id, weekStart: "2030-01-01" };
+const listPath = "orgs/org_1/portfolios";
+const exactPath = "portfolios/pf_delivery";
+
+function schedulePortfolioFixture(list: unknown = { portfolios: [delivery] }, detail: unknown = shared, status = 200) {
+  const calls: unknown[] = [];
+  const context = fakePortal().ctxFor(scheduleActor);
+  const cap: typeof context.cap = async <T>(capability: string, op: string, args?: unknown): Promise<T> => {
+    const expected = args as { account?: unknown; method?: unknown; path?: unknown; body?: unknown };
+    calls.push({ capability, op, ...expected });
+    if (capability !== "portal.api" || op !== "request" || expected.method !== "GET" || expected.body !== undefined)
+      throw new Error("Fixture refuses anything except the read");
+    if (expected.path === listPath) return { status: 200, body: list } as T;
+    if (expected.path === exactPath) return { status, body: detail } as T;
+    throw new Error("Did not expect this request");
+  };
+  return { ctx: { ...context, cap }, calls };
+}
+
+describe("Schedule's bounded shared Portfolio read", () => {
+  it("exposes a read-only action and uses the active org account to list only eligible choices", async () => {
+    expect(portfolioSchedule).toBeTypeOf("function");
+    expect(manifest.actions.find(a => a.id === "teamboard.portfolio.schedule.v1"))
+      .toMatchObject({ handler: "worker", sideEffect: "none" });
+    const f = schedulePortfolioFixture({ portfolios: [delivery, { id: "pf_other", name: "Delivery", role: "lead", viewers: ["PRIVATE"] }] });
+    expect(await portfolioSchedule({}, f.ctx)).toEqual({ kind: "choices", portfolios: [
+      { id: "pf_delivery", name: "Delivery" }, { id: "pf_other", name: "Delivery" },
+    ] });
+    expect(f.calls).toEqual([{ capability: "portal.api", op: "request", account: "acct_1", method: "GET", path: listPath, body: undefined }]);
+  });
+
+  it("reads the exact authorized Portfolio and projects only open shared milestone dates in the requested week", async () => {
+    const f = schedulePortfolioFixture();
+    const view = await portfolioSchedule(week, f.ctx);
+    expect(f.calls).toEqual([listPath, exactPath].map(path =>
+      ({ capability: "portal.api", op: "request", account: "acct_1", method: "GET", path, body: undefined })));
+    expect(view).toEqual({ kind: "week", portfolioId: "pf_delivery", weekStart: "2030-01-01", milestones: [
+      { shareId: "pfs_a", title: "Release check", projectLabel: "Desktop", day: "2030-01-02" },
+      { shareId: "pfs_b", title: "Release check", projectLabel: "Portal", day: "2030-01-07" },
+    ] });
+  });
+
+  it("does not read a different, absent, or malformed selection's detail and does not fall back to another account", async () => {
+    const f = schedulePortfolioFixture({ portfolios: [{ ...delivery, id: "pf_sametitle" }] });
+    await expect(portfolioSchedule(week, f.ctx)).rejects.toMatchObject({ code: "forbidden" });
+    expect(f.calls).toHaveLength(1);
+
+    const noScope = schedulePortfolioFixture();
+    await expect(portfolioSchedule({}, { ...noScope.ctx, context: { workspace: "local:mine" } })).rejects.toMatchObject({ code: "forbidden" });
+    await expect(portfolioSchedule({}, { ...noScope.ctx, context: { org: "org_1", workspace: "acct_1/ws_1" } })).rejects.toMatchObject({ code: "forbidden" });
+    await expect(portfolioSchedule({ ...week, weekStart: "2030-02-30" }, noScope.ctx)).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(portfolioSchedule({ ...week, account: "other" } as typeof week, noScope.ctx)).rejects.toMatchObject({ code: "invalid_input" });
+    expect(noScope.calls).toEqual([]);
+  });
+
+  it("refuses non-Schedule callers and autonomous task calls before a Portal read", async () => {
+    const f = schedulePortfolioFixture();
+    await expect(portfolioSchedule(week, { ...f.ctx, actor: { kind: "app", appId: "dev.mini.notes" } })).rejects.toMatchObject({ code: "forbidden" });
+    await expect(portfolioSchedule(week, { ...f.ctx, actor: { kind: "user" } })).rejects.toMatchObject({ code: "forbidden" });
+    await expect(portfolioSchedule(week, { ...f.ctx, task: "run_1" })).rejects.toMatchObject({ code: "forbidden" });
+    expect(f.calls).toEqual([]);
+  });
+
+  it("distinguishes confirmed empty from a refused or unverifiable exact read", async () => {
+    const empty = schedulePortfolioFixture(undefined, { ...shared, items: [] });
+    expect(await portfolioSchedule(week, empty.ctx)).toEqual({
+      kind: "week", portfolioId: delivery.id, weekStart: "2030-01-01", milestones: [],
+    });
+    const refused = schedulePortfolioFixture(undefined, { error: { code: "not_found", message: "Portfolio not found." } }, 404);
+    await expect(portfolioSchedule(week, refused.ctx)).rejects.toMatchObject({ code: "not_found" });
+    for (const invalid of [
+      { ...shared, portfolio: { ...delivery, id: "pf_old" } },
+      { ...shared, items: [{ ...shared.items[0], due: "2030-02-30" }] },
+      { ...shared, items: [shared.items[0], shared.items[0]] },
+      { ...shared, projects: [{ id: "prj_other", name: "Wrong Project" }] },
+    ]) {
+      await expect(portfolioSchedule(week, schedulePortfolioFixture(undefined, invalid).ctx)).rejects.toMatchObject({ code: "upstream_error" });
+    }
+  });
+
+  it("honors an existing denied Portal capability and never returns a truncated week", async () => {
+    const f = schedulePortfolioFixture();
+    const denied = Object.assign(new Error("Portal permission not granted"), { code: "capability_not_granted" });
+    await expect(portfolioSchedule(week, { ...f.ctx, cap: async () => { throw denied; } })).rejects.toBe(denied);
+    expect(f.calls).toEqual([]);
+
+    const overflow = schedulePortfolioFixture(undefined, {
+      ...shared, items: Array.from({ length: 251 }, (_, i) => ({ ...shared.items[0], shareId: "pfs_m" + i })),
+    });
+    await expect(portfolioSchedule(week, overflow.ctx)).rejects.toMatchObject({ code: "upstream_error" });
+    expect(overflow.calls).toHaveLength(2);
+  });
+
+  it("uses the current dates and shares on each explicit read, never a cached prior milestone", async () => {
+    const before = schedulePortfolioFixture();
+    expect(await portfolioSchedule(week, before.ctx)).toMatchObject({
+      kind: "week", milestones: [expect.objectContaining({ shareId: "pfs_a" }), expect.objectContaining({ shareId: "pfs_b" })],
+    });
+    const after = schedulePortfolioFixture({ portfolios: [delivery] }, {
+      ...shared, items: [{ ...shared.items[1], due: "2030-01-06" }],
+    });
+    expect(await portfolioSchedule(week, after.ctx)).toMatchObject({
+      kind: "week", milestones: [{ shareId: "pfs_a", title: "Release check", projectLabel: "Desktop", day: "2030-01-06" }],
+    });
+  });
+});

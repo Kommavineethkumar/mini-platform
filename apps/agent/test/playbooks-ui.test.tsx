@@ -1463,6 +1463,47 @@ describe("Prompt 42 screens: the author captures and publishes", () => {
     } finally { stored.mockRestore(); }
   });
 
+  it("keeps newer playbook edits after the earlier local save finishes", async () => {
+    const run = authorRun();
+    const { c, started } = host({ role: "member", kv: new MemoryKv(), runs: [run] });
+    const publish = c.playbooks.publish.bind(c.playbooks);
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => { finish = resolve; });
+    const save = vi.spyOn(c.playbooks, "publish").mockImplementationOnce(async (...args) => {
+      await pending;
+      return publish(...args);
+    });
+    const r = await mount(<CapturePlaybook c={c} run={run} />);
+
+    try {
+      await typeInto(r, "Title", "First method title");
+      await click(r, "Preview");
+      await typeInto(r, "What changed (optional)", "First revision");
+      await click(r, "Save locally");
+      expect(save).toHaveBeenCalledTimes(1);
+      await typeInto(r, "What changed (optional)", "Keep this newer revision note");
+      await typeInto(r, "Title", "Second method title");
+
+      await act(async () => { finish(); }); await flush();
+      const [first] = await c.playbooks.list();
+      expect(first).toMatchObject({ title: "First method title", latest: 1 });
+      expect(r.textContent).toContain('Saved "First method title" as revision 1');
+      const title = [...r.querySelectorAll("label")].find((label) => label.textContent?.trim() === "Title");
+      expect((title?.control as HTMLInputElement | undefined)?.value).toBe("Second method title");
+      expect(button(r, "Save locally")).toBeUndefined();
+      expect(save).toHaveBeenCalledTimes(1);
+
+      await click(r, "Preview");
+      expect(el<HTMLInputElement>(r, "What changed (optional)").value).toBe("Keep this newer revision note");
+      await choose(r, "Save as", first!.id);
+      await click(r, "Save locally");
+      expect(await c.playbooks.list()).toMatchObject([{ id: first?.id, title: "Second method title", latest: 2 }]);
+      expect(save.mock.calls[1]?.[1]).toMatchObject({ id: first?.id, note: "Keep this newer revision note" });
+      expect(save).toHaveBeenCalledTimes(2);
+      expect(started).toEqual([]);
+    } finally { finish(); save.mockRestore(); }
+  });
+
   it("offers Save as playbook on a finished run only to people who may publish", async () => {
     const kv = new MemoryKv();
     const run = authorRun();

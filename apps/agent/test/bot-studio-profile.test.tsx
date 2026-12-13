@@ -193,6 +193,51 @@ describe("Bot Studio's Profile tab", () => {
     expect(source()).toBe(second);
   });
 
+  it("keeps a newly chosen avatar as a draft when the earlier save finishes", async () => {
+    const { c, data, scout } = await h.setup();
+    await h.open(c, scout);
+    const oldFile = new File(["old"], "old.png", { type: "image/png" });
+    const newFile = new File(["new"], "new.png", { type: "image/png" });
+    const oldSrc = "data:image/png;base64,b2xk";
+    const newSrc = "data:image/png;base64,bmV3";
+    vi.spyOn(images, "readBotPicture").mockImplementation(async (file) => file === oldFile ? oldSrc : newSrc);
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => { finish = resolve; });
+    const write = c.setBotPicture.bind(c);
+    const savePicture = vi.spyOn(c, "setBotPicture").mockImplementationOnce(async (...args) => {
+      await pending;
+      await write(...args);
+    });
+    const choose = (file: File) => act(async () => {
+      const input = profile().querySelector<HTMLInputElement>('input[type="file"]');
+      if (!input) throw new Error("Missing avatar file input");
+      Object.defineProperty(input, "files", { configurable: true, value: [file] });
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    const source = () => preview()?.querySelector(".bot-welcome .mini-bot img")?.getAttribute("src");
+
+    try {
+      await choose(oldFile);
+      await vi.waitFor(() => expect(source()).toBe(oldSrc));
+      await h.click(save());
+      expect(savePicture).toHaveBeenCalledExactlyOnceWith(scout, oldFile);
+      await choose(newFile);
+      await vi.waitFor(() => expect(source()).toBe(newSrc));
+
+      await act(async () => { finish(); });
+      await vi.waitFor(() => expect(data.get(K.botPicture(scout))).toBe(oldSrc));
+      await h.settle();
+      expect(source()).toBe(newSrc);
+      expect(said("status")).toContain("Unsaved changes");
+      expect(savePicture).toHaveBeenCalledTimes(1);
+
+      await h.click(save());
+      await vi.waitFor(() => expect(data.get(K.botPicture(scout))).toBe(newSrc));
+      expect(savePicture.mock.calls).toEqual([[scout, oldFile], [scout, newFile]]);
+      expect(source()).toBe(newSrc);
+    } finally { finish(); }
+  });
+
   it("says why a picture cannot be used, and keeps the face it had", async () => {
     const { c, scout } = await h.setup();
     await h.open(c, scout);

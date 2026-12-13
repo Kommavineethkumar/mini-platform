@@ -109,6 +109,9 @@ export function useNextVersion(call: (action: string, input: unknown) => Promise
     paint();
   };
   const discard = () => { if (current()) clear(); };
+  const discardReviewed = (review: Draft) => {
+    if (current() && review.status === "ready" && session.draft === review && !session.placing) clear();
+  };
   const retire = () => {
     if (active.current !== session) return;
     // The SDK can replace this board while keeping the same room handle and shape IDs.
@@ -130,7 +133,7 @@ export function useNextVersion(call: (action: string, input: unknown) => Promise
       if (active.current === session) paint();
     }
   };
-  return { draft: session.draft, start, discard, retire, place, placing: session.placing };
+  return { draft: session.draft, start, discard, discardReviewed, retire, place, placing: session.placing };
 }
 
 export interface PlaceDeps {

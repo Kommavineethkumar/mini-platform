@@ -84,7 +84,13 @@ export function SideChat({ c, onClose }: { c: SideAsker; onClose: () => void }) 
     }
   };
   return (
-    <div ref={ref} class="ag-look-pop ag-aside" role="dialog" aria-label="Side question" onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } }}>
+    <div ref={ref} class="ag-look-pop ag-aside" role="dialog" aria-label="Side question" onKeyDown={(e) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      // Let the input method cancel its candidate; only a separate Escape dismisses the draft.
+      if (e.isComposing || e.keyCode === 229 || composingNow.current || e.repeat) return;
+      onClose();
+    }}>
       <div class="ag-look-title">Ask about this chat. The question and its answer are not added to it.</div>
       {held && <div class="muted ag-aside-held">{held}</div>}
       {turns.length > 0 && (
