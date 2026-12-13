@@ -735,8 +735,26 @@ export function BookmarksPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: 
   // BRW-17: search, and rename in place (a bookmark or a folder) with an Undo that stands until the next change.
   const [search, setSearch] = useState("");
   type Renamed = { kind: "bookmark" | "folder"; id: string; from: string; to: string };
-  type RenameDraft = Omit<Renamed, "to"> & { opener: HTMLButtonElement };
-  const [renaming, setRenaming] = useState<RenameDraft | null>(null);
+  type RenameDraft = Omit<Renamed, "to"> & { opener: HTMLButtonElement; scope: string; tabId?: string };
+  const [renaming, paintRename] = useState<RenameDraft | null>(null);
+  const renameDraft = useRef<RenameDraft | null>(null);
+  const renameScope = () => {
+    const { account, workspace, project } = mini.context ?? {};
+    return JSON.stringify([account, workspace, project]);
+  };
+  const setRenaming = (draft: RenameDraft | null) => {
+    renameDraft.current = draft;
+    paintRename(draft);
+  };
+  const currentRename = (draft: RenameDraft) => renameDraft.current === draft && draft.opener.isConnected
+    && draft.scope === renameScope() && draft.tabId === viewer?.id;
+  useLayoutEffect(() => {
+    if (renameDraft.current && !currentRename(renameDraft.current)) setRenaming(null);
+    return mini.on("context", () => {
+      if (renameDraft.current && !currentRename(renameDraft.current)) setRenaming(null);
+    });
+  }, [viewer?.id]);
+  useLayoutEffect(() => () => { renameDraft.current = null; }, []);
   const [renamed, setRenamed] = useState<Renamed | null>(null);
   const b = bookmarks.value;
   const read = bookmarksRead.value;
@@ -780,8 +798,9 @@ export function BookmarksPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: 
   const lookOn = lookAgainOn.value && !!onOpenAtChange;
   useEffect(() => { resetTileChanges(); }, [viewer?.id, viewer?.profile, lookOn]);
   useEffect(() => { if (lookOn) void lookUpTileChanges(shownItems.map((x) => x.url), viewer); }, [itemsUrlKey, lookOn, viewer?.id, viewer?.profile, viewer?.private, viewer?.agent]);
-  const rename = async (r: Renamed, undoing = false) => {
-    setRenaming(null);
+  const rename = async (r: Renamed, undoing = false, draft?: RenameDraft): Promise<"unconfirmed" | void> => {
+    if (draft && !currentRename(draft)) return;
+    if (undoing) setRenaming(null);
     setFolderProblem("");
     try {
       const nameIn = (state: typeof b) => r.kind === "bookmark"
@@ -789,11 +808,16 @@ export function BookmarksPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: 
         : state.folders.find(folder => folder.id === r.id)?.name;
       let changedAgain = false;
       const next = await mutateBookmarks(state => {
+        if (draft && !currentRename(draft)) return state;
         const current = nameIn(state);
         changedAgain = current !== undefined && current !== r.from && (!undoing || current !== r.to);
         if (changedAgain) return state;
         return r.kind === "bookmark" ? bm.rename(state, r.id, r.to) : bm.renameFolder(state, r.id, r.to);
       });
+      if (draft) {
+        if (!currentRename(draft)) return;
+        setRenaming(null);
+      }
       if (changedAgain) {
         setRenamed(null);
         setFolderProblem(`That ${r.kind} was renamed again. Kept its current name.`);
@@ -804,15 +828,21 @@ export function BookmarksPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: 
       if (now !== r.to) { setFolderProblem(r.kind === "folder" ? "A folder with that name already exists." : "Couldn’t rename the bookmark."); return; }
       setRenamed(undoing ? null : r);
     } catch {
+      if (draft) return currentRename(draft) ? "unconfirmed" : undefined;
       setFolderProblem(`Couldn’t rename the ${r.kind}. Check its name before retrying.`);
     }
   };
   const startRename = (event: MouseEvent, kind: Renamed["kind"], id: string, from: string) => {
-    if (event.currentTarget instanceof HTMLButtonElement) setRenaming({ kind, id, from, opener: event.currentTarget });
+    const previous = renameDraft.current;
+    if (previous?.kind === kind && previous.id === id && currentRename(previous)) return;
+    if (event.currentTarget instanceof HTMLButtonElement) setRenaming({
+      kind, id, from, opener: event.currentTarget, scope: renameScope(), tabId: viewer?.id,
+    });
   };
-  const renameInput = ({ kind, id, from, opener }: RenameDraft) => (
-    <RenameField value={from} label={`New name for ${kind} ${from}`} opener={opener}
-      onCancel={() => setRenaming(null)} onSave={(to) => void rename({ kind, id, from, to })} />
+  const renameInput = (draft: RenameDraft) => (
+    <RenameField value={draft.from} label={`New name for ${draft.kind} ${draft.from}`} opener={draft.opener}
+      onCancel={() => { if (currentRename(draft)) setRenaming(null); }}
+      onSave={(to) => rename({ kind: draft.kind, id: draft.id, from: draft.from, to }, false, draft)} />
   );
   const nav = (id: string | "all" | "none", label: string, count: number) => (
     <button type="button" class="row" aria-current={folder === id ? "page" : undefined} onClick={() => setFolder(id)} style={{ border: 0, textAlign: "left", width: "100%", background: folder === id ? "var(--sel)" : "transparent", fontWeight: folder === id ? 600 : 400 }}>

@@ -1394,6 +1394,115 @@ describe("BRW-17: rename and search in the Bookmarks manager", () => {
     } finally { write.mockRestore(); }
   });
 
+  it.each([
+    { kind: "bookmark", name: "Ferry timetable" },
+    { kind: "folder", name: "Travel" },
+  ])("keeps the exact inline $kind rename draft after an unconfirmed save", async ({ kind, name }) => {
+    await seed();
+    const before = structuredClone(saved());
+    let refuse!: (error: Error) => void;
+    const held = new Promise<void>((_, reject) => { refuse = reject; });
+    void held.catch(() => {});
+    const write = vi.spyOn(mini.kv, "set").mockImplementationOnce(() => held);
+    const opener = must(byLabel(`Rename ${kind} ${name}`));
+    const input = () => q<HTMLInputElement>(`input[aria-label="New name for ${kind} ${name}"]`);
+    const draft = "  A draft worth keeping  ";
+    try {
+      await act(() => opener.click());
+      const field = must(input());
+      await typeIn(field, draft);
+      await key_(field, "Enter");
+      await vi.waitFor(() => expect(write).toHaveBeenCalledTimes(1));
+      expect(input()).toBe(field);
+      expect(field.value).toBe(draft);
+      expect(field.readOnly).toBe(true);
+      await act(() => { field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", repeat: true, bubbles: true, cancelable: true })); });
+      const search = must(q<HTMLInputElement>('input[placeholder="Search bookmarks"]'));
+      await act(() => search.focus());
+
+      await act(async () => { refuse(new Error("Synthetic rename reply unavailable")); await held.catch(() => {}); });
+      await vi.waitFor(() => expect(q('[role="alert"]')?.textContent).toContain("Couldn’t confirm"));
+      expect(input()).toBe(field);
+      expect(field.value).toBe(draft);
+      expect(document.activeElement).toBe(search);
+      expect(saved()).toEqual(before);
+      expect(btn("Undo")).toBeUndefined();
+      await act(() => field.focus());
+      await key_(field, "Enter");
+      await act(() => field.blur());
+      await flush();
+      expect(write).toHaveBeenCalledTimes(1);
+
+      await act(() => must(btn("Discard draft")).click());
+      expect(input()).toBeNull();
+      expect(q('[role="alert"]')).toBeNull();
+      expect(saved()).toEqual(before);
+      expect(write).toHaveBeenCalledTimes(1);
+    } finally {
+      refuse(new Error("Cleanup"));
+      write.mockRestore();
+    }
+  });
+
+  it("does not attach an older unconfirmed rename to a newer inline editor", async () => {
+    await seed();
+    let refuse!: (error: Error) => void;
+    const held = new Promise<void>((_, reject) => { refuse = reject; });
+    void held.catch(() => {});
+    const write = vi.spyOn(mini.kv, "set").mockImplementationOnce(() => held);
+    try {
+      await act(() => must(byLabel("Rename bookmark Ferry timetable")).click());
+      const first = must(q<HTMLInputElement>('input[aria-label="New name for bookmark Ferry timetable"]'));
+      await typeIn(first, "Older draft");
+      await key_(first, "Enter");
+      await vi.waitFor(() => expect(write).toHaveBeenCalledTimes(1));
+      await act(() => must(byLabel("Rename bookmark Team docs")).click());
+      const second = must(q<HTMLInputElement>('input[aria-label="New name for bookmark Team docs"]'));
+      await typeIn(second, "Newer unsent draft");
+      await act(async () => { refuse(new Error("Synthetic earlier reply unavailable")); await held.catch(() => {}); });
+      await flush();
+      expect(second.isConnected).toBe(true);
+      expect(second.value).toBe("Newer unsent draft");
+      expect(q('[role="alert"]')).toBeNull();
+      expect(btn("Undo")).toBeUndefined();
+      expect(write).toHaveBeenCalledTimes(1);
+    } finally {
+      refuse(new Error("Cleanup"));
+      write.mockRestore();
+    }
+  });
+
+  it("retires the inline rename if Browser changes workspace and returns while the write is held", async () => {
+    context.workspace = "bookmark-fixture/a";
+    await seed();
+    const before = structuredClone(saved());
+    let refuse!: (error: Error) => void;
+    const held = new Promise<void>((_, reject) => { refuse = reject; });
+    void held.catch(() => {});
+    const write = vi.spyOn(mini.kv, "set").mockImplementationOnce(() => held);
+    try {
+      await act(() => must(byLabel("Rename bookmark Ferry timetable")).click());
+      const field = must(q<HTMLInputElement>('input[aria-label="New name for bookmark Ferry timetable"]'));
+      await typeIn(field, "Draft from the old workspace visit");
+      await key_(field, "Enter");
+      await vi.waitFor(() => expect(write).toHaveBeenCalledTimes(1));
+      await act(() => {
+        context.workspace = "bookmark-fixture/b"; announceFrameContext();
+        context.workspace = "bookmark-fixture/a"; announceFrameContext();
+      });
+      await act(async () => { refuse(new Error("Synthetic late reply unavailable")); await held.catch(() => {}); });
+      await flush();
+      expect(field.isConnected).toBe(false);
+      expect(q('[role="alert"]')).toBeNull();
+      expect(btn("Undo")).toBeUndefined();
+      expect(saved()).toEqual(before);
+      expect(write).toHaveBeenCalledTimes(1);
+    } finally {
+      refuse(new Error("Cleanup"));
+      write.mockRestore();
+    }
+  });
+
   it("does not restore an untouched older bookmark name just by leaving its field", async () => {
     await seed();
     await act(() => must(byLabel("Rename bookmark Ferry timetable")).click());
