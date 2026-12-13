@@ -18942,3 +18942,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Treat a failed read distinctly from a verified empty list. Retain the last known notices and offer a read-only Retry from Home; clear them only when a successful read confirms none.
 
 **Verification:** Four offline access-notice and Projects tests plus Portal TypeScript passed. Rendered outage and recovery used synthetic reads only; no access mutation.
+
+## Prompt 2218: Keep the confirmed Agent checkpoint receipt while changing the private preview
+
+**Status:** Verified on main (4465917ab). Not deployed.
+
+**Prompt:** In the same open Plan, preserve the exact confirmed checkpoint receipt and its controls when the private preview closes or refreshes. A fresh preview needs a fresh recipient review. Clear the retained receipt on context change.
+
+**Verification:** 22 selected offline Agent tests and scoped TypeScript passed. No automatic send or receipt action; this does not persist across a Plan close or app restart.
