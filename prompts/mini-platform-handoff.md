@@ -18974,3 +18974,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Tie a single Browser History row’s Look Again cleanup to confirmed deletion of that row in the same workspace and exact URL/profile. Leave explicit Forget and bulk clearing unchanged.
 
 **Verification:** A failed local delete leaves the row and saved text intact; a successful retry forgets exactly one URL/profile. 103 focused Browser tests and TypeScript passed; one opt-in test skipped. No native or real browsing.
+
+## Prompt 2222: Retry an unavailable Portal project access check
+
+**Status:** Verified on main (5b61ba651). Not deployed.
+
+**Prompt:** Distinguish a temporary error opening a project link from a confirmed access refusal. Offer a read-only retry against the same project and coalesce repeated clicks.
+
+**Verification:** A simulated 503 shows Retry rather than access lost; a successful retry clears the warning and sends one exact project probe, no writes. Five focused rendered checks and Portal TypeScript passed.
