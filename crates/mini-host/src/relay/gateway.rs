@@ -46,14 +46,16 @@ pub async fn guard(State(state): State<S>, mut req: Request, next: Next) -> Resp
             return StatusCode::NOT_FOUND.into_response();
         };
         let path = format!("/{path}");
-        if !matches!(*req.method(), Method::GET | Method::HEAD)
-            || !state
-                .relay
-                .sessions
-                .lock()
-                .unwrap()
-                .asset_allowed(&state, grant, &path)
-        {
+        if !matches!(*req.method(), Method::GET | Method::HEAD) {
+            return StatusCode::UNAUTHORIZED.into_response();
+        }
+        let owner = state
+            .relay
+            .sessions
+            .lock()
+            .unwrap()
+            .asset_open_owner(grant, &path);
+        if !owner.is_some_and(|hash| crate::auth::is_token_live_fast(&state, &hash)) {
             return StatusCode::UNAUTHORIZED.into_response();
         }
         asset_prefix = Some(format!("/_relay/assets/{grant}"));
@@ -171,14 +173,17 @@ pub async fn guard(State(state): State<S>, mut req: Request, next: Next) -> Resp
         || (asset_prefix.is_none() && path.starts_with("/apps/") && !link_read)
         || (caller.is_none() && asset_prefix.is_none());
     let session = if needs_cookie_session {
-        req.headers()
+        let cookie = req
+            .headers()
             .get(header::COOKIE)
             .and_then(|v| v.to_str().ok())
             .and_then(|v| {
                 v.split(';')
                     .find_map(|p| p.trim().strip_prefix("__Host-mini-relay="))
-            })
-            .and_then(|t| state.relay.sessions.lock().unwrap().get(&state, t))
+            });
+        cookie
+            .and_then(|t| state.relay.sessions.lock().unwrap().lookup_unverified(t))
+            .and_then(|(hash, s)| crate::auth::is_token_live_fast(&state, &hash).then_some(s))
     } else {
         None
     };
@@ -233,7 +238,8 @@ pub async fn guard(State(state): State<S>, mut req: Request, next: Next) -> Resp
         .and_then(|v| v.to_str().ok())
     {
         let has_local = csp.contains("127.0.0.1") || csp.contains("localhost");
-        if has_local || asset_prefix.is_some() {
+        let needs_prefix = asset_prefix.is_some() && csp.contains("/apps/");
+        if has_local || needs_prefix {
             let mut csp = if has_local {
                 let remote_ws = origin.replacen("https://", "wss://", 1);
                 let port = state.port();

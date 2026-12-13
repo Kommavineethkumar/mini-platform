@@ -424,21 +424,30 @@ function startLayer(layerEl: HTMLDivElement): () => void {
     effect(() => { effectiveLook.value; radiusGen++; requestPlace(200); }),
   ];
   const LAYOUT_PROPS = new Set(["width", "height", "transform", "left", "right", "top", "bottom", "margin", "margin-left", "margin-right", "padding", "flex", "flex-basis", "grid-template-columns", "grid-template-rows", "border-radius", "inset", "all"]);
+  // O(active slots = 1..3) containment check instead of O(subtree DOM) querySelector(".fl-slot") on every scroll/transition.
+  const hasSlotInside = (t: Element): boolean => {
+    for (const list of slots.values()) {
+      for (let i = 0; i < list.length; i++) {
+        if (t.contains(list[i]!)) return true;
+      }
+    }
+    return false;
+  };
   const movesSlots = (e: Event) => {
     if ("propertyName" in e && typeof (e as TransitionEvent).propertyName === "string" && !LAYOUT_PROPS.has((e as TransitionEvent).propertyName)) return;
     const t = e.target;
     if (!(t instanceof Element) || t.closest(".fl-host")) return;
     // Follow the sidebar through its full glide, including the last few small steps.
-    if (t.closest(".fl-slot") || t.querySelector(".fl-slot")) requestPlace(t.matches(".main, .rt-main") ? 350 : 200);
+    if (t.closest(".fl-slot") || hasSlotInside(t)) requestPlace(t.matches(".main, .rt-main") ? 350 : 200);
   };
   const onResize = () => { radiusGen++; requestPlace(160); };
   const onScroll = (e: Event) => {
     const t = e.target;
-    if (t instanceof Element && !t.classList.contains("panes") && !t.querySelector(".fl-slot")) return;
+    if (t instanceof Element && !t.classList.contains("panes") && !hasSlotInside(t)) return;
     requestPlace(0);
   };
   window.addEventListener("resize", onResize);
-  window.addEventListener("scroll", onScroll, true);
+  window.addEventListener("scroll", onScroll, { capture: true, passive: true });
   for (const ev of ["transitionrun", "transitionend", "animationstart", "animationend"]) document.addEventListener(ev, movesSlots, true);
   document.addEventListener("fullscreenchange", onResize);
   sync(true);

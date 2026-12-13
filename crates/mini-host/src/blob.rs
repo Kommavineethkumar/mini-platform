@@ -116,12 +116,12 @@ pub async fn get(
         .status(status)
         .header(header::ACCEPT_RANGES, "bytes")
         .header(header::CONTENT_TYPE, mime)
-        .header(header::CONTENT_LENGTH, length.to_string())
         .header(header::ETAG, etag);
     if let Some(range) = content_range {
         response = response.header(header::CONTENT_RANGE, range);
     }
     if method == Method::HEAD || length == 0 {
+        response = response.header(header::CONTENT_LENGTH, length.to_string());
         return Ok(response.body(Body::empty()).unwrap());
     }
 

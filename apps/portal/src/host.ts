@@ -97,6 +97,10 @@ export const isForbidden = (e: unknown) => toPortalError(e).code === "forbidden"
 
 async function hostRequest<T>(method: string, path: string, body?: unknown): Promise<T> {
   if (!init) throw new PortalError("not_ready", "Portal is still starting.");
+  if (typeof mini.request === "function" && mini.hostUrl === init.hostUrl) {
+    try { return await mini.request<T>(method, path, body); }
+    catch (e) { throw toPortalError(e); }
+  }
   let r: Response;
   try {
     r = await fetch(`${init.hostUrl}${path}`, {

@@ -74,14 +74,25 @@ export const makeKv = (c: CapCaller, opts?: KvOptions): KvInternal => {
     }
     return { hit: true, value: entry.present ? entry.value : undefined };
   };
+  const keyRevs = new Map<string, number>();
+  const keyRev = (key: string) => keyRevs.get(key) ?? 0;
+  const bumpKey = (key: string) => {
+    const next = (keyRevs.get(key) ?? 0) + 1;
+    if (keyRevs.size >= 1024 && !keyRevs.has(key)) keyRevs.clear();
+    keyRevs.set(key, next);
+  };
   const invalidate = (key?: string) => {
-    revision++;
-    inflight.clear();
     if (key === undefined) {
+      revision++;
+      inflight.clear();
       cache.clear();
+      keyRevs.clear();
       return;
     }
-    cache.delete(ck(key));
+    bumpKey(key);
+    const k = ck(key);
+    cache.delete(k);
+    inflight.delete(k);
   };
 
   // Microtask batching: concurrent kv.get calls in the same tick sharing an expectedWorkspace coalesce into one getMany RPC.
@@ -148,6 +159,7 @@ export const makeKv = (c: CapCaller, opts?: KvOptions): KvInternal => {
       const running = inflight.get(cacheKey);
       if (running) return running as Promise<T | undefined>;
       const start = revision;
+      const kStart = keyRev(key);
       const promise = new Promise<unknown>((resolve, reject) => {
         const groupKey = `${start}:${ck("", expectedWorkspace)}`;
         let group = batches.get(groupKey);
@@ -161,13 +173,13 @@ export const makeKv = (c: CapCaller, opts?: KvOptions): KvInternal => {
           queueMicrotask(flushBatches);
         }
       }).then(value => {
-        if (start === revision) {
+        if (start === revision && kStart === keyRev(key)) {
           inflight.delete(cacheKey);
           setCache(key, expectedWorkspace, value !== undefined, value);
         }
         return value;
       }, error => {
-        if (start === revision) inflight.delete(cacheKey);
+        if (start === revision && kStart === keyRev(key)) inflight.delete(cacheKey);
         throw error;
       });
       inflight.set(cacheKey, promise);
@@ -175,15 +187,33 @@ export const makeKv = (c: CapCaller, opts?: KvOptions): KvInternal => {
     },
     async getMany<T>(keys: string[], expectedWorkspace?: string) {
       if (!keys.length) return {};
-      const start = revision;
-      const r = await c.cap<{ values?: Record<string, T> }>("storage.kv", "getMany", { keys, ...(expectedWorkspace !== undefined ? { expectedWorkspace } : {}) });
-      const values = r?.values ?? {};
-      if (start !== revision) return values;
-      for (const k of keys) {
-        const present = Object.hasOwn(values, k) && values[k] !== undefined;
-        setCache(k, expectedWorkspace, present, present ? values[k] : undefined);
+      const out: Record<string, T> = {};
+      let missing: string[] = keys;
+      if (expectedWorkspace === undefined && ttlMs > 0) {
+        missing = [];
+        for (const k of keys) {
+          const hit = getCached(k, undefined);
+          if (hit.hit) {
+            if (hit.value !== undefined) out[k] = hit.value as T;
+          } else {
+            missing.push(k);
+          }
+        }
+        if (!missing.length) return out;
       }
-      return values;
+      const start = revision;
+      const starts = missing.map(k => keyRev(k));
+      const r = await c.cap<{ values?: Record<string, T> }>("storage.kv", "getMany", { keys: missing, ...(expectedWorkspace !== undefined ? { expectedWorkspace } : {}) });
+      const values = r?.values ?? {};
+      for (let i = 0; i < missing.length; i++) {
+        const k = missing[i];
+        const present = Object.hasOwn(values, k) && values[k] !== undefined;
+        if (present) out[k] = values[k];
+        if (start === revision && starts[i] === keyRev(k)) {
+          setCache(k, expectedWorkspace, present, present ? values[k] : undefined);
+        }
+      }
+      return out;
     },
     async getPrefix<T>(prefix = "", limit?: number, expectedWorkspace?: string) {
       const start = revision;

@@ -109,6 +109,10 @@ export function hostRole(): Promise<string | null> {
   if (standalone && !devHost) return Promise.resolve(null);
   rolePromise ??= (async () => {
     try {
+      if (!standalone && typeof mini.request === "function") {
+        const j = await mini.request<{ role?: unknown }>("GET", "/api/v1/status");
+        return typeof j?.role === "string" ? j.role : null;
+      }
       const r = await fetch(`${mini.hostUrl.replace(/\/$/, "")}/api/v1/status`, { headers: { Authorization: `Bearer ${hostToken}` } });
       if (!r.ok) return null;
       const j = (await r.json()) as { role?: unknown };
@@ -123,6 +127,9 @@ export const resetHostRole = () => { rolePromise = null; };
 export async function hostGet<T = unknown>(path: string): Promise<T | null> {
   if (standalone && !devHost) return null;
   try {
+    if (!standalone && typeof mini.request === "function") {
+      return await mini.request<T>("GET", path);
+    }
     const r = await fetch(`${mini.hostUrl.replace(/\/$/, "")}${path}`, { headers: { Authorization: `Bearer ${hostToken}` } });
     if (!r.ok) return null;
     return (await r.json()) as T;

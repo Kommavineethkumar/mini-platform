@@ -19,6 +19,7 @@ import { wireRemoteSync } from "../state/remoteSync";
 import { wireAudience } from "../state/audience";
 import { wireSuggestions } from "../state/suggestions"; // widget suggestions (AK10)
 import { wireGlance } from "../state/glanceBoot";
+import { isDesktop } from "../state/popWindows";
 import { whenIdle } from "../state/idle";
 
 const RuntimeWindow = lazyComponent(() => import("./PopWindow").then((m) => m.RuntimeWindow));
@@ -40,7 +41,7 @@ export function WindowApp() {
     wireAudience(); // who is looking at widgets: locked, presenting, org ceilings (AK9)
     wireLassoPrefs(); // the Lasso shortcuts (core setting `lasso`)
     if (!isRuntimeWindow) wireRemoteSync();
-    if (!isRuntimeWindow) wireGlance(); // the menu bar popover and the notch island draw what this window publishes
+    if (!isRuntimeWindow && isDesktop()) wireGlance(); // the menu bar popover and the notch island draw what this window publishes
     if (!isRuntimeWindow) wireFirstLook(); // Labs: First look, Builder's switch
     // Suggestions only ever add a quiet offer to the widget gallery: they wait until the first app view has had the
     // processor and the connections to itself.

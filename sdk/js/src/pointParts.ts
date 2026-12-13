@@ -108,8 +108,10 @@ export function makePoint(deps: PointDeps): PointRuntime {
   let listening = false;
   const now = deps.now ?? (() => Date.now());
   /** Where the pointer last moved in this document (kept here: the position never leaves the frame). */
+  const hoverBuf = { x: 0, y: 0, at: 0 };
   let hover: { x: number; y: number; at: number } | null = null;
   /** After a press: where it was. A move further than a few pixels from it counts as pointing again (the shell's rule). */
+  const pressBuf = { x: 0, y: 0 };
   let pressedAt: { x: number; y: number } | null = null;
   let watched: Document | null = null;
   const watch = (doc: Document | undefined) => {
@@ -119,12 +121,21 @@ export function makePoint(deps: PointDeps): PointRuntime {
     doc.addEventListener("pointermove", (e: PointerEvent) => {
       if (e.pointerType === "touch") return;
       if (pressedAt) {
-        if (Math.hypot(e.clientX - pressedAt.x, e.clientY - pressedAt.y) <= 4) return;
+        const dx = e.clientX - pressedAt.x, dy = e.clientY - pressedAt.y;
+        if (dx * dx + dy * dy <= 16) return;
         pressedAt = null;
       }
-      hover = { x: e.clientX, y: e.clientY, at: now() };
+      hoverBuf.x = e.clientX;
+      hoverBuf.y = e.clientY;
+      hoverBuf.at = now();
+      hover = hoverBuf;
     }, o);
-    doc.addEventListener("pointerdown", (e: PointerEvent) => { hover = null; pressedAt = { x: e.clientX, y: e.clientY }; }, o);
+    doc.addEventListener("pointerdown", (e: PointerEvent) => {
+      hover = null;
+      pressBuf.x = e.clientX;
+      pressBuf.y = e.clientY;
+      pressedAt = pressBuf;
+    }, o);
     // Left this document (into the shell or out of the window): nothing here is pointed at.
     doc.addEventListener("pointerout", (e: PointerEvent) => { if (!e.relatedTarget) hover = null; }, o);
   };

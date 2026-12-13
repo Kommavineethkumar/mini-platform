@@ -28,7 +28,7 @@ use tokio::{
 use tower::ServiceExt;
 
 pub(super) const PATH: &str = "/_relay/rpc";
-const MAX_IN_FLIGHT: usize = 16;
+const MAX_IN_FLIGHT: usize = if cfg!(test) { 16 } else { 64 };
 const MAX_BODY: usize = 1 << 20;
 /// A request frame is its JSON body plus a small envelope.
 const MAX_FRAME: usize = MAX_BODY + 16 * 1024;
@@ -153,7 +153,17 @@ async fn serve(mut socket: WebSocket, state: S, hash: String, ctx: Arc<Ctx>) {
             _ = &mut revoked => { close(&mut socket, 4401, "Relay session ended.").await; break; }
             Some(reply) = rx.recv() => {
                 if let Some(id) = reply.id.as_deref() { ids.remove(id); }
-                if send_raw(&mut socket, reply.wire).await.is_err() { break; }
+                let mut batch = vec![reply.wire];
+                while batch.len() < 16 {
+                    match rx.try_recv() {
+                        Ok(next) => {
+                            if let Some(id) = next.id.as_deref() { ids.remove(id); }
+                            batch.push(next.wire);
+                        }
+                        Err(_) => break,
+                    }
+                }
+                if send_raw_batch(&mut socket, batch).await.is_err() { break; }
             }
             Some(_) = calls.join_next(), if !calls.is_empty() => {}
             _ = ping.tick() => {
@@ -192,6 +202,20 @@ pub(super) async fn send_message(socket: &mut WebSocket, message: Message) -> Re
 
 async fn send_raw(socket: &mut WebSocket, wire: String) -> Result<(), ()> {
     send_message(socket, Message::Text(wire.into())).await
+}
+
+async fn send_raw_batch(socket: &mut WebSocket, frames: Vec<String>) -> Result<(), ()> {
+    if frames.len() == 1 {
+        return send_raw(socket, frames.into_iter().next().unwrap()).await;
+    }
+    use futures_util::SinkExt as _;
+    let fut = async {
+        for frame in frames {
+            socket.feed(Message::Text(frame.into())).await?;
+        }
+        socket.flush().await
+    };
+    tokio::time::timeout(SEND_LIMIT, fut).await.map_err(|_| ())?.map_err(|_| ())
 }
 
 pub(super) async fn close(socket: &mut WebSocket, code: u16, reason: &'static str) {
@@ -564,14 +588,13 @@ async fn collect(id: &str, response: Response) -> RpcReply {
         return RpcReply { id: Some(id.to_owned()), wire };
     }
     if json_body {
-        // Zero-DOM validation: verifies strict RFC 8259 JSON + UTF-8 without allocating any serde_json::Value nodes,
-        // then splices the raw JSON bytes directly into the WebSocket frame.
-        if serde_json::from_slice::<serde::de::IgnoredAny>(&bytes).is_err() {
-            return unknown(id, 502, "The call ran but its reply is not valid JSON.");
-        }
+        // Zero-DOM validation + raw UTF-8 splice in a single UTF-8 pass: avoids allocating any serde_json::Value nodes.
         let Ok(raw_json) = std::str::from_utf8(&bytes) else {
             return unknown(id, 502, "The call ran but its reply is not valid JSON.");
         };
+        if serde_json::from_str::<serde::de::IgnoredAny>(raw_json).is_err() {
+            return unknown(id, 502, "The call ran but its reply is not valid JSON.");
+        }
         let raw_json = raw_json.trim();
         let mut wire = String::with_capacity(id.len() + raw_json.len() + 36);
         wire.push_str(r#"{"id":"#);

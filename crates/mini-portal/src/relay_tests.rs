@@ -265,9 +265,10 @@ fn bench_portal_relay_hub() {
     let pct = |v: &[u128], q: f64| v[((v.len() - 1) as f64 * q).round() as usize] as f64 / 1000.0;
 
     // R1c: 2,000 /remote/{id} HTML bootstrap serves
+    let empty_hdrs = HeaderMap::new();
     let t_html = Instant::now();
     for _ in 0..2_000usize {
-        let resp = serve_session_asset(&hot, "index.html");
+        let resp = serve_session_asset(&hot, &empty_hdrs, "index.html");
         std::hint::black_box(resp);
     }
     let html_el = t_html.elapsed();
@@ -286,4 +287,30 @@ fn bench_portal_relay_hub() {
         2_000.0 / html_el.as_secs_f64(),
         html_el.as_secs_f64() * 1e6 / 2_000.0,
     );
+}
+
+#[test]
+fn wave8_relay_assets_pre_gzip_etag_and_immutable_cache() {
+    let hub = RelayHub::default();
+    let js_body = "export const hello = 'mini-remote-bundle';\n".repeat(400);
+    let asset = hub.intern_asset("application/javascript".into(), js_body.as_bytes().to_vec());
+    let gz = asset.gz.as_ref().expect("compressible asset should be pre-gzipped once");
+    assert!(gz.len() * 10 < asset.bytes.len(), "gzip should cut repetitive JS >90%");
+    let s = session(AccessScope::Full);
+    s.inner.lock().unwrap().assets.insert("assets/app-abc123.js".into(), asset.clone());
+
+    let mut hdrs = HeaderMap::new();
+    hdrs.insert(header::ACCEPT_ENCODING, "gzip, br".parse().unwrap());
+    let t0 = std::time::Instant::now();
+    for _ in 0..1000 {
+        let res = serve_session_asset(&s, &hdrs, "assets/app-abc123.js");
+        assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(res.headers()[header::CONTENT_ENCODING], "gzip");
+        assert_eq!(res.headers()[header::CACHE_CONTROL], "private, max-age=31536000, immutable");
+    }
+    let avg_us = (t0.elapsed().as_secs_f64() * 1_000_000.0) / 1000.0;
+    hdrs.insert(header::IF_NONE_MATCH, asset.etag.as_ref().parse().unwrap());
+    let res_304 = serve_session_asset(&s, &hdrs, "assets/app-abc123.js");
+    assert_eq!(res_304.status(), StatusCode::NOT_MODIFIED);
+    println!("[WAVE8 GUARD portal/RelayAssets 1000x pre-gzipped hit] avg={avg_us:.2}us raw={}B gz={}B 304=ok", asset.bytes.len(), gz.len());
 }

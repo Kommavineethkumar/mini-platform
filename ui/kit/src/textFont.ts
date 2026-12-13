@@ -39,6 +39,7 @@ const KEY = "mini.textFont";
 const isFont = (v: unknown): v is TextFont => v === "default" || v === "google" || v === "system" || (typeof v === "string" && FONT_FAMILIES.includes(v));
 
 function store(): Storage | undefined {
+  if (typeof window !== "undefined" && window.origin === "null") return undefined;
   try { return typeof localStorage === "undefined" ? undefined : localStorage; } catch { return undefined; }
 }
 /**
@@ -130,6 +131,7 @@ export function fontOptions(current: TextFont = getTextFont(), installed: (famil
 // pop-out windows share its storage).
 function init(): void {
   if (typeof window === "undefined" || typeof document === "undefined" || typeof window.addEventListener !== "function") return;
+  if (window.origin === "null") return;
   try {
     const s = stored();
     if (s) applyTextFont(s);

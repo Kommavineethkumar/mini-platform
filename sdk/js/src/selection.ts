@@ -69,12 +69,23 @@ function withPlace(bridge: Bridge, payload: Record<string, unknown>): Record<str
   return place ? { ...payload, place } : payload;
 }
 
+const EMPTY_KEY = '{"text":""}';
+
 /** One reporter per bridge, so the DOM listener and `reportSelection` share the "same as last time" check. */
 function reporterFor(bridge: Bridge): (sel: SelectionReport | null) => void {
   let r = reporters.get(bridge);
   if (!r) {
     let last = "";
     r = (sel) => {
+      if (!sel || !sel.text) {
+        if (last === EMPTY_KEY) return;
+        const payload = withPlace(bridge, { text: "" });
+        const key = payload.place ? JSON.stringify(payload) : EMPTY_KEY;
+        if (key === last) return;
+        last = key;
+        bridge.post("selection", payload);
+        return;
+      }
       const payload = withPlace(bridge, selectionPayload(sel));
       const key = JSON.stringify(payload);
       if (key === last) return;
@@ -92,6 +103,18 @@ export function makeSelection(bridge: Bridge): SelectionUi {
 
 const isTextField = (el: Element | null): el is HTMLInputElement | HTMLTextAreaElement => !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA");
 const rectOf = (r: { x: number; y: number; width: number; height: number }) => ({ x: r.x, y: r.y, w: r.width, h: r.height });
+
+/** Cheap O(1) check for whether any text is currently selected, without triggering layout (`getBoundingClientRect`). */
+function hasNonEmptySelection(doc: Document): boolean {
+  const active = doc.activeElement;
+  if (isTextField(active)) {
+    if (active.tagName === "INPUT" && (active as HTMLInputElement).type === "password") return false;
+    const a = active.selectionStart, b = active.selectionEnd;
+    if (typeof a === "number" && typeof b === "number") return a !== b;
+  }
+  const sel = doc.getSelection?.();
+  return !!sel && sel.rangeCount > 0 && !sel.isCollapsed;
+}
 
 /** The document's current selection as a report. Password fields and collapsed selections read as cleared. */
 export function readDomSelection(doc: Document): SelectionReport {
@@ -123,24 +146,48 @@ export function installSelection(bridge: Bridge, doc: Document | undefined | nul
   // The selection went away since the last report. Selecting the same text again within the wait (a double-click on the same
   // word) would otherwise read as "nothing changed", and a panel the person closed would not come back.
   let gone = false;
+  // True once we have ever reported non-empty text (or have not yet cleared), so collapsed typing/scrolling skips work in O(1).
+  let hadSelection = true;
   // Text the person pressed Escape on. Keyboard focus is in this document, so the shell never sees that key: it is told the
   // selection is cleared, and the same selection is not offered again until it goes away or changes.
   let dismissed: string | null = null;
   const now = () => {
     try {
+      if (!hasNonEmptySelection(doc)) {
+        dismissed = null;
+        gone = false;
+        if (!hadSelection) return;
+        hadSelection = false;
+        report(null);
+        return;
+      }
       const sel = readDomSelection(doc);
       if (gone || sel.text !== dismissed) dismissed = null;
       if (dismissed !== null) return;
       if (gone && sel.text) report(null);
       gone = false;
+      hadSelection = !!sel.text;
       report(sel);
     } catch { /* a selection that cannot be read is not reported */ }
   };
   const later = () => { clearTimeout(timer); timer = setTimeout(now, DEBOUNCE_MS); };
-  const changed = () => { try { if (!readDomSelection(doc).text) gone = true; } catch { /* unreadable: nothing to note */ } later(); };
+  const laterIfActive = () => { if (hadSelection || hasNonEmptySelection(doc)) later(); };
+  const changed = () => {
+    try {
+      if (!hasNonEmptySelection(doc)) {
+        gone = true;
+        if (!hadSelection) return;
+      }
+    } catch { /* unreadable: nothing to note */ }
+    later();
+  };
   const onKeyDown = (e: Event) => {
     if ((e as KeyboardEvent)?.key !== "Escape") return;
-    try { const sel = readDomSelection(doc); if (sel.text) { dismissed = sel.text; report(null); } } catch { /* nothing selected to dismiss */ }
+    try {
+      if (!hasNonEmptySelection(doc)) return;
+      const sel = readDomSelection(doc);
+      if (sel.text) { dismissed = sel.text; hadSelection = false; report(null); }
+    } catch { /* nothing selected to dismiss */ }
   };
   // A double or triple click always makes a selection afresh, even when the browser reports the collapse and the new
   // selection as one change.
@@ -150,9 +197,9 @@ export function installSelection(bridge: Bridge, doc: Document | undefined | nul
   doc.addEventListener("keydown", onKeyDown);
   doc.addEventListener("mouseup", now);
   doc.addEventListener("keyup", now);
-  // Scrolling and resizing move the box, so the rect is read again.
-  doc.addEventListener("scroll", later, true);
-  win?.addEventListener("resize", later);
+  // Scrolling and resizing move the box, so the rect is read again only when a selection exists.
+  doc.addEventListener("scroll", laterIfActive, { capture: true, passive: true });
+  win?.addEventListener("resize", laterIfActive);
   return () => {
     clearTimeout(timer);
     doc.removeEventListener("selectionchange", changed);
@@ -160,7 +207,7 @@ export function installSelection(bridge: Bridge, doc: Document | undefined | nul
     doc.removeEventListener("keydown", onKeyDown);
     doc.removeEventListener("mouseup", now);
     doc.removeEventListener("keyup", now);
-    doc.removeEventListener("scroll", later, true);
-    win?.removeEventListener("resize", later);
+    doc.removeEventListener("scroll", laterIfActive, true);
+    win?.removeEventListener("resize", laterIfActive);
   };
 }

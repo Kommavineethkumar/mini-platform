@@ -120,6 +120,28 @@ fn render_full_snapshot_sse(snapshot: &Value, host_online: bool, age_ms: i64, hi
 pub struct AssetFile {
     pub content_type: String,
     pub bytes: axum::body::Bytes,
+    pub etag: Arc<str>,
+    pub gz: Option<axum::body::Bytes>,
+}
+
+fn is_compressible_asset(ct: &str) -> bool {
+    ct.starts_with("text/")
+        || ct.starts_with("application/javascript")
+        || ct.starts_with("application/json")
+        || ct.starts_with("image/svg+xml")
+        || ct.contains("+xml")
+        || ct.contains("+json")
+}
+
+fn pre_gzip_asset(ct: &str, bytes: &[u8]) -> Option<axum::body::Bytes> {
+    if bytes.len() < 1024 || !is_compressible_asset(ct) {
+        return None;
+    }
+    use std::io::Write as _;
+    let mut enc = flate2::write::GzEncoder::new(Vec::with_capacity(bytes.len() / 4), flate2::Compression::fast());
+    enc.write_all(bytes).ok()?;
+    let gz = enc.finish().ok()?;
+    (gz.len() < bytes.len()).then(|| axum::body::Bytes::from(gz))
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -280,9 +302,19 @@ impl RelayHub {
         if intern.len() >= 256 {
             intern.retain(|_, w| w.strong_count() > 0);
         }
+        let mut etag_s = String::with_capacity(18);
+        etag_s.push('"');
+        for b in &key[..8] {
+            let _ = std::fmt::Write::write_fmt(&mut etag_s, format_args!("{b:02x}"));
+        }
+        etag_s.push('"');
+        let etag: Arc<str> = Arc::from(etag_s);
+        let gz = pre_gzip_asset(&content_type, &bytes);
         let arc = Arc::new(AssetFile {
             content_type,
             bytes: axum::body::Bytes::from(bytes),
+            etag,
+            gz,
         });
         intern.insert(key, Arc::downgrade(&arc));
         arc
@@ -1076,7 +1108,14 @@ pub fn inject_bootstrap_html(raw_html: &str, session_id: &str, api_base: &str, v
     }
 }
 
-fn serve_session_asset(session: &RelaySession, rel_path: &str) -> Response {
+fn client_accepts_gzip(headers: &HeaderMap) -> bool {
+    headers
+        .get(header::ACCEPT_ENCODING)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.split(',').any(|p| p.split(';').next().unwrap_or("").trim().eq_ignore_ascii_case("gzip")))
+}
+
+fn serve_session_asset(session: &RelaySession, headers: &HeaderMap, rel_path: &str) -> Response {
     let path = if rel_path.is_empty() || rel_path == "/" {
         "index.html"
     } else {
@@ -1100,17 +1139,25 @@ fn serve_session_asset(session: &RelaySession, rel_path: &str) -> Response {
         let Some(body) = cached else {
             return ApiError(MiniError::not_found("No such remote asset.")).into_response();
         };
-        return Response::builder()
+        let mut b = Response::builder()
             .status(StatusCode::OK)
             .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
             .header(header::CACHE_CONTROL, "no-store")
+            .header(header::VARY, "accept-encoding")
             .header("x-content-type-options", "nosniff")
             .header(
                 "content-security-policy",
                 "default-src 'self' 'unsafe-inline' data: blob:; connect-src 'self'",
-            )
-            .body(Body::from(body))
-            .unwrap();
+            );
+        if client_accepts_gzip(headers) {
+            if let Some(gz) = pre_gzip_asset("text/html", &body) {
+                b = b
+                    .header(header::CONTENT_ENCODING, "gzip")
+                    .header(header::CONTENT_LENGTH, gz.len());
+                return b.body(Body::from(gz)).unwrap();
+            }
+        }
+        return b.body(Body::from(body)).unwrap();
     }
     let asset = {
         let inner = session.inner.lock().unwrap_or_else(|e| e.into_inner());
@@ -1119,31 +1166,60 @@ fn serve_session_asset(session: &RelaySession, rel_path: &str) -> Response {
     let Some(asset) = asset else {
         return ApiError(MiniError::not_found("No such remote asset.")).into_response();
     };
-    Response::builder()
+    let cache = if path.starts_with("assets/") {
+        "private, max-age=31536000, immutable"
+    } else {
+        "private, max-age=300"
+    };
+    if headers
+        .get(header::IF_NONE_MATCH)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.split(',').any(|t| t.trim() == asset.etag.as_ref() || t.trim() == "*"))
+    {
+        return Response::builder()
+            .status(StatusCode::NOT_MODIFIED)
+            .header(header::ETAG, asset.etag.as_ref())
+            .header(header::CACHE_CONTROL, cache)
+            .header(header::VARY, "accept-encoding")
+            .body(Body::empty())
+            .unwrap();
+    }
+    let mut b = Response::builder()
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, asset.content_type.as_str())
-        .header(header::CACHE_CONTROL, "private, max-age=300")
-        .header("x-content-type-options", "nosniff")
-        .body(Body::from(asset.bytes.clone()))
-        .unwrap()
+        .header(header::ETAG, asset.etag.as_ref())
+        .header(header::CACHE_CONTROL, cache)
+        .header(header::VARY, "accept-encoding")
+        .header("x-content-type-options", "nosniff");
+    if client_accepts_gzip(headers) {
+        if let Some(ref gz) = asset.gz {
+            b = b
+                .header(header::CONTENT_ENCODING, "gzip")
+                .header(header::CONTENT_LENGTH, gz.len());
+            return b.body(Body::from(gz.clone())).unwrap();
+        }
+    }
+    b.body(Body::from(asset.bytes.clone())).unwrap()
 }
 
 async fn serve_remote_index(
     State(state): State<PortalState>,
+    headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Response {
     match state.inner.relay.get_session(&id) {
-        Ok(session) => serve_session_asset(&session, "index.html"),
+        Ok(session) => serve_session_asset(&session, &headers, "index.html"),
         Err(_) => status_page(true),
     }
 }
 
 async fn serve_remote_path(
     State(state): State<PortalState>,
+    headers: HeaderMap,
     Path((id, path)): Path<(String, String)>,
 ) -> Response {
     match state.inner.relay.get_session(&id) {
-        Ok(session) => serve_session_asset(&session, &path),
+        Ok(session) => serve_session_asset(&session, &headers, &path),
         Err(_) => status_page(true),
     }
 }

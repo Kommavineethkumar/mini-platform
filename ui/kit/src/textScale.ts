@@ -18,6 +18,7 @@ const KEY = "mini.textSize";
 const isSize = (v: unknown): v is TextSize => TEXT_SIZES.some((s) => s.id === v);
 
 function store(): Storage | undefined {
+  if (typeof window !== "undefined" && window.origin === "null") return undefined;
   try { return typeof localStorage === "undefined" ? undefined : localStorage; } catch { return undefined; }
 }
 function stored(): TextSize | null {
@@ -65,6 +66,7 @@ export function onTextSize(f: (size: TextSize) => void): () => void { listeners.
 // a choice made in another window of the same profile (the desktop's pop-out windows share its storage).
 function init(): void {
   if (typeof window === "undefined" || typeof document === "undefined" || typeof window.addEventListener !== "function") return;
+  if (window.origin === "null") return;
   try {
     const s = stored();
     if (s) applyTextSize(s);
