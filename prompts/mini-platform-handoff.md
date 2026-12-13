@@ -19616,3 +19616,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If the focused sound button goes away after unmuting a quiet tab, return focus to the same tab without selecting it. Leave focus alone if the user had already moved it.
 
 **Verification:** Rendered fixture reproduced focus dropping to the page body. 95 focused checks and Browser TypeScript passed; one opt-in skipped. No native or audio playback verification.
+
+## Prompt 2297: Verify the current Team Board portfolio before marking it reviewed
+
+**Status:** Verified on main (2787a8b81). Not deployed.
+
+**Prompt:** Keep the last readable portfolio after a failed refresh, but retire Mark reviewed immediately. Re-enable it only after the exact portfolio refreshes and a deliberate review uses the current version.
+
+**Verification:** 12 rendered portfolio checks and scoped TypeScript passed, including the earlier empty-list refresh and this stale review regression. No real review or deployment.
