@@ -20609,8 +20609,18 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2401: Avoid creating a duplicate shared note when a teammate fills a missing wiki link
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (bca815a48e801a9ccf106e133f102b5ef80c0275). Not deployed.
 
 **Prompt:** If the same shared note opening already shows a live note with the missing link’s title when Create is pressed, retire the stale confirmation. Check again after any existing source save. Keep the source open and ask the person to open the link again. Make no extra request or destination write, and leave private notes unchanged. This is not a uniqueness guarantee.
 
+**Verification:** 98 offline Notes tests and Notes TypeScript passed. An already observed matching teammate note prevents a second destination write before Create or during the existing source save. No general uniqueness guarantee.
+
 **Acceptance:** In the two-member fake Notes fixture, one member opens Create from a missing link and the other creates that destination. The stale confirmation leaves only one destination and the source open. A fresh click opens the existing note. An unrelated title must still create normally.
+
+## Prompt 2402: Keep a queued Browser engine switch tied to the page selected
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Bind an engine choice waiting on warm-up to the tab and observed current page where the user made it. If navigation or Agent activity changes the tab before dispatch, retire only that request and ask for a fresh choice. Leave shared engine preparation and unrelated tabs alone. Do not change what happens inside an already dispatched switch.
+
+**Acceptance:** Hold mocked engine preparation. Change the first tab before release; it must not dispatch a reopen, while an unchanged sibling switches once. Stable tabs still work. Prove the Browser controller only, not native launch, storage, or performance.
