@@ -17664,3 +17664,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Re-read the failed page’s cursor on Retry without sending the user back to page one. Previous still returns to the expected page after recovery.
 
 **Verification:** fa9882599; tested again over the fresh-read repair, reproduced missing Retry, then all six affected mock tests and scoped strict TypeScript passed. One live opt-in skipped; read-only.
+
+## Prompt 2060: Reader sends pending preferences when hiding or discarding its frame
+
+**Status:** Verified on main (6d8f98093). Not deployed.
+
+**Prompt:** Start saving any pending changes at the frame or document lifecycle event, without waiting for the debounce or repeating it afterward.
+
+**Verification:** 6d8f98093; reproduced no save when discarded, then 49 focused tests and Reader TypeScript passed. This verifies the save request, not a native Host acknowledgement.
