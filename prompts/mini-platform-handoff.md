@@ -18088,3 +18088,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When switching rooms, retire the earlier room’s drag and presentation timers. A new deliberate action may publish normally but must not include earlier drag state.
 
 **Verification:** Rendered baseline emitted a former board’s deferred update into the replacement fixture room. 26 focused tests and strict Canvas TypeScript passed. No real room messages.
+
+## Prompt 2113: Keep the Browser New Tab choice while preferences load
+
+**Status:** Verified on main (4d656596a). Not deployed.
+
+**Prompt:** When you select Recent or Bookmarks during a stored preference read, keep that intentional choice. Neither an older success nor a late failure may reset it.
+
+**Verification:** Both mounted regressions failed at baseline. 68 Pages and Peek tests plus full Browser TypeScript passed. No live page.
