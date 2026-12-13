@@ -21784,3 +21784,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If a kept draft has a shared comparison but its save is unconfirmed, say that the edit could not be confirmed and offer the existing comparison. Keep the exact private text and the existing clear messages for access loss or removed sections. Do not change writes or recovery.
 
 **Verification:** A two-client offline fixture reproduced mistaken blame after a mocked author save refusal. All 80 applicable Brief tests and Notes TypeScript passed, four opt-ins skipped. The shared text did not change. No native or production verification.
+
+## Prompt 2527: Protect an unfinished Quick Add task when switching Team Board views
+
+**Status:** Verified on main (0dc1d43616737c6069d33cb73ff72186b7a24b10). Not deployed.
+
+**Prompt:** Before switching away via a view tab or keyboard shortcut, protect the current unsent Quick Add title and fields. Keep editing preserves the same input and text; Discard and switch must belong to the exact latest draft and requested view. Keep normal clean and pending behavior and task creation unchanged.
+
+**Verification:** Two draft-loss cases failed on baseline. Eight focused planning and 85 broader offline checks plus full Team Board TypeScript passed. Known baseline and live opt-ins were omitted. No task creation or new preference writes.
