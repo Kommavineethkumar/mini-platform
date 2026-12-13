@@ -109,6 +109,10 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   };
   const heldInput = useRef<HTMLTextAreaElement>(null);
   const composingHeld = useRef(false);
+  const heldReportEdited = () => {
+    const input = heldInput.current;
+    return !!heldReview && !!input && (composingHeld.current || input.value !== heldReview.text);
+  };
   useEffect(() => {
     let live = true;
     composingHeld.current = false;
@@ -301,7 +305,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   useLayoutEffect(() => {
     if (!blockFollowing) return;
     const blocked = () => !sheet.open || dirty || !draftReviewed() ||
-      !!commentDraft.current.text.trim() || composingComment.current || decisionDraftDirty.current ||
+      !!commentDraft.current.text.trim() || composingComment.current || heldReportEdited() || decisionDraftDirty.current ||
       savingTask.current || postingComment.current || decisionInFlight.current || sendingDelete.current ||
       !!currentDiscard.current || !!reviewDraft || showProposals || !!held || !!deletionHere;
     blockFollowing.current = blocked;
@@ -310,7 +314,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   const requestLeave = (then: () => void) => {
     if (!sheet.open || savingTask.current || postingComment.current || reviewDraft || showProposals || currentDiscard.current) return;
     const unsentComment = composingComment.current || !!commentDraft.current.text.trim();
-    if (unsentComment || decisionDraftDirty.current || ((dirty || !draftReviewed()) && canEdit)) setDiscard({ then }); else then();
+    if (unsentComment || heldReportEdited() || decisionDraftDirty.current || ((dirty || !draftReviewed()) && canEdit)) setDiscard({ then }); else then();
   };
   const close = () => requestLeave(retire);
   const openBlocker = (id: string) => requestLeave(() => {
@@ -542,15 +546,15 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
                   <>
                     <label class="k" for="ts-held">Report</label>
                     <div class="stack">
-                      <textarea id="ts-held" class="inp notes" ref={heldInput} rows={5} maxLength={4000} value={heldText} onInput={(e) => setHeldText(e.currentTarget.value)}
+                      <textarea id="ts-held" class="inp notes" ref={heldInput} rows={5} maxLength={4000} value={heldText} readOnly={!!discard} onInput={(e) => setHeldText(e.currentTarget.value)}
                         onCompositionStart={() => { composingHeld.current = true; }}
                         onCompositionEnd={e => { composingHeld.current = false; setHeldText(e.currentTarget.value); }} aria-describedby="ts-held-hint" />
                       <span id="ts-held-hint" class="muted">As it will be posted on the task as the bot; you can edit it.</span>
-                      {onPostReport && <Button size="sm" kind="primary" disabled={!heldText.trim()} onClick={() => {
+                      {onPostReport && <Button size="sm" kind="primary" disabled={!heldText.trim() || !!discard} onClick={() => {
                         const text = heldInput.current?.value;
-                        if (heldReview && !composingHeld.current && text?.trim()) onPostReport(task, text, heldReview);
+                        if (sheet.open && !currentDiscard.current && heldReview && !composingHeld.current && text?.trim()) onPostReport(task, text, heldReview);
                       }}>Post report</Button>}
-                      {onDeclineWork && heldReview && <Button size="sm" onClick={() => onDeclineWork(task, heldReview)}>Turn down</Button>}
+                      {onDeclineWork && heldReview && <Button size="sm" disabled={!!discard} onClick={() => { if (sheet.open && !currentDiscard.current) onDeclineWork(task, heldReview); }}>Turn down</Button>}
                     </div>
                   </>
                 )}
