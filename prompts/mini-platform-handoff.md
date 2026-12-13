@@ -21904,3 +21904,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep the last displayed results while an input method is composing a Sources search. Run the existing debounced query once on completion. Retire old events and timers when the source or workspace changes, without changing provider behavior or ordinary typing.
 
 **Verification:** Old code sent an unfinished query, and the earlier fix let late events send across source/workspace changes. All 44 scoped offline tests and Notes TypeScript passed after fencing both cases. No live provider, native test or deployment.
+
+## Prompt 2542: Keep late Browser Reader failure notices off other tabs
+
+**Status:** Verified on main (c75ca632ddb5ee057b5d8498c5ac9dbf76737c06). Not deployed.
+
+**Prompt:** Let a delayed Reader rejection or non-article result settle only its existing request. Show the notification only if the owning exact tab is still active, without disturbing foreground notice behavior or successful background Reader results.
+
+**Verification:** Both wrong-tab notices reproduced on the old source. 60 related offline tests and Browser TypeScript passed, including foreground failures and return to successful background extraction. No real pages, native test or deployment.
