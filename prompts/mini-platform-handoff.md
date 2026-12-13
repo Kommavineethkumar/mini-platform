@@ -18224,3 +18224,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Offer a read-only Retry when the workspace list cannot load, without discarding the recipient or sending an invite. The current scoped list should reload once for rapid double-clicks.
 
 **Verification:** Two targeted UI tests and Portal TypeScript passed; the workspace retry failed on the old source. Two other invitation recovery assertions still fail identically before and after, including in isolation. No live invitation sent.
+
+## Prompt 2130: Show Team Board senders when a review offer was declined
+
+**Status:** Verified on main (52b678f36). Not deployed.
+
+**Prompt:** Show the exact returned outcome only to authorized senders and managers, including during read-only access where allowed. Keep the next-offer picker and its permissions unchanged.
+
+**Verification:** Two sender regressions reproduced and passed. Twenty-one synthetic tests and Team Board TypeScript passed, two opt-ins skipped. Unrelated viewers saw no decline; no Portal or local receipt writes.
