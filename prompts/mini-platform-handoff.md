@@ -17792,3 +17792,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** An explicit repeat of the same search should request current matches and show updated titles, not replay the previous cached list. Do not change handoff or access behavior.
 
 **Verification:** Shipped `2699de65e`. A mock regression reproduced only one request on baseline; four focused tests and strict scoped Portal TypeScript passed. No live search.
+
+## Prompt 2076: Keep unsaved Team Board drafts while following a teammate
+
+**Status:** Verified on main (febdf9c4d). Not deployed.
+
+**Prompt:** Passive teammate following should not leave a task with unsaved notes or an active edit. The next teammate selection should follow normally once the task is clean.
+
+**Verification:** Shipped `febdf9c4d`. A mounted collaboration fixture reproduced a same-frame draft loss before the fix; four focused tests and strict TypeScript passed, with zero task writes.
