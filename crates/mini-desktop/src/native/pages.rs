@@ -322,7 +322,7 @@ impl Native {
         }
         let _ = self.place(id, bounds);
         if let Some(r) = radius {
-            self.set_bottom_radius(id, r);
+            self.round_page(id, r);
         }
     }
 
