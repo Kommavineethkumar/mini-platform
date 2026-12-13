@@ -89,7 +89,7 @@ export function DiagramPanel(p: DiagramPanelProps) {
     </>
       : failed ? <>
         <Button kind="ghost" onClick={mode === "children" ? p.onClose : p.onBack}>{mode === "children" ? "Close" : "Back"}</Button>
-        <Button kind="primary" disabled={p.unfinished} {...wait} onClick={p.onSend}>Try again</Button>
+        <Button kind="primary" disabled={p.unfinished || (mode !== "children" && blank)} {...wait} onClick={p.onSend}>Try again</Button>
       </>
         : <>
           <Button kind="ghost" onClick={p.onClose}>Cancel</Button>
