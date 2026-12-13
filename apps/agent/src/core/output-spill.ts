@@ -2,6 +2,7 @@
 // head and tail (see `resultForModel`) plus a hint, and the whole text (up to 256 KB) is kept at `out:<runId>:<stepId>`
 // so the model can page or grep it with `read_output` and the UI can show it (`readStepOutput`).
 import { wrapUntrusted } from "./guard";
+import { foldOutputSearchCase } from "./output-literal-case";
 import { RESULT_INLINE_CHARS, serializeForModel } from "./prompt";
 import type { KvStore, Step } from "./types";
 
@@ -125,10 +126,10 @@ function originalIndex(line: string, lower: string, at: number): number {
   return offset;
 }
 
-function literalMatcher(query: string) {
-  const needle = query.toLowerCase();
+function literalMatcher(query: string, fold = (text: string) => text.toLowerCase()) {
+  const needle = fold(query);
   return (line: string) => {
-    const lower = line.toLowerCase();
+    const lower = fold(line);
     return originalIndex(line, lower, lower.indexOf(needle));
   };
 }
@@ -181,7 +182,7 @@ export async function readStepOutput(store: KvStore, outputRef: string, opts: Re
       return { text: hits.join("\n").slice(0, length), matches };
     };
     if (opts.literalGrep) {
-      const found = search(literalMatcher(query), offset);
+      const found = search(literalMatcher(query, foldOutputSearchCase), offset);
       return { ...base, ...found, offset, length: found.text.length, remaining: 0 };
     }
     const asked = query.slice(0, 200);

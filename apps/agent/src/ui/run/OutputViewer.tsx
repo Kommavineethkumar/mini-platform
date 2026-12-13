@@ -4,6 +4,7 @@
 import { AutoChunkSentinel, Banner, Button, Icon, IconButton, IconSwapButton, Pill, Sheet, Spinner } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { foldOutputSearchCase } from "../../core/output-literal-case";
 import type { ReadOutputResult } from "../../core/output-spill";
 import type { KvStore } from "../../core/types";
 import { copyText } from "../copy";
@@ -24,8 +25,8 @@ export function highlight(text: string, query: string): ComponentChildren {
   const q = query.trim();
   if (!q) return text;
   const out: ComponentChildren[] = [];
-  const hay = text.toLowerCase();
-  const needle = q.toLowerCase();
+  const hay = foldOutputSearchCase(text);
+  const needle = foldOutputSearchCase(q);
   const sourceSpans: { start: number; end: number }[] = [];
   // Lowercasing can expand a character (for example İ); those offsets cannot slice the original string.
   if (hay.length !== text.length) {

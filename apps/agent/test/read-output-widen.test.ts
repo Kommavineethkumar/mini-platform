@@ -37,6 +37,14 @@ describe("read_output grep", () => {
     expect(result?.text).toBe(`2: ${grep}`);
   });
 
+  it("keeps model-facing invalid-regex fallback unchanged for Greek sigma", async () => {
+    const kv = { get: async () => "Ας [fixture]\nΑσ [fixture]" } as unknown as KvStore;
+    const result = await readStepOutput(kv, REF, { grep: "σ [" });
+    expect(result?.matches).toBe(1);
+    expect(result?.text).toBe("2: Ασ [fixture]");
+    expect(result?.widened).toBeUndefined();
+  });
+
   it("answers a search that matches as it was asked", async () => {
     const { r, shown } = await read("Halvorsen");
     expect(r.matches).toBe(1);

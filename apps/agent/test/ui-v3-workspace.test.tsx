@@ -1153,6 +1153,28 @@ it("searches saved Agent output only after text composition finishes", async () 
   expect(store.set).not.toHaveBeenCalled();
 });
 
+it.each(["σ", "ς"] as const)("matches and highlights each form of Greek sigma in Agent output for a literal %s search", async (sigma) => {
+  const { OutputViewer } = await import("../src/ui/run/OutputViewer");
+  const lines = ["İ uppercase ΑΣ [fixture]", "Mid-word Ασ [fixture]", "Final ας [fixture]", "An unrelated line ["];
+  const output = lines.join("\n");
+  const read = vi.fn(async () => output);
+  const store = { get: <T,>() => read() as Promise<T>, set: vi.fn(async () => {}) };
+  await act(() => render(<OutputViewer store={store} outputRef="out:fixture:sigma" title="Greek output" onClose={() => {}} />, root));
+  const sheet = () => need(byLabel("Full output of Greek output"), "the output sheet");
+  const search = () => need(byLabel<HTMLInputElement>("Search the full output", sheet()), "the search field");
+  await vi.waitFor(() => expect(sheet().querySelector(".out-text")?.textContent).toBe(output));
+
+  await type(search(), `${sigma} [`);
+  await vi.waitFor(() => expect(sheet().querySelector(".out-matches")).not.toBeNull());
+  const hits = [...sheet().querySelectorAll(".out-match")];
+  expect(hits.map(row => row.querySelector(".t")?.textContent)).toEqual(lines.slice(0, 3));
+  expect(hits.map(row => row.querySelector("mark")?.textContent)).toEqual(["Σ [", "σ [", "ς ["]);
+  await click(hits[0]);
+  expect(sheet().querySelector(".out-focus")?.textContent).toBe(lines[0]);
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(store.set).not.toHaveBeenCalled();
+});
+
 it("ignores an old saved-output match after the search text changes before repaint", async () => {
   const { OutputViewer } = await import("../src/ui/run/OutputViewer");
   const output = "old target line\nnew target line";
