@@ -19256,3 +19256,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Resolve each keyboard color choice against the exact saved highlight inside the existing serialized write, preserving focus and no-op feedback.
 
 **Verification:** Two C presses cycle yellow to blue to pink, and 3 then 1 returns the highlight to yellow. Both regressions reproduced before the fix. 121 focused tests and Browser TypeScript passed; no native or real data.
+
+## Prompt 2256: Keep the confirmed Canvas bot roster when a storage change is refused
+
+**Status:** Verified on main (382401176). Not deployed.
+
+**Prompt:** Wait for local persistence before changing the roster or mention choices. On a refused Add or Remove, keep the previously stored list and let the user explicitly retry.
+
+**Verification:** Two rendered storage-refusal cases preserve the last roster and optional purpose. A confirmed retry updates just the roster once. 39 focused tests and Canvas TypeScript passed; two bot-reply tests skipped and no bot invoked.
