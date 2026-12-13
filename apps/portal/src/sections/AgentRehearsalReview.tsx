@@ -3,7 +3,7 @@ import type { FollowUpPreparation } from "./PrepareRehearsalShare";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Pill } from "@mini/kit";
 import { mini, toPortalError } from "../host";
-import { agentRehearsals, agentServices, getAccount, type OpenRehearsal, type RehearsalPublication, type PilotReadiness, type PilotReadinessBlocker, type PilotPlanPreview, type PilotStopCondition, type PilotPlanRole, type PilotPlanChoice, type SharedPilotPlan,
+import { agentRehearsals, agentServices, getAccount, withFreshPortalReads, type OpenRehearsal, type RehearsalPublication, type PilotReadiness, type PilotReadinessBlocker, type PilotPlanPreview, type PilotStopCondition, type PilotPlanRole, type PilotPlanChoice, type SharedPilotPlan,
   type PreviousRehearsal, type RehearsalPreview, type RehearsalAction, type RehearsalDirection, type RehearsalPage, type RehearsalSummary } from "../portal";
 import { checkLabels, profileLabels, suite } from "../strategyRehearsal";
 import { bare, fmtTime } from "../util";
@@ -453,7 +453,7 @@ export function AgentRehearsalReview({ account, person, workspace, workspaceName
     return run(async () => {
       setCanDismiss(false);
       try {
-        const next = await agentRehearsals.open(account, target.id);
+        const next = await withFreshPortalReads(() => agentRehearsals.open(account, target.id));
         if (!current()) return;
         if (!matches(next, row) || next.publication.reviewBinding !== target.reviewBinding) throw new Error("Portal did not return the same rehearsal.");
         const receipts = receiptsFor(target);
