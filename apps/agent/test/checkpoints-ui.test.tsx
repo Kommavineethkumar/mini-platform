@@ -335,6 +335,53 @@ it.each(["unreadable", "changed"] as const)("Agent receipt restores only reviewe
   } finally { read.mockRestore(); }
 });
 
+it("rechecks a partial detailed Agent restore without writing from the older review", async () => {
+  const cp = { id: "retry-file-review", runId: "r2", label: "Retry two files", itemCount: 3, historyLength: 2, createdAt: 2,
+    files: [snap("q3.csv", "q1", "q2", 10), snap("budgets.md", "b1", "b2", 20)] };
+  const { c, mini, files, invoked } = await setup({ conv: chat({ checkpoints: [cp] }) });
+  const cap = mini.cap.bind(mini);
+  let reads = 0, release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const read = vi.spyOn(mini, "cap").mockImplementation(async (name, op, arg) => {
+    if (name === "actions.invoke" && op === "invoke" && arg.action === "editor.read.v1" && arg.input.path === "budgets.md") {
+      if (++reads === 1) throw Error("Fixture reader temporarily unavailable");
+      await held;
+    }
+    return cap(name, op, arg);
+  });
+  const restore = vi.spyOn(c, "restoreCheckpointFiles");
+  const writes = () => invoked.filter(action => action === "editor.write.v1");
+  const review = () => document.querySelector<HTMLElement>(".ag-rewind");
+  try {
+    await act(() => render(<Rewind c={c} cp={cp} locked={false} />, root));
+    await click(root.querySelector('button[aria-label="Review what undoing would do: Retry two files"]'));
+    await vi.waitFor(() => expect(review()?.textContent).toContain("Cannot verify whether the file changed"));
+    const retry = must(within(review(), "Retry file check"), "read-only retry in the incomplete detailed review");
+    const stale = must(within(review(), "Restore files"), "older restore button");
+    expect(stale.disabled).toBe(false); // The first Check did verify one file.
+    expect(review()?.querySelector('[role="alert"]')?.textContent).toContain("Some files could not be checked");
+    await act(() => { retry.click(); retry.click(); stale.click(); });
+    await vi.waitFor(() => expect(reads).toBe(2));
+    expect(restore.mock.calls).toEqual([[cp.id, { dryRun: true }], [cp.id, { dryRun: true }]]);
+    expect(writes()).toEqual([]);
+    expect(within(review(), "Restore files")?.disabled).toBe(true);
+    await act(async () => { release(); await held; });
+    await vi.waitFor(() => expect(review()?.querySelectorAll('[aria-label="What rewinding would do"] li').length).toBe(2));
+    expect(review()?.textContent).not.toContain("Cannot verify whether the file changed");
+    expect(within(review(), "Retry file check")).toBeUndefined();
+    expect(files.get("q3.csv")).toBe("q2");
+    expect(files.get("budgets.md")).toBe("b2");
+    await click(within(review(), "Restore files"));
+    await vi.waitFor(() => expect(review()?.textContent).toContain("Put back 2 files."));
+    expect(restore.mock.calls.at(-1)).toEqual([cp.id, { targets: [
+      { path: "budgets.md", action: "editor.write.v1" }, { path: "q3.csv", action: "editor.write.v1" },
+    ] }]);
+    expect(writes()).toHaveLength(2);
+    expect(files.get("q3.csv")).toBe("q1");
+    expect(files.get("budgets.md")).toBe("b1");
+  } finally { release(); read.mockRestore(); }
+});
+
 describe("checkpoints: the turn picker", () => {
   it("is on with the Replay lab off: the header opens it, listing each turn with the files it changed", async () => {
     const { c } = await setup();
