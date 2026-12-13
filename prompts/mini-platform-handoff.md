@@ -21426,3 +21426,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Verification:** 65 offline Library tests and Shell type checking passed; two live-Host opt-ins skipped. Six malformed or mismatched receipts cannot trigger completion, and checking is read-only. No real uninstall or purge.
 
 **Acceptance:** Mock valid Keep and Delete responses plus malformed and wrong-app, scope or purge responses. Only exact matches get normal success. Others stay unconfirmed and can use the existing one read-only check without a new mutation. No real packages or files touched. Run Shell type checking.
+
+## Prompt 2483: Report blocked Context Reviews accurately
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** For a blocked reviewed run, say this run sent nothing to the model and omit the Sent subsection. Preserve blocked reasons, omitted items and Review again; leave ordinary receipts unchanged.
+
+**Acceptance:** Mock blocked historical receipts with and without inconsistent sent rows, plus ordinary message-only and sent-item receipts. Assert exact receipt wording and controls. No provider or action calls. Run Agent type checking.
