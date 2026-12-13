@@ -13671,6 +13671,8 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 **Verification:** 14 synthetic tests and pinned-Kit Agent typecheck, repeated after upstream changes.
 
+**Partial read follow-up (a52037e9c):** Keep already readable branch answers visible when another answer has a known temporary transport failure. Distinguish that failure from a missing answer, and retry the same pair only on request. Access denial and unrecognized errors still withhold the comparison. 17 focused synthetic checks and Agent TypeScript passed; no model run or deployment.
+
 ## Prompt 1561: Submit the latest Portal workspace or project name
 
 **Status:** Verified on main (b9d2d51db). Not deployed.
