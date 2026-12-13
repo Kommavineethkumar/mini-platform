@@ -421,7 +421,7 @@ export function HistoryPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: st
   const [deleteProblem, setDeleteProblem] = useState(false);
   /** What the last range deletion did, with what Undo can put back (only entries the host never held). */
   const [done, setDone] = useState<{ text: string; workspace: string | undefined; undo?: HistoryEntry[] }>();
-  const remove = async (pred?: (entry: HistoryEntry) => boolean) => {
+  const remove = async (row?: HistoryEntry) => {
     if (deleting.current) return;
     deleting.current = true;
     activeConfirm.current = undefined;
@@ -430,11 +430,12 @@ export function HistoryPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: st
     setDone(undefined);
     try {
       const workspace = mini.context?.workspace;
-      const cleared = await clearHistory(pred);
+      const cleared = await clearHistory(row ? entry => sameVisit(entry, row) : undefined);
       if (mini.context?.workspace !== workspace) return;
       setDeleteProblem(!cleared);
-      // Look again: clearing all history forgets every page's text too; a removed row forgets that page's text.
-      if (!pred) await snapshots().forgetAll();
+      if (!row) await snapshots().forgetAll();
+      // A refused or blocked row delete must not separately discard what Look again retained.
+      else if (cleared && row.by === "you") void snapshots().forgetPage(row.url, row.profile).catch(() => {});
     }
     catch { setDeleteProblem(true); }
     finally { deleting.current = false; setBusy(false); setConfirm(); }
@@ -524,7 +525,7 @@ export function HistoryPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: st
               {h.profile && h.by === "you" && <Pill><span title="Visited in this project profile; opens there again">{labelOf(identityOf({ private: false, agent: false, profile: h.profile }), profiles.value).label}</span></Pill>}
               {h.by === "agent" && <Pill kind="agent"><span title={h.run ? `Run ${h.run}` : undefined}>{agentMarker(h)}</span></Pill>}
               {lookOn && <LookAgainRowForget row={h} rowKey={h.id ?? h.url + h.visitedAt} viewer={viewer} title={h.title || hostOf(h.url)} disabled={busy} />}
-              <IconButton icon="x" label={`Remove ${h.title || h.url} from history`} size={13} disabled={busy} onClick={() => { void remove(x => sameVisit(x, h)); if (h.by === "you") void snapshots().forgetPage(h.url, h.profile).catch(() => {}); }} />
+              <IconButton icon="x" label={`Remove ${h.title || h.url} from history`} size={13} disabled={busy} onClick={() => void remove(h)} />
             </div>
             {lookOn && <LookAgainRowAsk row={h} rowKey={h.id ?? h.url + h.visitedAt} viewer={viewer} />}
             </Fragment>

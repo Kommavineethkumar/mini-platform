@@ -1054,6 +1054,33 @@ describe("BRW-17: rename and search in the Bookmarks manager", () => {
   });
 });
 
+it("keeps a History row’s saved page text until its deletion is confirmed", async () => {
+  const { snapshots } = await import("../lookAgain");
+  const key = "browser.history";
+  const row = { url: "https://row.invalid/page", title: "Fixture row", visitedAt: Date.now(), by: "you" as const, profile: "project-fixture" };
+  store.set(key, [row]);
+  S.history.value = [row];
+  const retained = vi.spyOn(snapshots(), "forgetPage").mockResolvedValue(undefined);
+  const save = mini.kv.set.bind(mini.kv);
+  let refuse = true;
+  const write = vi.spyOn(mini.kv, "set").mockImplementation(async (name, value, workspace) => {
+    if (name === key && refuse) throw new Error("Fixture refused history write");
+    await save(name, value, workspace);
+  });
+  const remove = () => act(() => { must(byLabel("Remove Fixture row from history")).click(); });
+  try {
+    await act(() => { render(<P.HistoryPage onOpen={onOpen} />, root); });
+    await remove();
+    await vi.waitFor(() => expect(root.textContent).toContain("Browser couldn’t confirm the deletion"));
+    expect(store.get(key)).toEqual([row]);
+    expect(retained).not.toHaveBeenCalled();
+    refuse = false;
+    await remove();
+    await vi.waitFor(() => expect(retained).toHaveBeenCalledExactlyOnceWith(row.url, row.profile));
+    expect(store.get(key)).toEqual([]);
+  } finally { retained.mockRestore(); write.mockRestore(); }
+});
+
 it("lets the user retry History Undo after an unconfirmed restore without duplicating a visit", async () => {
   const key = "browser.history";
   const row = { url: "https://fixture.example/visit", title: "Kept fixture page", visitedAt: Date.now(), by: "you" as const };
