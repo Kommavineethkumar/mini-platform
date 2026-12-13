@@ -276,6 +276,38 @@ it("records a completed file restore in its original Agent chat after switching 
   } finally { release(); await pending; }
 });
 
+it.each(["changed", "unreadable"] as const)("does not call a blocked restore unnecessary when the reviewed file becomes %s", async outcome => {
+  const { c, mini, files, invoked } = await setup();
+  const cp = must(c.state.conv?.checkpoints?.find(x => x.id === "cp_2"), "checkpoint");
+  const cap = mini.cap.bind(mini);
+  let cannotRead = false;
+  const read = vi.spyOn(mini, "cap").mockImplementation(async (name, op, arg) => {
+    if (cannotRead && name === "actions.invoke" && op === "invoke" && arg.action === "editor.read.v1" && arg.input.path === "q3.csv") {
+      throw new Error("Fixture file reader unavailable");
+    }
+    return cap(name, op, arg);
+  });
+  const detailed = outcome === "unreadable";
+  const panel = () => (detailed ? document.querySelector<HTMLElement>(".ag-rewind") : root);
+  const status = () => panel()?.querySelector(detailed ? "[role=status]" : ".ag-rewind-row > [role=status]")?.textContent;
+  try {
+    await act(() => render(<Rewind c={c} cp={cp} locked={false} />, root));
+    await click(within(root, detailed ? "Review" : "Undo"));
+    const label = detailed ? "Restore files" : "Yes, undo";
+    await vi.waitFor(() => expect(within(panel(), label)?.disabled).toBe(false));
+    expect(invoked.filter(a => a === "editor.write.v1")).toEqual([]);
+    if (detailed) cannotRead = true;
+    else files.set("q3.csv", "newer teammate wording");
+    await click(within(panel(), label));
+    await vi.waitFor(() => expect(status()).toBeTruthy());
+    expect(invoked.filter(a => a === "editor.write.v1")).toEqual([]);
+    expect(files.get("q3.csv")).toBe(detailed ? "q2" : "newer teammate wording");
+    expect(status()).toContain(detailed ? "No restores were confirmed." : "No files were put back.");
+    expect(status()).toContain(detailed ? "q3.csv: Cannot verify whether the file changed" : "1 changed since and was left alone.");
+    expect(status()).not.toContain("Nothing needed putting back.");
+  } finally { read.mockRestore(); }
+});
+
 it.each(["did not save", "saved but lost the reply"] as const)("reports a completed restore even when the chat note %s", async outcome => {
   const { c, files, invoked } = await setup();
   const cp = must(c.state.conv?.checkpoints?.find(x => x.id === "cp_2"), "checkpoint");
