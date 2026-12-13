@@ -56,6 +56,47 @@ async function press(label: string) {
 }
 
 describe("review panel", () => {
+  it("recovers saved reply drafts after a failed device read without posting or autosaving", async () => {
+    const { c, request } = client();
+    const kv = draftDevice();
+    const hash = "a".repeat(64);
+    await savedReplyStore(kv, "acct", "fixture-workspace").keep({
+      reviewId:"drv_1", commentId:"note_1", revision:1, contentHash:hash, page:2, body:"Original private reply",
+    });
+    const original = kv.get.bind(kv);
+    let reads = 0;
+    let finish!: () => void;
+    const hold = new Promise<void>(resolve => { finish = resolve; });
+    kv.get = async <T,>(key: string, workspace?: string) => {
+      if (key === "reader.saved-reply-drafts.v1:acct") {
+        expect(workspace).toBe("fixture-workspace");
+        if (++reads === 1) throw new Error("temporarily unreadable");
+        await hold;
+      }
+      return original<T>(key, workspace);
+    };
+    const writes = vi.spyOn(kv, "compareExchange");
+    const note: Note = { id:"note_1", revision:1, contentHash:hash, body:"Original question", author:meta.createdBy, createdAt:1,
+      anchor:{kind:"page", page:2, quote:null, prefix:null, suffix:null}, outdated:false,
+      onLatest:{revision:2, state:"same_page", pages:[2]}, cites:{revision:1, contentHash:hash, page:2, quote:null, text:"Revision 1, page 2"},
+      reference:{reviewId:"drv_1", revision:1, page:2}, replies:[] };
+    await act(async () => render(<ReviewPanel {...base} client={c} draftKv={kv} draftWorkspace="fixture-workspace"
+      active={active({view:{...view, revisions:[{...meta, sha256:hash}, view.revisions[1]!], comments:[note], replyReceipts:1}})} selection={() => ""} />, host));
+    await vi.waitFor(() => expect(host.textContent).toContain("Reader couldn't check saved reply drafts."));
+    const box = must(host.querySelector<HTMLInputElement>('[aria-label="Reply to Rahul"]'));
+    await type(box, "New reply in progress");
+    const retry = must(control("Retry saved reply drafts"), "Retry saved reply drafts");
+    await act(() => { retry.click(); retry.click(); });
+    expect(reads).toBe(2);
+    expect(control("Restore saved reply")).toBeUndefined();
+    await act(async () => { finish(); await hold; });
+    await vi.waitFor(() => expect(control("Restore saved reply")?.disabled).toBe(true));
+    expect(box.value).toBe("New reply in progress");
+    expect(host.textContent).not.toContain("Reader couldn't check saved reply drafts.");
+    expect(request).not.toHaveBeenCalled();
+    expect(writes).not.toHaveBeenCalled();
+  });
+
   it("retries unreadable private comment storage without sending or losing new text", async () => {
     const { c, request } = client();
     const kv = draftDevice();

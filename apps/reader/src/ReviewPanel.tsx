@@ -96,17 +96,28 @@ function ReviewPane(p: ReviewPanelProps) {
     [p.draftKv, account, workspace]);
   const [savedReplies, setSavedReplies] = useState<SavedReply[]>([]);
   const [readySavedReplyStore, setReadySavedReplyStore] = useState<typeof savedReplyStorage>(null);
+  const [failedSavedReplyStore, setFailedSavedReplyStore] = useState<typeof savedReplyStorage>(null);
+  const failedSavedReplyLoad = useRef<typeof savedReplyStorage>(null);
+  const [savedReplyAttempt, retrySavedReplyRead] = useState(0);
+  const savedReplyReadFailed = !!savedReplyStorage && failedSavedReplyStore === savedReplyStorage && scopeCurrent();
   const savedReplyReady = !!savedReplyStorage && readySavedReplyStore === savedReplyStorage;
   const replyAnchor = (note: Note) => ({ reviewId, commentId:note.id, revision:note.revision, contentHash:note.contentHash, page:note.anchor.page });
   const savedReply = (note: Note) => savedReplyReady && scopeCurrent() ? savedReplies.find(row => matchesReplyDraft(row, replyAnchor(note))) : undefined;
   useEffect(() => {
     if (!savedReplyStorage) return;
     let live = true;
+    failedSavedReplyLoad.current = null;
+    setFailedSavedReplyStore(null);
     void savedReplyStorage.list().then(rows => {
       if (live && scopeCurrent()) { setSavedReplies(rows); setReadySavedReplyStore(savedReplyStorage); }
-    }, () => { if (live && scopeCurrent()) setError("Reader couldn't check saved reply drafts."); });
+    }, () => {
+      if (live && scopeCurrent()) {
+        failedSavedReplyLoad.current = savedReplyStorage;
+        setFailedSavedReplyStore(savedReplyStorage);
+      }
+    });
     return () => { live = false; };
-  }, [savedReplyStorage]);
+  }, [savedReplyStorage, savedReplyAttempt]);
 
   const [pendingReplies, setPendingReplies] = useState<PendingReply[]>([]);
   const [readyReplyStore, setReadyReplyStore] = useState<typeof replyStorage>(null);
@@ -568,6 +579,15 @@ function ReviewPane(p: ReviewPanelProps) {
           </LinkButton>
         </p>)}
         {receiptNote?.key === key && !(pendingComment && confirmedCommentChecks.current.has(pendingComment.id)) && <p class="note-status" role="status">{receiptNote.message}</p>}
+        {savedReplyReadFailed && active && <div>
+          <p class="note-status" role="status">Reader couldn't check saved reply drafts.</p>
+          <LinkButton size="inline" disabled={busy} onClick={() => {
+            if (closed.current || submitting.current || failedSavedReplyLoad.current !== savedReplyStorage || !scopeCurrent()) return;
+            failedSavedReplyLoad.current = null;
+            setFailedSavedReplyStore(null);
+            retrySavedReplyRead(attempt => attempt + 1);
+          }}>Retry saved reply drafts</LinkButton>
+        </div>}
         {replyReadFailed && active && <div>
           <p class="err-line" role="alert">Reader couldn't check pending replies on this device.</p>
           <LinkButton size="inline" disabled={busy} onClick={() => {
