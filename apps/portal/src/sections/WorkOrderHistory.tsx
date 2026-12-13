@@ -522,7 +522,9 @@ function Timeline({ account, order, receiving, viewer }: { account: string; orde
   const [verifying, setVerifying] = useState(false);
   const [savedDeliveryOpen, openSavedDelivery] = useState(false);
   const [evidenceOpen, setEvidenceOpen] = useState(false);
-  const [composing, setComposing] = useState(false);
+  const [composing, paintComposing] = useState(false);
+  const composerOpen = useRef(false);
+  const setComposing = (open: boolean) => { composerOpen.current = open; paintComposing(open); };
   const [dispatchNotice, setDispatchNotice] = useState("");
   const [focus, setFocus] = useState<number>();
   const { result, reload } = useScopedRead(account, order.id, () => workOrderHistory.open(account, order.id),
@@ -574,7 +576,8 @@ function Timeline({ account, order, receiving, viewer }: { account: string; orde
         <p>This does not move the order or carry over approvals or grants. Review any active job separately.</p>
         {assignment.canCheckNominee === true && <AssignmentNomineeReview key={JSON.stringify([account, order.id, viewer])} account={account} order={order.id} lead={viewer} />}
       </section>}
-      <Button size="sm" onClick={reload}>Refresh listing status</Button>
+      <Button size="sm" disabled={composing} onClick={() => { if (!composerOpen.current) reload(); }}>Refresh listing status</Button>
+      {composing && <p class="muted">Finish or close the report draft before refreshing the listing.</p>}
     </section>}
     {timeline && verifying && <VerificationCheckpoints account={account} order={order.id} viewer={viewer}
       onClose={() => { setVerifying(false); reload(); }} />}
