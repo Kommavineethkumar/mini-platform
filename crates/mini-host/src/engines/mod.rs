@@ -1793,7 +1793,7 @@ impl WebviewRouter {
                 }
                 let visible = opt_bool(&args, "visible")?.unwrap_or(true);
                 let scale = args.get("scale").and_then(Value::as_f64).filter(|s| s.is_finite()).unwrap_or(1.0).clamp(0.5, 3.0);
-                let quality = args.get("quality").and_then(Value::as_u64).unwrap_or(82).clamp(10, 100) as u8;
+                let quality = args.get("quality").and_then(Value::as_u64).unwrap_or(90).clamp(10, 100) as u8;
                 if let Some(p) = args.get("thirdPartyCookies").filter(|v| !v.is_null()) {
                     cr.set_store_policy(store, autoplan::parse_policy(p.as_str().unwrap_or(""))?).await;
                 }

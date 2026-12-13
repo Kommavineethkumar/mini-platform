@@ -1446,7 +1446,7 @@ impl Chromium {
             t.rested = false;
             // Push resting-frame capture deadline forward so PNG screenshot never stalls active drag-resize.
             if t.resting_deadline.is_some() {
-                t.resting_deadline = Some(Instant::now() + Duration::from_millis(500));
+                t.resting_deadline = Some(Instant::now() + Duration::from_millis(180));
             }
             (t.cdp.clone(), t.session.clone(), stream_scale(new_scale))
         };
@@ -1823,7 +1823,7 @@ impl Chromium {
             t.check_instance(instance)?;
             if has_wheel && t.resting_deadline.is_some() {
                 // Keep resting PNG capture from firing mid-scroll and withholding frames.
-                t.resting_deadline = Some(Instant::now() + Duration::from_millis(500));
+                t.resting_deadline = Some(Instant::now() + Duration::from_millis(180));
             }
             (t.cdp.clone(), t.session.clone())
         };
@@ -1881,7 +1881,7 @@ impl Chromium {
             }
             t.check_instance(instance)?;
             if t.resting_deadline.is_some() {
-                t.resting_deadline = Some(Instant::now() + Duration::from_millis(500));
+                t.resting_deadline = Some(Instant::now() + Duration::from_millis(180));
             }
             (t.cdp.clone(), t.session.clone())
         };
@@ -2209,7 +2209,7 @@ impl Chromium {
                 }
                 // Inline resting-frame deadline bump when watcher is already active (saves 1 mutex lock/frame at 120fps).
                 let need_spawn_resting = if !t.loading && !t.rested && t.streaming.is_some() && !t.restarting && t.seq - t.acked < RAW_FRAME_WINDOW {
-                    t.resting_deadline = Some(Instant::now() + Duration::from_millis(500));
+                    t.resting_deadline = Some(Instant::now() + Duration::from_millis(180));
                     !(t.shot.is_none() && t.resting.as_ref().is_some_and(|job| !job.is_finished()))
                 } else {
                     false
