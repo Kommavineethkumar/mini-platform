@@ -297,6 +297,7 @@
 .sidebar.sheet[data-edge="right"] { left: auto; right: calc(8px + var(--safe-right, 0px)); animation-name: sb-in-end; }
 @keyframes sb-in-end { from { opacity: 0; transform: translateX(16px) } to { opacity: 1; transform: none } }
 .sb-scrim { position: fixed; inset: 0; background: var(--scrim-modal); z-index: var(--z-sheet-scrim); animation: mini-fade var(--t-quick) var(--e-quick); }
+.sb-scrim.sb-scrim-clear { background: transparent; animation: none; }
 
 /* rail (narrow window or collapsed) */
 /* The rail's pinned apps give up height before the footer does: in a short window they scroll, and Library, the spark and the

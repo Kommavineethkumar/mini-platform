@@ -55,7 +55,7 @@ import { Button, useExit } from "@mini/kit";
 import { columns } from "../state/layout";
 import {
   apps, dragging, finishOnboarding, focusView, focused, appById, itemTitle, layout, paletteOpen,
-  setMode, shortcutsOpen, sidebarHidden, sidebarSheet, sidebarTint, sidebarWidth, sidebarTransparency, titles, activeLabel, islandOpen, resolvedTheme, soloPane, firstRunChoice, firstRunFocusAgent,
+  setMode, shortcutsOpen, sidebarHidden, sidebarSheet, sidebarTint, sidebarToggleStyle, sidebarWidth, sidebarTransparency, titles, activeLabel, islandOpen, resolvedTheme, soloPane, firstRunChoice, firstRunFocusAgent,
 } from "../state/store";
 import { pushFocusedAppMenu, runNativeAppMenuCommand, shellAppActions } from "../state/nativeAppMenu";
 import { setAppMenuHandler } from "../state/desktopBridge";
@@ -302,10 +302,10 @@ function useGlobalKeys() {
 
 export { Overlays };
 /** The dimmed layer behind the sidebar sheet. Its own component so it fades out when the sheet closes (kit exit.ts). */
-function SidebarScrim() {
+function SidebarScrim({ clear }: { clear?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   useExit(ref);
-  return <div ref={ref} class="sb-scrim" aria-hidden="true" onClick={() => { sidebarSheet.value = false; }} />;
+  return <div ref={ref} class={clear ? "sb-scrim sb-scrim-clear" : "sb-scrim"} aria-hidden="true" onClick={() => { sidebarSheet.value = false; }} />;
 }
 /** The shell's children a covering page leaves alone (see the effect in Frame). */
 const COVER_KEEPS = ".main, .frame-layer, .toasts, .sr-only, .vi-host, .vi-session";
@@ -449,7 +449,7 @@ export function Frame() {
       <FrameLayer />
       {!def && sidebarSheet.value && (mode !== "full") && (
         <>
-          {!peek && <SidebarScrim />}
+          {!peek && <SidebarScrim clear={sidebarToggleStyle.value === "overlay"} />}
           <Sidebar sheet peek={peek} onPeekEnter={() => { peekHovered.current = true; }} onPeekLeave={leavePeek} onPeekBlur={blurPeek} />
         </>
       )}

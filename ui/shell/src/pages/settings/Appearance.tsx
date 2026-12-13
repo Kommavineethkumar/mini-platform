@@ -147,15 +147,15 @@ export function Appearance(props: PageProps) {
             hideSidebarOnCollapse.value = v === "hidden";
             if (sidebarCollapsed.value || sidebarHidden.value) setSidebarCollapsed(true);
           }} items={[{ value: "rail", label: "Show icons" }, { value: "hidden", label: "Hide completely" }]} />} />}
-        {/* Windows only, and always there on Windows: it used to show only with the "Accessibility that previews" lab off. */}
-        {windows && <Setting id="window-backdrop" title="Window backdrop" sub={backdropNote(backdropState.value, backdropPref.value) ?? "What shows behind the sidebar. Takes effect the next time Mini starts."} help="Mica needs Windows 11; Acrylic lags while the window is moved or resized."
-          control={<Segmented<WindowBackdrop> label="Window backdrop" value={backdropPref.value} onChange={setWindowBackdrop} items={[{ value: "none", label: "None" }, { value: "mica", label: "Mica" }, { value: "acrylic", label: "Acrylic" }]} />} />}
-        <MoreOptions name="sidebar-more" summary="More options · toggle style, show on hover, colour, separate windows, what each row shows" open={sidebarExtrasSet || sidebarToggleStyle.value !== "instant"}>
         {can("collapse") && <Setting id="sidebar-motion" title="Sidebar toggle style" sub="Instant snaps the page in one frame; Overlay floats the sidebar without resizing the page; Slide glides both."
           control={<Segmented<SidebarToggleStyle> label="Sidebar toggle style" value={sidebarToggleStyle.value} onChange={(v) => {
             sidebarToggleStyle.value = v;
             if (v === "overlay") { sidebarHidden.value = true; }
           }} items={[{ value: "instant", label: "Instant" }, { value: "overlay", label: "Overlay" }, { value: "slide", label: "Slide" }]} />} />}
+        {/* Windows only, and always there on Windows: it used to show only with the "Accessibility that previews" lab off. */}
+        {windows && <Setting id="window-backdrop" title="Window backdrop" sub={backdropNote(backdropState.value, backdropPref.value) ?? "What shows behind the sidebar. Takes effect the next time Mini starts."} help="Mica needs Windows 11; Acrylic lags while the window is moved or resized."
+          control={<Segmented<WindowBackdrop> label="Window backdrop" value={backdropPref.value} onChange={setWindowBackdrop} items={[{ value: "none", label: "None" }, { value: "mica", label: "Mica" }, { value: "acrylic", label: "Acrylic" }]} />} />}
+        <MoreOptions name="sidebar-more" summary="More options · show on hover, colour, separate windows, what each row shows" open={sidebarExtrasSet}>
         {can("hoverReveal") && <Setting id="sidebar-hover" title="Sidebar hover reveal" sub="Show it when the pointer rests at the edge. Off while presenting, locked or in Glance-safe."
           control={<Segmented<"on" | "off"> label="Sidebar hover reveal" value={sidebarHoverReveal.value ? "on" : "off"} onChange={(v) => { sidebarHoverReveal.value = v === "on"; }} items={[{ value: "on", label: "On" }, { value: "off", label: "Off" }]} />} />}
         {can("colour") && <Setting id="sidebar-color" title="Sidebar color" sub="Tint the glass."
