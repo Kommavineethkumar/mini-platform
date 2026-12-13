@@ -212,6 +212,7 @@ export function Main() {
   const tab = activeTab.value;
   const info = activeShellPage.value;
   const rd = activeReader.value;
+  const readerLoadingStatus = rd?.state === "loading" ? "Simplifying the page" : "";
   const internal = tab ? internalPage(tab.url) : null;
   // The web, rewritten for you (Labs): the tab's rewrite of this very article, in memory only; never on a private tab.
   const rewriting = settings.value.labsRewrite && tab && !tab.private && rd?.state === "ready" && !internal ? rewriteFor(tab.id, rd.article) : undefined;
@@ -1133,7 +1134,8 @@ export function Main() {
               </Button>
             </div>
           )}
-          {rd?.state === "loading" && <div class="int" style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "var(--sp-2)" }}><Spinner color="var(--muted)" /> <span class="muted">Simplifying the page</span></div>}
+          <span class="sr-only reader-loading-status" role="status">{readerLoadingStatus}</span>
+          {readerLoadingStatus && <div class="int" aria-hidden="true" style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "var(--sp-2)" }}><Spinner color="var(--muted)" /> <span class="muted">{readerLoadingStatus}</span></div>}
           {tab && heldReason && !covered && (
             <PageNote icon="folder" title="This tab is waiting for its project profile"
               action={heldSource ? { label: "Open in Personal", run: () => void openHeldInPersonal() } : undefined}
