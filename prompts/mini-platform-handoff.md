@@ -19222,3 +19222,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep the confirmed page visible while reading older reviews. On failure, offer a read-only retry for the same exact cursor and replace the page only after a valid response.
 
 **Verification:** A held older-page failure leaves the current review visible. A double-click starts one GET for the encoded cursor; success shows the older page, with no writes. Nine focused tests and Portal TypeScript passed.
+
+## Prompt 2252: Keep queued shared Schedule events open until confirmed
+
+**Status:** Verified on main (5602ef62a). Not deployed.
+
+**Prompt:** Treat the SDK pending result as queued, not saved. Keep the original event and audience in review. A recheck must read the original entry without resending or moving it to another audience.
+
+**Verification:** A scripted pending response preserves the exact draft and produces no second write; same payload confirmed later closes only after deliberate recheck. 77 focused tests and Schedule TypeScript passed. No deployed reconnect or cancellation of queued writes.
