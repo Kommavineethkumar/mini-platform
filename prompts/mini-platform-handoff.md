@@ -21389,8 +21389,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2479: Do not put a replacement Browser page to sleep using an old form check
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (494fb792a). Not deployed.
 
 **Prompt:** Bind the in-flight ordinary sleep form check to the exact observed Host webview and load revision. If either changes, do not use the older result after the probe or at the existing pre-close check. Do not change the underlying sleep policy, the standalone path, or protections for navigation the Browser cannot observe.
+
+**Verification:** Two hundred forty-nine Browser tests and full TypeScript passed. Synthetic Host loading and fake view checks verified that an observed replacement or reload is not discarded on an old form result. No new scripts or requests, standalone unchanged, and native or unobserved navigation not verified.
 
 **Acceptance:** Use fake timers and synthetic views to hold a clean answer, replace the webview or reload the same URL, and verify no discard. Cover replacement during the existing scroll capture and the unchanged clean, dirty, and unknown controls. No new page scripts or native claims; run Browser type checking.
