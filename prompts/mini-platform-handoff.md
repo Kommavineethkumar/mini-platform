@@ -18834,3 +18834,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If the first clipboard call refuses after closure or article change, do not perform a fallback write or show a late toast. Preserve copy in the current rail and do not claim to cancel a platform write already accepted.
 
 **Verification:** 76 offline Browser tests and full TypeScript passed, one opt-in skipped. Two stale rail red cases now have zero fallback calls; valid fixture copy still works. No actual clipboard or native app.
+
+## Prompt 2205: Refresh Portal Projects when one project replaces another
+
+**Status:** Verified on main (c3d79b949). Not deployed.
+
+**Prompt:** Track exact workspace and project IDs, not project counts, when reloading details and summaries. Fetch current rows when the roster changes so a newly listed card has its own description and progress.
+
+**Verification:** Three offline Portal project deep-link tests and TypeScript passed. Rendered replacement with unchanged count removed the former card and loaded the exact new description. No live Portal writes.
