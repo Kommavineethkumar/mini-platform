@@ -140,8 +140,10 @@ function StartSearch({ onOpen, privateTab }: { onOpen(url: string): void; privat
     if (url) onOpen(url);
   };
   const stepScope = (e: KeyboardEvent) => {
+    if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
     if (e.key === "Escape") { e.preventDefault(); setMenu(false); chip.current?.focus(); return; }
     if (e.key === "Tab") { setMenu(false); return; }
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
     const i = SEARCH_SCOPES.findIndex((x) => x.value === currentScope.current);
     const n = e.key === "ArrowRight" || e.key === "ArrowDown" ? (i + 1) % SEARCH_SCOPES.length : e.key === "ArrowLeft" || e.key === "ArrowUp" ? (i - 1 + SEARCH_SCOPES.length) % SEARCH_SCOPES.length : -1;
     if (n < 0) return;

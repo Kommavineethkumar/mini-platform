@@ -282,6 +282,27 @@ describe("StartPage", () => {
     ]);
   });
 
+  it.each([
+    { name: "Back chord", key: "ArrowLeft", altKey: true },
+    { name: "platform modifier", key: "ArrowRight", metaKey: true },
+    { name: "input method arrow", key: "ArrowDown", isComposing: true },
+  ])("leaves the $name alone while the new-tab search scope is open", async ({ name: _name, ...init }) => {
+    await mount();
+    await openScopes();
+    const web = must(radio("Web"));
+    expect(document.activeElement).toBe(web);
+    const chord = new KeyboardEvent("keydown", { ...init, bubbles: true, cancelable: true });
+    await act(() => { web.dispatchEvent(chord); });
+    expect(chord.defaultPrevented).toBe(false);
+    expect(web.getAttribute("aria-checked")).toBe("true");
+    expect(document.activeElement).toBe(web);
+    const arrow = new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true });
+    await act(() => { web.dispatchEvent(arrow); });
+    expect(arrow.defaultPrevented).toBe(true);
+    expect(radio("GitHub")?.getAttribute("aria-checked")).toBe("true");
+    expect(document.activeElement).toBe(radio("GitHub"));
+  });
+
   it("keeps unfinished start-page input private until composition finishes", async () => {
     await mount();
     const form = must(q("form"), "start search form");
