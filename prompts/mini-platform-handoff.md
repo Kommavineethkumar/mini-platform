@@ -18144,3 +18144,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Do not mark a new message read while the log is scrolled away from the end. When the visible reader returns to the end, record the latest read marker without repeatedly marking the same item.
 
 **Verification:** Baseline marked an unseen synthetic message. 20 complete chat UI/unit tests, 22 selected collaboration cases, and full Canvas TypeScript passed. A separate cold Comments fixture was not covered by this result.
+
+## Prompt 2120: Retry an initial failed read in Agent Memory
+
+**Status:** Verified on main (320cebfe3). Not deployed.
+
+**Prompt:** Show a read failure instead of a false empty sheet. Retry only the read, keep the selected tab, and leave export unavailable until the read succeeds.
+
+**Verification:** Rendered exact baseline showed a false empty state. All 19 focused Memory tests and scoped Agent TypeScript passed. No real memory accessed.
