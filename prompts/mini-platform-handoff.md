@@ -16883,6 +16883,8 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 **Verification:** Both stale-roster regressions reproduced before the fix. Five rendered mock tests and strict Portal TypeScript passed; no real rollout was started.
 
+**Before-paint follow-up (c1d0e4bc4):** Retire the old confirmed roster as soon as the refresh starts, even before React paints loading. Synthetic invalidation and Start in the same turn send zero POSTs and preserve the draft. Both rollout suites (10/10) and Portal TypeScript passed. No real rollout.
+
 ## Prompt 1962: Retry the original workspace PDF at the requested page
 
 **Status:** Verified on main (314d6160b). Not deployed.
