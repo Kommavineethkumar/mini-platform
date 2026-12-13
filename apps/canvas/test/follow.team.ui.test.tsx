@@ -21,6 +21,7 @@ vi.mock("@mini/sdk", async (actual) => {
     },
   };
 });
+import { PresentMode } from "../src/PresentMode";
 import { App } from "../src/App";
 import { liveOf, livePresent, type CanvasRoom } from "../src/collab";
 import type { BoxShape, Shape, ShapeId } from "../src/model";
@@ -307,4 +308,50 @@ describe("presenting to teammates", () => {
     expect(board()).toBe(before);
     expect(net.log.length).toBe(sent);
   });
+});
+
+it("leaves only this Canvas's fullscreen when the presenter stops", async () => {
+  const own = document.createElement("div"), other = document.createElement("div");
+  own.className = "canvas-app";
+  document.body.append(own, other);
+  const properties = ["fullscreenEnabled", "fullscreenElement", "exitFullscreen"] as const;
+  const before = properties.map(property => Object.getOwnPropertyDescriptor(document, property));
+  let current: HTMLElement | null = other;
+  const enter = vi.fn(async () => { current = own; document.dispatchEvent(new Event("fullscreenchange")); });
+  const leave = vi.fn(async () => { current = null; document.dispatchEvent(new Event("fullscreenchange")); });
+  Object.defineProperties(document, {
+    fullscreenEnabled: { configurable: true, value: true },
+    fullscreenElement: { configurable: true, get: () => current },
+    exitFullscreen: { configurable: true, value: leave },
+  });
+  Object.defineProperty(own, "requestFullscreen", { value: enter });
+  const paint = () => act(() => render(
+    <PresentMode order={[F1]} skipped={new Set()} name={() => "One"} onSlide={() => {}} onExit={() => {}} />, own,
+  ));
+  try {
+    await paint();
+    await act(() => { document.dispatchEvent(new Event("fullscreenchange")); });
+    const button = own.querySelector<HTMLButtonElement>('[aria-label="Full screen"],[aria-label="Leave full screen"]');
+    if (!button) throw new Error("Expected the fullscreen control");
+    await act(async () => button.click());
+    expect(leave).not.toHaveBeenCalled();
+    expect(enter).not.toHaveBeenCalled();
+    await act(() => render(null, own));
+    expect(leave).not.toHaveBeenCalled();
+    expect(current).toBe(other);
+    current = null;
+    await paint();
+    await act(async () => own.querySelector<HTMLButtonElement>('[aria-label="Full screen"]')?.click());
+    expect(current).toBe(own);
+    await act(() => render(null, own));
+    expect(leave).toHaveBeenCalledTimes(1);
+  } finally {
+    render(null, own);
+    properties.forEach((property, i) => {
+      const descriptor = before[i];
+      if (descriptor) Object.defineProperty(document, property, descriptor);
+      else Reflect.deleteProperty(document, property);
+    });
+    own.remove(); other.remove();
+  }
 });
