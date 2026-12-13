@@ -19570,3 +19570,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Message mentions currently show a disabled task button. Add a scoped Open message handoff from Team Board to Inbox using the reported conversation and message IDs, not any caller-provided preview. Resolve the exact message for the current account and workspace, including older history, before acknowledging this one mention. Keep existing task mentions unchanged.
 
 **Acceptance:** Use two synthetic member profiles and a seeded older message. Open and locate that message and acknowledge only its mention after verified rendering. Changed account/workspace, unavailable conversation or message, denied access, or closed receiver leaves it unread and sends nothing. Test keyboard focus and retry without duplicate receipts; no real messages, broad conversation read mark, or access changes.
+
+## Prompt 2293: Create the right Notes starter without a second write
+
+**Status:** Verified on main (5dce33a31). Not deployed.
+
+**Prompt:** Create recipe and notebook starters with their existing type in the first local worker request or room batch. Preserve normal Notes and Copy behavior; do not introduce a separate classification step.
+
+**Verification:** Rendered and room-store regressions reproduced an orphan plain note and a first plain record. 108 synthetic Notes checks and strict TypeScript passed, including existing copy and worker behavior. No deployed Portal or native check.
