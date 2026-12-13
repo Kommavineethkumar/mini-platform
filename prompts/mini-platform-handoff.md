@@ -20554,3 +20554,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Before closing an idle Reader Review panel with an unsaved comment or reply, offer Keep editing and a separate explicit Discard and close action. Preserve the exact typed text and return focus if the reviewer stays. Keep clean and explicitly saved drafts easy to close; do not change composition, active submission, or receipt behavior.
 
 **Acceptance:** Use the existing rendered Review panel with fictional comment and reply drafts. Verify both Close and Escape ask before discarding, Keep editing preserves text and focus, and explicit Discard closes once. No new reads, writes, saving or posting.
+
+## Prompt 2396: Return keyboard focus to the Canvas Inspect button on Close
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** When a person activates the focused Close Inspect control, return focus to the same mounted toolbar’s Inspect button. Do not move focus on automatic closure, when another control has focus, or on Inspect-to-Comments navigation. Leave any draft and panel behavior unchanged.
+
+**Acceptance:** Use the existing Canvas render fixture. Focus Close, activate it, and verify the panel closes and the original toolbar button gets focus. Repeat while another mounted control owns focus and verify it keeps focus. No other UI or network actions.
