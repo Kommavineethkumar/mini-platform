@@ -1559,6 +1559,10 @@ function lifeView(): LifeView {
   return {
     tabs: tabs.value,
     hasPage: (id) => !!p[id]?.wvId || !!frames[id],
+    hostVisit: (id) => {
+      const wvId = p[id]?.wvId;
+      return wvId === undefined ? undefined : JSON.stringify([wvId, pageEpoch.get(id), loadVersion.get(wvId)]);
+    },
     audible: audible.value,
     // Pages only this module knows are busy: inspected, internal, mid hand-off, being made or closed, or held by a profile wait.
     protect: ({ id, url }) => {

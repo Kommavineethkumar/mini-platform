@@ -76,6 +76,8 @@ export interface LifeView {
   tabs: TabsState;
   /** Does this view hold an open page (native view or iframe) for the tab? */
   hasPage(id: string): boolean;
+  /** The observed Host webview and load identity; absent for standalone frames. */
+  hostVisit?(id: string): string | undefined;
   /** Tabs whose page is playing sound. */
   audible: ReadonlySet<string>;
   /** Tabs that must keep their page for reasons only pages.ts knows (inspected, internal, mid hand-off, being created). */
@@ -205,10 +207,12 @@ export function createTabManager(d: TabManagerDeps): TabManager {
       if (!needed(view)) break;
       const before = view.tabs.tabs.find((t) => t.id === id);
       if (!before || !discardable(before, view, reason)) continue;
+      const hostVisit = view.hostVisit?.(id);
       if (await keepForForm(id)) continue;
       const stillAllowed = () => {
         const v = d.view(), t = v.tabs.tabs.find((x) => x.id === id);
-        return needed(v) && !!t && t.url === before.url && t.lastActive === before.lastActive && discardable(t, v, reason);
+        return needed(v) && !!t && t.url === before.url && t.lastActive === before.lastActive &&
+          v.hostVisit?.(id) === hostVisit && discardable(t, v, reason);
       };
       if (!stillAllowed()) continue;
       try { await d.discard(id, stillAllowed); } catch { continue; }

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const store = new Map<string, unknown>();
 let roleNow: string | null = null;
 let handler: ((e: any) => void) | null = null;
+let onPressure: ((e: { level: "critical" }) => void) | undefined;
 const emit = (e: unknown) => { if (!handler) throw new Error("no webview handler"); handler(e); };
 let n = 0;
 const wv = {
@@ -29,7 +30,10 @@ vi.mock("./mini", () => ({
   viewParams: () => ({}),
   ready: async () => ({ view: { id: "main", instance: "i1", slot: "pane" }, settings: {} }),
   mini: {
-    on: () => () => {},
+    on: (name: string, fn: typeof onPressure) => {
+      if (name === "memoryPressure") onPressure = fn;
+      return () => { if (name === "memoryPressure") onPressure = undefined; };
+    },
     kv: {
       get: async (k: string) => store.get(k),
       set: async (k: string, v: unknown) => { store.set(k, JSON.parse(JSON.stringify(v))); },
@@ -277,6 +281,34 @@ describe("native webview placement", () => {
     await open("g", "https://g.example/", { agent: true, activate: false });
     await P.ensurePage(S.tabs.value.tabs.find((t) => t.id === "g")!);
     expect(wv.create).toHaveBeenLastCalledWith(expect.objectContaining({ agent: true, private: false }));
+  });
+
+  it("leaves a background tab awake when the mocked Host reports a same-address load during its clean-form check", async () => {
+    const { FORM_DIRTY_SCRIPT } = await import("./tabManager");
+    const url = "https://form.fixture.invalid/";
+    await open("form", url);
+    await vi.waitFor(() => expect(P.pages.value.form?.wvId).toBe("wv1"));
+    await open("other", "https://other.fixture.invalid/");
+    await vi.waitFor(() => expect(P.pages.value.other?.wvId).toBe("wv2"));
+    await open("active", "mini://newtab");
+    expect(S.tabs.value.activeId).toBe("active");
+    wv.close.mockClear(); // setup may close a previous case's fixture views before reusing their IDs
+    let reply!: (value: boolean) => void;
+    const oldClean = new Promise<boolean>(resolve => { reply = resolve; });
+    const previous = wv.eval.getMockImplementation();
+    wv.eval.mockImplementation(async (id, script) => script === FORM_DIRTY_SCRIPT ? (id === "wv1" ? oldClean : true) : {});
+    try {
+      if (!onPressure) throw new Error("Expected the synthetic memory-pressure listener");
+      onPressure({ level: "critical" });
+      await vi.waitFor(() => expect(wv.eval).toHaveBeenCalledWith("wv1", FORM_DIRTY_SCRIPT));
+      emit({ type: "webview.event", id: "wv1", event: "loading", url, loading: true });
+      reply(false);
+      // The original pass continued to its next background candidate.
+      await vi.waitFor(() => expect(wv.eval).toHaveBeenCalledWith("wv2", FORM_DIRTY_SCRIPT));
+      expect(P.pages.value.form?.wvId).toBe("wv1");
+      expect(S.tabs.value.tabs.find(t => t.id === "form")?.sleeping).not.toBe(true);
+      expect(wv.close).not.toHaveBeenCalledWith("wv1");
+    } finally { if (previous) wv.eval.mockImplementation(previous); }
   });
 
   it("sleeping closes the webview; activating wakes it with a new one", async () => {
