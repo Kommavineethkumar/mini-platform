@@ -2,6 +2,8 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
+import type { CollabEntry } from "@mini/types";
+import type { ScheduleEvent } from "../src/model";
 
 const mock = vi.hoisted(() => ({
   change: undefined as ((scope:{key:string; kind:string}) => void) | undefined,
@@ -19,11 +21,80 @@ vi.mock("@mini/sdk", async (load) => ({
   },
 }));
 vi.mock("@mini/kit", async (load) => {
-  const empty = { entries:[], peers:[], readOnly:false, status:"connected" };
-  return { ...await load<typeof import("@mini/kit")>(), useCollabRoom:() => empty, CollabStatusPill:() => null };
+  const empty = { peers:[], readOnly:false, status:"connected" };
+  return { ...await load<typeof import("@mini/kit")>(),
+    useCollabRoom: (room: { entries?: CollabEntry<ScheduleEvent>[] } | null) => ({ ...empty, entries: room?.entries ?? [] }),
+    CollabStatusPill:() => null };
 });
 import { App } from "../src/App";
 import { PRIVATE_ROOM } from "../src/model";
+
+it.each(["same workspace", "switch before retry", "switch during retry"] as const)("recovers a failed Schedule read with exact workspace ownership (%s)", async scenario => {
+  mock.workspace = "team:first";
+  mock.room.mockReset();
+  const host = document.body.appendChild(document.createElement("div"));
+  const now = Date.now();
+  const write = vi.fn();
+  const roomFor = (workspace: string, name: string, title?: string) => ({
+    scope: { key: workspace, label: { workspace }, kind: name === PRIVATE_ROOM ? "personal" : "workspace" },
+    status: "connected", close: vi.fn(), update: write, remove: write, get: () => undefined,
+    entries: title ? [{
+      id: "teammate-event", seq: 1, by: "teammate", at: now,
+      value: { title, kind: "meeting", start: now - 60_000, end: now + 540_000, host: { id: "teammate", name: "Teammate" }, attendees: [] },
+    } satisfies CollabEntry<ScheduleEvent>] : [],
+  });
+  const first = roomFor("team:first", "schedule", "First team's confirmed review");
+  const next = roomFor("team:second", "schedule", "Second team's confirmed review");
+  const oldPersonal = roomFor("team:first", PRIVATE_ROOM);
+  const reads: string[] = [];
+  let finish!: (room: typeof first) => void;
+  const held = new Promise<typeof first>(resolve => { finish = resolve; });
+  mock.room.mockImplementation(async (name: string) => {
+    const workspace = mock.workspace;
+    if (name === PRIVATE_ROOM) return reads.length === 0 ? oldPersonal : roomFor(workspace, name);
+    reads.push(workspace);
+    if (workspace === "team:second") return next;
+    if (reads.length === 1) throw new Error("Fixture schedule read was interrupted.");
+    return held;
+  });
+  const retry = () => [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry opening Schedule");
+  try {
+    await act(() => render(<App />, host));
+    await vi.waitFor(() => expect(host.textContent).toContain("Fixture schedule read was interrupted."));
+    expect(oldPersonal.close).toHaveBeenCalledTimes(1);
+    const button = retry();
+    expect(button, "Schedule must offer a read-only retry after its room fails to open").toBeTruthy();
+    if (scenario !== "switch before retry") {
+      await act(() => { button?.click(); button?.click(); });
+      expect(reads).toEqual(["team:first", "team:first"]);
+      expect(retry()).toBeUndefined();
+      expect(host.textContent).toContain("Opening the schedule");
+    }
+    if (scenario === "same workspace") {
+      await act(async () => { finish(first); await held; });
+      await vi.waitFor(() => expect(host.textContent).toContain("First team's confirmed review"));
+      expect(reads).toEqual(["team:first", "team:first"]);
+    } else {
+      await act(() => { mock.workspace = "team:second"; button?.click(); });
+      const before = scenario === "switch before retry" ? ["team:first"] : ["team:first", "team:first"];
+      expect(reads).toEqual(before);
+      await act(() => mock.change?.({ key: "team:second", kind: "workspace" }));
+      await vi.waitFor(() => expect(host.textContent).toContain("Second team's confirmed review"));
+      await act(async () => { finish(first); await held; });
+      expect(host.textContent).not.toContain("First team's confirmed review");
+      expect(reads).toEqual([...before, "team:second"]);
+      if (scenario === "switch during retry") expect(first.close).toHaveBeenCalledTimes(1);
+    }
+    expect(retry()).toBeUndefined();
+    expect(host.textContent).not.toContain("Fixture schedule read was interrupted.");
+    expect(write).not.toHaveBeenCalled();
+  } finally {
+    finish(first);
+    await act(() => render(null, host));
+    host.remove();
+    mock.workspace = "team:first";
+  }
+});
 
 it("closes the old schedule editor before the replacement workspace is ready", async () => {
   const root = document.createElement("div");

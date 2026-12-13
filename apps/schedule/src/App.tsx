@@ -129,7 +129,7 @@ export function App() {
   const openGen = useRef(0);
   const joinFlight = useRef<number>();
   const [joiningAt, setJoiningAt] = useState<number>();
-  const [error, setError] = useState<string | null>(null);
+  const [openFailure, setOpenFailure] = useState<{ message: string; retry?: () => void } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   /** Something that is not wrong, but the person should know: a drag that did less than it looked like. */
   const [info, setInfo] = useState<string | null>(null);
@@ -171,7 +171,7 @@ export function App() {
       const gen = ++openGen.current;
       const context = scheduleContext();
       roomContext.current = undefined;
-      if (!c) { setError("This version of Mini cannot open a shared schedule. Update Mini and try again."); return; }
+      if (!c) { setOpenFailure({ message: "This version of Mini cannot open a shared schedule. Update Mini and try again." }); return; }
       roomRef.current?.close();
       privateRef.current?.close();
       roomRef.current = null;
@@ -181,7 +181,7 @@ export function App() {
       setGathered(null);
       setOpen(null);
       setPlanned(null);
-      setError(null);
+      setOpenFailure(null);
       setNotice(null);
       const ctx = mini.context as { account?: string; workspace?: string } | undefined;
       const expectTeam = scopeKind ? scopeKind !== "personal" : !!(ctx?.account && ctx.workspace && !ctx.workspace.startsWith("local:"));
@@ -198,7 +198,7 @@ export function App() {
         }
         roomRef.current = r;
         roomContext.current = context;
-        setError(null);
+        setOpenFailure(null);
         setRoom(r);
         try { mini.ui.setTitle("Schedule", r.scope.label.project ?? r.scope.label.workspace); } catch { /* a host without titles */ }
         // In a personal workspace everything is already only yours: there is nothing to keep apart.
@@ -221,7 +221,12 @@ export function App() {
         }
       } catch (e) {
         if (privatePromise) void privatePromise.then((res) => { if (res.ok) res.room.close(); });
-        if (gen === openGen.current) setError(explain(e));
+        if (gen === openGen.current && scheduleContext() === context) setOpenFailure({
+          message: explain(e),
+          retry: () => {
+            if (gen === openGen.current && scheduleContext() === context) void openRooms(scopeKind);
+          },
+        });
       }
     };
     void openRooms();
@@ -371,7 +376,10 @@ export function App() {
     return [...people.values()];
   }, [rs.peers, stored]);
 
-  if (error && !room) return <main class="schedule-app"><div class="boot"><ErrorNote error={error} /></div></main>;
+  if (openFailure && !room) return <main class="schedule-app"><div class="boot">
+    <ErrorNote error={openFailure.message} />
+    {openFailure.retry && <Button size="sm" kind="primary" onClick={openFailure.retry}>Retry opening Schedule</Button>}
+  </div></main>;
   if (!room) return <main class="schedule-app"><div class="boot" role="status"><Spinner /> Opening the schedule…</div></main>;
 
   const scope = room.scope;
