@@ -199,6 +199,12 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
     setRestored(false);
     setQuery(mentionQuery(el.value, el.selectionStart ?? el.value.length));
   };
+  const dismissMovedQuery = (el: HTMLTextAreaElement) => {
+    const reviewed = currentQuery.current;
+    if (!reviewed || composing.current) return;
+    const end = reviewed.start + reviewed.query.length + 1;
+    if (el.selectionStart !== end || el.selectionEnd !== end) setQuery(null);
+  };
   const pick = (p: Person, reviewed: Query) => {
     const el = input.current;
     if (!el || !reviewed || currentQuery.current !== reviewed) return;
@@ -380,7 +386,10 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
               aria-activedescendant={options.length ? `chat-person-${active}` : undefined}
               onCompositionStart={() => { composing.current = true; }}
               onCompositionEnd={() => { composing.current = false; }}
-              onInput={(e) => typed(e.currentTarget)} onKeyDown={onKey} onBlur={() => setQuery(null)} />
+              onInput={(e) => typed(e.currentTarget)} onKeyDown={onKey}
+              onClick={(e) => dismissMovedQuery(e.currentTarget)}
+              onKeyUp={(e) => { if (!e.isComposing && e.keyCode !== 229) dismissMovedQuery(e.currentTarget); }}
+              onBlur={() => setQuery(null)} />
             {options.length > 0 && (
               <ul id="chat-people" class="chat-people" role="listbox" aria-label="People">
                 {options.map((p, i) => (

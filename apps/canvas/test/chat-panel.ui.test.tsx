@@ -262,6 +262,50 @@ it("does not send or close twice from a dismissed Canvas chat", async () => {
 });
 
 
+it.each(["pointer", "keyboard"])("dismisses Canvas chat mentions when moving away with the %s", async source => {
+  const send = vi.fn(async () => undefined);
+  const close = vi.fn();
+  const chat: CanvasChat = {
+    identity: "fixture", status: "ready", error: null, conversation: null, canWrite: true,
+    items: [], failed: {}, refusals: [], dismissRefusal: async () => true, me: "user:usr_me",
+    names: { "user:usr_reviewer": "Reviewer", "user:usr_tester": "Tester" }, unread: 0, send,
+    async readSendReceipt() { return undefined; }, markRead() {},
+  };
+  document.body.append(root);
+  await act(() => render(<ChatPanel chat={chat} peers={[]} onClose={close} />, root));
+  const field = root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]');
+  if (!field) throw new Error("Missing chat composer");
+  field.focus();
+  const type = (text: string) => {
+    field.value = text;
+    field.setSelectionRange(text.length, text.length);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  const options = () => root.querySelector('[role="option"]');
+  await act(() => type("Please ask @Rev"));
+  expect(options()?.textContent).toBe("Reviewer");
+  await act(() => {
+    // Model the browser's default caret movement before click/keyup.
+    field.setSelectionRange(0, 0);
+    if (source === "pointer") field.click();
+    else field.dispatchEvent(new KeyboardEvent("keyup", { key: "Home", bubbles: true }));
+  });
+  expect(options(), "suggestions for a word outside the current caret must close").toBeNull();
+  expect(field.value).toBe("Please ask @Rev");
+  expect(document.activeElement).toBe(field);
+  expect(send).not.toHaveBeenCalled();
+  expect(close).not.toHaveBeenCalled();
+
+  await act(() => type("Please ask @Tes"));
+  expect(options()?.textContent).toBe("Tester");
+  const enter = () => field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  await act(() => { enter(); });
+  expect(field.value).toBe("Please ask @Tester ");
+  expect(send).not.toHaveBeenCalled();
+  await act(() => { enter(); });
+  expect(send).toHaveBeenCalledExactlyOnceWith("Please ask @{user:usr_tester}", undefined);
+});
+
 it("keeps Canvas room chat open when Escape repeats after dismissing mentions", async () => {
   const send = vi.fn(async () => undefined);
   const close = vi.fn();
