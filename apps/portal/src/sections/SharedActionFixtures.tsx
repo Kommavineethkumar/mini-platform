@@ -31,11 +31,12 @@ export function SharedActionFixtures({ account, workspace, workspaceName, canMan
     finally { lock.current = false; if (current()) setBusy(false); }
   };
 
-  const load = (trail: (SharedActionCursor | undefined)[]) => perform(async () => {
+  const load = (trail: (SharedActionCursor | undefined)[], fresh = false) => perform(async () => {
     setPage(undefined);
     setFailedPage(undefined);
     try {
-      const found = await sharedActionFixtures.list(account, workspace, trail.at(-1));
+      const getPage = () => sharedActionFixtures.list(account, workspace, trail.at(-1));
+      const found = await (fresh ? withFreshPortalReads(getPage) : getPage());
       if (current()) { setPage(found); setHistory(trail); }
     } catch (err) {
       if (current()) setFailedPage(trail);
@@ -70,7 +71,7 @@ export function SharedActionFixtures({ account, workspace, workspaceName, canMan
   return <Dialog title="Shared Agent actions" sub={`Action previews shared with ${workspaceName}.`} width={680} onClose={onClose}
     footer={<><Button onClick={onClose}>Close</Button>
       {canManage && <Button disabled={busy} onClick={() => { setView(undefined); setManaging(true); }}>Manage shared actions</Button>}
-      <Button disabled={busy} onClick={() => void load([undefined])}>Refresh actions</Button></>}>
+      <Button disabled={busy} onClick={() => void load([undefined], true)}>Refresh actions</Button></>}>
     <p>These synthetic actions are for review only. Opening a contract does not give anyone permission to run it.</p>
     {busy && <p role="status">Checking Portal…</p>}
     {error && <p role="alert">{error}</p>}

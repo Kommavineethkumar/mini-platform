@@ -217,3 +217,18 @@ it("retries a failed next action page at the same cursor", async () => {
   await click("Previous page");
   await vi.waitFor(() => expect(button("Preview Engineering · revision 1")).toBeDefined());
 });
+
+it("refreshes the shared action list after a teammate changes the offered revision", async () => {
+  let offered = row;
+  request.mockImplementation(async () => ({ offered: [offered], next: null }));
+  await show("support", "fixture-fresh-list");
+  await vi.waitFor(() => expect(button("Preview Engineering · revision 1")).toBeDefined());
+  expect(request.mock.calls).toHaveLength(1);
+  offered = { ...row, revision: 2 };
+  await click("Refresh actions");
+  await vi.waitFor(() => expect(button("Preview Engineering · revision 2")).toBeDefined());
+  expect(button("Preview Engineering · revision 1")).toBeUndefined();
+  expect(request.mock.calls).toHaveLength(2);
+  expect(request.mock.calls[1]).toEqual(request.mock.calls[0]);
+  expect(request.mock.calls[1]?.[1]).toBe("GET");
+});
