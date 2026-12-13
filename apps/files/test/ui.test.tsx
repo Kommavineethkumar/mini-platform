@@ -5,14 +5,15 @@ import { act } from "preact/test-utils";
 import { App, CURRENT_ID, filesTitle, middleEllipsis, rewindItems } from "../src/App";
 import { contentHash, previewOf } from "../src/core";
 import { WORKSPACE } from "../src/policy";
-import worker from "../src/worker";
+import worker, { type FilesActions } from "../src/worker";
 import { fakeCtx } from "./fake-ctx";
 
 const apiMocks = vi.hoisted(() => ({
   list: vi.fn(async () => ({ path: "", entries: [{ path: "README.md", name: "README.md", kind: "file", size: 11, mtime: 1, hidden: false, blocked: false }] })),
   recent: vi.fn(async (): Promise<{ items: { id: string }[] }> => ({ items: [] })), bookmarks: vi.fn(async (): Promise<{ bookmarks: string[] }> => ({ bookmarks: [] })),
   read: vi.fn(async (_path: string): Promise<{ preview: Record<string, unknown>; revision?: string }> => ({ preview: { kind: "markdown", content: "# Welcome", outline: ["Welcome"], size: 9 }, revision: contentHash("# Welcome") })),
-  checkpoints: vi.fn(async (_path?: string) => ({ checkpoints: [] as any[] })), search: vi.fn(async () => ({ results: [] })),
+  checkpoints: vi.fn(async (_path?: string) => ({ checkpoints: [] as any[] })),
+  search: vi.fn(async (): Promise<Pick<FilesActions["files.search.v1"]["output"], "results">> => ({ results: [] })),
   diff: vi.fn(async (id: string) => ({ diff: `--- checkpoint\n+++ current\n-old line from ${id}\n+# Welcome`, checkpoint: {}, currentExists: true, review: { path: "README.md", currentHash: "reviewed-" + id } })),
   restore: vi.fn(async (id: string) => ({ restored: true, path: "README.md", checkpointId: id })),
   createCheckpoint: vi.fn(async () => ({})),
@@ -635,6 +636,58 @@ describe("Checkpoints rewind", () => {
     expect(apiMocks.list).toHaveBeenCalledExactlyOnceWith("fixtures", true);
     expect(host.querySelector("textarea")).toBeNull();
     expect(apiMocks.write).not.toHaveBeenCalled();
+  });
+
+  it("keeps Files search when parent navigation is canceled or confirmed", async () => {
+    const folder = { path: "notes", name: "notes", kind: "dir", size: 0, mtime: 1, hidden: false, blocked: false };
+    const inside = { path: "notes/session.md", name: "session.md", kind: "file", size: 11, mtime: 2, hidden: false, blocked: false };
+    const outside = { ...inside, path: "team.md", name: "team.md" };
+    apiMocks.list.mockResolvedValueOnce({ path: "", entries: [folder] })
+      .mockResolvedValueOnce({ path: "notes", entries: [inside] });
+    apiMocks.search.mockResolvedValueOnce({ results: [{ ...inside, match: "text" }] });
+    await mount();
+    await click(host.querySelector('[role="option"]'));
+    const filter = host.querySelector<HTMLInputElement>('[aria-label="Filter and search workspace files"]')!;
+    await type(filter, "kickoff");
+    const row = () => host.querySelector(".file-row .file-name");
+    await vi.waitFor(() => expect(row()?.textContent).toBe("session.md"));
+    expect(apiMocks.search).toHaveBeenLastCalledWith("kickoff", "notes");
+    await click(row());
+    await click(byText("Edit"));
+    const editor = host.querySelector<HTMLTextAreaElement>("textarea")!;
+    await type(editor, "# unfinished session notes");
+    const listReads = apiMocks.list.mock.calls.length;
+    const searches = apiMocks.search.mock.calls.length;
+    const writes = apiMocks.write.mock.calls.length;
+    const up = () => host.querySelector('[aria-label="Go to parent folder"]');
+
+    await click(up());
+    expect(host.textContent).toContain("Discard unsaved changes?");
+    await click(byText("Keep editing"));
+    expect(host.querySelector("textarea")).toBe(editor);
+    expect(editor.value).toBe("# unfinished session notes");
+    expect(filter.value).toBe("kickoff");
+    expect(row()?.textContent).toBe("session.md");
+    expect(apiMocks.list.mock.calls).toHaveLength(listReads);
+    expect(apiMocks.search.mock.calls).toHaveLength(searches);
+
+    let finish!: (r: Awaited<ReturnType<typeof apiMocks.list>>) => void;
+    apiMocks.list.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    apiMocks.search.mockResolvedValueOnce({ results: [{ ...outside, match: "text" }] });
+    await click(up());
+    await click(byText("Discard changes"));
+    try {
+      expect(apiMocks.list.mock.calls.slice(listReads)).toEqual([["", true]]);
+      expect(apiMocks.search.mock.calls).toHaveLength(searches);
+      expect(row()).toBeNull();
+      expect(filter.value).toBe("kickoff");
+    } finally {
+      await act(async () => { finish({ path: "", entries: [folder, outside] }); });
+    }
+    await vi.waitFor(() => expect(row()?.textContent).toBe("team.md"));
+    expect(apiMocks.search.mock.calls.slice(searches)).toEqual([["kickoff", ""]]);
+    expect(host.querySelector("textarea")).toBeNull();
+    expect(apiMocks.write.mock.calls).toHaveLength(writes);
   });
 
   it("renames the open file without losing the unsaved text or the dirty state", async () => {
