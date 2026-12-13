@@ -19775,6 +19775,8 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 **Acceptance:** Use one checksum-pinned package, an existing synthetic teammate, and a fresh ordinary member who joins by the normal generated invitation. Both use installed Mini. With the invitee already viewing the correct workspace channel, the existing teammate sends one uniquely marked test message. Verify that it appears once with the exact author and channel without refresh. Record package and Portal fingerprints, display backend, and whether the live stream or polling delivered the message; polling is not stream proof. A same-name channel elsewhere receives nothing. Keep the rehearsal disposable and record any blocker rather than claiming coverage from the dev Shell.
 
+**Live-stream proof:** Before the teammate sends, record that the invitee stream is connected and its initial baseline is established. Correlate the rendered row with the exact invitee organization event and conversation. An event-triggered history GET still counts as push; elapsed time alone does not distinguish push from polling. A send before the initial baseline is a separate timing case and remains unproven by this rehearsal.
+
 ## Prompt 2314: Show missing required kit views before creating a workspace
 
 **Status:** Verified on main (572092454). Not deployed.
