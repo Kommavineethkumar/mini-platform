@@ -20916,3 +20916,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Verification:** All 17 renders and scoped Portal typechecking passed; three baseline regressions reproduced destructive or missing recovery. After a lost decision reply and lookup failure, the exact check stays read-only, coalesces duplicate clicks, and hides refused or stale content. The original POST remains the only send. No live Portal.
 
 **Acceptance:** With a synthetic one-time POST whose reply is lost and a first GET that fails, check that the same review stays open and decisions cannot be resent. Repeated Check while held yields one fresh exact GET; recorded response is labeled as such, no response stays unconfirmed, and late data after a scope switch never appears.
+
+## Prompt 2432: Explain unchanged cancellations when moving a weekly shared Schedule series
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** In the existing shared weekly event editor, warn before Save if the weekday changes and a saved skipped date actually matched the opening series’ weekday and bounds. Explain that cancellations stay on their original dates and do not automatically move to the new weekday. Do not move cancellations, change a save or recurrence rule, or interfere with the separate whole-series move.
+
+**Acceptance:** Seed a shared Saturday series with a matching saved skipped date, open it in a second synthetic member, and change to Sunday. The warning appears before a write, changes no notes or settings, and disappears when back on Saturday. No warning for skips unrelated to the original series. Keep conditional Save behavior unchanged.
