@@ -21336,3 +21336,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Verification:** Thirty-three offline rollout tests and Portal TypeScript passed; one opt-in skipped. Typed or composing drafts survive old and current Start controls; only deliberate local discard clears them. Empty starts and submitted receipt recovery remain intact, with no extra calls or writes.
 
 **Acceptance:** Using the two-rollout fixture, add a draft version and note, click both Start controls before and after repaint, and verify the draft stays and no requests are sent. Deliberate discard then permits a clean second draft. Cover ordinary empty replacement and run Portal type checking.
+
+## Prompt 2474: Keep Team Board comment badges from counting an acknowledged reply twice
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** When an ordinary refresh has published a newer same-board count, a delayed reply acknowledgement must not add blindly to that count. Preserve immediate feedback on the original unchanged snapshot; rely on the existing refresh for eventual correction when the newer read preceded the commit. Keep exact scope, thread dedup and write paths unchanged.
+
+**Acceptance:** In a fake two-teammate Board, commit the author’s reply and hold its acknowledgement. Refresh after both replies and verify the badge stays at two when the hold releases, the thread has two exact rows, and a same-title neighbor stays unchanged. Cover acknowledgement without intervening refresh and refresh before commit. Run Team Board type checking.
