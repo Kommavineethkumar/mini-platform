@@ -6846,6 +6846,8 @@ Add a read-only Check sharing record action for the reviewed snapshot, named rec
 
 Status: shipped as signed commit `c5003033b`. The mocked flow ignored another author's share, found the matching record with its queued delivery status, counted one read per check and never submitted another share. All 39 focused partner tests and typecheck passed. No live share or deployment.
 
+**Fresh-read follow-up (b8dae086b):** Each deliberate recheck reads the current exact record rather than reusing an earlier no-match response. The rendered test proved two fresh reads, one original create, and no resend; 25 tests and Portal TypeScript passed. Not deployed.
+
 ## Prompt 685: Honor Keep checking on an unconfirmed Agent handoff
 
 Keep checking must retire the closure review immediately, even if the old Close attempt control fires before repaint. A fresh review may close only the selected attempt once. Never restart the original step from this action.
