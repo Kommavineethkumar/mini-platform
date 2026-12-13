@@ -561,9 +561,10 @@ export function App() {
     const problem = eventProblem(series);
     if (problem) { setNotice(problem); return; }
     const onlyTime = ignoresDayChange(source.value) && daysBetween(occ.value.start, to.start) !== 0;
-    const indicateTime = () => setInfo(`This event repeats every ${source.value.repeat === "daily" ? "day" : "weekday"}, so only its time changed.`);
+    const cadence = source.value.repeat === "daily" ? "day" : "weekday";
+    const indicateTime = () => setInfo(`This event repeats every ${cadence}, so only its time changed.`);
     if (series.start === source.value.start && series.end === source.value.end && series.until === source.value.until) {
-      if (onlyTime) indicateTime();
+      if (onlyTime) setInfo(`This event repeats every ${cadence}. Moving it to another day without changing its time didn’t change the schedule.`);
       return;
     }
     target.update(occ.eventId, series, { ifSeq: reviewed.seq }).then(() => {
