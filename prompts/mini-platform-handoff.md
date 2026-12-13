@@ -2426,6 +2426,8 @@ The disposable installed-profile rehearsal entered $0.025001 against a smaller h
 
 **Latest edit follow-up (26a1c4761):** Save uses the latest accepted text or code edit, including an input event just before a click, and still submits once. The focused rendered regression and Portal TypeScript passed. The wider App Settings file had the same three failures before and after; no live settings were changed.
 
+**Test-only follow-up (d86e29bd8):** The three wider failures were due to a fixture mock that omitted the real fresh-read helper. Retaining that helper with synthetic read and write replacements leaves assertions and production behavior unchanged. The full App Settings test file now passes 17 checks with one opt-in skipped; Portal TypeScript passed.
+
 ## Prompt 194: Verify Dashboard Agent handoffs and widget previews without running a model
 
 **Why now:** Dashboard could submit twice before the composer repainted, clear an unrelated draft when a suggestion was chosen, or fall back to a second handoff after an uncertain result. The widget builder could display old action data or errors after the selected action or input changed.
