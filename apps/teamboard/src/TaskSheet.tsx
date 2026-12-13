@@ -157,6 +157,9 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   const [forceRefused, setForceRefused] = useState(false);
   const [deciding, setDeciding] = useState(false);
   const decisionInFlight = useRef(false);
+  const approvalScope = useMemo(() => ({ unconfirmed: false }), [sheet]);
+  const [unconfirmedApproval, setUnconfirmedApproval] = useState<typeof approvalScope>();
+  const decisionBlocked = deciding || unconfirmedApproval === approvalScope;
   const [note, setNote] = useState<string | null>(null);
   const defs = data.board.fields ?? [];
   const shownFields = visibleFields(defs);
@@ -322,7 +325,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   const personal = !!data.board.personal;
   const gate = agentGate(task, personal);
   const decide = async (step: "request" | "approve" | "reject") => {
-    if (!sheet.open || decisionInFlight.current) return;
+    if (!sheet.open || decisionInFlight.current || approvalScope.unconfirmed) return;
     const reviewedAt = baseTask.updatedAt;
     if (step !== "request" && !Number.isSafeInteger(reviewedAt)) {
       setError("Mini could not verify the version of this approval request. Reopen the task before deciding.");
@@ -334,7 +337,12 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
       const done = await (step === "request" ? api.requestApproval(task.id) : step === "approve" ? api.approveTask(task.id, reviewedAt) : api.rejectTask(task.id, reviewedAt));
       if (!sheet.open) return;
       const status = step === "request" ? "pending" : step === "approve" ? "approved" : "rejected";
-      onSaved({ ...task, approvalStatus: status, ...(done ?? {}) });
+      if (done?.id !== task.id || done.approvalStatus !== status || !Number.isSafeInteger(done.updatedAt) || done.updatedAt < reviewedAt) {
+        approvalScope.unconfirmed = true;
+        setUnconfirmedApproval(approvalScope);
+        return;
+      }
+      onSaved({ ...task, ...done });
       setNote(step === "request" ? "Approval requested. An approver will review it." : step === "approve" ? "Approved. An agent may run this task now." : "Rejected. An agent will not run this task.");
     } catch (e) { if (sheet.open) setError(approvalError(e, step)); }
     finally { decisionInFlight.current = false; if (sheet.open) setDeciding(false); }
@@ -474,18 +482,18 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   const msProgress = (m: Milestone) => milestoneProgress(m, data.tasks, boardDoneColumn(data.board));
   // a high risk task needs an approver's yes before an agent or bot runs it (organisation boards only)
   const run = gate === "open"
-    ? (onRunWithAgent ? <Button icon="agent" onClick={() => onRunWithAgent(task)} title={dirty ? "Uses the task as last saved" : undefined}>{!data.board.personal && assignedUserId(task) ? "Plan with Agent" : "Run with Agent"}</Button> : null)
+    ? (onRunWithAgent && !decisionBlocked ? <Button icon="agent" onClick={() => onRunWithAgent(task)} title={dirty ? "Uses the task as last saved" : undefined}>{!data.board.personal && assignedUserId(task) ? "Plan with Agent" : "Run with Agent"}</Button> : null)
     : canApprove
       ? (
         <>
-          <Button icon="check" onClick={() => void decide("approve")} disabled={deciding}>Approve for Agent</Button>
-          {task.approvalStatus !== "rejected" && <Button onClick={() => void decide("reject")} disabled={deciding}>Reject</Button>}
+          <Button icon="check" onClick={() => void decide("approve")} disabled={decisionBlocked}>Approve for Agent</Button>
+          {task.approvalStatus !== "rejected" && <Button onClick={() => void decide("reject")} disabled={decisionBlocked}>Reject</Button>}
         </>
       )
       : gate === "pending"
         ? <Pill kind="warn" icon="clock">Approval pending</Pill>
         : canEdit
-          ? <Button icon="shield" onClick={() => void decide("request")} disabled={deciding}>Request approval</Button>
+          ? <Button icon="shield" onClick={() => void decide("request")} disabled={decisionBlocked}>Request approval</Button>
           : null;
 
   return (
@@ -542,6 +550,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
                   : "An agent can run this only after an approver says yes."}
               </span>
               {note && <span class="approval-note">{note}</span>}
+              {unconfirmedApproval === approvalScope && <span class="approval-note" role="alert">Portal did not confirm the approval decision. Refresh the board and reopen this task before trying again.</span>}
             </div>
           )}
           {!personal && task.projectId && api.reviewCoverage && api.readTaskReview && (
