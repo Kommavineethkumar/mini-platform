@@ -153,6 +153,7 @@ export function App() {
   const model = s.model;
   /** The reading view may show a preview while a long book is still being read; search and the agent wait for the full model. */
   const reflowModel = model ?? s.preview;
+  const pageLabels = useMemo(() => reflowModel?.pages.map((page) => page.label) ?? null, [reflowModel]);
   const ready = s.status === "ready";
   const presenting = ready && presentGen === s.generation && view === "page";
 
@@ -600,7 +601,7 @@ export function App() {
   const hitAt = pf.current ? { page: pf.current.page, ordinal: pf.current.ordinal } : null;
   const scrollerFind = useMemo<ScrollerFind | null>(() => (pageFindOn && query ? { query, opts: findOpts, hit: hitAt } : null),
     [pageFindOn, query, findOpts, hitAt?.page, hitAt?.ordinal]); // the hit by value: `hitAt` is new each render
-  const pageHits = useMemo(() => pf.hits.map((h) => ({ ...h, label: String(h.page) })), [pf.hits]);
+  const pageHits = useMemo(() => pf.hits.map((h) => ({ ...h, label: pageLabels?.[h.page - 1] || String(h.page) })), [pf.hits, pageLabels]);
   // Going to a hit is a jump, as a link's is: its own scroll is not reported, so the page is reported here.
   useEffect(() => {
     const g = pf.go;
@@ -612,7 +613,7 @@ export function App() {
     if (findComposition.current || !query || (findRef.current && findRef.current.value.trim() !== query)) return;
     if (view !== "page") { stepHit(dir); return; }
     const r = pf.step(dir);
-    if (r) say(`Match ${r.n} of ${r.of}${r.atLeast ? "+" : ""}, page ${r.hit.page}`);
+    if (r) say(`Match ${r.n} of ${r.of}${r.atLeast ? "+" : ""}, page ${pageLabels?.[r.hit.page - 1] || r.hit.page}`);
   };
 
   // ---- actions -----------------------------------------------------------------------------------------------
@@ -827,9 +828,9 @@ export function App() {
   const progress = s.extracted < s.pages ? `Reading the text… ${s.extracted} of ${s.pages} pages` : "";
   const narrowClose = () => { if (width < 700) setSidebar(false); };
   const onSidePage = (n: number) => { go(n); narrowClose(); };
-  // Both views share the Pages panel; it is mounted only while its tab is open. Page labels are not read yet.
+  // Both views share the Pages panel; it is mounted only while its tab is open.
   const pagesPanel = session.doc
-    ? <Thumbnails doc={session.doc} pages={s.pages} current={s.page} labels={null} rotation={s.rotation} queue={queue} gen={s.generation} onPick={onSidePage} />
+    ? <Thumbnails doc={session.doc} pages={s.pages} current={s.page} labels={pageLabels} rotation={s.rotation} queue={queue} gen={s.generation} onPick={onSidePage} />
     : undefined;
   const side = {
     tab, onTab: setTab, outline: s.outline, chapter, query, textReady: !!model || s.textless, progress: progress || "Reading the text…",
@@ -857,7 +858,7 @@ export function App() {
     }
     if (s.status !== "ready" || !session.doc) return null;
     const pageView = viewOf(prefs, { page: s.page, pages: s.pages, rotation: s.rotation }, { w: width, h: height }, presenting);
-    const scrollerEl = <PageScroller doc={session.doc} view={pageView} labels={null} gen={s.generation} queue={queue} onPage={observePage} onZoom={zoomTo} onShownZoom={showZoom} onLink={onLink} find={scrollerFind} handle={setPagesHandle} />;
+    const scrollerEl = <PageScroller doc={session.doc} view={pageView} labels={pageLabels} gen={s.generation} queue={queue} onPage={observePage} onZoom={zoomTo} onShownZoom={showZoom} onLink={onLink} find={scrollerFind} handle={setPagesHandle} />;
     return presenting
       ? <Presentation page={s.page} pages={s.pages} onGo={go} onExit={leavePresenting}>{scrollerEl}</Presentation>
       : scrollerEl;

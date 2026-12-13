@@ -630,6 +630,31 @@ it("does not show or step through the previous Find results while newer text deb
   } finally { search.mockRestore(); }
 });
 
+it("uses PDF page labels in the Pages panel without changing the physical jump target", async () => {
+  const model = buildModel([1, 2].map(pageNumber => ({
+    pageNumber, label: pageNumber === 1 ? "i" : "ii", width: 612, height: 792, items: [],
+  })));
+  const previousState = session().state;
+  try {
+    await act(() => {
+      session().state = { ...session().state, model, pages: 2 };
+      session().goto(1);
+      key("s");
+    });
+    const pagesTab = [...host.querySelectorAll<HTMLButtonElement>('.side [role="tab"]')].find((tab) => tab.textContent === "Pages");
+    if (!pagesTab) throw new Error("Missing Pages tab");
+    await act(() => { pagesTab.click(); });
+    const options = [...host.querySelectorAll<HTMLElement>('.thumbs [role="option"]')];
+    expect(options.map((option) => option.getAttribute("aria-label"))).toEqual(["Page i", "Page ii"]);
+    const second = options[1];
+    if (!second) throw new Error("Missing second thumbnail");
+    await act(() => { second.click(); });
+    expect(session().state.page).toBe(2);
+  } finally {
+    session().state = previousState;
+  }
+});
+
 it("steps through every quick Reader Find action in reflow", async () => {
   const model = buildModel([1, 2, 3].map(pageNumber => ({ pageNumber, width: 612, height: 792, items: [
     { str: "Distinct fixture passage", width: 180, transform: [12, 0, 0, 12, 20, 700] },
