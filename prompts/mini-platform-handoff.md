@@ -18982,3 +18982,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Distinguish a temporary error opening a project link from a confirmed access refusal. Offer a read-only retry against the same project and coalesce repeated clicks.
 
 **Verification:** A simulated 503 shows Retry rather than access lost; a successful retry clears the warning and sends one exact project probe, no writes. Five focused rendered checks and Portal TypeScript passed.
+
+## Prompt 2223: Keep Canvas Remember this spot tied to the reviewed pin
+
+**Status:** Verified on main (81aa69c6c). Not deployed.
+
+**Prompt:** If another pane removes, recreates, or changes the pin during Remember this spot, refresh the sidebar and ask the user to review again rather than overwriting the newer pin.
+
+**Verification:** Three exact fixture races preserve the peer pin and its neighbor, report no false save, and allow a fresh save of current zoom and selection. 34 rendered/model tests and Canvas TypeScript passed; no live board or native app tested.
