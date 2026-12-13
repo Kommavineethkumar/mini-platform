@@ -21309,8 +21309,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2471: Distinguish skipped and failed files in Agent’s Undo receipt
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (261220f73). Not deployed.
 
 **Prompt:** Keep the confirmed restored count, separately report files changed since the run versus files with no usable restore information, and still show action errors and any chat-record warning. Reconcile exact duplicate reviewed and resulting conflict records. This is display only; do not change review targets, selection, execution, permissions or storage.
+
+**Verification:** Eight mocked Undo UI checks, four matching receipt tests and Agent TypeScript passed. Restored, changed-since, unavailable and error details stay visible and exact duplicated conflict rows count once. No real file restore, tool, provider or action ran.
 
 **Acceptance:** Using the existing mocked Undo dialog, select safe fake files alongside changed and unavailable items. Return one success, one refusal, and typed skipped entries; verify each truthful count and warning without double counting or changing callback targets. An unavailable-only result must not say those files changed. Run Agent type checking.
