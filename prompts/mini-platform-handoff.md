@@ -20939,8 +20939,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2434: Show a teammate’s intentionally empty version in a shared Notes conflict
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (4b4bf4322). Not deployed.
 
 **Prompt:** When a still-existing shared note was cleared by a teammate, the ordinary conflict comparison should label their version empty, not hide it as if no comparison were available. Keep the author’s exact unsent text and existing Keep theirs behavior. Leave deletion distinct and do not add shared reads or writes.
+
+**Verification:** A two-client fixture reproduced the missing comparison for a teammate’s blank version and confirmed choosing it adopts empty text without another write. Deletion still shows its distinct choice. 69 scoped offline tests and Notes typechecking passed; no live Portal.
 
 **Acceptance:** With two synthetic teammates, edit one note locally without saving, then clear it on the other device without deleting. Show an explicitly empty teammate version and the local text; Keep theirs adopts empty text without a new shared operation. Separate deletion and nonempty controls retain existing behavior.
