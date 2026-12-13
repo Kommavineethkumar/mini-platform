@@ -944,6 +944,7 @@ export function App() {
           mode="edit" initial={draftOf(editing.value, editing.private ? "me" : "everyone")} host={editing.value.host} known={known}
           audienceOf={audienceOf} chooseVisibility={chooseVisibility} readOnly={editing.readOnly} hour12={hour12}
           base={editing.value} occurrence={occurrenceDay} savedTiming={savedTiming()}
+          protectPassiveDismiss={!editing.private && scope.kind !== "personal"}
           onSave={(value, visibility) => saveEdit(editing, open.seq, value, visibility)}
           onDelete={editing.readOnly ? undefined : (which) => removeEvent(editing, open.seq, which, open.day)}
           onClose={() => setOpen(null)}

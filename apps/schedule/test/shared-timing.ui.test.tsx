@@ -108,6 +108,56 @@ it("shows the exact teammate reschedule while preserving the Schedule draft and 
   expect(net.log.filter(row => row.by === "a")).toEqual([]);
 });
 
+it.each(["Escape", "backdrop", "header close"] as const)("reviews dirty shared dismissal through %s without changing either teammate's work", async trigger => {
+  const { net, peer, original, moved, saved } = await setup();
+  const note = draft();
+  const requestCount = fx.request.mock.calls.length;
+  await act(async () => { await peer.update("first", moved, { ifSeq: saved.seq }); });
+  await vi.waitFor(() => expectTimes(original, moved));
+  const teammateRevision = peer.get("first")?.seq;
+  const dismiss = () => {
+    if (trigger === "Escape") note.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    else if (trigger === "backdrop") root.querySelector<HTMLElement>(".mini-scrim")!.click();
+    else root.querySelector<HTMLButtonElement>('button[aria-label="Close"]')!.click();
+  };
+  const oldSave = button("Save"), oldDelete = button("Delete");
+  await act(() => { note.focus(); dismiss(); oldSave.click(); oldDelete.click(); });
+  expect(root.textContent).toContain("Discard unsaved changes to this event?");
+  expect(document.activeElement).toBe(button("Keep editing"));
+  expect(draft()).toBe(note);
+  expect(draft().value).toBe("A’s unsent agenda");
+  expectTimes(original, moved);
+  const staleDiscard = button("Discard draft");
+  await act(() => { button("Keep editing").click(); staleDiscard.click(); });
+  expect(draft()).toBe(note);
+  expect(draft().value).toBe("A’s unsent agenda");
+  expect(document.activeElement).toBe(note);
+  expect(button("Discard draft")).toBeUndefined();
+
+  await act(dismiss);
+  expect(button("Keep editing")).toBeTruthy();
+  await act(() => button("Discard draft").click());
+  expect(draft()).toBeNull();
+  expect(net.log.filter(row => row.by === "a")).toEqual([]);
+  expect(peer.get("first")).toMatchObject({ seq: teammateRevision, value: moved });
+  expect(peer.get("decoy")?.value.start).toBe(local(9, 11, 0));
+  expect(fx.request).toHaveBeenCalledTimes(requestCount);
+});
+
+it.each(["clean backdrop", "explicit Cancel"] as const)("still closes a shared event via %s with no write", async kind => {
+  const { net } = await setup();
+  if (kind === "clean backdrop") {
+    await act(() => {
+      draft().value = "";
+      draft().dispatchEvent(new Event("input", { bubbles: true }));
+      root.querySelector<HTMLElement>(".mini-scrim")!.click();
+    });
+  } else await act(() => button("Cancel").click());
+  expect(draft()).toBeNull();
+  expect(button("Discard draft")).toBeUndefined();
+  expect(net.log.filter(row => row.by === "a")).toEqual([]);
+});
+
 it("does not compare a genuinely pending or refused Schedule time write", async () => {
   const { net, source, original, moved, saved } = await setup();
   const note = draft();
