@@ -76,6 +76,8 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, p
     return () => { live = false; off(); replies.close(); };
   }, []);
   const [draft, setDraft] = useState("");
+  const field = useRef<HTMLTextAreaElement | null>(null);
+  const composing = useRef(false);
   const consumed = useRef(false);
   const queueRef = useRef<Annotation[]>([]);
   const loaded = useRef(!storage);
@@ -113,11 +115,11 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, p
   useLayoutEffect(() => placePins(), [queue, replies.list]);
 
   // The composer opens empty for each shape, and an answer card gives way to it.
-  useLayoutEffect(() => { consumed.current = false; setDraft(""); if (composeFor !== null) setAnswerFor(null); }, [composeFor]);
+  useLayoutEffect(() => { consumed.current = false; composing.current = false; setDraft(""); if (composeFor !== null) setAnswerFor(null); }, [composeFor]);
   useEffect(() => {
     if (composeFor === null && !trayOpen && answerFor === null) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
+      if (e.key !== "Escape" || composing.current || e.isComposing || e.keyCode === 229) return;
       if (composeFor !== null) onComposeClose(); else if (answerFor !== null) setAnswerFor(null); else setTrayOpen(false);
     };
     window.addEventListener("keydown", onKey);
@@ -130,8 +132,8 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, p
   useEffect(() => { if (!queue.length) setTrayOpen(false); }, [queue.length]);
 
   const run = (action: Action) => {
-    const text = draft.trim();
-    if (!text || composeFor === null || consumed.current) return;
+    const text = field.current?.value.trim();
+    if (!text || composeFor === null || consumed.current || composing.current) return;
     const t = describe(composeFor);
     if (!t) { onError("That shape is no longer on the canvas."); onComposeClose(); return; }
     if (action === "queue") {
@@ -264,12 +266,15 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, p
       {at && pos && (
         <div key={composeFor} class="annot-composer" role="dialog" aria-label={`Comment for the Agent on ${at.label}`} style={{ left: pos.left, top: pos.top, width: COMPOSER_W }}>
           <textarea class="inp" aria-label="Comment for the Agent" rows={3} maxLength={MAX_ANNOTATION} value={draft} placeholder={`About ${at.label}`}
-            ref={(el) => { if (el && !el.dataset.focused) { el.dataset.focused = "1"; el.focus(); } }}
-            onInput={(e) => setDraft((e.currentTarget as HTMLTextAreaElement).value)}
+            ref={(el) => { field.current = el; if (el && !el.dataset.focused) { el.dataset.focused = "1"; el.focus(); } }}
+            onInput={(e) => setDraft(e.currentTarget.value)}
+            onCompositionStart={() => { composing.current = true; }}
+            onCompositionEnd={(e) => { composing.current = false; setDraft(e.currentTarget.value); }}
             onKeyDown={(e) => {
+              if (e.defaultPrevented || composing.current || e.isComposing || e.keyCode === 229) return;
               if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onComposeClose(); return; }
               const action = keyAction(e);
-              if (action) { e.preventDefault(); run(action); }
+              if (action) { e.preventDefault(); if (!e.repeat) run(action); }
             }} />
           <p class="annot-hint">
             <Kbd>{formatShortcut("Enter")}</Kbd> send now · <Kbd>{formatShortcut("Mod+Enter")}</Kbd> queue · <Kbd>{formatShortcut("Mod+Shift+Enter")}</Kbd> add to chat

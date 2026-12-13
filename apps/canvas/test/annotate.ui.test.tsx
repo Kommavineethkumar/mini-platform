@@ -384,6 +384,64 @@ describe("Comments to the Agent, switched on", () => {
     expect(launched(1).params.prompt).toContain("Move the card");
   });
 
+  it.each([
+    { action: "Enter", button: null },
+    { action: "Escape", button: null },
+    { action: "Send", button: "Send to the Agent now" },
+    { action: "Queue", button: "Queue for the Agent" },
+    { action: "Add to chat", button: "Add to the Agent chat" },
+  ])("keeps the Canvas annotation private while composing: $action", async ({ action, button: label }) => {
+    await mount(true);
+    await enterComments();
+    await clickAt(150, 120);
+    const input = must(composer(), "composer");
+    const queue = queueKey(SCOPE.key, SCOPE.self?.id ?? "me");
+    await act(() => { input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })); });
+    await type("途中");
+    if (label) await click(button(label));
+    else await press({ key: action, ...(action === "Escape" ? { isComposing: true } : {}) });
+
+    expect(mocks.openView).not.toHaveBeenCalled();
+    expect(kv.store.has(queue)).toBe(false);
+    expect(composer()).toBe(input);
+    expect(input.value).toBe("途中");
+    expect(document.activeElement).toBe(input);
+
+    const final = "完成したコメント";
+    await act(() => {
+      input.value = final;
+      input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+    });
+    if (label) await click(button(label));
+    else {
+      await act(() => {
+        const candidateKey = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+        Object.defineProperty(candidateKey, "keyCode", { value: 229 });
+        input.dispatchEvent(candidateKey);
+      });
+      await press({ key: "Enter", repeat: true });
+      expect(mocks.openView).not.toHaveBeenCalled();
+      if (action === "Escape") {
+        await press({ key: "Escape" });
+        expect(composer()).toBeNull();
+        expect(mocks.openView).not.toHaveBeenCalled();
+        return;
+      }
+      await press({ key: "Enter" });
+    }
+    expect(composer()).toBeNull();
+    if (action === "Queue") {
+      expect(kv.store.get(queue)).toMatchObject({ items: [{ text: final }] });
+      expect(mocks.openView).not.toHaveBeenCalled();
+    } else {
+      expect(mocks.openView).toHaveBeenCalledTimes(1);
+      if (action === "Add to chat") {
+        expect(launched().params).not.toHaveProperty("prompt");
+        expect(launched().params.attachments[0]?.text).toContain(final);
+      } else expect(launched().params.prompt).toContain(final);
+    }
+  });
+
   it("the buttons do the same without the keyboard, and a refused hand-off keeps the comment", async () => {
     await mount(true);
     await enterComments();
