@@ -20589,8 +20589,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2399: Let a Portal operator refresh the organisation list after setup
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (7c1dde857f512aedbe18e81c07a9ee2abd857b3d). Not deployed.
 
 **Prompt:** Add one explicit read-only organisation Refresh in Server. Keep the same operator gate and request; distinguish a confirmed empty response from checking or a failure. Avoid repeating other Server checks or adding setup actions.
+
+**Verification:** 25 synthetic Server tests passed, four live opt-ins skipped, and Portal TypeScript passed. The same operator-scoped read rechecks the directory without rerunning Health. A failed or malformed response does not claim empty; no setup changes or writes.
 
 **Acceptance:** Use the fake Server view with a confirmed empty collection and create no real organisation. On an explicit recheck, return a synthetic new row and show it without redoing Health. A failed or malformed response must not be shown as zero; Retry works and late replies from the old view are ignored.
