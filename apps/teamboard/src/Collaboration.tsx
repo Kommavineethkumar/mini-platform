@@ -167,7 +167,9 @@ export function BoardMentions({
   org: string;
   onOpen(id: string, active: () => boolean): void | boolean | Promise<boolean | "routed">;
 }) {
-  const [items, setItems] = useState<OrgNotification[]>([]);
+  const [items, setItems] = useState<OrgNotification[] | null>(null);
+  const [loadError, setLoadError] = useState("");
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [open, setOpen] = useState(false);
   const [notice, setNotice] = useState("");
@@ -175,13 +177,15 @@ export function BoardMentions({
   const refresh = async () => {
     if (!scope.live) return;
     const read = ++scope.read;
+    setLoading(true);
     const current = () => scope.live && read === scope.read;
     try {
-      const r = await mini.portal.request<{ notifications: typeof items }>(
+      const r = await mini.portal.request<{ notifications: OrgNotification[] }>(
         account, "GET", `orgs/${encodeURIComponent(org)}/notifications`,
       );
-      if (current()) { setItems(r.notifications); setError(""); }
-    } catch (e) { if (current()) setError(String(e)); }
+      if (current()) { setItems(r.notifications); setLoadError(""); }
+    } catch (e) { if (current()) setLoadError(String(e)); }
+    finally { if (current()) setLoading(false); }
   };
   useEffect(() => {
     if (!open) return;
@@ -215,8 +219,13 @@ export function BoardMentions({
       <summary>Mentions inbox</summary>
       {error && <p role="alert">{error}</p>}
       {notice && <p role="status">{notice}</p>}
-      {!items.length && <p>No mentions yet.</p>}
-      {items.map((item) => (
+      {loading && items === null && <p role="status">Checking mentions…</p>}
+      {loadError && <>
+        <p role="alert">Could not load mentions. {items?.length ? "Showing the last confirmed mentions. " : ""}{loadError}</p>
+        <button type="button" class="btn sm" disabled={loading} onClick={() => void refresh()}>Retry mentions</button>
+      </>}
+      {items?.length === 0 && !loadError && !loading && <p>No mentions yet.</p>}
+      {items?.map((item) => (
         <p key={item.id}>
           <b>{notificationWords(item).who}</b>
           {item.kind === "task" || item.kind === "message" ? ": " : ` ${notificationWords(item).action}: `}

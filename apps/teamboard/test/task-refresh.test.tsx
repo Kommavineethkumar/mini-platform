@@ -398,6 +398,29 @@ describe("task sheet comments", () => {
 });
 
 describe("board mentions", () => {
+  it("does not claim no mentions on a failed first read and retries without writes", async () => {
+    const item = { id: "m1", kind: "task", taskId: "t1", body: "Please review", actor: { id: "p", name: "Priya" } };
+    sdk.mini.portal.request.mockRejectedValueOnce(new Error("Fixture read unavailable"))
+      .mockResolvedValueOnce({ notifications: [item] });
+    const onOpen = vi.fn();
+    await act(() => render(<BoardMentions account="acct" org="org_1" onOpen={onOpen} />, root));
+    const details = root.querySelector("details");
+    if (!details) throw new Error("Expected mentions disclosure");
+    await act(() => { details.open = true; details.dispatchEvent(new Event("toggle")); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(root.textContent).toContain("Fixture read unavailable");
+    expect(root.textContent).not.toContain("No mentions yet.");
+    const retry = [...root.querySelectorAll("button")].find(button => button.textContent?.trim() === "Retry mentions");
+    if (!retry) throw new Error("Expected Retry mentions");
+    await act(async () => { retry.click(); await vi.advanceTimersByTimeAsync(0); });
+    expect(root.textContent).toContain(item.body);
+    expect(root.textContent).not.toContain("Fixture read unavailable");
+    expect(sdk.mini.portal.request.mock.calls.map(call => call.slice(0, 3))).toEqual([
+      ["acct", "GET", "orgs/org_1/notifications"], ["acct", "GET", "orgs/org_1/notifications"],
+    ]);
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
   it("keeps a confirmed mention read when an older inbox refresh arrives after it", async () => {
     const item = { id: "m1", kind: "task", taskId: "t1", body: "Please review", actor: { id: "p", name: "Priya" } };
     let delayed!: (value: unknown) => void;
