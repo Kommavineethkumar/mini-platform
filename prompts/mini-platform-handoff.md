@@ -21968,3 +21968,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Use Mini’s existing shortcut formatter for the three tab commands in the in-pane More menu. Keep Mac glyphs and show Ctrl shortcuts on Windows/Linux, without changing shortcut behavior, Close, History, or the hosted toolbar.
 
 **Verification:** Both mocked Windows/Linux cases failed on baseline; Mac remained correct. 133 related offline tests and Browser TypeScript passed. This did not run native Windows or Linux, and nothing was deployed.
+
+## Prompt 2550: Keep keyboard focus through Agent Memory file previews
+
+**Status:** Verified on main (e713892b20871bab32d950958c368754ca89c8ca). Not deployed.
+
+**Prompt:** Move focus from the activated file to the existing All files control. When returning, focus the exact same file path if still present, even after reordering. Leave newer outside focus and missing paths alone; no new reads or actions.
+
+**Verification:** Two intended regressions lost focus on the old component. Seven focused offline tests and full Agent TypeScript passed; 15 unrelated tests not selected. No real file access, native test or deployment.
