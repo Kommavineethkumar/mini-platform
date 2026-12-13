@@ -20314,3 +20314,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Portal Roadmap already tracks which individual milestone reads succeeded, but one failure hides the entire not-yet-placed section. Keep a confirmed unplaced row only when the existing response for that exact visible project is known and has no dated or already-classified entry. Leave unread projects unclassified; do not tell the user they lack dates or hide a previously confirmed current visible target merely because another project failed. Keep the existing partial warning and Retry, bounded reads, project navigation, permissions and write behavior unchanged.
 
 **Acceptance:** Use two visible same-name projects with distinct workspace and project IDs. A returns an empty milestone list and B’s request fails; confirmed unplaced shows A only. On explicit Retry B returns a dated milestone, then B opens the exact milestone tab and A still opens the original project. All-failed retains the warning without a claimed empty roadmap. No additional requests, writes, live Portal or native verification.
+
+## Prompt 2372: Distinguish Agent branches awaiting you from branches still working
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Correct the ordinary local parallel-group heading and its accessibility label using only already loaded records. Bind each child to the exact containing parent run and fanout step, not the first matching title. Only a live parent and an exact current unexpired held question justify Waiting for you. Distinguish linked working, queued, settled and unconfirmed counts; do not guess missing, expired or mismatched state. Keep existing child question actions, whole-run summary, Labs Crew, permissions, execution and telemetry unchanged. Add no fetch, provider, command, readback, sharing or write.
+
+**Acceptance:** With the existing synthetic child-requests renderer, show one linked read-only branch working, one asking a harmless note-selection question, and one queued. Include wrong-parent same-title and expired/missing controls. Visible and accessible counts agree, the existing exact question remains visible, and a settled worker updates the counts without other actions. No external requests, people, providers, or real work runs.
