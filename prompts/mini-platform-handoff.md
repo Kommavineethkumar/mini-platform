@@ -19280,3 +19280,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** For a shelf link outside the loaded list, show unavailable and Retry if its detail read failed. Only show gone when the provider actually returns no item.
 
 **Verification:** A failed detail read never claims removal; a single retry loads the exact linked item with no write. An explicit null fixture still reports removal. 38 focused tests and Notes TypeScript passed.
+
+## Prompt 2259: Allow one action per opening of the compact Browser tab menu
+
+**Status:** Verified on main (36196dbba). Not deployed.
+
+**Prompt:** Retire the exact menu synchronously after its first action or dismissal. Do not let an old Duplicate or Close control dispatch again before the repaint.
+
+**Verification:** Synthetic Double Duplicate sends one command; Duplicate followed immediately by a stale Close sends no Close; a fresh menu still works. 76 focused tests and Browser TypeScript passed. Shell sidebar and native behavior not covered.
