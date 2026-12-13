@@ -18686,3 +18686,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If keyboard focus was on Retry before the saved check reloads, hand focus to the recovered action when the page would otherwise lose focus. Preserve focus the user moved elsewhere and don’t run the receipt check automatically.
 
 **Verification:** 61 offline Browser tests and full Browser TypeScript passed on the refreshed baseline. Focused red fell to body; no automatic check/send in either case. Native Browser address-bar focus is separate.
+
+## Prompt 2187: Retry Agent’s detailed checkpoint file review without closing it
+
+**Status:** Verified on main (1d1df7466). Not deployed.
+
+**Prompt:** Expose a read-only Retry for an incomplete file check. Retire the old restore plan and overwrite choice the moment a retry starts; writes still require a separate confirmation on the refreshed exact files.
+
+**Verification:** 75 offline Agent tests and scoped TypeScript passed. Rendered proof made no writes from stale Restore during retry; the fresh deliberate action restored only its two fixture files.
