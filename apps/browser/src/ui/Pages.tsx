@@ -10,7 +10,7 @@ import { RenameField } from "./RenameField";
 import { createPortal } from "preact/compat";
 import { Fragment } from "preact";
 import { HISTORY_RANGES, countSince, groupByDay, rangeConfirm, rangeDone, rangeStart, searchHistory, type HistoryRange } from "../core/history";
-import type { HistoryEntry, SearchEngine } from "../core/types";
+import type { Bookmark, HistoryEntry, SearchEngine } from "../core/types";
 import { hostHistoryReadScope } from "../core/hostHistory";
 import { bookmarkUrlKey, findBookmark } from "../core/bookmarks";
 import { hostOf, parseInput } from "../core/url";
@@ -856,15 +856,22 @@ export function BookmarksPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: 
     catch { setFolderProblem("Couldn’t remove the bookmark. Check that it’s still there before retrying."); }
     finally { removalFlights.current.delete(id); setRemoving(new Set(removalFlights.current)); }
   };
-  const moveToFolder = async (id: string, destination: string | null) => {
-    let missing = false;
+  const moveToFolder = async (reviewed: Bookmark, destination: string | null) => {
+    const itemIn = (state: typeof b) => state.items.find(item =>
+      item.id === reviewed.id && item.url === reviewed.url && item.addedAt === reviewed.addedAt);
+    const destinationExists = (state: typeof b) => destination === null || state.folders.some(f => f.id === destination);
     setFolderProblem("");
     try {
-      await mutateBookmarks(current => {
-        missing = destination !== null && !current.folders.some(f => f.id === destination);
-        return missing ? current : bm.move(current, id, destination);
+      const next = await mutateBookmarks(current => {
+        const item = itemIn(current);
+        // A retry sees the latest state. Don't overwrite a move from another pane or replay an already-confirmed filing.
+        if (!item || item.folder !== reviewed.folder || item.folder === destination || !destinationExists(current)) return current;
+        return bm.move(current, item.id, destination);
       });
-      if (missing) setFolderProblem("That bookmark folder no longer exists. Choose a current folder.");
+      const item = itemIn(next);
+      if (!item) setFolderProblem("That bookmark is no longer there.");
+      else if (!destinationExists(next)) setFolderProblem("That bookmark folder no longer exists. Choose a current folder.");
+      else if (item.folder !== destination) setFolderProblem("That bookmark moved to another folder. Choose again.");
     } catch {
       setFolderProblem("Couldn’t move the bookmark. Check where it is before retrying.");
     }
@@ -922,7 +929,7 @@ export function BookmarksPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: 
                 ); })()}
               <IconButton icon="edit" label={`Rename bookmark ${x.title}`} size={13} onClick={(e) => startRename(e, "bookmark", x.id, x.title)} />
               {b.folders.length > 0 && (
-                <div style={{ width: 130 }}><Select ariaLabel={`Folder for ${x.title || hostOf(x.url) || x.url}`} value={x.folder ?? ""} onChange={(v) => void moveToFolder(x.id, v || null)} options={folderOptions} /></div>
+                <div style={{ width: 130 }}><Select ariaLabel={`Folder for ${x.title || hostOf(x.url) || x.url}`} value={x.folder ?? ""} onChange={(v) => void moveToFolder(x, v || null)} options={folderOptions} /></div>
               )}
               <IconButton icon="trash" label={`Remove bookmark ${x.title}`} size={13} disabled={removing.has(x.id)} onClick={() => void removeBookmark(x.id)} />
             </div>
