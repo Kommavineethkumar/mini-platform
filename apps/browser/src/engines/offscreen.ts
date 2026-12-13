@@ -60,14 +60,12 @@ export class FramePump<D = ImageBitmap> {
       if (q) {
         this.ops.draw(q.d, q.f);
         this.drawn++;
-        this.safeAck(q.f.seq, q.f.generation);
       }
     });
   }
 
   private async run(f: FrameEvent) {
     this.busy = true;
-    let deferredAck = false;
     try {
       const d = await this.ops.decode(f);
       if (this.ops.coalesceRaf && typeof requestAnimationFrame === "function") {
@@ -81,10 +79,8 @@ export class FramePump<D = ImageBitmap> {
           if (this.rafQueued) {
             (this.rafQueued.d as unknown as { close?: () => void } | null)?.close?.();
             this.dropped++;
-            this.safeAck(this.rafQueued.f.seq, this.rafQueued.f.generation);
           }
           this.rafQueued = { d, f };
-          deferredAck = true;
         }
       } else {
         this.ops.draw(d, f);
@@ -92,7 +88,8 @@ export class FramePump<D = ImageBitmap> {
       }
     } catch { this.failed++; }
     this.busy = false;
-    if (!deferredAck) this.safeAck(f.seq, f.generation);
+    // Ack as soon as decode finishes so Chromium pipelines the next frame in parallel with vsync.
+    this.safeAck(f.seq, f.generation);
     const next = this.pending;
     this.pending = null;
     if (next) void this.run(next);

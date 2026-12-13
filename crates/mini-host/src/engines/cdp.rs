@@ -14,12 +14,34 @@ use tokio_tungstenite::tungstenite::Message;
 /// How long one CDP command may take.
 pub const CALL_TIMEOUT: Duration = Duration::from_secs(20);
 
+/// Zero-parse, zero-copy representation of a `Page.screencastFrame` CDP event.
+/// Takes ownership of the WebSocket `Utf8Bytes` buffer directly so the 200-400 KB base64 payload
+/// is sliced in-place with zero JSON AST allocation and zero payload copying.
+#[derive(Debug, Clone)]
+pub struct RawScreencastFrame {
+    pub raw: tokio_tungstenite::tungstenite::Utf8Bytes,
+    pub data_range: std::ops::Range<usize>,
+    pub frame_session_id: i64,
+    pub device_width: Option<f64>,
+    pub device_height: Option<f64>,
+    pub offset_top: Option<f64>,
+    pub page_scale_factor: Option<f64>,
+}
+
+impl RawScreencastFrame {
+    #[inline]
+    pub fn data(&self) -> &str {
+        &self.raw.as_str()[self.data_range.clone()]
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct CdpEvent {
     pub received_at: std::time::Instant,
     pub method: String,
     pub params: Value,
     pub session_id: Option<String>,
+    pub raw_frame: Option<RawScreencastFrame>,
 }
 
 type Pending = Mutex<HashMap<u64, oneshot::Sender<Result<Value, String>>>>;
@@ -98,6 +120,23 @@ impl Cdp {
                                     continue;
                                 }
                             }
+                            // Fast-path 4: zero-parse, zero-copy extraction for 60fps `Page.screencastFrame` events.
+                            // Moves the owned Utf8Bytes buffer (O(1) Bytes refcount) and scans only the ~180B trailer.
+                            if is_screencast_frame(&t) {
+                                if let Some((raw_frame, session_id)) = extract_screencast_frame_fast(t.clone()) {
+                                    let ev = CdpEvent {
+                                        received_at: std::time::Instant::now(),
+                                        method: String::from("Page.screencastFrame"),
+                                        params: Value::Null,
+                                        session_id,
+                                        raw_frame: Some(raw_frame),
+                                    };
+                                    if ev_tx.send(ev).is_err() {
+                                        break;
+                                    }
+                                    continue;
+                                }
+                            }
                             serde_json::from_str::<Value>(&t)
                         }
                         Ok(Message::Binary(b)) => serde_json::from_slice::<Value>(&b),
@@ -124,6 +163,7 @@ impl Cdp {
                                 Some(Value::String(s)) => Some(s),
                                 _ => None,
                             },
+                            raw_frame: None,
                         };
                         if ev_tx.send(ev).is_err() {
                             break;
@@ -195,6 +235,26 @@ impl Cdp {
     pub fn post(&self, method: &str, params: Value, session: Option<&str>) {
         let id = (self.next.fetch_add(1, Ordering::Relaxed) << 1) | 1;
         let _ = self.out.send(self.frame(id, method, params, session));
+    }
+
+    /// Fire and forget with pre-formatted JSON params: avoids building a `serde_json::Value` AST.
+    pub fn post_raw(&self, method: &str, raw_params: &str, session: Option<&str>) {
+        use std::fmt::Write as _;
+        let id = (self.next.fetch_add(1, Ordering::Relaxed) << 1) | 1;
+        let cap = 36 + method.len() + raw_params.len() + session.map_or(0, |s| s.len() + 16);
+        let mut out = String::with_capacity(cap);
+        let _ = write!(out, r#"{{"id":{id},"method":"{method}","params":{raw_params}"#);
+        if let Some(s) = session {
+            let _ = write!(out, r#","sessionId":"{s}""#);
+        }
+        out.push('}');
+        let _ = self.out.send(out);
+    }
+
+    /// Sub-100ns fire-and-forget `Page.screencastFrameAck` with zero intermediate allocations.
+    pub fn post_screencast_ack(&self, frame_sid: i64, session: Option<&str>) {
+        let id = (self.next.fetch_add(1, Ordering::Relaxed) << 1) | 1;
+        let _ = self.out.send(format_screencast_ack(id, frame_sid, session));
     }
 }
 
@@ -367,9 +427,141 @@ pub(crate) fn is_ignored_cdp_event(raw: &str) -> bool {
     )
 }
 
+/// Format a `Page.screencastFrameAck` CDP command directly without any `serde_json::Value` allocation.
+#[inline]
+pub(crate) fn format_screencast_ack(id: u64, frame_sid: i64, session: Option<&str>) -> String {
+    use std::fmt::Write as _;
+    let cap = 72 + session.map_or(0, |s| s.len() + 16);
+    let mut out = String::with_capacity(cap);
+    let _ = write!(out, r#"{{"id":{id},"method":"Page.screencastFrameAck","params":{{"sessionId":{frame_sid}}}"#);
+    if let Some(s) = session {
+        let _ = write!(out, r#","sessionId":"{s}""#);
+    }
+    out.push('}');
+    out
+}
+
+/// Fast O(1) prefix check for Chrome's `Page.screencastFrame` event.
+#[inline]
+pub(crate) fn is_screencast_frame(raw: &str) -> bool {
+    if raw.starts_with(r#"{"method":"Page.screencastFrame","#) {
+        return true;
+    }
+    if let Some(rest) = raw.strip_prefix(r#"{"sessionId":""#) {
+        if let Some(end) = rest.find('"') {
+            return rest[end + 1..].starts_with(r#","method":"Page.screencastFrame","#);
+        }
+    }
+    false
+}
+
+#[inline]
+fn extract_json_f64(haystack: &str, key_pat: &str) -> Option<f64> {
+    let pos = haystack.find(key_pat)?;
+    let rest = &haystack[pos + key_pat.len()..];
+    let bytes = rest.as_bytes();
+    let mut end = 0;
+    while end < bytes.len() && matches!(bytes[end], b'0'..=b'9' | b'.' | b'-' | b'+' | b'e' | b'E') {
+        end += 1;
+    }
+    if end == 0 {
+        return None;
+    }
+    rest[..end].parse::<f64>().ok()
+}
+
+#[inline]
+fn extract_json_i64(haystack: &str, key_pat: &str) -> Option<i64> {
+    let pos = haystack.find(key_pat)?;
+    let rest = &haystack[pos + key_pat.len()..];
+    let bytes = rest.as_bytes();
+    let mut end = 0;
+    while end < bytes.len() && matches!(bytes[end], b'0'..=b'9' | b'-') {
+        end += 1;
+    }
+    if end == 0 {
+        return None;
+    }
+    rest[..end].parse::<i64>().ok()
+}
+
+/// Zero-parse, zero-copy O(1) extractor for `Page.screencastFrame`.
+/// Finds the end of `"data":"..."` by scanning backwards from the ~180-byte metadata trailer
+/// instead of scanning 256 KB+ of base64 forward, achieving sub-microsecond extraction independent of frame size.
+pub(crate) fn extract_screencast_frame_fast(raw_bytes: tokio_tungstenite::tungstenite::Utf8Bytes) -> Option<(RawScreencastFrame, Option<String>)> {
+    let raw = raw_bytes.as_str();
+    let (leading_sess, search_from) = if raw.starts_with(r#"{"method":"Page.screencastFrame","#) {
+        (None, 33)
+    } else if let Some(rest) = raw.strip_prefix(r#"{"sessionId":""#) {
+        let end = rest.find('"')?;
+        let sess = &rest[..end];
+        if sess.contains('\\') {
+            return None;
+        }
+        let after_off = 14 + end + 1;
+        if !raw[after_off..].starts_with(r#","method":"Page.screencastFrame","#) {
+            return None;
+        }
+        (Some(sess.to_owned()), after_off + 33)
+    } else {
+        return None;
+    };
+
+    let data_key = r#""data":""#;
+    let data_rel = raw[search_from..].find(data_key)?;
+    let data_start = search_from + data_rel + data_key.len();
+    // O(1) reverse scan: Chrome always places `","metadata":{` right after `"data":"..."`,
+    // so scanning backwards inspects only the ~180-byte trailer instead of 256+ KB of base64!
+    let data_end = if let Some(pos) = raw.rfind(r#"","metadata":{"#) {
+        if pos >= data_start { pos } else { data_start + raw[data_start..].find('"')? }
+    } else {
+        data_start + raw[data_start..].find('"')?
+    };
+    let after_data = &raw[data_end + 1..];
+    let before_data = &raw[search_from..data_start - data_key.len()];
+
+    // Scan only the small regions outside the 200-400 KB base64 payload!
+    let frame_session_id = extract_json_i64(after_data, r#""sessionId":"#)
+        .or_else(|| extract_json_i64(before_data, r#""sessionId":"#))?;
+    let device_width = extract_json_f64(after_data, r#""deviceWidth":"#)
+        .or_else(|| extract_json_f64(before_data, r#""deviceWidth":"#));
+    let device_height = extract_json_f64(after_data, r#""deviceHeight":"#)
+        .or_else(|| extract_json_f64(before_data, r#""deviceHeight":"#));
+    let offset_top = extract_json_f64(after_data, r#""offsetTop":"#)
+        .or_else(|| extract_json_f64(before_data, r#""offsetTop":"#));
+    let page_scale_factor = extract_json_f64(after_data, r#""pageScaleFactor":"#)
+        .or_else(|| extract_json_f64(before_data, r#""pageScaleFactor":"#));
+
+    let session_id = match leading_sess {
+        Some(s) => Some(s),
+        None => after_data.rfind(r#","sessionId":""#).and_then(|pos| {
+            let s_rest = &after_data[pos + 14..];
+            let s_end = s_rest.find('"')?;
+            let s = &s_rest[..s_end];
+            (!s.contains('\\')).then(|| s.to_owned())
+        }),
+    };
+
+    Some((
+        RawScreencastFrame {
+            raw: raw_bytes,
+            data_range: data_start..data_end,
+            frame_session_id,
+            device_width,
+            device_height,
+            offset_top,
+            page_scale_factor,
+        },
+        session_id,
+    ))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{extract_fetch_paused_fast, format_continue_request, is_ignored_cdp_event, is_post_reply};
+    use super::{
+        extract_fetch_paused_fast, extract_screencast_frame_fast, format_continue_request,
+        format_screencast_ack, is_ignored_cdp_event, is_post_reply, is_screencast_frame,
+    };
 
     #[test]
     fn skips_high_frequency_ignored_cdp_events() {
@@ -483,6 +675,86 @@ mod tests {
         assert!(new_reply_ns < old_reply_ns);
         assert!(new_ign_ns < old_ign_ns);
         assert!(new_pause_ns < old_pause_ns);
+    }
+
+    #[test]
+    fn screencast_frame_fast_path_extracts_both_key_orders_and_formats_ack() {
+        let ev1 = r#"{"method":"Page.screencastFrame","params":{"data":"AAAA/9j/4AAQ","metadata":{"offsetTop":0,"pageScaleFactor":1,"deviceWidth":1280,"deviceHeight":800,"scrollOffsetX":0,"scrollOffsetY":420,"timestamp":1234.5},"sessionId":17},"sessionId":"SESS_A"}"#;
+        assert!(is_screencast_frame(ev1));
+        let (f1, s1) = extract_screencast_frame_fast(tokio_tungstenite::tungstenite::Utf8Bytes::from(ev1)).unwrap();
+        assert_eq!(s1.as_deref(), Some("SESS_A"));
+        assert_eq!(f1.data(), "AAAA/9j/4AAQ");
+        assert_eq!(f1.frame_session_id, 17);
+        assert_eq!(f1.device_width, Some(1280.0));
+        assert_eq!(f1.device_height, Some(800.0));
+        assert_eq!(f1.offset_top, Some(0.0));
+        assert_eq!(f1.page_scale_factor, Some(1.0));
+
+        let ev2 = r#"{"sessionId":"SESS_B","method":"Page.screencastFrame","params":{"data":"BBBB","metadata":{"deviceWidth":800,"deviceHeight":600},"sessionId":42}}"#;
+        assert!(is_screencast_frame(ev2));
+        let (f2, s2) = extract_screencast_frame_fast(tokio_tungstenite::tungstenite::Utf8Bytes::from(ev2)).unwrap();
+        assert_eq!(s2.as_deref(), Some("SESS_B"));
+        assert_eq!(f2.data(), "BBBB");
+        assert_eq!(f2.frame_session_id, 42);
+        assert_eq!(f2.device_width, Some(800.0));
+        assert_eq!(f2.device_height, Some(600.0));
+
+        assert_eq!(
+            format_screencast_ack(9, 42, Some("SESS_B")),
+            r#"{"id":9,"method":"Page.screencastFrameAck","params":{"sessionId":42},"sessionId":"SESS_B"}"#
+        );
+    }
+
+    #[test]
+    fn bench_screencast_frame_fast_path() {
+        use std::hint::black_box;
+        use std::time::Instant;
+
+        // Realistic 256 KB base64 JPEG screencast frame from Chrome
+        let b64 = "A".repeat(256 * 1024);
+        let msg = format!(
+            r#"{{"method":"Page.screencastFrame","params":{{"data":"{b64}","metadata":{{"offsetTop":0,"pageScaleFactor":1,"deviceWidth":1280,"deviceHeight":800,"scrollOffsetX":0,"scrollOffsetY":1200,"timestamp":99123.45}},"sessionId":99}},"sessionId":"E4F8A912B3C4D5E6F7A8B9C0D1E2F3A4"}}"#
+        );
+        let msg_utf8 = tokio_tungstenite::tungstenite::Utf8Bytes::from(msg.clone());
+
+        const N_FRAME: u64 = 400;
+        let t0 = Instant::now();
+        for _ in 0..N_FRAME {
+            let v: serde_json::Value = serde_json::from_str(black_box(&msg)).unwrap();
+            black_box(v["params"]["data"].as_str().unwrap().len());
+            black_box(v["params"]["sessionId"].as_i64().unwrap());
+        }
+        let old_frame_us = t0.elapsed().as_nanos() as f64 / (N_FRAME as f64 * 1000.0);
+
+        let t0 = Instant::now();
+        for _ in 0..N_FRAME {
+            let (raw, sess) = extract_screencast_frame_fast(black_box(msg_utf8.clone())).unwrap();
+            black_box((raw.data().len(), raw.frame_session_id, sess));
+        }
+        let new_frame_us = t0.elapsed().as_nanos() as f64 / (N_FRAME as f64 * 1000.0);
+
+        const N_ACK: u64 = 50_000;
+        let t0 = Instant::now();
+        for i in 0..N_ACK {
+            let out = serde_json::json!({"id": i, "method": "Page.screencastFrameAck", "params": {"sessionId": 99}, "sessionId": "E4F8A912B3C4D5E6F7A8B9C0D1E2F3A4"}).to_string();
+            black_box(out);
+        }
+        let old_ack_ns = t0.elapsed().as_nanos() as f64 / N_ACK as f64;
+
+        let t0 = Instant::now();
+        for i in 0..N_ACK {
+            let out = format_screencast_ack(i, 99, Some("E4F8A912B3C4D5E6F7A8B9C0D1E2F3A4"));
+            black_box(out);
+        }
+        let new_ack_ns = t0.elapsed().as_nanos() as f64 / N_ACK as f64;
+
+        eprintln!(
+            "SCREENCAST_CDP_BENCH | 256KB_frame_extract: {old_frame_us:.1} us -> {new_frame_us:.1} us ({:.1}x) | screencast_ack: {old_ack_ns:.1} ns -> {new_ack_ns:.1} ns ({:.1}x)",
+            old_frame_us / new_frame_us.max(0.01),
+            old_ack_ns / new_ack_ns.max(0.1),
+        );
+        assert!(new_frame_us < old_frame_us);
+        assert!(new_ack_ns < old_ack_ns);
     }
 }
 

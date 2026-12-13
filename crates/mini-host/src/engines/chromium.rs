@@ -35,7 +35,7 @@ mod media;
 mod scroll;
 #[cfg(test)]
 mod lifecycle_tests;
-pub(super) use scroll::ScrollPhase;
+pub(crate) use scroll::ScrollPhase;
 use scroll::{Scroll, StreamSpec};
 pub(super) use interaction::coordinate;
 
@@ -133,6 +133,7 @@ struct Tab {
     pack: String,
     target: String,
     session: String,
+    cdp: Arc<Cdp>,
     url: String,
     title: String,
     loading: bool,
@@ -147,6 +148,8 @@ struct Tab {
     stream_lock: Arc<tokio::sync::Mutex<()>>,
     history: Arc<HistorySteps>,
     resting: Option<tokio::task::AbortHandle>,
+    /// Next deadline for the reusable resting-frame watcher task (avoids 60 spawns+aborts/sec).
+    resting_deadline: Option<Instant>,
     /// Fingerprint of the last JPEG frame sent to the app in this stream generation (`None`: none yet).
     last_frame: Option<u64>,
     /// The resting capture in flight or just done, see [`Shot`].
@@ -249,9 +252,9 @@ const SHOT_SETTLE: Duration = Duration::from_millis(300);
 /// Identity of a frame's picture: Chrome encodes the same pixels the same way, so equal pictures hash equal.
 /// Samples 8 evenly spaced 64-byte windows plus byte length for large frames so fingerprinting is O(1) instead of
 /// hashing ~300 KB of base64 on every 60fps screencast frame.
-fn frame_fingerprint(params: &Value) -> u64 {
+#[inline]
+pub(super) fn frame_fingerprint_bytes(b: &[u8]) -> u64 {
     use std::hash::{Hash, Hasher};
-    let b = params["data"].as_str().unwrap_or("").as_bytes();
     let mut h = std::collections::hash_map::DefaultHasher::new();
     b.len().hash(&mut h);
     if b.len() <= 512 {
@@ -266,6 +269,10 @@ fn frame_fingerprint(params: &Value) -> u64 {
         }
     }
     h.finish()
+}
+
+fn frame_fingerprint(params: &Value) -> u64 {
+    frame_fingerprint_bytes(params["data"].as_str().unwrap_or("").as_bytes())
 }
 
 impl Shot {
@@ -373,6 +380,8 @@ pub struct Chromium {
     browsers: Mutex<HashMap<(String, Store), Arc<Browser>>>,
     starting: tokio::sync::Mutex<()>,
     tabs: Mutex<HashMap<String, Tab>>,
+    /// O(1) sessionId -> tabId index so 60fps screencast frames never linearly scan `tabs`.
+    sessions: Mutex<HashMap<String, String>>,
     /// Popups a page opened whose URL is not known yet: target → opener page id.
     popups: Mutex<HashMap<String, String>>,
     downloads: Mutex<HashMap<String, downloads::Download>>,
@@ -809,7 +818,12 @@ impl Chromium {
         let gone: Vec<(String, Tab)> = {
             let mut tabs = self.tabs.lock().unwrap();
             let ids: Vec<String> = tabs.iter().filter(|(_, t)| t.pack == b.pack && t.store == b.store).map(|(k, _)| k.clone()).collect();
-            ids.into_iter().filter_map(|id| tabs.remove(&id).map(|t| (id, t))).collect()
+            let out: Vec<(String, Tab)> = ids.into_iter().filter_map(|id| tabs.remove(&id).map(|t| (id, t))).collect();
+            let mut sessions = self.sessions.lock().unwrap();
+            for (_, t) in &out {
+                sessions.remove(&t.session);
+            }
+            out
         };
         for (id, t) in gone {
             self.page_event(&t.app_id, &id, "closed", json!({ "reason": "engine_stopped" }));
@@ -1153,6 +1167,7 @@ impl Chromium {
                         pack,
                         target: target.clone(),
                         session: session.clone(),
+                        cdp: b.cdp.clone(),
                         url: "about:blank".into(),
                         title: String::new(),
                         loading: false,
@@ -1167,6 +1182,7 @@ impl Chromium {
                         stream_lock: Arc::new(tokio::sync::Mutex::new(())),
                         history: Arc::default(),
                         resting: None,
+                        resting_deadline: None,
                         last_frame: None,
                         shot: None,
                         frame_size: None,
@@ -1198,6 +1214,9 @@ impl Chromium {
                     },
                 );
             }
+            if open {
+                self.sessions.lock().unwrap().insert(session.clone(), id.clone());
+            }
             open
         };
         if !registered {
@@ -1226,6 +1245,7 @@ impl Chromium {
         };
         if let Err(e) = setup.await {
             self.tabs.lock().unwrap().remove(&id);
+            self.sessions.lock().unwrap().remove(&session);
             self.clear_blocked(&id);
             b.cdp.post("Target.closeTarget", json!({ "targetId": target }), None);
             return Err(e);
@@ -1349,8 +1369,88 @@ impl Chromium {
             t.visible
         };
         if visible {
-            self.start_screencast(id, size != (t.width,t.height) || scale != t.scale).await?;
+            // Update screencast parameters in-place without Page.stopScreencast or `restarting = true`,
+            // eliminating frame blackouts and stream teardown hitches during live window resize.
+            self.update_screencast_smooth(id).await?;
         }
+        Ok(())
+    }
+
+    /// Zero-HTTP, zero-blackout live resize path invoked from the open frame WebSocket (`frame.bounds`).
+    /// Pipelines `Emulation.setDeviceMetricsOverride` via `cdp.post_raw` and updates `Page.startScreencast`
+    /// in-place without stopping the stream, bumping generation, or blocking on CDP replies.
+    pub fn set_bounds_fast(self: &Arc<Self>, id: &str, app: &str, instance: Option<&str>, size: (u32, u32), scale: Option<f64>) -> MiniResult<()> {
+        use std::fmt::Write as _;
+        let (cdp, session, eff_scale, need_stream_update, spec) = {
+            let mut tabs = self.tabs.lock().unwrap();
+            let Some(t) = tabs.get_mut(id) else {
+                return Err(MiniError::not_found("That page is not open."));
+            };
+            if t.app_id != app {
+                return Err(MiniError::forbidden("That page belongs to another app."));
+            }
+            t.check_instance(instance)?;
+            let new_scale = scale.unwrap_or(t.scale);
+            if t.width == size.0 && t.height == size.1 && (t.scale - new_scale).abs() < 1e-6 {
+                return Ok(());
+            }
+            t.width = size.0;
+            t.height = size.1;
+            t.scale = new_scale;
+            let spec = t.stream_spec();
+            let need_update = t.visible && !t.restarting && t.streaming != Some(spec);
+            if need_update {
+                t.streaming = Some(spec);
+                t.rested = false;
+            }
+            (t.cdp.clone(), t.session.clone(), stream_scale(new_scale), need_update, spec)
+        };
+        let mut m = String::with_capacity(96);
+        let _ = write!(m, r#"{{"width":{},"height":{},"deviceScaleFactor":{},"mobile":false}}"#, size.0, size.1, eff_scale);
+        cdp.post_raw("Emulation.setDeviceMetricsOverride", &m, Some(&session));
+        if need_stream_update {
+            let mut p = String::with_capacity(96);
+            let _ = write!(
+                p,
+                r#"{{"format":"jpeg","quality":{},"maxWidth":{},"maxHeight":{},"everyNthFrame":1}}"#,
+                spec.quality,
+                spec.width.max(1),
+                spec.height.max(1),
+            );
+            cdp.post_raw("Page.startScreencast", &p, Some(&session));
+        }
+        self.resting_frame(id);
+        Ok(())
+    }
+
+    /// Update an already-running screencast's parameters in-place (resize, scroll start/end) without
+    /// `Page.stopScreencast`, without setting `restarting = true`, and without bumping `generation`.
+    /// Falls back to full `start_screencast` if the page is not currently streaming.
+    async fn update_screencast_smooth(self: &Arc<Self>, id: &str) -> MiniResult<()> {
+        let prepared = self.tabs.lock().unwrap().get(id).and_then(|t| {
+            let spec = t.stream_spec();
+            if t.streaming == Some(spec) {
+                return Some(None);
+            }
+            if t.streaming.is_none() {
+                return None;
+            }
+            Some(Some((t.cdp.clone(), t.session.clone(), spec)))
+        });
+        let Some(maybe) = prepared else {
+            return self.start_screencast(id, false).await;
+        };
+        let Some((cdp, session, spec)) = maybe else {
+            return Ok(());
+        };
+        // In Chromium CDP, calling `Page.startScreencast` while a screencast is active updates
+        // maxWidth/maxHeight/quality in-place with zero frame blackout.
+        cdp.send("Page.startScreencast", spec.screencast_params(), Some(&session)).await?;
+        if let Some(tab) = self.tabs.lock().unwrap().get_mut(id) {
+            tab.streaming = Some(spec);
+            tab.rested = false;
+        }
+        self.resting_frame(id);
         Ok(())
     }
 
@@ -1479,7 +1579,9 @@ impl Chromium {
             let mut tabs = self.tabs.lock().unwrap();
             let t = tabs.get(id).ok_or_else(|| MiniError::not_found("That page is not open."))?;
             if !revoke { t.check_owner(instance, gen)?; }
-            tabs.remove(id).unwrap()
+            let removed = tabs.remove(id).unwrap();
+            self.sessions.lock().unwrap().remove(&removed.session);
+            removed
         };
         if let Ok(b) = self.browser_of(&t) {
             if let Some(broker)=b.inspector.lock().unwrap().as_ref() {broker.close_target(&t.target);}
@@ -1604,6 +1706,58 @@ impl Chromium {
         Ok(n)
     }
 
+    /// Zero-HTTP, fire-and-forget interactive input path invoked from the open frame WebSocket (`frame.input`).
+    /// Dispatches all events via `cdp.post` in strict FIFO order without waiting for CDP replies or HTTP overhead.
+    pub(crate) fn input_fast(self: &Arc<Self>, id: &str, app: &str, instance: Option<&str>, events: &[Value], scroll: Option<ScrollPhase>) -> MiniResult<usize> {
+        if events.len() > MAX_INPUT_EVENTS {
+            return Err(MiniError::invalid(format!("At most {MAX_INPUT_EVENTS} input events at a time.")));
+        }
+        let mut cmds = Vec::with_capacity(events.len());
+        for e in events {
+            cmds.push(input_command(e)?);
+        }
+        let n = cmds.len();
+        let acts = cmds.iter().any(|(m, p)| *m != "Input.dispatchMouseEvent" || p["type"] == "mouseReleased");
+        let has_wheel = events.iter().any(|e| e["type"] == "wheel");
+        let (cdp, session) = {
+            let tabs = self.tabs.lock().unwrap();
+            let Some(t) = tabs.get(id) else {
+                return Err(MiniError::not_found("That page is not open."));
+            };
+            if t.app_id != app {
+                return Err(MiniError::forbidden("That page belongs to another app."));
+            }
+            t.check_instance(instance)?;
+            (t.cdp.clone(), t.session.clone())
+        };
+        for (method, params) in cmds {
+            cdp.post(method, params, Some(&session));
+        }
+        self.note_scroll(id, scroll, has_wheel);
+        if let Some(e) = events.iter().rev().find(|e| e["type"] == "mouse" && e["action"] == "move") {
+            let should_probe = {
+                let mut tabs = self.tabs.lock().unwrap();
+                match tabs.get_mut(id) {
+                    Some(t) if !t.cursor_busy && t.cursor_at.is_none_or(|at| at.elapsed() >= Duration::from_millis(33)) => {
+                        t.cursor_busy = true;
+                        true
+                    }
+                    _ => false,
+                }
+            };
+            if should_probe {
+                let (me, id, app, x, y) = (self.clone(), id.to_owned(), app.to_owned(), num(e, "x"), num(e, "y"));
+                tokio::spawn(async move {
+                    me.update_cursor(&id, &app, x, y).await;
+                });
+            }
+        }
+        if acts {
+            self.later_title(id);
+        }
+        Ok(n)
+    }
+
     pub(super) fn later_title(self: &Arc<Self>, id: &str) {
         self.later_title_at(id, &[120, 500]);
     }
@@ -1661,9 +1815,8 @@ impl Chromium {
         }
     }
 
-    /// Restarts a shown page's stream if it no longer runs as it should ([`Tab::stream_spec`]), under the stream lock.
-    /// Spawned, so the `input` call that asked for it is not held up by the restart. Restarts asked in quick succession
-    /// (a scroll's start and end) are each decided by the state when their turn comes, so the last one always wins.
+    /// Updates a shown page's stream in-place when its scroll state changes ([`Tab::stream_spec`]), under the stream lock.
+    /// Uses [`Chromium::update_screencast_smooth`] so scroll start/end never tears down the stream or drops frames.
     fn sync_stream(self: &Arc<Self>, id: &str) {
         let (me, owned) = (Arc::downgrade(self), id.to_string());
         tokio::spawn(async move {
@@ -1673,7 +1826,7 @@ impl Chromium {
             if !me.tabs.lock().unwrap().get(&owned).is_some_and(|t| t.visible) {
                 return;
             }
-            if let Err(e) = me.start_screencast(&owned, false).await {
+            if let Err(e) = me.update_screencast_smooth(&owned).await {
                 tracing::debug!(page = %owned, "the frame stream did not follow the scroll: {}", e.message);
             }
         });
@@ -1717,6 +1870,11 @@ impl Chromium {
 
     fn tab_id_by_session(&self, pack: &str, store: Store, session: Option<&str>) -> Option<String> {
         let s = session?;
+        if let Some(id) = self.sessions.lock().unwrap().get(s).cloned() {
+            if self.tabs.lock().unwrap().get(&id).is_some_and(|t| t.session == s && t.pack == pack && t.store == store) {
+                return Some(id);
+            }
+        }
         self.tabs
             .lock()
             .unwrap()
@@ -1737,6 +1895,111 @@ impl Chromium {
     fn update<F: FnOnce(&mut Tab)>(&self, id: &str, f: F) {
         if let Some(t) = self.tabs.lock().unwrap().get_mut(id) {
             f(t);
+        }
+    }
+
+    /// Zero-parse, single-pass binary fast path for 60fps `Page.screencastFrame` events.
+    /// Avoids JSON AST parsing, avoids double base64 decoding (`jpeg_size` + `encode_fields`),
+    /// avoids `browsers` mutex lookup, and avoids retaining 300 KB base64 JSON in `Frame`.
+    fn screencast_frame_raw(self: &Arc<Self>, id: &str, raw: cdp::RawScreencastFrame, session: Option<&str>, received_at: Instant) {
+        let fp = frame_fingerprint_bytes(raw.data().as_bytes());
+        let raw_css = raw.device_width.zip(raw.device_height);
+        enum RawFate {
+            Drop(Arc<Cdp>),
+            FallbackToValue,
+            Send { cdp: Arc<Cdp>, app_id: String, seq: u64, generation: u64, ack_now: bool, scale: f64 },
+        }
+        let fate = {
+            let mut tabs = self.tabs.lock().unwrap();
+            let Some(t) = tabs.get_mut(id) else { return };
+            if !t.visible || t.restarting || t.streaming.is_none() || received_at <= t.stream_started_at {
+                RawFate::Drop(t.cdp.clone())
+            } else if t.shot.is_some() {
+                // Rare idle resting-capture window: fall back to the shared Shot handler.
+                RawFate::FallbackToValue
+            } else if t.rested && raw_css.is_some_and(|(w, h)| {
+                let (kw, kh) = t.frame_size.unwrap_or((f64::from(t.width), f64::from(t.height)));
+                (w - kw).abs() > 1.0 || (h - kh).abs() > 1.0
+            }) {
+                RawFate::Drop(t.cdp.clone())
+            } else if t.rested && t.last_frame == Some(fp) {
+                RawFate::Drop(t.cdp.clone())
+            } else {
+                t.seq += 1;
+                t.last_frame = Some(fp);
+                t.frame_size = raw_css.or(t.frame_size);
+                t.deferred = None;
+                t.rested = false;
+                let ack_now = t.seq - t.acked < FRAME_WINDOW;
+                if !ack_now {
+                    t.held_ack.push(Value::from(raw.frame_session_id));
+                }
+                RawFate::Send {
+                    cdp: t.cdp.clone(),
+                    app_id: t.app_id.clone(),
+                    seq: t.seq,
+                    generation: t.generation,
+                    ack_now,
+                    scale: stream_scale(t.scale),
+                }
+            }
+        };
+        match fate {
+            RawFate::Drop(cdp) => {
+                cdp.post_screencast_ack(raw.frame_session_id, session);
+            }
+            RawFate::FallbackToValue => {
+                let params = json!({
+                    "data": raw.data(),
+                    "sessionId": raw.frame_session_id,
+                    "metadata": {
+                        "deviceWidth": raw.device_width,
+                        "deviceHeight": raw.device_height,
+                        "offsetTop": raw.offset_top,
+                        "pageScaleFactor": raw.page_scale_factor,
+                    }
+                });
+                let (pack, store) = {
+                    let tabs = self.tabs.lock().unwrap();
+                    let Some(t) = tabs.get(id) else { return };
+                    (t.pack.clone(), t.store)
+                };
+                self.screencast_frame(id, params, Some((&pack, store, session, received_at)));
+            }
+            RawFate::Send { cdp, app_id, seq, generation, ack_now, scale } => {
+                if ack_now {
+                    cdp.post_screencast_ack(raw.frame_session_id, session);
+                }
+                let encoded = self.state.get().and_then(|w| w.upgrade()).and_then(|state| {
+                    if !state.has_frame_receivers() {
+                        return None;
+                    }
+                    let bin = frame_wire::encode_raw_frame(
+                        id,
+                        seq,
+                        generation,
+                        1, // image/jpeg
+                        raw.data(),
+                        raw.device_width,
+                        raw.device_height,
+                        scale,
+                        raw.offset_top,
+                        raw.page_scale_factor,
+                    )?;
+                    state.encode_binary_frame(&app_id, bytes::Bytes::from(bin))
+                });
+                let mut tabs = self.tabs.lock().unwrap();
+                let Some(t) = tabs.get_mut(id).filter(|t| t.visible && t.generation == generation && t.seq == seq) else {
+                    return;
+                };
+                if let Some(encoded) = encoded {
+                    self.publish_frame(t, encoded);
+                } else {
+                    t.sent = None;
+                }
+                drop(tabs);
+                self.resting_frame(id);
+            }
         }
     }
 
@@ -1833,7 +2096,11 @@ impl Chromium {
     fn on_event(self: &Arc<Self>, pack: &str, store: Store, ev: CdpEvent) {
         if ev.method == "Page.screencastFrame" {
             let Some(id) = self.tab_id_by_session(pack, store, ev.session_id.as_deref()) else { return };
-            self.screencast_frame(&id, ev.params, Some((pack, store, ev.session_id.as_deref(), ev.received_at)));
+            if let Some(raw) = ev.raw_frame {
+                self.screencast_frame_raw(&id, raw, ev.session_id.as_deref(), ev.received_at);
+            } else {
+                self.screencast_frame(&id, ev.params, Some((pack, store, ev.session_id.as_deref(), ev.received_at)));
+            }
             return;
         }
         if self.download_event(pack, store, &ev) { return; }

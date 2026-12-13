@@ -209,6 +209,54 @@ fn frame_ack_ctl(t: &str) -> Option<(&str, u64, Option<u64>)> {
     (msg.kind == "frame.ack").then_some((msg.id, msg.seq, msg.generation))
 }
 
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FrameInputMsg {
+    #[serde(rename = "type")]
+    kind: String,
+    id: String,
+    events: Vec<serde_json::Value>,
+    #[serde(default)]
+    scroll: Option<String>,
+    #[serde(default)]
+    view_instance: Option<String>,
+}
+
+fn frame_input_ctl(t: &str) -> Option<FrameInputMsg> {
+    if !t.contains("\"frame.input\"") {
+        return None;
+    }
+    let msg: FrameInputMsg = serde_json::from_str(t).ok()?;
+    (msg.kind == "frame.input").then_some(msg)
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FrameBoundsMsg<'a> {
+    #[serde(rename = "type")]
+    kind: &'a str,
+    id: &'a str,
+    w: f64,
+    h: f64,
+    #[serde(default)]
+    scale: Option<f64>,
+    #[serde(default)]
+    view_instance: Option<&'a str>,
+}
+
+fn frame_bounds_ctl(t: &str) -> Option<(&str, (u32, u32), Option<f64>, Option<&str>)> {
+    if !t.contains("\"frame.bounds\"") {
+        return None;
+    }
+    let msg: FrameBoundsMsg<'_> = serde_json::from_str(t).ok()?;
+    if msg.kind != "frame.bounds" || !msg.w.is_finite() || !msg.h.is_finite() {
+        return None;
+    }
+    let size = (msg.w.round().clamp(1.0, 8192.0) as u32, msg.h.round().clamp(1.0, 8192.0) as u32);
+    let scale = msg.scale.filter(|s| s.is_finite() && *s > 0.0 && *s <= 8.0);
+    Some((msg.id, size, scale, msg.view_instance))
+}
+
 async fn events_loop(s: S, caller: Caller, delivery: Option<crate::delivery::Delivery>, binary: bool, mut socket: WebSocket) {
     let _open = crate::metrics::ws_guard(crate::metrics::WsKind::Events);
     // Held while this stream is open, dropped with it however it ends.
@@ -334,6 +382,23 @@ async fn events_loop(s: S, caller: Caller, delivery: Option<crate::delivery::Del
                             if let (Some(app), Some((id, seq, generation))) = (frame_app, frame_ack_ctl(&t)) {
                                 if let Some(cr) = s.frame_source.get().and_then(std::sync::Weak::upgrade) {
                                     let _ = cr.frame_ack(id, app, seq, generation);
+                                }
+                                continue;
+                            }
+                            if let (Some(app), Some(msg)) = (frame_app, frame_input_ctl(&t)) {
+                                if let Some(cr) = s.frame_source.get().and_then(std::sync::Weak::upgrade) {
+                                    let scroll = match msg.scroll.as_deref() {
+                                        Some("start") => Some(crate::engines::chromium::ScrollPhase::Start),
+                                        Some("end") => Some(crate::engines::chromium::ScrollPhase::End),
+                                        _ => None,
+                                    };
+                                    let _ = cr.input_fast(&msg.id, app, msg.view_instance.as_deref(), &msg.events, scroll);
+                                }
+                                continue;
+                            }
+                            if let (Some(app), Some((id, size, scale, vi))) = (frame_app, frame_bounds_ctl(&t)) {
+                                if let Some(cr) = s.frame_source.get().and_then(std::sync::Weak::upgrade) {
+                                    let _ = cr.set_bounds_fast(id, app, vi, size, scale);
                                 }
                                 continue;
                             }

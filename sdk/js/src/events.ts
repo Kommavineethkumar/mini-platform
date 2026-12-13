@@ -7,6 +7,8 @@ export type WSCtor = new (url: string) => WebSocket;
 export interface EventBus {
   subscribe(type: string, cb: (e: MiniEvent) => void): () => void;
   sendFrameAck?(id: string, seq: number, generation?: number): boolean;
+  sendFrameInput?(id: string, events: unknown[], scroll?: string, viewInstance?: string): boolean;
+  sendFrameBounds?(id: string, w: number, h: number, scale?: number, viewInstance?: string): boolean;
   readonly connected: boolean;
   reconnect(): void;
   close(): void;
@@ -148,6 +150,43 @@ export class EventsSocket implements EventBus {
     }
   }
 
+  /** Send off-screen interactive input directly on the open event socket, bypassing HTTP/RPC. */
+  sendFrameInput(id: string, events: unknown[], scroll?: string, viewInstance?: string): boolean {
+    const ws = this.ws;
+    if (!ws || ws.readyState !== 1) return false;
+    try {
+      ws.send(JSON.stringify({
+        type: "frame.input",
+        id,
+        events,
+        ...(scroll !== undefined ? { scroll } : {}),
+        ...(viewInstance !== undefined ? { viewInstance } : {}),
+      }));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Send off-screen viewport resize directly on the open event socket, bypassing HTTP/RPC. */
+  sendFrameBounds(id: string, w: number, h: number, scale?: number, viewInstance?: string): boolean {
+    const ws = this.ws;
+    if (!ws || ws.readyState !== 1) return false;
+    try {
+      ws.send(JSON.stringify({
+        type: "frame.bounds",
+        id,
+        w,
+        h,
+        ...(scale !== undefined ? { scale } : {}),
+        ...(viewInstance !== undefined ? { viewInstance } : {}),
+      }));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   close() {
     if (this.timer) { clearTimeout(this.timer); this.timer = null; }
     this.retire();
@@ -245,6 +284,14 @@ export class MultiplexedEvents implements EventBus {
 
   sendFrameAck(id: string, seq: number, generation?: number): boolean {
     return this.frameSocket?.sendFrameAck(id, seq, generation) ?? false;
+  }
+
+  sendFrameInput(id: string, events: unknown[], scroll?: string, viewInstance?: string): boolean {
+    return this.frameSocket?.sendFrameInput(id, events, scroll, viewInstance) ?? false;
+  }
+
+  sendFrameBounds(id: string, w: number, h: number, scale?: number, viewInstance?: string): boolean {
+    return this.frameSocket?.sendFrameBounds(id, w, h, scale, viewInstance) ?? false;
   }
 
   reconnect() {

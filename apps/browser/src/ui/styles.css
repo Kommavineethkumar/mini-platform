@@ -407,7 +407,7 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .toasty { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 50; }
 
 /* Engines */
-.eng-surface { position: absolute; inset: 0; overflow: hidden; background: #fff; }
+.eng-surface { position: absolute; inset: 0; overflow: hidden; background: var(--bg, #fff); }
 .eng-canvas { position: absolute; left: 0; top: 0; display: block; outline: none; cursor: default; touch-action: none; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 .eng-ime { position: absolute; left: 0; top: 0; width: 2px; height: 2px; padding: 0; margin: 0; border: 0; opacity: 0; font-size: var(--fs-lg); resize: none; overflow: hidden; background: transparent; color: transparent; caret-color: transparent; pointer-events: none; }
 .eng-note { flex: none; display: flex; gap: var(--sp-2); align-items: center; padding: 5px var(--sp-3); font-size: 11.5px; color: var(--muted); background: var(--wash); border-top: 1px solid var(--hair); }
