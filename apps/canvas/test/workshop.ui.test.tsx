@@ -304,6 +304,67 @@ it("sends one voting transition while review is opening", async () => {
   expect(sessionIn(net)?.stage).toBe("vote");
 });
 
+it.each(["same", "new"] as const)("keeps a delayed ballot refusal on the workshop it belongs to (%s round)", async round => {
+  const net = relay();
+  const { a, b, board } = await startWorkshop(net);
+  await a.addIdea("First workshop option");
+  await a.click("Open review and vote");
+  await vi.waitFor(() => expect(b.ideas()).toEqual(["First workshop option"]));
+  const first = must(sessionIn(net), "first workshop").id;
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const update = vi.spyOn(b.room, "update").mockImplementationOnce(async () => {
+    await held;
+    throw new Error("The first workshop refused this ballot.");
+  });
+
+  try {
+    await b.click("Vote for: First workshop option");
+    expect(update).toHaveBeenCalledTimes(1);
+    let current = first;
+    let option = "First workshop option";
+    if (round === "new") {
+      await a.click("Close voting");
+      await a.type('input[aria-label="Follow-up 1 title"]', "Confirm the checklist");
+      await a.choose('select[aria-label="Follow-up 1 owner"]', asha.id);
+      await a.click("Publish decision and tasks");
+      await vi.waitFor(() => expect(sessionIn(net)?.stage).toBe("published"));
+      await a.type(".wk-form input", "The next workshop");
+      await a.click("Start a new workshop");
+      await vi.waitFor(() => expect(b.text()).toContain("The next workshop"));
+      current = must(sessionIn(net), "new workshop").id;
+      expect(current).not.toBe(first);
+      option = "New workshop option";
+      await a.addIdea(option);
+      await a.click("Open review and vote");
+      await vi.waitFor(() => expect(b.ideas()).toEqual([option]));
+      update.mockRejectedValueOnce(new Error("The current workshop refused this ballot."));
+      await b.click(`Vote for: ${option}`);
+      expect(b.text()).toContain("The current workshop refused this ballot.");
+    }
+    const writes = net.room(WORKSHOP_ROOM).log.length;
+    const boardWrites = board.writes;
+    await act(async () => {
+      release();
+      await new Promise<void>(resolve => setTimeout(resolve, 0));
+    });
+    if (round === "new") {
+      expect(b.text(), "an old refusal must not replace the current workshop's error").not.toContain("The first workshop refused this ballot.");
+      expect(b.text()).toContain("The current workshop refused this ballot.");
+    } else {
+      expect(b.text()).toContain("The first workshop refused this ballot.");
+    }
+    expect(net.room(WORKSHOP_ROOM).log).toHaveLength(writes);
+    expect(board.writes).toBe(boardWrites);
+    expect(b.room.get(ballotId(first, ben.id))).toBeUndefined();
+
+    await b.click(`Vote for: ${option}`);
+    await vi.waitFor(() => expect(a.room.get(ballotId(current, ben.id))?.value.kind).toBe("ballot"));
+    expect(net.room(WORKSHOP_ROOM).log).toHaveLength(writes + 1);
+    expect(b.text()).not.toContain("refused this ballot");
+  } finally { release(); }
+});
+
 it("does not close voting after closing the workshop during the review read", async () => {
   const net = relay();
   const { a, b } = await startWorkshop(net);
