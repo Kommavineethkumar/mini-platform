@@ -407,6 +407,26 @@ describe("StartPage", () => {
     expect(S.bookmarks.value.items).toEqual([]);
   });
 
+  it.each(["https://github.com/", "https://www.github.com/"])("keeps an already-saved suggested site’s name and folder (%s)", async (url) => {
+    await mount();
+    const add = must(byLabel("Add GitHub to bookmarks"), "suggested site's Add button");
+    const key = "browser.bookmarks";
+    const otherView = {
+      folders: [{ id: "fixture-folder", name: "My links" }],
+      items: [{ id: "fixture-bookmark", url, title: "My saved code directory", folder: "fixture-folder", addedAt: 8 }],
+    };
+    // Another view saves the address after this page drew its Add button.
+    store.set(key, otherView);
+    const write = vi.spyOn(mini.kv, "set");
+    try {
+      await act(async () => { add.click(); });
+      await vi.waitFor(() => expect(byLabel("Remove GitHub from bookmarks")?.getAttribute("aria-pressed")).toBe("true"));
+      expect(S.bookmarks.value).toEqual(otherView);
+      expect(store.get(key)).toEqual(otherView);
+      expect(write.mock.calls.filter(([name]) => name === key)).toEqual([]);
+    } finally { write.mockRestore(); }
+  });
+
   it("hides suggestions and remembers it", async () => {
     await mount();
     await act(async () => { btn("Hide suggestions")!.click(); });

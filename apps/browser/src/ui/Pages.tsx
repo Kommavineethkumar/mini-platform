@@ -303,7 +303,11 @@ export function importSummary(added: number, folders: number, duplicates: number
 
 function StarterTile({ s, onOpen }: { s: (typeof STARTERS)[number]; onOpen(url: string): void }) {
   const saved = findBookmark(bookmarks.value, s.url);
-  const toggle = () => void mutateBookmarks((st) => (saved ? bm.remove(st, saved.id) : bm.add(st, { id: uid("b"), url: s.url, title: s.title, at: Date.now() })));
+  const toggle = () => void mutateBookmarks((st) => {
+    if (saved) return bm.remove(st, saved.id);
+    // Adding a suggestion must not rename an existing bookmark that another view saved meanwhile.
+    return findBookmark(st, s.url) ? st : bm.add(st, { id: uid("b"), url: s.url, title: s.title, at: Date.now() });
+  });
   return (
     <div class="qtile start-tile starter">
       <button type="button" class="starter-open" onClick={(e) => { if (!previewClick(e, s.url)) onOpen(s.url); }} title={`${s.url} · Shift-click to preview`} aria-label={`Open ${s.title}`}>
