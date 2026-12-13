@@ -655,11 +655,11 @@ it("requires a fresh promotion review when a pilot replaces even a passing repor
       return { rollout: { id: "fixture", orgId: "org-1", stage: "broad", toVersion: "2.0.0" } };
     }
     if (path !== "/orgs/org-1/rollouts") return { listings: [] };
-    return { rollouts: [{ id: "fixture", orgId: "org-1", subject: { id: "fixture.canvas" }, toVersion: "2.0.0",
+    return { rollouts: [{ id: "fixture", orgId: "org-1", subject: { id: "fixture.canvas", kind: "app" }, toVersion: "2.0.0",
       stage: promoted ? "broad" : "pilot", readyToPromote: !promoted,
       promotionReview: promoted ? undefined : review, portalRequirement: "canvasWorkshopPublicationV1",
-      pilots: [{ workspaceId: "eng", name: "Engineering", check: { ok: true, revision: review === "first" ? 1 : 2,
-        portalObservation: { capability: "canvasWorkshopPublicationV1", status: "supported", portalVersion: "0.1.1-beta.2" } } }],
+      pilots: [{ workspaceId: "eng", name: "General", check: { ok: true, revision: review === "first" ? 1 : 2,
+        portalObservation: { capability: "canvasWorkshopPublicationV1", status: "supported", portalVersion: "0.1.1-beta.2" } } }, { workspaceId: "ops", name: "General", check: { ok: true, revision: 1 } }],
     }] };
   });
   await mount();
@@ -668,8 +668,18 @@ it("requires a fresh promotion review when a pilot replaces even a passing repor
   expect(dialog().textContent).toContain("check 1");
   expect(posts()).toHaveLength(0);
   review = "second";
-  await act(async () => { button("Refresh rollouts").click(); });
-  await vi.waitFor(() => expect(button("Release to the rest").disabled).toBe(true));
+  const checksBefore = fx.request.mock.calls.filter(([, method, requestPath]) => method === "GET" && requestPath === path).length;
+  const check = button("Check latest pilot results", dialog());
+  expect(check).toBeDefined();
+  await act(async () => { check.click(); check.click(); });
+  await vi.waitFor(() => expect(dialog().textContent).toContain("General, pilot 1 of 2: Passed, check 1 → Passed, check 2"));
+  const changed = dialog().querySelector('[aria-label="Changed pilot results"]');
+  const reviewed = dialog().querySelector('[aria-label="Reviewed pilot results"]');
+  expect(reviewed?.textContent).toContain("General, pilot 1 of 2");
+  expect(reviewed?.textContent).toContain("General, pilot 2 of 2");
+  expect(changed?.textContent).not.toMatch(/\(eng\)|\(ops\)|pilot 2 of 2/);
+  expect(fx.request.mock.calls.filter(([, method, requestPath]) => method === "GET" && requestPath === path)).toHaveLength(checksBefore + 1);
+  expect(button("Release to the rest", dialog()).disabled).toBe(true);
   expect(posts()).toHaveLength(0);
   await act(async () => { button("Cancel", dialog()).click(); });
   await vi.waitFor(() => expect(button("Review promotion…").disabled).toBe(false));
