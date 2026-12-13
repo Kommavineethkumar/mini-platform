@@ -35,7 +35,7 @@ export interface ReviewPanelProps {
   comments: { room: FeedbackRoom | null; readOnly: boolean; full: boolean; status?: FeedbackRoom["status"]; error?: string | null; onRetryOpen?: (() => void) | undefined };
   me: Author;
   onOpenComments(frame: ShapeId, source: EventTarget | null): void;
-  onClose(): void;
+  onClose(trigger: HTMLButtonElement): void;
   /** More of the review round for the selection (the next version, for a frame). */
   children?: ComponentChildren;
 }
@@ -90,10 +90,10 @@ export function ReviewPanel(p: ReviewPanelProps) {
   const draftKey = JSON.stringify([p.frame, oneId]);
   const open = useRef(true);
   useLayoutEffect(() => () => { open.current = false; }, []);
-  const close = () => {
+  const close = (e: MouseEvent) => {
     if (!open.current) return;
     open.current = false;
-    p.onClose();
+    p.onClose(e.currentTarget as HTMLButtonElement);
   };
   const canCommit = () => open.current && !p.readOnly;
   useEffect(() => setProblem(null), [p.selection.join(",")]);
