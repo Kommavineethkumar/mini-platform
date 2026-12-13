@@ -17616,3 +17616,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When an independent list fails to load, count only fresh results and label the number as a lower bound until every count source is available.
 
 **Verification:** 0fb9656a2; reproduced an incomplete subtotal presented as exact, then 24 focused tests and strict Portal TypeScript passed. No live requests.
+
+## Prompt 2054: Reader sidebar tab shortcuts do not turn PDF pages
+
+**Status:** Verified on main (875ffde96). Not deployed.
+
+**Prompt:** Use Left, Right, Home and End to move between sidebar tabs while preserving their single keyboard tab stop. PDF navigation still works outside the tab strip.
+
+**Verification:** 875ffde96; reproduced a page turn from the sidebar, then 93 focused tests and full Reader TypeScript passed. No native or real document test.
