@@ -64,8 +64,7 @@ export function IssuesTab({ c, s }: { c: Controller; s: UiState }) {
   }
   const body = !h || (h.loading && h.issues.length === 0) ? <p class="muted">Loading…</p>
     : !on ? <p class="muted">{OFF}</p>
-    // Nothing is retried without remounting, so a blank pane would leave the person guessing: tell them, in a neutral line.
-    : h.unread ? <p class="muted">Could not read the issue list.</p>
+    : h.unread ? <IssueReadRetry c={c} />
     : h.issues.length === 0 ? <p class="muted">No issues. Runs that go wrong again and again will show up here.</p>
     : GROUP_ORDER.filter((g) => groups[g]).map((g) => {
       const id = `issues-group-${g}`;
@@ -85,6 +84,26 @@ export function IssuesTab({ c, s }: { c: Controller; s: UiState }) {
       <ClearFooter c={c} />
     </div>
   );
+}
+
+/** Recovery only reads the issue book; it never clears it or repeats an issue action. */
+function IssueReadRetry({ c }: { c: Controller }) {
+  const [retrying, setRetrying] = useState(false);
+  const phase = useRef<"ready" | "reading" | "closed">("ready");
+  useLayoutEffect(() => () => { phase.current = "closed"; }, []);
+  const retry = async () => {
+    if (phase.current !== "ready") return;
+    phase.current = "reading";
+    setRetrying(true);
+    try { await c.loadIssues(); }
+    finally {
+      if (phase.current === "reading") { phase.current = "ready"; setRetrying(false); }
+    }
+  };
+  return <div>
+    <p class="muted" role="status">{retrying ? "Checking the issue list…" : "Could not read the issue list."}</p>
+    <Button size="sm" busy={retrying} onClick={() => void retry()}>Retry issue list</Button>
+  </div>;
 }
 
 /** Each row's name for its buttons: its title; with where it was seen when another row has the same title; with its place in that run of rows when even those match. */

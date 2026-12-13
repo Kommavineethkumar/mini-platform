@@ -868,3 +868,64 @@ it("keeps a confirmed check-in visible when an earlier feed refresh returns", as
   expect(host.textContent).toContain("Check-in posted.");
   expect(mocks.portalRequest.mock.calls.filter(([, method]) => method === "POST")).toHaveLength(1);
 });
+
+it("does not let a feed refresh erase or replace an unrelated post refusal", async () => {
+  await act(async () => { render(<App />, host); });
+  await vi.waitFor(() => expect(host.textContent).toContain("No check-ins yet."));
+  const field = host.querySelector("textarea")!;
+  const post = [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Post check-in")!;
+  mocks.beforeSet.mockRejectedValueOnce(new Error("Submission confirmation lost"));
+  await act(() => {
+    field.value = "My unsent check-in";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    post.click();
+  });
+  await vi.waitFor(() => expect(host.textContent).toContain("Could not confirm the check-in."));
+  const invalidate = () => listeners.get("portal.invalidate")?.({});
+  const drain = async () => { await act(async () => { invalidate(); await new Promise(r => setTimeout(r, 10)); }); };
+  await drain();
+  expect(host.textContent).toContain("Could not confirm the check-in.");
+  expect(field.value).toBe("My unsent check-in");
+
+  mocks.beforeGet.mockRejectedValueOnce(new Error("Recent history temporarily offline"));
+  await drain();
+  expect(host.textContent).toContain("Could not confirm the check-in.");
+  expect(host.textContent).toContain("Recent history temporarily offline");
+  expect(host.textContent).not.toContain("No check-ins yet.");
+  await drain();
+  expect(host.textContent).not.toContain("Recent history temporarily offline");
+  expect(host.textContent).toContain("Could not confirm the check-in.");
+  expect(mocks.beforeSet).toHaveBeenCalledTimes(1);
+});
+
+it("keeps an unsent sign-off item in its original milestone when switching", async () => {
+  const scope = { workspace: "local:one" };
+  mocks.store.set(key(scope, "milestones"), [{ id:"release-a", title:"Release A" }, { id:"release-b", title:"Release B" }]);
+  await act(async () => { render(<App />, host); });
+  const gates = [...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === "Release gates")!;
+  await act(() => gates.click());
+  const field = () => host.querySelector<HTMLInputElement>('input[placeholder="QA smoke pass"]')!;
+  await vi.waitFor(() => expect(field()).not.toBeNull());
+  const milestone = () => [...host.querySelectorAll("select")].find(s => [...s.options].some(o => o.value === "release-a"))!;
+  const add = () => [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Add sign-off")!;
+  const edit = (value: string) => { field().value = value; field().dispatchEvent(new Event("input", { bubbles: true })); };
+  const select = (value: string) => { milestone().value = value; milestone().dispatchEvent(new Event("change", { bubbles: true })); };
+  await act(() => edit("Private notes for Release A"));
+  await vi.waitFor(() => expect(add().disabled).toBe(false));
+  await act(() => { select("release-b"); add().click(); });
+  await vi.waitFor(() => expect(milestone().value).toBe("release-b"));
+  expect(field().value).toBe("");
+  expect(mocks.beforeSet).not.toHaveBeenCalled();
+  await act(() => edit("Private notes for Release B"));
+  await act(() => select("release-a"));
+  expect(field().value).toBe("Private notes for Release A");
+  await act(() => select("release-b"));
+  expect(field().value).toBe("Private notes for Release B");
+  const other = { workspace: "local:two" };
+  mocks.store.set(key(other, "milestones"), [{ id:"release-b", title:"Same milestone ID in another workspace" }]);
+  await act(async () => listeners.get("context")?.(other));
+  await vi.waitFor(() => expect(milestone()?.value === "release-b" || host.textContent?.includes("Same milestone ID in another workspace")).toBe(true));
+  await vi.waitFor(() => expect(field()).not.toBeNull());
+  expect(field().value).toBe("");
+  expect(mocks.beforeSet).not.toHaveBeenCalled();
+});

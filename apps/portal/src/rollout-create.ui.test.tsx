@@ -1,13 +1,15 @@
 // @vitest-environment happy-dom
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { expect, it, vi } from "vitest";
-import { setAccount } from "./portal";
+import { afterEach, expect, it, vi } from "vitest";
+import { clearPortalGetCache, setAccount } from "./portal";
 import { Rollouts } from "./sections/Rollouts";
 
 const { request, scope } = vi.hoisted(() => ({ request: vi.fn(), scope: { account: "fixture", org: "org" } }));
 vi.mock("./session", () => ({ useSession: () => ({ account: scope.account, org: { id: scope.org }, role: "approver", isOperator: false }) }));
 vi.mock("./host", async original => ({ ...await original<typeof import("./host")>(), mini: { portal: { request } } }));
+
+afterEach(() => clearPortalGetCache("fixture"));
 
 it("starts one synthetic pilot using the current version and checked workspaces", async () => {
   const root = document.body.appendChild(document.createElement("div"));
@@ -212,7 +214,11 @@ it("does not start a rollout while the selected pilot roster is refreshing or fa
     expect(start.disabled).toBe(false);
     response = held;
     try {
-      await act(() => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate")); });
+      await act(() => {
+        window.dispatchEvent(new CustomEvent("mini:portal.invalidate"));
+        start.click();
+      });
+      expect(request.mock.calls.filter(([, method]) => method === "POST")).toEqual([]);
       expect(start.disabled).toBe(true);
     } finally {
       await act(async () => { fail(); await held.catch(() => undefined); });

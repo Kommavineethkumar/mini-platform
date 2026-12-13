@@ -638,6 +638,24 @@ describe("recolouring a highlight from the keyboard", () => {
     expect(document.activeElement).toBe(quote());
   });
 
+  it.each([
+    [["c", "c"], "pink", "Pink highlight"],
+    [["3", "1"], "yellow", "Yellow highlight"],
+  ] as const)("saves rapid colour shortcuts %j in order", async (keys, color, announcement) => {
+    await show({ url: article.url, title: article.title });
+    select(1, 0, 8); await mouseup(block(1)); await press("Highlight yellow");
+    const passage = quote();
+    passage.focus();
+    await act(() => {
+      for (const key of keys) passage.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    });
+    await settle();
+    expect(root.querySelector("mark.hl")?.className).toContain(`hl-${color}`);
+    expect(status()).toBe(announcement);
+    expect((kv.m.get(KV.highlights) as Record<string, { items: { color: string }[] }>)[article.url]?.items[0]?.color).toBe(color);
+    expect(document.activeElement).toBe(quote());
+  });
+
   it("other keys do nothing, and Enter still jumps to the passage", async () => {
     await show({ url: article.url, title: article.title });
     select(1, 0, 8); await mouseup(block(1)); await press("Highlight blue");

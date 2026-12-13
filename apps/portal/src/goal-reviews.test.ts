@@ -192,3 +192,31 @@ it.each(["cancel", "submit", "compose"] as const)("uses only the active receivin
     await vi.waitFor(() => expect(root.textContent).toContain("Changes requested: Latest review reason"));
   }
 });
+
+it("retains the current goal review page when an older page fails and retries its exact cursor", async () => {
+  const workspace = "support";
+  const path = "/workspaces/support/goal-reviews";
+  const cursor = "cursor with spaces /";
+  const older = `${path}?after=${encodeURIComponent(cursor)}`;
+  const summary = (shareId: string, portfolioName: string) => ({ shareId, portfolioName, requesterName: "Fixture team",
+    proposalRevision: 1, currentProposal: true, decision: null });
+  let olderReads = 0;
+  request.mockImplementation(async (_account, method, route) => {
+    expect(method).toBe("GET");
+    if (route === path) return { workspaceId: workspace, next: cursor, reviews: [summary("new", "Current review")] };
+    if (route !== older) throw new Error("Unexpected goal review fixture request");
+    if (++olderReads === 1) throw new Error("Older goal reviews could not be read");
+    return { workspaceId: workspace, next: null, reviews: [summary("old", "Older review")] };
+  });
+  await show(workspace);
+  await click("More reviews");
+  await vi.waitFor(() => expect(root.textContent).toContain("Older goal reviews could not be read"));
+  expect(root.textContent).toContain("Current review");
+  const retry = need(button("Retry more reviews"), "retry older goal reviews");
+  await act(() => { retry.click(); retry.click(); });
+  await vi.waitFor(() => expect(root.textContent).toContain("Older review"));
+  expect(root.textContent).not.toContain("Current review");
+  expect(request.mock.calls).toEqual([
+    ["recipient-fixture", "GET", path], ["recipient-fixture", "GET", older], ["recipient-fixture", "GET", older],
+  ]);
+});

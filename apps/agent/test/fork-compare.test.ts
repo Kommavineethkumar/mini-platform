@@ -149,7 +149,7 @@ describe("Compare branches: split and read", () => {
     expect(d.split.right.map((x) => x.id)).toEqual(["n1", "m2", "i2"]);
     expect(Object.keys(d.runs).sort()).toEqual(["r2", "r5"]);
     expect(getRun).toHaveBeenCalledTimes(1); // r5 was known; r1 is before the split
-    expect(getRun).toHaveBeenCalledWith("r2");
+    expect(getRun).toHaveBeenCalledWith("r2", { readOnly: true });
   });
 
   it("reads an inactive branch from the chat itself, and says why when the other side is gone", async () => {

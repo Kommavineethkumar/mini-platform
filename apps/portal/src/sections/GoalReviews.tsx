@@ -44,6 +44,7 @@ export function GoalReviews({ account, workspace, workspaceName, onClose }: {
   const setReason = (text: string) => { currentReason.current = text; paintReason(text); };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const [retryCursor, setRetryCursor] = useState<string>();
   const active = useRef(false);
   const lock = useRef(false);
   const hostWorkspace = useRef(mini.context?.workspace).current;
@@ -57,11 +58,17 @@ export function GoalReviews({ account, workspace, workspaceName, onClose }: {
     finally { lock.current = false; if (current()) setBusy(false); }
   };
   const load = (after?: string) => perform(async () => {
-    setPage(undefined); setOpen(undefined); setReview(undefined); setReason("");
-    const found = await mini.portal.request<Page>(account, "GET", path + (after ? `?after=${encodeURIComponent(after)}` : ""));
-    if (!current()) return;
-    if (found?.workspaceId !== workspace || !Array.isArray(found.reviews)) throw new Error("Portal did not return this workspace’s goal reviews.");
-    setPage(found);
+    if (!after) setPage(undefined);
+    setOpen(undefined); setReview(undefined); setReason(""); setRetryCursor(undefined);
+    try {
+      const found = await mini.portal.request<Page>(account, "GET", path + (after ? `?after=${encodeURIComponent(after)}` : ""));
+      if (!current()) return;
+      if (found?.workspaceId !== workspace || !Array.isArray(found.reviews)) throw new Error("Portal did not return this workspace’s goal reviews.");
+      setPage(found);
+    } catch (err) {
+      if (current() && after) setRetryCursor(after);
+      throw err;
+    }
   });
   useEffect(() => {
     active.current = true; void load();
@@ -116,7 +123,7 @@ export function GoalReviews({ account, workspace, workspaceName, onClose }: {
         <Button disabled={busy} onClick={() => void preview(entry)}>Review {entry.portfolioName} · revision {entry.proposalRevision} · {entry.requesterName}</Button>
         <span>{entry.decision ? words[entry.decision] : entry.currentProposal ? " Awaiting review" : " Older proposal"}</span>
       </li>)}</ul>
-      {page.next && <Button disabled={busy} onClick={() => void load(page.next ?? undefined)}>More reviews</Button>}
+      {page.next && <Button disabled={busy} onClick={() => void load(page.next ?? undefined)}>{page.next === retryCursor ? "Retry more reviews" : "More reviews"}</Button>}
     </>}
     {open && <section aria-label="Exact team goal review">
       <Button size="sm" disabled={busy} onClick={() => { setOpen(undefined); setReview(undefined); }}>Back to reviews</Button>

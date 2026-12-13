@@ -16883,6 +16883,8 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 **Verification:** Both stale-roster regressions reproduced before the fix. Five rendered mock tests and strict Portal TypeScript passed; no real rollout was started.
 
+**Before-paint follow-up (c1d0e4bc4):** Retire the old confirmed roster as soon as the refresh starts, even before React paints loading. Synthetic invalidation and Start in the same turn send zero POSTs and preserve the draft. Both rollout suites (10/10) and Portal TypeScript passed. No real rollout.
+
 ## Prompt 1962: Retry the original workspace PDF at the requested page
 
 **Status:** Verified on main (314d6160b). Not deployed.
@@ -19035,6 +19037,8 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 **Implementation boundary:** First add an admin-only read-only check for a pinned, non-bundled release and an exact org or workspace target. Use standard org membership and only the intended workspace grant; exclude personal listings and publisher, reviewer, or admin exceptions. Reuse the pure rollout rule for that target; do not call download authorization, which records an audit event. Report whether the target offers the release, not whether a particular person or device can install or launch it. Unpinned or bundled resolution and recipient-specific eligibility remain Unknown. Do not silently pin legacy rows.
 
+**Exact pinned release regression:** Effective templates currently keep the version pin but infer availability from the newest Catalog card for that package. Keep the 1.1 card visible in both fixtures: the required 1.0 must be reported available with its own digest when approved and offered, and unavailable without a digest when withdrawn. Match the exact pinned version at preview and revalidation; never borrow 1.1 availability or its digest. Ordinary unpinned drafts remain Unknown.
+
 **Publish follow-up:** Reuse the check in versioned reviewed create/update transactions before writing; preserve already-recorded create receipts. Seed tests with ordinary-member template visibility, private catalog listings, pilot/nonpilot rollout and paused phases, and stale reviewed writes. A separate actual-member test can confirm the target preview with synthetic accounts; no live impersonation, grants, downloads, or installs.
 
 ## Prompt 2229: Export only the currently reviewed Portal project preview
@@ -19084,3 +19088,195 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Recover a failed calendar open in the same workspace without closing the pane. Coalesce Retry clicks and ignore old controls or responses after the user switches workspaces.
 
 **Verification:** Same workspace recovers an existing teammate event, switching before the click starts no old request, and switching during a read closes the old room without repainting it. 60 focused tests and Schedule TypeScript passed; zero event writes.
+
+## Prompt 2235: Let Agent Navigator retry chat search without losing its scope
+
+**Status:** Verified on main (a97a8f5f8). Not deployed.
+
+**Prompt:** Distinguish a failed scoped chat search from genuine no matches. Keep the entered words and eligible chats for explicit Retry, and ignore old failures after a newer result.
+
+**Verification:** A failed synthetic read shows Retry; duplicate clicks cause one same-query scoped read. Genuine empty still reports no matches. 88 offline tests and Agent TypeScript passed on the exact post-PR #321 source. No actual chats, models or native runtime.
+
+## Prompt 2236: Recover unreadable saved Reader reply drafts without replacing typed text
+
+**Status:** Verified on main (27f4c53be). Not deployed.
+
+**Prompt:** Offer a read-only retry for the exact private saved-reply list when it fails. Keep typed reply text and don't confuse a saved unsent reply with a pending delivery receipt.
+
+**Verification:** A first read failure displays Retry, two quick clicks issue one local read, and the saved reply reappears without overwriting typed text or posting. 50 rendered tests and Reader TypeScript passed; two opt-ins skipped.
+
+## Prompt 2237: Keep Check-ins post warnings independent of feed refresh errors
+
+**Status:** Verified on main (120004790). Not deployed.
+
+**Prompt:** Put feed read failures beside Recent check-ins. An automatic refresh, successful or not, must not clear or replace a warning about an unresolved post.
+
+**Verification:** With one synthetic post attempt, a successful feed read preserves its warning and a failed read displays a separate history message without showing a false empty state. 39 rendered tests and Check-ins TypeScript passed.
+
+## Prompt 2238: Respect shortcuts and composing arrows in Browser New Tab Search with
+
+**Status:** Verified on main (f51779709). Not deployed.
+
+**Prompt:** The search-provider picker should only use ordinary arrow keys for scope selection; leave shortcuts and input-method navigation alone.
+
+**Verification:** Three synthetic modified/composing keys are not consumed and change neither scope nor focus. Plain Right continues to choose and focus the next scope. 88 focused tests and Browser TypeScript passed.
+
+## Prompt 2239: Wait for finished text before sending a Portal pilot report
+
+**Status:** Verified on main (47faa3d4e). Not deployed.
+
+**Prompt:** Block pilot report and stage action submission while optional note text is still composing. Read the finished note on composition end and retain the duplicate-flight guard.
+
+**Verification:** Synthetic partial Japanese sends nothing; deliberate repeats after composition send one report with the exact finished note. Two focused tests and Portal TypeScript passed. The broader run initially had four pre-existing fixture failures. Test-only cache isolation (9f0c6ab6a) brought both rollout suites to 10/10 passing with unchanged assertions and no production code changes. No live reports.
+
+## Prompt 2240: Retire Canvas Next Version drafts when the same board handle is replaced
+
+**Status:** Verified on main (81197e82f). Not deployed.
+
+**Prompt:** A replacement board can reuse the same handle and frame IDs. Retire pending proposals and stale Draft, Place and Discard controls at the replacement notification, before repaint.
+
+**Verification:** Modeled two-editor replacements accept no late proposal and no stale shape, lineage or comment writes. Fresh explicit review still works. 74 rendered/model checks and Canvas TypeScript passed. Does not cancel already-issued requests.
+
+## Prompt 2241: Retry a failed Agent Issues list read in place
+
+**Status:** Verified on main (b68810e1e). Not deployed.
+
+**Prompt:** Offer a read-only Retry when the Issues list cannot load. Distinguish loading from failure, coalesce rapid clicks, and never clear issues or repeat triage.
+
+**Verification:** A failed local read shows Retry; two quick clicks start one read, and a later successful attempt restores saved issues without writes. 54 offline tests and Agent TypeScript passed.
+
+## Prompt 2242: Treat a malformed Files Recent response as unreadable, not empty
+
+**Status:** Verified on main (d8fd96ec6). Not deployed.
+
+**Prompt:** Validate the whole saved Recent list before applying it. Show the existing read-only Retry on an incomplete response while preserving genuine empty and legacy explicit-empty responses.
+
+**Verification:** Missing items and partially malformed lists both show Retry. The recovered empty response renders normally without opening any file. 67 rendered tests and Files TypeScript passed.
+
+## Prompt 2243: Stop pending Team Board mention navigation when the inbox closes
+
+**Status:** Verified on main (5a9c1cc66). Not deployed.
+
+**Prompt:** Honor the actual open state of the Mentions disclosure before and after a task lookup, even if its change event has not fired.
+
+**Verification:** Closing before a held lookup returns starts no navigation or read receipt. A fresh click after reopening navigates once and marks only that mention. 29 synthetic tests passed, one opt-in skipped, plus Team Board TypeScript.
+
+## Prompt 2244: Preserve shortcut keys while choosing a Browser profile
+
+**Status:** Verified on main (003f82260). Not deployed.
+
+**Prompt:** Do not let Command or Control plus a digit or modified Enter/Space activate a profile or close the picker. Keep ordinary number-key selection and arrows working.
+
+**Verification:** Four synthetic shortcut activations leave the profile and picker unchanged, while plain 2 selects once. 72 focused tests and Browser TypeScript passed. Native platform shortcuts and modifier arrows are not covered.
+
+## Prompt 2245: Fetch the latest shared Portal Knowledge note when reopening it
+
+**Status:** Verified on main (53f2806de). Not deployed.
+
+**Prompt:** On selecting a note, read the exact path from Portal rather than reusing its recently cached body. Retain the existing account/path guard and leave manual Refresh unchanged.
+
+**Verification:** In an offline Portal transport fixture, Back then reopening within the cache window shows the newer body and makes exactly two reads of the same note. 10 rendered tests and Portal TypeScript passed.
+
+## Prompt 2246: Retry only personal Schedule events without reopening the shared calendar
+
+**Status:** Verified on main (7d6761c59). Not deployed.
+
+**Prompt:** When Only me events fail and the team calendar is healthy, recover only the personal read. Keep the shared calendar and its editor intact; don't apply late personal results after switching workspaces.
+
+**Verification:** Synthetic double-click produces one personal read and zero team reopen or writes. The saved appointment and personal audience return, and a late old-scope room closes. 77 focused tests and Schedule TypeScript passed.
+
+## Prompt 2247: Block Agent Rewind until the exact preview can be checked
+
+**Status:** Verified on main (87d15488e). Not deployed.
+
+**Prompt:** A known message or turn is not a verified file preview. Withhold Rewind when the preview fails, and offer a same-target read-only retry. Do not replay any change automatically.
+
+**Verification:** A failed file check for a known turn cannot enable Rewind. Two retry clicks perform one read; success shows files before Rewind is enabled. 79 focused offline tests and Agent TypeScript passed.
+
+## Prompt 2248: Retry unavailable Notes shelf item details without touching the list
+
+**Status:** Verified on main (f9e358c4b). Not deployed.
+
+**Prompt:** For a visible retained item, offer read-only recovery from a transient or malformed detail reply. Retry the exact selection, preserve its list row, and don't offer retry for access refusal or missing app.
+
+**Verification:** Two clicks attempt one fresh scoped detail read without another list read, opening the app, or changing Notes. 36 focused tests and Notes TypeScript passed. Deep links without a listed row are not covered.
+
+## Prompt 2249: Keep Check-ins sign-off drafts with the milestone they were typed for
+
+**Status:** Verified on main (527ea4ce0). Not deployed.
+
+**Prompt:** Hold drafts in memory for the exact current scope and milestone. Switching between milestones restores their distinct text; switching workspace clears them. Reject clicks from the previous rendered milestone.
+
+**Verification:** A to B to A restores only each milestone’s own unsent text, a stale Add sends nothing, and a different workspace with the same milestone ID starts blank. 40 rendered tests and Check-ins TypeScript passed.
+
+## Prompt 2250: Preserve saved page text when Clear Everything fails
+
+**Status:** Verified on main (56f80f3fa). Not deployed.
+
+**Prompt:** Browser History should only erase Look Again saved text after the bulk history clear is confirmed. Keep the history row and retained text on failure; leave narrower ranges and explicit Forget unchanged.
+
+**Verification:** A simulated host refusal keeps the visit and sends no separate text cleanup. A deliberate successful retry clears both exactly once. 109 focused tests and Browser TypeScript passed; one opt-in test skipped.
+
+## Prompt 2251: Retain current Portal Goal Reviews if the next page cannot load
+
+**Status:** Verified on main (a3e0ec392). Not deployed.
+
+**Prompt:** Keep the confirmed page visible while reading older reviews. On failure, offer a read-only retry for the same exact cursor and replace the page only after a valid response.
+
+**Verification:** A held older-page failure leaves the current review visible. A double-click starts one GET for the encoded cursor; success shows the older page, with no writes. Nine focused tests and Portal TypeScript passed.
+
+## Prompt 2252: Keep queued shared Schedule events open until confirmed
+
+**Status:** Verified on main (5602ef62a). Not deployed.
+
+**Prompt:** Treat the SDK pending result as queued, not saved. Keep the original event and audience in review. A recheck must read the original entry without resending or moving it to another audience.
+
+**Verification:** A scripted pending response preserves the exact draft and produces no second write; same payload confirmed later closes only after deliberate recheck. 77 focused tests and Schedule TypeScript passed. No deployed reconnect or cancellation of queued writes.
+
+## Prompt 2253: Keep Agent Compare branches read-only
+
+**Status:** Verified on main (35ee8c762). Not deployed.
+
+**Prompt:** Load the saved answer without settling overdue background child jobs. Leave normal recovery unchanged so only its explicit path reconciles the overdue status.
+
+**Verification:** Opening real mounted comparison against fixture storage leaves every record and write count unchanged; ordinary recovery still settles the overdue child once. 15 offline tests and Agent TypeScript passed, with no model calls.
+
+## Prompt 2254: Retry malformed Files checkpoint history instead of showing a partial list
+
+**Status:** Verified on main (592f17639). Not deployed.
+
+**Prompt:** Validate the identity and display fields of every checkpoint row. If a row cannot be read, withhold restore cards and offer the existing exact-path read-only Retry. Keep compatible metadata optional.
+
+**Verification:** A mixed valid/malformed fixture shows a warning instead of partial history; two clicks issue one exact read; both valid cards return without creating anything. 85 focused tests and Files TypeScript passed.
+
+## Prompt 2255: Apply rapid Browser highlight color shortcuts in the order typed
+
+**Status:** Verified on main (79936027d). Not deployed.
+
+**Prompt:** Resolve each keyboard color choice against the exact saved highlight inside the existing serialized write, preserving focus and no-op feedback.
+
+**Verification:** Two C presses cycle yellow to blue to pink, and 3 then 1 returns the highlight to yellow. Both regressions reproduced before the fix. 121 focused tests and Browser TypeScript passed; no native or real data.
+
+## Prompt 2256: Keep the confirmed Canvas bot roster when a storage change is refused
+
+**Status:** Verified on main (382401176). Not deployed.
+
+**Prompt:** Wait for local persistence before changing the roster or mention choices. On a refused Add or Remove, keep the previously stored list and let the user explicitly retry.
+
+**Verification:** Two rendered storage-refusal cases preserve the last roster and optional purpose. A confirmed retry updates just the roster once. 39 focused tests and Canvas TypeScript passed; two bot-reply tests skipped and no bot invoked.
+
+## Prompt 2257: Keep both versions when an Agent review note changes while editing
+
+**Status:** Verified on main (bf936875d). Not deployed.
+
+**Prompt:** Guard Save against the inspected note version. If another pane updated it, preserve the newer saved wording and your private draft. Keep my draft allows a separate deliberate Save, not a send or pin.
+
+**Verification:** Old Save before and after repaint cannot overwrite a concurrent edit. Choosing Keep my draft preserves it for a fresh Save. 52 focused tests and Agent TypeScript passed.
+
+## Prompt 2258: Distinguish an unreadable Notes shelf link from a removed item
+
+**Status:** Verified on main (0347af70b). Not deployed.
+
+**Prompt:** For a shelf link outside the loaded list, show unavailable and Retry if its detail read failed. Only show gone when the provider actually returns no item.
+
+**Verification:** A failed detail read never claims removal; a single retry loads the exact linked item with no write. An explicit null fixture still reports removal. 38 focused tests and Notes TypeScript passed.

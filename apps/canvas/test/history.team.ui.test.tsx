@@ -392,6 +392,71 @@ describe("restoring with two editors on the board", () => {
   });
 });
 
+it.each(["pending", "ready"] as const)("retires a %s Next Version draft when Canvas replaces the same board handle", async status => {
+  mocks.settings = { labsReviewRound: true };
+  const finish: ((value: unknown) => void)[] = [];
+  const call = vi.fn(async (action: string) => {
+    expect(action).toBe("agent.ask.v1");
+    return new Promise(resolve => { finish.push(resolve); });
+  });
+  mocks.call = call;
+  const answer = (summary: string) => ({ text: JSON.stringify({
+    summary, shapes: [{ kind: "text", x: 20, y: 20, w: 100, h: 20, text: "Hello" }],
+    answers: [{ comment: "c1", done: true, note: "Added the greeting" }],
+  }) });
+  const peer = fakeCollab(teamScope("member", ME), net).collab;
+  const board = await peer.room("canvas"), comments = await peer.room(FEEDBACK_ROOM);
+  const frame = "seed:1" as ShapeId;
+  const opening = () => [net.log.length, net.room(VERSIONS_ROOM).log.length, net.room(FEEDBACK_ROOM).log.length];
+  try {
+    await board.update(frame, { kind: "frame", parent: { id: "root", pos: "V" }, x: 10, y: 20, w: 300, h: 250,
+      rot: 0, fill: "neutral", stroke: "none", text: "Sign up" }, { ifSeq: 0 });
+    await comments.update("t:aaaaaaaaaaaa", newThread(frame, ME, "Add a greeting", Date.now()), { ifSeq: 0 });
+    const a = await join(teamScope("member", ASHA));
+    const before = opening();
+    await a.selectAll();
+    await a.click("Inspect");
+    await vi.waitFor(() => expect(a.button("Draft next version")?.disabled).toBe(false));
+    const oldStart = a.button("Draft next version")!;
+    await a.click("Draft next version");
+    expect(call).toHaveBeenCalledTimes(1);
+    if (status === "ready") {
+      await act(() => finish[0]?.(answer("Old board's draft")));
+      await vi.waitFor(() => expect(a.button("Place beside Sign up")).toBeTruthy());
+    }
+    const oldPlace = a.button("Place beside Sign up");
+    let replaced = false;
+    const off = a.onReplaced(() => {
+      replaced = true;
+      // The SDK has told Canvas the old board is gone, before the panel has repainted.
+      if (status === "ready") oldPlace?.click(); else oldStart.click();
+    });
+    try {
+      net.replace();
+      await vi.waitFor(() => expect(replaced).toBe(true));
+    } finally { off(); }
+    await tick(0);
+    expect(opening(), "a ready draft from the retired board must not place or write receipts").toEqual(before);
+    expect(call).toHaveBeenCalledTimes(1);
+    expect(a.ids()).toEqual([frame]);
+
+    await a.selectAll();
+    if (status === "pending") await act(() => finish[0]?.(answer("Old board's draft")));
+    await tick(0);
+    expect(document.body.textContent, "a retired answer must not land on the replacement board").not.toContain("Old board's draft");
+    expect(a.button("Place beside Sign up")).toBeUndefined();
+    await a.click("Draft next version");
+    expect(call).toHaveBeenCalledTimes(2);
+    await act(() => finish[1]?.(answer("Fresh review on the replacement")));
+    await vi.waitFor(() => expect(document.body.textContent).toContain("Fresh review on the replacement"));
+    expect(a.button("Place beside Sign up")?.disabled).toBe(false);
+    expect(opening()).toEqual(before);
+  } finally {
+    for (const resolve of finish) resolve(answer("Fixture cleanup"));
+    comments.close(); board.close();
+  }
+});
+
 it.each(["complete", "partial"] as const)("does not share review receipts before Canvas confirms the next version (%s)", async (outcome) => {
   mocks.settings = { labsReviewRound: true };
   mocks.call = async action => {

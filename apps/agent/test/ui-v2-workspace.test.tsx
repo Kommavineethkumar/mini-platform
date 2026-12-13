@@ -742,6 +742,53 @@ describe("6 · Inspector", () => {
 });
 
 describe("7 · Navigator: filters, branches and forks", () => {
+  it("offers one scoped chat search retry instead of saying there are no matches after a failed read", async () => {
+    const { c } = await setup();
+    await seed(c, chat({ id: "conv_report", title: "Fixture report", project: "Work" }), [], false);
+    await seed(c, chat({ id: "conv_personal", title: "Fixture journal", project: "Personal" }), [], false);
+    const search = vi.spyOn(c.store, "searchConversations").mockRejectedValueOnce(new Error("Fixture storage unavailable"));
+    await show(c);
+    const list = byLabel("Chats", root)!;
+    const field = byLabel<HTMLInputElement>("Search chats", list)!;
+    const project = byLabel<HTMLSelectElement>("Project", list)!;
+    await act(() => { project.value = "Work"; project.dispatchEvent(new Event("change", { bubbles: true })); });
+    await type(field, "Fixture");
+    await vi.waitFor(() => expect(search).toHaveBeenCalledExactlyOnceWith("Fixture", 30, ["conv_report"]));
+    await vi.waitFor(() => expect(list.textContent).toContain("Could not search chats."));
+    expect(list.textContent).not.toContain("No chat matches");
+    const retry = btn("Retry search", list)!;
+    expect(retry).toBeDefined();
+    await act(() => { retry.click(); retry.click(); });
+    await vi.waitFor(() => expect(list.querySelector("button.hit")?.textContent).toContain("Fixture report"));
+    expect(search.mock.calls).toEqual([["Fixture", 30, ["conv_report"]], ["Fixture", 30, ["conv_report"]]]);
+    expect(list.textContent).not.toContain("Fixture journal");
+    expect(btn("Retry search", list)).toBeUndefined();
+    expect(field.value).toBe("Fixture");
+
+    await type(field, "No matching report words");
+    await vi.waitFor(() => expect(list.textContent).toContain("No chat matches “No matching report words”."));
+    expect(btn("Retry search", list)).toBeUndefined();
+  });
+
+  it("does not show an older chat search failure over newer matches", async () => {
+    const { c } = await setup();
+    await seed(c, chat({ id: "conv_report", title: "Current report" }), [], false);
+    let rejectOld!: (error: Error) => void;
+    const oldRead = new Promise<never>((_, reject) => { rejectOld = reject; });
+    const search = vi.spyOn(c.store, "searchConversations").mockReturnValueOnce(oldRead);
+    await show(c);
+    const list = byLabel("Chats", root)!;
+    const field = byLabel<HTMLInputElement>("Search chats", list)!;
+    await type(field, "Old words");
+    await vi.waitFor(() => expect(search).toHaveBeenCalledExactlyOnceWith("Old words", 30, ["conv_report"]));
+    await type(field, "Current report");
+    await vi.waitFor(() => expect(list.querySelector("button.hit")?.textContent).toContain("Current report"));
+    await act(async () => { rejectOld(new Error("Late storage error")); });
+    expect(list.querySelector("button.hit")?.textContent).toContain("Current report");
+    expect(list.textContent).not.toContain("Could not search chats.");
+    expect(btn("Retry search", list)).toBeUndefined();
+  });
+
   it("All / Bots / Running / Unread narrow the list, and an empty filter says so", async () => {
     const { c } = await setup();
     await act(async () => { await c.createBot("Orion"); });

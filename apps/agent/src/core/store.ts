@@ -2688,10 +2688,12 @@ export class AgentStore {
     for (const cid of uniqueIds) deleted.set(cid, await this.isDeleted(cid));
     return v.filter((run) => !deleted.get(run.conversationId));
   }
-  async getRun(id: string): Promise<Run | undefined> {
+  async getRun(id: string, { readOnly = false }: { readOnly?: boolean } = {}): Promise<Run | undefined> {
     const v = await this.kv.get<unknown>(K.run(id));
     if (v === undefined || v === null || isRunTombstone(v)) return undefined;
     const original = v as Run;
+    // History previews show what was saved; only recovery-capable callers settle expired children.
+    if (readOnly) return original;
     const now = Date.now();
     const ownerGone = !["running", "waiting"].includes(original.status)
       || (original.resume !== undefined && now - original.resume.heartbeatAt > 30_000);

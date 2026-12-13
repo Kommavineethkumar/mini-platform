@@ -130,6 +130,7 @@ export function App() {
   const joinFlight = useRef<number>();
   const [joiningAt, setJoiningAt] = useState<number>();
   const [openFailure, setOpenFailure] = useState<{ message: string; retry?: () => void } | null>(null);
+  const [privateRecovery, setPrivateRecovery] = useState<{ message: string; retry: () => void } | "loading" | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   /** Something that is not wrong, but the person should know: a drag that did less than it looked like. */
   const [info, setInfo] = useState<string | null>(null);
@@ -182,13 +183,13 @@ export function App() {
       setOpen(null);
       setPlanned(null);
       setOpenFailure(null);
+      setPrivateRecovery(null);
       setNotice(null);
       const ctx = mini.context as { account?: string; workspace?: string } | undefined;
       const expectTeam = scopeKind ? scopeKind !== "personal" : !!(ctx?.account && ctx.workspace && !ctx.workspace.startsWith("local:"));
-      const privatePromise = expectTeam
-        ? c.room<ScheduleEvent, never>(PRIVATE_ROOM, { scope: "personal", validate: validEvent })
-            .then((p) => ({ ok: true as const, room: p }), (e) => ({ ok: false as const, error: e }))
-        : null;
+      const openPrivate = () => c.room<ScheduleEvent, never>(PRIVATE_ROOM, { scope: "personal", validate: validEvent })
+        .then((p) => ({ ok: true as const, room: p }), (e) => ({ ok: false as const, error: e }));
+      const privatePromise = expectTeam ? openPrivate() : null;
       try {
         const r = await c.room<ScheduleEvent, never>(SCHEDULE_ROOM, { validate: validEvent });
         if (gen !== openGen.current || scheduleContext() !== context) {
@@ -206,19 +207,29 @@ export function App() {
           if (privatePromise) void privatePromise.then((res) => { if (res.ok) res.room.close(); });
           return;
         }
-        if (privatePromise) {
-          const res = await privatePromise;
-          if (gen !== openGen.current) { if (res.ok) res.room.close(); return; }
-          if (res.ok) { privateRef.current = res.room; setPrivateRoom(res.room); }
-          else setNotice(`Your Only me events could not be opened: ${explain(res.error)}`);
-        } else {
-          try {
-            const p = await c.room<ScheduleEvent, never>(PRIVATE_ROOM, { scope: "personal", validate: validEvent });
-            if (gen !== openGen.current) { p.close(); return; }
-            privateRef.current = p;
-            setPrivateRoom(p);
-          } catch (e) { if (gen === openGen.current) setNotice(`Your Only me events could not be opened: ${explain(e)}`); }
-        }
+        const sameSchedule = () => gen === openGen.current && scheduleContext() === context && roomRef.current === r &&
+          r.status !== "closed" && r.status !== "access-removed";
+        const settlePrivate = async (reading: ReturnType<typeof openPrivate>) => {
+          const res = await reading;
+          if (!sameSchedule()) { if (res.ok) res.room.close(); return; }
+          if (res.ok) {
+            privateRef.current = res.room;
+            setPrivateRoom(res.room);
+            setPrivateRecovery(null);
+            return;
+          }
+          let retried = false;
+          setPrivateRecovery({
+            message: `Your Only me events could not be opened: ${explain(res.error)}`,
+            retry: () => {
+              if (retried || !sameSchedule()) return;
+              retried = true;
+              setPrivateRecovery("loading");
+              void settlePrivate(openPrivate());
+            },
+          });
+        };
+        await settlePrivate(privatePromise ?? openPrivate());
       } catch (e) {
         if (privatePromise) void privatePromise.then((res) => { if (res.ok) res.room.close(); });
         if (gen === openGen.current && scheduleContext() === context) setOpenFailure({
@@ -448,13 +459,16 @@ export function App() {
     if (!target) throw new Error("Your Only me events are not available right now.");
     const first = createAttempts.current.get(request);
     if (first && first !== target) throw new Error("The event may already be saved for the original audience. Check it there before changing who can see it.");
+    const awaitingSync = "The event is queued for syncing and has not been confirmed.";
     const existing = target.get(request.id);
     if (existing) {
-      if (!existing.pending && eventFingerprint(existing.value) === eventFingerprint(value)) return;
-      throw new Error("This event already exists or is waiting to sync. Check it in the schedule before changing it.");
+      if (existing.pending) throw new Error(awaitingSync);
+      if (eventFingerprint(existing.value) === eventFingerprint(value)) return;
+      throw new Error("This event already exists. Check it in the schedule before changing it.");
     }
     createAttempts.current.set(request, target);
-    await target.update(request.id, value, { ifSeq: 0 });
+    const saved = await target.update(request.id, value, { ifSeq: 0 });
+    if (saved?.pending) throw new Error(awaitingSync);
   };
 
   const reviewedRoom = (s: Stored, seq: number) => {
@@ -678,6 +692,10 @@ export function App() {
         })}
       </div>}
 
+      {privateRecovery === "loading"
+        ? <Banner class="notice" layout="bleed" role="status">Opening your Only me events…</Banner>
+        : privateRecovery && <Banner class="notice" layout="bleed" tone="danger" role="alert"
+            action={<Button size="sm" onClick={privateRecovery.retry}>Retry opening Only me events</Button>}>{privateRecovery.message}</Banner>}
       {notice && (
         <Banner class="notice" layout="bleed" tone="danger" role="alert" onDismiss={() => setNotice(null)}>{notice}</Banner>
       )}

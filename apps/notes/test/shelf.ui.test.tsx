@@ -212,6 +212,62 @@ describe("another app's source, as the list", () => {
     expect(mini.ui.openView).toHaveBeenCalledWith({ app: "dev.mini.browser", view: "main", params: { url: "https://site2.example/" } });
   });
 
+  it("retries only the selected kept item's unavailable detail", async () => {
+    const a = agent();
+    let reads = 0;
+    let finish!: () => void;
+    const hold = new Promise<void>(resolve => { finish = resolve; });
+    use([agent({ item: async input => {
+      if (++reads === 1) return "malformed response";
+      await hold;
+      return a.item?.(input);
+    } })], 500);
+    await mount();
+    await click(entry(MEM));
+    await click(keptRow("The staging server is called Orion"));
+    expect(root.querySelector(".shelf-detail")?.textContent).toContain("Agent did not give more");
+    const retry = must(button("Retry item details"), "Retry item details");
+    const calls = host.calls.length;
+    await act(() => { retry.click(); retry.click(); });
+    await wait(20);
+    expect(reads).toBe(2);
+    expect(host.calls.slice(calls).map(c => c.action)).toEqual(["agent.kept.item.v1"]);
+    expect(host.calls.at(-1)?.input).toMatchObject({ source:"memory", id:"m_fact" });
+    await act(async () => { finish(); await hold; });
+    await vi.waitFor(() => expect(root.querySelector(".shelf-text")?.textContent).toBe("The staging server is called Orion"));
+    expect(button("Retry item details")).toBeUndefined();
+    expect(mini.ui.openView).not.toHaveBeenCalled();
+    expect(apiMocks.update).not.toHaveBeenCalled();
+  });
+
+  it("does not report an unreadable deep-linked item as removed", async () => {
+    const linked = { ...MEMORY[0]!, id:"outside-page", title:"Exact deep-linked item" };
+    let reads = 0;
+    use([agent({ item: input => {
+      expect((input as FakeInput)?.id).toBe(linked.id);
+      return ++reads === 1 ? "malformed response" : { item: linked, text: linked.title };
+    } })]);
+    sdk.params = { source:"dev.mini.agent/memory", item:linked.id };
+    await mount();
+    expect(keptRow(linked.title)).toBeUndefined();
+    await vi.waitFor(() => expect(root.querySelector(".shelf-detail")?.textContent).toContain("Could not read this from Agent"));
+    expect(root.querySelector(".shelf-detail")?.textContent).not.toContain("Not in memory any more");
+    const calls = host.calls.length;
+    await click(button("Retry item details"));
+    await vi.waitFor(() => expect(root.querySelector(".shelf-text")?.textContent).toBe(linked.title));
+    expect(host.calls.slice(calls).map(c => c.action)).toEqual(["agent.kept.item.v1"]);
+    expect(host.calls.at(-1)?.input).toMatchObject({ source:"memory", id:linked.id });
+    expect(apiMocks.update).not.toHaveBeenCalled();
+  });
+
+  it("reports removal only after the provider confirms a missing deep-linked item", async () => {
+    use([agent({ item: () => ({item:null}) })]);
+    sdk.params = { source:"dev.mini.agent/memory", item:"outside-page" };
+    await mount();
+    await vi.waitFor(() => expect(root.querySelector(".shelf-detail")?.textContent).toContain("Not in memory any more"));
+    expect(button("Retry item details")).toBeUndefined();
+  });
+
   it("Show more passes the cursor the app gave", async () => {
     use([agent(), browser({ list: (input: unknown) => browserList({ ...(input as object), limit: 3 }) })]);
     await mount();

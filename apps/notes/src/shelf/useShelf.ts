@@ -9,7 +9,7 @@ import { mini } from "@mini/sdk";
 import { KEPT_LIMITS, type KeptDetail, type KeptItem, type KeptProvider } from "@mini/sdk/kept";
 import { MEMO_MS, type KeptClient, type KeptReason } from "../kept/client";
 import { keptClient } from "../kept/host";
-import { sameKey, type RailProvider, type ShelfKey } from "./model";
+import { reasonWords, sameKey, type RailProvider, type ShelfKey } from "./model";
 
 /** Rows asked for at a time: a page of a source, or the whole of a private source's first page (it is grouped). */
 export const SHELF_PAGE = 50;
@@ -52,6 +52,7 @@ export interface Shelf {
   setQuery(q: string): void;
   more(): void;
   retry(): void;
+  retryDetail(failed: ShelfDetailState): void;
   select(id: string | null): void;
   /** A `source` view param: opened once the rail says that app and source are here; otherwise every note shows. */
   want(key: ShelfKey | null, item?: string | null): void;
@@ -86,6 +87,8 @@ export function useShelf(clientOf: () => KeptClient = keptClient): Shelf {
   const [selected, setSelected] = useState<string | null>(null);
   const [detail, setDetail] = useState<ShelfDetailState | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const [detailAttempt, setDetailAttempt] = useState(0);
+  const detailRef = useRef(detail); detailRef.current = detail;
   const railRef = useRef(rail); railRef.current = rail;
   const railLoadingRef = useRef(railLoading); railLoadingRef.current = railLoading;
   const keyRef = useRef(key); keyRef.current = key;
@@ -202,7 +205,17 @@ export function useShelf(clientOf: () => KeptClient = keptClient): Shelf {
       if (mine !== detailAsk.current) return;
       setDetail(r.ok ? { key, id: selected, loading: false, value: r.value } : { key, id: selected, loading: false, reason: r.reason });
     });
-  }, [key?.appId, key?.source, selected, attempt, hasProvider]);
+  }, [key?.appId, key?.source, selected, attempt, detailAttempt, hasProvider]);
+
+  const retryDetail = useCallback((failed: ShelfDetailState) => {
+    if (detailRef.current !== failed || !sameKey(keyRef.current, failed.key)
+        || !failed.reason || !reasonWords(failed.reason, "").retry) return;
+    detailRef.current = null;
+    clientOf().refresh({ appId: failed.key.appId });
+
+    setDetail({ key: failed.key, id: failed.id, loading: true });
+    setDetailAttempt(n => n + 1);
+  }, []);
 
   /** Look again: the rail, and the source and row in view. */
   const again = useCallback(() => { refreshRail(); if (keyRef.current) setAttempt((n) => n + 1); }, []);
@@ -231,7 +244,7 @@ export function useShelf(clientOf: () => KeptClient = keptClient): Shelf {
 
   // Another workspace: forget every answer and look again.
   useEffect(() => {
-    const off = mini.on?.("context", () => { clientOf().forget(); setRows(null); setDetail(null); setSelected(null); refreshRail(); }) ?? (() => {});
+    const off = mini.on?.("context", () => { clientOf().forget(); setRows(null); detailAsk.current++; detailRef.current = null; setDetail(null); setSelected(null); refreshRail(); }) ?? (() => {});
     const offVis = mini.on?.("visibility", (v: boolean) => { if (v) wake(); }) ?? (() => {});
     const onFocus = () => wake();
     window.addEventListener("focus", onFocus);
@@ -242,7 +255,7 @@ export function useShelf(clientOf: () => KeptClient = keptClient): Shelf {
 
   return {
     rail, railLoading, key, query, rows, selected, detail,
-    open, leave, want, more, refreshRail, refresh,
+    open, leave, want, more, refreshRail, refresh, retryDetail,
     opened: (appId) => { away.current = appId; },
     setQuery: setQueryState,
     retry: () => setAttempt((n) => n + 1),

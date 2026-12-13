@@ -122,6 +122,60 @@ it.each(["Retry", "Cancel and reopen"])("recovers a failed Canvas bot list throu
   expect(room.update).not.toHaveBeenCalled();
 });
 
+it.each(["attach", "remove"] as const)("keeps the saved board bot list when storage refuses to %s", async operation => {
+  const attaching = operation === "attach";
+  const room = fakeRoom([]);
+  const key = boardBotsKey(room.scope.key, "canvas");
+  let saved: unknown = attaching ? [] : [reviewer];
+  let refuse!: (error: Error) => void;
+  const pending = new Promise<void>((_, reject) => { refuse = reject; });
+  const set = vi.fn(async (_key: string, value: unknown) => { saved = value; }).mockReturnValueOnce(pending);
+  const kv = { get: vi.fn(async (name: string) => name === key ? saved : undefined), set } as unknown as Kv;
+  const mini = { on: () => () => {}, call: vi.fn(async (action: string) => {
+    if (action !== BOTS_LIST) throw new Error("Unexpected bot action in settings-only test");
+    return { bots: [{ id: reviewer.botId, title: reviewer.title }] };
+  }) };
+  function Probe() {
+    const tags = useBoardBots({ on: true, mini, room, me: ME, entries: [], kv, frameName: () => "Frame 1" });
+    return <FeedbackPanel room={room} state={{ entries: [], arrangement: {}, peers: [], readOnly: false, status: "live" }}
+      error={null} views={[]} focus={FRAME} frameName={() => "Frame 1"} frameExists={() => true} framesReady me={ME} composeRequest={0}
+      onShow={() => {}} onClose={() => {}} tagBots={tags} />;
+  }
+  const el = document.createElement("div");
+  host = el;
+  document.body.append(el);
+  await act(() => render(<Probe />, el));
+  const named = (label: string) => need([...el.querySelectorAll("button")].find(
+    b => b.getAttribute("aria-label") === label || b.textContent?.trim() === label), label);
+  const listed = () => !!el.querySelector(".fb-bot");
+  const area = need(el.querySelector<HTMLTextAreaElement>('textarea[aria-label="Comment on Frame 1"]'), "comment field");
+  if (attaching) {
+    await act(async () => named("Add a bot").click());
+    const input = need(el.querySelector<HTMLInputElement>('input[placeholder="design crits"]'), "Purpose");
+    await act(() => { input.value = "Layout review"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  } else await vi.waitFor(() => expect(listed()).toBe(true));
+  const action = attaching ? "Add" : "Remove Reviewer from this board";
+  await act(() => named(action).click());
+  expect(set).toHaveBeenCalledTimes(1);
+  const during = listed();
+  await act(async () => { refuse(new Error("Could not save board bot settings")); await pending.catch(() => {}); });
+  expect(el.textContent).toContain("Could not save board bot settings");
+  expect(listed(), "the confirmed roster must survive the refusal").toBe(!attaching);
+  expect(during, "the unconfirmed roster must not become visible").toBe(!attaching);
+  expect(saved).toEqual(attaching ? [] : [reviewer]);
+  if (attaching) expect(el.querySelector<HTMLInputElement>('input[placeholder="design crits"]')?.value).toBe("Layout review");
+  await type(area, "Make a note @");
+  expect(Boolean(el.querySelector('[aria-label="Bots to tag"]'))).toBe(!attaching);
+
+  await act(async () => named(action).click());
+  expect(set).toHaveBeenCalledTimes(2);
+  expect(listed()).toBe(attaching);
+  expect(saved).toEqual(attaching ? [expect.objectContaining({ botId: reviewer.botId, purpose: "Layout review" })] : []);
+  expect(set.mock.calls.every(([writtenKey]) => writtenKey === key)).toBe(true);
+  expect(mini.call.mock.calls).toEqual(attaching ? [[BOTS_LIST, { limit: 100 }]] : []);
+  expect(room.update).not.toHaveBeenCalled();
+});
+
 describe("a board bot's reply across two Canvas sessions", () => {
   it.each(["confirmed", "refused"] as const)("does not report a queued reply as shared before it is %s", async outcome => {
     const net = relay(FEEDBACK_ROOM);

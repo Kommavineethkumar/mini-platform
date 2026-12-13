@@ -20,6 +20,15 @@ import { tellMoved } from "./kinMoved";
 const parent = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf("/")));
 const basename = (path: string) => path.slice(path.lastIndexOf("/") + 1) || "Workspace";
 
+function readableCheckpoint(value: unknown): boolean {
+  if (!value || typeof value !== "object") return false;
+  const cp = value as Partial<Checkpoint>;
+  return typeof cp.id === "string" && !!cp.id && typeof cp.path === "string" && !!cp.path
+    && typeof cp.label === "string"
+    && typeof cp.size === "number" && Number.isSafeInteger(cp.size) && cp.size >= 0
+    && typeof cp.createdAt === "number" && Number.isFinite(cp.createdAt);
+}
+
 type CheckpointScope = { workspace?: string; preview?: number; list: number };
 type RestoreChoice = CheckpointScope & { checkpoint: Checkpoint; review: RestoreReview; diff: string };
 
@@ -322,10 +331,15 @@ export function App() {
     try {
       const reply = await api.recent();
       if (!current()) return;
-      const saved = (reply.items ?? []).flatMap(item => {
+      const items = reply?.items === undefined && reply?.kind === "empty" && typeof reply.empty?.text === "string"
+        ? [] : reply?.items;
+      if (!Array.isArray(items)) { setRecentRead({ kind: "error", workspace }); return; }
+      const saved: string[] = [];
+      for (const item of items) {
         const id = (item as { id?: unknown } | null)?.id;
-        return typeof id === "string" ? [id] : [];
-      });
+        if (typeof id !== "string" || !id) { setRecentRead({ kind: "error", workspace }); return; }
+        saved.push(id);
+      }
       setRecent(paths => [...new Set([...paths, ...saved])].slice(0, 50));
       setRecentRead({ kind: "ready", workspace });
     } catch { if (current()) setRecentRead({ kind: "error", workspace }); }
@@ -427,7 +441,13 @@ export function App() {
     setInspectId(CURRENT_ID);
     try {
       const result = await api.checkpoints(filePath);
-      if (current()) { setCheckpointRows(result.checkpoints); setCheckpointList("ready"); }
+      if (!current()) return;
+      const rows = result?.checkpoints;
+      if (!Array.isArray(rows) || !rows.every(readableCheckpoint)) {
+        throw new Error("Saved checkpoints could not be read.");
+      }
+      setCheckpointRows(rows);
+      setCheckpointList("ready");
     } catch (e) {
       if (current()) setCheckpointList({ error: explain(e), file: filePath, workspace, request, preview });
     }

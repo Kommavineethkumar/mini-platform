@@ -343,7 +343,7 @@ export interface UiState {
    * started and its message is held first in its chat's queue. Cleared when the Tasks page closes.
    */
   queueRemoved?: RemovedQueued[];
-  search: { query: string; hits: SearchHit[] | null };
+  search: { query: string; hits: SearchHit[] | null; scopeKey?: string; failed?: true };
   showArchived: boolean;
   /** The chat whose name is being edited in the list. */
   renaming?: string;

@@ -3,7 +3,7 @@
 import { Button, IconButton, Pill } from "@mini/kit";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { JSX } from "preact";
-import { noteCounts, unsentNotes, type ReviewNote } from "./reviewNotes";
+import { matchesNoteVersion, noteCounts, noteVersion, unsentNotes, type ReviewNote, type SentSnapshot } from "./reviewNotes";
 
 export function ReviewNotes({ notes, sendDisabled, running, onEdit, onRemove, onSend, onClearSent, onClearUnsent }: {
   notes: readonly ReviewNote[];
@@ -11,14 +11,14 @@ export function ReviewNotes({ notes, sendDisabled, running, onEdit, onRemove, on
   sendDisabled: boolean;
   /** A run is going, which is why sending is off. */
   running: boolean;
-  onEdit(id: string, text: string): void;
+  onEdit(original: SentSnapshot, text: string): boolean;
   onRemove(id: string): void;
   /** All unsent notes, or those of one file. */
   onSend(path?: string): void;
   onClearSent(): void;
   onClearUnsent(): void;
 }): JSX.Element | null {
-  type Edit = { id: string; text: string; original: string; token: symbol; composing?: boolean };
+  type Edit = { id: string; text: string; original: SentSnapshot; token: symbol; composing?: boolean };
   const [editing, paintEditing] = useState<Edit | null>(null);
   const activeEdit = useRef<Edit | null>(null);
   const setEditing = (next: Edit | null) => { activeEdit.current = next; paintEditing(next); };
@@ -33,10 +33,10 @@ export function ReviewNotes({ notes, sendDisabled, running, onEdit, onRemove, on
   const paths = [...new Set(notes.map((n) => n.path))];
   const pendingEdit = (edit: Edit | null) => edit && notes.find(n => n.id === edit.id && n.sentAt === undefined);
   const editingPath = pendingEdit(editing)?.path;
-  const hasDraft = (edit: Edit | null) => !!edit && (edit.composing || edit.text !== edit.original) && notes.some(n => n.id === edit.id);
+  const hasDraft = (edit: Edit | null) => !!edit && (edit.composing || edit.text !== edit.original.text) && notes.some(n => n.id === edit.id);
   const openEdit = (note: ReviewNote) => {
     if (activeEdit.current?.id === note.id || hasDraft(activeEdit.current)) return;
-    setEditing({ id: note.id, text: note.text, original: note.text, token: Symbol() });
+    setEditing({ id: note.id, text: note.text, original: noteVersion(note), token: Symbol() });
   };
   const editLocked = hasDraft(editing);
   const send = (path?: string) => {
@@ -62,6 +62,7 @@ export function ReviewNotes({ notes, sendDisabled, running, onEdit, onRemove, on
                 const where = `${n.side === "old" ? "old " : ""}line ${n.line}`;
                 const draft = editing?.id === n.id ? editing : null;
                 const next = draft?.text.trim() ?? "";
+                const changed = draft !== null && !matchesNoteVersion(n, draft.original);
                 return (
                   <li key={n.id} class="ag-note">
                     <div class="ag-note-head">
@@ -88,15 +89,24 @@ export function ReviewNotes({ notes, sendDisabled, running, onEdit, onRemove, on
                             const edit = activeEdit.current;
                             if (edit?.token === draft.token) setEditing({ ...edit, composing: false, text: e.currentTarget.value });
                           }} />
+                        {changed && <div>
+                          <div role="alert">The saved comment changed. Compare it with your draft before saving.</div>
+                          <div style={{ whiteSpace: "pre-wrap" }}>Latest saved wording: {n.text}</div>
+                          <Button size="sm" disabled={draft.composing} onClick={() => {
+                            const edit = activeEdit.current;
+                            if (edit?.token === draft.token && !edit.composing) {
+                              setEditing({ ...edit, original: noteVersion(n), token: Symbol() });
+                            }
+                          }}>Keep my draft</Button>
+                        </div>}
                         <div class="ag-notes-acts">
                           <Button size="sm" kind="ghost" onClick={() => { if (activeEdit.current?.token === draft.token) setEditing(null); }}>Cancel</Button>
-                          <Button size="sm" disabled={draft.composing || !next || next === n.text} onClick={() => {
+                          <Button size="sm" disabled={changed || draft.composing || !next || next === n.text} onClick={() => {
                             const edit = activeEdit.current;
-                            if (edit?.token !== draft.token || edit.composing) return;
+                            if (edit?.token !== draft.token || edit.composing || !matchesNoteVersion(n, edit.original)) return;
                             const text = edit.text.trim();
                             if (!text || text === n.text) return;
-                            setEditing(null);
-                            onEdit(n.id, text);
+                            if (onEdit(edit.original, text)) setEditing(null);
                           }}>Save</Button>
                         </div>
                         {editLocked && <div class="muted" role="status">Save or cancel this edit before opening another comment.</div>}

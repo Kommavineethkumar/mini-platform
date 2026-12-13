@@ -282,6 +282,27 @@ describe("StartPage", () => {
     ]);
   });
 
+  it.each([
+    { name: "Back chord", key: "ArrowLeft", altKey: true },
+    { name: "platform modifier", key: "ArrowRight", metaKey: true },
+    { name: "input method arrow", key: "ArrowDown", isComposing: true },
+  ])("leaves the $name alone while the new-tab search scope is open", async ({ name: _name, ...init }) => {
+    await mount();
+    await openScopes();
+    const web = must(radio("Web"));
+    expect(document.activeElement).toBe(web);
+    const chord = new KeyboardEvent("keydown", { ...init, bubbles: true, cancelable: true });
+    await act(() => { web.dispatchEvent(chord); });
+    expect(chord.defaultPrevented).toBe(false);
+    expect(web.getAttribute("aria-checked")).toBe("true");
+    expect(document.activeElement).toBe(web);
+    const arrow = new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true });
+    await act(() => { web.dispatchEvent(arrow); });
+    expect(arrow.defaultPrevented).toBe(true);
+    expect(radio("GitHub")?.getAttribute("aria-checked")).toBe("true");
+    expect(document.activeElement).toBe(radio("GitHub"));
+  });
+
   it("keeps unfinished start-page input private until composition finishes", async () => {
     await mount();
     const form = must(q("form"), "start search form");
@@ -1109,6 +1130,43 @@ it("keeps a History row’s saved page text until its deletion is confirmed", as
     await vi.waitFor(() => expect(retained).toHaveBeenCalledExactlyOnceWith(row.url, row.profile));
     expect(store.get(key)).toEqual([]);
   } finally { retained.mockRestore(); write.mockRestore(); }
+});
+
+it("keeps Look Again text when deleting all History is not confirmed", async () => {
+  const { snapshots } = await import("../lookAgain");
+  const row = { id: "host-visit", url: "https://retained.fixture.invalid/page", title: "Host visit kept", visitedAt: Date.now() };
+  let refused = true;
+  const request = vi.spyOn(mini, "request").mockImplementation(async <T,>(method: string, path: string): Promise<T> => {
+    if (method === "POST" && path === "/api/v1/data/clear-browsing") {
+      if (refused) throw new Error("Fixture refused bulk History clear");
+      return { cleared: 1 } as T;
+    }
+    return { entries: [row] } as T;
+  });
+  const forget = vi.spyOn(snapshots(), "forgetAll").mockResolvedValue(undefined);
+  const click = (label: string) => act(() => { must(btn(label), label).click(); });
+  const clearEverything = async () => {
+    await click("Clear history");
+    await click("Everything");
+    await click("Delete");
+  };
+  const clearRequests = () => request.mock.calls.filter(([method, path]) => method === "POST" && path === "/api/v1/data/clear-browsing");
+  try {
+    await act(() => { render(<P.HistoryPage onOpen={onOpen} />, root); });
+    await vi.waitFor(() => expect(root.textContent).toContain(row.title));
+    await clearEverything();
+    await vi.waitFor(() => expect(root.textContent).toContain("Browser couldn’t confirm the deletion"));
+    expect(root.textContent).toContain(row.title);
+    expect(clearRequests()).toHaveLength(1);
+    expect(forget).not.toHaveBeenCalled();
+
+    refused = false;
+    await clearEverything();
+    await vi.waitFor(() => expect(forget).toHaveBeenCalledTimes(1));
+    expect(clearRequests()).toHaveLength(2);
+    expect(root.textContent).not.toContain(row.title);
+    expect(root.textContent).not.toContain("Browser couldn’t confirm the deletion");
+  } finally { forget.mockRestore(); request.mockRestore(); S.hostHistory.value = []; }
 });
 
 it("lets the user retry History Undo after an unconfirmed restore without duplicating a visit", async () => {
