@@ -17800,3 +17800,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Passive teammate following should not leave a task with unsaved notes or an active edit. The next teammate selection should follow normally once the task is clean.
 
 **Verification:** Shipped `febdf9c4d`. A mounted collaboration fixture reproduced a same-frame draft loss before the fix; four focused tests and strict TypeScript passed, with zero task writes.
+
+## Prompt 2077: Preserve keyboard focus when teammates remove Canvas layers
+
+**Status:** Verified on main (7636d963e). Not deployed.
+
+**Prompt:** If the focused layer disappears, focus the adjacent surviving row or Canvas when empty, without changing selection or stealing focus from another control.
+
+**Verification:** Shipped `7636d963e`. Two synthetic SDK members exercised the update; 139 tests and strict Canvas TypeScript passed. Three installed or Portal opt-ins skipped.
