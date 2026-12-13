@@ -18508,3 +18508,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When the shared room is healthy but this device cannot read the saved draft, offer a read-only retry for that exact comment or reply. Keep other local drafts untouched, teammate feedback visible, and never resend or write as part of Retry.
 
 **Verification:** Both rendered failure cases reproduced. Two rapid clicks produced one exact read, restored the draft, and made no local writes or shared posts. Forty-nine focused tests and Canvas TypeScript passed.
+
+## Prompt 2165: Read the current exact Portal partner draft on deliberate open
+
+**Status:** Verified on main (6a429535d). Not deployed.
+
+**Prompt:** An explicit Open draft must reread the original request instead of relying on a cached wrong-recipient response. Keep exact request, private state and recipient checks in place. Do not submit or send anything.
+
+**Verification:** The unchanged isolated rendered regression failed before the fix and passed afterward, with Portal TypeScript green. This does not claim the whole partner-work-orders suite passes.
