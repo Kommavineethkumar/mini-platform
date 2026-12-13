@@ -129,7 +129,9 @@ export function App() {
   const retryRecent = currentRecent() && recentRead?.documents === null ? () => {
     if (currentRecent()) loadRecent(activeContext());
   } : undefined;
-  const [notice, setNotice] = useState("");
+  const [noticeEntry, setNoticeEntry] = useState<{ text: string; copyGeneration?: number }>();
+  const notice = noticeEntry?.text ?? "";
+  const setNotice = useCallback((text: string) => setNoticeEntry(text ? { text } : undefined), []);
   const agentPending = useRef<number>();
   const notesPending = useRef<number>();
   const [, paintHandoffs] = useState(0);
@@ -255,8 +257,14 @@ export function App() {
   // ---- Save a copy ------------------------------------------------------------------------------------------
   const copy = useSaveCopy({
     read: (opts) => session.bytes(opts), name: s.name, ranged: s.transfer === "ranged", generation: s.generation,
-    onStarted: (name) => mini.ui.toast(`Download started: ${name}`),
-    onFailed: () => setNotice(session.folder.closed && session.state.transfer === "ranged" ? copyHeld() : "Could not save a copy."),
+    onStarted: (name) => {
+      setNoticeEntry(current => current?.copyGeneration === s.generation ? undefined : current);
+      mini.ui.toast(`Download started: ${name}`);
+    },
+    onFailed: () => setNoticeEntry({
+      text: session.folder.closed && session.state.transfer === "ranged" ? copyHeld() : "Could not save a copy.",
+      copyGeneration: s.generation,
+    }),
   });
   const saveACopy = () => { setPopover(""); copy.start(); };
 
