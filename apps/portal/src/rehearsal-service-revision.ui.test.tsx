@@ -4,7 +4,7 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { agentRehearsalConfig } from "@mini/types";
 import { PortalError } from "./host";
-import { clearPortalGetCache, setAccount, type OpenRehearsal } from "./portal";
+import { agentRehearsals, agentServices, clearPortalGetCache, setAccount, withFreshPortalReads, type OpenRehearsal } from "./portal";
 import { AgentRehearsalReview } from "./sections/AgentRehearsalReview";
 
 const fx = vi.hoisted(() => ({
@@ -56,12 +56,13 @@ const fixture = () => {
   let card: OpenRehearsal = { publication, decision, feedbackVersion: 1 };
   let directory: unknown = { offered: [decoy, listing(1)] };
   let cardError: unknown;
+  let heldCard: Promise<OpenRehearsal> | undefined;
   let directoryError: unknown;
   fx.request.mockImplementation(async (_account, method, path: string) => {
     expect(method).toBe("GET");
     if (path === snapshotPath) {
       if (cardError) throw cardError;
-      return card;
+      return heldCard ?? card;
     }
     if (path === offerPath("ops") || path === offerPath("eng")) {
       if (directoryError) throw directoryError;
@@ -77,6 +78,7 @@ const fixture = () => {
     setDirectory(value: unknown) { directoryError = undefined; directory = value; },
     refuseDirectory() { directoryError = new PortalError("not_found", "Directory unavailable.", 404); },
     setCard(value: OpenRehearsal) { card = value; },
+    holdCard(value: Promise<OpenRehearsal>) { heldCard = value; },
     denyCard() { cardError = new PortalError("not_found", "Rehearsal unavailable.", 404); },
   };
 };
@@ -207,4 +209,50 @@ it("does not apply a valid directory result to a freshly mismatched rehearsal", 
   expect(panel()?.textContent).not.toContain("Historical:");
   expect(reads(snapshotPath)).toHaveLength(2);
   expect(fx.request.mock.calls.every(c => c[1] === "GET")).toBe(true);
+});
+
+it("starts a new service directory read on the click even when the same GET was already pending", async () => {
+  const state = fixture();
+  await show("received");
+  const prior = deferred<unknown>();
+  state.setDirectory(prior.promise);
+  const pending = agentServices.list("receiver", "ops");
+  try {
+    expect(reads(offerPath("ops"))).toHaveLength(1);
+    state.setDirectory({ offered: [listing(2)] });
+    await click(checkLabel);
+    await vi.waitFor(() => expect(reads(offerPath("ops"))).toHaveLength(2));
+    await vi.waitFor(() => expect(status()).toBe("Historical: your directory lists a newer service revision."));
+    expect(reads(snapshotPath)).toHaveLength(2);
+  } finally {
+    await act(async () => { prior.resolve({ offered: [listing(1)] }); await pending; });
+  }
+  expect(status()).toBe("Historical: your directory lists a newer service revision.");
+  expect(panel()?.textContent).toContain("Acknowledged");
+  expect(fx.request.mock.calls.every(c => c[0] === "receiver" && c[1] === "GET")).toBe(true);
+});
+
+it("rechecks access after the click rather than sharing an older authorized rehearsal GET", async () => {
+  const state = fixture();
+  state.setDirectory({ offered: [listing(2)] });
+  await show("received");
+  const prior = deferred<OpenRehearsal>();
+  state.holdCard(prior.promise);
+  // Keep the ordinary exact read pending even though the initial open already cached this response.
+  const pending = withFreshPortalReads(() => agentRehearsals.open("receiver", publication.id));
+  try {
+    expect(reads(snapshotPath)).toHaveLength(2);
+    state.denyCard();
+    await click(checkLabel);
+    await vi.waitFor(() => expect(reads(snapshotPath)).toHaveLength(3));
+    await vi.waitFor(() => expect(panel()).toBeNull());
+    expect(root.textContent).toContain("Rehearsal unavailable.");
+  } finally {
+    await act(async () => { prior.resolve({ publication, decision }); await pending; });
+  }
+  expect(panel()).toBeNull();
+  expect(root.textContent).not.toContain("Historical:");
+  expect(root.textContent).not.toContain(publication.comparisonDigest.slice(0, 16));
+  expect(fx.request.mock.calls.every(c => c[0] === "receiver" && c[1] === "GET")).toBe(true);
+  expect(fx.kv.compareExchange).not.toHaveBeenCalled();
 });

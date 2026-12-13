@@ -329,10 +329,10 @@ function RehearsalServiceRevision({ account, workspace, direction, publication, 
     checking.current = true;
     setStatus("checking");
     try {
-      const directory = await withFreshPortalReads(() => agentServices.list(account, workspace)).catch(() => undefined);
+      const directory = await agentServices.listForRevisionCheck(account, workspace).catch(() => undefined);
       if (!active()) return;
       // Directory access is not access to this named review. Recheck it before showing the directory result.
-      const review = await withFreshPortalReads(() => agentRehearsals.open(account, publication.id));
+      const review = await agentRehearsals.openForRevisionCheck(account, publication.id);
       if (!active()) return;
       setStatus(sameReviewForServiceCheck(review?.publication, publication)
         ? serviceRevisionStatus(directory, direction, publication) : "unavailable");

@@ -130,6 +130,16 @@ async function req<T = unknown>(method: string, path: string, body?: unknown, ta
   }
 }
 
+/** An explicit review check must start its own GET, not join a background read that began before the click. */
+async function readForExplicitCheck<T>(targetAccount: string, path: string): Promise<T> {
+  if (!targetAccount) throw toPortalError({ code: "not_found", message: "No portal account is active." });
+  try {
+    return await mini.portal.request<T>(targetAccount, "GET", path, undefined);
+  } catch (e) {
+    throw toPortalError(e);
+  }
+}
+
 const enc = encodeURIComponent;
 export interface AgentServiceListing {
   id: string; revision: number; team: { id: string; name: string }; owner: { id: string; name: string };
@@ -749,6 +759,8 @@ export const agentServices = {
   settleStewardship: (account: string, workspace: string, id: string, offer: string, action: StewardshipAction) =>
     req<{ transfer: ServiceTransfer }>("POST", `${stewardshipPath(workspace, id)}/${enc(offer)}/${action}`, {}, account),
   list: (account: string, workspace: string) => req<AgentServiceDirectory>("GET", servicePath(workspace), undefined, account),
+  listForRevisionCheck: (account: string, workspace: string) =>
+    readForExplicitCheck<AgentServiceDirectory>(account, servicePath(workspace)),
   publish: (account: string, workspace: string, body: ServiceListingDraft) =>
     req<{ listing: ManagedAgentService }>("POST", servicePath(workspace), body, account),
   revise: (account: string, workspace: string, id: string, expectedRevision: number, listing: ServiceListingDraft) =>
@@ -843,6 +855,8 @@ export const agentRehearsals = {
   list: (account: string, workspace: string, direction: RehearsalDirection, before?: string) =>
     req<RehearsalPage>("GET", `/workspaces/${enc(workspace)}/agent-service-rehearsals${qs({ direction, before })}`, undefined, account),
   open: (account: string, id: string) => req<OpenRehearsal>("GET", rehearsalPath(id), undefined, account),
+  openForRevisionCheck: (account: string, id: string) =>
+    readForExplicitCheck<OpenRehearsal>(account, rehearsalPath(id)),
   pilotReadiness: (account: string, id: string) =>
     req<PilotReadiness>("GET", `${rehearsalPath(id)}/pilot-readiness`, undefined, account),
   pilotPlanPreview: (account: string, id: string) =>
