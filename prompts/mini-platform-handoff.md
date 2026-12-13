@@ -21664,3 +21664,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Apply the same Greek sigma equivalence as Bookmarks to History matching. Preserve the exact titles and URLs displayed and stored, accents, partial matching, time order, filters and limits.
 
 **Verification:** Four intended missing-result cases failed before the fix. All 169 related offline tests and full Browser TypeScript passed. No navigation, writes, native run, or deployment.
+
+## Prompt 2512: Keep each rapid keyboard move in Portal Roadmap
+
+**Status:** Verified on main (f68c83090ec199e460ac6166b77bea40122373c1). Not deployed.
+
+**Prompt:** Use the latest logical focused milestone for consecutive arrow events, even before the view repaints. Preserve one keyboard tab stop, Home and End, existing milestone details navigation and the current read.
+
+**Verification:** The new rendered test lost its second ArrowRight on baseline. All 12 Roadmap checks and scoped TypeScript passed. One existing fake read and no item-open call. No deployed or native check.
