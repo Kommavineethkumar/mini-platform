@@ -53,6 +53,10 @@ export function useTrashActions(
     try {
       const note = await api.restore(id, ws);
       if (!stillPersonal()) return;
+      if (note?.id !== id || typeof note.text !== "string") {
+        setError("Notes could not confirm this restore. Check Notes and Trash before trying again.");
+        return;
+      }
       upsert(note);
       trashRequest.current++;
       setTrash((c) => (c ? c.filter((n) => n.id !== id) : c));
