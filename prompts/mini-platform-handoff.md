@@ -20466,3 +20466,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When moving a bookmark from a rendered picker, require the same item and reviewed source folder on each existing conditional write. An already-matching destination is a no-op. If another pane moved or removed it, refresh the list and explain why a fresh choice is needed. Keep independent title edits and the existing destination check.
 
 **Acceptance:** Mock two ordinary panes changing the same bookmark. Make the older move hit a conflict after another pane moves the row; it must keep the newer folder and show it. A fresh choice writes once, while a concurrent rename and a removed destination behave as expected.
+
+## Prompt 2387: Show when Project Access approvals could not be checked
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** In Portal Approvals, distinguish checking and unavailable Project Access from a confirmed empty result. Offer Retry using the same existing list and leave other confirmed categories visible. Do not present the combined queue as fully checked or a failed earlier row as actionable; leave approval behavior unchanged.
+
+**Acceptance:** In the rendered queue fixture, keep another category usable while Project Access fails. Verify selecting Project Access shows unavailable, Retry reads only, a recognized empty list says nothing is waiting, and a later confirmed row appears normally. Malformed or unsupported replies must not count as zero.
