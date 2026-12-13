@@ -17,20 +17,36 @@ const explain = (e: unknown): string => (e instanceof Error ? e.message : String
 export type VersionsRoom = CollabRoom<Version, never>;
 
 /** The board's versions room: same scope and members as the board, opened only while the lab is on. */
-export function useVersionsRoom(collab: MiniCollab | undefined, canvas: CanvasRoom | null, on: boolean): { room: VersionsRoom | null; error: string | null } {
-  const source = useMemo(() => on && collab && canvas ? { collab, canvas } : null, [collab, canvas, on]);
+export function useVersionsRoom(collab: MiniCollab | undefined, canvas: CanvasRoom | null, on: boolean): {
+  room: VersionsRoom | null; error: string | null; retry?: () => void;
+} {
+  const [attempt, setAttempt] = useState(0);
+  const source = useMemo(() => on && collab && canvas ? { collab, canvas, retrying: false } : null, [collab, canvas, on, attempt]);
+  const active = useRef(source);
+  active.current = source;
   const [result, setResult] = useState<{ source: NonNullable<typeof source>; room: VersionsRoom | null; error: string | null } | null>(null);
   useEffect(() => {
     if (!source) return;
     let live = true, opened: VersionsRoom | null = null;
+    const current = () => live && active.current === source;
     source.collab.room<Version, never>(VERSIONS_ROOM, { validate: validVersion, presenceMs: 0, notifySetConfirmation: true }).then(
-      (r) => { if (live) { opened = r; setResult({ source, room: r, error: null }); } else r.close(); },
-      (e) => { if (live) setResult({ source, room: null, error: `Versions could not be opened: ${explain(e)}` }); },
+      (r) => { if (current()) { opened = r; setResult({ source, room: r, error: null }); } else r.close(); },
+      (e) => { if (current()) setResult({ source, room: null, error: `Versions could not be opened: ${explain(e)}` }); },
     );
-    return () => { live = false; opened?.close(); };
+    return () => {
+      live = false;
+      if (active.current === source) active.current = null;
+      opened?.close();
+    };
   }, [source]);
-  // The effect closes the old room after render; no render of another board may return it or its error.
-  return result && result.source === source ? { room: result.room, error: result.error } : { room: null, error: null };
+  // No render of another board or attempt may return the old room or its error.
+  const shown = result?.source === source ? result : null;
+  const retry = source && shown?.error ? () => {
+    if (active.current !== source || source.retrying || source.canvas.status === "closed" || source.canvas.status === "access-removed") return;
+    source.retrying = true;
+    setAttempt(n => n + 1);
+  } : undefined;
+  return { room: shown?.room ?? null, error: shown?.error ?? null, ...(retry ? { retry } : {}) };
 }
 
 export type Draft =

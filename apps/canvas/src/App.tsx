@@ -733,15 +733,20 @@ export function App() {
     return f.take(token, board, board === s.board ? wordsNow(s.id) : undefined);
   };
 
+  const versionHistoryWritable = () => {
+    const history = versions.room;
+    return !!history && !history.readOnly && (history.status === "live" || history.status === "offline") &&
+      (vs.status === "live" || vs.status === "offline");
+  };
   const draftNextVersion = (frame: ShapeId) => {
-    if (!room || roomRef.current !== room || room.status === "closed") return;
+    if (!room || roomRef.current !== room || room.status === "closed" || !versionHistoryWritable()) return;
     const brief = versionBrief(store.current.doc, store.current.tree, frame, views);
     if (!brief) { setToast("This frame has no open comments for Mini to answer."); return; }
     nextVersion.start(brief, () => store.current.doc);
   };
   const placeNextVersion = async () => {
     const d = nextVersion.draft;
-    if (d?.status !== "ready" || !room || roomRef.current !== room || room.status === "closed") return;
+    if (d?.status !== "ready" || !room || roomRef.current !== room || room.status === "closed" || !versionHistoryWritable()) return;
     const { doc, tree } = store.current;
     const r = await nextVersion.place(d, () => placeVersion({
       doc, tree, proposal: d.proposal, me, now: Date.now(), round: roundOf(made, d.frame), count: doc.size,
@@ -765,7 +770,10 @@ export function App() {
       <reviewMod.NextVersion frame={frame} label={frameLabel({ text: textOf(doc.get(frame)) })} open={roundComments(views, frame).length}
         chain={lineage(made, frame).map((id) => ({ id, label: frameLabel({ text: textOf(doc.get(id)) }), exists: doc.get(id)?.kind === "frame" }))}
         draft={here} busyElsewhere={!!other}
-        blocked={readOnly ? "Your access to this canvas is view only, so Mini cannot add a version to it." : !feedback.room || fs.readOnly ? "Comments are not open on this board yet." : null}
+        blocked={readOnly ? "Your access to this canvas is view only, so Mini cannot add a version to it."
+          : !feedback.room || fs.readOnly ? "Comments are not open on this board yet."
+          : !versionHistoryWritable() ? "Version history needs to be available before Mini can add a version." : null}
+        historyError={versions.error} onRetryHistory={versions.retry}
         compare={ready ? compareProposal(doc, tree, ready) : prior ? compareVersion(doc, tree, prior) : null}
         answers={ready ? ready.answers.map((a) => ({ comment: text.get(a.thread) ?? "", done: a.done, note: a.note })) : []}
         placing={nextVersion.placing} onDraft={() => draftNextVersion(frame)} onPlace={() => void placeNextVersion()} onDiscard={nextVersion.discard} onShow={showFrame} />
