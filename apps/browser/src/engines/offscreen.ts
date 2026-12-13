@@ -281,6 +281,10 @@ function fromBase64(s: string): Uint8Array {
   return bytes;
 }
 
+const syncFramePages = () => {
+  (mini as { setFramePages?: (ids: readonly string[]) => boolean }).setFramePages?.([...surfaces.keys()]);
+};
+
 export function openSurface(wvId: string, tabId: string, deps: SurfaceDeps = { ack: (id, seq, generation) => wv.frameAck(id, seq, generation), input: (id, ev, scroll) => wv.input(id, ev, scroll) }): Surface {
   closeSurface(wvId);
   const s: Surface = {
@@ -297,6 +301,7 @@ export function openSurface(wvId: string, tabId: string, deps: SurfaceDeps = { a
     }),
   };
   surfaces.set(wvId, s);
+  syncFramePages();
   return s;
 }
 
@@ -308,6 +313,7 @@ export function closeSurface(wvId: string) {
   attachCanvas(wvId, null);
   s.latest = null;
   surfaces.delete(wvId);
+  syncFramePages();
 }
 
 function paint(s: Surface, img: ImageBitmap | HTMLImageElement | null, f: FrameEvent) {

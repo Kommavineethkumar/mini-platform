@@ -9,6 +9,7 @@ export interface EventBus {
   sendFrameAck?(id: string, seq: number, generation?: number): boolean;
   sendFrameInput?(id: string, events: unknown[], scroll?: string, viewInstance?: string): boolean;
   sendFrameBounds?(id: string, w: number, h: number, scale?: number, viewInstance?: string): boolean;
+  setFramePages?(ids: readonly string[]): boolean;
   readonly connected: boolean;
   reconnect(): void;
   close(): void;
@@ -51,6 +52,7 @@ export class EventsSocket implements EventBus {
   private count = 0;
   private retry = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
+  private framePages: readonly string[] | null = null;
 
   constructor(private url: () => string, private ctor: WSCtor | undefined, private topics?: readonly string[]) {}
 
@@ -102,6 +104,7 @@ export class EventsSocket implements EventBus {
       this.retry = 0;
       this.retire();
       if (this.topics) { try { ws.send(JSON.stringify({ type: "events.sub", types: this.topics })); } catch { /* onclose follows */ } }
+      if (this.framePages) { try { ws.send(JSON.stringify({ type: "frames.pages", ids: this.framePages })); } catch { /* onclose follows */ } }
     };
     ws.onmessage = (m) => {
       let text: string;
@@ -201,6 +204,19 @@ export class EventsSocket implements EventBus {
     }
   }
 
+  /** Restrict incoming `webview.frame` messages on this socket to the listed page ids. */
+  setFramePages(ids: readonly string[]): boolean {
+    this.framePages = [...ids];
+    const ws = this.ws;
+    if (!ws || ws.readyState !== 1) return false;
+    try {
+      ws.send(JSON.stringify({ type: "frames.pages", ids: this.framePages }));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   close() {
     if (this.timer) { clearTimeout(this.timer); this.timer = null; }
     this.retire();
@@ -220,6 +236,7 @@ export class EventsSocket implements EventBus {
 export class MultiplexedEvents implements EventBus {
   private subs = new Map<string, Set<(e: MiniEvent) => void>>();
   private frameSocket: EventsSocket | null = null;
+  private framePages: readonly string[] | null = null;
   private muxConnected = false;
   private subQueued = false;
 
@@ -241,7 +258,10 @@ export class MultiplexedEvents implements EventBus {
 
   subscribe(type: string, cb: (e: MiniEvent) => void): () => void {
     if (type === "webview.frame") {
-      this.frameSocket ??= new EventsSocket(this.url, this.ctor, [FRAME_EVENT]);
+      if (!this.frameSocket) {
+        this.frameSocket = new EventsSocket(this.url, this.ctor, [FRAME_EVENT]);
+        if (this.framePages) this.frameSocket.setFramePages(this.framePages);
+      }
       return this.frameSocket.subscribe(type, cb);
     }
     let set = this.subs.get(type);
@@ -306,6 +326,11 @@ export class MultiplexedEvents implements EventBus {
 
   sendFrameBounds(id: string, w: number, h: number, scale?: number, viewInstance?: string): boolean {
     return this.frameSocket?.sendFrameBounds(id, w, h, scale, viewInstance) ?? false;
+  }
+
+  setFramePages(ids: readonly string[]): boolean {
+    this.framePages = [...ids];
+    return this.frameSocket?.setFramePages(this.framePages) ?? false;
   }
 
   reconnect() {

@@ -84,6 +84,8 @@ struct Browser {
     last_used: Mutex<Instant>,
     /// Set once a stop has been asked for: the process may live on for its grace time, but no new page may use it.
     stopping: AtomicBool,
+    /// One prewarmed `about:blank` `(target_id, session_id)` ready for immediate allocation on the next `create`.
+    warm_target: Mutex<Option<(String, String)>>,
     kill: Mutex<Option<oneshot::Sender<bool>>>,
     done: watch::Receiver<bool>,
 }
@@ -750,6 +752,7 @@ impl Chromium {
             launch: launch.clone(),
             last_used: Mutex::new(Instant::now()),
             stopping: AtomicBool::new(false),
+            warm_target: Mutex::new(None),
             kill: Mutex::new(Some(kill_tx)),
             done: done_rx,
         });
@@ -1147,10 +1150,48 @@ impl Chromium {
     async fn open_tab(self: &Arc<Self>, b: &Arc<Browser>, id: String, seed: TabSeed) -> MiniResult<(String, Option<String>)> {
         let TabSeed { app_id: app, view_instance, context: ctx, store, pack, size, scale, quality, visible, url } = seed;
         let app = app.as_str();
-        let r = b.cdp.send("Target.createTarget", json!({ "url": "about:blank" }), None).await?;
-        let target = r["targetId"].as_str().ok_or_else(|| upstream("The engine did not open a page."))?.to_string();
-        let r = b.cdp.send("Target.attachToTarget", json!({ "targetId": target, "flatten": true }), None).await?;
-        let session = r["sessionId"].as_str().ok_or_else(|| upstream("The engine did not attach to the page."))?.to_string();
+        let prewarmed = b.warm_target.lock().unwrap().take();
+        let (target, session) = if let Some(pair) = prewarmed {
+            pair
+        } else {
+            let r = b.cdp.send("Target.createTarget", json!({ "url": "about:blank" }), None).await?;
+            let target = r["targetId"].as_str().ok_or_else(|| upstream("The engine did not open a page."))?.to_string();
+            let r = b.cdp.send("Target.attachToTarget", json!({ "targetId": target, "flatten": true }), None).await?;
+            let session = r["sessionId"].as_str().ok_or_else(|| upstream("The engine did not attach to the page."))?.to_string();
+            (target, session)
+        };
+        // Refill one prewarmed blank target asynchronously after navigation settles (deferred so it never competes with first paint).
+        if b.pid.is_some() && b.warm_target.lock().unwrap().is_none() && b.running() {
+            let b_warm = b.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(Duration::from_millis(120)).await;
+                if !b_warm.running() || b_warm.warm_target.lock().unwrap().is_some() {
+                    return;
+                }
+                let Ok(r) = b_warm.cdp.send("Target.createTarget", json!({ "url": "about:blank" }), None).await else { return };
+                let Some(tid) = r["targetId"].as_str().map(String::from) else { return };
+                let Ok(r) = b_warm.cdp.send("Target.attachToTarget", json!({ "targetId": tid, "flatten": true }), None).await else {
+                    b_warm.cdp.post("Target.closeTarget", json!({ "targetId": tid }), None);
+                    return;
+                };
+                let Some(sid) = r["sessionId"].as_str().map(String::from) else {
+                    b_warm.cdp.post("Target.closeTarget", json!({ "targetId": tid }), None);
+                    return;
+                };
+                let discard = {
+                    let mut slot = b_warm.warm_target.lock().unwrap();
+                    if b_warm.running() && slot.is_none() {
+                        *slot = Some((tid.clone(), sid));
+                        false
+                    } else {
+                        true
+                    }
+                };
+                if discard {
+                    b_warm.cdp.post("Target.closeTarget", json!({ "targetId": tid }), None);
+                }
+            });
+        }
         let nonce: String = new_id("n").chars().filter(|c| c.is_ascii_alphanumeric()).rev().take(14).collect();
         // `reap_idle` marks a browser stopping under this same lock, so a page lands either before (and keeps the
         // browser busy) or after (and is refused here, and `create` retries on a fresh browser), never inside a stop.

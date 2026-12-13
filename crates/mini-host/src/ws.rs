@@ -436,6 +436,31 @@ fn frame_bounds_ctl(t: &str) -> Option<(&str, (u32, u32), Option<f64>, Option<&s
     Some((msg.id, size, scale, msg.view_instance))
 }
 
+#[derive(serde::Deserialize)]
+struct FramePagesMsg {
+    #[serde(rename = "type")]
+    kind: String,
+    ids: Vec<String>,
+}
+
+/// Optional per-view page filter (`{"type":"frames.pages","ids":["cr_..."]}`). When set, this socket only receives
+/// frames for the listed page ids, eliminating redundant cross-view frame traffic in split panes.
+fn frames_pages_ctl(t: &str) -> Option<Vec<String>> {
+    if !t.contains("\"frames.pages\"") {
+        return None;
+    }
+    let msg: FramePagesMsg = serde_json::from_str(t).ok()?;
+    (msg.kind == "frames.pages").then_some(msg.ids)
+}
+
+#[inline]
+fn wants_page(filter: Option<&[String]>, frame: &crate::state::Frame) -> bool {
+    match filter {
+        None => true,
+        Some(ids) => frame.page_id().is_some_and(|id| ids.iter().any(|p| p == id)),
+    }
+}
+
 async fn events_loop(s: S, caller: Caller, delivery: Option<crate::delivery::Delivery>, binary: bool, mut socket: WebSocket) {
     let _open = crate::metrics::ws_guard(crate::metrics::WsKind::Events);
     // Held while this stream is open, dropped with it however it ends.
@@ -453,6 +478,8 @@ async fn events_loop(s: S, caller: Caller, delivery: Option<crate::delivery::Del
             // Frames go only to their owning app's tokens: the shell and external agents never subscribe.
             let frame_app = match &caller.actor { Actor::App { app_id } | Actor::Agent { app_id, .. } => Some(app_id.as_str()), _ => None };
             let mut frames = frame_app.map(|_| s.frames.subscribe());
+            // Optional per-view page filter (`frames.pages`): None = legacy app-wide delivery.
+            let mut frame_pages: Option<Vec<String>> = None;
             // Counted while this socket takes binary frames and wants frames at all, so frames are encoded only for a reader.
             let binary = binary && frames.is_some();
             let mut binary_guard = binary.then(|| s.binary_frames());
@@ -507,6 +534,24 @@ async fn events_loop(s: S, caller: Caller, delivery: Option<crate::delivery::Del
                                 }
                                 continue;
                             }
+                            if let (Some(app), Some(ids)) = (frame_app, frames_pages_ctl(&t)) {
+                                let added: Vec<String> = ids
+                                    .iter()
+                                    .filter(|id| frame_pages.as_ref().is_some_and(|prev| !prev.iter().any(|p| p == *id)))
+                                    .cloned()
+                                    .collect();
+                                frame_pages = Some(ids);
+                                if !added.is_empty() && wants(&topics, FRAME_EVENT) {
+                                    if let Some(rx) = frames.as_mut() {
+                                        for frame in s.frames_after_lag(app, rx) {
+                                            if wants_page(Some(&added), &frame) && !ws_send(&mut socket, frame_message(&frame, binary)).await {
+                                                break 'events;
+                                            }
+                                        }
+                                    }
+                                }
+                                continue;
+                            }
                             if let Some(asked) = events_sub(&t) {
                                 let had_frames = wants(&topics, FRAME_EVENT);
                                 topics = asked;
@@ -527,7 +572,7 @@ async fn events_loop(s: S, caller: Caller, delivery: Option<crate::delivery::Del
                                 if !had_frames && wants_frames {
                                     if let (Some(app), Some(rx)) = (frame_app, frames.as_mut()) {
                                         for frame in s.frames_after_lag(app, rx) {
-                                            if !ws_send(&mut socket, frame_message(&frame, binary)).await {
+                                            if wants_page(frame_pages.as_deref(), &frame) && !ws_send(&mut socket, frame_message(&frame, binary)).await {
                                                 break 'events;
                                             }
                                         }
@@ -557,21 +602,34 @@ async fn events_loop(s: S, caller: Caller, delivery: Option<crate::delivery::Del
                         Some(Ok(_)) => {}
                     },
                     frame = next_frame(&mut frames) => match frame {
-                        Ok(mut frame) => {
-                            if frame_app != Some(frame.app_id.as_str()) || !wants(&topics, FRAME_EVENT) {
+                        Ok(frame) => {
+                            if frame_app != Some(frame.app_id.as_str()) || !wants(&topics, FRAME_EVENT) || !wants_page(frame_pages.as_deref(), &frame) {
                                 continue;
                             }
-                            // If a newer frame for this app is already queued, send the newest directly to keep latency sub-ms.
+                            // Coalesce queued frames per page_id so a burst on one page never drops another page's frame.
+                            let mut latest: Vec<std::sync::Arc<crate::state::Frame>> = vec![frame];
                             if let Some(rx_f) = frames.as_mut() {
                                 while let Ok(newer) = rx_f.try_recv() {
-                                    if frame_app == Some(newer.app_id.as_str()) {
-                                        frame = newer;
+                                    if frame_app != Some(newer.app_id.as_str()) || !wants_page(frame_pages.as_deref(), &newer) {
+                                        continue;
                                     }
+                                    if let Some(pid) = newer.page_id() {
+                                        if let Some(slot) = latest.iter_mut().find(|f| f.page_id() == Some(pid)) {
+                                            *slot = newer;
+                                            continue;
+                                        }
+                                    }
+                                    latest.push(newer);
                                 }
                             }
                             // A token revoked or expired while this socket waited gets no picture.
-                            if !live.is_live() || !ws_send(&mut socket, frame_message(&frame, binary)).await {
+                            if !live.is_live() {
                                 break;
+                            }
+                            for f in latest {
+                                if !ws_send(&mut socket, frame_message(&f, binary)).await {
+                                    break 'events;
+                                }
                             }
                         }
                         Err(RecvError::Lagged(n)) => {
@@ -590,7 +648,7 @@ async fn events_loop(s: S, caller: Caller, delivery: Option<crate::delivery::Del
                             // newest of each of the app's pages goes again in their place. Nothing is acked for the app.
                             let (Some(app), Some(rx)) = (frame_app, frames.as_mut()) else { continue };
                             for frame in s.frames_after_lag(app, rx) {
-                                if !ws_send(&mut socket, frame_message(&frame, binary)).await {
+                                if wants_page(frame_pages.as_deref(), &frame) && !ws_send(&mut socket, frame_message(&frame, binary)).await {
                                     break 'events;
                                 }
                             }

@@ -61,6 +61,22 @@ pub struct Frame {
 }
 
 impl Frame {
+    /// Page id carried by this frame. Zero-allocation slice from the `MWF1` binary header (~5 ns),
+    /// with fallback to the JSON payload for text-only frames.
+    #[inline]
+    pub fn page_id(&self) -> Option<&str> {
+        if let Some(b) = self.binary.as_ref() {
+            const HDR: usize = crate::engines::chromium::frame_wire::HEADER_LEN;
+            if b.len() >= HDR && &b[0..4] == crate::engines::chromium::frame_wire::MAGIC {
+                let id_len = usize::from(b[6]);
+                if id_len > 0 && HDR + id_len <= b.len() {
+                    return std::str::from_utf8(&b[HDR..HDR + id_len]).ok();
+                }
+            }
+        }
+        self.event.as_ref()?.payload.get("id")?.as_str()
+    }
+
     /// The event serialised as JSON text, computed at most once and shared across text sockets.
     pub fn text(&self) -> Option<axum::extract::ws::Utf8Bytes> {
         self.text
