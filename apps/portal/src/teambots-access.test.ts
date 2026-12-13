@@ -160,3 +160,27 @@ it("cancels a team bot edit before a stale Save can change the shared bot", asyn
     root.remove(); setAccount(""); request.mockReset();
   }
 });
+
+it("adds a team bot once per deliberate action even before the button repaints", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  let finish = (_value: { conversationId: string } | undefined) => {};
+  const pending = new Promise<{ conversationId: string } | undefined>(resolve => { finish = resolve; });
+  const onAdd = vi.fn<() => Promise<{ conversationId: string } | undefined>>()
+    .mockReturnValueOnce(pending).mockResolvedValue({ conversationId: "new-chat" });
+  try {
+    await act(() => render(h(BotCard, { bot: bot(), scope: "Platform", onAdd, onEdit: () => {}, onDelete: () => {} }), root));
+    const add = root.querySelector<HTMLButtonElement>('button[aria-label="Add Standup bot to my agent"]');
+    if (!add) throw new Error("Missing Add to My Agent");
+    await act(() => { add.click(); add.click(); });
+    expect(onAdd).toHaveBeenCalledTimes(1);
+    await act(async () => { finish(undefined); await pending; });
+    expect(root.textContent).not.toContain("Added to your agent.");
+    await act(() => add.click());
+    await vi.waitFor(() => expect(root.textContent).toContain("Added to your agent."));
+    expect(onAdd).toHaveBeenCalledTimes(2);
+  } finally {
+    finish(undefined);
+    await act(() => render(null, root));
+    root.remove();
+  }
+});

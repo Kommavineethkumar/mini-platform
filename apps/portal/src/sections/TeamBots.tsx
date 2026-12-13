@@ -78,10 +78,23 @@ function ScopedTeamBots({ s }: { s: ReturnType<typeof useSession> }) {
 
 export function BotCard({ bot, scope, access, onAdd, onEdit, onDelete }: { bot: TeamBot; scope: string; access?: string; onAdd: () => Promise<{ conversationId?: string } | undefined>; onEdit: () => void; onDelete: () => void }) {
   const [busy, wrap] = useBusy();
+  const adding = useRef(false);
   // Set once this card's bot was added to the member's agent: the chat to open (`''` when the agent did not say which).
   const [added, setAdded] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const extra = bot.allowedActions.length - MAX_CHIPS;
+  const add = () => {
+    if (adding.current) return;
+    adding.current = true;
+    return wrap(async () => {
+      try {
+        const r = await onAdd();
+        if (r) setAdded(r.conversationId ?? "");
+      } finally {
+        adding.current = false;
+      }
+    });
+  };
   return (
     <Card style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)", height: "100%", boxSizing: "border-box" }}>
       <div style={{ display: "flex", alignItems: "flex-start", gap: "var(--sp-2)" }}>
@@ -116,7 +129,7 @@ export function BotCard({ bot, scope, access, onAdd, onEdit, onDelete }: { bot: 
       <div style={{ flex: 1 }} />
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
         <span class="muted" style={{ fontSize: 11.5, flex: 1, minWidth: 0 }}>{bot.createdByUser?.name ? `By ${bot.createdByUser.name} · ` : ""}{fmtTime(bot.updatedAt)}</span>
-        <Button kind="primary" icon="plus" disabled={busy} label={`Add ${bot.name} to my agent`} onClick={() => wrap(async () => { const r = await onAdd(); if (r) setAdded(r.conversationId ?? ""); })}>Add to My Agent</Button>
+        <Button kind="primary" icon="plus" disabled={busy} label={`Add ${bot.name} to my agent`} onClick={add}>Add to My Agent</Button>
       </div>
       {added !== null && (
         <div role="status" style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap" }}>
