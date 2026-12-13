@@ -135,6 +135,46 @@ describe("Canvas in a team workspace", () => {
     expect(net.log.length).toBe(count);
   });
 
+  it("keeps Layers keyboard focus usable when a teammate removes the focused shape", async () => {
+    const asha = await teammate();
+    await asha.batch([
+      { op: "set", id: "asha1:1", value: rect({ parent: { id: "root", pos: "A" } }), ifSeq: 0 },
+      { op: "set", id: "asha1:2", value: rect({ kind: "ellipse", parent: { id: "root", pos: "B" } }), ifSeq: 0 },
+    ]);
+    await mount(teamScope("member"));
+    const toggle = must(button("Layers"));
+    await click(toggle);
+    const rows = () => [...host.querySelectorAll<HTMLButtonElement>(".layers button")];
+    const [lost, kept] = rows();
+    expect(lost.textContent).toBe("Ellipse");
+    expect(kept.textContent).toBe("Rectangle");
+    lost.focus();
+    await click(lost);
+    expect(document.activeElement).toBe(lost);
+    expect(lost.getAttribute("aria-pressed")).toBe("true");
+
+    const before = net.log.length;
+    await act(async () => { await asha.remove("asha1:2"); });
+    await waitFor(() => expect(rows()).toEqual([kept]));
+    expect(document.activeElement, "focus must move to the surviving row, not the document").toBe(kept);
+    expect(kept.getAttribute("aria-pressed")).toBe("false");
+    expect(net.log.length).toBe(before + 1);
+    await act(async () => { await asha.remove("asha1:1"); });
+    await waitFor(() => expect(rows()).toHaveLength(0));
+    expect(document.activeElement).toBe(canvas());
+    expect(net.log.length).toBe(before + 2);
+
+    // If focus had already moved out of Layers, another teammate edit cannot pull it back.
+    await act(async () => { await asha.update("asha1:3", rect()); });
+    await waitFor(() => expect(rows()).toHaveLength(1));
+    rows()[0].focus();
+    toggle.focus();
+    await act(async () => { await asha.remove("asha1:3"); });
+    await waitFor(() => expect(rows()).toHaveLength(0));
+    expect(document.activeElement).toBe(toggle);
+    expect(net.log.length).toBe(before + 4);
+  });
+
   it("a drawn rectangle reaches a teammate, and theirs shows up here", async () => {
     const asha = await teammate();
     await asha.batch([{ op: "set", id: "asha1:1", value: rect({ x: 300, y: 0 }), ifSeq: 0 }]);
