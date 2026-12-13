@@ -8,7 +8,7 @@ import type { Kv } from "@mini/sdk";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { setAccount } from "./portal";
+import { clearPortalGetCache, setAccount } from "./portal";
 import { InviteDialog } from "./sections/Members";
 import { InviteChecks } from "./InviteChecks";
 import manifest from "../manifest.json";
@@ -43,6 +43,7 @@ const posts = () => fx.request.mock.calls.filter((c) => c[1] === "POST");
 beforeEach(() => {
   fx.account = "issuer-account"; fx.user = "issuer"; fx.org = "org"; fx.workspace = "ws";
   setAccount(fx.account);
+  clearPortalGetCache();
   fx.request.mockReset();
   fx.saved.clear();
   fx.workspaces = [];
@@ -83,6 +84,26 @@ it("retires the old invitation-check retry after account recovery", async () => 
   expect(fx.request.mock.calls.filter((call) => call[2] === "/me")).toHaveLength(2);
   await act(async () => retry.click());
   expect(fx.request.mock.calls.filter((call) => call[2] === "/me")).toHaveLength(2);
+  expect(posts()).toHaveLength(0);
+});
+
+it("retries an unreadable invitation workspace list without clearing the recipient or sending", async () => {
+  let reads = 0;
+  fx.request.mockImplementation(async (_account: string, _method: string, route: string) => {
+    if (route === `/orgs/${fx.org}/workspaces`) {
+      if (++reads === 1) throw new Error("Fixture workspace read failed.");
+      return { workspaces: [{ id: "restored", name: "Restored workspace" }] };
+    }
+    return fallback(route);
+  });
+  await act(async () => render(el(), root));
+  await fill("one@acme.test");
+  await text("Fixture workspace read failed.");
+  const retry = need(button("Retry workspaces"), "Retry workspaces");
+  await act(() => { retry.click(); retry.click(); });
+  await text("Restored workspace");
+  expect(need(root.querySelector<HTMLInputElement>("#invite-emails"), "recipient input").value).toBe("one@acme.test");
+  expect(reads).toBe(2);
   expect(posts()).toHaveLength(0);
 });
 
