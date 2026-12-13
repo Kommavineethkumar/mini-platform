@@ -6,7 +6,9 @@ import { act } from "preact/test-utils";
 
 const posted: Record<string, unknown>[] = [];
 const findIn = vi.hoisted(() => vi.fn(async () => ({ count: 2, index: 1 })));
-vi.mock("../pages", async (orig) => ({ ...(await orig<typeof import("../pages")>()), findIn }));
+const retryPage = vi.hoisted(() => vi.fn<(id: string) => Promise<void>>(async () => {}));
+const useBuiltIn = vi.hoisted(() => vi.fn<(id: string) => Promise<void>>(async () => {}));
+vi.mock("../pages", async (orig) => ({ ...(await orig<typeof import("../pages")>()), findIn, retryPage, useBuiltIn }));
 // Look again (Labs): what the page has kept and what a Look again found are set by each test; the real reload path is spied on.
 const look = vi.hoisted(() => ({ kept: false, found: undefined as undefined | { tabId: string; url: string; since: number; state: string; seq: number } }));
 const reloadOrLookAgain = vi.hoisted(() => vi.fn(async (_tabId: string, _reload: unknown, _plain?: boolean) => {}));
@@ -429,6 +431,42 @@ it.each(["held Escape", "legacy composing Escape"] as const)("keeps Peek open af
   await act(() => { window.dispatchEvent(escape()); });
   expect(tabs.peek().activeId).toBe(source);
   expect(root.querySelector('[aria-label="Link preview"]')).toBeNull();
+});
+
+it.each([
+  ["Try again", "tab navigated"],
+  ["Try again", "another tab selected"],
+  ["Open in Built-in", "failed load replaced"],
+] as const)("keeps %s tied to the failed document that produced the card (%s)", async (label, changed) => {
+  const { openTab } = await import("../tabActions");
+  const { pages } = await import("../pages");
+  let id = "", other = "";
+  await act(async () => {
+    id = await openTab("https://failed-page.fixture.invalid/current");
+    other = await openTab("https://other-page.fixture.invalid/", { activate: false });
+  });
+  const failed = { failed: "Synthetic page could not load.", failedEngine: "chromium", loading: false, loadStart: 1 };
+  retryPage.mockClear();
+  useBuiltIn.mockClear();
+  const action = () => must([...root.querySelectorAll("button")].find(button => button.textContent?.trim() === label));
+  const savedPages = pages.peek();
+  try {
+    await act(() => { pages.value = { ...pages.peek(), [id]: failed }; });
+    const stale = action();
+    await act(() => {
+      const before = tabs.peek();
+      if (changed === "tab navigated") tabs.value = { ...before, tabs: before.tabs.map(tab => tab.id === id ? { ...tab, url: "https://failed-page.fixture.invalid/new" } : tab) };
+      else if (changed === "another tab selected") tabs.value = { ...before, activeId: other };
+      else pages.value = { ...pages.peek(), [id]: { loading: false, loadStart: 2, loadCompletion: 2 } };
+      stale.click();
+    });
+    expect(retryPage).not.toHaveBeenCalled();
+    expect(useBuiltIn).not.toHaveBeenCalled();
+    const current = must(tabs.peek().activeId);
+    await act(() => { pages.value = { ...pages.peek(), [current]: { ...failed, loadStart: 3 } }; });
+    await act(() => { action().click(); });
+    expect(label === "Try again" ? retryPage : useBuiltIn).toHaveBeenCalledExactlyOnceWith(current);
+  } finally { pages.value = savedPages; }
 });
 
 it("does not find after the user closes Find during the debounce delay", async () => {

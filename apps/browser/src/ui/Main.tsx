@@ -926,6 +926,13 @@ export function Main() {
   }, (mini as unknown as { bar?: FillBarLike }).bar);
 
   const handlePageContextMenu = useCallback((m: PageMenu) => { setMenu(null); setPageMenu(m); }, []);
+  const failedSource = info?.failed && tab ? capturePageActionSource(tab.id) : undefined;
+  const recoverFailedPage = (run: (id: string) => Promise<unknown>) => {
+    if (!failedSource || activeTab.peek()?.id !== failedSource.tabId || !isCurrentPageActionSource(failedSource)) return;
+    const latest = pages.peek()[failedSource.tabId];
+    if (!latest?.failed || latest.failed !== info?.failed || latest.failedEngine !== info.failedEngine) return;
+    void run(failedSource.tabId).catch(toastErr);
+  };
   const readerUrl = rd?.state === "ready" ? rd.article.url : "";
   const readerTitle = rd?.state === "ready" ? rd.article.title || tab?.title || "" : "";
   const readerOpenerId = tab?.parentId ?? null;
@@ -1069,7 +1076,7 @@ export function Main() {
           {info?.starting && !info.failed && !info.wvId && web && !covered && <StartingNote engineName={info.starting} />}
           {info?.failed && !blockedInfo && web && !covered && tab && (
             <FailedNote failed={info.failed} engineName={info.failedEngine ? shortName(engineById(info.failedEngine)) : undefined} url={tab.url} crashedAgain={crashedAgain(tab.id)}
-              offerBuiltIn={!!info.failedEngine && info.failedEngine !== "system"} onRetry={() => void retryPage(tab.id)} onBuiltIn={() => void useBuiltIn(tab.id)} />
+              offerBuiltIn={!!info.failedEngine && info.failedEngine !== "system"} onRetry={() => recoverFailedPage(retryPage)} onBuiltIn={() => recoverFailedPage(useBuiltIn)} />
           )}
           {info?.askEngine && web && !covered && tab && (
             <EngineAskNote host={info.askEngine.host} engineName={shortName(engineById(info.askEngine.engine))} privateTab={!!tab.private}
