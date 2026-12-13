@@ -19890,3 +19890,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** In the existing authorized exact rehearsal read, compare its frozen service revision against the same service listing only if the reader can already view that listing. Add an optional freshness result outside the immutable evidence: current, historical, or unavailable. In Agent’s review, label historical evidence as not applying to the current listing; old Portal versions or readers without listing visibility get an unknown state without extra listing metadata. Preserve the exact evidence, digest, decision, audience, and all approval or pilot rules. Do not rerun the rehearsal or change any state.
 
 **Acceptance:** Use a disposable Portal with two teams. Both the author and named independent reviewer can see revision 1 as current. Advance that same service to revision 2 while retaining a same-name neighbor, reopen revision 1 by exact reference, and verify the immutable comparison and decision remain while the historical label appears. Verify the old acknowledgment cannot qualify revision 2, and an old Portal or a reviewer without listing visibility reveals no new data. Confirm the reads cause no execution, model calls, Gateway requests, or mutations.
+
+## Prompt 2326: Don’t count apps already updating as finished by Library Update all
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** Make Library’s existing app update action return an outcome for the exact invocation. Update all should only count installs confirmed by its own requests, show apps already updating separately, and stop at the first real permission review. Keep single-app pending state, the exact offered versions, and existing failure/review behavior. No automatic additional update request and no package or deployment changes.
+
+**Acceptance:** Use the Library rendered fixture: start Browser separately and hold its Host reply, then choose Update all with Browser and Notes. Assert one request per app, complete Notes, and show only Notes updated in this batch and Browser already updating. Completing or refusing Browser later must not rewrite the batch result. Also retain the ordinary permission-review stop and confirmed failure controls. Use synthetic data only.
