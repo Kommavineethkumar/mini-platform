@@ -1,4 +1,5 @@
 // Workspace helpers shared by the Code surface, search and the playground's `fs` global. Paths are workspace-relative.
+import { isFolderHeld } from "./accessTaken";
 import type { Cap, Workspace } from "./services";
 
 const hostPath = (rel: string) => {
@@ -83,14 +84,17 @@ export const workspaceOver = (cap: Cap): Workspace => ({
 
 export const IGNORE_DIRS = new Set([".git", "node_modules", "target", "dist", "build", ".next", ".cache", "__pycache__", ".venv"]);
 
-/** All files below the workspace root, breadth first, skipping build and VCS folders. Bounded by `limit` (then `truncated`). */
+/**
+ * All files below the workspace root, breadth first, skipping build and VCS folders. Bounded by `limit` (then `truncated`).
+ * A folder that cannot be listed is skipped, but the folder taken back (accessTaken.ts) ends the listing with its own words.
+ */
 export async function listFiles(ws: Workspace, limit = 5000, maxDepth = 8): Promise<{ files: { path: string; size: number }[]; truncated: boolean }> {
   const files: { path: string; size: number }[] = [];
   const queue: [string, number][] = [["", 0]];
   while (queue.length) {
     const [dir, depth] = queue.shift()!;
     let entries;
-    try { entries = await ws.list(dir); } catch { continue; }
+    try { entries = await ws.list(dir); } catch (e) { if (isFolderHeld(e)) throw e; continue; }
     for (const e of entries) {
       const path = dir ? `${dir}/${e.name}` : e.name;
       if (e.kind === "dir") { if (!IGNORE_DIRS.has(e.name) && depth < maxDepth) queue.push([path, depth + 1]); }

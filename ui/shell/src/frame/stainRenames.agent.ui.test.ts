@@ -35,7 +35,10 @@ const frame = (appId: string, itemId: string, workspace = "ws-a") => {
   const send = (data: Record<string, unknown>) => window.dispatchEvent(new MessageEvent("message", { data: { mini: 1, ...data }, source: win as unknown as MessageEventSource, origin: "null" }));
   return { got, send };
 };
-const movedTold = (got: unknown[]) => got.filter((m) => (m as { type?: unknown; name?: unknown }).type === "command" && (m as { name?: unknown }).name === STAIN_MOVED_COMMAND);
+// Round one hundred and twenty-five: each goes with an id, for the view's answer; the message is otherwise the same.
+const movedTold = (got: unknown[]) => got
+  .filter((m) => (m as { type?: unknown; name?: unknown }).type === "command" && (m as { name?: unknown }).name === STAIN_MOVED_COMMAND)
+  .map((m) => { const { id: _id, ...rest } = m as { id?: unknown }; return rest; });
 
 describe("telling the Agent's frames of a kept rename", () => {
   it("the command carries only the two paths and the workspace", () => {

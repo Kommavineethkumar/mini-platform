@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { STAIN_CARRY_KEY, cleanCarried, moveCarriedIn, renameSpots, type CarriedSpot, type CarriedStain } from "../src/core/stain-carry";
 import { MemoryKv } from "../src/core/store";
 import { Controller } from "../src/ui/controller";
-import { STAIN_MOVED_COMMAND } from "../src/ui/stainMovedHeard";
+import { STAIN_MOVED_COMMAND, answerStainMoved, type StainMoved, type StainMovedAnswer } from "../src/ui/stainMovedHeard";
 
 const SITE = "harbourferries.example";
 const NOW = Date.now();
@@ -130,5 +130,91 @@ describe("a view opened later hears what it missed (Labs: Stain)", () => {
     expect(watch).toBeGreaterThan(made);
     expect(main.slice(made, watch)).not.toMatch(/\bawait\b/);
     expect(main.indexOf("c.watchStainMoved()", watch + 1)).toBe(-1);
+  });
+});
+
+// Round one hundred and twenty-five: the window marks a rename told only once a view answered that it followed it. A view with
+// a chat controller answers `{followed}`; a view without one (Stream, a task plan or proposal card, the hand-off preview) has no
+// handler, so the SDK answers `not_found` and the window keeps the rename for the next view.
+function answering(settings: Record<string, unknown>) {
+  const s = stub(settings);
+  const handlers = new Map<string, (input: unknown) => Promise<unknown>>();
+  const heard: string[] = [];
+  const mini = {
+    ...s,
+    on: (ev: string, fn: (cmd: { name: string; args?: unknown }) => void) => { heard.push(ev); return s.on(ev, fn); },
+    handle: (name: string, fn: (input: unknown) => Promise<unknown>) => { handlers.set(name, fn); return () => { if (handlers.get(name) === fn) handlers.delete(name); }; },
+  };
+  /** Ask as the window does, with an id: the handler's answer, or the SDK's `not_found` when there is none. */
+  const ask = async (args: unknown): Promise<unknown> => {
+    const h = handlers.get(STAIN_MOVED_COMMAND);
+    return h ? { output: await h(args) } : { error: { code: "not_found" } };
+  };
+  return { s, mini, handlers, heard, ask };
+}
+
+describe("a view answers whether it followed a rename (Labs: Stain)", () => {
+  it("answers followed true only for a well-formed rename it followed, and nothing else in the answer", async () => {
+    const got: StainMoved[] = [];
+    let fn: ((input: unknown) => Promise<StainMovedAnswer>) | undefined;
+    const off = answerStainMoved({ handle: (name, f) => { expect(name).toBe(STAIN_MOVED_COMMAND); fn = f; return () => { fn = undefined; }; } }, async (m) => { got.push(m); return m.from !== "fail.md"; });
+    expect(await fn?.({ from: "a.md", path: "b.md", workspace: "w1", value: "x" })).toEqual({ followed: true });
+    expect(await fn?.({ from: "a.md", path: "../b.md", workspace: "w1" })).toEqual({ followed: false });
+    expect(await fn?.({ from: "fail.md", path: "b.md", workspace: "w1" })).toEqual({ followed: false });
+    expect(got).toEqual([{ workspace: "w1", from: "a.md", to: "b.md" }, { workspace: "w1", from: "fail.md", to: "b.md" }]);
+    const throws = answerStainMoved({ handle: (_n, f) => { fn = f; return () => undefined; } }, async () => { throw new Error("storage"); });
+    expect(await fn?.({ from: "a.md", path: "b.md", workspace: "w1" })).toEqual({ followed: false });
+    throws();
+    answerStainMoved({ handle: (_n, f) => { fn = f; return () => { fn = undefined; }; } }, async () => true);
+    off();
+  });
+
+  it("a chat view answers followed once its storage followed, a chain sent at once in order; not with the lab off", async () => {
+    const on = answering({ labsStain: true });
+    on.s.data.set(STAIN_CARRY_KEY, [entry("refunds@harbourferries-claims.example", [NOTE, FILE_E])]);
+    const c = new Controller(on.mini as never, init);
+    controllers.push(c);
+    c.watchStainMoved();
+    // It answers through the handler only, so the SDK's `command` event does not follow it a second time.
+    expect(on.heard).not.toContain("command");
+    const [one, two] = await Promise.all([
+      on.ask({ from: "docs/refund.md", path: "docs/refund-v2.md", workspace: "w1" }),
+      on.ask({ from: "docs/refund-v2.md", path: "papers/refund-final.md", workspace: "w1" }),
+    ]);
+    expect(one).toEqual({ output: { followed: true } });
+    expect(two).toEqual({ output: { followed: true } });
+    expect(spotsIn(on.s)).toEqual([NOTE, { app: "editor", path: "papers/refund-final.md" }]);
+    // Heard again: followed (nothing left to move), so the window may mark it.
+    expect(await on.ask({ from: "docs/refund.md", path: "docs/refund-v2.md", workspace: "w1" })).toEqual({ output: { followed: true } });
+    expect(await on.ask({ from: "docs/refund.md", path: "docs/refund.md", workspace: "w1" })).toEqual({ output: { followed: false } });
+
+    const off = answering({});
+    off.s.data.set(STAIN_CARRY_KEY, [entry("refunds@harbourferries-claims.example", [FILE_E])]);
+    const d = new Controller(off.mini as never, init);
+    controllers.push(d);
+    d.watchStainMoved();
+    const before = JSON.stringify(off.s.data.get(STAIN_CARRY_KEY));
+    expect(await off.ask({ from: "docs/refund.md", path: "docs/refund-v2.md", workspace: "w1" })).toEqual({ output: { followed: false } });
+    expect(JSON.stringify(off.s.data.get(STAIN_CARRY_KEY))).toBe(before);
+    // A closed view does not answer that it followed.
+    on.s.data.set(STAIN_CARRY_KEY, [entry("refunds@harbourferries-claims.example", [FILE_E])]);
+    c.dispose();
+    expect(await on.ask({ from: "docs/refund.md", path: "docs/refund-v2.md", workspace: "w1" })).toEqual({ output: { followed: false } });
+    expect(spotsIn(on.s)).toEqual([FILE_E]);
+  });
+
+  it("a view that is not a chat has no handler, so the window keeps the rename for the next view", () => {
+    const { ask } = answering({ labsStain: true });
+    return expect(ask({ from: "docs/refund.md", path: "docs/refund-v2.md", workspace: "w1" })).resolves.toEqual({ error: { code: "not_found" } });
+  });
+
+  it("the views that are not a chat return before the chat controller, and so before the handler, is made", () => {
+    const main = readFileSync(fileURLToPath(new NodeURL("../src/main.tsx", import.meta.url)), "utf8");
+    const made = main.indexOf("new Controller(mini, init)");
+    for (const view of ["handoff-preview", "stream", "assigned-task-plan", "task-proposal"]) {
+      const at = main.indexOf(`view === "${view}"`);
+      expect(at).toBeGreaterThan(0);
+      expect(at).toBeLessThan(made);
+    }
   });
 });

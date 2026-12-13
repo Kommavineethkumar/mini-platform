@@ -1,6 +1,7 @@
 // Reads code files from the workspace (a few at a time) and works out which file imports which.
 import { importGraph, languageOf } from "../core/code";
 import type { GraphEdge, GraphNode } from "../core/views";
+import { isFolderHeld } from "../accessTaken";
 import type { Workspace } from "../services";
 import { listFiles } from "../workspace";
 import { indexFile } from "./codeIndex";
@@ -21,19 +22,24 @@ export async function scanImports(ws: Workspace, signal: Signal, onProgress: (do
   const sources = new Map<string, string>();
   let next = 0;
   let done = 0;
+  let held: unknown;
   const worker = async () => {
-    while (next < paths.length && !signal.aborted) {
+    while (next < paths.length && !signal.aborted && !held) {
       const path = paths[next++];
       try {
         const source = (await ws.read(path)).slice(0, MAX_FILE);
         sources.set(path, source);
         indexFile(path, source);
-      } catch { /* an unreadable file is simply not in the graph */ }
+      } catch (e) {
+        // An unreadable file is simply not in the graph; the folder taken back ends the scan with its own words.
+        if (isFolderHeld(e)) held = e;
+      }
       onProgress(++done, paths.length);
     }
   };
   await Promise.all(Array.from({ length: CONCURRENCY }, worker));
   if (signal.aborted) return undefined;
+  if (held) throw held;
   const g = importGraph(sources);
   return {
     nodes: g.nodes.map((path) => ({ id: path, label: path, value: { path } })),

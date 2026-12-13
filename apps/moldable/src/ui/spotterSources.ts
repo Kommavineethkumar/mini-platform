@@ -13,7 +13,13 @@ let files: { ws: Workspace; at: number; found: ReturnType<typeof listFiles> } | 
 
 /** Listing a big workspace is slow, so opening the Spotter again soon reuses the last listing. */
 function cachedFiles(ws: Workspace) {
-  if (!files || files.ws !== ws || Date.now() - files.at > FILE_TTL) files = { ws, at: Date.now(), found: listFiles(ws) };
+  if (!files || files.ws !== ws || Date.now() - files.at > FILE_TTL) {
+    const found = listFiles(ws);
+    const mine = { ws, at: Date.now(), found };
+    files = mine;
+    // A listing that failed (the folder taken back) is not kept, so the next opening asks again.
+    found.catch(() => { if (files === mine) files = undefined; });
+  }
   return files.found;
 }
 

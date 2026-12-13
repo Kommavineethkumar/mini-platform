@@ -82,7 +82,9 @@ async function boot() {
   bindViewLifecycle(c);
   // Stain (labs): Mini's window tells of a file the person renamed in Files, so the memory sheet opens it where it is now.
   // Listen before anything awaits: a view that gets ready is told at once the renames it missed (round one hundred and
-  // twenty-two), and the SDK keeps no command for a listener that comes later.
+  // twenty-two), and the SDK keeps no command for a listener that comes later. It answers whether it followed each, so the
+  // window marks a rename told only once a chat view followed it (round one hundred and twenty-five); the views above, which
+  // have no chat controller, do not answer it and leave it for the next view.
   c.watchStainMoved();
   const params = (init.view?.params ?? {}) as { runId?: string; conversationId?: string; studio?: boolean };
   const launch = parseLaunch(init.view?.params);

@@ -4,6 +4,8 @@ import { Session } from "./core/session";
 import { hostGlobals, workspaceOver } from "./workspace";
 import { loadSamplePages } from "./pages";
 import { kvOver } from "./store";
+import { isFolderHeld, libraryTarget } from "./accessTaken";
+import { FolderGate } from "./folderGate";
 import { listTools, syncTools } from "./tools";
 import type { Cap, Services } from "./services";
 
@@ -22,9 +24,18 @@ async function copy(text: string): Promise<boolean> {
 /** Starts a session with the person's saved tools loaded. `available` tells the Code surface whether a workspace folder exists. */
 export async function makeServices(): Promise<Services> {
   const store = kvOver(cap);
-  const ws = workspaceOver(cap);
+  const raw = workspaceOver(cap);
+  // What it can touch (accessTaken.ts): the shell's word that the person took the workspace folder back on the map, or put
+  // it back. While it is taken nothing reads the folder; shown again, Moldable looks once (a put-back that sent no word).
+  const gate = new FolderGate<unknown>({ context: () => mini.context?.workspace, same: (a, b) => a === b });
+  mini.on("access", (change) => { gate.access(change); });
+  mini.on("context", () => { gate.contextChanged(); });
+  mini.on("visibility", (visible) => { if (visible) void gate.lookAgain(() => raw.list("")); });
+  const ws = gate.guard(raw);
+  const folder = { gate, openLibrary: () => { mini.ui.openView(libraryTarget()); } };
   const [, tools] = await Promise.all([
-    ws.list("").catch(() => { ws.available = false; }),
+    // A folder taken back is still there: the banner says why it is not read, in place of "No workspace folder available."
+    ws.list("").catch((e: unknown) => { if (!isFolderHeld(e)) ws.available = false; }),
     listTools(store),
   ]);
   const listActions: Services["listActions"] = async () =>
@@ -37,5 +48,5 @@ export async function makeServices(): Promise<Services> {
   // know it leaves it out, and the note is a plain one).
   const keepInNotes = async (markdown: string) =>
     (await mini.intents.send({ intent: "create.note", data: { text: markdown, kind: "notebook" } })).ok === true;
-  return { session, store, workspace: ws, copy, loadSample: () => loadSamplePages(store), listActions, keepInNotes };
+  return { session, store, workspace: ws, copy, loadSample: () => loadSamplePages(store), listActions, keepInNotes, folder };
 }

@@ -19,11 +19,20 @@
 // oldest first, one `labs.stain.moved` command each, the same shape as above (`catchUpStainMoved`). A rename told live also
 // tells, first, any earlier one of its workspace still untold, so the Agent always hears them in order. The Agent's move rule is
 // safe to hear twice (apps/agent/src/core/stain-carry.ts `renameSpots`). With the switch off nothing is told.
+//
+// Round one hundred and twenty-five (round one hundred and twenty-two's gap): an Agent view that is not a chat (Stream, a task
+// plan or proposal card, the hand-off preview) was told a rename and it was marked told, though that view follows nothing, so a
+// chat opened later never heard it. Now each `labs.stain.moved` command goes with an id and waits for the view's answer
+// (`commandResult`, as any command the shell asks): only a view that followed it answers `{followed: true}` (the Agent's chat
+// views, apps/agent/src/ui/stainMovedHeard.ts `answerStainMoved`), and a rename is marked told only once a view answered so,
+// and only with every earlier one it was told with (oldest first). A view that answers anything else, or nothing within
+// `STAIN_MOVED_ANSWER_MS`, leaves it untold for the next view. Nothing new is kept.
 import { movedPath } from "../state/bridgeMsg";
 import { AGENT_APP } from "../state/labs";
 import { stainLabOn } from "../state/stainKeptAsk";
-import { markStainMovesTold, noteStainMove, untoldStainMoves } from "../state/stainMoves";
-import { framesOf, onFrameReady, post, tapFrameMessages, type FrameCtx } from "./bridge";
+import type { FrameCommandReply } from "../state/bridgeMsg";
+import { markStainMovesTold, noteStainMove, untoldStainMoves, type StainMove } from "../state/stainMoves";
+import { callFrame, framesOf, onFrameReady, tapFrameMessages, type FrameCtx } from "./bridge";
 import { FILES_APP, FILES_RENAME_ACTION } from "./kinMoves";
 
 /** The command the Agent listens for (apps/agent/src/ui/stainMovedHeard.ts `STAIN_MOVED_COMMAND`). */
@@ -37,22 +46,42 @@ export const stainMovedCommand = (move: { workspace: string; from: string; to: s
 
 const readyAgents = (): FrameCtx[] => framesOf(AGENT_APP).filter((c) => c.ready);
 
+/** Round one hundred and twenty-five: how long the window waits for an Agent view to answer that it followed a rename. */
+export const STAIN_MOVED_ANSWER_MS = 10_000;
+
+/** Whether a view's answer to `labs.stain.moved` says it followed the rename (`{followed: true}`, nothing else). Pure. */
+export const stainMovedFollowed = (reply: FrameCommandReply): boolean =>
+  !reply.error && !!reply.output && typeof reply.output === "object" && (reply.output as { followed?: unknown }).followed === true;
+
+/**
+ * Tell these Agent frames each rename, oldest first, one `labs.stain.moved` command each, and wait for their answers. Marks
+ * told the renames, from the oldest, that at least one frame answered it followed, stopping at the first that none did (so a
+ * later one is never marked before an earlier one). Answers how many it told; never rejects.
+ */
+async function tellAndMark(agents: readonly FrameCtx[], moves: readonly StainMove[]): Promise<number> {
+  if (!agents.length || !moves.length) return 0;
+  const asked = moves.map((m) => Promise.all(agents.map((c) => callFrame(c, STAIN_MOVED_COMMAND, stainMovedCommand(m).args, STAIN_MOVED_ANSWER_MS))));
+  let replies: FrameCommandReply[][] = [];
+  try { replies = await Promise.all(asked); } catch { replies = []; }
+  const missed = moves.findIndex((_, i) => !(replies[i] ?? []).some(stainMovedFollowed));
+  markStainMovesTold(missed < 0 ? moves : moves.slice(0, missed));
+  return moves.length;
+}
+
 /**
  * Tell the Agent's ready frames in this window of a kept rename: every kept rename of its workspace not told yet, oldest first
- * (the one just kept is the last), then mark them told. With no Agent frame ready nothing is told, and they wait for one.
+ * (the one just kept is the last), and mark told those a view answered it followed. With no Agent frame ready nothing is told,
+ * and they wait for one.
  */
-export function tellAgentStainMoved(move: { workspace: string; from: string; to: string }): void {
-  const agents = readyAgents();
-  if (!agents.length) return;
-  const untold = untoldStainMoves(move.workspace);
-  for (const m of untold) for (const c of agents) post(c, stainMovedCommand(m));
-  markStainMovesTold(untold);
+export async function tellAgentStainMoved(move: { workspace: string; from: string; to: string }): Promise<void> {
+  await tellAndMark(readyAgents(), untoldStainMoves(move.workspace));
 }
 
 /**
  * Round one hundred and twenty-two: an Agent frame got ready. With the Stain switch on (read again), tell it the kept renames
- * of its own workspace that no Agent frame has been told yet, oldest first, and mark them told. Answers how many it told;
- * never rejects. Nothing for another app, a frame with no workspace, one closed meanwhile, or with the switch off.
+ * of its own workspace that no Agent view has followed yet, oldest first, and mark told those it answered it followed (round
+ * one hundred and twenty-five). Answers how many it told; never rejects. Nothing for another app, a frame with no workspace,
+ * one closed meanwhile, or with the switch off.
  */
 export async function catchUpStainMoved(ctx: FrameCtx, labOnNow: () => Promise<boolean> = stainLabOn): Promise<number> {
   const workspace = workspaceOf(ctx);
@@ -60,24 +89,21 @@ export async function catchUpStainMoved(ctx: FrameCtx, labOnNow: () => Promise<b
   let on = false;
   try { on = await labOnNow(); } catch { on = false; }
   if (!on || !ctx.ready || !framesOf(AGENT_APP).includes(ctx)) return 0;
-  const untold = untoldStainMoves(workspace);
-  for (const m of untold) post(ctx, stainMovedCommand(m));
-  markStainMovesTold(untold);
-  return untold.length;
+  return tellAndMark([ctx], untoldStainMoves(workspace));
 }
 
 export interface StainRenameDeps {
   /** Keep the rename for Stain (the switch read again); whether it was kept. */
   keep?: (move: { workspace: string; from: string; to: string }) => Promise<boolean>;
   /** Tell the Agent's frames of a kept rename. */
-  tell?: (move: { workspace: string; from: string; to: string }) => void;
+  tell?: (move: { workspace: string; from: string; to: string }) => unknown;
 }
 
 /** Keep a rename the person made in Files and, once kept, tell the Agent's frames. Answers whether it was kept; never rejects. */
 export async function keepStainRename(move: { workspace: string; from: string; to: string }, deps: StainRenameDeps = {}): Promise<boolean> {
   let kept = false;
   try { kept = await (deps.keep ?? noteStainMove)(move); } catch { kept = false; }
-  if (kept) { try { (deps.tell ?? tellAgentStainMoved)({ workspace: move.workspace, from: move.from, to: move.to }); } catch { /* no frame */ } }
+  if (kept) { try { void (deps.tell ?? tellAgentStainMoved)({ workspace: move.workspace, from: move.from, to: move.to }); } catch { /* no frame */ } }
   return kept;
 }
 

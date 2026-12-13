@@ -133,7 +133,7 @@ import { STAIN_KEPT_KEY, cleanStainKept, forgetStainKeptChat, keepRunStain, kept
 import { KeptStainList, pageStorage } from "./stainStorage";
 import { postToShell, tellStainForgot, type ShellPost } from "./stainForgotTell";
 import { NOTES_TRASH_ACTION, NOTES_TRASH_PAGE, spotView } from "./stainSpot";
-import { watchStainMoved, type StainMoved } from "./stainMovedHeard";
+import { answerStainMoved, watchStainMoved, type StainMoved } from "./stainMovedHeard";
 import { UNSENT_EVENT, UnsentStore, bothSignals, broadcastSignal, hostSignal, isEmpty, usable, type Fence, type LostRecord, type Resolve, type UnsentContent } from "./unsent";
 import { foreignLiveRun, foreignRunWords, usageLast7Days, type ForeignRun, type AgentFocus, type AttachSource, type ContextMeter, type DeleteChoices, type DeleteOutcome, type DeletePreview, type MemorySheetState, type ProjectChoice, type QueuedTask, type RecoveredDraft, type UiState, type SkillOfferUi, type BotCancelState, type BotStudioTab, type ChatFilter, type InspectorTab, type StainFileSwap } from "./uiState";
 import { chatKinFrom } from "./sidebar";
@@ -4574,20 +4574,47 @@ export class Controller {
    * with the lab off. Answers how many entries changed; never rejects.
    */
   async noteStainMoved(move: StainMoved): Promise<number> {
-    if (!stainOn(this.mini.settings) || this.disposed) return 0;
+    return (await this.followStainMoved(move)) ?? 0;
+  }
+
+  /** Round one hundred and twenty-five: the renames this view follows, one at a time in the order heard. */
+  private stainFollowing: Promise<unknown> = Promise.resolve();
+
+  /**
+   * Follow a rename the window told, after any it told before (a catch-up sends several at once, and a chain must move in
+   * order). Answers how many entries changed, or undefined when it was not followed (the lab off, the view closed, storage
+   * that failed); never rejects.
+   */
+  followStainMoved(move: StainMoved): Promise<number | undefined> {
+    const run = this.stainFollowing.then(() => this.moveStainKept(move)).catch(() => undefined);
+    this.stainFollowing = run;
+    return run;
+  }
+
+  private async moveStainKept(move: StainMoved): Promise<number | undefined> {
+    if (!stainOn(this.mini.settings) || this.disposed) return undefined;
     let changed = 0;
     try {
       changed = await moveCarriedIn(this.platform.store, move.workspace, move.from, move.to, Date.now());
     } catch {
-      return 0;
+      return undefined;
     }
     if (changed > 0 && !this.disposed) for (const fn of [...this.stainMovedTaps]) { try { fn(); } catch { /* a closed sheet */ } }
     return changed;
   }
 
-  /** Follow Mini's window's word of a rename the person made in Files (`labs.stain.moved`). Returns the unsubscribe. */
+  /**
+   * Follow Mini's window's word of a rename the person made in Files (`labs.stain.moved`) and, since round one hundred and
+   * twenty-five, answer it: `{followed}`, so the window marks it told only once a view with a chat controller followed it
+   * (ui/stainMovedHeard.ts `answerStainMoved`). A host without `handle` (a test's stub) is only listened to. Returns the
+   * unsubscribe.
+   */
   watchStainMoved(): () => void {
-    return watchStainMoved(this.mini, (move) => { void this.noteStainMoved(move); });
+    const m = this.mini as { handle?: unknown };
+    if (typeof m.handle === "function") {
+      return answerStainMoved(this.mini, async (move) => (await this.followStainMoved(move)) !== undefined);
+    }
+    return watchStainMoved(this.mini, (move) => { void this.followStainMoved(move); });
   }
 
   /**
