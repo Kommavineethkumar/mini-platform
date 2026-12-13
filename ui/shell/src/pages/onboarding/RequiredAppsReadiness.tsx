@@ -6,6 +6,13 @@ import { readinessLoader, type ReadinessState, type Workspace } from "./required
 
 const labels = { matched:"Installed version matches", missing:"Not installed", disabled:"Unavailable in this Mini",
   "version-mismatched":"Installed version does not match", unverified:"Could not verify requirement" } as const;
+const nextSteps = {
+  matched: null,
+  missing: "Ask an admin for the required release.",
+  disabled: "Ask an admin how to make it available in this Mini.",
+  "version-mismatched": "Ask an admin for the required version.",
+  unverified: "Ask an admin to confirm the required release.",
+} as const;
 
 export function RequiredAppsReadiness({account, orgId, workspaceId, memberId, remote}: Workspace & {memberId:string; remote:boolean}) {
   const [snapshot, setSnapshot] = useState<{memberId:string; state:ReadinessState} | null>(null);
@@ -59,6 +66,7 @@ export function RequiredAppsReadiness({account, orgId, workspaceId, memberId, re
           <strong>{row.packageId}</strong> · {labels[row.state]}
           {row.requiredVersion && <span> · Required {row.requiredVersion}</span>}
           {row.installedVersion && <span> · Installed {row.installedVersion}</span>}
+          {nextSteps[row.state] && <span> · {nextSteps[row.state]}</span>}
         </li>)}</ul>}
   </section>;
 }

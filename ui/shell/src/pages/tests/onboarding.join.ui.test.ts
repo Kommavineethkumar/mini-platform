@@ -797,12 +797,14 @@ it("checks required apps read-only in the exact opened team workspace", async ()
   const json = (value:unknown, status=200) => new Response(JSON.stringify(value), {status,headers:{"Content-Type":"application/json"}});
   const trace: {method:string;url:URL}[]=[];
   const winner = {id:"dev.acme.ready",version:"1.2.3",enabled:true,source:"portal:acct_fixture",sha256:hash,manifest:{name:"Ready app",views:[]}};
+  const winners = [winner, {...winner,id:"dev.acme.disabled",enabled:false},
+    {...winner,id:"dev.acme.wrong-version",version:"1.2.2"}, {...winner,id:"dev.acme.unverified",sha256:"b".repeat(64)}];
   vi.stubGlobal("fetch",vi.fn(async (input:string, init:RequestInit) => {
     const url = new URL(input,"http://fixture.local");
     trace.push({method:init.method ?? "GET",url});
     if (url.pathname.endsWith("/templates/effective"))
       return new Promise<Response>(respond => templates.push({url,respond}));
-    if (url.pathname === "/api/v1/apps") return json([winner]);
+    if (url.pathname === "/api/v1/apps") return json(winners);
     throw new TypeError("No external calls in fixture");
   }));
   localStorage.setItem(PROGRESS_KEY,JSON.stringify({v:1,start:"org",step:"managed",connectedAccount:account}));
@@ -819,9 +821,19 @@ it("checks required apps read-only in the exact opened team workspace", async ()
   await change(a); await ready(3);
   const needed = (packageId:string) => ({packageId,version:"1.2.3",required:true,sha256:hash});
   const respond = (n:number, value:unknown, status=200) => act(async () => { templates[n]!.respond(json(value,status)); });
-  await respond(2,{orgId:org,workspaceId:a,items:[needed("dev.acme.ready"),needed("dev.acme.missing")]});
+  await respond(2,{orgId:org,workspaceId:a,items:["ready","missing","disabled","wrong-version","unverified"].map(name=>needed(`dev.acme.${name}`))});
   await vi.waitFor(() => expect(section()?.textContent).toContain("dev.acme.missing · Not installed"));
-  expect(section()?.textContent).toContain("dev.acme.ready · Installed version matches");
+  const row = (name:string) => need([...section()!.querySelectorAll("li")].find(li=>li.querySelector("strong")?.textContent===`dev.acme.${name}`),name);
+  expect(row("ready").textContent).toContain("Installed version matches");
+  expect(row("ready").textContent).not.toContain("Ask an admin");
+  expect(row("disabled").textContent).toContain("Unavailable in this Mini");
+  expect(row("wrong-version").textContent).toContain("Installed version does not match");
+  expect(row("unverified").textContent).toContain("Could not verify requirement");
+  expect(row("missing").textContent, "a missing app needs its own next step").toContain("Ask an admin for the required release.");
+  expect(row("disabled").textContent).toContain("Ask an admin how to make it available in this Mini.");
+  expect(row("wrong-version").textContent).toContain("Ask an admin for the required version.");
+  expect(row("unverified").textContent).toContain("Ask an admin to confirm the required release.");
+  expect(section()?.querySelector("a, button")).toBeNull();
   await respond(0,{orgId:org,workspaceId:a,items:[needed("dev.acme.stale")]});
   await respond(1,{orgId:org,workspaceId:b,items:[]});
   expect(section()?.textContent).not.toMatch(/stale|No apps required/);
