@@ -19777,8 +19777,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2314: Show missing required kit views before creating a workspace
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (572092454). Not deployed.
 
 **Prompt:** Validate the exact views required by a published kit against the currently enabled mini-app manifests before creating anything. Workspace Kit planning checks installed app IDs (`ui/shell/src/state/workspaceKit.ts`) and its layout planner can skip unavailable views; `ui/shell/src/state/kitActions.ts` then records the reduced layout as adopted. Name the missing view in the preview without implying the whole app is missing. Keep the existing optional-app decline path and do not install or upgrade automatically. P26 covers missing apps and an older Host; #2307 covers Portfolio review on mixed builds, not kit application.
 
 **Acceptance:** Extend the existing rendered KitDialogs fixture with a synthetic kit whose required Team Board app supplies main plus Portfolio. With Board enabled but only main available, describe the unavailable view and keep Create disabled; assert zero workspace creations, layout writes, switches, or adoption records. Restore the compatible fixture, reopen, and explicitly Create once: verify both exact views saved and one adoption record. The existing optional-app behavior stays unchanged; no actual installation, Portal mutation, or model call.
+
+**Verification:** 53 focused Kit tests passed at the refreshed Shell baseline, plus Shell TypeScript. Required Portfolio, wrong placement, insufficient width, and stale adoption were covered. The compatible fixture saves both exact views; no native or live Portal rehearsal.
