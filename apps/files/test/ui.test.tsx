@@ -955,6 +955,24 @@ describe("Checkpoints rewind", () => {
     expect(sdkMocks.send).toHaveBeenCalledWith({ intent: "open.file", data: { path: "${workspace}/papers/a.pdf", mime: "application/pdf" } });
     expect(sdkMocks.toast).not.toHaveBeenCalled();
   });
+  it.each([
+    ["pending", "Opening this PDF needs approval in Requests."],
+    ["denied", "The request to open this PDF was declined."],
+    ["cancelled", null],
+  ])("keeps a Files PDF open and reports the Reader handoff outcome: %s", async (status, message) => {
+    sdkMocks.toast.mockClear();
+    sdkMocks.send.mockClear().mockResolvedValueOnce({ok:false, handler:"dev.mini.reader", status});
+    apiMocks.read.mockResolvedValueOnce({preview:{kind:"pdf", summary:"PDF document", size:1}});
+    await mount();
+    const open = [...host.querySelectorAll("button")].find(b => b.textContent?.includes("Open in Reader"));
+    if (!open) throw new Error("Missing Open in Reader");
+    await act(async () => { open.click(); for (let i = 0; i < 6; i++) await Promise.resolve(); });
+    expect(sdkMocks.send).toHaveBeenCalledTimes(1);
+    expect(host.querySelector('[aria-label="PDF document"]')).not.toBeNull();
+    if (message) await vi.waitFor(() => expect(sdkMocks.toast).toHaveBeenCalledExactlyOnceWith(message));
+    else expect(sdkMocks.toast).not.toHaveBeenCalled();
+  });
+
   it("tells the person to install Reader when nothing handles open.file or open.pdf", async () => {
     sdkMocks.toast.mockClear();
     sdkMocks.send.mockClear();
