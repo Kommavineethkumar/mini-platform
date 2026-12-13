@@ -18,7 +18,7 @@ import { recordAppCrossing, recordAppLift } from "../state/seamsCrossed";
 import { sourceChanged } from "../state/seamTake";
 import { cableSelection } from "../state/cablesStore";
 import { noteAppDid } from "../state/recdoStore";
-import { isDesktop, occlude } from "../state/occlusion";
+import { isDesktop, occlude, postDesktop } from "../state/occlusion";
 import { act as actOnSuggestion, dashboardWatching, postToDashboard, refreshSuggestions, suggestFromApp } from "../state/suggestions";
 import { DASHBOARD_APP } from "../state/widgets";
 import { clearDashOpens, postDashWrite } from "../state/dashWriteStore";
@@ -29,11 +29,11 @@ import { roomFor, roomWire } from "./customsRoom";
 import { appearanceMessage, lookMessages } from "../state/appLooks";
 import { appliedAppOverrides, framesEditing } from "../state/layoutEdit";
 import { initBundle } from "./initBundle";
-import { bottomRadius, sameRect, shellZoom, toWindowRect, type Rect } from "./rect";
+import { bottomRadius, bottomRadiusFromCss, sameRect, shellZoom, toWindowRect, type Rect } from "./rect";
 import { renewIn, slotFor, slotUpdate } from "../state/slotMsg";
 import { frameById, markReady, post, registerFrame, type FrameCtx } from "./bridge";
 import { micBridge, micFrameOf } from "./micRuntime";
-import { onPlaced } from "./layer/placed";
+import { onPlaced, type PlacedInfo } from "./layer/placed";
 import { mountedFrames, rememberTitle } from "../state/frames";
 import { startFrameTimer, type FrameTimer } from "../state/frameTiming";
 import { frameIdentities, frameIdentity } from "../state/frameLru";
@@ -364,20 +364,32 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
     let lastRect: (Rect & { radius: number }) | null = null;
     let followUntil = 0; // keep measuring every frame until then (CSS transitions, drags, live resizes)
     // `radius`: the frame's bottom-corner radius (its host box wears the pane's corners), so a native page can round the same way.
-    const measure = (): (Rect & { radius: number }) | null => {
+    let cachedZoom = 0;
+    let cachedZoomAt = 0;
+    const readZoom = () => {
+      const now = performance.now();
+      if (cachedZoom && now - cachedZoomAt < 500) return cachedZoom;
+      cachedZoom = shellZoom();
+      cachedZoomAt = now;
+      return cachedZoom;
+    };
+    const measure = (placed?: PlacedInfo): (Rect & { radius: number }) | null => {
+      const z = readZoom();
+      if (placed) {
+        return { ...toWindowRect(placed, z), radius: bottomRadiusFromCss(placed.radiusCss, z) };
+      }
       const el = ref.current;
       if (!el) return null;
-      const z = shellZoom();
       return { ...toWindowRect(el.getBoundingClientRect(), z), radius: el.parentElement ? bottomRadius(getComputedStyle(el.parentElement), z) : 0 };
     };
-    const pushRect = () => {
+    const pushRect = (placed?: PlacedInfo) => {
       raf = 0;
       if (!rectOn) return;
-      const r = measure();
+      const r = measure(placed);
       if (r && !(sameRect(r, lastRect) && r.radius === lastRect?.radius)) { lastRect = r; post(reg.ctx, { type: "rect", ...r }); }
-      if (performance.now() < followUntil || dragging.value !== null || document.querySelector(".shell.is-resizing, .shell.is-dragging")) raf = requestAnimationFrame(pushRect);
+      if (!layered && (performance.now() < followUntil || dragging.value !== null || document.querySelector(".shell.is-resizing, .shell.is-dragging"))) raf = requestAnimationFrame(() => pushRect());
     };
-    const schedule = () => { glass.changed(); if (rectOn && !raf) raf = requestAnimationFrame(pushRect); };
+    const schedule = () => { glass.changed(); if (rectOn && !raf) raf = requestAnimationFrame(() => pushRect()); };
     const follow = (ms = 450) => { followUntil = Math.max(followUntil, performance.now() + ms); schedule(); };
     // An app asked for pop-up room over its native pages (`occlude` message, CONTRACT § 5).
     let appHold: (() => void) | null = null;
@@ -576,6 +588,19 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           if (r) { lastRect = r; post(reg.ctx, { type: "rect", ...r, ...(msg.id ? { re: msg.id } : {}) }); }
           break;
         }
+        case "webview.bounds": {
+          // Direct desktop IPC fast-path: skips HTTP fetch round-trip during 60-120fps sidebar/split transitions.
+          if (isDesktop() && !hid) {
+            postDesktop({
+              type: "webview.bounds",
+              id: msg.pageId,
+              viewInstance: it.id,
+              bounds: msg.bounds,
+              ...(msg.radius !== undefined ? { radius: msg.radius } : {}),
+            });
+          }
+          break;
+        }
         case "widgets.suggest": { // AK10: an app suggests one of its widgets; the shell decides, the person adds
           const r = suggestFromApp(a.id, msg);
           post(reg.ctx, { type: "widgets.suggest.result", re: msg.id, ...r });
@@ -707,14 +732,15 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
       roomSent = roomWire(room);
       post(reg.ctx, { type: "room", room });
     });
-    const ro = new ResizeObserver(schedule);
-    if (ref.current) ro.observe(ref.current);
+    const ro = layered ? null : new ResizeObserver(schedule);
+    if (ro && ref.current) ro.observe(ref.current);
     const onResize = () => follow(250);
     const onMotion = () => follow();
     const motionEvents = ["transitionrun", "transitionend", "animationstart", "animationend"] as const;
-    // In the frame layer, the layer tells the frame when it moved (it already follows layout, sidebar and motion).
+    // In the frame layer, the layer tells the frame when it moved (it already follows layout, sidebar and motion)
+    // and passes the pre-measured box + radius so we never trigger a second layout read per frame.
     // Elsewhere (pop-out window, voice island) the frame follows the window itself.
-    const offPlaced = layered ? onPlaced(item.id, () => { glass.changed(); if (rectOn) { cancelAnimationFrame(raf); pushRect(); } }) : null;
+    const offPlaced = layered ? onPlaced(item.id, (info) => { glass.changed(); if (rectOn) { cancelAnimationFrame(raf); pushRect(info); } }) : null;
     if (!layered) {
       window.addEventListener("resize", onResize);
       window.addEventListener("scroll", schedule, { capture: true, passive: true });
@@ -742,7 +768,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
       if (appHold) { appHold(); appHold = null; }
       clearLassoSelection(live.current.app.id);
       releaseHold.current = null;
-      stop(); stopScope(); stopRoom(); offPlaced?.(); ro.disconnect(); cancelAnimationFrame(raf); glass.dispose();
+      stop(); stopScope(); stopRoom(); offPlaced?.(); ro?.disconnect(); cancelAnimationFrame(raf); glass.dispose();
       forgetCollabStatus(item.id); forgetFrameAnnouncer(item.id);
       if (!layered) {
         window.removeEventListener("resize", onResize); window.removeEventListener("scroll", schedule, true);

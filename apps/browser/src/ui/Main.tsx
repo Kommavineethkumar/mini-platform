@@ -313,7 +313,11 @@ export function Main() {
     const offVis = mini.on("visibility", (v: boolean) => { visible.value = v; if (v) scheduleBounds(); });
     // Every layout change reports the page rect again: the shell's `rect` pushes (move, resize, slot, split), the
     // container's own ResizeObserver (in pages.ts), a slot change, and a coming back to visible.
-    const offRect = mini.on("rect", () => { shellSidebar.value = sidebarGuess(); onShellRect(); });
+    const offRect = mini.on("rect", () => {
+      const next = sidebarGuess();
+      if (shellSidebar.peek() !== next) shellSidebar.value = next;
+      onShellRect();
+    });
     const offSlot = onSlot(() => { void iframeRect().then(() => { shellSidebar.value = sidebarGuess(); scheduleBounds(); }); });
     void iframeRect().then(() => { shellSidebar.value = sidebarGuess(); scheduleBounds(); });
     const offCmd = mini.on("command", (c: { name: string }) => commandRef.current(c.name));

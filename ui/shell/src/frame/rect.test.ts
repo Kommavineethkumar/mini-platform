@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bottomRadius, intersects, sameRect, toWindowRect } from "./rect";
+import { bottomRadius, bottomRadiusFromCss, intersects, sameRect, toWindowRect } from "./rect";
 
 const box = (left: number, top: number, w: number, h: number) => ({ left, top, right: left + w, bottom: top + h });
 
@@ -37,5 +37,20 @@ describe("bottomRadius", () => {
     expect(bottomRadius(st("0px", "16px"))).toBe(0);
     expect(bottomRadius(st("", ""))).toBe(0);
     expect(bottomRadius(st("50%", "50%"))).toBe(0);
+  });
+});
+
+describe("bottomRadiusFromCss", () => {
+  it("parses single, 2-value, 3-value, and 4-value border-radius shorthands with zoom", () => {
+    expect(bottomRadiusFromCss("0")).toBe(0);
+    expect(bottomRadiusFromCss(undefined)).toBe(0);
+    expect(bottomRadiusFromCss("14px")).toBe(14);
+    expect(bottomRadiusFromCss("14px", 1.5)).toBe(21);
+    expect(bottomRadiusFromCss("0 0 14px 14px")).toBe(14);
+    expect(bottomRadiusFromCss("0 0 4px 14px")).toBe(4);
+    expect(bottomRadiusFromCss("0 0 14px 0")).toBe(0);
+    expect(bottomRadiusFromCss("12px 8px")).toBe(8);
+    expect(bottomRadiusFromCss("12px 10px 6px")).toBe(6);
+    expect(bottomRadiusFromCss("14.5px")).toBe(15);
   });
 });

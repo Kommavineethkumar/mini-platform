@@ -24,12 +24,26 @@ export function placeIn(slot: Box, layer: Box): Rect {
  */
 export interface FrameCorners { radius: string; bare: boolean; tl?: string; tr?: string; br?: string; bl?: string }
 
-/** A corner's radius, "0" for any spelling of zero. */
-const corner = (v: string | undefined) => (!v || /^0(\.0+)?(px)?$/.test(v.trim()) ? "0" : v.trim());
+/** A corner's radius, "0" for any spelling of zero. Fast zero-regex path for common "0", "0px", "14px". */
+function corner(v: string | undefined): string {
+  if (!v) return "0";
+  const len = v.length;
+  const s = v.charCodeAt(0) <= 32 || v.charCodeAt(len - 1) <= 32 ? v.trim() : v;
+  if (!s || s === "0" || s === "0px" || s === "0.0px") return "0";
+  // Rare non-standard zero spellings like "0.00px" or "0.0"
+  if (s.charCodeAt(0) === 48 /* '0' */) {
+    const n = parseFloat(s);
+    if (n === 0 && (s.length === 1 || s.endsWith("px") || s.indexOf(".") === 1)) return "0";
+  }
+  return s;
+}
 /** Four corners as one `border-radius`, collapsed to a single value when they agree. */
 function corners(tl: string, tr: string, br: string, bl: string): string {
-  const all = [tl, tr, br, bl].map(corner);
-  return all.every((v) => v === all[0]) ? all[0]! : all.join(" ");
+  const c0 = corner(tl);
+  const c1 = corner(tr);
+  const c2 = corner(br);
+  const c3 = corner(bl);
+  return c0 === c1 && c0 === c2 && c0 === c3 ? c0 : `${c0} ${c1} ${c2} ${c3}`;
 }
 
 /**

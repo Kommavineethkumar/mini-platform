@@ -209,7 +209,9 @@ button { -webkit-tap-highlight-color: transparent; }
    pointer 1:1 (Panes.tsx writes them once per frame). */
 .shell:not(.is-resizing) .panes { transition: grid-template-columns var(--dur-layout) var(--e-glide, var(--ease)), grid-template-rows var(--dur-layout) var(--e-glide, var(--ease)); }
 .shell.is-resizing .panes { transition: none !important; }
-.shell.sb-live .panes, .shell.win-resizing .panes { transition: none !important; }
+.shell.sb-live .panes, .shell.sb-anim .panes, .shell.win-resizing .panes { transition: none !important; }
+.shell.sb-anim iframe { pointer-events: none; }
+.shell.sb-anim .topband, .shell.sb-anim .main, .shell.sb-anim::before { will-change: left; }
 .shell.win-resizing .sidebar, .shell.win-resizing .topband, .shell.win-resizing .main, .shell.win-resizing::before { transition: none !important; }
 :root[data-motion="reduced"] .shell .panes { transition: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .shell .panes { transition: none; } }

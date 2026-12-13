@@ -143,7 +143,14 @@ const isRemoteHost = (): boolean => {
 };
 const dpr = () => (isRemoteHost() ? 1 : Math.min(2, (typeof window !== "undefined" && window.devicePixelRatio) || 1));
 /** What was last sent for each native view, so layout churn does not turn into host calls. */
-const sentBounds = new Map<string, string>();
+interface SentBounds { x: number; y: number; w: number; h: number; scale: number; radius: number }
+const sentBounds = new Map<string, SentBounds>();
+const toSent = (b: Placed, scale?: number): SentBounds => ({
+  x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.w), h: Math.round(b.h),
+  scale: scale ?? 0, radius: b.radius ? Math.round(b.radius) : 0,
+});
+const sameSent = (a: SentBounds | undefined, b: SentBounds): boolean =>
+  !!a && a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h && a.scale === b.scale && a.radius === b.radius;
 const sentVis = new Map<string, boolean>();
 
 /** Shallow field equality (a missing field equals `undefined`): a patch that changes nothing must not replace `pages`,
@@ -205,10 +212,29 @@ export function setContainer(el: HTMLElement | null) {
 }
 
 // The shell already places the iframe once per animation frame. Use its new rect immediately
-// instead of painting a frame with the previous page position. sync() coalesces in-flight changes.
+// instead of painting a frame with the previous page position. On desktop, fire direct native
+// IPC (`fastSetBounds`) synchronously with zero HTTP round-trip; otherwise fall back to `sync()`.
 export function onShellRect() {
   if (boundsRaf) cancelAnimationFrame(boundsRaf);
   boundsRaf = 0;
+  if (!standalone && !syncing && container && "cachedRect" in miniEnv && "fastSetBounds" in miniEnv && typeof miniEnv.cachedRect === "function" && typeof miniEnv.fastSetBounds === "function") {
+    const active = wantedPageId();
+    const cur = activeTab.value && pages.value[activeTab.value.id];
+    if (active && cur?.wvId === active && !isOff(cur) && sentVis.get(active) === true) {
+      const r = miniEnv.cachedRect();
+      if (r) {
+        const b = measureWithRect(r);
+        if (b && b.w >= 2 && b.h >= 2) {
+          const next = toSent(b);
+          if (sameSent(sentBounds.get(active), next)) return;
+          if (miniEnv.fastSetBounds(active, b, b.radius)) {
+            sentBounds.set(active, next);
+            return;
+          }
+        }
+      }
+    }
+  }
   void applyBounds();
 }
 
@@ -232,11 +258,9 @@ export function pageRadius(page: Bounds, frame: Bounds & { radius?: number }): n
   return flush ? Math.max(0, Math.min(r, page.w / 2, page.h / 2)) : 0;
 }
 
-async function measure(): Promise<Placed | null> {
-  const r = standalone ? null : await iframeRect();
-  if (!container || (!standalone && !r)) return null;
+function measureWithRect(r: Bounds & { radius?: number }): Placed | null {
+  if (!container) return null;
   const box = container.getBoundingClientRect();
-  if (!r) return { x: box.left, y: box.top, w: box.width, h: box.height };
   // During a split the shell can shrink the frame before the page box has reflowed.
   const left = Math.max(0, box.left), top = Math.max(0, box.top);
   const page = {
@@ -248,11 +272,20 @@ async function measure(): Promise<Placed | null> {
   return radius === undefined ? page : { ...page, radius };
 }
 
-const boundsKey = (b: Placed, scale?: number) => `${Math.round(b.x)},${Math.round(b.y)},${Math.round(b.w)},${Math.round(b.h)}${scale ? `@${scale}` : ""}${b.radius ? `r${Math.round(b.radius)}` : ""}`;
+async function measure(): Promise<Placed | null> {
+  const r = standalone ? null : await iframeRect();
+  if (!container || (!standalone && !r)) return null;
+  if (!r) {
+    const box = container.getBoundingClientRect();
+    return { x: box.left, y: box.top, w: box.width, h: box.height };
+  }
+  return measureWithRect(r);
+}
+
 async function place(id: string, b: Placed, scale?: number) {
-  const k = boundsKey(b, scale);
-  if (sentBounds.get(id) === k) return;
-  sentBounds.set(id, k);
+  const next = toSent(b, scale);
+  if (sameSent(sentBounds.get(id), next)) return;
+  sentBounds.set(id, next);
   // An older shell sends no radius: the call is then exactly what it always was.
   const sent = b.radius !== undefined ? wv.setBounds(id, b, scale, Math.round(b.radius)) : scale ? wv.setBounds(id, b, scale) : wv.setBounds(id, b);
   await sent.catch(() => { sentBounds.delete(id); });
@@ -1092,7 +1125,7 @@ async function createNative(tab: Tab, target: Target = targetFor(tab), replacing
     const offscreen = made.kind === "offscreen" || made.offscreen === true || (made.kind !== "native" && off);
     if (!offscreen && !externalBrowser() && mode.value !== "iframe") mode.value = "native";
     wvToTab.set(id, tab.id);
-    sentBounds.set(id, boundsKey({ x: b.x, y: b.y, w: b.w, h: b.h }, offscreen ? dpr() : undefined)); // `create` carries no radius: the first place sends it
+    sentBounds.set(id, toSent({ x: b.x, y: b.y, w: b.w, h: b.h }, offscreen ? dpr() : undefined)); // `create` carries no radius: the first place sends it
     setPage(tab.id, { wvId: id, loading: made.loading ?? true, canBack: made.canGoBack, canForward: made.canGoForward, elsewhere: false, askEngine: undefined, loadStart: Date.now(), failed: undefined, failedEngine: undefined, starting: undefined, adapter: offscreen ? "offscreen" : "native", engine: made.engine ?? target.id });
     if (offscreen) { openSurface(id, tab.id); startFrames(); }
     loads.accepts(tab.id, made.loadVersion);

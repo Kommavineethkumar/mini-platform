@@ -93,6 +93,9 @@ interface Host {
   radiusKey?: string;
   radiusSlot?: HTMLElement;
   radiusGen?: number;
+  cachedSlot?: HTMLElement;
+  cachedPane?: HTMLElement | null;
+  cachedSide?: HTMLElement | null;
   clip?: string;
   covered: boolean;
   lifted: boolean;
@@ -265,6 +268,7 @@ function startLayer(layerEl: HTMLDivElement): () => void {
       fallback: { x: number; y: number; w: number; h: number } | null;
     }[] = [];
 
+    const toNotify: { id: string; left: number; top: number; right: number; bottom: number; radiusCss?: string }[] = [];
     for (const [id, host] of hosts) {
       const s = pickSlot(id);
       let geom: Host["geom"];
@@ -276,8 +280,18 @@ function startLayer(layerEl: HTMLDivElement): () => void {
       if (s) {
         const at0 = seams ? clearSeams(placeIn(s.box, layer), seams.boxes, seams.width) : placeIn(s.box, layer);
         if (hasArea(at0)) {
-          const pane = s.el.closest<HTMLElement>(".pane");
-          const side = s.el.closest<HTMLElement>(".sidebar");
+          let pane: HTMLElement | null;
+          let side: HTMLElement | null;
+          if (host.cachedSlot === s.el) {
+            pane = host.cachedPane ?? null;
+            side = host.cachedSide ?? null;
+          } else {
+            pane = s.el.closest<HTMLElement>(".pane");
+            side = s.el.closest<HTMLElement>(".sidebar");
+            host.cachedSlot = s.el;
+            host.cachedPane = pane;
+            host.cachedSide = side;
+          }
           const stack: Stack = side ? (side.classList.contains("sheet") ? "sheet" : "sidebar") : pane?.classList.contains("lifting") ? "lifted" : pane?.hasAttribute("data-slide-over") ? "over" : "pane";
           let at = at0;
           let lift: Lift | null = null;
@@ -337,9 +351,8 @@ function startLayer(layerEl: HTMLDivElement): () => void {
     }
 
     // Phase 2: Batch all DOM writes cleanly.
-    const toNotify: string[] = [];
-    for (const p of plan) {
-      const { id, host, geom, radius, radiusKey, radiusSlot, clip, visible, covered, lifted, fallback } = p;
+    for (let i = 0; i < plan.length; i++) {
+      const { id, host, geom, radius, radiusKey, radiusSlot, clip, visible, covered, lifted, fallback } = plan[i]!;
       let moved = false;
       if (radius !== undefined) {
         host.radiusGen = radiusGen;
@@ -357,10 +370,14 @@ function startLayer(layerEl: HTMLDivElement): () => void {
         host.div.style.clipPath = clip;
       }
       if (geom && !sameGeom(host.geom, geom)) {
+        const prevGeom = host.geom;
         host.geom = geom;
         const st = host.div.style;
-        st.transform = geom.t; st.transformOrigin = geom.o;
-        st.width = `${geom.r.w}px`; st.height = `${geom.r.h}px`; st.zIndex = String(geom.z);
+        if (!prevGeom || prevGeom.t !== geom.t) st.transform = geom.t;
+        if (!prevGeom || prevGeom.o !== geom.o) st.transformOrigin = geom.o;
+        if (!prevGeom || prevGeom.r.w !== geom.r.w) st.width = `${geom.r.w}px`;
+        if (!prevGeom || prevGeom.r.h !== geom.r.h) st.height = `${geom.r.h}px`;
+        if (!prevGeom || prevGeom.z !== geom.z) st.zIndex = String(geom.z);
         moved = true;
       } else if (fallback) {
         host.geom = { r: fallback, t: `translate(${fallback.x}px, ${fallback.y}px)`, o: "0px 0px", z: 0 };
@@ -375,20 +392,48 @@ function startLayer(layerEl: HTMLDivElement): () => void {
       }
       if (covered !== host.covered) { host.covered = covered; host.div.classList.toggle("fl-covered", covered); }
       if (lifted !== host.lifted) { host.lifted = lifted; host.div.classList.toggle("fl-lift", lifted); }
-      if (moved) toNotify.push(id);
+      if (moved && geom) {
+        toNotify.push({
+          id,
+          left: layer.left + geom.r.x,
+          top: layer.top + geom.r.y,
+          right: layer.left + geom.r.x + geom.r.w,
+          bottom: layer.top + geom.r.y + geom.r.h,
+          radiusCss: host.radius,
+        });
+      }
     }
 
     // Phase 3: Notify listeners and update reactive visibility after all DOM writes settle.
-    for (const id of toNotify) notifyPlaced(id);
+    for (let i = 0; i < toNotify.length; i++) {
+      const n = toNotify[i]!;
+      notifyPlaced(n.id, n);
+    }
     const prev = visibleFrames.peek();
-    if (prev.size !== vis.size || [...vis].some((id) => !prev.has(id))) visibleFrames.value = vis;
+    let visChanged = prev.size !== vis.size;
+    if (!visChanged) {
+      for (const id of vis) if (!prev.has(id)) { visChanged = true; break; }
+    }
+    if (visChanged) visibleFrames.value = vis;
     const busy = drag !== null || (!!shellEl && (shellEl.classList.contains("is-resizing") || shellEl.classList.contains("is-dragging")));
     if (toNotify.length > 0) steadyFrames = 0;
     else steadyFrames++;
-    if (busy || (performance.now() < followUntil && steadyFrames < 3)) raf = requestAnimationFrame(place);
+    if (busy || (performance.now() < followUntil && steadyFrames < 6)) raf = requestAnimationFrame(place);
   };
 
   let steadyFrames = 0;
+  let sbAnimTimer: ReturnType<typeof setTimeout> | null = null;
+  const setSbAnim = (on: boolean) => {
+    const sh = getShell();
+    if (!sh) return;
+    if (sbAnimTimer) { clearTimeout(sbAnimTimer); sbAnimTimer = null; }
+    if (on) {
+      sh.classList.add("sb-anim");
+      sbAnimTimer = setTimeout(() => { sbAnimTimer = null; sh.classList.remove("sb-anim"); }, 320);
+    } else {
+      sh.classList.remove("sb-anim");
+    }
+  };
   setFramePlacer(() => { if (raf) cancelAnimationFrame(raf); place(); });
   requestPlace = (followMs = 0) => {
     if (disposed) return;
@@ -413,8 +458,8 @@ function startLayer(layerEl: HTMLDivElement): () => void {
   const stops = [
     effect(() => { mountedFrames.value; if (!synced) { synced = true; queueMicrotask(() => sync(true)); } }),
     // Anything that moves slots without resizing them: layout swaps, sidebar width / mode / sheet, breakpoints.
-    effect(() => { layout.value; soloPane.value; sidebarMode.value; sidebarSheet.value; maxPanes.value; radiusGen++; requestPlace(200); }),
-    effect(() => { sidebarWidth.value; winW.value; requestPlace(200); }),
+    effect(() => { layout.value; soloPane.value; sidebarMode.value; sidebarSheet.value; maxPanes.value; radiusGen++; requestPlace(260); }),
+    effect(() => { sidebarWidth.value; winW.value; requestPlace(260); }),
     effect(() => { if (dragging.value !== null) requestPlace(0); else requestPlace(200); }),
     effect(() => { occluded.value; requestPlace(160); }),
     // A view-only lend (Passing paper, state/paneLocks.ts): its frame takes no input while it shows.
@@ -434,11 +479,17 @@ function startLayer(layerEl: HTMLDivElement): () => void {
     return false;
   };
   const movesSlots = (e: Event) => {
-    if ("propertyName" in e && typeof (e as TransitionEvent).propertyName === "string" && !LAYOUT_PROPS.has((e as TransitionEvent).propertyName)) return;
+    const prop = "propertyName" in e && typeof (e as TransitionEvent).propertyName === "string" ? (e as TransitionEvent).propertyName : null;
+    if (prop && !LAYOUT_PROPS.has(prop)) return;
     const t = e.target;
     if (!(t instanceof Element) || t.closest(".fl-host")) return;
+    const isMain = t.matches(".main, .rt-main");
+    if (isMain && prop === "left") {
+      if (e.type === "transitionrun") setSbAnim(true);
+      else if (e.type === "transitionend" || e.type === "transitioncancel") setSbAnim(false);
+    }
     // Follow the sidebar through its full glide, including the last few small steps.
-    if (t.closest(".fl-slot") || hasSlotInside(t)) requestPlace(t.matches(".main, .rt-main") ? 350 : 200);
+    if (t.closest(".fl-slot") || hasSlotInside(t)) requestPlace(isMain ? 280 : 200);
   };
   const onResize = () => { radiusGen++; requestPlace(160); };
   const onScroll = (e: Event) => {
@@ -448,7 +499,7 @@ function startLayer(layerEl: HTMLDivElement): () => void {
   };
   window.addEventListener("resize", onResize);
   window.addEventListener("scroll", onScroll, { capture: true, passive: true });
-  for (const ev of ["transitionrun", "transitionend", "animationstart", "animationend"]) document.addEventListener(ev, movesSlots, true);
+  for (const ev of ["transitionrun", "transitionend", "transitioncancel", "animationstart", "animationend"]) document.addEventListener(ev, movesSlots, true);
   document.addEventListener("fullscreenchange", onResize);
   sync(true);
   const stopFocus = registerStageFocus(() => {
@@ -464,13 +515,15 @@ function startLayer(layerEl: HTMLDivElement): () => void {
   return () => {
     if (disposed) return;
     disposed = true;
+    if (sbAnimTimer) { clearTimeout(sbAnimTimer); sbAnimTimer = null; }
+    getShell()?.classList.remove("sb-anim");
     stopFocus();
     stops.forEach((s) => s());
     observer?.disconnect(); observer = null;
     cancelAnimationFrame(raf);
     window.removeEventListener("resize", onResize);
     window.removeEventListener("scroll", onScroll, true);
-    for (const ev of ["transitionrun", "transitionend", "animationstart", "animationend"]) document.removeEventListener(ev, movesSlots, true);
+    for (const ev of ["transitionrun", "transitionend", "transitioncancel", "animationstart", "animationend"]) document.removeEventListener(ev, movesSlots, true);
     document.removeEventListener("fullscreenchange", onResize);
     for (const host of hosts.values()) { render(null, host.div); host.div.remove(); }
     hosts.clear();

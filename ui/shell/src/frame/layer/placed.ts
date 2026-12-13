@@ -1,15 +1,23 @@
 // Tiny bus between the frame layer and AppFrame: "your iframe moved", so the frame re-pushes its `rect`
-// (native pages follow it) without every frame listening to window events itself.
-const listeners = new Map<string, Set<() => void>>();
+// (native pages follow it) without every frame listening to window events itself or re-querying layout.
+export interface PlacedInfo {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+  radiusCss?: string;
+}
 
-export function onPlaced(itemId: string, cb: () => void): () => void {
+const listeners = new Map<string, Set<(info?: PlacedInfo) => void>>();
+
+export function onPlaced(itemId: string, cb: (info?: PlacedInfo) => void): () => void {
   let set = listeners.get(itemId);
   if (!set) listeners.set(itemId, (set = new Set()));
   set.add(cb);
   return () => { set!.delete(cb); if (!set!.size) listeners.delete(itemId); };
 }
 
-export function notifyPlaced(itemId: string) {
+export function notifyPlaced(itemId: string, info?: PlacedInfo) {
   const set = listeners.get(itemId);
-  if (set) for (const cb of set) { try { cb(); } catch (e) { console.error("[mini] frame placement listener failed", e); } }
+  if (set) for (const cb of set) { try { cb(info); } catch (e) { console.error("[mini] frame placement listener failed", e); } }
 }

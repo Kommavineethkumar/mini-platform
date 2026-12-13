@@ -1,5 +1,6 @@
 import { BandRim } from "./Rim";
 import { anchorOf, slowUse } from "../state/firstHints";
+import { batch } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Icon, IconButton, MenuItem, MenuSep, Popover, formatShortcut, useTooltip } from "@mini/kit";
 import { sidebarMode, sidebarSheet, setSidebarCollapsed, sidebarCollapsed, sidebarHidden, layout, focused, activeLabel, toggleAgentPanel, agentPanelOpen, connection, maxPanes, soloPane, islandEntries, islandOpen, peerWindows, winW, relaySessionId } from "../state/store";
@@ -223,10 +224,12 @@ export function toggleSidebar() {
     toast(`${pack.name} keeps its sidebar in view. Switch to the Classic look to hide it.`, { icon: "sidebar" });
     return;
   }
-  if (sidebarHidden.value) { sidebarHidden.value = false; sidebarSheet.value = sidebarMode.value === "hidden"; }
-  else if (sidebarMode.value === "full") setSidebarCollapsed(true);
-  else if (sidebarMode.value === "rail" && window.innerWidth >= 1100) sidebarCollapsed.value = false;
-  else sidebarSheet.value = !sidebarSheet.value;
+  batch(() => {
+    if (sidebarHidden.value) { sidebarHidden.value = false; sidebarSheet.value = sidebarMode.value === "hidden"; }
+    else if (sidebarMode.value === "full") setSidebarCollapsed(true);
+    else if (sidebarMode.value === "rail" && window.innerWidth >= 1100) sidebarCollapsed.value = false;
+    else sidebarSheet.value = !sidebarSheet.value;
+  });
 }
 
 export function TopBand() {
@@ -289,26 +292,30 @@ export function TopBand() {
     const free = spaceRef.current, band = headerRef.current;
     let lastRight = -1;
     let lastRoom = -1;
-    const write = () => {
-      const rw = Math.round(el.getBoundingClientRect().width);
-      if (rw !== lastRight) {
-        lastRight = rw;
-        root.style.setProperty("--tb-right-w", `${rw}px`);
+    const write = (entries?: ResizeObserverEntry[]) => {
+      const checkRight = !entries || entries.some((e) => e.target === el);
+      if (checkRight) {
+        const rw = Math.round(el.getBoundingClientRect().width);
+        if (rw !== lastRight) {
+          lastRight = rw;
+          root.style.setProperty("--tb-right-w", `${rw}px`);
+        }
       }
       // The widest pill that fits in the middle of the band without covering the buttons either side (styles.css `.island-wrap`).
+      // Written on the band itself (not :root) so resizing the band during sidebar transitions never invalidates the whole shell's styles.
       if (free && band) {
         const room = centredRoom(band.getBoundingClientRect(), free.getBoundingClientRect());
         if (room !== lastRoom) {
           lastRoom = room;
-          root.style.setProperty("--tb-room-w", `${room}px`);
+          band.style.setProperty("--tb-room-w", `${room}px`);
         }
       }
     };
     write();
     // The measure leaves with the band: a theme whose frame draws no top band must not keep Classic's width on the root.
-    const clear = () => { root.style.removeProperty("--tb-right-w"); root.style.removeProperty("--tb-room-w"); };
+    const clear = () => { root.style.removeProperty("--tb-right-w"); band?.style.removeProperty("--tb-room-w"); };
     if (typeof ResizeObserver === "undefined") return clear;
-    const ro = new ResizeObserver(write);
+    const ro = new ResizeObserver((entries) => write(entries));
     ro.observe(el);
     if (free) ro.observe(free);
     return () => { ro.disconnect(); clear(); };
