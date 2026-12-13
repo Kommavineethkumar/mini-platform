@@ -21480,3 +21480,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Distinguish loading, failed, and genuinely empty workspace lists in the Joint Runs proposal form. Retry the existing scoped list in place, preserve entered fields, reject duplicate or retired retries, and leave the proposal and payment steps unchanged.
 
 **Verification:** Test-only cache isolation restored all six baseline tests. Two new rendered cases failed on baseline and passed after the fix; all eight and scoped Portal TypeScript passed. Retry coverage made no writes or live calls.
+
+## Prompt 2489: Keep keyboard focus in Agent Compare branches while retrying
+
+**Status:** Verified on main (1d884d61ae076f580bdd7566f271675698cb0bfa). Not deployed.
+
+**Prompt:** When an accepted retry removes the focused button, move focus directly to the existing comparison heading. Do not add a tab stop, move unfocused activation, or pull focus back on completion. Keep the comparison, selection, and read behavior unchanged.
+
+**Verification:** Two focus-loss regressions reproduced on baseline; six targeted renders and Agent TypeScript passed. An unrelated mocked fixture was excluded. No real provider or native run.
