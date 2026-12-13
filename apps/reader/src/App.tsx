@@ -665,11 +665,13 @@ export function App() {
     if (!isPdfPath(file.name) && file.type !== "application/pdf") { setNotice(`${file.name} is not a PDF.`); return; }
     setNotice(""); setFindText(""); await session.openFile(file);
   };
+  const pathContext = activeContext();
   const openByPath = async (path: string) => {
-    if (!currentRecent()) return;
+    if (!sameWorkspace(pathContext, activeContext())) return;
     setNotice("");
-    try { await session.openPath(path); } catch (e) { if (currentRecent()) setNotice(explain(e)); }
+    try { await session.openPath(path); } catch (e) { if (sameWorkspace(pathContext, activeContext())) setNotice(explain(e)); }
   };
+  const openRecent = (path: string) => { if (currentRecent()) void openByPath(path); };
 
   const currentMenuPage = () => menuVisit.current === reviewedMenuVisit && s.generation === session.state.generation && s.page === session.state.page;
   const sendToAgent = async () => {
@@ -855,7 +857,7 @@ export function App() {
   const barHidden = !chrome && ready && !popover && !sidebar && !findOpen;
 
   const stageBody = () => {
-    if (s.status === "idle") return <Empty recent={recent} onRetryRecent={retryRecent} notice={notice} onPick={() => fileInput.current?.click()} onOpen={openByPath} onShortcuts={openShortcuts} />;
+    if (s.status === "idle") return <Empty recent={recent} onRetryRecent={retryRecent} notice={notice} onPick={() => fileInput.current?.click()} onOpen={openByPath} onOpenRecent={openRecent} onShortcuts={openShortcuts} />;
     if (s.status === "loading") return <div class="center" role="status"><Spinner size={18} /><p>Opening {s.name}…</p></div>;
     if (s.status === "error") return <div class="center err" role="alert">
       <Icon name="warn" size={22} /><p>{s.error}</p>
@@ -1011,7 +1013,7 @@ export function readerTitle(ready: boolean, title: string, page: number, pages: 
 }
 
 /** The open-a-PDF screen. Hosted in Mini's shell, which already shows the Reader's icon and name, it drops that banner. */
-export function Empty({ recent, notice, onPick, onOpen, onShortcuts, onRetryRecent }: { recent: DocRecord[]; notice: string; onPick: () => void; onOpen: (path: string) => void; onShortcuts?: () => void; onRetryRecent?: () => void }) {
+export function Empty({ recent, notice, onPick, onOpen, onOpenRecent, onShortcuts, onRetryRecent }: { recent: DocRecord[]; notice: string; onPick: () => void; onOpen: (path: string) => void; onOpenRecent?: (path: string) => void; onShortcuts?: () => void; onRetryRecent?: () => void }) {
   const [path, setPath] = useState("");
   const pathField = useRef<HTMLInputElement>(null);
   const composingPath = useRef(false);
@@ -1045,7 +1047,7 @@ export function Empty({ recent, notice, onPick, onOpen, onShortcuts, onRetryRece
       {recent.length > 0 && (
         <section aria-label="Continue reading">
           <h2>Continue reading</h2>
-          <ul class="recent">{recent.map((d) => <li key={d.path}><button type="button" onClick={() => onOpen(d.path)}><span class="doc-badge" aria-hidden="true"><Icon name="doc" size={15} /></span><span class="rbody"><span class="rt">{d.title}</span><span class="rm">{d.path} · page {d.page} of {d.pages}</span><span class="bar" aria-hidden="true"><i style={{ width: `${Math.round(d.progress * 100)}%` }} /></span></span><span class="pct" aria-hidden="true">{Math.round(d.progress * 100)}%</span></button></li>)}</ul>
+          <ul class="recent">{recent.map((d) => <li key={d.path}><button type="button" onClick={() => (onOpenRecent ?? onOpen)(d.path)}><span class="doc-badge" aria-hidden="true"><Icon name="doc" size={15} /></span><span class="rbody"><span class="rt">{d.title}</span><span class="rm">{d.path} · page {d.page} of {d.pages}</span><span class="bar" aria-hidden="true"><i style={{ width: `${Math.round(d.progress * 100)}%` }} /></span></span><span class="pct" aria-hidden="true">{Math.round(d.progress * 100)}%</span></button></li>)}</ul>
         </section>
       )}
       {onShortcuts && <button type="button" class="shortcuts-open" onClick={onShortcuts}>Keyboard shortcuts{shownKeys("shortcuts").map((k) => <Kbd key={k}>{k}</Kbd>)}</button>}

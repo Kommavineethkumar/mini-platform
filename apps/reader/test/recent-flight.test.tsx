@@ -3,6 +3,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { App } from "../src/App";
+import { hostPath } from "../src/policy";
 
 const fx = vi.hoisted(() => ({
   context: { account: "fixture-account", workspace: "fixture/a" },
@@ -77,4 +78,19 @@ it("offers one retry when the Reader recent list fails, without treating failure
   expect(root.querySelector('[role="alert"]')).toBeNull();
   expect(fx.library.mock.calls).toEqual([["fixture/a"], ["fixture/a"]]);
   expect(fx.stat).not.toHaveBeenCalled();
+});
+
+it("can open a typed workspace PDF while recent PDFs are still loading", async () => {
+  fx.library.mockReturnValue(new Promise(() => {}));
+  await act(() => render(<App />, root));
+  const input = root.querySelector<HTMLInputElement>('[aria-label="Workspace PDF path"]');
+  if (!input?.form) throw new Error("Missing workspace PDF form");
+  const form = input.form;
+  await act(() => {
+    input.value = "typed.pdf";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  });
+  expect(fx.stat).toHaveBeenCalledExactlyOnceWith(hostPath("typed.pdf"));
+  expect(fx.library).toHaveBeenCalledExactlyOnceWith("fixture/a");
 });
