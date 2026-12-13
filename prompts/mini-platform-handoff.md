@@ -21116,3 +21116,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Verification:** Sixty-one focused rendered and unit tests plus Canvas TypeScript passed. Keyboard activation from the focused Add a bot control focuses the ready selector. Existing or newer outside focus stays put; there is no attach or extra directory request. No native or live test.
 
 **Acceptance:** With cached directory in the rendered fixture, activate the focused trigger and assert the exact selector gets focus and no bot is attached or extra listing fetched. Control: opening with focus already somewhere else keeps that focus. Run Canvas type checking.
+
+## Prompt 2452: Keep keyboard focus after clearing finished Browser downloads
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** When the focused Clear button disappears after the last finished entries are removed, restore focus to the Downloads heading only if focus fell away. Leave a surviving Clear button and newer deliberate focus alone. Never remove files or affect active transfers.
+
+**Acceptance:** Activate focused Clear with one mock finished and one mock in-progress row. Assert the heading gets focus, the transfer stays, and no file or capability calls occur. Check a surviving Clear and deliberate outside focus, then run Browser type checking.
