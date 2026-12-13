@@ -20514,3 +20514,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When a teammate opens a later occurrence of an existing recurring event, label the selected occurrence’s local start and end separately from the series start. Use only the exact confirmed event already loaded in that scope. Hide the selected timing if it cannot still be confirmed. Add no request and leave edits and Join unchanged.
 
 **Acceptance:** In a fake two-member room, open a later evening occurrence with an after-midnight end and a same-title decoy. Confirm exact dates for the selected occurrence and separate series start. After a confirmed skip or change, retire the old displayed timing and require a fresh selection. Opening and reading must make no writes or extra requests.
+
+## Prompt 2392: Reopen a Browser tab in its original group, even when names match
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** For ordinary Reopen Closed Tab and its Undo entry point, use the saved group identity rather than its display name. Reuse the original group if present or restore it under the existing rules without making duplicate groups on retry. Leave same-name groups, optional Kin behavior, and private handling unchanged.
+
+**Acceptance:** Use fake regular tabs with two distinct IDs that share a group name. Reopen after the original group is removed; it restores the saved group and color without touching the other. Verify a same-ID renamed group is reused and a replay cannot duplicate it.
