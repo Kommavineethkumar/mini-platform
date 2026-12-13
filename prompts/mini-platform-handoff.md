@@ -20689,9 +20689,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2409: Keep a confirmed walkthrough share separate from its local check
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (e4091aefb328d3e518d9c5ea3a503f092e5c2320). Not deployed.
 
 **Prompt:** If Portal confirms the exact recorded share but the existing private check cannot be cleared, show those two outcomes separately. Offer a local-only retry for the same recorded check when exact conditional cleanup and readback can prove it. Never resend the share, retry Portal unnecessarily, or change a replacement marker.
+
+**Verification:** 107 offline Browser tests passed, two opt-ins skipped, and Browser TypeScript passed. Exact confirmed shares stay confirmed when the local check cannot be cleared. Retrying only checks and conditionally clears the same local record, never contacting Portal or resending. No live tests.
 
 **Acceptance:** In the rendered fake Walkthrough, confirm the exact share and fail local cleanup. The shared step remains confirmed. A deliberate retry uses only the exact local operation and optional readback, with no new Portal calls. Scopes that change, malformed responses, or replacement markers cannot clear newer state.
 
