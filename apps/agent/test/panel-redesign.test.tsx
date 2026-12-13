@@ -303,23 +303,32 @@ describe("the panel's transcript, drawn", () => {
     expect(one(".pn-act-steps").textContent).not.toContain("Asking you");
   });
 
-  it("an answered question or request leaves one quiet line where its card was", async () => {
-    const { c } = await setup();
+  it("an answered question or request leaves one quiet line without guessing refusal origin", async () => {
+    const { c, mini } = await setup();
+    const getDecision = vi.fn(async () => undefined);
+    Object.defineProperty(mini, "request", { value: getDecision });
+    const invoke = vi.spyOn(mini, "invoke"), askModel = vi.spyOn(mini, "capStream");
     const asked = step("q", "Which list", { virtual: "ask", action: "agent.ask_user.v1", request: "req_1", summary: "Shopping", ask: { prompt: "Which list should I tidy?", choices: [{ id: "a", label: "Shopping" }] } });
     const allowed = step("w", "Create a note · Notes", { request: "req_2" });
     const declined = step("x", "Send the mail", { action: "mail.send.v1", request: "req_3", status: "denied", error: "The person denied it." });
+    const expired = step("y", "Send the mail", { action: "mail.send.v1", request: "req_4", status: "denied", error: "The request expired before anyone answered." });
+    const cancelled = step("z", "Which note", { virtual: "ask", action: "agent.ask_user.v1", request: "req_5", status: "denied",
+      error: "You cancelled the question.", ask: { prompt: "Which note should I use?" } });
     await seed(c, chat(), [run("r1", {
-      steps: [asked, allowed, declined],
-      segments: [{ type: "text", text: "Before I start I need one thing from you." }, { type: "step", stepId: "q" }, { type: "text", text: "Thanks. I will start with that list." }, { type: "step", stepId: "w" }, { type: "step", stepId: "x" }, { type: "text", text: "All done." }],
+      steps: [asked, allowed, declined, expired, cancelled],
+      segments: [{ type: "text", text: "Before I start I need one thing from you." }, { type: "step", stepId: "q" }, { type: "text", text: "Thanks. I will start with that list." }, { type: "step", stepId: "w" }, { type: "step", stepId: "x" }, { type: "step", stepId: "y" }, { type: "step", stepId: "z" }, { type: "text", text: "All done." }],
     })]);
     await show(c);
     const lines = all(".pn-run .ask-answered");
-    expect(lines.map((x) => x.textContent)).toEqual(["You answered: Shopping", "You allowed: Create a note", "You declined: Send the mail"]);
+    expect(lines.map((x) => x.textContent)).toEqual(["You answered: Shopping", "You allowed: Create a note", "Request declined: Send the mail", "You cancelled: Which note should I use?"]);
     expect(lines[0]?.getAttribute("title")).toBe("You answered: Shopping");
     // In the run's order: the lead-in, what was answered, then the words after it.
     const order = all(".pn-run > *").map((x) => x.className.includes("ask-answered") ? x.textContent : x.className.includes("pn-reply") ? (x.textContent ?? "").trim() : null).filter(Boolean);
-    expect(order).toEqual(["Before I start I need one thing from you.", "You answered: Shopping", "Thanks. I will start with that list.", "You allowed: Create a note", "You declined: Send the mail", "All done."]);
+    expect(order).toEqual(["Before I start I need one thing from you.", "You answered: Shopping", "Thanks. I will start with that list.", "You allowed: Create a note", "Request declined: Send the mail", "You cancelled: Which note should I use?", "All done."]);
     expect(maybe(".pn-handoff")).toBeNull();
+    expect(getDecision).not.toHaveBeenCalled();
+    expect(invoke).not.toHaveBeenCalled();
+    expect(askModel).not.toHaveBeenCalled();
   });
 
   it("a sub-agent's answered request leaves its line under the step that started it", async () => {

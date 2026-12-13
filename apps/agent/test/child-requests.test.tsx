@@ -530,8 +530,8 @@ describe("what the person answered, as a line", () => {
   it("names an allowed or declined request by its title", () => {
     expect(answeredLine(approval({ status: "ok", title: "Create a note · Notes" }))).toBe("You allowed: Create a note");
     expect(answeredLine(approval({ status: "running" }))).toBe("You allowed: Create a note");
-    expect(answeredLine(approval({ status: "denied", error: "The person denied it." }))).toBe("You declined: Create a note");
-    expect(answeredLine(approval({ status: "denied", error: "The person denied it: not now" }))).toBe("You declined: Create a note");
+    expect(answeredLine(approval({ status: "denied", error: "The person denied it." }))).toBe("Request declined: Create a note");
+    expect(answeredLine(approval({ status: "denied", error: "The person denied it: not now" }))).toBe("Request declined: Create a note");
   });
 
   it("says nothing it cannot read from the record", () => {

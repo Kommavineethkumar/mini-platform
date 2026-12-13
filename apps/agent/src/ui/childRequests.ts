@@ -105,12 +105,11 @@ export function childAskLine(req: Pick<ChildRequest, "name" | "step">): string {
 const askedFor = (step: Pick<Step, "title">): string => (step.title.split(" · ")[0] ?? step.title).replace(/\s+/g, " ").trim();
 
 /**
- * What the person said to a request or a question, once it is answered, as one quiet line for the thread: "You answered:
- * Work", "You allowed: Create a note", "You declined: Send the mail", "You cancelled: Which folder?". Read only from what
- * the run records (core/loop.ts): a question answered is `ok` with the answer in its summary, one cancelled is `denied`;
- * a request allowed goes on (`running`, then `ok`), one the person denied is `denied` with "The person denied it" as its
- * error. Nothing for a step still waiting, one that expired or nobody answered, one stopped, a request whose action
- * failed after it (allowed or not is then not on record), and a step that never asked the person.
+ * A settled request or question as one quiet line for the thread: "You answered: Work", "You allowed: Create a note",
+ * "Request declined: Send the mail", "You cancelled: Which folder?". Read only from the run's record (core/loop.ts):
+ * an answered question is `ok` with the answer in its summary, and a cancelled question is `denied`. An allowed action
+ * goes on (`running`, then `ok`); a declined request has a generic denial error, not evidence of who declined it.
+ * Nothing for a pending, expired, stopped or failed request, or a step that never asked.
  */
 export function answeredLine(step: Pick<Step, "kind" | "status" | "title" | "request" | "virtual" | "ask" | "summary" | "error">): string | undefined {
   if (step.kind !== "tool") return undefined;
@@ -125,9 +124,8 @@ export function answeredLine(step: Pick<Step, "kind" | "status" | "title" | "req
   }
   if (!step.request) return undefined;
   if (step.status === "ok" || step.status === "running") return `You allowed: ${askedFor(step)}`;
-  // Only the person's own "no" (core/loop.ts words it "The person denied it"): an expiry, or the host refusing the call
-  // after it was allowed, is not their answer.
-  if (step.status === "denied" && /^The person denied it/.test(step.error ?? "")) return `You declined: ${askedFor(step)}`;
+  // The same stored message can follow a local or Portal refusal. It identifies a decline, not its origin.
+  if (step.status === "denied" && /^The person denied it/.test(step.error ?? "")) return `Request declined: ${askedFor(step)}`;
   return undefined;
 }
 
