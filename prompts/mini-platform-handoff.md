@@ -20909,8 +20909,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2431: Retry checking an unconfirmed Portal Goal Review decision without resending
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (9a344f8e1). Not deployed.
 
 **Prompt:** When the original Goal Review decision reply and first read both remain uncertain, keep its exact share, revision, account and workspace open for an explicit read-only Check. Lock new decision sends; coalesce repeated checks and suppress results from obsolete scope. Show only the currently recorded team response, not a success receipt for the original send. Keep private text local in memory and hide remote details on confirmed refusal. No new writes, grants, persistence or workflows.
+
+**Verification:** All 17 renders and scoped Portal typechecking passed; three baseline regressions reproduced destructive or missing recovery. After a lost decision reply and lookup failure, the exact check stays read-only, coalesces duplicate clicks, and hides refused or stale content. The original POST remains the only send. No live Portal.
 
 **Acceptance:** With a synthetic one-time POST whose reply is lost and a first GET that fails, check that the same review stays open and decisions cannot be resent. Repeated Check while held yields one fresh exact GET; recorded response is labeled as such, no response stays unconfirmed, and late data after a scope switch never appears.
