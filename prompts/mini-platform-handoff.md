@@ -20529,9 +20529,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 2393: Restore Browser typechecking without changing the initial viewport
 
-**Status:** Proposed. Not implemented.
+**Status:** Verified on main (340f173c8f3b8b4a61614f1443e5f4aced7c8b41). Not deployed.
 
 **Prompt:** Use an explicitly measured or fallback rectangle for webview creation and the existing bounds cache. Preserve the measured foreground behavior, hidden unmeasured fallback, replacement behavior and offscreen rules. Do not cast away null or change native code.
+
+**Verification:** Browser TypeScript went from five errors to zero. The same viewport cases passed before and after, and all 75 mocked engine/webview checks passed on the candidate. This restores validation without claiming a native runtime fix.
 
 **Acceptance:** Run Browser TypeScript against the current failing baseline and the repair. In the existing fake webview test, confirm measured and unmeasured creation use the same coordinates and visibility before and after the repair. No native behavior claim.
 
