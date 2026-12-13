@@ -18,18 +18,31 @@ const LETTER_KIND: Record<string, "ok" | "danger" | "agent" | "neutral" | "warn"
 const LETTER_WORD: Record<string, string> = { A: "added", "?": "new, not tracked", D: "deleted", U: "conflict", R: "renamed", M: "modified", C: "copied", T: "type changed" };
 
 function FileRow({ f, scope, open, busy, onToggle, onStage, onDiscard, onOpen, loadPatch, repo, onComment, onStageHunk }: {
-  loadPatch(): Promise<GitDiff>; repo: string; onComment(comment: LineComment): void; onStageHunk(header: string, hash: string): void;
+  loadPatch(): Promise<GitDiff> | undefined; repo: string; onComment(comment: LineComment): void; onStageHunk(header: string, hash: string): void;
   f: ChangeFile; scope: ChangeScope; open: boolean; busy: boolean;
   onToggle(): void; onStage(stage: boolean): void; onDiscard(): void; onOpen(): void;
 }) {
   const [patch, setPatch] = useState<GitDiff | null>(null);
   const [error, setError] = useState("");
+  const [attempt, retry] = useState(0);
   useEffect(() => {
     if (!open) return;
     let alive = true;
-    void loadPatch().then((d) => { if (alive) setPatch(d); }, (e) => { if (alive) setError(gitError(e)); });
+    setPatch(null);
+    setError("");
+    const read = async () => {
+      try {
+        const pending = loadPatch();
+        if (!pending) return;
+        const next = await pending;
+        if (alive) setPatch(next);
+      } catch (e) {
+        if (alive) setError(gitError(e));
+      }
+    };
+    void read();
     return () => { alive = false; };
-  }, [open]);
+  }, [open, attempt]);
   return (
     <li class={`ag-change${open ? " open" : ""}`}>
       <div class="ag-change-row">
@@ -52,7 +65,9 @@ function FileRow({ f, scope, open, busy, onToggle, onStage, onDiscard, onOpen, l
             review={patch.patchHash ? {repo, patchHash: patch.patchHash} : undefined} onComment={onComment}
             hunkAction={scope === "staged" ? "Unstage hunk" : "Stage hunk"}
             onStageHunk={scope !== "base" && !busy && !patch.truncated && patch.patchHash && f.state !== "conflicted" ? (header) => onStageHunk(header, patch.patchHash!) : undefined} />
-        : <div class="muted ag-change-none">{error || (!patch ? "Loading patch…" : f.binary ? "A binary file: no text diff." : "No text diff. This file may be renamed or empty.")}</div>)}
+        : <div class="muted ag-change-none">{error
+            ? <><span role="status">{error}</span>{" "}<Button size="sm" onClick={() => retry((n) => n + 1)}>Retry diff</Button></>
+            : !patch ? "Loading patch…" : f.binary ? "A binary file: no text diff." : "No text diff. This file may be renamed or empty."}</div>)}
     </li>
   );
 }
@@ -284,12 +299,18 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
           {data.diff.truncated && <div class="muted ag-change-none">The diff is long; some of it is not shown. Open the files to see all of it.</div>}
           <ul class="ag-change-list" aria-label="Changed files">
             {files.slice(0, visible).map((f) => (
-              <FileRow key={`${scope}:${generation.current}:${f.path}`} repo={st!.repo}
+              <FileRow key={`${scope}:${renderedGeneration}:${f.path}`} repo={st!.repo}
                 loadPatch={() => {
-                  const key = JSON.stringify([st!.repo, scope, f.path, generation.current]);
-                  let pending = patches.current.get(key);
-                  if (!pending) { pending = c.gitPatch(scope, f.path, {repo: st!.repo, base: target.base}); patches.current.set(key, pending); }
-                  return pending;
+                  if (!mounted.current || scope !== currentScope.current || renderedGeneration !== generation.current) return;
+                  const key = JSON.stringify([st!.repo, scope, f.path, renderedGeneration]);
+                  const pending = patches.current.get(key);
+                  if (pending) return pending;
+                  const read = c.gitPatch(scope, f.path, {repo: st!.repo, base: target.base}).catch((error) => {
+                    if (patches.current.get(key) === read) patches.current.delete(key);
+                    throw error;
+                  });
+                  patches.current.set(key, read);
+                  return read;
                 }}
                 onComment={(comment) => { editNotes((all) => addNote(all, comment, scope, Date.now(), crypto.randomUUID())); }}
                 onStageHunk={(header, hash) => stageReviewed(() => c.gitStageHunk({repo: st!.repo, path: f.path, hunkHeader: header, patchHash: hash}, scope === "staged"))} f={f} scope={scope} open={open.has(f.path)} busy={busy || running}

@@ -127,3 +127,75 @@ it("queues the current diff comment once, and never queues one after Cancel", as
     root.remove();
   }
 });
+
+function patchFixture() {
+  const gitChanges = vi.fn(async () => ({
+    status: { repo, branch: "b", ahead: 0, behind: 0, files: ["a.txt", "b.txt"].map((path) => ({ path, index: ".", worktree: "M", unstaged: true })) },
+    diff: { files: [], patch: null },
+  }));
+  const gitPatch = vi.fn(async (_scope: string, _path: string) => ({ patch: null }));
+  const gitStage = vi.fn();
+  const gitDiscard = vi.fn();
+  const c = { ...controller(gitChanges), gitPatch, gitStage, gitDiscard } as unknown as Controller;
+  return { c, gitChanges, gitPatch, gitStage, gitDiscard };
+}
+
+it("reopens a failed file patch without caching its rejection or showing it over an empty result", async () => {
+  const { c, gitChanges, gitPatch } = patchFixture();
+  gitPatch.mockRejectedValueOnce(new Error("Temporary diff failure"));
+  const root = document.body.appendChild(document.createElement("div"));
+  try {
+    await act(async () => render(<ChangesPane c={c} s={state(false, run())} />, root));
+    await vi.waitFor(() => expect(root.querySelector('button.ag-change-name[title="a.txt"]')).not.toBeNull());
+    const row = root.querySelector<HTMLButtonElement>('button.ag-change-name[title="a.txt"]')!;
+    await act(async () => row.click());
+    await vi.waitFor(() => expect(root.textContent).toContain("Temporary diff failure"));
+    await act(async () => row.click());
+    await act(async () => row.click());
+    await vi.waitFor(() => expect(gitPatch).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(root.textContent).toContain("No text diff."));
+    expect(root.textContent).not.toContain("Temporary diff failure");
+    await act(async () => row.click());
+    await act(async () => row.click());
+    expect(gitPatch).toHaveBeenCalledTimes(2); // A confirmed patch result stays cached.
+    expect(gitChanges).toHaveBeenCalledTimes(1);
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it("retries only the failed file patch once and leaves the neighbor open", async () => {
+  const { c, gitChanges, gitPatch, gitStage, gitDiscard } = patchFixture();
+  gitPatch.mockRejectedValueOnce(new Error("Temporary diff failure"));
+  const root = document.body.appendChild(document.createElement("div"));
+  try {
+    await act(async () => render(<ChangesPane c={c} s={state(false, run())} />, root));
+    await vi.waitFor(() => expect(root.querySelector('button.ag-change-name[title="a.txt"]')).not.toBeNull());
+    const row = (file: string) => root.querySelector<HTMLButtonElement>(`button.ag-change-name[title="${file}"]`)!;
+    await act(async () => row("a.txt").click());
+    await vi.waitFor(() => expect(root.textContent).toContain("Temporary diff failure"));
+    await act(async () => row("b.txt").click());
+    await vi.waitFor(() => expect(root.textContent).toContain("No text diff."));
+    const a = row("a.txt").closest("li")!;
+    const b = row("b.txt").closest("li")!;
+    const retry = [...a.querySelectorAll("button")].find((button) => button.textContent?.trim() === "Retry diff");
+    expect(retry === undefined).toBe(false);
+    await act(async () => { retry!.click(); retry!.click(); });
+    expect(gitPatch.mock.calls).toEqual([
+      ["unstaged", "a.txt", { repo, base: undefined }],
+      ["unstaged", "b.txt", { repo, base: undefined }],
+      ["unstaged", "a.txt", { repo, base: undefined }],
+    ]);
+    await vi.waitFor(() => expect(a.textContent).toContain("No text diff."));
+    expect(a.textContent).not.toContain("Temporary diff failure");
+    expect(b.textContent).toContain("No text diff.");
+    expect(row("b.txt").getAttribute("aria-expanded")).toBe("true");
+    expect(gitChanges).toHaveBeenCalledTimes(1);
+    expect(gitStage).not.toHaveBeenCalled();
+    expect(gitDiscard).not.toHaveBeenCalled();
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
