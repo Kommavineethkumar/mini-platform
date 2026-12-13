@@ -40,6 +40,7 @@ const DAY = 86_400_000;
 /** What the page answers to the marks script: which of the sent passages are on it. */
 let onPage: (text: string) => boolean = () => true;
 let pageThrows = false;
+let waitForMark: Promise<void> | undefined;
 /** Every marks script the page was asked to run: the passages (null = clear) and the index. */
 let runs: { passages: string[] | null; index: number }[] = [];
 let pageHtml = "";
@@ -52,6 +53,7 @@ const page = async (script: string): Promise<any> => {
   const passages = JSON.parse(m[1]) as string[] | null;
   const index = Number(m[2]);
   runs.push({ passages, index });
+  if (waitForMark) await waitForMark;
   if (pageThrows) throw Object.assign(new Error("no"), { code: "unsupported" });
   if (!passages) return { ok: true, found: [], count: 0, index: 0, how: "none" };
   const found = passages.map(onPage);
@@ -96,7 +98,7 @@ beforeEach(async () => {
   L.resetSnapshotsForTests(memKv(), () => t);
   settings.value = { ...DEFAULT_SETTINGS };
   tabs.value = { tabs: [tab], groups: [], activeId: "t1", rev: 1 };
-  onPage = () => true; pageThrows = false; runs = [];
+  onPage = () => true; pageThrows = false; waitForMark = undefined; runs = [];
   await act(async () => { render(h(View, {}), root); });
 });
 afterEach(() => { render(null, root); root.remove(); });
@@ -236,6 +238,23 @@ describe("with the switch on", () => {
     expect(steps()).toBeNull();
     expect(panel()!.querySelector("[role=status]")?.textContent).toBe("These changes aren’t on the page any more.");
     expect(document.activeElement).toBe(button("Show in page", panel()!));
+  });
+
+  it("does not take keyboard focus when delayed marking fails after the reader moved on", async () => {
+    await changed();
+    let finish = () => {};
+    waitForMark = new Promise<void>(resolve => { finish = resolve; });
+    pageThrows = true;
+    const outside = document.body.appendChild(document.createElement("input"));
+    try {
+      await click(must(button("Show changes in the page")));
+      expect(runs.at(-1)?.passages).toBeTruthy();
+      outside.focus();
+      await act(async () => finish());
+      await settle();
+      expect(root.querySelector(".la-chip-wrap [role=status]")?.textContent).toContain("Mini couldn’t mark changes on this page.");
+      expect(document.activeElement).toBe(outside);
+    } finally { finish(); outside.remove(); }
   });
 
   it("a page that won't run the script: says Mini couldn't mark it", async () => {
