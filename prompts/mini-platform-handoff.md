@@ -21286,3 +21286,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Verification:** Thirty-one offline Team Board tests and TypeScript passed. Return and Close then Keep editing preserve the exact text and work-order selections without another read or any write. The existing recorded proposal and confirmed-submission behavior stay unchanged. Tested against the updated SDK.
 
 **Acceptance:** In the fake Portal fixture, edit a newer proposal and select the exact work-order rows. Open the previous record once, choose Close then Keep, and return to editing. Verify every draft value and selection, no extra GET or writes, plus clean and submitted close behavior. Run Team Board type checking.
+
+## Prompt 2469: Confirm the exact private Workshop idea when an Add reply is lost
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** On the existing scoped readback after a private Add failure, accept confirmation only if the exact attempted ID, text and timestamp match. Clear only the submitted input while the scope still applies; never clear newer input or treat same-text entries as the same idea. Absent or refused readback stays unconfirmed, with no new read, write, retry or share.
+
+**Acceptance:** In the two-actor fake Workshop, commit the exact local compare-and-set then reject its reply. Check one confirmed saved idea, no duplicate submission or shared write, and no teammate visibility. A refusal with same-text/different ID keeps the input. Run Canvas type checking.
