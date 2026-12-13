@@ -170,8 +170,12 @@ export class ReviewClient {
 }
 
 /** The revision a link names, its bytes checked against the hash the Portal recorded: what opens is what was reviewed. */
-export async function fetchRevision(client: ReviewClient, ref: ReviewRef): Promise<{ meta: RevisionMeta; bytes: Uint8Array; pages: RevisionPages["pages"]; textLayer: boolean }> {
-  const r = await client.revision(ref.reviewId, ref.revision, true);
+export async function fetchRevision(client: ReviewClient, ref: ReviewRef) {
+  return verifiedRevisionBytes(await client.revision(ref.reviewId, ref.revision, true));
+}
+
+/** Verify bytes from an already authorized revision response before handing them to the document opener. */
+export async function verifiedRevisionBytes(r: RevisionPages): Promise<{ meta: RevisionMeta; bytes: Uint8Array; pages: RevisionPages["pages"]; textLayer: boolean }> {
   if (!r.pdf) throw new Error("The Portal did not send this revision's file.");
   const bytes = fromBase64(r.pdf);
   if ((await sha256Hex(bytes)) !== r.revision.sha256) throw new Error("This copy does not match the revision that was reviewed, so it was not opened.");

@@ -4,7 +4,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { EmptyPanel, Icon, LinkButton } from "@mini/kit";
 import { MiniApiError } from "@mini/sdk";
-import { anchorFor, explainReview, noteStatus, sharePlan, uploadBody, type Note, type ReviewClient, type ReviewRef, type ReviewView, type RevisionPages, type ReplyReceipt } from "./review";
+import { anchorFor, explainReview, noteStatus, sharePlan, uploadBody, type Note, type ReviewClient, type ReviewRef, type ReviewView, type RevisionMeta, type RevisionPages, type ReplyReceipt } from "./review";
 import { draftKey, reviewDraftStore, samePassage, type Draft, type DraftKv } from "./reviewDrafts";
 import { matchesReply, matchesReplyDraft, replyReceiptStore, savedReplyStore, type PendingReply, type SavedReply } from "./replyReceipts";
 
@@ -22,6 +22,12 @@ export interface ActiveReview {
 }
 
 export interface ProjectChoice { projectId: string; label: string }
+export type EarlierRevisionResult = "selected" | "unavailable" | "draft" | "retired";
+export interface EarlierRevisions {
+  key: string;
+  rows: Pick<RevisionMeta, "revision" | "sha256" | "readable">[];
+  open(row: EarlierRevisions["rows"][number], mayReplace: () => boolean): Promise<EarlierRevisionResult>;
+}
 
 export interface ReviewPanelProps {
   client: ReviewClient | null;
@@ -36,6 +42,7 @@ export interface ReviewPanelProps {
   projects: () => Promise<ProjectChoice[]>;
   selection: () => string;
   onOpen: (ref: ReviewRef) => void;
+  earlierRevisions?: EarlierRevisions;
   onGoto: (note: Note) => void;
   matchingPage?: { forNote(note: Note): number | undefined; go(note: Note, page: number): void };
   onChanged: (view: ReviewView) => void;
@@ -71,6 +78,9 @@ export function ReviewPanel(p: ReviewPanelProps) {
 
 function ReviewPane(p: ReviewPanelProps) {
   const composing = useRef<EventTarget | null>(null);
+  // Focus leaving an IME input is not proof that its final text was committed.
+  const historyComposition = useRef<EventTarget | null>(null);
+  const historyDraftVisit = useRef(0);
   const compositionIn = (container: Element | null) =>
     composing.current instanceof Node && !!container?.contains(composing.current);
   const [drafts, setDrafts] = useState<Record<string, OpenDraft>>({});
@@ -78,14 +88,17 @@ function ReviewPane(p: ReviewPanelProps) {
   const active = p.active;
   const reviewId = active?.view.review.id ?? "";
   const getReply = (id: string) => replies.get(replyKey(reviewId, id)) ?? "";
-  const editReply = (id: string, body: string) => setReplies(previous => {
-    const slot = replyKey(reviewId, id);
-    if (body && !previous.has(slot) && previous.size >= MAX_REPLY_DRAFTS) return previous;
-    const next = new Map(previous);
-    if (body) next.set(slot, body);
-    else next.delete(slot);
-    return next;
-  });
+  const editReply = (id: string, body: string) => {
+    historyDraftVisit.current++;
+    setReplies(previous => {
+      const slot = replyKey(reviewId, id);
+      if (body && !previous.has(slot) && previous.size >= MAX_REPLY_DRAFTS) return previous;
+      const next = new Map(previous);
+      if (body) next.set(slot, body);
+      else next.delete(slot);
+      return next;
+    });
+  };
   const meta = active?.view.revisions.find(r => r.revision === active.revision);
   const key = active && meta ? draftKey({ reviewId:active.view.review.id, revision:meta.revision }, meta.sha256) : "";
   const account = p.client?.account, workspace = p.draftWorkspace;
@@ -184,12 +197,15 @@ function ReviewPane(p: ReviewPanelProps) {
   const draft = drafts[key];
   const mayDraft = !!draft || Object.keys(drafts).length < MAX_OPEN_DRAFTS;
   const otherDrafts = Object.entries(drafts).filter(([k, d]) => k !== key && d.ref.reviewId === active?.view.review.id);
-  const setDraft = (value?: OpenDraft) => setDrafts(previous => {
-    const next = { ...previous };
-    if (value) next[key] = value;
-    else delete next[key];
-    return next;
-  });
+  const setDraft = (value?: OpenDraft) => {
+    historyDraftVisit.current++;
+    setDrafts(previous => {
+      const next = { ...previous };
+      if (value) next[key] = value;
+      else delete next[key];
+      return next;
+    });
+  };
   const [error, setError] = useState("");
   const [actionError, setActionError] = useState<{ key: string; message: string }>();
   const visibleError = actionError?.key === key ? actionError.message : error;
@@ -209,6 +225,32 @@ function ReviewPane(p: ReviewPanelProps) {
   };
   const currentNavigation = () => !closed.current && !commentsDenied() && visibleKey.current === key && visiblePage.current === p.page &&
     (!p.isDraftScopeCurrent || !account || !workspace || scopeCurrent());
+  const earlier = p.earlierRevisions;
+  const noPrivateDraft = Object.keys(drafts).length === 0 && replies.size === 0;
+  const drawnDraftStatus = useRef({ clean: false, visit: 0 });
+  drawnDraftStatus.current = { clean: noPrivateDraft, visit: historyDraftVisit.current };
+  const earlierRead = useRef<symbol>();
+  const [earlierStatus, setEarlierStatus] = useState<{ key: string; state: "loading" | "unavailable" | "draft" | "composing" }>();
+  useLayoutEffect(() => {
+    if (historyComposition.current instanceof Node && !historyComposition.current.isConnected) historyComposition.current = null;
+  }, [key]);
+  const status = earlierStatus?.key === earlier?.key ? earlierStatus : undefined;
+  const chooseEarlier = async (row: EarlierRevisions["rows"][number]) => {
+    const visit = historyDraftVisit.current;
+    const clean = () => currentNavigation() && !submitting.current && historyComposition.current === null &&
+      drawnDraftStatus.current.clean && drawnDraftStatus.current.visit === visit && historyDraftVisit.current === visit;
+    if (!earlier || earlierRead.current || row.readable !== true || !currentNavigation()) return;
+    if (historyComposition.current !== null) { setEarlierStatus({ key: earlier.key, state: "composing" }); return; }
+    if (!clean()) return;
+    const request = Symbol();
+    earlierRead.current = request;
+    setEarlierStatus({ key: earlier.key, state: "loading" });
+    try {
+      const result = await earlier.open(row, () => earlierRead.current === request && clean());
+      if (earlierRead.current !== request || closed.current) return;
+      setEarlierStatus(result === "draft" || result === "unavailable" ? { key: earlier.key, state: result } : undefined);
+    } finally { if (earlierRead.current === request) earlierRead.current = undefined; }
+  };
   const openRef = (ref: ReviewRef) => { if (currentNavigation()) p.onOpen(ref); };
   const goToNote = (note: Note) => { if (currentNavigation()) p.onGoto(note); };
   const matching = p.matchingPage;
@@ -219,6 +261,7 @@ function ReviewPane(p: ReviewPanelProps) {
   const run = async (fn: () => Promise<void>) => {
     // A second form submit can arrive before the disabled controls render.
     if (closed.current || submitting.current) return;
+    historyDraftVisit.current++;
     submitting.current = true;
     setBusy(true);
     setError("");
@@ -563,8 +606,11 @@ function ReviewPane(p: ReviewPanelProps) {
 
   return (
     <aside class="side review" aria-label="Review" data-mini-region="review" data-mini-region-label="Review panel"
-      onCompositionStart={e => { composing.current = e.target; }}
-      onCompositionEnd={e => { if (composing.current === e.target) composing.current = null; }}
+      onCompositionStart={e => { composing.current = e.target; historyComposition.current = e.target; }}
+      onCompositionEnd={e => {
+        if (composing.current === e.target) composing.current = null;
+        if (historyComposition.current === e.target) historyComposition.current = null;
+      }}
       onFocusOut={e => { if (composing.current === e.target) composing.current = null; }}
       onKeyDown={e => {
         if (e.key !== "Escape" || e.defaultPrevented) return;
@@ -582,6 +628,19 @@ function ReviewPane(p: ReviewPanelProps) {
         {p.commentRefresh && <LinkButton size="inline" disabled={busy} onClick={rereadComments}>Refresh comments</LinkButton>}
         {refreshNote && refreshNote.key === p.commentRefresh?.key && <p class="note-status" role="status">{refreshNote.message}</p>}
         {commentsDenied() ? <p class="note-status">Shared comments are hidden. Any private draft stays in this review pane.</p> : <>
+        {earlier && <details aria-label="Earlier revisions">
+          <summary>Earlier revisions</summary>
+          {!noPrivateDraft && <p class="note-status">Finish your open comment or reply before switching revisions.</p>}
+          {status && <p class="note-status" role="status">{status.state === "loading" ? "Checking the earlier revision…" :
+            status.state === "composing" ? "Finish composing the text before switching revisions." :
+              status.state === "draft" ? "The earlier revision was not opened. Your current PDF stayed open." :
+                "Could not open that exact revision. Your current PDF stayed open."}</p>}
+          <ul>{earlier.rows.map(row => <li key={row.revision}>
+            {row.readable ? <LinkButton size="inline" disabled={busy || !noPrivateDraft || status?.state === "loading"}
+              onClick={() => void chooseEarlier(row)}>Open revision {row.revision}</LinkButton> :
+              <span class="note-status">Revision {row.revision} unavailable</span>}
+          </li>)}</ul>
+        </details>}
         {!p.client ? <EmptyPanel size="compact" icon={null} title={p.unavailable} attrs={{ role: "note" }} />
           : active && meta ? <Thread key={key} {...p} onOpen={openRef} onGoto={goToNote} matchingPage={safeMatch} active={active} meta={meta} draft={draft} mayDraft={mayDraft} setDraft={setDraft}
             keep={storage && ready ? saveLocal : undefined} hasSaved={!!saved} sendBlocked={!!pendingComment || (active.view.commentReceipts === 1 && !ready)} submit={submitComment}

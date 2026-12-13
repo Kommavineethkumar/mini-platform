@@ -20,8 +20,8 @@ import { blockIdAt, blockOrdinal, DocRefs, placeSeams, readerCite, readerPlace, 
 import { usePlaces } from "./usePlaces";
 import { gravityLab } from "./placeLight";
 import { useGravityPlace } from "./placePane";
-import type { ActiveReview, ProjectChoice } from "./ReviewPanel";
-import { explainReview, fetchRevision, locate, pageTexts, ReviewClient, reviewTarget, type Note, type ReviewRef, type ReviewView } from "./review";
+import type { ActiveReview, EarlierRevisions, ProjectChoice } from "./ReviewPanel";
+import { explainReview, fetchRevision, locate, pageTexts, ReviewClient, reviewTarget, verifiedRevisionBytes, type Note, type ReviewRef, type ReviewView, type RevisionPages } from "./review";
 import type { PdfDocument } from "./pdf";
 import { makeFollower, type Follow, type FollowDeps } from "./view/follow";
 import type { LinkTarget } from "./view/links";
@@ -150,6 +150,8 @@ export function App() {
   const [review, setReview] = useState<(ActiveReview & { account?: string; workspace?: string; verifiedHash?: string; request: symbol }) | null>(null);
   const [, refreshReviewContext] = useState(0);
   const pendingReview = useRef<symbol | null>(null);
+  // A prepared review is never a local file while the PDF becomes ready before its review record is applied.
+  const earlierPdfGeneration = useRef<number>();
   /** The last text the person selected in the document (typing a comment moves focus and drops the live selection). */
   const [picked, setPicked] = useState<{ generation: number; page: number; text: string } | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -513,29 +515,33 @@ export function App() {
 
   // ---- reviews (Prompt 32) -----------------------------------------------------------------------------------
   /** Open the revision a review link names, its bytes checked against the recorded hash, at the page and passage. */
-  async function openReview(ref: ReviewRef) {
-    reviewVisit.current += 1;
+  async function openReview(ref: ReviewRef, prepared?: { rev: Awaited<ReturnType<typeof fetchRevision>>; view: ReviewView }) {
+    const visit = ++reviewVisit.current;
+    const contextVisit = commentsContextVisit.current;
     const request = Symbol();
     pendingReview.current = request;
-    const account = mini.context?.account;
-    const workspace = mini.context?.workspace;
+    const { account, workspace, org, project } = mini.context ?? {};
     let generation = session.state.generation;
     const current = () => pendingReview.current === request && session.state.generation === generation
-      && mini.context?.account === account && mini.context?.workspace === workspace;
+      && mini.context?.account === account && mini.context?.workspace === workspace
+      && (!prepared || (reviewVisit.current === visit && commentsContextVisit.current === contextVisit &&
+        mini.context?.org === org && mini.context?.project === project));
     const client = reviewClient();
     setReviewOpen(true);
     setNotice("");
     if (!client) { setNotice("This review is in a Portal this Reader cannot reach. Connect the workspace to the Portal to open it."); return; }
     try {
-      const [rev, view] = await Promise.all([fetchRevision(client, ref), client.view(ref.reviewId)]);
+      const [rev, view] = prepared ? [prepared.rev, prepared.view] : await Promise.all([fetchRevision(client, ref), client.view(ref.reviewId)]);
       if (!current()) return;
       setPicked(null);
       const opening = session.openBytes(rev.bytes, rev.meta.fileName, ref.page);
       generation = session.state.generation; // openBytes starts a new document synchronously.
+      if (prepared) earlierPdfGeneration.current = generation;
       await opening;
       if (!current()) return;
       const verifiedHash = view.review.id === ref.reviewId && rev.meta.revision === ref.revision ? rev.meta.sha256 : undefined;
       setReview({ view, revision: ref.revision, pages: rev.pages, textLayer: rev.textLayer, inexact: null, generation, account, workspace, verifiedHash, request });
+      if (prepared && session.state.status !== "ready") return;
       const openedPage = session.state.page;
       const model = await session.ensureModel();
       // The PDF is already readable in page view. Don't return someone who moved on to the original review page.
@@ -605,6 +611,52 @@ export function App() {
     // The same authenticated Host proxy as mini.portal.request, without an HTTP cache hit.
     const read = () => mini.request<ReviewView>("GET", `/api/v1/portal/${encodeURIComponent(account)}/document-reviews/${encodeURIComponent(id)}`, undefined, { cache: "no-store" });
     return { key: JSON.stringify([opened.generation, visit, contextVisit, id, revision, hash]), current, matches, apply, read };
+  })();
+
+  const earlierRevisions = ((): EarlierRevisions | undefined => {
+    const opened = activeReview, scope = commentRefresh;
+    if (!opened || !scope?.current() || opened.request !== pendingReview.current || session.state.path) return;
+    const { id, latestRevision, projectId } = opened.view.review;
+    const account = opened.account;
+    if (!account) return;
+    const rows = opened.view.revisions.filter(row => Number.isSafeInteger(row?.revision) && row.revision > 0 &&
+      row.revision < latestRevision && row.revision !== opened.revision &&
+      opened.view.revisions.filter(other => other?.revision === row.revision).length === 1)
+      .sort((a, b) => b.revision - a.revision)
+      .map(row => ({ revision: row.revision, sha256: row.sha256, readable: row.readable === true && /^[a-f0-9]{64}$/.test(row.sha256) }));
+    if (!rows.length) return;
+    return {
+      key: scope.key, rows,
+      async open(row, mayReplace) {
+        const page = session.state.page;
+        const current = () => scope.current() && opened.request === pendingReview.current && visibleReviewView.current === opened.view &&
+          session.state.status === "ready" && !session.state.path && session.state.page === page;
+        if (!current()) return "retired";
+        if (!mayReplace()) return "draft";
+        if (!rows.some(r => r.revision === row.revision && r.readable && r.sha256 === row.sha256)) return "unavailable";
+        const path = `/api/v1/portal/${encodeURIComponent(account)}/document-reviews/${encodeURIComponent(id)}/revisions/${row.revision}?pdf=1`;
+        try {
+          const [blob, view] = await Promise.all([
+            mini.request<RevisionPages & { review?: { id: string; projectId: string } }>("GET", path, undefined, { cache: "no-store" }),
+            scope.read(),
+          ]);
+          if (!current()) return "retired";
+          if (!mayReplace()) return "draft";
+          const exact = scope.matches(view) ? view.revisions.filter(r => r?.revision === row.revision) : [];
+          if (exact.length !== 1 || exact[0]?.sha256 !== row.sha256 || exact[0].readable !== true ||
+              blob?.review?.id !== id || blob.review.projectId !== projectId || blob.revision?.revision !== row.revision ||
+              blob.revision.sha256 !== row.sha256 || blob.revision.readable !== true || blob.revision.pages !== exact[0].pages ||
+              !Array.isArray(blob.pages)) return "unavailable";
+          const rev = await verifiedRevisionBytes(blob);
+          if (!current()) return "retired";
+          if (!mayReplace()) return "draft";
+          await openReview({ reviewId: id, revision: row.revision, page: 1 }, { rev, view });
+          return "selected";
+        } catch {
+          return !current() ? "retired" : !mayReplace() ? "draft" : "unavailable";
+        }
+      },
+    };
   })();
 
   // A match names a page of the verified PDF already open, not a new citation or a request to open a file.
@@ -1047,10 +1099,10 @@ export function App() {
       )}
       {reviewOpen && (
         <ReviewPanel client={activeReview && (review?.account !== mini.context?.account || review?.workspace !== mini.context?.workspace) ? null : reviewClient()} unavailable="Reviews need this workspace to be connected to a Portal, and Reader to be allowed to reach it (app settings). Reading PDFs works without either."
-          active={activeReview} page={s.page} commentRefresh={commentRefresh} matchingPage={{ forNote: matchingPage, go: gotoMatchingPage }}
+          active={activeReview} page={s.page} commentRefresh={commentRefresh} earlierRevisions={earlierRevisions} matchingPage={{ forNote: matchingPage, go: gotoMatchingPage }}
           draftKv={mini.kv} draftWorkspace={mini.context?.workspace ?? undefined}
           isDraftScopeCurrent={(account, workspace) => mini.context?.account === account && mini.context?.workspace === workspace}
-          local={ready && !activeReview ? { name: s.name, bytes: session.wholeBytes(), texts: pageTexts(model, s.pages), title: s.title, textReady } : null}
+          local={ready && !activeReview && earlierPdfGeneration.current !== s.generation ? { name: s.name, bytes: session.wholeBytes(), texts: pageTexts(model, s.pages), title: s.title, textReady } : null}
           projects={projectChoices} selection={() => picked?.generation === s.generation && picked.page === s.page ? picked.text : ""} onOpen={(r) => void openReview(r)} onGoto={gotoNote}
           onChanged={(v) => (activeReview ? reviewChanged(v) : sharedNow(v))} onClose={() => { reviewVisit.current += 1; setReviewOpen(false); }} />
       )}

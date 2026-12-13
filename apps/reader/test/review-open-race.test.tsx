@@ -15,6 +15,7 @@ const fx = vi.hoisted(() => ({
   request: vi.fn(),
   freshRequest: vi.fn(),
   actions: vi.fn(),
+  historyKv: undefined as { get: ReturnType<typeof vi.fn>; compareExchange: ReturnType<typeof vi.fn> } | undefined,
   workspacePdf: "",
   modelHold: undefined as Promise<void> | undefined,
   modelStarted: vi.fn(),
@@ -33,6 +34,7 @@ vi.mock("@mini/sdk", () => ({
     ui: { setTitle: () => {}, toast: () => {} },
     portal: { request: fx.request },
     request: fx.freshRequest,
+    get kv() { return fx.historyKv; },
     intents: { initial: () => null },
     fs: {
       stat: async (path: string) => {
@@ -204,7 +206,7 @@ beforeEach(() => { document.body.append(host); fx.request.mockReset(); fx.freshR
 afterEach(async () => {
   await act(async () => { render(null, host); });
   host.remove(); fx.commands.clear();
-  delete fx.context.org; delete fx.context.project;
+  delete fx.context.org; delete fx.context.project; fx.historyKv = undefined;
 });
 
 async function open(revision: number, page = 1) {
@@ -398,6 +400,195 @@ it.each(["newer revision", "denied readback"] as const)("retires the matching pa
     expect(fx.request).not.toHaveBeenCalled();
     expect(fx.freshRequest).toHaveBeenCalledExactlyOnceWith("GET", hostReviewPath, undefined, { cache: "no-store" });
     expect(fx.actions).not.toHaveBeenCalled();
+  });
+});
+
+
+const historySource = fixture(3, 2, page => "Current revision page " + page);
+const historyTarget = fixture(2, 2, page => "Uncommented earlier revision page " + page);
+const historyRecord: ReviewView = {
+  ...mappedFixture,
+  review: { ...mappedFixture.review, latestRevision: 3 },
+  revisions: [{ ...olderReviewed.revision, readable: false }, historyTarget.revision, historySource.revision],
+  comments: [earlierFeedback],
+};
+const historyFiles = (target = historyTarget) => ({ ...target, review: { id: "review", projectId: "prj_fixture" } });
+const historyPdfPath = hostReviewPath + "/revisions/2?pdf=1";
+const historyChoice = () => [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Open revision 2");
+const historyDetails = () => host.querySelector<HTMLDetailsElement>('[aria-label="Earlier revisions"]');
+const historyDraft = () => host.querySelector<HTMLTextAreaElement>("#note-body")!;
+
+async function withEarlierReview(run: () => Promise<void>, record = historyRecord) {
+  const context = { ...fx.context };
+  Object.assign(fx.context, { account: "acct_fixture", workspace: "acct_fixture/ws_fixture", org: "org_fixture", project: "prj_fixture" });
+  fx.historyKv = { get: vi.fn().mockResolvedValue(undefined), compareExchange: vi.fn(async () => { throw new Error("An earlier-revision read should not persist a draft."); }) };
+  fx.request.mockImplementation(async (account: string, method: string, path: string) => {
+    expect(account).toBe("acct_fixture");
+    expect(method).toBe("GET");
+    if (path === "/document-reviews/review") return record;
+    if (path === "/document-reviews/review/revisions/3?pdf=1") return historySource;
+    throw new Error("Unexpected ordinary review read: " + path);
+  });
+  try {
+    await act(async () => { render(<App />, host); });
+    await open(3, 2);
+    await vi.waitFor(() => expect(host.querySelector(".rev-line")?.textContent).toContain("Revision 3 of 3"), { timeout: 8000 });
+    expect(pageNumber()).toBe("2");
+    fx.request.mockClear();
+    fx.freshRequest.mockClear();
+    fx.actions.mockClear();
+    await run();
+  } finally { Object.assign(fx.context, context); }
+}
+
+const expandEarlier = async () => {
+  const details = historyDetails();
+  expect(details?.querySelector("summary")?.textContent?.trim()).toBe("Earlier revisions");
+  expect(details?.open).toBe(false);
+  await act(() => { if (details) details.open = true; });
+  expect(fx.request).not.toHaveBeenCalled();
+  expect(fx.freshRequest).not.toHaveBeenCalled();
+};
+const chooseEarlier = async () => {
+  const choice = historyChoice();
+  expect(choice?.disabled).toBe(false);
+  if (!choice) throw new Error("No exact historical revision control");
+  await act(async () => { choice.click(); choice.click(); });
+};
+const earlierReplies = (revision: RevisionPages | Promise<RevisionPages> = historyTarget, record = historyRecord) => {
+  fx.freshRequest.mockImplementation(async (method: string, path: string, body: unknown, options: RequestInit) => {
+    expect([method, body, options]).toEqual(["GET", undefined, { cache: "no-store" }]);
+    if (path === historyPdfPath) return historyFiles(await revision);
+    if (path === hostReviewPath) return record;
+    throw new Error("Unexpected fresh review read: " + path);
+  });
+};
+const checkEarlierCalls = () => {
+  expect(fx.freshRequest.mock.calls.map((call: unknown[]) => call[1]).sort()).toEqual([hostReviewPath, historyPdfPath].sort());
+  expect(fx.request).not.toHaveBeenCalled();
+  expect(fx.actions).not.toHaveBeenCalled();
+  expect(fx.historyKv?.compareExchange).not.toHaveBeenCalled();
+};
+
+it("opens an exact uncommented earlier PDF from a clean review, without any request for disclosure or sending", async () => {
+  await withEarlierReview(async () => {
+    earlierReplies();
+    await expandEarlier();
+    expect(historyDetails()?.textContent).toContain("Revision 1 unavailable");
+    expect([...historyDetails()?.querySelectorAll("button") ?? []].some(b => b.textContent?.trim() === "Open revision 1")).toBe(false);
+    expect(historyRecord.comments.some(n => n.revision === 2)).toBe(false);
+    await chooseEarlier();
+    await vi.waitFor(() => expect(host.querySelector(".rev-line")?.textContent).toContain("Revision 2 of 3"), { timeout: 8000 });
+    expect(pageNumber()).toBe("1");
+    checkEarlierCalls();
+  });
+});
+
+it.each(["comment", "reply", "unfinished composition"] as const)("keeps an open %s in the current PDF without starting a historical read", async draftType => {
+  await withEarlierReview(async () => {
+    await expandEarlier();
+    const field = draftType === "reply" ? host.querySelector<HTMLInputElement>('input[name="reply"]')! : historyDraft();
+    if (draftType === "unfinished composition") await act(() => { field.dispatchEvent(new Event("compositionstart", { bubbles: true })); });
+    else await act(() => { field.value = "Private work"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    const choice = historyChoice();
+    expect(choice).toBeDefined();
+    if (draftType !== "unfinished composition") expect(choice?.disabled).toBe(true);
+    await act(() => { choice?.click(); });
+    expect(pageNumber()).toBe("2");
+    if (draftType !== "unfinished composition") expect(field.value).toBe("Private work");
+    expect(fx.request).not.toHaveBeenCalled();
+    expect(fx.freshRequest).not.toHaveBeenCalled();
+    expect(fx.historyKv?.compareExchange).not.toHaveBeenCalled();
+  });
+});
+
+it("can open an earlier revision after an empty composition ends, without inventing a draft", async () => {
+  await withEarlierReview(async () => {
+    await expandEarlier();
+    earlierReplies();
+    const field = historyDraft();
+    const choice = historyChoice();
+    if (!choice) throw new Error("No clean historical revision control");
+    await act(() => {
+      field.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+      field.dispatchEvent(new Event("compositionend", { bubbles: true }));
+      choice.click();
+    });
+    await vi.waitFor(() => expect(host.querySelector(".rev-line")?.textContent).toContain("Revision 2 of 3"), { timeout: 8000 });
+    checkEarlierCalls();
+  });
+});
+
+it("does not replace the current PDF when a private draft is typed during the earlier read", async () => {
+  await withEarlierReview(async () => {
+    let finish!: (v: RevisionPages) => void;
+    const deferred = new Promise<RevisionPages>(resolve => { finish = resolve; });
+    earlierReplies(deferred);
+    await expandEarlier();
+    await chooseEarlier();
+    expect(pageNumber()).toBe("2");
+    const note = historyDraft();
+    await act(() => { note.value = "My new private draft"; note.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => { finish(historyTarget); await deferred; });
+    await vi.waitFor(() => expect(host.textContent).toContain("The earlier revision was not opened."));
+    expect(pageNumber()).toBe("2");
+    expect(historyDraft()).toBe(note);
+    expect(note.value).toBe("My new private draft");
+    expect(host.querySelector(".rev-line")?.textContent).toContain("Revision 3 of 3");
+    checkEarlierCalls();
+  });
+});
+
+it.each(["payload digest", "changed bytes", "withdrawn metadata", "wrong account project"] as const)("keeps the current PDF when the exact earlier read fails (%s)", async issue => {
+  await withEarlierReview(async () => {
+    const target = issue === "payload digest" ? { ...historyTarget, revision: { ...historyTarget.revision, sha256: historySource.revision.sha256 } }
+      : issue === "changed bytes" ? { ...historyTarget, pdf: historySource.pdf } : historyTarget;
+    const result = issue === "wrong account project" ? { ...historyRecord, review: { ...historyRecord.review, projectId: "other" } }
+      : issue === "withdrawn metadata" ? { ...historyRecord, revisions: historyRecord.revisions.map(r => r.revision === 2 ? { ...r, readable: false } : r) }
+      : historyRecord;
+    earlierReplies(target, result);
+    await expandEarlier();
+    await chooseEarlier();
+    await vi.waitFor(() => expect(host.textContent).toContain("Could not open that exact revision."));
+    expect(host.querySelector(".rev-line")?.textContent).toContain("Revision 3 of 3");
+    expect(pageNumber()).toBe("2");
+    checkEarlierCalls();
+  });
+});
+
+it("uses normal clean-document error recovery if matching historical bytes cannot render as a PDF", async () => {
+  const bytes = Buffer.from("%PDF-1.7\nAn incomplete synthetic document.");
+  const revision = { ...historyTarget.revision, bytes: bytes.byteLength, sha256: createHash("sha256").update(bytes).digest("hex") };
+  const cleanRecord = { ...historyRecord, revisions: historyRecord.revisions.map(r => r.revision === 2 ? revision : r) };
+  await withEarlierReview(async () => {
+    earlierReplies({ ...historyTarget, revision, pdf: bytes.toString("base64") }, cleanRecord);
+    await expandEarlier();
+    await chooseEarlier();
+    await vi.waitFor(() => expect(host.querySelector(".reader")?.getAttribute("data-status")).toBe("error"), { timeout: 8000 });
+    expect(host.textContent).toContain("This file could not be opened as a PDF.");
+    const back = [...host.querySelectorAll("button")].find(button => button.textContent?.trim() === "Back");
+    if (!back) throw new Error("Normal Reader error recovery is missing");
+    expect(host.textContent).not.toContain("Opened revision 2");
+    await act(() => { back.click(); });
+    expect(host.querySelector(".reader")?.getAttribute("data-status")).toBe("idle");
+    checkEarlierCalls();
+  }, cleanRecord);
+});
+
+it.each(["project switch", "closed panel", "manual page move"] as const)("drops a held earlier PDF result on %s", async change => {
+  await withEarlierReview(async () => {
+    let finish!: (v: RevisionPages) => void;
+    const deferred = new Promise<RevisionPages>(resolve => { finish = resolve; });
+    earlierReplies(deferred);
+    await expandEarlier();
+    await chooseEarlier();
+    if (change === "project switch") fx.context.project = "other";
+    else if (change === "closed panel") await act(() => { host.querySelector<HTMLButtonElement>('button[aria-label="Close review"]')?.click(); });
+    else await act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "p", bubbles: true, cancelable: true })); });
+    await act(async () => { finish(historyTarget); await deferred; });
+    expect(host.querySelector(".rev-line")?.textContent ?? "").not.toContain("Revision 2 of 3");
+    expect(pageNumber()).toBe(change === "manual page move" ? "1" : "2");
+    checkEarlierCalls();
   });
 });
 
