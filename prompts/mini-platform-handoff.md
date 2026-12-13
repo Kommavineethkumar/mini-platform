@@ -17920,3 +17920,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Left/Right wrap between tabs of the current pane; Home/End focus its first or last tab. Focus does not activate a tab; Enter still does, and modified or composing keys are not intercepted.
 
 **Verification:** One new rendered regression failed at baseline. 70 focused tests and full Browser TypeScript passed. Not native address-bar verification.
+
+## Prompt 2092: Run a Canvas command only once per command menu opening
+
+**Status:** Verified on main (18ccff87b). Not deployed.
+
+**Prompt:** A repeated Enter before close must not repeat the command, and Enter queued after Escape must not run the dismissed choice. A fresh opening still executes normally.
+
+**Verification:** Two rendered failures reproduced; 71 focused navigation tests and Canvas TypeScript passed. Six History fixture failures were identical on the unpatched baseline and remain under separate investigation.
