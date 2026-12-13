@@ -4,6 +4,7 @@
 import { buildOutline, chapterAt, citation, readingMinutes, searchModel, textSlice } from "./reading/queries";
 import type { DocState } from "./session";
 import { requirePdfPath } from "./policy";
+import { agentHeld } from "./accessTaken";
 
 /** The slice of the session the handlers use; the real `ReaderSession` satisfies it, and tests pass a fake. */
 export interface SessionLike {
@@ -12,6 +13,8 @@ export interface SessionLike {
   openPath(path: unknown, page?: number): Promise<DocState>;
   ensureModel(): ReturnType<import("./session").ReaderSession["ensureModel"]>;
   goto(page: number): void;
+  /** True while the person has the workspace folder taken back (accessTaken.ts); absent in fakes that never take it. */
+  folderTaken?(): boolean;
 }
 export interface Ui {
   pickFile(): void;
@@ -44,6 +47,8 @@ export function makeHandlers(session: SessionLike, ui: Ui) {
     if (typeof path === "string" && path.trim()) {
       const wanted = requirePdfPath(path);
       if (session.state.path !== wanted || session.state.status === "error" || session.state.status === "idle") {
+        // The folder taken back: nothing is asked of it, and the agent hears why in plain words, not the host's refusal.
+        if (session.folderTaken?.()) throw new Error(agentHeld());
         const opening = session.openPath(wanted, page);
         // openPath starts its new generation synchronously before reading bytes.
         const generation = session.state.generation;

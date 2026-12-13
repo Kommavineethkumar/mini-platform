@@ -14,6 +14,10 @@
 // gets one quiet Open for each, at most three, newest first ("Open note “Ferry refund”", "Open refund.md"): a press opens
 // that note in Notes, or that file in the app that wrote it, beside the chat (ui/stainSpot.ts), and the status line says so.
 // It only opens: nothing is written, sent or asked, and the keyboard stays on the button.
+// Round one hundred and thirteen: a file the person renamed in Files since is shown and opened at its new path (Mini's window
+// tells the Agent, and the controller's `noteStainMoved` follows it in storage; the list reads again), and a press on a note's
+// Open first asks Notes whether it is in Trash (the controller's `stainNoteInTrash`): one that is reads "Note “Ferry refund” is
+// in Trash", is not opened, and the status line says how to open it; the keyboard stays on the button.
 import { Button, IconButton, ago } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { WrittenRow } from "../core/stain-notes";
@@ -21,7 +25,8 @@ import { CLIPBOARD_VIA, MEMORY_VIA } from "../core/stain-carry";
 import { stainOn } from "../core/stain-wash";
 import type { Controller } from "./controller";
 import { keptKind, keptSpoken } from "./StainKeptList";
-import { spotButton, spotFailedSaid, spotLabel, spotOpenedSaid } from "./stainSpot";
+import type { CarriedSpot } from "../core/stain-carry";
+import { spotButton, spotFailedSaid, spotLabel, spotOpenedSaid, spotTrashSaid } from "./stainSpot";
 
 /** The most rows listed; the rest are counted. */
 const SHOWN = 8;
@@ -83,6 +88,8 @@ function StainWrittenWorkspace({ c, scope }: { c: Controller; scope: string }) {
   const owner = useRef<Controller>();
   const current = () => owner.current === c && stainOn(c.mini?.settings) && writtenScope(c) === scope;
   const [said, setSaid] = useState("");
+  // The notes Notes listed in its Trash on a press here (round one hundred and thirteen), by id; asked again on each press.
+  const [trashed, setTrashed] = useState<ReadonlySet<string>>(() => new Set());
   const [confirming, setConfirming] = useState(false);
   const busy = useRef(false);
   const box = useRef<HTMLElement>(null);
@@ -116,6 +123,10 @@ function StainWrittenWorkspace({ c, scope }: { c: Controller; scope: string }) {
     return () => { owner.current = undefined; };
   }, [c, scope]);
 
+  // Round one hundred and thirteen: kept files followed a rename the person made in Files: read again, so the Opens name the
+  // new path. Only the rows change; the keyboard stays where it is.
+  useEffect(() => (typeof c.onStainMoved === "function" ? c.onStainMoved(() => { void read(); }) : undefined), [c, scope]);
+
   useEffect(() => {
     if (!focusReq.n) return;
     const el = box.current;
@@ -141,6 +152,22 @@ function StainWrittenWorkspace({ c, scope }: { c: Controller; scope: string }) {
       setRetrying(false);
       if (left) setSaid(keptSaid(left.length));
     }
+  };
+
+  /** A press on an Open: a note Notes lists in its Trash is not opened (round one hundred and thirteen); anything else opens. */
+  const open = async (spot: CarriedSpot) => {
+    if (spot.app === "notes" && typeof c.stainNoteInTrash === "function") {
+      const inTrash = await c.stainNoteInTrash(spot.note);
+      if (!current()) return;
+      if (inTrash !== undefined) setTrashed((had) => {
+        if (had.has(spot.note) === inTrash) return had;
+        const next = new Set(had);
+        if (inTrash) next.add(spot.note); else next.delete(spot.note);
+        return next;
+      });
+      if (inTrash) { setSaid(spotTrashSaid(spot)); return; }
+    }
+    setSaid(c.openStainSpot(spot) ? spotOpenedSaid(spot) : spotFailedSaid(spot));
   };
 
   const forget = async (row: WrittenRow | undefined, at: number) => {
@@ -183,11 +210,11 @@ function StainWrittenWorkspace({ c, scope }: { c: Controller; scope: string }) {
                           key={spot.app === "notes" ? spot.note : spot.path}
                           size="sm"
                           kind="ghost"
-                          label={spotLabel(spot)}
+                          label={spotLabel(spot, spot.app === "notes" && trashed.has(spot.note))}
                           title={spot.app === "notes" ? undefined : spot.path}
-                          onClick={() => setSaid(c.openStainSpot(spot) ? spotOpenedSaid(spot) : spotFailedSaid(spot))}
+                          onClick={() => void open(spot)}
                         >
-                          {spotButton(spot)}
+                          {spotButton(spot, spot.app === "notes" && trashed.has(spot.note))}
                         </Button>
                       ))}
                     </div>

@@ -10,7 +10,7 @@ import { setSidebarLayout, sidebarLayout } from "../state/sidebar";
 import { keyOf, type SbEntry } from "../state/sidebarModel";
 import { looseOfferLabels, looseOffersNow } from "./sidebar/kinLoose";
 import { stackLabel, stackPlanFor, stackTabs } from "./sidebar/kinStack";
-import { kinBesidePlan, openKinBesidePlan, type KinBesidePlan } from "./sidebar/kinBeside";
+import { awayWords, kinBesidePlan, openKinBesidePlan, type KinBesidePlan } from "./sidebar/kinBeside";
 import { threeNames } from "../state/kinThree";
 import { announce } from "../state/announce";
 import { focusedId, layout, maxPanes, paletteOpen, sidebarSheet, sidebarShown } from "../state/store";
@@ -56,9 +56,13 @@ export function kinBesideTarget(): KinBesidePlan | null {
 }
 /** The palette row's title for a plan, by how many rows it puts side by side. */
 export const kinBesideTitle = (p: KinBesidePlan | null): string => (p ? `Open ${p.rows.length} side by side from this thread` : "Open this thread side by side");
-/** Its second line: the rows by name, left first, as the toast will say them. */
+/**
+ * Its second line: the rows by name, left first, as the toast will say them, and (round one hundred and fourteen) a tab the
+ * three would have taken that is in another window.
+ */
 export const kinBesideSub = (p: KinBesidePlan | null): string =>
-  p ? `${threeNames(p.rows)}, each in a pane of its own, with Undo` : "What you are looking at and what it is related to, each in a pane of its own, with Undo";
+  p ? `${threeNames(p.rows)}, each in a pane of its own, with Undo${p.kind === "three" && p.away?.length ? `. ${awayWords(p.away)}` : ""}`
+    : "What you are looking at and what it is related to, each in a pane of its own, with Undo";
 /**
  * Run it for the row in front now, looked for again (so a press after the panes changed never acts on an older plan). A key
  * recorded for it in Settings › Shortcuts runs it even when the palette would not list it: then it only says so (nothing at

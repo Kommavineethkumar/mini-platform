@@ -437,6 +437,8 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 /* "Preparing copy…": the notice's look; the percent keeps a fixed width so the strip does not jitter. */
 .notice.copying { white-space: nowrap; }
 .notice.copying .pct { min-width: 4ch; text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
+/* What it can touch: the folder taken back. One calm banner above the stack, as wide as a line reads well; it can be pressed. */
+.notices .access-taken { width: min(560px, calc(100vw - 24px)); pointer-events: auto; text-align: left; }
 /* The bar knows the pane: a dry run of what the selected command would do, along the bottom of the pane (the bar covers the
    top). Only drawn: nothing in it can be pressed, so it lets every press through to the page under it. */
 .reader > .bar-dry {

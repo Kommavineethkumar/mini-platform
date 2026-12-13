@@ -124,7 +124,7 @@ import { DIRTY_MAIN_REFUSAL, UNSAVED_MOVE_NOTE, validBranch, worktreeBranchName,
 import { SETUP_OUTPUT_CHARS, WORKTREE_CONFIG_PATH, parseWorktreeConfig, readSeeded, setupCommand, setupHash, setupTrusted, withSetupTrusted, worktreeSeedOn, type WorktreeSeedChoice, type WorktreeSeedPlan } from "../core/worktree-config";
 import { MAX_PASTED, WASH_KEEP_MS, liveWashes, rootRunId, sentRecipients, stainItems, stainOn, swapChoices, takeBackWash, unwashValue, vouchPicked, vouchedForHost, washableBy, washedForHost, vouchValue, washKey, washShelf, washValue, type KnownRecipients, type ShelfAddress, type VouchSaid, type WashEntry, type WashRecord } from "../core/stain-wash";
 import { stainForHost } from "../core/stain";
-import { CLIPBOARD_VIA, STAIN_CARRY_KEY, cleanCarried, rememberCarried, type CarriedSpot } from "../core/stain-carry";
+import { CLIPBOARD_VIA, STAIN_CARRY_KEY, cleanCarried, moveCarriedIn, rememberCarried, type CarriedSpot } from "../core/stain-carry";
 import { forgetAllCarriedIn, forgetCarriedIn, writtenRows, type WrittenRow } from "../core/stain-notes";
 import { chatStainTable, clipFlavour, clipValues, readClipFlavour } from "../core/stain-clipboard";
 import { FILE_SWAP_MAX_BYTES, MAX_COPIES_ALL, NOTE_UNDO_MS, fileCopyOf, filesReadText, isFilesRevision, noteOf, stainCopies, swapInNote, sweepSaid, type StainCopies } from "../core/stain-copies";
@@ -132,7 +132,8 @@ import { STAIN_SENT_KEY, cleanStainSent, forgetStainSent, loadStainPeople, remem
 import { STAIN_KEPT_KEY, cleanStainKept, forgetStainKeptChat, keepRunStain, keptRecords, type StainKeptEntry } from "./stainKept";
 import { KeptStainList, pageStorage } from "./stainStorage";
 import { postToShell, tellStainForgot, type ShellPost } from "./stainForgotTell";
-import { spotView } from "./stainSpot";
+import { NOTES_TRASH_ACTION, NOTES_TRASH_PAGE, spotView } from "./stainSpot";
+import { watchStainMoved, type StainMoved } from "./stainMovedHeard";
 import { UNSENT_EVENT, UnsentStore, bothSignals, broadcastSignal, hostSignal, isEmpty, usable, type Fence, type LostRecord, type Resolve, type UnsentContent } from "./unsent";
 import { foreignLiveRun, foreignRunWords, usageLast7Days, type ForeignRun, type AgentFocus, type AttachSource, type ContextMeter, type DeleteChoices, type DeleteOutcome, type DeletePreview, type MemorySheetState, type ProjectChoice, type QueuedTask, type RecoveredDraft, type UiState, type SkillOfferUi, type BotCancelState, type BotStudioTab, type ChatFilter, type InspectorTab, type StainFileSwap } from "./uiState";
 import { chatKinFrom } from "./sidebar";
@@ -4492,6 +4493,56 @@ export class Controller {
     } catch {
       return false;
     }
+  }
+
+  /**
+   * Stain (labs, round one hundred and thirteen): whether Notes lists `note` in its Trash, asked on the person's press of an
+   * Open note in the memory sheet with Notes' own read-only `notes.trash.list.v1`, through the Agent's existing
+   * `actions.invoke` (as the Agent's Swap in the note already reads Notes), reading only the ids of the answer and keeping
+   * nothing. Undefined with the lab off, or when Notes could not be asked or did not answer, so the Open opens as before.
+   */
+  async stainNoteInTrash(note: string): Promise<boolean | undefined> {
+    if (!stainOn(this.mini.settings) || this.disposed || !note) return undefined;
+    try {
+      const r = await this.mini.invoke(NOTES_TRASH_ACTION, { limit: NOTES_TRASH_PAGE });
+      const list = r?.status === "ok" && isPlainRecord(r.output) && Array.isArray(r.output.notes) ? r.output.notes : undefined;
+      if (!list || this.disposed) return undefined;
+      return list.some((n) => isPlainRecord(n) && n.id === note);
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** Stain (labs, round one hundred and thirteen): who hears that kept files followed a rename (the memory sheet's list). */
+  private readonly stainMovedTaps = new Set<() => void>();
+
+  /** Hear that kept files followed a rename the person made in Files. Returns the unsubscribe. */
+  onStainMoved(fn: () => void): () => void {
+    this.stainMovedTaps.add(fn);
+    return () => { this.stainMovedTaps.delete(fn); };
+  }
+
+  /**
+   * Stain (labs, round one hundred and thirteen): Mini's window kept a rename the person made in Files (`command
+   * labs.stain.moved`, ui/stainMovedHeard.ts): the kept files of that workspace at the old path, or inside it, follow it in
+   * the Agent's own storage, as a run's own rename does (core/stain-carry.ts `moveCarriedIn`). Only paths change. Nothing
+   * with the lab off. Answers how many entries changed; never rejects.
+   */
+  async noteStainMoved(move: StainMoved): Promise<number> {
+    if (!stainOn(this.mini.settings) || this.disposed) return 0;
+    let changed = 0;
+    try {
+      changed = await moveCarriedIn(this.platform.store, move.workspace, move.from, move.to, Date.now());
+    } catch {
+      return 0;
+    }
+    if (changed > 0 && !this.disposed) for (const fn of [...this.stainMovedTaps]) { try { fn(); } catch { /* a closed sheet */ } }
+    return changed;
+  }
+
+  /** Follow Mini's window's word of a rename the person made in Files (`labs.stain.moved`). Returns the unsubscribe. */
+  watchStainMoved(): () => void {
+    return watchStainMoved(this.mini, (move) => { void this.noteStainMoved(move); });
   }
 
   /**

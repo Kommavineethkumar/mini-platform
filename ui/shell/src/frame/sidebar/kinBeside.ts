@@ -14,7 +14,10 @@
 // `openKinBesidePlan`, run by `rooms.kinBeside` in `frame/roomsCommands.ts`). Round one hundred and eight: one of the three may
 // be a Browser tab in a Browser pane here (a chat, the tab its run found and the note it made), shown in the pane that holds it.
 // Round one hundred and eleven: two of the three may be tabs; when one Browser pane holds both, the one further left moves to a
-// new Browser view (`tabMovesFor`), as Open beside does for two tabs of one view, so nothing closes.
+// new Browser view (`tabMovesFor`), as Open beside does for two tabs of one view, so nothing closes. Round one hundred and
+// fourteen: a tab whose Browser view is in another window is still never one of the three (`tabAwayOf`), but the thread says so
+// (`threeAway`), and when the shell can tell which window holds it, the tab's line can bring that window forward
+// (`showTabWindow`), as the window switcher does.
 import { announce } from "../../state/announce";
 import { recordLabUse } from "../../state/labUse";
 import { columnSlots, type ViewItem } from "../../state/layout";
@@ -27,7 +30,9 @@ import { entries, isSynthetic } from "../../state/sidebar";
 import { keyOf, type SbEntry } from "../../state/sidebarModel";
 import { tabAdoptParams } from "../../state/tabDrop";
 import { placePanes } from "../../state/gravityPlacePane";
-import { appById, focusView, focusedId, layout, maxPanes, newItemId, replaceLayout, toast, undoLayout, withPane } from "../../state/store";
+import { showMainWindow } from "../../state/popWindows";
+import { runtimeBus, type RuntimePeer } from "../../state/runtimeBus";
+import { appById, focusView, focusedId, layout, maxPanes, newItemId, peerWindows, replaceLayout, toast, undoLayout, withPane } from "../../state/store";
 import { frameById } from "../bridge";
 import { sidebarCommand } from "./commands";
 import { tabOf } from "./dnd";
@@ -49,7 +54,9 @@ export function canOpenBeside(row: SbEntry, rel: Pick<KinRelative, "entry" | "pr
   if (!labKin.peek() || rel.private || !rel.entry || keyOf(rel.entry) === keyOf(row) || maxPanes.peek() < 2) return false;
   if (isOpenAppRow(row) && isOpenAppRow(rel.entry)) return true;
   if (!canPair(BROWSER_APP)) return false;
-  return (isOpenTab(row) && isOpenTab(rel.entry)) || (isOpenTab(row) && isOpenAppRow(rel.entry)) || (isOpenAppRow(row) && isOpenTab(rel.entry));
+  // A tab beside another app's row goes in the Browser pane that holds it, so not while that pane is in another window
+  // (round one hundred and fourteen: the press could only say so).
+  return (isOpenTab(row) && isOpenTab(rel.entry)) || (isOpenTab(row) && isOpenAppRow(rel.entry) && !tabAwayOf(row)) || (isOpenAppRow(row) && isOpenTab(rel.entry) && !tabAwayOf(rel.entry));
 }
 
 /** The views shown side by side now (two, or three beside a stack), as their ids, left first. */
@@ -289,6 +296,44 @@ function tabPaneOf(e: SbEntry): ViewItem | undefined {
   return appPanes(BROWSER_APP).find((i) => i.id === e.ownerInstance);
 }
 
+/** Where an open tab is when its Browser view is in another window (round one hundred and fourteen). */
+export interface TabAway {
+  tab: SbEntry;
+  /** The window that holds it, when the shell can tell: the only other window that says it shows a Browser view. */
+  window: RuntimePeer | null;
+}
+
+/**
+ * Round one hundred and fourteen: is the open tab `e` in another window. Yes when the Browser view that published it (its
+ * `ownerInstance`) is not a view of this window and another window says it shows a Browser view. The window bus says only
+ * which apps a window shows, not which view, so the window is named only when exactly one other window shows a Browser view;
+ * with two or more the tab is still in another window, but which one is not known. Null for anything else: not a tab, private,
+ * redacted, naming no view, held here, or no other window showing a Browser view (a view that closed, or an older window).
+ */
+export function tabAwayOf(e: SbEntry | null | undefined): TabAway | null {
+  if (!isOpenTab(e) || !e.ownerInstance || layout.peek().items.some((i) => i.id === e.ownerInstance)) return null;
+  const withBrowser = peerWindows.peek().filter((p) => p.views.some((v) => v.appId === BROWSER_APP));
+  if (!withBrowser.length) return null;
+  return { tab: e, window: withBrowser.length === 1 ? withBrowser[0] ?? null : null };
+}
+
+/**
+ * Bring forward the window that holds the tab `e` (round one hundred and fourteen), as the window switcher's Focus does: the
+ * main window shown again when it is hidden, else the window bus asked to focus it. Only when the shell knows which window
+ * (`tabAwayOf`); otherwise it only says where to look. Nothing moves between windows and nothing is stored.
+ */
+export function showTabWindow(e: SbEntry): boolean {
+  if (!labKin.peek()) return false;
+  const away = tabAwayOf(e);
+  if (!away) return false;
+  const w = away.window;
+  if (!w) { announce(`${e.title} is in another window. Switch to it from your window list.`); return false; }
+  if (w.main && w.hidden) showMainWindow(); else runtimeBus().focus(w.windowId);
+  announce(`Showing the window ${e.title} is in.`);
+  recordLabUse("kin");
+  return true;
+}
+
 /** A row "Open 3 side by side" can show: an open row of an app other than the Browser, or an open tab in a Browser pane here. */
 const canBeOneOfThree = (e: SbEntry): boolean => (e.kind === "tab" ? !!tabPaneOf(e) : isOpenAppRow(e));
 
@@ -323,6 +368,23 @@ export function threeBesideFor(row: SbEntry, list: readonly KinRelative[]): SbEn
   // A tab is the Browser's row however its app is named: `isOpenTab` asks for the Browser too.
   return kinThreePlan(row, list, { canRow: canBeOneOfThree, once: (e) => e.kind === "tab", onceMost: KIN_THREE_TABS, walled: walledHere });
 }
+
+/**
+ * Round one hundred and fourteen: the tabs on the thread `list` of `row` that "Open 3 side by side" would have picked if their
+ * Browser view were in this window (`tabAwayOf`), so its tooltip can say why they are not among the three. Empty when there are
+ * none, or when it would not be offered anyway (the lab off, too narrow).
+ */
+export function threeAway(row: SbEntry, list: readonly KinRelative[]): SbEntry[] {
+  if (!labKin.peek() || maxPanes.peek() < KIN_THREE) return [];
+  const canRow = (e: SbEntry) => canBeOneOfThree(e) || !!tabAwayOf(e);
+  const rows = kinThreePlan(row, list, { canRow, once: (e) => e.kind === "tab", onceMost: KIN_THREE_TABS, walled: walledHere });
+  return rows?.filter((e) => e !== row && !canBeOneOfThree(e)) ?? [];
+}
+
+/** What the tooltip and the palette say about tabs left out of the three because they are in another window. */
+export const awayWords = (rows: readonly { title: string }[]): string =>
+  rows.length === 1 ? `${rows[0]?.title ?? ""} is in another window, so it is not one of the three`
+    : rows.length ? `${threeNames(rows)} are not in this window, so they are not among the three` : "";
 
 /**
  * Put the three rows of `threeBesideFor(row, list)` side by side, left first, on the person's press: each in a pane of its own
@@ -376,7 +438,7 @@ export function openThreeBeside(row: SbEntry, list: readonly KinRelative[]): boo
 
 /** What "Open side by side from this thread" in the palette would do for a row (round one hundred and five). */
 export type KinBesidePlan =
-  | { kind: "three"; rows: SbEntry[] }
+  | { kind: "three"; rows: SbEntry[]; away?: SbEntry[] }
   | { kind: "two"; rel: KinRelative; rows: [SbEntry, SbEntry] };
 
 /**
@@ -390,7 +452,7 @@ export type KinBesidePlan =
 export function kinBesidePlan(row: SbEntry, list: readonly KinRelative[]): KinBesidePlan | null {
   if (!labKin.peek() || row.private || row.redacted) return null;
   const rows = threeBesideFor(row, list);
-  if (rows) return { kind: "three", rows };
+  if (rows) { const away = threeAway(row, list); return away.length ? { kind: "three", rows, away } : { kind: "three", rows }; }
   const near = list
     .map((r, i) => ({ r, i }))
     .filter(({ r }) => !walledHere(r) && canOpenBeside(row, r))

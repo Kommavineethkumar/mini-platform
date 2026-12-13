@@ -278,7 +278,8 @@ describe("Open in the memory sheet (Labs: Stain)", () => {
       { app: FILES_APP_ID, view: "main", slot: "pane", params: { path: "claims.txt" } },
     ]);
     expect(JSON.stringify(s.data.get(STAIN_CARRY_KEY))).toBe(before);
-    expect(invoke).not.toHaveBeenCalled();
+    // Round one hundred and thirteen: the note's press asks only Notes' own read-only Trash list; nothing else is invoked.
+    expect(invoke.mock.calls.map((call) => (call as unknown[])[0])).toEqual(["notes.trash.list.v1"]);
   });
 
   it("says plainly when the app could not be opened here", async () => {

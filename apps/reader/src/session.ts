@@ -5,7 +5,9 @@ import type { Context } from "@mini/types";
 import { activeContext, api, explain, sameWorkspace } from "./api";
 import { cleanRotation, type Rotation } from "./core";
 import { openPdf, PdfPasswordError, type PageItems, type PdfDocument } from "./pdf";
-import { openWorkspaceBytes, SLICE_BYTES, type RangeSource } from "./ranged";
+import { copyHeld, refusedAccess } from "./accessTaken";
+import { FolderGate } from "./folderGate";
+import { hostRead, openWorkspaceBytes, SLICE_BYTES, type RangeSource } from "./ranged";
 import { extractModel, loadInfo, loadOutline } from "./reading/extract";
 import type { ReadingModel } from "./reading/model";
 import { buildOutline, guessTitle, usableTitle, type OutlineItem } from "./reading/queries";
@@ -71,8 +73,18 @@ type PendingPosition = { page: number; pages: number; rotation?: Rotation; stamp
 const positionKey = (path: string, context?: Context) =>
   JSON.stringify([context?.workspace, context?.project, context?.account, context?.org, path]);
 
+/** A workspace PDF the person opened while the folder was taken back: not read, and named in the banner (accessTaken.ts). */
+export interface HeldOpen { path: string; name: string }
+
 export class ReaderSession {
   state: DocState = EMPTY;
+  /**
+   * What it can touch (accessTaken.ts, round one hundred and fifteen): the gate every slice of a big workspace PDF passes. While
+   * the person has the folder taken back, slices wait and nothing is asked of the host; the pages already read stay.
+   */
+  readonly folder = new FolderGate<Context | undefined>({ context: activeContext, same: sameWorkspace });
+  /** The workspace PDF opened while the folder was taken: nothing was read for it. Cleared once the folder is back. */
+  heldOpen: HeldOpen | null = null;
   doc: PdfDocument | null = null;
   private whole: Uint8Array | null = null;
   /** Every document being destroyed, and the load before the current one: pdf.js refuses a new document while a worker is being destroyed. */
@@ -104,7 +116,37 @@ export class ReaderSession {
   private stamp: FileStamp | null = null;
 
   subscribe = (fn: () => void) => { this.listeners.add(fn); return () => { this.listeners.delete(fn); }; };
-  private set(patch: Partial<DocState>) { this.state = { ...this.state, ...patch }; for (const fn of this.listeners) fn(); }
+  private set(patch: Partial<DocState>) { this.state = { ...this.state, ...patch }; this.notify(); }
+  private notify() { for (const fn of this.listeners) fn(); }
+
+  constructor() {
+    this.folder.subscribe(() => {
+      if (!this.folder.closed) { this.heldOpen = null; this.notify(); return; }
+      // Taken while a workspace PDF was still opening: it is put away unread and named, rather than waiting on a spinner.
+      if (this.state.status === "loading" && this.state.path) this.holdOpen(this.state.path);
+      else this.notify();
+    });
+  }
+
+  /** True while the person has the workspace folder taken back here (handlers.ts says so to an agent). */
+  folderTaken(): boolean { return this.folder.closed; }
+
+  /**
+   * A look the person caused (the view shown again) while the folder is taken: asks the host once about the PDF open from the
+   * folder, or the one opened while it was taken. Allowed, the slices that waited are read. Nothing else asks.
+   */
+  lookAgain(): Promise<unknown> {
+    const path = this.state.path || this.heldOpen?.path;
+    if (!this.folder.closed || !path) return Promise.resolve("none");
+    return this.folder.lookAgain(() => mini.fs.stat(hostPath(path)));
+  }
+
+  /** Nothing is read for `path`; what was opening is put away and the banner names it. */
+  private holdOpen(path: string) {
+    this.begin("", "");
+    this.heldOpen = { path, name: basename(path) };
+    this.set({ ...EMPTY, generation: this.state.generation });
+  }
 
   /** Open a workspace PDF. Re-opening the same path is a no-op apart from moving to `page`. */
   async openPath(input: unknown, page?: number): Promise<DocState> {
@@ -119,22 +161,32 @@ export class ReaderSession {
       }
       return this.state;
     }
+    // While the person has the folder taken back, nothing is asked of it: what is on screen stays, and the banner says why.
+    if (this.folder.closed) { this.heldOpen = { path, name: basename(path) }; this.notify(); return this.state; }
     // This document's position is read from and saved to the workspace that opened it.
     this.begin(path, basename(path), target);
     this.saveTo = context ? { context } : {};
     const generation = this.state.generation;
+    const seq = this.folder.seq;
     try {
       const st = await mini.fs.stat(hostPath(path));
       if (this.state.generation !== generation) return this.state;
       const size = st.size;
       this.stamp = { size, mtime: Number.isFinite(st.mtime) ? Math.max(0, Math.floor(st.mtime)) : 0 };
-      const opened = await openWorkspaceBytes(hostPath(path), size);
+      // Every slice passes the folder's gate; one that waited for a PDF no longer open reads nothing.
+      const read = this.folder.hold(hostRead(hostPath(path)), () => this.state.generation === generation);
+      const opened = await openWorkspaceBytes(hostPath(path), size, read);
       if (this.state.generation !== generation) return this.state; // another document was opened while this one was being read
       // The host resolves the path when it is read: after a change of workspace these bytes may be either one's, so no position is kept.
       if (!sameWorkspace(context, activeContext())) this.saveTo = null;
       if (opened.kind === "whole") this.whole = opened.bytes; else { this.source = opened.source; this.set({ transfer: "ranged" }); }
     } catch (e) {
       if (this.state.generation !== generation) return this.state;
+      // Refused for want of a grant (taken back with no word, or never allowed): said calmly in the banner, not as an error.
+      if (refusedAccess(e)) {
+        this.folder.refused(seq);
+        if (this.folder.closed) { this.holdOpen(path); return this.state; }
+      }
       this.failedWorkspaceRead = generation;
       return this.fail(e);
     }
@@ -209,6 +261,8 @@ export class ReaderSession {
     const whole = this.whole, source = this.source;
     if (whole) { onProgress?.(whole.length, whole.length); return whole; }
     if (!source) throw new Error("No document is open.");
+    // The rest of a big PDF waits for the folder: say so now rather than wait with a progress strip.
+    if (this.folder.closed) throw new Error(copyHeld());
     const total = source.length;
     const out = new Uint8Array(total);
     let done = 0;
@@ -261,6 +315,7 @@ export class ReaderSession {
 
   private begin(path: string, name: string, page?: number) {
     this.flushSave(); // first: the state is still the document being left
+    this.heldOpen = null;
     this.requestedPage = page;
     this.saveTo = null;
     this.release(this.doc);
