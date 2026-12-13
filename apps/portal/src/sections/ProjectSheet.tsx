@@ -458,8 +458,9 @@ function MilestoneDialog({ row, m, onClose, onSaved }: { row: ProjectRow; m?: Mi
     live.current = false;
     onClose();
   };
+  const composingName = useRef(false);
   const save = async () => {
-    if (!live.current || writing.current || !row.projectId) return;
+    if (!live.current || writing.current || composingName.current || !row.projectId) return;
     setShow(true);
     const next = currentDraft.current;
     if (Object.keys(milestoneErrors(next)).length) return;
@@ -480,7 +481,10 @@ function MilestoneDialog({ row, m, onClose, onSaved }: { row: ProjectRow; m?: Mi
   return (
     <Dialog title={m ? `Edit ${m.title}` : `New milestone in ${row.name}`} width={460} onClose={close}
       footer={<><Button onClick={close} disabled={busy}>Cancel</Button><Button kind="primary" disabled={busy} onClick={save}>{m ? "Save milestone" : "Add milestone"}</Button></>}>
-      <Field label="Name" value={draft.title} autoFocus disabled={busy} onInput={title => edit({ title })} onEnter={save} placeholder="Beta" error={show ? errors.title : undefined} />
+      <Field label="Name" value={draft.title} autoFocus disabled={busy} onInput={title => edit({ title })}
+        onCompositionStart={() => { composingName.current = true; }}
+        onCompositionEnd={title => { edit({ title }); composingName.current = false; }}
+        onEnter={save} placeholder="Beta" error={show ? errors.title : undefined} />
       <DateField label="Due date" value={draft.dueDate} disabled={busy} onInput={dueDate => edit({ dueDate })} error={show ? errors.dueDate : undefined} hint="Optional. Shown on the roadmap." />
       <TextArea label="Description" rows={3} value={draft.description} disabled={busy} onInput={description => edit({ description })} placeholder="Optional: what is done when this is done" />
     </Dialog>
