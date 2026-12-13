@@ -970,3 +970,22 @@ it("does not create a second local milestone when checking a lost reply after sw
   expect(mocks.store.get(localMilestoneKey)).toEqual(saved);
   expect(mocks.beforeSet).toHaveBeenCalledTimes(1);
 });
+
+it("retries recent check-ins in place without replacing a private draft or posting", async () => {
+  mocks.beforeGet.mockRejectedValueOnce(new Error("Recent check-ins temporarily unavailable"));
+  await act(async () => { render(<App />, host); });
+  await vi.waitFor(() => expect(host.textContent).toContain("Recent check-ins temporarily unavailable"));
+  const field = host.querySelector("textarea")!;
+  await act(() => { field.value = "Unsent draft stays here"; field.dispatchEvent(new Event("input", { bubbles:true })); });
+  const retry = [...host.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === "Retry recent check-ins");
+  expect(retry).toBeDefined();
+  mocks.store.set(key({ workspace: "local:one" }, "updates"), [{ id:"fixture", title:"Recovered update", body:"Previously recorded check-in", health:"on_track", createdAt:100 }]);
+  const initial = mocks.beforeGet.mock.calls.length;
+  await act(async () => { retry?.click(); retry?.click(); });
+  await vi.waitFor(() => expect(host.textContent).toContain("Previously recorded check-in"));
+  expect(mocks.beforeGet.mock.calls.length - initial).toBe(1);
+  expect(field.value).toBe("Unsent draft stays here");
+  expect(host.textContent).not.toContain("Recent check-ins temporarily unavailable");
+  expect(mocks.beforeSet).not.toHaveBeenCalled();
+  expect(mocks.portalRequest).not.toHaveBeenCalled();
+});
